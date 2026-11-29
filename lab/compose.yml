@@ -10,7 +10,7 @@ x-server: &server
 
 services:
   registry:
-    image: registry:2
+    image: registry:3
     environment:
       REGISTRY_AUTH: htpasswd
       REGISTRY_AUTH_HTPASSWD_REALM: lab

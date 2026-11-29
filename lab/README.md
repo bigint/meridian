@@ -22,7 +22,7 @@ flowchart TB
 
 `lab/compose.yml` starts these containers on a Docker network called `meridian-lab`:
 
-- **Six servers**, named like AWS availability zones. Each one is a `docker:27-dind` container that runs `sshd` and its own Docker daemon, so Kamal deploys to it exactly as it would to a VM. Each keeps a machine ID of its own and trusts the lab's SSH key.
+- **Six servers**, named like AWS availability zones. Each one is a `docker:29-dind` container that runs `sshd` and its own Docker daemon, so Kamal deploys to it exactly as it would to a VM. Each keeps a machine ID of its own and trusts the lab's SSH key.
 - **`registry`**: a private image registry. It is `registry:5000` inside the lab and `localhost:5555` from your machine, with the user `lab` and a generated password.
 - **`runner`**: a GitHub Actions self-hosted runner, registered on your test infra repository with the labels `self-hosted` and `meridian-lab`. It has Kamal `2.12.0` and sits on the lab network, so the Meridian deploy workflow can run `kamal deploy` against the servers.
 

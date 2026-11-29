@@ -1,5 +1,5 @@
 # A GitHub Actions self-hosted runner with Kamal, for the lab network.
-FROM ubuntu:24.04
+FROM ubuntu:26.04
 ARG RUNNER_VERSION=2.338.2
 ARG KAMAL_VERSION=2.12.0
 ENV DEBIAN_FRONTEND=noninteractive RUNNER_ALLOW_RUNASROOT=1

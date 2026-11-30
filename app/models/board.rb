@@ -28,8 +28,12 @@ class Board
   end
 
   # Something a person should look at, in the order they should look at it.
-  # A silent agent is one item for its server, not one per app on it.
-  Attention = Data.define(:state, :app, :server, :count, :cell)
+  # A silent agent is one item for its server, not one per app on it. A
+  # project Meridian can't read ("unsynced") comes first: every comparison of
+  # its apps rests on what Meridian last read.
+  Attention = Data.define(:state, :app, :server, :count, :cell, :project) do
+    def initialize(state:, app: nil, server: nil, count: 1, cell: nil, project: nil) = super
+  end
 
   attr_reader :filters
 
@@ -67,8 +71,15 @@ class Board
       else
         quiet.map { |server, cells| Attention.new(state: "stale", app: nil, server: server, count: cells.size, cell: cells.first) }
       end
-      items.sort_by { [ Drift::ATTENTION_RANK.fetch(it.state), it.app&.name.to_s, it.server&.name.to_s ] }
+      unsynced_projects.map { Attention.new(state: "unsynced", project: it) } +
+        items.sort_by { [ Drift::ATTENTION_RANK.fetch(it.state), it.app&.name.to_s, it.server&.name.to_s ] }
     end
+  end
+
+  def unsynced_projects
+    scope = Project.unsynced.ordered
+    scope = scope.where(id: filters[:project]) if filters[:project]
+    scope.to_a
   end
 
   def cells
@@ -150,6 +161,12 @@ class Board
     elsif Rails.cache.write([ "board-refresh-trailing", key ], true, unless_exist: true, expires_in: REFRESH_EVERY)
       BoardRefreshJob.set(wait: REFRESH_EVERY).perform_later(key)
     end
+  end
+
+  # Every open board, for news that isn't one region's, such as a project
+  # Meridian can't read.
+  def self.refresh_everywhere_later
+    (label_values(STREAM_LABEL).map { it.to_s.parameterize.presence || "all" } | [ "all" ]).each { refresh_stream_later(it) }
   end
 
   # The window's closing refresh opens the next window, so a steady stream of

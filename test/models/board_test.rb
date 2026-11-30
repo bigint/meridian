@@ -95,6 +95,52 @@ class BoardTest < ActiveSupport::TestCase
     assert_nil cell.version, "the agent reported nothing running"
   end
 
+  test "a project Meridian can't read needs attention first, and only on its own project's board when filtered" do
+    app = versioned_app("shop", roles: %w[ web ])
+    other = Project.create!(name: "Homelab", repo_full_name: "example/homelab", installation_id: 1, config_globs: [ "deploy/*.yml" ], checked_at: Time.current)
+    assert_equal [ "missing" ], Board.new.attention.map(&:state)
+
+    other.update_columns(checked_at: 5.minutes.ago, sync_error: "GitHub is down")
+    assert_equal %w[ unsynced missing ], Board.new.attention.map(&:state)
+    assert_equal other, Board.new.attention.first.project
+    assert_equal [ "missing" ], Board.new(project: app.project_id).attention.map(&:state)
+  end
+
+  test "a redraw for every board reaches each region, and pages with no region" do
+    Server.create!(name: "web-2.example.com", hostname: "web-2.example.com", labels: { "region" => "fra" }, last_seen_at: Time.current)
+    Server.create!(name: "web-3.example.com", hostname: "web-3.example.com", last_seen_at: Time.current)
+
+    Board.refresh_everywhere_later
+    perform_enqueued_jobs
+    %w[ sgp fra all ].each { assert_turbo_stream_broadcasts [ :board, it ], count: 1 }
+  end
+
+  test "boards are redrawn while a project is unsynced, and once more when it reads again" do
+    project = projects(:infra)
+    stub_github_repo(project)
+    project.sync_now
+    project.update_columns(checked_at: 5.minutes.ago, sync_error: "GitHub is down")
+
+    assert_turbo_stream_broadcasts([ :board, "sgp" ], count: 1) do
+      ReconcileProjectsJob.perform_now
+      perform_enqueued_jobs only: Turbo::Streams::BroadcastStreamJob
+    end
+
+    travel 2.seconds
+    assert_turbo_stream_broadcasts([ :board, "sgp" ], count: 1) do
+      project.sync_now
+      perform_enqueued_jobs only: Turbo::Streams::BroadcastStreamJob
+    end
+    assert_not project.reload.unsynced?
+
+    travel 2.seconds
+    assert_turbo_stream_broadcasts([ :board, "sgp" ], count: 0) do
+      ReconcileProjectsJob.perform_now
+      project.sync_now
+      perform_enqueued_jobs only: Turbo::Streams::BroadcastStreamJob
+    end
+  end
+
   private
     def versioned_app(service, version: "v2", roles: %w[ web ], server: @server)
       app = projects(:infra).apps.create!(service: service, config_path: "deploy/#{service}.yml", version_path: "deploy/#{service}.version")

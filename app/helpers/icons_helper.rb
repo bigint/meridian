@@ -12,7 +12,9 @@ module IconsHelper
     git_host: "folder-git-2", kamal: "ship", logs: "scroll-text", traffic: "arrow-left-right",
     # Drift states (Drift::STATES), and a deploy going out.
     in_sync: "check", drifted: "git-compare-arrows", missing: "x", stray: "question-mark", stale: "radio-off", unknown: "minus",
-    deploying: "arrow-up-right"
+    deploying: "arrow-up-right",
+    # A project Meridian can't read from its Git host (Board::Attention).
+    unsynced: "folder-git-2"
   }.freeze
 
   # Meridian's own mark: a globe with one meridian drawn on it.

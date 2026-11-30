@@ -14,6 +14,12 @@ module BoardsHelper
     server = item.server && tag.strong(item.server.short_name, class: "mono", data: { tooltip: item.server.name })
 
     case item.state
+    when "unsynced"
+      repo = tag.strong(item.project.repo_full_name, class: "mono")
+      if item.project.sync_error then safe_join([ "Meridian can't read ", repo, " from GitHub." ])
+      elsif item.project.checked_at then safe_join([ "Meridian hasn't read ", repo, " from GitHub for #{time_ago_in_words(item.project.checked_at)}." ])
+      else safe_join([ "Meridian hasn't read ", repo, " from GitHub yet." ])
+      end
     when "missing"
       if item.cell.role_states.values.all?("missing")
         safe_join([ app, " isn't running on ", server, ", but Git says it should." ])
@@ -35,6 +41,9 @@ module BoardsHelper
   # What it probably means.
   def attention_detail(item)
     case item.state
+    when "unsynced"
+      read = item.project.checked_at ? "The board compares its apps with Git as of #{time_ago_in_words(item.project.checked_at)} ago." : "Its apps reach the board once it does."
+      item.project.sync_error ? "#{read} #{item.project.sync_error.truncate(160)}" : "Its sync job isn't finishing, and the Jobs page says why. #{read}"
     when "missing" then "#{"Role".pluralize(item.cell.roles_in("missing").size)}: #{item.cell.roles_in("missing").join(", ")}. A deploy may have failed, or the container stopped."
     when "drifted" then "A deploy may still be rolling out, or it stopped part-way."
     when "stray" then "Remove it, or add the server to the app's config."
@@ -49,7 +58,9 @@ module BoardsHelper
 
   # Where to go next.
   def attention_action(item)
-    if item.app then link_to "Open #{item.app.service}", app_path(item.app), class: "btn btn--small"
+    if item.project&.sync_error then link_to "Open project", project_path(item.project), class: "btn btn--small"
+    elsif item.project then link_to "See jobs", "/jobs", class: "btn btn--small"
+    elsif item.app then link_to "Open #{item.app.service}", app_path(item.app), class: "btn btn--small"
     elsif item.server then link_to "Open server", server_path(item.server), class: "btn btn--small"
     else link_to "See agents", agent_tokens_path, class: "btn btn--small"
     end

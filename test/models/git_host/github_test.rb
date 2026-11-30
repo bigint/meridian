@@ -52,4 +52,11 @@ class GitHost::GitHubTest < ActiveSupport::TestCase
     assert_raises(GitHost::NotFound) { project.apps.find_by!(service: "web", destination: "production").redeploy(actor: users(:ada)) }
     assert_not Event.exists?(action: "app.redeploy")
   end
+
+  test "an App private key Meridian can't read says which setting is wrong" do
+    with_env("GITHUB_APP_PRIVATE_KEY" => "not a key") do
+      error = assert_raises(GitHost::Error) { projects(:infra).git.head_sha }
+      assert_equal "GITHUB_APP_PRIVATE_KEY isn't an RSA private key: use the .pem file GitHub gave for the App", error.message
+    end
+  end
 end

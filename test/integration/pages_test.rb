@@ -130,6 +130,36 @@ class PagesTest < ActionDispatch::IntegrationTest
     assert_select "table tbody code", text: "v19"
   end
 
+  test "a repository Meridian can't read is on the board, its project's page and Projects" do
+    @project.update_columns(checked_at: 5.minutes.ago, sync_error: "GitHub's API rate limit is used up until 14:05 UTC. Meridian asks again after that.")
+
+    get root_path
+    assert_select "section[aria-labelledby=attention] .row:first-child .row__title", text: "Meridian can't read example/infra from GitHub."
+    assert_select "section[aria-labelledby=attention] .row:first-child .row__meta", text: /as of 5 minutes ago\. GitHub's API rate limit is used up until 14:05 UTC/
+    assert_select "section[aria-labelledby=attention] .row:first-child a[href=?]", project_path(@project), text: "Open project"
+
+    get project_path(@project)
+    assert_select ".alert--bad .alert__title", text: "Meridian can't read this repository from GitHub"
+    assert_select "[data-sync-error]", text: /rate limit is used up/
+
+    get projects_path
+    assert_select ".badge--bad", text: "✕ Can't read GitHub"
+  end
+
+  test "a repository whose sync stopped finishing points at the jobs" do
+    @project.update_columns(checked_at: 5.minutes.ago, sync_error: nil)
+
+    get root_path
+    assert_select "section[aria-labelledby=attention] .row:first-child .row__title", text: "Meridian hasn't read example/infra from GitHub for 5 minutes."
+    assert_select "section[aria-labelledby=attention] .row:first-child a[href='/jobs']", text: "See jobs"
+
+    get project_path(@project)
+    assert_select ".alert--warn .alert__title", text: "Meridian hasn't read this repository from GitHub for 5 minutes"
+
+    get projects_path
+    assert_select ".badge--warn", text: "Not read for 5 minutes"
+  end
+
   test "the board says everything matches Git only when every cell was compared" do
     get root_path
     assert_select "[data-board-grid] [data-cell][data-state=unknown]", minimum: 1

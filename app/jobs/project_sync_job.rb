@@ -5,7 +5,6 @@ class ProjectSyncJob < ApplicationJob
   limits_concurrency key: ->(project, **) { project.repo_full_name.downcase }, group: "github_repository"
 
   def perform(project, force: false)
-    project.sync(force: force)
-    project.poll_workflow_runs
+    project.sync_now(force: force)
   end
 end

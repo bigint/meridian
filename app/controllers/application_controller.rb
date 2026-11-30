@@ -5,7 +5,8 @@ class ApplicationController < ActionController::Base
   stale_when_importmap_changes
 
   private
+    # A rate limit is Meridian holding back, not GitHub refusing this change.
     def github_refused(error)
-      "GitHub refused: #{error.message.truncate(200)}"
+      error.is_a?(GitHost::RateLimited) ? error.message : "GitHub refused: #{error.message.truncate(200)}"
     end
 end

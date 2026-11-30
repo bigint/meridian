@@ -59,12 +59,24 @@ Two places help with most problems:
   <Accordion title="A project shows no apps">
     Meridian hasn't synced the project yet, can't reach the repository, or finds no configs. Check these on the project's page, in order:
 
-    1. **Synced** shows a commit. **never** means no sync has finished yet. Look in `/jobs` for a failed `ProjectSyncJob`, then press **Sync now**.
+    1. **Synced** shows a commit. **never** means no sync has finished yet. A red box at the top of the page says why GitHub refused it. Without one, look in `/jobs` for a failed `ProjectSyncJob`, then press **Sync now**.
     2. With the GitHub App, the project has the right **GitHub App installation ID**, and the App is installed on that repository.
     3. **Configs** match your files. The default, `config/deploy*.yml`, doesn't find `deploy/web.yml`. Only files ending in `.yml` or `.yaml` count.
     4. **Parse errors** lists no error for the config.
 
     When you save new config paths, Meridian syncs at once. See [Choose config paths](/guides/projects#choose-config-paths).
+  </Accordion>
+  <Accordion title="Needs attention says Meridian can't read a repository from GitHub">
+    Meridian hasn't read the repository for two minutes, and GitHub said why. Until it reads it again, the board compares the project's apps with Git as Meridian last read it, so a push since then isn't on the board. The project's page has GitHub's full answer. Meridian tries again every 30 seconds and clears the message once a read works.
+
+    - **GitHub's API rate limit is used up until 14:05 UTC**: GitHub refused more requests from the App installation or token. Meridian sends nothing more with it, from any project, until that time. Deploys in the meantime fail with the same message. A burst of syncs or another tool sharing a token uses up the limit. Wait, or give the busy tool a token of its own.
+    - **404 - Not Found**: the repository or branch was renamed or removed, or the App isn't installed on it any more. Check the project's **Repository**, **Branch** and **GitHub App installation ID**.
+    - **401 - Bad credentials**: the token or the App's key was revoked. See [Environment variables](/reference/environment#github).
+    - **GITHUB_APP_PRIVATE_KEY isn't an RSA private key**: the variable holds something other than the `.pem` file GitHub gave for the App.
+    - **500**, **502** or **503**: GitHub had trouble. Meridian keeps trying.
+  </Accordion>
+  <Accordion title="Needs attention says Meridian hasn't read a repository for some minutes">
+    The sync job isn't finishing, and GitHub reported no error. Open `/jobs`: a failed `ProjectSyncJob` shows the exception. If no job ran at all, the job queue has stopped. Restart Meridian.
   </Accordion>
   <Accordion title="The project page lists parse errors">
     Kamal couldn't read a config. Each error gives the file and line, with a link to it on GitHub. Until the config parses again, its app stays as it was, with its deploys and releases.

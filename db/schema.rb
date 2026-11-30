@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_28_120000) do
+ActiveRecord::Schema[8.1].define(version: 2026_11_30_120000) do
   create_table "accounts", force: :cascade do |t|
     t.string "location_name"
     t.float "latitude"
@@ -131,6 +131,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_28_120000) do
     t.integer "parse_failures", default: 0, null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.datetime "checked_at"
+    t.string "sync_error"
     t.index ["repo_full_name"], name: "index_projects_on_repo_full_name", unique: true
   end
 

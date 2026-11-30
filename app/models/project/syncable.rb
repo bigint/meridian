@@ -11,6 +11,33 @@ module Project::Syncable
   PARSE_RETRY_MAX = 1.hour
   # Settings that change what a sync reads, though the head hasn't moved.
   SYNC_SETTINGS = %w[ repo_full_name default_branch installation_id config_globs ].freeze
+  # Past this without reading GitHub, the Git side of the board may be out of
+  # date. It is four of ReconcileProjectsJob's rounds, so one failed read, or
+  # a long first sync, isn't news.
+  UNSYNCED_AFTER = 2.minutes
+
+  included do
+    scope :unsynced, -> { where("COALESCE(checked_at, created_at) < ?", UNSYNCED_AFTER.ago) }
+  end
+
+  # What ProjectSyncJob runs: Git, then the deploy workflow's runs. When
+  # GitHub fails, the project keeps why, and its page and the board say so.
+  # The job itself succeeds: the next try is 30 seconds away, and a failed
+  # job every 30 seconds would bury the ones worth reading in /jobs.
+  def sync_now(force: false)
+    sync(force: force)
+    poll_workflow_runs
+    reached_git_host
+  rescue GitHost::Error => error
+    missed_git_host(error)
+  end
+
+  # Meridian hasn't read the repository lately, because the host fails or
+  # because the sync job doesn't finish: what the board shows as Git's may be
+  # out of date. A project on its first sync gets the same grace.
+  def unsynced?
+    (checked_at || created_at || Time.current) < UNSYNCED_AFTER.ago
+  end
 
   def sync(force: false)
     sha = git.head_sha
@@ -83,6 +110,23 @@ module Project::Syncable
   end
 
   private
+    # Column writes: these run every 30 seconds, and a save would query the
+    # database each time to check the repository is still unique.
+    def reached_git_host
+      was_unsynced = unsynced?
+      update_columns(checked_at: Time.current, sync_error: nil)
+      Board.refresh_everywhere_later if was_unsynced
+    end
+
+    # Reported once per new message, not every 30 seconds while it lasts.
+    def missed_git_host(error)
+      message = error.message.truncate(500)
+      return if message == sync_error
+
+      Rails.error.report(error, handled: true, severity: :warning, context: { project: repo_full_name })
+      update_columns(sync_error: message)
+    end
+
     def parse_retry_pending?(sha)
       return false unless sha == parse_failed_sha && synced_at
 

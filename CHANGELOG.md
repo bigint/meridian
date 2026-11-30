@@ -2,9 +2,20 @@
 
 ## Unreleased
 
+### Added
+
+- When Meridian hasn't read a project's repository from GitHub for two minutes, **Needs attention** says so first, with GitHub's reason and how old the board's Git side is. The project's page shows the reason as soon as a sync fails, and **Projects** shows `✕ Can't read GitHub`. A sync job that stops finishing shows up the same way, with a link to **Jobs**.
+- A project's page shows **Checked**: when Meridian last read the repository from GitHub.
+
 ### Changed
 
 - A tunnel's edge config no longer shows as an app on the Apps list, in type to go or in a project's app count. Its old app page opens its tunnel on the Tunnels page.
+- When GitHub says the rate limit is used up, Meridian sends nothing more with that App installation or token until the time GitHub gave, or for a minute when it gives none. A deploy in the meantime says when Meridian asks again.
+- A sync that GitHub fails no longer fails its job, so `/jobs` no longer fills with a failed `ProjectSyncJob` every 30 seconds while GitHub is down.
+
+### Fixed
+
+- A `GITHUB_APP_PRIVATE_KEY` that isn't an RSA private key says so, instead of every sync failing with an OpenSSL error.
 
 ## v0.1.8 (2026-11-28)
 

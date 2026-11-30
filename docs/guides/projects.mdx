@@ -104,7 +104,9 @@ Meridian reads a project again:
 - When you click **Sync now**, even if the branch hasn't moved. Meridian says `Syncing acme/infra.`
 - When you save a new repository, branch, installation ID or config paths.
 
-Each sync reads only the files that changed, and parses the configs with Kamal. The project's page shows **Synced**, with the commit and the time.
+Each sync reads only the files that changed, and parses the configs with Kamal. The project's page shows **Synced**, with the commit and the time, and **Checked**, when Meridian last read the repository from GitHub.
+
+When GitHub refuses or fails a sync, the project's page says why at the top, such as `GitHub's API rate limit is used up until 14:05 UTC. Meridian asks again after that.`, and **Projects** shows `✕ Can't read GitHub`. Meridian keeps trying every 30 seconds. If it hasn't read the repository for two minutes, the board lists it first under **Needs attention**. See [Troubleshooting](/operate/troubleshooting#github-and-sync).
 
 An app whose config is gone from Git leaves the board. An app whose config fails to parse stays, with its deploys and releases, until it parses again.
 

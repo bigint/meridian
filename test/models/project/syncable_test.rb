@@ -278,4 +278,48 @@ class Project::SyncableTest < ActiveSupport::TestCase
     assert_not_empty during
     assert_equal [ outside ], during.uniq
   end
+
+  test "a sync GitHub fails is kept on the project, reported once, and cleared by one that works" do
+    @project.sync_now
+    checked = @project.reload.checked_at
+    assert_in_delta Time.current, checked, 1.second
+    assert_nil @project.sync_error
+
+    travel 30.seconds
+    stub_request(:get, "#{GitHubHelper::API}/repos/example/infra/branches/main").to_return(status: 502, body: "{}", headers: { "Content-Type" => "application/json" })
+    assert_error_reported(GitHost::Error) { @project.sync_now }
+    assert_match "502", @project.reload.sync_error
+    assert_equal checked, @project.checked_at, "checked_at stays when GitHub was last read"
+    assert_no_error_reported { @project.sync_now }
+
+    travel 30.seconds
+    stub_github_repo(@project)
+    @project.sync_now
+    assert_nil @project.reload.sync_error
+    assert_in_delta Time.current, @project.checked_at, 1.second
+  end
+
+  test "the sync job doesn't fail when GitHub does: the next one is 30 seconds away" do
+    stub_request(:get, "#{GitHubHelper::API}/repos/example/infra/branches/main").to_return(status: 500, body: "{}", headers: { "Content-Type" => "application/json" })
+
+    assert_nothing_raised { ProjectSyncJob.perform_now(@project) }
+    assert @project.reload.sync_error
+  end
+
+  test "a project Meridian hasn't read for two minutes is unsynced, failing or not" do
+    project = Project.create!(name: "Homelab", repo_full_name: "example/homelab", installation_id: 1, config_globs: [ "deploy/*.yml" ])
+    assert_not project.unsynced?, "a new project has the time of a first sync"
+
+    travel Project::UNSYNCED_AFTER + 1.second
+    assert project.unsynced?, "its sync never finished"
+    assert_equal [ project ], Project.unsynced
+
+    stub_github_repo(project)
+    project.sync_now
+    assert_not project.unsynced?
+    assert_empty Project.unsynced
+
+    travel Project::UNSYNCED_AFTER + 1.second
+    assert project.reload.unsynced?
+  end
 end

@@ -57,6 +57,7 @@ sequenceDiagram
    - `Release`: one per commit found in step 5.
    - `SecretName`: one per secret name, with the apps that read it.
 7. Parse errors are stored on the project with file, line and message. A config that fails to parse keeps its app as the last good parse left it, with its deploys and releases. Only an app whose config is gone from Git is removed. If the parser itself times out or crashes, nothing is parsed, so every app is kept and the error is stored on the project.
+8. A GitHub error stops the sync and is kept on the project as `sync_error`, and the job still succeeds. A sync that reads both the head and the workflow runs sets `checked_at` and clears the error. A project whose `checked_at` is more than two minutes old is unsynced: **Needs attention** lists it first, whether GitHub failed or the job never ran. Once GitHub says too many requests, the adapter sends nothing more with that installation or token until the time GitHub gave. See [decisions 52 and 53](decisions.md#52-a-failed-read-of-github-belongs-to-the-project-not-the-job).
 
 ## What does run comes from the agents
 
@@ -92,7 +93,7 @@ In the board's grid a cell shows the version it runs. A missing cell shows `✕`
 5. The app has no comparable release: `unknown`.
 6. Every running container has the newest release's version: `in_sync`. Otherwise: `drifted`.
 
-**Needs attention** ranks `missing`, `drifted`, `stray`, then `stale`. The board, the map and a place's worst state all use that one order.
+**Needs attention** ranks `missing`, `drifted`, `stray`, then `stale`, after any project Meridian can't read, which comes first. The board, the map and a place's worst state all use that one order.
 
 ## Changes go to Git, never to servers
 

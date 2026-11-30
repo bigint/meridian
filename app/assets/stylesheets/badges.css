@@ -89,7 +89,7 @@
     &[data-tone="2"], &[data-state="drifted"] { background: var(--color-warn-soft); color: var(--color-warn); }
     &[data-tone="3"] { background: var(--color-ok-soft); color: var(--color-ok); }
     &[data-tone="4"], &[data-state="stale"] { background: var(--color-mute-soft); color: var(--color-mute); }
-    &[data-state="missing"] { background: var(--color-bad-soft); color: var(--color-bad); }
+    &[data-state="missing"], &[data-state="unsynced"] { background: var(--color-bad-soft); color: var(--color-bad); }
   }
   .avatar--small { inline-size: 1.5rem; block-size: 1.5rem; font-size: 0.625rem; svg { inline-size: 0.875rem; block-size: 0.875rem; } }
 }

@@ -4,3 +4,6 @@ infra:
   default_branch: main
   installation_id: 1
   config_globs: <%= [ "deploy/*.yml" ].to_json %>
+  # Read from GitHub as far as other tests are concerned, however long the
+  # suite runs or a test travels. Tests of syncing set it themselves.
+  checked_at: <%= 1.year.from_now.to_fs(:db) %>

@@ -11,6 +11,12 @@ class GitHost::GitHub
   # rules, are refusals the user has to see, not races to retry.
   STALE = /does not match|"sha" wasn't supplied/
 
+  # How long to send nothing after GitHub says too many requests: what it
+  # asks for, but at least the minute GitHub's guide advises when it doesn't
+  # say. The hourly limit resets within the hour, so longer is a bad header.
+  RATE_LIMIT_WAIT = 1.minute
+  RATE_LIMIT_WAIT_MAX = 1.hour
+
   class << self
     def app_id = setting(:app_id, "GITHUB_APP_ID")
     def private_key = setting(:private_key, "GITHUB_APP_PRIVATE_KEY")&.gsub("\\n", "\n")
@@ -141,13 +147,63 @@ class GitHost::GitHub
     def repo = project.repo_full_name
 
     def request
-      yield
+      wait_out_rate_limit
+      yield.tap { note_rate_limit(@client&.last_response&.headers) }
     rescue Octokit::Conflict, Octokit::UnprocessableEntity => error
       raise (error.message.match?(STALE) ? GitHost::Conflict : GitHost::Error), error.message
     rescue Octokit::NotFound => error
       raise GitHost::NotFound, error.message
-    rescue Octokit::Error, Faraday::Error => error
+    rescue Octokit::Error => error
+      raise rate_limited(back_off(error.response_headers || {})) if rate_limited?(error)
       raise GitHost::Error, error.message
+    rescue Faraday::Error => error
+      raise GitHost::Error, error.message
+    end
+
+    # GitHub may block an integration that keeps asking after it was told to
+    # stop. So once it says too many requests, nothing is sent with the same
+    # installation or token until the time it gave. Every project on that
+    # installation waits, and so do deploys, which would be refused anyway.
+    def wait_out_rate_limit
+      retry_at = Rails.cache.read(rate_limit_key)
+      raise rate_limited(retry_at) if retry_at&.future?
+    end
+
+    # The hourly limit answers 403 with x-ratelimit-remaining: 0, a secondary
+    # limit 403 or 429 with retry-after. Octokit names neither for a 429.
+    def rate_limited?(error)
+      headers = error.response_headers || {}
+      error.is_a?(Octokit::TooManyRequests) || error.is_a?(Octokit::AbuseDetected) || error.response_status == 429 ||
+        (error.response_status == 403 && headers["x-ratelimit-remaining"] == "0")
+    end
+
+    # A request that used the hour's last request worked, but the next one
+    # would be refused: it waits for the reset instead.
+    def note_rate_limit(headers)
+      back_off(headers) if headers && headers["x-ratelimit-remaining"] == "0"
+    end
+
+    # Remembers when to ask again, for every request, and returns it. Every
+    # answer carries x-ratelimit-reset, but it is the hourly limit's: a
+    # secondary limit without retry-after waits the minute.
+    def back_off(headers)
+      wait = if headers["retry-after"].present?
+        headers["retry-after"].to_i
+      elsif headers["x-ratelimit-remaining"] == "0"
+        headers["x-ratelimit-reset"].to_i - Time.current.to_i
+      end
+      retry_at = (wait || 0).clamp(RATE_LIMIT_WAIT.to_i, RATE_LIMIT_WAIT_MAX.to_i).seconds.from_now
+      Rails.cache.write(rate_limit_key, retry_at, expires_in: retry_at - Time.current)
+      retry_at
+    end
+
+    def rate_limited(retry_at)
+      GitHost::RateLimited.new("GitHub's API rate limit is used up until #{retry_at.utc.to_fs(:time)} UTC. Meridian asks again after that.", retry_at: retry_at)
+    end
+
+    # GitHub counts requests per App installation, or per token's owner.
+    def rate_limit_key
+      [ "github-rate-limit", self.class.token_mode? ? "token" : project.installation_id ]
     end
 
     # Sent with the last answer's ETag, a GET that finds nothing changed gets a
@@ -184,5 +240,7 @@ class GitHost::GitHub
     def app_jwt
       key = OpenSSL::PKey::RSA.new(self.class.private_key)
       JWT.encode({ iat: Time.now.to_i - 60, exp: Time.now.to_i + 9.minutes.to_i, iss: self.class.app_id }, key, "RS256")
+    rescue OpenSSL::PKey::PKeyError
+      raise GitHost::Error, "GITHUB_APP_PRIVATE_KEY isn't an RSA private key: use the .pem file GitHub gave for the App"
     end
 end

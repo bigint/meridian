@@ -56,6 +56,17 @@ class DeploysTest < ActionDispatch::IntegrationTest
     assert_match "Changes must be made through a pull request", flash[:alert]
   end
 
+  test "a deploy while GitHub's rate limit is used up says when Meridian asks again" do
+    stub_request(:put, %r{/contents/deploy/web.production.version}).to_return(status: 403,
+      body: { message: "API rate limit exceeded for installation ID 1." }.to_json,
+      headers: { "Content-Type" => "application/json", "x-ratelimit-remaining" => "0", "x-ratelimit-reset" => 10.minutes.from_now.to_i.to_s })
+
+    post app_deploys_path(@app), params: { deploy: { version: "v43" } }
+
+    assert_redirected_to app_path(@app)
+    assert_equal "GitHub's API rate limit is used up until #{10.minutes.from_now.utc.to_fs(:time)} UTC. Meridian asks again after that.", flash[:alert]
+  end
+
   test "a rollback commits the version from before the newest release" do
     writes = stub_github_writes(@project)
     stub_github_commit(@project, "c" * 40, parent: "b" * 40)

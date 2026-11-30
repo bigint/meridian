@@ -9,6 +9,16 @@ module GitHost
   class Conflict < Error; end
   class NotFound < Error; end
 
+  # The host asked Meridian to slow down. Nothing more is sent before retry_at.
+  class RateLimited < Error
+    attr_reader :retry_at
+
+    def initialize(message, retry_at:)
+      @retry_at = retry_at
+      super(message)
+    end
+  end
+
   def self.for(project)
     case project.git_host
     when "github" then GitHost::GitHub.new(project)

@@ -6,6 +6,17 @@
   <%= link_to "Edit", edit_project_path(@project), class: "btn btn--plain" %>
 <% end %>
 
+<% if @project.sync_error %>
+  <%= alert_box :bad, title: "Meridian can't read this repository from GitHub" do %>
+    <p data-sync-error><%= @project.sync_error %></p>
+    <p class="txt-small">It tries again every 30 seconds. Until it reads the repository, the board compares its apps with Git as of <%= time_ago(@project.checked_at) %>.</p>
+  <% end %>
+<% elsif @project.unsynced? %>
+  <%= alert_box :warn, title: "Meridian hasn't read this repository from GitHub #{@project.checked_at ? "for #{time_ago_in_words(@project.checked_at)}" : "yet"}" do %>
+    <p>Its sync job isn't finishing. <%= link_to "Jobs", "/jobs", class: "link" %> says why.</p>
+  <% end %>
+<% end %>
+
 <div class="grid-2">
   <%= titled_section "Repository" do %>
     <div class="card">
@@ -17,6 +28,8 @@
           <dd><%= safe_join(@project.config_globs.map { tag.code(it) }, ", ") %></dd>
           <dt>Synced</dt>
           <dd><%= safe_join([ (@project.last_synced_sha ? link_to(@project.last_synced_sha.first(7), @project.git.commit_url(@project.last_synced_sha), class: "mono") : "never"), time_ago(@project.synced_at) ], " · ") %></dd>
+          <dt>Checked</dt>
+          <dd><%= time_ago(@project.checked_at) %></dd>
           <dt>Changes</dt>
           <dd><%= @project.direct_commits? ? "Direct commits" : "Pull requests" %></dd>
         </dl>

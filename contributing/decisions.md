@@ -241,3 +241,11 @@ With one user ([45](#45-meridian-is-single-user)), nobody is ever removed, so de
 ## 51. A server is placed with lat and lng
 
 The agent's `lat` and `lng` labels place a server on the map. `latitude`, `lon` and `longitude` worked too, but the servers page hid only `lat` and `lng` among the labels, so the other spellings showed up twice. One spelling is less to explain.
+
+## 52. A failed read of GitHub belongs to the project, not the job
+
+`ProjectSyncJob` keeps GitHub's error on the project and succeeds, since the next try is 30 seconds away. The project's page shows the error at once. **Needs attention** waits until Meridian hasn't read the repository for two minutes (four rounds), so one failed request or a long first sync isn't news. The same two minutes catch a sync job that crashes or never runs, which leaves no error to keep. The board's redraw rides on `ReconcileProjectsJob` while a project is unsynced, as `SilentAgentsJob` does for quiet agents.
+
+## 53. A rate limit stops every request on its installation until GitHub's time
+
+GitHub counts requests per App installation, or per token's owner, and may block an integration that keeps asking after it was refused. So once it says too many requests, no request goes out with that installation or token, deploys included, until `retry-after`, or the hourly reset when the hour's limit is used up, or one minute when GitHub gives neither. The time is kept in the cache, which every Puma worker shares. There is no reserve held back for deploys: with ETags an unchanged repository costs nothing, so the limit runs out only in a burst, and then a deploy would be refused too.

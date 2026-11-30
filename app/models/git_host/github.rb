@@ -22,10 +22,23 @@ class GitHost::GitHub
   # one call. Merged into Octokit's own options, which carry its headers.
   CONNECTION_OPTIONS = Octokit::Default.connection_options.deep_merge(request: { open_timeout: 5, timeout: 20 }).freeze
 
+  # Files read in one GraphQL request (#files_at). Each is one node: a
+  # request costs a single point of the GraphQL limit.
+  FILES_PER_QUERY = 100
+
   class << self
     def app_id = setting(:app_id, "GITHUB_APP_ID")
     def private_key = setting(:private_key, "GITHUB_APP_PRIVATE_KEY")&.gsub("\\n", "\n")
     def api_endpoint = ENV.fetch("GITHUB_API_URL", "https://api.github.com/")
+
+    # The GraphQL endpoint beside that API: /graphql on api.github.com and
+    # api.<name>.ghe.com, /api/graphql on Enterprise Server (/api/v3).
+    def graphql_url
+      uri = URI(api_endpoint)
+      path = uri.path.delete_suffix("/")
+      uri.path = path.end_with?("/v3") ? "#{path.delete_suffix("/v3")}/graphql" : "#{path}/graphql"
+      uri.to_s
+    end
 
     # Where people browse that API's repositories: api.github.com and
     # api.<name>.ghe.com drop the "api.", and Enterprise Server drops /api/v3.
@@ -93,6 +106,26 @@ class GitHost::GitHub
     request do
       content = client.contents(repo, path: path, ref: ref)
       GitHost::Content.new(path: path, content: Base64.decode64(content.content).force_encoding(Encoding::UTF_8), sha: content.sha)
+    end
+  end
+
+  # The text of each path at each commit: { [sha, path] => text }, nil where
+  # the path didn't exist at that commit. A sync reads a version file at
+  # every commit of its history; through the contents API that was a call
+  # each, 4,000 of them for 200 apps. Here it is one request per
+  # FILES_PER_QUERY files.
+  def files_at(pairs)
+    pairs.uniq.each_slice(FILES_PER_QUERY).each_with_object({}) do |batch, texts|
+      variables = batch.each_with_index.to_h { |(sha, path), index| [ "e#{index}", "#{sha}:#{path}" ] }
+      fields = variables.keys.map { "f#{it.delete_prefix("e")}: object(expression: $#{it}) { ... on Blob { text } }" }
+      query = "query($owner: String!, $name: String!, #{variables.keys.map { "$#{it}: String!" }.join(", ")}) " \
+        "{ repository(owner: $owner, name: $name) { #{fields.join(" ")} } }"
+      owner, name = repo.split("/", 2)
+
+      answer = request { client.post(self.class.graphql_url, JSON.generate(query: query, variables: { owner: owner, name: name, **variables })).to_attrs }
+      found = answer.dig(:data, :repository) or
+        raise GitHost::Error, Array(answer[:errors]).map { it[:message] }.join("; ").presence || "GitHub's GraphQL API answered without the repository"
+      batch.each_with_index { |pair, index| texts[pair] = found.dig(:"f#{index}", :text) }
     end
   end
 

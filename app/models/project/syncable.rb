@@ -67,7 +67,9 @@ module Project::Syncable
     # stall every snapshot and sign-in until they were done.
     found = results.map { |result| [ result, app_for(result) ] }
     parsed = found.reject { |result, _| result["error"] }.map { |result, app| app.assign_config(result, tree) }
-    releases = parsed.index_with { it.releases_due? ? it.fetch_releases : [] }
+    commits = parsed.select(&:releases_due?).index_with(&:new_release_commits)
+    texts = git.files_at(commits.flat_map { |app, list| app.version_reads(list) })
+    releases = parsed.index_with { it.release_rows(commits.fetch(it, []), texts) }
     # A config that fails to parse keeps its app, with its deploys and
     # releases, until it parses again; only a config gone from Git goes.
     gone = apps.where.not(id: found.filter_map { |_, app| app.id }).to_a
@@ -87,6 +89,11 @@ module Project::Syncable
 
   def sync_later(force: false)
     ProjectSyncJob.perform_later(self, force: force)
+  end
+
+  # The 30-second poll, dropped while a sync of the repository runs or waits.
+  def poll_later
+    ProjectPollJob.perform_later(self)
   end
 
   # { "deploy/web.yml" => ["production", "staging"], "deploy/blog.yml" => [nil] }

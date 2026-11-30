@@ -198,6 +198,32 @@ class Project::SyncableTest < ActiveSupport::TestCase
     assert_equal 7, blog.latest_release.version.length
   end
 
+  test "every version file a sync needs is read in one GraphQL request, not a call per commit" do
+    history = [ [ "c" * 40, "v43\n" ], [ "b" * 40, "v42\n" ], [ "d" * 40, "v41\n" ] ]
+    stub_github_repo(@project, history: { "deploy/web.production.version" => history })
+    @project.sync
+
+    assert_equal %w[ v43 v42 v41 ], @project.apps.find_by!(service: "web", destination: "production").releases.map(&:version)
+    assert_requested :post, "#{GitHubHelper::API}/graphql", times: 1
+    assert_not_requested :get, %r{/repos/example/infra/contents/}
+  end
+
+  test "a version file GitHub can't find at a commit names that release by its short SHA" do
+    stub_github_repo(@project, history: { "deploy/web.production.version" => [ [ "c" * 40, "v42\n" ] ] })
+    stub_request(:post, "#{GitHubHelper::API}/graphql").to_return_json(body: { data: { repository: { f0: nil } } })
+    @project.sync
+
+    assert_equal [ "c" * 7 ], @project.apps.find_by!(service: "web", destination: "production").releases.map(&:version)
+  end
+
+  test "a GraphQL error stops the sync like any failed read of GitHub" do
+    stub_request(:post, "#{GitHubHelper::API}/graphql").to_return_json(body: { data: nil, errors: [ { message: "Resource not accessible by integration" } ] })
+    assert_error_reported(GitHost::Error) { @project.sync_now }
+
+    assert_equal "Resource not accessible by integration", @project.reload.sync_error
+    assert_nil @project.last_synced_sha
+  end
+
   test "the newest release is the one that landed last, not the one written last" do
     stub_github_repo(@project, history: { "deploy/web.production.version" => [ [ "c" * 40, "v43\n" ], [ "b" * 40, "v42\n" ] ] })
     # v43 was written on a branch yesterday and rebased onto main after v42.

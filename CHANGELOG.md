@@ -16,6 +16,8 @@
 - A snapshot that changes nothing no longer rewrites its server's containers: 8 queries instead of 37 for a server with 42. Only the containers that changed are written.
 - Agents' snapshots have a Solid Queue worker process of their own, with 2 threads, so slow syncs can no longer hold them up until every server shows stale.
 - A request to GitHub gives up after 5 seconds without a connection or 20 without an answer, instead of waiting a minute, retried twice.
+- A first sync reads the version files of all its apps' releases through GitHub's GraphQL API, 100 to a request, instead of one request per release: the release history of 200 apps takes about 240 requests instead of 4,200.
+- The 30-second poll of a repository is dropped while a sync of it is still running or waiting, and a long sync keeps its repository for up to 30 minutes, so a large first sync is never run twice at once.
 
 ### Fixed
 

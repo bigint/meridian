@@ -49,6 +49,25 @@ module GitHubHelper
       content = Array(history[path]).to_h[ref] || files[path]
       content ? json_response(content: Base64.encode64(content), sha: blob_sha(content), path: path, encoding: "base64") : { status: 404, body: "{}", headers: { "Content-Type" => "application/json" } }
     end
+
+    stub_github_graphql(project, files, history: history)
+  end
+
+  # GitHub's GraphQL API, for the files GitHost::GitHub#files_at reads: each
+  # variable is "<sha>:<path>", answered from history like the contents API.
+  def stub_github_graphql(project, files, history: {})
+    stub_request(:post, "#{API}/graphql").to_return do |request|
+      body = JSON.parse(request.body)
+      variables = body["variables"]
+      raise "GraphQL for another repository: #{variables.values_at("owner", "name").join("/")}" unless variables.values_at("owner", "name").join("/") == project.repo_full_name
+
+      repository = variables.except("owner", "name").to_h do |name, expression|
+        sha, path = expression.split(":", 2)
+        content = Array(history[path]).to_h[sha] || files[path]
+        [ "f#{name.delete_prefix("e")}", (({ text: content }) if content) ]
+      end
+      json_response(data: { repository: repository })
+    end
   end
 
   def stub_github_commit(project, sha, parent:)

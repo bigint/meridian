@@ -36,20 +36,20 @@ sequenceDiagram
   M->>G: tree, then new blobs only
   M->>P: configs, empty environment
   P-->>M: parsed configs
-  M->>G: version file history
+  M->>G: version file history, then its texts in GraphQL batches
   M->>M: one write transaction
 ```
 
 1. A sync starts three ways.
-   - `ReconcileProjectsJob` enqueues `ProjectSyncJob` for every project every 30 seconds.
+   - `ReconcileProjectsJob` enqueues `ProjectPollJob` for every project every 30 seconds. It is a `ProjectSyncJob` that is dropped when a sync of the same repository is running or waiting, so a long sync never gathers a queue of polls.
    - **Sync now** on a project page enqueues a forced `ProjectSyncJob`, which syncs even when the head hasn't moved.
    - A deploy or a rollback that finds the version file changed in Git enqueues one. So does adding a project, or saving a new repository, branch, installation ID or config paths.
 
-   `ProjectSyncJob` reads Git, then polls the branch's recent workflow runs. It runs one at a time per repository, so one repository has one writer.
+   `ProjectSyncJob` reads Git, then polls the branch's recent workflow runs. It runs one at a time per repository, so one repository has one writer, and holds the repository for up to 30 minutes, longer than the slowest first sync. See [decision 54](decisions.md#54-version-files-are-read-in-graphql-batches-and-a-poll-never-queues).
 2. The sync reads the default branch's head SHA. If it equals the last synced SHA, the sync stops there. Each GitHub read carries the last answer's ETag, so an unchanged repository answers `304`, which costs no rate limit.
 3. The sync reads the tree at that SHA and keeps the paths that match the project's `config_globs`. A matched `deploy/web.staging.yml` beside a matched `deploy/web.yml` is a destination file, not a config. Matched `.yml` and `.yaml` files count. Blobs are fetched by SHA and cached by SHA, so a blob that hasn't changed is never fetched again.
 4. The files are written to a temporary directory, and `bin/kamal-parse` parses them in a separate Ruby process. The process gets an empty environment (only Bundler's paths, `PATH`, `HOME` and `LANG`), the temporary directory as its working directory, and 60 seconds. The script calls `Kamal::Configuration`, the same code that `kamal deploy` runs, so Meridian sees what Kamal sees: ERB, aliases, destinations, roles and accessories. Kamal configs evaluate ERB, and ERB is arbitrary Ruby from the infra repository, so that Ruby must not see Meridian's credentials.
-5. For each app whose config, destination file or version file changed, the sync reads its releases: the last 20 commits to its version file. Without a version file, a release is a commit to the destination file, or to the config when there is no destination, named by its short SHA. Meridian never reads `.kamal/secrets` files. Secret names come from the configs' `env.secret` and `registry.password`.
+5. For each app whose config, destination file or version file changed, the sync reads its releases: the last 20 commits to its version file. What the file held at each new commit is read for every app at once, through GraphQL, 100 files to a request. Without a version file, a release is a commit to the destination file, or to the config when there is no destination, named by its short SHA. Meridian never reads `.kamal/secrets` files. Secret names come from the configs' `env.secret` and `registry.password`.
 6. Every GitHub read happens before the database transaction, which only writes. SQLite has one writer, and a write lock held across hundreds of API calls would stall every snapshot and sign-in. The transaction upserts these records:
    - `App`: one per config and destination.
    - `Server`: found by hostname, or created as a placeholder until an agent claims it.
@@ -128,8 +128,9 @@ Solid Queue runs inside Puma unless `SOLID_QUEUE_IN_PUMA` is `false`. Recurring 
 
 | Job | When | What it does |
 | --- | --- | --- |
-| `ReconcileProjectsJob` | Every 30 seconds | Enqueues `ProjectSyncJob` for every project. |
-| `ProjectSyncJob` | Reconcile, **Sync now**, a project added or edited, a deploy or rollback that hit a change in Git | Syncs Git, then polls the deploy workflow's runs. |
+| `ReconcileProjectsJob` | Every 30 seconds | Enqueues `ProjectPollJob` for every project. |
+| `ProjectPollJob` | Reconcile | A `ProjectSyncJob`, dropped while a sync of its repository runs or waits. |
+| `ProjectSyncJob` | **Sync now**, a project added or edited, a deploy or rollback that hit a change in Git | Syncs Git, then polls the deploy workflow's runs. |
 | `SnapshotIngestJob` | Each accepted snapshot | Records the server and its placements, then refreshes the board. |
 | `BoardRefreshJob` | The end of a throttled second | Sends the trailing board refresh. |
 | `SilentAgentsJob` | Every minute | Refreshes the regions of servers whose agents went quiet. |

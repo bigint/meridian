@@ -21,6 +21,29 @@ class GitHost::GitHubTest < ActiveSupport::TestCase
     end
   end
 
+  {
+    nil => "https://api.github.com/graphql",
+    "https://api.acme.ghe.com/" => "https://api.acme.ghe.com/graphql",
+    "https://github.example.com/api/v3/" => "https://github.example.com/api/graphql",
+    "https://github.example.com/api/v3" => "https://github.example.com/api/graphql"
+  }.each do |api, graphql|
+    test "GraphQL for #{api || "the default API"} is at #{graphql}" do
+      with_env("GITHUB_API_URL" => api) { assert_equal graphql, GitHost::GitHub.graphql_url }
+    end
+  end
+
+  test "files are read #{GitHost::GitHub::FILES_PER_QUERY} to a GraphQL request" do
+    project = projects(:infra)
+    stub_github_repo(project, history: { "deploy/web.version" => [ [ "c" * 40, "v1\n" ] ] })
+    pairs = Array.new(GitHost::GitHub::FILES_PER_QUERY + 1) { [ format("%040x", it), "deploy/web.version" ] } << [ "c" * 40, "deploy/web.version" ]
+
+    texts = project.git.files_at(pairs)
+    assert_requested :post, "#{GitHubHelper::API}/graphql", times: 2
+    assert_equal "v1\n", texts[[ "c" * 40, "deploy/web.version" ]]
+    assert_equal pairs.size, texts.size
+    assert_equal({}, project.git.files_at([]))
+  end
+
   test "a token stands in for the App: no installation token is requested" do
     with_env("GITHUB_APP_ID" => nil, "GITHUB_APP_PRIVATE_KEY" => nil, "GITHUB_TOKEN" => "ghp_test") do
       project = projects(:infra)

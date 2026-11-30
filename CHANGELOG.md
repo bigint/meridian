@@ -12,6 +12,10 @@
 - A tunnel's edge config no longer shows as an app on the Apps list, in type to go or in a project's app count. Its old app page opens its tunnel on the Tunnels page.
 - When GitHub says the rate limit is used up, Meridian sends nothing more with that App installation or token until the time GitHub gave, or for a minute when it gives none. A deploy in the meantime says when Meridian asks again.
 - A sync that GitHub fails no longer fails its job, so `/jobs` no longer fills with a failed `ProjectSyncJob` every 30 seconds while GitHub is down.
+- The map draws about 20 times faster on a large fleet: at 500 servers and 200 apps, in about 0.1 seconds instead of 2.
+- A snapshot that changes nothing no longer rewrites its server's containers: 8 queries instead of 37 for a server with 42. Only the containers that changed are written.
+- Agents' snapshots have a Solid Queue worker process of their own, with 2 threads, so slow syncs can no longer hold them up until every server shows stale.
+- A request to GitHub gives up after 5 seconds without a connection or 20 without an answer, instead of waiting a minute, retried twice.
 
 ### Fixed
 

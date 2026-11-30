@@ -1,13 +1,14 @@
 # What one agent saw on one server at one moment. Validated in the request,
-# ingested in a job: the server row is found or claimed, its placements are
-# upserted and the gone ones deleted, all in one transaction.
+# ingested in a job: the server row is found or claimed, its new and changed
+# placements are upserted and the gone ones deleted, all in one transaction.
 class Snapshot
   include ActiveModel::Validations
 
   MAX_CONTAINERS = 2_000
   STATES = %w[ created running paused restarting removing exited dead ].freeze
   KINDS = %w[ app accessory proxy ].freeze
-  # The placement columns pages show. observed_at moves on every snapshot.
+  # The placement columns pages show. A row is written only when one of these
+  # changes, so observed_at is when the agent last saw it change.
   SHOWN = %i[ container_id name kind app_id service role destination image version state health started_at ].freeze
 
   class Rejected < StandardError; end
@@ -138,24 +139,36 @@ class Snapshot
         .where.not(machine_id: [ nil, machine_id ]).sort_by { it.hostname == hostname ? 0 : 1 }.find { it.reclaimable? && it.speaks_for?(token) }
     end
 
+    # Writes only the containers that are new or that changed, and deletes the
+    # gone ones. Most snapshots change nothing, and rewriting every row of
+    # every server four times a minute kept SQLite's one writer busy for no
+    # news. Returns whether anything changed.
     def record_placements(server)
       now = Time.current
       rows = containers.filter_map { placement_row(server, it, now) }.uniq { it[:container_id] }
-      before = server.placements.pluck(*SHOWN).to_set
+      before = server.placements.pluck(*SHOWN).index_by(&:first)
 
-      Placement.upsert_all(rows, unique_by: %i[ server_id container_id ]) if rows.any?
-      server.placements.where.not(container_id: rows.map { it[:container_id] }).delete_all unless truncated?
-      server.placements.pluck(*SHOWN).to_set != before
+      changed_rows = rows.reject { before[it[:container_id]] == shown(it) }
+      Placement.upsert_all(changed_rows, unique_by: %i[ server_id container_id ]) if changed_rows.any?
+      gone = truncated? ? [] : before.keys - rows.map { it[:container_id] }
+      server.placements.where(container_id: gone).delete_all if gone.any?
+      changed_rows.any? || gone.any?
+    end
+
+    # A row's SHOWN values as the database gives them back, so a timestamp
+    # Docker sends in nanoseconds compares equal to the microseconds stored.
+    def shown(row)
+      SHOWN.map { Placement.type_for_attribute(it).cast(row[it]) }
     end
 
     def placement_row(server, container, now)
       id = container["id"].to_s.first(64).presence or return
-      kind = KINDS.include?(container["kind"]) ? container["kind"] : "app"
-      service, destination = container["service"].to_s.first(128), container["destination"].to_s.first(64)
+      kind = kind_of(container)
+      service, destination = app_key(container)
 
       {
         server_id: server.id, container_id: id, name: container["name"].to_s.first(255), kind: kind,
-        app_id: (app_for(server, service, destination) if kind == "app"),
+        app_id: (app_ids(server)[[ service, destination ]] if kind == "app"),
         service: service.presence, role: container["role"].to_s.first(64).presence, destination: destination,
         image: container["image"].to_s.first(255), version: container["version"].to_s.first(128).presence,
         state: (container["state"] if STATES.include?(container["state"])), health: container["health"].to_s.first(16).presence,
@@ -170,11 +183,19 @@ class Snapshot
       nil
     end
 
-    def app_for(server, service, destination)
-      @apps ||= Hash.new do |cache, key|
-        candidates = App.where(service: key.first, destination: key.last).to_a
-        cache[key] = candidates.find { |app| app.assignments.exists?(server_id: server.id) } || candidates.first
+    def kind_of(container) = KINDS.include?(container["kind"]) ? container["kind"] : "app"
+    def app_key(container) = [ container["service"].to_s.first(128), container["destination"].to_s.first(64) ]
+
+    # { [service, destination] => app id } for every app container in the
+    # snapshot, in two queries however many services the server runs. Where
+    # several configs share a service and destination, the one Git places on
+    # this server wins, else the first.
+    def app_ids(server)
+      @app_ids ||= begin
+        keys = containers.select { kind_of(it) == "app" }.map { app_key(it) }.uniq
+        candidates = App.where(service: keys.map(&:first).uniq).order(:id).to_a.select { keys.include?([ it.service, it.destination ]) }
+        here = Assignment.where(server_id: server.id, app_id: candidates.map(&:id)).distinct.pluck(:app_id).to_set
+        candidates.group_by { [ it.service, it.destination ] }.transform_values { |apps| (apps.find { here.include?(it.id) } || apps.first).id }
       end
-      @apps[[ service, destination ]]&.id
     end
 end

@@ -36,6 +36,18 @@ class GitHost::GitHubTest < ActiveSupport::TestCase
     end
   end
 
+  test "a request GitHub never answers gives up instead of holding a job thread" do
+    with_env("GITHUB_APP_ID" => nil, "GITHUB_APP_PRIVATE_KEY" => nil, "GITHUB_TOKEN" => "ghp_test") do
+      git = projects(:infra).git
+      options = git.send(:client).connection_options
+      assert_equal({ open_timeout: 5, timeout: 20 }, options[:request])
+      assert_match "Octokit", options.dig(:headers, :user_agent), "Octokit's own headers are kept"
+
+      stub_request(:get, "https://api.github.com/repos/example/infra/branches/main").to_timeout
+      assert_raises(GitHost::Error) { git.head_sha }
+    end
+  end
+
   test "an App wins when both are set" do
     with_env("GITHUB_TOKEN" => "ghp_test") { assert_not GitHost::GitHub.token_mode? }
   end

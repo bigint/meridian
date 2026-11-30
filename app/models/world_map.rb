@@ -15,6 +15,13 @@ class WorldMap
   EARTH_RADIUS_KM = 6371.0
 
   Site = Data.define(:key, :x, :y, :servers, :cells) do
+    # A site is its key. Data would compare and hash every server and cell it
+    # holds, and links and deploys put sites in sets and hash keys: at 500
+    # servers that alone took seconds a render.
+    def ==(other) = other.is_a?(Site) && key == other.key
+    alias_method :eql?, :==
+    def hash = [ Site, key ].hash
+
     def state = Drift.worst(cells.map(&:state)) || (servers.any?(&:reporting?) ? "in_sync" : "unknown")
     def stale? = servers.all? { !it.reporting? || it.stale? }
     # A "city" label reads best; otherwise the most common region, then a server.
@@ -90,7 +97,6 @@ class WorldMap
   # chain from west to east, so a twenty-site app draws nineteen lines, not 190.
   def links
     @links ||= begin
-      site_of = sites.flat_map { |site| site.servers.map { [ it.id, site ] } }.to_h
       pairs = Hash.new { |h, k| h[k] = [] }
       board.cells.select { it.state != "stray" }.group_by(&:app).each do |app, cells|
         app_sites = cells.filter_map { site_of[it.server.id] }.uniq.sort_by(&:x)
@@ -157,8 +163,13 @@ class WorldMap
   private
     def deploying_sites
       @deploying_sites ||= Deploy.active.includes(app: :servers).flat_map do |deploy|
-        deploy.app.servers.filter_map { |server| sites.find { it.servers.include?(server) } }.uniq
+        deploy.app.servers.filter_map { site_of[it.id] }.uniq
       end.uniq
+    end
+
+    # The site each located server is in, by server id.
+    def site_of
+      @site_of ||= sites.flat_map { |site| site.servers.map { [ it.id, site ] } }.to_h
     end
 
     def deploying_keys = @deploying_keys ||= deploying_sites.map(&:key).to_set

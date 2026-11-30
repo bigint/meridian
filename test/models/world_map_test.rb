@@ -27,6 +27,15 @@ class WorldMapTest < ActiveSupport::TestCase
     assert_includes map.unlocated.map(&:name), "staging-1.example.com"
   end
 
+  test "a place is its key, whatever it holds" do
+    site = WorldMap.new.sites.first
+    other = site.with(servers: [], cells: [])
+
+    assert_equal site, other
+    assert_equal 1, [ site, other ].uniq.size
+    assert_not_equal site, site.with(key: -1)
+  end
+
   test "only servers in one metro area share a place" do
     Server.find_by!(name: "api-1.example.com").update!(latitude: 52.37, longitude: 4.90) # Amsterdam
     Server.find_by!(name: "jobs-1.example.com").update!(latitude: 50.85, longitude: 4.35) # Brussels, 173 km away

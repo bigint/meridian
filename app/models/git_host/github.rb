@@ -17,6 +17,11 @@ class GitHost::GitHub
   RATE_LIMIT_WAIT = 1.minute
   RATE_LIMIT_WAIT_MAX = 1.hour
 
+  # Octokit sets no timeouts, so a request GitHub never answers waited on
+  # Net::HTTP's 60 seconds, retried twice: three minutes of a job thread for
+  # one call. Merged into Octokit's own options, which carry its headers.
+  CONNECTION_OPTIONS = Octokit::Default.connection_options.deep_merge(request: { open_timeout: 5, timeout: 20 }).freeze
+
   class << self
     def app_id = setting(:app_id, "GITHUB_APP_ID")
     def private_key = setting(:private_key, "GITHUB_APP_PRIVATE_KEY")&.gsub("\\n", "\n")
@@ -221,7 +226,8 @@ class GitHost::GitHub
     end
 
     def client
-      @client ||= Octokit::Client.new(access_token: installation_token, api_endpoint: self.class.api_endpoint, auto_paginate: false)
+      @client ||= Octokit::Client.new(access_token: installation_token, api_endpoint: self.class.api_endpoint, auto_paginate: false,
+        connection_options: CONNECTION_OPTIONS.deep_dup)
     end
 
     def installation_token
@@ -231,7 +237,7 @@ class GitHost::GitHub
       cached = TOKENS[project.installation_id]
       return cached[:token] if cached && cached[:expires_at] > 5.minutes.from_now
 
-      app = Octokit::Client.new(bearer_token: app_jwt, api_endpoint: self.class.api_endpoint)
+      app = Octokit::Client.new(bearer_token: app_jwt, api_endpoint: self.class.api_endpoint, connection_options: CONNECTION_OPTIONS.deep_dup)
       response = app.create_app_installation_access_token(project.installation_id)
       TOKENS[project.installation_id] = { token: response.token, expires_at: response.expires_at }
       response.token

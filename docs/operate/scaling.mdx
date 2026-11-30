@@ -54,7 +54,7 @@ Make these changes in order. Stop as soon as the board keeps up.
     Then run `kamal deploy`.
   </Step>
   <Step title="Add job workers">
-    Raise `JOB_CONCURRENCY` on the `job` role to run more worker processes, with 3 threads each. SQLite still has one writer. So more workers help only while jobs wait on reads or on GitHub.
+    Raise `JOB_CONCURRENCY` on the `job` role to run more worker processes, with 3 threads each. Snapshots always have one more process of their own. SQLite still has one writer. So more workers help only while jobs wait on reads or on GitHub.
   </Step>
   <Step title="Give the host more CPU">
     Meridian runs on one host by design, so the next step is a bigger machine.

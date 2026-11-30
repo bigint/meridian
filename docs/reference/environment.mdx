@@ -91,7 +91,7 @@ Meridian runs on Puma, the Rails web server, and runs background jobs with Solid
 </ResponseField>
 
 <ResponseField name="JOB_CONCURRENCY" type="integer" default="1">
-  The number of Solid Queue worker processes. Each one runs 3 threads over every queue.
+  The number of Solid Queue worker processes. Each one runs 3 threads over every queue. Agents' snapshots also have a worker process of their own, with 2 threads, so a slow sync can't hold them up.
 </ResponseField>
 
 <ResponseField name="RAILS_MAX_THREADS" type="integer" default="3">

@@ -82,6 +82,29 @@ class SnapshotTest < ActiveSupport::TestCase
     end
   end
 
+  test "a report that changes nothing writes no placement" do
+    # Docker reports nanoseconds; the database keeps microseconds.
+    @payload["containers"].first["started_at"] = "2026-11-25T10:00:00.123456789Z"
+    ingest
+
+    assert_empty placement_writes { ingest }
+  end
+
+  test "only the container that changed is written again" do
+    server = ingest
+    seen = server.placements.pluck(:container_id, :observed_at).to_h
+
+    travel 1.minute do
+      @payload["containers"].find { it["id"] == "aaa111" }["health"] = "unhealthy"
+      ingest
+    end
+
+    now = server.placements.pluck(:container_id, :observed_at).to_h
+    assert_equal "unhealthy", server.placements.find_by!(container_id: "aaa111").health
+    assert_operator now["aaa111"], :>, seen["aaa111"]
+    assert_equal seen.except("aaa111"), now.except("aaa111")
+  end
+
   test "a per-server token can't report for another machine" do
     ingest
     assert_raises(Snapshot::Rejected) { ingest(@payload.merge("machine_id" => "other")) }
@@ -210,6 +233,13 @@ class SnapshotTest < ActiveSupport::TestCase
   private
     def ingest(payload = @payload, token: agent_tokens(:web_1))
       snapshot(payload, token: token).ingest
+    end
+
+    def placement_writes
+      writes = []
+      callback = ->(*, payload) { writes << payload[:sql] if payload[:sql].match?(/\A\s*(INSERT|UPDATE|DELETE)\b.*"placements"/i) }
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { yield }
+      writes
     end
 
     def snapshot(payload = @payload, token: agent_tokens(:web_1))

@@ -72,7 +72,7 @@ docs/ lab/ contributing/
 
 ### One container, two processes
 
-The Go binary, `meridian`, is the container's entrypoint and listens on port 80. It replaces Thruster and Puma.
+The Go binary, `meridian`, is what the container runs, and it listens on port 80. It replaces Thruster and Puma. `tini` is PID 1 in front of it, with the binary as its only child, so that a process orphaned by the parser or the web server is reaped.
 
 On boot it:
 

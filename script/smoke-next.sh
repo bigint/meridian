@@ -3,29 +3,50 @@
 # web server apart from the data and the secrets, and stops cleanly.
 set -euo pipefail
 
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
 name=meridian-next-smoke
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 ok() { echo "ok: $*"; }
 
+# On failure, show the container's logs before it goes.
+cleanup() {
+  local status=$?
+  if [ "$status" -ne 0 ] && docker inspect "$name" >/dev/null 2>&1; then
+    echo "--- logs of $name ---" >&2
+    docker logs "$name" >&2 2>&1 || true
+  fi
+  docker rm -f "$name" >/dev/null 2>&1 || true
+  docker volume rm "$name" >/dev/null 2>&1 || true
+}
+
 docker build -f Dockerfile.next -t meridian-next .
 docker rm -f "$name" >/dev/null 2>&1 || true
 docker volume rm "$name" >/dev/null 2>&1 || true
-trap 'docker rm -f "$name" >/dev/null 2>&1 || true; docker volume rm "$name" >/dev/null 2>&1 || true' EXIT
+trap cleanup EXIT
 docker run -d --name "$name" -p 127.0.0.1:3900:80 -v "$name":/rails/storage \
   -e SECRET_KEY_BASE=smoke-secret -e MERIDIAN_URL=http://localhost:3900 meridian-next >/dev/null
 
 for _ in $(seq 1 60); do curl -fsS http://localhost:3900/up >/dev/null 2>&1 && break; sleep 1; done
 curl -fsS http://localhost:3900/up >/dev/null
 ok "/up answers"
+# The page asks the API over loopback, with a Host that isn't MERIDIAN_URL's:
+# only the internal token, read from the web server's stdin, lets it through.
 test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:3900/first_run)" = 200 || fail "/first_run is not 200"
 ok "/first_run is 200"
-# Not piped straight into grep -q: with pipefail, docker logs dying of SIGPIPE
+# Not piped straight into grep: with pipefail, docker logs dying of SIGPIPE
 # would fail the check.
-grep -q "Meridian setup code: " <<<"$(docker logs "$name" 2>&1)" || fail "no setup code in the logs"
+logged="$(grep -o 'Meridian setup code: [0-9a-f]*' <<<"$(docker logs "$name" 2>&1)" | head -n 1 | sed 's/^Meridian setup code: //')" || true
+[[ "$logged" =~ ^[0-9a-f]{20}$ ]] || fail "no 20-character setup code in the logs (got '$logged')"
 ok "the setup code is logged"
-test "$(docker exec "$name" stat -c %a /rails/storage)" = 700 || fail "/rails/storage is not 700"
-ok "/rails/storage is 700"
+printed="$(docker exec "$name" meridian setup-code)"
+test "$printed" = "$logged" || fail "meridian setup-code printed '$printed', the log says '$logged'"
+ok "meridian setup-code is on PATH and prints the logged code"
+test "$(docker exec "$name" stat -c '%U:%G %a' /rails/storage)" = "rails:rails 700" || fail "/rails/storage is not rails:rails 700"
+ok "/rails/storage is rails:rails, 700"
+docker exec "$name" test -s /rails/storage/production.sqlite3 || fail "the database is missing or empty"
+ok "the database exists and is not empty"
 
 # The web server runs as its own user and cannot read the database or
 # Meridian's environment. Check by UID, not by name: Next.js renames its
@@ -45,6 +66,20 @@ if docker exec -u meridian-web "$name" cat /proc/1/environ >/dev/null 2>&1; then
   fail "meridian-web can read Meridian's environment"
 fi
 ok "meridian-web cannot read Meridian's environment"
+if docker exec -u meridian-web "$name" touch /rails/web/smoke >/dev/null 2>&1; then
+  fail "meridian-web can create a file under /rails/web"
+fi
+ok "meridian-web cannot change the code it runs"
+
+# The internal token reaches the web server on its stdin, never on a command
+# line, which every user can read. sudo's own line must be among those read,
+# or the check proves nothing.
+cmdlines="$(docker exec "$name" sh -c 'for f in /proc/[0-9]*/cmdline; do tr "\0" " " <"$f" 2>/dev/null; echo; done')"
+grep -q -- "--user=meridian-web" <<<"$cmdlines" || fail "sudo's command line was not among those read"
+if grep -q "MERIDIAN_INTERNAL_TOKEN=" <<<"$cmdlines"; then
+  fail "a command line carries the internal token"
+fi
+ok "no command line carries the internal token"
 
 # The server stops the web server by closing its stdin, through sudo. A clean
 # stop finishes well inside Docker's timeout, with status 0; a SIGKILL after

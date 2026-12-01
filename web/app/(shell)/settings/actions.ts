@@ -25,7 +25,8 @@ function failure(
   if (
     result?.response.status === 422 &&
     typeof errors === "object" &&
-    errors !== null
+    errors !== null &&
+    Object.keys(errors).length > 0
   ) {
     return { errors: errors as Record<string, string[]>, values }
   }

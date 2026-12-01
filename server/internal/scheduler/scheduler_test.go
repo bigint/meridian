@@ -1,11 +1,13 @@
 package scheduler
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
 	"io"
 	"log/slog"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -339,15 +341,99 @@ func TestExpiredSessionsAreDeleted(t *testing.T) {
 	<-done
 }
 
+// logBuffer is a log the sync goroutines write while the test reads.
+type logBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *logBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *logBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+// waitFor waits until the log holds want.
+func (b *logBuffer) waitFor(t *testing.T, want string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !strings.Contains(b.String(), want) {
+		if time.Now().After(deadline) {
+			t.Fatalf("log %q lacks %q", b.String(), want)
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
 func TestASyncErrorIsLoggedAndNothingMore(t *testing.T) {
-	s, stub, _ := newScheduler(t)
+	log := &logBuffer{}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	stub := newStub()
 	stub.autoFree = true
 	stub.failWith = errors.New("boom")
+	s := New(ctx, storetest.NewMigrated(t), stub, &stubSessions{}, slog.New(slog.NewTextHandler(log, nil)))
 	s.Poll(1)
 	stub.next(t)
-	time.Sleep(50 * time.Millisecond)
-	s.Poll(1) // the project is free again
-	stub.next(t)
+	log.waitFor(t, "boom")
+	// The project is given back just after the log line: poll until a sync
+	// starts again.
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		s.Poll(1)
+		select {
+		case <-stub.started:
+			return
+		case <-time.After(time.Millisecond):
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the project wasn't given back after an error")
+		}
+	}
+}
+
+// panicSyncer panics on its first call.
+type panicSyncer struct {
+	mu    sync.Mutex
+	calls int
+	ran   chan struct{}
+}
+
+func (p *panicSyncer) SyncNow(context.Context, int64, bool) error {
+	p.mu.Lock()
+	p.calls++
+	first := p.calls == 1
+	p.mu.Unlock()
+	if first {
+		panic("bad repository")
+	}
+	p.ran <- struct{}{}
+	return nil
+}
+
+func TestAPanickingSyncIsLoggedAndTheProjectSyncsAgain(t *testing.T) {
+	log := &logBuffer{}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	syncer := &panicSyncer{ran: make(chan struct{}, 1)}
+	s := New(ctx, storetest.NewMigrated(t), syncer, &stubSessions{}, slog.New(slog.NewTextHandler(log, nil)))
+	s.MaxConcurrent = 1
+
+	s.Poll(1)
+	log.waitFor(t, "bad repository")
+	// Its project and its only slot are given back: the next request runs.
+	s.SyncLater(1, false)
+	select {
+	case <-syncer.ran:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the project didn't sync again after a panic")
+	}
 }
 
 func TestRunReturnsWhenItsContextEnds(t *testing.T) {

@@ -743,15 +743,31 @@ components:
       properties:
         id: { type: integer, format: int64 }
         name: { type: string }
+    BoardProject:
+      type: object
+      required: [id, name, repo_full_name, sync_error, checked_at]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        repo_full_name: { type: string }
+        sync_error: { type: string, nullable: true }
+        checked_at: { type: string, format: date-time, nullable: true }
     BoardPage:
       allOf:
         - $ref: "#/components/schemas/Board"
         - type: object
-          required: [projects, label_values, filters]
+          required: [projects, label_values, filters, getting_started]
           properties:
             projects:
               type: array
-              items: { $ref: "#/components/schemas/NamedRef" }
+              items: { $ref: "#/components/schemas/BoardProject" }
+            getting_started:
+              type: object
+              required: [projects, reports, deploys]
+              properties:
+                projects: { type: boolean }
+                reports: { type: boolean }
+                deploys: { type: boolean }
             label_values:
               type: object
               additionalProperties:
@@ -814,8 +830,22 @@ components:
       allOf:
         - $ref: "#/components/schemas/AppSummary"
         - type: object
-          required: [config_url, releases, accessories, board]
+          required: [config_url, releases, accessories, board, image, roles, version_path, source_repo, secret_names]
           properties:
+            image: { type: string, nullable: true }
+            roles:
+              type: array
+              items:
+                type: object
+                required: [name, hosts]
+                properties:
+                  name: { type: string }
+                  hosts: { type: integer }
+            version_path: { type: string, nullable: true }
+            source_repo: { type: string, nullable: true }
+            secret_names:
+              type: array
+              items: { type: string }
             config_url: { type: string }
             releases:
               type: array
@@ -887,8 +917,11 @@ components:
         longitude: { type: number, format: double, nullable: true, x-go-type: "Field[float64]", x-go-type-skip-optional-pointer: true }
     EventInfo:
       type: object
-      required: [id, action, summary, actor_name, subject_type, subject_id, created_at]
+      required: [id, action, summary, actor_name, subject_type, subject_id, created_at, commit, pull_request, ci_url]
       properties:
+        commit: { type: string, nullable: true }
+        pull_request: { type: string, nullable: true }
+        ci_url: { type: string, nullable: true }
         id: { type: integer, format: int64 }
         action: { type: string }
         summary: { type: string }
@@ -935,8 +968,10 @@ components:
         created_at: { type: string, format: date-time }
     AgentTokenList:
       type: object
-      required: [tokens, silent, never]
+      required: [tokens, silent, never, meridian_url, agent_version]
       properties:
+        meridian_url: { type: string }
+        agent_version: { type: string }
         tokens:
           type: array
           items: { $ref: "#/components/schemas/AgentTokenInfo" }

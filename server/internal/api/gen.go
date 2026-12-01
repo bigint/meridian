@@ -175,9 +175,11 @@ type AgentTokenInput struct {
 
 // AgentTokenList defines model for AgentTokenList.
 type AgentTokenList struct {
-	Never  []ServerSummary  `json:"never"`
-	Silent []ServerSummary  `json:"silent"`
-	Tokens []AgentTokenInfo `json:"tokens"`
+	AgentVersion string           `json:"agent_version"`
+	MeridianUrl  string           `json:"meridian_url"`
+	Never        []ServerSummary  `json:"never"`
+	Silent       []ServerSummary  `json:"silent"`
+	Tokens       []AgentTokenInfo `json:"tokens"`
 }
 
 // AppDetail defines model for AppDetail.
@@ -189,12 +191,20 @@ type AppDetail struct {
 	Destination string          `json:"destination"`
 	Hostnames   []string        `json:"hostnames"`
 	Id          int64           `json:"id"`
+	Image       *string         `json:"image"`
 	Kind        string          `json:"kind"`
 	Name        string          `json:"name"`
 	Project     NamedRef        `json:"project"`
 	Release     *ReleaseInfo    `json:"release"`
 	Releases    []ReleaseInfo   `json:"releases"`
-	Service     string          `json:"service"`
+	Roles       []struct {
+		Hosts int    `json:"hosts"`
+		Name  string `json:"name"`
+	} `json:"roles"`
+	SecretNames []string `json:"secret_names"`
+	Service     string   `json:"service"`
+	SourceRepo  *string  `json:"source_repo"`
+	VersionPath *string  `json:"version_path"`
 }
 
 // AppList defines model for AppList.
@@ -277,15 +287,20 @@ type BoardGroup struct {
 
 // BoardPage defines model for BoardPage.
 type BoardPage struct {
-	Apps        []BoardApp          `json:"apps"`
-	Attention   []AttentionItem     `json:"attention"`
-	Filters     StringMap           `json:"filters"`
+	Apps           []BoardApp      `json:"apps"`
+	Attention      []AttentionItem `json:"attention"`
+	Filters        StringMap       `json:"filters"`
+	GettingStarted struct {
+		Deploys  bool `json:"deploys"`
+		Projects bool `json:"projects"`
+		Reports  bool `json:"reports"`
+	} `json:"getting_started"`
 	GroupBy     *string             `json:"group_by"`
 	Groups      []BoardGroup        `json:"groups"`
 	LabelValues map[string][]string `json:"label_values"`
 	Page        int                 `json:"page"`
 	Pages       int                 `json:"pages"`
-	Projects    []NamedRef          `json:"projects"`
+	Projects    []BoardProject      `json:"projects"`
 	Rows        int                 `json:"rows"`
 	Servers     []BoardServer       `json:"servers"`
 	State       *string             `json:"state"`
@@ -295,6 +310,15 @@ type BoardPage struct {
 
 // BoardPageView defines model for BoardPage.View.
 type BoardPageView string
+
+// BoardProject defines model for BoardProject.
+type BoardProject struct {
+	CheckedAt    *time.Time `json:"checked_at"`
+	Id           int64      `json:"id"`
+	Name         string     `json:"name"`
+	RepoFullName string     `json:"repo_full_name"`
+	SyncError    *string    `json:"sync_error"`
+}
 
 // BoardServer defines model for BoardServer.
 type BoardServer struct {
@@ -331,8 +355,11 @@ type Error struct {
 type EventInfo struct {
 	Action      string    `json:"action"`
 	ActorName   string    `json:"actor_name"`
+	CiUrl       *string   `json:"ci_url"`
+	Commit      *string   `json:"commit"`
 	CreatedAt   time.Time `json:"created_at"`
 	Id          int64     `json:"id"`
+	PullRequest *string   `json:"pull_request"`
 	SubjectId   *int64    `json:"subject_id"`
 	SubjectType *string   `json:"subject_type"`
 	Summary     string    `json:"summary"`

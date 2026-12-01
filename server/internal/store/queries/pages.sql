@@ -70,3 +70,8 @@ LIMIT 8;
 -- The newest release of every app, with its author and message.
 SELECT app_id, version, commit_sha, author, committed_at, message FROM releases
 WHERE releases.id = (SELECT r.id FROM releases r WHERE r.app_id = releases.app_id ORDER BY r.committed_at DESC, r.id DESC LIMIT 1);
+
+-- name: GettingStarted :one
+SELECT EXISTS (SELECT 1 FROM projects) AS has_projects,
+  EXISTS (SELECT 1 FROM servers WHERE last_seen_at IS NOT NULL) AS has_reports,
+  EXISTS (SELECT 1 FROM deploys) AS has_deploys;

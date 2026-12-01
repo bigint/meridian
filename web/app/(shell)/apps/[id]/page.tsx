@@ -1,0 +1,379 @@
+import type { Metadata } from "next"
+import Link from "next/link"
+import {
+  Disclosure,
+  StateBadge,
+  VersionCell,
+  type BoardCell,
+} from "@/components/board"
+import { CodeBlock } from "@/components/code-block"
+import { Avatar } from "@/components/avatar"
+import { Place, shortVersion } from "@/components/fleet"
+import {
+  Badge,
+  EmptyState,
+  PageHeader,
+  TimeAgo,
+  TitledSection,
+} from "@/components/page"
+import type { components } from "@/lib/api/schema"
+import { idParam, pageData } from "@/lib/api/page"
+import { api } from "@/lib/api/server"
+import { pluralize } from "@/lib/text"
+
+export const metadata: Metadata = { title: "App · Meridian" }
+
+type AppDetail = components["schemas"]["AppDetail"]
+type Instance = components["schemas"]["AccessoryInstance"]
+
+// One line that answers "is this app running what Git says?"
+function AppStatus({ app, cells }: { app: AppDetail; cells: BoardCell[] }) {
+  if (cells.length === 0)
+    return <span className="txt-muted">Not assigned to any server yet.</span>
+  if (!app.version_path)
+    return (
+      <Badge>
+        No version file yet, so Meridian can&apos;t compare versions.
+      </Badge>
+    )
+  const release = app.release?.version
+  const running = cells.filter(
+    (c) =>
+      release !== undefined &&
+      c.versions.includes(release) &&
+      c.versions.every((v) => v === release),
+  ).length
+  const quiet = cells.filter((c) => c.state === "stale").length
+  const short = release ? shortVersion(release) : ""
+  return (
+    <>
+      {running === cells.length ? (
+        <Badge tone="ok" tooltip={release}>
+          ✓ Running {short} everywhere
+        </Badge>
+      ) : (
+        <Badge tone="warn" tooltip={release}>
+          {running} of {pluralize(cells.length, "server")} run {short}
+        </Badge>
+      )}
+      {quiet > 0 && (
+        <>
+          {" "}
+          <Badge>{pluralize(quiet, "server")} silent</Badge>
+        </>
+      )}
+    </>
+  )
+}
+
+function InstanceState({ instance }: { instance: Instance }) {
+  switch (instance.state) {
+    case "running":
+      return <Badge tone="ok">running</Badge>
+    case "stopped":
+      return <Badge tone="warn">stopped</Badge>
+    case "missing":
+      return <Badge tone="bad">not started</Badge>
+    default:
+      return (
+        <Badge tooltip="No agent is reporting from this server">unknown</Badge>
+      )
+  }
+}
+
+export default async function AppPage({
+  params,
+}: {
+  params: Promise<{ id: string }>
+}) {
+  const id = idParam((await params).id)
+  const app = pageData(
+    await (await api()).GET("/api/apps/{id}", { params: { path: { id } } }),
+    `/apps/${id}`,
+  )
+  const servers = new Map(app.board.servers.map((s) => [s.id, s]))
+  const boardApp = app.board.apps.find((a) => a.id === app.id)
+  const group = app.board.groups[0]
+  const cells = group
+    ? group.columns
+        .map((serverId) => group.cells.find((c) => c.server_id === serverId))
+        .filter((c): c is BoardCell => Boolean(c))
+    : []
+  const destinationFlag = app.destination ? `-d ${app.destination}` : null
+  const accessoryCommand = (verb: string, name: string) =>
+    ["kamal accessory", verb, name, "-c", app.config_path, destinationFlag]
+      .filter(Boolean)
+      .join(" ")
+
+  return (
+    <div className="page--wide stack-l">
+      <PageHeader
+        title={app.name}
+        meta={
+          <>
+            <Badge>{app.kind}</Badge>{" "}
+            <span>
+              in{" "}
+              <Link href={`/projects/${app.project.id}`} className="link">
+                {app.project.name}
+              </Link>
+            </span>
+            {app.hostnames.map((host) => (
+              <span key={host}>
+                {" "}
+                <a href={`https://${host}`} className="link mono txt-small">
+                  {host}
+                </a>
+              </span>
+            ))}
+          </>
+        }
+      />
+      <p data-app-status="">
+        <AppStatus app={app} cells={cells} />
+      </p>
+
+      <div className="split">
+        <div className="split__main">
+          <TitledSection title="Servers" count={cells.length}>
+            <div className="table-wrap">
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th scope="col">Running</th>
+                    <th scope="col">Server</th>
+                    <th scope="col">State</th>
+                    <th scope="col">Roles</th>
+                    <th scope="col">Health</th>
+                    <th scope="col">Place</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {cells.map((cell) => {
+                    const server = servers.get(cell.server_id)
+                    return (
+                      <tr key={cell.server_id}>
+                        <td>
+                          <VersionCell
+                            cell={cell}
+                            app={boardApp}
+                            server={server}
+                          />
+                        </td>
+                        <th scope="row">
+                          <Link
+                            href={`/servers/${cell.server_id}`}
+                            className="mono txt-small"
+                          >
+                            {server?.name}
+                          </Link>
+                        </th>
+                        <td>
+                          <StateBadge state={cell.state} />
+                        </td>
+                        <td>{Object.keys(cell.role_states).join(", ")}</td>
+                        <td>
+                          {cell.health === "unhealthy" ? (
+                            <Badge tone="bad">unhealthy</Badge>
+                          ) : (
+                            cell.health
+                          )}
+                        </td>
+                        <td className="nowrap">
+                          {server && <Place server={server} />}
+                        </td>
+                      </tr>
+                    )
+                  })}
+                  {cells.length === 0 && (
+                    <tr>
+                      <td colSpan={6} className="table__empty">
+                        Not assigned to any server.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </TitledSection>
+
+          {app.accessories.length > 0 && (
+            <TitledSection title="Accessories" count={app.accessories.length}>
+              <p className="txt-small txt-muted">
+                Run beside the app from the same config, such as databases and
+                caches. Kamal starts them with <code>kamal accessory boot</code>
+                ; <code>kamal deploy</code> leaves them alone.
+              </p>
+              <div className="table-wrap">
+                <table className="table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Accessory</th>
+                      <th scope="col">Image</th>
+                      <th scope="col">Server</th>
+                      <th scope="col">State</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {app.accessories.flatMap((accessory) =>
+                      accessory.instances.map((instance, i) => (
+                        <tr key={`${accessory.name}-${instance.host}`}>
+                          {i === 0 && (
+                            <>
+                              <th
+                                scope="rowgroup"
+                                rowSpan={accessory.instances.length}
+                              >
+                                <span className="mono">{accessory.name}</span>
+                              </th>
+                              <td
+                                rowSpan={accessory.instances.length}
+                                className="mono txt-small"
+                              >
+                                {accessory.image || "–"}
+                              </td>
+                            </>
+                          )}
+                          <td className="nowrap">
+                            <span className="mono txt-small">
+                              {instance.server_id ? (
+                                <Link href={`/servers/${instance.server_id}`}>
+                                  {instance.host}
+                                </Link>
+                              ) : (
+                                instance.host
+                              )}
+                            </span>
+                          </td>
+                          <td>
+                            <InstanceState instance={instance} />
+                          </td>
+                        </tr>
+                      )),
+                    )}
+                  </tbody>
+                </table>
+              </div>
+              {app.accessories
+                .filter((a) => a.instances.some((i) => i.state === "missing"))
+                .map((a) => (
+                  <div key={a.name} className="stack">
+                    <p className="txt-small txt-muted">
+                      Start <span className="mono">{a.name}</span> with
+                    </p>
+                    <CodeBlock
+                      code={accessoryCommand("boot", a.name)}
+                      label="Terminal"
+                    />
+                  </div>
+                ))}
+            </TitledSection>
+          )}
+
+          <TitledSection title="Releases" count={app.releases.length}>
+            {app.version_path && (
+              <p className="txt-small txt-muted">
+                From the Git history of <code>{app.version_path}</code>.
+              </p>
+            )}
+            {app.releases.length > 0 ? (
+              <ul className="rows">
+                {app.releases.map((release, i) => (
+                  <li key={release.commit_sha} className="row">
+                    <Avatar name={release.author ?? ""} small />
+                    <div className="row__body">
+                      <div className="row__title">
+                        <code className="txt-strong">
+                          {shortVersion(release.version)}
+                        </code>{" "}
+                        {release.message}{" "}
+                        {i === 0 && (
+                          <span className="badge badge--accent">newest</span>
+                        )}
+                      </div>
+                      <div className="row__meta">
+                        {release.author} ·{" "}
+                        <a href={release.url} className="mono">
+                          {release.commit_sha.slice(0, 7)}
+                        </a>
+                      </div>
+                    </div>
+                    <div className="row__trail">
+                      <TimeAgo time={release.committed_at} />
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <EmptyState title="No releases yet" icon="activity" />
+            )}
+          </TitledSection>
+
+          <Disclosure summary="Configuration">
+            <dl className="facts">
+              <dt>Config</dt>
+              <dd>
+                <a href={app.config_url} className="mono">
+                  {app.config_path}
+                </a>
+                {destinationFlag && (
+                  <>
+                    {" "}
+                    <code>{destinationFlag}</code>
+                  </>
+                )}
+              </dd>
+              <dt>Image</dt>
+              <dd>
+                <code>{app.image}</code>
+              </dd>
+              <dt>Roles</dt>
+              <dd>
+                {app.roles
+                  .map((r) => `${r.name} (${pluralize(r.hosts, "host")})`)
+                  .join(", ") || "–"}
+              </dd>
+              <dt>Version file</dt>
+              <dd>
+                {app.version_path ? (
+                  <code>{app.version_path}</code>
+                ) : (
+                  <span className="txt-muted">
+                    none yet: drift can&apos;t compare versions until one exists
+                  </span>
+                )}
+              </dd>
+              <dt>Source</dt>
+              <dd>
+                {app.source_repo || <span className="txt-muted">not set</span>}
+              </dd>
+              <dt>Secrets</dt>
+              <dd>{app.secret_names.join(", ") || "–"}</dd>
+            </dl>
+          </Disclosure>
+        </div>
+
+        <aside className="split__aside" aria-label="Deploy">
+          <div className="panel">
+            {app.kind === "accessories" ? (
+              <>
+                <p className="txt-muted">
+                  This config only runs accessories, so it is never deployed.
+                  Start them with
+                </p>
+                <CodeBlock
+                  code={accessoryCommand("boot", "all")}
+                  label="Terminal"
+                />
+              </>
+            ) : (
+              <p className="txt-muted">
+                Deploys arrive in a later phase of the rewrite.
+              </p>
+            )}
+          </div>
+        </aside>
+      </div>
+    </div>
+  )
+}

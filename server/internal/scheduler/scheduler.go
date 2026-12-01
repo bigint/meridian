@@ -71,15 +71,16 @@ func New(ctx context.Context, st *store.Store, sync Syncer, sessions Sessions, l
 	}
 }
 
-// Run reconciles at once, then on its tickers, until ctx ends. It returns
-// when every sync has stopped.
+// Run reconciles and deletes expired sessions at once, then on its tickers,
+// until ctx ends. It returns when every sync has stopped.
 func (s *Scheduler) Run() {
 	reconcile := time.NewTicker(s.ReconcileEvery)
 	defer reconcile.Stop()
 	sessions := time.NewTicker(s.SessionsEvery)
 	defer sessions.Stop()
 
-	s.reconcile()
+	s.safely("reconcile", s.reconcile)
+	s.safely("delete expired sessions", s.deleteExpiredSessions)
 	for {
 		select {
 		case <-s.ctx.Done():
@@ -89,11 +90,22 @@ func (s *Scheduler) Run() {
 			s.syncs.Wait()
 			return
 		case <-reconcile.C:
-			s.reconcile()
+			s.safely("reconcile", s.reconcile)
 		case <-sessions.C:
-			s.deleteExpiredSessions()
+			s.safely("delete expired sessions", s.deleteExpiredSessions)
 		}
 	}
+}
+
+// safely runs one of Run's tasks. A panic in it is logged, and Run goes on:
+// the server keeps serving, and the task runs again at its next tick.
+func (s *Scheduler) safely(task string, run func()) {
+	defer func() {
+		if r := recover(); r != nil {
+			s.log.Error("scheduler task panicked", "task", task, "panic", r, "stack", string(debug.Stack()))
+		}
+	}()
+	run()
 }
 
 func (s *Scheduler) reconcile() {

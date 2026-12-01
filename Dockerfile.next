@@ -5,6 +5,10 @@
 # docker build -f Dockerfile.next -t meridian-next .
 # docker run -d -p 127.0.0.1:3000:80 -v meridian:/rails/storage -e SECRET_KEY_BASE=$(openssl rand -hex 64) -e MERIDIAN_URL=http://localhost:3000 meridian-next
 
+# The Ruby the Rails Dockerfile and .ruby-version name. It runs the config
+# parser, and nothing else.
+ARG RUBY_VERSION=4.0.10
+
 # The Go server, as one static binary.
 FROM docker.io/library/golang:1.27 AS server
 WORKDIR /src/server
@@ -25,8 +29,22 @@ RUN pnpm install --frozen-lockfile
 COPY web/ ./
 RUN pnpm build:standalone
 
-# Final stage for the app image
-FROM docker.io/library/node:24-slim
+# The config parser's gems: Kamal and what it needs, nothing of the Rails app.
+FROM docker.io/library/ruby:$RUBY_VERSION-slim AS parser
+RUN apt-get update -qq && \
+    apt-get install --no-install-recommends -y build-essential && \
+    rm -rf /var/lib/apt/lists /var/cache/apt/archives
+ENV BUNDLE_DEPLOYMENT=1 \
+    BUNDLE_PATH=/usr/local/bundle \
+    BUNDLE_WITHOUT=development:test
+WORKDIR /src/parser
+COPY parser/Gemfile parser/Gemfile.lock ./
+RUN bundle install && \
+    rm -rf "${BUNDLE_PATH}"/ruby/*/cache
+
+# Final stage for the app image. Ruby and its libraries come from the image
+# built for them; Node is one binary.
+FROM docker.io/library/ruby:$RUBY_VERSION-slim
 
 # Kamal only boots images labelled with their service.
 LABEL service="meridian"
@@ -43,8 +61,7 @@ RUN apt-get update -qq && \
 # the databases or Meridian's environment. rails may run only env, and only as
 # those users, which can do less than rails can. Without a pty, sudo hands the
 # web server's stdin straight through, so closing it stops the web server.
-RUN userdel --remove node && \
-    groupadd --system --gid 1000 rails && \
+RUN groupadd --system --gid 1000 rails && \
     useradd rails --uid 1000 --gid 1000 --create-home --shell /bin/bash && \
     groupadd --system --gid 1001 meridian-parse && \
     useradd meridian-parse --system --uid 1001 --gid 1001 --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin && \
@@ -59,9 +76,15 @@ RUN userdel --remove node && \
 
 WORKDIR /rails
 
-# Owned by root, so neither user can change the code it runs.
+# Owned by root, so neither user can change the code it runs. The Ruby image
+# makes /usr/local/bundle world-writable (1777), and COPY keeps that: without
+# the chmod, meridian-parse could leave Bundler config where the parse reads it.
+COPY --from=web /usr/local/bin/node /usr/local/bin/node
+COPY --from=parser /usr/local/bundle /usr/local/bundle
+RUN chmod 0755 /usr/local/bundle
 COPY --from=server /out/meridian /rails/bin/meridian
 COPY --from=web /src/web/.next/standalone /rails/web
+COPY parser/ /rails/parser/
 
 # A fresh named volume takes the owner of the directory it is mounted on.
 RUN install --directory --owner=rails --group=rails --mode=0700 /rails/storage
@@ -75,6 +98,10 @@ ENV HTTP_PORT=80 \
     MERIDIAN_WEB_DIR=/rails/web \
     MERIDIAN_WEB_USER=meridian-web \
     MERIDIAN_PARSE_USER=meridian-parse \
+    MERIDIAN_PARSER_DIR=/rails/parser \
+    BUNDLE_DEPLOYMENT=1 \
+    BUNDLE_PATH=/usr/local/bundle \
+    BUNDLE_WITHOUT=development:test \
     MERIDIAN_VERSION=$VERSION
 USER 1000:1000
 

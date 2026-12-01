@@ -4,6 +4,10 @@
 //	meridian                      serve
 //	meridian setup-code           print the code that opens first run
 //	meridian parse-check [file|-] parse a Kamal config, as the server would
+//
+// parse-check ends everything the parse user runs, as the server's parses
+// do: run beside a live server, it can interrupt that server's parse in
+// flight, and the server's can interrupt it.
 package main
 
 import (
@@ -35,6 +39,14 @@ import (
 
 const shutdownTimeout = 10 * time.Second
 
+const usage = `usage: meridian [setup-code | parse-check [file|-]]
+
+parse-check parses a Kamal config as the server would, as MERIDIAN_PARSE_USER
+when that is set, and ends everything that user runs before and after: run
+beside a live server, it can interrupt that server's parse in flight, and the
+server's can interrupt it.
+`
+
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	code := run(ctx, os.Args[1:], os.Getenv, os.Stdout, os.Stderr)
@@ -59,7 +71,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 		case "parse-check":
 			return parseCheck(ctx, args[1:], getenv, stdout, stderr)
 		default:
-			fmt.Fprintf(stderr, "meridian: unknown command %q\nusage: meridian [setup-code | parse-check [file|-]]\n", args[0])
+			fmt.Fprintf(stderr, "meridian: unknown command %q\n%s", args[0], usage)
 			return 2
 		}
 	}
@@ -126,7 +138,7 @@ func parseCheck(ctx context.Context, args []string, getenv func(string) string, 
 	if dir == "" {
 		dir = "../parser"
 	}
-	runner, err := newRunner(dir, getenv("MERIDIAN_PARSE_USER"), getenv)
+	runner, err := newRunner(dir, getenv("MERIDIAN_PARSE_USER"), getenv, slog.New(slog.NewTextHandler(stderr, nil)))
 	if err != nil {
 		return fail(err)
 	}
@@ -165,13 +177,13 @@ func githubConfig(cfg config.Config) githost.Config {
 // newRunner is the runner of the config parser, as the server and parse-check
 // both set it up. dir is made absolute: the runner changes directory. Ruby is
 // the one on PATH, or "" when there is none, which makes every parse fail with
-// a message.
-func newRunner(dir, parseUser string, getenv func(string) string) (*kamalconfig.Runner, error) {
+// a message. A sweep after a parse that fails is logged to log.
+func newRunner(dir, parseUser string, getenv func(string) string, log *slog.Logger) (*kamalconfig.Runner, error) {
 	dir, err := filepath.Abs(dir)
 	if err != nil {
 		return nil, fmt.Errorf("find the parser: %w", err)
 	}
-	runner := &kamalconfig.Runner{Dir: dir, ParseUser: parseUser, Getenv: getenv}
+	runner := &kamalconfig.Runner{Dir: dir, ParseUser: parseUser, Getenv: getenv, Log: log}
 	if ruby, err := exec.LookPath("ruby"); err == nil {
 		if runner.Ruby, err = filepath.Abs(ruby); err != nil {
 			return nil, fmt.Errorf("find ruby: %w", err)
@@ -180,10 +192,10 @@ func newRunner(dir, parseUser string, getenv func(string) string) (*kamalconfig.
 	return runner, nil
 }
 
-// serve runs until ctx ends, then stops accepting, lets requests finish for
-// up to 10 seconds, stops the scheduler and waits for its syncs, stops the
-// Next.js server and closes the store. While no user exists it writes the
-// setup code to announce.
+// serve runs until ctx ends, then stops the scheduler, stops accepting, lets
+// requests finish for up to 10 seconds, waits for the scheduler's syncs,
+// stops the Next.js server and closes the store. While no user exists it
+// writes the setup code to announce.
 func serve(ctx context.Context, getenv func(string) string, cfg config.Config, log, announce *slog.Logger) error {
 
 	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
@@ -229,9 +241,12 @@ func serve(ctx context.Context, getenv func(string) string, cfg config.Config, l
 		}
 	}()
 
-	parser, err := newRunner(cfg.ParserDir, cfg.ParseUser, getenv)
+	parser, err := newRunner(cfg.ParserDir, cfg.ParseUser, getenv, log)
 	if err != nil {
 		return err
+	}
+	if parser.Ruby == "" {
+		log.Warn("Ruby isn't on PATH: no Kamal config can be parsed")
 	}
 	kamalVersion, err := kamalconfig.Version(parser.Dir)
 	if err != nil {
@@ -239,6 +254,10 @@ func serve(ctx context.Context, getenv func(string) string, cfg config.Config, l
 		kamalVersion = "unknown"
 	}
 	ghCfg := githubConfig(cfg)
+	// The message names the setting, never its value.
+	if err := ghCfg.CheckApp(); err != nil {
+		log.Warn("the GitHub App settings can't be used", "error", err)
+	}
 	// One client for the process: a hold after GitHub says too many requests
 	// applies to every project on that installation or token.
 	git := githost.NewGitHub(ghCfg, time.Now)
@@ -289,6 +308,14 @@ func serve(ctx context.Context, getenv func(string) string, cfg config.Config, l
 	case <-ctx.Done():
 	}
 	log.Info("shutting down")
+	// The deferred wait for the scheduler comes after the drain.
+	return drain(srv, stopSched)
+}
+
+// drain stops new syncs at once, so none begins while requests finish, then
+// lets requests finish for up to shutdownTimeout.
+func drain(srv *http.Server, stopSyncs func()) error {
+	stopSyncs()
 	shutCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
 	if err := srv.Shutdown(shutCtx); err != nil {

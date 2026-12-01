@@ -1,18 +1,28 @@
-// A log message as runs of text, [{ text, classes }], ready to draw as text
-// nodes. Log text comes from containers, so it only ever reaches the page as
-// text, never as markup.
+// A log message as runs of text, ready to draw as text nodes. Log text comes
+// from containers, so it only ever reaches the page as text, never as markup.
+
+// A run of text and the classes it is drawn with.
+export type Segment = { text: string; classes: readonly string[] }
 
 // Control characters, other than tab and newline, are cut from whatever is drawn.
 export const CONTROLS = /[\x00-\x08\x0b-\x1f\x7f]/g
 
 // The classes of an unstyled run, shared so plain lines allocate nothing.
-export const PLAIN = Object.freeze([])
+export const PLAIN: readonly string[] = Object.freeze([])
 
 // ANSI, as the agent passes it through. SGR colours and styles become
 // classes; every other escape sequence (cursor moves, OSC titles…) is cut.
 const ESCAPE =
   /\x1b(?:\[([0-?]*)[ -/]*([@-~])|\][^\x07\x1b]*(?:\x07|\x1b\\)?|[@-Z\\-_]|[\s\S]?)/g
-const RESET = Object.freeze({
+type Style = {
+  color: number | null
+  bold: boolean
+  dim: boolean
+  italic: boolean
+  underline: boolean
+}
+
+const RESET: Readonly<Style> = Object.freeze({
   color: null,
   bold: false,
   dim: false,
@@ -20,10 +30,10 @@ const RESET = Object.freeze({
   underline: false,
 })
 
-const isColor = (code) =>
+const isColor = (code: number) =>
   (code >= 30 && code <= 37) || (code >= 90 && code <= 97)
 
-function applySgr(style, params) {
+function applySgr(style: Style, params: string): Style {
   const codes =
     params === ""
       ? [0]
@@ -31,7 +41,7 @@ function applySgr(style, params) {
   const next = { ...style }
 
   for (let index = 0; index < codes.length; index++) {
-    const code = codes[index]
+    const code = codes[index] ?? 0
     if (code === 0) Object.assign(next, RESET)
     else if (code === 1) next.bold = true
     else if (code === 2) next.dim = true
@@ -48,8 +58,8 @@ function applySgr(style, params) {
   return next
 }
 
-function classesFor(style) {
-  const classes = []
+function classesFor(style: Style): readonly string[] {
+  const classes: string[] = []
   if (style.color) classes.push(`ansi-${style.color}`)
   if (style.bold) classes.push("ansi-bold")
   if (style.dim) classes.push("ansi-dim")
@@ -58,14 +68,14 @@ function classesFor(style) {
   return classes.length ? classes : PLAIN
 }
 
-export function parseAnsi(message) {
+export function parseAnsi(message: string): Segment[] {
   if (!message.includes("\x1b"))
     return [{ text: message.replace(CONTROLS, ""), classes: PLAIN }]
 
-  const segments = []
-  let style = RESET
+  const segments: Segment[] = []
+  let style: Style = RESET
   let last = 0
-  const push = (text) => {
+  const push = (text: string) => {
     text = text.replace(CONTROLS, "")
     if (text) segments.push({ text, classes: classesFor(style) })
   }
@@ -73,8 +83,9 @@ export function parseAnsi(message) {
   for (const match of message.matchAll(ESCAPE)) {
     push(message.slice(last, match.index))
     last = match.index + match[0].length
-    if (match[2] === "m" && /^[0-9;]*$/.test(match[1]))
-      style = applySgr(style, match[1])
+    const [, params = "", final] = match
+    if (final === "m" && /^[0-9;]*$/.test(params))
+      style = applySgr(style, params)
   }
   push(message.slice(last))
   return segments

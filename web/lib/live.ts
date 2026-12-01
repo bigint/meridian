@@ -6,25 +6,33 @@ const RENEW_EVERY = 10_000
 const RETRY_FIRST = 1_000
 const RETRY_MAX = 30_000
 
+export type LiveHandlers = {
+  received: (data: unknown, type: string) => void
+  connected?: () => void
+  disconnected?: () => void
+  rejected?: () => void
+}
+
 export function openLive(
-  params,
-  { received, connected, disconnected, rejected },
-) {
+  params: Record<string, string>,
+  { received, connected, disconnected, rejected }: LiveHandlers,
+): { close(): void } {
   const query = new URLSearchParams(params).toString()
   const scheme = location.protocol === "https:" ? "wss:" : "ws:"
   const url = `${scheme}//${location.host}/live?${query}`
-  let socket = null
+  let socket: WebSocket | null = null
   let closed = false
   let retry = RETRY_FIRST
-  let timer = null
-  let renewer = null
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let renewer: ReturnType<typeof setInterval> | undefined
 
   function open() {
     if (closed) return
-    socket = new WebSocket(url)
+    const current = new WebSocket(url)
+    socket = current
     let confirmed = false
-    socket.onmessage = (event) => {
-      let message
+    current.onmessage = (event: MessageEvent<string>) => {
+      let message: { type?: string; data?: unknown }
       try {
         message = JSON.parse(event.data)
       } catch {
@@ -35,10 +43,10 @@ export function openLive(
         retry = RETRY_FIRST
         connected?.()
       } else if (message.data) {
-        received(message.data, message.type)
+        received(message.data, message.type ?? "")
       }
     }
-    socket.onclose = async () => {
+    current.onclose = async () => {
       clearInterval(renewer)
       if (closed) return
       disconnected?.()
@@ -50,13 +58,13 @@ export function openLive(
       retry = Math.min(retry * 2, RETRY_MAX)
     }
     renewer = setInterval(() => {
-      if (socket.readyState === WebSocket.OPEN) socket.send("renew")
+      if (current.readyState === WebSocket.OPEN) current.send("renew")
     }, RENEW_EVERY)
   }
 
   // A plain request to the same address says why an upgrade failed: the
   // server answers 401, 403 or 404 before it would upgrade.
-  async function refused() {
+  async function refused(): Promise<boolean> {
     try {
       const response = await fetch(`/live?${query}`, {
         credentials: "same-origin",

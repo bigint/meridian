@@ -3,15 +3,13 @@
 //
 // Lines from every source are kept in timestamp order (a new one almost
 // always lands at the end), at most MAX_LINES of them.
-import { parseAnsi, PLAIN } from "./ansi"
+import { parseAnsi, PLAIN, type Segment } from "./ansi"
 import { lowerOf } from "./highlight"
 import { parseStructured } from "./structured"
 import { parseTime } from "./time"
 
 export const MAX_LINES = 5_000 // rows kept in the page; the oldest go first
 export const BACKLOG = 200 // lines of history a new reader asks each container for (LiveLogs::BACKLOG)
-
-export type Segment = { text: string; classes: readonly string[] }
 
 export type SourceInfo = {
   id: number

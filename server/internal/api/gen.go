@@ -142,6 +142,24 @@ func (e JumpResultKind) Valid() bool {
 	}
 }
 
+// Defines values for LogViewStream.
+const (
+	Logs    LogViewStream = "logs"
+	Traffic LogViewStream = "traffic"
+)
+
+// Valid indicates whether the value is a known member of the LogViewStream enum.
+func (e LogViewStream) Valid() bool {
+	switch e {
+	case Logs:
+		return true
+	case Traffic:
+		return true
+	default:
+		return false
+	}
+}
+
 // AccessoryInfo defines model for AccessoryInfo.
 type AccessoryInfo struct {
 	Image     string              `json:"image"`
@@ -559,6 +577,37 @@ type LocationRequest struct {
 	Longitude Field[float64] `json:"longitude"`
 }
 
+// LogSource defines model for LogSource.
+type LogSource struct {
+	Id     int64  `json:"id"`
+	Label  string `json:"label"`
+	Server string `json:"server"`
+	Title  string `json:"title"`
+	Tone   int    `json:"tone"`
+}
+
+// LogView defines model for LogView.
+type LogView struct {
+	App       *NamedRef `json:"app"`
+	Grant     string    `json:"grant"`
+	Placement *struct {
+		App     *NamedRef `json:"app"`
+		Id      int64     `json:"id"`
+		Name    string    `json:"name"`
+		Running bool      `json:"running"`
+		Server  NamedRef  `json:"server"`
+		State   *string   `json:"state"`
+	} `json:"placement"`
+	ProxyServers int           `json:"proxy_servers"`
+	ServersCount int           `json:"servers_count"`
+	Sources      []LogSource   `json:"sources"`
+	Stream       LogViewStream `json:"stream"`
+	Targets      StringMap     `json:"targets"`
+}
+
+// LogViewStream defines model for LogView.Stream.
+type LogViewStream string
+
 // MapLabel defines model for MapLabel.
 type MapLabel struct {
 	Anchor string     `json:"anchor"`
@@ -626,6 +675,7 @@ type Notice struct {
 // PlacementInfo defines model for PlacementInfo.
 type PlacementInfo struct {
 	App         *NamedRef  `json:"app"`
+	ContainerId string     `json:"container_id"`
 	Destination string     `json:"destination"`
 	Health      *string    `json:"health"`
 	Id          int64      `json:"id"`
@@ -1057,12 +1107,18 @@ type ServerInterface interface {
 	// DeployApp Commit a version to the app's version file; CI deploys it
 	// (POST /api/apps/{id}/deploys)
 	DeployApp(w http.ResponseWriter, r *http.Request, id ID)
+	// AppLogs An app's logs, merged across every server it runs on
+	// (GET /api/apps/{id}/logs)
+	AppLogs(w http.ResponseWriter, r *http.Request, id ID)
 	// RedeployApp Run the deploy workflow again for the version in the version file
 	// (POST /api/apps/{id}/redeploy)
 	RedeployApp(w http.ResponseWriter, r *http.Request, id ID)
 	// RollBackApp Revert the newest release's commit; CI deploys the version before it
 	// (POST /api/apps/{id}/rollbacks)
 	RollBackApp(w http.ResponseWriter, r *http.Request, id ID)
+	// AppTraffic An app's requests, as kamal-proxy logs them
+	// (GET /api/apps/{id}/traffic)
+	AppTraffic(w http.ResponseWriter, r *http.Request, id ID)
 	// GetBoard The apps by servers grid, what needs attention, and the filters
 	// (GET /api/board)
 	GetBoard(w http.ResponseWriter, r *http.Request, params GetBoardParams)
@@ -1081,6 +1137,9 @@ type ServerInterface interface {
 	// GetMap Servers on a world map, from what Meridian already knows
 	// (GET /api/map)
 	GetMap(w http.ResponseWriter, r *http.Request, params GetMapParams)
+	// PlacementLogs One container's logs
+	// (GET /api/placements/{id}/logs)
+	PlacementLogs(w http.ResponseWriter, r *http.Request, id ID)
 	// ListProjects Every project, by name
 	// (GET /api/projects)
 	ListProjects(w http.ResponseWriter, r *http.Request)
@@ -1138,6 +1197,9 @@ type ServerInterface interface {
 	// UpdateUserSettings Save the signed-in user's name, email address and password
 	// (PUT /api/settings/user)
 	UpdateUserSettings(w http.ResponseWriter, r *http.Request)
+	// FleetTraffic Every app's requests at once
+	// (GET /api/traffic)
+	FleetTraffic(w http.ResponseWriter, r *http.Request)
 	// ListTunnels Every Cloudflare Tunnel, problems first
 	// (GET /api/tunnels)
 	ListTunnels(w http.ResponseWriter, r *http.Request)
@@ -1331,6 +1393,32 @@ func (siw *ServerInterfaceWrapper) DeployApp(w http.ResponseWriter, r *http.Requ
 	handler.ServeHTTP(w, r)
 }
 
+// AppLogs operation middleware
+func (siw *ServerInterfaceWrapper) AppLogs(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AppLogs(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // RedeployApp operation middleware
 func (siw *ServerInterfaceWrapper) RedeployApp(w http.ResponseWriter, r *http.Request) {
 
@@ -1374,6 +1462,32 @@ func (siw *ServerInterfaceWrapper) RollBackApp(w http.ResponseWriter, r *http.Re
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.RollBackApp(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AppTraffic operation middleware
+func (siw *ServerInterfaceWrapper) AppTraffic(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AppTraffic(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1716,6 +1830,32 @@ func (siw *ServerInterfaceWrapper) GetMap(w http.ResponseWriter, r *http.Request
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetMap(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PlacementLogs operation middleware
+func (siw *ServerInterfaceWrapper) PlacementLogs(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PlacementLogs(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2131,6 +2271,20 @@ func (siw *ServerInterfaceWrapper) UpdateUserSettings(w http.ResponseWriter, r *
 	handler.ServeHTTP(w, r)
 }
 
+// FleetTraffic operation middleware
+func (siw *ServerInterfaceWrapper) FleetTraffic(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.FleetTraffic(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListTunnels operation middleware
 func (siw *ServerInterfaceWrapper) ListTunnels(w http.ResponseWriter, r *http.Request) {
 
@@ -2430,6 +2584,10 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/secrets", wrapper.ListSecrets)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/projects/{id}/secrets", wrapper.AddSecret)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/secrets/{id}", wrapper.SetSecret)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/apps/{id}/logs", wrapper.AppLogs)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/apps/{id}/traffic", wrapper.AppTraffic)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/placements/{id}/logs", wrapper.PlacementLogs)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/traffic", wrapper.FleetTraffic)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/servers", wrapper.ListServers)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/servers/{id}", wrapper.GetServer)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/servers/{id}/location", wrapper.UpdateServerLocation)
@@ -2843,6 +3001,50 @@ func (response DeployApp502JSONResponse) VisitDeployAppResponse(w http.ResponseW
 	return err
 }
 
+type AppLogsRequestObject struct {
+	Id ID `json:"id"`
+}
+
+type AppLogsResponseObject interface {
+	VisitAppLogsResponse(w http.ResponseWriter) error
+}
+
+type AppLogs200JSONResponse LogView
+
+func (response AppLogs200JSONResponse) VisitAppLogsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AppLogs401Response struct {
+}
+
+func (response AppLogs401Response) VisitAppLogsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type AppLogs404JSONResponse Error
+
+func (response AppLogs404JSONResponse) VisitAppLogsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type RedeployAppRequestObject struct {
 	Id ID `json:"id"`
 }
@@ -3044,6 +3246,50 @@ func (response RollBackApp502JSONResponse) VisitRollBackAppResponse(w http.Respo
 	return err
 }
 
+type AppTrafficRequestObject struct {
+	Id ID `json:"id"`
+}
+
+type AppTrafficResponseObject interface {
+	VisitAppTrafficResponse(w http.ResponseWriter) error
+}
+
+type AppTraffic200JSONResponse LogView
+
+func (response AppTraffic200JSONResponse) VisitAppTrafficResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AppTraffic401Response struct {
+}
+
+func (response AppTraffic401Response) VisitAppTrafficResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type AppTraffic404JSONResponse Error
+
+func (response AppTraffic404JSONResponse) VisitAppTrafficResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetBoardRequestObject struct {
 	Params GetBoardParams
 }
@@ -3233,6 +3479,50 @@ type GetMap401Response struct {
 func (response GetMap401Response) VisitGetMapResponse(w http.ResponseWriter) error {
 	w.WriteHeader(401)
 	return nil
+}
+
+type PlacementLogsRequestObject struct {
+	Id ID `json:"id"`
+}
+
+type PlacementLogsResponseObject interface {
+	VisitPlacementLogsResponse(w http.ResponseWriter) error
+}
+
+type PlacementLogs200JSONResponse LogView
+
+func (response PlacementLogs200JSONResponse) VisitPlacementLogsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PlacementLogs401Response struct {
+}
+
+func (response PlacementLogs401Response) VisitPlacementLogsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type PlacementLogs404JSONResponse Error
+
+func (response PlacementLogs404JSONResponse) VisitPlacementLogsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type ListProjectsRequestObject struct {
@@ -4130,6 +4420,49 @@ func (response UpdateUserSettings422JSONResponse) VisitUpdateUserSettingsRespons
 	return err
 }
 
+type FleetTrafficRequestObject struct {
+}
+
+type FleetTrafficResponseObject interface {
+	VisitFleetTrafficResponse(w http.ResponseWriter) error
+}
+
+type FleetTraffic200JSONResponse LogView
+
+func (response FleetTraffic200JSONResponse) VisitFleetTrafficResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type FleetTraffic401Response struct {
+}
+
+func (response FleetTraffic401Response) VisitFleetTrafficResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type FleetTraffic404JSONResponse Error
+
+func (response FleetTraffic404JSONResponse) VisitFleetTrafficResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListTunnelsRequestObject struct {
 }
 
@@ -4388,12 +4721,18 @@ type StrictServerInterface interface {
 	// DeployApp Commit a version to the app's version file; CI deploys it
 	// (POST /api/apps/{id}/deploys)
 	DeployApp(ctx context.Context, request DeployAppRequestObject) (DeployAppResponseObject, error)
+	// AppLogs An app's logs, merged across every server it runs on
+	// (GET /api/apps/{id}/logs)
+	AppLogs(ctx context.Context, request AppLogsRequestObject) (AppLogsResponseObject, error)
 	// RedeployApp Run the deploy workflow again for the version in the version file
 	// (POST /api/apps/{id}/redeploy)
 	RedeployApp(ctx context.Context, request RedeployAppRequestObject) (RedeployAppResponseObject, error)
 	// RollBackApp Revert the newest release's commit; CI deploys the version before it
 	// (POST /api/apps/{id}/rollbacks)
 	RollBackApp(ctx context.Context, request RollBackAppRequestObject) (RollBackAppResponseObject, error)
+	// AppTraffic An app's requests, as kamal-proxy logs them
+	// (GET /api/apps/{id}/traffic)
+	AppTraffic(ctx context.Context, request AppTrafficRequestObject) (AppTrafficResponseObject, error)
 	// GetBoard The apps by servers grid, what needs attention, and the filters
 	// (GET /api/board)
 	GetBoard(ctx context.Context, request GetBoardRequestObject) (GetBoardResponseObject, error)
@@ -4412,6 +4751,9 @@ type StrictServerInterface interface {
 	// GetMap Servers on a world map, from what Meridian already knows
 	// (GET /api/map)
 	GetMap(ctx context.Context, request GetMapRequestObject) (GetMapResponseObject, error)
+	// PlacementLogs One container's logs
+	// (GET /api/placements/{id}/logs)
+	PlacementLogs(ctx context.Context, request PlacementLogsRequestObject) (PlacementLogsResponseObject, error)
 	// ListProjects Every project, by name
 	// (GET /api/projects)
 	ListProjects(ctx context.Context, request ListProjectsRequestObject) (ListProjectsResponseObject, error)
@@ -4469,6 +4811,9 @@ type StrictServerInterface interface {
 	// UpdateUserSettings Save the signed-in user's name, email address and password
 	// (PUT /api/settings/user)
 	UpdateUserSettings(ctx context.Context, request UpdateUserSettingsRequestObject) (UpdateUserSettingsResponseObject, error)
+	// FleetTraffic Every app's requests at once
+	// (GET /api/traffic)
+	FleetTraffic(ctx context.Context, request FleetTrafficRequestObject) (FleetTrafficResponseObject, error)
 	// ListTunnels Every Cloudflare Tunnel, problems first
 	// (GET /api/tunnels)
 	ListTunnels(ctx context.Context, request ListTunnelsRequestObject) (ListTunnelsResponseObject, error)
@@ -4749,6 +5094,32 @@ func (sh *strictHandler) DeployApp(w http.ResponseWriter, r *http.Request, id ID
 	}
 }
 
+// AppLogs operation middleware
+func (sh *strictHandler) AppLogs(w http.ResponseWriter, r *http.Request, id ID) {
+	var request AppLogsRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.AppLogs(ctx, request.(AppLogsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AppLogs")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AppLogsResponseObject); ok {
+		if err := validResponse.VisitAppLogsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // RedeployApp operation middleware
 func (sh *strictHandler) RedeployApp(w http.ResponseWriter, r *http.Request, id ID) {
 	var request RedeployAppRequestObject
@@ -4801,6 +5172,32 @@ func (sh *strictHandler) RollBackApp(w http.ResponseWriter, r *http.Request, id 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(RollBackAppResponseObject); ok {
 		if err := validResponse.VisitRollBackAppResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AppTraffic operation middleware
+func (sh *strictHandler) AppTraffic(w http.ResponseWriter, r *http.Request, id ID) {
+	var request AppTrafficRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.AppTraffic(ctx, request.(AppTrafficRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AppTraffic")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AppTrafficResponseObject); ok {
+		if err := validResponse.VisitAppTrafficResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -4960,6 +5357,32 @@ func (sh *strictHandler) GetMap(w http.ResponseWriter, r *http.Request, params G
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetMapResponseObject); ok {
 		if err := validResponse.VisitGetMapResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PlacementLogs operation middleware
+func (sh *strictHandler) PlacementLogs(w http.ResponseWriter, r *http.Request, id ID) {
+	var request PlacementLogsRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PlacementLogs(ctx, request.(PlacementLogsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PlacementLogs")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PlacementLogsResponseObject); ok {
+		if err := validResponse.VisitPlacementLogsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -5492,6 +5915,30 @@ func (sh *strictHandler) UpdateUserSettings(w http.ResponseWriter, r *http.Reque
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateUserSettingsResponseObject); ok {
 		if err := validResponse.VisitUpdateUserSettingsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// FleetTraffic operation middleware
+func (sh *strictHandler) FleetTraffic(w http.ResponseWriter, r *http.Request) {
+	var request FleetTrafficRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.FleetTraffic(ctx, request.(FleetTrafficRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "FleetTraffic")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(FleetTrafficResponseObject); ok {
+		if err := validResponse.VisitFleetTrafficResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -449,7 +449,7 @@ func (s *server) GetServer(ctx context.Context, req GetServerRequestObject) (Get
 	placements := make([]PlacementInfo, 0, len(rows))
 	for _, p := range rows {
 		info := PlacementInfo{
-			Id: p.ID, Name: p.Name, Kind: p.Kind, Destination: p.Destination,
+			Id: p.ID, Name: p.Name, Kind: p.Kind, Destination: p.Destination, ContainerId: p.ContainerID,
 			Service: nullString(p.Service), Role: nullString(p.Role), Image: nullString(p.Image),
 			Version: nullString(p.Version), State: nullString(p.State), Health: nullString(p.Health),
 			StartedAt: nullTime(p.StartedAt),
@@ -729,6 +729,10 @@ func (s *server) RevokeAgentToken(ctx context.Context, req RevokeAgentTokenReque
 	}
 	if err != nil {
 		return nil, err
+	}
+	// Its open lines close at once, rather than at the next recheck.
+	if s.Live != nil {
+		s.Live.DisconnectToken(req.Id)
 	}
 	return RevokeAgentToken204Response{}, nil
 }

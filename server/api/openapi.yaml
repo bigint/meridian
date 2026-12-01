@@ -716,6 +716,80 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+  /api/apps/{id}/logs:
+    parameters:
+      - $ref: "#/components/parameters/ID"
+    get:
+      operationId: appLogs
+      summary: An app's logs, merged across every server it runs on
+      responses:
+        "200":
+          description: What the page streams, and the grant to stream it.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LogView" }
+        "401":
+          description: Not signed in.
+        "404":
+          description: Not found.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /api/apps/{id}/traffic:
+    parameters:
+      - $ref: "#/components/parameters/ID"
+    get:
+      operationId: appTraffic
+      summary: An app's requests, as kamal-proxy logs them
+      responses:
+        "200":
+          description: What the page streams, and the grant to stream it.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LogView" }
+        "401":
+          description: Not signed in.
+        "404":
+          description: Not found.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /api/placements/{id}/logs:
+    parameters:
+      - $ref: "#/components/parameters/ID"
+    get:
+      operationId: placementLogs
+      summary: One container's logs
+      responses:
+        "200":
+          description: What the page streams, and the grant to stream it.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LogView" }
+        "401":
+          description: Not signed in.
+        "404":
+          description: Not found.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /api/traffic:
+    get:
+      operationId: fleetTraffic
+      summary: Every app's requests at once
+      responses:
+        "200":
+          description: What the page streams, and the grant to stream it.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LogView" }
+        "401":
+          description: Not signed in.
+        "404":
+          description: Not found.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
   /api/servers:
     get:
       operationId: listServers
@@ -1298,8 +1372,9 @@ components:
           items: { $ref: "#/components/schemas/ServerSummary" }
     PlacementInfo:
       type: object
-      required: [id, app, name, kind, service, role, destination, image, version, state, health, started_at]
+      required: [id, app, name, kind, service, role, destination, image, version, state, health, started_at, container_id]
       properties:
+        container_id: { type: string }
         id: { type: integer, format: int64 }
         app:
           nullable: true
@@ -1824,3 +1899,42 @@ components:
               path: { type: string }
               content: { type: string }
         instructions: { type: string }
+    LogSource:
+      type: object
+      required: [id, label, server, title, tone]
+      properties:
+        id: { type: integer, format: int64 }
+        label: { type: string }
+        server: { type: string }
+        title: { type: string }
+        tone: { type: integer }
+    LogView:
+      type: object
+      required: [stream, grant, sources, targets, app, placement, servers_count, proxy_servers]
+      properties:
+        stream: { type: string, enum: [logs, traffic] }
+        grant: { type: string }
+        sources:
+          type: array
+          items: { $ref: "#/components/schemas/LogSource" }
+        targets: { $ref: "#/components/schemas/StringMap" }
+        app:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/NamedRef"
+        placement:
+          nullable: true
+          type: object
+          required: [id, name, state, running, server, app]
+          properties:
+            id: { type: integer, format: int64 }
+            name: { type: string }
+            state: { type: string, nullable: true }
+            running: { type: boolean }
+            server: { $ref: "#/components/schemas/NamedRef" }
+            app:
+              nullable: true
+              allOf:
+                - $ref: "#/components/schemas/NamedRef"
+        servers_count: { type: integer }
+        proxy_servers: { type: integer }

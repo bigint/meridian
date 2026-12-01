@@ -13,4 +13,15 @@ CI.run do
   step "Agent: vet", "cd agent && go vet ./..."
   step "Agent: staticcheck", "cd agent && $(go env GOPATH)/bin/staticcheck ./..."
   step "Agent: test", "cd agent && go test -race ./..."
+
+  step "Server: vet", "cd server && go vet ./..."
+  step "Server: staticcheck", "cd server && $(go env GOPATH)/bin/staticcheck ./..."
+  step "Server: generated code is current", "cd server && go generate ./... && git diff --exit-code -- ."
+  step "Server: test", "cd server && go test -race ./..."
+  step "Web: install", "cd web && pnpm install --frozen-lockfile"
+  step "Web: generated types are current", "cd web && pnpm generate && git diff --exit-code -- lib/api"
+  step "Web: lint", "cd web && pnpm lint"
+  step "Web: types", "cd web && pnpm typecheck"
+  step "Web: test", "cd web && pnpm test"
+  step "Web: end to end", "cd web && pnpm exec playwright install --with-deps chromium && pnpm e2e"
 end

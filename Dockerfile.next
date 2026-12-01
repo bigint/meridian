@@ -1,0 +1,80 @@
+# syntax=docker/dockerfile:1
+# check=error=true
+
+# Meridian as a Go server plus a Next.js server. Production only:
+# docker build -f Dockerfile.next -t meridian-next .
+# docker run -d -p 127.0.0.1:3000:80 -v meridian:/rails/storage -e SECRET_KEY_BASE=$(openssl rand -hex 64) -e MERIDIAN_URL=http://localhost:3000 meridian-next
+
+# The Go server, as one static binary.
+FROM docker.io/library/golang:1.27 AS server
+WORKDIR /src/server
+COPY server/go.mod server/go.sum ./
+RUN --mount=type=cache,target=/go/pkg/mod go mod download
+COPY server/ ./
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 go build -trimpath -o /out/meridian ./cmd/meridian
+
+# The Next.js server, as its standalone output: only the modules it needs.
+FROM docker.io/library/node:24-slim AS web
+ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
+    NEXT_TELEMETRY_DISABLED=1
+RUN corepack enable
+WORKDIR /src/web
+COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./
+RUN pnpm install --frozen-lockfile
+COPY web/ ./
+RUN pnpm build:standalone
+
+# Final stage for the app image
+FROM docker.io/library/node:24-slim
+
+# Kamal only boots images labelled with their service.
+LABEL service="meridian"
+
+# The release tag, shown in the account menu. Releases pass it as a build arg.
+ARG VERSION=dev
+
+RUN apt-get update -qq && \
+    apt-get install --no-install-recommends -y procps sudo && \
+    rm -rf /var/lib/apt/lists /var/cache/apt/archives
+
+# Meridian runs as rails, which owns the data. The web server runs as
+# meridian-web and Kamal configs are parsed as meridian-parse: neither can read
+# the databases or Meridian's environment. rails may run only env, and only as
+# those users, which can do less than rails can. Without a pty, sudo hands the
+# web server's stdin straight through, so closing it stops the web server.
+RUN userdel --remove node && \
+    groupadd --system --gid 1000 rails && \
+    useradd rails --uid 1000 --gid 1000 --create-home --shell /bin/bash && \
+    groupadd --system --gid 1001 meridian-parse && \
+    useradd meridian-parse --system --uid 1001 --gid 1001 --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin && \
+    groupadd --system --gid 1002 meridian-web && \
+    useradd meridian-web --system --uid 1002 --gid 1002 --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin && \
+    printf '%s\n' \
+      'Defaults:rails !use_pty, !lecture' \
+      'rails ALL=(meridian-parse) NOPASSWD: /usr/bin/env' \
+      'rails ALL=(meridian-web) NOPASSWD: /usr/bin/env' > /etc/sudoers.d/meridian && \
+    chmod 0440 /etc/sudoers.d/meridian && \
+    visudo --check --quiet
+
+WORKDIR /rails
+
+# Owned by root, so neither user can change the code it runs.
+COPY --from=server /out/meridian /rails/bin/meridian
+COPY --from=web /src/web/.next/standalone /rails/web
+
+# A fresh named volume takes the owner of the directory it is mounted on.
+RUN install --directory --owner=rails --group=rails --mode=0700 /rails/storage
+
+ENV PORT=80 \
+    MERIDIAN_DATA_DIR=/rails/storage \
+    MERIDIAN_WEB_DIR=/rails/web \
+    MERIDIAN_WEB_USER=meridian-web \
+    MERIDIAN_PARSE_USER=meridian-parse \
+    MERIDIAN_VERSION=$VERSION
+USER 1000:1000
+
+# The Go server is the whole process tree's parent: no entrypoint script.
+ENTRYPOINT []
+EXPOSE 80
+CMD ["/rails/bin/meridian"]

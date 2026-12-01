@@ -116,6 +116,23 @@ test("firstRun returns the field errors on 422", async () => {
   expect(await firstRun({}, firstRunForm())).toEqual({ errors, values })
 })
 
+test.each([
+  [
+    "a 422 with empty errors",
+    { response: { status: 422 }, error: { errors: {} } },
+  ],
+  [
+    "field errors on a 400",
+    { response: { status: 400 }, error: { errors: { name: ["x"] } } },
+  ],
+])("firstRun says to try again on %s", async (_, result) => {
+  post.mockResolvedValue(result)
+  expect(await firstRun({}, firstRunForm())).toEqual({
+    error: tryAgain,
+    values,
+  })
+})
+
 test("firstRun sets a welcome notice and lands on /projects on 201", async () => {
   post.mockResolvedValue({ response: new Response(null, { status: 201 }) })
   await expect(firstRun({}, firstRunForm())).rejects.toThrow(

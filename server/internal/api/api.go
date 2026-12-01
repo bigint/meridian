@@ -207,6 +207,10 @@ func (s *server) SignOut(ctx context.Context, _ SignOutRequestObject) (SignOutRe
 		if err := s.Auth.EndSession(ctx, sess.ID); err != nil {
 			return nil, err
 		}
+		// Its open streams close too, not at their next reconnect.
+		if s.Live != nil {
+			s.Live.EndSession(sess.ID)
+		}
 	}
 	return SignOut204Response{Headers: SignOut204ResponseHeaders{SetCookie: s.clearedCookie()}}, nil
 }

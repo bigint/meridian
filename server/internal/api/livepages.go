@@ -228,5 +228,5 @@ func (d Deps) serveLive(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}
-	d.Live.ServeViewer(w, r, user.ID)
+	d.Live.ServeViewer(w, r, user.ID, sess.ID)
 }

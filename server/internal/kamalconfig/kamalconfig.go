@@ -71,7 +71,7 @@ const (
 var (
 	sudo = "/usr/bin/sudo"
 	// sweepTimeout bounds each sudo of a sweep: sudo runs as root, so it
-	// can't be killed at the limit, only left behind.
+	// may not be ours to kill at the limit, only to leave behind.
 	sweepTimeout = 5 * time.Second
 )
 
@@ -395,9 +395,10 @@ func (r *Runner) sweep(parse *os.Process) {
 		return
 	}
 	r.sweepUser(func() {
-		// A parse that stopped `timeout` (SIGSTOP) stopped sudo with it, and
-		// sudo, which runs as root, can't end until it runs again. Any process
-		// of the same session may send it SIGCONT.
+		// A parse that stops `timeout` (SIGSTOP) stops sudo with it. Debian's
+		// sudo keeps our real UID, so the SIGKILL above ends it; a sudo that
+		// takes root's as well would stay stopped, unable to end, until it
+		// runs again. Any process of the same session may send it SIGCONT.
 		_ = syscall.Kill(parse.Pid, syscall.SIGCONT)
 	})
 }
@@ -426,8 +427,8 @@ func (r *Runner) asParseUser(step string, args ...string) {
 		r.log().Error("parse sweep couldn't start", "step", step)
 		return
 	}
-	// sudo runs as root, so it can't be killed at the limit: stop waiting
-	// for it instead, and let it be reaped when it ends.
+	// sudo runs as root, so it may not be ours to kill at the limit: stop
+	// waiting for it instead, and let it be reaped when it ends.
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
 	select {

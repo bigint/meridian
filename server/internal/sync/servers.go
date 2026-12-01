@@ -23,24 +23,45 @@ var ipHost = regexp.MustCompile(`\A[0-9.:]+\z`)
 // host Kamal SSHes to; agents report the machine's own hostname. Either finds
 // the same row.
 func ServerForHost(ctx context.Context, q *db.Queries, host string, now time.Time) (int64, error) {
-	server, err := q.GetServerByHostname(ctx, host)
+	return newServerFinder(q, now).forHost(ctx, host)
+}
+
+// serverFinder is ServerForHost for every host of one write transaction. It
+// lists the servers agents made that no app is assigned to once, rather than
+// scanning the table again for every new host. The list follows the
+// transaction: a server taken over is renamed in it, one given an assignment
+// leaves it, and after an assignment is deleted it is listed again when next
+// needed.
+type serverFinder struct {
+	q      *db.Queries
+	now    time.Time
+	agents []db.Server // meaningful once listed
+	listed bool
+}
+
+func newServerFinder(q *db.Queries, now time.Time) *serverFinder {
+	return &serverFinder{q: q, now: now}
+}
+
+func (f *serverFinder) forHost(ctx context.Context, host string) (int64, error) {
+	server, err := f.q.GetServerByHostname(ctx, host)
 	if err == nil {
 		return server.ID, nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return 0, fmt.Errorf("find server %q: %w", host, err)
 	}
-	if server, err = q.GetServerByName(ctx, host); err == nil {
+	if server, err = f.q.GetServerByName(ctx, host); err == nil {
 		return server.ID, nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return 0, fmt.Errorf("find server %q: %w", host, err)
 	}
-	if id, ok, err := reportedAs(ctx, q, host, now); err != nil || ok {
+	if id, ok, err := f.reportedAs(ctx, host); err != nil || ok {
 		return id, err
 	}
-	id, err := q.CreateServer(ctx, db.CreateServerParams{
-		Name: host, Hostname: host, CreatedAt: store.Time{Time: now}, UpdatedAt: store.Time{Time: now},
+	id, err := f.q.CreateServer(ctx, db.CreateServerParams{
+		Name: host, Hostname: host, CreatedAt: store.Time{Time: f.now}, UpdatedAt: store.Time{Time: f.now},
 	})
 	if err != nil {
 		return 0, fmt.Errorf("create server %q: %w", host, err)
@@ -48,19 +69,40 @@ func ServerForHost(ctx context.Context, q *db.Queries, host string, now time.Tim
 	return id, nil
 }
 
+// assigned: the server has an assignment now, so it is no agent's to offer.
+func (f *serverFinder) assigned(serverID int64) {
+	f.agents = slices.DeleteFunc(f.agents, func(s db.Server) bool { return s.ID == serverID })
+}
+
+// unassigned: an assignment was deleted, which may have been its server's
+// last.
+func (f *serverFinder) unassigned() { f.listed = false }
+
+// unassignedAgents is the servers an agent made that no app is assigned to.
+func (f *serverFinder) unassignedAgents(ctx context.Context) ([]db.Server, error) {
+	if !f.listed {
+		agents, err := f.q.ListUnassignedAgentServers(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("list agents' servers: %w", err)
+		}
+		f.agents, f.listed = agents, true
+	}
+	return f.agents, nil
+}
+
 // reportedAs takes over the row an agent made, named by the machine's
 // hostname, when exactly one such row with no assignment shares the host's
 // first DNS label. A row already named by another of Git's hosts is that
 // host's, even before a sync writes its assignment (web-1.sgp and web-1.fra
 // in one config).
-func reportedAs(ctx context.Context, q *db.Queries, host string, now time.Time) (int64, bool, error) {
+func (f *serverFinder) reportedAs(ctx context.Context, host string) (int64, bool, error) {
 	if ipHost.MatchString(host) {
 		return 0, false, nil
 	}
 	label := firstLabel(host)
-	candidates, err := q.ListUnassignedAgentServers(ctx)
+	candidates, err := f.unassignedAgents(ctx)
 	if err != nil {
-		return 0, false, fmt.Errorf("list agents' servers: %w", err)
+		return 0, false, err
 	}
 	var matches []db.Server
 	for _, s := range candidates {
@@ -73,7 +115,7 @@ func reportedAs(ctx context.Context, q *db.Queries, host string, now time.Time) 
 	if len(matches) == 0 {
 		return 0, false, nil
 	}
-	taken, err := gitHosts(ctx, q)
+	taken, err := gitHosts(ctx, f.q)
 	if err != nil {
 		return 0, false, err
 	}
@@ -81,11 +123,17 @@ func reportedAs(ctx context.Context, q *db.Queries, host string, now time.Time) 
 	if len(matches) != 1 {
 		return 0, false, nil
 	}
-	err = q.RenameServer(ctx, db.RenameServerParams{Name: host, Hostname: host, UpdatedAt: store.Time{Time: now}, ID: matches[0].ID})
+	id := matches[0].ID
+	err = f.q.RenameServer(ctx, db.RenameServerParams{Name: host, Hostname: host, UpdatedAt: store.Time{Time: f.now}, ID: id})
 	if err != nil {
-		return 0, false, fmt.Errorf("rename server %d to %q: %w", matches[0].ID, host, err)
+		return 0, false, fmt.Errorf("rename server %d to %q: %w", id, host, err)
 	}
-	return matches[0].ID, true, nil
+	for i := range f.agents {
+		if f.agents[i].ID == id {
+			f.agents[i].Name, f.agents[i].Hostname = host, host
+		}
+	}
+	return id, true, nil
 }
 
 // gitHosts is every host any app's config lists, for its roles or its

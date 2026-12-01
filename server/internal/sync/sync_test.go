@@ -1,6 +1,7 @@
 package sync
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha1"
 	"database/sql"
@@ -716,8 +717,9 @@ func TestAMissingProjectIsNothingToDo(t *testing.T) {
 
 // stubParser answers every parse with what it was given.
 type stubParser struct {
-	err     error
-	message string // each result's error message, when err is nil
+	err         error
+	message     string // each result's error message, when err is nil
+	class, file string // each result's error class and file, when not ""
 }
 
 func (p stubParser) Parse(_ context.Context, _ map[string]string, entries []kamalconfig.Entry) ([]kamalconfig.Result, error) {
@@ -726,8 +728,8 @@ func (p stubParser) Parse(_ context.Context, _ map[string]string, entries []kama
 	}
 	results := make([]kamalconfig.Result, len(entries))
 	for i, e := range entries {
-		file := e.Path
-		results[i] = kamalconfig.Result{Path: e.Path, Destination: e.Destination, Error: &store.ConfigError{Class: "Kamal::ConfigurationError", Message: p.message, File: &file}}
+		file, class := cmp.Or(p.file, e.Path), cmp.Or(p.class, "Kamal::ConfigurationError")
+		results[i] = kamalconfig.Result{Path: e.Path, Destination: e.Destination, Error: &store.ConfigError{Class: class, Message: p.message, File: &file}}
 	}
 	return results, nil
 }
@@ -741,6 +743,7 @@ func (h mangledHost) Commits(ctx context.Context, repo githost.Repo, path string
 	commits, err := h.Host.Commits(ctx, repo, path, limit)
 	for i := range commits {
 		commits[i].Message = "  " + mangled + "  \nbody"
+		commits[i].Author = mangled
 	}
 	return commits, err
 }
@@ -776,7 +779,7 @@ func TestUntrustedTextIsCapped(t *testing.T) {
 
 	t.Run("config errors", func(t *testing.T) {
 		w := newWorld(t)
-		w.syncer.Parser = stubParser{message: mangled}
+		w.syncer.Parser = stubParser{message: mangled, class: mangled, file: mangled}
 		w.sync(false)
 		errs := w.project().ConfigErrors
 		if len(errs) != 5 {
@@ -784,6 +787,11 @@ func TestUntrustedTextIsCapped(t *testing.T) {
 		}
 		for _, e := range errs {
 			check(t, "a config error", e.Message)
+			check(t, "a config error's class", e.Class)
+			if e.File == nil {
+				t.Fatal("a config error lost its file")
+			}
+			check(t, "a config error's file", *e.File)
 		}
 	})
 
@@ -792,12 +800,13 @@ func TestUntrustedTextIsCapped(t *testing.T) {
 		w.syncer.Git = mangledHost{w.syncer.Git}
 		w.sync(false)
 		web := w.app("web", "production")
-		var version, message string
-		if err := w.store.ReadDB().QueryRowContext(w.ctx, `SELECT version, message FROM releases WHERE app_id = ?`, web.ID).Scan(&version, &message); err != nil {
+		var version, message, author string
+		if err := w.store.ReadDB().QueryRowContext(w.ctx, `SELECT version, message, author FROM releases WHERE app_id = ?`, web.ID).Scan(&version, &message, &author); err != nil {
 			t.Fatal(err)
 		}
 		check(t, "the version", version)
 		check(t, "the message", message)
+		check(t, "the author", author)
 		if strings.HasPrefix(version, " ") || strings.HasPrefix(message, " ") || strings.Contains(message, "body") {
 			t.Errorf("version %q, message %q: want trimmed text and the first line", version, message)
 		}

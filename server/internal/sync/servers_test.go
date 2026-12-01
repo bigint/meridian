@@ -157,3 +157,54 @@ func TestTwoHostsSharingAFirstLabelNeverTakeTheSameServer(t *testing.T) {
 		t.Errorf("sgp's row is named %q", srv.Name)
 	}
 }
+
+// One sync finds every host's server with one finder, which lists the agents'
+// servers once and follows what the transaction writes.
+func TestOneFinderFollowsItsTransaction(t *testing.T) {
+	s := newServerWorld(t)
+	sgp := s.agentServer("web-1", "m-sgp")
+	soon := s.agentServer("web-2", "m-soon")
+	freed := s.agentServer("web-3", "m-freed")
+	app := s.app("web", store.Roles{{Name: "web", Hosts: []string{"web-1.sgp.example.com", "web-1.fra.example.com"}}})
+	s.tx(func(q *db.Queries) error {
+		return q.CreateAssignment(s.ctx, db.CreateAssignmentParams{AppID: app, ServerID: freed, Role: "web", CreatedAt: s.at(), UpdatedAt: s.at()})
+	})
+
+	s.tx(func(q *db.Queries) error {
+		f := newServerFinder(q, s.now)
+		find := func(host string) int64 {
+			t.Helper()
+			id, err := f.forHost(s.ctx, host)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return id
+		}
+
+		if got := find("web-1.sgp.example.com"); got != sgp {
+			t.Errorf("web-1.sgp = %d, want the agent's row %d", got, sgp)
+		}
+		if got := find("web-1.fra.example.com"); got == sgp {
+			t.Error("web-1.fra took the row web-1.sgp already took")
+		}
+
+		// An assignment written in the transaction takes its row off the list.
+		if err := q.CreateAssignment(s.ctx, db.CreateAssignmentParams{AppID: app, ServerID: soon, Role: "web", CreatedAt: s.at(), UpdatedAt: s.at()}); err != nil {
+			return err
+		}
+		f.assigned(soon)
+		if got := find("web-2.example.com"); got == soon {
+			t.Error("a server assigned in this transaction was taken over")
+		}
+
+		// One deleted in it puts its row back.
+		if err := q.DeleteAssignmentsByApp(s.ctx, app); err != nil {
+			return err
+		}
+		f.unassigned()
+		if got := find("web-3.example.com"); got != freed {
+			t.Errorf("web-3 = %d, want the row its assignment left, %d", got, freed)
+		}
+		return nil
+	})
+}

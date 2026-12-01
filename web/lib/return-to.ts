@@ -5,19 +5,32 @@ const refused = new Set(["/session/new"])
 // that resolves to any other origin points off-site.
 const base = "http://meridian.invalid"
 
-// safeReturnTo returns value when it is a path on this site, else "/". It
-// refuses scheme-relative ("//host") and backslash ("/\host") forms, which
+// isLocalPath reports whether a browser reads value as a path on this site.
+// It refuses scheme-relative ("//host") and backslash ("/\host") forms, which
 // browsers read as another host, and control characters, which URL parsing
 // strips silently.
+function isLocalPath(value: string): boolean {
+  return (
+    value.startsWith("/") &&
+    !value.startsWith("//") &&
+    !/[\\\u0000-\u001f\u007f]/.test(value)
+  )
+}
+
+// safeReturnTo returns value when it is a path on this site, else "/". The
+// result is checked again after parsing, because resolving dot segments can
+// turn "/..//host" into "//host".
 export function safeReturnTo(value: string | null | undefined): string {
-  if (!value || !value.startsWith("/") || value.startsWith("//")) return "/"
-  if (/[\\\u0000-\u001f\u007f]/.test(value)) return "/"
+  if (!value || !isLocalPath(value)) return "/"
   let url: URL
   try {
     url = new URL(value, base)
   } catch {
     return "/"
   }
-  if (url.origin !== base || refused.has(url.pathname)) return "/"
-  return url.pathname + url.search
+  const path = url.pathname + url.search
+  if (url.origin !== base || refused.has(url.pathname) || !isLocalPath(path)) {
+    return "/"
+  }
+  return path
 }

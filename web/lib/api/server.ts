@@ -2,11 +2,9 @@ import "server-only"
 import createClient, { type Client } from "openapi-fetch"
 import { cookies, headers } from "next/headers"
 import type { components, paths } from "./schema"
+import { sessionCookie, sessionCookieFrom } from "./set-cookie"
 
 export type User = components["schemas"]["User"]
-
-// The cookie the API signs a session in with.
-const sessionCookie = "session_id"
 
 // The header that tells the API this call comes from the Next.js server.
 const internalHeader = "X-Meridian-Internal"
@@ -43,73 +41,24 @@ export async function currentUser(): Promise<User | null> {
 // browser, or deletes it in the browser when the API cleared it. Call it from
 // a Server Action or Route Handler, where cookies can be written.
 export async function relaySessionCookie(res: Response): Promise<void> {
+  const cookie = sessionCookieFrom(res.headers.getSetCookie())
+  if (!cookie) return
   const store = await cookies()
-  for (const header of res.headers.getSetCookie()) {
-    const cookie = parseSetCookie(header)
-    if (cookie?.name !== sessionCookie) continue
-    const options = {
-      name: sessionCookie,
-      path: "/",
-      httpOnly: true,
-      sameSite: "lax" as const,
-      secure: cookie.secure,
-    }
-    if (cookie.expired) {
-      store.delete(options)
-    } else {
-      store.set({
-        ...options,
-        value: cookie.value,
-        expires: cookie.expires,
-        maxAge: cookie.maxAge,
-      })
-    }
+  const options = {
+    name: sessionCookie,
+    path: "/",
+    httpOnly: true,
+    sameSite: "lax" as const,
+    secure: cookie.secure,
   }
-}
-
-type SetCookie = {
-  name: string
-  value: string
-  secure: boolean
-  expires?: Date
-  maxAge?: number
-  expired: boolean
-}
-
-// parseSetCookie reads the parts of a Set-Cookie header the relay keeps.
-function parseSetCookie(header: string): SetCookie | null {
-  const [pair = "", ...attributes] = header.split(";")
-  const eq = pair.indexOf("=")
-  if (eq < 1) return null
-  const cookie: SetCookie = {
-    name: pair.slice(0, eq).trim(),
-    value: pair.slice(eq + 1).trim(),
-    secure: false,
-    expired: false,
+  if (cookie.expired) {
+    store.delete(options)
+  } else {
+    store.set({
+      ...options,
+      value: cookie.value,
+      expires: cookie.expires,
+      maxAge: cookie.maxAge,
+    })
   }
-  for (const attribute of attributes) {
-    const [key = "", ...rest] = attribute.split("=")
-    const value = rest.join("=").trim()
-    switch (key.trim().toLowerCase()) {
-      case "secure":
-        cookie.secure = true
-        break
-      case "expires": {
-        const date = new Date(value)
-        if (!Number.isNaN(date.getTime())) cookie.expires = date
-        break
-      }
-      case "max-age": {
-        const seconds = Number.parseInt(value, 10)
-        if (!Number.isNaN(seconds)) cookie.maxAge = seconds
-        break
-      }
-    }
-  }
-  cookie.expired =
-    (cookie.maxAge !== undefined && cookie.maxAge <= 0) ||
-    (cookie.maxAge === undefined &&
-      cookie.expires !== undefined &&
-      cookie.expires.getTime() <= Date.now())
-  return cookie
 }

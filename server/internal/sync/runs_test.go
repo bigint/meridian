@@ -11,6 +11,7 @@ import (
 
 	"github.com/bigint/meridian/server/internal/githost/githubtest"
 	"github.com/bigint/meridian/server/internal/store"
+	"github.com/bigint/meridian/server/internal/store/db"
 )
 
 const workflowPath = ".github/workflows/meridian-deploy.yml"
@@ -48,8 +49,8 @@ func (w *world) serve(head string, changes map[string]*string, runs ...githubtes
 
 // restart is the server starting again: nothing is remembered in memory.
 func (w *world) restart() {
-	again := *w.syncer
-	w.syncer = &again
+	was := w.syncer
+	w.syncer = &Syncer{Store: was.Store, Git: was.Git, Parser: was.Parser, Now: was.Now, Log: was.Log}
 }
 
 func (w *world) syncNow() {
@@ -399,5 +400,33 @@ func TestOnlyRunsChangedSinceTheLastPollAreTracked(t *testing.T) {
 		if d.Status != "in_progress" {
 			t.Errorf("%s is %q: a run that didn't change its update time was tracked", d.App, d.Status)
 		}
+	}
+}
+
+// What a poll has seen is the syncer's, per project, repository and branch.
+func TestPollMarksBelongToTheProjectsRepositoryAndBranch(t *testing.T) {
+	project := db.Project{ID: 1, RepoFullName: "Example/Infra", DefaultBranch: "main"}
+	var s Syncer
+	s.marks.set(markOf(project), time.Unix(100, 0))
+
+	same := project
+	same.RepoFullName = "example/infra"
+	if seen, ok := s.marks.get(markOf(same)); !ok || !seen.Equal(time.Unix(100, 0)) {
+		t.Errorf("the repository in another case has no mark: GitHub names it the same")
+	}
+	for what, change := range map[string]func(*db.Project){
+		"another repository": func(p *db.Project) { p.RepoFullName = "example/other" },
+		"another branch":     func(p *db.Project) { p.DefaultBranch = "release" },
+		"another project":    func(p *db.Project) { p.ID = 2 },
+	} {
+		other := project
+		change(&other)
+		if _, ok := s.marks.get(markOf(other)); ok {
+			t.Errorf("%s has the mark", what)
+		}
+	}
+	var another Syncer
+	if _, ok := another.marks.get(markOf(project)); ok {
+		t.Error("another syncer has the mark")
 	}
 }

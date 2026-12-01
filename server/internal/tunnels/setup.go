@@ -1,6 +1,7 @@
 package tunnels
 
 import (
+	"github.com/bigint/meridian/server/internal/words"
 	"slices"
 	"sort"
 	"strings"
@@ -64,7 +65,7 @@ func (s *Setup) Name() string {
 	if s.Tunnel != nil {
 		return s.Tunnel.Name()
 	}
-	return Parameterize(s.Project.Name)
+	return words.Parameterize(s.Project.Name)
 }
 
 func (s *Setup) SecretName() string {

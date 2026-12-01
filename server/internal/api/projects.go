@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"github.com/bigint/meridian/server/internal/words"
 	"regexp"
 	"slices"
 	"strings"
@@ -115,7 +116,7 @@ func (s *server) GetProject(ctx context.Context, req GetProjectRequestObject) (G
 		}
 		out = append(out, ProjectApp{
 			Id:           a.ID,
-			Name:         gitsync.AppName(a.Service, a.Destination),
+			Name:         words.AppName(a.Service, a.Destination),
 			Service:      a.Service,
 			Destination:  a.Destination,
 			ConfigPath:   a.ConfigPath,
@@ -431,28 +432,4 @@ func (s *server) SyncProject(ctx context.Context, req SyncProjectRequestObject) 
 	}
 	s.Syncs.SyncLater(p.ID, true)
 	return SyncProject202JSONResponse{RepoFullName: p.RepoFullName}, nil
-}
-
-// orZero is *p, or the zero value when p is nil.
-func orZero[T any](p *T) T {
-	var zero T
-	if p == nil {
-		return zero
-	}
-	return *p
-}
-
-func nullString(s sql.NullString) *string {
-	if !s.Valid {
-		return nil
-	}
-	return &s.String
-}
-
-func nullTime(t store.NullTime) *time.Time {
-	if !t.Valid {
-		return nil
-	}
-	u := t.Time.UTC()
-	return &u
 }

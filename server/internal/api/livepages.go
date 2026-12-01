@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"github.com/bigint/meridian/server/internal/words"
 	"net/http"
 	"slices"
 	"strings"
@@ -13,7 +14,6 @@ import (
 	"github.com/bigint/meridian/server/internal/fleet"
 	"github.com/bigint/meridian/server/internal/live"
 	"github.com/bigint/meridian/server/internal/store/db"
-	gitsync "github.com/bigint/meridian/server/internal/sync"
 )
 
 // logTones is how many colours tell merged containers apart.
@@ -137,7 +137,7 @@ func (s *server) AppLogs(ctx context.Context, req AppLogsRequestObject) (AppLogs
 	if err != nil {
 		return nil, err
 	}
-	out.App = &NamedRef{Id: app.ID, Name: gitsync.AppName(app.Service, app.Destination)}
+	out.App = &NamedRef{Id: app.ID, Name: words.AppName(app.Service, app.Destination)}
 	return AppLogs200JSONResponse(out), nil
 }
 
@@ -157,7 +157,7 @@ func (s *server) PlacementLogs(ctx context.Context, req PlacementLogsRequestObje
 	out.Placement = &LogPlacement{Id: p.ID, Name: p.Name, Running: p.State.String == "running", Server: NamedRef{Id: p.ServerID, Name: p.ServerName}, State: nullString(p.State)}
 	if p.AppID.Valid {
 		if app, err := q.GetApp(ctx, p.AppID.Int64); err == nil {
-			out.Placement.App = &NamedRef{Id: app.ID, Name: gitsync.AppName(app.Service, app.Destination)}
+			out.Placement.App = &NamedRef{Id: app.ID, Name: words.AppName(app.Service, app.Destination)}
 		}
 	}
 	return PlacementLogs200JSONResponse(out), nil
@@ -183,7 +183,7 @@ func (s *server) AppTraffic(ctx context.Context, req AppTrafficRequestObject) (A
 	if err != nil {
 		return nil, err
 	}
-	out.App = &NamedRef{Id: app.ID, Name: gitsync.AppName(app.Service, app.Destination)}
+	out.App = &NamedRef{Id: app.ID, Name: words.AppName(app.Service, app.Destination)}
 	return AppTraffic200JSONResponse(out), nil
 }
 

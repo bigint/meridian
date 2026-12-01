@@ -2,6 +2,7 @@ package tunnels
 
 import (
 	"fmt"
+	"github.com/bigint/meridian/server/internal/words"
 	"regexp"
 	"slices"
 	"sort"
@@ -145,10 +146,10 @@ func (c *ConnectorChange) nameFor(host string) string {
 func (c *ConnectorChange) Title() string {
 	var changes []string
 	if a := c.Added(); len(a) > 0 {
-		changes = append(changes, "add "+Sentence(a))
+		changes = append(changes, "add "+words.Sentence(a))
 	}
 	if r := c.Removed(); len(r) > 0 {
-		changes = append(changes, "remove "+Sentence(r))
+		changes = append(changes, "remove "+words.Sentence(r))
 	}
 	return fmt.Sprintf("feat(%s): %s as Cloudflare Tunnel connectors", c.Tunnel.Name(), strings.Join(changes, "; "))
 }
@@ -172,7 +173,7 @@ func (c *ConnectorChange) Body(coverage []Coverage) string {
 	var gaps []string
 	for _, cv := range coverage {
 		if cv.Partial() {
-			gaps = append(gaps, fmt.Sprintf("%s (missing on %s)", appName(cv.App), strings.Join(cv.Missing, ", ")))
+			gaps = append(gaps, fmt.Sprintf("%s (missing on %s)", words.AppName(cv.App.Service, cv.App.Destination), strings.Join(cv.Missing, ", ")))
 		}
 	}
 	if len(gaps) > 0 {
@@ -180,13 +181,6 @@ func (c *ConnectorChange) Body(coverage []Coverage) string {
 	}
 	return fmt.Sprintf("Changes which servers run a connector of Cloudflare Tunnel %s, in `%s`. Proposed by Meridian.\n\n%s\n%s\n\n### By hand\n\n%s\n",
 		c.Tunnel.Name(), c.Path(), strings.Join(adds, "\n"), strings.Join(removes, "\n"), strings.Join(steps, "\n\n"))
-}
-
-func appName(a db.App) string {
-	if a.Destination == "" {
-		return a.Service
-	}
-	return a.Service + " · " + a.Destination
 }
 
 // Problems are why the change can't be proposed, checked before Kamal sees
@@ -201,7 +195,7 @@ func (c *ConnectorChange) Problems() []string {
 		}
 	}
 	if len(bad) > 0 {
-		out = append(out, "Not a server name: "+Sentence(bad))
+		out = append(out, "Not a server name: "+words.Sentence(bad))
 	}
 	if n := len(c.Tunnel.Configs()); n != 1 {
 		out = append(out, fmt.Sprintf("Its connectors live in %d configs; edit them in Git", n))
@@ -439,17 +433,4 @@ func (c *ConnectorChange) syncServerHosts(ls []string) []string {
 		out = append(out[:i], out[i+1:]...)
 	}
 	return out
-}
-
-// Sentence joins words: "a", "a and b", "a, b, and c".
-func Sentence(items []string) string {
-	switch len(items) {
-	case 0:
-		return ""
-	case 1:
-		return items[0]
-	case 2:
-		return items[0] + " and " + items[1]
-	}
-	return strings.Join(items[:len(items)-1], ", ") + ", and " + items[len(items)-1]
 }

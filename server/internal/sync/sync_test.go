@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/bigint/meridian/server/internal/words"
 	"slices"
 	"strings"
 	gosync "sync"
@@ -35,7 +36,7 @@ func TestSyncRecordsWhatGitDescribes(t *testing.T) {
 
 	var names []string
 	for _, a := range w.apps() {
-		names = append(names, AppName(a.Service, a.Destination))
+		names = append(names, words.AppName(a.Service, a.Destination))
 	}
 	if want := []string{"api", "blog", "web · production", "web · staging"}; !slices.Equal(names, want) {
 		t.Errorf("apps = %q, want %q", names, want)
@@ -674,10 +675,10 @@ func TestSyncOnARailsWrittenDatabase(t *testing.T) {
 	}
 	for i := range before {
 		if after[i].ID != before[i].ID {
-			t.Errorf("%s has id %d, was %d", AppName(after[i].Service, after[i].Destination), after[i].ID, before[i].ID)
+			t.Errorf("%s has id %d, was %d", words.AppName(after[i].Service, after[i].Destination), after[i].ID, before[i].ID)
 		}
 		if after[i].UpdatedAt != before[i].UpdatedAt {
-			t.Errorf("%s updated_at moved: nothing in it changed", AppName(after[i].Service, after[i].Destination))
+			t.Errorf("%s updated_at moved: nothing in it changed", words.AppName(after[i].Service, after[i].Destination))
 		}
 	}
 	if n := w.fake.Count("GET", "/repos/example/infra/commits"); n != 0 {

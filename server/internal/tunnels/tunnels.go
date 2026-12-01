@@ -13,6 +13,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"github.com/bigint/meridian/server/internal/words"
 	"regexp"
 	"slices"
 	"sort"
@@ -111,7 +112,7 @@ func (t *Tunnel) TokenSet() bool { return t.Secret != nil && t.Secret.LastSetAt.
 
 // Anchor is the id of its heading on the Tunnels page.
 func (t *Tunnel) Anchor() string {
-	return fmt.Sprintf("tunnel-%d-%s", t.Project.ID, Parameterize(t.SecretName))
+	return fmt.Sprintf("tunnel-%d-%s", t.Project.ID, words.Parameterize(t.SecretName))
 }
 
 // State is the worst of its connectors', unknown with none.
@@ -139,24 +140,6 @@ func (t *Tunnel) RunningCount() int {
 		}
 	}
 	return n
-}
-
-// Parameterize is lowercase words joined by "-": "Prod Infra" is "prod-infra".
-func Parameterize(s string) string {
-	var b strings.Builder
-	dash := false
-	for _, r := range strings.ToLower(s) {
-		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '_' {
-			if dash && b.Len() > 0 {
-				b.WriteByte('-')
-			}
-			b.WriteRune(r)
-			dash = false
-		} else {
-			dash = true
-		}
-	}
-	return b.String()
 }
 
 // Cloudflared: the accessory runs cloudflared.

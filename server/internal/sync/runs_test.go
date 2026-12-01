@@ -2,6 +2,7 @@ package sync
 
 import (
 	"database/sql"
+	"github.com/bigint/meridian/server/internal/words"
 	"regexp"
 	"slices"
 	"strconv"
@@ -91,7 +92,7 @@ func (w *world) deploys() []deployRow {
 		if err := rows.Scan(&service, &destination, &d.Kind, &d.Version, &d.Commit, &d.Status, &d.Conclusion, &d.CIURL, &d.RunID, &d.ActorID, &d.CIUpdated, &d.Started, &d.Finished); err != nil {
 			w.t.Fatal(err)
 		}
-		d.App = AppName(service, destination)
+		d.App = words.AppName(service, destination)
 		out = append(out, d)
 	}
 	if err := rows.Err(); err != nil {

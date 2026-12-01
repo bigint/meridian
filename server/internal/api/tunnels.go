@@ -4,11 +4,11 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"github.com/bigint/meridian/server/internal/words"
 	"slices"
 
 	"github.com/bigint/meridian/server/internal/actions"
 	"github.com/bigint/meridian/server/internal/store/db"
-	gitsync "github.com/bigint/meridian/server/internal/sync"
 	"github.com/bigint/meridian/server/internal/tunnels"
 )
 
@@ -16,7 +16,7 @@ func coverageInfo(list []tunnels.Coverage) []CoverageInfo {
 	out := make([]CoverageInfo, 0, len(list))
 	for _, c := range list {
 		out = append(out, CoverageInfo{
-			App: NamedRef{Id: c.App.ID, Name: gitsync.AppName(c.App.Service, c.App.Destination)}, ConfigPath: c.App.ConfigPath,
+			App: NamedRef{Id: c.App.ID, Name: words.AppName(c.App.Service, c.App.Destination)}, ConfigPath: c.App.ConfigPath,
 			Hostnames: nonNil([]string(c.App.Hostnames)), Missing: nonNil(c.Missing), Total: c.Total,
 			Full: c.Full(), Partial: c.Partial(), None: c.None(),
 		})

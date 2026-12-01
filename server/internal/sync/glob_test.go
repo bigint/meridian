@@ -106,10 +106,4 @@ func TestDestinationAndVersionPaths(t *testing.T) {
 			t.Errorf("got %q, want %q", c.got, c.want)
 		}
 	}
-	if got := AppName("web", "production"); got != "web · production" {
-		t.Errorf("AppName = %q", got)
-	}
-	if got := AppName("web", ""); got != "web" {
-		t.Errorf("AppName = %q", got)
-	}
 }

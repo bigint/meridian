@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"github.com/bigint/meridian/server/internal/words"
 	"path"
 	"strings"
 	gosync "sync"
@@ -323,7 +324,7 @@ func recordOutcome(ctx context.Context, q *db.Queries, app db.App, d db.Deploy, 
 			by = firstNonEmpty(strings.TrimSpace(user.Name.String), user.EmailAddress)
 		}
 	}
-	details := store.Details{"summary": outcomeSummary(d.Kind, AppName(app.Service, app.Destination), d.Version, d.Conclusion.String)}
+	details := store.Details{"summary": outcomeSummary(d.Kind, words.AppName(app.Service, app.Destination), d.Version, d.Conclusion.String)}
 	for k, v := range map[string]string{"by": by, "version": d.Version, "commit": d.CommitSha, "ci_url": d.CiUrl.String} {
 		if v != "" {
 			details[k] = v
@@ -349,7 +350,7 @@ func outcomeSummary(kind, appName, version, conclusion string) string {
 	case "rollback":
 		what = "Rollback of " + appName + " to"
 	default:
-		what = humanize(kind) + " of " + appName + " at"
+		what = words.Humanize(kind) + " of " + appName + " at"
 	}
 	var outcome string
 	switch conclusion {
@@ -365,15 +366,6 @@ func outcomeSummary(kind, appName, version, conclusion string) string {
 		outcome = "ended: " + firstNonEmpty(strings.ToLower(strings.ReplaceAll(conclusion, "_", " ")), "no conclusion")
 	}
 	return what + " " + version + " " + outcome
-}
-
-// humanize is "a_kind" as "A kind".
-func humanize(s string) string {
-	s = strings.ReplaceAll(s, "_", " ")
-	if s == "" {
-		return s
-	}
-	return strings.ToUpper(s[:1]) + s[1:]
 }
 
 func changed(a, b db.Deploy) bool {

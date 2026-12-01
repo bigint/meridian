@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/bigint/meridian/server/internal/actions"
 	"github.com/bigint/meridian/server/internal/auth"
@@ -193,36 +192,6 @@ func (s *server) ProposeWorkflow(ctx context.Context, req ProposeWorkflowRequest
 		return ProposeWorkflow409JSONResponse(e), nil
 	}
 	return ProposeWorkflow502JSONResponse(e), nil
-}
-
-// deployState is Deploy#state_label and the tone the page gives it.
-func deployState(d db.ListDeploysByAppRow, unclaimed bool) (string, string) {
-	tone := "info"
-	label := humanize(d.Status)
-	switch {
-	case d.Status == "completed":
-		label = humanize(d.Conclusion.String)
-		if label == "" {
-			label = "Finished"
-		}
-		tone = "bad"
-		if d.Conclusion.String == "success" {
-			tone = "ok"
-		}
-	case unclaimed:
-		label, tone = "Not started by CI", "warn"
-	}
-	return label, tone
-}
-
-// humanize makes a run's status readable:
-// "in_progress" reads "In progress".
-func humanize(s string) string {
-	s = strings.ReplaceAll(s, "_", " ")
-	if s == "" {
-		return s
-	}
-	return strings.ToUpper(s[:1]) + s[1:]
 }
 
 // changed tells other open pages that something they show moved.

@@ -12,6 +12,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/bigint/meridian/server/internal/words"
 	"regexp"
 	"strings"
 	"time"
@@ -71,7 +72,7 @@ func (t target) repo() githost.Repo {
 	return githost.Repo{FullName: t.project.RepoFullName, Branch: t.project.DefaultBranch, InstallationID: t.project.InstallationID.Int64}
 }
 
-func (t target) name() string { return gitsync.AppName(t.app.Service, t.app.Destination) }
+func (t target) name() string { return words.AppName(t.app.Service, t.app.Destination) }
 
 func (t target) versionFile() string {
 	if t.app.VersionPath.Valid && t.app.VersionPath.String != "" {
@@ -91,7 +92,7 @@ func (a *Actions) load(ctx context.Context, appID int64) (target, error) {
 		return target{}, err
 	}
 	if app.Kind == accessories {
-		return target{}, &Refused{gitsync.AppName(app.Service, app.Destination) + " only runs accessories: start them with kamal accessory boot, not a deploy"}
+		return target{}, &Refused{words.AppName(app.Service, app.Destination) + " only runs accessories: start them with kamal accessory boot, not a deploy"}
 	}
 	return target{app, project}, nil
 }

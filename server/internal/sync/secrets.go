@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"github.com/bigint/meridian/server/internal/words"
 	"regexp"
 	"slices"
 	"strings"
@@ -40,7 +41,7 @@ func recordSecretNames(ctx context.Context, q *db.Queries, projectID int64, now 
 			if _, seen := references[name]; !seen {
 				names = append(names, name)
 			}
-			references[name] = append(references[name], AppName(app.Service, app.Destination))
+			references[name] = append(references[name], words.AppName(app.Service, app.Destination))
 		}
 	}
 

@@ -3,6 +3,7 @@ package sync
 import (
 	"context"
 	"database/sql"
+	"github.com/bigint/meridian/server/internal/words"
 	"io"
 	"log/slog"
 	"maps"
@@ -181,7 +182,7 @@ func (w *world) app(service, destination string) db.App {
 			return a
 		}
 	}
-	w.t.Fatalf("no app %s", AppName(service, destination))
+	w.t.Fatalf("no app %s", words.AppName(service, destination))
 	return db.App{}
 }
 

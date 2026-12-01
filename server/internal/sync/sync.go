@@ -17,6 +17,7 @@ import (
 	"database/sql/driver"
 	"errors"
 	"fmt"
+	"github.com/bigint/meridian/server/internal/words"
 	"log/slog"
 	"maps"
 	"slices"
@@ -465,7 +466,7 @@ func releaseOf(app db.App, c githost.Commit, texts map[githost.FileRef]*string) 
 // (App#record_config).
 func recordApp(ctx context.Context, q *db.Queries, servers *serverFinder, plan *appPlan, now time.Time) error {
 	a := plan.app
-	name := AppName(a.Service, a.Destination)
+	name := words.AppName(a.Service, a.Destination)
 	found, err := q.GetAppByConfig(ctx, db.GetAppByConfigParams{ProjectID: a.ProjectID, ConfigPath: a.ConfigPath, Destination: a.Destination})
 	var id int64
 	switch {
@@ -607,14 +608,6 @@ func RemoveApp(ctx context.Context, q *db.Queries, appID int64) error {
 		}
 	}
 	return nil
-}
-
-// AppName is how an app is named on every page: "web · production", or "web".
-func AppName(service, destination string) string {
-	if destination == "" {
-		return service
-	}
-	return service + " · " + destination
 }
 
 // Unsynced: Meridian hasn't read the repository for more than UnsyncedAfter,

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/bigint/meridian/server/internal/words"
 	"regexp"
 	"slices"
 	"strconv"
@@ -149,11 +150,11 @@ func (d *Draft) ManualSteps() []string {
 		hosts = append(hosts, s.Hostname)
 	}
 	steps := []string{
-		fmt.Sprintf("Point DNS for %s at %s (or at your tunnel or load balancer).", d.Hostname, tunnels.Sentence(hosts)),
+		fmt.Sprintf("Point DNS for %s at %s (or at your tunnel or load balancer).", d.Hostname, words.Sentence(hosts)),
 		fmt.Sprintf("If the servers are behind NAT, route %s through your tunnel to port 80/443 on them.", d.Hostname),
 	}
 	if t := d.tunnel(); t != nil {
-		steps = append(steps, fmt.Sprintf("To serve it through Cloudflare Tunnel %s, run it on %s and add a route for %s to http://kamal-proxy:80 on the tunnel.", t.Name(), tunnels.Sentence(t.ConnectorHosts()), d.Hostname))
+		steps = append(steps, fmt.Sprintf("To serve it through Cloudflare Tunnel %s, run it on %s and add a route for %s to http://kamal-proxy:80 on the tunnel.", t.Name(), words.Sentence(t.ConnectorHosts()), d.Hostname))
 	}
 	rails := ""
 	if d.Kind == "rails" {
@@ -317,7 +318,7 @@ func (a *Actions) Validate(ctx context.Context, d *Draft) (bool, error) {
 		}
 	}
 	if len(bad) > 0 {
-		d.add("base", "Can't write these servers into a config, their hostnames aren't host names: "+tunnels.Sentence(bad))
+		d.add("base", "Can't write these servers into a config, their hostnames aren't host names: "+words.Sentence(bad))
 	}
 
 	if d.project != nil && d.Service != "" {
@@ -340,7 +341,7 @@ func (a *Actions) Validate(ctx context.Context, d *Draft) (bool, error) {
 		// containers and kamal-proxy service.
 		for _, app := range d.world.Apps {
 			if app.ProjectID == d.project.ID && app.Service == d.Service && app.Destination == d.Destination {
-				d.add("service", fmt.Sprintf("is already the service of %s, in %s", gitsync.AppName(app.Service, app.Destination), app.ConfigPath))
+				d.add("service", fmt.Sprintf("is already the service of %s, in %s", words.AppName(app.Service, app.Destination), app.ConfigPath))
 				break
 			}
 		}
@@ -350,7 +351,7 @@ func (a *Actions) Validate(ctx context.Context, d *Draft) (bool, error) {
 		for _, app := range d.world.Apps {
 			for _, h := range app.Hostnames {
 				if strings.EqualFold(h, d.Hostname) {
-					d.add("hostname", "is already served by "+gitsync.AppName(app.Service, app.Destination))
+					d.add("hostname", "is already served by "+words.AppName(app.Service, app.Destination))
 					break owners
 				}
 			}
@@ -408,7 +409,7 @@ func (a *Actions) Submit(ctx context.Context, d *Draft, u auth.User) (Proposal, 
 		if len(taken) == 1 {
 			verb = "exists"
 		}
-		d.add("base", fmt.Sprintf("%s already %s in %s", tunnels.Sentence(taken), verb, d.project.RepoFullName))
+		d.add("base", fmt.Sprintf("%s already %s in %s", words.Sentence(taken), verb, d.project.RepoFullName))
 		return Proposal{}, false, nil
 	}
 	p, err := a.Propose(ctx, *d.project, d.FileList(), fmt.Sprintf("feat(%s): add %s app", d.Service, d.Kind), d.pullRequestBody(), "new-"+d.Service, u)

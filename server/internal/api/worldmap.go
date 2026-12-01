@@ -6,13 +6,13 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"github.com/bigint/meridian/server/internal/words"
 	"net/url"
 	"slices"
 	"strings"
 
 	"github.com/bigint/meridian/server/internal/fleet"
 	"github.com/bigint/meridian/server/internal/store/db"
-	"github.com/bigint/meridian/server/internal/tunnels"
 )
 
 func (s *server) GetMap(ctx context.Context, req GetMapRequestObject) (GetMapResponseObject, error) {
@@ -107,7 +107,7 @@ func (s *server) GetMap(ctx context.Context, req GetMapRequestObject) (GetMapRes
 		out.Links = append(out.Links, MapPath{
 			D:      fleet.Arc(l.From.X, l.From.Y, l.To.X, l.To.Y, 0.22),
 			Weight: float64(int((1.4+float64(min(len(l.Apps), 8))*0.6)*100+0.5)) / 100,
-			Title:  l.From.Name() + " ↔ " + l.To.Name() + ": " + sentence(names),
+			Title:  l.From.Name() + " ↔ " + l.To.Name() + ": " + words.Sentence(names),
 			Kind:   "link",
 		})
 	}
@@ -193,6 +193,3 @@ func mapLabel(l *fleet.MapLabel) *MapLabel {
 	}
 	return out
 }
-
-// sentence joins names: "a", "a and b", "a, b, and c".
-func sentence(items []string) string { return tunnels.Sentence(items) }

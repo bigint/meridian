@@ -7,6 +7,7 @@ package fleet
 import (
 	"context"
 	"fmt"
+	"github.com/bigint/meridian/server/internal/words"
 	"math"
 	"slices"
 	"sort"
@@ -113,7 +114,7 @@ type App struct {
 }
 
 // Name is "web · production", or "web".
-func (a App) Name() string { return gitsync.AppName(a.Service, a.Destination) }
+func (a App) Name() string { return words.AppName(a.Service, a.Destination) }
 
 // Server is a server as the board shows it.
 type Server struct {

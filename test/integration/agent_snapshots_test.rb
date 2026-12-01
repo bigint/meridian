@@ -40,6 +40,20 @@ class AgentSnapshotsTest < ActionDispatch::IntegrationTest
     assert_no_match token, response.body
   end
 
+  test "a revoked token is refused from the next snapshot on, and the revocation is recorded" do
+    token = agent_tokens(:web_1)
+    sign_in_as users(:ada)
+
+    assert_difference -> { Event.where(action: "agent_token.revoked", subject: token).count } do
+      delete agent_token_path(token)
+    end
+    assert_redirected_to agent_tokens_path
+    assert token.reload.revoked?
+
+    post agent_snapshots_path, params: @body, headers: headers("meridian_web1token")
+    assert_response :unauthorized
+  end
+
   test "bodies that aren't snapshots are refused, not crashed on or queued" do
     [ "[1]", "\"x\"", "42" ].each do |body|
       post agent_snapshots_path, params: body, headers: headers("meridian_web1token")

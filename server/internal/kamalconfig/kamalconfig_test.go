@@ -1,13 +1,17 @@
 package kamalconfig_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -419,7 +423,7 @@ func TestCommandForTheParseUser(t *testing.T) {
 		Getenv:    func(k string) string { return getenv[k] },
 	}
 
-	env, argv := kamalconfig.Command(r)
+	env, argv := kamalconfig.Command(r, "/tmp/meridian-home-1")
 
 	if want := []string{"PATH=/usr/bin:/bin"}; !reflect.DeepEqual(env, want) {
 		t.Errorf("env %q, want %q", env, want)
@@ -428,7 +432,7 @@ func TestCommandForTheParseUser(t *testing.T) {
 		"/usr/bin/sudo", "--non-interactive", "--user=meridian-parse",
 		"/usr/bin/env", "--ignore-environment",
 		"BUNDLE_PATH=/usr/local/bundle", "BUNDLE_GEMFILE=/rails/parser/Gemfile",
-		"PATH=/usr/local/bin:/usr/bin:/bin", "HOME=" + os.TempDir(), "LANG=C.UTF-8",
+		"PATH=/usr/local/bin:/usr/bin:/bin", "HOME=/tmp/meridian-home-1", "LANG=C.UTF-8",
 		"/usr/bin/timeout", "--signal=KILL", "60",
 		"/usr/local/bin/ruby", "-rbundler/setup", "/rails/parser/kamal-parse",
 	}
@@ -440,6 +444,25 @@ func TestCommandForTheParseUser(t *testing.T) {
 	}
 }
 
+// `timeout` takes whole seconds, and 0 as no limit at all.
+func TestTheParseUsersTimeoutIsWholeSecondsRoundedUp(t *testing.T) {
+	for _, c := range []struct {
+		timeout time.Duration
+		want    string
+	}{
+		{1500 * time.Millisecond, "2"},
+		{100 * time.Millisecond, "1"},
+		{2 * time.Second, "2"},
+	} {
+		r := &kamalconfig.Runner{Dir: "/rails/parser", Ruby: "/usr/local/bin/ruby", ParseUser: "meridian-parse", Timeout: c.timeout}
+		_, argv := kamalconfig.Command(r, "/tmp/meridian-home-1")
+		i := slices.Index(argv, "--signal=KILL")
+		if i < 0 || argv[i+1] != c.want {
+			t.Errorf("timeout %s: argv %q, want --signal=KILL %s", c.timeout, argv, c.want)
+		}
+	}
+}
+
 func TestCommandWithoutAParseUser(t *testing.T) {
 	r := &kamalconfig.Runner{
 		Dir:    "/rails/parser",
@@ -447,14 +470,209 @@ func TestCommandWithoutAParseUser(t *testing.T) {
 		Getenv: func(k string) string { return map[string]string{"GEM_HOME": "/gems", "SECRET_KEY_BASE": "x"}[k] },
 	}
 
-	env, argv := kamalconfig.Command(r)
+	env, argv := kamalconfig.Command(r, "/tmp/meridian-home-1")
 
-	wantEnv := []string{"GEM_HOME=/gems", "BUNDLE_GEMFILE=/rails/parser/Gemfile", "PATH=/usr/local/bin:/usr/bin:/bin", "HOME=" + os.TempDir(), "LANG=C.UTF-8"}
+	wantEnv := []string{"GEM_HOME=/gems", "BUNDLE_GEMFILE=/rails/parser/Gemfile", "PATH=/usr/local/bin:/usr/bin:/bin", "HOME=/tmp/meridian-home-1", "LANG=C.UTF-8"}
 	if !reflect.DeepEqual(env, wantEnv) {
 		t.Errorf("env %q, want %q", env, wantEnv)
 	}
 	if want := []string{"/usr/local/bin/ruby", "-rbundler/setup", "/rails/parser/kamal-parse"}; !reflect.DeepEqual(argv, want) {
 		t.Errorf("argv %q, want %q", argv, want)
+	}
+}
+
+func TestParseRefusesADestinationThatIsntAName(t *testing.T) {
+	// No ruby: a refused destination must be refused before anything would run.
+	r := &kamalconfig.Runner{Dir: kamalconfigtest.Dir(t), Getenv: os.Getenv}
+	files := map[string]string{"config/deploy.yml": good("x")}
+	for _, d := range []string{"../x", "a b", "prod\n", "a/b", "a.b"} {
+		_, err := r.Parse(context.Background(), files, []kamalconfig.Entry{{Path: "config/deploy.yml", Destination: ptr(d)}})
+		parserError(t, err, "Refusing destination "+strconv.Quote(d)+": one is letters, digits, _ and -")
+	}
+	// No destination, an empty one and a plain name get as far as ruby.
+	for _, d := range []*string{nil, ptr(""), ptr("staging_2-eu")} {
+		_, err := r.Parse(context.Background(), files, []kamalconfig.Entry{{Path: "config/deploy.yml", Destination: d}})
+		parserError(t, err, "Ruby isn't installed: Meridian needs it to read Kamal configs")
+	}
+}
+
+// script writes an executable shell script holding body, and returns its path.
+func script(t *testing.T, body string) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "script")
+	if err := os.WriteFile(p, []byte("#!/bin/sh\n"+body), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// fakeResult is what a stand-in parser prints for deploy/one.yml, with the
+// service and image given as printf arguments.
+const fakeResult = `{"configs":[{"path":"deploy/one.yml","destination":null,"service":"%s","image":"%s"}]}`
+
+func TestEachParseHasAFreshHomeRemovedAfter(t *testing.T) {
+	// Stands in for ruby: answers with its HOME and working directory.
+	ruby := script(t, "cat >/dev/null\nprintf '"+fakeResult+"' \"$HOME\" \"$(pwd -P)\"\n")
+	r := &kamalconfig.Runner{Dir: t.TempDir(), Ruby: ruby}
+
+	var homes []string
+	for range 2 {
+		result, err := parseOne(t, r, context.Background(), good("x"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		home, cwd := result.Service, result.Image
+		// pwd -P resolves symbolic links, such as macOS's /var.
+		if filepath.Base(cwd) != filepath.Base(home) || !strings.HasPrefix(filepath.Base(home), "meridian-home-") {
+			t.Fatalf("HOME %q, working directory %q: want the same fresh directory", home, cwd)
+		}
+		if filepath.Dir(home) != filepath.Clean(os.TempDir()) {
+			t.Fatalf("HOME %q is not in %q", home, os.TempDir())
+		}
+		if _, err := os.Stat(home); !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("HOME %q is still there after the parse: %v", home, err)
+		}
+		homes = append(homes, home)
+	}
+	if homes[0] == homes[1] {
+		t.Fatalf("two parses shared HOME %q", homes[0])
+	}
+}
+
+func TestAParseHomeIsPrivateOrReadOnlyToTheParseUser(t *testing.T) {
+	for _, c := range []struct {
+		user string
+		want fs.FileMode
+	}{{"", 0o700}, {"meridian-parse", 0o555}} {
+		home, err := kamalconfig.MakeHome(&kamalconfig.Runner{ParseUser: c.user})
+		if err != nil {
+			t.Fatal(err)
+		}
+		info, err := os.Stat(home)
+		os.Remove(home)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := info.Mode().Perm(); got != c.want {
+			t.Errorf("parse user %q: mode %o, want %o", c.user, got, c.want)
+		}
+	}
+}
+
+// fakeSudo stands in for sudo, with steps as the sweep's wait for each step.
+// A parse (the command with env --ignore-environment) writes where it ran to
+// the returned log and answers as the parser would; any other command, a
+// sweep's, is written to the log, then runs sweep, a shell command.
+func fakeSudo(t *testing.T, sweep string, steps time.Duration) (log string) {
+	t.Helper()
+	log = filepath.Join(t.TempDir(), "log")
+	kamalconfig.StandInForSudo(t, script(t, `log=`+strconv.Quote(log)+`
+case " $* " in
+*" --ignore-environment "*)
+	for a in "$@"; do case $a in HOME=*) home=${a#HOME=} ;; esac; done
+	access=read-only; [ -w . ] && access=writable
+	echo "parse in $(basename "$(pwd -P)"), HOME $(basename "$home"), $access" >>"$log"
+	cat >/dev/null
+	printf '`+fakeResult+`' fake example/fake
+	exit 0 ;;
+esac
+shift 2
+echo "$*" >>"$log"
+`+sweep+"\n"), steps)
+	return log
+}
+
+func readLog(t *testing.T, path string) []string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Split(strings.TrimSpace(string(b)), "\n")
+}
+
+func TestTheParseUserIsSweptBeforeAndAfter(t *testing.T) {
+	calls := fakeSudo(t, "exit 0", 5*time.Second)
+	r := &kamalconfig.Runner{Dir: "/rails/parser", Ruby: "/usr/local/bin/ruby", ParseUser: "parse-test"}
+
+	result, err := parseOne(t, r, context.Background(), good("x"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Service != "fake" {
+		t.Fatalf("got %+v", result)
+	}
+
+	lines := readLog(t, calls)
+	kill := "/usr/bin/env kill -KILL -- -1"
+	find := "/usr/bin/env find /tmp /var/tmp /dev/shm -mindepth 1 -user parse-test -delete"
+	if len(lines) != 5 || lines[0] != kill || lines[1] != find || lines[3] != kill || lines[4] != find {
+		t.Fatalf("sudo ran\n%s\nwant a kill and a find before the parse and after it", strings.Join(lines, "\n"))
+	}
+	var dir, home string
+	if _, err := fmt.Sscanf(lines[2], "parse in %s HOME %s read-only", &dir, &home); err != nil ||
+		strings.TrimSuffix(dir, ",") != strings.TrimSuffix(home, ",") || !strings.HasPrefix(dir, "meridian-home-") {
+		t.Fatalf("the parse ran as %q: want it in its HOME, a fresh directory it can't write to", lines[2])
+	}
+}
+
+func TestASweepThatFailsIsLogged(t *testing.T) {
+	for _, c := range []struct {
+		name, sweep string
+		wait        time.Duration
+		want        []string
+	}{
+		{"exits non-zero", "exit 3", 5 * time.Second,
+			[]string{`msg="parse sweep failed" step="end processes" status=3`, `msg="parse sweep failed" step="delete files" status=3`}},
+		{"times out", "sleep 2", 100 * time.Millisecond,
+			[]string{`msg="parse sweep timed out; left behind" step="end processes"`, `msg="parse sweep timed out; left behind" step="delete files"`}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			fakeSudo(t, c.sweep, c.wait)
+			var log bytes.Buffer
+			r := &kamalconfig.Runner{Dir: "/rails/parser", Ruby: "/usr/local/bin/ruby", ParseUser: "parse-test",
+				Log: slog.New(slog.NewTextHandler(&log, nil))}
+
+			if _, err := parseOne(t, r, context.Background(), good("x")); err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range c.want {
+				// Before the parse and after it.
+				if n := strings.Count(log.String(), want); n != 2 {
+					t.Errorf("log has %q %d times, want 2:\n%s", want, n, log.String())
+				}
+			}
+			for _, secret := range []string{"/usr/bin/env", "-KILL", "-delete", "parse-test"} {
+				if strings.Contains(log.String(), secret) {
+					t.Errorf("the log carries %q:\n%s", secret, log.String())
+				}
+			}
+		})
+	}
+}
+
+func TestAParserThatCantStartIsAnError(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "missing")
+
+	r := &kamalconfig.Runner{Dir: "/rails/parser", Ruby: missing}
+	_, err := parseOne(t, r, context.Background(), good("x"))
+	var e *kamalconfig.Error
+	if !errors.As(err, &e) || !strings.HasPrefix(e.Message, "Couldn't start the parser: ") {
+		t.Fatalf("error %v (%T), want a *kamalconfig.Error saying the parser couldn't start", err, err)
+	}
+
+	// With a parse user, sudo is what can't start: the sweep before the
+	// parse says so too.
+	kamalconfig.StandInForSudo(t, missing, time.Second)
+	var log bytes.Buffer
+	r = &kamalconfig.Runner{Dir: "/rails/parser", Ruby: "/usr/local/bin/ruby", ParseUser: "parse-test",
+		Log: slog.New(slog.NewTextHandler(&log, nil))}
+	_, err = parseOne(t, r, context.Background(), good("x"))
+	if !errors.As(err, &e) || !strings.HasPrefix(e.Message, "Couldn't start the parser: ") {
+		t.Fatalf("error %v (%T), want a *kamalconfig.Error saying the parser couldn't start", err, err)
+	}
+	if n := strings.Count(log.String(), `msg="parse sweep couldn't start"`); n != 2 {
+		t.Fatalf("log has %d sweeps that couldn't start, want 2:\n%s", n, log.String())
 	}
 }
 

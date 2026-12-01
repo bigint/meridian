@@ -137,7 +137,7 @@ If you uninstall Meridian, Git still holds every config, version and deploy. You
 <Accordion title="How this works under the hood">
   A sync never clones the repository. It lists the files at the head of the default branch and keeps the ones that match the project's config paths. It downloads each file once and caches it by its Git SHA, the ID Git gives each file's contents. It also asks GitHub whether the branch changed since the last answer, so an unchanged repository costs no API quota.
 
-  Configs can hold ERB, which is Ruby code from your repository. So the parser, `bin/kamal-parse`, runs as a separate process with an empty environment. It can't read Meridian's credentials.
+  Configs can hold ERB, which is Ruby code from your repository. So the parser, `parser/kamal-parse`, runs as a separate process, as its own user, with an empty environment. It can't read Meridian's credentials.
 
   An agent's snapshot goes to `/agent/snapshots`. Meridian answers `202` and records it in a background job. The agent spaces its snapshots 15 seconds apart, give or take 20%. It reads Docker through a proxy that allows only `GET` requests under `/containers`. Live stats, logs and requests travel over a WebSocket to `/cable`, only while someone has the page open.
 

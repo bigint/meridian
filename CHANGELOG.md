@@ -2,22 +2,42 @@
 
 ## Unreleased
 
+Meridian is rewritten as a Go server and a Next.js app, in one container with SQLite as before. Every page works as it did. Agents keep working unchanged.
+
+### Upgrading
+
+- Upgrade to the last v0.1 release first, if you aren't on it.
+- Sign in again: sessions from v0.1 don't carry over.
+- Remove the `job` role from your `config/deploy.yml`, if you added one, and `SOLID_QUEUE_IN_PUMA`. The `console` alias and `asset_path` can go too.
+- The three old database files can be deleted: `production_cache.sqlite3`, `production_queue.sqlite3` and `production_cable.sqlite3`. See [Upgrading](docs/operate/upgrading.mdx).
+
 ### Added
 
-- When Meridian hasn't read a project's repository from GitHub for two minutes, **Needs attention** says so first, with GitHub's reason and how old the board's Git side is. The project's page shows the reason as soon as a sync fails, and **Projects** shows `✕ Can't read GitHub`. A sync job that stops finishing shows up the same way, with a link to **Jobs**.
+- When Meridian hasn't read a project's repository from GitHub for two minutes, **Needs attention** says so first, with GitHub's reason and how old the board's Git side is. The project's page shows the reason as soon as a sync fails, and **Projects** shows `✕ Can't read GitHub`. A sync that stops finishing shows up the same way.
 - A project's page shows **Checked**: when Meridian last read the repository from GitHub.
+
+- `kamal setup-code`, an alias in `config/deploy.yml` that prints the first-run setup code.
+- The image includes `sqlite3`, for one-off backups.
 
 ### Changed
 
+- The server is Go and the pages are Next.js, run as their own user, `meridian-web`, which can't read the database or Meridian's environment. Meridian keeps one database file, migrated in place.
+- Pages refresh themselves when an agent reports, a sync lands or a deploy moves, at most every 2 seconds.
+- `MERIDIAN_LOG_LEVEL` sets how much Meridian logs. `RAILS_LOG_LEVEL` still works.
+
 - A tunnel's edge config no longer shows as an app on the Apps list, in type to go or in a project's app count. Its old app page opens its tunnel on the Tunnels page.
 - When GitHub says the rate limit is used up, Meridian sends nothing more with that App installation or token until the time GitHub gave, or for a minute when it gives none. A deploy in the meantime says when Meridian asks again.
-- A sync that GitHub fails no longer fails its job, so `/jobs` no longer fills with a failed `ProjectSyncJob` every 30 seconds while GitHub is down.
 - The map draws about 20 times faster on a large fleet: at 500 servers and 200 apps, in about 0.1 seconds instead of 2.
 - A snapshot that changes nothing no longer rewrites its server's containers: 8 queries instead of 37 for a server with 42. Only the containers that changed are written.
-- Agents' snapshots have a Solid Queue worker process of their own, with 2 threads, so slow syncs can no longer hold them up until every server shows stale.
+- Agents' snapshots are saved by a worker of their own, so slow syncs can no longer hold them up until every server shows stale.
 - A request to GitHub gives up after 5 seconds without a connection or 20 without an answer, instead of waiting a minute, retried twice.
 - A first sync reads the version files of all its apps' releases through GitHub's GraphQL API, 100 to a request, instead of one request per release: the release history of 200 apps takes about 240 requests instead of 4,200.
 - The 30-second poll of a repository is dropped while a sync of it is still running or waiting, and a long sync keeps its repository for up to 30 minutes, so a large first sync is never run twice at once.
+
+### Removed
+
+- The **Jobs** page at `/jobs`: there is no job queue any more.
+- `SOLID_QUEUE_IN_PUMA`, `JOB_CONCURRENCY`, `RAILS_MAX_THREADS`, `WEB_CONCURRENCY`, `PORT` and `PIDFILE`, and the GitHub settings in Rails credentials. Set GitHub's variables in the environment.
 
 ### Fixed
 

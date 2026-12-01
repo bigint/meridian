@@ -121,7 +121,7 @@ The agent ignores every other container and never inspects it.
 
 ### How a snapshot finds its server
 
-Meridian answers at once, and saves the snapshot in a background job. The job finds the server in this order:
+Meridian answers at once, and saves the snapshot from a queue, one at a time. It finds the server in this order:
 
 1. The server a per-server token already belongs to.
 2. The server with the same machine ID.
@@ -163,7 +163,7 @@ The agent sends its first snapshot when it starts. Docker calls time out after 1
 
 ## The live line
 
-The live line is one WebSocket from the agent to `$MERIDIAN_URL/cable`, which is Rails' Action Cable. The agent keeps it open. An `https://` URL means the line uses TLS.
+The live line is one WebSocket from the agent to `$MERIDIAN_URL/cable`, which speaks Action Cable's JSON protocol. The agent keeps it open. An `https://` URL means the line uses TLS.
 
 The agent speaks the `actioncable-v1-json` subprotocol. It sends these headers when it opens the connection:
 
@@ -285,7 +285,7 @@ A frame is one message from the agent. The agent sends frames as Action Cable co
 
 ### What Meridian does with frames
 
-Meridian keeps only the keys above, and for stats only finite numbers of zero or more. It passes them on to the browsers that are reading, and stores nothing. Log lines pass through the Solid Cable database, which keeps messages for one minute.
+Meridian keeps only the keys above, and for stats only finite numbers of zero or more. It passes them on to the browsers that are reading, and stores nothing, not even for a moment on disk.
 
 - A log batch reaches readers only if its container is on the agent's own server.
 - A kamal-proxy batch also feeds **Traffic**. Meridian reads kamal-proxy's JSON request lines, those with `"msg":"Request"`.

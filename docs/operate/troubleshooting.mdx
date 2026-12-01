@@ -8,8 +8,8 @@ Find what you see in the titles below. Each entry says why it happens, then how 
 
 Two places help with most problems:
 
-- `kamal logs` follows Meridian's log. For more detail, set `RAILS_LOG_LEVEL` to `debug`.
-- `/jobs` lists failed jobs with their error. A failed sync shows there as a failed `ProjectSyncJob`.
+- `kamal logs` follows Meridian's log. For more detail, set `MERIDIAN_LOG_LEVEL` to `debug`.
+- A project's page shows why its last sync failed, and **Needs attention** on the board lists every project Meridian can't read.
 
 ## Setup and sign-in
 
@@ -21,7 +21,7 @@ Two places help with most problems:
 
     ```bash
     kamal app logs | grep "setup code"
-    kamal app exec --reuse "bin/rails meridian:setup_code"
+    kamal app exec --reuse "meridian setup-code"
     ```
 
     Once one user exists, `/first_run` sends you to the board.
@@ -59,7 +59,7 @@ Two places help with most problems:
   <Accordion title="A project shows no apps">
     Meridian hasn't synced the project yet, can't reach the repository, or finds no configs. Check these on the project's page, in order:
 
-    1. **Synced** shows a commit. **never** means no sync has finished yet. A red box at the top of the page says why GitHub refused it. Without one, look in `/jobs` for a failed `ProjectSyncJob`, then press **Sync now**.
+    1. **Synced** shows a commit. **never** means no sync has finished yet. A red box at the top of the page says why GitHub refused it. Without one, look in Meridian's log for the sync's error, then press **Sync now**.
     2. With the GitHub App, the project has the right **GitHub App installation ID**, and the App is installed on that repository.
     3. **Configs** match your files. The default, `config/deploy*.yml`, doesn't find `deploy/web.yml`. Only files ending in `.yml` or `.yaml` count.
     4. **Parse errors** lists no error for the config.
@@ -76,7 +76,7 @@ Two places help with most problems:
     - **500**, **502** or **503**: GitHub had trouble. Meridian keeps trying.
   </Accordion>
   <Accordion title="Needs attention says Meridian hasn't read a repository for some minutes">
-    The sync job isn't finishing, and GitHub reported no error. Open `/jobs`: a failed `ProjectSyncJob` shows the exception. If no job ran at all, the job queue has stopped. Restart Meridian.
+    The sync isn't finishing, and GitHub reported no error. Meridian's log says why a sync failed. If none ran at all, restart Meridian.
   </Accordion>
   <Accordion title="The project page lists parse errors">
     Kamal couldn't read a config. Each error gives the file and line, with a link to it on GitHub. Until the config parses again, its app stays as it was, with its deploys and releases.
@@ -105,7 +105,6 @@ Two places help with most problems:
     Meridian polls GitHub every 30 seconds, so a push or CI run can take up to 30 seconds to show. Longer than that:
 
     - The project's page shows when it last synced. If that keeps falling behind, check Meridian's log for GitHub errors, such as a revoked token or an App no longer installed on the repository.
-    - Background jobs aren't running. Open `/jobs` and check that `reconcile_projects` runs every 30 seconds.
   </Accordion>
 </AccordionGroup>
 
@@ -158,7 +157,7 @@ kamal accessory logs meridian_agent
   <Accordion title="Cells turn stale">
     Meridian got no snapshot for three of the agent's intervals, and at least 45 seconds. A stopped agent, a server that lost its route to Meridian, and a revoked token all look the same here.
 
-    Read the agent's log. If many servers go stale at once while their agents run, look at Meridian instead. On `/jobs`, a long `snapshots` queue means Meridian is falling behind. See [Scaling](/operate/scaling).
+    Read the agent's log. If many servers go stale at once while their agents run, look at Meridian instead. If Meridian's log says `snapshot queue full`, Meridian is falling behind. See [Scaling](/operate/scaling).
   </Accordion>
   <Accordion title="The server page stays at Connecting…">
     The agent's WebSocket, its open connection to `/cable`, doesn't reach Meridian.

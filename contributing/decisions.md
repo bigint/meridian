@@ -255,3 +255,21 @@ GitHub counts requests per App installation, or per token's owner, and may block
 A release's version is what its version file held at that commit. Through the contents API that was one request per commit: about 21 per app, so the first sync of 200 apps made 4,200 requests, most of a GitHub App installation's hourly 5,000, one after another. The commit list still comes from REST, which gives author, date and message. The files' texts come from GraphQL, `repository.object(expression: "<sha>:<path>")`, 100 to a request, for every app the sync covers. GraphQL counts against a limit of its own, at one point a request. A file that wasn't there at that commit answers `null`, and its release is named by its short SHA, as before.
 
 A long first sync also outlasted Solid Queue's default three-minute hold on the repository. A sync for the same repository could then start beside it, read the same history and spend the same requests again, while `ReconcileProjectsJob` queued another every 30 seconds. `ProjectSyncJob` now holds its repository for up to 30 minutes, and a worker that dies gives it back when Solid Queue prunes it. The 30-second poll is `ProjectPollJob`, which shares the repository's hold and is dropped (`on_conflict: :discard`) when a sync is running or waiting. A sync someone asked for, such as **Sync now**, still waits its turn, so new settings are never skipped.
+
+## 55. Go and Next.js replace Rails
+
+Meridian is a Go server and a Next.js app on Node, in one container, with SQLite. The maintainer chose the stack for its value to them as a career, and rewrote the whole app rather than part of it, so there is one way to do each thing. This reverses principle 7, "the Rails way", and [decision 28](#28-back-to-vanilla-plain-css-partials-and-helpers-no-build-step)'s "no build step": the web app is built once, in the image. The Go server owns the data, every rule and the only database connection, behind an OpenAPI contract (`server/api/openapi.yaml`). Next.js renders pages from that API, holds no state and no secrets, and runs as its own user. Kamal configs are still parsed by Kamal itself, so Ruby stays in the image for `parser/` only.
+
+Upgrading keeps the data: the Go server migrates the Rails database in place, at the same path, owned by the same uid. Sessions start over, so everyone signs in once.
+
+## 56. In-memory state replaces the Solid adapters
+
+Solid Queue, Solid Cache and Solid Cable each kept a SQLite file of their own. The Go server is one process, so it keeps what they held in memory: the sync scheduler's state, rate limits, the hold GitHub's rate limit puts on an installation, run marks, live leases and page refreshes. None of it needs to survive a restart. A restart re-reads Git within 30 seconds, and the agents' next snapshots and open pages renew the rest. This replaces [decision 10](#10-board-broadcasts-are-throttled-with-solid-cache): page refreshes are throttled in the hub. The three old database files can be deleted after upgrading.
+
+## 57. Meridian's own hub replaces ActionCable
+
+Agents in the field speak Action Cable's JSON protocol on `/cable`, and must keep working unchanged, so the Go server speaks that protocol to them: the welcome, the pings, the `AgentChannel` subscription, leases and frames, byte for byte. Browsers read on `/live`, a plain WebSocket per stream with messages of Meridian's own. A browser may read logs or traffic only with a grant the page's API call signed for that user and exactly those containers, as before. This replaces the mechanism of [decision 30](#30-live-stats-ride-a-websocket-the-agent-opens-to-actioncable), not what it decided.
+
+## 58. Browser tests are allowed
+
+The Rails app had no browser tests; the CSP and the pages were tested through integration tests. A Next.js app renders and runs in the browser, so a few things only a browser shows: that the Content Security Policy allows every page, that forms work without JavaScript, that the sidebar and theme render with no flicker. Playwright tests these against the real Go server and Next.js (`web/e2e`). They stay few: a change is tested in Go or with the web app's unit tests first.

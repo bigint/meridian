@@ -89,9 +89,9 @@ only flow while someone is looking. The agent stays outbound-only and
 read-only, and snapshots are unaffected. Two independent loops
 share the process: the snapshot loop above, and the line below.
 
-**The line.** The agent opens one WebSocket to `$MERIDIAN_URL/cable` (Rails'
-ActionCable mount, `https` means TLS) and keeps it open. It is a plain RFC 6455
-client speaking ActionCable's `actioncable-v1-json` subprotocol. The upgrade
+**The line.** The agent opens one WebSocket to `$MERIDIAN_URL/cable` (`https`
+means TLS) and keeps it open. It is a plain RFC 6455 client speaking Action
+Cable's `actioncable-v1-json` subprotocol, which Meridian's server speaks. The upgrade
 request carries:
 
 - `Authorization: Bearer $MERIDIAN_TOKEN`, the same token snapshots use;
@@ -100,7 +100,7 @@ request carries:
 - `User-Agent: meridian-agent/<version>`.
 
 After ActionCable's `welcome` the agent subscribes to
-`{"channel":"AgentChannel","machine_id":"<machine id>"}`. ActionCable pings
+`{"channel":"AgentChannel","machine_id":"<machine id>"}`. Meridian pings
 every 3 seconds, and 10 seconds without any frame closes the line and
 reconnects. A rejected subscription (for example the server has not had its
 first snapshot yet), a dropped connection and a failed upgrade all retry after

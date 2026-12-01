@@ -189,7 +189,7 @@ You need:
 
     ```bash
     kamal app logs | grep "setup code"
-    kamal app exec 'bin/rails meridian:setup_code'
+    kamal app exec --reuse 'meridian setup-code'
     ```
 
     Enter the code, your name, your email and a password of at least 12 characters. Press **Create account**. Meridian signs you in and opens **Projects**. This is the only account. You can change your name, email and password later under [Settings](/operate/settings).

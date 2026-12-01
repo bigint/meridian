@@ -55,8 +55,9 @@ LABEL service="meridian"
 # The release tag, shown in the account menu. Releases pass it as a build arg.
 ARG VERSION=dev
 
+# sqlite3 is for one-off backups (docs/operate/backups.mdx); nothing runs it.
 RUN apt-get update -qq && \
-    apt-get install --no-install-recommends -y procps sudo tini && \
+    apt-get install --no-install-recommends -y procps sqlite3 sudo tini && \
     rm -rf /var/lib/apt/lists /var/cache/apt/archives
 
 # Meridian runs as meridian, which owns the data: uid 1000, as before v0.2.0,

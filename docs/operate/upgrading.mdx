@@ -42,13 +42,29 @@ Kamal starts the new container beside the old one. Once `/up` answers, [kamal-pr
 
 ### What runs on boot
 
-Before the server starts, `bin/docker-entrypoint` runs `bin/rails db:prepare`. It creates any missing database and runs new migrations on all four databases: primary, cache, queue and cable. Then Thruster starts on port 80, in front of Puma.
+When the server starts, it migrates its database before it serves, so the new container is ready once `/up` answers. Then it starts its web server and serves on port 80.
 
-The migrations run while the old container still serves. A `job` role that runs `bin/jobs` doesn't run `db:prepare`. So deploy `web` first, or deploy both together with `kamal deploy`.
+The migrations run while the old container still serves.
 
 ### The database
 
-The SQLite files live in the `meridian_storage` volume, mounted at `/rails/storage`. The volume outlives every container, so a deploy keeps all data. Don't remove the volume. To move Meridian to another host, copy the volume too.
+The SQLite file, `production.sqlite3`, lives in the `meridian_storage` volume, mounted at `/rails/storage`. The volume outlives every container, so a deploy keeps all data. Don't remove the volume. To move Meridian to another host, copy the volume too.
+
+### From v0.1 to v0.2
+
+v0.2.0 replaces the Rails app with a Go server and a Next.js app. Your data comes along: the new server migrates the same database file in place.
+
+1. Upgrade to the last v0.1 release first, if you aren't on it.
+2. Remove the `job` role from your `config/deploy.yml`, if you added one, and `SOLID_QUEUE_IN_PUMA`. The `console` alias and `asset_path` can go too.
+3. Deploy v0.2.0.
+4. Sign in again. Sessions from v0.1 don't carry over.
+5. Once you're happy, delete the three old database files from the volume. Nothing reads them any more: `production_cache.sqlite3`, `production_queue.sqlite3` and `production_cable.sqlite3`, each with its `-shm` and `-wal`.
+
+```bash
+kamal app exec --reuse "rm -f /rails/storage/production_cache.sqlite3* /rails/storage/production_queue.sqlite3* /rails/storage/production_cable.sqlite3*"
+```
+
+Agents keep working unchanged.
 
 ### Check it
 

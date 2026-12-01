@@ -1,6 +1,6 @@
 ---
 title: "Commands"
-description: "Every rake task, bin script and Kamal alias that comes with Meridian, and what each one does."
+description: "Every command, script and Kamal alias that comes with Meridian, and what each one does."
 icon: "terminal"
 ---
 
@@ -12,66 +12,43 @@ Meridian's `config/deploy.yml` defines two aliases:
 
 | Command | Runs |
 | --- | --- |
-| `kamal console` | `kamal app exec --interactive --reuse "bin/rails console"`, a Rails console in the running container |
 | `kamal logs` | `kamal app logs -f`, which shows Meridian's log and keeps following it |
+| `kamal setup-code` | `kamal app exec --reuse "meridian setup-code"`, which prints the first-run setup code |
 
-To run any task below in production, wrap it in `kamal app exec`:
+## The meridian binary
 
-```bash
-kamal app exec --reuse "bin/rails meridian:setup_code"
-```
+The image puts `meridian` on the `PATH`. With no command, it runs the server.
 
-## Rake tasks
-
-<ResponseField name="bin/rails meridian:setup_code" type="task">
+<ResponseField name="meridian setup-code" type="command">
   Prints the setup code that `/first_run` asks for before it creates your account. Meridian derives the code from `SECRET_KEY_BASE`, so it stores nothing. Meridian also logs it as `Meridian setup code: …` each time someone opens `/first_run`.
+
+  ```bash
+  kamal app exec --reuse "meridian setup-code"
+  ```
 </ResponseField>
 
-<ResponseField name="bin/rails db:prepare" type="task">
-  Creates every database, or brings it up to date with the newest migrations. The image runs it before the server starts. See [Upgrading](/operate/upgrading).
+<ResponseField name="meridian parse-check [file|-]" type="command">
+  Parses a Kamal config as the server would, as `MERIDIAN_PARSE_USER` when that is set, and prints what it read or why it failed. With no file it parses a small built-in config, so it checks the parser itself. `-` reads the config from standard input.
 </ResponseField>
 
-<ResponseField name="bin/rails test" type="task">
-  Runs the Rails tests.
+<ResponseField name="meridian agent-token LABEL..." type="command">
+  Makes an agent token for each label, in the database in `MERIDIAN_DATA_DIR`, and prints `LABEL TOKEN` lines. Tokens with that label before are deleted. The lab uses it to give each of its servers a token of its own.
 </ResponseField>
+
+Meridian migrates its database when it starts, so there is no migration command. See [Upgrading](/operate/upgrading).
 
 ## Scripts in bin
 
 <ResponseField name="bin/setup" type="script">
-  Installs gems, prepares the database, clears logs and temporary files, then starts the development server. You can run it again safely.
-
-  - `--skip-server` stops before the server.
-  - `--reset` also resets the database.
+  Installs what development needs: the config parser's gems, the Go modules and the web app's packages. You can run it again safely.
 </ResponseField>
 
 <ResponseField name="bin/dev" type="script">
-  Starts the development server, `bin/rails server`, on port 3000. It passes any arguments on to `bin/rails server`.
+  Runs the Go server on port 3000 and the Next.js dev server behind it. Ctrl-C stops both. The database is `storage/dev/production.sqlite3`.
 </ResponseField>
 
 <ResponseField name="bin/ci" type="script">
-  Runs every check a change must pass, as `config/ci.rb` lists them. They are setup, RuboCop, `bundler-audit`, Brakeman, the Rails tests, and the agent's `go vet`, `staticcheck` and `go test -race`.
-</ResponseField>
-
-<ResponseField name="bin/jobs" type="script">
-  Starts the Solid Queue supervisor on its own. Run it in a `job` role when `SOLID_QUEUE_IN_PUMA=false`. See [Scaling](/operate/scaling).
-</ResponseField>
-
-<ResponseField name="bin/kamal-parse" type="script">
-  Reads Kamal configs with Kamal's own code, and prints what Meridian needs as JSON. That is the service, image, roles, accessories, hostnames, secret names and labels, or an error with its file and line.
-
-  Meridian runs it in a separate process with an empty environment. It runs inside a temporary folder that holds only the files Meridian fetched from Git.
-
-  ```bash
-  echo '{"files":{"config/deploy.yml":"service: web\n..."},"configs":[{"path":"config/deploy.yml","destination":null}]}' | bin/kamal-parse
-  ```
-</ResponseField>
-
-<ResponseField name="bin/icons" type="script">
-  Copies Lucide icons into `vendor/lucide`, all from one pinned Lucide release. With no arguments, it downloads every icon already in `vendor/lucide` again. With icon names, it adds those icons.
-
-  ```bash
-  bin/icons bell x
-  ```
+  Runs every check a change must pass: the agent's and the server's `go vet`, `staticcheck` and `go test -race`, `gofmt`, `govulncheck`, that the generated code is current, the parser's Ruby and gems, and the web app's audit, lint, types, unit tests and browser tests. It says which failed at the end.
 </ResponseField>
 
 <ResponseField name="bin/docs" type="script">
@@ -101,16 +78,13 @@ kamal app exec --reuse "bin/rails meridian:setup_code"
   | `help` | Lists the subcommands. |
 </ResponseField>
 
-The other files in `bin/` are the standard Rails and gem launchers: `bin/rails`, `bin/rake`, `bin/rubocop`, `bin/brakeman`, `bin/bundler-audit`, `bin/importmap` and `bin/thrust`. `bin/docker-entrypoint` is the script the image runs at start.
-
 ## Scripts in script
 
 | Command | What it does |
 | --- | --- |
-| `ruby script/error_pages.rb` | Writes the static error pages in `public/` (`400`, `404`, `406-unsupported-browser`, `422`, `500`) and `public/error-pages.css`. |
-| `bin/rails runner script/world_map.rb ne_110m_land.geojson` | Rebuilds `app/assets/images/world.svg` from Natural Earth's land outlines. |
-| `bin/rails runner script/smoke_parse.rb` | Parses a small Kamal config through Meridian's parser, and fails if it doesn't parse. CI runs it inside the built image. |
-| `ruby script/docs_changelog.rb` | Writes `docs/changelog.mdx` from `CHANGELOG.md`. `bin/docs` runs it. |
+| `script/smoke.sh` | Builds the image, runs it, and checks that it serves Meridian, keeps the web server and the parser apart from the data and the secrets, and stops cleanly. CI runs it. |
+| `node script/world-map.mjs ne_110m_land.geojson` | Rebuilds `web/public/world.svg` from Natural Earth's land outlines. |
+| `node script/docs-changelog.mjs` | Writes `docs/changelog.mdx` from `CHANGELOG.md`. `bin/docs` runs it. |
 
 ## The agent
 

@@ -449,6 +449,43 @@ func TestRequestIDIsLoggedAndReturned(t *testing.T) {
 	}
 }
 
+// A 500's log line names the request it answered.
+func TestAFailedRequestIsLoggedWithItsID(t *testing.T) {
+	s := newServer(t)
+	w := s.do("POST", "/api/first_run", firstRunBody(), "")
+	cookie := sessionCookie(t, w).Value
+	if err := s.deps.Store.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, c := range []struct{ name, path, cookie, id, msg string }{
+		{"a handler", "/api/first_run", "", "failed-handler", `msg="request failed"`},
+		{"resuming the session", "/api/settings", cookie, "failed-resume", `msg="resume session failed"`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s.logs.Reset()
+			r := httptest.NewRequest("GET", c.path, nil)
+			r.Host = "meridian.test"
+			r.Header.Set("X-Request-Id", c.id)
+			if c.cookie != "" {
+				r.AddCookie(&http.Cookie{Name: SessionCookie, Value: c.cookie})
+			}
+			if w := s.serve(r); w.Code != 500 {
+				t.Fatalf("%d %s", w.Code, w.Body)
+			}
+			for _, line := range strings.Split(s.logs.String(), "\n") {
+				if strings.Contains(line, c.msg) {
+					if !strings.Contains(line, "request_id="+c.id) {
+						t.Errorf("no request_id in %q", line)
+					}
+					return
+				}
+			}
+			t.Errorf("no %s line in %q", c.msg, s.logs)
+		})
+	}
+}
+
 func TestUpIsNotLogged(t *testing.T) {
 	s := newServer(t)
 	s.do("GET", "/up", "", "")

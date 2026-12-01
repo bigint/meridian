@@ -262,7 +262,7 @@ func (d Deps) authenticate(next http.Handler) http.Handler {
 		sess, user, err := d.resume(r)
 		switch {
 		case err != nil:
-			d.Log.Error("resume session failed", "method", r.Method, "path", r.URL.Path, "error", err)
+			d.Log.Error("resume session failed", "request_id", r.Header.Get(requestIDHeader), "method", r.Method, "path", r.URL.Path, "error", err)
 			writeError(w, http.StatusInternalServerError, "Something went wrong.")
 			return
 		case sess.ID != 0:

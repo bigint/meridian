@@ -149,3 +149,12 @@ test("saveUser survives a 500", async () => {
     values: { name: "Ada", email_address: "a@example.com" },
   })
 })
+
+test("saveAccount treats a 422 with no errors as a failure to retry", async () => {
+  put.mockResolvedValue({ response: { status: 422 }, error: { errors: {} } })
+  const values = { location_name: "x", latitude: "", longitude: "" }
+  expect(await saveAccount({}, form(values))).toEqual({
+    error: tryAgain,
+    values,
+  })
+})

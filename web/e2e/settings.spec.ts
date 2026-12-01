@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test"
 import { expect, test } from "./fixtures"
 import { userState } from "./state"
 
@@ -6,36 +7,72 @@ import { userState } from "./state"
 test.use({ storageState: userState })
 test.describe.configure({ mode: "serial" })
 
+// save clicks a form's submit button and waits for the Server Action's answer,
+// so a test never ends with a save still in flight.
+async function save(page: Page, name: string, exact = false) {
+  await Promise.all([
+    page.waitForResponse((r) => r.request().method() === "POST"),
+    page.getByRole("button", { name, exact }).click(),
+  ])
+}
+
 test("the account name changes", async ({ page }) => {
   await page.goto("/settings")
   await expect(page).toHaveTitle("Settings · Meridian")
 
-  await page.getByLabel("Name", { exact: true }).fill("Ada King")
-  await page.getByRole("button", { name: "Save account" }).click()
-  await expect(page.getByText("Account saved.")).toBeVisible()
-  await expect(
-    page.getByRole("button", { name: "Account: Ada King" }),
-  ).toBeVisible()
-
-  // Back to how it was.
-  await page.getByLabel("Name", { exact: true }).fill("Ada")
-  await page.getByRole("button", { name: "Save account" }).click()
-  await expect(page.getByText("Account saved.")).toBeVisible()
-  await expect(page.getByRole("button", { name: "Account: Ada" })).toBeVisible()
+  try {
+    await page.getByLabel("Name", { exact: true }).fill("Ada King")
+    await save(page, "Save account")
+    await expect(page.getByText("Account saved.")).toBeVisible()
+    await expect(
+      page.getByRole("button", { name: "Account: Ada King", exact: true }),
+    ).toBeVisible()
+  } finally {
+    // Back to how it was, even when an assertion above failed.
+    await page.goto("/settings")
+    await page.getByLabel("Name", { exact: true }).fill("Ada")
+    await save(page, "Save account")
+    await page.goto("/settings")
+    await expect(
+      page.getByRole("button", { name: "Account: Ada", exact: true }),
+    ).toBeVisible()
+  }
 })
 
 test("where Meridian runs is saved", async ({ page }) => {
   await page.goto("/settings")
-  await page.getByLabel("Place").fill("Singapore")
-  await page.getByLabel("Latitude").fill("1.35")
-  await page.getByLabel("Longitude").fill("103.82")
-  await page.getByRole("button", { name: "Save", exact: true }).click()
-  await expect(page.getByText("Settings saved.")).toBeVisible()
+  const place = page.getByLabel("Place")
+  const latitude = page.getByLabel("Latitude")
+  const longitude = page.getByLabel("Longitude")
+  const before = {
+    place: await place.inputValue(),
+    latitude: await latitude.inputValue(),
+    longitude: await longitude.inputValue(),
+  }
 
-  await page.reload()
-  await expect(page.getByLabel("Place")).toHaveValue("Singapore")
-  await expect(page.getByLabel("Latitude")).toHaveValue("1.35")
-  await expect(page.getByLabel("Longitude")).toHaveValue("103.82")
+  try {
+    await place.fill("Singapore")
+    await latitude.fill("1.35")
+    await longitude.fill("103.82")
+    await save(page, "Save", true)
+    await expect(page.getByText("Settings saved.")).toBeVisible()
+
+    await page.reload()
+    await expect(place).toHaveValue("Singapore")
+    await expect(latitude).toHaveValue("1.35")
+    await expect(longitude).toHaveValue("103.82")
+  } finally {
+    // Leave the location as it was found: blank fields clear it.
+    await page.goto("/settings")
+    await place.fill(before.place)
+    await latitude.fill(before.latitude)
+    await longitude.fill(before.longitude)
+    await save(page, "Save", true)
+    await page.goto("/settings")
+    await expect(place).toHaveValue(before.place)
+    await expect(latitude).toHaveValue(before.latitude)
+    await expect(longitude).toHaveValue(before.longitude)
+  }
 })
 
 test("connections say how GitHub is reached and which Kamal reads configs", async ({

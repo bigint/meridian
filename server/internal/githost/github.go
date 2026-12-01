@@ -30,6 +30,7 @@ const (
 	msgBadKey         = "GITHUB_APP_PRIVATE_KEY isn't an RSA private key: use the .pem file GitHub gave for the App"
 	msgBadAppID       = "GITHUB_APP_ID isn't a number: use the App ID from the App's settings page"
 	msgNoInstallation = "This project has no GitHub App installation ID: edit the project and add it"
+	msgHalfApp        = "The GitHub App needs both GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY: only one is set"
 )
 
 // GitHub is the Host for GitHub, through a GitHub App installation, so
@@ -83,7 +84,6 @@ func (g *GitHub) client(repo Repo) (*github.Client, error) {
 
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	key := "token"
 	if mode == ModeApp {
 		if err := g.parseApp(); err != nil {
 			return nil, err
@@ -91,8 +91,8 @@ func (g *GitHub) client(repo Repo) (*github.Client, error) {
 		if repo.InstallationID == 0 {
 			return nil, &Error{Message: msgNoInstallation}
 		}
-		key = "installation " + strconv.FormatInt(repo.InstallationID, 10)
 	}
+	key := g.holdKey(repo)
 	if c, ok := g.clients[key]; ok {
 		return c, nil
 	}
@@ -106,7 +106,7 @@ func (g *GitHub) client(repo Repo) (*github.Client, error) {
 	} else {
 		opts = append(opts, github.WithAuthToken(g.cfg.Token))
 	}
-	opts = append(opts, github.WithHTTPClient(&http.Client{Transport: rt, Timeout: g.timeout}))
+	opts = append(opts, github.WithHTTPClient(&http.Client{Transport: rt, Timeout: g.timeout, CheckRedirect: sameOrigin}))
 	c, err := github.NewClient(opts...)
 	if err != nil {
 		return nil, &Error{Message: "GitHub client: " + err.Error()}
@@ -115,21 +115,67 @@ func (g *GitHub) client(repo Repo) (*github.Client, error) {
 	return c, nil
 }
 
+// holdKey is whose rate limit, and whose access, a call to repo uses: its
+// installation's, or the token's.
+func (g *GitHub) holdKey(repo Repo) string {
+	if g.cfg.Mode() == ModeApp {
+		return "installation " + strconv.FormatInt(repo.InstallationID, 10)
+	}
+	return "token"
+}
+
+// sameOrigin follows a redirect only to the scheme and host it came from. The
+// installation token is added under the client, to every request it sends,
+// so a redirect elsewhere would carry it there.
+func sameOrigin(req *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return errors.New("stopped after 10 redirects")
+	}
+	if from := via[0].URL; req.URL.Scheme != from.Scheme || req.URL.Host != from.Host {
+		return errors.New("refused a redirect to another host")
+	}
+	return nil
+}
+
 // parseApp reads the App's ID and private key, once. Callers hold g.mu.
 func (g *GitHub) parseApp() error {
 	if g.key != nil {
 		return nil
 	}
-	id, err := strconv.ParseInt(strings.TrimSpace(g.cfg.AppID), 10, 64)
-	if err != nil || id <= 0 {
-		return &Error{Message: msgBadAppID}
-	}
-	key, err := parseRSAKey(g.cfg.PrivateKey)
+	id, key, err := g.cfg.app()
 	if err != nil {
-		return &Error{Message: msgBadKey}
+		return err
 	}
 	g.appID, g.key = id, key
 	return nil
+}
+
+// app is the App's ID and private key, read from the settings.
+func (c Config) app() (int64, *rsa.PrivateKey, error) {
+	id, err := strconv.ParseInt(strings.TrimSpace(c.AppID), 10, 64)
+	if err != nil || id <= 0 {
+		return 0, nil, &Error{Message: msgBadAppID}
+	}
+	key, err := parseRSAKey(c.PrivateKey)
+	if err != nil {
+		return 0, nil, &Error{Message: msgBadKey}
+	}
+	return id, key, nil
+}
+
+// CheckApp says why the GitHub App settings can't be used when either is set:
+// one is set without the other, the ID isn't a number, or the key isn't an
+// RSA private key. nil when neither is set, or both work. Its message quotes
+// neither.
+func (c Config) CheckApp() error {
+	if c.AppID == "" && c.PrivateKey == "" {
+		return nil
+	}
+	if c.AppID == "" || c.PrivateKey == "" {
+		return &Error{Message: msgHalfApp}
+	}
+	_, _, err := c.app()
+	return err
 }
 
 // parseRSAKey reads a PEM RSA private key, PKCS#1 as GitHub gives it, or
@@ -241,9 +287,10 @@ func (g *GitHub) Tree(ctx context.Context, repo Repo, sha string) ([]Entry, erro
 	return entries, nil
 }
 
-// Blob is a file's content by its SHA. A blob read once costs no request.
+// Blob is a file's content by its SHA. A blob read once costs no request, to
+// the same installation or token: another may not be allowed to read it.
 func (g *GitHub) Blob(ctx context.Context, repo Repo, sha string) (string, error) {
-	cacheKey := strings.ToLower(repo.FullName) + " " + sha
+	cacheKey := g.holdKey(repo) + " " + strings.ToLower(repo.FullName) + " " + sha
 	if content, ok := g.blobs.get(cacheKey); ok {
 		return content, nil
 	}
@@ -390,12 +437,22 @@ func (g *GitHub) CommitURL(fullName, sha string) string {
 	return g.RepoURL(fullName) + "/commit/" + sha
 }
 
+// FileURL escapes each segment of ref and path, so a file named with # or ?
+// still links to it.
 func (g *GitHub) FileURL(fullName, ref, path string, line int) string {
-	u := g.RepoURL(fullName) + "/blob/" + ref + "/" + path
+	u := g.RepoURL(fullName) + "/blob/" + escapeSegments(ref) + "/" + escapeSegments(path)
 	if line > 0 {
 		u += "#L" + strconv.Itoa(line)
 	}
 	return u
+}
+
+func escapeSegments(p string) string {
+	segments := strings.Split(p, "/")
+	for i, s := range segments {
+		segments[i] = url.PathEscape(s)
+	}
+	return strings.Join(segments, "/")
 }
 
 // fail turns what a call returned into an *Error, or the caller's context

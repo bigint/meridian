@@ -256,6 +256,72 @@ func TestBadAppKey(t *testing.T) {
 	}
 }
 
+func TestCheckApp(t *testing.T) {
+	_, keyPEM := testAppKey(t)
+	for _, c := range []struct {
+		cfg  Config
+		want string
+	}{
+		{Config{}, ""},
+		{Config{Token: "ghp_test"}, ""},
+		{Config{AppID: "12345", PrivateKey: keyPEM}, ""},
+		{Config{AppID: "12345"}, "The GitHub App needs both GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY: only one is set"},
+		{Config{PrivateKey: "not a key", Token: "ghp_test"}, "The GitHub App needs both GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY: only one is set"},
+		{Config{AppID: "app-12345", PrivateKey: keyPEM}, "GITHUB_APP_ID isn't a number: use the App ID from the App's settings page"},
+		{Config{AppID: "12345", PrivateKey: "not a key"}, "GITHUB_APP_PRIVATE_KEY isn't an RSA private key: use the .pem file GitHub gave for the App"},
+	} {
+		err := c.cfg.CheckApp()
+		got := ""
+		if err != nil {
+			got = asError(t, err).Message
+		}
+		if got != c.want {
+			t.Errorf("AppID %q: CheckApp() = %q, want %q", c.cfg.AppID, got, c.want)
+		}
+	}
+}
+
+// The installation token goes with every request the client sends: a
+// redirect to another host must not take it there.
+func TestAppModeRefusesARedirectToAnotherHost(t *testing.T) {
+	var elsewhere []string
+	var mu sync.Mutex
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		elsewhere = append(elsewhere, r.Header.Get("Authorization"))
+		mu.Unlock()
+	}))
+	defer other.Close()
+
+	e := appEnv(t)
+	e.fake.Fail("GET", branchPath, githubtest.Response{Status: http.StatusFound, Header: map[string]string{"Location": other.URL + branchPath}})
+	_, err := e.gh.HeadSHA(context.Background(), infra)
+	if got := asError(t, err).Message; !strings.Contains(got, "refused a redirect to another host") {
+		t.Fatalf("message %q", got)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(elsewhere) != 0 {
+		t.Fatalf("the redirect was followed, with %q", elsewhere)
+	}
+}
+
+// Another installation may not be allowed to read a blob one read.
+func TestBlobCacheIsPerInstallation(t *testing.T) {
+	e := appEnv(t)
+	content := "service: web\n"
+	e.fake.SetRepo("example/infra", githubtest.Repo{Files: map[string]string{"deploy/web.yml": content}})
+	for _, id := range []int64{1, 2, 1, 2} {
+		repo := Repo{FullName: "example/infra", Branch: "main", InstallationID: id}
+		if got, err := e.gh.Blob(context.Background(), repo, githubtest.BlobSHA(content)); err != nil || got != content {
+			t.Fatalf("installation %d: Blob = %q, %v", id, got, err)
+		}
+	}
+	if n := e.fake.Count("GET", "/repos/example/infra/git/blobs/"); n != 2 {
+		t.Fatalf("%d blob requests, want 2: one per installation", n)
+	}
+}
+
 func TestNotConnected(t *testing.T) {
 	e := newGitHub(t, Config{})
 	_, err := e.gh.HeadSHA(context.Background(), infra)

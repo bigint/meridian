@@ -30,6 +30,9 @@ func TestURLs(t *testing.T) {
 		{gh.CommitURL("acme/shop", sha), "https://github.com/acme/shop/commit/" + sha},
 		{gh.FileURL("example/infra", "main", "deploy/web.yml", 0), "https://github.com/example/infra/blob/main/deploy/web.yml"},
 		{gh.FileURL("example/infra", ref, "deploy/web.yml", 3), "https://github.com/example/infra/blob/" + ref + "/deploy/web.yml#L3"},
+		// Each segment escaped, the slashes between them kept.
+		{gh.FileURL("example/infra", "feature/x", "deploy/we#b?.yml", 2), "https://github.com/example/infra/blob/feature/x/deploy/we%23b%3F.yml#L2"},
+		{gh.FileURL("example/infra", "main", "deploy/my app %.yml", 0), "https://github.com/example/infra/blob/main/deploy/my%20app%20%25.yml"},
 	} {
 		if c[0] != c[1] {
 			t.Errorf("got %q, want %q", c[0], c[1])

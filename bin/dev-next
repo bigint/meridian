@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 # Runs the Go server and the Next.js dev server together, for working on the
 # rewrite: open http://localhost:3000. Ctrl-C stops both.
+#
+# To sync real repositories, set GITHUB_TOKEN (a personal access token), or the
+# App's two variables, GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY, before running
+# this, and run `bundle install` in parser/ once: the server reads each
+# project's Kamal configs with the Ruby parser there.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

@@ -11,3 +11,6 @@ UPDATE sessions SET updated_at = ? WHERE id = ?;
 
 -- name: DeleteSession :exec
 DELETE FROM sessions WHERE id = ?;
+
+-- name: DeleteExpiredSessions :execrows
+DELETE FROM sessions WHERE updated_at < sqlc.arg(idle_before) OR created_at < sqlc.arg(started_before);

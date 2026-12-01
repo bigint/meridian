@@ -307,3 +307,22 @@ func (a *Service) EndSession(ctx context.Context, id int64) error {
 		return nil
 	})
 }
+
+// DeleteExpiredSessions deletes the sessions that ResumeSession would refuse:
+// unused for IdleTimeout, or started more than MaxAge ago. It returns how many.
+func (a *Service) DeleteExpiredSessions(ctx context.Context) (int64, error) {
+	now := a.now().UTC()
+	var n int64
+	err := a.store.WriteTx(ctx, func(tx *sql.Tx) error {
+		var err error
+		n, err = db.New(tx).DeleteExpiredSessions(ctx, db.DeleteExpiredSessionsParams{
+			IdleBefore:    store.Time{Time: now.Add(-IdleTimeout)},
+			StartedBefore: store.Time{Time: now.Add(-MaxAge)},
+		})
+		return err
+	})
+	if err != nil {
+		return 0, fmt.Errorf("delete expired sessions: %w", err)
+	}
+	return n, nil
+}

@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"database/sql"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,7 +13,12 @@ import (
 	"time"
 
 	"github.com/bigint/meridian/server/internal/auth"
+	"github.com/bigint/meridian/server/internal/config"
+	"github.com/bigint/meridian/server/internal/githost"
+	"github.com/bigint/meridian/server/internal/githost/githubtest"
 	"github.com/bigint/meridian/server/internal/kamalconfig/kamalconfigtest"
+	"github.com/bigint/meridian/server/internal/store"
+	"github.com/bigint/meridian/server/internal/store/db"
 )
 
 func TestSetupCodeSubcommand(t *testing.T) {
@@ -136,5 +143,162 @@ func TestParseCheck(t *testing.T) {
 	code = run(context.Background(), []string{"parse-check", bad}, getenv, &out, &errs)
 	if code != 1 || out.Len() != 0 || !strings.HasPrefix(errs.String(), "meridian: config/deploy.yml") {
 		t.Fatalf("bad config: exit %d, stdout %q, stderr %q; want 1 and a located error", code, out.String(), errs.String())
+	}
+}
+
+func TestGitHubConfig(t *testing.T) {
+	load := func(env map[string]string) config.Config {
+		env["MERIDIAN_URL"], env["SECRET_KEY_BASE"] = "http://meridian.example.com", "test-secret"
+		cfg, err := config.Load(func(k string) string { return env[k] })
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cfg
+	}
+	key := `-----BEGIN RSA PRIVATE KEY-----\nabc\n-----END RSA PRIVATE KEY-----`
+	wantKey := "-----BEGIN RSA PRIVATE KEY-----\nabc\n-----END RSA PRIVATE KEY-----"
+
+	both := githubConfig(load(map[string]string{
+		"GITHUB_APP_ID": "123", "GITHUB_APP_PRIVATE_KEY": key, "GITHUB_TOKEN": "ghp_test", "GITHUB_API_URL": "http://github.example.com/api/",
+	}))
+	if both.AppID != "123" || both.PrivateKey != wantKey || both.Token != "ghp_test" || both.APIURL != "http://github.example.com/api/" {
+		t.Fatalf("mapping = %#v", both)
+	}
+	if both.Mode() != githost.ModeApp {
+		t.Fatalf("with both, mode = %q, want app", both.Mode())
+	}
+
+	token := githubConfig(load(map[string]string{"GITHUB_TOKEN": "ghp_test"}))
+	if token.Mode() != githost.ModeToken || token.APIURL != "https://api.github.com/" {
+		t.Fatalf("token only: mode %q, API %q", token.Mode(), token.APIURL)
+	}
+	onlyID := githubConfig(load(map[string]string{"GITHUB_APP_ID": "123", "GITHUB_TOKEN": "ghp_test"}))
+	if onlyID.Mode() != githost.ModeToken {
+		t.Fatalf("one App variable and a token: mode %q, want token", onlyID.Mode())
+	}
+	if none := githubConfig(load(map[string]string{})); none.Mode() != githost.ModeNone {
+		t.Fatalf("nothing set: mode %q, want none", none.Mode())
+	}
+}
+
+// serveProject runs the server over a data directory holding a project for
+// example/infra, with env added, until check says the database is as wanted
+// (within 30 seconds); then it cancels, and returns run's exit status and log.
+func serveProject(t *testing.T, env map[string]string, check func(db.Project, int) bool) (int, string, db.Project) {
+	t.Helper()
+	kamalconfigtest.Runner(t) // fails, saying how to install them, without ruby or the gems
+	dir := t.TempDir()
+	ctx := context.Background()
+	st, err := store.Open(ctx, filepath.Join(dir, "production.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Migrate(ctx, st); err != nil {
+		t.Fatal(err)
+	}
+	now := store.Time{Time: time.Now().UTC()}
+	err = st.WriteTx(ctx, func(tx *sql.Tx) error {
+		_, err := db.New(tx).CreateProject(ctx, db.CreateProjectParams{
+			Name: "Infra", GitHost: "github", RepoFullName: "example/infra", DefaultBranch: "main",
+			ConfigGlobs: store.Strings{"deploy/*.yml"}, CreatedAt: now, UpdatedAt: now,
+		})
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.Close()
+
+	all := map[string]string{
+		"MERIDIAN_URL": "http://meridian.example.com", "SECRET_KEY_BASE": "test-secret",
+		"MERIDIAN_DATA_DIR": dir, "HTTP_PORT": "0", "MERIDIAN_PARSER_DIR": kamalconfigtest.Dir(t),
+	}
+	for k, v := range env {
+		all[k] = v
+	}
+	getenv := func(k string) string {
+		if v, ok := all[k]; ok {
+			return v
+		}
+		return os.Getenv(k) // the gems' variables, under bin/ci
+	}
+	var out syncBuffer
+	var errs bytes.Buffer
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	done := make(chan int, 1)
+	go func() { done <- run(runCtx, nil, getenv, &out, &errs) }()
+
+	var project db.Project
+	var apps int
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		read, err := store.Open(ctx, filepath.Join(dir, "production.sqlite3"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		q := db.New(read.ReadDB())
+		project, err = q.GetProject(ctx, 1)
+		if err == nil {
+			var list []db.App
+			if list, err = q.ListAppsByProject(ctx, 1); err == nil {
+				apps = len(list)
+			}
+		}
+		read.Close()
+		if err == nil && check(project, apps) {
+			break
+		}
+		if time.Now().After(deadline) {
+			cancel()
+			<-done
+			t.Fatalf("not synced as wanted in 30 seconds: %+v, %d apps; log %q", project, apps, out.String())
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	cancel()
+	select {
+	case code := <-done:
+		return code, out.String(), project
+	case <-time.After(15 * time.Second):
+		t.Fatal("run didn't return after its context ended")
+		return 0, "", project
+	}
+}
+
+func TestServeSyncsAProject(t *testing.T) {
+	files, err := githubtest.FilesFromDir(githubtest.InfraDir(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake := githubtest.New()
+	fake.PersonalToken = "ghp_test"
+	fake.SetRepo("example/infra", githubtest.Repo{Files: files})
+	gh := httptest.NewServer(fake)
+	defer gh.Close()
+
+	code, log, project := serveProject(t, map[string]string{
+		"GITHUB_TOKEN": "ghp_test", "GITHUB_API_URL": gh.URL + "/",
+	}, func(p db.Project, apps int) bool { return apps == 4 && p.CheckedAt.Valid })
+	if code != 0 {
+		t.Fatalf("exit = %d, log %q", code, log)
+	}
+	if project.SyncError.Valid {
+		t.Fatalf("sync_error = %q", project.SyncError.String)
+	}
+	if strings.Contains(log, "ghp_test") {
+		t.Fatalf("the token is in the log: %q", log)
+	}
+}
+
+// Without GitHub settings the server still starts, and a sync keeps why it
+// can't read the repository.
+func TestServeWithoutGitHubKeepsASyncError(t *testing.T) {
+	code, log, project := serveProject(t, nil, func(p db.Project, _ int) bool { return p.SyncError.Valid })
+	if code != 0 {
+		t.Fatalf("exit = %d, log %q", code, log)
+	}
+	if !strings.Contains(project.SyncError.String, "GitHub isn't connected") {
+		t.Fatalf("sync_error = %q", project.SyncError.String)
 	}
 }

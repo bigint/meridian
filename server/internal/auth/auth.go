@@ -186,8 +186,8 @@ func validateLogin(invalid ValidationError, emailAddress, password string, blank
 	return email
 }
 
-// UserUpdate is the form that changes a user. An empty Password keeps the
-// current one.
+// UserUpdate is the form that changes a user. An empty Password, or one of
+// only whitespace, keeps the current one.
 type UserUpdate struct{ Name, EmailAddress, Password string }
 
 // UpdateUser changes the user's name and email address, and their password
@@ -195,6 +195,11 @@ type UserUpdate struct{ Name, EmailAddress, Password string }
 // session of the user but keepSessionID. A form with problems returns a
 // ValidationError and changes nothing. The password is in no event.
 func (a *Service) UpdateUser(ctx context.Context, userID, keepSessionID int64, in UserUpdate) (User, error) {
+	// A password of only whitespace keeps the current one too: Rails dropped
+	// a password that was blank?, which whitespace is.
+	if strings.TrimSpace(in.Password) == "" {
+		in.Password = ""
+	}
 	invalid := ValidationError{Fields: map[string][]string{}}
 	email := validateLogin(invalid, in.EmailAddress, in.Password, true)
 	if len(invalid.Fields) > 0 {

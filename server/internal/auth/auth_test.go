@@ -424,6 +424,14 @@ func TestUpdateUserKeepsOnlyTheCurrentSession(t *testing.T) {
 		t.Fatal("an empty password changed the digest")
 	}
 
+	// Rails' blank? is true of whitespace too.
+	if _, err := a.UpdateUser(ctx, u.ID, second.ID, UserUpdate{Name: "Ada King", EmailAddress: "ada@example.com", Password: " \t\n　"}); err != nil {
+		t.Fatalf("a password of only whitespace: %v", err)
+	}
+	if n := sessionCount(t, s, u.ID); n != 3 || digestOf(t, s, u.ID) != before {
+		t.Fatalf("a password of only whitespace left %d sessions, changed the digest %v; want it kept", n, digestOf(t, s, u.ID) != before)
+	}
+
 	if _, err := a.UpdateUser(ctx, u.ID, second.ID, UserUpdate{Name: "Ada King", EmailAddress: "ada@example.com", Password: "a brand new password"}); err != nil {
 		t.Fatal(err)
 	}

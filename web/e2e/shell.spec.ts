@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process"
 import { resolve } from "node:path"
-import { expect, test, type Page } from "@playwright/test"
+import type { Page } from "@playwright/test"
+import { expect, test } from "./fixtures"
 import { userState } from "./state"
 
 // Starts signed in from the session auth.spec.ts saved. Signing in again would

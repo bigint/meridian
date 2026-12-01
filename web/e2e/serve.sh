@@ -17,6 +17,6 @@ mkdir -p "$tmp/data"
 export MERIDIAN_DATA_DIR="$tmp/data"
 export SECRET_KEY_BASE=e2e-secret
 export MERIDIAN_URL=http://127.0.0.1:3100
-export PORT=3100
+export HTTP_PORT=3100
 export MERIDIAN_WEB_DIR="$web/.next/standalone"
 exec "$tmp/meridian"

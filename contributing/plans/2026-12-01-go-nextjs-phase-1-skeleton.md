@@ -642,3 +642,20 @@ docker exec meridian-next-smoke sh -c 'ps -o user= -C node | grep -qx meridian-w
 - With `bin/dev-next`, a new database goes from `/` to first run to the shell, and sign-out and sign-in work.
 - `MERIDIAN_DATA_DIR` pointed at a copy of a Rails-written database: the server boots, and the Rails-created user signs in with their existing password.
 - `git diff main -- agent app db lib test Gemfile Dockerfile` is empty.
+
+## Carried into phase 2
+
+Phase 1 is built on `go-nextjs` and passed a whole-branch review. These came out of that review and were held for the phase 2 plan. The first three open that plan, before any data endpoint or the parser.
+
+1. **Deny-by-default API authentication.** One middleware with an allowlist (`/up`, session, first run) that puts the user in the request context, so a handler that forgets to check fails closed. The internal token never counts as authentication.
+2. **A process model for the parser.** Go is PID 1, reaps nothing it didn't start and can't signal another user's processes. Untrusted Ruby that double-forks would outlive its 60-second limit. Decide on an init for reaping and a kill-by-user for survivors, and add smoke checks that `meridian-parse` can't read the database or `/proc/1/environ` and can't write under `/rails`.
+3. **`govulncheck` in CI,** pinned as `staticcheck` is.
+4. A flash or notice mechanism across redirects.
+5. A tools-only `go.mod`, so the shipped module graph doesn't carry `sqlc`'s and `oapi-codegen`'s dependencies.
+6. A connection cap on the read pool; re-probing the Next.js server's readiness; a response-header timeout on the proxy.
+7. Request IDs in logs, and no log line for `/up`.
+8. A dependency audit for `web/`.
+9. On a LAN install the sign-in rate-limit key comes from a client-supplied `X-Forwarded-For`, as it does in Rails. Decide whether that is acceptable.
+10. `web/proxy.ts` builds its sign-in redirect from `request.url`, which the rule in `web/AGENTS.md` forbids elsewhere. It works there because Next.js relativises redirects made in the proxy file. Add a comment naming the exception.
+11. The `(shell)/[...rest]` placeholder answers every unknown path with `200`. It must be gone by cutover.
+12. `.github/workflows/ci.yml` has never run with the new jobs. Push the branch and watch it.

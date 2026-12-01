@@ -169,8 +169,8 @@ out="$(config "$seek" 'acme/found-<%= found.empty? ? "none" : found.join("-").tr
 grep -q 'image acme/found-none$' <<<"$out" || fail "a parse found what an earlier one left: $out"
 ok "a parse can't write its HOME, and leaves nothing a later parse finds"
 
-# A config that stops the parse's timeout stops sudo with it; the sweep wakes
-# sudo, so the parse ends at the time limit and frees the parse slot.
+# A config that stops the parse's timeout stops sudo with it; the sweep ends
+# them, so the parse ends at the time limit and frees the parse slot.
 stop='<% Process.kill("STOP", Process.ppid) %>'
 start=$(date +%s)
 if out="$(config "$stop" acme/web | docker exec -i "$name" meridian parse-check - 2>&1)"; then

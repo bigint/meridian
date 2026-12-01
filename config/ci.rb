@@ -15,7 +15,14 @@ CI.run do
   step "Agent: test", "cd agent && go test -race ./..."
 
   step "Parser: same script as Rails", "cmp bin/kamal-parse parser/kamal-parse && test \"$(grep -m1 '^    kamal (' Gemfile.lock)\" = \"$(grep -m1 '^    kamal (' parser/Gemfile.lock)\""
-  step "Parser: install", "cd parser && BUNDLE_GEMFILE=$PWD/Gemfile BUNDLE_LOCKFILE=$PWD/Gemfile.lock bundle install"
+  step "Parser: same Ruby as the image", %(test "$(sed 's/^ruby-//' .ruby-version)" = "$(sed -n 's/^ARG RUBY_VERSION=//p' Dockerfile.next)")
+  # The parser's gems are installed before bin/ci, outside any Bundler (see
+  # .github/workflows/ci.yml). This runs under the Rails app's, whose RUBYOPT,
+  # BUNDLE_GEMFILE, BUNDLE_LOCKFILE and GEM_HOME point at the Rails bundle, so
+  # check from the environment as it was before it.
+  Bundler.with_unbundled_env do
+    step "Parser: gems installed", "cd parser && bundle check"
+  end
 
   step "Server: vet", "cd server && go vet ./..."
   step "Server: staticcheck", "cd server && $(go env GOPATH)/bin/staticcheck ./..."

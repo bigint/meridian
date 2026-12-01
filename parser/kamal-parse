@@ -4,10 +4,10 @@
 # Meridian runs this in a separate process with an empty environment and, in
 # the image, as its own user (see KamalConfig). It writes the files it is
 # given into a temporary directory of its own and parses there. Kamal configs
-# evaluate ERB, which is arbitrary Ruby, so it must never run inside the
-# Rails process where credentials live.
+# evaluate ERB, which is arbitrary Ruby, so it must never run inside
+# Meridian's own process, where credentials live.
 #
-#   echo '{"files":{"config/deploy.yml":"service: web\n..."},"configs":[{"path":"config/deploy.yml","destination":null}]}' | bin/kamal-parse
+#   echo '{"files":{"config/deploy.yml":"service: web\n..."},"configs":[{"path":"config/deploy.yml","destination":null}]}' | parser/kamal-parse
 
 require "json"
 require "fileutils"

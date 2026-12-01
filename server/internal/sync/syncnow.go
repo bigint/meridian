@@ -129,7 +129,7 @@ var urlText = regexp.MustCompile(`(?i)https?://\S+`)
 
 // keptMessage is a Git host's message as the project keeps and shows it:
 // valid UTF-8, no URL carrying credentials (user:password@), a query string
-// or a fragment, and at most maxSyncError bytes, cut as Rails' truncate does
+// or a fragment, and at most maxSyncError bytes, cut at a character
 // (the last three are "...").
 func keptMessage(message string) string {
 	message = strings.ToValidUTF8(message, "�")

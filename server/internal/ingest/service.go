@@ -71,7 +71,7 @@ func Reclaimable(server db.Server, now time.Time) bool {
 }
 
 // Check returns the token errors the request should refuse with, as the
-// Rails validation token_fits_machine did, so the agent hears them.
+// v0.1 did, so the agent hears them.
 func (s *Service) Check(ctx context.Context, snap *Snapshot, token db.AgentToken) ([]string, error) {
 	if snap.MachineID == "" {
 		return nil, nil
@@ -367,7 +367,7 @@ func SharingFirstLabel(servers []db.Server, host string) []db.Server {
 	return out
 }
 
-// IsIP is the Rails test for an address: digits, dots and colons only.
+// IsIP says whether host is an address: digits, dots and colons only.
 func IsIP(host string) bool {
 	if host == "" {
 		return false

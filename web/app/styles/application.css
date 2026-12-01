@@ -1,6 +1,6 @@
-/* Meridian's styles: plain CSS, no build step. Propshaft serves every file
-   in this folder (stylesheet_link_tag :app). Files load alphabetically, so
-   the cascade order is fixed here with layers, not by file order.
+/* Meridian's styles: plain CSS. The root layout imports every file in this
+   folder, and the cascade order is fixed here with layers, not by the order
+   of the imports.
 
    colors.css     the palette, light and dark in one place
    base.css       elements: type, links, forms, tables, focus

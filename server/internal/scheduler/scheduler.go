@@ -1,7 +1,7 @@
-// Package scheduler runs the work Solid Queue and config/recurring.yml ran for
-// the Rails app: every 30 seconds it looks at every project, syncing the ones
-// nothing is syncing; every hour it deletes expired sessions. It does this in
-// the server's own process, with a ticker and a little state per project.
+// Package scheduler runs Meridian's recurring work: every 30 seconds it looks
+// at every project, syncing the ones nothing is syncing; every hour it
+// deletes expired sessions. It does this in the server's own process, with a
+// ticker and a little state per project.
 package scheduler
 
 import (

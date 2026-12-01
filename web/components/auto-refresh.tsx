@@ -10,7 +10,7 @@ const GAP = 3_000
 const FALLBACK = 30_000
 
 // Refreshes the page's server data when the hub says something changed (a
-// snapshot, a sync, a deploy's run), as Rails' Turbo morph refreshes did.
+// snapshot, a sync, a deploy's run).
 // Client state and what is typed in forms stay. A hidden tab waits until it
 // is shown again.
 export function AutoRefresh() {

@@ -7,7 +7,7 @@ import (
 	"fmt"
 )
 
-// The JSON columns, in the shapes Rails wrote. Each scans JSON text (NULL
+// The JSON columns, in the shapes v0.1 wrote too. Each scans JSON text (NULL
 // scans as empty) and writes compact JSON text; an empty value writes its
 // empty form ([] or {}), never null.
 
@@ -25,8 +25,8 @@ type Role struct {
 	Proxy bool     `json:"proxy"`
 }
 
-// MarshalJSON writes empty host lists as [], never null: the Rails readers
-// call map on them.
+// MarshalJSON writes empty host lists as [], never null, as v0.1 did: its
+// readers call map on them.
 func (r Role) MarshalJSON() ([]byte, error) {
 	type plain Role
 	if r.Hosts == nil {

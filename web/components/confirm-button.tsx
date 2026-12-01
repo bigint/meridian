@@ -1,7 +1,7 @@
 "use client"
 
 // A submit button that asks first and cancels the submit on no. Without
-// JavaScript it submits without asking, as the Rails page does.
+// JavaScript it submits without asking.
 export function ConfirmButton({
   message,
   className,

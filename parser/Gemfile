@@ -1,4 +1,4 @@
 source "https://rubygems.org"
 
-# Only what kamal-parse needs: Kamal, at the version the Rails app pins.
+# Only what kamal-parse needs: Kamal, at the version Meridian pins.
 gem "kamal", "2.12.0"

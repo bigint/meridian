@@ -1,8 +1,7 @@
 // Package ingest takes agents' snapshots: it validates them in the request,
-// queues them, and applies each one in a write transaction of its own. It is
-// a port of the Rails Snapshot model, Agent::SnapshotsController and
-// SnapshotIngestJob. The protocol is docs/reference/agent-protocol.mdx, and
-// agents already in the field must keep working unchanged.
+// queues them, and applies each one in a write transaction of its own. The
+// protocol is docs/reference/agent-protocol.mdx, and agents already in the
+// field must keep working unchanged.
 package ingest
 
 import (
@@ -62,7 +61,7 @@ type Container struct {
 type Label struct{ Key, Value string }
 
 // Snapshot is what one agent saw on one server at one moment, read from the
-// agent's JSON as the Rails model read it.
+// agent's JSON as v0.1 read it.
 type Snapshot struct {
 	MachineID    string
 	Hostname     string
@@ -78,7 +77,7 @@ type Snapshot struct {
 }
 
 // Parse reads a snapshot body. A body that is JSON but not an object reads
-// as an empty snapshot, which then fails validation, as it did in Rails.
+// as an empty snapshot, which then fails validation.
 func Parse(body []byte) (*Snapshot, error) {
 	if !json.Valid(body) {
 		return nil, ErrNotJSON
@@ -119,7 +118,7 @@ func Parse(body []byte) (*Snapshot, error) {
 				}
 				var c map[string]json.RawMessage
 				if json.Unmarshal(item, &c) != nil {
-					continue // only objects count, as Rails' grep(Hash)
+					continue // only objects count
 				}
 				s.Containers = append(s.Containers, container(c))
 			}
@@ -128,7 +127,7 @@ func Parse(body []byte) (*Snapshot, error) {
 	return s, nil
 }
 
-// Errors returns the reasons the snapshot is refused, in the words Rails
+// Errors returns the reasons the snapshot is refused, in the words v0.1
 // used, or nil. It does not check the token: Service does that with the store.
 func (s *Snapshot) Errors() []string {
 	var errs []string
@@ -209,7 +208,7 @@ func container(c map[string]json.RawMessage) Container {
 	return out
 }
 
-// interval accepts only an integer literal from 1 to a day, as Rails'
+// interval accepts only an integer literal from 1 to a day, as v0.1's
 // is_a?(Integer) did: 15.0 is a float there, and so not an interval.
 func interval(raw json.RawMessage) int {
 	raw = bytes.TrimSpace(raw)

@@ -17,11 +17,11 @@ fake_host=127.0.0.1
 fake_port=3190
 token=e2e-token
 
-# Under bin/ci this script inherits the Rails app's Bundler environment:
-# RUBYOPT preloads the Rails bundle, BUNDLE_GEMFILE and BUNDLE_LOCKFILE name
-# the Rails app's files (so bundle check in parser/ would check, and rewrite,
-# the Rails Gemfile.lock), and GEM_HOME and GEM_PATH point at the Rails bundle,
-# hiding the parser's gems from the parse. Drop all of it, for bundle check and
+# Run under another Bundler (bundle exec), this script would inherit its
+# environment: RUBYOPT preloads that bundle, BUNDLE_GEMFILE and BUNDLE_LOCKFILE
+# name its files (so bundle check in parser/ would check, and rewrite, the
+# wrong Gemfile.lock), and GEM_HOME and GEM_PATH point at its gems, hiding the
+# parser's gems from the parse. Drop all of it, for bundle check and
 # for Meridian alike, putting GEM_HOME and GEM_PATH back as they were before
 # Bundler changed them.
 unset RUBYOPT RUBYLIB BUNDLE_GEMFILE BUNDLE_LOCKFILE BUNDLE_BIN_PATH \

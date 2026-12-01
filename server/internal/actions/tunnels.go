@@ -32,7 +32,7 @@ func (a *Actions) FindTunnel(ctx context.Context, projectID int64, secret string
 }
 
 // CheckConnectors reads the connector config and checks the change: the
-// problems it has, as the Rails validations said them, or none.
+// problems it has, or none.
 func (a *Actions) CheckConnectors(ctx context.Context, c *tunnels.ConnectorChange) ([]string, error) {
 	if problems := c.Problems(); len(problems) > 0 {
 		return problems, nil

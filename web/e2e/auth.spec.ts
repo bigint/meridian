@@ -49,7 +49,7 @@ test("first run needs the setup code", async ({ page }) => {
   await page.getByLabel("Password").fill(password)
   await page.getByRole("button", { name: "Create account" }).click()
 
-  // Rails' summary above the form, and the message under the field.
+  // The summary above the form, and the message under the field.
   const message = "Setup code doesn't match the one in Meridian's log"
   const summary = page.getByRole("alert")
   await expect(summary.locator(".alert__title")).toHaveText(

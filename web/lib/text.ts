@@ -1,10 +1,10 @@
-// pluralize is "1 parse error" or "2 parse errors": Rails' pluralize for the
-// regular plurals the pages use.
+// pluralize is "1 parse error" or "2 parse errors", for the regular plurals
+// the pages use.
 export function pluralize(count: number, singular: string): string {
   return `${count} ${count === 1 ? singular : `${singular}s`}`
 }
 
-// toSentence joins items as Rails' to_sentence does: "a", "a and b",
+// toSentence joins items: "a", "a and b",
 // "a, b, and c".
 export function toSentence(items: string[]): string {
   if (items.length <= 1) return items.join("")

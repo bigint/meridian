@@ -6,8 +6,7 @@ function plural(count: number, unit: string): string {
   return `${count} ${unit}${count === 1 ? "" : "s"}`
 }
 
-// timeAgoInWords says how far apart two times are, as Rails'
-// distance_of_time_in_words does without seconds: "less than a minute",
+// timeAgoInWords says how far apart two times are, in words: "less than a minute",
 // "5 minutes", "about 2 hours", "3 days", "about 1 month", "over 1 year".
 export function timeAgoInWords(from: Date, to: Date): string {
   const seconds = Math.round(Math.abs(to.getTime() - from.getTime()) / 1000)
@@ -55,7 +54,7 @@ const months = [
 
 const two = (n: number) => String(n).padStart(2, "0")
 
-// longTime is Rails' :long time format in UTC: "December 01, 2026 08:37".
+// longTime is a time in full, in UTC: "December 01, 2026 08:37".
 export function longTime(time: Date): string {
   return (
     `${months[time.getUTCMonth()]} ${two(time.getUTCDate())}, ` +

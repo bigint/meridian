@@ -1,8 +1,7 @@
 // Package fleet compares what Git says should run with what agents report:
-// drift, computed on read and never stored, and the board built from it. It
-// is a port of the Rails Drift module and Board model. The board loads every
-// cell with the same fixed set of queries however large the fleet, then
-// filters, groups and pages in memory.
+// drift, computed on read and never stored, and the board built from it. The
+// board loads every cell with the same fixed set of queries however large the
+// fleet, then filters, groups and pages in memory.
 package fleet
 
 import (

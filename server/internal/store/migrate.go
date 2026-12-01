@@ -83,7 +83,7 @@ func Migrate(ctx context.Context, s *Store) error {
 			}
 			if _, err := tx.ExecContext(ctx,
 				"INSERT INTO meridian_migrations (version, applied_at) VALUES (?, ?)",
-				m.version, time.Now().UTC().Format(RailsTime)); err != nil {
+				m.version, time.Now().UTC().Format(Layout)); err != nil {
 				return fmt.Errorf("record migration %s: %w", m.name, err)
 			}
 		}

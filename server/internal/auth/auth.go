@@ -31,7 +31,7 @@ const (
 	// MaxPassword is the longest password, in bytes: bcrypt's limit.
 	MaxPassword = 72
 
-	// bcryptCost is the cost Rails' has_secure_password uses in production.
+	// bcryptCost is the cost v0.1 hashed passwords with, so its digests verify.
 	bcryptCost = 12
 )
 
@@ -48,7 +48,8 @@ var (
 // costs as much as a wrong password.
 const dummyDigest = "$2a$12$XkbaMyrNRg0cp6ZpCvFe7.TRvFP4CdiKz2K7qdJ5E0wEO1ZmMaD6G"
 
-// emailPattern is Ruby's URI::MailTo::EMAIL_REGEXP, which Rails validates with.
+// emailPattern is Ruby's URI::MailTo::EMAIL_REGEXP, which v0.1 validated with,
+// so every address it took is still valid.
 var emailPattern = regexp.MustCompile("^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$")
 
 // User is a person who can sign in.
@@ -195,8 +196,7 @@ type UserUpdate struct{ Name, EmailAddress, Password string }
 // session of the user but keepSessionID. A form with problems returns a
 // ValidationError and changes nothing. The password is in no event.
 func (a *Service) UpdateUser(ctx context.Context, userID, keepSessionID int64, in UserUpdate) (User, error) {
-	// A password of only whitespace keeps the current one too: Rails dropped
-	// a password that was blank?, which whitespace is.
+	// A password of only whitespace keeps the current one too, as a blank one does.
 	if strings.TrimSpace(in.Password) == "" {
 		in.Password = ""
 	}

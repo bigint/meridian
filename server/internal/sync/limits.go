@@ -27,7 +27,7 @@ const (
 const refusedClass = "Meridian::ConfigError"
 
 // checkResults refuses, as that config's error, a parsed config too big to
-// record or naming a server Rails could not save. A config refused keeps its
+// record or naming a server that can't be saved. A config refused keeps its
 // app, as one that fails to parse does. It caps the text of every other result
 // as it is stored. It runs after the parse and before anything is written.
 func checkResults(entries []kamalconfig.Entry, results []kamalconfig.Result) {

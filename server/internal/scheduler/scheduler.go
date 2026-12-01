@@ -7,6 +7,7 @@ package scheduler
 import (
 	"context"
 	"log/slog"
+	"runtime/debug"
 	"sync"
 	"time"
 
@@ -191,6 +192,17 @@ func (s *Scheduler) syncOnce(projectID int64, force bool) {
 	case <-s.ctx.Done():
 		return
 	}
+	// select may pick the slot when the context has ended too.
+	if s.ctx.Err() != nil {
+		return
+	}
+	// A panic in a sync is logged and the project is given back: the server
+	// goes on, and the project syncs again on the next request.
+	defer func() {
+		if r := recover(); r != nil {
+			s.log.Error("sync panicked", "project", projectID, "panic", r, "stack", string(debug.Stack()))
+		}
+	}()
 	ctx, cancel := context.WithTimeout(s.ctx, s.Hold)
 	defer cancel()
 	if err := s.syncer.SyncNow(ctx, projectID, force); err != nil && s.ctx.Err() == nil {

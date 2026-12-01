@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -16,6 +17,7 @@ import (
 	"github.com/bigint/meridian/server/internal/config"
 	"github.com/bigint/meridian/server/internal/githost"
 	"github.com/bigint/meridian/server/internal/githost/githubtest"
+	"github.com/bigint/meridian/server/internal/kamalconfig"
 	"github.com/bigint/meridian/server/internal/kamalconfig/kamalconfigtest"
 	"github.com/bigint/meridian/server/internal/store"
 	"github.com/bigint/meridian/server/internal/store/db"
@@ -212,15 +214,24 @@ func serveProject(t *testing.T, env map[string]string, check func(db.Project, in
 	all := map[string]string{
 		"MERIDIAN_URL": "http://meridian.example.com", "SECRET_KEY_BASE": "test-secret",
 		"MERIDIAN_DATA_DIR": dir, "HTTP_PORT": "0", "MERIDIAN_PARSER_DIR": kamalconfigtest.Dir(t),
+		// Set, so a developer's own GitHub settings never reach the server
+		// under test, and never GitHub.
+		"GITHUB_APP_ID": "", "GITHUB_APP_PRIVATE_KEY": "", "GITHUB_TOKEN": "", "GITHUB_API_URL": "",
 	}
 	for k, v := range env {
 		all[k] = v
 	}
+	// Only what the parse needs comes from the process: where ruby and the
+	// gems are. Nothing else, GitHub's settings above all, is read from it.
+	inherited := append([]string{"PATH", "HOME"}, kamalconfig.PassthroughEnv...)
 	getenv := func(k string) string {
 		if v, ok := all[k]; ok {
 			return v
 		}
-		return os.Getenv(k) // the gems' variables, under bin/ci
+		if slices.Contains(inherited, k) {
+			return os.Getenv(k)
+		}
+		return ""
 	}
 	var out syncBuffer
 	var errs bytes.Buffer

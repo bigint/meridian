@@ -355,6 +355,7 @@ func TestDeleteExpiredSessions(t *testing.T) {
 		{c.now.Add(-20 * day), c.now.Add(-15 * day)}, // unused for 15 days
 		{c.now.Add(-91 * day), c.now.Add(-day)},      // made 91 days ago, used yesterday
 		{c.now, c.now},                               // made today
+		{c.now.Add(-89 * day), c.now.Add(-13 * day)}, // near both limits, inside
 	} {
 		err := s.WriteTx(ctx, func(tx *sql.Tx) error {
 			_, err := db.New(tx).CreateSession(ctx, db.CreateSessionParams{
@@ -372,7 +373,7 @@ func TestDeleteExpiredSessions(t *testing.T) {
 		t.Fatalf("DeleteExpiredSessions = %d, %v; want 2", n, err)
 	}
 	var left int
-	if err := s.ReadDB().QueryRowContext(ctx, "SELECT count(*) FROM sessions").Scan(&left); err != nil || left != 1 {
-		t.Fatalf("%d sessions left, %v; want 1", left, err)
+	if err := s.ReadDB().QueryRowContext(ctx, "SELECT count(*) FROM sessions").Scan(&left); err != nil || left != 2 {
+		t.Fatalf("%d sessions left, %v; want 2", left, err)
 	}
 }

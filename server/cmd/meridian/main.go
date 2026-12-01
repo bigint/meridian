@@ -126,19 +126,13 @@ func parseCheck(ctx context.Context, args []string, getenv func(string) string, 
 	if dir == "" {
 		dir = "../parser"
 	}
-	dir, err := filepath.Abs(dir)
+	runner, err := newRunner(dir, getenv("MERIDIAN_PARSE_USER"), getenv)
 	if err != nil {
 		return fail(err)
 	}
-	version, err := kamalconfig.Version(dir)
+	version, err := kamalconfig.Version(runner.Dir)
 	if err != nil {
 		return fail(err)
-	}
-	runner := &kamalconfig.Runner{Dir: dir, ParseUser: getenv("MERIDIAN_PARSE_USER"), Getenv: getenv}
-	if ruby, err := exec.LookPath("ruby"); err == nil {
-		if runner.Ruby, err = filepath.Abs(ruby); err != nil {
-			return fail(err)
-		}
 	}
 
 	results, err := runner.Parse(ctx, map[string]string{path: config}, []kamalconfig.Entry{{Path: path}})
@@ -168,26 +162,22 @@ func githubConfig(cfg config.Config) githost.Config {
 	}
 }
 
-// newParser is the runner of the config parser, whose directory is made
-// absolute: the runner changes directory. It also returns the Kamal version
-// the parser holds, "unknown" (with a warning) when its lockfile can't be read.
-func newParser(cfg config.Config, getenv func(string) string, log *slog.Logger) (*kamalconfig.Runner, string, error) {
-	dir, err := filepath.Abs(cfg.ParserDir)
+// newRunner is the runner of the config parser, as the server and parse-check
+// both set it up. dir is made absolute: the runner changes directory. Ruby is
+// the one on PATH, or "" when there is none, which makes every parse fail with
+// a message.
+func newRunner(dir, parseUser string, getenv func(string) string) (*kamalconfig.Runner, error) {
+	dir, err := filepath.Abs(dir)
 	if err != nil {
-		return nil, "", fmt.Errorf("find the parser: %w", err)
+		return nil, fmt.Errorf("find the parser: %w", err)
 	}
-	runner := &kamalconfig.Runner{Dir: dir, ParseUser: cfg.ParseUser, Getenv: getenv}
+	runner := &kamalconfig.Runner{Dir: dir, ParseUser: parseUser, Getenv: getenv}
 	if ruby, err := exec.LookPath("ruby"); err == nil {
 		if runner.Ruby, err = filepath.Abs(ruby); err != nil {
-			return nil, "", fmt.Errorf("find ruby: %w", err)
+			return nil, fmt.Errorf("find ruby: %w", err)
 		}
 	}
-	version, err := kamalconfig.Version(dir)
-	if err != nil {
-		log.Warn("can't tell the Kamal version", "error", err)
-		version = "unknown"
-	}
-	return runner, version, nil
+	return runner, nil
 }
 
 // serve runs until ctx ends, then stops accepting, lets requests finish for
@@ -239,9 +229,14 @@ func serve(ctx context.Context, getenv func(string) string, cfg config.Config, l
 		}
 	}()
 
-	parser, kamalVersion, err := newParser(cfg, getenv, log)
+	parser, err := newRunner(cfg.ParserDir, cfg.ParseUser, getenv)
 	if err != nil {
 		return err
+	}
+	kamalVersion, err := kamalconfig.Version(parser.Dir)
+	if err != nil {
+		log.Warn("can't tell the Kamal version", "error", err)
+		kamalVersion = "unknown"
 	}
 	ghCfg := githubConfig(cfg)
 	// One client for the process: a hold after GitHub says too many requests
@@ -255,7 +250,13 @@ func serve(ctx context.Context, getenv func(string) string, cfg config.Config, l
 	go func() { sched.Run(); close(schedDone) }()
 	defer func() {
 		stopSched()
-		<-schedDone
+		select {
+		case <-schedDone:
+		case <-time.After(shutdownTimeout):
+			// A sync that ignores its context is left behind, so the store
+			// still closes.
+			log.Error("syncs are still running; closing anyway")
+		}
 	}()
 
 	srv := &http.Server{

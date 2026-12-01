@@ -8,6 +8,7 @@ package api
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"time"
@@ -15,26 +16,125 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
-// Defines values for ConnectionsGithubMode.
+// Defines values for AccessoryInstanceState.
 const (
-	App   ConnectionsGithubMode = "app"
-	None  ConnectionsGithubMode = "none"
-	Token ConnectionsGithubMode = "token"
+	Missing AccessoryInstanceState = "missing"
+	Running AccessoryInstanceState = "running"
+	Stopped AccessoryInstanceState = "stopped"
+	Unknown AccessoryInstanceState = "unknown"
 )
 
-// Valid indicates whether the value is a known member of the ConnectionsGithubMode enum.
-func (e ConnectionsGithubMode) Valid() bool {
+// Valid indicates whether the value is a known member of the AccessoryInstanceState enum.
+func (e AccessoryInstanceState) Valid() bool {
 	switch e {
-	case App:
+	case Missing:
 		return true
-	case None:
+	case Running:
 		return true
-	case Token:
+	case Stopped:
+		return true
+	case Unknown:
 		return true
 	default:
 		return false
 	}
 }
+
+// Defines values for BoardView.
+const (
+	BoardViewApps    BoardView = "apps"
+	BoardViewServers BoardView = "servers"
+)
+
+// Valid indicates whether the value is a known member of the BoardView enum.
+func (e BoardView) Valid() bool {
+	switch e {
+	case BoardViewApps:
+		return true
+	case BoardViewServers:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BoardPageView.
+const (
+	BoardPageViewApps    BoardPageView = "apps"
+	BoardPageViewServers BoardPageView = "servers"
+)
+
+// Valid indicates whether the value is a known member of the BoardPageView enum.
+func (e BoardPageView) Valid() bool {
+	switch e {
+	case BoardPageViewApps:
+		return true
+	case BoardPageViewServers:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ConnectionsGithubMode.
+const (
+	ConnectionsGithubModeApp   ConnectionsGithubMode = "app"
+	ConnectionsGithubModeNone  ConnectionsGithubMode = "none"
+	ConnectionsGithubModeToken ConnectionsGithubMode = "token"
+)
+
+// Valid indicates whether the value is a known member of the ConnectionsGithubMode enum.
+func (e ConnectionsGithubMode) Valid() bool {
+	switch e {
+	case ConnectionsGithubModeApp:
+		return true
+	case ConnectionsGithubModeNone:
+		return true
+	case ConnectionsGithubModeToken:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for JumpResultKind.
+const (
+	JumpResultKindApp     JumpResultKind = "app"
+	JumpResultKindProject JumpResultKind = "project"
+	JumpResultKindServer  JumpResultKind = "server"
+)
+
+// Valid indicates whether the value is a known member of the JumpResultKind enum.
+func (e JumpResultKind) Valid() bool {
+	switch e {
+	case JumpResultKindApp:
+		return true
+	case JumpResultKindProject:
+		return true
+	case JumpResultKindServer:
+		return true
+	default:
+		return false
+	}
+}
+
+// AccessoryInfo defines model for AccessoryInfo.
+type AccessoryInfo struct {
+	Image     string              `json:"image"`
+	Instances []AccessoryInstance `json:"instances"`
+	Name      string              `json:"name"`
+	Service   string              `json:"service"`
+}
+
+// AccessoryInstance defines model for AccessoryInstance.
+type AccessoryInstance struct {
+	Host     string                 `json:"host"`
+	ServerId *int64                 `json:"server_id"`
+	State    AccessoryInstanceState `json:"state"`
+}
+
+// AccessoryInstanceState defines model for AccessoryInstance.State.
+type AccessoryInstanceState string
 
 // AccountSettings defines model for AccountSettings.
 type AccountSettings struct {
@@ -48,6 +148,164 @@ type AccountSettingsRequest struct {
 	Latitude     Field[float64] `json:"latitude"`
 	LocationName Field[string]  `json:"location_name"`
 	Longitude    Field[float64] `json:"longitude"`
+}
+
+// AgentTokenCreated defines model for AgentTokenCreated.
+type AgentTokenCreated struct {
+	Id    int64  `json:"id"`
+	Token string `json:"token"`
+}
+
+// AgentTokenInfo defines model for AgentTokenInfo.
+type AgentTokenInfo struct {
+	CreatedAt  time.Time  `json:"created_at"`
+	Fleet      bool       `json:"fleet"`
+	Id         int64      `json:"id"`
+	Label      string     `json:"label"`
+	LastUsedAt *time.Time `json:"last_used_at"`
+	RevokedAt  *time.Time `json:"revoked_at"`
+	Server     *NamedRef  `json:"server"`
+}
+
+// AgentTokenInput Every key is required, so a missing key is a 422.
+type AgentTokenInput struct {
+	Fleet Field[bool]   `json:"fleet"`
+	Label Field[string] `json:"label"`
+}
+
+// AgentTokenList defines model for AgentTokenList.
+type AgentTokenList struct {
+	Never  []ServerSummary  `json:"never"`
+	Silent []ServerSummary  `json:"silent"`
+	Tokens []AgentTokenInfo `json:"tokens"`
+}
+
+// AppDetail defines model for AppDetail.
+type AppDetail struct {
+	Accessories []AccessoryInfo `json:"accessories"`
+	Board       Board           `json:"board"`
+	ConfigPath  string          `json:"config_path"`
+	ConfigUrl   string          `json:"config_url"`
+	Destination string          `json:"destination"`
+	Hostnames   []string        `json:"hostnames"`
+	Id          int64           `json:"id"`
+	Kind        string          `json:"kind"`
+	Name        string          `json:"name"`
+	Project     NamedRef        `json:"project"`
+	Release     *ReleaseInfo    `json:"release"`
+	Releases    []ReleaseInfo   `json:"releases"`
+	Service     string          `json:"service"`
+}
+
+// AppList defines model for AppList.
+type AppList struct {
+	Apps []AppSummary `json:"apps"`
+}
+
+// AppSummary defines model for AppSummary.
+type AppSummary struct {
+	ConfigPath  string       `json:"config_path"`
+	Destination string       `json:"destination"`
+	Hostnames   []string     `json:"hostnames"`
+	Id          int64        `json:"id"`
+	Kind        string       `json:"kind"`
+	Name        string       `json:"name"`
+	Project     NamedRef     `json:"project"`
+	Release     *ReleaseInfo `json:"release"`
+	Service     string       `json:"service"`
+}
+
+// AttentionItem defines model for AttentionItem.
+type AttentionItem struct {
+	AppId     *int64 `json:"app_id"`
+	Count     int    `json:"count"`
+	ProjectId *int64 `json:"project_id"`
+	ServerId  *int64 `json:"server_id"`
+	State     string `json:"state"`
+}
+
+// Board defines model for Board.
+type Board struct {
+	Apps      []BoardApp      `json:"apps"`
+	Attention []AttentionItem `json:"attention"`
+	GroupBy   *string         `json:"group_by"`
+	Groups    []BoardGroup    `json:"groups"`
+	Page      int             `json:"page"`
+	Pages     int             `json:"pages"`
+	Rows      int             `json:"rows"`
+	Servers   []BoardServer   `json:"servers"`
+	State     *string         `json:"state"`
+	Summary   map[string]int  `json:"summary"`
+	View      BoardView       `json:"view"`
+}
+
+// BoardView defines model for Board.View.
+type BoardView string
+
+// BoardApp defines model for BoardApp.
+type BoardApp struct {
+	Deploying   bool    `json:"deploying"`
+	Destination string  `json:"destination"`
+	Id          int64   `json:"id"`
+	Name        string  `json:"name"`
+	ProjectId   int64   `json:"project_id"`
+	ProjectName string  `json:"project_name"`
+	Release     *string `json:"release"`
+	ReleaseUrl  *string `json:"release_url"`
+	Service     string  `json:"service"`
+}
+
+// BoardCell defines model for BoardCell.
+type BoardCell struct {
+	AppId      int64     `json:"app_id"`
+	Health     *string   `json:"health"`
+	Release    *string   `json:"release"`
+	RoleStates StringMap `json:"role_states"`
+	ServerId   int64     `json:"server_id"`
+	State      string    `json:"state"`
+	Version    *string   `json:"version"`
+	Versions   []string  `json:"versions"`
+}
+
+// BoardGroup defines model for BoardGroup.
+type BoardGroup struct {
+	Cells   []BoardCell `json:"cells"`
+	Columns []int64     `json:"columns"`
+	Name    string      `json:"name"`
+	Rows    []int64     `json:"rows"`
+}
+
+// BoardPage defines model for BoardPage.
+type BoardPage struct {
+	Apps        []BoardApp          `json:"apps"`
+	Attention   []AttentionItem     `json:"attention"`
+	Filters     StringMap           `json:"filters"`
+	GroupBy     *string             `json:"group_by"`
+	Groups      []BoardGroup        `json:"groups"`
+	LabelValues map[string][]string `json:"label_values"`
+	Page        int                 `json:"page"`
+	Pages       int                 `json:"pages"`
+	Projects    []NamedRef          `json:"projects"`
+	Rows        int                 `json:"rows"`
+	Servers     []BoardServer       `json:"servers"`
+	State       *string             `json:"state"`
+	Summary     map[string]int      `json:"summary"`
+	View        BoardPageView       `json:"view"`
+}
+
+// BoardPageView defines model for BoardPage.View.
+type BoardPageView string
+
+// BoardServer defines model for BoardServer.
+type BoardServer struct {
+	Hostname   string     `json:"hostname"`
+	Id         int64      `json:"id"`
+	Labels     StringMap  `json:"labels"`
+	LastSeenAt *time.Time `json:"last_seen_at"`
+	Name       string     `json:"name"`
+	Reporting  bool       `json:"reporting"`
+	ShortName  string     `json:"short_name"`
+	Stale      bool       `json:"stale"`
 }
 
 // Connections defines model for Connections.
@@ -69,6 +327,24 @@ type Error struct {
 	Error string `json:"error"`
 }
 
+// EventInfo defines model for EventInfo.
+type EventInfo struct {
+	Action      string    `json:"action"`
+	ActorName   string    `json:"actor_name"`
+	CreatedAt   time.Time `json:"created_at"`
+	Id          int64     `json:"id"`
+	SubjectId   *int64    `json:"subject_id"`
+	SubjectType *string   `json:"subject_type"`
+	Summary     string    `json:"summary"`
+}
+
+// EventPage defines model for EventPage.
+type EventPage struct {
+	Events []EventInfo `json:"events"`
+	More   bool        `json:"more"`
+	Page   int         `json:"page"`
+}
+
 // FirstRunRequest defines model for FirstRunRequest.
 type FirstRunRequest struct {
 	EmailAddress *string `json:"email_address,omitempty"`
@@ -85,6 +361,49 @@ type FirstRunState struct {
 // FormErrors defines model for FormErrors.
 type FormErrors struct {
 	Errors map[string][]string `json:"errors"`
+}
+
+// JumpResult defines model for JumpResult.
+type JumpResult struct {
+	Id   int64          `json:"id"`
+	Kind JumpResultKind `json:"kind"`
+	Name string         `json:"name"`
+}
+
+// JumpResultKind defines model for JumpResult.Kind.
+type JumpResultKind string
+
+// JumpResults defines model for JumpResults.
+type JumpResults struct {
+	Results []JumpResult `json:"results"`
+}
+
+// LocationRequest Both keys are required, so a missing key is a 422 and never a clear. Null latitude and longitude take the server off the map.
+type LocationRequest struct {
+	Latitude  Field[float64] `json:"latitude"`
+	Longitude Field[float64] `json:"longitude"`
+}
+
+// NamedRef defines model for NamedRef.
+type NamedRef struct {
+	Id   int64  `json:"id"`
+	Name string `json:"name"`
+}
+
+// PlacementInfo defines model for PlacementInfo.
+type PlacementInfo struct {
+	App         *NamedRef  `json:"app"`
+	Destination string     `json:"destination"`
+	Health      *string    `json:"health"`
+	Id          int64      `json:"id"`
+	Image       *string    `json:"image"`
+	Kind        string     `json:"kind"`
+	Name        string     `json:"name"`
+	Role        *string    `json:"role"`
+	Service     *string    `json:"service"`
+	StartedAt   *time.Time `json:"started_at"`
+	State       *string    `json:"state"`
+	Version     *string    `json:"version"`
 }
 
 // Project defines model for Project.
@@ -174,6 +493,55 @@ type ProjectSyncing struct {
 	RepoFullName string `json:"repo_full_name"`
 }
 
+// ReleaseInfo defines model for ReleaseInfo.
+type ReleaseInfo struct {
+	Author      *string   `json:"author"`
+	CommitSha   string    `json:"commit_sha"`
+	CommittedAt time.Time `json:"committed_at"`
+	Message     *string   `json:"message"`
+	Url         string    `json:"url"`
+	Version     string    `json:"version"`
+}
+
+// ServerDetail defines model for ServerDetail.
+type ServerDetail struct {
+	AgentVersion    *string         `json:"agent_version"`
+	Board           Board           `json:"board"`
+	Hostname        string          `json:"hostname"`
+	Id              int64           `json:"id"`
+	IntervalSeconds *int            `json:"interval_seconds"`
+	Labels          StringMap       `json:"labels"`
+	LastSeenAt      *time.Time      `json:"last_seen_at"`
+	Latitude        *float64        `json:"latitude"`
+	Longitude       *float64        `json:"longitude"`
+	Name            string          `json:"name"`
+	Placements      []PlacementInfo `json:"placements"`
+	Reporting       bool            `json:"reporting"`
+	ShortName       string          `json:"short_name"`
+	Stale           bool            `json:"stale"`
+}
+
+// ServerList defines model for ServerList.
+type ServerList struct {
+	Servers []ServerSummary `json:"servers"`
+}
+
+// ServerSummary defines model for ServerSummary.
+type ServerSummary struct {
+	AgentVersion    *string    `json:"agent_version"`
+	Hostname        string     `json:"hostname"`
+	Id              int64      `json:"id"`
+	IntervalSeconds *int       `json:"interval_seconds"`
+	Labels          StringMap  `json:"labels"`
+	LastSeenAt      *time.Time `json:"last_seen_at"`
+	Latitude        *float64   `json:"latitude"`
+	Longitude       *float64   `json:"longitude"`
+	Name            string     `json:"name"`
+	Reporting       bool       `json:"reporting"`
+	ShortName       string     `json:"short_name"`
+	Stale           bool       `json:"stale"`
+}
+
 // SessionInfo defines model for SessionInfo.
 type SessionInfo struct {
 	User    User   `json:"user"`
@@ -193,6 +561,9 @@ type SignInRequest struct {
 	Password     *string `json:"password,omitempty"`
 }
 
+// StringMap defines model for StringMap.
+type StringMap map[string]string
+
 // User defines model for User.
 type User struct {
 	DisplayName  string `json:"display_name"`
@@ -208,8 +579,49 @@ type UserSettingsRequest struct {
 	Password     Field[string] `json:"password"`
 }
 
+// ID defines model for ID.
+type ID = int64
+
 // ProjectID defines model for ProjectID.
 type ProjectID = int64
+
+// ListAppsParams defines parameters for ListApps.
+type ListAppsParams struct {
+	Q *string `form:"q,omitempty" json:"q,omitempty"`
+}
+
+// GetBoardParams defines parameters for GetBoard.
+type GetBoardParams struct {
+	Project  *int64  `form:"project,omitempty" json:"project,omitempty"`
+	App      *string `form:"app,omitempty" json:"app,omitempty"`
+	State    *string `form:"state,omitempty" json:"state,omitempty"`
+	Group    *string `form:"group,omitempty" json:"group,omitempty"`
+	View     *string `form:"view,omitempty" json:"view,omitempty"`
+	Page     *int    `form:"page,omitempty" json:"page,omitempty"`
+	Region   *string `form:"region,omitempty" json:"region,omitempty"`
+	Provider *string `form:"provider,omitempty" json:"provider,omitempty"`
+	Role     *string `form:"role,omitempty" json:"role,omitempty"`
+}
+
+// ListEventsParams defines parameters for ListEvents.
+type ListEventsParams struct {
+	Action *string `form:"action,omitempty" json:"action,omitempty"`
+	Page   *int    `form:"page,omitempty" json:"page,omitempty"`
+}
+
+// JumpParams defines parameters for Jump.
+type JumpParams struct {
+	Q *string `form:"q,omitempty" json:"q,omitempty"`
+}
+
+// ListServersParams defines parameters for ListServers.
+type ListServersParams struct {
+	Q      *string `form:"q,omitempty" json:"q,omitempty"`
+	Silent *bool   `form:"silent,omitempty" json:"silent,omitempty"`
+}
+
+// CreateAgentTokenJSONRequestBody defines body for CreateAgentToken for application/json ContentType.
+type CreateAgentTokenJSONRequestBody = AgentTokenInput
 
 // CreateFirstUserJSONRequestBody defines body for CreateFirstUser for application/json ContentType.
 type CreateFirstUserJSONRequestBody = FirstRunRequest
@@ -219,6 +631,9 @@ type CreateProjectJSONRequestBody = ProjectInput
 
 // UpdateProjectJSONRequestBody defines body for UpdateProject for application/json ContentType.
 type UpdateProjectJSONRequestBody = ProjectInput
+
+// UpdateServerLocationJSONRequestBody defines body for UpdateServerLocation for application/json ContentType.
+type UpdateServerLocationJSONRequestBody = LocationRequest
 
 // SignInJSONRequestBody defines body for SignIn for application/json ContentType.
 type SignInJSONRequestBody = SignInRequest
@@ -231,12 +646,36 @@ type UpdateUserSettingsJSONRequestBody = UserSettingsRequest
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// ListAgentTokens Agent tokens, and the servers whose agents are silent or never reported
+	// (GET /api/agent_tokens)
+	ListAgentTokens(w http.ResponseWriter, r *http.Request)
+	// CreateAgentToken Create a token; it is shown once
+	// (POST /api/agent_tokens)
+	CreateAgentToken(w http.ResponseWriter, r *http.Request)
+	// RevokeAgentToken Revoke a token; agents using it are refused from now on
+	// (DELETE /api/agent_tokens/{id})
+	RevokeAgentToken(w http.ResponseWriter, r *http.Request, id ID)
+	// ListApps Every app Meridian deploys, with its latest release
+	// (GET /api/apps)
+	ListApps(w http.ResponseWriter, r *http.Request, params ListAppsParams)
+	// GetApp One app, where it runs, its releases and its accessories
+	// (GET /api/apps/{id})
+	GetApp(w http.ResponseWriter, r *http.Request, id ID)
+	// GetBoard The apps by servers grid, what needs attention, and the filters
+	// (GET /api/board)
+	GetBoard(w http.ResponseWriter, r *http.Request, params GetBoardParams)
+	// ListEvents The audit trail, newest first, fifty a page
+	// (GET /api/events)
+	ListEvents(w http.ResponseWriter, r *http.Request, params ListEventsParams)
 	// GetFirstRun Whether first run is still open
 	// (GET /api/first_run)
 	GetFirstRun(w http.ResponseWriter, r *http.Request)
 	// CreateFirstUser Create the first user and sign in
 	// (POST /api/first_run)
 	CreateFirstUser(w http.ResponseWriter, r *http.Request)
+	// Jump Apps, servers and projects whose names match, best first
+	// (GET /api/jump)
+	Jump(w http.ResponseWriter, r *http.Request, params JumpParams)
 	// ListProjects Every project, by name
 	// (GET /api/projects)
 	ListProjects(w http.ResponseWriter, r *http.Request)
@@ -255,6 +694,15 @@ type ServerInterface interface {
 	// SyncProject Read the repository again now
 	// (POST /api/projects/{id}/sync)
 	SyncProject(w http.ResponseWriter, r *http.Request, id ProjectID)
+	// ListServers Every server, by name
+	// (GET /api/servers)
+	ListServers(w http.ResponseWriter, r *http.Request, params ListServersParams)
+	// GetServer One server, what runs on it, and its cells
+	// (GET /api/servers/{id})
+	GetServer(w http.ResponseWriter, r *http.Request, id ID)
+	// UpdateServerLocation Place a server on the map; null latitude and longitude take it off
+	// (PUT /api/servers/{id}/location)
+	UpdateServerLocation(w http.ResponseWriter, r *http.Request, id ID)
 	// SignOut Sign out
 	// (DELETE /api/session)
 	SignOut(w http.ResponseWriter, r *http.Request)
@@ -287,6 +735,302 @@ type ServerInterfaceWrapper struct {
 
 type MiddlewareFunc func(http.Handler) http.Handler
 
+// ListAgentTokens operation middleware
+func (siw *ServerInterfaceWrapper) ListAgentTokens(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListAgentTokens(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateAgentToken operation middleware
+func (siw *ServerInterfaceWrapper) CreateAgentToken(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateAgentToken(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RevokeAgentToken operation middleware
+func (siw *ServerInterfaceWrapper) RevokeAgentToken(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RevokeAgentToken(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListApps operation middleware
+func (siw *ServerInterfaceWrapper) ListApps(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListAppsParams
+
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListApps(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetApp operation middleware
+func (siw *ServerInterfaceWrapper) GetApp(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetApp(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetBoard operation middleware
+func (siw *ServerInterfaceWrapper) GetBoard(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetBoardParams
+
+	// ------------- Optional query parameter "project" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "project", r.URL.Query(), &params.Project, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "project"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "project", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "app" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "app", r.URL.Query(), &params.App, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "app"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "app", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "state" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "state", r.URL.Query(), &params.State, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "state"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "state", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "group" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "group", r.URL.Query(), &params.Group, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "group"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "group", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "view" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "view", r.URL.Query(), &params.View, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "view"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "view", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "page" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "page", r.URL.Query(), &params.Page, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "page"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "page", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "region" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "region", r.URL.Query(), &params.Region, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "region"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "region", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "provider" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "provider", r.URL.Query(), &params.Provider, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "provider"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "provider", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "role" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "role", r.URL.Query(), &params.Role, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "role"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "role", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetBoard(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListEvents operation middleware
+func (siw *ServerInterfaceWrapper) ListEvents(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListEventsParams
+
+	// ------------- Optional query parameter "action" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "action", r.URL.Query(), &params.Action, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "action"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "action", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "page" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "page", r.URL.Query(), &params.Page, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "page"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "page", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListEvents(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetFirstRun operation middleware
 func (siw *ServerInterfaceWrapper) GetFirstRun(w http.ResponseWriter, r *http.Request) {
 
@@ -306,6 +1050,39 @@ func (siw *ServerInterfaceWrapper) CreateFirstUser(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CreateFirstUser(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// Jump operation middleware
+func (siw *ServerInterfaceWrapper) Jump(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params JumpParams
+
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.Jump(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -438,6 +1215,104 @@ func (siw *ServerInterfaceWrapper) SyncProject(w http.ResponseWriter, r *http.Re
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.SyncProject(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListServers operation middleware
+func (siw *ServerInterfaceWrapper) ListServers(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListServersParams
+
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "silent" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "silent", r.URL.Query(), &params.Silent, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "silent"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "silent", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListServers(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetServer operation middleware
+func (siw *ServerInterfaceWrapper) GetServer(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetServer(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateServerLocation operation middleware
+func (siw *ServerInterfaceWrapper) UpdateServerLocation(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateServerLocation(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -680,8 +1555,264 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/projects/{id}", wrapper.GetProject)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/projects/{id}", wrapper.UpdateProject)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/projects/{id}/sync", wrapper.SyncProject)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/board", wrapper.GetBoard)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/apps", wrapper.ListApps)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/apps/{id}", wrapper.GetApp)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/servers", wrapper.ListServers)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/servers/{id}", wrapper.GetServer)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/servers/{id}/location", wrapper.UpdateServerLocation)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/events", wrapper.ListEvents)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/jump", wrapper.Jump)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/agent_tokens", wrapper.ListAgentTokens)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/agent_tokens", wrapper.CreateAgentToken)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/agent_tokens/{id}", wrapper.RevokeAgentToken)
 
 	return m
+}
+
+type ListAgentTokensRequestObject struct {
+}
+
+type ListAgentTokensResponseObject interface {
+	VisitListAgentTokensResponse(w http.ResponseWriter) error
+}
+
+type ListAgentTokens200JSONResponse AgentTokenList
+
+func (response ListAgentTokens200JSONResponse) VisitListAgentTokensResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAgentTokens401Response struct {
+}
+
+func (response ListAgentTokens401Response) VisitListAgentTokensResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type CreateAgentTokenRequestObject struct {
+	Body *CreateAgentTokenJSONRequestBody
+}
+
+type CreateAgentTokenResponseObject interface {
+	VisitCreateAgentTokenResponse(w http.ResponseWriter) error
+}
+
+type CreateAgentToken201JSONResponse AgentTokenCreated
+
+func (response CreateAgentToken201JSONResponse) VisitCreateAgentTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateAgentToken401Response struct {
+}
+
+func (response CreateAgentToken401Response) VisitCreateAgentTokenResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type CreateAgentToken422JSONResponse FormErrors
+
+func (response CreateAgentToken422JSONResponse) VisitCreateAgentTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RevokeAgentTokenRequestObject struct {
+	Id ID `json:"id"`
+}
+
+type RevokeAgentTokenResponseObject interface {
+	VisitRevokeAgentTokenResponse(w http.ResponseWriter) error
+}
+
+type RevokeAgentToken204Response struct {
+}
+
+func (response RevokeAgentToken204Response) VisitRevokeAgentTokenResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type RevokeAgentToken401Response struct {
+}
+
+func (response RevokeAgentToken401Response) VisitRevokeAgentTokenResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type RevokeAgentToken404JSONResponse Error
+
+func (response RevokeAgentToken404JSONResponse) VisitRevokeAgentTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAppsRequestObject struct {
+	Params ListAppsParams
+}
+
+type ListAppsResponseObject interface {
+	VisitListAppsResponse(w http.ResponseWriter) error
+}
+
+type ListApps200JSONResponse AppList
+
+func (response ListApps200JSONResponse) VisitListAppsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListApps401Response struct {
+}
+
+func (response ListApps401Response) VisitListAppsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetAppRequestObject struct {
+	Id ID `json:"id"`
+}
+
+type GetAppResponseObject interface {
+	VisitGetAppResponse(w http.ResponseWriter) error
+}
+
+type GetApp200JSONResponse AppDetail
+
+func (response GetApp200JSONResponse) VisitGetAppResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetApp401Response struct {
+}
+
+func (response GetApp401Response) VisitGetAppResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetApp404JSONResponse Error
+
+func (response GetApp404JSONResponse) VisitGetAppResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBoardRequestObject struct {
+	Params GetBoardParams
+}
+
+type GetBoardResponseObject interface {
+	VisitGetBoardResponse(w http.ResponseWriter) error
+}
+
+type GetBoard200JSONResponse BoardPage
+
+func (response GetBoard200JSONResponse) VisitGetBoardResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBoard401Response struct {
+}
+
+func (response GetBoard401Response) VisitGetBoardResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ListEventsRequestObject struct {
+	Params ListEventsParams
+}
+
+type ListEventsResponseObject interface {
+	VisitListEventsResponse(w http.ResponseWriter) error
+}
+
+type ListEvents200JSONResponse EventPage
+
+func (response ListEvents200JSONResponse) VisitListEventsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListEvents401Response struct {
+}
+
+func (response ListEvents401Response) VisitListEventsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
 }
 
 type GetFirstRunRequestObject struct {
@@ -753,6 +1884,36 @@ func (response CreateFirstUser422JSONResponse) VisitCreateFirstUserResponse(w ht
 	w.WriteHeader(422)
 	_, err := buf.WriteTo(w)
 	return err
+}
+
+type JumpRequestObject struct {
+	Params JumpParams
+}
+
+type JumpResponseObject interface {
+	VisitJumpResponse(w http.ResponseWriter) error
+}
+
+type Jump200JSONResponse JumpResults
+
+func (response Jump200JSONResponse) VisitJumpResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type Jump401Response struct {
+}
+
+func (response Jump401Response) VisitJumpResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
 }
 
 type ListProjectsRequestObject struct {
@@ -1013,6 +2174,133 @@ func (response SyncProject404JSONResponse) VisitSyncProjectResponse(w http.Respo
 	return err
 }
 
+type ListServersRequestObject struct {
+	Params ListServersParams
+}
+
+type ListServersResponseObject interface {
+	VisitListServersResponse(w http.ResponseWriter) error
+}
+
+type ListServers200JSONResponse ServerList
+
+func (response ListServers200JSONResponse) VisitListServersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListServers401Response struct {
+}
+
+func (response ListServers401Response) VisitListServersResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetServerRequestObject struct {
+	Id ID `json:"id"`
+}
+
+type GetServerResponseObject interface {
+	VisitGetServerResponse(w http.ResponseWriter) error
+}
+
+type GetServer200JSONResponse ServerDetail
+
+func (response GetServer200JSONResponse) VisitGetServerResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetServer401Response struct {
+}
+
+func (response GetServer401Response) VisitGetServerResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetServer404JSONResponse Error
+
+func (response GetServer404JSONResponse) VisitGetServerResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateServerLocationRequestObject struct {
+	Id   ID `json:"id"`
+	Body *UpdateServerLocationJSONRequestBody
+}
+
+type UpdateServerLocationResponseObject interface {
+	VisitUpdateServerLocationResponse(w http.ResponseWriter) error
+}
+
+type UpdateServerLocation204Response struct {
+}
+
+func (response UpdateServerLocation204Response) VisitUpdateServerLocationResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type UpdateServerLocation401Response struct {
+}
+
+func (response UpdateServerLocation401Response) VisitUpdateServerLocationResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type UpdateServerLocation404JSONResponse Error
+
+func (response UpdateServerLocation404JSONResponse) VisitUpdateServerLocationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateServerLocation422JSONResponse FormErrors
+
+func (response UpdateServerLocation422JSONResponse) VisitUpdateServerLocationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type SignOutRequestObject struct {
 }
 
@@ -1251,12 +2539,36 @@ func (response GetUp503TextResponse) VisitGetUpResponse(w http.ResponseWriter) e
 
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
+	// ListAgentTokens Agent tokens, and the servers whose agents are silent or never reported
+	// (GET /api/agent_tokens)
+	ListAgentTokens(ctx context.Context, request ListAgentTokensRequestObject) (ListAgentTokensResponseObject, error)
+	// CreateAgentToken Create a token; it is shown once
+	// (POST /api/agent_tokens)
+	CreateAgentToken(ctx context.Context, request CreateAgentTokenRequestObject) (CreateAgentTokenResponseObject, error)
+	// RevokeAgentToken Revoke a token; agents using it are refused from now on
+	// (DELETE /api/agent_tokens/{id})
+	RevokeAgentToken(ctx context.Context, request RevokeAgentTokenRequestObject) (RevokeAgentTokenResponseObject, error)
+	// ListApps Every app Meridian deploys, with its latest release
+	// (GET /api/apps)
+	ListApps(ctx context.Context, request ListAppsRequestObject) (ListAppsResponseObject, error)
+	// GetApp One app, where it runs, its releases and its accessories
+	// (GET /api/apps/{id})
+	GetApp(ctx context.Context, request GetAppRequestObject) (GetAppResponseObject, error)
+	// GetBoard The apps by servers grid, what needs attention, and the filters
+	// (GET /api/board)
+	GetBoard(ctx context.Context, request GetBoardRequestObject) (GetBoardResponseObject, error)
+	// ListEvents The audit trail, newest first, fifty a page
+	// (GET /api/events)
+	ListEvents(ctx context.Context, request ListEventsRequestObject) (ListEventsResponseObject, error)
 	// GetFirstRun Whether first run is still open
 	// (GET /api/first_run)
 	GetFirstRun(ctx context.Context, request GetFirstRunRequestObject) (GetFirstRunResponseObject, error)
 	// CreateFirstUser Create the first user and sign in
 	// (POST /api/first_run)
 	CreateFirstUser(ctx context.Context, request CreateFirstUserRequestObject) (CreateFirstUserResponseObject, error)
+	// Jump Apps, servers and projects whose names match, best first
+	// (GET /api/jump)
+	Jump(ctx context.Context, request JumpRequestObject) (JumpResponseObject, error)
 	// ListProjects Every project, by name
 	// (GET /api/projects)
 	ListProjects(ctx context.Context, request ListProjectsRequestObject) (ListProjectsResponseObject, error)
@@ -1275,6 +2587,15 @@ type StrictServerInterface interface {
 	// SyncProject Read the repository again now
 	// (POST /api/projects/{id}/sync)
 	SyncProject(ctx context.Context, request SyncProjectRequestObject) (SyncProjectResponseObject, error)
+	// ListServers Every server, by name
+	// (GET /api/servers)
+	ListServers(ctx context.Context, request ListServersRequestObject) (ListServersResponseObject, error)
+	// GetServer One server, what runs on it, and its cells
+	// (GET /api/servers/{id})
+	GetServer(ctx context.Context, request GetServerRequestObject) (GetServerResponseObject, error)
+	// UpdateServerLocation Place a server on the map; null latitude and longitude take it off
+	// (PUT /api/servers/{id}/location)
+	UpdateServerLocation(ctx context.Context, request UpdateServerLocationRequestObject) (UpdateServerLocationResponseObject, error)
 	// SignOut Sign out
 	// (DELETE /api/session)
 	SignOut(ctx context.Context, request SignOutRequestObject) (SignOutResponseObject, error)
@@ -1340,6 +2661,191 @@ type strictHandler struct {
 	options     StrictHTTPServerOptions
 }
 
+// ListAgentTokens operation middleware
+func (sh *strictHandler) ListAgentTokens(w http.ResponseWriter, r *http.Request) {
+	var request ListAgentTokensRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListAgentTokens(ctx, request.(ListAgentTokensRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListAgentTokens")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListAgentTokensResponseObject); ok {
+		if err := validResponse.VisitListAgentTokensResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateAgentToken operation middleware
+func (sh *strictHandler) CreateAgentToken(w http.ResponseWriter, r *http.Request) {
+	var request CreateAgentTokenRequestObject
+
+	var body CreateAgentTokenJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateAgentToken(ctx, request.(CreateAgentTokenRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateAgentToken")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateAgentTokenResponseObject); ok {
+		if err := validResponse.VisitCreateAgentTokenResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RevokeAgentToken operation middleware
+func (sh *strictHandler) RevokeAgentToken(w http.ResponseWriter, r *http.Request, id ID) {
+	var request RevokeAgentTokenRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RevokeAgentToken(ctx, request.(RevokeAgentTokenRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RevokeAgentToken")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RevokeAgentTokenResponseObject); ok {
+		if err := validResponse.VisitRevokeAgentTokenResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListApps operation middleware
+func (sh *strictHandler) ListApps(w http.ResponseWriter, r *http.Request, params ListAppsParams) {
+	var request ListAppsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListApps(ctx, request.(ListAppsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListApps")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListAppsResponseObject); ok {
+		if err := validResponse.VisitListAppsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetApp operation middleware
+func (sh *strictHandler) GetApp(w http.ResponseWriter, r *http.Request, id ID) {
+	var request GetAppRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetApp(ctx, request.(GetAppRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetApp")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetAppResponseObject); ok {
+		if err := validResponse.VisitGetAppResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetBoard operation middleware
+func (sh *strictHandler) GetBoard(w http.ResponseWriter, r *http.Request, params GetBoardParams) {
+	var request GetBoardRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetBoard(ctx, request.(GetBoardRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetBoard")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetBoardResponseObject); ok {
+		if err := validResponse.VisitGetBoardResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListEvents operation middleware
+func (sh *strictHandler) ListEvents(w http.ResponseWriter, r *http.Request, params ListEventsParams) {
+	var request ListEventsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListEvents(ctx, request.(ListEventsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListEvents")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListEventsResponseObject); ok {
+		if err := validResponse.VisitListEventsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetFirstRun operation middleware
 func (sh *strictHandler) GetFirstRun(w http.ResponseWriter, r *http.Request) {
 	var request GetFirstRunRequestObject
@@ -1388,6 +2894,32 @@ func (sh *strictHandler) CreateFirstUser(w http.ResponseWriter, r *http.Request)
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(CreateFirstUserResponseObject); ok {
 		if err := validResponse.VisitCreateFirstUserResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// Jump operation middleware
+func (sh *strictHandler) Jump(w http.ResponseWriter, r *http.Request, params JumpParams) {
+	var request JumpRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.Jump(ctx, request.(JumpRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "Jump")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(JumpResponseObject); ok {
+		if err := validResponse.VisitJumpResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -1554,6 +3086,91 @@ func (sh *strictHandler) SyncProject(w http.ResponseWriter, r *http.Request, id 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(SyncProjectResponseObject); ok {
 		if err := validResponse.VisitSyncProjectResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListServers operation middleware
+func (sh *strictHandler) ListServers(w http.ResponseWriter, r *http.Request, params ListServersParams) {
+	var request ListServersRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListServers(ctx, request.(ListServersRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListServers")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListServersResponseObject); ok {
+		if err := validResponse.VisitListServersResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetServer operation middleware
+func (sh *strictHandler) GetServer(w http.ResponseWriter, r *http.Request, id ID) {
+	var request GetServerRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetServer(ctx, request.(GetServerRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetServer")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetServerResponseObject); ok {
+		if err := validResponse.VisitGetServerResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateServerLocation operation middleware
+func (sh *strictHandler) UpdateServerLocation(w http.ResponseWriter, r *http.Request, id ID) {
+	var request UpdateServerLocationRequestObject
+
+	request.Id = id
+
+	var body UpdateServerLocationJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateServerLocation(ctx, request.(UpdateServerLocationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateServerLocation")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateServerLocationResponseObject); ok {
+		if err := validResponse.VisitUpdateServerLocationResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

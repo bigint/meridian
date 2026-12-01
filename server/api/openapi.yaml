@@ -249,8 +249,206 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+  /api/board:
+    get:
+      operationId: getBoard
+      summary: The apps by servers grid, what needs attention, and the filters
+      parameters:
+        - { name: project, in: query, schema: { type: integer, format: int64 } }
+        - { name: app, in: query, schema: { type: string } }
+        - { name: state, in: query, schema: { type: string } }
+        - { name: group, in: query, schema: { type: string } }
+        - { name: view, in: query, schema: { type: string } }
+        - { name: page, in: query, schema: { type: integer } }
+        - { name: region, in: query, schema: { type: string } }
+        - { name: provider, in: query, schema: { type: string } }
+        - { name: role, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: The board.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BoardPage" }
+        "401":
+          description: Not signed in.
+  /api/apps:
+    get:
+      operationId: listApps
+      summary: Every app Meridian deploys, with its latest release
+      parameters:
+        - { name: q, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: The apps.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AppList" }
+        "401":
+          description: Not signed in.
+  /api/apps/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ID"
+    get:
+      operationId: getApp
+      summary: One app, where it runs, its releases and its accessories
+      responses:
+        "200":
+          description: The app.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AppDetail" }
+        "401":
+          description: Not signed in.
+        "404":
+          description: No such app.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /api/servers:
+    get:
+      operationId: listServers
+      summary: Every server, by name
+      parameters:
+        - { name: q, in: query, schema: { type: string } }
+        - { name: silent, in: query, schema: { type: boolean } }
+      responses:
+        "200":
+          description: The servers.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ServerList" }
+        "401":
+          description: Not signed in.
+  /api/servers/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ID"
+    get:
+      operationId: getServer
+      summary: One server, what runs on it, and its cells
+      responses:
+        "200":
+          description: The server.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ServerDetail" }
+        "401":
+          description: Not signed in.
+        "404":
+          description: No such server.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /api/servers/{id}/location:
+    parameters:
+      - $ref: "#/components/parameters/ID"
+    put:
+      operationId: updateServerLocation
+      summary: Place a server on the map; null latitude and longitude take it off
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LocationRequest" }
+      responses:
+        "204":
+          description: Saved.
+        "401":
+          description: Not signed in.
+        "404":
+          description: No such server.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "422":
+          description: The form has problems.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FormErrors" }
+  /api/events:
+    get:
+      operationId: listEvents
+      summary: The audit trail, newest first, fifty a page
+      parameters:
+        - { name: action, in: query, schema: { type: string } }
+        - { name: page, in: query, schema: { type: integer } }
+      responses:
+        "200":
+          description: A page of events.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EventPage" }
+        "401":
+          description: Not signed in.
+  /api/jump:
+    get:
+      operationId: jump
+      summary: Apps, servers and projects whose names match, best first
+      parameters:
+        - { name: q, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: Up to eight matches.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/JumpResults" }
+        "401":
+          description: Not signed in.
+  /api/agent_tokens:
+    get:
+      operationId: listAgentTokens
+      summary: Agent tokens, and the servers whose agents are silent or never reported
+      responses:
+        "200":
+          description: The tokens.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AgentTokenList" }
+        "401":
+          description: Not signed in.
+    post:
+      operationId: createAgentToken
+      summary: Create a token; it is shown once
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AgentTokenInput" }
+      responses:
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AgentTokenCreated" }
+        "401":
+          description: Not signed in.
+        "422":
+          description: The form has problems.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FormErrors" }
+  /api/agent_tokens/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ID"
+    delete:
+      operationId: revokeAgentToken
+      summary: Revoke a token; agents using it are refused from now on
+      responses:
+        "204":
+          description: Revoked.
+        "401":
+          description: Not signed in.
+        "404":
+          description: No such token.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
 components:
   parameters:
+    ID:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer, format: int64 }
     ProjectID:
       name: id
       in: path
@@ -449,3 +647,315 @@ components:
             apps:
               type: array
               items: { $ref: "#/components/schemas/ProjectApp" }
+    StringMap:
+      type: object
+      additionalProperties: { type: string }
+    BoardApp:
+      type: object
+      required: [id, name, service, destination, project_id, project_name, release, release_url, deploying]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        service: { type: string }
+        destination: { type: string }
+        project_id: { type: integer, format: int64 }
+        project_name: { type: string }
+        release: { type: string, nullable: true }
+        release_url: { type: string, nullable: true }
+        deploying: { type: boolean }
+    BoardServer:
+      type: object
+      required: [id, name, short_name, hostname, labels, reporting, stale, last_seen_at]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        short_name: { type: string }
+        hostname: { type: string }
+        labels: { $ref: "#/components/schemas/StringMap" }
+        reporting: { type: boolean }
+        stale: { type: boolean }
+        last_seen_at: { type: string, format: date-time, nullable: true }
+    BoardCell:
+      type: object
+      required: [app_id, server_id, state, versions, version, health, release, role_states]
+      properties:
+        app_id: { type: integer, format: int64 }
+        server_id: { type: integer, format: int64 }
+        state: { type: string }
+        versions:
+          type: array
+          items: { type: string }
+        version: { type: string, nullable: true }
+        health: { type: string, nullable: true }
+        release: { type: string, nullable: true }
+        role_states: { $ref: "#/components/schemas/StringMap" }
+    BoardGroup:
+      type: object
+      required: [name, rows, columns, cells]
+      properties:
+        name: { type: string }
+        rows:
+          type: array
+          items: { type: integer, format: int64 }
+        columns:
+          type: array
+          items: { type: integer, format: int64 }
+        cells:
+          type: array
+          items: { $ref: "#/components/schemas/BoardCell" }
+    AttentionItem:
+      type: object
+      required: [state, app_id, server_id, project_id, count]
+      properties:
+        state: { type: string }
+        app_id: { type: integer, format: int64, nullable: true }
+        server_id: { type: integer, format: int64, nullable: true }
+        project_id: { type: integer, format: int64, nullable: true }
+        count: { type: integer }
+    Board:
+      type: object
+      required: [view, group_by, state, page, pages, rows, summary, attention, groups, apps, servers]
+      properties:
+        view: { type: string, enum: [apps, servers] }
+        group_by: { type: string, nullable: true }
+        state: { type: string, nullable: true }
+        page: { type: integer }
+        pages: { type: integer }
+        rows: { type: integer }
+        summary:
+          type: object
+          additionalProperties: { type: integer }
+        attention:
+          type: array
+          items: { $ref: "#/components/schemas/AttentionItem" }
+        groups:
+          type: array
+          items: { $ref: "#/components/schemas/BoardGroup" }
+        apps:
+          type: array
+          items: { $ref: "#/components/schemas/BoardApp" }
+        servers:
+          type: array
+          items: { $ref: "#/components/schemas/BoardServer" }
+    NamedRef:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+    BoardPage:
+      allOf:
+        - $ref: "#/components/schemas/Board"
+        - type: object
+          required: [projects, label_values, filters]
+          properties:
+            projects:
+              type: array
+              items: { $ref: "#/components/schemas/NamedRef" }
+            label_values:
+              type: object
+              additionalProperties:
+                type: array
+                items: { type: string }
+            filters: { $ref: "#/components/schemas/StringMap" }
+    ReleaseInfo:
+      type: object
+      required: [version, commit_sha, committed_at, author, message, url]
+      properties:
+        version: { type: string }
+        commit_sha: { type: string }
+        committed_at: { type: string, format: date-time }
+        author: { type: string, nullable: true }
+        message: { type: string, nullable: true }
+        url: { type: string }
+    AppSummary:
+      type: object
+      required: [id, name, service, destination, kind, config_path, hostnames, project, release]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        service: { type: string }
+        destination: { type: string }
+        kind: { type: string }
+        config_path: { type: string }
+        hostnames:
+          type: array
+          items: { type: string }
+        project: { $ref: "#/components/schemas/NamedRef" }
+        release:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/ReleaseInfo"
+    AppList:
+      type: object
+      required: [apps]
+      properties:
+        apps:
+          type: array
+          items: { $ref: "#/components/schemas/AppSummary" }
+    AccessoryInstance:
+      type: object
+      required: [host, server_id, state]
+      properties:
+        host: { type: string }
+        server_id: { type: integer, format: int64, nullable: true }
+        state: { type: string, enum: [running, unknown, stopped, missing] }
+    AccessoryInfo:
+      type: object
+      required: [name, service, image, instances]
+      properties:
+        name: { type: string }
+        service: { type: string }
+        image: { type: string }
+        instances:
+          type: array
+          items: { $ref: "#/components/schemas/AccessoryInstance" }
+    AppDetail:
+      allOf:
+        - $ref: "#/components/schemas/AppSummary"
+        - type: object
+          required: [config_url, releases, accessories, board]
+          properties:
+            config_url: { type: string }
+            releases:
+              type: array
+              items: { $ref: "#/components/schemas/ReleaseInfo" }
+            accessories:
+              type: array
+              items: { $ref: "#/components/schemas/AccessoryInfo" }
+            board: { $ref: "#/components/schemas/Board" }
+    ServerSummary:
+      type: object
+      required: [id, name, short_name, hostname, labels, latitude, longitude, agent_version, interval_seconds, last_seen_at, reporting, stale]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        short_name: { type: string }
+        hostname: { type: string }
+        labels: { $ref: "#/components/schemas/StringMap" }
+        latitude: { type: number, format: double, nullable: true }
+        longitude: { type: number, format: double, nullable: true }
+        agent_version: { type: string, nullable: true }
+        interval_seconds: { type: integer, nullable: true }
+        last_seen_at: { type: string, format: date-time, nullable: true }
+        reporting: { type: boolean }
+        stale: { type: boolean }
+    ServerList:
+      type: object
+      required: [servers]
+      properties:
+        servers:
+          type: array
+          items: { $ref: "#/components/schemas/ServerSummary" }
+    PlacementInfo:
+      type: object
+      required: [id, app, name, kind, service, role, destination, image, version, state, health, started_at]
+      properties:
+        id: { type: integer, format: int64 }
+        app:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/NamedRef"
+        name: { type: string }
+        kind: { type: string }
+        service: { type: string, nullable: true }
+        role: { type: string, nullable: true }
+        destination: { type: string }
+        image: { type: string, nullable: true }
+        version: { type: string, nullable: true }
+        state: { type: string, nullable: true }
+        health: { type: string, nullable: true }
+        started_at: { type: string, format: date-time, nullable: true }
+    ServerDetail:
+      allOf:
+        - $ref: "#/components/schemas/ServerSummary"
+        - type: object
+          required: [placements, board]
+          properties:
+            placements:
+              type: array
+              items: { $ref: "#/components/schemas/PlacementInfo" }
+            board: { $ref: "#/components/schemas/Board" }
+    LocationRequest:
+      description: >-
+        Both keys are required, so a missing key is a 422 and never a clear.
+        Null latitude and longitude take the server off the map.
+      type: object
+      required: [latitude, longitude]
+      properties:
+        latitude: { type: number, format: double, nullable: true, x-go-type: "Field[float64]", x-go-type-skip-optional-pointer: true }
+        longitude: { type: number, format: double, nullable: true, x-go-type: "Field[float64]", x-go-type-skip-optional-pointer: true }
+    EventInfo:
+      type: object
+      required: [id, action, summary, actor_name, subject_type, subject_id, created_at]
+      properties:
+        id: { type: integer, format: int64 }
+        action: { type: string }
+        summary: { type: string }
+        actor_name: { type: string }
+        subject_type: { type: string, nullable: true }
+        subject_id: { type: integer, format: int64, nullable: true }
+        created_at: { type: string, format: date-time }
+    EventPage:
+      type: object
+      required: [events, page, more]
+      properties:
+        events:
+          type: array
+          items: { $ref: "#/components/schemas/EventInfo" }
+        page: { type: integer }
+        more: { type: boolean }
+    JumpResult:
+      type: object
+      required: [kind, id, name]
+      properties:
+        kind: { type: string, enum: [app, server, project] }
+        id: { type: integer, format: int64 }
+        name: { type: string }
+    JumpResults:
+      type: object
+      required: [results]
+      properties:
+        results:
+          type: array
+          items: { $ref: "#/components/schemas/JumpResult" }
+    AgentTokenInfo:
+      type: object
+      required: [id, label, fleet, server, last_used_at, revoked_at, created_at]
+      properties:
+        id: { type: integer, format: int64 }
+        label: { type: string }
+        fleet: { type: boolean }
+        server:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/NamedRef"
+        last_used_at: { type: string, format: date-time, nullable: true }
+        revoked_at: { type: string, format: date-time, nullable: true }
+        created_at: { type: string, format: date-time }
+    AgentTokenList:
+      type: object
+      required: [tokens, silent, never]
+      properties:
+        tokens:
+          type: array
+          items: { $ref: "#/components/schemas/AgentTokenInfo" }
+        silent:
+          type: array
+          items: { $ref: "#/components/schemas/ServerSummary" }
+        never:
+          type: array
+          items: { $ref: "#/components/schemas/ServerSummary" }
+    AgentTokenInput:
+      description: Every key is required, so a missing key is a 422.
+      type: object
+      required: [label, fleet]
+      properties:
+        label: { type: string, x-go-type: "Field[string]" }
+        fleet: { type: boolean, x-go-type: "Field[bool]" }
+    AgentTokenCreated:
+      type: object
+      required: [id, token]
+      properties:
+        id: { type: integer, format: int64 }
+        token: { type: string }

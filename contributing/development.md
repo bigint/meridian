@@ -59,10 +59,11 @@ A GitHub App works too, with `GITHUB_APP_ID` and `GITHUB_APP_PRIVATE_KEY`. See [
 | Agent: staticcheck | `cd agent && $(go env GOPATH)/bin/staticcheck ./...` |
 | Agent: test | `cd agent && go test -race ./...` |
 
-The steps live in `config/ci.rb`. Staticcheck must be installed once, at the version CI pins:
+The steps live in `config/ci.rb`. Staticcheck and govulncheck must be installed once, at the versions CI pins:
 
 ```bash
 go install honnef.co/go/tools/cmd/staticcheck@2026.2.2
+go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
 ```
 
 ## Run the tests

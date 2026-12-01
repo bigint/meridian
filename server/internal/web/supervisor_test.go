@@ -2,7 +2,9 @@ package web
 
 import (
 	"context"
+	"io"
 	"net"
+	"net/http"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -45,6 +47,7 @@ func startSupervisor(t *testing.T) (*Supervisor, context.CancelFunc, <-chan erro
 	s := &Supervisor{
 		Command: []string{buildChild(t)},
 		Env:     []string{"PORT=" + port},
+		Token:   "test-token",
 		Dir:     t.TempDir(),
 		Probe:   "http://127.0.0.1:" + port + "/",
 	}
@@ -84,6 +87,24 @@ func alive(pid int) bool {
 func TestSupervisorBecomesReady(t *testing.T) {
 	s, _, _ := startSupervisor(t)
 	waitFor(t, "Ready", 5*time.Second, s.Ready)
+}
+
+func TestSupervisorPassesTheTokenOnStdin(t *testing.T) {
+	s, _, _ := startSupervisor(t)
+	waitFor(t, "Ready", 5*time.Second, s.Ready)
+
+	res, err := http.Get(s.Probe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	got, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "test-token" {
+		t.Fatalf("the child read %q from its stdin, want test-token", got)
+	}
 }
 
 func TestSupervisorRestartsADeadChild(t *testing.T) {
@@ -145,6 +166,9 @@ func TestSupervisorWithoutCommandReportsTheProbe(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { stdin.Close(); child.Wait() }()
+	if _, err := io.WriteString(stdin, "test-token\n"); err != nil {
+		t.Fatal(err)
+	}
 	waitFor(t, "Ready", 5*time.Second, s.Ready)
 }
 
@@ -156,7 +180,7 @@ func testConfig(t *testing.T, env map[string]string) config.Config {
 		"MERIDIAN_INTERNAL_TOKEN": "test-token",
 		"MERIDIAN_VERSION":        "1.2.3",
 		"MERIDIAN_WEB_DIR":        "/srv/web",
-		"PORT":                    "3000",
+		"HTTP_PORT":               "3000",
 	}
 	for k, v := range env {
 		base[k] = v
@@ -178,12 +202,11 @@ func TestCommandEnvironmentIsExact(t *testing.T) {
 		"PORT=3001",
 		"HOSTNAME=127.0.0.1",
 		"MERIDIAN_API_URL=http://127.0.0.1:3000",
-		"MERIDIAN_INTERNAL_TOKEN=test-token",
 		"MERIDIAN_VERSION=1.2.3",
 		"PATH=/usr/local/bin:/usr/bin:/bin",
 	}
-	if !slices.Equal(env, want) {
-		t.Fatalf("env = %q, want %q", env, want)
+	if len(env) != 6 || !slices.Equal(env, want) {
+		t.Fatalf("env = %q, want the six %q", env, want)
 	}
 	for _, kv := range env {
 		if strings.HasPrefix(kv, "SECRET_KEY_BASE") || strings.HasPrefix(kv, "GITHUB_") {
@@ -193,18 +216,31 @@ func TestCommandEnvironmentIsExact(t *testing.T) {
 	if len(argv) != 2 || filepath.Base(argv[0]) != "node" || argv[1] != "/srv/web/start.mjs" {
 		t.Fatalf("argv = %q, want node /srv/web/start.mjs", argv)
 	}
+	assertNoToken(t, argv, env)
+}
+
+// assertNoToken fails if the internal token, or its variable, is in argv or
+// env: both are readable by other users through /proc.
+func assertNoToken(t *testing.T, argv, env []string) {
+	t.Helper()
+	for _, s := range slices.Concat(argv, env) {
+		if strings.Contains(s, "test-token") || strings.Contains(s, "MERIDIAN_INTERNAL_TOKEN") {
+			t.Fatalf("%q carries the internal token (argv %q, env %q)", s, argv, env)
+		}
+	}
 }
 
 func TestCommandUsesSudoForWebUser(t *testing.T) {
-	argv, _ := Command(testConfig(t, map[string]string{"MERIDIAN_WEB_USER": "meridian-web"}))
+	argv, env := Command(testConfig(t, map[string]string{"MERIDIAN_WEB_USER": "meridian-web"}))
 
 	want := []string{"/usr/bin/sudo", "--non-interactive", "--user=meridian-web", "/usr/bin/env", "--ignore-environment"}
 	if len(argv) < 5 || !slices.Equal(argv[:5], want) {
 		t.Fatalf("argv = %q, want it to start %q", argv, want)
 	}
-	if !slices.Contains(argv, "MERIDIAN_INTERNAL_TOKEN=test-token") {
-		t.Fatalf("argv = %q, want the child's variables passed to env", argv)
+	if !slices.Equal(argv[5:len(argv)-2], env) {
+		t.Fatalf("argv = %q, want the child's variables %q passed to env", argv, env)
 	}
+	assertNoToken(t, argv, env)
 	if tail := argv[len(argv)-2:]; !slices.Equal(tail, []string{"node", "/srv/web/start.mjs"}) {
 		t.Fatalf("argv ends %q, want node /srv/web/start.mjs", tail)
 	}

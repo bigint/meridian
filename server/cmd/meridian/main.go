@@ -104,6 +104,7 @@ func serve(ctx context.Context, cfg config.Config, log, announce *slog.Logger) e
 	sup := &web.Supervisor{
 		Command: argv,
 		Env:     env,
+		Token:   cfg.InternalToken,
 		Dir:     cfg.WebDir,
 		Probe:   "http://" + web.Addr + "/healthz",
 		Log:     log,

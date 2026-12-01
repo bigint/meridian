@@ -2,10 +2,11 @@ import { signOut } from "@/app/(shell)/actions"
 import type { User } from "@/lib/api/server"
 import { Avatar } from "./avatar"
 import { Icon } from "./icon"
+import { Search } from "./search"
 import { ThemeSwitch, type Theme } from "./theme-switch"
 
 // The person on the right, and on phones the button that opens the
-// navigation drawer. Search arrives in a later phase.
+// navigation drawer, with search on the left.
 export function Topbar({
   user,
   version,
@@ -26,6 +27,8 @@ export function Topbar({
       >
         <Icon name="menu" />
       </button>
+
+      <Search />
 
       <div className="account">
         <button

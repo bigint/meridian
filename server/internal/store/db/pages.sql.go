@@ -78,6 +78,25 @@ func (q *Queries) GetAppWithProject(ctx context.Context, id int64) (GetAppWithPr
 	return i, err
 }
 
+const gettingStarted = `-- name: GettingStarted :one
+SELECT EXISTS (SELECT 1 FROM projects) AS has_projects,
+  EXISTS (SELECT 1 FROM servers WHERE last_seen_at IS NOT NULL) AS has_reports,
+  EXISTS (SELECT 1 FROM deploys) AS has_deploys
+`
+
+type GettingStartedRow struct {
+	HasProjects bool
+	HasReports  bool
+	HasDeploys  bool
+}
+
+func (q *Queries) GettingStarted(ctx context.Context) (GettingStartedRow, error) {
+	row := q.db.QueryRowContext(ctx, gettingStarted)
+	var i GettingStartedRow
+	err := row.Scan(&i.HasProjects, &i.HasReports, &i.HasDeploys)
+	return i, err
+}
+
 const jumpApps = `-- name: JumpApps :many
 SELECT id, service, destination, CAST((service LIKE ?1 ESCAPE '!') AS INTEGER) AS prefixed FROM apps
 WHERE kind != 'accessories' AND ((service LIKE ?2 ESCAPE '!') OR (destination LIKE ?2 ESCAPE '!'))

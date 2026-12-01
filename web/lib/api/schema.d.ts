@@ -167,6 +167,185 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/board": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The apps by servers grid, what needs attention, and the filters */
+        get: operations["getBoard"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/apps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every app Meridian deploys, with its latest release */
+        get: operations["listApps"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/apps/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        /** One app, where it runs, its releases and its accessories */
+        get: operations["getApp"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/servers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every server, by name */
+        get: operations["listServers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/servers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        /** One server, what runs on it, and its cells */
+        get: operations["getServer"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/servers/{id}/location": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Place a server on the map; null latitude and longitude take it off */
+        put: operations["updateServerLocation"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The audit trail, newest first, fifty a page */
+        get: operations["listEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/jump": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Apps, servers and projects whose names match, best first */
+        get: operations["jump"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agent_tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Agent tokens, and the servers whose agents are silent or never reported */
+        get: operations["listAgentTokens"];
+        put?: never;
+        /** Create a token; it is shown once */
+        post: operations["createAgentToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agent_tokens/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Revoke a token; agents using it are refused from now on */
+        delete: operations["revokeAgentToken"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -305,9 +484,267 @@ export interface components {
             config_errors: components["schemas"]["ProjectConfigError"][];
             apps: components["schemas"]["ProjectApp"][];
         };
+        StringMap: {
+            [key: string]: string;
+        };
+        BoardApp: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            service: string;
+            destination: string;
+            /** Format: int64 */
+            project_id: number;
+            project_name: string;
+            release: string | null;
+            release_url: string | null;
+            deploying: boolean;
+        };
+        BoardServer: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            short_name: string;
+            hostname: string;
+            labels: components["schemas"]["StringMap"];
+            reporting: boolean;
+            stale: boolean;
+            /** Format: date-time */
+            last_seen_at: string | null;
+        };
+        BoardCell: {
+            /** Format: int64 */
+            app_id: number;
+            /** Format: int64 */
+            server_id: number;
+            state: string;
+            versions: string[];
+            version: string | null;
+            health: string | null;
+            release: string | null;
+            role_states: components["schemas"]["StringMap"];
+        };
+        BoardGroup: {
+            name: string;
+            rows: number[];
+            columns: number[];
+            cells: components["schemas"]["BoardCell"][];
+        };
+        AttentionItem: {
+            state: string;
+            /** Format: int64 */
+            app_id: number | null;
+            /** Format: int64 */
+            server_id: number | null;
+            /** Format: int64 */
+            project_id: number | null;
+            count: number;
+        };
+        Board: {
+            /** @enum {string} */
+            view: "apps" | "servers";
+            group_by: string | null;
+            state: string | null;
+            page: number;
+            pages: number;
+            rows: number;
+            summary: {
+                [key: string]: number;
+            };
+            attention: components["schemas"]["AttentionItem"][];
+            groups: components["schemas"]["BoardGroup"][];
+            apps: components["schemas"]["BoardApp"][];
+            servers: components["schemas"]["BoardServer"][];
+        };
+        NamedRef: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+        };
+        BoardProject: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            repo_full_name: string;
+            sync_error: string | null;
+            /** Format: date-time */
+            checked_at: string | null;
+        };
+        BoardPage: components["schemas"]["Board"] & {
+            projects: components["schemas"]["BoardProject"][];
+            getting_started: {
+                projects: boolean;
+                reports: boolean;
+                deploys: boolean;
+            };
+            label_values: {
+                [key: string]: string[];
+            };
+            filters: components["schemas"]["StringMap"];
+        };
+        ReleaseInfo: {
+            version: string;
+            commit_sha: string;
+            /** Format: date-time */
+            committed_at: string;
+            author: string | null;
+            message: string | null;
+            url: string;
+        };
+        AppSummary: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            service: string;
+            destination: string;
+            kind: string;
+            config_path: string;
+            hostnames: string[];
+            project: components["schemas"]["NamedRef"];
+            release: components["schemas"]["ReleaseInfo"] | null;
+        };
+        AppList: {
+            apps: components["schemas"]["AppSummary"][];
+        };
+        AccessoryInstance: {
+            host: string;
+            /** Format: int64 */
+            server_id: number | null;
+            /** @enum {string} */
+            state: "running" | "unknown" | "stopped" | "missing";
+        };
+        AccessoryInfo: {
+            name: string;
+            service: string;
+            image: string;
+            instances: components["schemas"]["AccessoryInstance"][];
+        };
+        AppDetail: components["schemas"]["AppSummary"] & {
+            image: string | null;
+            roles: {
+                name: string;
+                hosts: number;
+            }[];
+            version_path: string | null;
+            source_repo: string | null;
+            secret_names: string[];
+            config_url: string;
+            releases: components["schemas"]["ReleaseInfo"][];
+            accessories: components["schemas"]["AccessoryInfo"][];
+            board: components["schemas"]["Board"];
+        };
+        ServerSummary: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            short_name: string;
+            hostname: string;
+            labels: components["schemas"]["StringMap"];
+            /** Format: double */
+            latitude: number | null;
+            /** Format: double */
+            longitude: number | null;
+            agent_version: string | null;
+            interval_seconds: number | null;
+            /** Format: date-time */
+            last_seen_at: string | null;
+            reporting: boolean;
+            stale: boolean;
+        };
+        ServerList: {
+            servers: components["schemas"]["ServerSummary"][];
+        };
+        PlacementInfo: {
+            /** Format: int64 */
+            id: number;
+            app: components["schemas"]["NamedRef"] | null;
+            name: string;
+            kind: string;
+            service: string | null;
+            role: string | null;
+            destination: string;
+            image: string | null;
+            version: string | null;
+            state: string | null;
+            health: string | null;
+            /** Format: date-time */
+            started_at: string | null;
+        };
+        ServerDetail: components["schemas"]["ServerSummary"] & {
+            placements: components["schemas"]["PlacementInfo"][];
+            board: components["schemas"]["Board"];
+        };
+        /** @description Both keys are required, so a missing key is a 422 and never a clear. Null latitude and longitude take the server off the map. */
+        LocationRequest: {
+            /** Format: double */
+            latitude: number | null;
+            /** Format: double */
+            longitude: number | null;
+        };
+        EventInfo: {
+            commit: string | null;
+            pull_request: string | null;
+            ci_url: string | null;
+            /** Format: int64 */
+            id: number;
+            action: string;
+            summary: string;
+            actor_name: string;
+            subject_type: string | null;
+            /** Format: int64 */
+            subject_id: number | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        EventPage: {
+            events: components["schemas"]["EventInfo"][];
+            page: number;
+            more: boolean;
+        };
+        JumpResult: {
+            /** @enum {string} */
+            kind: "app" | "server" | "project";
+            /** Format: int64 */
+            id: number;
+            name: string;
+        };
+        JumpResults: {
+            results: components["schemas"]["JumpResult"][];
+        };
+        AgentTokenInfo: {
+            /** Format: int64 */
+            id: number;
+            label: string;
+            fleet: boolean;
+            server: components["schemas"]["NamedRef"] | null;
+            /** Format: date-time */
+            last_used_at: string | null;
+            /** Format: date-time */
+            revoked_at: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        AgentTokenList: {
+            meridian_url: string;
+            agent_version: string;
+            tokens: components["schemas"]["AgentTokenInfo"][];
+            silent: components["schemas"]["ServerSummary"][];
+            never: components["schemas"]["ServerSummary"][];
+        };
+        /** @description Every key is required, so a missing key is a 422. */
+        AgentTokenInput: {
+            label: string;
+            fleet: boolean;
+        };
+        AgentTokenCreated: {
+            /** Format: int64 */
+            id: number;
+            token: string;
+        };
     };
     responses: never;
     parameters: {
+        ID: number;
         ProjectID: number;
     };
     requestBodies: never;
@@ -796,6 +1233,389 @@ export interface operations {
                 content?: never;
             };
             /** @description No such project. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getBoard: {
+        parameters: {
+            query?: {
+                project?: number;
+                app?: string;
+                state?: string;
+                group?: string;
+                view?: string;
+                page?: number;
+                region?: string;
+                provider?: string;
+                role?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The board. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BoardPage"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listApps: {
+        parameters: {
+            query?: {
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The apps. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppList"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getApp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The app. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppDetail"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such app. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listServers: {
+        parameters: {
+            query?: {
+                q?: string;
+                silent?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The servers. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServerList"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getServer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The server. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServerDetail"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such server. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    updateServerLocation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LocationRequest"];
+            };
+        };
+        responses: {
+            /** @description Saved. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such server. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The form has problems. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FormErrors"];
+                };
+            };
+        };
+    };
+    listEvents: {
+        parameters: {
+            query?: {
+                action?: string;
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of events. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventPage"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    jump: {
+        parameters: {
+            query?: {
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Up to eight matches. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JumpResults"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listAgentTokens: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The tokens. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentTokenList"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    createAgentToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentTokenInput"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentTokenCreated"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The form has problems. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FormErrors"];
+                };
+            };
+        };
+    };
+    revokeAgentToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Revoked. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such token. */
             404: {
                 headers: {
                     [name: string]: unknown;

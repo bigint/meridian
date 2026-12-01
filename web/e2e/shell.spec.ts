@@ -56,19 +56,19 @@ test("the sidebar names its places and offers to collapse", async ({
     "page",
   )
   await expect(page.getByRole("heading", { name: "Board" })).toBeVisible()
-  await expect(
-    page.getByText("This page arrives in a later phase of the rewrite."),
-  ).toBeVisible()
 
   const toggle = page.getByRole("button", { name: "Collapse sidebar" })
   await expect(toggle).toHaveAttribute("aria-expanded", "true")
 
-  await page.goto("/apps/3")
-  await expect(sidebar.getByRole("link", { name: "Apps" })).toHaveAttribute(
+  await page.goto("/traffic/3")
+  await expect(sidebar.getByRole("link", { name: "Traffic" })).toHaveAttribute(
     "aria-current",
     "page",
   )
-  await expect(page.getByRole("heading", { name: "Apps" })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Traffic" })).toBeVisible()
+  await expect(
+    page.getByText("This page arrives in a later phase of the rewrite."),
+  ).toBeVisible()
 })
 
 test("a collapsed sidebar is rendered collapsed, with no flicker", async ({

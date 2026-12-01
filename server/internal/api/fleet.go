@@ -54,9 +54,17 @@ func (s *server) GetBoard(ctx context.Context, req GetBoardRequestObject) (GetBo
 		return nil, fmt.Errorf("label values: %w", err)
 	}
 	board := s.board(b)
-	projects := make([]NamedRef, 0, len(b.Projects))
-	for _, pr := range b.Projects {
-		projects = append(projects, NamedRef{Id: pr.ID, Name: pr.Name})
+	rows, err := q.ListProjects(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list projects: %w", err)
+	}
+	projects := make([]BoardProject, 0, len(rows))
+	for _, pr := range rows {
+		projects = append(projects, BoardProject{Id: pr.ID, Name: pr.Name, RepoFullName: pr.RepoFullName, SyncError: nullString(pr.SyncError), CheckedAt: nullTime(pr.CheckedAt)})
+	}
+	started, err := q.GettingStarted(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("getting started: %w", err)
 	}
 	filters := StringMap{}
 	set := func(k, v string) {
@@ -74,12 +82,14 @@ func (s *server) GetBoard(ctx context.Context, req GetBoardRequestObject) (GetBo
 	for _, l := range fleet.Labels {
 		set(l, f.Labels[l])
 	}
-	return GetBoard200JSONResponse(BoardPage{
+	page := BoardPage{
 		Apps: board.Apps, Attention: board.Attention, GroupBy: board.GroupBy, Groups: board.Groups,
 		Page: board.Page, Pages: board.Pages, Rows: board.Rows, Servers: board.Servers, State: board.State,
 		Summary: board.Summary, View: BoardPageView(board.View),
 		Projects: projects, LabelValues: values, Filters: filters,
-	}), nil
+	}
+	page.GettingStarted.Projects, page.GettingStarted.Reports, page.GettingStarted.Deploys = started.HasProjects, started.HasReports, started.HasDeploys
+	return GetBoard200JSONResponse(page), nil
 }
 
 // board is the JSON of a loaded board: the page's groups, and only the apps
@@ -261,6 +271,18 @@ func (s *server) GetApp(ctx context.Context, req GetAppRequestObject) (GetAppRes
 		Releases:    releases,
 		Accessories: accessories,
 		Board:       s.board(b),
+		Image:       nullString(a.Image),
+		VersionPath: nullString(a.VersionPath),
+		SourceRepo:  nullString(a.SourceRepo),
+		SecretNames: nonNil(a.SecretNames),
+	}
+	type role = struct {
+		Hosts int    `json:"hosts"`
+		Name  string `json:"name"`
+	}
+	out.Roles = make([]role, 0, len(a.Roles))
+	for _, r := range a.Roles {
+		out.Roles = append(out.Roles, role{Hosts: len(r.Hosts), Name: r.Name})
 	}
 	if len(releases) > 0 {
 		out.Release = &releases[0]
@@ -504,9 +526,18 @@ func (s *server) ListEvents(ctx context.Context, req ListEventsRequestObject) (L
 		out.Events = append(out.Events, EventInfo{
 			Id: r.ID, Action: r.Action, Summary: eventSummary(r.Action, r.Details), ActorName: actorName(r),
 			SubjectType: nullString(r.SubjectType), SubjectId: nullInt(r.SubjectID), CreatedAt: r.CreatedAt.Time.UTC(),
+			Commit: detail(r.Details, "commit"), PullRequest: detail(r.Details, "pull_request"), CiUrl: detail(r.Details, "ci_url"),
 		})
 	}
 	return ListEvents200JSONResponse(out), nil
+}
+
+// detail is one of an event's string details, or nil.
+func detail(d store.Details, key string) *string {
+	if v, ok := d[key].(string); ok && v != "" {
+		return &v
+	}
+	return nil
 }
 
 // actorName is who asked for it: a person, or where it came from (a deploy
@@ -591,7 +622,13 @@ func (s *server) ListAgentTokens(ctx context.Context, _ ListAgentTokensRequestOb
 		return nil, fmt.Errorf("list servers: %w", err)
 	}
 	now := s.clock()
-	out := AgentTokenList{Tokens: []AgentTokenInfo{}, Silent: []ServerSummary{}, Never: []ServerSummary{}}
+	out := AgentTokenList{Tokens: []AgentTokenInfo{}, Silent: []ServerSummary{}, Never: []ServerSummary{}, AgentVersion: s.Config.Version}
+	if out.AgentVersion == "dev" {
+		out.AgentVersion = "latest"
+	}
+	if s.Config.URL != nil {
+		out.MeridianUrl = strings.TrimSuffix(s.Config.URL.String(), "/")
+	}
 	for _, t := range tokens {
 		info := AgentTokenInfo{
 			Id: t.ID, Label: t.Label, Fleet: t.Fleet, CreatedAt: t.CreatedAt.Time.UTC(),

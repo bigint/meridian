@@ -1,0 +1,173 @@
+import type { Metadata } from "next"
+import { Avatar } from "@/components/avatar"
+import { Disclosure, Pagination } from "@/components/board"
+import { EmptyState, PageHeader } from "@/components/page"
+import type { components } from "@/lib/api/schema"
+import { pageData } from "@/lib/api/page"
+import { api } from "@/lib/api/server"
+import { param, pathWith } from "@/lib/drift"
+
+export const metadata: Metadata = { title: "Activity · Meridian" }
+
+type EventInfo = components["schemas"]["EventInfo"]
+
+const DAY = 24 * 60 * 60 * 1000
+
+// A day's heading: Today, Yesterday, or the weekday and date, in UTC.
+function dayTitle(day: string, now: Date): string {
+  const today = now.toISOString().slice(0, 10)
+  const yesterday = new Date(now.getTime() - DAY).toISOString().slice(0, 10)
+  if (day === today) return "Today"
+  if (day === yesterday) return "Yesterday"
+  return new Date(`${day}T00:00:00Z`).toLocaleDateString("en-US", {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+    timeZone: "UTC",
+  })
+}
+
+export default async function EventsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{
+    action_name?: string | string[]
+    page?: string | string[]
+  }>
+}) {
+  const raw = await searchParams
+  const actionName = param(raw.action_name)?.trim() || undefined
+  const asked = Number.parseInt(param(raw.page) ?? "", 10)
+  const data = pageData(
+    await (
+      await api()
+    ).GET("/api/events", {
+      params: {
+        query: {
+          action: actionName,
+          page: Number.isSafeInteger(asked) ? asked : undefined,
+        },
+      },
+    }),
+    "/events",
+  )
+  const days = new Map<string, EventInfo[]>()
+  for (const event of data.events) {
+    const day = event.created_at.slice(0, 10)
+    days.set(day, [...(days.get(day) ?? []), event])
+  }
+  const now = new Date()
+  const query = { action_name: actionName }
+
+  return (
+    <>
+      <PageHeader
+        title="Activity"
+        meta="Everything Meridian did, and who asked for it."
+      />
+
+      <Disclosure summary="Filters" open={Boolean(actionName)}>
+        <form action="/events" method="get" className="filters">
+          <div className="field">
+            <label htmlFor="action_name">Action starts with</label>
+            <input
+              type="search"
+              id="action_name"
+              name="action_name"
+              defaultValue={actionName}
+              placeholder="app.deploy"
+            />
+          </div>
+          <button type="submit" className="btn">
+            Apply
+          </button>
+        </form>
+      </Disclosure>
+
+      {data.events.length === 0 && (
+        <EmptyState
+          title={
+            actionName
+              ? `No action starts with ${actionName}`
+              : "Nothing has happened yet"
+          }
+          icon="activity"
+        />
+      )}
+
+      <div className="stack-l">
+        {[...days].map(([day, events]) => (
+          <section key={day} aria-label={day} className="flex-col gap-s">
+            <h2 className="flex items-center gap-s txt-medium">
+              {dayTitle(day, now)}
+              <span className="mono txt-small txt-faint txt-normal">{day}</span>
+            </h2>
+            <ul className="rows">
+              {events.map((event) => (
+                <li key={event.id} className="row">
+                  <Avatar name={event.actor_name} small />
+                  <div className="row__body">
+                    <div className="row__title">{event.summary}</div>
+                    <div className="row__meta">
+                      {event.actor_name} · <code>{event.action}</code>
+                      {event.commit && (
+                        <>
+                          {" "}
+                          · <code>{event.commit.slice(0, 7)}</code>
+                        </>
+                      )}
+                      {event.pull_request && (
+                        <>
+                          {" "}
+                          ·{" "}
+                          <a href={event.pull_request} className="link">
+                            pull request
+                          </a>
+                        </>
+                      )}
+                      {event.ci_url && (
+                        <>
+                          {" "}
+                          ·{" "}
+                          <a
+                            href={event.ci_url}
+                            className="link"
+                            target="_blank"
+                            rel="noopener"
+                          >
+                            CI run ↗
+                          </a>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                  <div className="row__trail">
+                    <time dateTime={event.created_at} className="mono">
+                      {event.created_at.slice(11, 16)}
+                    </time>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
+      </div>
+
+      <Pagination
+        label={`Page ${data.page}`}
+        previousLabel="Newer"
+        nextLabel="Older"
+        previous={
+          data.page > 1
+            ? pathWith("/events", query, { page: data.page - 1 })
+            : undefined
+        }
+        next={
+          data.more
+            ? pathWith("/events", query, { page: data.page + 1 })
+            : undefined
+        }
+      />
+    </>
+  )
+}

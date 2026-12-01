@@ -1,4 +1,5 @@
 import Link from "next/link"
+import { AutoRefresh } from "@/components/auto-refresh"
 import { Fragment } from "react"
 import {
   Attention,
@@ -103,6 +104,7 @@ export async function BoardView({
 
   return (
     <div className="page--wide stack-l">
+      <AutoRefresh />
       <PageHeader
         title="Board"
         meta={`${pluralize(board.apps.length, "app")} on ${pluralize(board.servers.length, "server")}, ${verdict}`}

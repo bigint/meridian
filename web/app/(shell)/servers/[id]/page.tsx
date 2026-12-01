@@ -1,5 +1,6 @@
 import type { Metadata } from "next"
 import Link from "next/link"
+import { AutoRefresh } from "@/components/auto-refresh"
 import { StateBadge, StateIcon, VersionCell } from "@/components/board"
 import { Labels, PLACE_LABELS, Place } from "@/components/fleet"
 import { Badge, PageHeader, TimeAgo, TitledSection } from "@/components/page"
@@ -38,6 +39,7 @@ export default async function ServerPage({
 
   return (
     <div className="page--wide stack-l">
+      <AutoRefresh />
       <PageHeader
         title={server.name}
         meta={

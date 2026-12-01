@@ -70,6 +70,8 @@ type Hub struct {
 	stats   map[int64]map[*conn]struct{}      // readers by server id
 	logs    map[int64]map[*conn]struct{}      // readers by placement id
 	traffic map[string]map[*conn]struct{}     // readers by "fleet" or app id
+	pages   map[int64]map[*conn]struct{}      // pages that refresh, all under 0
+	dirty   bool                              // something changed since the last refresh
 
 	statsLease    map[int64]time.Time // server id: when the lease ends
 	statsSent     map[int64]time.Time // server id: when a watch last went out
@@ -84,7 +86,7 @@ func NewHub(st *store.Store, grants *Grants, log *slog.Logger, now func() time.T
 	return &Hub{
 		Store: st, Grants: grants, Log: log, Now: now,
 		agents: map[int64]map[*agentConn]struct{}{}, byToken: map[int64]map[*agentConn]struct{}{},
-		stats: map[int64]map[*conn]struct{}{}, logs: map[int64]map[*conn]struct{}{}, traffic: map[string]map[*conn]struct{}{},
+		stats: map[int64]map[*conn]struct{}{}, logs: map[int64]map[*conn]struct{}{}, traffic: map[string]map[*conn]struct{}{}, pages: map[int64]map[*conn]struct{}{},
 		statsLease: map[int64]time.Time{}, statsSent: map[int64]time.Time{},
 		tailLease: map[int64]time.Time{}, tailSent: map[int64]time.Time{},
 		trafficWatch: map[string]time.Time{}, trafficServer: map[int64]time.Time{},
@@ -191,12 +193,37 @@ func (h *Hub) DisconnectToken(tokenID int64) {
 	}
 }
 
+// RefreshEvery is the least time between two refreshes sent to pages.
+const RefreshEvery = 2 * time.Second
+
+// Changed says something pages show has changed: a snapshot, a sync, a
+// deploy's run. Open pages are told to refresh, at most once per RefreshEvery.
+func (h *Hub) Changed() {
+	h.mu.Lock()
+	h.dirty = true
+	h.mu.Unlock()
+}
+
+func (h *Hub) flushRefresh() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if !h.dirty {
+		return
+	}
+	h.dirty = false
+	h.toReaders(h.pages[0], encode(map[string]any{"type": "refresh", "data": true}))
+}
+
 // Run sweeps expired leases until ctx ends, then hangs up every line.
 func (h *Hub) Run(ctx context.Context) {
 	t := time.NewTicker(time.Minute)
 	defer t.Stop()
+	refresh := time.NewTicker(RefreshEvery)
+	defer refresh.Stop()
 	for {
 		select {
+		case <-refresh.C:
+			h.flushRefresh()
 		case <-ctx.Done():
 			h.mu.Lock()
 			for _, set := range h.agents {
@@ -204,7 +231,7 @@ func (h *Hub) Run(ctx context.Context) {
 					a.c.close()
 				}
 			}
-			for _, m := range []map[int64]map[*conn]struct{}{h.stats, h.logs} {
+			for _, m := range []map[int64]map[*conn]struct{}{h.stats, h.logs, h.pages} {
 				for _, set := range m {
 					for c := range set {
 						c.close()

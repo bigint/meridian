@@ -1,5 +1,6 @@
 import type { Metadata } from "next"
 import Link from "next/link"
+import { AutoRefresh } from "@/components/auto-refresh"
 import { Labels, Place } from "@/components/fleet"
 import { Badge, PageHeader, TimeAgo } from "@/components/page"
 import { pageData } from "@/lib/api/page"
@@ -26,6 +27,7 @@ export default async function ServersPage({
   )
   return (
     <>
+      <AutoRefresh />
       <PageHeader
         title="Servers"
         meta="Every server named in a Kamal config or reporting through an agent."

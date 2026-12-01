@@ -42,6 +42,8 @@ type Ingest struct {
 	Service *Service
 	Log     *slog.Logger
 	Now     func() time.Time
+	// Changed, when set, is told that a snapshot changed what the pages show.
+	Changed func()
 
 	queue   chan job
 	limiter *windows
@@ -84,7 +86,11 @@ func (in *Ingest) apply(ctx context.Context, j job) {
 			in.Log.Error("snapshot panicked", "machine_id", j.snap.MachineID, "panic", r)
 		}
 	}()
-	if _, err := in.Service.Apply(ctx, j.snap, j.tokenID); err != nil {
+	changed, err := in.Service.Apply(ctx, j.snap, j.tokenID)
+	if changed && in.Changed != nil {
+		in.Changed()
+	}
+	if err != nil {
 		var rejected *Rejected
 		if errors.As(err, &rejected) {
 			in.Log.Info("snapshot rejected", "machine_id", j.snap.MachineID, "reason", rejected.Reason)

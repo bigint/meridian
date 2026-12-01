@@ -22,7 +22,7 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
     CGO_ENABLED=0 go build -trimpath -o /out/meridian ./cmd/meridian
 
 # The Next.js server, as its standalone output: only the modules it needs.
-FROM docker.io/library/node:24-slim AS web
+FROM docker.io/library/node:25-slim AS web
 ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
     NEXT_TELEMETRY_DISABLED=1
 RUN corepack enable

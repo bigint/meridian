@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"github.com/bigint/meridian/server/internal/actions"
+	"github.com/bigint/meridian/server/internal/live"
 	"io"
 	"log/slog"
 	"net/http"
@@ -41,6 +42,7 @@ type Deps struct {
 	DeployLimit, RedeployLimit *auth.Limiter
 	SecretLimit                *auth.Limiter // 20 a minute
 	Actions                    *actions.Actions
+	Live                       *live.Hub
 	Web                        http.Handler // everything that isn't /api or /up
 	WebReady                   func() bool
 	Log                        *slog.Logger
@@ -86,6 +88,10 @@ func NewHandler(d Deps) http.Handler {
 	})
 	if d.Snapshots != nil {
 		mux.Handle("POST /agent/snapshots", d.Snapshots)
+	}
+	if d.Live != nil {
+		mux.HandleFunc("GET /cable", d.Live.ServeAgent)
+		mux.HandleFunc("GET /live", d.serveLive)
 	}
 	if d.Web != nil {
 		mux.Handle("/", d.Web)

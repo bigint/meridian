@@ -1,7 +1,9 @@
 version: 2
 updates:
 - package-ecosystem: bundler
-  directory: "/"
+  directories:
+    - "/"
+    - "/parser"
   schedule:
     interval: weekly
   open-pull-requests-limit: 10
@@ -11,7 +13,15 @@ updates:
     interval: weekly
   open-pull-requests-limit: 10
 - package-ecosystem: gomod
-  directory: "/agent"
+  directories:
+    - "/agent"
+    - "/server"
+    - "/server/tools"
+  schedule:
+    interval: weekly
+  open-pull-requests-limit: 10
+- package-ecosystem: npm
+  directory: "/web"
   schedule:
     interval: weekly
   open-pull-requests-limit: 10

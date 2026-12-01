@@ -79,7 +79,11 @@ func (s *Store) Ping(ctx context.Context) error {
 	return s.read.PingContext(ctx)
 }
 
-// ReadDB is the pool for queries.
+// ReadDB is the pool for queries. The pool is capped at readConns
+// connections, and open rows hold their connection until they are closed: a
+// reader must not hold rows open while it makes another read, or enough
+// requests doing so at once wait on each other for ever. Read the rows into
+// memory and close them first.
 func (s *Store) ReadDB() *sql.DB { return s.read }
 
 // WriteTx runs fn in a BEGIN IMMEDIATE transaction on the single write

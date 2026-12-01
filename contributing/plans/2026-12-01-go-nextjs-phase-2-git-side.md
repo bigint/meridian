@@ -1334,3 +1334,19 @@ Where the Rails behaviour was ambiguous or the design silent. Each can be overru
 3. Board refreshes on a finished sync, a moved deploy and an unsynced project wait for `/live`.
 4. The silent-agents ticker joins the scheduler.
 5. App links take the `12-web-production` form.
+
+## Carried into phase 3
+
+Phase 2 is built on `go-nextjs`, reviewed task by task and as a whole by four parallel reviewers, and its final fixes are in. These were held over. Items 1 to 3 touch phase 3's own area; the rest are small and can land whenever their file is next touched.
+
+1. **The board refresh for unsynced projects.** `ReconcileProjectsJob` also called `Board.refresh_everywhere_later` when a project was unsynced. There is no board until phase 3, and no live refresh until phase 5.
+2. **`/api%2F…` passes the authentication gate** (it checks the decoded path) and is proxied to Next.js. That fails closed for the Go API, so `web/` must never define a route under `/api`. A 404 for `%2F` under `/api` is three lines in `authenticate`.
+3. **The panic value from a sync is logged as is.** It comes from repository content or GitHub's answers; the token travels in a header, so it should never appear, but nothing redacts it.
+4. **Parser:** a fork bomb that hits the parse user's process limit could make the sweep's `exec` fail (it is now logged, and the sweep runs before each parse too); consider `--pids-limit` on the container. Without a parse user (development), children an escaped Ruby starts in Meridian's own process group are not killed.
+5. **`keptMessage` strips `user:pass@` from URLs in a `sync_error` only up to the first `/`**, so a password containing `/` would be partly kept.
+6. **A project Rails saved with more than 100 config globs** cannot be saved through Go until it is trimmed.
+7. **The web server that is only slow** shows "Meridian is starting" once re-probing marks it not ready; it deserves its own message.
+8. **The settings forms re-seed their fields** from a failed submit's values even after a later success (not seen in practice); `Number()` accepts `0x10`-style coordinates that a number input cannot produce.
+9. **The e2e specs depend on `auth.spec.ts` running first** (the saved storage state); a Playwright setup project with `dependencies` would let one spec run alone. The settings spec's `finally` restores may not run after a test timeout; an `afterAll` with a fresh context would.
+10. **Test-only gaps** listed in the phase 2 ledger: missing cases for a few validation branches, the fake GitHub's looser corners (GraphQL resource header, commit dates, tree ordering), timing-sensitive supervisor tests, and slow API tests from bcrypt cost 12.
+11. **`.github/workflows/ci.yml` and `dependabot.yml`** have run on GitHub only for phase 1's changes; phase 2's steps (the parser bundle, govulncheck, the smoke job with Ruby) first run when this phase is pushed.

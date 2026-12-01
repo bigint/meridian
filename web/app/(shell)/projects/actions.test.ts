@@ -92,7 +92,7 @@ test("createProject sends every field and goes to the project on 201", async () 
 
 test.each([
   ["blank", ""],
-  ["not a whole number", "abc"],
+  ["only spaces", "  "],
 ])(
   "createProject sends a null installation when it is %s",
   async (_, installation) => {
@@ -105,6 +105,47 @@ test.each([
     expect(post).toHaveBeenCalledWith("/api/projects", {
       body: { ...sent, installation_id: null, direct_commits: false },
     })
+  },
+)
+
+test("createProject sends an installation typed with spaces around it", async () => {
+  post.mockResolvedValue(answer(201, { id: 3 }))
+  await expect(
+    createProject({}, form({ ...typed, installation_id: " 7 " })),
+  ).rejects.toThrow("redirect:/projects/3")
+  expect(post).toHaveBeenCalledWith("/api/projects", { body: sent })
+})
+
+const notWholePositive = [
+  ["letters", "abc"],
+  ["a fraction", "1.5"],
+  ["negative", "-7"],
+  ["zero", "0"],
+  ["an exponent", "1e3"],
+  ["too large to be exact", "9007199254740993"],
+]
+
+test.each(notWholePositive)(
+  "createProject refuses an installation that is %s without calling the API",
+  async (_, installation) => {
+    const values = { ...typed, installation_id: installation }
+    expect(await createProject({}, form(values))).toEqual({
+      errors: { installation_id: ["is not a number"] },
+      values,
+    })
+    expect(post).not.toHaveBeenCalled()
+  },
+)
+
+test.each(notWholePositive)(
+  "updateProject refuses an installation that is %s without calling the API",
+  async (_, installation) => {
+    const values = { ...typed, installation_id: installation }
+    expect(await updateProject(3, {}, form(values))).toEqual({
+      errors: { installation_id: ["is not a number"] },
+      values,
+    })
+    expect(put).not.toHaveBeenCalled()
   },
 )
 

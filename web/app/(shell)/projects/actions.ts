@@ -31,12 +31,23 @@ function valuesOf(form: FormData): Values {
   ) as Values
 }
 
-// wholeNumber reads the installation field: null when blank or not a whole
-// number.
-function wholeNumber(value: string): number | null {
+// installationId reads the installation field: null when blank, NaN when it
+// is not a whole positive number.
+function installationId(value: string): number | null {
   const text = value.trim()
+  if (text === "") return null
   const number = /^\d+$/.test(text) ? Number(text) : NaN
-  return Number.isSafeInteger(number) ? number : null
+  return Number.isSafeInteger(number) && number > 0 ? number : NaN
+}
+
+// refusal is what the form shows, without asking the API, for an
+// installation ID that is typed but not a whole positive number; null when
+// there is nothing to refuse.
+function refusal(values: Values): FormState | null {
+  if (Number.isNaN(installationId(values.installation_id))) {
+    return { errors: { installation_id: ["is not a number"] }, values }
+  }
+  return null
 }
 
 // projectBody is every key of the project's body, a blank one included: the API
@@ -47,7 +58,7 @@ function projectBody(form: FormData, values: Values) {
     name: values.name,
     repo_full_name: values.repo_full_name,
     default_branch: values.default_branch,
-    installation_id: wholeNumber(values.installation_id),
+    installation_id: installationId(values.installation_id),
     config_globs: [values.config_globs],
     direct_commits: form.has("direct_commits"),
   }
@@ -80,6 +91,8 @@ export async function createProject(
   form: FormData,
 ): Promise<FormState> {
   const values = valuesOf(form)
+  const refused = refusal(values)
+  if (refused) return refused
   const result = await attempt(async () =>
     (await api()).POST("/api/projects", {
       body: projectBody(form, values),
@@ -101,6 +114,8 @@ export async function updateProject(
 ): Promise<FormState> {
   checkedId(id)
   const values = valuesOf(form)
+  const refused = refusal(values)
+  if (refused) return refused
   const result = await attempt(async () =>
     (await api()).PUT("/api/projects/{id}", {
       params: { path: { id } },

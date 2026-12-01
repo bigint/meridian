@@ -1,37 +1,11 @@
 "use server"
 
 import { redirect } from "next/navigation"
-import {
-  attempt,
-  bodyOf,
-  field,
-  signInAgain,
-  tryAgain,
-  type FormState,
-} from "@/lib/api/action"
+import { attempt, field, formFailure, type FormState } from "@/lib/api/action"
 import { api } from "@/lib/api/server"
 import { setFlash } from "@/lib/flash"
 
 const path = "/settings"
-
-// failure turns an API answer that is not a 204 into what the form shows:
-// a 401 goes to sign in, a 422 hands back its field errors.
-function failure(
-  result: { response: { status: number }; error?: unknown } | null,
-  values: Record<string, string>,
-): FormState {
-  if (result?.response.status === 401) signInAgain(path)
-  const errors = bodyOf(result?.error)?.errors
-  if (
-    result?.response.status === 422 &&
-    typeof errors === "object" &&
-    errors !== null &&
-    Object.keys(errors).length > 0
-  ) {
-    return { errors: errors as Record<string, string[]>, values }
-  }
-  return { error: tryAgain, values }
-}
 
 // coordinate reads a number field: null when blank, NaN when not a number.
 function coordinate(value: string): number | null {
@@ -65,7 +39,7 @@ export async function saveAccount(
       body: { location_name: values.location_name, latitude, longitude },
     }),
   )
-  if (result?.response.status !== 204) return failure(result, values)
+  if (result?.response.status !== 204) return formFailure(result, values, path)
   await setFlash({ notice: "Settings saved." })
   redirect(path)
 }
@@ -85,7 +59,7 @@ export async function saveUser(
       body: { ...values, password: field(form, "password") },
     }),
   )
-  if (result?.response.status !== 204) return failure(result, values)
+  if (result?.response.status !== 204) return formFailure(result, values, path)
   await setFlash({ notice: "Account saved." })
   redirect(path)
 }

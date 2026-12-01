@@ -5,6 +5,7 @@ import {
   attempt,
   bodyOf,
   field,
+  formFailure,
   tryAgain,
   type FormState,
 } from "@/lib/api/action"
@@ -64,15 +65,10 @@ export async function firstRun(
       },
     }),
   )
-  const values = keptValues(form)
   // 409: someone else got there first, and first run is closed.
   if (result?.response.status === 409) redirect("/")
   if (!result || result.response.status !== 201) {
-    const errors = bodyOf(result?.error)?.errors
-    if (typeof errors === "object" && errors !== null) {
-      return { errors: errors as Record<string, string[]>, values }
-    }
-    return { error: tryAgain, values }
+    return formFailure(result, keptValues(form), "/first_run")
   }
   const { response } = result
   await relaySessionCookie(response)

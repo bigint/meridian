@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Icon } from "./icon"
 import { PLACES, isCurrent, type Place } from "./places"
 
@@ -35,6 +35,14 @@ export function Sidebar({ collapsed: initial }: { collapsed: boolean }) {
   const pathname = usePathname()
   const [collapsed, setCollapsed] = useState(initial)
   const toggle = useRef<HTMLButtonElement>(null)
+  const drawer = useRef<HTMLElement>(null)
+
+  // The sidebar outlives navigation, so the phone drawer has to be closed
+  // by hand once a place has been picked.
+  useEffect(() => {
+    const el = drawer.current
+    if (el?.matches(":popover-open")) el.hidePopover()
+  }, [pathname])
 
   function flip() {
     const next = !collapsed
@@ -48,6 +56,7 @@ export function Sidebar({ collapsed: initial }: { collapsed: boolean }) {
 
   return (
     <aside
+      ref={drawer}
       id="sidebar"
       className="sidebar"
       popover="auto"

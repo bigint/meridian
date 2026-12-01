@@ -139,7 +139,30 @@ test("the shell breaks no Content Security Policy", async ({ page }) => {
 
   await page.goto("/")
   await page.getByRole("button", { name: /^Account:/ }).click()
-  await page.getByRole("button", { name: "Collapse sidebar" }).hover()
-  await page.waitForLoadState("networkidle")
+  await page.keyboard.press("Escape")
+
+  // Collapsed, the links' tooltips are on, and the tooltip is the one thing
+  // that writes styles.
+  await page.getByRole("button", { name: "Collapse sidebar" }).click()
+  await page.locator("#sidebar").getByRole("link", { name: "Apps" }).hover()
+  await expect(page.locator("#tooltip")).toBeVisible()
   expect(problems).toEqual([])
+
+  // Leave the saved state as it was found.
+  await page.getByRole("button", { name: "Expand sidebar" }).click()
+})
+
+test("the phone drawer closes after picking a place", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto("/")
+  await page.getByRole("button", { name: "Menu" }).click()
+  await expect(page.locator("#sidebar")).toBeVisible()
+
+  await page.locator("#sidebar").getByRole("link", { name: "Apps" }).click()
+  await expect(page).toHaveURL("/apps")
+  await expect
+    .poll(() =>
+      page.locator("#sidebar").evaluate((el) => el.matches(":popover-open")),
+    )
+    .toBe(false)
 })

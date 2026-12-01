@@ -287,12 +287,12 @@ function AttentionRow({
     }
     case "stale":
       if (server) {
-        sentence = <>The agent on {serverName} stopped reporting.</>
+        sentence = <>{serverName}&apos;s agent stopped reporting.</>
         detail = `Last heard from ${server.last_seen_at ? timeAgoInWords(new Date(server.last_seen_at), now) : "never"} ago. ${pluralize(item.count, "app")} can't be checked there until it's back.`
       } else {
         sentence = (
           <>
-            {pluralize(item.count, "server")}&apos;s agents stopped reporting.
+            <strong>{pluralize(item.count, "agent")}</strong> stopped reporting.
           </>
         )
         detail =

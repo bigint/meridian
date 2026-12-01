@@ -94,10 +94,16 @@ type Server struct {
 	Now       func() time.Time // default time.Now
 	OnRequest func(Request)    // called before each answer, without the server's lock held
 
+	// PersonalToken, when set, is also accepted on repository and GraphQL
+	// requests, for a client in token mode. The token the fake issues,
+	// IssuedToken, is always accepted.
+	PersonalToken string
+
 	mu       sync.Mutex
 	repos    map[string]Repo
 	failures []*failure
 	requests []Request
+	used     int // answers that count against the rate limit: every one but 304
 }
 
 const (
@@ -108,6 +114,9 @@ const (
 	commitEmail    = "ada@example.com"
 	defaultAuthor  = "Ada Example"
 	jsonType       = "application/json; charset=utf-8"
+
+	// IssuedToken is the installation token the fake hands out.
+	IssuedToken = "ghs_test"
 )
 
 // New returns a fake holding no repositories.
@@ -248,7 +257,6 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	s.mu.Lock()
 	s.requests = append(s.requests, req)
-	used := len(s.requests)
 	failed := s.takeFailure(req)
 	onRequest := s.OnRequest
 	s.mu.Unlock()
@@ -257,18 +265,13 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	now := s.Now()
-	h := w.Header()
-	h.Set("Content-Type", jsonType)
-	h.Set("X-RateLimit-Limit", strconv.Itoa(rateLimit))
-	h.Set("X-RateLimit-Remaining", strconv.Itoa(max(rateLimit-used, 0)))
-	h.Set("X-RateLimit-Used", strconv.Itoa(min(used, rateLimit)))
-	h.Set("X-RateLimit-Reset", strconv.FormatInt(now.Add(time.Hour).Unix(), 10))
-	h.Set("X-RateLimit-Resource", "core")
+	w = &rateWriter{ResponseWriter: w, s: s, now: now}
+	w.Header().Set("Content-Type", jsonType)
 
 	switch {
 	case failed != nil:
 		for k, v := range failed.Header {
-			h.Set(k, v)
+			w.Header().Set(k, v)
 		}
 		status := failed.Status
 		if status == 0 {
@@ -276,11 +279,67 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		w.WriteHeader(status)
 		io.WriteString(w, failed.Body)
-	case r.Header.Get("Authorization") == "":
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"message": "Bad credentials"})
+	case !s.authorized(r):
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"message": "Bad credentials", "documentation_url": "https://docs.github.com/rest", "status": "401"})
 	default:
 		s.route(w, r, req, now)
 	}
+}
+
+// rateWriter adds GitHub's rate-limit headers as the status is written. A 304
+// carries them but is not counted, so a client's saving by ETag shows.
+type rateWriter struct {
+	http.ResponseWriter
+	s    *Server
+	now  time.Time
+	sent bool
+}
+
+func (w *rateWriter) WriteHeader(status int) {
+	if !w.sent {
+		w.sent = true
+		w.s.mu.Lock()
+		if status != http.StatusNotModified {
+			w.s.used++
+		}
+		used := w.s.used
+		w.s.mu.Unlock()
+		h := w.Header()
+		setDefault(h, "X-RateLimit-Limit", strconv.Itoa(rateLimit))
+		setDefault(h, "X-RateLimit-Remaining", strconv.Itoa(max(rateLimit-used, 0)))
+		setDefault(h, "X-RateLimit-Used", strconv.Itoa(min(used, rateLimit)))
+		setDefault(h, "X-RateLimit-Reset", strconv.FormatInt(w.now.Add(time.Hour).Unix(), 10))
+		setDefault(h, "X-RateLimit-Resource", "core")
+	}
+	w.ResponseWriter.WriteHeader(status)
+}
+
+// setDefault leaves a header a Fail set.
+func setDefault(h http.Header, key, value string) {
+	if h.Get(key) == "" {
+		h.Set(key, value)
+	}
+}
+
+func (w *rateWriter) Write(b []byte) (int, error) {
+	if !w.sent {
+		w.WriteHeader(http.StatusOK)
+	}
+	return w.ResponseWriter.Write(b)
+}
+
+// authorized: the installation-token route takes any bearer, the App's JWT. The
+// rest take the token the fake issues, or PersonalToken when it is set.
+func (s *Server) authorized(r *http.Request) bool {
+	scheme, token, _ := strings.Cut(r.Header.Get("Authorization"), " ")
+	token = strings.TrimSpace(token)
+	if token == "" || (!strings.EqualFold(scheme, "Bearer") && !strings.EqualFold(scheme, "token")) {
+		return false
+	}
+	if installationToken.MatchString(r.URL.Path) {
+		return true
+	}
+	return token == IssuedToken || (s.PersonalToken != "" && token == s.PersonalToken)
 }
 
 // takeFailure is the Response of the first Fail that matches, counting it
@@ -307,7 +366,7 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request, req Request, now 
 	path := r.URL.Path
 	switch {
 	case r.Method == http.MethodPost && installationToken.MatchString(path):
-		writeJSON(w, http.StatusCreated, map[string]any{"token": "ghs_test", "expires_at": now.Add(time.Hour).UTC().Format(time.RFC3339)})
+		writeJSON(w, http.StatusCreated, map[string]any{"token": IssuedToken, "expires_at": now.Add(time.Hour).UTC().Format(time.RFC3339)})
 		return
 	case r.Method == http.MethodPost && path == "/graphql":
 		s.graphql(w, req.Body)
@@ -369,10 +428,17 @@ func treeOf(repo Repo) map[string]any {
 	}
 	sort.Strings(paths)
 	entries := make([]map[string]any, 0, len(paths))
+	dirs := map[string]bool{}
 	for _, path := range paths {
 		content := repo.Files[path]
 		entries = append(entries, map[string]any{"path": path, "type": "blob", "mode": "100644", "sha": BlobSHA(content), "size": len(content)})
+		for dir := filepath.ToSlash(filepath.Dir(path)); dir != "." && !dirs[dir]; dir = filepath.ToSlash(filepath.Dir(dir)) {
+			dirs[dir] = true
+			sum := sha1.Sum([]byte("tree\x00" + dir))
+			entries = append(entries, map[string]any{"path": dir, "type": "tree", "mode": "040000", "sha": hex.EncodeToString(sum[:])})
+		}
 	}
+	sort.SliceStable(entries, func(i, j int) bool { return entries[i]["path"].(string) < entries[j]["path"].(string) })
 	return map[string]any{"sha": repo.Head, "tree": entries, "truncated": repo.Truncated}
 }
 
@@ -530,6 +596,10 @@ func (s *Server) graphql(w http.ResponseWriter, body []byte) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"message": "A query attribute must be specified and must be a string."})
 		return
 	}
+	if message := checkQuery(*request.Query, request.Variables); message != "" {
+		writeJSON(w, http.StatusOK, map[string]any{"errors": []map[string]string{{"message": message}}})
+		return
+	}
 	owner, _ := request.Variables["owner"].(string)
 	name, _ := request.Variables["name"].(string)
 
@@ -559,6 +629,26 @@ func (s *Server) graphql(w http.ResponseWriter, body []byte) {
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"data": map[string]any{"repository": found}})
+}
+
+// checkQuery reads the query as far as the fake answers it: a repository field
+// and, for each e<N> variable, an f<N>: object(expression: $e<N>) selection.
+// It returns the error GitHub would give, or "".
+func checkQuery(query string, variables map[string]any) string {
+	if !strings.Contains(query, "repository(") {
+		return "Field 'repository' doesn't exist on type 'Query'"
+	}
+	for variable := range variables {
+		m := expressionVariable.FindStringSubmatch(variable)
+		if m == nil {
+			continue
+		}
+		selection := regexp.MustCompile(`\bf` + m[1] + `\s*:\s*object\(\s*expression\s*:\s*\$` + variable + `\s*\)`)
+		if !selection.MatchString(query) {
+			return "Variable $" + variable + " is declared by anonymous query but not used"
+		}
+	}
+	return ""
 }
 
 // fileAt is the text of path at the commit: that commit's content in the path's

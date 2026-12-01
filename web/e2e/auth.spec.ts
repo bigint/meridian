@@ -1,11 +1,8 @@
 import { expect, test, type Page } from "@playwright/test"
-import { join } from "node:path"
+import { userState } from "./state"
 
 const email = "ada@example.com"
 const password = "correct horse battery"
-
-// Specs after this one start signed in from this file.
-export const userState = join(import.meta.dirname, ".tmp", "user.json")
 
 // The server allows 10 sign-ins per 3 minutes from one address, and every test
 // comes from 127.0.0.1. So the tests share one user and sign in as rarely as

@@ -29,12 +29,20 @@ export async function api(): Promise<Client<paths>> {
   })
 }
 
-// currentUser returns the signed-in user, or null when there is none.
-export async function currentUser(): Promise<User | null> {
+export type Session = { user: User; version: string }
+
+// currentSession returns the signed-in user and the server's version, or null
+// when there is no session.
+export async function currentSession(): Promise<Session | null> {
   const { data, response } = await (await api()).GET("/api/session")
   if (response.status === 401) return null
   if (!data) throw new Error(`GET /api/session: status ${response.status}`)
-  return data.user
+  return data
+}
+
+// currentUser returns the signed-in user, or null when there is none.
+export async function currentUser(): Promise<User | null> {
+  return (await currentSession())?.user ?? null
 }
 
 // relaySessionCookie passes the session cookie an API response set on to the

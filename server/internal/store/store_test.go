@@ -139,3 +139,15 @@ func TestPingDoesNotWaitForTheWriter(t *testing.T) {
 		t.Fatalf("Ping during a write transaction: %v", err)
 	}
 }
+
+func TestReadPoolIsCapped(t *testing.T) {
+	s, err := Open(context.Background(), filepath.Join(t.TempDir(), "test.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	if got := s.ReadDB().Stats().MaxOpenConnections; got != 8 {
+		t.Errorf("MaxOpenConnections = %d, want 8", got)
+	}
+}

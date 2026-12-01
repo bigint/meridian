@@ -40,12 +40,12 @@ type App struct {
 	Destination string
 	Kind        string
 	Image       sql.NullString
-	Hostnames   json.RawMessage
-	Roles       json.RawMessage
-	Accessories json.RawMessage
-	SecretNames json.RawMessage
+	Hostnames   store.Strings
+	Roles       store.Roles
+	Accessories store.Accessories
+	SecretNames store.Strings
 	VersionPath sql.NullString
-	SourceShas  json.RawMessage
+	SourceShas  store.StringMap
 	SourceRepo  sql.NullString
 	CreatedAt   store.Time
 	UpdatedAt   store.Time
@@ -85,7 +85,7 @@ type Event struct {
 	Action      string
 	SubjectType sql.NullString
 	SubjectID   sql.NullInt64
-	Details     json.RawMessage
+	Details     store.Details
 	CreatedAt   store.Time
 }
 
@@ -114,11 +114,11 @@ type Project struct {
 	RepoFullName   string
 	DefaultBranch  string
 	InstallationID sql.NullInt64
-	ConfigGlobs    json.RawMessage
+	ConfigGlobs    store.Strings
 	DirectCommits  bool
 	LastSyncedSha  sql.NullString
 	SyncedAt       store.NullTime
-	ConfigErrors   json.RawMessage
+	ConfigErrors   store.ConfigErrors
 	ParseFailedSha sql.NullString
 	ParseFailures  int64
 	CreatedAt      store.Time
@@ -143,7 +143,7 @@ type SecretName struct {
 	ID        int64
 	ProjectID int64
 	Name      string
-	Apps      json.RawMessage
+	Apps      store.Strings
 	LastSetAt store.NullTime
 	CreatedAt store.Time
 	UpdatedAt store.Time

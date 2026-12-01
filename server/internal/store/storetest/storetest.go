@@ -22,11 +22,24 @@ func NewMigrated(t testing.TB) *store.Store {
 // (testdata/rails.sql), migrated the way a real upgrade is.
 func NewFromRails(t testing.TB) *store.Store {
 	t.Helper()
+	return fromDump(t, "rails.sql")
+}
+
+// NewFromRailsSynced returns a store holding a database in which the Rails app
+// synced a project (testdata/rails_synced.sql), migrated the way a real
+// upgrade is.
+func NewFromRailsSynced(t testing.TB) *store.Store {
+	t.Helper()
+	return fromDump(t, "rails_synced.sql")
+}
+
+func fromDump(t testing.TB, name string) *store.Store {
+	t.Helper()
 	_, here, _, ok := runtime.Caller(0)
 	if !ok {
 		t.Fatal("storetest: cannot locate source file")
 	}
-	dump, err := os.ReadFile(filepath.Join(filepath.Dir(here), "..", "testdata", "rails.sql"))
+	dump, err := os.ReadFile(filepath.Join(filepath.Dir(here), "..", "testdata", name))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +54,7 @@ func NewFromRails(t testing.TB) *store.Store {
 		t.Fatal(err)
 	}
 	if execErr != nil {
-		t.Fatalf("load rails.sql: %v", execErr)
+		t.Fatalf("load %s: %v", name, execErr)
 	}
 	return open(t, path)
 }

@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"reflect"
 	"strings"
@@ -338,5 +339,40 @@ func TestDisplayName(t *testing.T) {
 		if got := u.DisplayName(); got != tc.want {
 			t.Errorf("DisplayName for name %q = %q, want %q", tc.name, got, tc.want)
 		}
+	}
+}
+
+func TestDeleteExpiredSessions(t *testing.T) {
+	t.Parallel()
+	a, c, s := newService(t)
+	ctx := context.Background()
+	u, err := a.CreateFirstUser(ctx, validFirst())
+	if err != nil {
+		t.Fatal(err)
+	}
+	day := 24 * time.Hour
+	for _, row := range []struct{ created, used time.Time }{
+		{c.now.Add(-20 * day), c.now.Add(-15 * day)}, // unused for 15 days
+		{c.now.Add(-91 * day), c.now.Add(-day)},      // made 91 days ago, used yesterday
+		{c.now, c.now},                               // made today
+	} {
+		err := s.WriteTx(ctx, func(tx *sql.Tx) error {
+			_, err := db.New(tx).CreateSession(ctx, db.CreateSessionParams{
+				UserID: u.ID, CreatedAt: store.Time{Time: row.created}, UpdatedAt: store.Time{Time: row.used},
+			})
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	n, err := a.DeleteExpiredSessions(ctx)
+	if err != nil || n != 2 {
+		t.Fatalf("DeleteExpiredSessions = %d, %v; want 2", n, err)
+	}
+	var left int
+	if err := s.ReadDB().QueryRowContext(ctx, "SELECT count(*) FROM sessions").Scan(&left); err != nil || left != 1 {
+		t.Fatalf("%d sessions left, %v; want 1", left, err)
 	}
 }

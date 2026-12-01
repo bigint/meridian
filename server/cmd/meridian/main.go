@@ -25,8 +25,11 @@ import (
 	"github.com/bigint/meridian/server/internal/api"
 	"github.com/bigint/meridian/server/internal/auth"
 	"github.com/bigint/meridian/server/internal/config"
+	"github.com/bigint/meridian/server/internal/githost"
 	"github.com/bigint/meridian/server/internal/kamalconfig"
+	"github.com/bigint/meridian/server/internal/scheduler"
 	"github.com/bigint/meridian/server/internal/store"
+	gitsync "github.com/bigint/meridian/server/internal/sync"
 	"github.com/bigint/meridian/server/internal/web"
 )
 
@@ -70,7 +73,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 	// The setup code is how the owner gets in, so it is logged whatever the
 	// level.
 	announce := slog.New(slog.NewTextHandler(stdout, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	if err := serve(ctx, cfg, log, announce); err != nil {
+	if err := serve(ctx, getenv, cfg, log, announce); err != nil {
 		log.Error("stopped", "error", err)
 		return 1
 	}
@@ -155,10 +158,43 @@ func parseCheck(ctx context.Context, args []string, getenv func(string) string, 
 	return 0
 }
 
+// githubConfig is the GitHub settings as the client takes them.
+func githubConfig(cfg config.Config) githost.Config {
+	return githost.Config{
+		AppID:      cfg.GitHubAppID,
+		PrivateKey: cfg.GitHubAppPrivateKey,
+		Token:      cfg.GitHubToken,
+		APIURL:     cfg.GitHubAPIURL,
+	}
+}
+
+// newParser is the runner of the config parser, whose directory is made
+// absolute: the runner changes directory. It also returns the Kamal version
+// the parser holds, "unknown" (with a warning) when its lockfile can't be read.
+func newParser(cfg config.Config, getenv func(string) string, log *slog.Logger) (*kamalconfig.Runner, string, error) {
+	dir, err := filepath.Abs(cfg.ParserDir)
+	if err != nil {
+		return nil, "", fmt.Errorf("find the parser: %w", err)
+	}
+	runner := &kamalconfig.Runner{Dir: dir, ParseUser: cfg.ParseUser, Getenv: getenv}
+	if ruby, err := exec.LookPath("ruby"); err == nil {
+		if runner.Ruby, err = filepath.Abs(ruby); err != nil {
+			return nil, "", fmt.Errorf("find ruby: %w", err)
+		}
+	}
+	version, err := kamalconfig.Version(dir)
+	if err != nil {
+		log.Warn("can't tell the Kamal version", "error", err)
+		version = "unknown"
+	}
+	return runner, version, nil
+}
+
 // serve runs until ctx ends, then stops accepting, lets requests finish for
-// up to 10 seconds, stops the Next.js server and closes the store. While no
-// user exists it writes the setup code to announce.
-func serve(ctx context.Context, cfg config.Config, log, announce *slog.Logger) error {
+// up to 10 seconds, stops the scheduler and waits for its syncs, stops the
+// Next.js server and closes the store. While no user exists it writes the
+// setup code to announce.
+func serve(ctx context.Context, getenv func(string) string, cfg config.Config, log, announce *slog.Logger) error {
 
 	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
 		return fmt.Errorf("create data directory: %w", err)
@@ -201,6 +237,25 @@ func serve(ctx context.Context, cfg config.Config, log, announce *slog.Logger) e
 		if err := <-supDone; err != nil {
 			log.Error("stop web server", "error", err)
 		}
+	}()
+
+	parser, kamalVersion, err := newParser(cfg, getenv, log)
+	if err != nil {
+		return err
+	}
+	ghCfg := githubConfig(cfg)
+	// One client for the process: a hold after GitHub says too many requests
+	// applies to every project on that installation or token.
+	git := githost.NewGitHub(ghCfg, time.Now)
+	log.Info("Git host", "github", ghCfg.Mode(), "kamal", kamalVersion)
+	syncer := &gitsync.Syncer{Store: st, Git: git, Parser: parser, Now: time.Now, Log: log}
+	schedCtx, stopSched := context.WithCancel(context.Background())
+	sched := scheduler.New(schedCtx, st, syncer, authSvc, log)
+	schedDone := make(chan struct{})
+	go func() { sched.Run(); close(schedDone) }()
+	defer func() {
+		stopSched()
+		<-schedDone
 	}()
 
 	srv := &http.Server{

@@ -4,7 +4,6 @@ import { AutoRefresh } from "@/components/auto-refresh"
 import { CodeBlock } from "@/components/code-block"
 import { ConfirmButton } from "@/components/confirm-button"
 import { Badge, PageHeader, TimeAgo, TitledSection } from "@/components/page"
-import { agentAccessories } from "@/lib/agent-install"
 import { pageData } from "@/lib/api/page"
 import { api } from "@/lib/api/server"
 import { pluralize } from "@/lib/text"
@@ -47,7 +46,7 @@ export default async function AgentsPage() {
             every role that should report, or name the hosts with{" "}
             <code>hosts:</code>.
           </p>
-          <CodeBlock code={agentAccessories(list)} label="config/deploy.yml" />
+          <CodeBlock code={list.install} label="config/deploy.yml" />
         </section>
 
         <div className="split__aside">

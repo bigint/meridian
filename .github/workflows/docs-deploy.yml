@@ -14,7 +14,7 @@ on:
     paths:
       - docs/**
       - CHANGELOG.md
-      - script/docs_changelog.rb
+      - script/docs-changelog.mjs
       - .github/workflows/docs-deploy.yml
   workflow_dispatch:
 
@@ -30,7 +30,7 @@ env:
   IMAGE: ghcr.io/bigint/meridian-docs
   VERSION_FILE: kamal/meridian-docs.version
   # What the docs image is built from, as in docs/Dockerfile.dockerignore.
-  DOCS_PATHS: docs CHANGELOG.md script/docs_changelog.rb
+  DOCS_PATHS: docs CHANGELOG.md script/docs-changelog.mjs
 
 jobs:
   deploy:

@@ -14,20 +14,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Install libsodium
-        run: sudo apt-get update && sudo apt-get install --no-install-recommends -y libsodium23
-
+      # Ruby runs only the Kamal config parser: its own Gemfile, its own Ruby.
       - uses: ruby/setup-ruby@v1
         with:
+          working-directory: parser
           bundler-cache: true
-
-      # The parser's own bundle, installed outside bin/ci: bin/ci runs every
-      # step under the Rails app's Bundler, whose RUBYOPT would preload the
-      # Rails bundle and whose BUNDLE_GEMFILE and BUNDLE_LOCKFILE would point
-      # the install at the Rails app's files. bin/ci checks it is installed.
-      - name: Install the parser's gems
-        working-directory: parser
-        run: env -u RUBYOPT -u RUBYLIB -u BUNDLE_GEMFILE -u BUNDLE_LOCKFILE bundle install
 
       # The agent has no dependencies, so no go.sum: key the cache on go.mod
       # for it, and on go.sum for the server and its tools.
@@ -53,28 +44,17 @@ jobs:
       - name: bin/ci
         run: bin/ci
 
-      - name: The image builds
-        run: docker build --tag meridian:ci .
-
       - name: The agent image builds
         run: docker build --tag meridian-agent:ci agent
 
-      # Production loads less than development, so parse a config in the built image.
-      - name: The image parses a Kamal config
-        run: >-
-          docker run --rm
-          -v "$PWD/script/smoke_parse.rb:/rails/script/smoke_parse.rb:ro"
-          -e SECRET_KEY_BASE=ci -e MERIDIAN_URL=http://localhost
-          meridian:ci bin/rails runner script/smoke_parse.rb
-
-  # The Go and Next.js image (Dockerfile.next): build it, run it, check it.
-  smoke-next:
+  # The image: build it, run it, check it.
+  smoke:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
 
-      - name: script/smoke-next.sh
-        run: script/smoke-next.sh
+      - name: script/smoke.sh
+        run: script/smoke.sh
 
   # The docs site in docs/: checks only. Docs deploy (docs-deploy.yml) publishes it.
   docs:

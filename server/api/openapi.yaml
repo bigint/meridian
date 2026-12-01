@@ -1462,10 +1462,11 @@ components:
         created_at: { type: string, format: date-time }
     AgentTokenList:
       type: object
-      required: [tokens, silent, never, meridian_url, agent_version]
+      required: [tokens, silent, never, install]
       properties:
-        meridian_url: { type: string }
-        agent_version: { type: string }
+        install:
+          type: string
+          description: The two Kamal accessories that run the agent, for config/deploy.yml.
         tokens:
           type: array
           items: { $ref: "#/components/schemas/AgentTokenInfo" }

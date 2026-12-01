@@ -1,48 +1,30 @@
-# See https://docs.docker.com/engine/reference/builder/#dockerignore-file for more about ignoring files.
+# The build context for Dockerfile.next: only the Go server, the web app and
+# the config parser. Everything else, the Rails app included, stays out.
+*
+!/server/
+!/web/
+!/parser/
 
-# Ignore git directory.
+# Never in the context, wherever they are.
 /.git/
-/.gitignore
-
-# Ignore bundler config.
-/.bundle
-
-# Ignore all environment files.
-/.env*
-
-# Ignore all default key files.
-/config/master.key
-/config/credentials/*.key
-
-# Ignore all logfiles and tempfiles.
-/log/*
-/tmp/*
-!/log/.keep
-!/tmp/.keep
-
-# Ignore storage (uploaded files in development and any SQLite databases).
-/storage/*
-!/storage/.keep
-
-# Ignore assets.
-/public/assets
-
-# Ignore CI service files.
-/.github
-
-# Ignore Kamal files.
-/config/deploy*.yml
-/.kamal
-
-# Ignore Docker-related files
-/.dockerignore
-/Dockerfile*
-
-# Not needed in the app image.
-/agent/
-/contributing/
-/docs/
-/test/
-/vendor/bundle/
+/.superpowers/
 /.claude/
-/lab/
+/lab/.secrets
+/storage/
+/log/
+/tmp/
+**/.env*
+**/node_modules/
+**/.DS_Store
+
+# Build outputs and test leftovers.
+/parser/.bundle/
+/parser/vendor/
+/server/meridian
+/web/.next/
+/web/e2e/.tmp/
+/web/test-results/
+/web/playwright-report/
+/web/coverage/
+/web/*.tsbuildinfo
+/web/next-env.d.ts

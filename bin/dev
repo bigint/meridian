@@ -1,2 +1,39 @@
-#!/usr/bin/env ruby
-exec "./bin/rails", "server", *ARGV
+#!/usr/bin/env bash
+# Runs the Go server and the Next.js dev server together: open
+# http://localhost:3000. Ctrl-C stops both. Run bin/setup once first.
+#
+# To sync real repositories, set GITHUB_TOKEN (a personal access token), or the
+# App's two variables, GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY, before running
+# this: the server reads each project's Kamal configs with the parser in parser/.
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+export MERIDIAN_URL=http://localhost:3000
+export SECRET_KEY_BASE=development-secret-key-base-not-for-production
+export MERIDIAN_INTERNAL_TOKEN=development-internal-token
+export MERIDIAN_DATA_DIR="$root/storage/dev"
+
+pids=()
+stop() {
+  trap - INT TERM EXIT
+  for pid in "${pids[@]}"; do
+    # Each runs in its own process group: signal the whole group, so go run's
+    # binary and next dev's workers stop too.
+    kill -TERM -- "-$pid" 2>/dev/null || true
+  done
+  wait
+}
+trap stop INT TERM EXIT
+
+set -m
+(cd "$root/server" && exec go run ./cmd/meridian) &
+pids+=($!)
+(cd "$root/web" && exec pnpm dev --port 3001 --hostname 127.0.0.1) &
+pids+=($!)
+set +m
+
+# Stop both as soon as either exits. (macOS's bash 3.2 has no wait -n.)
+while kill -0 "${pids[0]}" 2>/dev/null && kill -0 "${pids[1]}" 2>/dev/null; do
+  sleep 1
+done

@@ -141,14 +141,10 @@ case "${1:-}" in
     docker build -q --build-arg VERSION=lab -t "$image" "$ROOT/agent" >/dev/null
     docker push -q "$image" >/dev/null
     # One new token per server, labelled with its name. Older ones with that label go.
-    tokens="$(cd "$ROOT" && bin/rails runner '
-      ARGV.each do |label|
-        AgentToken.where(label:).destroy_all
-        puts "#{label} #{AgentToken.create!(label:).token}"
-      end' "${SERVERS[@]}")"
+    tokens="$(cd "$ROOT/server" && MERIDIAN_DATA_DIR="$ROOT/storage/dev" go run ./cmd/meridian agent-token "${SERVERS[@]}")"
     while read -r server region lat lng city; do
       token="$(awk -v server="$server" '$1 == server { print $2 }' <<< "$tokens")"
-      [ -n "$token" ] || die "$server: bin/rails runner made no token"
+      [ -n "$token" ] || die "$server: meridian agent-token made no token"
       # The values reach docker run through the environment, not spliced into the script.
       docker exec -i \
         -e MERIDIAN_URL="$url" -e MERIDIAN_TOKEN="$token" \

@@ -3,7 +3,7 @@
 # it sees: only what the site is built from.
 *
 !CHANGELOG.md
-!script/docs_changelog.rb
+!script/docs-changelog.mjs
 !docs/
 
 # Not part of the site: Kamal's files, and the changelog page the build writes.

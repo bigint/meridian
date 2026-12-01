@@ -1,7 +1,6 @@
-// Package templates holds the files Meridian writes into repositories: the
-// CI workflow and Kamal configs. They are copies of the repository's
-// templates/ directory (Go can embed only files under its module), and are
-// filled in as Rails' Templates.render did: every %{name} is replaced.
+// Package templates holds the files Meridian writes into repositories or
+// shows to copy: the CI workflow, Kamal configs, the agent's accessories and
+// the Dockerfile notes for each kind of app. Every %{name} is replaced.
 package templates
 
 import (

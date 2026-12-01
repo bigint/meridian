@@ -1,6 +1,48 @@
-#!/usr/bin/env ruby
-require_relative "../config/boot"
-require "active_support/continuous_integration"
+#!/usr/bin/env bash
+# Every check that must pass before a change lands. Run bin/setup once first.
+set -euo pipefail
 
-CI = ActiveSupport::ContinuousIntegration
-require_relative "../config/ci.rb"
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+gobin="$(go env GOPATH)/bin"
+failed=()
+
+step() {
+  local title=$1
+  shift
+  printf '\n\033[1m== %s\033[0m\n' "$title"
+  local started=$SECONDS
+  if (cd "$root" && bash -euo pipefail -c "$*"); then
+    printf '\033[32m✓ %s (%ss)\033[0m\n' "$title" "$((SECONDS - started))"
+  else
+    printf '\033[31m✗ %s\033[0m\n' "$title"
+    failed+=("$title")
+  fi
+}
+
+step "Agent: vet" "cd agent && go vet ./..."
+step "Agent: staticcheck" "cd agent && $gobin/staticcheck ./..."
+step "Agent: test" "cd agent && go test -race ./..."
+
+step "Parser: same Ruby as the image" 'test "$(sed "s/^ruby-//" parser/.ruby-version)" = "$(sed -n "s/^ARG RUBY_VERSION=//p" Dockerfile)"'
+step "Parser: gems installed" "cd parser && bundle check"
+
+step "Server: format" 'test -z "$(cd server && gofmt -l .)"'
+step "Server: vet" "cd server && go vet ./..."
+step "Server: staticcheck" "cd server && $gobin/staticcheck ./..."
+step "Server: govulncheck" "cd server && $gobin/govulncheck ./..."
+step "Server: generated code is current" "cd server && go generate ./... && git diff --exit-code -- ."
+step "Server: test" "cd server && go test -race ./..."
+
+step "Web: install" "cd web && pnpm install --frozen-lockfile"
+step "Web: audit" "cd web && pnpm audit --prod --audit-level high"
+step "Web: generated types are current" "cd web && pnpm generate && git diff --exit-code -- lib/api"
+step "Web: lint" "cd web && pnpm lint"
+step "Web: types" "cd web && pnpm typecheck"
+step "Web: test" "cd web && pnpm test"
+step "Web: end to end" "cd web && pnpm exec playwright install chromium && pnpm e2e"
+
+if [ ${#failed[@]} -gt 0 ]; then
+  printf '\n\033[31mFailed: %s\033[0m\n' "${failed[*]}"
+  exit 1
+fi
+printf '\n\033[32mAll checks passed.\033[0m\n'

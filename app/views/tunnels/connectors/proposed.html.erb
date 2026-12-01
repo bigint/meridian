@@ -1,9 +1,0 @@
-<% content_for :title, "Connector change proposed" %>
-<%= page_header "Connector change #{proposal_state(@proposal)}",
-      meta: "Tunnel #{@tunnel.name} in #{@change.path}. The Tunnels page shows the new connectors once #{@proposal.direct ? "the project syncs" : "the pull request is merged"} and they start." do %>
-  <%= proposal_link @proposal %>
-<% end %>
-
-<%= titled_section "Still to do by hand" do %>
-  <%= render "tunnels/connectors/by_hand", change: @change, tunnel: @tunnel, direct: @proposal.direct %>
-<% end %>

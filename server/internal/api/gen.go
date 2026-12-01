@@ -217,11 +217,11 @@ type AgentTokenInput struct {
 
 // AgentTokenList defines model for AgentTokenList.
 type AgentTokenList struct {
-	AgentVersion string           `json:"agent_version"`
-	MeridianUrl  string           `json:"meridian_url"`
-	Never        []ServerSummary  `json:"never"`
-	Silent       []ServerSummary  `json:"silent"`
-	Tokens       []AgentTokenInfo `json:"tokens"`
+	// Install The two Kamal accessories that run the agent, for config/deploy.yml.
+	Install string           `json:"install"`
+	Never   []ServerSummary  `json:"never"`
+	Silent  []ServerSummary  `json:"silent"`
+	Tokens  []AgentTokenInfo `json:"tokens"`
 }
 
 // AppDetail defines model for AppDetail.

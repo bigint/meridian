@@ -6,7 +6,6 @@ package db
 
 import (
 	"database/sql"
-	"encoding/json"
 
 	"github.com/bigint/meridian/server/internal/store"
 )
@@ -154,7 +153,7 @@ type Server struct {
 	MachineID       sql.NullString
 	Name            string
 	Hostname        string
-	Labels          json.RawMessage
+	Labels          store.StringMap
 	Latitude        sql.NullFloat64
 	Longitude       sql.NullFloat64
 	AgentVersion    sql.NullString

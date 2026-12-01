@@ -107,3 +107,20 @@ func TestJSONColumnsScanNullAndBytes(t *testing.T) {
 		t.Error("Scan of an integer succeeded")
 	}
 }
+
+func TestRolesAndAccessoriesWriteEmptyListsNotNull(t *testing.T) {
+	got, err := Roles{{Name: "web"}}.Value()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `[{"name":"web","hosts":[],"proxy":false}]`; got != want {
+		t.Errorf("Roles.Value() = %v, want %s", got, want)
+	}
+	got, err = Accessories{{Name: "db", Service: "api-db", Image: "postgres:17"}}.Value()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `[{"name":"db","service":"api-db","image":"postgres:17","hosts":[],"secrets":[]}]`; got != want {
+		t.Errorf("Accessories.Value() = %v, want %s", got, want)
+	}
+}

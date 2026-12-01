@@ -24,18 +24,39 @@ const WorkflowFile = "meridian-deploy.yml"
 // them: a deploy never moves back along it.
 var runStatuses = []string{"pending", "queued", "in_progress", "completed"}
 
-// marks is, per syncer and project, the newest update time of the runs seen at
-// the last poll. It is GitHub's own clock, so clocks never need to agree. It is
-// kept in memory: after a restart every run is tracked again, which changes
-// nothing.
-var marks = struct {
+// runMarks is, per project, repository and branch, the newest update time of
+// the runs seen at the last poll. It is GitHub's own clock, so clocks never
+// need to agree. It is kept in memory: after a restart every run is tracked
+// again, which changes nothing. A project pointed at another repository or
+// branch starts again from nothing, as that one's runs are none it has seen.
+type runMarks struct {
 	mu   gosync.Mutex
 	seen map[markKey]time.Time
-}{seen: map[markKey]time.Time{}}
+}
 
 type markKey struct {
-	syncer  *Syncer
-	project int64
+	project      int64
+	repo, branch string // the repository lowercased, as GitHub matches it
+}
+
+func markOf(p db.Project) markKey {
+	return markKey{project: p.ID, repo: strings.ToLower(p.RepoFullName), branch: p.DefaultBranch}
+}
+
+func (m *runMarks) get(k markKey) (time.Time, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t, ok := m.seen[k]
+	return t, ok
+}
+
+func (m *runMarks) set(k markKey, t time.Time) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.seen == nil {
+		m.seen = map[markKey]time.Time{}
+	}
+	m.seen[k] = t
 }
 
 // PollWorkflowRuns tracks the deploy workflow's runs that changed since the
@@ -54,10 +75,8 @@ func (s *Syncer) PollWorkflowRuns(ctx context.Context, projectID int64) error {
 		return err
 	}
 
-	key := markKey{s, projectID}
-	marks.mu.Lock()
-	seen, polled := marks.seen[key]
-	marks.mu.Unlock()
+	key := markOf(project)
+	seen, polled := s.marks.get(key)
 
 	var newest time.Time
 	tracked := false
@@ -75,9 +94,7 @@ func (s *Syncer) PollWorkflowRuns(ctx context.Context, projectID int64) error {
 		}
 	}
 	if tracked {
-		marks.mu.Lock()
-		marks.seen[key] = newest
-		marks.mu.Unlock()
+		s.marks.set(key, newest)
 	}
 	return nil
 }

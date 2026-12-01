@@ -61,13 +61,16 @@ type Parser interface {
 }
 
 // Syncer syncs projects. One sync of a project runs at a time; the scheduler
-// sees to that.
+// sees to that. It is held by pointer and never copied: it keeps what the
+// polls of workflow runs have seen.
 type Syncer struct {
 	Store  *store.Store
 	Git    githost.Host
 	Parser Parser
 	Now    func() time.Time
 	Log    *slog.Logger
+
+	marks runMarks
 
 	// failBeforeCommit, when set, fails the write transaction at its end.
 	failBeforeCommit func() error

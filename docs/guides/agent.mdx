@@ -14,7 +14,7 @@ It never sends environment variables, commands, entrypoints or mounts, which can
 ## Before you start
 
 - A Kamal [config](/reference/glossary#config) whose `servers` include every server you want to watch. The agent runs as two accessories of that config. An accessory is an extra container Kamal runs beside your app.
-- A `MERIDIAN_URL` that each server can reach, such as `https://meridian.example.com`. Every proxy in front of Meridian must pass WebSockets through to `/cable`. [kamal-proxy](/reference/glossary#kamal-proxy) and Thruster both do.
+- A `MERIDIAN_URL` that each server can reach, such as `https://meridian.example.com`. Every proxy in front of Meridian must pass WebSockets through to `/cable`. [kamal-proxy](/reference/glossary#kamal-proxy) does.
 
 ## Install with Kamal
 

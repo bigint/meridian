@@ -29,7 +29,7 @@ To use it for real, create a GitHub App, deploy Meridian with Kamal (it ships it
 4. **Secrets are write-only.** Meridian stores secret names. Values go straight to GitHub and are never kept.
 5. **Generic.** No assumptions about providers, networks or hostnames.
 6. **Scale is a feature.** Built for 500 servers and 200 apps from day one.
-7. **The Rails way.** Rails 8, Hotwire, SQLite, no Node, no build step, one container.
+7. **One container.** A Go server, a Next.js app and SQLite, with no other service to run.
 
 ## How it works
 
@@ -60,13 +60,13 @@ For working on Meridian itself: [development](contributing/development.md), [arc
 ## Development
 
 ```bash
-bin/setup        # installs gems and prepares the databases (needs libsodium)
+bin/setup        # installs the parser's gems, Go modules and the web app's packages
 bin/dev          # the app on :3000
-bin/ci           # everything CI runs: lint, security, Rails and Go tests
+bin/ci           # everything CI runs: lint, security, Go and web tests
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md); report vulnerabilities as [SECURITY.md](SECURITY.md) describes.
 
 ## License
 
-MIT. See [LICENSE](LICENSE). Icons are [Lucide](https://lucide.dev)'s, under the ISC licence in [vendor/lucide/LICENSE](vendor/lucide/LICENSE).
+MIT. See [LICENSE](LICENSE). Icons are [Lucide](https://lucide.dev)'s, from `lucide-react` under the ISC licence.

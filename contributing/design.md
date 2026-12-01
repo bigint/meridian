@@ -2,7 +2,7 @@
 
 Meridian's interface is called **Inspector**: a dense grid of what runs where, and a side panel for the thing you picked. It should read like a well-made instrument panel. It is neutral, precise about versions and hosts, and quiet everywhere else. It has one accent colour, no shadows, and no decoration that carries no information.
 
-It is built the way 37signals builds Rails apps: plain CSS, ERB partials and helpers, Stimulus for the little behaviour there is, and no build step. The direction, the map and the sidebar were each picked from mockups drawn side by side first. [Decisions 25 to 29](decisions.md#25-the-inspector-layout-picked-from-three-mockups) record why.
+It is built from plain CSS and small React components: pages are server components that render HTML from the API, and only the few pieces that move in the browser (the theme switch, search, live numbers and logs) are client components. The direction, the map and the sidebar were each picked from mockups drawn side by side first. [Decisions 25 to 29](decisions.md#25-the-inspector-layout-picked-from-three-mockups) record why.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../docs/screenshots/board-dark.png">
@@ -16,12 +16,12 @@ It is built the way 37signals builds Rails apps: plain CSS, ERB partials and hel
 - **State is never colour alone.** Every drift state is a symbol and a word as well as a tint (`✓ In sync`, `≠ Drifted`, `✕ Missing`, `? Stray`, `… Stale`, `– Unknown`).
 - **One primary action per view.** `.btn--primary` is indigo. Everything else is a plain, danger or quiet button.
 - **No shadows on the page.** Surfaces are separated by 1px lines and a slightly different background, never by elevation. Only what floats over the page (the account menu, search results, an open dropdown) gets one soft shadow, `--shadow-float`, so it reads as above the content.
-- **Icons are Lucide's.** `icon(:name)` inlines one from `vendor/lucide`, mapped from a meaning (`:servers`, `:sign_out`) to a Lucide name in `IconsHelper::ICONS`. Add one with `bin/icons <lucide-name>` and a line in that map. A test checks that every name has its file. The logo is Meridian's own.
+- **Icons are Lucide's**, from `lucide-react`. `<Icon name="servers" />` (`web/components/icon.tsx`) maps a meaning to a Lucide icon in its `ICONS` table: add one there. The logo is Meridian's own.
 - **No keyboard shortcuts for now.** Every place is one click from the sidebar, or a few letters in the search box.
 
 ## CSS
 
-The styles live in `app/assets/stylesheets/`, served as they are by Propshaft (`stylesheet_link_tag :app`). Files load alphabetically, so `application.css` sets the cascade order once with layers: `reset, base, layout, components, modules, utilities`.
+The styles live in `web/app/styles/`, imported once by the root layout. `application.css` sets the cascade order with layers: `reset, base, layout, components, modules, utilities`.
 
 | File | Holds |
 | --- | --- |
@@ -38,7 +38,7 @@ The styles live in `app/assets/stylesheets/`, served as they are by Propshaft (`
 | `logs.css` | The log viewer: toolbar, one colour per container, and the scroller of lines |
 | `utilities.css` | A short list of single-purpose classes (`flex`, `gap-s`, `txt-muted`, `mono`, `sr-only`) |
 
-Class names follow a light BEM: a block (`.sidebar`), its parts (`.sidebar__link`) and variants (`.btn--primary`). State lives in attributes the markup needs anyway: `aria-current`, `data-state`, `data-collapsed`, `[open]`. For example, `live_stats_controller.js` sets `data-state` on `.live` to `connecting`, `live` or `paused`, and `logs_controller.js` sets it on `.logs`. Modern CSS does the rest: nesting, `:has()`, `color-mix()`, logical properties. Inputs, selects and tables are styled by element, so forms need no classes.
+Class names follow a light BEM: a block (`.sidebar`), its parts (`.sidebar__link`) and variants (`.btn--primary`). State lives in attributes the markup needs anyway: `aria-current`, `data-state`, `data-collapsed`, `[open]`. For example, `web/lib/live-stats` sets `data-state` on `.live` to `connecting`, `live` or `paused`, and `web/lib/logs/viewer.js` sets it on `.logs`. Modern CSS does the rest: nesting, `:has()`, `color-mix()`, logical properties. Inputs, selects and tables are styled by element, so forms need no classes.
 
 > **Warning:** Never use an inline `style` attribute. The Content Security Policy blocks it.
 
@@ -46,11 +46,11 @@ Class names follow a light BEM: a block (`.sidebar`), its parts (`.sidebar__link
 
 `colors.css` defines each colour once, for both themes:
 
-```css app/assets/stylesheets/colors.css
+```css web/app/styles/colors.css
 --color-ink: light-dark(#18181b, #f4f4f5);
 ```
 
-`light-dark()` follows the page's `color-scheme`. That is the system's by default, or the person's choice from **Theme: System / Light / Dark** in the account menu. `theme_controller.js` sets `html[data-theme]` and a `theme` cookie, so the server renders the same theme on the next page with no flash. System clears both. Nothing else in the CSS knows about themes.
+`light-dark()` follows the page's `color-scheme`. That is the system's by default, or the person's choice from **Theme: System / Light / Dark** in the account menu. `web/components/theme-switch.tsx` sets `html[data-theme]` and a `theme` cookie, so the server renders the same theme on the next page with no flash. System clears both. Nothing else in the CSS knows about themes.
 
 | Token | Use |
 | --- | --- |
@@ -64,20 +64,18 @@ Each token is a custom property named `--color-<token>`. Neutrals are zinc. Type
 
 ## Layout
 
-- **Sidebar** (`layouts/_sidebar`): the main places, then Manage (Projects, Agents, Tunnels, Secrets), then Settings and Jobs. The Board carries the number of things that need attention. One toggle collapses it to an icon rail and back. The choice is a cookie, so the server renders the right width on every page. `sidebar_controller.js` only flips `data-collapsed` on `.shell` and the toggle's label.
-- **Top bar** (`layouts/_topbar`): search that finds any app, server or project as you type (Enter opens the first match), and the account menu.
+- **Sidebar** (`web/components/sidebar.tsx`): the main places, then Manage (Projects, Agents, Tunnels, Secrets), then Settings. One toggle collapses it to an icon rail and back. The choice is a cookie, so the server renders the right width on every page.
+- **Top bar** (`web/components/topbar.tsx`): search that finds any app, server or project as you type (Enter opens the first match), and the account menu.
 - **Phones:** the sidebar is a native `popover` drawer behind a **Menu** button, so it needs no JavaScript.
-- **Main column and side panel** (`.split`): an app and a server put their content on the left and what you act on in `.panel` on the right. An app's panel ships versions, and a server's holds its facts. The Board and the Map take the full width: an app's name on the board opens its page, and a place on the map opens its server, or the board for its region (`MapsHelper#place_path`). On narrow screens the panel drops below.
+- **Main column and side panel** (`.split`): an app and a server put their content on the left and what you act on in `.panel` on the right. An app's panel ships versions, and a server's holds its facts. The Board and the Map take the full width: an app's name on the board opens its page, and a place on the map opens its server, or the board for its region. On narrow screens the panel drops below.
 - **Logs and traffic** fill the page below their header, so the scroller of lines gets every row the window has.
-- **Error pages** in `public/` are static and generated by `script/error_pages.rb`. Their styles are in `public/error-pages.css`, because Rails renders the 406 page under the CSP, which would block an inline `<style>`.
+- **Error pages** are Next.js's own: `web/app/not-found.tsx`, `error.tsx` and `global-error.tsx`. While the web server is down, the Go server answers with a plain page of its own.
 
-## Helpers and partials
+## Components
 
-Small, repeated pieces are helpers in `ApplicationHelper`: `page_header`, `titled_section`, `badge`, `state_badge`, `accessory_state_badge`, `chip`, `version_cell`, `avatar`, `segmented`, `disclosure`, `alert_box`, `empty_state`, `copyable`, `pagination`, `field_errors`, `current_path_with`.
+Small, repeated pieces are components in `web/components/page.tsx`: `PageHeader`, `TitledSection`, `AlertBox`, `Badge`, `EmptyState`, `TimeAgo`, `ShortSha`. The board's pieces are in `web/components/board.tsx`: `StateBadge`, `Chip`, `VersionCell`, `Matrix`, `Attention`, `Disclosure`, `Pagination`.
 
-Links that change one query parameter (the board's chips and pages, Activity's pages) are built by `current_path_with` from the page's own path, never `url_for(request.query_parameters…)`, so a query string can't pick the link's host or route. A `<details>` keeps the open or closed state the person gave it when a live page morphs (`application.js`).
-
-Bigger pieces are partials next to the views that use them: `boards/_matrix`, `boards/_attention_item`, `boards/_filters`, `apps/_deploy_progress`, `maps/_world`, `shared/_code_block`. Board and map wording lives in `BoardsHelper` and `MapsHelper`.
+Links that change one query parameter (the board's chips and pages, Activity's pages) are built by `pathWith` (`web/lib/drift.ts`) from the page's own path and query, never from a URL the request carries, so a query string can't pick the link's host or route.
 
 **The version cell** is the unit of the whole interface: one app on one server, showing the version actually running, tinted by its drift state. Green is what Git says. Amber with ≠ is another version. Red ✕ is missing. Dotted is stray. Dashed is a quiet agent or unknown. The state is also a word for screen readers and a different border.
 

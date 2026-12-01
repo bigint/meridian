@@ -24,13 +24,13 @@ env:
 ## Meridian
 
 <ResponseField name="SECRET_KEY_BASE" type="string" required>
-  The key that signs session cookies, and the grants that open live logs and traffic. Rails reads it in production. Make one with `openssl rand -hex 64`.
+  The key that signs session cookies, and the grants that open live logs and traffic. Make one with `openssl rand -hex 64`. Unset, Meridian refuses to start.
 
-  Meridian also derives the first-run setup code from it, and `bin/rails meridian:setup_code` prints that code. If you change this key, every session is signed out and the setup code changes.
+  Meridian also derives the first-run setup code from it, and `meridian setup-code` prints that code. If you change this key, every session is signed out and the setup code changes.
 </ResponseField>
 
 <ResponseField name="MERIDIAN_URL" type="string" required>
-  The address you and the agents use, for example `https://meridian.example.com`. Meridian reads it in production only.
+  The address you and the agents use, for example `https://meridian.example.com`.
 
   - An `https://` URL turns on forced HTTPS, HSTS (a header that tells browsers to use HTTPS only) and secure cookies. It also trusts the proxy in front that handles TLS, which is [kamal-proxy](/reference/glossary#kamal-proxy).
   - A plain `http://` URL turns all of that off. Use it to try Meridian on a local network.
@@ -44,8 +44,16 @@ env:
   The user Meridian parses Kamal configs as, through `sudo`, so ERB in a config can't read Meridian's databases or environment. The image creates the user and sets this. Unset, configs are parsed as Meridian's own user, which is only for development. See [Security](/operate/security#how-each-protection-works).
 </ResponseField>
 
-<ResponseField name="RAILS_LOG_LEVEL" type="string" default="info">
-  How much Meridian logs in production: `debug`, `info`, `warn`, `error` or `fatal`. Meridian logs to standard output, which `kamal app logs` reads. `debug` can log personal data.
+<ResponseField name="MERIDIAN_LOG_LEVEL" type="string" default="info">
+  How much Meridian logs: `debug`, `info`, `warn` or `error`. Meridian logs to standard output, which `kamal app logs` reads. `debug` can log personal data. Unset, Meridian reads `RAILS_LOG_LEVEL`, which installs before v0.2.0 may still set.
+</ResponseField>
+
+<ResponseField name="HTTP_PORT" type="integer" default="3000">
+  The port Meridian listens on. The image sets `80`, which kamal-proxy expects. `PORT` is not read.
+</ResponseField>
+
+<ResponseField name="MERIDIAN_DATA_DIR" type="string" default="storage">
+  Where the SQLite database lives, as `production.sqlite3`. The image sets `/rails/storage`, the volume in `config/deploy.yml`.
 </ResponseField>
 
 ## GitHub
@@ -68,46 +76,28 @@ Meridian talks to GitHub as a GitHub App, or with a personal access token. When 
   The address of the GitHub API. Set it for GitHub Enterprise Server, for example `https://github.example.com/api/v3/`. Links to repositories, commits and files go to the same host, without `/api/v3`.
 </ResponseField>
 
-### Credentials fallback
+## Set by the image
 
-When a GitHub variable is unset or empty, Meridian reads it from Rails credentials instead:
+The image sets these, and you shouldn't need to change them. They are here so nothing Meridian reads is a secret.
 
-| Variable | Credentials key |
-| --- | --- |
-| `GITHUB_APP_ID` | `github.app_id` |
-| `GITHUB_APP_PRIVATE_KEY` | `github.private_key` |
-| `GITHUB_TOKEN` | `github.token` |
-
-The published image has no `config/credentials.yml.enc`. So this matters only if you build your own image with one, and then Rails needs `RAILS_MASTER_KEY` to decrypt it. `GITHUB_API_URL` has no fallback.
-
-## Server tuning
-
-Meridian runs on Puma, the Rails web server, and runs background jobs with Solid Queue. These variables size them.
-
-<ResponseField name="SOLID_QUEUE_IN_PUMA" type="boolean" default="true">
-  Runs the Solid Queue supervisor inside Puma, so one container serves pages and runs jobs. Any value other than `false` keeps it on.
-
-  To run jobs outside the web process, set it to `false` and run `bin/jobs` in a separate `job` role. See [Scaling](/operate/scaling).
+<ResponseField name="MERIDIAN_WEB_DIR" type="string">
+  Where the Next.js server is. Meridian starts it as a child on `127.0.0.1:3001` and passes it every request that isn't its own. Unset, Meridian starts no web server, as in development, where `bin/dev` runs it.
 </ResponseField>
 
-<ResponseField name="JOB_CONCURRENCY" type="integer" default="1">
-  The number of Solid Queue worker processes. Each one runs 3 threads over every queue. Agents' snapshots also have a worker process of their own, with 2 threads, so a slow sync can't hold them up.
+<ResponseField name="MERIDIAN_WEB_USER" type="string" default="meridian-web">
+  The user the web server runs as, through `sudo`, so it can't read Meridian's database or environment. Unset, it runs as Meridian's own user.
 </ResponseField>
 
-<ResponseField name="RAILS_MAX_THREADS" type="integer" default="3">
-  Puma's threads per process. It also sets the size of each SQLite connection pool, which defaults to 5 when this is unset. Keep the pool at least as large as the thread count.
+<ResponseField name="MERIDIAN_PARSER_DIR" type="string" default="/rails/parser">
+  Where the Kamal config parser and its `Gemfile` are.
 </ResponseField>
 
-<ResponseField name="WEB_CONCURRENCY" type="integer">
-  Puma reads this itself to start more worker processes. Meridian's `config/puma.rb` sets no workers, so leave it unset and run one process.
+<ResponseField name="MERIDIAN_INTERNAL_TOKEN" type="string">
+  A secret the Go server and its web server share, so the web server's calls to the API pass the `Host` and `Origin` checks. It grants nothing else. Unset, Meridian makes a new one at each start.
 </ResponseField>
 
-<ResponseField name="PORT" type="integer" default="3000">
-  The port Puma listens on. In the image, Thruster listens on port 80 and passes requests to Puma on 3000. So change it only if you also change Thruster.
-</ResponseField>
-
-<ResponseField name="PIDFILE" type="string">
-  Where Puma writes its PID file. It is unset in production, so Puma writes none.
+<ResponseField name="MERIDIAN_VERSION" type="string" default="dev">
+  The release, which the account menu shows and the **Agents** page uses as the agent's image tag. Releases bake it into the image.
 </ResponseField>
 
 ## Agent
@@ -180,14 +170,6 @@ The [CI workflow](/reference/glossary#ci-workflow), `.github/workflows/meridian-
 
 The workflow passes every other repository secret to the Kamal step as an environment variable with the same name. So `.kamal/secrets` can read it as `$NAME`.
 
-<ResponseField name="CI" type="string">
-  CI systems set this. When it is present, the Rails test environment loads the whole app before tests run. That catches load errors that lazy loading would hide.
-</ResponseField>
+## The config parser
 
-## Tasks and development
-
-<ResponseField name="BUNDLE_GEMFILE" type="string">
-  When it is unset, `config/boot.rb` sets it to Meridian's `Gemfile`. The config parser always gets Meridian's `Gemfile`.
-</ResponseField>
-
-`bin/kamal-parse` reads your Kamal configs, and it runs with an empty environment. Meridian passes it only `BUNDLE_PATH`, `BUNDLE_WITHOUT`, `BUNDLE_DEPLOYMENT`, `BUNDLE_FROZEN`, `BUNDLE_APP_CONFIG`, `GEM_HOME` and `GEM_PATH`. It adds its own `BUNDLE_GEMFILE`, `PATH`, `HOME` and `LANG`. So ERB code in a Kamal config can't read any variable on this page. See [Security](/operate/security).
+`parser/kamal-parse` reads your Kamal configs, and it runs with an empty environment. Meridian passes it only `BUNDLE_PATH`, `BUNDLE_WITHOUT`, `BUNDLE_DEPLOYMENT`, `BUNDLE_FROZEN`, `BUNDLE_APP_CONFIG`, `GEM_HOME` and `GEM_PATH`. It adds its own `BUNDLE_GEMFILE`, `PATH`, `HOME` and `LANG`. So ERB code in a Kamal config can't read any variable on this page. See [Security](/operate/security).

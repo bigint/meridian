@@ -8,32 +8,35 @@ You need these on your machine:
 
 | Tool | Version | Used for |
 | --- | --- | --- |
-| Ruby | `.ruby-version` (`4.0.10`) | The Rails app |
-| Go | `agent/go.mod` (`1.27`) | `meridian-agent` and its tests |
-| libsodium | any current | Sealing secret values (`brew install libsodium` or `apt install libsodium23`) |
-| Node | `20.17` or later | This docs site only. The app has no Node. |
+| Go | `server/go.mod` and `agent/go.mod` (`1.27`) | The server and `meridian-agent` |
+| Node | `24`, with corepack for pnpm | The web app, and this docs site |
+| Ruby | `parser/.ruby-version` (`4.0.10`) | The Kamal config parser only |
+| Docker | any current | The image and `script/smoke.sh` |
 
-### 1. Install gems and prepare the databases
+### 1. Install what it needs
 
 ```bash
-bin/setup --skip-server
+bin/setup
 ```
 
-`bin/setup` runs `bundle install`, `bin/rails db:prepare`, then clears logs and `tmp/`. Without `--skip-server` it starts `bin/dev` at the end. Add `--reset` to rebuild the development databases from scratch. It is safe to run again at any time.
+`bin/setup` installs the parser's gems, the Go modules and the web app's packages. It is safe to run again at any time.
+
 ### 2. Start the app
 
 ```bash
 bin/dev
 ```
 
-`bin/dev` runs `bin/rails server` on port `3000`. Solid Queue runs inside Puma, so there is no second process to start.
+`bin/dev` runs the Go server on port `3000` and the Next.js dev server on `127.0.0.1:3001` behind it. Open `http://localhost:3000`. The database is `storage/dev/production.sqlite3`; delete `storage/dev/` to start over. Ctrl-C stops both.
+
 ### 3. Create your account
 
 Open `http://localhost:3000`. Meridian sends you to `/first_run`, which asks for a setup code. The code is in the server's log as `Meridian setup code: …`, or you can print it:
 
 ```bash
-bin/rails meridian:setup_code
+cd server && SECRET_KEY_BASE=development-secret-key-base-not-for-production go run ./cmd/meridian setup-code
 ```
+
 ### 4. Connect GitHub
 
 To sync an infra repository, the quickest way is a personal access token:
@@ -46,51 +49,57 @@ A GitHub App works too, with `GITHUB_APP_ID` and `GITHUB_APP_PRIVATE_KEY`. See [
 
 ## Run the checks
 
-`bin/ci` runs every check that must pass before a change lands, in this order. CI runs the same script, then builds the app and agent images.
+`bin/ci` runs every check that must pass before a change lands, and says which failed at the end. CI runs the same script, builds the agent image, and runs `script/smoke.sh` against the app image.
 
 | Step | Command |
 | --- | --- |
-| Setup | `bin/setup --skip-server` |
-| Style: Ruby | `bin/rubocop` |
-| Security: gem audit | `bin/bundler-audit` |
-| Security: Brakeman | `bin/brakeman --quiet --no-pager --exit-on-warn --exit-on-error` |
-| Tests: Rails | `bin/rails test` |
-| Agent: vet | `cd agent && go vet ./...` |
-| Agent: staticcheck | `cd agent && $(go env GOPATH)/bin/staticcheck ./...` |
-| Agent: test | `cd agent && go test -race ./...` |
+| Agent: vet, staticcheck, test | `cd agent && go vet ./...`, `staticcheck ./...`, `go test -race ./...` |
+| Parser: same Ruby as the image | `parser/.ruby-version` against `ARG RUBY_VERSION` in the `Dockerfile` |
+| Parser: gems installed | `cd parser && bundle check` |
+| Server: format, vet, staticcheck, govulncheck | `gofmt -l .`, `go vet ./...`, `staticcheck ./...`, `govulncheck ./...` |
+| Server: generated code is current | `cd server && go generate ./... && git diff --exit-code -- .` |
+| Server: test | `cd server && go test -race ./...` |
+| Web: install, audit | `pnpm install --frozen-lockfile`, `pnpm audit --prod --audit-level high` |
+| Web: generated types are current | `pnpm generate && git diff --exit-code -- lib/api` |
+| Web: lint, types, test | `pnpm lint`, `pnpm typecheck`, `pnpm test` |
+| Web: end to end | `pnpm e2e` |
 
-The steps live in `config/ci.rb`. Staticcheck and govulncheck must be installed once, at the versions CI pins:
+Staticcheck and govulncheck must be installed once, at the versions CI pins:
 
 ```bash
 go install honnef.co/go/tools/cmd/staticcheck@2026.2.2
 go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
 ```
 
+## Change the API
+
+The API's contract is `server/api/openapi.yaml`. After changing it, or a query in `server/internal/store/queries/`:
+
+```bash
+cd server && go generate ./...   # the Go handlers' types and sqlc's queries
+cd web && pnpm generate          # the web app's types
+```
+
+`bin/ci` fails while either is out of date.
+
 ## Run the tests
 
 ```bash
-bin/rails test                              # models, requests, channels, jobs, helpers, docs
-bin/rails test test/models/drift_test.rb    # one file
-bin/rails test test/models/drift_test.rb:12 # one test
-cd agent && go test -race ./...
+cd server && go test -race ./...                       # the server
+cd server && go test -run TestBoard ./internal/fleet/  # some of it
+cd web && pnpm test                                     # the web app's unit tests
+cd web && pnpm e2e                                      # the browser tests
+cd agent && go test -race ./...                         # the agent
 ```
 
-The tests are Minitest with fixtures, the Rails defaults. Most are model tests; requests are integration tests, and there are no browser tests. They run in parallel, one worker per processor, in about ten seconds.
-
-- **GitHub is the only thing faked.** WebMock blocks every outside request. `test/test_helpers/github_helper.rb` serves `test/fixtures/files/infra/` as the GitHub API, so a sync runs the real Octokit and Kamal code against it: `stub_github_repo(project)`, then `project.sync`.
-- **Kamal parses for real,** in its own process. Each test process keeps what a set of files parsed to (`test/test_helpers/kamal_parse_cache.rb`), so a setup that syncs the same repository costs one parse.
-- **Scale has a test.** `build_fleet(servers: 500, apps: 200)` in `test/test_helpers/fleet_helper.rb` inserts a fleet with believable drift, and `test/integration/board_performance_test.rb` checks that the board runs the same number of queries for it as for 40 servers.
-- **Secret values have a test.** `test/integration/secrets_test.rb` checks that a value is never stored, logged, enqueued or broadcast.
-
-`test/docs/docs_test.rb` keeps this site in step with the code:
-
-- Every page in `docs/docs.json` has an `.mdx` file, and every `.mdx` file outside `docs/snippets/` is in `docs.json`.
-- Every environment variable that `app/`, `config/`, `lib/`, `bin/` or `db/` reads, and every one the agent reads, appears on [Environment](../docs/reference/environment.mdx).
-- `CHANGELOG.md` renders as one `<Update>` per release.
+- **GitHub is faked** by `server/internal/githost/githubtest`, a fake GitHub API the sync runs the real client against.
+- **Kamal parses for real,** in its own process, with the parser in `parser/`.
+- **Upgrades have tests.** `server/internal/store/testdata` holds databases written by the Rails releases, and the store's tests migrate them as a real upgrade does.
+- **The browser tests** start the real Go server and Next.js on ports 3100 and 3001 (`web/e2e/serve.sh`), and check every page against the Content Security Policy.
 
 ## Work on the docs
 
-This site is a [Mintlify](https://mintlify.com) project in `docs/`. `docs/docs.json` holds the navigation, every page is an `.mdx` file, and shared pieces are in `docs/snippets/`. `bin/docs` runs the Mintlify CLI, pinned to `mint` `4.3.96` in the script, through `npx`. It needs Node `20.17` or later.
+This site is a [Mintlify](https://mintlify.com) project in `docs/`. `docs/docs.json` holds the navigation, every page is an `.mdx` file, and shared pieces are in `docs/snippets/`. `bin/docs` runs the Mintlify CLI, pinned to `mint` in the script, through `npx`. It needs Node `20.17` or later.
 
 ```bash
 bin/docs              # preview at http://localhost:3333 (PORT= to change)
@@ -98,11 +107,11 @@ bin/docs check        # what CI checks: validate, broken links, accessibility
 bin/docs changelog    # write docs/changelog.mdx from CHANGELOG.md (bin/docs does this anyway)
 ```
 
-- **Add a page.** Create the `.mdx` file with `title`, `description` and `icon` in its frontmatter, then add its path to `docs/docs.json`. The docs test fails until both exist.
-- **Change the changelog.** Edit `CHANGELOG.md`, never `docs/changelog.mdx`. `script/docs_changelog.rb` turns each `## ` release into an `<Update>` and escapes what MDX would read as code. `bin/docs` writes the page before every preview and check, and git ignores it, so only `CHANGELOG.md` is committed.
+- **Add a page.** Create the `.mdx` file with `title`, `description` and `icon` in its frontmatter, then add its path to `docs/docs.json`.
+- **Change the changelog.** Edit `CHANGELOG.md`, never `docs/changelog.mdx`. `script/docs-changelog.mjs` turns each `## ` release into an `<Update>` and escapes what MDX would read as code. `bin/docs` writes the page before every preview and check, and git ignores it, so only `CHANGELOG.md` is committed.
 - **Link between pages** with site paths such as `/guides/deploy`, not file names.
 
-The CI workflow's `docs` job runs `bin/docs check` on Node 22. It checks only and publishes nothing.
+The CI workflow's `docs` job runs `bin/docs check`. It checks only and publishes nothing.
 
 The site ships as a container. `docs/Dockerfile` runs `mint export`, which writes the site as static files, and serves them with nginx on port `8080`, with `/up` for kamal-proxy. Build it from the repository root, because the Changelog page comes from `CHANGELOG.md`: `docker build -f docs/Dockerfile -t meridian-docs .`. The Release workflow publishes `ghcr.io/bigint/meridian-docs` with every version tag. `docs/config/deploy.yml` deploys it to `meridian.yoginth.com`. Keep `MINT_VERSION` in the Dockerfile the same as in `bin/docs`.
 
@@ -110,29 +119,17 @@ The site ships as a container. `docs/Dockerfile` runs `mint export`, which write
 
 | Command | What it does |
 | --- | --- |
-| `bin/icons <name> …` | Vendors Lucide icons into `vendor/lucide`. With no names it downloads every vendored icon again. Map a meaning to the name in `IconsHelper::ICONS`. |
-| `bin/kamal-parse` | Parses Kamal configs and prints JSON. Meridian runs it in a clean subprocess; see [Architecture](architecture.md#what-should-run-comes-from-git). |
-| `bin/jobs` | Runs Solid Queue on its own, for when `SOLID_QUEUE_IN_PUMA` is `false`. |
-| `ruby script/error_pages.rb` | Writes the static error pages in `public/` and `public/error-pages.css`. |
-| `bin/rails runner script/world_map.rb ne_110m_land.geojson` | Regenerates `app/assets/images/world.svg` from Natural Earth's land outlines. |
+| `meridian parse-check [file]` | Parses a Kamal config as the server would, as `MERIDIAN_PARSE_USER` when set. |
+| `meridian agent-token LABEL…` | Makes an agent token per label in `MERIDIAN_DATA_DIR`'s database. The lab uses it. |
+| `node script/world-map.mjs ne_110m_land.geojson` | Regenerates `web/public/world.svg` from Natural Earth's land outlines. |
+| `script/smoke.sh` | Builds the image, runs it, and checks it serves, keeps its users apart and stops cleanly. |
 | `bin/lab …` | Runs the local fleet. See [Lab](../lab/README.md). |
 
 The full list of commands is on [Commands](../docs/reference/commands.mdx).
 
 ## Contributing
 
-Meridian aims to be small, clear and boring in the best way. The rules are in [`CONTRIBUTING.md`](https://github.com/bigint/meridian/blob/main/CONTRIBUTING.md):
-
-- **Read the principles.** A change that makes Meridian run Kamal itself, connect to servers, or keep secret values won't be merged.
-- **Vanilla Rails.** Rich models with concerns, thin CRUD controllers, Hotwire. No Node, no JavaScript bundler, no service objects.
-- **Plain CSS, partials and helpers.** No CSS framework, no component library, no build step. Reuse the helpers and classes described in [Design](design.md) before adding new ones, and never use inline `style` attributes.
-- **Icons come from Lucide.** Add one with `bin/icons <name>`. Don't draw new ones.
-- **Prefer deleting code to adding it.** The only planned abstraction is the Git host adapter, `app/models/git_host.rb`.
-- **Every change keeps `bin/ci` green.** A change in behaviour comes with a test: a model test first, an integration test for a request, never a browser.
-- **Examples use `example.com` and documentation IP ranges.** Never commit real hostnames, IPs, tokens or anyone's infrastructure.
-- **When a choice is ambiguous,** pick the simplest option that keeps Git as the record, and add one short entry to [Decisions](decisions.md).
-
-Use small conventional commits, such as `feat(board): …`, `fix(agent): …` or `docs: …`. Add a line to `CHANGELOG.md` under `## Unreleased` for anything a user would notice. The pull request template asks for the same three things: `bin/ci` passes, a changelog line, and no real infrastructure.
+Meridian aims to be small, clear and boring in the best way. The rules are in [`CONTRIBUTING.md`](https://github.com/bigint/meridian/blob/main/CONTRIBUTING.md). Use small conventional commits, such as `feat(board): …`, `fix(agent): …` or `docs: …`. Add a line to `CHANGELOG.md` under `## Unreleased` for anything a user would notice. The pull request template asks for the same three things: `bin/ci` passes, a changelog line, and no real infrastructure.
 
 ## Release
 

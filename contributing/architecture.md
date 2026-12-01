@@ -1,11 +1,13 @@
 # Architecture
 
-Meridian is one Rails application. It reads Kamal configs from Git, and it reads running containers from a small agent on each server. It writes only to Git. The CI provider runs Kamal, and nothing else does.
+Meridian is one container: a Go server, the Next.js app it runs, and a small Ruby parser for Kamal configs. It reads Kamal configs from Git, and it reads running containers from a small agent on each server. It writes only to Git. The CI provider runs Kamal, and nothing else does.
+
+The Go server is what the world talks to. It serves the JSON API under `/api/`, the agents' `/agent/snapshots` and `/cable`, the browsers' `/live`, and `/up`, and passes every other request to the Next.js server it starts as a child on `127.0.0.1:3001`. The pages are React server components that call the API on each request; Next.js holds no state and no secrets. SQLite is the only database, with one writer.
 
 ```mermaid
 flowchart TB
   browser([Browser])
-  meridian["Meridian: Rails, Solid Queue and SQLite in one container"]
+  meridian["Meridian: the Go server, Next.js and SQLite in one container"]
   github[("GitHub: infra repository")]
   ci["GitHub Actions: meridian-deploy.yml runs Kamal"]
   servers["Servers: kamal-proxy, apps and meridian-agent"]
@@ -41,14 +43,14 @@ sequenceDiagram
 ```
 
 1. A sync starts three ways.
-   - `ReconcileProjectsJob` enqueues `ProjectPollJob` for every project every 30 seconds. It is a `ProjectSyncJob` that is dropped when a sync of the same repository is running or waiting, so a long sync never gathers a queue of polls.
-   - **Sync now** on a project page enqueues a forced `ProjectSyncJob`, which syncs even when the head hasn't moved.
-   - A deploy or a rollback that finds the version file changed in Git enqueues one. So does adding a project, or saving a new repository, branch, installation ID or config paths.
+   - The scheduler (`server/internal/scheduler`) looks at every project every 30 seconds and syncs the ones nothing is syncing, so a long sync never gathers a queue of polls.
+   - **Sync now** on a project page asks for a forced sync, which syncs even when the head hasn't moved.
+   - A deploy or a rollback that finds the version file changed in Git asks for one. So does adding a project, or saving a new repository, branch, installation ID or config paths.
 
-   `ProjectSyncJob` reads Git, then polls the branch's recent workflow runs. It runs one at a time per repository, so one repository has one writer, and holds the repository for up to 30 minutes, longer than the slowest first sync. See [decision 54](decisions.md#54-version-files-are-read-in-graphql-batches-and-a-poll-never-queues).
+   A sync reads Git, then polls the branch's recent workflow runs. The scheduler runs at most one per project, so one repository has one writer, at most four at once across projects, and lets one hold its project for up to 30 minutes, longer than the slowest first sync. See [decision 54](decisions.md#54-version-files-are-read-in-graphql-batches-and-a-poll-never-queues).
 2. The sync reads the default branch's head SHA. If it equals the last synced SHA, the sync stops there. Each GitHub read carries the last answer's ETag, so an unchanged repository answers `304`, which costs no rate limit.
 3. The sync reads the tree at that SHA and keeps the paths that match the project's `config_globs`. A matched `deploy/web.staging.yml` beside a matched `deploy/web.yml` is a destination file, not a config. Matched `.yml` and `.yaml` files count. Blobs are fetched by SHA and cached by SHA, so a blob that hasn't changed is never fetched again.
-4. The files are written to a temporary directory, and `bin/kamal-parse` parses them in a separate Ruby process. The process gets an empty environment (only Bundler's paths, `PATH`, `HOME` and `LANG`), the temporary directory as its working directory, and 60 seconds. The script calls `Kamal::Configuration`, the same code that `kamal deploy` runs, so Meridian sees what Kamal sees: ERB, aliases, destinations, roles and accessories. Kamal configs evaluate ERB, and ERB is arbitrary Ruby from the infra repository, so that Ruby must not see Meridian's credentials.
+4. The files are written to a temporary directory, and `parser/kamal-parse` parses them in a separate Ruby process, run as its own user, `meridian-parse` (`server/internal/kamalconfig`). The process gets an empty environment (only Bundler's paths, `PATH`, `HOME` and `LANG`), the temporary directory as its working directory, and 60 seconds. Its whole process group is killed when it ends or times out, and everything it left behind is deleted. The script calls `Kamal::Configuration`, the same code that `kamal deploy` runs, so Meridian sees what Kamal sees: ERB, aliases, destinations, roles and accessories. Kamal configs evaluate ERB, and ERB is arbitrary Ruby from the infra repository, so that Ruby must not see Meridian's credentials.
 5. For each app whose config, destination file or version file changed, the sync reads its releases: the last 20 commits to its version file. What the file held at each new commit is read for every app at once, through GraphQL, 100 files to a request. Without a version file, a release is a commit to the destination file, or to the config when there is no destination, named by its short SHA. Meridian never reads `.kamal/secrets` files. Secret names come from the configs' `env.secret` and `registry.password`.
 6. Every GitHub read happens before the database transaction, which only writes. SQLite has one writer, and a write lock held across hundreds of API calls would stall every snapshot and sign-in. The transaction upserts these records:
    - `App`: one per config and destination.
@@ -57,21 +59,20 @@ sequenceDiagram
    - `Release`: one per commit found in step 5.
    - `SecretName`: one per secret name, with the apps that read it.
 7. Parse errors are stored on the project with file, line and message. A config that fails to parse keeps its app as the last good parse left it, with its deploys and releases. Only an app whose config is gone from Git is removed. If the parser itself times out or crashes, nothing is parsed, so every app is kept and the error is stored on the project.
-8. A GitHub error stops the sync and is kept on the project as `sync_error`, and the job still succeeds. A sync that reads both the head and the workflow runs sets `checked_at` and clears the error. A project whose `checked_at` is more than two minutes old is unsynced: **Needs attention** lists it first, whether GitHub failed or the job never ran. Once GitHub says too many requests, the adapter sends nothing more with that installation or token until the time GitHub gave. See [decisions 52 and 53](decisions.md#52-a-failed-read-of-github-belongs-to-the-project-not-the-job).
+8. A GitHub error stops the sync and is kept on the project as `sync_error`. A sync that reads both the head and the workflow runs sets `checked_at` and clears the error. A project whose `checked_at` is more than two minutes old is unsynced: **Needs attention** lists it first, whether GitHub failed or the sync never ran. Once GitHub says too many requests, the adapter sends nothing more with that installation or token until the time GitHub gave. See [decisions 52 and 53](decisions.md#52-a-failed-read-of-github-belongs-to-the-project-not-the-job).
 
 ## What does run comes from the agents
 
 1. Every 15 seconds, give or take 20%, each agent POSTs a snapshot to `/agent/snapshots`. A snapshot lists the containers with Kamal labels, with their state, health and version, plus the server's labels and its machine ID.
-2. The endpoint checks the bearer token's SHA-256 digest, refuses a body over 1 MiB, validates the snapshot, enqueues it and returns `202`. It allows 120 snapshots a minute per token, or per token and machine for a fleet token, with 12,000 a minute for the whole fleet token.
-3. `SnapshotIngestJob` finds or claims the server, upserts its `Placement` rows in one transaction, deletes the placements that have gone, and touches `last_seen_at`.
-4. If anything changed, the job asks for a board refresh for the server's region, and for the region it left if its `region` label changed. The refresh is throttled to about one per region per second with two Solid Cache keys. The first change in a second refreshes at once. Later changes in the same second share one refresh when the second ends, so the last change always reaches open pages.
-5. `SilentAgentsJob` runs every minute and refreshes the regions of servers whose agents have gone quiet, so they turn stale on screen without a snapshot.
+2. The endpoint checks the bearer token's SHA-256 digest, refuses a body over 1 MiB, validates the snapshot, queues it and returns `202`. It allows 120 snapshots a minute per token, or per token and machine for a fleet token, with 12,000 a minute for the whole fleet token. The queue holds 4,000 snapshots; past that the endpoint answers `429`, so a burst never blocks requests or grows memory.
+3. One goroutine applies the queue (`server/internal/ingest`): for each snapshot it finds or claims the server, upserts its placements in one transaction, deletes the placements that have gone, and touches `last_seen_at`.
+4. If anything changed, the live hub tells open pages to refresh, at most once every 2 seconds. Each page also refreshes every 30 seconds while it is shown, so a server whose agent goes quiet turns stale on screen without a snapshot.
 
-The agent also holds a WebSocket to `/cable`, authenticated with the same token, and subscribes to `AgentChannel` with its machine ID. Meridian sends watch and tail leases down it while someone has a server page, logs or traffic open, and the agent sends stats frames and log batches back. Snapshots stay the only writer. Frames and lines are relayed to browsers and never stored. See [Agent protocol](../docs/reference/agent-protocol.mdx) for the frames and their limits.
+The agent also holds a WebSocket to `/cable`, authenticated with the same token, speaking Action Cable's JSON protocol, which v0.1 agents already speak, and subscribes to `AgentChannel` with its machine ID. Meridian sends watch and tail leases down it while someone has a server page, logs or traffic open, and the agent sends stats frames and log batches back. The live hub (`server/internal/live`) passes them to the browsers reading them on `/live`, and stores nothing. A browser may read logs or traffic only with a grant the page's API call signed for that user and exactly those containers. Snapshots stay the only writer. See [Agent protocol](../docs/reference/agent-protocol.mdx) for the frames and their limits.
 
 ## Drift is the difference between the two
 
-Drift is computed when it is read, never stored. `Board` calls `Drift.state` for each app, server and role that Git assigns, and for each running container that Git doesn't assign. A cell shows its worst role, so a stopped `job` container isn't hidden by a running `web` one.
+Drift is computed when it is read, never stored. The board (`server/internal/fleet`) works out a state for each app, server and role that Git assigns, and for each running container that Git doesn't assign. A cell shows its worst role, so a stopped `job` container isn't hidden by a running `web` one.
 
 | State | Mark | Means |
 | --- | --- | --- |
@@ -84,7 +85,7 @@ Drift is computed when it is read, never stored. `Board` calls `Drift.state` for
 
 In the board's grid a cell shows the version it runs. A missing cell shows `✕`, a drifted one `≠` and the version, and an unknown one `–`. A stray cell has a dotted border, and a stale or unknown one a dashed border.
 
-`Drift.state` decides in this order:
+The state is decided in this order:
 
 1. The server's agent has never reported: `unknown` if Git assigns the app there, and no cell otherwise.
 2. The agent has been silent for more than three of its intervals, and never under 45 seconds: `stale`.
@@ -119,32 +120,30 @@ sequenceDiagram
 - **Roll back** reverts the newest release only. Meridian checks with Git that the release is still the newest commit to the version file, then writes the content the file had at that commit's parent. The message is `rollback(<service>[-<destination>]): <previous version>`, with `This reverts commit <sha>.` in the body and the same trailer.
 - **Redeploy** changes no file. It dispatches the deploy workflow (`workflow_dispatch`) with the version the version file holds at that moment.
 - **New apps, tunnel connector changes and the CI workflow** arrive as pull requests on a `meridian/<slug>-<hex>` branch. A project setting commits them straight to the default branch instead.
-- **Deploy status** comes from the deploy workflow's runs (`.github/workflows/meridian-deploy.yml`; other workflows are ignored). Runs arrive through the 30-second poll, which hands each to `Project#track_workflow_run`. A run is matched to apps by its `head_sha`; a dispatched run is matched by its run name, `deploy <config> <destination>`. A `Deploy` moves through `pending`, `queued`, `in_progress` and `completed`.
+- **Deploy status** comes from the deploy workflow's runs (`.github/workflows/meridian-deploy.yml`; other workflows are ignored). Runs arrive through the 30-second poll, which hands each to the sync's run tracker (`server/internal/sync/runs.go`). A run is matched to apps by its `head_sha`; a dispatched run is matched by its run name, `deploy <config> <destination>`. A `Deploy` moves through `pending`, `queued`, `in_progress` and `completed`.
 - **Per-server progress** comes from the agents, not from CI. Kamal deploys every host in one CI job, so a server is done when its agent reports the target version running there.
 
-## Jobs
+## Background work
 
-Solid Queue runs inside Puma unless `SOLID_QUEUE_IN_PUMA` is `false`. Recurring jobs come from `config/recurring.yml`.
+There is no job queue. The Go server does its background work in its own process, and none of it survives a restart, because none of it needs to.
 
-| Job | When | What it does |
+| What | When | Where |
 | --- | --- | --- |
-| `ReconcileProjectsJob` | Every 30 seconds | Enqueues `ProjectPollJob` for every project. |
-| `ProjectPollJob` | Reconcile | A `ProjectSyncJob`, dropped while a sync of its repository runs or waits. |
-| `ProjectSyncJob` | **Sync now**, a project added or edited, a deploy or rollback that hit a change in Git | Syncs Git, then polls the deploy workflow's runs. |
-| `SnapshotIngestJob` | Each accepted snapshot | Records the server and its placements, then refreshes the board. |
-| `BoardRefreshJob` | The end of a throttled second | Sends the trailing board refresh. |
-| `SilentAgentsJob` | Every minute | Refreshes the regions of servers whose agents went quiet. |
-
-Solid Queue deletes each job as it finishes (`preserve_finished_jobs` is off in `config/application.rb`); failed jobs are kept.
+| Syncs | Every 30 seconds per project, and on demand | `server/internal/scheduler`, then `server/internal/sync` |
+| Expired sessions deleted | Every hour | `server/internal/scheduler` |
+| Snapshots applied | As they arrive, one at a time | `server/internal/ingest` |
+| Pages told to refresh | At most every 2 seconds, when something changed | `server/internal/live` |
+| Leases and live lines | While someone reads | `server/internal/live` |
+| The Next.js server | Started with the Go server, restarted if it stops | `server/internal/web` |
 
 ## Domain model
 
-These are the tables in `db/schema.rb`.
+These are the tables in `server/internal/store/migrations/0001_schema.sql`. Queries are SQL in `server/internal/store/queries/`, turned into Go by sqlc.
 
 | Model | What it is |
 | --- | --- |
 | `Account` | The single row that holds settings: where Meridian runs. |
-| `User` | The one account: name, email and password (Rails 8 authentication). It can do everything. |
+| `User` | The one account: name, email and a bcrypt password digest. It can do everything. |
 | `Session` | One signed-in browser. |
 | `Project` | One infra repository. It holds the GitHub installation, branch, config globs, the last synced SHA and parse errors. |
 | `App` | One Kamal config and destination. It holds the service, config path, kind, hostnames, roles, accessories, secret names and source repository. |
@@ -157,7 +156,20 @@ These are the tables in `db/schema.rb`.
 | `AgentToken` | A bearer token, stored only as a SHA-256 digest, either bound to one server or a fleet token. |
 | `Event` | The audit trail of everything Meridian did, and who did it. |
 
-Some models have no table. `Board`, `Drift` and `WorldMap` compute views from the tables. `Snapshot` validates and ingests what an agent sent. `Tunnel` and `Accessory` read Cloudflare connectors and other accessories from configs and placements. `KamalConfig` runs the parser. `LiveStats`, `LiveLogs` and `LiveTraffic` check and relay what flows over the live line. `GitHost::GitHub` is the only code that talks to GitHub.
+Some of what Meridian shows has no table. The board, drift and the world map are computed from the tables (`server/internal/fleet`). Tunnels and accessories are read from configs and placements (`server/internal/tunnels`). Deploys, rollbacks and proposals are in `server/internal/actions`. `server/internal/kamalconfig` runs the parser, and `server/internal/githost` is the only code that talks to GitHub.
+
+## Code map
+
+| Path | What it is |
+| --- | --- |
+| `server/api/openapi.yaml` | The API contract. The Go handlers and the web app's types are generated from it. |
+| `server/cmd/meridian` | The binary: the server, `setup-code`, `parse-check` and `agent-token`. |
+| `server/internal/api` | The HTTP surface: middleware, the API handlers, `/cable` and `/live`. |
+| `server/internal/store` | SQLite: the schema, migrations, sqlc queries and the column types. |
+| `web/app` | The Next.js pages, with server actions for forms. |
+| `web/components`, `web/lib` | Shared pieces, the API client and the live clients. |
+| `parser/` | The Kamal config parser and its own Gemfile. |
+| `agent/` | `meridian-agent`. |
 
 ## Kamal and kamal-proxy findings
 

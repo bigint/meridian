@@ -1,0 +1,13 @@
+-- name: CreateSession :one
+INSERT INTO sessions (user_id, ip_address, user_agent, created_at, updated_at)
+VALUES (?, ?, ?, ?, ?)
+RETURNING *;
+
+-- name: GetSession :one
+SELECT * FROM sessions WHERE id = ?;
+
+-- name: TouchSession :exec
+UPDATE sessions SET updated_at = ? WHERE id = ?;
+
+-- name: DeleteSession :exec
+DELETE FROM sessions WHERE id = ?;

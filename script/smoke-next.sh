@@ -99,13 +99,40 @@ for dir in /rails /rails/bin /rails/web /rails/storage; do
 done
 ok "meridian-parse cannot read the database or the environment, or write under /rails"
 
-# rails may end everything meridian-parse runs, and nothing else.
+# rails may end everything meridian-parse runs, and nothing else. procps-ng
+# 4.0.4's kill takes -1 for a PID only after --.
 docker exec -d -u meridian-parse "$name" sleep 600
-docker exec "$name" sudo --non-interactive --user=meridian-parse /usr/bin/env kill -KILL -1 || true
+docker exec "$name" sudo --non-interactive --user=meridian-parse /usr/bin/env kill -KILL -- -1 || true
 sleep 1
 test -z "$(docker exec "$name" pgrep -u meridian-parse || true)" || fail "a meridian-parse process survived the kill"
 curl -fsS http://localhost:3900/up >/dev/null || fail "/up stopped answering after the kill"
 ok "rails can end what meridian-parse runs"
+
+# A real parse, as meridian-parse, sealed off from Meridian.
+kamal="$(grep -m1 '^    kamal (' parser/Gemfile.lock | tr -d ' kamal()')"
+out="$(docker exec "$name" meridian parse-check)"
+test "$out" = "Parsed config/deploy.yml with Kamal $kamal: service web, image acme/web" || fail "parse-check said: $out"
+ok "the image parses a Kamal config with Kamal $kamal"
+
+config() {
+  printf '%s\n' "$1" 'service: web' "image: $2" 'servers:' '  - web-1.example.com' \
+    'registry:' '  server: ghcr.io' '  username: acme' '  password:' '    - KAMAL_REGISTRY_PASSWORD' 'builder:' '  arch: amd64'
+}
+seen='<%= [ ("db" if File.readable?("/rails/storage/production.sqlite3")), ("env" if File.readable?("/proc/1/environ")), ("write" if File.writable?("/rails") || File.writable?("/rails/parser")) ].compact.join("-").then { |s| s.empty? ? "sealed" : s } %>'
+out="$(config '' "acme/uid-<%= Process.uid %>-$seen" | docker exec -i "$name" meridian parse-check -)"
+grep -q 'image acme/uid-1001-sealed$' <<<"$out" || fail "the parse was not sealed: $out"
+ok "a config's ERB runs as UID 1001 and can reach neither the database, the environment nor /rails"
+
+config '<% Process.detach(spawn("sleep", "600", pgroup: true)) %>' acme/web | docker exec -i "$name" meridian parse-check - >/dev/null
+sleep 1
+test -z "$(docker exec "$name" pgrep -u meridian-parse || true)" || fail "a process a config started outlived the parse"
+ok "nothing a config starts outlives its parse"
+
+for dir in /rails/parser /usr/local/bundle; do
+  if docker exec -u meridian-parse "$name" touch "$dir/smoke" >/dev/null 2>&1; then fail "meridian-parse can write under $dir"; fi
+done
+if docker exec "$name" sh -c 'command -v fake-github || test -e /rails/bin/fake-github' >/dev/null 2>&1; then fail "the fake GitHub is in the image"; fi
+ok "the parser's files are read-only to it, and the fake GitHub is not in the image"
 
 # The server stops the web server by closing its stdin, through sudo. A clean
 # stop finishes well inside Docker's timeout, with status 0; a SIGKILL after

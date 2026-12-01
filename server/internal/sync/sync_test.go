@@ -1,0 +1,826 @@
+package sync
+
+import (
+	"context"
+	"crypto/sha1"
+	"database/sql"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	gosync "sync"
+	"testing"
+	"time"
+	"unicode/utf8"
+
+	"github.com/bigint/meridian/server/internal/githost"
+	"github.com/bigint/meridian/server/internal/githost/githubtest"
+	"github.com/bigint/meridian/server/internal/kamalconfig"
+	"github.com/bigint/meridian/server/internal/kamalconfig/kamalconfigtest"
+	"github.com/bigint/meridian/server/internal/store"
+	"github.com/bigint/meridian/server/internal/store/storetest"
+)
+
+const versionFile = "deploy/web.production.version"
+
+func sha(c string) string { return strings.Repeat(c, 40) }
+
+func TestSyncRecordsWhatGitDescribes(t *testing.T) {
+	w := newWorld(t)
+	if !w.sync(false) {
+		t.Fatal("Sync = false, want true")
+	}
+
+	var names []string
+	for _, a := range w.apps() {
+		names = append(names, AppName(a.Service, a.Destination))
+	}
+	if want := []string{"api", "blog", "web · production", "web · staging"}; !slices.Equal(names, want) {
+		t.Errorf("apps = %q, want %q", names, want)
+	}
+
+	web := w.app("web", "production")
+	if !slices.Equal(web.Hostnames, store.Strings{"shop.example.com"}) {
+		t.Errorf("hostnames = %q", web.Hostnames)
+	}
+	servers := w.strings(`SELECT DISTINCT servers.name FROM assignments JOIN servers ON servers.id = assignments.server_id WHERE app_id = ? ORDER BY servers.name`, web.ID)
+	if want := []string{"jobs-1.example.com", "web-1.example.com", "web-2.example.com"}; !slices.Equal(servers, want) {
+		t.Errorf("servers = %q, want %q", servers, want)
+	}
+	roles := w.strings(`SELECT role FROM assignments WHERE app_id = ? ORDER BY role`, web.ID)
+	if want := []string{"job", "web", "web"}; !slices.Equal(roles, want) {
+		t.Errorf("roles = %q, want %q", roles, want)
+	}
+	if n := w.count(`SELECT count(*) FROM servers WHERE name = 'web-1.example.com'`); n != 1 {
+		t.Errorf("%d servers named web-1.example.com, want 1: a server shared by apps appears once", n)
+	}
+	if n := w.count(`SELECT count(*) FROM servers WHERE name = 'db-1.example.com'`); n != 0 {
+		t.Errorf("%d servers named db-1.example.com, want none: an accessory's host is no assignment", n)
+	}
+
+	api := w.app("api", "")
+	if want := (store.Strings{"API_TOKEN_PRODUCTION", "DATABASE_URL", "KAMAL_REGISTRY_PASSWORD"}); !slices.Equal(api.SecretNames, want) {
+		t.Errorf("api secret names = %q, want %q", api.SecretNames, want)
+	}
+	if len(api.Accessories) != 1 || api.Accessories[0].Image != "postgres:17" ||
+		!slices.Equal(api.Accessories[0].Hosts, []string{"db-1.example.com"}) || len(api.Accessories[0].Secrets) != 0 {
+		t.Errorf("api accessories = %+v", api.Accessories)
+	}
+	if got := w.project().LastSyncedSha; got.String != headA {
+		t.Errorf("last_synced_sha = %+v, want %s", got, headA)
+	}
+	if lengths := w.strings(`SELECT DISTINCT length(created_at) FROM apps`); !slices.Equal(lengths, []string{"26"}) {
+		t.Errorf("created_at lengths = %q, want 26 characters, as Rails writes", lengths)
+	}
+}
+
+func TestSecretNames(t *testing.T) {
+	w := newWorld(t)
+	w.sync(false)
+
+	appsOf := func(name string) []string {
+		t.Helper()
+		var apps store.Strings
+		err := w.store.ReadDB().QueryRowContext(w.ctx, `SELECT apps FROM secret_names WHERE project_id = ? AND name = ?`, w.projectID, name).Scan(&apps)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return apps
+	}
+	names := w.strings(`SELECT name FROM secret_names ORDER BY name`)
+	if want := []string{"API_TOKEN_PRODUCTION", "DATABASE_URL", "KAMAL_REGISTRY_PASSWORD", "RAILS_MASTER_KEY"}; !slices.Equal(names, want) {
+		t.Errorf("secret names = %q, want %q", names, want)
+	}
+	if got, want := appsOf("KAMAL_REGISTRY_PASSWORD"), []string{"api", "blog", "web · production", "web · staging"}; !slices.Equal(got, want) {
+		t.Errorf("KAMAL_REGISTRY_PASSWORD apps = %q, want %q", got, want)
+	}
+
+	tagged := `service: tagged
+image: example/tagged
+servers:
+  web:
+    hosts:
+      - web-1.example.com: singapore
+env:
+  secret: [ DATABASE_URL ]
+  tags:
+    singapore:
+      secret: [ "DATABASE_REPLICA_URL:SINGAPORE_REPLICA_URL" ]
+registry: { server: ghcr.io, username: example, password: [ KAMAL_REGISTRY_PASSWORD ] }
+builder: { arch: amd64 }
+`
+	ghcr := `service: ghcr
+image: example/ghcr
+servers: [ web-9.example.com ]
+env: { secret: [ GITHUB_TOKEN, SMTP_PASSWORD, " smtp_user " ] }
+registry: { server: ghcr.io, username: example, password: [ KAMAL_REGISTRY_PASSWORD ] }
+builder: { arch: amd64 }
+`
+	w.setRepo(map[string]*string{"deploy/tagged.yml": &tagged, "deploy/ghcr.yml": &ghcr}, sha("f"), nil)
+	if !w.sync(false) {
+		t.Fatal("a config with a name GitHub can't store stopped the sync")
+	}
+	if got, want := w.app("tagged", "").SecretNames, (store.Strings{"DATABASE_URL", "KAMAL_REGISTRY_PASSWORD", "SINGAPORE_REPLICA_URL"}); !slices.Equal(got, want) {
+		t.Errorf("tagged secret names = %q, want %q", got, want)
+	}
+	if got := appsOf("SINGAPORE_REPLICA_URL"); !slices.Equal(got, []string{"tagged"}) {
+		t.Errorf("SINGAPORE_REPLICA_URL apps = %q", got)
+	}
+	if !w.hasApp("ghcr") {
+		t.Error("no ghcr app")
+	}
+	if got := appsOf("SMTP_PASSWORD"); !slices.Equal(got, []string{"ghcr"}) {
+		t.Errorf("SMTP_PASSWORD apps = %q, want [ghcr]", got)
+	}
+	if got := appsOf("SMTP_USER"); !slices.Equal(got, []string{"ghcr"}) {
+		t.Errorf("SMTP_USER apps = %q, want [ghcr]: names are trimmed and upper-cased", got)
+	}
+	if n := w.count(`SELECT count(*) FROM secret_names WHERE name LIKE 'GITHUB%'`); n != 0 {
+		t.Errorf("%d GITHUB_ names recorded, want none", n)
+	}
+
+	// The last references go: a name never set goes with them, one that was
+	// set stays, referenced by nothing.
+	w.exec(`UPDATE secret_names SET last_set_at = '2026-11-30 10:00:00.000000' WHERE name = 'SMTP_PASSWORD'`)
+	w.setRepo(nil, sha("e"), nil)
+	w.clock.Advance(time.Minute)
+	w.sync(false)
+	if n := w.count(`SELECT count(*) FROM secret_names WHERE name IN ('SINGAPORE_REPLICA_URL', 'SMTP_USER')`); n != 0 {
+		t.Errorf("%d names never set are still recorded with nothing using them", n)
+	}
+	if got := appsOf("SMTP_PASSWORD"); got == nil || len(got) != 0 {
+		t.Errorf("SMTP_PASSWORD apps = %#v, want [] and the row kept", got)
+	}
+
+	// One already referenced by nothing is left alone.
+	updated := w.strings(`SELECT updated_at FROM secret_names WHERE name = 'SMTP_PASSWORD'`)
+	w.clock.Advance(time.Minute)
+	w.sync(true)
+	if got := w.strings(`SELECT updated_at FROM secret_names WHERE name = 'SMTP_PASSWORD'`); !slices.Equal(got, updated) {
+		t.Errorf("updated_at moved from %q to %q", updated, got)
+	}
+}
+
+func TestMeridianLabels(t *testing.T) {
+	w := newWorld(t)
+	config := `service: shop
+image: example/shop
+servers: [ web-9.example.com ]
+labels: { meridian.kind: node, meridian.source: acme/shop }
+registry: { server: ghcr.io, username: example, password: [ KAMAL_REGISTRY_PASSWORD ] }
+builder: { arch: amd64 }
+`
+	check := func(head, config, kind string, source sql.NullString) {
+		t.Helper()
+		w.setFiles(map[string]string{"deploy/shop.yml": config}, head, nil)
+		w.sync(false)
+		shop := w.app("shop", "")
+		if shop.Kind != kind || shop.SourceRepo != source {
+			t.Errorf("kind, source = %q, %+v; want %q, %+v", shop.Kind, shop.SourceRepo, kind, source)
+		}
+	}
+	check(sha("4"), config, "node", sql.NullString{String: "acme/shop", Valid: true})
+	// Git is the record: a label taken out of the config clears it.
+	check(sha("3"), strings.Replace(config, "labels: { meridian.kind: node, meridian.source: acme/shop }\n", "", 1), "other", sql.NullString{})
+	check(sha("2"), strings.Replace(config, "meridian.kind: node, meridian.source: acme/shop", "meridian.kind: weird", 1), "other", sql.NullString{})
+	check(sha("1"), strings.Replace(config, "meridian.kind: node, meridian.source: acme/shop", `meridian.kind: accessories, meridian.source: " "`, 1), "accessories", sql.NullString{})
+}
+
+func TestParseErrorsCarryFileAndLine(t *testing.T) {
+	w := newWorld(t)
+	w.sync(false)
+
+	errs := w.project().ConfigErrors
+	if len(errs) != 1 {
+		t.Fatalf("config errors = %+v, want one", errs)
+	}
+	e := errs[0]
+	if e.File == nil || *e.File != "deploy/broken.yml" || e.Line == nil || *e.Line != 6 ||
+		!strings.Contains(e.Message, "servers/web/hosts: should be an array") {
+		t.Errorf("config error = %+v (file %v, line %v)", e, e.File, e.Line)
+	}
+
+	// A .yaml file beside a .yml config is read as a config of its own.
+	w.exec(`UPDATE projects SET config_globs = '["deploy/*"]' WHERE id = ?`, w.projectID)
+	w.setRepo(map[string]*string{"deploy/web.staging.yml": nil, "deploy/web.staging.yaml": ptr(w.fixture["deploy/web.staging.yml"])}, sha("1"), nil)
+	w.sync(false)
+	var files []string
+	for _, e := range w.project().ConfigErrors {
+		if e.File != nil {
+			files = append(files, *e.File)
+		}
+	}
+	if !slices.Contains(files, "deploy/web.staging.yaml") {
+		t.Errorf("config errors name %q, want deploy/web.staging.yaml among them", files)
+	}
+}
+
+func TestAConfigThatStopsParsingKeepsItsApp(t *testing.T) {
+	w := newWorld(t)
+	history := map[string][]githubtest.Commit{versionFile: {{SHA: sha("c"), Content: "v42\n"}, {SHA: sha("b"), Content: "v41\n"}}}
+	w.setRepo(nil, headA, history)
+	w.sync(false)
+	web := w.app("web", "production")
+	w.exec(`INSERT INTO deploys (app_id, version, commit_sha, created_at, updated_at) VALUES (?, 'v42', ?, '2026-12-01 10:00:00.000000', '2026-12-01 10:00:00.000000')`, web.ID, sha("c"))
+
+	w.setRepo(map[string]*string{"deploy/web.production.yml": ptr("servers:\n  web:\n    hosts: web-1.example.com\n")}, sha("d"), history)
+	w.sync(false)
+
+	var files []string
+	for _, e := range w.project().ConfigErrors {
+		if e.File != nil {
+			files = append(files, *e.File)
+		}
+	}
+	if !slices.Contains(files, "deploy/web.production.yml") {
+		t.Errorf("config errors name %q, want deploy/web.production.yml among them", files)
+	}
+	deploys := w.count(`SELECT count(*) FROM deploys WHERE app_id = ?`, web.ID)
+	releases := w.count(`SELECT count(*) FROM releases WHERE app_id = ?`, web.ID)
+	if deploys != 1 || releases != 2 {
+		t.Errorf("deploys, releases = %d, %d; want 1, 2", deploys, releases)
+	}
+	servers := w.strings(`SELECT DISTINCT servers.name FROM assignments JOIN servers ON servers.id = assignments.server_id WHERE app_id = ? ORDER BY servers.name`, web.ID)
+	if want := []string{"jobs-1.example.com", "web-1.example.com", "web-2.example.com"}; !slices.Equal(servers, want) {
+		t.Errorf("servers = %q, want %q", servers, want)
+	}
+}
+
+func TestAppsGoneFromGitAreRemoved(t *testing.T) {
+	w := newWorld(t)
+	w.sync(false)
+	blog := w.app("blog", "")
+	var serverID, releaseID int64
+	if err := w.store.ReadDB().QueryRowContext(w.ctx, `SELECT server_id FROM assignments WHERE app_id = ?`, blog.ID).Scan(&serverID); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.store.ReadDB().QueryRowContext(w.ctx, `SELECT id FROM releases WHERE app_id = ?`, blog.ID).Scan(&releaseID); err != nil {
+		t.Fatal(err)
+	}
+	w.exec(`INSERT INTO placements (server_id, app_id, container_id, name, observed_at) VALUES (?, ?, 'c1', 'blog-web', '2026-12-01 10:00:00.000000')`, serverID, blog.ID)
+	w.exec(`INSERT INTO deploys (app_id, release_id, version, commit_sha, created_at, updated_at) VALUES (?, ?, 'v1', ?, '2026-12-01 10:00:00.000000', '2026-12-01 10:00:00.000000')`, blog.ID, releaseID, sha("c"))
+
+	w.setRepo(map[string]*string{"deploy/blog.yml": nil}, sha("d"), nil)
+	w.sync(false)
+
+	if w.hasApp("blog") {
+		t.Error("blog is still an app")
+	}
+	for _, table := range []string{"releases", "assignments", "deploys"} {
+		if n := w.count(`SELECT count(*) FROM `+table+` WHERE app_id = ?`, blog.ID); n != 0 {
+			t.Errorf("%d %s of blog remain", n, table)
+		}
+	}
+	if n := w.count(`SELECT count(*) FROM placements WHERE container_id = 'c1' AND app_id IS NULL`); n != 1 {
+		t.Errorf("the placement's app_id was not cleared")
+	}
+	if n := w.count(`SELECT count(*) FROM servers WHERE id = ?`, serverID); n != 1 {
+		t.Error("blog's server row is gone")
+	}
+}
+
+func TestNoConfigsMatched(t *testing.T) {
+	w := newWorld(t)
+	w.sync(false)
+	w.exec(`UPDATE projects SET config_globs = '["nope/*.yml"]' WHERE id = ?`, w.projectID)
+	calls := w.parser.Calls()
+
+	if !w.sync(true) {
+		t.Fatal("Sync = false, want true")
+	}
+	if n := len(w.apps()); n != 0 {
+		t.Errorf("%d apps remain, want none", n)
+	}
+	if got := w.parser.Calls(); got != calls {
+		t.Errorf("the parser was called %d times, want none", got-calls)
+	}
+	if got := w.project().LastSyncedSha.String; got != headA {
+		t.Errorf("last_synced_sha = %q", got)
+	}
+}
+
+// crashing is a config that kills the parser: nothing is parsed.
+const crashing = "<% exit!(0) %>\nservice: gone\n"
+
+func TestParserCrashKeepsEveryApp(t *testing.T) {
+	w := newWorld(t)
+	w.sync(false)
+	w.setRepo(map[string]*string{"deploy/gone.yml": ptr(crashing)}, sha("5"), nil)
+
+	if !w.sync(false) {
+		t.Fatal("Sync = false, want true")
+	}
+	if n := len(w.apps()); n != 4 {
+		t.Errorf("%d apps, want 4", n)
+	}
+	p := w.project()
+	if len(p.ConfigErrors) != 1 || p.ConfigErrors[0].Class != "KamalConfig::Error" ||
+		p.ConfigErrors[0].Message != "The parser exited without a result" || p.ConfigErrors[0].File != nil || p.ConfigErrors[0].Line != nil {
+		t.Errorf("config errors = %+v", p.ConfigErrors)
+	}
+	if p.LastSyncedSha.String != headA {
+		t.Errorf("last_synced_sha = %q: a parser that may only have timed out doesn't mark the head synced", p.LastSyncedSha.String)
+	}
+	if p.ParseFailures != 1 || p.ParseFailedSha.String != sha("5") {
+		t.Errorf("parse_failures, parse_failed_sha = %d, %q", p.ParseFailures, p.ParseFailedSha.String)
+	}
+}
+
+func TestAFailedParseIsRetriedWithBackoff(t *testing.T) {
+	w := newWorld(t)
+	w.sync(false)
+	w.setRepo(map[string]*string{"deploy/gone.yml": ptr(crashing)}, sha("5"), nil)
+	if !w.sync(false) {
+		t.Fatal("the first try at the head was not made")
+	}
+
+	if w.sync(false) {
+		t.Error("tried again at once")
+	}
+	w.clock.Advance(61 * time.Second)
+	if !w.sync(false) {
+		t.Error("not tried again after a minute")
+	}
+	w.clock.Advance(61 * time.Second)
+	if w.sync(false) {
+		t.Error("tried again after one minute, want two")
+	}
+	p := w.project()
+	if p.ParseFailures != 2 || len(p.ConfigErrors) != 1 || p.ConfigErrors[0].Message != "The parser exited without a result" {
+		t.Errorf("parse_failures = %d, config errors = %+v", p.ParseFailures, p.ConfigErrors)
+	}
+
+	w.setRepo(map[string]*string{"deploy/gone.yml": ptr(kamalconfigtest.Good("gone"))}, sha("5"), nil)
+	w.clock.Advance(2 * time.Minute)
+	if !w.sync(false) {
+		t.Fatal("not tried again after two minutes")
+	}
+	p = w.project()
+	if p.LastSyncedSha.String != sha("5") || p.ParseFailures != 0 || p.ParseFailedSha.Valid {
+		t.Errorf("last_synced_sha, parse_failures, parse_failed_sha = %q, %d, %+v", p.LastSyncedSha.String, p.ParseFailures, p.ParseFailedSha)
+	}
+	if !w.hasApp("gone") {
+		t.Error("no app gone")
+	}
+
+	// force syncs at any time.
+	w.setRepo(map[string]*string{"deploy/gone.yml": ptr(crashing)}, sha("6"), nil)
+	w.sync(false)
+	if w.sync(false) {
+		t.Error("tried again at once")
+	}
+	if !w.sync(true) {
+		t.Error("a forced sync waited for the backoff")
+	}
+}
+
+func TestReleasesComeFromTheVersionFile(t *testing.T) {
+	w := newWorld(t)
+	w.setRepo(nil, headA, map[string][]githubtest.Commit{versionFile: {{SHA: sha("c"), Content: "v42\n"}, {SHA: sha("b"), Content: "v41\n"}}})
+	w.sync(false)
+
+	web := w.app("web", "production")
+	if web.VersionPath.String != versionFile {
+		t.Errorf("version_path = %+v", web.VersionPath)
+	}
+	if got := w.versions(web.ID); !slices.Equal(got, []string{"v42", "v41"}) {
+		t.Errorf("versions = %q, want [v42 v41]", got)
+	}
+	blog := w.app("blog", "")
+	if blog.VersionPath.Valid {
+		t.Errorf("blog version_path = %q, want NULL", blog.VersionPath.String)
+	}
+	commits := w.strings(`SELECT commit_sha FROM releases WHERE app_id = ?`, blog.ID)
+	if got := w.versions(blog.ID); len(commits) != 1 || !slices.Equal(got, []string{commits[0][:7]}) {
+		t.Errorf("blog versions = %q, commits = %q: want one, its short SHA", got, commits)
+	}
+	messages := w.strings(`SELECT message FROM releases WHERE app_id = ?`, web.ID)
+	if !slices.Equal(messages, []string{"Change " + versionFile, "Change " + versionFile}) {
+		t.Errorf("messages = %q, want each commit's first line", messages)
+	}
+}
+
+func TestVersionFilesAreReadInOneGraphQLRequest(t *testing.T) {
+	w := newWorld(t)
+	w.setRepo(nil, headA, map[string][]githubtest.Commit{versionFile: {
+		{SHA: sha("c"), Content: "v43\n"}, {SHA: sha("b"), Content: "v42\n"}, {SHA: sha("d"), Content: "v41\n"},
+	}})
+	w.sync(false)
+
+	if got := w.versions(w.app("web", "production").ID); !slices.Equal(got, []string{"v43", "v42", "v41"}) {
+		t.Errorf("versions = %q", got)
+	}
+	if n := w.fake.Count("POST", "/graphql"); n != 1 {
+		t.Errorf("%d GraphQL requests, want 1", n)
+	}
+	if n := w.fake.Count("GET", "/repos/example/infra/contents/"); n != 0 {
+		t.Errorf("%d contents requests, want none", n)
+	}
+}
+
+func TestAMissingOrBlankVersionFileNamesTheReleaseByItsSHA(t *testing.T) {
+	w := newWorld(t)
+	w.setRepo(nil, headA, map[string][]githubtest.Commit{versionFile: {{SHA: sha("c"), Missing: true}, {SHA: sha("b"), Content: "\n"}}})
+	w.sync(false)
+
+	if got := w.versions(w.app("web", "production").ID); !slices.Equal(got, []string{"ccccccc", "bbbbbbb"}) {
+		t.Errorf("versions = %q, want the short SHAs", got)
+	}
+}
+
+func TestTheNewestReleaseIsTheOneThatLandedLast(t *testing.T) {
+	w := newWorld(t)
+	now := w.clock.Now()
+	// v43 was written on a branch yesterday and rebased onto main after v42.
+	w.setRepo(nil, headA, map[string][]githubtest.Commit{versionFile: {
+		{SHA: sha("c"), Content: "v43\n", AuthoredAt: now.Add(-24 * time.Hour), CommittedAt: now.Add(-time.Minute)},
+		{SHA: sha("b"), Content: "v42\n", AuthoredAt: now.Add(-time.Hour), CommittedAt: now.Add(-time.Hour)},
+	}})
+	w.sync(false)
+	if got := w.versions(w.app("web", "production").ID); len(got) == 0 || got[0] != "v43" {
+		t.Errorf("versions = %q, want v43 newest", got)
+	}
+
+	// A rebase-merged pull request lands its commits in the same second, and
+	// GitHub lists them newest first.
+	w = newWorld(t)
+	landed := w.clock.Now().Add(-30 * time.Minute)
+	history := []githubtest.Commit{
+		{SHA: sha("3"), Content: "v3\n", CommittedAt: landed},
+		{SHA: sha("2"), Content: "v2\n", CommittedAt: landed},
+		{SHA: sha("1"), Content: "v1\n", CommittedAt: landed.Add(-time.Hour)},
+	}
+	w.setRepo(map[string]*string{versionFile: ptr("v3\n")}, headA, map[string][]githubtest.Commit{versionFile: history})
+	w.sync(false)
+	web := w.app("web", "production")
+	if got := w.versions(web.ID); !slices.Equal(got, []string{"v3", "v2", "v1"}) {
+		t.Errorf("versions = %q, want [v3 v2 v1]", got)
+	}
+
+	// A later sync's release in the same second is newer still.
+	history = append([]githubtest.Commit{{SHA: sha("4"), Content: "v4\n", CommittedAt: landed}}, history...)
+	w.setRepo(map[string]*string{versionFile: ptr("v4\n")}, sha("e"), map[string][]githubtest.Commit{versionFile: history})
+	w.sync(false)
+	if got := w.versions(web.ID); !slices.Equal(got, []string{"v4", "v3", "v2", "v1"}) {
+		t.Errorf("versions = %q, want [v4 v3 v2 v1]", got)
+	}
+}
+
+func TestOnlyNewCommitsBecomeReleases(t *testing.T) {
+	w := newWorld(t)
+	history := []githubtest.Commit{{SHA: sha("c"), Content: "v42\n"}, {SHA: sha("b"), Content: "v41\n"}}
+	w.setRepo(nil, headA, map[string][]githubtest.Commit{versionFile: history})
+	w.sync(false)
+	web := w.app("web", "production")
+
+	history = append([]githubtest.Commit{{SHA: sha("d"), Content: "v43\n"}}, history...)
+	w.setRepo(map[string]*string{versionFile: ptr("v43\n")}, sha("d"), map[string][]githubtest.Commit{versionFile: history})
+	w.sync(false)
+	if got := w.versions(web.ID); !slices.Equal(got, []string{"v43", "v42", "v41"}) {
+		t.Errorf("versions = %q, want one release more", got)
+	}
+
+	webCommits, blogCommits := w.commitsFor(versionFile), w.commitsFor("deploy/blog.yml")
+	blog := w.fixture["deploy/blog.yml"] + "# changed\n"
+	w.setRepo(map[string]*string{versionFile: ptr("v43\n"), "deploy/blog.yml": &blog}, sha("e"), map[string][]githubtest.Commit{versionFile: history})
+	w.sync(false)
+	if n := w.commitsFor(versionFile) - webCommits; n != 0 {
+		t.Errorf("%d commits requests for web · production, whose source SHAs did not change", n)
+	}
+	if n := w.commitsFor("deploy/blog.yml") - blogCommits; n != 1 {
+		t.Errorf("%d commits requests for blog, whose config changed; want 1", n)
+	}
+	if n := w.count(`SELECT count(*) FROM releases WHERE app_id = ?`, web.ID); n != 3 {
+		t.Errorf("web · production has %d releases, want 3", n)
+	}
+}
+
+func TestAnUnchangedHeadIsNotSyncedAgain(t *testing.T) {
+	w := newWorld(t)
+	if !w.sync(false) {
+		t.Fatal("first Sync = false")
+	}
+	if w.sync(false) {
+		t.Error("second Sync = true, want false")
+	}
+	var branch *githubtest.Request
+	for _, r := range w.fake.Requests() {
+		if r.Path == "/repos/example/infra/branches/main" {
+			branch = &r
+		}
+	}
+	if branch == nil || branch.Header.Get("If-None-Match") == "" {
+		t.Error("the second branch request carried no If-None-Match")
+	}
+	if !w.sync(true) {
+		t.Error("a forced Sync = false")
+	}
+}
+
+func TestATruncatedTreeStopsTheSync(t *testing.T) {
+	w := newWorld(t)
+	w.sync(false)
+	w.fake.SetRepo(repoName, githubtest.Repo{Head: sha("7"), Files: map[string]string{"deploy/blog.yml": w.fixture["deploy/blog.yml"]}, Truncated: true})
+
+	synced, err := w.syncer.Sync(w.ctx, w.projectID, false)
+	var gh *githost.Error
+	if synced || !errors.As(err, &gh) {
+		t.Fatalf("Sync = %v, %v; want false and a *githost.Error", synced, err)
+	}
+	if n := len(w.apps()); n != 4 {
+		t.Errorf("%d apps, want 4", n)
+	}
+	if got := w.project().LastSyncedSha.String; got != headA {
+		t.Errorf("last_synced_sha = %q, want %q", got, headA)
+	}
+}
+
+func TestAGraphQLErrorStopsTheSync(t *testing.T) {
+	w := newWorld(t)
+	w.fake.Fail("POST", "/graphql", githubtest.Response{Status: 200, Body: `{"data":null,"errors":[{"message":"Resource not accessible by integration"}]}`})
+
+	synced, err := w.syncer.Sync(w.ctx, w.projectID, false)
+	var gh *githost.Error
+	if synced || !errors.As(err, &gh) || gh.Message != "Resource not accessible by integration" {
+		t.Fatalf("Sync = %v, %v; want false and GitHub's message", synced, err)
+	}
+	if p := w.project(); p.LastSyncedSha.Valid {
+		t.Errorf("last_synced_sha = %q, want NULL", p.LastSyncedSha.String)
+	}
+	if n := len(w.apps()); n != 0 {
+		t.Errorf("%d apps written", n)
+	}
+}
+
+// Each request to GitHub waits for a write transaction of its own. Were a
+// read made while the sync held the one write connection, it would wait out
+// its second and fail.
+func TestGitHubIsReadBeforeTheWriteTransaction(t *testing.T) {
+	w := newWorld(t)
+	w.setRepo(nil, headA, map[string][]githubtest.Commit{versionFile: {{SHA: sha("c"), Content: "v42\n"}}})
+	var (
+		mu    gosync.Mutex
+		paths []string
+		errs  []error
+	)
+	w.fake.OnRequest = func(r githubtest.Request) {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		err := w.store.WriteTx(ctx, func(tx *sql.Tx) error {
+			_, err := tx.ExecContext(ctx, `UPDATE projects SET name = name WHERE id = ?`, w.projectID)
+			return err
+		})
+		mu.Lock()
+		defer mu.Unlock()
+		paths = append(paths, r.Method+" "+r.Path)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s %s: %w", r.Method, r.Path, err))
+		}
+	}
+	w.sync(false)
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(errs) != 0 {
+		t.Errorf("a write transaction waited on a GitHub read: %v", errs)
+	}
+	for _, want := range []string{"GET /repos/example/infra/branches/main", "GET /repos/example/infra/commits", "POST /graphql"} {
+		if !slices.Contains(paths, want) {
+			t.Errorf("no %s among the requests %q", want, paths)
+		}
+	}
+}
+
+func TestSyncWritesAllOrNothing(t *testing.T) {
+	w := newWorld(t)
+	boom := errors.New("boom")
+	w.syncer.failBeforeCommit = func() error { return boom }
+
+	if _, err := w.syncer.Sync(w.ctx, w.projectID, false); !errors.Is(err, boom) {
+		t.Fatalf("Sync error = %v, want boom", err)
+	}
+	for _, table := range []string{"apps", "servers", "assignments", "releases", "secret_names"} {
+		if n := w.count(`SELECT count(*) FROM ` + table); n != 0 {
+			t.Errorf("%d %s written", n, table)
+		}
+	}
+	if p := w.project(); p.LastSyncedSha.Valid {
+		t.Errorf("last_synced_sha = %q, want NULL", p.LastSyncedSha.String)
+	}
+}
+
+func TestSyncHundredsOfConfigs(t *testing.T) {
+	w := newWorld(t)
+	files := map[string]string{}
+	history := map[string][]githubtest.Commit{}
+	for i := range 300 {
+		name := fmt.Sprintf("app-%03d", i)
+		files["deploy/"+name+".yml"] = kamalconfigtest.Good(name)
+		files["deploy/"+name+".version"] = "v3\n"
+		var commits []githubtest.Commit
+		for v := 3; v >= 1; v-- {
+			sum := sha1.Sum([]byte(fmt.Sprintf("%s v%d", name, v)))
+			commits = append(commits, githubtest.Commit{SHA: hex.EncodeToString(sum[:]), Content: fmt.Sprintf("v%d\n", v)})
+		}
+		history["deploy/"+name+".version"] = commits
+	}
+	w.setFiles(files, headA, history)
+
+	if !w.sync(false) {
+		t.Fatal("Sync = false")
+	}
+	if n := w.count(`SELECT count(*) FROM apps`); n != 300 {
+		t.Errorf("%d apps, want 300", n)
+	}
+	if n := w.count(`SELECT count(*) FROM releases`); n != 900 {
+		t.Errorf("%d releases, want 900", n)
+	}
+	if n := w.fake.Count("POST", "/graphql"); n > 9 {
+		t.Errorf("%d GraphQL requests, want at most 9", n)
+	}
+	if n := w.fake.Count("GET", "/repos/example/infra/commits"); n != 300 {
+		t.Errorf("%d commits requests, want 300", n)
+	}
+	if n := w.fake.Count("GET", "/repos/example/infra/contents/"); n != 0 {
+		t.Errorf("%d contents requests, want none", n)
+	}
+}
+
+func TestSyncOnARailsWrittenDatabase(t *testing.T) {
+	w := worldOn(t, storetest.NewFromRailsSynced(t))
+	w.setRepo(nil, headA, map[string][]githubtest.Commit{versionFile: {{SHA: sha("c"), Content: "v42\n"}, {SHA: sha("b"), Content: "v41\n"}}})
+	before := w.apps()
+
+	if w.sync(false) {
+		t.Error("Sync of the head Rails synced = true, want false")
+	}
+	if !w.sync(true) {
+		t.Fatal("forced Sync = false")
+	}
+	counts := map[string]int{"apps": 4, "servers": 5, "assignments": 7, "releases": 5, "secret_names": 4}
+	for table, want := range counts {
+		if n := w.count(`SELECT count(*) FROM ` + table); n != want {
+			t.Errorf("%d %s, want %d", n, table, want)
+		}
+	}
+	after := w.apps()
+	if len(after) != len(before) {
+		t.Fatalf("apps %d, want %d", len(after), len(before))
+	}
+	for i := range before {
+		if after[i].ID != before[i].ID {
+			t.Errorf("%s has id %d, was %d", AppName(after[i].Service, after[i].Destination), after[i].ID, before[i].ID)
+		}
+		if after[i].UpdatedAt != before[i].UpdatedAt {
+			t.Errorf("%s updated_at moved: nothing in it changed", AppName(after[i].Service, after[i].Destination))
+		}
+	}
+	if n := w.fake.Count("GET", "/repos/example/infra/commits"); n != 0 {
+		t.Errorf("%d commits requests: the source_shas Rails wrote differ from Go's", n)
+	}
+}
+
+func TestAProjectDeletedMidSync(t *testing.T) {
+	w := newWorld(t)
+	w.fake.OnRequest = func(r githubtest.Request) {
+		if strings.HasPrefix(r.Path, "/repos/example/infra/git/trees/") {
+			err := w.store.WriteTx(context.Background(), func(tx *sql.Tx) error {
+				_, err := tx.Exec(`DELETE FROM projects WHERE id = ?`, w.projectID)
+				return err
+			})
+			if err != nil {
+				t.Error(err)
+			}
+		}
+	}
+	synced, err := w.syncer.Sync(w.ctx, w.projectID, false)
+	if synced || err != nil {
+		t.Errorf("Sync = %v, %v; want false, nil", synced, err)
+	}
+	if n := w.count(`SELECT count(*) FROM apps`); n != 0 {
+		t.Errorf("%d apps written for a deleted project", n)
+	}
+}
+
+func TestAMissingProjectIsNothingToDo(t *testing.T) {
+	w := newWorld(t)
+	synced, err := w.syncer.Sync(w.ctx, w.projectID+1, false)
+	if synced || err != nil {
+		t.Errorf("Sync = %v, %v; want false, nil", synced, err)
+	}
+}
+
+// stubParser answers every parse with what it was given.
+type stubParser struct {
+	err     error
+	message string // each result's error message, when err is nil
+}
+
+func (p stubParser) Parse(_ context.Context, _ map[string]string, entries []kamalconfig.Entry) ([]kamalconfig.Result, error) {
+	if p.err != nil {
+		return nil, p.err
+	}
+	results := make([]kamalconfig.Result, len(entries))
+	for i, e := range entries {
+		file := e.Path
+		results[i] = kamalconfig.Result{Path: e.Path, Destination: e.Destination, Error: &store.ConfigError{Class: "Kamal::ConfigurationError", Message: p.message, File: &file}}
+	}
+	return results, nil
+}
+
+// mangledHost hands sync over-long, invalid UTF-8 text from Git.
+type mangledHost struct{ githost.Host }
+
+var mangled = "\xff" + strings.Repeat("é", 400) + "\xfe"
+
+func (h mangledHost) Commits(ctx context.Context, repo githost.Repo, path string, limit int) ([]githost.Commit, error) {
+	commits, err := h.Host.Commits(ctx, repo, path, limit)
+	for i := range commits {
+		commits[i].Message = "  " + mangled + "  \nbody"
+	}
+	return commits, err
+}
+
+func (h mangledHost) FilesAt(ctx context.Context, repo githost.Repo, refs []githost.FileRef) (map[githost.FileRef]*string, error) {
+	texts, err := h.Host.FilesAt(ctx, repo, refs)
+	for ref := range texts {
+		texts[ref] = ptr("\n" + mangled + "\n")
+	}
+	return texts, err
+}
+
+// Text from the repository and the parser goes into the database capped at
+// 500 bytes and as valid UTF-8.
+func TestUntrustedTextIsCapped(t *testing.T) {
+	check := func(t *testing.T, what, text string) {
+		t.Helper()
+		if len(text) == 0 || len(text) > 500 || !utf8.ValidString(text) {
+			t.Errorf("%s is %d bytes, valid UTF-8 %v: %q", what, len(text), utf8.ValidString(text), text)
+		}
+	}
+
+	t.Run("parser failure", func(t *testing.T) {
+		w := newWorld(t)
+		w.syncer.Parser = stubParser{err: &kamalconfig.Error{Message: mangled}}
+		w.sync(false)
+		errs := w.project().ConfigErrors
+		if len(errs) != 1 {
+			t.Fatalf("config errors = %+v", errs)
+		}
+		check(t, "the parse failure", errs[0].Message)
+	})
+
+	t.Run("config errors", func(t *testing.T) {
+		w := newWorld(t)
+		w.syncer.Parser = stubParser{message: mangled}
+		w.sync(false)
+		errs := w.project().ConfigErrors
+		if len(errs) != 5 {
+			t.Fatalf("config errors = %+v, want one per config", errs)
+		}
+		for _, e := range errs {
+			check(t, "a config error", e.Message)
+		}
+	})
+
+	t.Run("releases", func(t *testing.T) {
+		w := newWorld(t)
+		w.syncer.Git = mangledHost{w.syncer.Git}
+		w.sync(false)
+		web := w.app("web", "production")
+		var version, message string
+		if err := w.store.ReadDB().QueryRowContext(w.ctx, `SELECT version, message FROM releases WHERE app_id = ?`, web.ID).Scan(&version, &message); err != nil {
+			t.Fatal(err)
+		}
+		check(t, "the version", version)
+		check(t, "the message", message)
+		if strings.HasPrefix(version, " ") || strings.HasPrefix(message, " ") || strings.Contains(message, "body") {
+			t.Errorf("version %q, message %q: want trimmed text and the first line", version, message)
+		}
+	})
+}
+
+func TestUnsynced(t *testing.T) {
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	created := store.Time{Time: now.Add(-time.Minute)}
+	if Unsynced(store.NullTime{}, created, now) {
+		t.Error("a new project has the time of a first sync")
+	}
+	if !Unsynced(store.NullTime{}, created, now.Add(UnsyncedAfter)) {
+		t.Error("a project whose first sync never finished is not unsynced")
+	}
+	checked := store.NullTime{Time: store.Time{Time: now}, Valid: true}
+	if Unsynced(checked, store.Time{Time: now.Add(-time.Hour)}, now.Add(UnsyncedAfter)) {
+		t.Error("read two minutes ago is unsynced")
+	}
+	if !Unsynced(checked, created, now.Add(UnsyncedAfter+time.Second)) {
+		t.Error("not read for two minutes and a second is not unsynced")
+	}
+}
+
+var _ Parser = (*kamalconfig.Runner)(nil)
+var _ Parser = (*kamalconfigtest.CachedRunner)(nil)

@@ -1,13 +1,18 @@
 import type { Metadata } from "next"
 import { redirect } from "next/navigation"
+import { pageData } from "@/lib/api/page"
 import { api } from "@/lib/api/server"
 import { FirstRunForm } from "../forms"
 
 export const metadata: Metadata = { title: "Welcome · Meridian" }
 
 export default async function FirstRunPage() {
-  const { data } = await (await api()).GET("/api/first_run")
-  if (!data?.open) redirect("/")
+  // A failed call throws: it must not read as "first run is closed".
+  const state = pageData(
+    await (await api()).GET("/api/first_run"),
+    "/first_run",
+  )
+  if (!state.open) redirect("/")
 
   return (
     <>

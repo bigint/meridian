@@ -7,6 +7,8 @@ import { safeReturnTo } from "@/lib/return-to"
 export type FormState = {
   error?: string
   errors?: Record<string, string[]>
+  // What the form shows again after a failed submit: only the fields in
+  // kept, never the password or the setup code.
   values?: Record<string, string>
 }
 
@@ -14,6 +16,18 @@ export type FormState = {
 function field(form: FormData, name: string): string {
   const value = form.get(name)
   return typeof value === "string" ? value : ""
+}
+
+// The fields a failed submit hands back to the form. A secret stays out: the
+// state is sent to the browser and kept there.
+const kept = ["name", "email_address"] as const
+
+function keptValues(form: FormData): Record<string, string> {
+  const values: Record<string, string> = {}
+  for (const name of kept) {
+    if (form.has(name)) values[name] = field(form, name)
+  }
+  return values
 }
 
 const tryAgain = "Something went wrong. Try again."
@@ -41,17 +55,19 @@ export async function signIn(
   _prev: FormState,
   form: FormData,
 ): Promise<FormState> {
-  const email = field(form, "email_address")
   const result = await attempt(async () =>
     (await api()).POST("/api/session", {
-      body: { email_address: email, password: field(form, "password") },
+      body: {
+        email_address: field(form, "email_address"),
+        password: field(form, "password"),
+      },
     }),
   )
   if (!result || result.response.status !== 204) {
     const message = bodyOf(result?.error)?.error
     return {
       error: typeof message === "string" ? message : tryAgain,
-      values: { email_address: email },
+      values: keptValues(form),
     }
   }
   const { response } = result
@@ -64,16 +80,17 @@ export async function firstRun(
   _prev: FormState,
   form: FormData,
 ): Promise<FormState> {
-  const values = {
-    setup_code: field(form, "setup_code"),
-    name: field(form, "name"),
-    email_address: field(form, "email_address"),
-  }
   const result = await attempt(async () =>
     (await api()).POST("/api/first_run", {
-      body: { ...values, password: field(form, "password") },
+      body: {
+        setup_code: field(form, "setup_code"),
+        name: field(form, "name"),
+        email_address: field(form, "email_address"),
+        password: field(form, "password"),
+      },
     }),
   )
+  const values = keptValues(form)
   // 409: someone else got there first, and first run is closed.
   if (result?.response.status === 409) redirect("/")
   if (!result || result.response.status !== 201) {

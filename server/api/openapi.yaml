@@ -271,6 +271,25 @@ paths:
               schema: { $ref: "#/components/schemas/BoardPage" }
         "401":
           description: Not signed in.
+  /api/map:
+    get:
+      operationId: getMap
+      summary: Servers on a world map, from what Meridian already knows
+      parameters:
+        - { name: project, in: query, schema: { type: integer, format: int64 } }
+        - { name: app, in: query, schema: { type: string } }
+        - { name: service, in: query, schema: { type: string } }
+        - { name: region, in: query, schema: { type: string } }
+        - { name: provider, in: query, schema: { type: string } }
+        - { name: role, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: The map.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorldMap" }
+        "401":
+          description: Not signed in.
   /api/apps:
     get:
       operationId: listApps
@@ -994,3 +1013,99 @@ components:
       properties:
         id: { type: integer, format: int64 }
         token: { type: string }
+    MapLabel:
+      type: object
+      required: [text, x, y, anchor, leader]
+      properties:
+        text: { type: string }
+        x: { type: number, format: double }
+        y: { type: number, format: double }
+        anchor: { type: string }
+        leader:
+          type: array
+          nullable: true
+          items: { type: number, format: double }
+    MapSite:
+      type: object
+      required: [key, x, y, radius, name, state, stale, deploying, servers_count, regions, href, label, cells]
+      properties:
+        key: { type: integer, format: int64 }
+        x: { type: number, format: double }
+        y: { type: number, format: double }
+        radius: { type: number, format: double }
+        name: { type: string }
+        state: { type: string }
+        stale: { type: boolean }
+        deploying: { type: boolean }
+        servers_count: { type: integer }
+        regions: { type: string }
+        href: { type: string }
+        label:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/MapLabel"
+        cells:
+          type: array
+          items: { $ref: "#/components/schemas/BoardCell" }
+    MapPath:
+      type: object
+      required: [d, title, weight, kind, live]
+      properties:
+        d: { type: string }
+        title: { type: string }
+        weight: { type: number, format: double }
+        kind: { type: string }
+        live: { type: boolean }
+    WorldMap:
+      type: object
+      required: [width, height, hub, sites, links, flows, apps, servers, services, unlocated, projects, label_values, filters]
+      properties:
+        width: { type: number, format: double }
+        height: { type: number, format: double }
+        hub:
+          type: object
+          nullable: true
+          required: [x, y, name, label]
+          properties:
+            x: { type: number, format: double }
+            y: { type: number, format: double }
+            name: { type: string }
+            label:
+              nullable: true
+              allOf:
+                - $ref: "#/components/schemas/MapLabel"
+        sites:
+          type: array
+          items: { $ref: "#/components/schemas/MapSite" }
+        links:
+          type: array
+          items: { $ref: "#/components/schemas/MapPath" }
+        flows:
+          type: array
+          items: { $ref: "#/components/schemas/MapPath" }
+        apps:
+          type: array
+          items: { $ref: "#/components/schemas/BoardApp" }
+        servers:
+          type: array
+          items: { $ref: "#/components/schemas/BoardServer" }
+        services:
+          type: array
+          items:
+            type: object
+            required: [service, count]
+            properties:
+              service: { type: string }
+              count: { type: integer }
+        unlocated:
+          type: array
+          items: { type: string }
+        projects:
+          type: array
+          items: { $ref: "#/components/schemas/NamedRef" }
+        label_values:
+          type: object
+          additionalProperties:
+            type: array
+            items: { type: string }
+        filters: { $ref: "#/components/schemas/StringMap" }

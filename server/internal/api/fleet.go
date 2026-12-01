@@ -18,6 +18,7 @@ import (
 	"github.com/bigint/meridian/server/internal/store"
 	"github.com/bigint/meridian/server/internal/store/db"
 	gitsync "github.com/bigint/meridian/server/internal/sync"
+	"github.com/bigint/meridian/server/internal/templates"
 	"github.com/bigint/meridian/server/internal/tunnels"
 )
 
@@ -642,12 +643,17 @@ func (s *server) ListAgentTokens(ctx context.Context, _ ListAgentTokensRequestOb
 		return nil, fmt.Errorf("list servers: %w", err)
 	}
 	now := s.clock()
-	out := AgentTokenList{Tokens: []AgentTokenInfo{}, Silent: []ServerSummary{}, Never: []ServerSummary{}, AgentVersion: s.Config.Version}
-	if out.AgentVersion == "dev" {
-		out.AgentVersion = "latest"
+	version := s.Config.Version
+	if version == "dev" {
+		version = "latest"
 	}
+	meridianURL := ""
 	if s.Config.URL != nil {
-		out.MeridianUrl = strings.TrimSuffix(s.Config.URL.String(), "/")
+		meridianURL = strings.TrimSuffix(s.Config.URL.String(), "/")
+	}
+	out := AgentTokenList{
+		Tokens: []AgentTokenInfo{}, Silent: []ServerSummary{}, Never: []ServerSummary{},
+		Install: templates.Render("kamal/agent-accessories.yml", map[string]string{"meridian_url": meridianURL, "agent_version": version}),
 	}
 	for _, t := range tokens {
 		info := AgentTokenInfo{

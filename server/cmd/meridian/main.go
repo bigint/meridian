@@ -12,10 +12,13 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"github.com/bigint/meridian/server/internal/actions"
+	"github.com/bigint/meridian/server/internal/agents"
 	"github.com/bigint/meridian/server/internal/live"
+	"github.com/bigint/meridian/server/internal/store/db"
 	"io"
 	"log/slog"
 	"net"
@@ -42,12 +45,16 @@ import (
 
 const shutdownTimeout = 10 * time.Second
 
-const usage = `usage: meridian [setup-code | parse-check [file|-]]
+const usage = `usage: meridian [setup-code | parse-check [file|-] | agent-token LABEL...]
 
 parse-check parses a Kamal config as the server would, as MERIDIAN_PARSE_USER
 when that is set, and ends everything that user runs before and after: run
 beside a live server, it can interrupt that server's parse in flight, and the
 server's can interrupt it.
+
+agent-token makes a token for each label, in the database in MERIDIAN_DATA_DIR,
+and prints "LABEL TOKEN" lines. Tokens with that label before are deleted. The
+lab uses it to hand each of its servers a token of its own.
 `
 
 func main() {
@@ -73,6 +80,8 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 			return 0
 		case "parse-check":
 			return parseCheck(ctx, args[1:], getenv, stdout, stderr)
+		case "agent-token":
+			return agentToken(ctx, args[1:], getenv, stdout, stderr)
 		default:
 			fmt.Fprintf(stderr, "meridian: unknown command %q\n%s", args[0], usage)
 			return 2
@@ -91,6 +100,51 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 	if err := serve(ctx, getenv, cfg, log, announce); err != nil {
 		log.Error("stopped", "error", err)
 		return 1
+	}
+	return 0
+}
+
+// agentToken replaces each label's tokens with a new one and prints them.
+func agentToken(ctx context.Context, labels []string, getenv func(string) string, stdout, stderr io.Writer) int {
+	if len(labels) == 0 {
+		fmt.Fprint(stderr, usage)
+		return 2
+	}
+	dir := getenv("MERIDIAN_DATA_DIR")
+	if dir == "" {
+		dir = "storage"
+	}
+	st, err := store.Open(ctx, filepath.Join(dir, "production.sqlite3"))
+	if err != nil {
+		fmt.Fprintf(stderr, "meridian: %v\n", err)
+		return 1
+	}
+	defer st.Close()
+	if err := store.Migrate(ctx, st); err != nil {
+		fmt.Fprintf(stderr, "meridian: %v\n", err)
+		return 1
+	}
+	var lines []string
+	err = st.WriteTx(ctx, func(tx *sql.Tx) error {
+		q := db.New(tx)
+		for _, label := range labels {
+			if err := q.DeleteAgentTokensByLabel(ctx, label); err != nil {
+				return err
+			}
+			_, token, err := agents.Create(ctx, q, label, false, time.Now())
+			if err != nil {
+				return err
+			}
+			lines = append(lines, label+" "+token)
+		}
+		return nil
+	})
+	if err != nil {
+		fmt.Fprintf(stderr, "meridian: %v\n", err)
+		return 1
+	}
+	for _, l := range lines {
+		fmt.Fprintln(stdout, l)
 	}
 	return 0
 }

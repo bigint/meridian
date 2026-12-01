@@ -9,19 +9,18 @@
 #   docker build -f docs/Dockerfile -t meridian-docs .
 #   docker run --rm -p 8080:8080 meridian-docs
 
-# Keep in step with .ruby-version and MINT_VERSION in bin/docs.
-ARG RUBY_VERSION=4.0.10
+# Keep in step with MINT_VERSION in bin/docs.
 ARG MINT_VERSION=4.3.97
 
 # The Changelog page, written from CHANGELOG.md as bin/docs does.
 # Both build stages only write static files, so they run on the builder's own
 # platform, even for an arm64 image.
-FROM --platform=$BUILDPLATFORM docker.io/library/ruby:${RUBY_VERSION}-slim AS changelog
+FROM --platform=$BUILDPLATFORM docker.io/library/node:26-slim AS changelog
 WORKDIR /src
 COPY CHANGELOG.md ./
-COPY script/docs_changelog.rb script/
+COPY script/docs-changelog.mjs script/
 COPY docs/ docs/
-RUN ruby script/docs_changelog.rb > /dev/null
+RUN node script/docs-changelog.mjs > /dev/null
 
 FROM --platform=$BUILDPLATFORM docker.io/library/node:26-slim AS build
 ARG MINT_VERSION

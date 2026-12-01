@@ -1023,8 +1023,8 @@ export interface components {
             created_at: string;
         };
         AgentTokenList: {
-            meridian_url: string;
-            agent_version: string;
+            /** @description The two Kamal accessories that run the agent, for config/deploy.yml. */
+            install: string;
             tokens: components["schemas"]["AgentTokenInfo"][];
             silent: components["schemas"]["ServerSummary"][];
             never: components["schemas"]["ServerSummary"][];

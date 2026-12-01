@@ -2,14 +2,18 @@
 // infra repository, as the Rails app's KamalConfig did.
 //
 // ERB in a Kamal config is arbitrary Ruby from the infra repository. The
-// parse happens in a fresh Ruby process with an empty environment, in a
-// temporary directory, under a time limit. In the image it also runs as its
-// own user (MERIDIAN_PARSE_USER), through sudo, so it can read neither
-// Meridian's database nor, through /proc, the environment of Meridian's
-// process, where SECRET_KEY_BASE and the GitHub App's key live. Without that
-// user (development, tests) it runs as Meridian's own user. Only one parse
-// runs at a time, and after each one whatever it left running is killed.
-// See contributing/decisions.md, entries 1, 2, 3 and 48.
+// parse happens in a fresh Ruby process with an empty environment, under a
+// time limit, with a fresh directory of its own as its HOME and working
+// directory, removed after it. In the image it also runs as its own user
+// (MERIDIAN_PARSE_USER), through sudo, so it can read neither Meridian's
+// database nor, through /proc, the environment of Meridian's process, where
+// SECRET_KEY_BASE and the GitHub App's key live; that user can't write to its
+// HOME, so it can leave nothing there for RubyGems or Bundler to load into a
+// later parse. Without that user (development, tests) it runs as Meridian's
+// own user. Only one parse runs at a time, and before and after each one
+// whatever the parse user runs is killed and whatever it owns in the
+// world-writable directories is deleted. See contributing/decisions.md,
+// entries 1, 2, 3 and 48.
 package kamalconfig
 
 import (
@@ -19,11 +23,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"log/slog"
 	"maps"
+	"math"
 	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -48,18 +56,31 @@ const (
 	// pipeGrace is how long the pipes stay open after the parser exits, for
 	// what it wrote. A child it left behind can't hold the parse open longer.
 	pipeGrace = 2 * time.Second
-	// sweepTimeout bounds the sudo that kills what the parse user left.
-	sweepTimeout = 5 * time.Second
 
 	// A result longer than maxStdout is cut short, so it isn't JSON.
 	maxStdout = 32 << 20
 	maxStderr = 64 << 10
 
-	// sudoPath is sudo's own environment: started with none at all, sudo
+	// sudoEnv is sudo's own environment: started with none at all, sudo
 	// 1.9.16 crashes.
-	sudoPath  = "PATH=/usr/bin:/bin"
+	sudoEnv   = "PATH=/usr/bin:/bin"
 	parsePath = "PATH=/usr/local/bin:/usr/bin:/bin"
 )
+
+// Variables so the tests can stand in for sudo and shorten the wait.
+var (
+	sudo = "/usr/bin/sudo"
+	// sweepTimeout bounds each sudo of a sweep: sudo runs as root, so it
+	// can't be killed at the limit, only left behind.
+	sweepTimeout = 5 * time.Second
+)
+
+// sweptDirs are the directories every user may write to, where a parse may
+// leave files for a later one.
+var sweptDirs = []string{"/tmp", "/var/tmp", "/dev/shm"}
+
+// destinationName is a destination Kamal can name a file after.
+var destinationName = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 
 // Entry is one config to parse: a base config and its destination.
 type Entry struct {
@@ -93,6 +114,14 @@ type Runner struct {
 	ParseUser string              // MERIDIAN_PARSE_USER; "" runs the parse as this user
 	Getenv    func(string) string // read only for PassthroughEnv
 	Timeout   time.Duration       // 0 means Timeout
+	Log       *slog.Logger        // where a sweep that failed is told; nil: nowhere
+}
+
+func (r *Runner) log() *slog.Logger {
+	if r.Log == nil {
+		return slog.New(slog.NewTextHandler(io.Discard, nil))
+	}
+	return r.Log
 }
 
 // slot lets one parse run at a time across the server. The sweep after a
@@ -116,6 +145,11 @@ func (r *Runner) Parse(ctx context.Context, files map[string]string, entries []E
 	for _, e := range entries {
 		if _, ok := files[e.Path]; !ok {
 			return nil, &Error{"Refusing config not among the files: " + e.Path}
+		}
+		// Kamal reads config/deploy.<destination>.yml: a destination that isn't
+		// a plain name could point elsewhere. Sync never sends one.
+		if d := e.Destination; d != nil && *d != "" && !destinationName.MatchString(*d) {
+			return nil, &Error{fmt.Sprintf("Refusing destination %q: one is letters, digits, _ and -", *d)}
 		}
 	}
 	if r.Ruby == "" {
@@ -190,16 +224,37 @@ func (r *Runner) timeout() time.Duration {
 	return r.Timeout
 }
 
+// seconds is the timeout in whole seconds, rounded up and at least one:
+// `timeout` takes 0 as no limit at all.
+func (r *Runner) seconds() int {
+	return max(1, int(math.Ceil(r.timeout().Seconds())))
+}
+
 // run runs the parser once over input and returns its stdout. Whatever the
-// outcome, what the parse left running is killed before it returns.
+// outcome, what the parse left is swept before it returns; with a parse user,
+// also before it starts, should an earlier sweep have failed.
 func (r *Runner) run(ctx context.Context, input []byte) ([]byte, error) {
-	env, argv := r.command()
+	if r.ParseUser != "" {
+		r.sweepUser(nil)
+	}
+	home, err := r.makeHome()
+	if err != nil {
+		return nil, &Error{"Couldn't make the parse's directory: " + err.Error()}
+	}
+	// Deferred first, so it runs after the sweep.
+	defer func() {
+		if err := os.RemoveAll(home); err != nil {
+			r.log().Warn("couldn't remove the parse's directory")
+		}
+	}()
+
+	env, argv := r.command(home)
 	var stdout, stderr tail
 	stdout.limit, stdout.head = maxStdout, true
 	stderr.limit = maxStderr
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Env = env
-	cmd.Dir = os.TempDir()
+	cmd.Dir = home
 	cmd.Stdin = bytes.NewReader(input)
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
@@ -209,9 +264,16 @@ func (r *Runner) run(ctx context.Context, input []byte) ([]byte, error) {
 	timeout := r.timeout()
 	started := time.Now()
 	if err := cmd.Start(); err != nil {
-		return nil, fmt.Errorf("start parser: %w", err)
+		return nil, &Error{"Couldn't start the parser: " + err.Error()}
 	}
-	defer r.sweep(cmd.Process)
+	swept := false
+	sweep := func() {
+		if !swept {
+			swept = true
+			r.sweep(cmd.Process)
+		}
+	}
+	defer sweep()
 
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
@@ -222,13 +284,9 @@ func (r *Runner) run(ctx context.Context, input []byte) ([]byte, error) {
 	select {
 	case waitErr = <-done:
 	case <-limit.C:
-		r.sweep(cmd.Process)
-		<-done
-		return nil, r.timedOut()
+		return nil, r.stop(sweep, done, r.timedOut())
 	case <-ctx.Done():
-		r.sweep(cmd.Process)
-		<-done
-		return nil, ctx.Err()
+		return nil, r.stop(sweep, done, ctx.Err())
 	}
 	elapsed := time.Since(started)
 
@@ -257,14 +315,47 @@ func (r *Runner) run(ctx context.Context, input []byte) ([]byte, error) {
 	return stdout.Bytes(), nil
 }
 
+// stop sweeps a parse that is still running and waits, for a while, for it to
+// end; then it returns err. A parse that doesn't end even so, such as a sudo
+// that can't be woken, is given up on: err becomes an *Error, so the sync
+// records it, and the parse slot is free again.
+func (r *Runner) stop(sweep func(), done <-chan error, err error) error {
+	sweep()
+	select {
+	case <-done:
+		return err
+	case <-time.After(sweepTimeout + pipeGrace):
+		r.log().Error("the parser didn't stop after its sweep; left behind")
+		return &Error{"The parser didn't stop when it was told to"}
+	}
+}
+
 func (r *Runner) timedOut() error {
-	return &Error{fmt.Sprintf("Parsing timed out after %d seconds", int(r.timeout().Seconds()))}
+	return &Error{fmt.Sprintf("Parsing timed out after %d seconds", r.seconds())}
+}
+
+// makeHome is a fresh directory for one parse, its HOME and its working
+// directory. As this user, it is private. For the parse user it is one the
+// parse can enter and can't write to: a HOME it could write to would let it
+// leave a gem there that RubyGems loads into the next parse.
+func (r *Runner) makeHome() (string, error) {
+	dir, err := os.MkdirTemp("", "meridian-home-")
+	if err != nil {
+		return "", err
+	}
+	if r.ParseUser != "" {
+		if err := os.Chmod(dir, 0o555); err != nil {
+			os.Remove(dir)
+			return "", err
+		}
+	}
+	return dir, nil
 }
 
 // command is the environment the process starts with and its argv. sudo
 // resets the environment itself, so with a parse user the parse's goes on
 // the command line, through env, and sudo itself gets only PATH.
-func (r *Runner) command() (env, argv []string) {
+func (r *Runner) command(home string) (env, argv []string) {
 	for _, k := range PassthroughEnv {
 		if r.Getenv == nil {
 			break
@@ -276,7 +367,7 @@ func (r *Runner) command() (env, argv []string) {
 	env = append(env,
 		"BUNDLE_GEMFILE="+filepath.Join(r.Dir, "Gemfile"),
 		parsePath,
-		"HOME="+os.TempDir(),
+		"HOME="+home,
 		"LANG=C.UTF-8",
 	)
 	ruby := []string{r.Ruby, "-rbundler/setup", filepath.Join(r.Dir, "kamal-parse")}
@@ -284,17 +375,17 @@ func (r *Runner) command() (env, argv []string) {
 		return env, ruby
 	}
 
-	argv = []string{"/usr/bin/sudo", "--non-interactive", "--user=" + r.ParseUser, "/usr/bin/env", "--ignore-environment"}
+	argv = []string{sudo, "--non-interactive", "--user=" + r.ParseUser, "/usr/bin/env", "--ignore-environment"}
 	argv = append(argv, env...)
-	argv = append(argv, "/usr/bin/timeout", "--signal=KILL", strconv.Itoa(int(r.timeout().Seconds())))
-	return []string{sudoPath}, append(argv, ruby...)
+	argv = append(argv, "/usr/bin/timeout", "--signal=KILL", strconv.Itoa(r.seconds()))
+	return []string{sudoEnv}, append(argv, ruby...)
 }
 
-// sweep kills what the parse left running. As the parse user, that is
-// everything the user runs: one parse runs at a time, and nothing else runs
-// as that user. Without one, the parse's process group, and the parse itself,
-// which may have moved to another group: killing everything this user runs
-// would kill everything the developer runs.
+// sweep ends what the parse left. As the parse user, that is everything the
+// user runs, and every file it owns where everyone may write: one parse runs
+// at a time, and nothing else runs as that user. Without one, the parse's
+// process group, and the parse itself, which may have moved to another group:
+// killing everything this user runs would kill everything the developer runs.
 func (r *Runner) sweep(parse *os.Process) {
 	// Another user's processes are not ours to signal (EPERM), and they may
 	// be gone (ESRCH).
@@ -303,23 +394,53 @@ func (r *Runner) sweep(parse *os.Process) {
 	if r.ParseUser == "" {
 		return
 	}
+	r.sweepUser(func() {
+		// A parse that stopped `timeout` (SIGSTOP) stopped sudo with it, and
+		// sudo, which runs as root, can't end until it runs again. Any process
+		// of the same session may send it SIGCONT.
+		_ = syscall.Kill(parse.Pid, syscall.SIGCONT)
+	})
+}
+
+// sweepUser kills everything the parse user runs, calls killed, then deletes
+// every file that user owns in sweptDirs. Each step's sudo is waited for at
+// most sweepTimeout; a step that fails is logged, in fixed words.
+func (r *Runner) sweepUser(killed func()) {
 	// procps-ng 4.0.4's kill takes -1 for a PID only after "--".
-	cmd := exec.Command("/usr/bin/sudo", "--non-interactive", "--user="+r.ParseUser, "/usr/bin/env", "kill", "-KILL", "--", "-1")
-	cmd.Env = []string{sudoPath}
-	cmd.Dir = os.TempDir()
+	r.asParseUser("end processes", "kill", "-KILL", "--", "-1")
+	if killed != nil {
+		killed()
+	}
+	find := append(append([]string{"find"}, sweptDirs...), "-mindepth", "1", "-user", r.ParseUser, "-delete")
+	r.asParseUser("delete files", find...)
+}
+
+// asParseUser runs a command as the parse user, through the one command
+// sudoers lets Meridian run as that user, and waits for it at most
+// sweepTimeout. step names it in the log.
+func (r *Runner) asParseUser(step string, args ...string) {
+	cmd := exec.Command(sudo, append([]string{"--non-interactive", "--user=" + r.ParseUser, "/usr/bin/env"}, args...)...)
+	cmd.Env = []string{sudoEnv}
+	cmd.Dir = "/"
 	if cmd.Start() != nil {
+		r.log().Error("parse sweep couldn't start", "step", step)
 		return
 	}
 	// sudo runs as root, so it can't be killed at the limit: stop waiting
 	// for it instead, and let it be reaped when it ends.
-	done := make(chan struct{})
-	go func() {
-		_ = cmd.Wait()
-		close(done)
-	}()
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
 	select {
-	case <-done:
+	case err := <-done:
+		if err != nil {
+			status := -1
+			if exit, ok := errors.AsType[*exec.ExitError](err); ok {
+				status = exit.ExitCode()
+			}
+			r.log().Error("parse sweep failed", "step", step, "status", status)
+		}
 	case <-time.After(sweepTimeout):
+		r.log().Error("parse sweep timed out; left behind", "step", step)
 	}
 }
 

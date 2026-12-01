@@ -1,0 +1,68 @@
+package config
+
+import (
+	"log/slog"
+	"strings"
+	"testing"
+)
+
+func env(m map[string]string) func(string) string {
+	return func(k string) string { return m[k] }
+}
+
+func TestLoadRequiresURLWithHost(t *testing.T) {
+	for _, u := range []string{"", "https://"} {
+		_, err := Load(env(map[string]string{"MERIDIAN_URL": u, "SECRET_KEY_BASE": "s"}))
+		if err == nil || !strings.Contains(err.Error(), "MERIDIAN_URL must be the address Meridian is reached at") {
+			t.Fatalf("url %q: got %v", u, err)
+		}
+	}
+}
+
+func TestLoadRequiresSecretKeyBase(t *testing.T) {
+	_, err := Load(env(map[string]string{"MERIDIAN_URL": "http://localhost:3000"}))
+	if err == nil || !strings.Contains(err.Error(), "SECRET_KEY_BASE") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestLoadDefaults(t *testing.T) {
+	c, err := Load(env(map[string]string{"MERIDIAN_URL": "http://localhost:3000", "SECRET_KEY_BASE": "s"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Port != "3000" || c.DataDir != "storage" || c.Version != "dev" || c.LogLevel != slog.LevelInfo {
+		t.Fatalf("defaults: %+v", c)
+	}
+	if len(c.InternalToken) != 64 {
+		t.Fatalf("token length %d", len(c.InternalToken))
+	}
+	if c.DatabasePath() != "storage/production.sqlite3" {
+		t.Fatalf("db path %q", c.DatabasePath())
+	}
+}
+
+func TestLoadHTTPS(t *testing.T) {
+	for u, want := range map[string]bool{"https://meridian.example.com": true, "http://localhost:3000": false} {
+		c, err := Load(env(map[string]string{"MERIDIAN_URL": u, "SECRET_KEY_BASE": "s"}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.HTTPS != want {
+			t.Fatalf("%s: HTTPS = %v", u, c.HTTPS)
+		}
+	}
+}
+
+func TestLoadLogLevelFallsBackToRails(t *testing.T) {
+	base := map[string]string{"MERIDIAN_URL": "http://localhost:3000", "SECRET_KEY_BASE": "s", "RAILS_LOG_LEVEL": "debug"}
+	c, err := Load(env(base))
+	if err != nil || c.LogLevel != slog.LevelDebug {
+		t.Fatalf("got %v, %v", c.LogLevel, err)
+	}
+	base["MERIDIAN_LOG_LEVEL"] = "warn"
+	c, err = Load(env(base))
+	if err != nil || c.LogLevel != slog.LevelWarn {
+		t.Fatalf("got %v, %v", c.LogLevel, err)
+	}
+}

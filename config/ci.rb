@@ -16,9 +16,11 @@ CI.run do
 
   step "Server: vet", "cd server && go vet ./..."
   step "Server: staticcheck", "cd server && $(go env GOPATH)/bin/staticcheck ./..."
+  step "Server: govulncheck", "cd server && $(go env GOPATH)/bin/govulncheck ./..."
   step "Server: generated code is current", "cd server && go generate ./... && git diff --exit-code -- ."
   step "Server: test", "cd server && go test -race ./..."
   step "Web: install", "cd web && pnpm install --frozen-lockfile"
+  step "Web: audit", "cd web && pnpm audit --prod --audit-level high"
   step "Web: generated types are current", "cd web && pnpm generate && git diff --exit-code -- lib/api"
   step "Web: lint", "cd web && pnpm lint"
   step "Web: types", "cd web && pnpm typecheck"

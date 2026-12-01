@@ -79,3 +79,17 @@ func TestLoadPortIsHTTPPortNotPort(t *testing.T) {
 		t.Fatalf("HTTP_PORT=80: Port = %q, %v", c.Port, err)
 	}
 }
+
+func TestLoadParser(t *testing.T) {
+	base := map[string]string{"MERIDIAN_URL": "http://localhost:3000", "SECRET_KEY_BASE": "s"}
+	c, err := Load(env(base))
+	if err != nil || c.ParseUser != "" || c.ParserDir != "../parser" {
+		t.Fatalf("defaults: ParseUser %q, ParserDir %q, %v", c.ParseUser, c.ParserDir, err)
+	}
+	base["MERIDIAN_PARSE_USER"] = "meridian-parse"
+	base["MERIDIAN_PARSER_DIR"] = "/rails/parser"
+	c, err = Load(env(base))
+	if err != nil || c.ParseUser != "meridian-parse" || c.ParserDir != "/rails/parser" {
+		t.Fatalf("set: ParseUser %q, ParserDir %q, %v", c.ParseUser, c.ParserDir, err)
+	}
+}

@@ -24,6 +24,8 @@ const Addr = "127.0.0.1:3001"
 
 const (
 	probeInterval = 250 * time.Millisecond
+	reprobeEvery  = 5 * time.Second
+	missesAllowed = 2 // a third failed probe in a row makes a ready child not ready
 	probeTimeout  = 2 * time.Second
 	stopTimeout   = 10 * time.Second
 	firstBackoff  = time.Second
@@ -38,7 +40,8 @@ type Supervisor struct {
 	Env     []string // its whole environment
 	Token   string   // the internal token, the first line of the child's stdin
 	Dir     string
-	Probe   string // URL polled every 250 ms until it answers 200
+	Probe   string        // URL polled every 250 ms until it answers 200
+	Reprobe time.Duration // how often a ready child is probed again; 0 means 5 s
 	Log     *slog.Logger
 
 	ready    atomic.Bool
@@ -46,7 +49,7 @@ type Supervisor struct {
 }
 
 // Ready reports whether the Next.js server has answered its probe since it
-// last started.
+// last started, and hasn't since failed three probes in a row.
 func (s *Supervisor) Ready() bool { return s.ready.Load() }
 
 func (s *Supervisor) pid() int { return int(s.childPID.Load()) }
@@ -115,11 +118,12 @@ func (s *Supervisor) runOnce(ctx context.Context) (bool, error) {
 	exited := make(chan error, 1)
 	go func() { exited <- cmd.Wait() }()
 
+	var becameReady atomic.Bool
 	probeCtx, stopProbe := context.WithCancel(ctx)
 	probed := make(chan struct{})
 	go func() {
 		defer close(probed)
-		s.waitReady(probeCtx)
+		s.monitor(probeCtx, &becameReady)
 	}()
 	defer func() {
 		stopProbe()
@@ -129,7 +133,7 @@ func (s *Supervisor) runOnce(ctx context.Context) (bool, error) {
 
 	select {
 	case err := <-exited:
-		return s.Ready(), fmt.Errorf("web server exited: %w", errOrClean(err))
+		return becameReady.Load(), fmt.Errorf("web server exited: %w", errOrClean(err))
 	case <-ctx.Done():
 	}
 
@@ -138,7 +142,7 @@ func (s *Supervisor) runOnce(ctx context.Context) (bool, error) {
 	stdin.Close()
 	select {
 	case <-exited:
-		return s.Ready(), nil
+		return becameReady.Load(), nil
 	case <-time.After(stopTimeout):
 	}
 	// The backstop works only when the child is ours to signal.
@@ -147,7 +151,7 @@ func (s *Supervisor) runOnce(ctx context.Context) (bool, error) {
 	case <-exited:
 	case <-time.After(time.Second):
 	}
-	return s.Ready(), fmt.Errorf("web server didn't stop within %s of closing its stdin", stopTimeout)
+	return becameReady.Load(), fmt.Errorf("web server didn't stop within %s of closing its stdin", stopTimeout)
 }
 
 func errOrClean(err error) error {
@@ -157,20 +161,52 @@ func errOrClean(err error) error {
 	return err
 }
 
-// waitReady polls the probe until it answers 200, then marks s ready.
-func (s *Supervisor) waitReady(ctx context.Context) {
+// monitor polls the probe until it answers 200, then marks s ready and sets
+// becameReady. From then on it probes every Reprobe until ctx ends: three
+// failures in a row make s not ready, and the next success makes it ready
+// again. The child isn't restarted for this: it may belong to another user,
+// so no signal of ours reaches it, and a child that exits is restarted anyway.
+func (s *Supervisor) monitor(ctx context.Context, becameReady *atomic.Bool) {
 	t := time.NewTicker(probeInterval)
 	defer t.Stop()
-	for {
-		if s.probe(ctx) {
-			s.ready.Store(true)
-			s.log().Info("web server is ready")
-			return
-		}
+	for !s.probe(ctx) {
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
+		}
+	}
+	s.ready.Store(true)
+	becameReady.Store(true)
+	s.log().Info("web server is ready")
+
+	every := s.Reprobe
+	if every <= 0 {
+		every = reprobeEvery
+	}
+	t.Reset(every)
+	misses := 0
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		if s.probe(ctx) {
+			if misses > missesAllowed {
+				s.ready.Store(true)
+				s.log().Info("web server answers its probe again")
+			}
+			misses = 0
+			continue
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		misses++
+		if misses == missesAllowed+1 {
+			s.ready.Store(false)
+			s.log().Warn("web server stopped answering its probe", "failures", misses)
 		}
 	}
 }

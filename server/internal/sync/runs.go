@@ -95,6 +95,7 @@ func (s *Syncer) PollWorkflowRuns(ctx context.Context, projectID int64) error {
 	}
 	if tracked {
 		s.marks.set(key, newest)
+		s.changed()
 	}
 	return nil
 }

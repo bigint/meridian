@@ -517,6 +517,7 @@ func (s *server) UpdateServerLocation(ctx context.Context, req UpdateServerLocat
 	if err != nil {
 		return nil, err
 	}
+	s.changed()
 	return UpdateServerLocation204Response{}, nil
 }
 

@@ -36,7 +36,10 @@ const keepFailureFor = 5 * time.Second
 // error is returned; unless it is the sync being cancelled, the project keeps
 // failedSync too, so its page doesn't look fine while every sync fails.
 func (s *Syncer) SyncNow(ctx context.Context, projectID int64, force bool) error {
-	_, err := s.Sync(ctx, projectID, force)
+	changed, err := s.Sync(ctx, projectID, force)
+	if changed {
+		s.changed()
+	}
 	if err == nil {
 		err = s.PollWorkflowRuns(ctx, projectID)
 	}
@@ -155,4 +158,10 @@ func keptMessage(message string) string {
 		cut--
 	}
 	return message[:cut] + "..."
+}
+
+func (s *Syncer) changed() {
+	if s.Changed != nil {
+		s.Changed()
+	}
 }

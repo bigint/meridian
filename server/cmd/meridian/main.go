@@ -265,7 +265,9 @@ func serve(ctx context.Context, getenv func(string) string, cfg config.Config, l
 	// applies to every project on that installation or token.
 	git := githost.NewGitHub(ghCfg, time.Now)
 	log.Info("Git host", "github", ghCfg.Mode(), "kamal", kamalVersion)
-	syncer := &gitsync.Syncer{Store: st, Git: git, Parser: parser, Now: time.Now, Log: log}
+	// The live hub: agents' lines, browsers' streams, and pages' refreshes.
+	hub := live.NewHub(st, live.NewGrants(cfg.SecretKeyBase, time.Now), log, time.Now)
+	syncer := &gitsync.Syncer{Store: st, Git: git, Parser: parser, Now: time.Now, Log: log, Changed: hub.Changed}
 	schedCtx, stopSched := context.WithCancel(context.Background())
 	sched := scheduler.New(schedCtx, st, syncer, authSvc, log)
 	schedDone := make(chan struct{})
@@ -283,13 +285,12 @@ func serve(ctx context.Context, getenv func(string) string, cfg config.Config, l
 
 	// Agents' snapshots: validated in the request, applied one write
 	// transaction each from a bounded queue, until shutdown.
-	snapshots := &ingest.Ingest{Service: &ingest.Service{Store: st, Now: time.Now}, Log: log, Now: time.Now}
+	snapshots := &ingest.Ingest{Service: &ingest.Service{Store: st, Now: time.Now}, Log: log, Now: time.Now, Changed: hub.Changed}
 	ingestCtx, stopIngest := context.WithCancel(context.Background())
 	ingestDone := make(chan struct{})
 	go func() { snapshots.Run(ingestCtx); close(ingestDone) }()
 	// Live lines are hijacked connections: the server's shutdown doesn't
 	// close them, so the hub hangs them up when ingestCtx ends.
-	hub := live.NewHub(st, live.NewGrants(cfg.SecretKeyBase, time.Now), log, time.Now)
 	go hub.Run(ingestCtx)
 	defer func() {
 		stopIngest()

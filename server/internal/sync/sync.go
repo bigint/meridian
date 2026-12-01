@@ -69,6 +69,9 @@ type Syncer struct {
 	Parser Parser
 	Now    func() time.Time
 	Log    *slog.Logger
+	// Changed, when set, is told that a sync or a workflow run changed what
+	// the pages show, so open pages can refresh.
+	Changed func()
 
 	marks runMarks
 

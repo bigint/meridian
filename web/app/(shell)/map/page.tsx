@@ -1,5 +1,6 @@
 import type { Metadata } from "next"
 import Link from "next/link"
+import { AutoRefresh } from "@/components/auto-refresh"
 import { Fragment } from "react"
 import {
   Chip,
@@ -100,6 +101,7 @@ export default async function MapPage({
 
   return (
     <div className="page--wide stack-l">
+      <AutoRefresh />
       <PageHeader
         title="Map"
         meta={`${pluralize(serverCount, "server")} in ${pluralize(map.sites.length, "place")}${map.hub ? ` · Meridian runs in ${map.hub.name}` : ""}`}

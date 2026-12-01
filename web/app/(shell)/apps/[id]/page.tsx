@@ -1,5 +1,6 @@
 import type { Metadata } from "next"
 import Link from "next/link"
+import { AutoRefresh } from "@/components/auto-refresh"
 import { Icon } from "@/components/icon"
 import { redirect } from "next/navigation"
 import {
@@ -114,6 +115,7 @@ export default async function AppPage({
 
   return (
     <div className="page--wide stack-l">
+      <AutoRefresh />
       <PageHeader
         title={app.name}
         meta={

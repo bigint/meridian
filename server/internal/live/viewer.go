@@ -29,7 +29,10 @@ func (h *Hub) ServeViewer(w http.ResponseWriter, r *http.Request, userID int64) 
 		subject     string
 		proxies     []Placement
 	)
+	refresh := false
 	switch query.Get("stream") {
+	case "refresh":
+		refresh = true
 	case "stats":
 		id, err := strconv.ParseInt(query.Get("server_id"), 10, 64)
 		if err != nil {
@@ -89,6 +92,8 @@ func (h *Hub) ServeViewer(w http.ResponseWriter, r *http.Request, userID int64) 
 	c := newConn()
 	h.mu.Lock()
 	switch {
+	case refresh:
+		add(h.pages, 0, c)
 	case statsServer != 0:
 		add(h.stats, statsServer, c)
 	case subject != "":
@@ -101,6 +106,9 @@ func (h *Hub) ServeViewer(w http.ResponseWriter, r *http.Request, userID int64) 
 	h.mu.Unlock()
 	defer func() {
 		h.mu.Lock()
+		if refresh {
+			remove(h.pages, 0, c)
+		}
 		remove(h.stats, statsServer, c)
 		remove(h.traffic, subject, c)
 		for _, p := range placements {
@@ -113,6 +121,7 @@ func (h *Hub) ServeViewer(w http.ResponseWriter, r *http.Request, userID int64) 
 
 	renew := func(backlog int) {
 		switch {
+		case refresh:
 		case statsServer != 0:
 			h.Watch(statsServer)
 		case subject != "":

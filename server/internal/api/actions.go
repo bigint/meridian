@@ -82,6 +82,7 @@ func (s *server) DeployApp(ctx context.Context, req DeployAppRequestObject) (Dep
 	}
 	_, err = s.Actions.Deploy(ctx, req.Id, orZero(req.Body).Version, u)
 	if err == nil {
+		s.changed()
 		return DeployApp201JSONResponse{Notice: "Committed. CI will deploy it."}, nil
 	}
 	a, err := s.refusal(s.projectOfApp(ctx, req.Id), err)
@@ -114,6 +115,7 @@ func (s *server) RollBackApp(ctx context.Context, req RollBackAppRequestObject) 
 	}
 	version, err := s.Actions.RollBack(ctx, req.Id, orZero(req.Body).ReleaseId, u)
 	if err == nil {
+		s.changed()
 		return RollBackApp201JSONResponse{Notice: fmt.Sprintf("Committed a revert to %s. CI will deploy it.", version)}, nil
 	}
 	a, err := s.refusal(s.projectOfApp(ctx, req.Id), err)
@@ -142,6 +144,7 @@ func (s *server) RedeployApp(ctx context.Context, req RedeployAppRequestObject) 
 	}
 	version, err := s.Actions.Redeploy(ctx, req.Id, u)
 	if err == nil {
+		s.changed()
 		return RedeployApp201JSONResponse{Notice: fmt.Sprintf("Asked CI to deploy %s again.", version)}, nil
 	}
 	a, err := s.refusal(s.projectOfApp(ctx, req.Id), err)
@@ -220,4 +223,11 @@ func humanize(s string) string {
 		return s
 	}
 	return strings.ToUpper(s[:1]) + s[1:]
+}
+
+// changed tells other open pages that something they show moved.
+func (s *server) changed() {
+	if s.Live != nil {
+		s.Live.Changed()
+	}
 }

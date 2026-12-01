@@ -1,5 +1,6 @@
 import type { Metadata } from "next"
 import Link from "next/link"
+import { AutoRefresh } from "@/components/auto-refresh"
 import { CodeBlock } from "@/components/code-block"
 import { ConfirmButton } from "@/components/confirm-button"
 import { Badge, PageHeader, TimeAgo, TitledSection } from "@/components/page"
@@ -17,6 +18,7 @@ export default async function AgentsPage() {
   const { tokens, silent, never } = list
   return (
     <>
+      <AutoRefresh />
       <PageHeader
         title="Agents"
         meta="Each server runs an agent that reports its containers to Meridian. It needs a token to report, and revoking the token stops it."

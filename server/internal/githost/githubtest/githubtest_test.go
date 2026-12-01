@@ -96,7 +96,7 @@ func TestBranchTreeAndBlob(t *testing.T) {
 		}
 	}
 	decode(t, a, &tree)
-	if a.Status != 200 || tree.SHA != head || tree.Truncated || len(tree.Tree) != 8 {
+	if a.Status != 200 || tree.SHA != head || tree.Truncated || len(tree.Tree) != 10 {
 		t.Fatalf("tree: %d %s", a.Status, a.Body)
 	}
 	files, err := FilesFromDir(InfraDir(t))
@@ -104,12 +104,23 @@ func TestBranchTreeAndBlob(t *testing.T) {
 		t.Fatal(err)
 	}
 	seen := map[string]string{}
+	dirs := map[string]string{}
 	for _, e := range tree.Tree {
+		if e.Type == "tree" {
+			if e.Mode != "040000" || len(e.SHA) != 40 {
+				t.Errorf("directory entry %+v", e)
+			}
+			dirs[e.Path] = e.SHA
+			continue
+		}
 		content := files[e.Path]
 		if e.Type != "blob" || e.Mode != "100644" || e.SHA != BlobSHA(content) || e.Size != len(content) {
 			t.Errorf("entry %+v does not describe %q", e, e.Path)
 		}
 		seen[e.Path] = e.SHA
+	}
+	if len(seen) != 8 || len(dirs) != 2 || dirs[".kamal"] == "" || dirs["deploy"] == "" {
+		t.Errorf("blobs %d, directories %v", len(seen), dirs)
 	}
 	if _, ok := seen[".kamal/secrets"]; !ok {
 		t.Errorf("tree lacks .kamal/secrets: %v", seen)
@@ -242,7 +253,18 @@ func TestGraphQL(t *testing.T) {
 		for k, x := range vars {
 			v[k] = x
 		}
-		body, _ := json.Marshal(map[string]any{"query": "query($owner: String!) { repository(owner: $owner) { f0: object(expression: $e0) { ... on Blob { text } } } }", "variables": v})
+		var fields []string
+		for k := range v {
+			if strings.HasPrefix(k, "e") {
+				fields = append(fields, "f"+k[1:]+": object(expression: $"+k+") { ... on Blob { text } }")
+			}
+		}
+		text := "query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { " + strings.Join(fields, " ") + " } }"
+		if q, ok := vars["query"]; ok {
+			text = q
+			delete(v, "query")
+		}
+		body, _ := json.Marshal(map[string]any{"query": text, "variables": v})
 		return do(t, ts, http.MethodPost, "/graphql", string(body), nil)
 	}
 
@@ -274,6 +296,13 @@ func TestGraphQL(t *testing.T) {
 	}
 	if v, ok := repo["f3"]; !ok || v != nil {
 		t.Errorf("f3 should be null, got %+v", v)
+	}
+
+	for _, bad := range []string{"{ viewer { login } }", "query { repository(owner: \"a\", name: \"b\") { g0: object(expression: $e0) { ... on Blob { text } } } }"} {
+		a = query("example", "infra", map[string]string{"e0": "x:y", "query": bad})
+		if a.Status != 200 || !strings.Contains(string(a.Body), `"errors":[{"message"`) || strings.Contains(string(a.Body), `"data"`) {
+			t.Errorf("bad query %q: %d %s", bad, a.Status, a.Body)
+		}
 	}
 
 	a = query("example", "other", map[string]string{"e0": "x:y"})
@@ -349,8 +378,44 @@ func TestNeedsAuthorization(t *testing.T) {
 	}
 	defer res.Body.Close()
 	b, _ := io.ReadAll(res.Body)
-	if res.StatusCode != 401 || strings.TrimSpace(string(b)) != `{"message":"Bad credentials"}` {
+	var body struct{ Message, Status string }
+	if err := json.Unmarshal(b, &body); err != nil || res.StatusCode != 401 || body.Message != "Bad credentials" || body.Status != "401" {
 		t.Fatalf("without Authorization: %d %s", res.StatusCode, b)
+	}
+}
+
+func TestTokens(t *testing.T) {
+	s, ts := fixture(t)
+	branch := "/repos/example/infra/branches/main"
+	as := func(method, path, auth string) int {
+		return do(t, ts, method, path, "", map[string]string{"Authorization": auth}).Status
+	}
+
+	if got := as("GET", branch, "Bearer eyJhbGciOiJSUzI1NiJ9.app.jwt"); got != 401 {
+		t.Errorf("the App's JWT on a repository route: %d", got)
+	}
+	if got := as("GET", branch, "Bearer ghp_personal"); got != 401 {
+		t.Errorf("an unknown token on a repository route: %d", got)
+	}
+	if got := as("POST", "/graphql", "Bearer eyJ.app.jwt"); got != 401 {
+		t.Errorf("the App's JWT on GraphQL: %d", got)
+	}
+	if got := as("GET", branch, "token ghs_test"); got != 200 {
+		t.Errorf("the issued token: %d", got)
+	}
+	if got := as("POST", "/app/installations/1/access_tokens", "Bearer eyJ.app.jwt"); got != 201 {
+		t.Errorf("a JWT on the installation-token route: %d", got)
+	}
+	if got := as("POST", "/app/installations/1/access_tokens", ""); got != 401 {
+		t.Errorf("no credentials on the installation-token route: %d", got)
+	}
+
+	s.PersonalToken = "ghp_personal"
+	if got := as("GET", branch, "Bearer ghp_personal"); got != 200 {
+		t.Errorf("the personal token once configured: %d", got)
+	}
+	if got := as("GET", branch, "Bearer ghs_test"); got != 200 {
+		t.Errorf("the issued token beside it: %d", got)
 	}
 }
 
@@ -384,6 +449,26 @@ func TestRateLimitHeaders(t *testing.T) {
 	}
 	if ct := a.Header.Get("Content-Type"); ct != "application/json; charset=utf-8" {
 		t.Errorf("Content-Type = %q", ct)
+	}
+}
+
+func TestNotModifiedIsNotCounted(t *testing.T) {
+	s, ts := fixture(t)
+	path := "/repos/example/infra/branches/main"
+	first := get(t, ts, path)
+	etag := first.Header.Get("ETag")
+	if first.Header.Get("X-RateLimit-Remaining") != "4999" {
+		t.Fatalf("first: %v", first.Header)
+	}
+	cached := do(t, ts, http.MethodGet, path, "", map[string]string{"If-None-Match": etag})
+	if cached.Status != 304 || cached.Header.Get("X-RateLimit-Remaining") != "4999" || cached.Header.Get("X-RateLimit-Used") != "1" {
+		t.Fatalf("304: %d %v", cached.Status, cached.Header)
+	}
+	if next := get(t, ts, path); next.Header.Get("X-RateLimit-Remaining") != "4998" {
+		t.Errorf("after a 200: %v", next.Header)
+	}
+	if n := len(s.Requests()); n != 3 {
+		t.Errorf("Requests records every request, 304 included: %d", n)
 	}
 }
 

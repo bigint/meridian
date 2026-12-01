@@ -7,9 +7,48 @@ package db
 
 import (
 	"context"
+	"database/sql"
 
 	"github.com/bigint/meridian/server/internal/store"
 )
+
+const createAgentServer = `-- name: CreateAgentServer :one
+INSERT INTO servers (name, hostname, labels, created_at, updated_at)
+VALUES (?, ?, '{}', ?, ?)
+RETURNING id, machine_id, name, hostname, labels, latitude, longitude, agent_version, interval_seconds, last_seen_at, created_at, updated_at
+`
+
+type CreateAgentServerParams struct {
+	Name      string
+	Hostname  string
+	CreatedAt store.Time
+	UpdatedAt store.Time
+}
+
+func (q *Queries) CreateAgentServer(ctx context.Context, arg CreateAgentServerParams) (Server, error) {
+	row := q.db.QueryRowContext(ctx, createAgentServer,
+		arg.Name,
+		arg.Hostname,
+		arg.CreatedAt,
+		arg.UpdatedAt,
+	)
+	var i Server
+	err := row.Scan(
+		&i.ID,
+		&i.MachineID,
+		&i.Name,
+		&i.Hostname,
+		&i.Labels,
+		&i.Latitude,
+		&i.Longitude,
+		&i.AgentVersion,
+		&i.IntervalSeconds,
+		&i.LastSeenAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
 
 const createServer = `-- name: CreateServer :one
 INSERT INTO servers (name, hostname, created_at, updated_at)
@@ -36,12 +75,69 @@ func (q *Queries) CreateServer(ctx context.Context, arg CreateServerParams) (int
 	return id, err
 }
 
+const deleteServer = `-- name: DeleteServer :exec
+DELETE FROM servers WHERE id = ?
+`
+
+func (q *Queries) DeleteServer(ctx context.Context, id int64) error {
+	_, err := q.db.ExecContext(ctx, deleteServer, id)
+	return err
+}
+
+const getServer = `-- name: GetServer :one
+SELECT id, machine_id, name, hostname, labels, latitude, longitude, agent_version, interval_seconds, last_seen_at, created_at, updated_at FROM servers WHERE id = ?
+`
+
+func (q *Queries) GetServer(ctx context.Context, id int64) (Server, error) {
+	row := q.db.QueryRowContext(ctx, getServer, id)
+	var i Server
+	err := row.Scan(
+		&i.ID,
+		&i.MachineID,
+		&i.Name,
+		&i.Hostname,
+		&i.Labels,
+		&i.Latitude,
+		&i.Longitude,
+		&i.AgentVersion,
+		&i.IntervalSeconds,
+		&i.LastSeenAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const getServerByHostname = `-- name: GetServerByHostname :one
 SELECT id, machine_id, name, hostname, labels, latitude, longitude, agent_version, interval_seconds, last_seen_at, created_at, updated_at FROM servers WHERE hostname = ? ORDER BY id LIMIT 1
 `
 
 func (q *Queries) GetServerByHostname(ctx context.Context, hostname string) (Server, error) {
 	row := q.db.QueryRowContext(ctx, getServerByHostname, hostname)
+	var i Server
+	err := row.Scan(
+		&i.ID,
+		&i.MachineID,
+		&i.Name,
+		&i.Hostname,
+		&i.Labels,
+		&i.Latitude,
+		&i.Longitude,
+		&i.AgentVersion,
+		&i.IntervalSeconds,
+		&i.LastSeenAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getServerByMachineID = `-- name: GetServerByMachineID :one
+SELECT id, machine_id, name, hostname, labels, latitude, longitude, agent_version, interval_seconds, last_seen_at, created_at, updated_at FROM servers WHERE machine_id = ?
+`
+
+func (q *Queries) GetServerByMachineID(ctx context.Context, machineID sql.NullString) (Server, error) {
+	row := q.db.QueryRowContext(ctx, getServerByMachineID, machineID)
 	var i Server
 	err := row.Scan(
 		&i.ID,
@@ -84,6 +180,150 @@ func (q *Queries) GetServerByName(ctx context.Context, name string) (Server, err
 	return i, err
 }
 
+const getUnclaimedServerByHostname = `-- name: GetUnclaimedServerByHostname :one
+SELECT id, machine_id, name, hostname, labels, latitude, longitude, agent_version, interval_seconds, last_seen_at, created_at, updated_at FROM servers WHERE machine_id IS NULL AND hostname = ? ORDER BY id LIMIT 1
+`
+
+func (q *Queries) GetUnclaimedServerByHostname(ctx context.Context, hostname string) (Server, error) {
+	row := q.db.QueryRowContext(ctx, getUnclaimedServerByHostname, hostname)
+	var i Server
+	err := row.Scan(
+		&i.ID,
+		&i.MachineID,
+		&i.Name,
+		&i.Hostname,
+		&i.Labels,
+		&i.Latitude,
+		&i.Longitude,
+		&i.AgentVersion,
+		&i.IntervalSeconds,
+		&i.LastSeenAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getUnclaimedServerByName = `-- name: GetUnclaimedServerByName :one
+SELECT id, machine_id, name, hostname, labels, latitude, longitude, agent_version, interval_seconds, last_seen_at, created_at, updated_at FROM servers WHERE machine_id IS NULL AND name = ? ORDER BY id LIMIT 1
+`
+
+func (q *Queries) GetUnclaimedServerByName(ctx context.Context, name string) (Server, error) {
+	row := q.db.QueryRowContext(ctx, getUnclaimedServerByName, name)
+	var i Server
+	err := row.Scan(
+		&i.ID,
+		&i.MachineID,
+		&i.Name,
+		&i.Hostname,
+		&i.Labels,
+		&i.Latitude,
+		&i.Longitude,
+		&i.AgentVersion,
+		&i.IntervalSeconds,
+		&i.LastSeenAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const listAssignedServersNamed = `-- name: ListAssignedServersNamed :many
+SELECT id, machine_id, name, hostname, labels, latitude, longitude, agent_version, interval_seconds, last_seen_at, created_at, updated_at FROM servers
+WHERE (hostname = ?1 OR name = ?1)
+  AND machine_id IS NOT NULL AND machine_id != ?2
+  AND EXISTS (SELECT 1 FROM assignments WHERE assignments.server_id = servers.id)
+ORDER BY id
+`
+
+type ListAssignedServersNamedParams struct {
+	Host      string
+	MachineID sql.NullString
+}
+
+// Servers Git places, known by this host as hostname or name, that some
+// other machine claimed: candidates for a rebuilt machine to take back.
+func (q *Queries) ListAssignedServersNamed(ctx context.Context, arg ListAssignedServersNamedParams) ([]Server, error) {
+	rows, err := q.db.QueryContext(ctx, listAssignedServersNamed, arg.Host, arg.MachineID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Server
+	for rows.Next() {
+		var i Server
+		if err := rows.Scan(
+			&i.ID,
+			&i.MachineID,
+			&i.Name,
+			&i.Hostname,
+			&i.Labels,
+			&i.Latitude,
+			&i.Longitude,
+			&i.AgentVersion,
+			&i.IntervalSeconds,
+			&i.LastSeenAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listServersWithMachineIDExcept = `-- name: ListServersWithMachineIDExcept :many
+SELECT id, machine_id, name, hostname, labels, latitude, longitude, agent_version, interval_seconds, last_seen_at, created_at, updated_at FROM servers WHERE machine_id = ? AND id != ?
+`
+
+type ListServersWithMachineIDExceptParams struct {
+	MachineID sql.NullString
+	ID        int64
+}
+
+func (q *Queries) ListServersWithMachineIDExcept(ctx context.Context, arg ListServersWithMachineIDExceptParams) ([]Server, error) {
+	rows, err := q.db.QueryContext(ctx, listServersWithMachineIDExcept, arg.MachineID, arg.ID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Server
+	for rows.Next() {
+		var i Server
+		if err := rows.Scan(
+			&i.ID,
+			&i.MachineID,
+			&i.Name,
+			&i.Hostname,
+			&i.Labels,
+			&i.Latitude,
+			&i.Longitude,
+			&i.AgentVersion,
+			&i.IntervalSeconds,
+			&i.LastSeenAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUnassignedAgentServers = `-- name: ListUnassignedAgentServers :many
 SELECT id, machine_id, name, hostname, labels, latitude, longitude, agent_version, interval_seconds, last_seen_at, created_at, updated_at FROM servers
 WHERE machine_id IS NOT NULL
@@ -94,6 +334,46 @@ ORDER BY id
 // Servers an agent made (they have a machine ID) that no app is assigned to.
 func (q *Queries) ListUnassignedAgentServers(ctx context.Context) ([]Server, error) {
 	rows, err := q.db.QueryContext(ctx, listUnassignedAgentServers)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Server
+	for rows.Next() {
+		var i Server
+		if err := rows.Scan(
+			&i.ID,
+			&i.MachineID,
+			&i.Name,
+			&i.Hostname,
+			&i.Labels,
+			&i.Latitude,
+			&i.Longitude,
+			&i.AgentVersion,
+			&i.IntervalSeconds,
+			&i.LastSeenAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUnclaimedServers = `-- name: ListUnclaimedServers :many
+SELECT id, machine_id, name, hostname, labels, latitude, longitude, agent_version, interval_seconds, last_seen_at, created_at, updated_at FROM servers WHERE machine_id IS NULL ORDER BY id
+`
+
+func (q *Queries) ListUnclaimedServers(ctx context.Context) ([]Server, error) {
+	rows, err := q.db.QueryContext(ctx, listUnclaimedServers)
 	if err != nil {
 		return nil, err
 	}
@@ -143,6 +423,65 @@ func (q *Queries) RenameServer(ctx context.Context, arg RenameServerParams) erro
 	_, err := q.db.ExecContext(ctx, renameServer,
 		arg.Name,
 		arg.Hostname,
+		arg.UpdatedAt,
+		arg.ID,
+	)
+	return err
+}
+
+const serverHasAssignments = `-- name: ServerHasAssignments :one
+SELECT EXISTS (SELECT 1 FROM assignments WHERE server_id = ?)
+`
+
+func (q *Queries) ServerHasAssignments(ctx context.Context, serverID int64) (bool, error) {
+	row := q.db.QueryRowContext(ctx, serverHasAssignments, serverID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const touchServerSeen = `-- name: TouchServerSeen :exec
+UPDATE servers SET last_seen_at = ? WHERE id = ?
+`
+
+type TouchServerSeenParams struct {
+	LastSeenAt store.NullTime
+	ID         int64
+}
+
+func (q *Queries) TouchServerSeen(ctx context.Context, arg TouchServerSeenParams) error {
+	_, err := q.db.ExecContext(ctx, touchServerSeen, arg.LastSeenAt, arg.ID)
+	return err
+}
+
+const updateServerReport = `-- name: UpdateServerReport :exec
+UPDATE servers SET machine_id = ?, labels = ?, agent_version = ?, interval_seconds = ?,
+  latitude = ?, longitude = ?, last_seen_at = ?, updated_at = ?
+WHERE id = ?
+`
+
+type UpdateServerReportParams struct {
+	MachineID       sql.NullString
+	Labels          store.StringMap
+	AgentVersion    sql.NullString
+	IntervalSeconds sql.NullInt64
+	Latitude        sql.NullFloat64
+	Longitude       sql.NullFloat64
+	LastSeenAt      store.NullTime
+	UpdatedAt       store.Time
+	ID              int64
+}
+
+// What a snapshot says about its server.
+func (q *Queries) UpdateServerReport(ctx context.Context, arg UpdateServerReportParams) error {
+	_, err := q.db.ExecContext(ctx, updateServerReport,
+		arg.MachineID,
+		arg.Labels,
+		arg.AgentVersion,
+		arg.IntervalSeconds,
+		arg.Latitude,
+		arg.Longitude,
+		arg.LastSeenAt,
 		arg.UpdatedAt,
 		arg.ID,
 	)

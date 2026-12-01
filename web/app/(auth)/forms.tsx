@@ -14,12 +14,46 @@ const labels: Record<string, string> = {
   password: "Password",
 }
 
-function Alert({ children }: { children: React.ReactNode }) {
+function Alert({
+  title,
+  children,
+}: {
+  title?: string
+  children: React.ReactNode
+}) {
   return (
     <div className="alert alert--bad" role="alert">
       <Icon name="bad" className="alert__icon" />
-      <div className="alert__body">{children}</div>
+      <div className="alert__body">
+        {title && <p className="alert__title">{title}</p>}
+        {children}
+      </div>
     </div>
+  )
+}
+
+// fullMessages turns field errors into sentences, as Rails' full_messages
+// does: "Password is too short".
+function fullMessages(errors: Record<string, string[]>): string[] {
+  return Object.entries(errors).flatMap(([name, messages]) =>
+    messages.map((message) => `${labels[name] ?? name} ${message}`),
+  )
+}
+
+// ErrorSummary lists every field error above the form, as Rails'
+// shared/_errors partial does.
+function ErrorSummary({ state }: { state: FormState }) {
+  const messages = fullMessages(state.errors ?? {})
+  if (messages.length === 0) return null
+  const count = `${messages.length} ${messages.length === 1 ? "problem" : "problems"}`
+  return (
+    <Alert title={`Please fix ${count}`}>
+      <ul>
+        {messages.map((message) => (
+          <li key={message}>{message}</li>
+        ))}
+      </ul>
+    </Alert>
   )
 }
 
@@ -28,7 +62,7 @@ function FieldErrors({ state, name }: { state: FormState; name: string }) {
   if (!messages?.length) return null
   return (
     <p className="field__error">
-      {messages.map((message) => `${labels[name]} ${message}`).join(", ")}
+      {fullMessages({ [name]: messages }).join(", ")}
     </p>
   )
 }
@@ -86,6 +120,7 @@ export function FirstRunForm() {
         </Alert>
       )}
       <form action={action} className="fields">
+        <ErrorSummary state={state} />
         <div className="field">
           <label htmlFor="setup_code">Setup code</label>
           <input
@@ -96,7 +131,6 @@ export function FirstRunForm() {
             autoComplete="off"
             spellCheck={false}
             className="mono"
-            defaultValue={values?.setup_code}
           />
           <p className="field__hint">
             Proves you have access to the server. Find it in Meridian&apos;s log

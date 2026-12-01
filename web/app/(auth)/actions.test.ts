@@ -79,8 +79,8 @@ test.each([
   })
 })
 
+// The setup code and the password are never handed back to the browser.
 const values = {
-  setup_code: "code",
   name: "Ada",
   email_address: "ada@example.com",
 }
@@ -113,4 +113,25 @@ test("firstRun returns the field errors on 422", async () => {
 test("firstRun goes to / when first run is already closed (409)", async () => {
   post.mockResolvedValue({ response: { status: 409 }, error: { error: "x" } })
   await expect(firstRun({}, firstRunForm())).rejects.toThrow("redirect:/")
+})
+
+test("firstRun sends every field to the API but hands back no secret", async () => {
+  post.mockResolvedValue({ response: { status: 500 }, error: "oops" })
+  const state = await firstRun({}, firstRunForm())
+  expect(post).toHaveBeenCalledWith("/api/first_run", {
+    body: {
+      setup_code: "code",
+      name: "Ada",
+      email_address: "ada@example.com",
+      password: "short",
+    },
+  })
+  expect(state.values).not.toHaveProperty("setup_code")
+  expect(state.values).not.toHaveProperty("password")
+})
+
+test("signIn hands back no password", async () => {
+  post.mockResolvedValue({ response: { status: 401 }, error: { error: "x" } })
+  const state = await signIn({}, signInForm())
+  expect(state.values).toEqual({ email_address: "ada@example.com" })
 })

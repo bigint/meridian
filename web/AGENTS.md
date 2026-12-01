@@ -7,3 +7,9 @@ This version has breaking changes — APIs, conventions, and file structure may 
 This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
 
 <!-- END:nextjs-agent-rules -->
+
+## Meridian rules
+
+- `proxy.ts` and layouts are not authentication boundaries; the Go API is. Every page that shows data calls the API and handles `401` (see `pageData` in `lib/api/page.ts`).
+- The internal token authorizes nothing. It only stands in for the `Host` and `Origin` checks.
+- Never build an absolute URL from `request.url` (behind the Go proxy it is `127.0.0.1:3001`), and never close a server action over a secret.

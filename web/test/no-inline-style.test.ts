@@ -23,6 +23,14 @@ test("there are .tsx files to check", () => {
   expect(files.length).toBeGreaterThan(0)
 })
 
+// The error pages stand in for Next.js' own, which style themselves inline.
+test.each(["app/error.tsx", "app/global-error.tsx", "app/not-found.tsx"])(
+  "%s is among them",
+  (file) => {
+    expect(files).toContain(join(root, file))
+  },
+)
+
 test.each(files.map((f) => [f.slice(root.length + 1), f]))(
   "%s has no inline style attribute",
   (_, file) => {

@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server"
+import { sessionCookie } from "@/lib/api/set-cookie"
 import { contentSecurityPolicy } from "@/lib/csp"
 
 // Paths a visitor with no session may open.
@@ -13,7 +14,7 @@ export function proxy(request: NextRequest) {
   if (
     request.method === "GET" &&
     !open.has(pathname) &&
-    !request.cookies.has("session_id")
+    !request.cookies.has(sessionCookie)
   ) {
     const returnTo = encodeURIComponent(pathname + search)
     return NextResponse.redirect(

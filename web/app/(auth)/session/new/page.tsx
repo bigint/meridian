@@ -1,5 +1,6 @@
 import type { Metadata } from "next"
 import { redirect } from "next/navigation"
+import { pageData } from "@/lib/api/page"
 import { api } from "@/lib/api/server"
 import { safeReturnTo } from "@/lib/return-to"
 import { SignInForm } from "../../forms"
@@ -11,8 +12,12 @@ export default async function SignInPage({
 }: {
   searchParams: Promise<{ return_to?: string | string[] }>
 }) {
-  const { data } = await (await api()).GET("/api/first_run")
-  if (data?.open) redirect("/first_run")
+  // A failed call throws: it must not read as "first run is closed".
+  const state = pageData(
+    await (await api()).GET("/api/first_run"),
+    "/session/new",
+  )
+  if (state.open) redirect("/first_run")
 
   const { return_to } = await searchParams
   const returnTo = safeReturnTo(

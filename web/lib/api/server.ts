@@ -1,6 +1,7 @@
 import "server-only"
 import createClient, { type Client } from "openapi-fetch"
 import { cookies, headers } from "next/headers"
+import { cache } from "react"
 import type { components, paths } from "./schema"
 import { sessionCookie, sessionCookieFrom } from "./set-cookie"
 
@@ -12,7 +13,8 @@ const internalHeader = "X-Meridian-Internal"
 // api returns a client for the Go API that speaks for the current request:
 // it forwards the browser's cookies, so the API knows who is asking, and its
 // X-Forwarded-For, so the sign-in rate limit counts the browser's address
-// rather than ours.
+// rather than ours. It never follows a redirect, which would carry the
+// internal token to wherever the redirect points.
 export async function api(): Promise<Client<paths>> {
   const incoming = await headers()
   const outgoing: Record<string, string> = {}
@@ -26,19 +28,21 @@ export async function api(): Promise<Client<paths>> {
     baseUrl: process.env.MERIDIAN_API_URL || "http://127.0.0.1:3000",
     headers: outgoing,
     cache: "no-store",
+    redirect: "error",
   })
 }
 
 export type Session = { user: User; version: string }
 
 // currentSession returns the signed-in user and the server's version, or null
-// when there is no session.
-export async function currentSession(): Promise<Session | null> {
+// when there is no session. Any other failure throws. It asks the API once
+// per request, however many layouts and pages call it.
+export const currentSession = cache(async (): Promise<Session | null> => {
   const { data, response } = await (await api()).GET("/api/session")
   if (response.status === 401) return null
   if (!data) throw new Error(`GET /api/session: status ${response.status}`)
   return data
-}
+})
 
 // currentUser returns the signed-in user, or null when there is none.
 export async function currentUser(): Promise<User | null> {

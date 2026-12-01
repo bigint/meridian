@@ -11,3 +11,10 @@ SELECT * FROM users WHERE id = ?;
 INSERT INTO users (name, email_address, password_digest, created_at, updated_at)
 VALUES (?, ?, ?, ?, ?)
 RETURNING *;
+
+-- name: UpdateUser :one
+UPDATE users SET name = ?, email_address = ?, updated_at = ? WHERE id = ?
+RETURNING *;
+
+-- name: UpdateUserPassword :exec
+UPDATE users SET password_digest = ?, updated_at = ? WHERE id = ?;

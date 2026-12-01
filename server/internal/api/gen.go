@@ -14,6 +14,55 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
+// Defines values for ConnectionsGithubMode.
+const (
+	App   ConnectionsGithubMode = "app"
+	None  ConnectionsGithubMode = "none"
+	Token ConnectionsGithubMode = "token"
+)
+
+// Valid indicates whether the value is a known member of the ConnectionsGithubMode enum.
+func (e ConnectionsGithubMode) Valid() bool {
+	switch e {
+	case App:
+		return true
+	case None:
+		return true
+	case Token:
+		return true
+	default:
+		return false
+	}
+}
+
+// AccountSettings defines model for AccountSettings.
+type AccountSettings struct {
+	Latitude     *float64 `json:"latitude"`
+	LocationName *string  `json:"location_name"`
+	Longitude    *float64 `json:"longitude"`
+}
+
+// AccountSettingsRequest defines model for AccountSettingsRequest.
+type AccountSettingsRequest struct {
+	Latitude     *float64 `json:"latitude"`
+	LocationName *string  `json:"location_name"`
+	Longitude    *float64 `json:"longitude"`
+}
+
+// Connections defines model for Connections.
+type Connections struct {
+	Github struct {
+		AppId *string               `json:"app_id"`
+		Mode  ConnectionsGithubMode `json:"mode"`
+	} `json:"github"`
+	Kamal struct {
+		Version string `json:"version"`
+	} `json:"kamal"`
+}
+
+// ConnectionsGithubMode defines model for Connections.Github.Mode.
+type ConnectionsGithubMode string
+
 // Error defines model for Error.
 type Error struct {
 	Error string `json:"error"`
@@ -43,6 +92,13 @@ type SessionInfo struct {
 	Version string `json:"version"`
 }
 
+// Settings defines model for Settings.
+type Settings struct {
+	Account     AccountSettings `json:"account"`
+	Connections Connections     `json:"connections"`
+	User        User            `json:"user"`
+}
+
 // SignInRequest defines model for SignInRequest.
 type SignInRequest struct {
 	EmailAddress *string `json:"email_address,omitempty"`
@@ -57,11 +113,24 @@ type User struct {
 	Name         string `json:"name"`
 }
 
+// UserSettingsRequest defines model for UserSettingsRequest.
+type UserSettingsRequest struct {
+	EmailAddress *string `json:"email_address,omitempty"`
+	Name         *string `json:"name,omitempty"`
+	Password     *string `json:"password,omitempty"`
+}
+
 // CreateFirstUserJSONRequestBody defines body for CreateFirstUser for application/json ContentType.
 type CreateFirstUserJSONRequestBody = FirstRunRequest
 
 // SignInJSONRequestBody defines body for SignIn for application/json ContentType.
 type SignInJSONRequestBody = SignInRequest
+
+// UpdateAccountSettingsJSONRequestBody defines body for UpdateAccountSettings for application/json ContentType.
+type UpdateAccountSettingsJSONRequestBody = AccountSettingsRequest
+
+// UpdateUserSettingsJSONRequestBody defines body for UpdateUserSettings for application/json ContentType.
+type UpdateUserSettingsJSONRequestBody = UserSettingsRequest
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
@@ -80,6 +149,15 @@ type ServerInterface interface {
 	// SignIn Sign in
 	// (POST /api/session)
 	SignIn(w http.ResponseWriter, r *http.Request)
+	// GetSettings The install's place, the signed-in user and what Meridian is connected to
+	// (GET /api/settings)
+	GetSettings(w http.ResponseWriter, r *http.Request)
+	// UpdateAccountSettings Save the install's location
+	// (PUT /api/settings/account)
+	UpdateAccountSettings(w http.ResponseWriter, r *http.Request)
+	// UpdateUserSettings Save the signed-in user's name, email address and password
+	// (PUT /api/settings/user)
+	UpdateUserSettings(w http.ResponseWriter, r *http.Request)
 	// GetUp Health check
 	// (GET /up)
 	GetUp(w http.ResponseWriter, r *http.Request)
@@ -155,6 +233,48 @@ func (siw *ServerInterfaceWrapper) SignIn(w http.ResponseWriter, r *http.Request
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.SignIn(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetSettings operation middleware
+func (siw *ServerInterfaceWrapper) GetSettings(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetSettings(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateAccountSettings operation middleware
+func (siw *ServerInterfaceWrapper) UpdateAccountSettings(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateAccountSettings(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateUserSettings operation middleware
+func (siw *ServerInterfaceWrapper) UpdateUserSettings(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateUserSettings(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -304,6 +424,9 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/session", wrapper.SignIn)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/first_run", wrapper.GetFirstRun)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/first_run", wrapper.CreateFirstUser)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings", wrapper.GetSettings)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/account", wrapper.UpdateAccountSettings)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/user", wrapper.UpdateUserSettings)
 
 	return m
 }
@@ -505,6 +628,87 @@ func (response SignIn429JSONResponse) VisitSignInResponse(w http.ResponseWriter)
 	return err
 }
 
+type GetSettingsRequestObject struct {
+}
+
+type GetSettingsResponseObject interface {
+	VisitGetSettingsResponse(w http.ResponseWriter) error
+}
+
+type GetSettings200JSONResponse Settings
+
+func (response GetSettings200JSONResponse) VisitGetSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateAccountSettingsRequestObject struct {
+	Body *UpdateAccountSettingsJSONRequestBody
+}
+
+type UpdateAccountSettingsResponseObject interface {
+	VisitUpdateAccountSettingsResponse(w http.ResponseWriter) error
+}
+
+type UpdateAccountSettings204Response struct {
+}
+
+func (response UpdateAccountSettings204Response) VisitUpdateAccountSettingsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type UpdateAccountSettings422JSONResponse FormErrors
+
+func (response UpdateAccountSettings422JSONResponse) VisitUpdateAccountSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateUserSettingsRequestObject struct {
+	Body *UpdateUserSettingsJSONRequestBody
+}
+
+type UpdateUserSettingsResponseObject interface {
+	VisitUpdateUserSettingsResponse(w http.ResponseWriter) error
+}
+
+type UpdateUserSettings204Response struct {
+}
+
+func (response UpdateUserSettings204Response) VisitUpdateUserSettingsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type UpdateUserSettings422JSONResponse FormErrors
+
+func (response UpdateUserSettings422JSONResponse) VisitUpdateUserSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetUpRequestObject struct {
 }
 
@@ -551,6 +755,15 @@ type StrictServerInterface interface {
 	// SignIn Sign in
 	// (POST /api/session)
 	SignIn(ctx context.Context, request SignInRequestObject) (SignInResponseObject, error)
+	// GetSettings The install's place, the signed-in user and what Meridian is connected to
+	// (GET /api/settings)
+	GetSettings(ctx context.Context, request GetSettingsRequestObject) (GetSettingsResponseObject, error)
+	// UpdateAccountSettings Save the install's location
+	// (PUT /api/settings/account)
+	UpdateAccountSettings(ctx context.Context, request UpdateAccountSettingsRequestObject) (UpdateAccountSettingsResponseObject, error)
+	// UpdateUserSettings Save the signed-in user's name, email address and password
+	// (PUT /api/settings/user)
+	UpdateUserSettings(ctx context.Context, request UpdateUserSettingsRequestObject) (UpdateUserSettingsResponseObject, error)
 	// GetUp Health check
 	// (GET /up)
 	GetUp(ctx context.Context, request GetUpRequestObject) (GetUpResponseObject, error)
@@ -725,6 +938,92 @@ func (sh *strictHandler) SignIn(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(SignInResponseObject); ok {
 		if err := validResponse.VisitSignInResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetSettings operation middleware
+func (sh *strictHandler) GetSettings(w http.ResponseWriter, r *http.Request) {
+	var request GetSettingsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetSettings(ctx, request.(GetSettingsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetSettings")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetSettingsResponseObject); ok {
+		if err := validResponse.VisitGetSettingsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateAccountSettings operation middleware
+func (sh *strictHandler) UpdateAccountSettings(w http.ResponseWriter, r *http.Request) {
+	var request UpdateAccountSettingsRequestObject
+
+	var body UpdateAccountSettingsJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateAccountSettings(ctx, request.(UpdateAccountSettingsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateAccountSettings")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateAccountSettingsResponseObject); ok {
+		if err := validResponse.VisitUpdateAccountSettingsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateUserSettings operation middleware
+func (sh *strictHandler) UpdateUserSettings(w http.ResponseWriter, r *http.Request) {
+	var request UpdateUserSettingsRequestObject
+
+	var body UpdateUserSettingsJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateUserSettings(ctx, request.(UpdateUserSettingsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateUserSettings")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateUserSettingsResponseObject); ok {
+		if err := validResponse.VisitUpdateUserSettingsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

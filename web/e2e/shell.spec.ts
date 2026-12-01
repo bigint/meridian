@@ -176,13 +176,14 @@ test("the server says so while the web app is down", async ({
 }) => {
   // Next.js renames its process to "next-server (v…)", which hides the path
   // of start.mjs from pkill -f. So find this run's Go server by the absolute
-  // path serve.sh built it at, and kill its child: the one Next.js server it
-  // supervises, never another one on this machine.
+  // path serve.sh built it at, and kill the child of it that is a
+  // next-server: the one Next.js server it supervises, never another one on
+  // this machine, and never a parse, which is the Go server's child too.
   const server = resolve(__dirname, ".tmp", "meridian")
   const pid = execFileSync("pgrep", ["-f", `^${server}$`], {
     encoding: "utf8",
   }).trim()
-  execFileSync("pkill", ["-KILL", "-P", pid])
+  execFileSync("pkill", ["-KILL", "-P", pid, "-f", "^next-server "])
 
   await expect
     .poll(async () => (await request.get("/up")).status(), { timeout: 2_000 })

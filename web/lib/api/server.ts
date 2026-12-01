@@ -11,16 +11,18 @@ export type User = components["schemas"]["User"]
 const internalHeader = "X-Meridian-Internal"
 
 // api returns a client for the Go API that speaks for the current request:
-// it forwards the browser's cookies, so the API knows who is asking, and its
+// it forwards the browser's cookies, so the API knows who is asking; its
 // X-Forwarded-For, so the sign-in rate limit counts the browser's address
-// rather than ours. It never follows a redirect, which would carry the
-// internal token to wherever the redirect points.
+// rather than ours; and its X-Request-Id, which the Go server gave the page's
+// request, so the API's log lines carry the same ID. It never follows a
+// redirect, which would carry the internal token to wherever the redirect
+// points.
 export async function api(): Promise<Client<paths>> {
   const incoming = await headers()
   const outgoing: Record<string, string> = {}
   const token = process.env.MERIDIAN_INTERNAL_TOKEN
   if (token) outgoing[internalHeader] = token
-  for (const name of ["cookie", "x-forwarded-for"]) {
+  for (const name of ["cookie", "x-forwarded-for", "x-request-id"]) {
     const value = incoming.get(name)
     if (value !== null) outgoing[name] = value
   }

@@ -92,7 +92,7 @@ It routes requests itself:
 
 Go checks the `Host` header against `MERIDIAN_URL`, and forces HTTPS and sends HSTS when that URL is `https://`. Next.js compresses the pages it serves; Go passes them through. Next.js sets the Content Security Policy in its middleware, because it owns the per-request script nonce.
 
-The Next.js server runs as its own user, `meridian-web`, started through `sudo` the way the parser is (decision 48). Its environment holds only what it needs: its port, the API's loopback address and the internal token below. So it cannot read the database, `SECRET_KEY_BASE` or the GitHub App's key, and no npm dependency can either. Go can't signal a process that belongs to another user, so it holds the child's stdin and closes it to stop the child, which exits when its stdin ends.
+The Next.js server runs as its own user, `meridian-web`, started through `sudo` the way the parser is (decision 48). Its environment holds only what it needs: its port and the API's loopback address; the internal token below arrives on the child's stdin. So it cannot read the database, `SECRET_KEY_BASE` or the GitHub App's key, and no npm dependency can either. Go can't signal a process that belongs to another user, so it holds the child's stdin and closes it to stop the child, which exits when its stdin ends.
 
 Go passes the child a random token made at boot, in `MERIDIAN_INTERNAL_TOKEN`. Next.js sends it on every server-side call to the API. It proves a call came from the Next.js server and nothing more. Who the user is always comes from the session cookie, which Next.js forwards.
 

@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
-	"time"
 
 	"github.com/bigint/meridian/server/internal/events"
 	"github.com/bigint/meridian/server/internal/githost"
@@ -17,20 +16,6 @@ import (
 
 // secretFormat is a name GitHub can store: GITHUB_ names are its own.
 var secretFormat = regexp.MustCompile(`\A(?:[A-Z_][A-Z0-9_]{0,127})\z`)
-
-type secretRow = struct {
-	Apps      []string   `json:"apps"`
-	Id        int64      `json:"id"`
-	LastSetAt *time.Time `json:"last_set_at"`
-	Name      string     `json:"name"`
-}
-
-type projectSecrets = struct {
-	Id           int64       `json:"id"`
-	Name         string      `json:"name"`
-	RepoFullName string      `json:"repo_full_name"`
-	Secrets      []secretRow `json:"secrets"`
-}
 
 func (s *server) ListSecrets(ctx context.Context, _ ListSecretsRequestObject) (ListSecretsResponseObject, error) {
 	q := db.New(s.Store.ReadDB())
@@ -42,13 +27,13 @@ func (s *server) ListSecrets(ctx context.Context, _ ListSecretsRequestObject) (L
 	if err != nil {
 		return nil, fmt.Errorf("list secret names: %w", err)
 	}
-	byProject := map[int64][]secretRow{}
+	byProject := map[int64][]SecretInfo{}
 	for _, n := range names {
-		byProject[n.ProjectID] = append(byProject[n.ProjectID], secretRow{Apps: nonNil([]string(n.Apps)), Id: n.ID, LastSetAt: nullTime(n.LastSetAt), Name: n.Name})
+		byProject[n.ProjectID] = append(byProject[n.ProjectID], SecretInfo{Apps: nonNil([]string(n.Apps)), Id: n.ID, LastSetAt: nullTime(n.LastSetAt), Name: n.Name})
 	}
-	out := SecretList{Projects: []projectSecrets{}}
+	out := SecretList{Projects: []ProjectSecrets{}}
 	for _, p := range projects {
-		out.Projects = append(out.Projects, projectSecrets{Id: p.ID, Name: p.Name, RepoFullName: p.RepoFullName, Secrets: nonNil(byProject[p.ID])})
+		out.Projects = append(out.Projects, ProjectSecrets{Id: p.ID, Name: p.Name, RepoFullName: p.RepoFullName, Secrets: nonNil(byProject[p.ID])})
 	}
 	return ListSecrets200JSONResponse(out), nil
 }

@@ -12,19 +12,6 @@ import (
 	"github.com/bigint/meridian/server/internal/tunnels"
 )
 
-type tunnelProject = struct {
-	DirectCommits bool   `json:"direct_commits"`
-	Id            int64  `json:"id"`
-	Name          string `json:"name"`
-	RepoFullName  string `json:"repo_full_name"`
-}
-
-type setupProject = struct {
-	Id           int64  `json:"id"`
-	Name         string `json:"name"`
-	RepoFullName string `json:"repo_full_name"`
-}
-
 func coverageInfo(list []tunnels.Coverage) []CoverageInfo {
 	out := make([]CoverageInfo, 0, len(list))
 	for _, c := range list {
@@ -40,7 +27,7 @@ func coverageInfo(list []tunnels.Coverage) []CoverageInfo {
 func tunnelInfo(t *tunnels.Tunnel) TunnelInfo {
 	out := TunnelInfo{
 		Anchor: t.Anchor(), Name: t.Name(), SecretName: t.SecretName,
-		Project:      tunnelProject{DirectCommits: t.Project.DirectCommits, Id: t.Project.ID, Name: t.Project.Name, RepoFullName: t.Project.RepoFullName},
+		Project:      TunnelProject{DirectCommits: t.Project.DirectCommits, Id: t.Project.ID, Name: t.Project.Name, RepoFullName: t.Project.RepoFullName},
 		ConfigPaths:  []string{},
 		State:        t.State(),
 		Problems:     t.Problems(),
@@ -110,7 +97,7 @@ func (s *server) TunnelSetup(ctx context.Context, req TunnelSetupRequestObject) 
 		}
 	}
 	setup := w.NewSetup(project, orZero(req.Params.Hosts))
-	out.Project = &setupProject{Id: project.ID, Name: project.Name, RepoFullName: project.RepoFullName}
+	out.Project = &ProjectRef{Id: project.ID, Name: project.Name, RepoFullName: project.RepoFullName}
 	out.Name, out.SecretName, out.SecretsLine = setup.Name(), setup.SecretName(), setup.SecretsLine()
 	out.ConfigPath, out.BootCommand = setup.ConfigPath(), setup.BootCommand()
 	out.Hosts = nonNil(setup.Hosts)
@@ -223,23 +210,6 @@ func (s *server) ProposeConnectors(ctx context.Context, req ProposeConnectorsReq
 	}, nil
 }
 
-type kindInfo = struct {
-	Description string `json:"description"`
-	Kind        string `json:"kind"`
-	Port        int    `json:"port"`
-}
-
-type formProject = struct {
-	Id           int64  `json:"id"`
-	Name         string `json:"name"`
-	RepoFullName string `json:"repo_full_name"`
-}
-
-type serverGroup = struct {
-	Region  string     `json:"region"`
-	Servers []NamedRef `json:"servers"`
-}
-
 func (s *server) NewAppForm(ctx context.Context, _ NewAppFormRequestObject) (NewAppFormResponseObject, error) {
 	q := db.New(s.Store.ReadDB())
 	projects, err := q.ListProjects(ctx)
@@ -250,12 +220,12 @@ func (s *server) NewAppForm(ctx context.Context, _ NewAppFormRequestObject) (New
 	if err != nil {
 		return nil, err
 	}
-	out := NewAppForm{Kinds: []kindInfo{}, Projects: []formProject{}, ServerGroups: []serverGroup{}}
+	out := NewAppForm{Kinds: []AppKind{}, Projects: []ProjectRef{}, ServerGroups: []ServerGroup{}}
 	for _, k := range actions.Kinds {
-		out.Kinds = append(out.Kinds, kindInfo{Description: actions.Descriptions[k], Kind: k, Port: actions.Ports[k]})
+		out.Kinds = append(out.Kinds, AppKind{Description: actions.Descriptions[k], Kind: k, Port: actions.Ports[k]})
 	}
 	for _, p := range projects {
-		out.Projects = append(out.Projects, formProject{Id: p.ID, Name: p.Name, RepoFullName: p.RepoFullName})
+		out.Projects = append(out.Projects, ProjectRef{Id: p.ID, Name: p.Name, RepoFullName: p.RepoFullName})
 	}
 	groups := map[string][]NamedRef{}
 	var regions []string
@@ -271,7 +241,7 @@ func (s *server) NewAppForm(ctx context.Context, _ NewAppFormRequestObject) (New
 	}
 	slices.Sort(regions)
 	for _, r := range regions {
-		out.ServerGroups = append(out.ServerGroups, serverGroup{Region: r, Servers: groups[r]})
+		out.ServerGroups = append(out.ServerGroups, ServerGroup{Region: r, Servers: groups[r]})
 	}
 	return NewAppForm200JSONResponse(out), nil
 }
@@ -299,10 +269,7 @@ func (s *server) ProposeApp(ctx context.Context, req ProposeAppRequestObject) (P
 	}
 	out := AppProposed{Proposal: proposalInfo(p), Service: d.Service, SourceRepo: d.SourceRepo, ManualSteps: d.ManualSteps(), Instructions: d.Instructions()}
 	for _, f := range d.FileList() {
-		out.Files = append(out.Files, struct {
-			Content string `json:"content"`
-			Path    string `json:"path"`
-		}{f.Content, f.Path})
+		out.Files = append(out.Files, ProposedFile{Content: f.Content, Path: f.Path})
 	}
 	return ProposeApp201JSONResponse(out), nil
 }

@@ -154,14 +154,7 @@ func (s *server) PlacementLogs(ctx context.Context, req PlacementLogsRequestObje
 	if err != nil {
 		return nil, err
 	}
-	out.Placement = &struct {
-		App     *NamedRef `json:"app"`
-		Id      int64     `json:"id"`
-		Name    string    `json:"name"`
-		Running bool      `json:"running"`
-		Server  NamedRef  `json:"server"`
-		State   *string   `json:"state"`
-	}{Id: p.ID, Name: p.Name, Running: p.State.String == "running", Server: NamedRef{Id: p.ServerID, Name: p.ServerName}, State: nullString(p.State)}
+	out.Placement = &LogPlacement{Id: p.ID, Name: p.Name, Running: p.State.String == "running", Server: NamedRef{Id: p.ServerID, Name: p.ServerName}, State: nullString(p.State)}
 	if p.AppID.Valid {
 		if app, err := q.GetApp(ctx, p.AppID.Int64); err == nil {
 			out.Placement.App = &NamedRef{Id: app.ID, Name: gitsync.AppName(app.Service, app.Destination)}

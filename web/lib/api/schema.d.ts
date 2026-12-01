@@ -701,14 +701,8 @@ export interface components {
             password: string;
         };
         Connections: {
-            github: {
-                /** @enum {string} */
-                mode: "app" | "token" | "none";
-                app_id: string | null;
-            };
-            kamal: {
-                version: string;
-            };
+            github: components["schemas"]["GitHubConnection"];
+            kamal: components["schemas"]["KamalConnection"];
         };
         /** @description Every key is required, so a missing key is a 422 and never a clear. A null installation_id clears it. */
         ProjectInput: {
@@ -864,11 +858,7 @@ export interface components {
         };
         BoardPage: components["schemas"]["Board"] & {
             projects: components["schemas"]["BoardProject"][];
-            getting_started: {
-                projects: boolean;
-                reports: boolean;
-                deploys: boolean;
-            };
+            getting_started: components["schemas"]["GettingStarted"];
             label_values: {
                 [key: string]: string[];
             };
@@ -918,10 +908,7 @@ export interface components {
             version_file: string;
             current_deploy: components["schemas"]["DeployInfo"] | null;
             image: string | null;
-            roles: {
-                name: string;
-                hosts: number;
-            }[];
+            roles: components["schemas"]["AppRole"][];
             version_path: string | null;
             source_repo: string | null;
             secret_names: string[];
@@ -1080,23 +1067,13 @@ export interface components {
             width: number;
             /** Format: double */
             height: number;
-            hub: {
-                /** Format: double */
-                x: number;
-                /** Format: double */
-                y: number;
-                name: string;
-                label: components["schemas"]["MapLabel"] | null;
-            } | null;
+            hub: components["schemas"]["MapHub"] | null;
             sites: components["schemas"]["MapSite"][];
             links: components["schemas"]["MapPath"][];
             flows: components["schemas"]["MapPath"][];
             apps: components["schemas"]["BoardApp"][];
             servers: components["schemas"]["BoardServer"][];
-            services: {
-                service: string;
-                count: number;
-            }[];
+            services: components["schemas"]["ServiceCount"][];
             unlocated: string[];
             projects: components["schemas"]["NamedRef"][];
             label_values: {
@@ -1128,14 +1105,7 @@ export interface components {
             requested_by: string;
             /** Format: date-time */
             created_at: string;
-            progress: {
-                /** Format: int64 */
-                server_id: number;
-                name: string;
-                short_name: string;
-                versions: string[];
-                done: boolean;
-            }[];
+            progress: components["schemas"]["DeployProgress"][];
         };
         SecretInput: {
             name: string;
@@ -1145,20 +1115,7 @@ export interface components {
             value: string;
         };
         SecretList: {
-            projects: {
-                /** Format: int64 */
-                id: number;
-                name: string;
-                repo_full_name: string;
-                secrets: {
-                    /** Format: int64 */
-                    id: number;
-                    name: string;
-                    apps: string[];
-                    /** Format: date-time */
-                    last_set_at: string | null;
-                }[];
-            }[];
+            projects: components["schemas"]["ProjectSecrets"][];
         };
         ProposalInfo: {
             url: string;
@@ -1187,13 +1144,7 @@ export interface components {
             anchor: string;
             name: string;
             secret_name: string;
-            project: {
-                /** Format: int64 */
-                id: number;
-                name: string;
-                repo_full_name: string;
-                direct_commits: boolean;
-            };
+            project: components["schemas"]["TunnelProject"];
             config_paths: string[];
             /** Format: date-time */
             token_set_at: string | null;
@@ -1216,12 +1167,7 @@ export interface components {
         };
         TunnelSetup: {
             projects: components["schemas"]["NamedRef"][];
-            project: {
-                /** Format: int64 */
-                id: number;
-                name: string;
-                repo_full_name: string;
-            } | null;
+            project: components["schemas"]["ProjectRef"] | null;
             name: string;
             secret_name: string;
             secrets_line: string;
@@ -1267,21 +1213,9 @@ export interface components {
             boot_commands: string[];
         };
         NewAppForm: {
-            projects: {
-                /** Format: int64 */
-                id: number;
-                name: string;
-                repo_full_name: string;
-            }[];
-            server_groups: {
-                region: string;
-                servers: components["schemas"]["NamedRef"][];
-            }[];
-            kinds: {
-                kind: string;
-                description: string;
-                port: number;
-            }[];
+            projects: components["schemas"]["ProjectRef"][];
+            server_groups: components["schemas"]["ServerGroup"][];
+            kinds: components["schemas"]["AppKind"][];
         };
         AppDraftInput: {
             /** Format: int64 */
@@ -1302,10 +1236,7 @@ export interface components {
             service: string;
             source_repo: string;
             manual_steps: string[];
-            files: {
-                path: string;
-                content: string;
-            }[];
+            files: components["schemas"]["ProposedFile"][];
             instructions: string;
         };
         LogSource: {
@@ -1323,17 +1254,96 @@ export interface components {
             sources: components["schemas"]["LogSource"][];
             targets: components["schemas"]["StringMap"];
             app: components["schemas"]["NamedRef"] | null;
-            placement: {
-                /** Format: int64 */
-                id: number;
-                name: string;
-                state: string | null;
-                running: boolean;
-                server: components["schemas"]["NamedRef"];
-                app: components["schemas"]["NamedRef"] | null;
-            } | null;
+            placement: components["schemas"]["LogPlacement"] | null;
             servers_count: number;
             proxy_servers: number;
+        };
+        GitHubConnection: {
+            /** @enum {string} */
+            mode: "app" | "token" | "none";
+            app_id: string | null;
+        };
+        KamalConnection: {
+            version: string;
+        };
+        AppRole: {
+            name: string;
+            hosts: number;
+        };
+        ProposedFile: {
+            path: string;
+            content: string;
+        };
+        GettingStarted: {
+            projects: boolean;
+            reports: boolean;
+            deploys: boolean;
+        };
+        DeployProgress: {
+            /** Format: int64 */
+            server_id: number;
+            name: string;
+            short_name: string;
+            versions: string[];
+            done: boolean;
+        };
+        LogPlacement: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            state: string | null;
+            running: boolean;
+            server: components["schemas"]["NamedRef"];
+            app: components["schemas"]["NamedRef"] | null;
+        };
+        AppKind: {
+            kind: string;
+            description: string;
+            port: number;
+        };
+        ProjectRef: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            repo_full_name: string;
+        };
+        ServerGroup: {
+            region: string;
+            servers: components["schemas"]["NamedRef"][];
+        };
+        ProjectSecrets: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            repo_full_name: string;
+            secrets: components["schemas"]["SecretInfo"][];
+        };
+        TunnelProject: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            repo_full_name: string;
+            direct_commits: boolean;
+        };
+        MapHub: {
+            /** Format: double */
+            x: number;
+            /** Format: double */
+            y: number;
+            name: string;
+            label: components["schemas"]["MapLabel"] | null;
+        };
+        ServiceCount: {
+            service: string;
+            count: number;
+        };
+        SecretInfo: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            apps: string[];
+            /** Format: date-time */
+            last_set_at: string | null;
         };
     };
     responses: never;

@@ -90,7 +90,7 @@ func (s *server) GetBoard(ctx context.Context, req GetBoardRequestObject) (GetBo
 		Summary: board.Summary, View: BoardPageView(board.View),
 		Projects: projects, LabelValues: values, Filters: filters,
 	}
-	page.GettingStarted.Projects, page.GettingStarted.Reports, page.GettingStarted.Deploys = started.HasProjects, started.HasReports, started.HasDeploys
+	page.GettingStarted = GettingStarted{Projects: started.HasProjects, Reports: started.HasReports, Deploys: started.HasDeploys}
 	return GetBoard200JSONResponse(page), nil
 }
 
@@ -278,13 +278,9 @@ func (s *server) GetApp(ctx context.Context, req GetAppRequestObject) (GetAppRes
 		SourceRepo:  nullString(a.SourceRepo),
 		SecretNames: nonNil(a.SecretNames),
 	}
-	type role = struct {
-		Hosts int    `json:"hosts"`
-		Name  string `json:"name"`
-	}
-	out.Roles = make([]role, 0, len(a.Roles))
+	out.Roles = make([]AppRole, 0, len(a.Roles))
 	for _, r := range a.Roles {
-		out.Roles = append(out.Roles, role{Hosts: len(r.Hosts), Name: r.Name})
+		out.Roles = append(out.Roles, AppRole{Hosts: len(r.Hosts), Name: r.Name})
 	}
 	if len(releases) > 0 {
 		out.Release = &releases[0]
@@ -810,13 +806,7 @@ func (s *server) currentDeploy(ctx context.Context, q *db.Queries, appID int64, 
 	out := &DeployInfo{
 		Id: d.ID, Kind: d.Kind, Version: d.Version, CommitSha: d.CommitSha, CommitUrl: s.Git.CommitURL(repo, d.CommitSha),
 		StateLabel: label, Tone: DeployInfoTone(tone), CiUrl: nullString(d.CiUrl), RequestedBy: by,
-		CreatedAt: d.CreatedAt.Time.UTC(), Progress: []struct {
-			Done      bool     `json:"done"`
-			Name      string   `json:"name"`
-			ServerId  int64    `json:"server_id"`
-			ShortName string   `json:"short_name"`
-			Versions  []string `json:"versions"`
-		}{},
+		CreatedAt: d.CreatedAt.Time.UTC(), Progress: []DeployProgress{},
 	}
 	servers, err := q.ListAppServers(ctx, appID)
 	if err != nil {
@@ -832,13 +822,9 @@ func (s *server) currentDeploy(ctx context.Context, q *db.Queries, appID int64, 
 	}
 	for _, srv := range servers {
 		v := nonNil(versions[srv.ID])
-		out.Progress = append(out.Progress, struct {
-			Done      bool     `json:"done"`
-			Name      string   `json:"name"`
-			ServerId  int64    `json:"server_id"`
-			ShortName string   `json:"short_name"`
-			Versions  []string `json:"versions"`
-		}{slices.Contains(v, d.Version), srv.Name, srv.ID, fleet.Server{Server: srv}.ShortName(), v})
+		out.Progress = append(out.Progress, DeployProgress{
+			Done: slices.Contains(v, d.Version), Name: srv.Name, ServerId: srv.ID, ShortName: fleet.Server{Server: srv}.ShortName(), Versions: v,
+		})
 	}
 	return out, nil
 }

@@ -62,7 +62,7 @@ func (s *server) GetSettings(ctx context.Context, _ GetSettingsRequestObject) (G
 		out.Account.Longitude = &acct.Longitude.Float64
 	}
 
-	out.Connections.Github.Mode = ConnectionsGithubMode(s.GitHub.Mode())
+	out.Connections.Github.Mode = GitHubConnectionMode(s.GitHub.Mode())
 	if s.GitHub.Mode() == githost.ModeApp {
 		out.Connections.Github.AppId = &s.GitHub.AppID
 	}

@@ -76,27 +76,6 @@ func (e BoardPageView) Valid() bool {
 	}
 }
 
-// Defines values for ConnectionsGithubMode.
-const (
-	ConnectionsGithubModeApp   ConnectionsGithubMode = "app"
-	ConnectionsGithubModeNone  ConnectionsGithubMode = "none"
-	ConnectionsGithubModeToken ConnectionsGithubMode = "token"
-)
-
-// Valid indicates whether the value is a known member of the ConnectionsGithubMode enum.
-func (e ConnectionsGithubMode) Valid() bool {
-	switch e {
-	case ConnectionsGithubModeApp:
-		return true
-	case ConnectionsGithubModeNone:
-		return true
-	case ConnectionsGithubModeToken:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for DeployInfoTone.
 const (
 	Bad  DeployInfoTone = "bad"
@@ -115,6 +94,27 @@ func (e DeployInfoTone) Valid() bool {
 	case Ok:
 		return true
 	case Warn:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GitHubConnectionMode.
+const (
+	GitHubConnectionModeApp   GitHubConnectionMode = "app"
+	GitHubConnectionModeNone  GitHubConnectionMode = "none"
+	GitHubConnectionModeToken GitHubConnectionMode = "token"
+)
+
+// Valid indicates whether the value is a known member of the GitHubConnectionMode enum.
+func (e GitHubConnectionMode) Valid() bool {
+	switch e {
+	case GitHubConnectionModeApp:
+		return true
+	case GitHubConnectionModeNone:
+		return true
+	case GitHubConnectionModeToken:
 		return true
 	default:
 		return false
@@ -240,16 +240,13 @@ type AppDetail struct {
 	Project       NamedRef        `json:"project"`
 	Release       *ReleaseInfo    `json:"release"`
 	Releases      []ReleaseInfo   `json:"releases"`
-	Roles         []struct {
-		Hosts int    `json:"hosts"`
-		Name  string `json:"name"`
-	} `json:"roles"`
-	SecretNames  []string `json:"secret_names"`
-	Service      string   `json:"service"`
-	SourceRepo   *string  `json:"source_repo"`
-	TunnelAnchor *string  `json:"tunnel_anchor"`
-	VersionFile  string   `json:"version_file"`
-	VersionPath  *string  `json:"version_path"`
+	Roles         []AppRole       `json:"roles"`
+	SecretNames   []string        `json:"secret_names"`
+	Service       string          `json:"service"`
+	SourceRepo    *string         `json:"source_repo"`
+	TunnelAnchor  *string         `json:"tunnel_anchor"`
+	VersionFile   string          `json:"version_file"`
+	VersionPath   *string         `json:"version_path"`
 }
 
 // AppDraftInput defines model for AppDraftInput.
@@ -267,6 +264,13 @@ type AppDraftInput struct {
 	Version       string  `json:"version"`
 }
 
+// AppKind defines model for AppKind.
+type AppKind struct {
+	Description string `json:"description"`
+	Kind        string `json:"kind"`
+	Port        int    `json:"port"`
+}
+
 // AppList defines model for AppList.
 type AppList struct {
 	Apps []AppSummary `json:"apps"`
@@ -274,15 +278,18 @@ type AppList struct {
 
 // AppProposed defines model for AppProposed.
 type AppProposed struct {
-	Files []struct {
-		Content string `json:"content"`
-		Path    string `json:"path"`
-	} `json:"files"`
-	Instructions string       `json:"instructions"`
-	ManualSteps  []string     `json:"manual_steps"`
-	Proposal     ProposalInfo `json:"proposal"`
-	Service      string       `json:"service"`
-	SourceRepo   string       `json:"source_repo"`
+	Files        []ProposedFile `json:"files"`
+	Instructions string         `json:"instructions"`
+	ManualSteps  []string       `json:"manual_steps"`
+	Proposal     ProposalInfo   `json:"proposal"`
+	Service      string         `json:"service"`
+	SourceRepo   string         `json:"source_repo"`
+}
+
+// AppRole defines model for AppRole.
+type AppRole struct {
+	Hosts int    `json:"hosts"`
+	Name  string `json:"name"`
 }
 
 // AppSummary defines model for AppSummary.
@@ -360,25 +367,21 @@ type BoardGroup struct {
 
 // BoardPage defines model for BoardPage.
 type BoardPage struct {
-	Apps           []BoardApp      `json:"apps"`
-	Attention      []AttentionItem `json:"attention"`
-	Filters        StringMap       `json:"filters"`
-	GettingStarted struct {
-		Deploys  bool `json:"deploys"`
-		Projects bool `json:"projects"`
-		Reports  bool `json:"reports"`
-	} `json:"getting_started"`
-	GroupBy     *string             `json:"group_by"`
-	Groups      []BoardGroup        `json:"groups"`
-	LabelValues map[string][]string `json:"label_values"`
-	Page        int                 `json:"page"`
-	Pages       int                 `json:"pages"`
-	Projects    []BoardProject      `json:"projects"`
-	Rows        int                 `json:"rows"`
-	Servers     []BoardServer       `json:"servers"`
-	State       *string             `json:"state"`
-	Summary     map[string]int      `json:"summary"`
-	View        BoardPageView       `json:"view"`
+	Apps           []BoardApp          `json:"apps"`
+	Attention      []AttentionItem     `json:"attention"`
+	Filters        StringMap           `json:"filters"`
+	GettingStarted GettingStarted      `json:"getting_started"`
+	GroupBy        *string             `json:"group_by"`
+	Groups         []BoardGroup        `json:"groups"`
+	LabelValues    map[string][]string `json:"label_values"`
+	Page           int                 `json:"page"`
+	Pages          int                 `json:"pages"`
+	Projects       []BoardProject      `json:"projects"`
+	Rows           int                 `json:"rows"`
+	Servers        []BoardServer       `json:"servers"`
+	State          *string             `json:"state"`
+	Summary        map[string]int      `json:"summary"`
+	View           BoardPageView       `json:"view"`
 }
 
 // BoardPageView defines model for BoardPage.View.
@@ -416,17 +419,9 @@ type CandidateServer struct {
 
 // Connections defines model for Connections.
 type Connections struct {
-	Github struct {
-		AppId *string               `json:"app_id"`
-		Mode  ConnectionsGithubMode `json:"mode"`
-	} `json:"github"`
-	Kamal struct {
-		Version string `json:"version"`
-	} `json:"kamal"`
+	Github GitHubConnection `json:"github"`
+	Kamal  KamalConnection  `json:"kamal"`
 }
-
-// ConnectionsGithubMode defines model for Connections.Github.Mode.
-type ConnectionsGithubMode string
 
 // ConnectorChangeRequest defines model for ConnectorChangeRequest.
 type ConnectorChangeRequest struct {
@@ -485,27 +480,30 @@ type CoverageInfo struct {
 
 // DeployInfo defines model for DeployInfo.
 type DeployInfo struct {
-	CiUrl     *string   `json:"ci_url"`
-	CommitSha string    `json:"commit_sha"`
-	CommitUrl string    `json:"commit_url"`
-	CreatedAt time.Time `json:"created_at"`
-	Id        int64     `json:"id"`
-	Kind      string    `json:"kind"`
-	Progress  []struct {
-		Done      bool     `json:"done"`
-		Name      string   `json:"name"`
-		ServerId  int64    `json:"server_id"`
-		ShortName string   `json:"short_name"`
-		Versions  []string `json:"versions"`
-	} `json:"progress"`
-	RequestedBy string         `json:"requested_by"`
-	StateLabel  string         `json:"state_label"`
-	Tone        DeployInfoTone `json:"tone"`
-	Version     string         `json:"version"`
+	CiUrl       *string          `json:"ci_url"`
+	CommitSha   string           `json:"commit_sha"`
+	CommitUrl   string           `json:"commit_url"`
+	CreatedAt   time.Time        `json:"created_at"`
+	Id          int64            `json:"id"`
+	Kind        string           `json:"kind"`
+	Progress    []DeployProgress `json:"progress"`
+	RequestedBy string           `json:"requested_by"`
+	StateLabel  string           `json:"state_label"`
+	Tone        DeployInfoTone   `json:"tone"`
+	Version     string           `json:"version"`
 }
 
 // DeployInfoTone defines model for DeployInfo.Tone.
 type DeployInfoTone string
+
+// DeployProgress defines model for DeployProgress.
+type DeployProgress struct {
+	Done      bool     `json:"done"`
+	Name      string   `json:"name"`
+	ServerId  int64    `json:"server_id"`
+	ShortName string   `json:"short_name"`
+	Versions  []string `json:"versions"`
+}
 
 // DeployRequest defines model for DeployRequest.
 type DeployRequest struct {
@@ -556,6 +554,22 @@ type FormErrors struct {
 	Errors map[string][]string `json:"errors"`
 }
 
+// GettingStarted defines model for GettingStarted.
+type GettingStarted struct {
+	Deploys  bool `json:"deploys"`
+	Projects bool `json:"projects"`
+	Reports  bool `json:"reports"`
+}
+
+// GitHubConnection defines model for GitHubConnection.
+type GitHubConnection struct {
+	AppId *string              `json:"app_id"`
+	Mode  GitHubConnectionMode `json:"mode"`
+}
+
+// GitHubConnectionMode defines model for GitHubConnection.Mode.
+type GitHubConnectionMode string
+
 // JumpResult defines model for JumpResult.
 type JumpResult struct {
 	Id   int64          `json:"id"`
@@ -571,10 +585,25 @@ type JumpResults struct {
 	Results []JumpResult `json:"results"`
 }
 
+// KamalConnection defines model for KamalConnection.
+type KamalConnection struct {
+	Version string `json:"version"`
+}
+
 // LocationRequest Both keys are required, so a missing key is a 422 and never a clear. Null latitude and longitude take the server off the map.
 type LocationRequest struct {
 	Latitude  Field[float64] `json:"latitude"`
 	Longitude Field[float64] `json:"longitude"`
+}
+
+// LogPlacement defines model for LogPlacement.
+type LogPlacement struct {
+	App     *NamedRef `json:"app"`
+	Id      int64     `json:"id"`
+	Name    string    `json:"name"`
+	Running bool      `json:"running"`
+	Server  NamedRef  `json:"server"`
+	State   *string   `json:"state"`
 }
 
 // LogSource defines model for LogSource.
@@ -588,16 +617,9 @@ type LogSource struct {
 
 // LogView defines model for LogView.
 type LogView struct {
-	App       *NamedRef `json:"app"`
-	Grant     string    `json:"grant"`
-	Placement *struct {
-		App     *NamedRef `json:"app"`
-		Id      int64     `json:"id"`
-		Name    string    `json:"name"`
-		Running bool      `json:"running"`
-		Server  NamedRef  `json:"server"`
-		State   *string   `json:"state"`
-	} `json:"placement"`
+	App          *NamedRef     `json:"app"`
+	Grant        string        `json:"grant"`
+	Placement    *LogPlacement `json:"placement"`
 	ProxyServers int           `json:"proxy_servers"`
 	ServersCount int           `json:"servers_count"`
 	Sources      []LogSource   `json:"sources"`
@@ -607,6 +629,14 @@ type LogView struct {
 
 // LogViewStream defines model for LogView.Stream.
 type LogViewStream string
+
+// MapHub defines model for MapHub.
+type MapHub struct {
+	Label *MapLabel `json:"label"`
+	Name  string    `json:"name"`
+	X     float64   `json:"x"`
+	Y     float64   `json:"y"`
+}
 
 // MapLabel defines model for MapLabel.
 type MapLabel struct {
@@ -651,20 +681,9 @@ type NamedRef struct {
 
 // NewAppForm defines model for NewAppForm.
 type NewAppForm struct {
-	Kinds []struct {
-		Description string `json:"description"`
-		Kind        string `json:"kind"`
-		Port        int    `json:"port"`
-	} `json:"kinds"`
-	Projects []struct {
-		Id           int64  `json:"id"`
-		Name         string `json:"name"`
-		RepoFullName string `json:"repo_full_name"`
-	} `json:"projects"`
-	ServerGroups []struct {
-		Region  string     `json:"region"`
-		Servers []NamedRef `json:"servers"`
-	} `json:"server_groups"`
+	Kinds        []AppKind     `json:"kinds"`
+	Projects     []ProjectRef  `json:"projects"`
+	ServerGroups []ServerGroup `json:"server_groups"`
 }
 
 // Notice defines model for Notice.
@@ -751,9 +770,24 @@ type ProjectList struct {
 	Projects []ProjectSummary `json:"projects"`
 }
 
+// ProjectRef defines model for ProjectRef.
+type ProjectRef struct {
+	Id           int64  `json:"id"`
+	Name         string `json:"name"`
+	RepoFullName string `json:"repo_full_name"`
+}
+
 // ProjectSaved defines model for ProjectSaved.
 type ProjectSaved struct {
 	Resync bool `json:"resync"`
+}
+
+// ProjectSecrets defines model for ProjectSecrets.
+type ProjectSecrets struct {
+	Id           int64        `json:"id"`
+	Name         string       `json:"name"`
+	RepoFullName string       `json:"repo_full_name"`
+	Secrets      []SecretInfo `json:"secrets"`
 }
 
 // ProjectSummary defines model for ProjectSummary.
@@ -783,6 +817,12 @@ type ProposalInfo struct {
 	Url    string `json:"url"`
 }
 
+// ProposedFile defines model for ProposedFile.
+type ProposedFile struct {
+	Content string `json:"content"`
+	Path    string `json:"path"`
+}
+
 // ReleaseInfo defines model for ReleaseInfo.
 type ReleaseInfo struct {
 	Author      *string   `json:"author"`
@@ -799,6 +839,14 @@ type RollbackRequest struct {
 	ReleaseId int64 `json:"release_id"`
 }
 
+// SecretInfo defines model for SecretInfo.
+type SecretInfo struct {
+	Apps      []string   `json:"apps"`
+	Id        int64      `json:"id"`
+	LastSetAt *time.Time `json:"last_set_at"`
+	Name      string     `json:"name"`
+}
+
 // SecretInput defines model for SecretInput.
 type SecretInput struct {
 	Name  string  `json:"name"`
@@ -807,17 +855,7 @@ type SecretInput struct {
 
 // SecretList defines model for SecretList.
 type SecretList struct {
-	Projects []struct {
-		Id           int64  `json:"id"`
-		Name         string `json:"name"`
-		RepoFullName string `json:"repo_full_name"`
-		Secrets      []struct {
-			Apps      []string   `json:"apps"`
-			Id        int64      `json:"id"`
-			LastSetAt *time.Time `json:"last_set_at"`
-			Name      string     `json:"name"`
-		} `json:"secrets"`
-	} `json:"projects"`
+	Projects []ProjectSecrets `json:"projects"`
 }
 
 // SecretValue defines model for SecretValue.
@@ -843,6 +881,12 @@ type ServerDetail struct {
 	Stale           bool            `json:"stale"`
 }
 
+// ServerGroup defines model for ServerGroup.
+type ServerGroup struct {
+	Region  string     `json:"region"`
+	Servers []NamedRef `json:"servers"`
+}
+
 // ServerList defines model for ServerList.
 type ServerList struct {
 	Servers []ServerSummary `json:"servers"`
@@ -862,6 +906,12 @@ type ServerSummary struct {
 	Reporting       bool       `json:"reporting"`
 	ShortName       string     `json:"short_name"`
 	Stale           bool       `json:"stale"`
+}
+
+// ServiceCount defines model for ServiceCount.
+type ServiceCount struct {
+	Count   int    `json:"count"`
+	Service string `json:"service"`
 }
 
 // SessionInfo defines model for SessionInfo.
@@ -888,27 +938,30 @@ type StringMap map[string]string
 
 // TunnelInfo defines model for TunnelInfo.
 type TunnelInfo struct {
-	Anchor      string          `json:"anchor"`
-	ConfigPaths []string        `json:"config_paths"`
-	Connectors  []ConnectorInfo `json:"connectors"`
-	Coverage    []CoverageInfo  `json:"coverage"`
-	Name        string          `json:"name"`
-	Problems    bool            `json:"problems"`
-	Project     struct {
-		DirectCommits bool   `json:"direct_commits"`
-		Id            int64  `json:"id"`
-		Name          string `json:"name"`
-		RepoFullName  string `json:"repo_full_name"`
-	} `json:"project"`
-	RunningCount int        `json:"running_count"`
-	SecretName   string     `json:"secret_name"`
-	State        string     `json:"state"`
-	TokenSetAt   *time.Time `json:"token_set_at"`
+	Anchor       string          `json:"anchor"`
+	ConfigPaths  []string        `json:"config_paths"`
+	Connectors   []ConnectorInfo `json:"connectors"`
+	Coverage     []CoverageInfo  `json:"coverage"`
+	Name         string          `json:"name"`
+	Problems     bool            `json:"problems"`
+	Project      TunnelProject   `json:"project"`
+	RunningCount int             `json:"running_count"`
+	SecretName   string          `json:"secret_name"`
+	State        string          `json:"state"`
+	TokenSetAt   *time.Time      `json:"token_set_at"`
 }
 
 // TunnelList defines model for TunnelList.
 type TunnelList struct {
 	Tunnels []TunnelInfo `json:"tunnels"`
+}
+
+// TunnelProject defines model for TunnelProject.
+type TunnelProject struct {
+	DirectCommits bool   `json:"direct_commits"`
+	Id            int64  `json:"id"`
+	Name          string `json:"name"`
+	RepoFullName  string `json:"repo_full_name"`
 }
 
 // TunnelSetup defines model for TunnelSetup.
@@ -923,16 +976,12 @@ type TunnelSetup struct {
 	Hosts             []string          `json:"hosts"`
 	InConfig          bool              `json:"in_config"`
 	Name              string            `json:"name"`
-	Project           *struct {
-		Id           int64  `json:"id"`
-		Name         string `json:"name"`
-		RepoFullName string `json:"repo_full_name"`
-	} `json:"project"`
-	Projects    []NamedRef `json:"projects"`
-	Running     bool       `json:"running"`
-	SecretName  string     `json:"secret_name"`
-	SecretsLine string     `json:"secrets_line"`
-	TokenSaved  bool       `json:"token_saved"`
+	Project           *ProjectRef       `json:"project"`
+	Projects          []NamedRef        `json:"projects"`
+	Running           bool              `json:"running"`
+	SecretName        string            `json:"secret_name"`
+	SecretsLine       string            `json:"secrets_line"`
+	TokenSaved        bool              `json:"token_saved"`
 }
 
 // User defines model for User.
@@ -952,27 +1001,19 @@ type UserSettingsRequest struct {
 
 // WorldMap defines model for WorldMap.
 type WorldMap struct {
-	Apps    []BoardApp `json:"apps"`
-	Filters StringMap  `json:"filters"`
-	Flows   []MapPath  `json:"flows"`
-	Height  float64    `json:"height"`
-	Hub     *struct {
-		Label *MapLabel `json:"label"`
-		Name  string    `json:"name"`
-		X     float64   `json:"x"`
-		Y     float64   `json:"y"`
-	} `json:"hub"`
+	Apps        []BoardApp          `json:"apps"`
+	Filters     StringMap           `json:"filters"`
+	Flows       []MapPath           `json:"flows"`
+	Height      float64             `json:"height"`
+	Hub         *MapHub             `json:"hub"`
 	LabelValues map[string][]string `json:"label_values"`
 	Links       []MapPath           `json:"links"`
 	Projects    []NamedRef          `json:"projects"`
 	Servers     []BoardServer       `json:"servers"`
-	Services    []struct {
-		Count   int    `json:"count"`
-		Service string `json:"service"`
-	} `json:"services"`
-	Sites     []MapSite `json:"sites"`
-	Unlocated []string  `json:"unlocated"`
-	Width     float64   `json:"width"`
+	Services    []ServiceCount      `json:"services"`
+	Sites       []MapSite           `json:"sites"`
+	Unlocated   []string            `json:"unlocated"`
+	Width       float64             `json:"width"`
 }
 
 // ID defines model for ID.

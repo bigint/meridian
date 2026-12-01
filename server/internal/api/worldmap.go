@@ -52,12 +52,7 @@ func (s *server) GetMap(ctx context.Context, req GetMapRequestObject) (GetMapRes
 	}
 	labels, hubLabel := m.Labels(hub, hubName)
 	if hub != nil {
-		out.Hub = &struct {
-			Label *MapLabel `json:"label"`
-			Name  string    `json:"name"`
-			X     float64   `json:"x"`
-			Y     float64   `json:"y"`
-		}{Name: hubName, X: hub[0], Y: hub[1], Label: mapLabel(hubLabel)}
+		out.Hub = &MapHub{Name: hubName, X: hub[0], Y: hub[1], Label: mapLabel(hubLabel)}
 	}
 
 	apps, servers := map[int64]bool{}, map[int64]bool{}
@@ -145,22 +140,13 @@ func (s *server) GetMap(ctx context.Context, req GetMapRequestObject) (GetMapRes
 		counts[a.Service]++
 	}
 	for service, n := range counts {
-		out.Services = append(out.Services, struct {
-			Count   int    `json:"count"`
-			Service string `json:"service"`
-		}{n, service})
+		out.Services = append(out.Services, ServiceCount{Count: n, Service: service})
 	}
-	slices.SortFunc(out.Services, func(a, c struct {
-		Count   int    `json:"count"`
-		Service string `json:"service"`
-	}) int {
+	slices.SortFunc(out.Services, func(a, c ServiceCount) int {
 		return cmp.Compare(a.Service, c.Service)
 	})
 	if out.Services == nil {
-		out.Services = make([]struct {
-			Count   int    `json:"count"`
-			Service string `json:"service"`
-		}, 0)
+		out.Services = []ServiceCount{}
 	}
 
 	for _, pr := range b.Projects {

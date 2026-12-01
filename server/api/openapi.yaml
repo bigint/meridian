@@ -1028,17 +1028,8 @@ components:
       type: object
       required: [github, kamal]
       properties:
-        github:
-          type: object
-          required: [mode, app_id]
-          properties:
-            mode: { type: string, enum: [app, token, none] }
-            app_id: { type: string, nullable: true }
-        kamal:
-          type: object
-          required: [version]
-          properties:
-            version: { type: string }
+        github: { $ref: "#/components/schemas/GitHubConnection" }
+        kamal: { $ref: "#/components/schemas/KamalConnection" }
     ProjectInput:
       description: >-
         Every key is required, so a missing key is a 422 and never a clear.
@@ -1247,13 +1238,7 @@ components:
             projects:
               type: array
               items: { $ref: "#/components/schemas/BoardProject" }
-            getting_started:
-              type: object
-              required: [projects, reports, deploys]
-              properties:
-                projects: { type: boolean }
-                reports: { type: boolean }
-                deploys: { type: boolean }
+            getting_started: { $ref: "#/components/schemas/GettingStarted" }
             label_values:
               type: object
               additionalProperties:
@@ -1328,12 +1313,7 @@ components:
             image: { type: string, nullable: true }
             roles:
               type: array
-              items:
-                type: object
-                required: [name, hosts]
-                properties:
-                  name: { type: string }
-                  hosts: { type: integer }
+              items: { $ref: "#/components/schemas/AppRole" }
             version_path: { type: string, nullable: true }
             source_repo: { type: string, nullable: true }
             secret_names:
@@ -1539,17 +1519,9 @@ components:
         width: { type: number, format: double }
         height: { type: number, format: double }
         hub:
-          type: object
           nullable: true
-          required: [x, y, name, label]
-          properties:
-            x: { type: number, format: double }
-            y: { type: number, format: double }
-            name: { type: string }
-            label:
-              nullable: true
-              allOf:
-                - $ref: "#/components/schemas/MapLabel"
+          allOf:
+            - $ref: "#/components/schemas/MapHub"
         sites:
           type: array
           items: { $ref: "#/components/schemas/MapSite" }
@@ -1567,12 +1539,7 @@ components:
           items: { $ref: "#/components/schemas/BoardServer" }
         services:
           type: array
-          items:
-            type: object
-            required: [service, count]
-            properties:
-              service: { type: string }
-              count: { type: integer }
+          items: { $ref: "#/components/schemas/ServiceCount" }
         unlocated:
           type: array
           items: { type: string }
@@ -1616,17 +1583,7 @@ components:
         created_at: { type: string, format: date-time }
         progress:
           type: array
-          items:
-            type: object
-            required: [server_id, name, short_name, versions, done]
-            properties:
-              server_id: { type: integer, format: int64 }
-              name: { type: string }
-              short_name: { type: string }
-              versions:
-                type: array
-                items: { type: string }
-              done: { type: boolean }
+          items: { $ref: "#/components/schemas/DeployProgress" }
     SecretInput:
       type: object
       required: [name]
@@ -1644,25 +1601,7 @@ components:
       properties:
         projects:
           type: array
-          items:
-            type: object
-            required: [id, name, repo_full_name, secrets]
-            properties:
-              id: { type: integer, format: int64 }
-              name: { type: string }
-              repo_full_name: { type: string }
-              secrets:
-                type: array
-                items:
-                  type: object
-                  required: [id, name, apps, last_set_at]
-                  properties:
-                    id: { type: integer, format: int64 }
-                    name: { type: string }
-                    apps:
-                      type: array
-                      items: { type: string }
-                    last_set_at: { type: string, format: date-time, nullable: true }
+          items: { $ref: "#/components/schemas/ProjectSecrets" }
     ProposalInfo:
       type: object
       required: [url, number, direct]
@@ -1702,14 +1641,7 @@ components:
         anchor: { type: string }
         name: { type: string }
         secret_name: { type: string }
-        project:
-          type: object
-          required: [id, name, repo_full_name, direct_commits]
-          properties:
-            id: { type: integer, format: int64 }
-            name: { type: string }
-            repo_full_name: { type: string }
-            direct_commits: { type: boolean }
+        project: { $ref: "#/components/schemas/TunnelProject" }
         config_paths:
           type: array
           items: { type: string }
@@ -1748,12 +1680,8 @@ components:
           items: { $ref: "#/components/schemas/NamedRef" }
         project:
           nullable: true
-          type: object
-          required: [id, name, repo_full_name]
-          properties:
-            id: { type: integer, format: int64 }
-            name: { type: string }
-            repo_full_name: { type: string }
+          allOf:
+            - $ref: "#/components/schemas/ProjectRef"
         name: { type: string }
         secret_name: { type: string }
         secrets_line: { type: string }
@@ -1838,32 +1766,13 @@ components:
       properties:
         projects:
           type: array
-          items:
-            type: object
-            required: [id, name, repo_full_name]
-            properties:
-              id: { type: integer, format: int64 }
-              name: { type: string }
-              repo_full_name: { type: string }
+          items: { $ref: "#/components/schemas/ProjectRef" }
         server_groups:
           type: array
-          items:
-            type: object
-            required: [region, servers]
-            properties:
-              region: { type: string }
-              servers:
-                type: array
-                items: { $ref: "#/components/schemas/NamedRef" }
+          items: { $ref: "#/components/schemas/ServerGroup" }
         kinds:
           type: array
-          items:
-            type: object
-            required: [kind, description, port]
-            properties:
-              kind: { type: string }
-              description: { type: string }
-              port: { type: integer }
+          items: { $ref: "#/components/schemas/AppKind" }
     AppDraftInput:
       type: object
       required: [project_id, service, source_repo, kind, hostname, server_ids, label_selector, destination, app_port, registry, version]
@@ -1893,12 +1802,7 @@ components:
           items: { type: string }
         files:
           type: array
-          items:
-            type: object
-            required: [path, content]
-            properties:
-              path: { type: string }
-              content: { type: string }
+          items: { $ref: "#/components/schemas/ProposedFile" }
         instructions: { type: string }
     LogSource:
       type: object
@@ -1925,17 +1829,128 @@ components:
             - $ref: "#/components/schemas/NamedRef"
         placement:
           nullable: true
-          type: object
-          required: [id, name, state, running, server, app]
-          properties:
-            id: { type: integer, format: int64 }
-            name: { type: string }
-            state: { type: string, nullable: true }
-            running: { type: boolean }
-            server: { $ref: "#/components/schemas/NamedRef" }
-            app:
-              nullable: true
-              allOf:
-                - $ref: "#/components/schemas/NamedRef"
+          allOf:
+            - $ref: "#/components/schemas/LogPlacement"
         servers_count: { type: integer }
         proxy_servers: { type: integer }
+    GitHubConnection:
+      type: object
+      required: [mode, app_id]
+      properties:
+        mode: { type: string, enum: [app, token, none] }
+        app_id: { type: string, nullable: true }
+    KamalConnection:
+      type: object
+      required: [version]
+      properties:
+        version: { type: string }
+    AppRole:
+      type: object
+      required: [name, hosts]
+      properties:
+        name: { type: string }
+        hosts: { type: integer }
+    ProposedFile:
+      type: object
+      required: [path, content]
+      properties:
+        path: { type: string }
+        content: { type: string }
+    GettingStarted:
+      type: object
+      required: [projects, reports, deploys]
+      properties:
+        projects: { type: boolean }
+        reports: { type: boolean }
+        deploys: { type: boolean }
+    DeployProgress:
+      type: object
+      required: [server_id, name, short_name, versions, done]
+      properties:
+        server_id: { type: integer, format: int64 }
+        name: { type: string }
+        short_name: { type: string }
+        versions:
+          type: array
+          items: { type: string }
+        done: { type: boolean }
+    LogPlacement:
+      type: object
+      required: [id, name, state, running, server, app]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        state: { type: string, nullable: true }
+        running: { type: boolean }
+        server: { $ref: "#/components/schemas/NamedRef" }
+        app:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/NamedRef"
+    AppKind:
+      type: object
+      required: [kind, description, port]
+      properties:
+        kind: { type: string }
+        description: { type: string }
+        port: { type: integer }
+    ProjectRef:
+      type: object
+      required: [id, name, repo_full_name]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        repo_full_name: { type: string }
+    ServerGroup:
+      type: object
+      required: [region, servers]
+      properties:
+        region: { type: string }
+        servers:
+          type: array
+          items: { $ref: "#/components/schemas/NamedRef" }
+    ProjectSecrets:
+      type: object
+      required: [id, name, repo_full_name, secrets]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        repo_full_name: { type: string }
+        secrets:
+          type: array
+          items: { $ref: "#/components/schemas/SecretInfo" }
+    TunnelProject:
+      type: object
+      required: [id, name, repo_full_name, direct_commits]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        repo_full_name: { type: string }
+        direct_commits: { type: boolean }
+    MapHub:
+      type: object
+      required: [x, y, name, label]
+      properties:
+        x: { type: number, format: double }
+        y: { type: number, format: double }
+        name: { type: string }
+        label:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/MapLabel"
+    ServiceCount:
+      type: object
+      required: [service, count]
+      properties:
+        service: { type: string }
+        count: { type: integer }
+    SecretInfo:
+      type: object
+      required: [id, name, apps, last_set_at]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        apps:
+          type: array
+          items: { type: string }
+        last_set_at: { type: string, format: date-time, nullable: true }

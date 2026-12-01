@@ -12,7 +12,9 @@ export function ErrorSummary({
   labels: Record<string, string>
 }) {
   const messages = Object.entries(errors ?? {}).flatMap(([name, list]) =>
-    list.map((message) => `${labels[name] ?? name} ${message}`),
+    list.map((message) =>
+      name === "base" ? message : `${labels[name] ?? name} ${message}`,
+    ),
   )
   if (messages.length === 0) return null
   return (

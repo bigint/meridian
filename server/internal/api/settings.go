@@ -150,5 +150,9 @@ func (s *server) UpdateUserSettings(ctx context.Context, req UpdateUserSettingsR
 	case err != nil:
 		return nil, err
 	}
+	// A new password signed every other session out: their streams close too.
+	if strings.TrimSpace(in.Password.orZero()) != "" && s.Live != nil {
+		s.Live.EndOtherSessions(user.ID, sess.ID)
+	}
 	return UpdateUserSettings204Response{}, nil
 }

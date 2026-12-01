@@ -71,6 +71,7 @@ type Hub struct {
 	logs    map[int64]map[*conn]struct{}      // readers by placement id
 	traffic map[string]map[*conn]struct{}     // readers by "fleet" or app id
 	pages   map[int64]map[*conn]struct{}      // pages that refresh, all under 0
+	readers map[*conn]reader                  // every browser stream, by whose session it is
 	dirty   bool                              // something changed since the last refresh
 
 	statsLease    map[int64]time.Time // server id: when the lease ends
@@ -86,7 +87,7 @@ func NewHub(st *store.Store, grants *Grants, log *slog.Logger, now func() time.T
 	return &Hub{
 		Store: st, Grants: grants, Log: log, Now: now,
 		agents: map[int64]map[*agentConn]struct{}{}, byToken: map[int64]map[*agentConn]struct{}{},
-		stats: map[int64]map[*conn]struct{}{}, logs: map[int64]map[*conn]struct{}{}, traffic: map[string]map[*conn]struct{}{}, pages: map[int64]map[*conn]struct{}{},
+		stats: map[int64]map[*conn]struct{}{}, logs: map[int64]map[*conn]struct{}{}, traffic: map[string]map[*conn]struct{}{}, pages: map[int64]map[*conn]struct{}{}, readers: map[*conn]reader{},
 		statsLease: map[int64]time.Time{}, statsSent: map[int64]time.Time{},
 		tailLease: map[int64]time.Time{}, tailSent: map[int64]time.Time{},
 		trafficWatch: map[string]time.Time{}, trafficServer: map[int64]time.Time{},
@@ -190,6 +191,30 @@ func (h *Hub) DisconnectToken(tokenID int64) {
 	h.mu.Unlock()
 	for _, a := range lines {
 		a.refuse()
+	}
+}
+
+// reader is who a browser stream belongs to.
+type reader struct{ user, session int64 }
+
+// EndSession closes the streams a session opened: it signed out.
+func (h *Hub) EndSession(session int64) {
+	h.closeReaders(func(r reader) bool { return r.session == session })
+}
+
+// EndOtherSessions closes a user's streams but the ones keep opened: a new
+// password signs every other session out.
+func (h *Hub) EndOtherSessions(user, keep int64) {
+	h.closeReaders(func(r reader) bool { return r.user == user && r.session != keep })
+}
+
+func (h *Hub) closeReaders(match func(reader) bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for c, r := range h.readers {
+		if match(r) {
+			c.close()
+		}
 	}
 }
 

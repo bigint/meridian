@@ -20,7 +20,7 @@ const viewerReadMax = 1024
 // stats for a server, or logs or traffic as a grant from the page allows.
 // The page sends "renew" every RenewEvery while it is open, and its leases
 // lapse after Silence without one.
-func (h *Hub) ServeViewer(w http.ResponseWriter, r *http.Request, userID int64) {
+func (h *Hub) ServeViewer(w http.ResponseWriter, r *http.Request, userID, sessionID int64) {
 	q := db.New(h.Store.ReadDB())
 	query := r.URL.Query()
 	var (
@@ -91,6 +91,7 @@ func (h *Hub) ServeViewer(w http.ResponseWriter, r *http.Request, userID int64) 
 	ws.SetReadLimit(viewerReadMax)
 	c := newConn()
 	h.mu.Lock()
+	h.readers[c] = reader{user: userID, session: sessionID}
 	switch {
 	case refresh:
 		add(h.pages, 0, c)
@@ -106,6 +107,7 @@ func (h *Hub) ServeViewer(w http.ResponseWriter, r *http.Request, userID int64) 
 	h.mu.Unlock()
 	defer func() {
 		h.mu.Lock()
+		delete(h.readers, c)
 		if refresh {
 			remove(h.pages, 0, c)
 		}

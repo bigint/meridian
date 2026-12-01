@@ -11,7 +11,8 @@ import {
 import { idParam, pageData } from "@/lib/api/page"
 import { api } from "@/lib/api/server"
 import { timeAgoInWords } from "@/lib/time"
-import { syncProject } from "../actions"
+import { ConfirmButton } from "@/components/confirm-button"
+import { proposeWorkflow, syncProject } from "../actions"
 
 type Props = { params: Promise<{ id: string }> }
 
@@ -47,6 +48,14 @@ export default async function ProjectPage({ params }: Props) {
           <button type="submit" className="btn">
             Sync now
           </button>
+        </form>
+        <form action={proposeWorkflow.bind(null, id)} className="button_to">
+          <ConfirmButton
+            className="btn"
+            message={`${project.direct_commits ? "Commit" : "Open a pull request with"} .github/workflows/meridian-deploy.yml?`}
+          >
+            Add CI workflow
+          </ConfirmButton>
         </form>
         <Link href={`/projects/${id}/edit`} className="btn btn--plain">
           Edit

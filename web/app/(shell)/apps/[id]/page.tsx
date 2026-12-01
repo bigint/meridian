@@ -20,6 +20,9 @@ import type { components } from "@/lib/api/schema"
 import { idParam, pageData } from "@/lib/api/page"
 import { api } from "@/lib/api/server"
 import { pluralize } from "@/lib/text"
+import { ConfirmButton } from "@/components/confirm-button"
+import { rollBack } from "../actions"
+import { DeployPanel } from "./deploy-panel"
 
 export const metadata: Metadata = { title: "App · Meridian" }
 
@@ -300,6 +303,22 @@ export default async function AppPage({
                     </div>
                     <div className="row__trail">
                       <TimeAgo time={release.committed_at} />
+                      {i === 0 &&
+                        app.releases.length > 1 &&
+                        app.version_path &&
+                        app.kind !== "accessories" && (
+                          <form
+                            action={rollBack.bind(null, app.id, release.id)}
+                            className="button_to"
+                          >
+                            <ConfirmButton
+                              className="btn btn--small btn--danger"
+                              message={`Revert ${release.commit_sha.slice(0, 7)} so the version file goes back to its previous value? CI deploys the result.`}
+                            >
+                              Roll back
+                            </ConfirmButton>
+                          </form>
+                        )}
                     </div>
                   </li>
                 ))}
@@ -367,9 +386,7 @@ export default async function AppPage({
                 />
               </>
             ) : (
-              <p className="txt-muted">
-                Deploys arrive in a later phase of the rewrite.
-              </p>
+              <DeployPanel app={app} />
             )}
           </div>
         </aside>

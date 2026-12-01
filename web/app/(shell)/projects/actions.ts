@@ -3,6 +3,7 @@
 import { notFound, redirect } from "next/navigation"
 import {
   attempt,
+  bodyOf,
   field,
   formFailure,
   signInAgain,
@@ -160,5 +161,26 @@ export async function syncProject(id: number): Promise<void> {
     return buttonFailure(result, id, `/projects/${id}`)
   }
   await setFlash({ notice: `Syncing ${result.data.repo_full_name}.` })
+  redirect(`/projects/${id}`)
+}
+
+// proposeWorkflow adds the CI workflow that runs Kamal: a pull request, or a
+// commit when the project allows direct commits.
+export async function proposeWorkflow(id: number): Promise<void> {
+  checkedId(id)
+  const result = await attempt(async () =>
+    (await api()).POST("/api/projects/{id}/workflow", {
+      params: { path: { id } },
+    }),
+  )
+  const status = result?.response.status
+  if (status === 401) signInAgain(`/projects/${id}`)
+  if (status === 404) notFound()
+  if (status === 201 && result?.data) {
+    await setFlash({ notice: result.data.notice })
+  } else {
+    const message = bodyOf(result?.error)?.error
+    await setFlash({ alert: typeof message === "string" ? message : tryAgain })
+  }
   redirect(`/projects/${id}`)
 }

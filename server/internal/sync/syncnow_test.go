@@ -110,8 +110,17 @@ func TestKeptMessage(t *testing.T) {
 			t.Errorf("%s: %q", c.name, got)
 		}
 	}
-	if got := keptMessage("GET https://api.example.com/a?x=1: 500"); got != "GET https://api.example.com/a: 500" {
-		t.Errorf("got %q", got)
+	for in, want := range map[string]string{
+		"GET https://api.example.com/a?x=1: 500":                  "GET https://api.example.com/a: 500",
+		"GET HTTPS://api.example.com/a?x=1: 500":                  "GET HTTPS://api.example.com/a: 500",
+		"see https://user:secret@example.com/x ok":                "see https://example.com/x ok",
+		"see Http://token@example.com ok":                         "see Http://example.com ok",
+		"at https://x-access-token:s@cret@example.com/a.git?b#c.": "at https://example.com/a.git.",
+		"mail me@example.com about https://example.com/a@b":       "mail me@example.com about https://example.com/a@b",
+	} {
+		if got := keptMessage(in); got != want {
+			t.Errorf("keptMessage(%q) = %q, want %q", in, got, want)
+		}
 	}
 	if got := keptMessage(strings.Repeat("a", 500)); len(got) != 500 || strings.HasSuffix(got, "...") {
 		t.Errorf("a message of exactly 500 is cut: %d bytes", len(got))
@@ -214,6 +223,40 @@ func TestAProjectIsUnsyncedUntilSyncNowReadsIt(t *testing.T) {
 	if !unsynced() {
 		t.Error("a project not read again for 2 minutes is not unsynced")
 	}
+}
+
+func TestASyncThatFailsOtherwiseSaysSoOnTheProject(t *testing.T) {
+	const kept = "Meridian couldn't finish syncing; see the server log."
+
+	t.Run("a failed write", func(t *testing.T) {
+		w := newWorld(t)
+		boom := errors.New("boom")
+		w.syncer.failBeforeCommit = func() error { return boom }
+		if err := w.syncer.SyncNow(w.ctx, w.projectID, false); !errors.Is(err, boom) {
+			t.Fatalf("SyncNow = %v, want boom", err)
+		}
+		if got := w.project().SyncError.String; got != kept {
+			t.Errorf("sync_error = %q, want %q", got, kept)
+		}
+
+		w.syncer.failBeforeCommit = nil
+		w.syncNow()
+		if p := w.project(); p.SyncError.Valid {
+			t.Errorf("sync_error = %q after a sync that finished", p.SyncError.String)
+		}
+	})
+
+	t.Run("the hold running out", func(t *testing.T) {
+		w := newWorld(t)
+		ctx, cancel := context.WithDeadline(w.ctx, time.Now().Add(-time.Second))
+		defer cancel()
+		if err := w.syncer.SyncNow(ctx, w.projectID, false); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("SyncNow = %v, want the deadline's error", err)
+		}
+		if got := w.project().SyncError.String; got != kept {
+			t.Errorf("sync_error = %q, want %q", got, kept)
+		}
+	})
 }
 
 func TestSyncNowReturnsOtherErrors(t *testing.T) {

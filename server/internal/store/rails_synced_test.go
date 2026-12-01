@@ -94,6 +94,28 @@ func TestReadsWhatRailsWrote(t *testing.T) {
 		}
 	})
 
+	t.Run("server labels", func(t *testing.T) {
+		rows, err := rdb.QueryContext(ctx, `SELECT labels FROM servers`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		n := 0
+		for rows.Next() {
+			var labels store.StringMap
+			if err := rows.Scan(&labels); err != nil {
+				t.Fatal(err)
+			}
+			n++
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
+		if n != 5 {
+			t.Errorf("scanned %d servers, want 5", n)
+		}
+	})
+
 	t.Run("event", func(t *testing.T) {
 		var details store.Details
 		if err := rdb.QueryRowContext(ctx, `SELECT details FROM events WHERE action = 'app.deploy.success'`).Scan(&details); err != nil {

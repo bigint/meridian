@@ -25,6 +25,16 @@ type Role struct {
 	Proxy bool     `json:"proxy"`
 }
 
+// MarshalJSON writes empty host lists as [], never null: the Rails readers
+// call map on them.
+func (r Role) MarshalJSON() ([]byte, error) {
+	type plain Role
+	if r.Hosts == nil {
+		r.Hosts = []string{}
+	}
+	return json.Marshal(plain(r))
+}
+
 // Roles is apps.roles.
 type Roles []Role
 
@@ -35,6 +45,18 @@ type Accessory struct {
 	Image   string   `json:"image"`
 	Hosts   []string `json:"hosts"`
 	Secrets []string `json:"secrets"`
+}
+
+// MarshalJSON writes empty host and secret lists as [], never null.
+func (a Accessory) MarshalJSON() ([]byte, error) {
+	type plain Accessory
+	if a.Hosts == nil {
+		a.Hosts = []string{}
+	}
+	if a.Secrets == nil {
+		a.Secrets = []string{}
+	}
+	return json.Marshal(plain(a))
 }
 
 // Accessories is apps.accessories.

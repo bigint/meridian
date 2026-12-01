@@ -2,10 +2,12 @@
 // browser test suite to run the real server against. It is test tooling and
 // never part of the image.
 //
-//	fake-github -addr 127.0.0.1:3190 -repo example/infra=server/testdata/infra
+//	fake-github -addr 127.0.0.1:3190 -repo example/infra=server/testdata/infra [-token t]
 //
-// Each -repo (repeatable) is owner/name=directory. It serves until it is
-// signalled.
+// Each -repo (repeatable) is owner/name=directory. -token is a personal access
+// token to accept besides the installation token the fake issues, for a server
+// run with GITHUB_TOKEN; without it only the issued token is accepted. It
+// serves until it is signalled.
 package main
 
 import (
@@ -44,6 +46,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("fake-github", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	addr := flags.String("addr", "127.0.0.1:3190", "address to listen on")
+	token := flags.String("token", "", "personal access token to accept besides the installation token the fake issues")
 	var list repos
 	flags.Var(&list, "repo", "owner/name=directory to serve as a repository (repeatable)")
 	if err := flags.Parse(args); err != nil {
@@ -51,6 +54,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 
 	fake := githubtest.New()
+	fake.PersonalToken = *token
 	for _, spec := range list {
 		name, dir, ok := strings.Cut(spec, "=")
 		if !ok || !strings.Contains(name, "/") || dir == "" {

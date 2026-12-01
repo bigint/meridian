@@ -17,6 +17,15 @@ func accountCount(t *testing.T, s *testServer) int {
 	return n
 }
 
+func eventCount(t *testing.T, s *testServer) int {
+	t.Helper()
+	var n int
+	if err := s.deps.Store.ReadDB().QueryRow(`SELECT count(*) FROM events`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
 type newestEvent struct{ action, subjectType, summary string }
 
 func lastEvent(t *testing.T, s *testServer) newestEvent {
@@ -115,11 +124,11 @@ func TestTheInstallsPlaceIsSavedAndRecorded(t *testing.T) {
 func TestAPlaceOffTheGlobeIsRefused(t *testing.T) {
 	s := signedUp(t)
 	cookie := cookieFor(t, s)
-	w := s.do("PUT", "/api/settings/account", `{"latitude":120}`, cookie)
+	w := s.do("PUT", "/api/settings/account", `{"location_name":null,"latitude":120,"longitude":null}`, cookie)
 	if w.Code != 422 || strings.TrimSpace(w.Body.String()) != `{"errors":{"latitude":["must be in -90..90"]}}` {
 		t.Fatalf("latitude: %d %s", w.Code, w.Body)
 	}
-	w = s.do("PUT", "/api/settings/account", `{"longitude":-181}`, cookie)
+	w = s.do("PUT", "/api/settings/account", `{"location_name":null,"latitude":null,"longitude":-181}`, cookie)
 	if w.Code != 422 || strings.TrimSpace(w.Body.String()) != `{"errors":{"longitude":["must be in -180..180"]}}` {
 		t.Fatalf("longitude: %d %s", w.Code, w.Body)
 	}
@@ -267,5 +276,92 @@ func TestConnections(t *testing.T) {
 		if strings.Contains(raw, token) || strings.Contains(raw, "PRIVATE KEY") {
 			t.Errorf("%s: the body holds a secret: %s", c.name, raw)
 		}
+	}
+}
+
+// bodyWithout is a full JSON body with the named key left out.
+func bodyWithout(t *testing.T, full map[string]any, key string) string {
+	t.Helper()
+	body := map[string]any{}
+	for k, v := range full {
+		if k != key {
+			body[k] = v
+		}
+	}
+	b, err := json.Marshal(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func TestAccountSettingsNeedEveryKey(t *testing.T) {
+	s := signedUp(t)
+	cookie := cookieFor(t, s)
+	full := map[string]any{"location_name": "Singapore", "latitude": 1.35, "longitude": 103.82}
+	if w := s.do("PUT", "/api/settings/account", bodyWithout(t, full, ""), cookie); w.Code != 204 {
+		t.Fatalf("full body: %d %s", w.Code, w.Body)
+	}
+	events := eventCount(t, s)
+	for key := range full {
+		w := s.do("PUT", "/api/settings/account", bodyWithout(t, full, key), cookie)
+		want := `{"errors":{"` + key + `":["is required"]}}`
+		if w.Code != 422 || strings.TrimSpace(w.Body.String()) != want {
+			t.Errorf("without %s: %d %s", key, w.Code, w.Body)
+		}
+		b, _ := getSettings(t, s, cookie)
+		if b.Account.LocationName == nil || *b.Account.LocationName != "Singapore" || b.Account.Latitude == nil || *b.Account.Latitude != 1.35 ||
+			b.Account.Longitude == nil || *b.Account.Longitude != 103.82 {
+			t.Errorf("without %s: account = %+v", key, b.Account)
+		}
+	}
+	if n := eventCount(t, s); n != events {
+		t.Errorf("%d events, want %d", n, events)
+	}
+}
+
+func TestNullCoordinatesClearThem(t *testing.T) {
+	s := signedUp(t)
+	cookie := cookieFor(t, s)
+	if w := s.do("PUT", "/api/settings/account", `{"location_name":"Singapore","latitude":1.35,"longitude":103.82}`, cookie); w.Code != 204 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	if w := s.do("PUT", "/api/settings/account", `{"location_name":"Singapore","latitude":null,"longitude":103.82}`, cookie); w.Code != 204 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	b, _ := getSettings(t, s, cookie)
+	if b.Account.Latitude != nil || b.Account.Longitude == nil || *b.Account.Longitude != 103.82 || b.Account.LocationName == nil {
+		t.Fatalf("account = %+v", b.Account)
+	}
+	if w := s.do("PUT", "/api/settings/account", `{"location_name":null,"latitude":null,"longitude":null}`, cookie); w.Code != 204 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	b, _ = getSettings(t, s, cookie)
+	if b.Account.LocationName != nil || b.Account.Latitude != nil || b.Account.Longitude != nil {
+		t.Fatalf("account = %+v", b.Account)
+	}
+}
+
+func TestUserSettingsNeedEveryKey(t *testing.T) {
+	s := signedUp(t)
+	cookie := cookieFor(t, s)
+	full := map[string]any{"name": "Ada King", "email_address": testEmail, "password": ""}
+	if w := s.do("PUT", "/api/settings/user", bodyWithout(t, full, ""), cookie); w.Code != 204 {
+		t.Fatalf("full body with a blank password: %d %s", w.Code, w.Body)
+	}
+	for key := range full {
+		w := s.do("PUT", "/api/settings/user", bodyWithout(t, full, key), cookie)
+		want := `{"errors":{"` + key + `":["is required"]}}`
+		if w.Code != 422 || strings.TrimSpace(w.Body.String()) != want {
+			t.Errorf("without %s: %d %s", key, w.Code, w.Body)
+		}
+	}
+	b, _ := getSettings(t, s, cookie)
+	if b.User.Name != "Ada King" || b.User.EmailAddress != testEmail {
+		t.Fatalf("user = %+v", b.User)
+	}
+	// The blank password kept the current one.
+	if w := s.do("POST", "/api/session", credentials(testPassword), ""); w.Code != 204 {
+		t.Fatalf("the password: %d", w.Code)
 	}
 }

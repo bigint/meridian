@@ -43,11 +43,11 @@ type AccountSettings struct {
 	Longitude    *float64 `json:"longitude"`
 }
 
-// AccountSettingsRequest defines model for AccountSettingsRequest.
+// AccountSettingsRequest Every key is required, so a missing key is a 422 and never a clear. A blank location_name or a null latitude or longitude clears it.
 type AccountSettingsRequest struct {
-	Latitude     *float64 `json:"latitude"`
-	LocationName *string  `json:"location_name"`
-	Longitude    *float64 `json:"longitude"`
+	Latitude     Field[float64] `json:"latitude"`
+	LocationName Field[string]  `json:"location_name"`
+	Longitude    Field[float64] `json:"longitude"`
 }
 
 // Connections defines model for Connections.
@@ -134,14 +134,14 @@ type ProjectCreated struct {
 	Id int64 `json:"id"`
 }
 
-// ProjectInput defines model for ProjectInput.
+// ProjectInput Every key is required, so a missing key is a 422 and never a clear. A null installation_id clears it.
 type ProjectInput struct {
-	ConfigGlobs    *[]string `json:"config_globs,omitempty"`
-	DefaultBranch  *string   `json:"default_branch,omitempty"`
-	DirectCommits  *bool     `json:"direct_commits,omitempty"`
-	InstallationId *int64    `json:"installation_id"`
-	Name           *string   `json:"name,omitempty"`
-	RepoFullName   *string   `json:"repo_full_name,omitempty"`
+	ConfigGlobs    Field[[]string] `json:"config_globs"`
+	DefaultBranch  Field[string]   `json:"default_branch"`
+	DirectCommits  Field[bool]     `json:"direct_commits"`
+	InstallationId Field[int64]    `json:"installation_id"`
+	Name           Field[string]   `json:"name"`
+	RepoFullName   Field[string]   `json:"repo_full_name"`
 }
 
 // ProjectList defines model for ProjectList.
@@ -201,11 +201,11 @@ type User struct {
 	Name         string `json:"name"`
 }
 
-// UserSettingsRequest defines model for UserSettingsRequest.
+// UserSettingsRequest Every key is required, so a missing key is a 422. A blank password keeps the current one.
 type UserSettingsRequest struct {
-	EmailAddress *string `json:"email_address,omitempty"`
-	Name         *string `json:"name,omitempty"`
-	Password     *string `json:"password,omitempty"`
+	EmailAddress Field[string] `json:"email_address"`
+	Name         Field[string] `json:"name"`
+	Password     Field[string] `json:"password"`
 }
 
 // ProjectID defines model for ProjectID.

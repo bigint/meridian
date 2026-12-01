@@ -59,8 +59,11 @@ func (s Signer) Verify(value string) (int64, bool) {
 	if err != nil || id <= 0 || strconv.FormatInt(id, 10) != idText {
 		return 0, false
 	}
-	got, err := base64.RawURLEncoding.DecodeString(sig)
-	if err != nil || !hmac.Equal(got, s.mac(idText)) {
+	// Compare the text, not the decoded bytes: the decoder skips newlines and
+	// ignores the last character's unused bits, so other spellings of the
+	// same bytes would pass.
+	want := base64.RawURLEncoding.EncodeToString(s.mac(idText))
+	if !hmac.Equal([]byte(sig), []byte(want)) {
 		return 0, false
 	}
 	return id, true

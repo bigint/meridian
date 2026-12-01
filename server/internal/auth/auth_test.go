@@ -326,3 +326,17 @@ func TestResumeSessionUnknownID(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+func TestDisplayName(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ name, want string }{
+		{"Ada", "Ada"},
+		{"", "ada@example.com"},
+		{" \t\n", "ada@example.com"},
+	} {
+		u := User{Name: tc.name, EmailAddress: "ada@example.com"}
+		if got := u.DisplayName(); got != tc.want {
+			t.Errorf("DisplayName for name %q = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}

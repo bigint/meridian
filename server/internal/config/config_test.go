@@ -66,3 +66,16 @@ func TestLoadLogLevelFallsBackToRails(t *testing.T) {
 		t.Fatalf("got %v, %v", c.LogLevel, err)
 	}
 }
+
+func TestLoadPortIsHTTPPortNotPort(t *testing.T) {
+	base := map[string]string{"MERIDIAN_URL": "http://localhost:3000", "SECRET_KEY_BASE": "s", "PORT": "4000"}
+	c, err := Load(env(base))
+	if err != nil || c.Port != "3000" {
+		t.Fatalf("PORT=4000 alone: Port = %q, %v; want the default 3000", c.Port, err)
+	}
+	base["HTTP_PORT"] = "80"
+	c, err = Load(env(base))
+	if err != nil || c.Port != "80" {
+		t.Fatalf("HTTP_PORT=80: Port = %q, %v", c.Port, err)
+	}
+}

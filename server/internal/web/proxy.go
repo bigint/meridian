@@ -1,28 +1,31 @@
 package web
 
 import (
+	"context"
+	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+
+	"github.com/bigint/meridian/server/internal/api"
 )
 
-const (
-	// internalHeader carries the token that marks a call from the Next.js
-	// server to the API. A browser never gets to send it on.
-	internalHeader = "X-Meridian-Internal"
-	startingBody   = "Meridian is starting. Try again in a moment."
-)
+const startingBody = "Meridian is starting. Try again in a moment."
 
 // Proxy hands requests to the Next.js server at target. While ready is false,
-// or when the server can't be reached, it answers 502 with a plain message.
-// publicHTTPS says whether MERIDIAN_URL is https, for X-Forwarded-Proto when
-// no proxy in front set it.
+// or when the server can't be reached, it answers 502 with a plain message,
+// and logs why at warn. publicHTTPS says whether MERIDIAN_URL is https, for
+// X-Forwarded-Proto when no proxy in front set it. log may be nil.
 //
 // The proxy doesn't compress: it passes Accept-Encoding through and Next.js
 // compresses its own responses. It flushes as data arrives, because pages
 // render as a stream.
-func Proxy(target *url.URL, ready func() bool, publicHTTPS bool) http.Handler {
+func Proxy(target *url.URL, ready func() bool, publicHTTPS bool, log *slog.Logger) http.Handler {
+	if log == nil {
+		log = slog.New(slog.NewTextHandler(io.Discard, nil))
+	}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.DisableCompression = true
 
@@ -42,11 +45,18 @@ func Proxy(target *url.URL, ready func() bool, publicHTTPS bool) http.Handler {
 				}
 			}
 			pr.Out.Header.Set("X-Forwarded-Proto", proto)
-			pr.Out.Header.Del(internalHeader)
+			// The token marks a call from the Next.js server to the API. A
+			// browser never gets to send it on.
+			pr.Out.Header.Del(api.InternalHeader)
 		},
 		Transport:     transport,
 		FlushInterval: -1,
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
+			// A browser that went away is not the web server's fault. The
+			// path only: a query string may carry anything.
+			if !errors.Is(err, context.Canceled) {
+				log.Warn("web server request failed", "method", r.Method, "path", r.URL.Path, "error", err)
+			}
 			starting(w)
 		},
 	}

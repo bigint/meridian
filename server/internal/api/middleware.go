@@ -28,6 +28,11 @@ func chain(h http.Handler, mws ...middleware) http.Handler {
 
 // isInternal reports whether the request carries the internal token: it is
 // the Next.js server calling over loopback.
+//
+// The token authorizes nothing. It only stands in for the Host and Origin
+// checks, which a server-side call can't pass. Who is asking always comes
+// from the session cookie, so a call with the token and no cookie is as
+// signed out as any other.
 func (d Deps) isInternal(r *http.Request) bool {
 	got := r.Header.Get(InternalHeader)
 	return got != "" && subtle.ConstantTimeCompare([]byte(got), []byte(d.Config.InternalToken)) == 1
@@ -71,12 +76,28 @@ func (d Deps) logRequests(next http.Handler) http.Handler {
 	})
 }
 
-// checkHost refuses requests for any host but MERIDIAN_URL's, except /up and
-// the Next.js server's own calls.
+// noSniff tells browsers to trust every response's Content-Type, as Rails
+// did.
+func noSniff(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		next.ServeHTTP(w, r)
+	})
+}
+
+// isHealthCheck reports whether r is the health check: a GET or HEAD of /up,
+// which load balancers send with any Host and over plain http. Any other
+// method on /up is an ordinary request, bound for the web server.
+func isHealthCheck(r *http.Request) bool {
+	return r.URL.Path == "/up" && (r.Method == http.MethodGet || r.Method == http.MethodHead)
+}
+
+// checkHost refuses requests for any host but MERIDIAN_URL's, except the
+// health check and the Next.js server's own calls.
 func (d Deps) checkHost(next http.Handler) http.Handler {
 	want := d.Config.URL.Hostname()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/up" || d.isInternal(r) || strings.EqualFold(hostName(r.Host), want) {
+		if isHealthCheck(r) || d.isInternal(r) || strings.EqualFold(hostName(r.Host), want) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -99,7 +120,7 @@ func (d Deps) requireHTTPS(next http.Handler) http.Handler {
 		return next
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/up" {
+		if isHealthCheck(r) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -132,19 +153,33 @@ func (d Deps) requireOrigin(next http.Handler) http.Handler {
 // clientIP is the address the request came from, as Rails' remote_ip picks
 // it: the right-most address in X-Forwarded-For and the connection that is not
 // a loopback, private or link-local address. What is left of it is whatever
-// the client claimed.
+// the client claimed. When every hop is one of those, as on a LAN, it is the
+// furthest: the left-most address in X-Forwarded-For, else the connection's.
+// An IPv4-mapped IPv6 address counts as its IPv4 form.
 func clientIP(r *http.Request) string {
 	remote := hostName(r.RemoteAddr)
-	hops := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
-	hops = append(hops, remote)
-	for i := len(hops) - 1; i >= 0; i-- {
-		addr, err := netip.ParseAddr(strings.TrimSpace(hops[i]))
-		if err != nil {
-			continue
+	var forwarded []netip.Addr
+	for _, hop := range strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",") {
+		if addr, err := netip.ParseAddr(strings.TrimSpace(hop)); err == nil {
+			forwarded = append(forwarded, addr.Unmap())
 		}
-		if !addr.IsLoopback() && !addr.IsPrivate() && !addr.IsLinkLocalUnicast() {
+	}
+	hops := forwarded
+	remoteAddr, remoteErr := netip.ParseAddr(remote)
+	if remoteErr == nil {
+		remoteAddr = remoteAddr.Unmap()
+		hops = append(hops[:len(hops):len(hops)], remoteAddr)
+	}
+	for i := len(hops) - 1; i >= 0; i-- {
+		if addr := hops[i]; !addr.IsLoopback() && !addr.IsPrivate() && !addr.IsLinkLocalUnicast() {
 			return addr.String()
 		}
+	}
+	if len(forwarded) > 0 {
+		return forwarded[0].String()
+	}
+	if remoteErr == nil {
+		return remoteAddr.String()
 	}
 	return remote
 }

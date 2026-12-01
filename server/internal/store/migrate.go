@@ -22,6 +22,10 @@ const LastRailsRelease = "v0.1.9"
 // ErrOlderRails reports a Rails-written database that predates LastRailsVersion.
 var ErrOlderRails = errors.New("database is from an older Meridian")
 
+// ErrNewerDatabase reports a database written by a Meridian newer than this
+// server knows: a downgrade, which would lose what that version added.
+var ErrNewerDatabase = errors.New("database is from a newer Meridian than this server knows")
+
 //go:embed migrations/*.sql
 var migrationFiles embed.FS
 
@@ -88,7 +92,8 @@ func Migrate(ctx context.Context, s *Store) error {
 }
 
 // isRailsDatabase reports whether tx sees a Rails-written database, and errors
-// with ErrOlderRails if it is not at the last Rails version.
+// with ErrOlderRails or ErrNewerDatabase if it is not at the last Rails
+// version.
 func isRailsDatabase(ctx context.Context, tx *sql.Tx) (bool, error) {
 	var n int
 	if err := tx.QueryRowContext(ctx,
@@ -106,6 +111,9 @@ func isRailsDatabase(ctx context.Context, tx *sql.Tx) (bool, error) {
 	if !newest.Valid || newest.String < LastRailsVersion {
 		return false, fmt.Errorf("%w (at %q, need %s): upgrade to %s first",
 			ErrOlderRails, newest.String, LastRailsVersion, LastRailsRelease)
+	}
+	if newest.String > LastRailsVersion {
+		return false, fmt.Errorf("%w (at %q, newest known %s)", ErrNewerDatabase, newest.String, LastRailsVersion)
 	}
 	return true, nil
 }

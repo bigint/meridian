@@ -6,6 +6,7 @@ import (
 	"errors"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func pragma(t *testing.T, s *Store, name string) string {
@@ -85,5 +86,56 @@ func TestOpenExistingFile(t *testing.T) {
 	var id int
 	if err := s.ReadDB().QueryRow("SELECT id FROM t").Scan(&id); err != nil || id != 7 {
 		t.Fatalf("id = %d, err = %v", id, err)
+	}
+}
+
+func TestWriteTxPanicFreesTheWriter(t *testing.T) {
+	s := openTemp(t)
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Fatal("fn's panic didn't reach the caller")
+			}
+		}()
+		_ = s.WriteTx(context.Background(), func(tx *sql.Tx) error { panic("boom") })
+	}()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := s.WriteTx(ctx, func(tx *sql.Tx) error { return nil }); err != nil {
+		t.Fatalf("WriteTx after a panic: %v", err)
+	}
+}
+
+func TestReadPoolIsQueryOnly(t *testing.T) {
+	s := openTemp(t)
+	if _, err := s.ReadDB().Exec("CREATE TABLE t (id INTEGER)"); err == nil {
+		t.Fatal("a write through ReadDB succeeded")
+	}
+}
+
+func TestPingDoesNotWaitForTheWriter(t *testing.T) {
+	s := openTemp(t)
+	inTx, release := make(chan struct{}), make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		done <- s.WriteTx(context.Background(), func(tx *sql.Tx) error {
+			close(inTx)
+			<-release
+			return nil
+		})
+	}()
+	<-inTx
+	defer func() {
+		close(release)
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	}()
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if err := s.Ping(ctx); err != nil {
+		t.Fatalf("Ping during a write transaction: %v", err)
 	}
 }

@@ -18,13 +18,13 @@ import (
 	"github.com/bigint/meridian/server/internal/store/storetest"
 )
 
-// clock is the time the projects tests run at: just after the Rails-synced
+// clock is the time the projects tests run at: just after the v0.1-synced
 // database was written.
 var clock = time.Date(2026, 12, 1, 14, 24, 0, 0, time.UTC)
 
 const (
 	infraSHA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-	// ruby is the project id in the Rails-synced database.
+	// infraID is the project id in the v0.1-synced database.
 	infraID = 1
 )
 
@@ -505,7 +505,7 @@ func TestListProjects(t *testing.T) {
 		}
 	})
 
-	t.Run("from Rails", func(t *testing.T) {
+	t.Run("from v0.1", func(t *testing.T) {
 		s := newProjectsServer(t, storetest.NewFromV01Synced(t))
 		got := list(t, s)
 		if len(got) != 1 {

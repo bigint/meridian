@@ -1,4 +1,3 @@
-import Link from "next/link"
 import { Icon } from "@/components/icon"
 import { Badge } from "@/components/page"
 
@@ -49,8 +48,4 @@ export function Step({
       </div>
     </li>
   )
-}
-
-export function AppLink({ id, name }: { id: number; name: string }) {
-  return <Link href={`/apps/${id}`}>{name}</Link>
 }

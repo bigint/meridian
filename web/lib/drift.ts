@@ -8,8 +8,6 @@ export const STATES = [
   "unknown",
 ] as const
 
-export type DriftState = (typeof STATES)[number]
-
 export const LABELS: Record<string, string> = {
   in_sync: "In sync",
   drifted: "Drifted",

@@ -447,7 +447,7 @@ func releaseOf(app db.App, c githost.Commit, texts map[githost.FileRef]*string) 
 	version := c.SHA[:min(7, len(c.SHA))]
 	if app.VersionPath.Valid {
 		if text := texts[githost.FileRef{SHA: c.SHA, Path: app.VersionPath.String}]; text != nil {
-			if trimmed := rubyStrip(*text); strings.TrimSpace(trimmed) != "" {
+			if trimmed := strip(*text); strings.TrimSpace(trimmed) != "" {
 				version = capText(trimmed)
 			}
 		}
@@ -457,7 +457,7 @@ func releaseOf(app db.App, c githost.Commit, texts map[githost.FileRef]*string) 
 		version:     version,
 		commitSHA:   c.SHA,
 		author:      capText(c.Author),
-		message:     capText(rubyStrip(line)),
+		message:     capText(strip(line)),
 		committedAt: c.CommittedAt,
 	}
 }
@@ -621,8 +621,8 @@ func Unsynced(checkedAt store.NullTime, createdAt store.Time, now time.Time) boo
 	return last.Before(now.Add(-UnsyncedAfter))
 }
 
-// rubyStrip is Ruby's String#strip: ASCII whitespace and NUL off both ends.
-func rubyStrip(s string) string { return strings.Trim(s, " \t\n\v\f\r\x00") }
+// strip trims ASCII whitespace and NUL off both ends of s.
+func strip(s string) string { return strings.Trim(s, " \t\n\v\f\r\x00") }
 
 // capText is untrusted text as it is stored: valid UTF-8, at most maxText
 // bytes, cut at a character's start.

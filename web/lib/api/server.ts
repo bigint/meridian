@@ -34,7 +34,7 @@ export async function api(): Promise<Client<paths>> {
   })
 }
 
-export type Session = { user: User; version: string }
+type Session = { user: User; version: string }
 
 // currentSession returns the signed-in user and the server's version, or null
 // when there is no session. Any other failure throws. It asks the API once
@@ -45,11 +45,6 @@ export const currentSession = cache(async (): Promise<Session | null> => {
   if (!data) throw new Error(`GET /api/session: status ${response.status}`)
   return data
 })
-
-// currentUser returns the signed-in user, or null when there is none.
-export async function currentUser(): Promise<User | null> {
-  return (await currentSession())?.user ?? null
-}
 
 // relaySessionCookie passes the session cookie an API response set on to the
 // browser, or deletes it in the browser when the API cleared it. Call it from

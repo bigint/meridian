@@ -247,7 +247,7 @@ func TestClientIP(t *testing.T) {
 		{"192.0.2.7:5000", "198.51.100.1", "192.0.2.7"},
 		{"127.0.0.1:5000", "", "127.0.0.1"},
 		{"127.0.0.1:5000", "garbage, 203.0.113.9", "203.0.113.9"},
-		// Every hop private: the furthest one, as Rails does.
+		// Every hop private: the furthest one.
 		{"127.0.0.1:5000", "192.168.1.20, 10.0.0.2", "192.168.1.20"},
 		{"127.0.0.1:5000", "garbage, 192.168.1.20", "192.168.1.20"},
 		// An IPv4-mapped IPv6 address is its IPv4 form.

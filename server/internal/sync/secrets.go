@@ -34,7 +34,7 @@ func recordSecretNames(ctx context.Context, q *db.Queries, projectID int64, now 
 	var names []string
 	for _, app := range apps {
 		for _, raw := range app.SecretNames {
-			name := strings.ToUpper(rubyStrip(raw))
+			name := strings.ToUpper(strip(raw))
 			if strings.HasPrefix(name, "GITHUB_") || !secretNameFormat.MatchString(name) {
 				continue
 			}

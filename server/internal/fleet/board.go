@@ -49,7 +49,7 @@ const (
 	UnclaimedAfter = 15 * time.Minute
 )
 
-// State decides one role's cell state, in the order Drift.state did.
+// State decides one role's cell state: the first rule that holds wins.
 // assigned: Git places the app here; versions: what runs; release: the newest
 // release version, "" when there is none to compare with.
 func State(assigned bool, versions []string, release string, reporting, stale bool) string {

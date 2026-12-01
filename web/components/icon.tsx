@@ -44,8 +44,7 @@ import {
   type LucideIcon,
 } from "lucide-react"
 
-// Icons are Lucide's. Pages name them by meaning; this maps meaning to Lucide,
-// as IconsHelper::ICONS does (minus `jobs`, which has no page here).
+// Icons are Lucide's. Pages name them by meaning; this maps meaning to Lucide.
 const ICONS = {
   board: LayoutGrid,
   map: MapIcon,

@@ -149,8 +149,8 @@ func agentToken(ctx context.Context, labels []string, getenv func(string) string
 	return 0
 }
 
-// smokeConfig is what parse-check parses when given no file: the config in
-// script/smoke_parse.rb, which the image doesn't hold.
+// smokeConfig is what parse-check parses when given no file, so an image can
+// check its parser with nothing mounted.
 const smokeConfig = `service: web
 image: acme/web
 servers:

@@ -77,7 +77,7 @@ func TestAConfigListingTooManyHostsIsRefusedAndKeepsItsApp(t *testing.T) {
 }
 
 // Kamal takes "" for a host: ERB reading an environment variable the parser
-// doesn't have makes one. Rails can't save a server named "".
+// doesn't have makes one. A server can't be named "".
 func TestABlankHostIsAConfigError(t *testing.T) {
 	w := newWorld(t)
 	w.sync(false)

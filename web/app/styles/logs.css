@@ -16,8 +16,8 @@
   .logs__filter { inline-size: 14rem; block-size: 1.75rem; font-size: var(--text-s); }
   .logs .btn[aria-pressed="true"] { border-color: color-mix(in srgb, var(--color-accent) 40%, transparent); background: var(--color-accent-soft); color: var(--color-accent-strong); }
 
-  /* One colour per container, light and dark: set on whatever carries data-tone
-     (LogsHelper::TONES of them). */
+  /* One colour per container, light and dark: set on whatever carries data-tone,
+     0 to 7. */
   .logs [data-tone="0"] { --tone: light-dark(#4338ca, #818cf8); }
   .logs [data-tone="1"] { --tone: light-dark(#0f766e, #2dd4bf); }
   .logs [data-tone="2"] { --tone: light-dark(#b45309, #fbbf24); }

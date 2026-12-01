@@ -48,7 +48,7 @@ func record(t *testing.T, s *store.Store, e events.Event) row {
 	return r
 }
 
-func TestRecordWritesTheRowRailsWrites(t *testing.T) {
+func TestRecordWritesTheRowV01Wrote(t *testing.T) {
 	s := storetest.NewMigrated(t)
 	r := record(t, s, events.Event{
 		Action:  "project.created",

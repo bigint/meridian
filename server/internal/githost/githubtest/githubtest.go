@@ -1,9 +1,8 @@
 // Package githubtest is a fake GitHub for tests: an http.Handler that serves
 // fixture files as repositories, answering the reads Meridian makes (the
 // branch, the tree, blobs, commits, workflow runs and GraphQL batches of files)
-// in GitHub's shapes, so the real client runs against it. It is a port of
-// test/test_helpers/github_helper.rb. Writes, pull requests, secrets and
-// dispatches are not served yet.
+// in GitHub's shapes, so the real client runs against it. Writes, pull
+// requests, secrets and dispatches are not served yet.
 //
 // It is test tooling: only tests and cmd/fake-github import it, and it is never
 // part of the image.

@@ -94,7 +94,7 @@ cd agent && go test -race ./...                         # the agent
 
 - **GitHub is faked** by `server/internal/githost/githubtest`, a fake GitHub API the sync runs the real client against.
 - **Kamal parses for real,** in its own process, with the parser in `parser/`.
-- **Upgrades have tests.** `server/internal/store/testdata` holds databases written by the Rails releases, and the store's tests migrate them as a real upgrade does.
+- **Upgrades have tests.** `server/internal/store/testdata` holds databases written by the v0.1 releases, and the store's tests migrate them as a real upgrade does.
 - **The browser tests** start the real Go server and Next.js on ports 3100 and 3001 (`web/e2e/serve.sh`), and check every page against the Content Security Policy.
 
 ## Work on the docs

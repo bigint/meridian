@@ -234,7 +234,7 @@ func Load(ctx context.Context, q *db.Queries, now time.Time) (*World, error) {
 	return w, nil
 }
 
-// ServerFor finds a host's server the way Server.for_host does, without
+// ServerFor finds a host's server as sync.ServerForHost does, without
 // creating one: by hostname, else by name.
 func (w *World) ServerFor(host string) *db.Server {
 	for i := range w.Servers {

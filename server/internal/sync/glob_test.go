@@ -6,7 +6,7 @@ import (
 )
 
 // The cases Ruby's File.fnmatch?(glob, path, File::FNM_PATHNAME |
-// File::FNM_EXTGLOB) answers, as Project::Syncable matched config globs.
+// File::FNM_EXTGLOB) answers, the dialect config globs are written in.
 func TestFnmatch(t *testing.T) {
 	cases := []struct {
 		glob, path string

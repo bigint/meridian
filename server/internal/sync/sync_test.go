@@ -73,7 +73,7 @@ func TestSyncRecordsWhatGitDescribes(t *testing.T) {
 		t.Errorf("last_synced_sha = %+v, want %s", got, headA)
 	}
 	if lengths := w.strings(`SELECT DISTINCT length(created_at) FROM apps`); !slices.Equal(lengths, []string{"26"}) {
-		t.Errorf("created_at lengths = %q, want 26 characters, as Rails writes", lengths)
+		t.Errorf("created_at lengths = %q, want 26 characters, as v0.1 wrote", lengths)
 	}
 }
 
@@ -652,13 +652,13 @@ func TestSyncHundredsOfConfigs(t *testing.T) {
 	}
 }
 
-func TestSyncOnARailsWrittenDatabase(t *testing.T) {
+func TestSyncOnAV01Database(t *testing.T) {
 	w := worldOn(t, storetest.NewFromV01Synced(t))
 	w.setRepo(nil, headA, map[string][]githubtest.Commit{versionFile: {{SHA: sha("c"), Content: "v42\n"}, {SHA: sha("b"), Content: "v41\n"}}})
 	before := w.apps()
 
 	if w.sync(false) {
-		t.Error("Sync of the head Rails synced = true, want false")
+		t.Error("Sync of the head v0.1 synced = true, want false")
 	}
 	if !w.sync(true) {
 		t.Fatal("forced Sync = false")
@@ -682,7 +682,7 @@ func TestSyncOnARailsWrittenDatabase(t *testing.T) {
 		}
 	}
 	if n := w.fake.Count("GET", "/repos/example/infra/commits"); n != 0 {
-		t.Errorf("%d commits requests: the source_shas Rails wrote differ from Go's", n)
+		t.Errorf("%d commits requests: the source_shas v0.1 wrote differ from Go's", n)
 	}
 }
 

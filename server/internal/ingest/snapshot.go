@@ -208,8 +208,8 @@ func container(c map[string]json.RawMessage) Container {
 	return out
 }
 
-// interval accepts only an integer literal from 1 to a day, as v0.1's
-// is_a?(Integer) did: 15.0 is a float there, and so not an interval.
+// interval accepts only an integer literal from 1 to a day: 15.0 is a
+// float, and so not an interval.
 func interval(raw json.RawMessage) int {
 	raw = bytes.TrimSpace(raw)
 	if len(raw) == 0 || bytes.ContainsAny(raw, ".eE") {
@@ -222,9 +222,9 @@ func interval(raw json.RawMessage) int {
 	return n
 }
 
-// text is a JSON value as Ruby's to_s would give it: a string as is, a
-// number in its shortest form, true or false, and "" for null. Arrays and
-// objects give "", which fails any presence check, as they would have.
+// text is a JSON value as text: a string as is, a number in its shortest
+// form, true or false, and "" for null. Arrays and objects give "", which
+// fails any presence check.
 func text(raw json.RawMessage) string {
 	raw = bytes.TrimSpace(raw)
 	if len(raw) == 0 {
@@ -260,7 +260,7 @@ func isNull(raw json.RawMessage) bool {
 	return bytes.Equal(bytes.TrimSpace(raw), []byte("null"))
 }
 
-// first keeps the first n characters, as Ruby's String#first does.
+// first keeps the first n characters (not bytes) of s.
 func first(s string, n int) string {
 	if len(s) <= n {
 		return s
@@ -302,7 +302,7 @@ func orderedObject(raw json.RawMessage) ([]keyValue, bool) {
 			return out, true
 		}
 		if i, ok := seen[key]; ok {
-			out[i].value = value // a repeated key keeps its first place and its last value, as a Ruby hash
+			out[i].value = value // a repeated key keeps its first place and its last value
 			continue
 		}
 		seen[key] = len(out)

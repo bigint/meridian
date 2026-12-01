@@ -2,7 +2,7 @@
 // agent streams on /live. Pure: components/live-stats.tsx draws it.
 
 export const WINDOW = 120 // frames kept for the averages and sparklines
-export const PAUSED_AFTER = 5_000 // ms without a frame
+const PAUSED_AFTER = 5_000 // ms without a frame
 export const HINT_AFTER = 15_000 // ms without ever getting one
 const WIDTH = 120,
   HEIGHT = 32 // the sparkline's viewBox
@@ -17,7 +17,7 @@ export type Host = {
   disk_total?: number
 }
 
-export type ContainerStats = {
+type ContainerStats = {
   id: string
   cpu_cores?: number
   memory_used?: number
@@ -28,7 +28,7 @@ export type ContainerStats = {
 
 export type Frame = { host?: Host | null; containers?: ContainerStats[] }
 
-export type Level = "warn" | "bad" | null
+type Level = "warn" | "bad" | null
 
 const UNITS = ["B", "KB", "MB", "GB", "TB"]
 
@@ -87,7 +87,7 @@ const bytesUsed = (
   caption: (host) => (host[total] ? `of ${formatBytes(host[total])}` : ""),
 })
 
-export const METRICS = {
+const METRICS = {
   cpu: {
     value: (host) => share(host.cpu_cores, host.cores),
     capacity: () => 100,
@@ -108,7 +108,7 @@ export const METRICS = {
 
 export type MetricName = keyof typeof METRICS
 
-export type TileView = {
+type TileView = {
   value: string
   capacity: string
   share: string
@@ -185,7 +185,7 @@ export function sparkline(
   }
 }
 
-export type ContainerView = {
+type ContainerView = {
   cpu: string
   cpuTooltip?: string
   cpuShare: number | null
@@ -232,7 +232,7 @@ export function container(
   }
 }
 
-export type Status = "connecting" | "live" | "paused"
+type Status = "connecting" | "live" | "paused"
 
 export const STATUS: Record<Status, string> = {
   connecting: "Connecting…",

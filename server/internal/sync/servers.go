@@ -17,7 +17,7 @@ import (
 // ipHost is a host that is an address, whose first part its neighbours share.
 var ipHost = regexp.MustCompile(`\A[0-9.:]+\z`)
 
-// ServerForHost is the server Git's host names (Server.for_host): the one
+// ServerForHost is the server Git's host names: the one
 // with that hostname, else that name, else the row an agent made before Git
 // listed the host, else a new row named by the host. Git names servers by the
 // host Kamal SSHes to; agents report the machine's own hostname. Either finds

@@ -104,12 +104,12 @@ func checkResult(r kamalconfig.Result) (int, string) {
 }
 
 // nameProblem is what keeps name from naming a server, a role or a service,
-// or "": blank as Ruby's strip sees it, longer than most bytes (when most is
+// or "": blank once strip has trimmed it, longer than most bytes (when most is
 // not 0; a service is capped instead), or holding whitespace, a control
 // character or bytes that are not UTF-8.
 func nameProblem(name string, most int) string {
 	switch {
-	case rubyStrip(name) == "":
+	case strip(name) == "":
 		return "is blank"
 	case most > 0 && len(name) > most:
 		return fmt.Sprintf("is longer than %d bytes", most)

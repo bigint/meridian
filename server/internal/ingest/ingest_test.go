@@ -22,7 +22,7 @@ import (
 	"github.com/bigint/meridian/server/internal/store/storetest"
 )
 
-// web1 is the Rails fixture snapshot: web-1, five containers.
+// web1 is the v0.1 fixture snapshot: web-1, five containers.
 func web1(t *testing.T) map[string]any {
 	t.Helper()
 	_, file, _, _ := runtime.Caller(0)

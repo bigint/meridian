@@ -199,7 +199,7 @@ func TestAuthenticateFailures(t *testing.T) {
 	}
 }
 
-func TestAuthenticateReadsRailsDigest(t *testing.T) {
+func TestAuthenticateReadsV01Digest(t *testing.T) {
 	t.Parallel()
 	s := storetest.NewFromV01(t)
 	a := NewService(s, "test-secret", newClock().Now)
@@ -292,7 +292,7 @@ func TestSessionTouchesAtMostHourly(t *testing.T) {
 	}
 }
 
-func TestSessionTimesAreRailsText(t *testing.T) {
+func TestSessionTimesAreV01Text(t *testing.T) {
 	t.Parallel()
 	a, _, s := newService(t)
 	startSession(t, a)
@@ -424,7 +424,7 @@ func TestUpdateUserKeepsOnlyTheCurrentSession(t *testing.T) {
 		t.Fatal("an empty password changed the digest")
 	}
 
-	// Rails' blank? is true of whitespace too.
+	// Blank means whitespace too.
 	if _, err := a.UpdateUser(ctx, u.ID, second.ID, UserUpdate{Name: "Ada King", EmailAddress: "ada@example.com", Password: " \t\n　"}); err != nil {
 		t.Fatalf("a password of only whitespace: %v", err)
 	}

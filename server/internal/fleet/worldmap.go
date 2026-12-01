@@ -242,9 +242,6 @@ func NewWorldMap(b *Board) *WorldMap {
 	return m
 }
 
-// SiteOf is the site a server is in, or nil.
-func (m *WorldMap) SiteOf(serverID int64) *Site { return m.siteOf[serverID] }
-
 // Places are every site, those that need attention first, then those being
 // deployed to, then by name.
 func (m *WorldMap) Places() []*Site {

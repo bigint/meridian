@@ -5,8 +5,7 @@ import { openLive } from "@/lib/live"
 
 // Where a /live stream stands: waiting for the server's confirm, streaming,
 // dropped and retrying, or turned down for good (only a reload can tell).
-export type LiveStatus =
-  "connecting" | "connected" | "disconnected" | "rejected"
+type LiveStatus = "connecting" | "connected" | "disconnected" | "rejected"
 
 // Opens a /live stream while the component is mounted, hands each message
 // to received and each change of status to changed. The stream reopens only

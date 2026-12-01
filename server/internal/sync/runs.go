@@ -198,7 +198,7 @@ func (s *Syncer) trackDispatch(ctx context.Context, project db.Project, run gith
 	})
 }
 
-// splitTitle is Ruby's `title.split(" ", 3)`: runs of whitespace separate the
+// splitTitle splits a run's title in three: runs of whitespace separate the
 // first two words, and the rest is what follows, stripped.
 func splitTitle(title string) (command, config, destination string) {
 	const space = " \t\n\v\f\r"
@@ -206,7 +206,7 @@ func splitTitle(title string) (command, config, destination string) {
 	command, rest = cutAny(rest, space)
 	rest = strings.TrimLeft(rest, space)
 	config, rest = cutAny(rest, space)
-	return command, config, rubyStrip(rest)
+	return command, config, strip(rest)
 }
 
 // cutAny cuts s at its first character in chars, which is not kept.

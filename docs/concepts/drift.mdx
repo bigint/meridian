@@ -60,7 +60,7 @@ Only containers in the `running` state count. A container that exited, is restar
 A container belongs to an app when its Kamal labels `service` and `destination` match the app's. A container that matches no app in Meridian, such as one from a repository you haven't added, is not on the board.
 
 <Accordion title="How this works under the hood">
-  The code is `Drift.state` in `app/models/drift.rb`. It takes four inputs:
+  The code is `fleet.State` in `server/internal/fleet/board.go`. It takes four inputs:
 
   - Whether Git assigns the role to the server.
   - The versions of that role's running containers, from the last snapshot.

@@ -218,6 +218,76 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/apps/new": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What the New app form offers */
+        get: operations["newAppForm"];
+        put?: never;
+        /** Propose a new app's Kamal config */
+        post: operations["proposeApp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tunnels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every Cloudflare Tunnel, problems first */
+        get: operations["listTunnels"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tunnels/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Setting up a project's tunnel for the servers picked */
+        get: operations["tunnelSetup"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tunnels/connectors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A change to which servers run a tunnel's connectors, checked */
+        get: operations["connectorChange"];
+        put?: never;
+        /** Propose a connector change */
+        post: operations["proposeConnectors"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/apps/{id}": {
         parameters: {
             query?: never;
@@ -770,6 +840,7 @@ export interface components {
             instances: components["schemas"]["AccessoryInstance"][];
         };
         AppDetail: components["schemas"]["AppSummary"] & {
+            tunnel_anchor: string | null;
             version_file: string;
             current_deploy: components["schemas"]["DeployInfo"] | null;
             image: string | null;
@@ -1013,6 +1084,154 @@ export interface components {
                     last_set_at: string | null;
                 }[];
             }[];
+        };
+        ProposalInfo: {
+            url: string;
+            number: number | null;
+            direct: boolean;
+        };
+        CoverageInfo: {
+            app: components["schemas"]["NamedRef"];
+            config_path: string;
+            hostnames: string[];
+            missing: string[];
+            total: number;
+            full: boolean;
+            partial: boolean;
+            none: boolean;
+        };
+        ConnectorInfo: {
+            host: string;
+            /** Format: int64 */
+            server_id: number | null;
+            state: string;
+            name: string;
+            boot_command: string;
+        };
+        TunnelInfo: {
+            anchor: string;
+            name: string;
+            secret_name: string;
+            project: {
+                /** Format: int64 */
+                id: number;
+                name: string;
+                repo_full_name: string;
+                direct_commits: boolean;
+            };
+            config_paths: string[];
+            /** Format: date-time */
+            token_set_at: string | null;
+            state: string;
+            problems: boolean;
+            running_count: number;
+            connectors: components["schemas"]["ConnectorInfo"][];
+            coverage: components["schemas"]["CoverageInfo"][];
+        };
+        TunnelList: {
+            tunnels: components["schemas"]["TunnelInfo"][];
+        };
+        CandidateServer: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            hostname: string;
+            labels: components["schemas"]["StringMap"];
+            apps_count: number;
+        };
+        TunnelSetup: {
+            projects: components["schemas"]["NamedRef"][];
+            project: {
+                /** Format: int64 */
+                id: number;
+                name: string;
+                repo_full_name: string;
+            } | null;
+            name: string;
+            secret_name: string;
+            secrets_line: string;
+            config_path: string;
+            boot_command: string;
+            hosts: string[];
+            candidates: components["schemas"]["CandidateServer"][];
+            coverage: components["schemas"]["CoverageInfo"][];
+            edge_config: string;
+            token_saved: boolean;
+            in_config: boolean;
+            running: boolean;
+            connectors_running: number;
+            connectors_count: number;
+        };
+        ConnectorChangeView: {
+            tunnel: components["schemas"]["TunnelInfo"];
+            path: string;
+            hosts: string[];
+            current: string[];
+            added: string[];
+            removed: string[];
+            changed: boolean;
+            problems: string[];
+            content: string | null;
+            remove_commands: string[];
+            boot_commands: string[];
+            coverage: components["schemas"]["CoverageInfo"][];
+            candidates: components["schemas"]["CandidateServer"][];
+        };
+        ConnectorChangeRequest: {
+            /** Format: int64 */
+            project: number;
+            secret: string;
+            hosts: string[];
+        };
+        ConnectorProposed: {
+            proposal: components["schemas"]["ProposalInfo"];
+            tunnel_name: string;
+            secret_name: string;
+            path: string;
+            remove_commands: string[];
+            boot_commands: string[];
+        };
+        NewAppForm: {
+            projects: {
+                /** Format: int64 */
+                id: number;
+                name: string;
+                repo_full_name: string;
+            }[];
+            server_groups: {
+                region: string;
+                servers: components["schemas"]["NamedRef"][];
+            }[];
+            kinds: {
+                kind: string;
+                description: string;
+                port: number;
+            }[];
+        };
+        AppDraftInput: {
+            /** Format: int64 */
+            project_id: number;
+            service: string;
+            source_repo: string;
+            kind: string;
+            hostname: string;
+            server_ids: number[];
+            label_selector: string;
+            destination: string;
+            app_port: string;
+            registry: string;
+            version: string;
+        };
+        AppProposed: {
+            proposal: components["schemas"]["ProposalInfo"];
+            service: string;
+            source_repo: string;
+            manual_steps: string[];
+            files: {
+                path: string;
+                content: string;
+            }[];
+            instructions: string;
         };
     };
     responses: never;
@@ -1613,6 +1832,273 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    newAppForm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NewAppForm"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    proposeApp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AppDraftInput"];
+            };
+        };
+        responses: {
+            /** @description Proposed. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppProposed"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The form has problems. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FormErrors"];
+                };
+            };
+            /** @description GitHub refused. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listTunnels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TunnelList"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    tunnelSetup: {
+        parameters: {
+            query?: {
+                project?: number;
+                hosts?: string[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TunnelSetup"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    connectorChange: {
+        parameters: {
+            query?: {
+                project?: number;
+                secret?: string;
+                hosts?: string[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorChangeView"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    proposeConnectors: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConnectorChangeRequest"];
+            };
+        };
+        responses: {
+            /** @description Proposed. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorProposed"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The form has problems. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FormErrors"];
+                };
+            };
+            /** @description GitHub refused. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
             };
         };
     };

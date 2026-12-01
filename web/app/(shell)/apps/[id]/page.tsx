@@ -1,5 +1,6 @@
 import type { Metadata } from "next"
 import Link from "next/link"
+import { redirect } from "next/navigation"
 import {
   Disclosure,
   StateBadge,
@@ -94,6 +95,8 @@ export default async function AppPage({
     await (await api()).GET("/api/apps/{id}", { params: { path: { id } } }),
     `/apps/${id}`,
   )
+  // A tunnel's edge config runs no app: its page is the tunnel.
+  if (app.tunnel_anchor) redirect(`/tunnels#${app.tunnel_anchor}`)
   const servers = new Map(app.board.servers.map((s) => [s.id, s]))
   const boardApp = app.board.apps.find((a) => a.id === app.id)
   const group = app.board.groups[0]

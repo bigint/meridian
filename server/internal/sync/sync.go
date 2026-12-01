@@ -47,8 +47,9 @@ const (
 var Kinds = []string{"static", "node", "rails", "other", "accessories"}
 
 // maxText is the most bytes of text from the repository or the parser that is
-// stored in one column: a commit message's first line, a version, a parser
-// error's message.
+// stored in one column or JSON value: a commit message's first line, its
+// author, a version, a config error's class, file and message, and what a
+// parsed config names (see capResult).
 const maxText = 500
 
 // parseErrorClass is the class Rails stored for the parser itself failing.
@@ -142,6 +143,9 @@ func (s *Syncer) Sync(ctx context.Context, projectID int64, force bool) (bool, e
 		if len(results) != len(entries) {
 			return false, fmt.Errorf("sync: the parser answered %d configs of %d", len(results), len(entries))
 		}
+		// Before anything reads or writes on its account: a config refused
+		// here is that config's error, and keeps its app as it was.
+		checkResults(entries, results)
 	}
 
 	plans, err := s.planApps(ctx, project, repo, tree, entries, results)
@@ -159,8 +163,9 @@ func (s *Syncer) Sync(ctx context.Context, projectID int64, force bool) (bool, e
 			return fmt.Errorf("read project: %w", err)
 		}
 		now := s.now()
+		servers := newServerFinder(q, now)
 		for _, plan := range plans {
-			if err := recordApp(ctx, q, plan, now); err != nil {
+			if err := recordApp(ctx, q, servers, plan, now); err != nil {
 				return err
 			}
 		}
@@ -188,7 +193,11 @@ func (s *Syncer) Sync(ctx context.Context, projectID int64, force bool) (bool, e
 		for _, r := range results {
 			if r.Error != nil {
 				e := *r.Error
-				e.Message = capText(e.Message)
+				e.Class, e.Message = capText(e.Class), capText(e.Message)
+				if e.File != nil {
+					file := capText(*e.File)
+					e.File = &file
+				}
 				configErrors = append(configErrors, e)
 			}
 		}
@@ -442,7 +451,7 @@ func releaseOf(app db.App, c githost.Commit, texts map[githost.FileRef]*string) 
 	return release{
 		version:     version,
 		commitSHA:   c.SHA,
-		author:      c.Author,
+		author:      capText(c.Author),
 		message:     capText(rubyStrip(line)),
 		committedAt: c.CommittedAt,
 	}
@@ -450,7 +459,7 @@ func releaseOf(app db.App, c githost.Commit, texts map[githost.FileRef]*string) 
 
 // recordApp writes one parsed app, its assignments and its new releases
 // (App#record_config).
-func recordApp(ctx context.Context, q *db.Queries, plan *appPlan, now time.Time) error {
+func recordApp(ctx context.Context, q *db.Queries, servers *serverFinder, plan *appPlan, now time.Time) error {
 	a := plan.app
 	name := AppName(a.Service, a.Destination)
 	found, err := q.GetAppByConfig(ctx, db.GetAppByConfigParams{ProjectID: a.ProjectID, ConfigPath: a.ConfigPath, Destination: a.Destination})
@@ -483,7 +492,7 @@ func recordApp(ctx context.Context, q *db.Queries, plan *appPlan, now time.Time)
 		}
 	}
 
-	if err := recordAssignments(ctx, q, id, a.Roles, now); err != nil {
+	if err := recordAssignments(ctx, q, servers, id, a.Roles, now); err != nil {
 		return fmt.Errorf("assign app %s: %w", name, err)
 	}
 	// Oldest first, so the newest of commits in the same second has the
@@ -528,12 +537,12 @@ type assignment struct {
 // recordAssignments makes the app's assignments exactly one per role and
 // host. Every server is found or made before any assignment is written, as
 // ServerForHost reads which servers have one.
-func recordAssignments(ctx context.Context, q *db.Queries, appID int64, roles store.Roles, now time.Time) error {
+func recordAssignments(ctx context.Context, q *db.Queries, servers *serverFinder, appID int64, roles store.Roles, now time.Time) error {
 	var wanted []assignment
 	want := map[assignment]bool{}
 	for _, role := range roles {
 		for _, host := range role.Hosts {
-			serverID, err := ServerForHost(ctx, q, host, now)
+			serverID, err := servers.forHost(ctx, host)
 			if err != nil {
 				return err
 			}
@@ -555,6 +564,7 @@ func recordAssignments(ctx context.Context, q *db.Queries, appID int64, roles st
 			if err := q.DeleteAssignment(ctx, e.ID); err != nil {
 				return fmt.Errorf("delete assignment: %w", err)
 			}
+			servers.unassigned()
 		}
 	}
 	for _, a := range wanted {
@@ -567,6 +577,7 @@ func recordAssignments(ctx context.Context, q *db.Queries, appID int64, roles st
 		if err != nil {
 			return fmt.Errorf("create assignment: %w", err)
 		}
+		servers.assigned(a.serverID)
 	}
 	return nil
 }

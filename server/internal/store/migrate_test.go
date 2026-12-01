@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"os"
 	"path/filepath"
@@ -126,16 +127,46 @@ func TestMigrateAdoptsLastRailsRelease(t *testing.T) {
 	}
 }
 
+// A v0.1.8 install, the last release, upgrades: its projects gain
+// checked_at, counted from the upgrade, and sync_error.
+func TestMigrateUpgradesV018(t *testing.T) {
+	s := openRails(t)
+	for _, q := range []string{
+		"DELETE FROM schema_migrations WHERE version = '" + LastRailsVersion + "'",
+		"ALTER TABLE projects DROP COLUMN checked_at",
+		"ALTER TABLE projects DROP COLUMN sync_error",
+		"INSERT INTO projects (name, repo_full_name, created_at, updated_at) VALUES ('infra', 'example/infra', '2026-11-28 12:00:00', '2026-11-28 12:00:00')",
+	} {
+		if _, err := s.write.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := Migrate(context.Background(), s); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, s, "projects"); n != 1 {
+		t.Fatalf("projects = %d, want 1", n)
+	}
+	var checked sql.NullString
+	var syncError sql.NullString
+	if err := s.write.QueryRow("SELECT checked_at, sync_error FROM projects").Scan(&checked, &syncError); err != nil {
+		t.Fatal(err)
+	}
+	if !checked.Valid || syncError.Valid {
+		t.Fatalf("checked_at = %v, sync_error = %v", checked, syncError)
+	}
+}
+
 func TestMigrateRefusesOlderRails(t *testing.T) {
 	s := openRails(t)
-	if _, err := s.write.Exec("DELETE FROM schema_migrations WHERE version = ?", LastRailsVersion); err != nil {
+	if _, err := s.write.Exec("DELETE FROM schema_migrations WHERE version >= ?", V018Version); err != nil {
 		t.Fatal(err)
 	}
 	err := Migrate(context.Background(), s)
 	if !errors.Is(err, ErrOlderRails) {
 		t.Fatalf("err = %v, want ErrOlderRails", err)
 	}
-	if !strings.Contains(err.Error(), "upgrade to "+LastRailsRelease+" first") {
+	if !strings.Contains(err.Error(), "upgrade to "+OldestRelease+" first") {
 		t.Fatalf("err = %q, want upgrade hint", err)
 	}
 	if n := count(t, s, "users"); n != 1 {

@@ -1,12 +1,14 @@
-import { expect, test, type Page } from "@playwright/test"
+import type { Browser, Page } from "@playwright/test"
+import { expect, test } from "./fixtures"
 import { userState } from "./state"
 
 const email = "ada@example.com"
 const password = "correct horse battery"
 
 // The server allows 10 sign-ins per 3 minutes from one address, and every test
-// comes from 127.0.0.1. So the tests share one user and sign in as rarely as
-// they can: four POSTs in all.
+// comes from 127.0.0.1 unless it sends X-Forwarded-For. So the tests share one
+// user and sign in from 127.0.0.1 as rarely as they can: five POSTs in all,
+// with shell.spec.ts.
 test.describe.configure({ mode: "serial" })
 
 async function signIn(page: Page, address = email, secret = password) {
@@ -47,10 +49,17 @@ test("first run needs the setup code", async ({ page }) => {
   await page.getByLabel("Password").fill(password)
   await page.getByRole("button", { name: "Create account" }).click()
 
-  await expect(
-    page.getByText("Setup code doesn't match the one in Meridian's log"),
-  ).toBeVisible()
+  // Rails' summary above the form, and the message under the field.
+  const message = "Setup code doesn't match the one in Meridian's log"
+  const summary = page.getByRole("alert")
+  await expect(summary.locator(".alert__title")).toHaveText(
+    "Please fix 1 problem",
+  )
+  await expect(summary.getByRole("listitem")).toHaveText([message])
+  await expect(page.locator(".field__error")).toHaveText(message)
   await expect(page).toHaveURL(/\/first_run$/)
+  // The setup code is never sent back to the browser to fill in again.
+  await expect(page.getByLabel("Setup code")).toHaveValue("")
 })
 
 test("first run creates the one user, then closes", async ({ page }) => {
@@ -76,6 +85,65 @@ test("a wrong password starts no session", async ({ page }) => {
     page.getByText("Try another email address or password."),
   ).toBeVisible()
   await expect(page.getByLabel("Email")).toHaveValue(email)
+})
+
+test("the sign-in form breaks no Content Security Policy", async ({ page }) => {
+  // A user exists, so the form itself renders, and a wrong password renders
+  // it again with the error. The fixture fails the test on any violation.
+  const response = await page.goto("/session/new")
+  expect(response?.headers()["content-security-policy"]).toMatch(
+    /'nonce-[^']+'/,
+  )
+  await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible()
+  await signIn(page, email, "not the password either")
+  await expect(
+    page.getByText("Try another email address or password."),
+  ).toBeVisible()
+  await page.waitForLoadState("networkidle")
+})
+
+// signInFrom opens the sign-in page in a fresh context whose every request
+// claims to come from address, as a proxy in front would say.
+async function signInFrom(browser: Browser, address: string) {
+  const context = await browser.newContext({
+    baseURL: "http://127.0.0.1:3100",
+    storageState: { cookies: [], origins: [] },
+    extraHTTPHeaders: { "X-Forwarded-For": address },
+  })
+  const page = await context.newPage()
+  await page.goto("/session/new")
+  // submit sends one wrong password and waits for the form's answer.
+  const submit = async () => {
+    const answered = page.waitForResponse(
+      (r) =>
+        r.request().method() === "POST" && r.url().includes("/session/new"),
+    )
+    await signIn(page, email, "not the password")
+    await answered
+  }
+  return { context, page, submit }
+}
+
+test("sign-in attempts are limited per client address", async ({ browser }) => {
+  // Keyed to two documentation addresses, so these attempts spend none of
+  // the budget 127.0.0.1 has for the other tests.
+  const first = await signInFrom(browser, "203.0.113.50")
+  for (let attempt = 1; attempt <= 10; attempt++) {
+    await first.submit()
+    await expect(
+      first.page.getByText("Try another email address or password."),
+    ).toBeVisible()
+  }
+  await first.submit()
+  await expect(first.page.getByText("Try again later.")).toBeVisible()
+  await first.context.close()
+
+  const second = await signInFrom(browser, "203.0.113.51")
+  await second.submit()
+  await expect(
+    second.page.getByText("Try another email address or password."),
+  ).toBeVisible()
+  await second.context.close()
 })
 
 test("signing in goes back to the page that asked", async ({ page }) => {

@@ -2,12 +2,19 @@ package api
 
 import (
 	"bytes"
+	"context"
+	"database/sql"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/bigint/meridian/server/internal/store"
 )
 
 func TestHostCheck(t *testing.T) {
@@ -256,5 +263,201 @@ func TestClientIP(t *testing.T) {
 		if got := clientIP(r); got != tc.want {
 			t.Errorf("remote %s, XFF %q: %q, want %q", tc.remote, tc.xff, got, tc.want)
 		}
+	}
+}
+
+const notSignedIn = `{"error":"Not signed in."}`
+
+// cookieFor signs in and returns the session cookie's value.
+func cookieFor(t *testing.T, s *testServer) string {
+	t.Helper()
+	w := s.do("POST", "/api/session", credentials(testPassword), "")
+	if w.Code != 204 {
+		t.Fatalf("sign in: %d %s", w.Code, w.Body)
+	}
+	return sessionCookie(t, w).Value
+}
+
+// allowlist is the test's own copy of the allowlist: the routes that answer without a session.
+var allowlist = map[string]bool{
+	"GET /up": true, "HEAD /up": true,
+	"GET /api/session": true, "POST /api/session": true, "DELETE /api/session": true,
+	"GET /api/first_run": true, "POST /api/first_run": true,
+}
+
+// Every route in the OpenAPI document is closed to a signed-out caller unless
+// it is on the allowlist. Routes added later are covered without a change.
+func TestEveryRouteButTheAllowlistNeedsASession(t *testing.T) {
+	spec, err := os.ReadFile("../../api/openapi.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := signedUp(t)
+	var path string
+	var checked int
+	for _, line := range strings.Split(string(spec), "\n") {
+		trimmed := strings.TrimSpace(line)
+		switch {
+		case strings.HasPrefix(line, "  /"):
+			path = strings.TrimSuffix(trimmed, ":")
+		case strings.HasPrefix(line, "    ") && !strings.HasPrefix(line, "     ") && path != "":
+			method := strings.ToUpper(strings.TrimSuffix(trimmed, ":"))
+			switch method {
+			case "GET", "POST", "PUT", "PATCH", "DELETE":
+			default:
+				continue
+			}
+			url := regexp.MustCompile(`\{[^}]*\}`).ReplaceAllString(path, "1")
+			w := s.do(method, url, "", "")
+			checked++
+			closed := w.Code == 401 && w.Body.String() == notSignedIn
+			if public := allowlist[method+" "+path]; public && closed {
+				t.Errorf("%s %s is public but answered %q", method, path, w.Body)
+			} else if !public && !closed {
+				t.Errorf("%s %s signed out: %d %q, want 401 %s", method, path, w.Code, w.Body, notSignedIn)
+			}
+		}
+	}
+	if checked < len(allowlist)-1 {
+		t.Errorf("only %d routes checked; is the spec parsed right?", checked)
+	}
+}
+
+func TestUnknownAPIPathNeedsASession(t *testing.T) {
+	s := signedUp(t)
+	w := s.do("GET", "/api/nope", "", "")
+	if w.Code != 401 || w.Body.String() != notSignedIn {
+		t.Errorf("signed out: %d %q, want 401 %s", w.Code, w.Body, notSignedIn)
+	}
+	if w := s.do("GET", "/api/nope", "", cookieFor(t, s)); w.Code != 404 {
+		t.Errorf("signed in: %d, want 404", w.Code)
+	}
+}
+
+func TestInternalTokenIsNotAuthentication(t *testing.T) {
+	s := signedUp(t)
+	r := httptest.NewRequest("GET", "/api/nope", nil)
+	r.Host = "127.0.0.1:3000"
+	r.Header.Set(InternalHeader, testToken)
+	if w := s.serve(r); w.Code != 401 || w.Body.String() != notSignedIn {
+		t.Errorf("token and no cookie: %d %q, want 401 %s", w.Code, w.Body, notSignedIn)
+	}
+}
+
+func TestTamperedOrExpiredCookieIsSignedOut(t *testing.T) {
+	s := signedUp(t)
+	idle := s.deps.Signer.Sign(1) // the first-run session
+	past := store.Time{Time: time.Now().Add(-14*24*time.Hour - time.Second)}
+	err := s.deps.Store.WriteTx(context.Background(), func(tx *sql.Tx) error {
+		_, err := tx.Exec("UPDATE sessions SET updated_at = ? WHERE id = 1", past)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, cookie := range map[string]string{
+		"garbage":       "garbage",
+		"rails style":   "abc--def",
+		"deleted":       s.deps.Signer.Sign(9999),
+		"idle too long": idle,
+	} {
+		if w := s.do("GET", "/api/nope", "", cookie); w.Code != 401 || w.Body.String() != notSignedIn {
+			t.Errorf("%s: %d %q, want 401", name, w.Code, w.Body)
+		}
+	}
+}
+
+func TestAuthenticatePutsUserAndSessionInContext(t *testing.T) {
+	s := signedUp(t)
+	cookie := cookieFor(t, s)
+	var called bool
+	stub := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		called = true
+		user, ok := UserFrom(r.Context())
+		if !ok || user.EmailAddress != testEmail || user.Name != "Ada" {
+			t.Errorf("UserFrom: %+v, %v", user, ok)
+		}
+		sess, ok := SessionFrom(r.Context())
+		if !ok || sess.ID == 0 || sess.UserID != user.ID {
+			t.Errorf("SessionFrom: %+v, %v", sess, ok)
+		}
+	})
+	r := httptest.NewRequest("GET", "/api/anything", nil)
+	r.AddCookie(&http.Cookie{Name: SessionCookie, Value: cookie})
+	w := httptest.NewRecorder()
+	s.deps.authenticate(stub).ServeHTTP(w, r)
+	if !called {
+		t.Errorf("stub not called: %d %q", w.Code, w.Body)
+	}
+	if _, ok := UserFrom(context.Background()); ok {
+		t.Error("UserFrom on a bare context is ok")
+	}
+}
+
+func TestPublicRoutesAnswerWithoutASession(t *testing.T) {
+	s := signedUp(t)
+	if w := s.do("GET", "/up", "", ""); w.Code != 200 {
+		t.Errorf("GET /up: %d", w.Code)
+	}
+	if w := s.do("GET", "/api/first_run", "", ""); w.Code != 200 {
+		t.Errorf("GET /api/first_run: %d", w.Code)
+	}
+	if w := s.do("GET", "/api/session", "", ""); w.Code != 401 || w.Body.Len() != 0 {
+		t.Errorf("GET /api/session: %d %q, want 401 and no body", w.Code, w.Body)
+	}
+	w := s.do("POST", "/api/session", credentials("wrong password!"), "")
+	if w.Code != 401 || !strings.Contains(w.Body.String(), "Try another email address or password.") {
+		t.Errorf("POST /api/session: %d %q", w.Code, w.Body)
+	}
+	if w := s.do("DELETE", "/api/session", "", ""); w.Code != 204 {
+		t.Errorf("DELETE /api/session: %d", w.Code)
+	}
+}
+
+func TestRequestIDIsLoggedAndReturned(t *testing.T) {
+	hex32 := regexp.MustCompile(`^[0-9a-f]{32}$`)
+	s := newServer(t)
+	get := func(id string) string {
+		s.logs.Reset()
+		r := httptest.NewRequest("GET", "/api/first_run", nil)
+		r.Host = "meridian.test"
+		if id != "" {
+			r.Header.Set("X-Request-Id", id)
+		}
+		return s.serve(r).Header().Get("X-Request-Id")
+	}
+	if got := get("abc-123"); got != "abc-123" || !strings.Contains(s.logs.String(), "request_id=abc-123") {
+		t.Errorf("own id: header %q, log %q", got, s.logs)
+	}
+	for _, id := range []string{"has spaces", "", strings.Repeat("a", 256)} {
+		got := get(id)
+		if !hex32.MatchString(got) || !strings.Contains(s.logs.String(), "request_id="+got) {
+			t.Errorf("id %q: header %q, log %q", id, got, s.logs)
+		}
+	}
+
+	// The web server sees the same ID.
+	d := s.deps
+	var seen string
+	d.Web = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { seen = r.Header.Get("X-Request-Id") })
+	r := httptest.NewRequest("GET", "/page", nil)
+	r.Host = "meridian.test"
+	w := httptest.NewRecorder()
+	NewHandler(d).ServeHTTP(w, r)
+	if seen == "" || seen != w.Header().Get("X-Request-Id") {
+		t.Errorf("web saw %q, response carried %q", seen, w.Header().Get("X-Request-Id"))
+	}
+}
+
+func TestUpIsNotLogged(t *testing.T) {
+	s := newServer(t)
+	s.do("GET", "/up", "", "")
+	s.do("HEAD", "/up", "", "")
+	if s.logs.Len() != 0 {
+		t.Errorf("health checks were logged: %q", s.logs)
+	}
+	s.do("POST", "/up", "", "")
+	if !strings.Contains(s.logs.String(), "path=/up") {
+		t.Errorf("POST /up not logged: %q", s.logs)
 	}
 }

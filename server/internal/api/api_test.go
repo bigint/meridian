@@ -270,7 +270,7 @@ func TestRequestLogLine(t *testing.T) {
 	s := newServer(t)
 	s.do("GET", "/api/first_run?secret=1", "", "")
 	line := s.logs.String()
-	for _, want := range []string{"method=GET", "path=/api/first_run", "status=200", "duration="} {
+	for _, want := range []string{"method=GET", "path=/api/first_run", "status=200", "duration=", "request_id="} {
 		if !strings.Contains(line, want) {
 			t.Errorf("log %q lacks %q", line, want)
 		}
@@ -296,7 +296,7 @@ func TestOtherPathsGoToWeb(t *testing.T) {
 	if w := s.do("GET", "/anything", "", ""); w.Body.String() != "web" {
 		t.Errorf("got %q", w.Body)
 	}
-	if w := s.do("GET", "/api/nope", "", ""); w.Code != 404 || w.Body.String() == "web" {
+	if w := s.do("GET", "/api/nope", "", ""); w.Code != 401 || w.Body.String() == "web" {
 		t.Errorf("unknown API path: %d %q", w.Code, w.Body)
 	}
 }

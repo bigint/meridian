@@ -39,9 +39,10 @@ func freePort(t *testing.T) string {
 	return port
 }
 
-// startSupervisor runs a Supervisor over the test child until the test ends.
-// It returns the Supervisor and a channel that receives Run's result.
-func startSupervisor(t *testing.T) (*Supervisor, context.CancelFunc, <-chan error) {
+// startSupervisor runs a Supervisor over the test child until the test ends,
+// after applying opts to it. It returns the Supervisor and a channel that
+// receives Run's result.
+func startSupervisor(t *testing.T, opts ...func(*Supervisor)) (*Supervisor, context.CancelFunc, <-chan error) {
 	t.Helper()
 	port := freePort(t)
 	s := &Supervisor{
@@ -50,6 +51,9 @@ func startSupervisor(t *testing.T) (*Supervisor, context.CancelFunc, <-chan erro
 		Token:   "test-token",
 		Dir:     t.TempDir(),
 		Probe:   "http://127.0.0.1:" + port + "/",
+	}
+	for _, opt := range opts {
+		opt(s)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
@@ -119,6 +123,68 @@ func TestSupervisorRestartsADeadChild(t *testing.T) {
 	waitFor(t, "Ready again", 5*time.Second, s.Ready)
 	if s.pid() == pid {
 		t.Fatal("the same process is still the child")
+	}
+}
+
+// visit asks the test child at s's probe address to take path, one of
+// /break and /mend.
+func visit(t *testing.T, s *Supervisor, path string) {
+	t.Helper()
+	res, err := http.Get(strings.TrimSuffix(s.Probe, "/") + path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+}
+
+func withReprobe(d time.Duration) func(*Supervisor) {
+	return func(s *Supervisor) { s.Reprobe = d }
+}
+
+func TestSupervisorNoticesAChildThatStopsAnswering(t *testing.T) {
+	s, _, _ := startSupervisor(t, withReprobe(50*time.Millisecond))
+	waitFor(t, "Ready", 5*time.Second, s.Ready)
+	pid := s.pid()
+
+	visit(t, s, "/break")
+	waitFor(t, "not Ready after /break", 2*time.Second, func() bool { return !s.Ready() })
+	visit(t, s, "/mend")
+	waitFor(t, "Ready after /mend", 2*time.Second, s.Ready)
+	if got := s.pid(); got != pid {
+		t.Fatalf("the child is %d, was %d: it was restarted", got, pid)
+	}
+}
+
+func TestSupervisorIgnoresOneMissedProbe(t *testing.T) {
+	const reprobe = 50 * time.Millisecond
+	s, _, _ := startSupervisor(t, withReprobe(reprobe))
+	waitFor(t, "Ready", 5*time.Second, s.Ready)
+
+	// Watch Ready far more often than the child is probed.
+	stop := make(chan struct{})
+	dropped := make(chan bool, 1)
+	go func() {
+		seen := false
+		defer func() { dropped <- seen }()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-time.After(2 * time.Millisecond):
+				if !s.Ready() {
+					seen = true
+				}
+			}
+		}
+	}()
+
+	visit(t, s, "/break")
+	time.Sleep(reprobe)
+	visit(t, s, "/mend")
+	time.Sleep(10 * reprobe)
+	close(stop)
+	if <-dropped {
+		t.Fatal("Ready turned false after one missed probe")
 	}
 }
 

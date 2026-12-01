@@ -81,6 +81,32 @@ if grep -q "MERIDIAN_INTERNAL_TOKEN=" <<<"$cmdlines"; then
 fi
 ok "no command line carries the internal token"
 
+# PID 1 is tini, so a process nobody waits for is reaped.
+test "$(docker exec "$name" cat /proc/1/comm)" = tini || fail "PID 1 is not tini"
+docker exec "$name" sh -c '(sh -c "sleep 1 &" &); sleep 3'
+zombies="$(docker exec "$name" ps -eo stat= | grep -c '^Z' || true)"
+test "$zombies" = 0 || fail "$zombies orphaned processes were not reaped"
+ok "an orphaned process is reaped"
+
+# Configs are parsed as meridian-parse. It can read neither the database nor
+# Meridian's environment, and can write nowhere under /rails.
+meridian_pid="$(docker exec "$name" pgrep -x meridian)"
+for target in /rails/storage/production.sqlite3 /proc/1/environ "/proc/$meridian_pid/environ"; do
+  if docker exec -u meridian-parse "$name" cat "$target" >/dev/null 2>&1; then fail "meridian-parse can read $target"; fi
+done
+for dir in /rails /rails/bin /rails/web /rails/storage; do
+  if docker exec -u meridian-parse "$name" touch "$dir/smoke" >/dev/null 2>&1; then fail "meridian-parse can write under $dir"; fi
+done
+ok "meridian-parse cannot read the database or the environment, or write under /rails"
+
+# rails may end everything meridian-parse runs, and nothing else.
+docker exec -d -u meridian-parse "$name" sleep 600
+docker exec "$name" sudo --non-interactive --user=meridian-parse /usr/bin/env kill -KILL -1 || true
+sleep 1
+test -z "$(docker exec "$name" pgrep -u meridian-parse || true)" || fail "a meridian-parse process survived the kill"
+curl -fsS http://localhost:3900/up >/dev/null || fail "/up stopped answering after the kill"
+ok "rails can end what meridian-parse runs"
+
 # The server stops the web server by closing its stdin, through sudo. A clean
 # stop finishes well inside Docker's timeout, with status 0; a SIGKILL after
 # the timeout would show as 137.

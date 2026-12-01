@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bigint/meridian/server/internal/api"
 	"github.com/bigint/meridian/server/internal/config"
@@ -147,6 +148,41 @@ func TestProxyAnswers502WhenUpstreamRefuses(t *testing.T) {
 	}
 	if strings.Contains(line, "secret") {
 		t.Errorf("log %q carries the query string", line)
+	}
+}
+
+func TestProxyAnswers504WhenUpstreamIsSilent(t *testing.T) {
+	saved := responseHeaderTimeout
+	responseHeaderTimeout = 100 * time.Millisecond
+	t.Cleanup(func() { responseHeaderTimeout = saved })
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-time.After(time.Second):
+		case <-r.Context().Done():
+		}
+		io.WriteString(w, "too late")
+	}))
+	t.Cleanup(srv.Close)
+	target, err := url.Parse(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	w := httptest.NewRecorder()
+	start := time.Now()
+	Proxy(target, ready, false, nil).ServeHTTP(w, httptest.NewRequest("GET", "/", nil))
+	if took := time.Since(start); took >= 500*time.Millisecond {
+		t.Errorf("answered after %s, want under 500ms", took)
+	}
+	if w.Code != http.StatusGatewayTimeout {
+		t.Errorf("status = %d, want 504", w.Code)
+	}
+	if got := w.Header().Get("Content-Type"); got != "text/plain" {
+		t.Errorf("Content-Type = %q", got)
+	}
+	if got := w.Body.String(); got != "Meridian's web server took too long to answer. Try again." {
+		t.Errorf("body = %q", got)
 	}
 }
 

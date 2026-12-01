@@ -1,22 +1,16 @@
 "use server"
 
 import { redirect } from "next/navigation"
+import {
+  attempt,
+  bodyOf,
+  field,
+  tryAgain,
+  type FormState,
+} from "@/lib/api/action"
 import { api, relaySessionCookie } from "@/lib/api/server"
+import { setFlash } from "@/lib/flash"
 import { safeReturnTo } from "@/lib/return-to"
-
-export type FormState = {
-  error?: string
-  errors?: Record<string, string[]>
-  // What the form shows again after a failed submit: only the fields in
-  // kept, never the password or the setup code.
-  values?: Record<string, string>
-}
-
-// field reads a text field of the form, or "" when it is missing or a file.
-function field(form: FormData, name: string): string {
-  const value = form.get(name)
-  return typeof value === "string" ? value : ""
-}
 
 // The fields a failed submit hands back to the form. A secret stays out: the
 // state is sent to the browser and kept there.
@@ -28,26 +22,6 @@ function keptValues(form: FormData): Record<string, string> {
     if (form.has(name)) values[name] = field(form, name)
   }
   return values
-}
-
-const tryAgain = "Something went wrong. Try again."
-
-// attempt runs an API call and returns its result, or null when the API is
-// unreachable. Only the call is inside the try: redirect() works by throwing.
-async function attempt<T>(call: () => Promise<T>): Promise<T | null> {
-  try {
-    return await call()
-  } catch {
-    return null
-  }
-}
-
-// bodyOf returns an error body that is a JSON object, or null: openapi-fetch
-// hands back the raw text of a body that isn't JSON.
-function bodyOf(error: unknown): Record<string, unknown> | null {
-  return typeof error === "object" && error !== null
-    ? (error as Record<string, unknown>)
-    : null
 }
 
 // signIn signs the person in and sends them back to the page that asked.
@@ -102,5 +76,6 @@ export async function firstRun(
   }
   const { response } = result
   await relaySessionCookie(response)
-  redirect("/")
+  await setFlash({ notice: "Welcome. Add your infra repository to begin." })
+  redirect("/projects")
 }

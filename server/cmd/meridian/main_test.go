@@ -3,12 +3,15 @@ package main
 import (
 	"bytes"
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/bigint/meridian/server/internal/auth"
+	"github.com/bigint/meridian/server/internal/kamalconfig/kamalconfigtest"
 )
 
 func TestSetupCodeSubcommand(t *testing.T) {
@@ -103,5 +106,35 @@ func TestSetupCodeIsLoggedAtAnyLevel(t *testing.T) {
 	}
 	if strings.Contains(out.String(), "Meridian is listening") {
 		t.Fatalf("an info line got past MERIDIAN_LOG_LEVEL=error: %q", out.String())
+	}
+}
+
+func TestParseCheck(t *testing.T) {
+	kamalconfigtest.Runner(t) // fails, saying how to install them, without ruby or the gems
+	// The process's own environment for everything else, as main passes it:
+	// the passthrough variables (GEM_HOME under bin/ci) reach the parse.
+	getenv := func(k string) string {
+		if k == "MERIDIAN_PARSER_DIR" {
+			return kamalconfigtest.Dir(t)
+		}
+		return os.Getenv(k)
+	}
+
+	var out, errs bytes.Buffer
+	code := run(context.Background(), []string{"parse-check"}, getenv, &out, &errs)
+	want := "Parsed config/deploy.yml with Kamal 2.12.0: service web, image acme/web\n"
+	if code != 0 || out.String() != want || errs.Len() != 0 {
+		t.Fatalf("default config: exit %d, stdout %q, stderr %q; want 0 and %q", code, out.String(), errs.String(), want)
+	}
+
+	bad := filepath.Join(t.TempDir(), "deploy.yml")
+	if err := os.WriteFile(bad, []byte("service: web\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	errs.Reset()
+	code = run(context.Background(), []string{"parse-check", bad}, getenv, &out, &errs)
+	if code != 1 || out.Len() != 0 || !strings.HasPrefix(errs.String(), "meridian: config/deploy.yml") {
+		t.Fatalf("bad config: exit %d, stdout %q, stderr %q; want 1 and a located error", code, out.String(), errs.String())
 	}
 }

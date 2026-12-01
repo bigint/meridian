@@ -14,6 +14,9 @@ CI.run do
   step "Agent: staticcheck", "cd agent && $(go env GOPATH)/bin/staticcheck ./..."
   step "Agent: test", "cd agent && go test -race ./..."
 
+  step "Parser: same script as Rails", "cmp bin/kamal-parse parser/kamal-parse && test \"$(grep -m1 '^    kamal (' Gemfile.lock)\" = \"$(grep -m1 '^    kamal (' parser/Gemfile.lock)\""
+  step "Parser: install", "cd parser && BUNDLE_GEMFILE=$PWD/Gemfile BUNDLE_LOCKFILE=$PWD/Gemfile.lock bundle install"
+
   step "Server: vet", "cd server && go vet ./..."
   step "Server: staticcheck", "cd server && $(go env GOPATH)/bin/staticcheck ./..."
   step "Server: govulncheck", "cd server && $(go env GOPATH)/bin/govulncheck ./..."

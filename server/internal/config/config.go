@@ -24,6 +24,8 @@ type Config struct {
 	WebDir        string     // MERIDIAN_WEB_DIR; empty means don't start the child
 	WebUser       string     // MERIDIAN_WEB_USER; empty means run it as this user
 	InternalToken string     // MERIDIAN_INTERNAL_TOKEN, else 32 random bytes as hex
+	ParseUser     string     // MERIDIAN_PARSE_USER; empty means parse configs as this user
+	ParserDir     string     // MERIDIAN_PARSER_DIR, default "../parser"
 }
 
 // Load builds a Config from getenv (usually os.Getenv).
@@ -51,6 +53,8 @@ func Load(getenv func(string) string) (Config, error) {
 	c.Version = orDefault(getenv("MERIDIAN_VERSION"), "dev")
 	c.WebDir = getenv("MERIDIAN_WEB_DIR")
 	c.WebUser = getenv("MERIDIAN_WEB_USER")
+	c.ParseUser = getenv("MERIDIAN_PARSE_USER")
+	c.ParserDir = orDefault(getenv("MERIDIAN_PARSER_DIR"), "../parser")
 
 	level := orDefault(getenv("MERIDIAN_LOG_LEVEL"), getenv("RAILS_LOG_LEVEL"))
 	if c.LogLevel, err = parseLevel(level); err != nil {

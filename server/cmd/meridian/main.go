@@ -1,8 +1,9 @@
 // Command meridian serves Meridian: the API, and the Next.js server it starts,
 // supervises and reverse-proxies to.
 //
-//	meridian              serve
-//	meridian setup-code   print the code that opens first run
+//	meridian                      serve
+//	meridian setup-code           print the code that opens first run
+//	meridian parse-check [file|-] parse a Kamal config, as the server would
 package main
 
 import (
@@ -15,13 +16,16 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
 	"github.com/bigint/meridian/server/internal/api"
 	"github.com/bigint/meridian/server/internal/auth"
 	"github.com/bigint/meridian/server/internal/config"
+	"github.com/bigint/meridian/server/internal/kamalconfig"
 	"github.com/bigint/meridian/server/internal/store"
 	"github.com/bigint/meridian/server/internal/web"
 )
@@ -49,8 +53,10 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 			}
 			fmt.Fprintln(stdout, auth.SetupCode(secret))
 			return 0
+		case "parse-check":
+			return parseCheck(ctx, args[1:], getenv, stdout, stderr)
 		default:
-			fmt.Fprintf(stderr, "meridian: unknown command %q\nusage: meridian [setup-code]\n", args[0])
+			fmt.Fprintf(stderr, "meridian: unknown command %q\nusage: meridian [setup-code | parse-check [file|-]]\n", args[0])
 			return 2
 		}
 	}
@@ -68,6 +74,84 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 		log.Error("stopped", "error", err)
 		return 1
 	}
+	return 0
+}
+
+// smokeConfig is what parse-check parses when given no file: the config in
+// script/smoke_parse.rb, which the image doesn't hold.
+const smokeConfig = `service: web
+image: acme/web
+servers:
+  - web-1.example.com
+registry:
+  server: ghcr.io
+  username: acme
+  password:
+    - KAMAL_REGISTRY_PASSWORD
+builder:
+  arch: amd64
+`
+
+// parseCheck parses one config, from the file named in args, stdin ("-") or
+// smokeConfig, the way the server parses one: as MERIDIAN_PARSE_USER when
+// that is set. It reads no other Meridian setting than MERIDIAN_PARSER_DIR,
+// and finds ruby on its own PATH. getenv is the process's environment, so
+// the variables that say where the gems are reach the parse.
+func parseCheck(ctx context.Context, args []string, getenv func(string) string, stdout, stderr io.Writer) int {
+	const path = "config/deploy.yml"
+	fail := func(err error) int {
+		fmt.Fprintf(stderr, "meridian: %v\n", err)
+		return 1
+	}
+
+	config := smokeConfig
+	if len(args) > 0 {
+		var b []byte
+		var err error
+		if args[0] == "-" {
+			b, err = io.ReadAll(os.Stdin)
+		} else {
+			b, err = os.ReadFile(args[0])
+		}
+		if err != nil {
+			return fail(err)
+		}
+		config = string(b)
+	}
+
+	dir := getenv("MERIDIAN_PARSER_DIR")
+	if dir == "" {
+		dir = "../parser"
+	}
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return fail(err)
+	}
+	version, err := kamalconfig.Version(dir)
+	if err != nil {
+		return fail(err)
+	}
+	runner := &kamalconfig.Runner{Dir: dir, ParseUser: getenv("MERIDIAN_PARSE_USER"), Getenv: getenv}
+	if ruby, err := exec.LookPath("ruby"); err == nil {
+		if runner.Ruby, err = filepath.Abs(ruby); err != nil {
+			return fail(err)
+		}
+	}
+
+	results, err := runner.Parse(ctx, map[string]string{path: config}, []kamalconfig.Entry{{Path: path}})
+	if err != nil {
+		return fail(err)
+	}
+	result := results[0]
+	if e := result.Error; e != nil {
+		where := path
+		if e.Line != nil {
+			where = fmt.Sprintf("%s:%d", path, *e.Line)
+		}
+		fmt.Fprintf(stderr, "meridian: %s: %s\n", where, e.Message)
+		return 1
+	}
+	fmt.Fprintf(stdout, "Parsed %s with Kamal %s: service %s, image %s\n", path, version, result.Service, result.Image)
 	return 0
 }
 

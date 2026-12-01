@@ -26,6 +26,11 @@ type Config struct {
 	InternalToken string     // MERIDIAN_INTERNAL_TOKEN, else 32 random bytes as hex
 	ParseUser     string     // MERIDIAN_PARSE_USER; empty means parse configs as this user
 	ParserDir     string     // MERIDIAN_PARSER_DIR, default "../parser"
+
+	GitHubAppID         string // GITHUB_APP_ID
+	GitHubAppPrivateKey string // GITHUB_APP_PRIVATE_KEY, every literal `\n` turned into a newline
+	GitHubToken         string // GITHUB_TOKEN
+	GitHubAPIURL        string // GITHUB_API_URL, default "https://api.github.com/"
 }
 
 // Load builds a Config from getenv (usually os.Getenv).
@@ -55,6 +60,12 @@ func Load(getenv func(string) string) (Config, error) {
 	c.WebUser = getenv("MERIDIAN_WEB_USER")
 	c.ParseUser = getenv("MERIDIAN_PARSE_USER")
 	c.ParserDir = orDefault(getenv("MERIDIAN_PARSER_DIR"), "../parser")
+
+	c.GitHubAppID = getenv("GITHUB_APP_ID")
+	// A key in one line of an environment file writes its newlines as \n.
+	c.GitHubAppPrivateKey = strings.ReplaceAll(getenv("GITHUB_APP_PRIVATE_KEY"), `\n`, "\n")
+	c.GitHubToken = getenv("GITHUB_TOKEN")
+	c.GitHubAPIURL = orDefault(getenv("GITHUB_API_URL"), "https://api.github.com/")
 
 	level := orDefault(getenv("MERIDIAN_LOG_LEVEL"), getenv("RAILS_LOG_LEVEL"))
 	if c.LogLevel, err = parseLevel(level); err != nil {

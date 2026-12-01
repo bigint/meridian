@@ -1,5 +1,6 @@
 import type { Metadata } from "next"
 import Link from "next/link"
+import { Icon } from "@/components/icon"
 import { redirect } from "next/navigation"
 import {
   Disclosure,
@@ -134,7 +135,24 @@ export default async function AppPage({
             ))}
           </>
         }
-      />
+      >
+        <Link
+          href={`/apps/${app.id}/traffic`}
+          prefetch={false}
+          className="btn btn--small"
+        >
+          <Icon name="traffic" />
+          Traffic
+        </Link>
+        <Link
+          href={`/apps/${app.id}/logs`}
+          prefetch={false}
+          className="btn btn--small"
+        >
+          <Icon name="logs" />
+          Logs
+        </Link>
+      </PageHeader>
       <p data-app-status="">
         <AppStatus app={app} cells={cells} />
       </p>

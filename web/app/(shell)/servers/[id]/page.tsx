@@ -5,6 +5,8 @@ import { Labels, PLACE_LABELS, Place } from "@/components/fleet"
 import { Badge, PageHeader, TimeAgo, TitledSection } from "@/components/page"
 import { idParam, pageData } from "@/lib/api/page"
 import { api } from "@/lib/api/server"
+import { LiveServer } from "@/components/live-stats"
+import { Icon } from "@/components/icon"
 import { LocationForm } from "./location-form"
 
 export const metadata: Metadata = { title: "Server · Meridian" }
@@ -56,7 +58,7 @@ export default async function ServerPage({
       />
 
       <div className="split">
-        <div className="split__main">
+        <LiveServer serverId={server.id}>
           <TitledSection title="Apps" count={cells.length}>
             <div className="table-wrap">
               <table className="table">
@@ -113,12 +115,30 @@ export default async function ServerPage({
                     <th scope="col">Container</th>
                     <th scope="col">Version</th>
                     <th scope="col">State</th>
+                    <th scope="col" className="table__end">
+                      CPU
+                    </th>
+                    <th scope="col" className="table__end">
+                      Memory
+                    </th>
+                    <th scope="col" className="table__end">
+                      Network
+                      <span className="sr-only"> in and out per second</span>
+                    </th>
                     <th scope="col">Started</th>
+                    <th scope="col">
+                      <span className="sr-only">Logs</span>
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
                   {server.placements.map((p) => (
-                    <tr key={p.id}>
+                    <tr
+                      key={p.id}
+                      data-live-container={
+                        p.state === "running" ? p.container_id : undefined
+                      }
+                    >
                       <td>
                         <div>
                           {p.app ? (
@@ -156,14 +176,59 @@ export default async function ServerPage({
                           )
                         )}
                       </td>
+                      <td className="stat" aria-live="off">
+                        <span className="stat__value" data-part="cpu">
+                          —
+                        </span>
+                        <span className="meter" aria-hidden="true">
+                          <span
+                            className="meter__fill"
+                            data-part="cpu-meter"
+                          ></span>
+                        </span>
+                      </td>
+                      <td className="stat stat--memory" aria-live="off">
+                        <span className="stat__value" data-part="memory">
+                          —
+                        </span>
+                        <span className="meter" aria-hidden="true">
+                          <span
+                            className="meter__fill"
+                            data-part="memory-meter"
+                          ></span>
+                        </span>
+                      </td>
+                      <td className="stat stat--net" aria-live="off">
+                        <span className="stat__value">
+                          <span className="sr-only">In </span>
+                          <Icon name="download" size={12} />
+                          <span data-part="rx">—</span>
+                        </span>
+                        <span className="stat__value">
+                          <span className="sr-only">Out </span>
+                          <Icon name="upload" size={12} />
+                          <span data-part="tx">—</span>
+                        </span>
+                      </td>
                       <td className="nowrap">
                         <TimeAgo time={p.started_at} />
+                      </td>
+                      <td>
+                        <Link
+                          href={`/placements/${p.id}/logs`}
+                          prefetch={false}
+                          className="btn btn--icon btn--plain btn--small"
+                          aria-label={`Logs of ${p.name}`}
+                          data-tooltip="Logs"
+                        >
+                          <Icon name="logs" />
+                        </Link>
                       </td>
                     </tr>
                   ))}
                   {server.placements.length === 0 && (
                     <tr>
-                      <td colSpan={4} className="table__empty">
+                      <td colSpan={8} className="table__empty">
                         No containers reported.
                       </td>
                     </tr>
@@ -172,8 +237,7 @@ export default async function ServerPage({
               </table>
             </div>
           </TitledSection>
-        </div>
-
+        </LiveServer>
         <aside className="split__aside" aria-label="Machine">
           <div className="panel">
             <TitledSection title="Machine">

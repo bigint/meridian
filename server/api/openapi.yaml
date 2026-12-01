@@ -1,0 +1,148 @@
+openapi: 3.0.3
+info:
+  title: Meridian
+  version: "1"
+paths:
+  /up:
+    get:
+      operationId: getUp
+      summary: Health check
+      responses:
+        "200":
+          description: The database answers and the web server is ready.
+          content:
+            text/plain:
+              schema: { type: string }
+        "503":
+          description: Not ready yet.
+          content:
+            text/plain:
+              schema: { type: string }
+  /api/session:
+    get:
+      operationId: getSession
+      summary: The signed-in user
+      responses:
+        "200":
+          description: Signed in.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SessionInfo" }
+        "401":
+          description: Not signed in.
+    post:
+      operationId: signIn
+      summary: Sign in
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SignInRequest" }
+      responses:
+        "204":
+          description: Signed in; the session cookie is set.
+          headers:
+            Set-Cookie: { $ref: "#/components/headers/SetCookie" }
+        "401":
+          description: Wrong email address or password.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "429":
+          description: Too many attempts.
+          headers:
+            Retry-After:
+              required: true
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+    delete:
+      operationId: signOut
+      summary: Sign out
+      responses:
+        "204":
+          description: Signed out; the session cookie is cleared.
+          headers:
+            Set-Cookie: { $ref: "#/components/headers/SetCookie" }
+  /api/first_run:
+    get:
+      operationId: getFirstRun
+      summary: Whether first run is still open
+      responses:
+        "200":
+          description: First run state.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FirstRunState" }
+    post:
+      operationId: createFirstUser
+      summary: Create the first user and sign in
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/FirstRunRequest" }
+      responses:
+        "201":
+          description: User created; the session cookie is set.
+          headers:
+            Set-Cookie: { $ref: "#/components/headers/SetCookie" }
+        "409":
+          description: A user already exists.
+        "422":
+          description: The form has problems.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FormErrors" }
+components:
+  headers:
+    SetCookie:
+      required: true
+      schema: { type: string }
+  schemas:
+    User:
+      type: object
+      required: [id, name, email_address, display_name]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        email_address: { type: string }
+        display_name: { type: string }
+    SessionInfo:
+      type: object
+      required: [user, version]
+      properties:
+        user: { $ref: "#/components/schemas/User" }
+        version: { type: string }
+    SignInRequest:
+      type: object
+      properties:
+        email_address: { type: string }
+        password: { type: string }
+    FirstRunRequest:
+      type: object
+      properties:
+        setup_code: { type: string }
+        name: { type: string }
+        email_address: { type: string }
+        password: { type: string }
+    FirstRunState:
+      type: object
+      required: [open]
+      properties:
+        open: { type: boolean }
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string }
+    FormErrors:
+      type: object
+      required: [errors]
+      properties:
+        errors:
+          type: object
+          additionalProperties:
+            type: array
+            items: { type: string }

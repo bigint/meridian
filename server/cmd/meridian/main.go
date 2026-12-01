@@ -270,6 +270,10 @@ func serve(ctx context.Context, getenv func(string) string, cfg config.Config, l
 			Web:      web.Proxy(&url.URL{Scheme: "http", Host: web.Addr}, sup.Ready, cfg.HTTPS, log),
 			WebReady: sup.Ready,
 			Log:      log,
+
+			GitHub:       ghCfg,
+			KamalVersion: kamalVersion,
+			Now:          time.Now,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}

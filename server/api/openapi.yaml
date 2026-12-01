@@ -95,6 +95,50 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/FormErrors" }
+  /api/settings:
+    get:
+      operationId: getSettings
+      summary: The install's place, the signed-in user and what Meridian is connected to
+      responses:
+        "200":
+          description: The settings.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Settings" }
+  /api/settings/account:
+    put:
+      operationId: updateAccountSettings
+      summary: Save the install's location
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AccountSettingsRequest" }
+      responses:
+        "204":
+          description: Saved.
+        "422":
+          description: The form has problems.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FormErrors" }
+  /api/settings/user:
+    put:
+      operationId: updateUserSettings
+      summary: Save the signed-in user's name, email address and password
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UserSettingsRequest" }
+      responses:
+        "204":
+          description: Saved. A new password signs out every other session.
+        "422":
+          description: The form has problems.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FormErrors" }
 components:
   headers:
     SetCookie:
@@ -146,3 +190,44 @@ components:
           additionalProperties:
             type: array
             items: { type: string }
+    Settings:
+      type: object
+      required: [account, user, connections]
+      properties:
+        account: { $ref: "#/components/schemas/AccountSettings" }
+        user: { $ref: "#/components/schemas/User" }
+        connections: { $ref: "#/components/schemas/Connections" }
+    AccountSettings:
+      type: object
+      required: [location_name, latitude, longitude]
+      properties:
+        location_name: { type: string, nullable: true }
+        latitude: { type: number, format: double, nullable: true }
+        longitude: { type: number, format: double, nullable: true }
+    AccountSettingsRequest:
+      type: object
+      properties:
+        location_name: { type: string, nullable: true }
+        latitude: { type: number, format: double, nullable: true }
+        longitude: { type: number, format: double, nullable: true }
+    UserSettingsRequest:
+      type: object
+      properties:
+        name: { type: string }
+        email_address: { type: string }
+        password: { type: string }
+    Connections:
+      type: object
+      required: [github, kamal]
+      properties:
+        github:
+          type: object
+          required: [mode, app_id]
+          properties:
+            mode: { type: string, enum: [app, token, none] }
+            app_id: { type: string, nullable: true }
+        kamal:
+          type: object
+          required: [version]
+          properties:
+            version: { type: string }

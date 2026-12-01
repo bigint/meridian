@@ -14,6 +14,7 @@ import (
 
 	"golang.org/x/crypto/bcrypt"
 
+	"github.com/bigint/meridian/server/internal/events"
 	"github.com/bigint/meridian/server/internal/store"
 	"github.com/bigint/meridian/server/internal/store/db"
 )
@@ -162,6 +163,95 @@ func (a *Service) Authenticate(ctx context.Context, email, password string) (Use
 	return fromRow(row), nil
 }
 
+// validateLogin adds to invalid what is wrong with an email address and a
+// password, and returns the normalized email address. A blank password is an
+// error unless blankPassword says it means "keep the current one".
+func validateLogin(invalid ValidationError, emailAddress, password string, blankPassword bool) string {
+	email := normalizeEmail(emailAddress)
+	switch {
+	case email == "":
+		invalid.add("email_address", "can't be blank")
+	case !emailPattern.MatchString(email):
+		invalid.add("email_address", "is invalid")
+	}
+	switch {
+	case password == "" && blankPassword:
+	case password == "":
+		invalid.add("password", "can't be blank")
+	case utf8.RuneCountInString(password) < MinPassword:
+		invalid.add("password", fmt.Sprintf("is too short (minimum is %d characters)", MinPassword))
+	case len(password) > MaxPassword:
+		invalid.add("password", fmt.Sprintf("is too long (maximum is %d characters)", MaxPassword))
+	}
+	return email
+}
+
+// UserUpdate is the form that changes a user. An empty Password keeps the
+// current one.
+type UserUpdate struct{ Name, EmailAddress, Password string }
+
+// UpdateUser changes the user's name and email address, and their password
+// when one is given, in one transaction. A new password also ends every
+// session of the user but keepSessionID. A form with problems returns a
+// ValidationError and changes nothing. The password is in no event.
+func (a *Service) UpdateUser(ctx context.Context, userID, keepSessionID int64, in UserUpdate) (User, error) {
+	invalid := ValidationError{Fields: map[string][]string{}}
+	email := validateLogin(invalid, in.EmailAddress, in.Password, true)
+	if len(invalid.Fields) > 0 {
+		return User{}, invalid
+	}
+	var digest []byte
+	if in.Password != "" {
+		var err error
+		if digest, err = bcrypt.GenerateFromPassword([]byte(in.Password), bcryptCost); err != nil {
+			return User{}, fmt.Errorf("hash password: %w", err)
+		}
+	}
+
+	var user User
+	now := a.stamp()
+	err := a.store.WriteTx(ctx, func(tx *sql.Tx) error {
+		q := db.New(tx)
+		other, err := q.GetUserByEmail(ctx, email)
+		switch {
+		case err == nil && other.ID != userID:
+			invalid.add("email_address", "has already been taken")
+			return invalid
+		case err != nil && !errors.Is(err, sql.ErrNoRows):
+			return fmt.Errorf("find user by email: %w", err)
+		}
+		row, err := q.UpdateUser(ctx, db.UpdateUserParams{
+			Name:         sql.NullString{String: strings.TrimSpace(in.Name), Valid: true},
+			EmailAddress: email,
+			UpdatedAt:    now,
+			ID:           userID,
+		})
+		if err != nil {
+			return fmt.Errorf("update user: %w", err)
+		}
+		if digest != nil {
+			if err := q.UpdateUserPassword(ctx, db.UpdateUserPasswordParams{PasswordDigest: string(digest), UpdatedAt: now, ID: userID}); err != nil {
+				return fmt.Errorf("update password: %w", err)
+			}
+			if err := q.DeleteOtherSessions(ctx, db.DeleteOtherSessionsParams{UserID: userID, ID: keepSessionID}); err != nil {
+				return fmt.Errorf("end other sessions: %w", err)
+			}
+		}
+		user = fromRow(row)
+		return events.Record(ctx, q, events.Event{
+			Action:  "user.updated",
+			ActorID: userID,
+			Subject: &events.Subject{Type: "User", ID: userID},
+			Details: store.Details{"summary": "Updated your account"},
+			At:      now.Time,
+		})
+	})
+	if err != nil {
+		return User{}, err
+	}
+	return user, nil
+}
+
 // CreateFirstUser creates the one user, if there is none and the setup code
 // is right. A form with problems returns a ValidationError.
 func (a *Service) CreateFirstUser(ctx context.Context, in FirstUser) (User, error) {
@@ -178,21 +268,7 @@ func (a *Service) CreateFirstUser(ctx context.Context, in FirstUser) (User, erro
 		return User{}, invalid
 	}
 
-	email := normalizeEmail(in.EmailAddress)
-	switch {
-	case email == "":
-		invalid.add("email_address", "can't be blank")
-	case !emailPattern.MatchString(email):
-		invalid.add("email_address", "is invalid")
-	}
-	switch {
-	case in.Password == "":
-		invalid.add("password", "can't be blank")
-	case utf8.RuneCountInString(in.Password) < MinPassword:
-		invalid.add("password", fmt.Sprintf("is too short (minimum is %d characters)", MinPassword))
-	case len(in.Password) > MaxPassword:
-		invalid.add("password", fmt.Sprintf("is too long (maximum is %d characters)", MaxPassword))
-	}
+	email := validateLogin(invalid, in.EmailAddress, in.Password, false)
 	if len(invalid.Fields) > 0 {
 		return User{}, invalid
 	}

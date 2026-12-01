@@ -377,3 +377,142 @@ func TestDeleteExpiredSessions(t *testing.T) {
 		t.Fatalf("%d sessions left, %v; want 2", left, err)
 	}
 }
+
+func sessionCount(t *testing.T, s *store.Store, userID int64) int {
+	t.Helper()
+	var n int
+	if err := s.ReadDB().QueryRow(`SELECT count(*) FROM sessions WHERE user_id = ?`, userID).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func digestOf(t *testing.T, s *store.Store, userID int64) string {
+	t.Helper()
+	var d string
+	if err := s.ReadDB().QueryRow(`SELECT password_digest FROM users WHERE id = ?`, userID).Scan(&d); err != nil {
+		t.Fatal(err)
+	}
+	return d
+}
+
+func TestUpdateUserKeepsOnlyTheCurrentSession(t *testing.T) {
+	t.Parallel()
+	a, _, s := newService(t)
+	ctx := context.Background()
+	_, u := startSession(t, a)
+	second, err := a.StartSession(ctx, u.ID, "192.0.2.2", "other")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.StartSession(ctx, u.ID, "192.0.2.3", "third"); err != nil {
+		t.Fatal(err)
+	}
+	before := digestOf(t, s, u.ID)
+
+	got, err := a.UpdateUser(ctx, u.ID, second.ID, UserUpdate{Name: " Ada King ", EmailAddress: " Ada@Example.com ", Password: ""})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Name != "Ada King" || got.EmailAddress != "ada@example.com" {
+		t.Fatalf("got %+v", got)
+	}
+	if n := sessionCount(t, s, u.ID); n != 3 {
+		t.Fatalf("an empty password left %d sessions, want 3", n)
+	}
+	if digestOf(t, s, u.ID) != before {
+		t.Fatal("an empty password changed the digest")
+	}
+
+	if _, err := a.UpdateUser(ctx, u.ID, second.ID, UserUpdate{Name: "Ada King", EmailAddress: "ada@example.com", Password: "a brand new password"}); err != nil {
+		t.Fatal(err)
+	}
+	if n := sessionCount(t, s, u.ID); n != 1 {
+		t.Fatalf("a new password left %d sessions, want 1", n)
+	}
+	if _, _, err := a.ResumeSession(ctx, second.ID); err != nil {
+		t.Fatalf("the kept session: %v", err)
+	}
+	if digestOf(t, s, u.ID) == before {
+		t.Fatal("the digest did not change")
+	}
+	if _, err := a.Authenticate(ctx, "ada@example.com", "a brand new password"); err != nil {
+		t.Fatalf("new password: %v", err)
+	}
+	if _, err := a.Authenticate(ctx, "ada@example.com", "correct horse battery"); !errors.Is(err, ErrInvalidCredentials) {
+		t.Fatalf("old password: %v", err)
+	}
+}
+
+func TestUpdateUserValidates(t *testing.T) {
+	t.Parallel()
+	a, _, s := newService(t)
+	ctx := context.Background()
+	sess, u := startSession(t, a)
+	before := digestOf(t, s, u.ID)
+	cases := []struct {
+		name  string
+		in    UserUpdate
+		field string
+		want  string
+	}{
+		{"blank email", UserUpdate{EmailAddress: ""}, "email_address", "can't be blank"},
+		{"bad email", UserUpdate{EmailAddress: "nope"}, "email_address", "is invalid"},
+		{"short password", UserUpdate{EmailAddress: "ada@example.com", Password: strings.Repeat("a", 11)}, "password", "is too short (minimum is 12 characters)"},
+		{"long password", UserUpdate{EmailAddress: "ada@example.com", Password: strings.Repeat("a", 73)}, "password", "is too long (maximum is 72 characters)"},
+	}
+	for _, c := range cases {
+		c.in.Name = "Changed"
+		_, err := a.UpdateUser(ctx, u.ID, sess.ID, c.in)
+		var ve ValidationError
+		if !errors.As(err, &ve) {
+			t.Fatalf("%s: got %v", c.name, err)
+		}
+		if got := ve.Fields[c.field]; !reflect.DeepEqual(got, []string{c.want}) {
+			t.Errorf("%s: %s = %v", c.name, c.field, got)
+		}
+	}
+	if _, _, err := a.ResumeSession(ctx, sess.ID); err != nil {
+		t.Fatalf("session: %v", err)
+	}
+	if digestOf(t, s, u.ID) != before {
+		t.Fatal("the digest changed")
+	}
+	if _, err := a.Authenticate(ctx, "ada@example.com", "correct horse battery"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestUpdateUserRefusesAnAddressAnotherUserHas(t *testing.T) {
+	t.Parallel()
+	a, c, s := newService(t)
+	ctx := context.Background()
+	sess, u := startSession(t, a)
+	now := store.Time{Time: c.Now()}
+	err := s.WriteTx(ctx, func(tx *sql.Tx) error {
+		_, err := db.New(tx).CreateUser(ctx, db.CreateUserParams{
+			EmailAddress: "grace@example.com", PasswordDigest: "x", CreatedAt: now, UpdatedAt: now,
+		})
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = a.UpdateUser(ctx, u.ID, sess.ID, UserUpdate{EmailAddress: "grace@example.com"})
+	var ve ValidationError
+	if !errors.As(err, &ve) || !reflect.DeepEqual(ve.Fields["email_address"], []string{"has already been taken"}) {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestCreateFirstUserStillRefusesABlankPassword(t *testing.T) {
+	t.Parallel()
+	a, _, _ := newService(t)
+	in := validFirst()
+	in.Password = ""
+	_, err := a.CreateFirstUser(context.Background(), in)
+	var ve ValidationError
+	if !errors.As(err, &ve) || !reflect.DeepEqual(ve.Fields["password"], []string{"can't be blank"}) {
+		t.Fatalf("got %v", err)
+	}
+}

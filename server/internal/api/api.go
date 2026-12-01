@@ -14,6 +14,7 @@ import (
 
 	"github.com/bigint/meridian/server/internal/auth"
 	"github.com/bigint/meridian/server/internal/config"
+	"github.com/bigint/meridian/server/internal/githost"
 	"github.com/bigint/meridian/server/internal/store"
 )
 
@@ -36,6 +37,10 @@ type Deps struct {
 	Web      http.Handler  // everything that isn't /api or /up
 	WebReady func() bool
 	Log      *slog.Logger
+
+	GitHub       githost.Config
+	KamalVersion string
+	Now          func() time.Time // the clock; time.Now when nil
 }
 
 // NewHandler returns the whole HTTP surface. Middleware runs in this order:

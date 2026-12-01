@@ -62,7 +62,7 @@ func NewHandler(d Deps) http.Handler {
 	strict := NewStrictHandlerWithOptions(s, nil, StrictHTTPServerOptions{
 		RequestErrorHandlerFunc: unreadable,
 		ResponseErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
-			d.Log.Error("request failed", "method", r.Method, "path", r.URL.Path, "error", err)
+			d.Log.Error("request failed", "request_id", r.Header.Get(requestIDHeader), "method", r.Method, "path", r.URL.Path, "error", err)
 			writeError(w, http.StatusInternalServerError, "Something went wrong.")
 		},
 	})

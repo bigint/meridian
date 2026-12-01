@@ -77,6 +77,34 @@ func (q *Queries) DeleteApp(ctx context.Context, id int64) error {
 	return err
 }
 
+const getApp = `-- name: GetApp :one
+SELECT id, project_id, service, config_path, destination, kind, image, hostnames, roles, accessories, secret_names, version_path, source_shas, source_repo, created_at, updated_at FROM apps WHERE id = ?
+`
+
+func (q *Queries) GetApp(ctx context.Context, id int64) (App, error) {
+	row := q.db.QueryRowContext(ctx, getApp, id)
+	var i App
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.Service,
+		&i.ConfigPath,
+		&i.Destination,
+		&i.Kind,
+		&i.Image,
+		&i.Hostnames,
+		&i.Roles,
+		&i.Accessories,
+		&i.SecretNames,
+		&i.VersionPath,
+		&i.SourceShas,
+		&i.SourceRepo,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const getAppByConfig = `-- name: GetAppByConfig :one
 SELECT id, project_id, service, config_path, destination, kind, image, hostnames, roles, accessories, secret_names, version_path, source_shas, source_repo, created_at, updated_at FROM apps WHERE project_id = ? AND config_path = ? AND destination = ?
 `

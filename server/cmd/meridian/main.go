@@ -14,6 +14,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/bigint/meridian/server/internal/actions"
 	"io"
 	"log/slog"
 	"net"
@@ -293,14 +294,17 @@ func serve(ctx context.Context, getenv func(string) string, cfg config.Config, l
 	srv := &http.Server{
 		Addr: net.JoinHostPort("", cfg.Port),
 		Handler: api.NewHandler(api.Deps{
-			Config:   cfg,
-			Store:    st,
-			Auth:     authSvc,
-			Signer:   auth.NewSigner(cfg.SecretKeyBase),
-			SignIns:  auth.NewLimiter(10, 3*time.Minute, time.Now),
-			Web:      web.Proxy(&url.URL{Scheme: "http", Host: web.Addr}, sup.Ready, cfg.HTTPS, log),
-			WebReady: sup.Ready,
-			Log:      log,
+			Config:        cfg,
+			Store:         st,
+			Auth:          authSvc,
+			Signer:        auth.NewSigner(cfg.SecretKeyBase),
+			SignIns:       auth.NewLimiter(10, 3*time.Minute, time.Now),
+			DeployLimit:   auth.NewLimiter(10, time.Minute, time.Now),
+			RedeployLimit: auth.NewLimiter(5, time.Minute, time.Now),
+			Actions:       &actions.Actions{Store: st, Git: git, Reader: git, KamalVersion: kamalVersion, Now: time.Now},
+			Web:           web.Proxy(&url.URL{Scheme: "http", Host: web.Addr}, sup.Ready, cfg.HTTPS, log),
+			WebReady:      sup.Ready,
+			Log:           log,
 
 			Syncs:        sched,
 			Git:          git,

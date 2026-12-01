@@ -1,0 +1,123 @@
+# Deploys with Kamal when a version file changes. Added by Meridian; edit freely.
+#
+# Meridian never deploys itself: it commits `<config>.version` (or
+# `<config>.<destination>.version`), and this workflow runs `kamal deploy`.
+# Redeploys use the same workflow through workflow_dispatch.
+name: Meridian deploy
+# Meridian matches redeploy runs by this name: "deploy <config> <destination>".
+run-name: ${{ github.event_name == 'workflow_dispatch' && format('deploy {0} {1}', inputs.config, inputs.destination) || github.event.head_commit.message }}
+
+on:
+  push:
+    branches: [ %{branch} ]
+    paths: [ "**/*.version" ]
+  workflow_dispatch:
+    inputs:
+      config:
+        description: Kamal config path, e.g. config/deploy.yml
+        required: true
+      destination:
+        description: Kamal destination (optional)
+        required: false
+      version:
+        description: Version to deploy
+        required: true
+
+jobs:
+  plan:
+    # Set the repository variable MERIDIAN_RUNS_ON to use your own runner
+    # (e.g. "self-hosted") when the servers aren't reachable from GitHub.
+    runs-on: ${{ vars.MERIDIAN_RUNS_ON || 'ubuntu-latest' }}
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      # The whole history, so a push of several commits can be diffed from
+      # the commit before the push.
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      # Inputs reach the shell as environment variables, never as script text.
+      - id: plan
+        shell: bash
+        env:
+          DEPLOY_CONFIG: ${{ inputs.config }}
+          DEPLOY_DESTINATION: ${{ inputs.destination }}
+          DEPLOY_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            jq -nc --arg c "$DEPLOY_CONFIG" --arg d "$DEPLOY_DESTINATION" --arg v "$DEPLOY_VERSION" \
+              '[{config:$c, destination:$d, version:$v}]' > matrix.json
+          else
+            # Every version file the push changed, from the commit before it
+            # (the parent when that commit is unknown, e.g. a new branch).
+            before="${{ github.event.before }}"
+            if ! git cat-file -e "$before^{commit}" 2>/dev/null; then
+              before="$(git rev-parse -q --verify HEAD~1 || git hash-object -t tree /dev/null)"
+            fi
+            : > rows
+            git diff --name-only "$before" HEAD -- '*.version' | while IFS= read -r file; do
+              [ -f "$file" ] || continue
+              # <config>.<destination>.version when <config>.yml exists,
+              # otherwise <config>.version; configs may end in .yml or .yaml.
+              stem="${file%.version}" name="${stem##*/}" config="" destination=""
+              for ext in yml yaml; do
+                if [ "$name" != "${name%.*}" ] && [ -f "${stem%.*}.$ext" ]; then
+                  config="${stem%.*}.$ext" destination="${stem##*.}"; break
+                fi
+              done
+              for ext in yml yaml; do
+                if [ -z "$config" ] && [ -f "$stem.$ext" ]; then config="$stem.$ext"; fi
+              done
+              if [ -z "$config" ]; then echo "::warning::No Kamal config for $file"; continue; fi
+              jq -nc --arg c "$config" --arg d "$destination" --arg v "$(tr -d '[:space:]' < "$file")" \
+                '{config:$c, destination:$d, version:$v}' >> rows
+            done
+            jq -sc '.' rows > matrix.json
+          fi
+          echo "matrix=$(cat matrix.json)" >> "$GITHUB_OUTPUT"
+
+  kamal:
+    needs: plan
+    if: needs.plan.outputs.matrix != '[]'
+    runs-on: ${{ vars.MERIDIAN_RUNS_ON || 'ubuntu-latest' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJson(needs.plan.outputs.matrix) }}
+    name: deploy ${{ matrix.config }} ${{ matrix.destination }}
+    # One Kamal run per app at a time, whether a push or a dispatch started it.
+    # Runs for different apps never wait on or cancel each other; a newer
+    # pending run for the same app replaces an older pending one.
+    concurrency:
+      group: meridian-${{ matrix.config }}-${{ matrix.destination }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ruby/setup-ruby@v1
+        if: runner.environment == 'github-hosted'
+        with:
+          ruby-version: "3.4"
+      - run: kamal version 2>/dev/null | grep -qx "%{kamal_version}" || gem install kamal -v %{kamal_version} --no-document
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.KAMAL_SSH_PRIVATE_KEY }}
+      # Every repository secret becomes an environment variable, so
+      # .kamal/secrets can read it as $NAME. Meridian's Secrets page sets them.
+      - name: Export secrets
+        shell: bash
+        env:
+          SECRETS: ${{ toJSON(secrets) }}
+        run: |
+          echo "$SECRETS" | jq -r 'to_entries[] | select(.key != "github_token") | "\(.key)<<MERIDIAN_EOF\n\(.value)\nMERIDIAN_EOF"' >> "$GITHUB_ENV"
+      - name: Kamal
+        shell: bash
+        env:
+          DEPLOY_CONFIG: ${{ matrix.config }}
+          DEPLOY_DESTINATION: ${{ matrix.destination }}
+          DEPLOY_VERSION: ${{ matrix.version }}
+        run: |
+          set -euo pipefail
+          args=(-c "$DEPLOY_CONFIG")
+          [ -n "$DEPLOY_DESTINATION" ] && args+=(-d "$DEPLOY_DESTINATION")
+          kamal deploy "${args[@]}" --version "$DEPLOY_VERSION" --skip-push

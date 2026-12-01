@@ -211,7 +211,7 @@ func (s *server) ListApps(ctx context.Context, req ListAppsRequestObject) (ListA
 			Project: NamedRef{Id: a.ProjectID, Name: a.ProjectName},
 		}
 		if r, ok := latest[a.ID]; ok {
-			info := s.releaseInfo(a.RepoFullName, a.SourceRepo.String, r.Version, r.CommitSha, r.CommittedAt, r.Author, r.Message)
+			info := s.releaseInfo(r.ID, a.RepoFullName, a.SourceRepo.String, r.Version, r.CommitSha, r.CommittedAt, r.Author, r.Message)
 			sum.Release = &info
 		}
 		out.Apps = append(out.Apps, sum)
@@ -222,9 +222,9 @@ func (s *server) ListApps(ctx context.Context, req ListAppsRequestObject) (ListA
 	return ListApps200JSONResponse(out), nil
 }
 
-func (s *server) releaseInfo(repo, sourceRepo, version, sha string, at store.Time, author, message sql.NullString) ReleaseInfo {
+func (s *server) releaseInfo(id int64, repo, sourceRepo, version, sha string, at store.Time, author, message sql.NullString) ReleaseInfo {
 	return ReleaseInfo{
-		Version: version, CommitSha: sha, CommittedAt: at.Time.UTC(),
+		Id: id, Version: version, CommitSha: sha, CommittedAt: at.Time.UTC(),
 		Author: nullString(author), Message: nullString(message),
 		Url: s.versionURL(repo, sourceRepo, version, sha),
 	}
@@ -249,7 +249,7 @@ func (s *server) GetApp(ctx context.Context, req GetAppRequestObject) (GetAppRes
 	}
 	releases := make([]ReleaseInfo, 0, len(rows))
 	for _, r := range rows {
-		releases = append(releases, s.releaseInfo(a.RepoFullName, a.SourceRepo.String, r.Version, r.CommitSha, r.CommittedAt, r.Author, r.Message))
+		releases = append(releases, s.releaseInfo(r.ID, a.RepoFullName, a.SourceRepo.String, r.Version, r.CommitSha, r.CommittedAt, r.Author, r.Message))
 	}
 	b, err := fleet.Load(ctx, q, fleet.Filters{AppID: a.ID, Group: "none"}, s.clock())
 	if err != nil {
@@ -286,6 +286,13 @@ func (s *server) GetApp(ctx context.Context, req GetAppRequestObject) (GetAppRes
 	}
 	if len(releases) > 0 {
 		out.Release = &releases[0]
+	}
+	out.VersionFile = a.VersionPath.String
+	if out.VersionFile == "" {
+		out.VersionFile = gitsync.VersionPath(a.ConfigPath, a.Destination)
+	}
+	if out.CurrentDeploy, err = s.currentDeploy(ctx, q, a.ID, a.RepoFullName); err != nil {
+		return nil, err
 	}
 	return GetApp200JSONResponse(out), nil
 }
@@ -755,4 +762,60 @@ func nullInt(n sql.NullInt64) *int64 {
 		return nil
 	}
 	return &n.Int64
+}
+
+// currentDeploy is the app's newest deploy, with each server's progress as
+// its agent reports the new version running; nil when there is none.
+func (s *server) currentDeploy(ctx context.Context, q *db.Queries, appID int64, repo string) (*DeployInfo, error) {
+	rows, err := q.ListDeploysByApp(ctx, db.ListDeploysByAppParams{AppID: appID, Limit: 1})
+	if err != nil {
+		return nil, fmt.Errorf("list deploys: %w", err)
+	}
+	if len(rows) == 0 {
+		return nil, nil
+	}
+	d := rows[0]
+	unclaimed := !d.CiRunID.Valid && d.CreatedAt.Time.Before(s.clock().Add(-fleet.UnclaimedAfter))
+	label, tone := deployState(d, unclaimed)
+	by := "Git"
+	if d.ActorID.Valid {
+		by = strings.TrimSpace(d.ActorName.String)
+		if by == "" {
+			by = d.ActorEmail.String
+		}
+	}
+	out := &DeployInfo{
+		Id: d.ID, Kind: d.Kind, Version: d.Version, CommitSha: d.CommitSha, CommitUrl: s.Git.CommitURL(repo, d.CommitSha),
+		StateLabel: label, Tone: DeployInfoTone(tone), CiUrl: nullString(d.CiUrl), RequestedBy: by,
+		CreatedAt: d.CreatedAt.Time.UTC(), Progress: []struct {
+			Done      bool     `json:"done"`
+			Name      string   `json:"name"`
+			ServerId  int64    `json:"server_id"`
+			ShortName string   `json:"short_name"`
+			Versions  []string `json:"versions"`
+		}{},
+	}
+	servers, err := q.ListAppServers(ctx, appID)
+	if err != nil {
+		return nil, fmt.Errorf("list app servers: %w", err)
+	}
+	running, err := q.ListRunningVersionsOfApp(ctx, sql.NullInt64{Int64: appID, Valid: true})
+	if err != nil {
+		return nil, fmt.Errorf("list running versions: %w", err)
+	}
+	versions := map[int64][]string{}
+	for _, r := range running {
+		versions[r.ServerID] = append(versions[r.ServerID], r.Version.String)
+	}
+	for _, srv := range servers {
+		v := nonNil(versions[srv.ID])
+		out.Progress = append(out.Progress, struct {
+			Done      bool     `json:"done"`
+			Name      string   `json:"name"`
+			ServerId  int64    `json:"server_id"`
+			ShortName string   `json:"short_name"`
+			Versions  []string `json:"versions"`
+		}{slices.Contains(v, d.Version), srv.Name, srv.ID, fleet.Server{Server: srv}.ShortName(), v})
+	}
+	return out, nil
 }

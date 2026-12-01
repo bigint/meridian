@@ -404,11 +404,12 @@ func (q *Queries) ListEventsPage(ctx context.Context, arg ListEventsPageParams) 
 }
 
 const listLatestReleaseInfo = `-- name: ListLatestReleaseInfo :many
-SELECT app_id, version, commit_sha, author, committed_at, message FROM releases
+SELECT id, app_id, version, commit_sha, author, committed_at, message FROM releases
 WHERE releases.id = (SELECT r.id FROM releases r WHERE r.app_id = releases.app_id ORDER BY r.committed_at DESC, r.id DESC LIMIT 1)
 `
 
 type ListLatestReleaseInfoRow struct {
+	ID          int64
 	AppID       int64
 	Version     string
 	CommitSha   string
@@ -428,6 +429,7 @@ func (q *Queries) ListLatestReleaseInfo(ctx context.Context) ([]ListLatestReleas
 	for rows.Next() {
 		var i ListLatestReleaseInfoRow
 		if err := rows.Scan(
+			&i.ID,
 			&i.AppID,
 			&i.Version,
 			&i.CommitSha,

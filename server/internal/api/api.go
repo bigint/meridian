@@ -5,6 +5,7 @@ package api
 import (
 	"context"
 	"errors"
+	"github.com/bigint/meridian/server/internal/actions"
 	"io"
 	"log/slog"
 	"net/http"
@@ -29,14 +30,19 @@ const (
 
 // Deps is everything the handlers need.
 type Deps struct {
-	Config   config.Config
-	Store    *store.Store
-	Auth     *auth.Service
-	Signer   auth.Signer
-	SignIns  *auth.Limiter // 10 per 3 minutes, keyed by client IP
-	Web      http.Handler  // everything that isn't /api or /up
-	WebReady func() bool
-	Log      *slog.Logger
+	Config  config.Config
+	Store   *store.Store
+	Auth    *auth.Service
+	Signer  auth.Signer
+	SignIns *auth.Limiter // 10 per 3 minutes, keyed by client IP
+
+	// DeployLimit is deploys and rollbacks, 10 a minute; RedeployLimit is
+	// redeploys, 5 a minute; both keyed by client IP, as Rails' rate_limit.
+	DeployLimit, RedeployLimit *auth.Limiter
+	Actions                    *actions.Actions
+	Web                        http.Handler // everything that isn't /api or /up
+	WebReady                   func() bool
+	Log                        *slog.Logger
 
 	Syncs interface {
 		SyncLater(projectID int64, force bool)

@@ -23,3 +23,6 @@ UPDATE placements SET app_id = NULL WHERE app_id = ?;
 
 -- name: DeleteApp :exec
 DELETE FROM apps WHERE id = ?;
+
+-- name: GetApp :one
+SELECT * FROM apps WHERE id = ?;

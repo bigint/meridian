@@ -1,6 +1,6 @@
 @layer modules {
   /* The host strip on a server's page: four tiles, each with a sparkline
-     that fills as frames arrive. live_stats_controller.js sets data-state
+     that fills as frames arrive. components/live-stats.tsx sets data-state
      on .live (connecting, live, paused) and data-level on a tile or meter.
      The log viewer's pill is the same one (.logs, see logs.css). */
   .live__status {

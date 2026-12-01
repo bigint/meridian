@@ -38,6 +38,10 @@ type Deps struct {
 	WebReady func() bool
 	Log      *slog.Logger
 
+	Syncs interface {
+		SyncLater(projectID int64, force bool)
+	}
+	Git          githost.Host // for links
 	GitHub       githost.Config
 	KamalVersion string
 	Now          func() time.Time // the clock; time.Now when nil
@@ -52,10 +56,11 @@ func NewHandler(d Deps) http.Handler {
 	}
 	s := &server{Deps: d}
 
+	unreadable := func(w http.ResponseWriter, r *http.Request, err error) {
+		writeError(w, http.StatusBadRequest, "That request couldn't be read.")
+	}
 	strict := NewStrictHandlerWithOptions(s, nil, StrictHTTPServerOptions{
-		RequestErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
-			writeError(w, http.StatusBadRequest, "That request couldn't be read.")
-		},
+		RequestErrorHandlerFunc: unreadable,
 		ResponseErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
 			d.Log.Error("request failed", "method", r.Method, "path", r.URL.Path, "error", err)
 			writeError(w, http.StatusInternalServerError, "Something went wrong.")
@@ -63,7 +68,7 @@ func NewHandler(d Deps) http.Handler {
 	})
 
 	mux := http.NewServeMux()
-	HandlerFromMux(strict, mux)
+	HandlerWithOptions(strict, StdHTTPServerOptions{BaseRouter: mux, ErrorHandlerFunc: unreadable})
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "Not found.")
 	})

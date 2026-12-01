@@ -65,6 +65,15 @@ func (q *Queries) CreateProject(ctx context.Context, arg CreateProjectParams) (P
 	return i, err
 }
 
+const deleteProject = `-- name: DeleteProject :exec
+DELETE FROM projects WHERE id = ?
+`
+
+func (q *Queries) DeleteProject(ctx context.Context, id int64) error {
+	_, err := q.db.ExecContext(ctx, deleteProject, id)
+	return err
+}
+
 const getProject = `-- name: GetProject :one
 SELECT id, name, git_host, repo_full_name, default_branch, installation_id, config_globs, direct_commits, last_synced_sha, synced_at, config_errors, parse_failed_sha, parse_failures, created_at, updated_at, checked_at, sync_error FROM projects WHERE id = ?
 `
@@ -92,6 +101,74 @@ func (q *Queries) GetProject(ctx context.Context, id int64) (Project, error) {
 		&i.SyncError,
 	)
 	return i, err
+}
+
+const getProjectByRepo = `-- name: GetProjectByRepo :one
+SELECT id, name, git_host, repo_full_name, default_branch, installation_id, config_globs, direct_commits, last_synced_sha, synced_at, config_errors, parse_failed_sha, parse_failures, created_at, updated_at, checked_at, sync_error FROM projects WHERE lower(repo_full_name) = lower(?1) AND id != ?2 LIMIT 1
+`
+
+type GetProjectByRepoParams struct {
+	Repo   string
+	Except int64
+}
+
+// The project that has this repository, ignoring case, other than except.
+func (q *Queries) GetProjectByRepo(ctx context.Context, arg GetProjectByRepoParams) (Project, error) {
+	row := q.db.QueryRowContext(ctx, getProjectByRepo, arg.Repo, arg.Except)
+	var i Project
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.GitHost,
+		&i.RepoFullName,
+		&i.DefaultBranch,
+		&i.InstallationID,
+		&i.ConfigGlobs,
+		&i.DirectCommits,
+		&i.LastSyncedSha,
+		&i.SyncedAt,
+		&i.ConfigErrors,
+		&i.ParseFailedSha,
+		&i.ParseFailures,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.CheckedAt,
+		&i.SyncError,
+	)
+	return i, err
+}
+
+const listProjectAppCounts = `-- name: ListProjectAppCounts :many
+SELECT project_id, count(*) AS apps FROM apps WHERE kind != 'accessories' GROUP BY project_id
+`
+
+type ListProjectAppCountsRow struct {
+	ProjectID int64
+	Apps      int64
+}
+
+// Apps per project; accessories alone are not apps.
+func (q *Queries) ListProjectAppCounts(ctx context.Context) ([]ListProjectAppCountsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listProjectAppCounts)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListProjectAppCountsRow
+	for rows.Next() {
+		var i ListProjectAppCountsRow
+		if err := rows.Scan(&i.ProjectID, &i.Apps); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listProjects = `-- name: ListProjects :many
@@ -229,5 +306,36 @@ type RecordSyncErrorParams struct {
 
 func (q *Queries) RecordSyncError(ctx context.Context, arg RecordSyncErrorParams) error {
 	_, err := q.db.ExecContext(ctx, recordSyncError, arg.SyncError, arg.ID)
+	return err
+}
+
+const updateProject = `-- name: UpdateProject :exec
+UPDATE projects
+SET name = ?, repo_full_name = ?, default_branch = ?, installation_id = ?, config_globs = ?, direct_commits = ?, updated_at = ?
+WHERE id = ?
+`
+
+type UpdateProjectParams struct {
+	Name           string
+	RepoFullName   string
+	DefaultBranch  string
+	InstallationID sql.NullInt64
+	ConfigGlobs    store.Strings
+	DirectCommits  bool
+	UpdatedAt      store.Time
+	ID             int64
+}
+
+func (q *Queries) UpdateProject(ctx context.Context, arg UpdateProjectParams) error {
+	_, err := q.db.ExecContext(ctx, updateProject,
+		arg.Name,
+		arg.RepoFullName,
+		arg.DefaultBranch,
+		arg.InstallationID,
+		arg.ConfigGlobs,
+		arg.DirectCommits,
+		arg.UpdatedAt,
+		arg.ID,
+	)
 	return err
 }

@@ -28,3 +28,11 @@ SET last_synced_sha = ?,
     parse_failed_sha = NULL,
     parse_failures = 0
 WHERE id = ?;
+
+-- name: RecordChecked :exec
+-- Read from the Git host just now. Column writes: these run every 30 seconds
+-- and never move updated_at.
+UPDATE projects SET checked_at = ?, sync_error = NULL WHERE id = ?;
+
+-- name: RecordSyncError :exec
+UPDATE projects SET sync_error = ? WHERE id = ?;

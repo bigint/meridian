@@ -139,6 +139,22 @@ func (q *Queries) ListProjects(ctx context.Context) ([]Project, error) {
 	return items, nil
 }
 
+const recordChecked = `-- name: RecordChecked :exec
+UPDATE projects SET checked_at = ?, sync_error = NULL WHERE id = ?
+`
+
+type RecordCheckedParams struct {
+	CheckedAt store.NullTime
+	ID        int64
+}
+
+// Read from the Git host just now. Column writes: these run every 30 seconds
+// and never move updated_at.
+func (q *Queries) RecordChecked(ctx context.Context, arg RecordCheckedParams) error {
+	_, err := q.db.ExecContext(ctx, recordChecked, arg.CheckedAt, arg.ID)
+	return err
+}
+
 const recordParseFailure = `-- name: RecordParseFailure :execrows
 UPDATE projects
 SET parse_failures = CASE WHEN parse_failed_sha = ?1 THEN parse_failures + 1 ELSE 1 END,
@@ -199,5 +215,19 @@ func (q *Queries) RecordSync(ctx context.Context, arg RecordSyncParams) error {
 		arg.ConfigErrors,
 		arg.ID,
 	)
+	return err
+}
+
+const recordSyncError = `-- name: RecordSyncError :exec
+UPDATE projects SET sync_error = ? WHERE id = ?
+`
+
+type RecordSyncErrorParams struct {
+	SyncError sql.NullString
+	ID        int64
+}
+
+func (q *Queries) RecordSyncError(ctx context.Context, arg RecordSyncErrorParams) error {
+	_, err := q.db.ExecContext(ctx, recordSyncError, arg.SyncError, arg.ID)
 	return err
 }

@@ -6,7 +6,7 @@ import { Labels, PLACE_LABELS, Place } from "@/components/fleet"
 import { Badge, PageHeader, TimeAgo, TitledSection } from "@/components/page"
 import { idParam, pageData } from "@/lib/api/page"
 import { api } from "@/lib/api/server"
-import { LiveServer } from "@/components/live-stats"
+import { LiveContainer, LiveServer } from "@/components/live-stats"
 import { Icon } from "@/components/icon"
 import { LocationForm } from "./location-form"
 
@@ -135,12 +135,7 @@ export default async function ServerPage({
                 </thead>
                 <tbody>
                   {server.placements.map((p) => (
-                    <tr
-                      key={p.id}
-                      data-live-container={
-                        p.state === "running" ? p.container_id : undefined
-                      }
-                    >
+                    <tr key={p.id}>
                       <td>
                         <div>
                           {p.app ? (
@@ -178,40 +173,11 @@ export default async function ServerPage({
                           )
                         )}
                       </td>
-                      <td className="stat" aria-live="off">
-                        <span className="stat__value" data-part="cpu">
-                          —
-                        </span>
-                        <span className="meter" aria-hidden="true">
-                          <span
-                            className="meter__fill"
-                            data-part="cpu-meter"
-                          ></span>
-                        </span>
-                      </td>
-                      <td className="stat stat--memory" aria-live="off">
-                        <span className="stat__value" data-part="memory">
-                          —
-                        </span>
-                        <span className="meter" aria-hidden="true">
-                          <span
-                            className="meter__fill"
-                            data-part="memory-meter"
-                          ></span>
-                        </span>
-                      </td>
-                      <td className="stat stat--net" aria-live="off">
-                        <span className="stat__value">
-                          <span className="sr-only">In </span>
-                          <Icon name="download" size={12} />
-                          <span data-part="rx">—</span>
-                        </span>
-                        <span className="stat__value">
-                          <span className="sr-only">Out </span>
-                          <Icon name="upload" size={12} />
-                          <span data-part="tx">—</span>
-                        </span>
-                      </td>
+                      <LiveContainer
+                        containerId={
+                          p.state === "running" ? p.container_id : null
+                        }
+                      />
                       <td className="nowrap">
                         <TimeAgo time={p.started_at} />
                       </td>

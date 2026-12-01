@@ -3,16 +3,15 @@
 import { notFound, redirect } from "next/navigation"
 import {
   attempt,
-  bodyOf,
   field,
+  formFailure,
   signInAgain,
   tryAgain,
+  type Answer,
   type FormState,
 } from "@/lib/api/action"
 import { api } from "@/lib/api/server"
 import { setFlash } from "@/lib/flash"
-
-type Answer = { response: { status: number }; error?: unknown } | null
 
 // The form's fields, all of which a failed submit hands back to the form.
 const fields = [
@@ -61,30 +60,7 @@ function checkedId(id: number): number {
   return id
 }
 
-// failure turns a form's failed API answer into what the form shows: a 401
-// goes to sign in, to come back to path; a 404 is not found; a 422 hands back
-// its field errors with every field kept.
-function failure(
-  result: Answer,
-  values: Record<string, string>,
-  path: string,
-): FormState {
-  const status = result?.response.status
-  if (status === 401) signInAgain(path)
-  if (status === 404) notFound()
-  const errors = bodyOf(result?.error)?.errors
-  if (
-    status === 422 &&
-    typeof errors === "object" &&
-    errors !== null &&
-    Object.keys(errors).length > 0
-  ) {
-    return { errors: errors as Record<string, string[]>, values }
-  }
-  return { error: tryAgain, values }
-}
-
-// buttonFailure is failure for a button with no form to show it: anything
+// buttonFailure is formFailure for a button with no form to show it: anything
 // but a 401 or a 404 says to try again on the project's page.
 async function buttonFailure(
   result: Answer,
@@ -110,7 +86,7 @@ export async function createProject(
     }),
   )
   if (result?.response.status !== 201 || !result.data) {
-    return failure(result, values, "/projects/new")
+    return formFailure(result, values, "/projects/new")
   }
   await setFlash({ notice: "Project added. Syncing now." })
   redirect(`/projects/${result.data.id}`)
@@ -132,7 +108,7 @@ export async function updateProject(
     }),
   )
   if (result?.response.status !== 200 || !result.data) {
-    return failure(result, values, `/projects/${id}/edit`)
+    return formFailure(result, values, `/projects/${id}/edit`)
   }
   await setFlash({
     notice: result.data.resync

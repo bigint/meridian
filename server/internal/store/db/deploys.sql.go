@@ -123,6 +123,27 @@ func (q *Queries) GetLatestRelease(ctx context.Context, appID int64) (Release, e
 	return i, err
 }
 
+const getRelease = `-- name: GetRelease :one
+SELECT id, app_id, version, commit_sha, author, committed_at, message, created_at, updated_at FROM releases WHERE id = ?
+`
+
+func (q *Queries) GetRelease(ctx context.Context, id int64) (Release, error) {
+	row := q.db.QueryRowContext(ctx, getRelease, id)
+	var i Release
+	err := row.Scan(
+		&i.ID,
+		&i.AppID,
+		&i.Version,
+		&i.CommitSha,
+		&i.Author,
+		&i.CommittedAt,
+		&i.Message,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const getReleaseAtCommit = `-- name: GetReleaseAtCommit :one
 SELECT id, app_id, version, commit_sha, author, committed_at, message, created_at, updated_at FROM releases WHERE app_id = ? AND commit_sha = ?
 ORDER BY committed_at DESC, id DESC LIMIT 1
@@ -149,6 +170,48 @@ func (q *Queries) GetReleaseAtCommit(ctx context.Context, arg GetReleaseAtCommit
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const listAppServers = `-- name: ListAppServers :many
+SELECT DISTINCT servers.id, servers.machine_id, servers.name, servers.hostname, servers.labels, servers.latitude, servers.longitude, servers.agent_version, servers.interval_seconds, servers.last_seen_at, servers.created_at, servers.updated_at FROM servers JOIN assignments ON assignments.server_id = servers.id
+WHERE assignments.app_id = ? ORDER BY servers.name, servers.id
+`
+
+// The servers Git places the app on, by name.
+func (q *Queries) ListAppServers(ctx context.Context, appID int64) ([]Server, error) {
+	rows, err := q.db.QueryContext(ctx, listAppServers, appID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Server
+	for rows.Next() {
+		var i Server
+		if err := rows.Scan(
+			&i.ID,
+			&i.MachineID,
+			&i.Name,
+			&i.Hostname,
+			&i.Labels,
+			&i.Latitude,
+			&i.Longitude,
+			&i.AgentVersion,
+			&i.IntervalSeconds,
+			&i.LastSeenAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listAppsAtCommit = `-- name: ListAppsAtCommit :many
@@ -203,6 +266,127 @@ func (q *Queries) ListAppsAtCommit(ctx context.Context, arg ListAppsAtCommitPara
 		return nil, err
 	}
 	return items, nil
+}
+
+const listDeploysByApp = `-- name: ListDeploysByApp :many
+SELECT deploys.id, deploys.app_id, deploys.release_id, deploys.actor_id, deploys.kind, deploys.version, deploys.commit_sha, deploys.status, deploys.conclusion, deploys.ci_run_id, deploys.ci_url, deploys.ci_updated_at, deploys.started_at, deploys.finished_at, deploys.created_at, deploys.updated_at, users.name AS actor_name, users.email_address AS actor_email
+FROM deploys LEFT JOIN users ON users.id = deploys.actor_id
+WHERE deploys.app_id = ? ORDER BY deploys.created_at DESC, deploys.id DESC LIMIT ?
+`
+
+type ListDeploysByAppParams struct {
+	AppID int64
+	Limit int64
+}
+
+type ListDeploysByAppRow struct {
+	ID          int64
+	AppID       int64
+	ReleaseID   sql.NullInt64
+	ActorID     sql.NullInt64
+	Kind        string
+	Version     string
+	CommitSha   string
+	Status      string
+	Conclusion  sql.NullString
+	CiRunID     sql.NullInt64
+	CiUrl       sql.NullString
+	CiUpdatedAt store.NullTime
+	StartedAt   store.NullTime
+	FinishedAt  store.NullTime
+	CreatedAt   store.Time
+	UpdatedAt   store.Time
+	ActorName   sql.NullString
+	ActorEmail  sql.NullString
+}
+
+func (q *Queries) ListDeploysByApp(ctx context.Context, arg ListDeploysByAppParams) ([]ListDeploysByAppRow, error) {
+	rows, err := q.db.QueryContext(ctx, listDeploysByApp, arg.AppID, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListDeploysByAppRow
+	for rows.Next() {
+		var i ListDeploysByAppRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.AppID,
+			&i.ReleaseID,
+			&i.ActorID,
+			&i.Kind,
+			&i.Version,
+			&i.CommitSha,
+			&i.Status,
+			&i.Conclusion,
+			&i.CiRunID,
+			&i.CiUrl,
+			&i.CiUpdatedAt,
+			&i.StartedAt,
+			&i.FinishedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.ActorName,
+			&i.ActorEmail,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRunningVersionsOfApp = `-- name: ListRunningVersionsOfApp :many
+SELECT server_id, version FROM placements WHERE app_id = ? AND state = 'running'
+`
+
+type ListRunningVersionsOfAppRow struct {
+	ServerID int64
+	Version  sql.NullString
+}
+
+func (q *Queries) ListRunningVersionsOfApp(ctx context.Context, appID sql.NullInt64) ([]ListRunningVersionsOfAppRow, error) {
+	rows, err := q.db.QueryContext(ctx, listRunningVersionsOfApp, appID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListRunningVersionsOfAppRow
+	for rows.Next() {
+		var i ListRunningVersionsOfAppRow
+		if err := rows.Scan(&i.ServerID, &i.Version); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const setDeployVersion = `-- name: SetDeployVersion :exec
+UPDATE deploys SET version = ?, updated_at = ? WHERE id = ?
+`
+
+type SetDeployVersionParams struct {
+	Version   string
+	UpdatedAt store.Time
+	ID        int64
+}
+
+func (q *Queries) SetDeployVersion(ctx context.Context, arg SetDeployVersionParams) error {
+	_, err := q.db.ExecContext(ctx, setDeployVersion, arg.Version, arg.UpdatedAt, arg.ID)
+	return err
 }
 
 const updateDeployRun = `-- name: UpdateDeployRun :exec

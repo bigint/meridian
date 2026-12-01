@@ -30,3 +30,22 @@ ORDER BY committed_at DESC, id DESC LIMIT 1;
 -- name: GetLatestRelease :one
 SELECT * FROM releases WHERE app_id = ?
 ORDER BY committed_at DESC, id DESC LIMIT 1;
+
+-- name: SetDeployVersion :exec
+UPDATE deploys SET version = ?, updated_at = ? WHERE id = ?;
+
+-- name: GetRelease :one
+SELECT * FROM releases WHERE id = ?;
+
+-- name: ListDeploysByApp :many
+SELECT deploys.*, users.name AS actor_name, users.email_address AS actor_email
+FROM deploys LEFT JOIN users ON users.id = deploys.actor_id
+WHERE deploys.app_id = ? ORDER BY deploys.created_at DESC, deploys.id DESC LIMIT ?;
+
+-- name: ListAppServers :many
+-- The servers Git places the app on, by name.
+SELECT DISTINCT servers.* FROM servers JOIN assignments ON assignments.server_id = servers.id
+WHERE assignments.app_id = ? ORDER BY servers.name, servers.id;
+
+-- name: ListRunningVersionsOfApp :many
+SELECT server_id, version FROM placements WHERE app_id = ? AND state = 'running';

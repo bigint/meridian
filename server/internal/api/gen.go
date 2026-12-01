@@ -97,6 +97,30 @@ func (e ConnectionsGithubMode) Valid() bool {
 	}
 }
 
+// Defines values for DeployInfoTone.
+const (
+	Bad  DeployInfoTone = "bad"
+	Info DeployInfoTone = "info"
+	Ok   DeployInfoTone = "ok"
+	Warn DeployInfoTone = "warn"
+)
+
+// Valid indicates whether the value is a known member of the DeployInfoTone enum.
+func (e DeployInfoTone) Valid() bool {
+	switch e {
+	case Bad:
+		return true
+	case Info:
+		return true
+	case Ok:
+		return true
+	case Warn:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for JumpResultKind.
 const (
 	JumpResultKindApp     JumpResultKind = "app"
@@ -184,26 +208,28 @@ type AgentTokenList struct {
 
 // AppDetail defines model for AppDetail.
 type AppDetail struct {
-	Accessories []AccessoryInfo `json:"accessories"`
-	Board       Board           `json:"board"`
-	ConfigPath  string          `json:"config_path"`
-	ConfigUrl   string          `json:"config_url"`
-	Destination string          `json:"destination"`
-	Hostnames   []string        `json:"hostnames"`
-	Id          int64           `json:"id"`
-	Image       *string         `json:"image"`
-	Kind        string          `json:"kind"`
-	Name        string          `json:"name"`
-	Project     NamedRef        `json:"project"`
-	Release     *ReleaseInfo    `json:"release"`
-	Releases    []ReleaseInfo   `json:"releases"`
-	Roles       []struct {
+	Accessories   []AccessoryInfo `json:"accessories"`
+	Board         Board           `json:"board"`
+	ConfigPath    string          `json:"config_path"`
+	ConfigUrl     string          `json:"config_url"`
+	CurrentDeploy *DeployInfo     `json:"current_deploy"`
+	Destination   string          `json:"destination"`
+	Hostnames     []string        `json:"hostnames"`
+	Id            int64           `json:"id"`
+	Image         *string         `json:"image"`
+	Kind          string          `json:"kind"`
+	Name          string          `json:"name"`
+	Project       NamedRef        `json:"project"`
+	Release       *ReleaseInfo    `json:"release"`
+	Releases      []ReleaseInfo   `json:"releases"`
+	Roles         []struct {
 		Hosts int    `json:"hosts"`
 		Name  string `json:"name"`
 	} `json:"roles"`
 	SecretNames []string `json:"secret_names"`
 	Service     string   `json:"service"`
 	SourceRepo  *string  `json:"source_repo"`
+	VersionFile string   `json:"version_file"`
 	VersionPath *string  `json:"version_path"`
 }
 
@@ -346,6 +372,35 @@ type Connections struct {
 // ConnectionsGithubMode defines model for Connections.Github.Mode.
 type ConnectionsGithubMode string
 
+// DeployInfo defines model for DeployInfo.
+type DeployInfo struct {
+	CiUrl     *string   `json:"ci_url"`
+	CommitSha string    `json:"commit_sha"`
+	CommitUrl string    `json:"commit_url"`
+	CreatedAt time.Time `json:"created_at"`
+	Id        int64     `json:"id"`
+	Kind      string    `json:"kind"`
+	Progress  []struct {
+		Done      bool     `json:"done"`
+		Name      string   `json:"name"`
+		ServerId  int64    `json:"server_id"`
+		ShortName string   `json:"short_name"`
+		Versions  []string `json:"versions"`
+	} `json:"progress"`
+	RequestedBy string         `json:"requested_by"`
+	StateLabel  string         `json:"state_label"`
+	Tone        DeployInfoTone `json:"tone"`
+	Version     string         `json:"version"`
+}
+
+// DeployInfoTone defines model for DeployInfo.Tone.
+type DeployInfoTone string
+
+// DeployRequest defines model for DeployRequest.
+type DeployRequest struct {
+	Version string `json:"version"`
+}
+
 // Error defines model for Error.
 type Error struct {
 	Error string `json:"error"`
@@ -450,6 +505,11 @@ type MapSite struct {
 type NamedRef struct {
 	Id   int64  `json:"id"`
 	Name string `json:"name"`
+}
+
+// Notice defines model for Notice.
+type Notice struct {
+	Notice string `json:"notice"`
 }
 
 // PlacementInfo defines model for PlacementInfo.
@@ -560,9 +620,15 @@ type ReleaseInfo struct {
 	Author      *string   `json:"author"`
 	CommitSha   string    `json:"commit_sha"`
 	CommittedAt time.Time `json:"committed_at"`
+	Id          int64     `json:"id"`
 	Message     *string   `json:"message"`
 	Url         string    `json:"url"`
 	Version     string    `json:"version"`
+}
+
+// RollbackRequest defines model for RollbackRequest.
+type RollbackRequest struct {
+	ReleaseId int64 `json:"release_id"`
 }
 
 // ServerDetail defines model for ServerDetail.
@@ -720,6 +786,12 @@ type ListServersParams struct {
 // CreateAgentTokenJSONRequestBody defines body for CreateAgentToken for application/json ContentType.
 type CreateAgentTokenJSONRequestBody = AgentTokenInput
 
+// DeployAppJSONRequestBody defines body for DeployApp for application/json ContentType.
+type DeployAppJSONRequestBody = DeployRequest
+
+// RollBackAppJSONRequestBody defines body for RollBackApp for application/json ContentType.
+type RollBackAppJSONRequestBody = RollbackRequest
+
 // CreateFirstUserJSONRequestBody defines body for CreateFirstUser for application/json ContentType.
 type CreateFirstUserJSONRequestBody = FirstRunRequest
 
@@ -758,6 +830,15 @@ type ServerInterface interface {
 	// GetApp One app, where it runs, its releases and its accessories
 	// (GET /api/apps/{id})
 	GetApp(w http.ResponseWriter, r *http.Request, id ID)
+	// DeployApp Commit a version to the app's version file; CI deploys it
+	// (POST /api/apps/{id}/deploys)
+	DeployApp(w http.ResponseWriter, r *http.Request, id ID)
+	// RedeployApp Run the deploy workflow again for the version in the version file
+	// (POST /api/apps/{id}/redeploy)
+	RedeployApp(w http.ResponseWriter, r *http.Request, id ID)
+	// RollBackApp Revert the newest release's commit; CI deploys the version before it
+	// (POST /api/apps/{id}/rollbacks)
+	RollBackApp(w http.ResponseWriter, r *http.Request, id ID)
 	// GetBoard The apps by servers grid, what needs attention, and the filters
 	// (GET /api/board)
 	GetBoard(w http.ResponseWriter, r *http.Request, params GetBoardParams)
@@ -794,6 +875,9 @@ type ServerInterface interface {
 	// SyncProject Read the repository again now
 	// (POST /api/projects/{id}/sync)
 	SyncProject(w http.ResponseWriter, r *http.Request, id ProjectID)
+	// ProposeWorkflow Add the CI workflow that runs Kamal, as a pull request or a commit
+	// (POST /api/projects/{id}/workflow)
+	ProposeWorkflow(w http.ResponseWriter, r *http.Request, id ProjectID)
 	// ListServers Every server, by name
 	// (GET /api/servers)
 	ListServers(w http.ResponseWriter, r *http.Request, params ListServersParams)
@@ -939,6 +1023,84 @@ func (siw *ServerInterfaceWrapper) GetApp(w http.ResponseWriter, r *http.Request
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetApp(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeployApp operation middleware
+func (siw *ServerInterfaceWrapper) DeployApp(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeployApp(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RedeployApp operation middleware
+func (siw *ServerInterfaceWrapper) RedeployApp(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RedeployApp(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RollBackApp operation middleware
+func (siw *ServerInterfaceWrapper) RollBackApp(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RollBackApp(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1422,6 +1584,32 @@ func (siw *ServerInterfaceWrapper) SyncProject(w http.ResponseWriter, r *http.Re
 	handler.ServeHTTP(w, r)
 }
 
+// ProposeWorkflow operation middleware
+func (siw *ServerInterfaceWrapper) ProposeWorkflow(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ProjectID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ProposeWorkflow(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListServers operation middleware
 func (siw *ServerInterfaceWrapper) ListServers(w http.ResponseWriter, r *http.Request) {
 
@@ -1757,6 +1945,10 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/map", wrapper.GetMap)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/apps", wrapper.ListApps)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/apps/{id}", wrapper.GetApp)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/apps/{id}/deploys", wrapper.DeployApp)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/apps/{id}/rollbacks", wrapper.RollBackApp)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/apps/{id}/redeploy", wrapper.RedeployApp)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/projects/{id}/workflow", wrapper.ProposeWorkflow)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/servers", wrapper.ListServers)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/servers/{id}", wrapper.GetServer)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/servers/{id}/location", wrapper.UpdateServerLocation)
@@ -1950,6 +2142,308 @@ func (response GetApp404JSONResponse) VisitGetAppResponse(w http.ResponseWriter)
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeployAppRequestObject struct {
+	Id   ID `json:"id"`
+	Body *DeployAppJSONRequestBody
+}
+
+type DeployAppResponseObject interface {
+	VisitDeployAppResponse(w http.ResponseWriter) error
+}
+
+type DeployApp201JSONResponse Notice
+
+func (response DeployApp201JSONResponse) VisitDeployAppResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeployApp401Response struct {
+}
+
+func (response DeployApp401Response) VisitDeployAppResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type DeployApp404JSONResponse Error
+
+func (response DeployApp404JSONResponse) VisitDeployAppResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeployApp409JSONResponse Error
+
+func (response DeployApp409JSONResponse) VisitDeployAppResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeployApp422JSONResponse Error
+
+func (response DeployApp422JSONResponse) VisitDeployAppResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeployApp429JSONResponse Error
+
+func (response DeployApp429JSONResponse) VisitDeployAppResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeployApp502JSONResponse Error
+
+func (response DeployApp502JSONResponse) VisitDeployAppResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(502)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RedeployAppRequestObject struct {
+	Id ID `json:"id"`
+}
+
+type RedeployAppResponseObject interface {
+	VisitRedeployAppResponse(w http.ResponseWriter) error
+}
+
+type RedeployApp201JSONResponse Notice
+
+func (response RedeployApp201JSONResponse) VisitRedeployAppResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RedeployApp401Response struct {
+}
+
+func (response RedeployApp401Response) VisitRedeployAppResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type RedeployApp404JSONResponse Error
+
+func (response RedeployApp404JSONResponse) VisitRedeployAppResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RedeployApp409JSONResponse Error
+
+func (response RedeployApp409JSONResponse) VisitRedeployAppResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RedeployApp422JSONResponse Error
+
+func (response RedeployApp422JSONResponse) VisitRedeployAppResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RedeployApp429JSONResponse Error
+
+func (response RedeployApp429JSONResponse) VisitRedeployAppResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RedeployApp502JSONResponse Error
+
+func (response RedeployApp502JSONResponse) VisitRedeployAppResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(502)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RollBackAppRequestObject struct {
+	Id   ID `json:"id"`
+	Body *RollBackAppJSONRequestBody
+}
+
+type RollBackAppResponseObject interface {
+	VisitRollBackAppResponse(w http.ResponseWriter) error
+}
+
+type RollBackApp201JSONResponse Notice
+
+func (response RollBackApp201JSONResponse) VisitRollBackAppResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RollBackApp401Response struct {
+}
+
+func (response RollBackApp401Response) VisitRollBackAppResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type RollBackApp404JSONResponse Error
+
+func (response RollBackApp404JSONResponse) VisitRollBackAppResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RollBackApp409JSONResponse Error
+
+func (response RollBackApp409JSONResponse) VisitRollBackAppResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RollBackApp422JSONResponse Error
+
+func (response RollBackApp422JSONResponse) VisitRollBackAppResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RollBackApp429JSONResponse Error
+
+func (response RollBackApp429JSONResponse) VisitRollBackAppResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RollBackApp502JSONResponse Error
+
+func (response RollBackApp502JSONResponse) VisitRollBackAppResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(502)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -2403,6 +2897,106 @@ func (response SyncProject404JSONResponse) VisitSyncProjectResponse(w http.Respo
 	return err
 }
 
+type ProposeWorkflowRequestObject struct {
+	Id ProjectID `json:"id"`
+}
+
+type ProposeWorkflowResponseObject interface {
+	VisitProposeWorkflowResponse(w http.ResponseWriter) error
+}
+
+type ProposeWorkflow201JSONResponse Notice
+
+func (response ProposeWorkflow201JSONResponse) VisitProposeWorkflowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ProposeWorkflow401Response struct {
+}
+
+func (response ProposeWorkflow401Response) VisitProposeWorkflowResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ProposeWorkflow404JSONResponse Error
+
+func (response ProposeWorkflow404JSONResponse) VisitProposeWorkflowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ProposeWorkflow409JSONResponse Error
+
+func (response ProposeWorkflow409JSONResponse) VisitProposeWorkflowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ProposeWorkflow422JSONResponse Error
+
+func (response ProposeWorkflow422JSONResponse) VisitProposeWorkflowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ProposeWorkflow429JSONResponse Error
+
+func (response ProposeWorkflow429JSONResponse) VisitProposeWorkflowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ProposeWorkflow502JSONResponse Error
+
+func (response ProposeWorkflow502JSONResponse) VisitProposeWorkflowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(502)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListServersRequestObject struct {
 	Params ListServersParams
 }
@@ -2783,6 +3377,15 @@ type StrictServerInterface interface {
 	// GetApp One app, where it runs, its releases and its accessories
 	// (GET /api/apps/{id})
 	GetApp(ctx context.Context, request GetAppRequestObject) (GetAppResponseObject, error)
+	// DeployApp Commit a version to the app's version file; CI deploys it
+	// (POST /api/apps/{id}/deploys)
+	DeployApp(ctx context.Context, request DeployAppRequestObject) (DeployAppResponseObject, error)
+	// RedeployApp Run the deploy workflow again for the version in the version file
+	// (POST /api/apps/{id}/redeploy)
+	RedeployApp(ctx context.Context, request RedeployAppRequestObject) (RedeployAppResponseObject, error)
+	// RollBackApp Revert the newest release's commit; CI deploys the version before it
+	// (POST /api/apps/{id}/rollbacks)
+	RollBackApp(ctx context.Context, request RollBackAppRequestObject) (RollBackAppResponseObject, error)
 	// GetBoard The apps by servers grid, what needs attention, and the filters
 	// (GET /api/board)
 	GetBoard(ctx context.Context, request GetBoardRequestObject) (GetBoardResponseObject, error)
@@ -2819,6 +3422,9 @@ type StrictServerInterface interface {
 	// SyncProject Read the repository again now
 	// (POST /api/projects/{id}/sync)
 	SyncProject(ctx context.Context, request SyncProjectRequestObject) (SyncProjectResponseObject, error)
+	// ProposeWorkflow Add the CI workflow that runs Kamal, as a pull request or a commit
+	// (POST /api/projects/{id}/workflow)
+	ProposeWorkflow(ctx context.Context, request ProposeWorkflowRequestObject) (ProposeWorkflowResponseObject, error)
 	// ListServers Every server, by name
 	// (GET /api/servers)
 	ListServers(ctx context.Context, request ListServersRequestObject) (ListServersResponseObject, error)
@@ -3019,6 +3625,98 @@ func (sh *strictHandler) GetApp(w http.ResponseWriter, r *http.Request, id ID) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetAppResponseObject); ok {
 		if err := validResponse.VisitGetAppResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeployApp operation middleware
+func (sh *strictHandler) DeployApp(w http.ResponseWriter, r *http.Request, id ID) {
+	var request DeployAppRequestObject
+
+	request.Id = id
+
+	var body DeployAppJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeployApp(ctx, request.(DeployAppRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeployApp")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeployAppResponseObject); ok {
+		if err := validResponse.VisitDeployAppResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RedeployApp operation middleware
+func (sh *strictHandler) RedeployApp(w http.ResponseWriter, r *http.Request, id ID) {
+	var request RedeployAppRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RedeployApp(ctx, request.(RedeployAppRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RedeployApp")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RedeployAppResponseObject); ok {
+		if err := validResponse.VisitRedeployAppResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RollBackApp operation middleware
+func (sh *strictHandler) RollBackApp(w http.ResponseWriter, r *http.Request, id ID) {
+	var request RollBackAppRequestObject
+
+	request.Id = id
+
+	var body RollBackAppJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RollBackApp(ctx, request.(RollBackAppRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RollBackApp")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RollBackAppResponseObject); ok {
+		if err := validResponse.VisitRollBackAppResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -3344,6 +4042,32 @@ func (sh *strictHandler) SyncProject(w http.ResponseWriter, r *http.Request, id 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(SyncProjectResponseObject); ok {
 		if err := validResponse.VisitSyncProjectResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ProposeWorkflow operation middleware
+func (sh *strictHandler) ProposeWorkflow(w http.ResponseWriter, r *http.Request, id ProjectID) {
+	var request ProposeWorkflowRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ProposeWorkflow(ctx, request.(ProposeWorkflowRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ProposeWorkflow")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ProposeWorkflowResponseObject); ok {
+		if err := validResponse.VisitProposeWorkflowResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

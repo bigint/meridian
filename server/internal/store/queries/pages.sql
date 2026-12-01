@@ -68,7 +68,7 @@ LIMIT 8;
 
 -- name: ListLatestReleaseInfo :many
 -- The newest release of every app, with its author and message.
-SELECT app_id, version, commit_sha, author, committed_at, message FROM releases
+SELECT id, app_id, version, commit_sha, author, committed_at, message FROM releases
 WHERE releases.id = (SELECT r.id FROM releases r WHERE r.app_id = releases.app_id ORDER BY r.committed_at DESC, r.id DESC LIMIT 1);
 
 -- name: GettingStarted :one

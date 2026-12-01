@@ -8,8 +8,7 @@ import type { FormState } from "@/lib/api/action"
 
 const initial: FormState = {}
 
-// The labels that start a field's error message, as Rails' human attribute
-// names: "Repo full name must look like owner/name".
+// The labels that start a field's error message: "Repo full name must look like owner/name".
 const labels: Record<string, string> = {
   name: "Name",
   repo_full_name: "Repo full name",

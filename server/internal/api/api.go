@@ -38,7 +38,7 @@ type Deps struct {
 	SignIns *auth.Limiter // 10 per 3 minutes, keyed by client IP
 
 	// DeployLimit is deploys and rollbacks, 10 a minute; RedeployLimit is
-	// redeploys, 5 a minute; both keyed by client IP, as Rails' rate_limit.
+	// redeploys, 5 a minute; both keyed by client IP.
 	DeployLimit, RedeployLimit *auth.Limiter
 	SecretLimit                *auth.Limiter // 20 a minute
 	Actions                    *actions.Actions

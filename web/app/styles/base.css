@@ -33,7 +33,6 @@
 
   :focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 
-  turbo-cable-stream-source { display: none; }
 
   /* Forms: every input looks right without a class. */
   input:where(:not([type=checkbox], [type=radio], [type=submit], [type=button], [type=hidden], [type=range])),
@@ -145,5 +144,3 @@
   hr { border: 0; border-block-start: 1px solid var(--color-line); margin: var(--space-m) 0; }
 }
 
-/* Turbo injects its progress bar style unlayered, so this override is too. */
-.turbo-progress-bar { height: 2px; background-color: var(--color-accent); }

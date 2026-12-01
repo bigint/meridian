@@ -576,8 +576,8 @@ func actorName(r db.ListEventsPageRow) string {
 	return "Meridian"
 }
 
-// eventSummary is the event's own summary, or its action humanized as
-// Rails did: "project.created" reads "Project.created".
+// eventSummary is the event's own summary, or its action made readable:
+// "project.created" reads "Project.created".
 func eventSummary(action string, details store.Details) string {
 	if s, ok := details["summary"].(string); ok && s != "" {
 		return s

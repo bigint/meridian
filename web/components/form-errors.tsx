@@ -1,8 +1,8 @@
 import { AlertBox } from "@/components/page"
 import { pluralize, toSentence } from "@/lib/text"
 
-// ErrorSummary lists every field error above a form, as Rails'
-// shared/_errors partial does: "<label> <message>", one to a line. labels
+// ErrorSummary lists every field error above a form: "<label> <message>",
+// one to a line. labels
 // names each field the way a sentence starts.
 export function ErrorSummary({
   errors,

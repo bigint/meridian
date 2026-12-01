@@ -495,11 +495,11 @@ func TestListProjects(t *testing.T) {
 			t.Errorf("new project: %+v", got[0])
 		}
 
-		s.exec(t, `UPDATE projects SET checked_at = ? WHERE name = 'Mid'`, clock.Add(-2*time.Minute).Format(store.RailsTime))
+		s.exec(t, `UPDATE projects SET checked_at = ? WHERE name = 'Mid'`, clock.Add(-2*time.Minute).Format(store.Layout))
 		if list(t, s)[0].Unsynced {
 			t.Error("checked 2 minutes ago is unsynced")
 		}
-		s.exec(t, `UPDATE projects SET checked_at = ? WHERE name = 'Mid'`, clock.Add(-2*time.Minute-time.Second).Format(store.RailsTime))
+		s.exec(t, `UPDATE projects SET checked_at = ? WHERE name = 'Mid'`, clock.Add(-2*time.Minute-time.Second).Format(store.Layout))
 		if !list(t, s)[0].Unsynced {
 			t.Error("checked 2 minutes and 1 second ago is not unsynced")
 		}

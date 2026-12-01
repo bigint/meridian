@@ -1,5 +1,4 @@
-// Package events writes the audit trail, in the rows Rails's Event.record
-// wrote.
+// Package events writes the audit trail, in the rows v0.1 wrote too.
 package events
 
 import (
@@ -14,7 +13,7 @@ import (
 
 // Subject is the record an event is about.
 type Subject struct {
-	Type string // the Rails model name: "Project", "App", "Account", "User"
+	Type string // what it is: "Project", "App", "Account", "User", as v0.1 named them
 	ID   int64
 }
 

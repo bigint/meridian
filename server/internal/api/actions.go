@@ -21,7 +21,7 @@ type actionAnswer struct {
 }
 
 // refusal turns an action's error into what the person sees, the way the
-// Rails AppScoped concern did: a refusal says why, a moved version file asks
+// app's page shows them: a refusal says why, a moved version file asks
 // for a fresh look (and re-reads it), and GitHub's own errors say GitHub
 // refused. Anything else is a 500.
 func (s *server) refusal(projectID int64, err error) (actionAnswer, error) {
@@ -215,7 +215,7 @@ func deployState(d db.ListDeploysByAppRow, unclaimed bool) (string, string) {
 	return label, tone
 }
 
-// humanize is Rails' String#humanize for the words a run's status takes:
+// humanize makes a run's status readable:
 // "in_progress" reads "In progress".
 func humanize(s string) string {
 	s = strings.ReplaceAll(s, "_", " ")

@@ -1,6 +1,5 @@
 // Package agents holds the bearer tokens agents report with. Only a token's
 // SHA-256 digest is stored; the token itself is shown once, when it is made.
-// It is a port of the Rails AgentToken model.
 package agents
 
 import (
@@ -24,7 +23,7 @@ const (
 	// TouchEvery is how often last_used_at may move: every snapshot authenticates.
 	TouchEvery = time.Minute
 
-	alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz" // base58, as Rails' SecureRandom.base58
+	alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz" // base58, as v0.1's tokens
 	length   = 40
 )
 

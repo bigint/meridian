@@ -2,7 +2,7 @@
 // cloudflared accessory in a project that reads the same token is one
 // tunnel. Git says where the connectors should run and which apps run beside
 // them; the agents say whether the connectors run. Meridian never asks
-// Cloudflare. It is a port of the Rails Tunnel and Tunnel::Setup.
+// Cloudflare.
 //
 // The tunnel routes each app's hostname to http://kamal-proxy:80 on whichever
 // connector Cloudflare picks, so an app is safe to serve through it only if it
@@ -141,7 +141,7 @@ func (t *Tunnel) RunningCount() int {
 	return n
 }
 
-// Parameterize is Rails' String#parameterize: lowercase words joined by "-".
+// Parameterize is lowercase words joined by "-": "Prod Infra" is "prod-infra".
 func Parameterize(s string) string {
 	var b strings.Builder
 	dash := false

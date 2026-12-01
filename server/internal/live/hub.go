@@ -3,9 +3,7 @@
 // speaking Action Cable's JSON protocol as the agents in the field already
 // do; browsers read on /live. Leases tell an agent to stream only while
 // someone is looking. Everything is in memory: one Meridian process, and
-// state that is gone on restart is state nobody needed. It is a port of the
-// Rails AgentChannel, ServerStatsChannel, LogsChannel, TrafficChannel,
-// LiveStats, LiveLogs, LiveTraffic and LiveGrant.
+// state that is gone on restart is state nobody needed.
 package live
 
 import (

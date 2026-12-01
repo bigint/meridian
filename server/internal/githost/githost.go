@@ -1,8 +1,8 @@
 // Package githost reads infrastructure repositories from a Git host through
 // its API, never by cloning: the branch head, the tree, blobs by SHA, the
-// commits that touched a file, workflow runs, and batches of file texts. It is
-// a port of the Rails app's GitHost and GitHost::GitHub, the read side only.
-// GitHub is the only implementation. See contributing/decisions.md, entries 4,
+// commits that touched a file, workflow runs, and batches of file texts, and
+// writes commits, branches, pull requests and secrets (write.go). GitHub is
+// the only implementation. See contributing/decisions.md, entries 4,
 // 44, 52, 53 and 54.
 package githost
 

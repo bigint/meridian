@@ -174,7 +174,7 @@
   .main { display: flex; flex-direction: column; gap: var(--space-l); min-inline-size: 0; padding: var(--space-l) var(--space-m);
     @media (min-width: 64rem) { padding-inline: var(--space-xl); } }
   .main--narrow { inline-size: 100%; max-inline-size: 72rem; margin-inline: auto; }
-  /* A wide page (the board) takes the whole width, as Rails' :wide did. */
+  /* A wide page (the board, the map, logs) takes the whole width. */
   .main--narrow:has(.page--wide), .main--narrow:has(> .logs) { max-inline-size: none; margin-inline: 0; }
 
   .page-header { display: flex; flex-direction: column; gap: var(--space); }

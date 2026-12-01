@@ -16,7 +16,7 @@ import (
 	"github.com/bigint/meridian/server/internal/auth"
 )
 
-// hsts is the Strict-Transport-Security value Rails sends today.
+// hsts is the Strict-Transport-Security value Meridian sends over HTTPS.
 const hsts = "max-age=63072000; includeSubDomains"
 
 // maxBodyBytes caps what an API request may send.
@@ -112,8 +112,7 @@ func (d Deps) logRequests(next http.Handler) http.Handler {
 	})
 }
 
-// noSniff tells browsers to trust every response's Content-Type, as Rails
-// did.
+// noSniff tells browsers to trust every response's Content-Type.
 func noSniff(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -186,12 +185,12 @@ func (d Deps) requireOrigin(next http.Handler) http.Handler {
 	})
 }
 
-// clientIP is the address the request came from, as Rails' remote_ip picks
-// it: the right-most address in X-Forwarded-For and the connection that is not
-// a loopback, private or link-local address. What is left of it is whatever
-// the client claimed. When every hop is one of those, as on a LAN, it is the
-// furthest: the left-most address in X-Forwarded-For, else the connection's.
-// An IPv4-mapped IPv6 address counts as its IPv4 form.
+// clientIP is the address the request came from: the right-most address in
+// X-Forwarded-For and the connection that is not a loopback, private or
+// link-local address. What is left of it is whatever the client claimed. When
+// every hop is one of those, as on a LAN, it is the furthest: the left-most
+// address in X-Forwarded-For, else the connection's. An IPv4-mapped IPv6
+// address counts as its IPv4 form.
 func clientIP(r *http.Request) string {
 	remote := hostName(r.RemoteAddr)
 	var forwarded []netip.Addr

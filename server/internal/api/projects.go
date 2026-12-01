@@ -16,12 +16,12 @@ import (
 	gitsync "github.com/bigint/meridian/server/internal/sync"
 )
 
-// repoFormat is what a repository must look like, as in Rails' Project.
+// repoFormat is what a repository must look like.
 var repoFormat = regexp.MustCompile(`\A[\w.-]+/[\w.-]+\z`)
 
 var errNotFound = errors.New("not found")
 
-// formErrors is a form's problems by field, in the words Rails used.
+// formErrors is a form's problems by field.
 type formErrors map[string][]string
 
 func (formErrors) Error() string { return "the project has problems" }
@@ -289,7 +289,7 @@ func (s *server) saveProject(ctx context.Context, id, actorID int64, in ProjectI
 	return id, resync, nil
 }
 
-// validateProject is Project's validations, in Rails' words and order. id is
+// validateProject checks a project's settings, in a fixed order. id is
 // the project being saved, 0 for a new one; globErrs is what checkGlobs found.
 func validateProject(ctx context.Context, q *db.Queries, p db.UpdateProjectParams, id int64, globErrs []string) (formErrors, error) {
 	errs := formErrors{}

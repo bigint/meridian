@@ -441,7 +441,7 @@ func (c *ConnectorChange) syncServerHosts(ls []string) []string {
 	return out
 }
 
-// Sentence joins words as Rails' to_sentence.
+// Sentence joins words: "a", "a and b", "a, b, and c".
 func Sentence(items []string) string {
 	switch len(items) {
 	case 0:

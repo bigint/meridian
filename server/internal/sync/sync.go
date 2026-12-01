@@ -1,8 +1,6 @@
 // Package sync reads a project's infrastructure repository from its Git host,
 // parses its Kamal configs, and records what should run where: apps, their
-// assignments to servers, their releases and the secret names they read. It
-// is a port of the Rails app's Project::Syncable#sync, with App#assign_config,
-// App::Releases, Server.for_host and SecretName.record.
+// assignments to servers, their releases and the secret names they read.
 //
 // Every read of the Git host happens before the one write transaction:
 // SQLite has one writer, and a write lock held across hundreds of API calls
@@ -52,7 +50,7 @@ var Kinds = []string{"static", "node", "rails", "other", "accessories"}
 // parsed config names (see capResult).
 const maxText = 500
 
-// parseErrorClass is the class Rails stored for the parser itself failing.
+// parseErrorClass marks the parser itself failing, as v0.1 stored it.
 const parseErrorClass = "KamalConfig::Error"
 
 // Parser parses Kamal configs: kamalconfig.Runner, or a cached one in tests.

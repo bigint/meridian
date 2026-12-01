@@ -1,5 +1,5 @@
 // Package kamalconfig runs parser/kamal-parse over files fetched from an
-// infra repository, as the Rails app's KamalConfig did.
+// infra repository.
 //
 // ERB in a Kamal config is arbitrary Ruby from the infra repository. The
 // parse happens in a fresh Ruby process with an empty environment, under a

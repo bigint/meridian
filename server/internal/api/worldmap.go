@@ -208,5 +208,5 @@ func mapLabel(l *fleet.MapLabel) *MapLabel {
 	return out
 }
 
-// sentence joins names as Rails' to_sentence.
+// sentence joins names: "a", "a and b", "a, b, and c".
 func sentence(items []string) string { return tunnels.Sentence(items) }

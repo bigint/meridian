@@ -2,8 +2,7 @@
 // someone asks: deploy, roll back and redeploy an app, and propose changes
 // (the CI workflow, a new app, tunnel connectors) as a pull request or a
 // direct commit. Deploys and rollbacks are commits to an app's version file;
-// CI runs Kamal. It is a port of the Rails App::Deployable and
-// Project::Changes.
+// CI runs Kamal.
 package actions
 
 import (
@@ -97,7 +96,7 @@ func (a *Actions) load(ctx context.Context, appID int64) (target, error) {
 	return target{app, project}, nil
 }
 
-// Trailer names the person behind a commit, as Rails' commit_trailer did.
+// Trailer names the person behind a commit.
 func Trailer(u auth.User) string {
 	return fmt.Sprintf("Meridian-Actor: %s <%s>", u.DisplayName(), u.EmailAddress)
 }

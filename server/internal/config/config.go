@@ -51,9 +51,8 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 
 	c.DataDir = orDefault(getenv("MERIDIAN_DATA_DIR"), "storage")
-	// HTTP_PORT, as Rails' image named the public port (Thruster's). Rails
-	// used PORT for Puma's internal port, so an install that set it must not
-	// move the server.
+	// HTTP_PORT, as v0.1 named the public port. v0.1 used PORT for an internal
+	// port, so an install that set it must not move the server.
 	c.Port = orDefault(getenv("HTTP_PORT"), "3000")
 	c.Version = orDefault(getenv("MERIDIAN_VERSION"), "dev")
 	c.WebDir = getenv("MERIDIAN_WEB_DIR")
@@ -95,7 +94,8 @@ func orDefault(v, def string) string {
 	return v
 }
 
-// parseLevel accepts slog names plus the Rails ones (warning, fatal, unknown).
+// parseLevel accepts slog names plus the ones RAILS_LOG_LEVEL took in v0.1
+// (warning, fatal, unknown), which is still read.
 func parseLevel(s string) (slog.Level, error) {
 	switch strings.ToLower(strings.TrimSpace(s)) {
 	case "", "info":

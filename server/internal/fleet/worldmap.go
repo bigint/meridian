@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// The world map's geometry, as the Rails WorldMap drew it: equirectangular,
+// The world map's geometry: equirectangular,
 // cropped to inhabited latitudes, so a point is two lines of arithmetic.
 const (
 	MapWidth      = 1000.0

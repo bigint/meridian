@@ -113,7 +113,11 @@ test("saveUser returns the errors and keeps no password", async () => {
   })
   const result = await saveUser(
     {},
-    form({ name: "Ada", email_address: "ada@example.com", password: "hunter2-secret" }),
+    form({
+      name: "Ada",
+      email_address: "ada@example.com",
+      password: "hunter2-secret",
+    }),
   )
   expect(result).toEqual({
     errors: { password: ["is too short"] },

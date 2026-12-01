@@ -51,6 +51,7 @@ type Actions struct {
 	Git          githost.Writer
 	Reader       githost.Host
 	KamalVersion string
+	Parser       Parser
 	Now          func() time.Time
 }
 

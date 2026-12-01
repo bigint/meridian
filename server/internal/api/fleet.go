@@ -18,6 +18,7 @@ import (
 	"github.com/bigint/meridian/server/internal/store"
 	"github.com/bigint/meridian/server/internal/store/db"
 	gitsync "github.com/bigint/meridian/server/internal/sync"
+	"github.com/bigint/meridian/server/internal/tunnels"
 )
 
 const (
@@ -293,6 +294,17 @@ func (s *server) GetApp(ctx context.Context, req GetAppRequestObject) (GetAppRes
 	}
 	if out.CurrentDeploy, err = s.currentDeploy(ctx, q, a.ID, a.RepoFullName); err != nil {
 		return nil, err
+	}
+	// A tunnel's edge config runs no app: its page is the tunnel.
+	if a.Kind == "accessories" {
+		w, err := tunnels.Load(ctx, q, s.clock())
+		if err != nil {
+			return nil, err
+		}
+		if t := w.ForConfig(db.App{ID: a.ID, ProjectID: a.ProjectID}); t != nil {
+			anchor := t.Anchor()
+			out.TunnelAnchor = &anchor
+		}
 	}
 	return GetApp200JSONResponse(out), nil
 }

@@ -12,6 +12,7 @@ import (
 
 	"github.com/bigint/meridian/server/internal/fleet"
 	"github.com/bigint/meridian/server/internal/store/db"
+	"github.com/bigint/meridian/server/internal/tunnels"
 )
 
 func (s *server) GetMap(ctx context.Context, req GetMapRequestObject) (GetMapResponseObject, error) {
@@ -207,13 +208,5 @@ func mapLabel(l *fleet.MapLabel) *MapLabel {
 	return out
 }
 
-// sentence joins names as Rails' to_sentence: "a", "a and b", "a, b and c".
-func sentence(items []string) string {
-	switch len(items) {
-	case 0:
-		return ""
-	case 1:
-		return items[0]
-	}
-	return strings.Join(items[:len(items)-1], ", ") + " and " + items[len(items)-1]
-}
+// sentence joins names as Rails' to_sentence.
+func sentence(items []string) string { return tunnels.Sentence(items) }

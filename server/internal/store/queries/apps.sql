@@ -26,3 +26,6 @@ DELETE FROM apps WHERE id = ?;
 
 -- name: GetApp :one
 SELECT * FROM apps WHERE id = ?;
+
+-- name: ListAppsOrdered :many
+SELECT * FROM apps ORDER BY service, destination, id;

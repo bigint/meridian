@@ -212,10 +212,18 @@ func (s *server) saveProject(ctx context.Context, id, actorID int64, in ProjectI
 		Name:           in.Name.orZero(),
 		RepoFullName:   in.RepoFullName.orZero(),
 		DefaultBranch:  in.DefaultBranch.orZero(),
-		ConfigGlobs:    normalizeGlobs(in.ConfigGlobs.orZero()),
 		DirectCommits:  in.DirectCommits.orZero(),
 		UpdatedAt:      store.Time{Time: now},
 		InstallationID: sql.NullInt64{},
+	}
+	// Checked before they are split: a glob of many braces expands into a
+	// great many paths at every sync.
+	globErrs := checkGlobs(in.ConfigGlobs.orZero())
+	if len(globErrs) == 0 {
+		want.ConfigGlobs = normalizeGlobs(in.ConfigGlobs.orZero())
+		if len(want.ConfigGlobs) > maxGlobs {
+			globErrs = append(globErrs, tooManyGlobs)
+		}
 	}
 	if inst := in.InstallationId.orZero(); inst > 0 {
 		want.InstallationID = sql.NullInt64{Int64: inst, Valid: true}
@@ -233,7 +241,7 @@ func (s *server) saveProject(ctx context.Context, id, actorID int64, in ProjectI
 				return fmt.Errorf("get project: %w", err)
 			}
 		}
-		if errs, err := validateProject(ctx, q, want, id); err != nil {
+		if errs, err := validateProject(ctx, q, want, id, globErrs); err != nil {
 			return err
 		} else if len(errs) > 0 {
 			return errs
@@ -282,8 +290,8 @@ func (s *server) saveProject(ctx context.Context, id, actorID int64, in ProjectI
 }
 
 // validateProject is Project's validations, in Rails' words and order. id is
-// the project being saved, 0 for a new one.
-func validateProject(ctx context.Context, q *db.Queries, p db.UpdateProjectParams, id int64) (formErrors, error) {
+// the project being saved, 0 for a new one; globErrs is what checkGlobs found.
+func validateProject(ctx context.Context, q *db.Queries, p db.UpdateProjectParams, id int64, globErrs []string) (formErrors, error) {
 	errs := formErrors{}
 	add := func(field, msg string) { errs[field] = append(errs[field], msg) }
 	blank := func(s string) bool { return strings.TrimSpace(s) == "" }
@@ -304,16 +312,53 @@ func validateProject(ctx context.Context, q *db.Queries, p db.UpdateProjectParam
 			return nil, fmt.Errorf("look for the repository: %w", err)
 		}
 	}
-	if !repoFormat.MatchString(p.RepoFullName) {
+	if !validRepo(p.RepoFullName) {
 		add("repo_full_name", "must look like owner/name")
 	}
-	if len(p.ConfigGlobs) == 0 {
+	switch {
+	case len(globErrs) > 0:
+		errs["config_globs"] = append(errs["config_globs"], globErrs...)
+	case len(p.ConfigGlobs) == 0:
 		add("config_globs", "can't be blank")
 	}
 	if len(errs) == 0 {
 		return nil, nil
 	}
 	return errs, nil
+}
+
+// validRepo: the repository looks like owner/name, and neither is "." or
+// "..", which would walk the Git host's API paths.
+func validRepo(repo string) bool {
+	owner, name, _ := strings.Cut(repo, "/")
+	dots := func(s string) bool { return s == "." || s == ".." }
+	return repoFormat.MatchString(repo) && !dots(owner) && !dots(name)
+}
+
+// The most config globs a project may have, and of each one: its bytes and
+// its braces, each of which can multiply the paths it matches.
+const (
+	maxGlobs      = 100
+	maxGlobBytes  = 255
+	maxGlobBraces = 8
+)
+
+var tooManyGlobs = fmt.Sprintf("has too many globs (maximum is %d)", maxGlobs)
+
+// checkGlobs is what is wrong with the config globs as sent, before they are
+// split: too many items, or an item too long or of too many braces.
+func checkGlobs(items []string) []string {
+	var problems []string
+	if len(items) > maxGlobs {
+		problems = append(problems, tooManyGlobs)
+	}
+	if slices.ContainsFunc(items, func(g string) bool { return len(g) > maxGlobBytes }) {
+		problems = append(problems, fmt.Sprintf("has a glob longer than %d bytes", maxGlobBytes))
+	}
+	if slices.ContainsFunc(items, func(g string) bool { return strings.Count(g, "{") > maxGlobBraces }) {
+		problems = append(problems, fmt.Sprintf("has a glob with more than %d braces", maxGlobBraces))
+	}
+	return problems
 }
 
 // normalizeGlobs splits every item on whitespace and commas, drops blanks and

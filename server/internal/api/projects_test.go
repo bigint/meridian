@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"net/http/httptest"
 	"strconv"
 	"strings"
@@ -229,6 +230,17 @@ func TestCreateProjectValidates(t *testing.T) {
 		{"repository with a path", map[string]any{"repo_full_name": "example/home/lab"}, `{"repo_full_name":` + form + `}`},
 		{"no globs", map[string]any{"config_globs": []string{}}, `{"config_globs":` + blank + `}`},
 		{"only separators", map[string]any{"config_globs": []string{" , ,"}}, `{"config_globs":` + blank + `}`},
+		{"repository named ..", map[string]any{"repo_full_name": "example/.."}, `{"repo_full_name":` + form + `}`},
+		{"repository named .", map[string]any{"repo_full_name": "example/."}, `{"repo_full_name":` + form + `}`},
+		{"owner ..", map[string]any{"repo_full_name": "../homelab"}, `{"repo_full_name":` + form + `}`},
+		{"owner .", map[string]any{"repo_full_name": "./homelab"}, `{"repo_full_name":` + form + `}`},
+		{"too many globs", map[string]any{"config_globs": numbered(101)}, `{"config_globs":["has too many globs (maximum is 100)"]}`},
+		{"too many globs once split", map[string]any{"config_globs": []string{
+			strings.Join(short("a", 51), ","), strings.Join(short("b", 51), " "),
+		}}, `{"config_globs":["has too many globs (maximum is 100)"]}`},
+		{"a long glob", map[string]any{"config_globs": []string{strings.Repeat("a", 256)}}, `{"config_globs":["has a glob longer than 255 bytes"]}`},
+		{"a glob of many braces", map[string]any{"config_globs": []string{"deploy/{{{{{{{{{x}}}}}}}}}.yml"}}, `{"config_globs":["has a glob with more than 8 braces"]}`},
+		{"globs and a name", map[string]any{"config_globs": numbered(101), "name": ""}, `{"config_globs":["has too many globs (maximum is 100)"],"name":` + blank + `}`},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -268,6 +280,39 @@ func TestCreateProjectValidates(t *testing.T) {
 			t.Errorf("got %d %s", w.Code, w.Body)
 		}
 	})
+}
+
+// numbered is n globs, deploy/0.yml onwards.
+func numbered(n int) []string {
+	globs := make([]string, n)
+	for i := range globs {
+		globs[i] = fmt.Sprintf("deploy/%d.yml", i)
+	}
+	return globs
+}
+
+// short is n globs of a few bytes each: a0, a1 and onwards for "a".
+func short(prefix string, n int) []string {
+	globs := make([]string, n)
+	for i := range globs {
+		globs[i] = prefix + strconv.Itoa(i)
+	}
+	return globs
+}
+
+func TestConfigGlobsAtTheirLimits(t *testing.T) {
+	s := newProjectsServer(t, storetest.NewMigrated(t))
+	globs := append(numbered(98), "deploy/"+strings.Repeat("a", 248), "deploy/{{{{{{{{x}}}}}}}}.yml")
+	if w := s.call("POST", "/api/projects", projectBody(t, map[string]any{"config_globs": globs})); w.Code != 201 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	var stored store.Strings
+	if err := s.deps.Store.ReadDB().QueryRow(`SELECT config_globs FROM projects`).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	if len(stored) != 100 {
+		t.Errorf("%d globs stored, want 100", len(stored))
+	}
 }
 
 func TestRepositoryIsUniqueWithoutCase(t *testing.T) {

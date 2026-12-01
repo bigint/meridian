@@ -8,8 +8,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -283,9 +285,9 @@ func TestParseRunsOneAtATime(t *testing.T) {
 }
 
 func TestParseStopsWithItsContext(t *testing.T) {
+	r := kamalconfigtest.Runner(t) // its first call parses: before the timer starts
 	ctx, cancel := context.WithCancel(context.Background())
 	time.AfterFunc(200*time.Millisecond, cancel)
-	r := kamalconfigtest.Runner(t)
 
 	started := time.Now()
 	_, err := parseOne(t, r, ctx, "<% sleep 60 %>\n"+good("stopped"))
@@ -298,6 +300,90 @@ func TestParseStopsWithItsContext(t *testing.T) {
 	}
 	if took := time.Since(started); took > 5*time.Second {
 		t.Fatalf("took %s, want under 5s", took)
+	}
+}
+
+// escapeGroup is ERB that moves the parser out of its own process group into
+// its parent's, where a kill of the parse's group misses it, after writing
+// its pid to pidfile. It sleeps a minute at most.
+func escapeGroup(pidfile string) string {
+	return `<% File.write(` + strconv.Quote(pidfile) + `, Process.pid.to_s); ` +
+		`Process.setpgid(0, Process.getpgid(Process.ppid)); sleep 60 %>` + "\n" + good("escaped")
+}
+
+// escapedPid returns the pid the escapeGroup ERB wrote, and kills that
+// process when the test ends in case the parse didn't.
+func escapedPid(t *testing.T, pidfile string) int {
+	t.Helper()
+	b, err := os.ReadFile(pidfile)
+	if err != nil {
+		t.Fatalf("the config didn't run: %v", err)
+	}
+	pid, err := strconv.Atoi(string(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pid
+}
+
+// assertGone fails the test unless pid no longer runs.
+func assertGone(t *testing.T, pid int) {
+	t.Helper()
+	if err := syscall.Kill(pid, 0); !errors.Is(err, syscall.ESRCH) {
+		t.Fatalf("the parser (pid %d) still runs: %v", pid, err)
+	}
+}
+
+func killEscaped(t *testing.T, pidfile string) {
+	t.Cleanup(func() {
+		if b, err := os.ReadFile(pidfile); err == nil {
+			if pid, err := strconv.Atoi(string(b)); err == nil && pid > 0 {
+				_ = syscall.Kill(pid, syscall.SIGKILL)
+			}
+		}
+	})
+}
+
+func TestParseTimesOutAParserThatLeftItsGroup(t *testing.T) {
+	pidfile := filepath.Join(t.TempDir(), "pid")
+	killEscaped(t, pidfile)
+	r := kamalconfigtest.Runner(t)
+	r.Timeout = 2 * time.Second
+
+	started := time.Now()
+	_, err := parseOne(t, r, context.Background(), escapeGroup(pidfile))
+	parserError(t, err, "Parsing timed out after 2 seconds")
+	if took := time.Since(started); took > 10*time.Second {
+		t.Fatalf("took %s, want under 10s", took)
+	}
+	assertGone(t, escapedPid(t, pidfile))
+}
+
+func TestParseStopsAParserThatLeftItsGroup(t *testing.T) {
+	pidfile := filepath.Join(t.TempDir(), "pid")
+	killEscaped(t, pidfile)
+	r := kamalconfigtest.Runner(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	time.AfterFunc(time.Second, cancel)
+
+	started := time.Now()
+	_, err := parseOne(t, r, ctx, escapeGroup(pidfile))
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("error %v, want context.Canceled", err)
+	}
+	if took := time.Since(started); took > 5*time.Second {
+		t.Fatalf("took %s, want under 5s", took)
+	}
+	assertGone(t, escapedPid(t, pidfile))
+}
+
+func TestParseRefusesEntriesNotAmongTheFiles(t *testing.T) {
+	// No ruby: a refused entry must be refused before anything would run.
+	r := &kamalconfig.Runner{Dir: kamalconfigtest.Dir(t), Getenv: os.Getenv}
+	for _, p := range []string{"../../etc/passwd", "deploy/other.yml"} {
+		_, err := r.Parse(context.Background(), map[string]string{"config/deploy.yml": good("x")}, []kamalconfig.Entry{{Path: p}})
+		parserError(t, err, "Refusing config not among the files: "+p)
 	}
 }
 

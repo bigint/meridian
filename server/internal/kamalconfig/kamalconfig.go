@@ -111,6 +111,13 @@ func (r *Runner) Parse(ctx context.Context, files map[string]string, entries []E
 			return nil, &Error{"Refusing path outside checkout: " + p}
 		}
 	}
+	// Kamal opens each entry's path itself: one that isn't a file sent could
+	// read any file the parse can.
+	for _, e := range entries {
+		if _, ok := files[e.Path]; !ok {
+			return nil, &Error{"Refusing config not among the files: " + e.Path}
+		}
+	}
 	if r.Ruby == "" {
 		return nil, &Error{"Ruby isn't installed: Meridian needs it to read Kamal configs"}
 	}
@@ -204,8 +211,7 @@ func (r *Runner) run(ctx context.Context, input []byte) ([]byte, error) {
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("start parser: %w", err)
 	}
-	pgid := cmd.Process.Pid
-	defer r.sweep(pgid)
+	defer r.sweep(cmd.Process)
 
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
@@ -216,11 +222,11 @@ func (r *Runner) run(ctx context.Context, input []byte) ([]byte, error) {
 	select {
 	case waitErr = <-done:
 	case <-limit.C:
-		r.sweep(pgid)
+		r.sweep(cmd.Process)
 		<-done
 		return nil, r.timedOut()
 	case <-ctx.Done():
-		r.sweep(pgid)
+		r.sweep(cmd.Process)
 		<-done
 		return nil, ctx.Err()
 	}
@@ -286,21 +292,34 @@ func (r *Runner) command() (env, argv []string) {
 
 // sweep kills what the parse left running. As the parse user, that is
 // everything the user runs: one parse runs at a time, and nothing else runs
-// as that user. Without one, only the parse's process group: killing
-// everything this user runs would kill everything the developer runs.
-func (r *Runner) sweep(pgid int) {
-	// Another user's processes are not ours to signal (EPERM), and the group
-	// may be gone (ESRCH).
-	_ = syscall.Kill(-pgid, syscall.SIGKILL)
+// as that user. Without one, the parse's process group, and the parse itself,
+// which may have moved to another group: killing everything this user runs
+// would kill everything the developer runs.
+func (r *Runner) sweep(parse *os.Process) {
+	// Another user's processes are not ours to signal (EPERM), and they may
+	// be gone (ESRCH).
+	_ = syscall.Kill(-parse.Pid, syscall.SIGKILL)
+	_ = parse.Kill()
 	if r.ParseUser == "" {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), sweepTimeout)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "/usr/bin/sudo", "--non-interactive", "--user="+r.ParseUser, "/usr/bin/env", "kill", "-KILL", "-1")
+	cmd := exec.Command("/usr/bin/sudo", "--non-interactive", "--user="+r.ParseUser, "/usr/bin/env", "kill", "-KILL", "-1")
 	cmd.Env = []string{sudoPath}
 	cmd.Dir = os.TempDir()
-	_ = cmd.Run()
+	if cmd.Start() != nil {
+		return
+	}
+	// sudo runs as root, so it can't be killed at the limit: stop waiting
+	// for it instead, and let it be reaped when it ends.
+	done := make(chan struct{})
+	go func() {
+		_ = cmd.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(sweepTimeout):
+	}
 }
 
 // tail keeps at most limit bytes of what is written to it: the first (head)

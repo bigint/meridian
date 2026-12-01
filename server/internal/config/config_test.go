@@ -93,3 +93,27 @@ func TestLoadParser(t *testing.T) {
 		t.Fatalf("set: ParseUser %q, ParserDir %q, %v", c.ParseUser, c.ParserDir, err)
 	}
 }
+
+func TestLoadGitHub(t *testing.T) {
+	base := map[string]string{"MERIDIAN_URL": "http://localhost:3000", "SECRET_KEY_BASE": "s"}
+	c, err := Load(env(base))
+	if err != nil || c.GitHubAPIURL != "https://api.github.com/" || c.GitHubAppID != "" || c.GitHubAppPrivateKey != "" || c.GitHubToken != "" {
+		t.Fatalf("defaults: %q %q %q %q, %v", c.GitHubAPIURL, c.GitHubAppID, c.GitHubAppPrivateKey, c.GitHubToken, err)
+	}
+
+	base["GITHUB_APP_ID"] = "12345"
+	base["GITHUB_APP_PRIVATE_KEY"] = `-----BEGIN RSA PRIVATE KEY-----\nMIIB\nOgIB\n-----END RSA PRIVATE KEY-----\n`
+	base["GITHUB_TOKEN"] = "ghp_test"
+	base["GITHUB_API_URL"] = "https://github.example.com/api/v3/"
+	c, err = Load(env(base))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "-----BEGIN RSA PRIVATE KEY-----\nMIIB\nOgIB\n-----END RSA PRIVATE KEY-----\n"
+	if c.GitHubAppPrivateKey != want || strings.Contains(c.GitHubAppPrivateKey, `\`) {
+		t.Fatalf("key %q, want %q", c.GitHubAppPrivateKey, want)
+	}
+	if c.GitHubAppID != "12345" || c.GitHubToken != "ghp_test" || c.GitHubAPIURL != "https://github.example.com/api/v3/" {
+		t.Fatalf("set: %q %q %q", c.GitHubAppID, c.GitHubToken, c.GitHubAPIURL)
+	}
+}

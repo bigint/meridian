@@ -1,0 +1,484 @@
+package githost
+
+import (
+	"context"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/json"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/bradleyfalzon/ghinstallation/v2"
+	"github.com/google/go-github/v93/github"
+)
+
+// filesPerQuery is how many files one GraphQL request reads (FilesAt). Each
+// is one node: a request costs a single point of the GraphQL limit.
+const filesPerQuery = 100
+
+const (
+	msgNotConnected   = "GitHub isn't connected: set GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY, or GITHUB_TOKEN"
+	msgBadKey         = "GITHUB_APP_PRIVATE_KEY isn't an RSA private key: use the .pem file GitHub gave for the App"
+	msgBadAppID       = "GITHUB_APP_ID isn't a number: use the App ID from the App's settings page"
+	msgNoInstallation = "This project has no GitHub App installation ID: edit the project and add it"
+)
+
+// GitHub is the Host for GitHub, through a GitHub App installation, so
+// Meridian only ever has the access the App was granted, or through one
+// personal access token, as that token's owner. It is safe for concurrent use.
+type GitHub struct {
+	cfg     Config
+	now     func() time.Time
+	base    http.RoundTripper
+	timeout time.Duration
+	holds   *holds
+	etags   *lru[etagAnswer]
+	blobs   *lru[string]
+
+	mu      sync.Mutex
+	clients map[string]*github.Client // by hold key: one per installation, or one for the token
+	appID   int64
+	key     *rsa.PrivateKey
+}
+
+var _ Host = (*GitHub)(nil)
+
+// NewGitHub returns a client for c. now is the clock holds are measured by.
+func NewGitHub(c Config, now func() time.Time) *GitHub {
+	return &GitHub{
+		cfg:     c,
+		now:     now,
+		base:    newBaseTransport(),
+		timeout: requestTimeout,
+		holds:   &holds{until: map[string]time.Time{}},
+		etags:   newLRU(etagCacheLimit, etagEntryLimit, func(a etagAnswer) int { return len(a.etag) + len(a.body) }),
+		blobs:   newLRU(blobCacheLimit, 0, func(s string) int { return len(s) }),
+		clients: map[string]*github.Client{},
+	}
+}
+
+// client is the go-github client for repo's installation, or for the token.
+func (g *GitHub) client(repo Repo) (*github.Client, error) {
+	mode := g.cfg.Mode()
+	if mode == ModeNone {
+		return nil, &Error{Message: msgNotConnected}
+	}
+	api, err := g.cfg.apiURL()
+	if err != nil {
+		return nil, &Error{Message: err.Error()}
+	}
+	base := api.String()
+	if !strings.HasSuffix(base, "/") {
+		base += "/"
+	}
+
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	key := "token"
+	if mode == ModeApp {
+		if err := g.parseApp(); err != nil {
+			return nil, err
+		}
+		if repo.InstallationID == 0 {
+			return nil, &Error{Message: msgNoInstallation}
+		}
+		key = "installation " + strconv.FormatInt(repo.InstallationID, 10)
+	}
+	if c, ok := g.clients[key]; ok {
+		return c, nil
+	}
+
+	var rt http.RoundTripper = &transport{base: g.base, key: key, holds: g.holds, etags: g.etags, now: g.now}
+	opts := []github.ClientOptionsFunc{github.WithURLs(&base, nil)}
+	if mode == ModeApp {
+		apps := ghinstallation.NewAppsTransportFromPrivateKey(rt, g.appID, g.key)
+		apps.BaseURL = base
+		rt = ghinstallation.NewFromAppsTransport(apps, repo.InstallationID)
+	} else {
+		opts = append(opts, github.WithAuthToken(g.cfg.Token))
+	}
+	opts = append(opts, github.WithHTTPClient(&http.Client{Transport: rt, Timeout: g.timeout}))
+	c, err := github.NewClient(opts...)
+	if err != nil {
+		return nil, &Error{Message: "GitHub client: " + err.Error()}
+	}
+	g.clients[key] = c
+	return c, nil
+}
+
+// parseApp reads the App's ID and private key, once. Callers hold g.mu.
+func (g *GitHub) parseApp() error {
+	if g.key != nil {
+		return nil
+	}
+	id, err := strconv.ParseInt(strings.TrimSpace(g.cfg.AppID), 10, 64)
+	if err != nil || id <= 0 {
+		return &Error{Message: msgBadAppID}
+	}
+	key, err := parseRSAKey(g.cfg.PrivateKey)
+	if err != nil {
+		return &Error{Message: msgBadKey}
+	}
+	g.appID, g.key = id, key
+	return nil
+}
+
+// parseRSAKey reads a PEM RSA private key, PKCS#1 as GitHub gives it, or
+// PKCS#8. Its errors never quote the key.
+func parseRSAKey(text string) (*rsa.PrivateKey, error) {
+	block, _ := pem.Decode([]byte(text))
+	if block == nil {
+		return nil, errors.New("no PEM block")
+	}
+	if key, err := x509.ParsePKCS1PrivateKey(block.Bytes); err == nil {
+		return key, nil
+	}
+	parsed, err := x509.ParsePKCS8PrivateKey(block.Bytes)
+	if err != nil {
+		return nil, errors.New("not a private key")
+	}
+	key, ok := parsed.(*rsa.PrivateKey)
+	if !ok {
+		return nil, errors.New("not an RSA key")
+	}
+	return key, nil
+}
+
+// start is the client and the owner and name for one call, with a context
+// that leaves holds to the transport alone.
+func (g *GitHub) start(ctx context.Context, repo Repo) (context.Context, *github.Client, string, string, error) {
+	owner, name, ok := strings.Cut(repo.FullName, "/")
+	if !ok || owner == "" || name == "" || strings.Contains(name, "/") {
+		return nil, nil, "", "", &Error{Message: fmt.Sprintf("%q isn't a repository's owner/name", repo.FullName)}
+	}
+	c, err := g.client(repo)
+	if err != nil {
+		return nil, nil, "", "", err
+	}
+	return context.WithValue(ctx, github.BypassRateLimitCheck, true), c, owner, name, nil
+}
+
+func (g *GitHub) HeadSHA(ctx context.Context, repo Repo) (string, error) {
+	cctx, c, owner, name, err := g.start(ctx, repo)
+	if err != nil {
+		return "", err
+	}
+	// Repositories.GetBranch, as go-github's other reads do it. GetBranch
+	// itself hands the request to the transport directly, past the
+	// http.Client: no timeout, and an error answer loses GitHub's message.
+	path := fmt.Sprintf("repos/%s/%s/branches/%s", owner, name, url.PathEscape(repo.Branch))
+	req, err := c.NewRequest(cctx, http.MethodGet, path, nil)
+	if err != nil {
+		return "", &Error{Message: "GET " + path + ": " + err.Error()}
+	}
+	var branch github.Branch
+	resp, err := c.Do(req, &branch)
+	if err != nil {
+		return "", fail(ctx, resp, err)
+	}
+	return branch.GetCommit().GetSHA(), nil
+}
+
+func (g *GitHub) WorkflowRuns(ctx context.Context, repo Repo) ([]WorkflowRun, error) {
+	cctx, c, owner, name, err := g.start(ctx, repo)
+	if err != nil {
+		return nil, err
+	}
+	list, resp, err := c.Actions.ListRepositoryWorkflowRuns(cctx, owner, name, &github.ListWorkflowRunsOptions{
+		Branch: repo.Branch, ListOptions: github.ListOptions{PerPage: 20},
+	})
+	if err != nil {
+		return nil, fail(ctx, resp, err)
+	}
+	runs := make([]WorkflowRun, 0, len(list.WorkflowRuns))
+	for _, r := range list.WorkflowRuns {
+		runs = append(runs, WorkflowRun{
+			ID:           r.GetID(),
+			Path:         r.GetPath(),
+			HeadSHA:      r.GetHeadSHA(),
+			HeadBranch:   r.GetHeadBranch(),
+			Event:        r.GetEvent(),
+			Status:       r.GetStatus(),
+			Conclusion:   r.GetConclusion(),
+			DisplayTitle: r.GetDisplayTitle(),
+			HTMLURL:      r.GetHTMLURL(),
+			RunStartedAt: utc(r.GetRunStartedAt()),
+			UpdatedAt:    utc(r.GetUpdatedAt()),
+		})
+	}
+	return runs, nil
+}
+
+// Tree is every file at the commit. GitHub cuts a very large tree short and
+// says so; read as whole, it would look as if the missing configs were deleted.
+func (g *GitHub) Tree(ctx context.Context, repo Repo, sha string) ([]Entry, error) {
+	cctx, c, owner, name, err := g.start(ctx, repo)
+	if err != nil {
+		return nil, err
+	}
+	tree, resp, err := c.Git.GetTree(cctx, owner, name, sha, true)
+	if err != nil {
+		return nil, fail(ctx, resp, err)
+	}
+	if tree.GetTruncated() {
+		return nil, &Error{Message: fmt.Sprintf("GitHub truncated the tree of %s: the repository has too many files to read", sha[:min(7, len(sha))])}
+	}
+	var entries []Entry
+	for _, e := range tree.Entries {
+		if e.GetType() == "blob" {
+			entries = append(entries, Entry{Path: e.GetPath(), SHA: e.GetSHA()})
+		}
+	}
+	return entries, nil
+}
+
+// Blob is a file's content by its SHA. A blob read once costs no request.
+func (g *GitHub) Blob(ctx context.Context, repo Repo, sha string) (string, error) {
+	cacheKey := strings.ToLower(repo.FullName) + " " + sha
+	if content, ok := g.blobs.get(cacheKey); ok {
+		return content, nil
+	}
+	cctx, c, owner, name, err := g.start(ctx, repo)
+	if err != nil {
+		return "", err
+	}
+	blob, resp, err := c.Git.GetBlob(cctx, owner, name, sha)
+	if err != nil {
+		return "", fail(ctx, resp, err)
+	}
+	content := blob.Content
+	switch blob.GetEncoding() {
+	case "base64":
+		decoded, err := base64.StdEncoding.DecodeString(content) // newlines are skipped
+		if err != nil {
+			return "", &Error{Message: fmt.Sprintf("GitHub sent blob %s in base64 that doesn't decode: %v", sha, err)}
+		}
+		content = string(decoded)
+	case "utf-8", "":
+	default:
+		return "", &Error{Message: fmt.Sprintf("GitHub sent blob %s in an encoding Meridian doesn't read: %s", sha, blob.GetEncoding())}
+	}
+	g.blobs.add(cacheKey, content)
+	return content, nil
+}
+
+// Commits is the branch's latest commits that touched path, newest first.
+func (g *GitHub) Commits(ctx context.Context, repo Repo, path string, limit int) ([]Commit, error) {
+	cctx, c, owner, name, err := g.start(ctx, repo)
+	if err != nil {
+		return nil, err
+	}
+	list, resp, err := c.Repositories.ListCommits(cctx, owner, name, &github.CommitsListOptions{
+		SHA: repo.Branch, Path: path, ListOptions: github.ListOptions{PerPage: limit},
+	})
+	if err != nil {
+		return nil, fail(ctx, resp, err)
+	}
+	commits := make([]Commit, 0, len(list))
+	for _, rc := range list {
+		commit := rc.GetCommit()
+		// The committer date says when a commit landed on the branch, as the
+		// API orders them. The author date says when it was written, which a
+		// rebased or merged pull request carries over from days before.
+		landed := commit.GetCommitter().GetDate()
+		if landed.IsZero() {
+			landed = commit.GetAuthor().GetDate()
+		}
+		commits = append(commits, Commit{
+			SHA:         rc.GetSHA(),
+			Author:      commit.GetAuthor().GetName(),
+			CommittedAt: utc(landed),
+			Message:     commit.GetMessage(),
+		})
+	}
+	return commits, nil
+}
+
+// FilesAt is the text of each file at each commit, nil where the path didn't
+// exist at that commit, read filesPerQuery to a GraphQL request.
+func (g *GitHub) FilesAt(ctx context.Context, repo Repo, refs []FileRef) (map[FileRef]*string, error) {
+	texts := map[FileRef]*string{}
+	var distinct []FileRef
+	for _, ref := range refs {
+		if _, seen := texts[ref]; !seen {
+			texts[ref] = nil
+			distinct = append(distinct, ref)
+		}
+	}
+	if len(distinct) == 0 {
+		return texts, nil
+	}
+	cctx, c, owner, name, err := g.start(ctx, repo)
+	if err != nil {
+		return nil, err
+	}
+	for start := 0; start < len(distinct); start += filesPerQuery {
+		batch := distinct[start:min(start+filesPerQuery, len(distinct))]
+		found, err := g.filesBatch(ctx, cctx, c, owner, name, batch)
+		if err != nil {
+			return nil, err
+		}
+		for i, ref := range batch {
+			if blob := found["f"+strconv.Itoa(i)]; blob != nil {
+				texts[ref] = blob.Text
+			}
+		}
+	}
+	return texts, nil
+}
+
+type graphQLBlob struct {
+	Text *string `json:"text"`
+}
+
+func (g *GitHub) filesBatch(ctx, cctx context.Context, c *github.Client, owner, name string, batch []FileRef) (map[string]*graphQLBlob, error) {
+	variables := map[string]any{"owner": owner, "name": name}
+	declarations := []string{"$owner: String!", "$name: String!"}
+	fields := make([]string, 0, len(batch))
+	for i, ref := range batch {
+		n := strconv.Itoa(i)
+		variables["e"+n] = ref.SHA + ":" + ref.Path
+		declarations = append(declarations, "$e"+n+": String!")
+		fields = append(fields, "f"+n+": object(expression: $e"+n+") { ... on Blob { text } }")
+	}
+	query := "query(" + strings.Join(declarations, ", ") + ") " +
+		"{ repository(owner: $owner, name: $name) { " + strings.Join(fields, " ") + " } }"
+
+	req, err := c.NewRequest(cctx, http.MethodPost, g.cfg.GraphQLURL(), map[string]any{"query": query, "variables": variables})
+	if err != nil {
+		return nil, &Error{Message: "POST " + g.cfg.GraphQLURL() + ": " + err.Error()}
+	}
+	var answer struct {
+		Data *struct {
+			Repository map[string]*graphQLBlob `json:"repository"`
+		} `json:"data"`
+		Errors []struct {
+			Message string `json:"message"`
+		} `json:"errors"`
+	}
+	resp, err := c.Do(req, &answer)
+	if err != nil {
+		return nil, fail(ctx, resp, err)
+	}
+	if answer.Data == nil || answer.Data.Repository == nil {
+		messages := make([]string, 0, len(answer.Errors))
+		for _, e := range answer.Errors {
+			messages = append(messages, e.Message)
+		}
+		if message := strings.Join(messages, "; "); message != "" {
+			return nil, &Error{Message: message}
+		}
+		return nil, &Error{Message: "GitHub's GraphQL API answered without the repository"}
+	}
+	return answer.Data.Repository, nil
+}
+
+// RepoURL is where people browse a repository on the same host, such as an
+// app's source.
+func (g *GitHub) RepoURL(fullName string) string { return g.cfg.WebURL() + "/" + fullName }
+
+func (g *GitHub) CommitURL(fullName, sha string) string {
+	return g.RepoURL(fullName) + "/commit/" + sha
+}
+
+func (g *GitHub) FileURL(fullName, ref, path string, line int) string {
+	u := g.RepoURL(fullName) + "/blob/" + ref + "/" + path
+	if line > 0 {
+		u += "#L" + strconv.Itoa(line)
+	}
+	return u
+}
+
+// fail turns what a call returned into an *Error, or the caller's context
+// error when it ended. GitHub echoes no credential, and neither do the
+// requests' URLs, so the messages carry none.
+func fail(ctx context.Context, resp *github.Response, err error) error {
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return ctxErr
+	}
+	var held *heldError
+	if errors.As(err, &held) {
+		return rateLimitedError(held.retryAt)
+	}
+	if answer, message, ok := answered(err); ok {
+		return answerError(answer, message)
+	}
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		return &Error{Message: fmt.Sprintf("%s %s: %v", strings.ToUpper(urlErr.Op), urlErr.URL, urlErr.Err)}
+	}
+	if resp != nil && resp.Request != nil {
+		return &Error{Message: fmt.Sprintf("%s %s: %v", resp.Request.Method, resp.Request.URL.Redacted(), err)}
+	}
+	return &Error{Message: err.Error()}
+}
+
+// answered finds the answer behind an error GitHub sent, with its message.
+func answered(err error) (*http.Response, string, bool) {
+	if e, ok := errors.AsType[*github.ErrorResponse](err); ok && e.Response != nil {
+		return e.Response, e.Message, true
+	}
+	if e, ok := errors.AsType[*github.RateLimitError](err); ok && e.Response != nil {
+		return e.Response, e.Message, true
+	}
+	if e, ok := errors.AsType[*github.AbuseRateLimitError](err); ok && e.Response != nil {
+		return e.Response, e.Message, true
+	}
+	if e, ok := errors.AsType[*github.RedirectionError](err); ok && e.Response != nil {
+		return e.Response, "", true
+	}
+	// An installation token GitHub refused to issue: ghinstallation leaves the
+	// body unread.
+	if e, ok := errors.AsType[*ghinstallation.HTTPError](err); ok && e.Response != nil {
+		var body struct {
+			Message string `json:"message"`
+		}
+		if e.Response.Body != nil {
+			raw, _ := io.ReadAll(io.LimitReader(e.Response.Body, errorBodyLimit))
+			e.Response.Body.Close()
+			json.Unmarshal(raw, &body)
+		}
+		return e.Response, body.Message, true
+	}
+	return nil, "", false
+}
+
+// answerError is `<METHOD> <url>: <status> - <GitHub's message>`.
+func answerError(resp *http.Response, message string) *Error {
+	text := strconv.Itoa(resp.StatusCode)
+	if req := resp.Request; req != nil {
+		text = req.Method + " " + req.URL.Redacted() + ": " + text
+	}
+	if message != "" {
+		text += " - " + message
+	}
+	e := &Error{Message: text}
+	if resp.StatusCode == http.StatusNotFound {
+		e.Kind = ErrNotFound
+	}
+	return e
+}
+
+func rateLimitedError(retryAt time.Time) *Error {
+	return &Error{
+		Message: fmt.Sprintf("GitHub's API rate limit is used up until %s UTC. Meridian asks again after that.", retryAt.UTC().Format("15:04")),
+		Kind:    ErrRateLimited,
+		RetryAt: retryAt,
+	}
+}
+
+func utc(t github.Timestamp) time.Time {
+	if t.IsZero() {
+		return time.Time{}
+	}
+	return t.UTC()
+}

@@ -18,6 +18,8 @@
 **/.DS_Store
 
 # Build outputs and test leftovers.
+/parser/.bundle/
+/parser/vendor/
 /server/meridian
 /web/.next/
 /web/e2e/.tmp/

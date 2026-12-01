@@ -341,6 +341,60 @@ func TestExpiredSessionsAreDeleted(t *testing.T) {
 	<-done
 }
 
+func TestExpiredSessionsAreDeletedAtStart(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	sessions := &stubSessions{}
+	s := New(ctx, storetest.NewMigrated(t), newStub(), sessions, quietLog()) // its ticker is an hour off
+	done := make(chan struct{})
+	go func() { s.Run(); close(done) }()
+
+	deadline := time.Now().Add(5 * time.Second)
+	for sessions.count() < 1 {
+		if time.Now().After(deadline) {
+			t.Fatal("expired sessions weren't deleted at start")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	cancel()
+	<-done
+}
+
+// panicSessions panics on every call.
+type panicSessions struct{}
+
+func (panicSessions) DeleteExpiredSessions(context.Context) (int64, error) { panic("sessions table gone") }
+
+func TestAPanickingTaskIsLoggedAndRunGoesOn(t *testing.T) {
+	log := &logBuffer{}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	// No store: reconcile panics reading it.
+	s := New(ctx, nil, newStub(), panicSessions{}, slog.New(slog.NewTextHandler(log, nil)))
+	s.ReconcileEvery = 10 * time.Millisecond
+	s.SessionsEvery = 10 * time.Millisecond
+	done := make(chan struct{})
+	go func() { s.Run(); close(done) }()
+
+	// Each task panics again at its next tick: Run went on.
+	deadline := time.Now().Add(5 * time.Second)
+	for strings.Count(log.String(), `task=reconcile`) < 2 || strings.Count(log.String(), `panic="sessions table gone"`) < 2 {
+		if time.Now().After(deadline) {
+			t.Fatalf("log %q lacks two panics of each task", log.String())
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if !strings.Contains(log.String(), `msg="scheduler task panicked" task="delete expired sessions"`) {
+		t.Fatalf("log %q doesn't name the session sweep", log.String())
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("Run didn't return within a second")
+	}
+}
+
 // logBuffer is a log the sync goroutines write while the test reads.
 type logBuffer struct {
 	mu  sync.Mutex

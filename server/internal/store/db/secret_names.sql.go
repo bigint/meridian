@@ -44,6 +44,15 @@ func (q *Queries) DeleteSecretName(ctx context.Context, id int64) error {
 	return err
 }
 
+const deleteSecretNamesByProject = `-- name: DeleteSecretNamesByProject :exec
+DELETE FROM secret_names WHERE project_id = ?
+`
+
+func (q *Queries) DeleteSecretNamesByProject(ctx context.Context, projectID int64) error {
+	_, err := q.db.ExecContext(ctx, deleteSecretNamesByProject, projectID)
+	return err
+}
+
 const listSecretNamesByProject = `-- name: ListSecretNamesByProject :many
 SELECT id, project_id, name, apps, last_set_at, created_at, updated_at FROM secret_names WHERE project_id = ? ORDER BY id
 `

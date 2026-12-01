@@ -271,6 +271,8 @@ func serve(ctx context.Context, getenv func(string) string, cfg config.Config, l
 			WebReady: sup.Ready,
 			Log:      log,
 
+			Syncs:        sched,
+			Git:          git,
 			GitHub:       ghCfg,
 			KamalVersion: kamalVersion,
 			Now:          time.Now,

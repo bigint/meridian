@@ -10,3 +10,6 @@ UPDATE secret_names SET apps = ?, updated_at = ? WHERE id = ?;
 
 -- name: DeleteSecretName :exec
 DELETE FROM secret_names WHERE id = ?;
+
+-- name: DeleteSecretNamesByProject :exec
+DELETE FROM secret_names WHERE project_id = ?;

@@ -139,7 +139,123 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/FormErrors" }
+  /api/projects:
+    get:
+      operationId: listProjects
+      summary: Every project, by name
+      responses:
+        "200":
+          description: The projects.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProjectList" }
+        "401":
+          description: Not signed in.
+    post:
+      operationId: createProject
+      summary: Add a project and sync it
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProjectInput" }
+      responses:
+        "201":
+          description: Added; a sync is on its way.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProjectCreated" }
+        "401":
+          description: Not signed in.
+        "422":
+          description: The form has problems.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FormErrors" }
+  /api/projects/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ProjectID"
+    get:
+      operationId: getProject
+      summary: One project, with its apps and config errors
+      responses:
+        "200":
+          description: The project.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Project" }
+        "401":
+          description: Not signed in.
+        "404":
+          description: No such project.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+    put:
+      operationId: updateProject
+      summary: Replace a project's settings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProjectInput" }
+      responses:
+        "200":
+          description: Saved. A forced sync is on its way when resync is true.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProjectSaved" }
+        "401":
+          description: Not signed in.
+        "404":
+          description: No such project.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "422":
+          description: The form has problems.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FormErrors" }
+    delete:
+      operationId: deleteProject
+      summary: Remove a project from Meridian; nothing in Git changes
+      responses:
+        "204":
+          description: Removed.
+        "401":
+          description: Not signed in.
+        "404":
+          description: No such project.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /api/projects/{id}/sync:
+    parameters:
+      - $ref: "#/components/parameters/ProjectID"
+    post:
+      operationId: syncProject
+      summary: Read the repository again now
+      responses:
+        "202":
+          description: A forced sync is on its way.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProjectSyncing" }
+        "401":
+          description: Not signed in.
+        "404":
+          description: No such project.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
 components:
+  parameters:
+    ProjectID:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer, format: int64 }
   headers:
     SetCookie:
       required: true
@@ -231,3 +347,92 @@ components:
           required: [version]
           properties:
             version: { type: string }
+    ProjectInput:
+      type: object
+      properties:
+        name: { type: string }
+        repo_full_name: { type: string }
+        default_branch: { type: string }
+        installation_id: { type: integer, format: int64, nullable: true }
+        config_globs:
+          type: array
+          items: { type: string }
+        direct_commits: { type: boolean }
+    ProjectCreated:
+      type: object
+      required: [id]
+      properties:
+        id: { type: integer, format: int64 }
+    ProjectSaved:
+      type: object
+      required: [resync]
+      properties:
+        resync: { type: boolean }
+    ProjectSyncing:
+      type: object
+      required: [repo_full_name]
+      properties:
+        repo_full_name: { type: string }
+    ProjectSummary:
+      type: object
+      required: [id, name, repo_full_name, repo_url, apps_count, last_synced_sha, synced_at, checked_at, sync_error, unsynced, config_errors_count]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        repo_full_name: { type: string }
+        repo_url: { type: string }
+        apps_count: { type: integer }
+        last_synced_sha: { type: string, nullable: true }
+        synced_at: { type: string, format: date-time, nullable: true }
+        checked_at: { type: string, format: date-time, nullable: true }
+        sync_error: { type: string, nullable: true }
+        unsynced: { type: boolean }
+        config_errors_count: { type: integer }
+    ProjectList:
+      type: object
+      required: [projects]
+      properties:
+        projects:
+          type: array
+          items: { $ref: "#/components/schemas/ProjectSummary" }
+    ProjectConfigError:
+      type: object
+      required: [file, line, message, url]
+      properties:
+        file: { type: string, nullable: true }
+        line: { type: integer, nullable: true }
+        message: { type: string }
+        url: { type: string, nullable: true }
+    ProjectApp:
+      type: object
+      required: [id, name, service, destination, config_path, servers_count, hostnames]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        service: { type: string }
+        destination: { type: string }
+        config_path: { type: string }
+        servers_count: { type: integer }
+        hostnames:
+          type: array
+          items: { type: string }
+    Project:
+      allOf:
+        - $ref: "#/components/schemas/ProjectSummary"
+        - type: object
+          required: [default_branch, installation_id, config_globs, direct_commits, last_synced_commit_url, kamal_version, config_errors, apps]
+          properties:
+            default_branch: { type: string }
+            installation_id: { type: integer, format: int64, nullable: true }
+            config_globs:
+              type: array
+              items: { type: string }
+            direct_commits: { type: boolean }
+            last_synced_commit_url: { type: string, nullable: true }
+            kamal_version: { type: string }
+            config_errors:
+              type: array
+              items: { $ref: "#/components/schemas/ProjectConfigError" }
+            apps:
+              type: array
+              items: { $ref: "#/components/schemas/ProjectApp" }

@@ -1,7 +1,10 @@
 package web
 
 import (
+	"bytes"
+	"context"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -33,7 +36,7 @@ func ready() bool { return true }
 
 func TestProxyForwards(t *testing.T) {
 	target, seen := upstream(t)
-	h := Proxy(target, ready, false)
+	h := Proxy(target, ready, false, nil)
 
 	r := httptest.NewRequest("GET", "http://meridian.example.com/apps/3?tab=logs", nil)
 	r.RemoteAddr = "198.51.100.9:52000"
@@ -74,7 +77,7 @@ func TestProxySetsForwardedHostAndProto(t *testing.T) {
 			if c.proto != "" {
 				r.Header.Set("X-Forwarded-Proto", c.proto)
 			}
-			Proxy(target, ready, c.https).ServeHTTP(httptest.NewRecorder(), r)
+			Proxy(target, ready, c.https, nil).ServeHTTP(httptest.NewRecorder(), r)
 
 			if seen.Host != "meridian.example.com" {
 				t.Errorf("Host = %q", seen.Host)
@@ -93,7 +96,7 @@ func TestProxyStripsTheInternalToken(t *testing.T) {
 	target, seen := upstream(t)
 	r := httptest.NewRequest("GET", "http://meridian.example.com/", nil)
 	r.Header.Set("X-Meridian-Internal", "guessed")
-	Proxy(target, ready, false).ServeHTTP(httptest.NewRecorder(), r)
+	Proxy(target, ready, false, nil).ServeHTTP(httptest.NewRecorder(), r)
 
 	if v, ok := seen.Header["X-Meridian-Internal"]; ok {
 		t.Fatalf("upstream saw X-Meridian-Internal %q", v)
@@ -119,7 +122,7 @@ func assertStarting(t *testing.T, w *httptest.ResponseRecorder) {
 func TestProxyAnswers502WhenNotReady(t *testing.T) {
 	target, _ := upstream(t)
 	w := httptest.NewRecorder()
-	Proxy(target, func() bool { return false }, false).ServeHTTP(w, httptest.NewRequest("GET", "/", nil))
+	Proxy(target, func() bool { return false }, false, nil).ServeHTTP(w, httptest.NewRequest("GET", "/", nil))
 	assertStarting(t, w)
 }
 
@@ -131,9 +134,32 @@ func TestProxyAnswers502WhenUpstreamRefuses(t *testing.T) {
 	closed := &url.URL{Scheme: "http", Host: l.Addr().String()}
 	l.Close()
 
+	var logs bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&logs, nil))
 	w := httptest.NewRecorder()
-	Proxy(closed, ready, false).ServeHTTP(w, httptest.NewRequest("GET", "/", nil))
+	Proxy(closed, ready, false, log).ServeHTTP(w, httptest.NewRequest("GET", "/apps?token=secret", nil))
 	assertStarting(t, w)
+	line := logs.String()
+	for _, want := range []string{"level=WARN", "method=GET", "path=/apps", "connection refused"} {
+		if !strings.Contains(line, want) {
+			t.Errorf("log %q lacks %q", line, want)
+		}
+	}
+	if strings.Contains(line, "secret") {
+		t.Errorf("log %q carries the query string", line)
+	}
+}
+
+func TestProxyDoesNotLogACanceledRequest(t *testing.T) {
+	target, _ := upstream(t)
+	var logs bytes.Buffer
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	r := httptest.NewRequest("GET", "/", nil).WithContext(ctx)
+	Proxy(target, ready, false, slog.New(slog.NewTextHandler(&logs, nil))).ServeHTTP(httptest.NewRecorder(), r)
+	if logs.Len() != 0 {
+		t.Errorf("logged a canceled request: %q", logs.String())
+	}
 }
 
 // TestForwardedAddressReachesTheWebServer runs a browser request through the
@@ -152,7 +178,7 @@ func TestForwardedAddressReachesTheWebServer(t *testing.T) {
 	}
 	srv := httptest.NewServer(api.NewHandler(api.Deps{
 		Config:   cfg,
-		Web:      Proxy(target, ready, cfg.HTTPS),
+		Web:      Proxy(target, ready, cfg.HTTPS, nil),
 		WebReady: ready,
 	}))
 	defer srv.Close()

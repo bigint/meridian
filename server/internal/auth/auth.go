@@ -57,9 +57,9 @@ type User struct {
 	EmailAddress string
 }
 
-// DisplayName is the name, or the email address when there is no name.
+// DisplayName is the name, or the email address when the name is blank.
 func (u User) DisplayName() string {
-	if u.Name != "" {
+	if strings.TrimSpace(u.Name) != "" {
 		return u.Name
 	}
 	return u.EmailAddress

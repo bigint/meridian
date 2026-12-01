@@ -67,9 +67,10 @@ func (s *Store) Close() error {
 	return errors.Join(s.write.Close(), s.read.Close())
 }
 
-// Ping checks that both pools can reach the database.
+// Ping checks that the database can be reached. It uses the read pool, so it
+// never waits behind a write transaction.
 func (s *Store) Ping(ctx context.Context) error {
-	return errors.Join(s.write.PingContext(ctx), s.read.PingContext(ctx))
+	return s.read.PingContext(ctx)
 }
 
 // ReadDB is the pool for queries.
@@ -82,6 +83,9 @@ func (s *Store) WriteTx(ctx context.Context, fn func(tx *sql.Tx) error) error {
 	if err != nil {
 		return fmt.Errorf("begin write tx: %w", err)
 	}
+	// Frees the only write connection if fn panics. After a commit or the
+	// rollback below it does nothing.
+	defer func() { _ = tx.Rollback() }()
 	if err := fn(tx); err != nil {
 		if rbErr := tx.Rollback(); rbErr != nil {
 			return errors.Join(err, fmt.Errorf("rollback: %w", rbErr))

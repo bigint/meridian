@@ -18,7 +18,7 @@ type Config struct {
 	HTTPS         bool       // URL.Scheme == "https"
 	SecretKeyBase string     // SECRET_KEY_BASE
 	DataDir       string     // MERIDIAN_DATA_DIR, default "storage"
-	Port          string     // PORT, default "3000"
+	Port          string     // HTTP_PORT, default "3000"; PORT is not read
 	LogLevel      slog.Level // MERIDIAN_LOG_LEVEL, else RAILS_LOG_LEVEL, default info
 	Version       string     // MERIDIAN_VERSION, default "dev"
 	WebDir        string     // MERIDIAN_WEB_DIR; empty means don't start the child
@@ -44,7 +44,10 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 
 	c.DataDir = orDefault(getenv("MERIDIAN_DATA_DIR"), "storage")
-	c.Port = orDefault(getenv("PORT"), "3000")
+	// HTTP_PORT, as Rails' image named the public port (Thruster's). Rails
+	// used PORT for Puma's internal port, so an install that set it must not
+	// move the server.
+	c.Port = orDefault(getenv("HTTP_PORT"), "3000")
 	c.Version = orDefault(getenv("MERIDIAN_VERSION"), "dev")
 	c.WebDir = getenv("MERIDIAN_WEB_DIR")
 	c.WebUser = getenv("MERIDIAN_WEB_USER")

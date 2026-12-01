@@ -141,6 +141,29 @@ func TestMigrateRefusesOlderRails(t *testing.T) {
 	if n := count(t, s, "users"); n != 1 {
 		t.Fatalf("users = %d, want 1", n)
 	}
+	assertNoMigrationsTable(t, s)
+}
+
+func TestMigrateRefusesNewerDatabase(t *testing.T) {
+	s := openRails(t)
+	if _, err := s.write.Exec("INSERT INTO schema_migrations (version) VALUES ('20991231000000')"); err != nil {
+		t.Fatal(err)
+	}
+	err := Migrate(context.Background(), s)
+	if !errors.Is(err, ErrNewerDatabase) {
+		t.Fatalf("err = %v, want ErrNewerDatabase", err)
+	}
+	if !strings.Contains(err.Error(), "newer Meridian than this server knows") {
+		t.Fatalf("err = %q", err)
+	}
+	assertNoMigrationsTable(t, s)
+}
+
+func assertNoMigrationsTable(t *testing.T, s *Store) {
+	t.Helper()
+	if n := queryStrings(t, s, "SELECT name FROM sqlite_master WHERE name = 'meridian_migrations'"); len(n) != 0 {
+		t.Fatal("a refused run left a meridian_migrations table")
+	}
 }
 
 func TestMigrateIsIdempotent(t *testing.T) {

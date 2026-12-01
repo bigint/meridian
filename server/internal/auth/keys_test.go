@@ -27,4 +27,18 @@ func TestSignerRoundTripsAndRejects(t *testing.T) {
 			t.Errorf("accepted %q", bad)
 		}
 	}
+
+	// Other spellings of the same signature bytes are refused too.
+	good := s.Sign(42)
+	const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+	last := strings.IndexByte(alphabet, good[len(good)-1])
+	// The last character of 32 bytes in unpadded base64 carries two unused
+	// bits: flipping the lowest decodes to the same bytes.
+	sameBytes := good[:len(good)-1] + string(alphabet[last^1])
+	withNewline := good[:10] + "\n" + good[10:]
+	for _, bad := range []string{sameBytes, withNewline} {
+		if _, ok := s.Verify(bad); ok {
+			t.Errorf("accepted the non-canonical %q", bad)
+		}
+	}
 }

@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/bigint/meridian/server/internal/auth"
@@ -38,7 +39,8 @@ type Deps struct {
 }
 
 // NewHandler returns the whole HTTP surface. Middleware runs in this order:
-// logging, host check, HTTPS, origin or internal token, then the routes.
+// logging, nosniff, host check, HTTPS, origin or internal token, then the
+// routes.
 func NewHandler(d Deps) http.Handler {
 	if d.Log == nil {
 		d.Log = slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -64,16 +66,19 @@ func NewHandler(d Deps) http.Handler {
 		mux.Handle("/", d.Web)
 	}
 
-	return chain(mux, d.logRequests, d.checkHost, d.requireHTTPS, d.requireOrigin, d.withRequest)
+	return chain(mux, d.logRequests, noSniff, d.checkHost, d.requireHTTPS, d.requireOrigin, d.withRequest)
 }
 
 type requestKey struct{}
 
 // withRequest makes the request available to the typed handlers, which get
-// only a context, and caps the size of what the API reads.
+// only a context, and caps the size of what the API reads. Requests for the
+// web server pass uncapped: Next.js sets its own limits.
 func (d Deps) withRequest(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), requestKey{}, r)))
 	})
 }

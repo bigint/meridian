@@ -29,23 +29,28 @@ import (
 const shutdownTimeout = 10 * time.Second
 
 func main() {
-	os.Exit(run(os.Args[1:], os.Getenv, os.Stdout))
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	code := run(ctx, os.Args[1:], os.Getenv, os.Stdout, os.Stderr)
+	stop()
+	os.Exit(code)
 }
 
-// run is main with its inputs passed in. It returns the exit status.
-func run(args []string, getenv func(string) string, stdout io.Writer) int {
+// run is main with its inputs passed in. It serves until ctx ends, and returns
+// the exit status. The log goes to stdout; a command's errors go to stderr,
+// so $(meridian setup-code) never captures one as the code.
+func run(ctx context.Context, args []string, getenv func(string) string, stdout, stderr io.Writer) int {
 	if len(args) > 0 {
 		switch args[0] {
 		case "setup-code":
 			secret := getenv("SECRET_KEY_BASE")
 			if secret == "" {
-				fmt.Fprintln(stdout, "meridian: SECRET_KEY_BASE is required")
+				fmt.Fprintln(stderr, "meridian: SECRET_KEY_BASE is required")
 				return 1
 			}
 			fmt.Fprintln(stdout, auth.SetupCode(secret))
 			return 0
 		default:
-			fmt.Fprintf(stdout, "meridian: unknown command %q\nusage: meridian [setup-code]\n", args[0])
+			fmt.Fprintf(stderr, "meridian: unknown command %q\nusage: meridian [setup-code]\n", args[0])
 			return 2
 		}
 	}
@@ -56,18 +61,20 @@ func run(args []string, getenv func(string) string, stdout io.Writer) int {
 		return 1
 	}
 	log := slog.New(slog.NewTextHandler(stdout, &slog.HandlerOptions{Level: cfg.LogLevel}))
-	if err := serve(cfg, log); err != nil {
+	// The setup code is how the owner gets in, so it is logged whatever the
+	// level.
+	announce := slog.New(slog.NewTextHandler(stdout, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	if err := serve(ctx, cfg, log, announce); err != nil {
 		log.Error("stopped", "error", err)
 		return 1
 	}
 	return 0
 }
 
-// serve runs until SIGTERM or SIGINT, then stops accepting, lets requests
-// finish for up to 10 seconds, stops the Next.js server and closes the store.
-func serve(cfg config.Config, log *slog.Logger) error {
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
-	defer stop()
+// serve runs until ctx ends, then stops accepting, lets requests finish for
+// up to 10 seconds, stops the Next.js server and closes the store. While no
+// user exists it writes the setup code to announce.
+func serve(ctx context.Context, cfg config.Config, log, announce *slog.Logger) error {
 
 	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
 		return fmt.Errorf("create data directory: %w", err)
@@ -90,7 +97,7 @@ func serve(cfg config.Config, log *slog.Logger) error {
 		return fmt.Errorf("look for a user: %w", err)
 	}
 	if !has {
-		log.Info("Meridian setup code: " + auth.SetupCode(cfg.SecretKeyBase))
+		announce.Info("Meridian setup code: " + auth.SetupCode(cfg.SecretKeyBase))
 	}
 
 	argv, env := web.Command(cfg)
@@ -119,7 +126,7 @@ func serve(cfg config.Config, log *slog.Logger) error {
 			Auth:     authSvc,
 			Signer:   auth.NewSigner(cfg.SecretKeyBase),
 			SignIns:  auth.NewLimiter(10, 3*time.Minute, time.Now),
-			Web:      web.Proxy(&url.URL{Scheme: "http", Host: web.Addr}, sup.Ready, cfg.HTTPS),
+			Web:      web.Proxy(&url.URL{Scheme: "http", Host: web.Addr}, sup.Ready, cfg.HTTPS, log),
 			WebReady: sup.Ready,
 			Log:      log,
 		}),
@@ -137,8 +144,13 @@ func serve(cfg config.Config, log *slog.Logger) error {
 	log.Info("shutting down")
 	shutCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
-	if err := srv.Shutdown(shutCtx); err != nil && !errors.Is(err, context.DeadlineExceeded) {
-		return fmt.Errorf("shut down: %w", err)
+	if err := srv.Shutdown(shutCtx); err != nil {
+		// Requests still running are cut off here, before the store closes
+		// under them.
+		srv.Close()
+		if !errors.Is(err, context.DeadlineExceeded) {
+			return fmt.Errorf("shut down: %w", err)
+		}
 	}
 	return nil
 }

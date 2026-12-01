@@ -7,7 +7,57 @@ package db
 
 import (
 	"context"
+	"database/sql"
+
+	"github.com/bigint/meridian/server/internal/store"
 )
+
+const createDeploy = `-- name: CreateDeploy :one
+INSERT INTO deploys (app_id, release_id, actor_id, kind, version, commit_sha, status, conclusion, ci_run_id, ci_url, ci_updated_at, started_at, finished_at, created_at, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+RETURNING id
+`
+
+type CreateDeployParams struct {
+	AppID       int64
+	ReleaseID   sql.NullInt64
+	ActorID     sql.NullInt64
+	Kind        string
+	Version     string
+	CommitSha   string
+	Status      string
+	Conclusion  sql.NullString
+	CiRunID     sql.NullInt64
+	CiUrl       sql.NullString
+	CiUpdatedAt store.NullTime
+	StartedAt   store.NullTime
+	FinishedAt  store.NullTime
+	CreatedAt   store.Time
+	UpdatedAt   store.Time
+}
+
+func (q *Queries) CreateDeploy(ctx context.Context, arg CreateDeployParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, createDeploy,
+		arg.AppID,
+		arg.ReleaseID,
+		arg.ActorID,
+		arg.Kind,
+		arg.Version,
+		arg.CommitSha,
+		arg.Status,
+		arg.Conclusion,
+		arg.CiRunID,
+		arg.CiUrl,
+		arg.CiUpdatedAt,
+		arg.StartedAt,
+		arg.FinishedAt,
+		arg.CreatedAt,
+		arg.UpdatedAt,
+	)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
 
 const deleteDeploysByApp = `-- name: DeleteDeploysByApp :exec
 DELETE FROM deploys WHERE app_id = ?
@@ -15,5 +65,179 @@ DELETE FROM deploys WHERE app_id = ?
 
 func (q *Queries) DeleteDeploysByApp(ctx context.Context, appID int64) error {
 	_, err := q.db.ExecContext(ctx, deleteDeploysByApp, appID)
+	return err
+}
+
+const getDeployByCommit = `-- name: GetDeployByCommit :one
+SELECT id, app_id, release_id, actor_id, kind, version, commit_sha, status, conclusion, ci_run_id, ci_url, ci_updated_at, started_at, finished_at, created_at, updated_at FROM deploys WHERE app_id = ? AND commit_sha = ?
+`
+
+type GetDeployByCommitParams struct {
+	AppID     int64
+	CommitSha string
+}
+
+func (q *Queries) GetDeployByCommit(ctx context.Context, arg GetDeployByCommitParams) (Deploy, error) {
+	row := q.db.QueryRowContext(ctx, getDeployByCommit, arg.AppID, arg.CommitSha)
+	var i Deploy
+	err := row.Scan(
+		&i.ID,
+		&i.AppID,
+		&i.ReleaseID,
+		&i.ActorID,
+		&i.Kind,
+		&i.Version,
+		&i.CommitSha,
+		&i.Status,
+		&i.Conclusion,
+		&i.CiRunID,
+		&i.CiUrl,
+		&i.CiUpdatedAt,
+		&i.StartedAt,
+		&i.FinishedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getLatestRelease = `-- name: GetLatestRelease :one
+SELECT id, app_id, version, commit_sha, author, committed_at, message, created_at, updated_at FROM releases WHERE app_id = ?
+ORDER BY committed_at DESC, id DESC LIMIT 1
+`
+
+func (q *Queries) GetLatestRelease(ctx context.Context, appID int64) (Release, error) {
+	row := q.db.QueryRowContext(ctx, getLatestRelease, appID)
+	var i Release
+	err := row.Scan(
+		&i.ID,
+		&i.AppID,
+		&i.Version,
+		&i.CommitSha,
+		&i.Author,
+		&i.CommittedAt,
+		&i.Message,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getReleaseAtCommit = `-- name: GetReleaseAtCommit :one
+SELECT id, app_id, version, commit_sha, author, committed_at, message, created_at, updated_at FROM releases WHERE app_id = ? AND commit_sha = ?
+ORDER BY committed_at DESC, id DESC LIMIT 1
+`
+
+type GetReleaseAtCommitParams struct {
+	AppID     int64
+	CommitSha string
+}
+
+// The app's newest release at the commit.
+func (q *Queries) GetReleaseAtCommit(ctx context.Context, arg GetReleaseAtCommitParams) (Release, error) {
+	row := q.db.QueryRowContext(ctx, getReleaseAtCommit, arg.AppID, arg.CommitSha)
+	var i Release
+	err := row.Scan(
+		&i.ID,
+		&i.AppID,
+		&i.Version,
+		&i.CommitSha,
+		&i.Author,
+		&i.CommittedAt,
+		&i.Message,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const listAppsAtCommit = `-- name: ListAppsAtCommit :many
+SELECT id, project_id, service, config_path, destination, kind, image, hostnames, roles, accessories, secret_names, version_path, source_shas, source_repo, created_at, updated_at FROM apps
+WHERE project_id = ?1
+  AND (id IN (SELECT releases.app_id FROM releases WHERE releases.commit_sha = ?2)
+    OR id IN (SELECT deploys.app_id FROM deploys WHERE deploys.commit_sha = ?2))
+ORDER BY id
+`
+
+type ListAppsAtCommitParams struct {
+	ProjectID int64
+	CommitSha string
+}
+
+// The project's apps with a release or a deploy at the commit.
+func (q *Queries) ListAppsAtCommit(ctx context.Context, arg ListAppsAtCommitParams) ([]App, error) {
+	rows, err := q.db.QueryContext(ctx, listAppsAtCommit, arg.ProjectID, arg.CommitSha)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []App
+	for rows.Next() {
+		var i App
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProjectID,
+			&i.Service,
+			&i.ConfigPath,
+			&i.Destination,
+			&i.Kind,
+			&i.Image,
+			&i.Hostnames,
+			&i.Roles,
+			&i.Accessories,
+			&i.SecretNames,
+			&i.VersionPath,
+			&i.SourceShas,
+			&i.SourceRepo,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const updateDeployRun = `-- name: UpdateDeployRun :exec
+UPDATE deploys
+SET release_id = ?, version = ?, status = ?, conclusion = ?, ci_run_id = ?, ci_url = ?, ci_updated_at = ?, started_at = ?, finished_at = ?, updated_at = ?
+WHERE id = ?
+`
+
+type UpdateDeployRunParams struct {
+	ReleaseID   sql.NullInt64
+	Version     string
+	Status      string
+	Conclusion  sql.NullString
+	CiRunID     sql.NullInt64
+	CiUrl       sql.NullString
+	CiUpdatedAt store.NullTime
+	StartedAt   store.NullTime
+	FinishedAt  store.NullTime
+	UpdatedAt   store.Time
+	ID          int64
+}
+
+func (q *Queries) UpdateDeployRun(ctx context.Context, arg UpdateDeployRunParams) error {
+	_, err := q.db.ExecContext(ctx, updateDeployRun,
+		arg.ReleaseID,
+		arg.Version,
+		arg.Status,
+		arg.Conclusion,
+		arg.CiRunID,
+		arg.CiUrl,
+		arg.CiUpdatedAt,
+		arg.StartedAt,
+		arg.FinishedAt,
+		arg.UpdatedAt,
+		arg.ID,
+	)
 	return err
 }

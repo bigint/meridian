@@ -39,8 +39,8 @@ type Deps struct {
 }
 
 // NewHandler returns the whole HTTP surface. Middleware runs in this order:
-// logging, nosniff, host check, HTTPS, origin or internal token, then the
-// routes.
+// logging, nosniff, host check, HTTPS, origin or internal token, the request,
+// authentication, then the routes.
 func NewHandler(d Deps) http.Handler {
 	if d.Log == nil {
 		d.Log = slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -66,7 +66,7 @@ func NewHandler(d Deps) http.Handler {
 		mux.Handle("/", d.Web)
 	}
 
-	return chain(mux, d.logRequests, noSniff, d.checkHost, d.requireHTTPS, d.requireOrigin, d.withRequest)
+	return chain(mux, d.logRequests, noSniff, d.checkHost, d.requireHTTPS, d.requireOrigin, d.withRequest, d.authenticate)
 }
 
 type requestKey struct{}
@@ -108,28 +108,8 @@ func (s *server) GetUp(ctx context.Context, _ GetUpRequestObject) (GetUpResponse
 	return GetUp200TextResponse("ok"), nil
 }
 
-// sessionFor returns the user the request's cookie signs in, or false.
-func (s *server) sessionFor(ctx context.Context, r *http.Request) (auth.User, bool, error) {
-	c, err := r.Cookie(SessionCookie)
-	if err != nil {
-		return auth.User{}, false, nil
-	}
-	id, ok := s.Signer.Verify(c.Value)
-	if !ok {
-		return auth.User{}, false, nil
-	}
-	_, user, err := s.Auth.ResumeSession(ctx, id)
-	if errors.Is(err, auth.ErrNoSession) {
-		return auth.User{}, false, nil
-	}
-	return user, err == nil, err
-}
-
 func (s *server) GetSession(ctx context.Context, _ GetSessionRequestObject) (GetSessionResponseObject, error) {
-	user, ok, err := s.sessionFor(ctx, requestFrom(ctx))
-	if err != nil {
-		return nil, err
-	}
+	user, ok := UserFrom(ctx)
 	if !ok {
 		return GetSession401Response{}, nil
 	}
@@ -192,11 +172,9 @@ func (s *server) SignIn(ctx context.Context, req SignInRequestObject) (SignInRes
 }
 
 func (s *server) SignOut(ctx context.Context, _ SignOutRequestObject) (SignOutResponseObject, error) {
-	if c, err := requestFrom(ctx).Cookie(SessionCookie); err == nil {
-		if id, ok := s.Signer.Verify(c.Value); ok {
-			if err := s.Auth.EndSession(ctx, id); err != nil {
-				return nil, err
-			}
+	if sess, ok := SessionFrom(ctx); ok {
+		if err := s.Auth.EndSession(ctx, sess.ID); err != nil {
+			return nil, err
 		}
 	}
 	return SignOut204Response{Headers: SignOut204ResponseHeaders{SetCookie: s.clearedCookie()}}, nil

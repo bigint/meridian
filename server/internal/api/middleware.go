@@ -1,12 +1,19 @@
 package api
 
 import (
+	"context"
+	"crypto/rand"
 	"crypto/subtle"
+	"encoding/hex"
+	"errors"
 	"net"
 	"net/http"
 	"net/netip"
+	"regexp"
 	"strings"
 	"time"
+
+	"github.com/bigint/meridian/server/internal/auth"
 )
 
 // hsts is the Strict-Transport-Security value Rails sends today.
@@ -62,17 +69,46 @@ func (s *statusRecorder) Write(b []byte) (int, error) {
 // for the proxy's upgraded connections.
 func (s *statusRecorder) Unwrap() http.ResponseWriter { return s.ResponseWriter }
 
-// logRequests writes one line per request: method, path, status, duration.
-// Never a query string, header, cookie or body.
+// requestIDHeader names the header that carries a request's ID.
+const requestIDHeader = "X-Request-Id"
+
+// requestIDPattern is what a caller-supplied request ID must look like to be
+// kept.
+var requestIDPattern = regexp.MustCompile(`^[A-Za-z0-9-]{1,255}$`)
+
+// requestID is the caller's own ID when it is well-formed, else a new random
+// one.
+func requestID(r *http.Request) string {
+	if id := r.Header.Get(requestIDHeader); requestIDPattern.MatchString(id) {
+		return id
+	}
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		panic("api: no randomness: " + err.Error())
+	}
+	return hex.EncodeToString(b)
+}
+
+// logRequests gives the request an ID, returned in X-Request-Id and passed on
+// to what answers it, and writes one line per request: ID, method, path,
+// status, duration. Never a query string, header, cookie or body. The health
+// check writes no line.
 func (d Deps) logRequests(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
+		id := requestID(r)
+		w.Header().Set(requestIDHeader, id)
+		r = r.Clone(r.Context())
+		r.Header.Set(requestIDHeader, id)
 		rec := &statusRecorder{ResponseWriter: w}
 		next.ServeHTTP(rec, r)
+		if isHealthCheck(r) {
+			return
+		}
 		if rec.status == 0 {
 			rec.status = http.StatusOK
 		}
-		d.Log.Info("request", "method", r.Method, "path", r.URL.Path, "status", rec.status, "duration", time.Since(start))
+		d.Log.Info("request", "request_id", id, "method", r.Method, "path", r.URL.Path, "status", rec.status, "duration", time.Since(start))
 	})
 }
 
@@ -182,4 +218,78 @@ func clientIP(r *http.Request) string {
 		return remoteAddr.String()
 	}
 	return remote
+}
+
+type userKey struct{}
+type sessionKey struct{}
+
+// UserFrom returns the signed-in user that authenticate resolved.
+func UserFrom(ctx context.Context) (auth.User, bool) {
+	u, ok := ctx.Value(userKey{}).(auth.User)
+	return u, ok
+}
+
+// SessionFrom returns the signed-in user's session.
+func SessionFrom(ctx context.Context) (auth.Session, bool) {
+	s, ok := ctx.Value(sessionKey{}).(auth.Session)
+	return s, ok
+}
+
+// publicRoutes are the routes under /api that answer without a session, by
+// method and path. Every other path under /api needs one, whether or not a
+// handler serves it.
+var publicRoutes = map[string]bool{
+	"GET /api/session":    true,
+	"POST /api/session":   true,
+	"DELETE /api/session": true,
+	"GET /api/first_run":  true,
+	"POST /api/first_run": true,
+}
+
+// authenticate is the API's gate, and it fails closed. For every path under
+// /api it resumes the session the cookie signs and puts the user and session
+// in the context; a request with no session gets 401 before routing unless
+// its method and path are in publicRoutes. Everything else, the health check
+// and the web server's pages included, passes untouched.
+//
+// The internal token is not looked at: it never signs anyone in.
+func (d Deps) authenticate(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.URL.Path, "/api/") {
+			next.ServeHTTP(w, r)
+			return
+		}
+		sess, user, err := d.resume(r)
+		switch {
+		case err != nil:
+			d.Log.Error("resume session failed", "method", r.Method, "path", r.URL.Path, "error", err)
+			writeError(w, http.StatusInternalServerError, "Something went wrong.")
+			return
+		case sess.ID != 0:
+			ctx := context.WithValue(r.Context(), userKey{}, user)
+			r = r.WithContext(context.WithValue(ctx, sessionKey{}, sess))
+		case !publicRoutes[r.Method+" "+r.URL.Path]:
+			writeError(w, http.StatusUnauthorized, "Not signed in.")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// resume returns the session and user the request's cookie signs in. A zero
+// session means signed out.
+func (d Deps) resume(r *http.Request) (auth.Session, auth.User, error) {
+	c, err := r.Cookie(SessionCookie)
+	if err != nil {
+		return auth.Session{}, auth.User{}, nil
+	}
+	id, ok := d.Signer.Verify(c.Value)
+	if !ok {
+		return auth.Session{}, auth.User{}, nil
+	}
+	sess, user, err := d.Auth.ResumeSession(r.Context(), id)
+	if errors.Is(err, auth.ErrNoSession) {
+		return auth.Session{}, auth.User{}, nil
+	}
+	return sess, user, err
 }

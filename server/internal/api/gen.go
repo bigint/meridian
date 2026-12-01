@@ -411,6 +411,41 @@ type LocationRequest struct {
 	Longitude Field[float64] `json:"longitude"`
 }
 
+// MapLabel defines model for MapLabel.
+type MapLabel struct {
+	Anchor string     `json:"anchor"`
+	Leader *[]float64 `json:"leader"`
+	Text   string     `json:"text"`
+	X      float64    `json:"x"`
+	Y      float64    `json:"y"`
+}
+
+// MapPath defines model for MapPath.
+type MapPath struct {
+	D      string  `json:"d"`
+	Kind   string  `json:"kind"`
+	Live   bool    `json:"live"`
+	Title  string  `json:"title"`
+	Weight float64 `json:"weight"`
+}
+
+// MapSite defines model for MapSite.
+type MapSite struct {
+	Cells        []BoardCell `json:"cells"`
+	Deploying    bool        `json:"deploying"`
+	Href         string      `json:"href"`
+	Key          int64       `json:"key"`
+	Label        *MapLabel   `json:"label"`
+	Name         string      `json:"name"`
+	Radius       float64     `json:"radius"`
+	Regions      string      `json:"regions"`
+	ServersCount int         `json:"servers_count"`
+	Stale        bool        `json:"stale"`
+	State        string      `json:"state"`
+	X            float64     `json:"x"`
+	Y            float64     `json:"y"`
+}
+
 // NamedRef defines model for NamedRef.
 type NamedRef struct {
 	Id   int64  `json:"id"`
@@ -606,6 +641,31 @@ type UserSettingsRequest struct {
 	Password     Field[string] `json:"password"`
 }
 
+// WorldMap defines model for WorldMap.
+type WorldMap struct {
+	Apps    []BoardApp `json:"apps"`
+	Filters StringMap  `json:"filters"`
+	Flows   []MapPath  `json:"flows"`
+	Height  float64    `json:"height"`
+	Hub     *struct {
+		Label *MapLabel `json:"label"`
+		Name  string    `json:"name"`
+		X     float64   `json:"x"`
+		Y     float64   `json:"y"`
+	} `json:"hub"`
+	LabelValues map[string][]string `json:"label_values"`
+	Links       []MapPath           `json:"links"`
+	Projects    []NamedRef          `json:"projects"`
+	Servers     []BoardServer       `json:"servers"`
+	Services    []struct {
+		Count   int    `json:"count"`
+		Service string `json:"service"`
+	} `json:"services"`
+	Sites     []MapSite `json:"sites"`
+	Unlocated []string  `json:"unlocated"`
+	Width     float64   `json:"width"`
+}
+
 // ID defines model for ID.
 type ID = int64
 
@@ -639,6 +699,16 @@ type ListEventsParams struct {
 // JumpParams defines parameters for Jump.
 type JumpParams struct {
 	Q *string `form:"q,omitempty" json:"q,omitempty"`
+}
+
+// GetMapParams defines parameters for GetMap.
+type GetMapParams struct {
+	Project  *int64  `form:"project,omitempty" json:"project,omitempty"`
+	App      *string `form:"app,omitempty" json:"app,omitempty"`
+	Service  *string `form:"service,omitempty" json:"service,omitempty"`
+	Region   *string `form:"region,omitempty" json:"region,omitempty"`
+	Provider *string `form:"provider,omitempty" json:"provider,omitempty"`
+	Role     *string `form:"role,omitempty" json:"role,omitempty"`
 }
 
 // ListServersParams defines parameters for ListServers.
@@ -703,6 +773,9 @@ type ServerInterface interface {
 	// Jump Apps, servers and projects whose names match, best first
 	// (GET /api/jump)
 	Jump(w http.ResponseWriter, r *http.Request, params JumpParams)
+	// GetMap Servers on a world map, from what Meridian already knows
+	// (GET /api/map)
+	GetMap(w http.ResponseWriter, r *http.Request, params GetMapParams)
 	// ListProjects Every project, by name
 	// (GET /api/projects)
 	ListProjects(w http.ResponseWriter, r *http.Request)
@@ -1110,6 +1183,104 @@ func (siw *ServerInterfaceWrapper) Jump(w http.ResponseWriter, r *http.Request) 
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.Jump(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetMap operation middleware
+func (siw *ServerInterfaceWrapper) GetMap(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetMapParams
+
+	// ------------- Optional query parameter "project" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "project", r.URL.Query(), &params.Project, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "project"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "project", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "app" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "app", r.URL.Query(), &params.App, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "app"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "app", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "service" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "service", r.URL.Query(), &params.Service, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "service"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "service", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "region" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "region", r.URL.Query(), &params.Region, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "region"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "region", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "provider" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "provider", r.URL.Query(), &params.Provider, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "provider"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "provider", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "role" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "role", r.URL.Query(), &params.Role, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "role"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "role", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetMap(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1583,6 +1754,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/projects/{id}", wrapper.UpdateProject)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/projects/{id}/sync", wrapper.SyncProject)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/board", wrapper.GetBoard)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/map", wrapper.GetMap)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/apps", wrapper.ListApps)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/apps/{id}", wrapper.GetApp)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/servers", wrapper.ListServers)
@@ -1939,6 +2111,36 @@ type Jump401Response struct {
 }
 
 func (response Jump401Response) VisitJumpResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetMapRequestObject struct {
+	Params GetMapParams
+}
+
+type GetMapResponseObject interface {
+	VisitGetMapResponse(w http.ResponseWriter) error
+}
+
+type GetMap200JSONResponse WorldMap
+
+func (response GetMap200JSONResponse) VisitGetMapResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMap401Response struct {
+}
+
+func (response GetMap401Response) VisitGetMapResponse(w http.ResponseWriter) error {
 	w.WriteHeader(401)
 	return nil
 }
@@ -2596,6 +2798,9 @@ type StrictServerInterface interface {
 	// Jump Apps, servers and projects whose names match, best first
 	// (GET /api/jump)
 	Jump(ctx context.Context, request JumpRequestObject) (JumpResponseObject, error)
+	// GetMap Servers on a world map, from what Meridian already knows
+	// (GET /api/map)
+	GetMap(ctx context.Context, request GetMapRequestObject) (GetMapResponseObject, error)
 	// ListProjects Every project, by name
 	// (GET /api/projects)
 	ListProjects(ctx context.Context, request ListProjectsRequestObject) (ListProjectsResponseObject, error)
@@ -2947,6 +3152,32 @@ func (sh *strictHandler) Jump(w http.ResponseWriter, r *http.Request, params Jum
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(JumpResponseObject); ok {
 		if err := validResponse.VisitJumpResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetMap operation middleware
+func (sh *strictHandler) GetMap(w http.ResponseWriter, r *http.Request, params GetMapParams) {
+	var request GetMapRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetMap(ctx, request.(GetMapRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetMap")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetMapResponseObject); ok {
+		if err := validResponse.VisitGetMapResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

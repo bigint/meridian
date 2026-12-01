@@ -38,6 +38,7 @@ export const CHIP_TONES: Record<string, string> = {
   stray: "txt-info",
   stale: "txt-muted",
   unknown: "txt-muted",
+  deploying: "txt-info",
 }
 
 // pathWith is a path with its query changed: undefined or "" drops a key.

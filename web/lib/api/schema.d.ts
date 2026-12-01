@@ -184,6 +184,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/map": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Servers on a world map, from what Meridian already knows */
+        get: operations["getMap"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/apps": {
         parameters: {
             query?: never;
@@ -741,6 +758,71 @@ export interface components {
             id: number;
             token: string;
         };
+        MapLabel: {
+            text: string;
+            /** Format: double */
+            x: number;
+            /** Format: double */
+            y: number;
+            anchor: string;
+            leader: number[] | null;
+        };
+        MapSite: {
+            /** Format: int64 */
+            key: number;
+            /** Format: double */
+            x: number;
+            /** Format: double */
+            y: number;
+            /** Format: double */
+            radius: number;
+            name: string;
+            state: string;
+            stale: boolean;
+            deploying: boolean;
+            servers_count: number;
+            regions: string;
+            href: string;
+            label: components["schemas"]["MapLabel"] | null;
+            cells: components["schemas"]["BoardCell"][];
+        };
+        MapPath: {
+            d: string;
+            title: string;
+            /** Format: double */
+            weight: number;
+            kind: string;
+            live: boolean;
+        };
+        WorldMap: {
+            /** Format: double */
+            width: number;
+            /** Format: double */
+            height: number;
+            hub: {
+                /** Format: double */
+                x: number;
+                /** Format: double */
+                y: number;
+                name: string;
+                label: components["schemas"]["MapLabel"] | null;
+            } | null;
+            sites: components["schemas"]["MapSite"][];
+            links: components["schemas"]["MapPath"][];
+            flows: components["schemas"]["MapPath"][];
+            apps: components["schemas"]["BoardApp"][];
+            servers: components["schemas"]["BoardServer"][];
+            services: {
+                service: string;
+                count: number;
+            }[];
+            unlocated: string[];
+            projects: components["schemas"]["NamedRef"][];
+            label_values: {
+                [key: string]: string[];
+            };
+            filters: components["schemas"]["StringMap"];
+        };
     };
     responses: never;
     parameters: {
@@ -1269,6 +1351,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BoardPage"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getMap: {
+        parameters: {
+            query?: {
+                project?: number;
+                app?: string;
+                service?: string;
+                region?: string;
+                provider?: string;
+                role?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The map. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorldMap"];
                 };
             };
             /** @description Not signed in. */

@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server"
+import { flashCookie } from "@/lib/flash-cookie"
 import { sessionCookie } from "@/lib/api/set-cookie"
 import { contentSecurityPolicy } from "@/lib/csp"
 
@@ -16,6 +17,10 @@ export function proxy(request: NextRequest) {
     !open.has(pathname) &&
     !request.cookies.has(sessionCookie)
   ) {
+    // web/AGENTS.md forbids building an absolute URL from request.url, which
+    // behind the Go proxy is 127.0.0.1:3001. Here it is safe: Next.js sends a
+    // redirect made in the proxy file as a path relative to the request, so
+    // the browser never sees that host.
     const returnTo = encodeURIComponent(pathname + search)
     return NextResponse.redirect(
       new URL(`/session/new?return_to=${returnTo}`, request.url),
@@ -36,6 +41,17 @@ export function proxy(request: NextRequest) {
 
   const response = NextResponse.next({ request: { headers: requestHeaders } })
   response.headers.set("Content-Security-Policy", policy)
+
+  // A notice is shown by the page this GET opens, so it is spent. (With
+  // JavaScript the page it was left for clears it itself: see FlashMessages.)
+  // The header is written by hand: response.cookies would also delete the
+  // cookie from the request the page renders with, and the page needs it.
+  if (request.method === "GET" && request.cookies.has(flashCookie)) {
+    response.headers.append(
+      "Set-Cookie",
+      `${flashCookie}=; Max-Age=0; Path=/; SameSite=Lax`,
+    )
+  }
   return response
 }
 

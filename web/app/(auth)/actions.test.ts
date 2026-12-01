@@ -20,6 +20,11 @@ vi.mock("next/navigation", () => ({
   },
 }))
 
+const setFlash = vi.fn()
+vi.mock("@/lib/flash", () => ({
+  setFlash: (...args: unknown[]) => setFlash(...args),
+}))
+
 import { firstRun, signIn } from "./actions"
 
 const tryAgain = "Something went wrong. Try again."
@@ -42,6 +47,7 @@ const firstRunForm = () =>
 
 beforeEach(() => {
   post.mockReset()
+  setFlash.mockReset()
   unreachable = false
 })
 
@@ -108,6 +114,16 @@ test("firstRun returns the field errors on 422", async () => {
   const errors = { password: ["is too short (minimum is 12 characters)"] }
   post.mockResolvedValue({ response: { status: 422 }, error: { errors } })
   expect(await firstRun({}, firstRunForm())).toEqual({ errors, values })
+})
+
+test("firstRun sets a welcome notice and lands on /projects on 201", async () => {
+  post.mockResolvedValue({ response: new Response(null, { status: 201 }) })
+  await expect(firstRun({}, firstRunForm())).rejects.toThrow(
+    "redirect:/projects",
+  )
+  expect(setFlash).toHaveBeenCalledWith({
+    notice: "Welcome. Add your infra repository to begin.",
+  })
 })
 
 test("firstRun goes to / when first run is already closed (409)", async () => {

@@ -56,7 +56,9 @@ test("first run needs the setup code", async ({ page }) => {
     "Please fix 1 problem",
   )
   await expect(summary.getByRole("listitem")).toHaveText([message])
-  await expect(page.locator(".field__error")).toHaveText(message)
+  await expect(page.locator(".field__error")).toHaveText(
+    "doesn't match the one in Meridian's log",
+  )
   await expect(page).toHaveURL(/\/first_run$/)
   // The setup code is never sent back to the browser to fill in again.
   await expect(page.getByLabel("Setup code")).toHaveValue("")
@@ -70,11 +72,60 @@ test("first run creates the one user, then closes", async ({ page }) => {
   await page.getByLabel("Password").fill(password)
   await page.getByRole("button", { name: "Create account" }).click()
 
+  // First run lands on the projects page, with its welcome in a status box.
+  await expect(page).toHaveURL("/projects")
+  const welcome = "Welcome. Add your infra repository to begin."
+  await expect(
+    page.getByRole("status").filter({ hasText: welcome }),
+  ).toBeVisible()
+  // The notice is spent: the cookie that carried it is gone.
+  const cookies = await page.context().cookies()
+  expect(cookies.map((cookie) => cookie.name)).not.toContain("flash")
+
+  // Leaving the page takes the notice with it, and coming back brings none.
+  await page.locator("#sidebar").getByRole("link", { name: "Board" }).click()
   await expect(page).toHaveURL("/")
+  await expect(page.getByText(welcome)).toHaveCount(0)
+  await page.locator("#sidebar").getByRole("link", { name: "Projects" }).click()
+  await expect(page).toHaveURL("/projects")
+  await expect(page.getByText(welcome)).toHaveCount(0)
+  await page.reload()
+  await expect(page.getByText(welcome)).toHaveCount(0)
   await page.context().storageState({ path: userState })
 
   await page.goto("/first_run")
   await expect(page).toHaveURL("/")
+})
+
+test("without JavaScript a notice shows once, as text, and is cleared", async ({
+  browser,
+}) => {
+  const context = await browser.newContext({
+    baseURL: "http://127.0.0.1:3100",
+    javaScriptEnabled: false,
+    storageState: userState,
+  })
+  const markup = "<b>Done</b>"
+  await context.addCookies([
+    {
+      name: "flash",
+      value: encodeURIComponent(JSON.stringify({ id: "a", notice: markup })),
+      url: "http://127.0.0.1:3100",
+    },
+  ])
+  const page = await context.newPage()
+
+  await page.goto("/projects")
+  const notice = page.getByRole("status").filter({ hasText: markup })
+  await expect(notice).toBeVisible()
+  await expect(notice.locator("b")).toHaveCount(0)
+  expect((await context.cookies()).map((cookie) => cookie.name)).not.toContain(
+    "flash",
+  )
+
+  await page.reload()
+  await expect(page.getByText(markup)).toHaveCount(0)
+  await context.close()
 })
 
 test("a wrong password starts no session", async ({ page }) => {

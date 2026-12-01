@@ -1,5 +1,4 @@
-import { redirect } from "next/navigation"
-import { safeReturnTo } from "@/lib/return-to"
+import { signInAgain } from "@/lib/api/action"
 
 // The parts of an openapi-fetch result a page reads.
 export type Result<T> = { data?: T; error?: unknown; response: Response }
@@ -10,9 +9,7 @@ export type Result<T> = { data?: T; error?: unknown; response: Response }
 // the layouts only look for a cookie, and the API alone says who is asking.
 export function pageData<T>(result: Result<T>, path: string): T {
   const { status } = result.response
-  if (status === 401) {
-    redirect(`/session/new?return_to=${encodeURIComponent(safeReturnTo(path))}`)
-  }
+  if (status === 401) signInAgain(path)
   if (!result.response.ok || result.data === undefined) {
     throw new Error(`API call for ${path} failed: status ${status}`)
   }

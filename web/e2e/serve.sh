@@ -17,6 +17,26 @@ fake_host=127.0.0.1
 fake_port=3190
 token=e2e-token
 
+# Under bin/ci this script inherits the Rails app's Bundler environment:
+# RUBYOPT preloads the Rails bundle, BUNDLE_GEMFILE and BUNDLE_LOCKFILE name
+# the Rails app's files (so bundle check in parser/ would check, and rewrite,
+# the Rails Gemfile.lock), and GEM_HOME and GEM_PATH point at the Rails bundle,
+# hiding the parser's gems from the parse. Drop all of it, for bundle check and
+# for Meridian alike, putting GEM_HOME and GEM_PATH back as they were before
+# Bundler changed them.
+unset RUBYOPT RUBYLIB BUNDLE_GEMFILE BUNDLE_LOCKFILE BUNDLE_BIN_PATH \
+  BUNDLER_SETUP BUNDLER_VERSION
+for name in GEM_HOME GEM_PATH; do
+  original="BUNDLER_ORIG_$name"
+  if [ -z "${!original+set}" ]; then
+    continue
+  elif [ "${!original}" = BUNDLER_ENVIRONMENT_PRESERVER_INTENTIONALLY_NIL ]; then
+    unset "$name"
+  else
+    export "$name=${!original}"
+  fi
+done
+
 if ! command -v ruby >/dev/null; then
   echo "serve.sh: ruby isn't on PATH (export PATH=\"/opt/homebrew/bin:\$PATH\")" >&2
   exit 1
@@ -57,14 +77,22 @@ trap 'exit 143' TERM
 fake=$!
 
 # Wait for the fake to listen, so Meridian's first sync finds it.
+listening=""
 for _ in $(seq 100); do
-  if (exec 3<>"/dev/tcp/$fake_host/$fake_port") 2>/dev/null; then break; fi
+  if (exec 3<>"/dev/tcp/$fake_host/$fake_port") 2>/dev/null; then
+    listening=1
+    break
+  fi
   if ! kill -0 "$fake" 2>/dev/null; then
     echo "serve.sh: fake-github didn't start" >&2
     exit 1
   fi
   sleep 0.1
 done
+if [ -z "$listening" ]; then
+  echo "serve.sh: fake-github isn't listening on $fake_host:$fake_port" >&2
+  exit 1
+fi
 
 export MERIDIAN_DATA_DIR="$tmp/data"
 export SECRET_KEY_BASE=e2e-secret

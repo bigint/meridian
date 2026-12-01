@@ -21,14 +21,23 @@ jobs:
         with:
           bundler-cache: true
 
+      # The parser's own bundle, installed outside bin/ci: bin/ci runs every
+      # step under the Rails app's Bundler, whose RUBYOPT would preload the
+      # Rails bundle and whose BUNDLE_GEMFILE and BUNDLE_LOCKFILE would point
+      # the install at the Rails app's files. bin/ci checks it is installed.
+      - name: Install the parser's gems
+        working-directory: parser
+        run: env -u RUBYOPT -u RUBYLIB -u BUNDLE_GEMFILE -u BUNDLE_LOCKFILE bundle install
+
       # The agent has no dependencies, so no go.sum: key the cache on go.mod
-      # for it, and on go.sum for the server.
+      # for it, and on go.sum for the server and its tools.
       - uses: actions/setup-go@v7
         with:
           go-version-file: agent/go.mod
           cache-dependency-path: |
             agent/go.mod
             server/go.sum
+            server/tools/go.sum
 
       - run: go install honnef.co/go/tools/cmd/staticcheck@2026.2.2
       - run: go install golang.org/x/vuln/cmd/govulncheck@v1.10.0

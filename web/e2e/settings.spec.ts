@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs"
+import { resolve } from "node:path"
 import type { Page } from "@playwright/test"
 import { expect, test } from "./fixtures"
 import { userState } from "./state"
@@ -6,6 +8,18 @@ import { userState } from "./state"
 // tests never change the password, which shell.spec.ts signs in with.
 test.use({ storageState: userState })
 test.describe.configure({ mode: "serial" })
+
+// kamalVersion is the Kamal version parser/Gemfile.lock pins, which the
+// server reports from the parser it runs.
+function kamalVersion(): string {
+  const lock = readFileSync(
+    resolve(__dirname, "..", "..", "parser", "Gemfile.lock"),
+    "utf8",
+  )
+  const version = /^ {4}kamal \(([^)]+)\)$/m.exec(lock)?.[1]
+  if (!version) throw new Error("parser/Gemfile.lock pins no kamal version")
+  return version
+}
 
 // save clicks a form's submit button and waits for the Server Action's answer,
 // so a test never ends with a save still in flight.
@@ -84,7 +98,7 @@ test("connections say how GitHub is reached and which Kamal reads configs", asyn
     "Token",
   )
   await expect(rows.filter({ hasText: "Kamal" }).locator(".badge")).toHaveText(
-    "2.12.0",
+    kamalVersion(),
   )
 })
 

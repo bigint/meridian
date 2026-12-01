@@ -79,8 +79,11 @@ test("first run creates the one user, then closes", async ({ page }) => {
     page.getByRole("status").filter({ hasText: welcome }),
   ).toBeVisible()
   // The notice is spent: the cookie that carried it is gone.
-  const cookies = await page.context().cookies()
-  expect(cookies.map((cookie) => cookie.name)).not.toContain("flash")
+  await expect
+    .poll(async () =>
+      (await page.context().cookies()).map((cookie) => cookie.name),
+    )
+    .not.toContain("flash")
 
   // Leaving the page takes the notice with it, and coming back brings none.
   await page.locator("#sidebar").getByRole("link", { name: "Board" }).click()
@@ -119,9 +122,9 @@ test("without JavaScript a notice shows once, as text, and is cleared", async ({
   const notice = page.getByRole("status").filter({ hasText: markup })
   await expect(notice).toBeVisible()
   await expect(notice.locator("b")).toHaveCount(0)
-  expect((await context.cookies()).map((cookie) => cookie.name)).not.toContain(
-    "flash",
-  )
+  await expect
+    .poll(async () => (await context.cookies()).map((cookie) => cookie.name))
+    .not.toContain("flash")
 
   await page.reload()
   await expect(page.getByText(markup)).toHaveCount(0)

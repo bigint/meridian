@@ -321,17 +321,25 @@ components:
         latitude: { type: number, format: double, nullable: true }
         longitude: { type: number, format: double, nullable: true }
     AccountSettingsRequest:
+      description: >-
+        Every key is required, so a missing key is a 422 and never a clear.
+        A blank location_name or a null latitude or longitude clears it.
       type: object
+      required: [location_name, latitude, longitude]
       properties:
-        location_name: { type: string, nullable: true }
-        latitude: { type: number, format: double, nullable: true }
-        longitude: { type: number, format: double, nullable: true }
+        location_name: { type: string, nullable: true, x-go-type: "Field[string]", x-go-type-skip-optional-pointer: true }
+        latitude: { type: number, format: double, nullable: true, x-go-type: "Field[float64]", x-go-type-skip-optional-pointer: true }
+        longitude: { type: number, format: double, nullable: true, x-go-type: "Field[float64]", x-go-type-skip-optional-pointer: true }
     UserSettingsRequest:
+      description: >-
+        Every key is required, so a missing key is a 422. A blank password
+        keeps the current one.
       type: object
+      required: [name, email_address, password]
       properties:
-        name: { type: string }
-        email_address: { type: string }
-        password: { type: string }
+        name: { type: string, x-go-type: "Field[string]" }
+        email_address: { type: string, x-go-type: "Field[string]" }
+        password: { type: string, x-go-type: "Field[string]" }
     Connections:
       type: object
       required: [github, kamal]
@@ -348,16 +356,21 @@ components:
           properties:
             version: { type: string }
     ProjectInput:
+      description: >-
+        Every key is required, so a missing key is a 422 and never a clear.
+        A null installation_id clears it.
       type: object
+      required: [name, repo_full_name, default_branch, installation_id, config_globs, direct_commits]
       properties:
-        name: { type: string }
-        repo_full_name: { type: string }
-        default_branch: { type: string }
-        installation_id: { type: integer, format: int64, nullable: true }
+        name: { type: string, x-go-type: "Field[string]" }
+        repo_full_name: { type: string, x-go-type: "Field[string]" }
+        default_branch: { type: string, x-go-type: "Field[string]" }
+        installation_id: { type: integer, format: int64, nullable: true, x-go-type: "Field[int64]", x-go-type-skip-optional-pointer: true }
         config_globs:
           type: array
           items: { type: string }
-        direct_commits: { type: boolean }
+          x-go-type: "Field[[]string]"
+        direct_commits: { type: boolean, x-go-type: "Field[bool]" }
     ProjectCreated:
       type: object
       required: [id]

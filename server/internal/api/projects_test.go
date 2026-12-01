@@ -147,7 +147,10 @@ func (s *projectsServer) newestEvent(t *testing.T) eventRow {
 
 const homelab = `{"name":"Homelab","repo_full_name":"example/homelab","default_branch":"main","installation_id":7,"config_globs":["kamal/*.yml, config/deploy*.yml"],"direct_commits":false}`
 
-// projectBody is a valid body with the given fields replaced.
+// omit, as a value in projectBody's overrides, leaves the key out of the body.
+type omit struct{}
+
+// projectBody is a valid body with the given fields replaced; nil is JSON null.
 func projectBody(t *testing.T, over map[string]any) string {
 	t.Helper()
 	body := map[string]any{
@@ -155,7 +158,7 @@ func projectBody(t *testing.T, over map[string]any) string {
 		"installation_id": 7, "config_globs": []string{"config/deploy*.yml"}, "direct_commits": false,
 	}
 	for k, v := range over {
-		if v == nil {
+		if _, ok := v.(omit); ok {
 			delete(body, k)
 		} else {
 			body[k] = v
@@ -253,7 +256,7 @@ func TestCreateProjectValidates(t *testing.T) {
 	t.Run("empty body", func(t *testing.T) {
 		s := newProjectsServer(t, storetest.NewMigrated(t))
 		w := s.call("POST", "/api/projects", `{}`)
-		want := `{"errors":{"config_globs":["can't be blank"],"default_branch":["can't be blank"],"name":["can't be blank"],"repo_full_name":["can't be blank","must look like owner/name"]}}`
+		want := `{"errors":{"config_globs":["is required"],"default_branch":["is required"],"direct_commits":["is required"],"installation_id":["is required"],"name":["is required"],"repo_full_name":["is required"]}}`
 		if w.Code != 422 || strings.TrimSpace(w.Body.String()) != want {
 			t.Errorf("got %d %s", w.Code, w.Body)
 		}
@@ -578,5 +581,33 @@ func TestProjectNotFound(t *testing.T) {
 	}
 	if w := s.call("PUT", "/api/projects/1", `not json`); w.Code != 400 {
 		t.Errorf("PUT with a bad body: %d", w.Code)
+	}
+}
+
+func TestProjectKeysAreAllRequired(t *testing.T) {
+	s := newProjectsServer(t, storetest.NewMigrated(t))
+	w := s.call("POST", "/api/projects", projectBody(t, nil))
+	if w.Code != 201 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	path := "/api/projects/" + strconv.FormatInt(decode[struct{ ID int64 }](t, w).ID, 10)
+	events := s.count(t, `SELECT count(*) FROM events`)
+	for _, key := range []string{"name", "repo_full_name", "default_branch", "installation_id", "config_globs", "direct_commits"} {
+		body := projectBody(t, map[string]any{key: omit{}})
+		want := `{"errors":{"` + key + `":["is required"]}}`
+		for _, c := range []struct{ method, path string }{{"PUT", path}, {"POST", "/api/projects"}} {
+			if w := s.call(c.method, c.path, body); w.Code != 422 || strings.TrimSpace(w.Body.String()) != want {
+				t.Errorf("%s without %s: %d %s", c.method, key, w.Code, w.Body)
+			}
+		}
+	}
+	if n := s.count(t, `SELECT count(*) FROM projects WHERE installation_id = 7 AND direct_commits = 0`); n != 1 {
+		t.Errorf("%d unchanged projects, want 1", n)
+	}
+	if n := s.count(t, `SELECT count(*) FROM projects`); n != 1 {
+		t.Errorf("%d projects, want 1", n)
+	}
+	if n := s.count(t, `SELECT count(*) FROM events`); n != events {
+		t.Errorf("%d events, want %d", n, events)
 	}
 }

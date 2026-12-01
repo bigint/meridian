@@ -215,17 +215,19 @@ export interface components {
             /** Format: double */
             longitude: number | null;
         };
+        /** @description Every key is required, so a missing key is a 422 and never a clear. A blank location_name or a null latitude or longitude clears it. */
         AccountSettingsRequest: {
-            location_name?: string | null;
+            location_name: string | null;
             /** Format: double */
-            latitude?: number | null;
+            latitude: number | null;
             /** Format: double */
-            longitude?: number | null;
+            longitude: number | null;
         };
+        /** @description Every key is required, so a missing key is a 422. A blank password keeps the current one. */
         UserSettingsRequest: {
-            name?: string;
-            email_address?: string;
-            password?: string;
+            name: string;
+            email_address: string;
+            password: string;
         };
         Connections: {
             github: {
@@ -237,14 +239,15 @@ export interface components {
                 version: string;
             };
         };
+        /** @description Every key is required, so a missing key is a 422 and never a clear. A null installation_id clears it. */
         ProjectInput: {
-            name?: string;
-            repo_full_name?: string;
-            default_branch?: string;
+            name: string;
+            repo_full_name: string;
+            default_branch: string;
             /** Format: int64 */
-            installation_id?: number | null;
-            config_globs?: string[];
-            direct_commits?: boolean;
+            installation_id: number | null;
+            config_globs: string[];
+            direct_commits: boolean;
         };
         ProjectCreated: {
             /** Format: int64 */

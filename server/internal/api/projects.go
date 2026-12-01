@@ -201,18 +201,24 @@ func (s *server) UpdateProject(ctx context.Context, req UpdateProjectRequestObje
 // and whether a setting that sync reads changed. A form with problems comes
 // back as formErrors; a project that isn't there, errNotFound.
 func (s *server) saveProject(ctx context.Context, id, actorID int64, in ProjectInput) (int64, bool, error) {
+	if errs := requireKeys(
+		required("name", in.Name), required("repo_full_name", in.RepoFullName), required("default_branch", in.DefaultBranch),
+		nullable("installation_id", in.InstallationId), required("config_globs", in.ConfigGlobs), required("direct_commits", in.DirectCommits),
+	); len(errs) > 0 {
+		return 0, false, formErrors(errs)
+	}
 	now := s.clock()
 	want := db.UpdateProjectParams{
-		Name:           deref(in.Name),
-		RepoFullName:   deref(in.RepoFullName),
-		DefaultBranch:  deref(in.DefaultBranch),
-		ConfigGlobs:    normalizeGlobs(orZero(in.ConfigGlobs)),
-		DirectCommits:  orZero(in.DirectCommits),
+		Name:           in.Name.orZero(),
+		RepoFullName:   in.RepoFullName.orZero(),
+		DefaultBranch:  in.DefaultBranch.orZero(),
+		ConfigGlobs:    normalizeGlobs(in.ConfigGlobs.orZero()),
+		DirectCommits:  in.DirectCommits.orZero(),
 		UpdatedAt:      store.Time{Time: now},
 		InstallationID: sql.NullInt64{},
 	}
-	if in.InstallationId != nil && *in.InstallationId > 0 {
-		want.InstallationID = sql.NullInt64{Int64: *in.InstallationId, Valid: true}
+	if inst := in.InstallationId.orZero(); inst > 0 {
+		want.InstallationID = sql.NullInt64{Int64: inst, Valid: true}
 	}
 
 	var resync bool

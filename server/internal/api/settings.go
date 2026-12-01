@@ -76,11 +76,16 @@ func (s *server) UpdateAccountSettings(ctx context.Context, req UpdateAccountSet
 	if req.Body != nil {
 		in = *req.Body
 	}
-	invalid := auth.ValidationError{Fields: map[string][]string{}}
-	if in.Latitude != nil && (*in.Latitude < -90 || *in.Latitude > 90) {
+	invalid := auth.ValidationError{Fields: requireKeys(
+		nullable("location_name", in.LocationName), nullable("latitude", in.Latitude), nullable("longitude", in.Longitude),
+	)}
+	if len(invalid.Fields) > 0 {
+		return UpdateAccountSettings422JSONResponse{Errors: invalid.Fields}, nil
+	}
+	if in.Latitude.Value != nil && (*in.Latitude.Value < -90 || *in.Latitude.Value > 90) {
 		invalid.Fields["latitude"] = []string{"must be in -90..90"}
 	}
-	if in.Longitude != nil && (*in.Longitude < -180 || *in.Longitude > 180) {
+	if in.Longitude.Value != nil && (*in.Longitude.Value < -180 || *in.Longitude.Value > 180) {
 		invalid.Fields["longitude"] = []string{"must be in -180..180"}
 	}
 	if len(invalid.Fields) > 0 {
@@ -92,14 +97,15 @@ func (s *server) UpdateAccountSettings(ctx context.Context, req UpdateAccountSet
 		return nil, err
 	}
 	arg := db.UpdateAccountParams{ID: acct.ID}
-	if in.LocationName != nil && strings.TrimSpace(*in.LocationName) != "" {
-		arg.LocationName = sql.NullString{String: strings.TrimSpace(*in.LocationName), Valid: true}
+	// A blank name and a null coordinate clear what was stored.
+	if name := strings.TrimSpace(in.LocationName.orZero()); name != "" {
+		arg.LocationName = sql.NullString{String: name, Valid: true}
 	}
-	if in.Latitude != nil {
-		arg.Latitude = sql.NullFloat64{Float64: *in.Latitude, Valid: true}
+	if in.Latitude.Value != nil {
+		arg.Latitude = sql.NullFloat64{Float64: *in.Latitude.Value, Valid: true}
 	}
-	if in.Longitude != nil {
-		arg.Longitude = sql.NullFloat64{Float64: *in.Longitude, Valid: true}
+	if in.Longitude.Value != nil {
+		arg.Longitude = sql.NullFloat64{Float64: *in.Longitude.Value, Valid: true}
 	}
 	at := s.now().UTC().Truncate(time.Microsecond)
 	arg.UpdatedAt = store.Time{Time: at}
@@ -129,10 +135,13 @@ func (s *server) UpdateUserSettings(ctx context.Context, req UpdateUserSettingsR
 	if req.Body != nil {
 		in = *req.Body
 	}
+	if errs := requireKeys(required("name", in.Name), required("email_address", in.EmailAddress), required("password", in.Password)); len(errs) > 0 {
+		return UpdateUserSettings422JSONResponse{Errors: errs}, nil
+	}
 	_, err := s.Auth.UpdateUser(ctx, user.ID, sess.ID, auth.UserUpdate{
-		Name:         deref(in.Name),
-		EmailAddress: deref(in.EmailAddress),
-		Password:     deref(in.Password),
+		Name:         in.Name.orZero(),
+		EmailAddress: in.EmailAddress.orZero(),
+		Password:     in.Password.orZero(),
 	})
 	var invalid auth.ValidationError
 	switch {

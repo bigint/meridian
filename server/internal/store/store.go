@@ -18,6 +18,9 @@ type Store struct {
 	read  *sql.DB
 }
 
+// readConns is the size of the read pool.
+const readConns = 8
+
 // Open opens (creating if needed) the database at path.
 func Open(ctx context.Context, path string) (*Store, error) {
 	write, err := sql.Open("sqlite", dsn(path, true))
@@ -41,6 +44,9 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		write.Close()
 		return nil, fmt.Errorf("open read db: %w", err)
 	}
+	// Capped so a burst of requests cannot exhaust file descriptors or memory.
+	read.SetMaxOpenConns(readConns)
+	read.SetMaxIdleConns(readConns)
 	if err := read.PingContext(ctx); err != nil {
 		write.Close()
 		read.Close()

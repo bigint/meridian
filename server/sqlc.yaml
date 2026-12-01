@@ -17,3 +17,39 @@ sql:
             go_type:
               import: github.com/bigint/meridian/server/internal/store
               type: NullTime
+          - column: "apps.hostnames"
+            go_type:
+              import: github.com/bigint/meridian/server/internal/store
+              type: Strings
+          - column: "apps.secret_names"
+            go_type:
+              import: github.com/bigint/meridian/server/internal/store
+              type: Strings
+          - column: "projects.config_globs"
+            go_type:
+              import: github.com/bigint/meridian/server/internal/store
+              type: Strings
+          - column: "secret_names.apps"
+            go_type:
+              import: github.com/bigint/meridian/server/internal/store
+              type: Strings
+          - column: "apps.source_shas"
+            go_type:
+              import: github.com/bigint/meridian/server/internal/store
+              type: StringMap
+          - column: "apps.roles"
+            go_type:
+              import: github.com/bigint/meridian/server/internal/store
+              type: Roles
+          - column: "apps.accessories"
+            go_type:
+              import: github.com/bigint/meridian/server/internal/store
+              type: Accessories
+          - column: "projects.config_errors"
+            go_type:
+              import: github.com/bigint/meridian/server/internal/store
+              type: ConfigErrors
+          - column: "events.details"
+            go_type:
+              import: github.com/bigint/meridian/server/internal/store
+              type: Details

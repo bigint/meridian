@@ -489,6 +489,96 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+  /api/secrets:
+    get:
+      operationId: listSecrets
+      summary: Every project's secret names; values are never shown
+      responses:
+        "200":
+          description: The names.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SecretList" }
+        "401":
+          description: Not signed in.
+  /api/projects/{id}/secrets:
+    parameters:
+      - $ref: "#/components/parameters/ProjectID"
+    post:
+      operationId: addSecret
+      summary: Add a secret name, and set its first value when one is sent
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SecretInput" }
+      responses:
+        "201":
+          description: Added.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Notice" }
+        "401":
+          description: Not signed in.
+        "404":
+          description: No such project.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "422":
+          description: Refused, with why.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "429":
+          description: Too many.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "502":
+          description: GitHub refused.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /api/secrets/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ID"
+    put:
+      operationId: setSecret
+      summary: Set or rotate a secret's value; it is sent once and never stored
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SecretValue" }
+      responses:
+        "200":
+          description: Set.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Notice" }
+        "401":
+          description: Not signed in.
+        "404":
+          description: No such secret.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "422":
+          description: Refused, with why.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "429":
+          description: Too many.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "502":
+          description: GitHub refused.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
   /api/servers:
     get:
       operationId: listServers
@@ -1323,3 +1413,39 @@ components:
                 type: array
                 items: { type: string }
               done: { type: boolean }
+    SecretInput:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string }
+        value: { type: string }
+    SecretValue:
+      type: object
+      required: [value]
+      properties:
+        value: { type: string }
+    SecretList:
+      type: object
+      required: [projects]
+      properties:
+        projects:
+          type: array
+          items:
+            type: object
+            required: [id, name, repo_full_name, secrets]
+            properties:
+              id: { type: integer, format: int64 }
+              name: { type: string }
+              repo_full_name: { type: string }
+              secrets:
+                type: array
+                items:
+                  type: object
+                  required: [id, name, apps, last_set_at]
+                  properties:
+                    id: { type: integer, format: int64 }
+                    name: { type: string }
+                    apps:
+                      type: array
+                      items: { type: string }
+                    last_set_at: { type: string, format: date-time, nullable: true }

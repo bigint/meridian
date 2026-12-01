@@ -631,6 +631,32 @@ type RollbackRequest struct {
 	ReleaseId int64 `json:"release_id"`
 }
 
+// SecretInput defines model for SecretInput.
+type SecretInput struct {
+	Name  string  `json:"name"`
+	Value *string `json:"value,omitempty"`
+}
+
+// SecretList defines model for SecretList.
+type SecretList struct {
+	Projects []struct {
+		Id           int64  `json:"id"`
+		Name         string `json:"name"`
+		RepoFullName string `json:"repo_full_name"`
+		Secrets      []struct {
+			Apps      []string   `json:"apps"`
+			Id        int64      `json:"id"`
+			LastSetAt *time.Time `json:"last_set_at"`
+			Name      string     `json:"name"`
+		} `json:"secrets"`
+	} `json:"projects"`
+}
+
+// SecretValue defines model for SecretValue.
+type SecretValue struct {
+	Value string `json:"value"`
+}
+
 // ServerDetail defines model for ServerDetail.
 type ServerDetail struct {
 	AgentVersion    *string         `json:"agent_version"`
@@ -801,6 +827,12 @@ type CreateProjectJSONRequestBody = ProjectInput
 // UpdateProjectJSONRequestBody defines body for UpdateProject for application/json ContentType.
 type UpdateProjectJSONRequestBody = ProjectInput
 
+// AddSecretJSONRequestBody defines body for AddSecret for application/json ContentType.
+type AddSecretJSONRequestBody = SecretInput
+
+// SetSecretJSONRequestBody defines body for SetSecret for application/json ContentType.
+type SetSecretJSONRequestBody = SecretValue
+
 // UpdateServerLocationJSONRequestBody defines body for UpdateServerLocation for application/json ContentType.
 type UpdateServerLocationJSONRequestBody = LocationRequest
 
@@ -872,12 +904,21 @@ type ServerInterface interface {
 	// UpdateProject Replace a project's settings
 	// (PUT /api/projects/{id})
 	UpdateProject(w http.ResponseWriter, r *http.Request, id ProjectID)
+	// AddSecret Add a secret name, and set its first value when one is sent
+	// (POST /api/projects/{id}/secrets)
+	AddSecret(w http.ResponseWriter, r *http.Request, id ProjectID)
 	// SyncProject Read the repository again now
 	// (POST /api/projects/{id}/sync)
 	SyncProject(w http.ResponseWriter, r *http.Request, id ProjectID)
 	// ProposeWorkflow Add the CI workflow that runs Kamal, as a pull request or a commit
 	// (POST /api/projects/{id}/workflow)
 	ProposeWorkflow(w http.ResponseWriter, r *http.Request, id ProjectID)
+	// ListSecrets Every project's secret names; values are never shown
+	// (GET /api/secrets)
+	ListSecrets(w http.ResponseWriter, r *http.Request)
+	// SetSecret Set or rotate a secret's value; it is sent once and never stored
+	// (PUT /api/secrets/{id})
+	SetSecret(w http.ResponseWriter, r *http.Request, id ID)
 	// ListServers Every server, by name
 	// (GET /api/servers)
 	ListServers(w http.ResponseWriter, r *http.Request, params ListServersParams)
@@ -1558,6 +1599,32 @@ func (siw *ServerInterfaceWrapper) UpdateProject(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
+// AddSecret operation middleware
+func (siw *ServerInterfaceWrapper) AddSecret(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ProjectID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AddSecret(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // SyncProject operation middleware
 func (siw *ServerInterfaceWrapper) SyncProject(w http.ResponseWriter, r *http.Request) {
 
@@ -1601,6 +1668,46 @@ func (siw *ServerInterfaceWrapper) ProposeWorkflow(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ProposeWorkflow(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListSecrets operation middleware
+func (siw *ServerInterfaceWrapper) ListSecrets(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListSecrets(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetSecret operation middleware
+func (siw *ServerInterfaceWrapper) SetSecret(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetSecret(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1949,6 +2056,9 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/apps/{id}/rollbacks", wrapper.RollBackApp)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/apps/{id}/redeploy", wrapper.RedeployApp)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/projects/{id}/workflow", wrapper.ProposeWorkflow)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/secrets", wrapper.ListSecrets)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/projects/{id}/secrets", wrapper.AddSecret)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/secrets/{id}", wrapper.SetSecret)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/servers", wrapper.ListServers)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/servers/{id}", wrapper.GetServer)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/servers/{id}/location", wrapper.UpdateServerLocation)
@@ -2853,6 +2963,93 @@ func (response UpdateProject422JSONResponse) VisitUpdateProjectResponse(w http.R
 	return err
 }
 
+type AddSecretRequestObject struct {
+	Id   ProjectID `json:"id"`
+	Body *AddSecretJSONRequestBody
+}
+
+type AddSecretResponseObject interface {
+	VisitAddSecretResponse(w http.ResponseWriter) error
+}
+
+type AddSecret201JSONResponse Notice
+
+func (response AddSecret201JSONResponse) VisitAddSecretResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddSecret401Response struct {
+}
+
+func (response AddSecret401Response) VisitAddSecretResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type AddSecret404JSONResponse Error
+
+func (response AddSecret404JSONResponse) VisitAddSecretResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddSecret422JSONResponse Error
+
+func (response AddSecret422JSONResponse) VisitAddSecretResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddSecret429JSONResponse Error
+
+func (response AddSecret429JSONResponse) VisitAddSecretResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddSecret502JSONResponse Error
+
+func (response AddSecret502JSONResponse) VisitAddSecretResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(502)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type SyncProjectRequestObject struct {
 	Id ProjectID `json:"id"`
 }
@@ -2986,6 +3183,122 @@ func (response ProposeWorkflow429JSONResponse) VisitProposeWorkflowResponse(w ht
 type ProposeWorkflow502JSONResponse Error
 
 func (response ProposeWorkflow502JSONResponse) VisitProposeWorkflowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(502)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSecretsRequestObject struct {
+}
+
+type ListSecretsResponseObject interface {
+	VisitListSecretsResponse(w http.ResponseWriter) error
+}
+
+type ListSecrets200JSONResponse SecretList
+
+func (response ListSecrets200JSONResponse) VisitListSecretsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSecrets401Response struct {
+}
+
+func (response ListSecrets401Response) VisitListSecretsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type SetSecretRequestObject struct {
+	Id   ID `json:"id"`
+	Body *SetSecretJSONRequestBody
+}
+
+type SetSecretResponseObject interface {
+	VisitSetSecretResponse(w http.ResponseWriter) error
+}
+
+type SetSecret200JSONResponse Notice
+
+func (response SetSecret200JSONResponse) VisitSetSecretResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetSecret401Response struct {
+}
+
+func (response SetSecret401Response) VisitSetSecretResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type SetSecret404JSONResponse Error
+
+func (response SetSecret404JSONResponse) VisitSetSecretResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetSecret422JSONResponse Error
+
+func (response SetSecret422JSONResponse) VisitSetSecretResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetSecret429JSONResponse Error
+
+func (response SetSecret429JSONResponse) VisitSetSecretResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetSecret502JSONResponse Error
+
+func (response SetSecret502JSONResponse) VisitSetSecretResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -3419,12 +3732,21 @@ type StrictServerInterface interface {
 	// UpdateProject Replace a project's settings
 	// (PUT /api/projects/{id})
 	UpdateProject(ctx context.Context, request UpdateProjectRequestObject) (UpdateProjectResponseObject, error)
+	// AddSecret Add a secret name, and set its first value when one is sent
+	// (POST /api/projects/{id}/secrets)
+	AddSecret(ctx context.Context, request AddSecretRequestObject) (AddSecretResponseObject, error)
 	// SyncProject Read the repository again now
 	// (POST /api/projects/{id}/sync)
 	SyncProject(ctx context.Context, request SyncProjectRequestObject) (SyncProjectResponseObject, error)
 	// ProposeWorkflow Add the CI workflow that runs Kamal, as a pull request or a commit
 	// (POST /api/projects/{id}/workflow)
 	ProposeWorkflow(ctx context.Context, request ProposeWorkflowRequestObject) (ProposeWorkflowResponseObject, error)
+	// ListSecrets Every project's secret names; values are never shown
+	// (GET /api/secrets)
+	ListSecrets(ctx context.Context, request ListSecretsRequestObject) (ListSecretsResponseObject, error)
+	// SetSecret Set or rotate a secret's value; it is sent once and never stored
+	// (PUT /api/secrets/{id})
+	SetSecret(ctx context.Context, request SetSecretRequestObject) (SetSecretResponseObject, error)
 	// ListServers Every server, by name
 	// (GET /api/servers)
 	ListServers(ctx context.Context, request ListServersRequestObject) (ListServersResponseObject, error)
@@ -4023,6 +4345,39 @@ func (sh *strictHandler) UpdateProject(w http.ResponseWriter, r *http.Request, i
 	}
 }
 
+// AddSecret operation middleware
+func (sh *strictHandler) AddSecret(w http.ResponseWriter, r *http.Request, id ProjectID) {
+	var request AddSecretRequestObject
+
+	request.Id = id
+
+	var body AddSecretJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.AddSecret(ctx, request.(AddSecretRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AddSecret")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AddSecretResponseObject); ok {
+		if err := validResponse.VisitAddSecretResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // SyncProject operation middleware
 func (sh *strictHandler) SyncProject(w http.ResponseWriter, r *http.Request, id ProjectID) {
 	var request SyncProjectRequestObject
@@ -4068,6 +4423,63 @@ func (sh *strictHandler) ProposeWorkflow(w http.ResponseWriter, r *http.Request,
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ProposeWorkflowResponseObject); ok {
 		if err := validResponse.VisitProposeWorkflowResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListSecrets operation middleware
+func (sh *strictHandler) ListSecrets(w http.ResponseWriter, r *http.Request) {
+	var request ListSecretsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListSecrets(ctx, request.(ListSecretsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListSecrets")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListSecretsResponseObject); ok {
+		if err := validResponse.VisitListSecretsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetSecret operation middleware
+func (sh *strictHandler) SetSecret(w http.ResponseWriter, r *http.Request, id ID) {
+	var request SetSecretRequestObject
+
+	request.Id = id
+
+	var body SetSecretJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SetSecret(ctx, request.(SetSecretRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetSecret")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetSecretResponseObject); ok {
+		if err := validResponse.VisitSetSecretResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

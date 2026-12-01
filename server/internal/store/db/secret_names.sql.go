@@ -11,6 +11,39 @@ import (
 	"github.com/bigint/meridian/server/internal/store"
 )
 
+const addSecretName = `-- name: AddSecretName :one
+INSERT INTO secret_names (project_id, name, apps, created_at, updated_at)
+VALUES (?, ?, '[]', ?, ?)
+RETURNING id, project_id, name, apps, last_set_at, created_at, updated_at
+`
+
+type AddSecretNameParams struct {
+	ProjectID int64
+	Name      string
+	CreatedAt store.Time
+	UpdatedAt store.Time
+}
+
+func (q *Queries) AddSecretName(ctx context.Context, arg AddSecretNameParams) (SecretName, error) {
+	row := q.db.QueryRowContext(ctx, addSecretName,
+		arg.ProjectID,
+		arg.Name,
+		arg.CreatedAt,
+		arg.UpdatedAt,
+	)
+	var i SecretName
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.Name,
+		&i.Apps,
+		&i.LastSetAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const createSecretName = `-- name: CreateSecretName :exec
 INSERT INTO secret_names (project_id, name, apps, created_at, updated_at)
 VALUES (?, ?, ?, ?, ?)
@@ -53,6 +86,84 @@ func (q *Queries) DeleteSecretNamesByProject(ctx context.Context, projectID int6
 	return err
 }
 
+const getSecretName = `-- name: GetSecretName :one
+SELECT id, project_id, name, apps, last_set_at, created_at, updated_at FROM secret_names WHERE id = ?
+`
+
+func (q *Queries) GetSecretName(ctx context.Context, id int64) (SecretName, error) {
+	row := q.db.QueryRowContext(ctx, getSecretName, id)
+	var i SecretName
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.Name,
+		&i.Apps,
+		&i.LastSetAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getSecretNameByName = `-- name: GetSecretNameByName :one
+SELECT id, project_id, name, apps, last_set_at, created_at, updated_at FROM secret_names WHERE project_id = ? AND name = ?
+`
+
+type GetSecretNameByNameParams struct {
+	ProjectID int64
+	Name      string
+}
+
+func (q *Queries) GetSecretNameByName(ctx context.Context, arg GetSecretNameByNameParams) (SecretName, error) {
+	row := q.db.QueryRowContext(ctx, getSecretNameByName, arg.ProjectID, arg.Name)
+	var i SecretName
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.Name,
+		&i.Apps,
+		&i.LastSetAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const listAllSecretNames = `-- name: ListAllSecretNames :many
+SELECT id, project_id, name, apps, last_set_at, created_at, updated_at FROM secret_names ORDER BY project_id, name
+`
+
+func (q *Queries) ListAllSecretNames(ctx context.Context) ([]SecretName, error) {
+	rows, err := q.db.QueryContext(ctx, listAllSecretNames)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SecretName
+	for rows.Next() {
+		var i SecretName
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProjectID,
+			&i.Name,
+			&i.Apps,
+			&i.LastSetAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSecretNamesByProject = `-- name: ListSecretNamesByProject :many
 SELECT id, project_id, name, apps, last_set_at, created_at, updated_at FROM secret_names WHERE project_id = ? ORDER BY id
 `
@@ -86,6 +197,21 @@ func (q *Queries) ListSecretNamesByProject(ctx context.Context, projectID int64)
 		return nil, err
 	}
 	return items, nil
+}
+
+const markSecretSet = `-- name: MarkSecretSet :exec
+UPDATE secret_names SET last_set_at = ?, updated_at = ? WHERE id = ?
+`
+
+type MarkSecretSetParams struct {
+	LastSetAt store.NullTime
+	UpdatedAt store.Time
+	ID        int64
+}
+
+func (q *Queries) MarkSecretSet(ctx context.Context, arg MarkSecretSetParams) error {
+	_, err := q.db.ExecContext(ctx, markSecretSet, arg.LastSetAt, arg.UpdatedAt, arg.ID)
+	return err
 }
 
 const updateSecretNameApps = `-- name: UpdateSecretNameApps :exec

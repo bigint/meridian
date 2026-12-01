@@ -1,3 +1,5 @@
+import { execFileSync } from "node:child_process"
+import { resolve } from "node:path"
 import { expect, test, type Page } from "@playwright/test"
 import { userState } from "./state"
 
@@ -165,4 +167,34 @@ test("the phone drawer closes after picking a place", async ({ page }) => {
       page.locator("#sidebar").evaluate((el) => el.matches(":popover-open")),
     )
     .toBe(false)
+})
+
+test("the server says so while the web app is down", async ({
+  page,
+  request,
+}) => {
+  // Next.js renames its process to "next-server (v…)", which hides the path
+  // of start.mjs from pkill -f. So find this run's Go server by the absolute
+  // path serve.sh built it at, and kill its child: the one Next.js server it
+  // supervises, never another one on this machine.
+  const server = resolve(__dirname, ".tmp", "meridian")
+  const pid = execFileSync("pgrep", ["-f", `^${server}$`], {
+    encoding: "utf8",
+  }).trim()
+  execFileSync("pkill", ["-KILL", "-P", pid])
+
+  await expect
+    .poll(async () => (await request.get("/up")).status(), { timeout: 2_000 })
+    .toBe(503)
+  const down = await request.get("/", { maxRedirects: 0 })
+  expect(down.status()).toBe(502)
+  expect(await down.text()).toBe("Meridian is starting. Try again in a moment.")
+  expect((await request.get("/api/first_run")).status()).toBe(200)
+
+  await expect(async () => {
+    await page.goto("/")
+    await expect(page.getByRole("heading", { name: "Board" })).toBeVisible({
+      timeout: 1_000,
+    })
+  }).toPass({ timeout: 10_000 })
 })

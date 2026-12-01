@@ -21,13 +21,24 @@ jobs:
         with:
           bundler-cache: true
 
-      # The agent has no dependencies, so no go.sum: key the cache on go.mod.
+      # The agent has no dependencies, so no go.sum: key the cache on go.mod
+      # for it, and on go.sum for the server.
       - uses: actions/setup-go@v7
         with:
           go-version-file: agent/go.mod
-          cache-dependency-path: agent/go.mod
+          cache-dependency-path: |
+            agent/go.mod
+            server/go.sum
 
       - run: go install honnef.co/go/tools/cmd/staticcheck@2026.2.2
+
+      # The web app: pnpm comes from corepack, at the version package.json pins.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Install pnpm
+        run: corepack enable
 
       - name: bin/ci
         run: bin/ci
@@ -45,6 +56,15 @@ jobs:
           -v "$PWD/script/smoke_parse.rb:/rails/script/smoke_parse.rb:ro"
           -e SECRET_KEY_BASE=ci -e MERIDIAN_URL=http://localhost
           meridian:ci bin/rails runner script/smoke_parse.rb
+
+  # The Go and Next.js image (Dockerfile.next): build it, run it, check it.
+  smoke-next:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: script/smoke-next.sh
+        run: script/smoke-next.sh
 
   # The docs site in docs/: checks only. Docs deploy (docs-deploy.yml) publishes it.
   docs:

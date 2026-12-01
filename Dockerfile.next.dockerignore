@@ -1,0 +1,27 @@
+# The build context for Dockerfile.next: only the Go server and the web app.
+# Everything else, the Rails app included, stays out.
+*
+!/server/
+!/web/
+
+# Never in the context, wherever they are.
+/.git/
+/.superpowers/
+/.claude/
+/lab/.secrets
+/storage/
+/log/
+/tmp/
+**/.env*
+**/node_modules/
+**/.DS_Store
+
+# Build outputs and test leftovers.
+/server/meridian
+/web/.next/
+/web/e2e/.tmp/
+/web/test-results/
+/web/playwright-report/
+/web/coverage/
+/web/*.tsbuildinfo
+/web/next-env.d.ts

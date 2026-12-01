@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"net"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -57,6 +59,90 @@ func TestCommandErrorsGoToStderr(t *testing.T) {
 			t.Errorf("%q: exit %d, stdout %q, stderr %q; want exit %d, no stdout, stderr with %q",
 				tc.args, code, out.String(), errs.String(), tc.code, tc.want)
 		}
+	}
+}
+
+// parse-check's sweep ends whatever the parse user runs, a live server's
+// parse included: the usage says so.
+func TestUsageWarnsThatParseCheckInterruptsAServersParse(t *testing.T) {
+	var out, errs bytes.Buffer
+	run(context.Background(), []string{"help"}, func(string) string { return "" }, &out, &errs)
+	text := strings.Join(strings.Fields(errs.String()), " ")
+	if !strings.Contains(text, "usage: meridian") ||
+		!strings.Contains(text, "beside a live server, it can interrupt that server's parse in flight, and the server's can interrupt it") {
+		t.Fatalf("usage %q doesn't warn that parse-check and a live server interrupt each other's parse", errs.String())
+	}
+}
+
+// Shutdown stops new syncs before requests drain: a request still running
+// would otherwise hold the drain while syncs went on starting.
+func TestDrainStopsSyncsFirst(t *testing.T) {
+	syncsStopped := make(chan struct{})
+	inRequest := make(chan struct{})
+	srv := &http.Server{Handler: http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		close(inRequest)
+		<-syncsStopped // a request that ends only once syncs have stopped
+	})}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go srv.Serve(ln)
+	go func() {
+		if resp, err := http.Get("http://" + ln.Addr().String()); err == nil {
+			resp.Body.Close()
+		}
+	}()
+	<-inRequest
+
+	started := time.Now()
+	if err := drain(srv, func() { close(syncsStopped) }); err != nil {
+		t.Fatal(err)
+	}
+	if took := time.Since(started); took > 2*time.Second {
+		t.Fatalf("the drain took %s: syncs were stopped after it", took)
+	}
+}
+
+func TestStartupWarnsOfMissingRubyAndAnUnusableGitHubApp(t *testing.T) {
+	t.Setenv("PATH", t.TempDir()) // no ruby
+	env := map[string]string{
+		"MERIDIAN_URL":           "http://meridian.example.com",
+		"SECRET_KEY_BASE":        "test-secret",
+		"MERIDIAN_DATA_DIR":      t.TempDir(),
+		"HTTP_PORT":              "0",
+		"GITHUB_APP_ID":          "12345",
+		"GITHUB_APP_PRIVATE_KEY": "not-a-key-but-secret",
+	}
+	var out syncBuffer
+	var errs bytes.Buffer
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan int, 1)
+	go func() { done <- run(ctx, nil, func(k string) string { return env[k] }, &out, &errs) }()
+
+	deadline := time.Now().Add(10 * time.Second)
+	for !strings.Contains(out.String(), "Meridian is listening") {
+		if time.Now().After(deadline) {
+			cancel()
+			<-done
+			t.Fatalf("log %q lacks the listening line", out.String())
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	cancel()
+	<-done
+	log := out.String()
+	for _, want := range []string{
+		`level=WARN msg="Ruby isn't on PATH: no Kamal config can be parsed"`,
+		`level=WARN msg="the GitHub App settings can't be used" error="GITHUB_APP_PRIVATE_KEY isn't an RSA private key`,
+	} {
+		if strings.Count(log, want) != 1 {
+			t.Errorf("log has %q %d times, want once:\n%s", want, strings.Count(log, want), log)
+		}
+	}
+	if strings.Contains(log, "not-a-key-but-secret") {
+		t.Fatalf("the key is in the log: %q", log)
 	}
 }
 

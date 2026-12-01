@@ -87,11 +87,19 @@ COPY --from=web /src/web/.next/standalone /rails/web
 COPY parser/ /rails/parser/
 
 # A fresh named volume takes the owner of the directory it is mounted on.
-RUN install --directory --owner=rails --group=rails --mode=0700 /rails/storage
+# Kamal copies the image's /rails/public/assets on deploy (asset_path in
+# config/deploy.yml), and stops when there is none. Only /tmp and /dev/shm
+# stay writable by every user: what meridian-parse leaves there is deleted
+# before and after each parse.
+RUN install --directory --owner=rails --group=rails --mode=0700 /rails/storage && \
+    install --directory --mode=0755 /rails/public/assets && \
+    chmod 0755 /var/tmp /run/lock
 
 # HTTP_PORT, as in the Rails image: PORT there was Puma's internal port.
 # /rails/bin on PATH, so `docker exec <container> meridian setup-code` works,
-# as the first-run page says.
+# as the first-run page says. GEM_PATH, with no trailing ":", leaves the
+# user's own gem directory out of RubyGems' path, and BUNDLE_APP_CONFIG is
+# root's: neither RubyGems nor Bundler reads a directory a parse could write.
 ENV HTTP_PORT=80 \
     PATH="/rails/bin:$PATH" \
     MERIDIAN_DATA_DIR=/rails/storage \
@@ -102,6 +110,8 @@ ENV HTTP_PORT=80 \
     BUNDLE_DEPLOYMENT=1 \
     BUNDLE_PATH=/usr/local/bundle \
     BUNDLE_WITHOUT=development:test \
+    BUNDLE_APP_CONFIG=/usr/local/bundle \
+    GEM_PATH=/usr/local/bundle \
     MERIDIAN_VERSION=$VERSION
 USER 1000:1000
 

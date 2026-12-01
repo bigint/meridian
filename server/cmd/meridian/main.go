@@ -302,7 +302,7 @@ func serve(ctx context.Context, getenv func(string) string, cfg config.Config, l
 			DeployLimit:   auth.NewLimiter(10, time.Minute, time.Now),
 			RedeployLimit: auth.NewLimiter(5, time.Minute, time.Now),
 			SecretLimit:   auth.NewLimiter(20, time.Minute, time.Now),
-			Actions:       &actions.Actions{Store: st, Git: git, Reader: git, KamalVersion: kamalVersion, Now: time.Now},
+			Actions:       &actions.Actions{Store: st, Git: git, Reader: git, KamalVersion: kamalVersion, Parser: parser, Now: time.Now},
 			Web:           web.Proxy(&url.URL{Scheme: "http", Host: web.Addr}, sup.Ready, cfg.HTTPS, log),
 			WebReady:      sup.Ready,
 			Log:           log,

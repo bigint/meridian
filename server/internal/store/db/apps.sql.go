@@ -216,6 +216,50 @@ func (q *Queries) ListAppsByProject(ctx context.Context, projectID int64) ([]App
 	return items, nil
 }
 
+const listAppsOrdered = `-- name: ListAppsOrdered :many
+SELECT id, project_id, service, config_path, destination, kind, image, hostnames, roles, accessories, secret_names, version_path, source_shas, source_repo, created_at, updated_at FROM apps ORDER BY service, destination, id
+`
+
+func (q *Queries) ListAppsOrdered(ctx context.Context) ([]App, error) {
+	rows, err := q.db.QueryContext(ctx, listAppsOrdered)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []App
+	for rows.Next() {
+		var i App
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProjectID,
+			&i.Service,
+			&i.ConfigPath,
+			&i.Destination,
+			&i.Kind,
+			&i.Image,
+			&i.Hostnames,
+			&i.Roles,
+			&i.Accessories,
+			&i.SecretNames,
+			&i.VersionPath,
+			&i.SourceShas,
+			&i.SourceRepo,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const updateAppConfig = `-- name: UpdateAppConfig :exec
 UPDATE apps
 SET service = ?, kind = ?, image = ?, hostnames = ?, roles = ?, accessories = ?, secret_names = ?, version_path = ?, source_shas = ?, source_repo = ?, updated_at = ?

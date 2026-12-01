@@ -226,16 +226,45 @@ type AppDetail struct {
 		Hosts int    `json:"hosts"`
 		Name  string `json:"name"`
 	} `json:"roles"`
-	SecretNames []string `json:"secret_names"`
-	Service     string   `json:"service"`
-	SourceRepo  *string  `json:"source_repo"`
-	VersionFile string   `json:"version_file"`
-	VersionPath *string  `json:"version_path"`
+	SecretNames  []string `json:"secret_names"`
+	Service      string   `json:"service"`
+	SourceRepo   *string  `json:"source_repo"`
+	TunnelAnchor *string  `json:"tunnel_anchor"`
+	VersionFile  string   `json:"version_file"`
+	VersionPath  *string  `json:"version_path"`
+}
+
+// AppDraftInput defines model for AppDraftInput.
+type AppDraftInput struct {
+	AppPort       string  `json:"app_port"`
+	Destination   string  `json:"destination"`
+	Hostname      string  `json:"hostname"`
+	Kind          string  `json:"kind"`
+	LabelSelector string  `json:"label_selector"`
+	ProjectId     int64   `json:"project_id"`
+	Registry      string  `json:"registry"`
+	ServerIds     []int64 `json:"server_ids"`
+	Service       string  `json:"service"`
+	SourceRepo    string  `json:"source_repo"`
+	Version       string  `json:"version"`
 }
 
 // AppList defines model for AppList.
 type AppList struct {
 	Apps []AppSummary `json:"apps"`
+}
+
+// AppProposed defines model for AppProposed.
+type AppProposed struct {
+	Files []struct {
+		Content string `json:"content"`
+		Path    string `json:"path"`
+	} `json:"files"`
+	Instructions string       `json:"instructions"`
+	ManualSteps  []string     `json:"manual_steps"`
+	Proposal     ProposalInfo `json:"proposal"`
+	Service      string       `json:"service"`
+	SourceRepo   string       `json:"source_repo"`
 }
 
 // AppSummary defines model for AppSummary.
@@ -358,6 +387,15 @@ type BoardServer struct {
 	Stale      bool       `json:"stale"`
 }
 
+// CandidateServer defines model for CandidateServer.
+type CandidateServer struct {
+	AppsCount int       `json:"apps_count"`
+	Hostname  string    `json:"hostname"`
+	Id        int64     `json:"id"`
+	Labels    StringMap `json:"labels"`
+	Name      string    `json:"name"`
+}
+
 // Connections defines model for Connections.
 type Connections struct {
 	Github struct {
@@ -371,6 +409,61 @@ type Connections struct {
 
 // ConnectionsGithubMode defines model for Connections.Github.Mode.
 type ConnectionsGithubMode string
+
+// ConnectorChangeRequest defines model for ConnectorChangeRequest.
+type ConnectorChangeRequest struct {
+	Hosts   []string `json:"hosts"`
+	Project int64    `json:"project"`
+	Secret  string   `json:"secret"`
+}
+
+// ConnectorChangeView defines model for ConnectorChangeView.
+type ConnectorChangeView struct {
+	Added          []string          `json:"added"`
+	BootCommands   []string          `json:"boot_commands"`
+	Candidates     []CandidateServer `json:"candidates"`
+	Changed        bool              `json:"changed"`
+	Content        *string           `json:"content"`
+	Coverage       []CoverageInfo    `json:"coverage"`
+	Current        []string          `json:"current"`
+	Hosts          []string          `json:"hosts"`
+	Path           string            `json:"path"`
+	Problems       []string          `json:"problems"`
+	RemoveCommands []string          `json:"remove_commands"`
+	Removed        []string          `json:"removed"`
+	Tunnel         TunnelInfo        `json:"tunnel"`
+}
+
+// ConnectorInfo defines model for ConnectorInfo.
+type ConnectorInfo struct {
+	BootCommand string `json:"boot_command"`
+	Host        string `json:"host"`
+	Name        string `json:"name"`
+	ServerId    *int64 `json:"server_id"`
+	State       string `json:"state"`
+}
+
+// ConnectorProposed defines model for ConnectorProposed.
+type ConnectorProposed struct {
+	BootCommands   []string     `json:"boot_commands"`
+	Path           string       `json:"path"`
+	Proposal       ProposalInfo `json:"proposal"`
+	RemoveCommands []string     `json:"remove_commands"`
+	SecretName     string       `json:"secret_name"`
+	TunnelName     string       `json:"tunnel_name"`
+}
+
+// CoverageInfo defines model for CoverageInfo.
+type CoverageInfo struct {
+	App        NamedRef `json:"app"`
+	ConfigPath string   `json:"config_path"`
+	Full       bool     `json:"full"`
+	Hostnames  []string `json:"hostnames"`
+	Missing    []string `json:"missing"`
+	None       bool     `json:"none"`
+	Partial    bool     `json:"partial"`
+	Total      int      `json:"total"`
+}
 
 // DeployInfo defines model for DeployInfo.
 type DeployInfo struct {
@@ -507,6 +600,24 @@ type NamedRef struct {
 	Name string `json:"name"`
 }
 
+// NewAppForm defines model for NewAppForm.
+type NewAppForm struct {
+	Kinds []struct {
+		Description string `json:"description"`
+		Kind        string `json:"kind"`
+		Port        int    `json:"port"`
+	} `json:"kinds"`
+	Projects []struct {
+		Id           int64  `json:"id"`
+		Name         string `json:"name"`
+		RepoFullName string `json:"repo_full_name"`
+	} `json:"projects"`
+	ServerGroups []struct {
+		Region  string     `json:"region"`
+		Servers []NamedRef `json:"servers"`
+	} `json:"server_groups"`
+}
+
 // Notice defines model for Notice.
 type Notice struct {
 	Notice string `json:"notice"`
@@ -615,6 +726,13 @@ type ProjectSyncing struct {
 	RepoFullName string `json:"repo_full_name"`
 }
 
+// ProposalInfo defines model for ProposalInfo.
+type ProposalInfo struct {
+	Direct bool   `json:"direct"`
+	Number *int   `json:"number"`
+	Url    string `json:"url"`
+}
+
 // ReleaseInfo defines model for ReleaseInfo.
 type ReleaseInfo struct {
 	Author      *string   `json:"author"`
@@ -718,6 +836,55 @@ type SignInRequest struct {
 // StringMap defines model for StringMap.
 type StringMap map[string]string
 
+// TunnelInfo defines model for TunnelInfo.
+type TunnelInfo struct {
+	Anchor      string          `json:"anchor"`
+	ConfigPaths []string        `json:"config_paths"`
+	Connectors  []ConnectorInfo `json:"connectors"`
+	Coverage    []CoverageInfo  `json:"coverage"`
+	Name        string          `json:"name"`
+	Problems    bool            `json:"problems"`
+	Project     struct {
+		DirectCommits bool   `json:"direct_commits"`
+		Id            int64  `json:"id"`
+		Name          string `json:"name"`
+		RepoFullName  string `json:"repo_full_name"`
+	} `json:"project"`
+	RunningCount int        `json:"running_count"`
+	SecretName   string     `json:"secret_name"`
+	State        string     `json:"state"`
+	TokenSetAt   *time.Time `json:"token_set_at"`
+}
+
+// TunnelList defines model for TunnelList.
+type TunnelList struct {
+	Tunnels []TunnelInfo `json:"tunnels"`
+}
+
+// TunnelSetup defines model for TunnelSetup.
+type TunnelSetup struct {
+	BootCommand       string            `json:"boot_command"`
+	Candidates        []CandidateServer `json:"candidates"`
+	ConfigPath        string            `json:"config_path"`
+	ConnectorsCount   int               `json:"connectors_count"`
+	ConnectorsRunning int               `json:"connectors_running"`
+	Coverage          []CoverageInfo    `json:"coverage"`
+	EdgeConfig        string            `json:"edge_config"`
+	Hosts             []string          `json:"hosts"`
+	InConfig          bool              `json:"in_config"`
+	Name              string            `json:"name"`
+	Project           *struct {
+		Id           int64  `json:"id"`
+		Name         string `json:"name"`
+		RepoFullName string `json:"repo_full_name"`
+	} `json:"project"`
+	Projects    []NamedRef `json:"projects"`
+	Running     bool       `json:"running"`
+	SecretName  string     `json:"secret_name"`
+	SecretsLine string     `json:"secrets_line"`
+	TokenSaved  bool       `json:"token_saved"`
+}
+
 // User defines model for User.
 type User struct {
 	DisplayName  string `json:"display_name"`
@@ -809,8 +976,24 @@ type ListServersParams struct {
 	Silent *bool   `form:"silent,omitempty" json:"silent,omitempty"`
 }
 
+// ConnectorChangeParams defines parameters for ConnectorChange.
+type ConnectorChangeParams struct {
+	Project *int      `form:"project,omitempty" json:"project,omitempty"`
+	Secret  *string   `form:"secret,omitempty" json:"secret,omitempty"`
+	Hosts   *[]string `form:"hosts,omitempty" json:"hosts,omitempty"`
+}
+
+// TunnelSetupParams defines parameters for TunnelSetup.
+type TunnelSetupParams struct {
+	Project *int      `form:"project,omitempty" json:"project,omitempty"`
+	Hosts   *[]string `form:"hosts,omitempty" json:"hosts,omitempty"`
+}
+
 // CreateAgentTokenJSONRequestBody defines body for CreateAgentToken for application/json ContentType.
 type CreateAgentTokenJSONRequestBody = AgentTokenInput
+
+// ProposeAppJSONRequestBody defines body for ProposeApp for application/json ContentType.
+type ProposeAppJSONRequestBody = AppDraftInput
 
 // DeployAppJSONRequestBody defines body for DeployApp for application/json ContentType.
 type DeployAppJSONRequestBody = DeployRequest
@@ -845,6 +1028,9 @@ type UpdateAccountSettingsJSONRequestBody = AccountSettingsRequest
 // UpdateUserSettingsJSONRequestBody defines body for UpdateUserSettings for application/json ContentType.
 type UpdateUserSettingsJSONRequestBody = UserSettingsRequest
 
+// ProposeConnectorsJSONRequestBody defines body for ProposeConnectors for application/json ContentType.
+type ProposeConnectorsJSONRequestBody = ConnectorChangeRequest
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 	// ListAgentTokens Agent tokens, and the servers whose agents are silent or never reported
@@ -859,6 +1045,12 @@ type ServerInterface interface {
 	// ListApps Every app Meridian deploys, with its latest release
 	// (GET /api/apps)
 	ListApps(w http.ResponseWriter, r *http.Request, params ListAppsParams)
+	// NewAppForm What the New app form offers
+	// (GET /api/apps/new)
+	NewAppForm(w http.ResponseWriter, r *http.Request)
+	// ProposeApp Propose a new app's Kamal config
+	// (POST /api/apps/new)
+	ProposeApp(w http.ResponseWriter, r *http.Request)
 	// GetApp One app, where it runs, its releases and its accessories
 	// (GET /api/apps/{id})
 	GetApp(w http.ResponseWriter, r *http.Request, id ID)
@@ -946,6 +1138,18 @@ type ServerInterface interface {
 	// UpdateUserSettings Save the signed-in user's name, email address and password
 	// (PUT /api/settings/user)
 	UpdateUserSettings(w http.ResponseWriter, r *http.Request)
+	// ListTunnels Every Cloudflare Tunnel, problems first
+	// (GET /api/tunnels)
+	ListTunnels(w http.ResponseWriter, r *http.Request)
+	// ConnectorChange A change to which servers run a tunnel's connectors, checked
+	// (GET /api/tunnels/connectors)
+	ConnectorChange(w http.ResponseWriter, r *http.Request, params ConnectorChangeParams)
+	// ProposeConnectors Propose a connector change
+	// (POST /api/tunnels/connectors)
+	ProposeConnectors(w http.ResponseWriter, r *http.Request)
+	// TunnelSetup Setting up a project's tunnel for the servers picked
+	// (GET /api/tunnels/setup)
+	TunnelSetup(w http.ResponseWriter, r *http.Request, params TunnelSetupParams)
 	// GetUp Health check
 	// (GET /up)
 	GetUp(w http.ResponseWriter, r *http.Request)
@@ -1038,6 +1242,34 @@ func (siw *ServerInterfaceWrapper) ListApps(w http.ResponseWriter, r *http.Reque
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListApps(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// NewAppForm operation middleware
+func (siw *ServerInterfaceWrapper) NewAppForm(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.NewAppForm(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ProposeApp operation middleware
+func (siw *ServerInterfaceWrapper) ProposeApp(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ProposeApp(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1899,6 +2131,139 @@ func (siw *ServerInterfaceWrapper) UpdateUserSettings(w http.ResponseWriter, r *
 	handler.ServeHTTP(w, r)
 }
 
+// ListTunnels operation middleware
+func (siw *ServerInterfaceWrapper) ListTunnels(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListTunnels(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ConnectorChange operation middleware
+func (siw *ServerInterfaceWrapper) ConnectorChange(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ConnectorChangeParams
+
+	// ------------- Optional query parameter "project" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "project", r.URL.Query(), &params.Project, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "project"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "project", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "secret" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "secret", r.URL.Query(), &params.Secret, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "secret"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "secret", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "hosts" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "hosts", r.URL.Query(), &params.Hosts, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "hosts"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "hosts", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ConnectorChange(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ProposeConnectors operation middleware
+func (siw *ServerInterfaceWrapper) ProposeConnectors(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ProposeConnectors(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// TunnelSetup operation middleware
+func (siw *ServerInterfaceWrapper) TunnelSetup(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params TunnelSetupParams
+
+	// ------------- Optional query parameter "project" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "project", r.URL.Query(), &params.Project, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "project"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "project", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "hosts" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "hosts", r.URL.Query(), &params.Hosts, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "hosts"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "hosts", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.TunnelSetup(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetUp operation middleware
 func (siw *ServerInterfaceWrapper) GetUp(w http.ResponseWriter, r *http.Request) {
 
@@ -2051,6 +2416,12 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/board", wrapper.GetBoard)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/map", wrapper.GetMap)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/apps", wrapper.ListApps)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/apps/new", wrapper.NewAppForm)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/apps/new", wrapper.ProposeApp)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/tunnels", wrapper.ListTunnels)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/tunnels/setup", wrapper.TunnelSetup)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/tunnels/connectors", wrapper.ConnectorChange)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/tunnels/connectors", wrapper.ProposeConnectors)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/apps/{id}", wrapper.GetApp)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/apps/{id}/deploys", wrapper.DeployApp)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/apps/{id}/rollbacks", wrapper.RollBackApp)
@@ -2210,6 +2581,121 @@ type ListApps401Response struct {
 func (response ListApps401Response) VisitListAppsResponse(w http.ResponseWriter) error {
 	w.WriteHeader(401)
 	return nil
+}
+
+type NewAppFormRequestObject struct {
+}
+
+type NewAppFormResponseObject interface {
+	VisitNewAppFormResponse(w http.ResponseWriter) error
+}
+
+type NewAppForm200JSONResponse NewAppForm
+
+func (response NewAppForm200JSONResponse) VisitNewAppFormResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type NewAppForm401Response struct {
+}
+
+func (response NewAppForm401Response) VisitNewAppFormResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type NewAppForm404JSONResponse Error
+
+func (response NewAppForm404JSONResponse) VisitNewAppFormResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ProposeAppRequestObject struct {
+	Body *ProposeAppJSONRequestBody
+}
+
+type ProposeAppResponseObject interface {
+	VisitProposeAppResponse(w http.ResponseWriter) error
+}
+
+type ProposeApp201JSONResponse AppProposed
+
+func (response ProposeApp201JSONResponse) VisitProposeAppResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ProposeApp401Response struct {
+}
+
+func (response ProposeApp401Response) VisitProposeAppResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ProposeApp404JSONResponse Error
+
+func (response ProposeApp404JSONResponse) VisitProposeAppResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ProposeApp422JSONResponse FormErrors
+
+func (response ProposeApp422JSONResponse) VisitProposeAppResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ProposeApp502JSONResponse Error
+
+func (response ProposeApp502JSONResponse) VisitProposeAppResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(502)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type GetAppRequestObject struct {
@@ -3644,6 +4130,209 @@ func (response UpdateUserSettings422JSONResponse) VisitUpdateUserSettingsRespons
 	return err
 }
 
+type ListTunnelsRequestObject struct {
+}
+
+type ListTunnelsResponseObject interface {
+	VisitListTunnelsResponse(w http.ResponseWriter) error
+}
+
+type ListTunnels200JSONResponse TunnelList
+
+func (response ListTunnels200JSONResponse) VisitListTunnelsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTunnels401Response struct {
+}
+
+func (response ListTunnels401Response) VisitListTunnelsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ListTunnels404JSONResponse Error
+
+func (response ListTunnels404JSONResponse) VisitListTunnelsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ConnectorChangeRequestObject struct {
+	Params ConnectorChangeParams
+}
+
+type ConnectorChangeResponseObject interface {
+	VisitConnectorChangeResponse(w http.ResponseWriter) error
+}
+
+type ConnectorChange200JSONResponse ConnectorChangeView
+
+func (response ConnectorChange200JSONResponse) VisitConnectorChangeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ConnectorChange401Response struct {
+}
+
+func (response ConnectorChange401Response) VisitConnectorChangeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ConnectorChange404JSONResponse Error
+
+func (response ConnectorChange404JSONResponse) VisitConnectorChangeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ProposeConnectorsRequestObject struct {
+	Body *ProposeConnectorsJSONRequestBody
+}
+
+type ProposeConnectorsResponseObject interface {
+	VisitProposeConnectorsResponse(w http.ResponseWriter) error
+}
+
+type ProposeConnectors201JSONResponse ConnectorProposed
+
+func (response ProposeConnectors201JSONResponse) VisitProposeConnectorsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ProposeConnectors401Response struct {
+}
+
+func (response ProposeConnectors401Response) VisitProposeConnectorsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ProposeConnectors404JSONResponse Error
+
+func (response ProposeConnectors404JSONResponse) VisitProposeConnectorsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ProposeConnectors422JSONResponse FormErrors
+
+func (response ProposeConnectors422JSONResponse) VisitProposeConnectorsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ProposeConnectors502JSONResponse Error
+
+func (response ProposeConnectors502JSONResponse) VisitProposeConnectorsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(502)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TunnelSetupRequestObject struct {
+	Params TunnelSetupParams
+}
+
+type TunnelSetupResponseObject interface {
+	VisitTunnelSetupResponse(w http.ResponseWriter) error
+}
+
+type TunnelSetup200JSONResponse TunnelSetup
+
+func (response TunnelSetup200JSONResponse) VisitTunnelSetupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type TunnelSetup401Response struct {
+}
+
+func (response TunnelSetup401Response) VisitTunnelSetupResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type TunnelSetup404JSONResponse Error
+
+func (response TunnelSetup404JSONResponse) VisitTunnelSetupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetUpRequestObject struct {
 }
 
@@ -3687,6 +4376,12 @@ type StrictServerInterface interface {
 	// ListApps Every app Meridian deploys, with its latest release
 	// (GET /api/apps)
 	ListApps(ctx context.Context, request ListAppsRequestObject) (ListAppsResponseObject, error)
+	// NewAppForm What the New app form offers
+	// (GET /api/apps/new)
+	NewAppForm(ctx context.Context, request NewAppFormRequestObject) (NewAppFormResponseObject, error)
+	// ProposeApp Propose a new app's Kamal config
+	// (POST /api/apps/new)
+	ProposeApp(ctx context.Context, request ProposeAppRequestObject) (ProposeAppResponseObject, error)
 	// GetApp One app, where it runs, its releases and its accessories
 	// (GET /api/apps/{id})
 	GetApp(ctx context.Context, request GetAppRequestObject) (GetAppResponseObject, error)
@@ -3774,6 +4469,18 @@ type StrictServerInterface interface {
 	// UpdateUserSettings Save the signed-in user's name, email address and password
 	// (PUT /api/settings/user)
 	UpdateUserSettings(ctx context.Context, request UpdateUserSettingsRequestObject) (UpdateUserSettingsResponseObject, error)
+	// ListTunnels Every Cloudflare Tunnel, problems first
+	// (GET /api/tunnels)
+	ListTunnels(ctx context.Context, request ListTunnelsRequestObject) (ListTunnelsResponseObject, error)
+	// ConnectorChange A change to which servers run a tunnel's connectors, checked
+	// (GET /api/tunnels/connectors)
+	ConnectorChange(ctx context.Context, request ConnectorChangeRequestObject) (ConnectorChangeResponseObject, error)
+	// ProposeConnectors Propose a connector change
+	// (POST /api/tunnels/connectors)
+	ProposeConnectors(ctx context.Context, request ProposeConnectorsRequestObject) (ProposeConnectorsResponseObject, error)
+	// TunnelSetup Setting up a project's tunnel for the servers picked
+	// (GET /api/tunnels/setup)
+	TunnelSetup(ctx context.Context, request TunnelSetupRequestObject) (TunnelSetupResponseObject, error)
 	// GetUp Health check
 	// (GET /up)
 	GetUp(ctx context.Context, request GetUpRequestObject) (GetUpResponseObject, error)
@@ -3921,6 +4628,61 @@ func (sh *strictHandler) ListApps(w http.ResponseWriter, r *http.Request, params
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListAppsResponseObject); ok {
 		if err := validResponse.VisitListAppsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// NewAppForm operation middleware
+func (sh *strictHandler) NewAppForm(w http.ResponseWriter, r *http.Request) {
+	var request NewAppFormRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.NewAppForm(ctx, request.(NewAppFormRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "NewAppForm")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(NewAppFormResponseObject); ok {
+		if err := validResponse.VisitNewAppFormResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ProposeApp operation middleware
+func (sh *strictHandler) ProposeApp(w http.ResponseWriter, r *http.Request) {
+	var request ProposeAppRequestObject
+
+	var body ProposeAppJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ProposeApp(ctx, request.(ProposeAppRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ProposeApp")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ProposeAppResponseObject); ok {
+		if err := validResponse.VisitProposeAppResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -4730,6 +5492,113 @@ func (sh *strictHandler) UpdateUserSettings(w http.ResponseWriter, r *http.Reque
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateUserSettingsResponseObject); ok {
 		if err := validResponse.VisitUpdateUserSettingsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListTunnels operation middleware
+func (sh *strictHandler) ListTunnels(w http.ResponseWriter, r *http.Request) {
+	var request ListTunnelsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListTunnels(ctx, request.(ListTunnelsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListTunnels")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListTunnelsResponseObject); ok {
+		if err := validResponse.VisitListTunnelsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ConnectorChange operation middleware
+func (sh *strictHandler) ConnectorChange(w http.ResponseWriter, r *http.Request, params ConnectorChangeParams) {
+	var request ConnectorChangeRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ConnectorChange(ctx, request.(ConnectorChangeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ConnectorChange")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ConnectorChangeResponseObject); ok {
+		if err := validResponse.VisitConnectorChangeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ProposeConnectors operation middleware
+func (sh *strictHandler) ProposeConnectors(w http.ResponseWriter, r *http.Request) {
+	var request ProposeConnectorsRequestObject
+
+	var body ProposeConnectorsJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ProposeConnectors(ctx, request.(ProposeConnectorsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ProposeConnectors")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ProposeConnectorsResponseObject); ok {
+		if err := validResponse.VisitProposeConnectorsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// TunnelSetup operation middleware
+func (sh *strictHandler) TunnelSetup(w http.ResponseWriter, r *http.Request, params TunnelSetupParams) {
+	var request TunnelSetupRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.TunnelSetup(ctx, request.(TunnelSetupRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "TunnelSetup")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(TunnelSetupResponseObject); ok {
+		if err := validResponse.VisitTunnelSetupResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

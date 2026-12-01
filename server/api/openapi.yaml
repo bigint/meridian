@@ -304,6 +304,143 @@ paths:
               schema: { $ref: "#/components/schemas/AppList" }
         "401":
           description: Not signed in.
+  /api/apps/new:
+    get:
+      operationId: newAppForm
+      summary: What the New app form offers
+      responses:
+        "200":
+          description: OK.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NewAppForm" }
+        "401":
+          description: Not signed in.
+        "404":
+          description: Not found.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+    post:
+      operationId: proposeApp
+      summary: Propose a new app's Kamal config
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AppDraftInput" }
+      responses:
+        "201":
+          description: Proposed.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AppProposed" }
+        "401":
+          description: Not signed in.
+        "404":
+          description: Not found.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "422":
+          description: The form has problems.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FormErrors" }
+        "502":
+          description: GitHub refused.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /api/tunnels:
+    get:
+      operationId: listTunnels
+      summary: Every Cloudflare Tunnel, problems first
+      responses:
+        "200":
+          description: OK.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TunnelList" }
+        "401":
+          description: Not signed in.
+        "404":
+          description: Not found.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /api/tunnels/setup:
+    get:
+      operationId: tunnelSetup
+      summary: Setting up a project's tunnel for the servers picked
+      parameters:
+        - { name: project, in: query, schema: { type: integer } }
+        - { name: hosts, in: query, schema: { type: array, items: { type: string } } }
+      responses:
+        "200":
+          description: OK.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TunnelSetup" }
+        "401":
+          description: Not signed in.
+        "404":
+          description: Not found.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /api/tunnels/connectors:
+    get:
+      operationId: connectorChange
+      summary: A change to which servers run a tunnel's connectors, checked
+      parameters:
+        - { name: project, in: query, schema: { type: integer } }
+        - { name: secret, in: query, schema: { type: string } }
+        - { name: hosts, in: query, schema: { type: array, items: { type: string } } }
+      responses:
+        "200":
+          description: OK.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ConnectorChangeView" }
+        "401":
+          description: Not signed in.
+        "404":
+          description: Not found.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+    post:
+      operationId: proposeConnectors
+      summary: Propose a connector change
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ConnectorChangeRequest" }
+      responses:
+        "201":
+          description: Proposed.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ConnectorProposed" }
+        "401":
+          description: Not signed in.
+        "404":
+          description: Not found.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "422":
+          description: The form has problems.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FormErrors" }
+        "502":
+          description: GitHub refused.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
   /api/apps/{id}:
     parameters:
       - $ref: "#/components/parameters/ID"
@@ -1106,8 +1243,9 @@ components:
       allOf:
         - $ref: "#/components/schemas/AppSummary"
         - type: object
-          required: [config_url, releases, accessories, board, image, roles, version_path, source_repo, secret_names, version_file, current_deploy]
+          required: [config_url, releases, accessories, board, image, roles, version_path, source_repo, secret_names, version_file, current_deploy, tunnel_anchor]
           properties:
+            tunnel_anchor: { type: string, nullable: true }
             version_file: { type: string }
             current_deploy:
               nullable: true
@@ -1449,3 +1587,240 @@ components:
                       type: array
                       items: { type: string }
                     last_set_at: { type: string, format: date-time, nullable: true }
+    ProposalInfo:
+      type: object
+      required: [url, number, direct]
+      properties:
+        url: { type: string }
+        number: { type: integer, nullable: true }
+        direct: { type: boolean }
+    CoverageInfo:
+      type: object
+      required: [app, config_path, hostnames, missing, total, full, partial, none]
+      properties:
+        app: { $ref: "#/components/schemas/NamedRef" }
+        config_path: { type: string }
+        hostnames:
+          type: array
+          items: { type: string }
+        missing:
+          type: array
+          items: { type: string }
+        total: { type: integer }
+        full: { type: boolean }
+        partial: { type: boolean }
+        none: { type: boolean }
+    ConnectorInfo:
+      type: object
+      required: [host, server_id, state, name, boot_command]
+      properties:
+        host: { type: string }
+        server_id: { type: integer, format: int64, nullable: true }
+        state: { type: string }
+        name: { type: string }
+        boot_command: { type: string }
+    TunnelInfo:
+      type: object
+      required: [anchor, name, secret_name, project, config_paths, token_set_at, state, problems, running_count, connectors, coverage]
+      properties:
+        anchor: { type: string }
+        name: { type: string }
+        secret_name: { type: string }
+        project:
+          type: object
+          required: [id, name, repo_full_name, direct_commits]
+          properties:
+            id: { type: integer, format: int64 }
+            name: { type: string }
+            repo_full_name: { type: string }
+            direct_commits: { type: boolean }
+        config_paths:
+          type: array
+          items: { type: string }
+        token_set_at: { type: string, format: date-time, nullable: true }
+        state: { type: string }
+        problems: { type: boolean }
+        running_count: { type: integer }
+        connectors:
+          type: array
+          items: { $ref: "#/components/schemas/ConnectorInfo" }
+        coverage:
+          type: array
+          items: { $ref: "#/components/schemas/CoverageInfo" }
+    TunnelList:
+      type: object
+      required: [tunnels]
+      properties:
+        tunnels:
+          type: array
+          items: { $ref: "#/components/schemas/TunnelInfo" }
+    CandidateServer:
+      type: object
+      required: [id, name, hostname, labels, apps_count]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        hostname: { type: string }
+        labels: { $ref: "#/components/schemas/StringMap" }
+        apps_count: { type: integer }
+    TunnelSetup:
+      type: object
+      required: [projects, project, name, secret_name, secrets_line, config_path, boot_command, hosts, candidates, coverage, edge_config, token_saved, in_config, running, connectors_running, connectors_count]
+      properties:
+        projects:
+          type: array
+          items: { $ref: "#/components/schemas/NamedRef" }
+        project:
+          nullable: true
+          type: object
+          required: [id, name, repo_full_name]
+          properties:
+            id: { type: integer, format: int64 }
+            name: { type: string }
+            repo_full_name: { type: string }
+        name: { type: string }
+        secret_name: { type: string }
+        secrets_line: { type: string }
+        config_path: { type: string }
+        boot_command: { type: string }
+        hosts:
+          type: array
+          items: { type: string }
+        candidates:
+          type: array
+          items: { $ref: "#/components/schemas/CandidateServer" }
+        coverage:
+          type: array
+          items: { $ref: "#/components/schemas/CoverageInfo" }
+        edge_config: { type: string }
+        token_saved: { type: boolean }
+        in_config: { type: boolean }
+        running: { type: boolean }
+        connectors_running: { type: integer }
+        connectors_count: { type: integer }
+    ConnectorChangeView:
+      type: object
+      required: [tunnel, path, hosts, current, added, removed, changed, problems, content, remove_commands, boot_commands, coverage, candidates]
+      properties:
+        tunnel: { $ref: "#/components/schemas/TunnelInfo" }
+        path: { type: string }
+        hosts:
+          type: array
+          items: { type: string }
+        current:
+          type: array
+          items: { type: string }
+        added:
+          type: array
+          items: { type: string }
+        removed:
+          type: array
+          items: { type: string }
+        changed: { type: boolean }
+        problems:
+          type: array
+          items: { type: string }
+        content: { type: string, nullable: true }
+        remove_commands:
+          type: array
+          items: { type: string }
+        boot_commands:
+          type: array
+          items: { type: string }
+        coverage:
+          type: array
+          items: { $ref: "#/components/schemas/CoverageInfo" }
+        candidates:
+          type: array
+          items: { $ref: "#/components/schemas/CandidateServer" }
+    ConnectorChangeRequest:
+      type: object
+      required: [project, secret, hosts]
+      properties:
+        project: { type: integer, format: int64 }
+        secret: { type: string }
+        hosts:
+          type: array
+          items: { type: string }
+    ConnectorProposed:
+      type: object
+      required: [proposal, tunnel_name, secret_name, path, remove_commands, boot_commands]
+      properties:
+        proposal: { $ref: "#/components/schemas/ProposalInfo" }
+        tunnel_name: { type: string }
+        secret_name: { type: string }
+        path: { type: string }
+        remove_commands:
+          type: array
+          items: { type: string }
+        boot_commands:
+          type: array
+          items: { type: string }
+    NewAppForm:
+      type: object
+      required: [projects, server_groups, kinds]
+      properties:
+        projects:
+          type: array
+          items:
+            type: object
+            required: [id, name, repo_full_name]
+            properties:
+              id: { type: integer, format: int64 }
+              name: { type: string }
+              repo_full_name: { type: string }
+        server_groups:
+          type: array
+          items:
+            type: object
+            required: [region, servers]
+            properties:
+              region: { type: string }
+              servers:
+                type: array
+                items: { $ref: "#/components/schemas/NamedRef" }
+        kinds:
+          type: array
+          items:
+            type: object
+            required: [kind, description, port]
+            properties:
+              kind: { type: string }
+              description: { type: string }
+              port: { type: integer }
+    AppDraftInput:
+      type: object
+      required: [project_id, service, source_repo, kind, hostname, server_ids, label_selector, destination, app_port, registry, version]
+      properties:
+        project_id: { type: integer, format: int64 }
+        service: { type: string }
+        source_repo: { type: string }
+        kind: { type: string }
+        hostname: { type: string }
+        server_ids:
+          type: array
+          items: { type: integer, format: int64 }
+        label_selector: { type: string }
+        destination: { type: string }
+        app_port: { type: string }
+        registry: { type: string }
+        version: { type: string }
+    AppProposed:
+      type: object
+      required: [proposal, service, source_repo, manual_steps, files, instructions]
+      properties:
+        proposal: { $ref: "#/components/schemas/ProposalInfo" }
+        service: { type: string }
+        source_repo: { type: string }
+        manual_steps:
+          type: array
+          items: { type: string }
+        files:
+          type: array
+          items:
+            type: object
+            required: [path, content]
+            properties:
+              path: { type: string }
+              content: { type: string }
+        instructions: { type: string }

@@ -1,0 +1,406 @@
+// Package tunnels reads Cloudflare Tunnels out of what Meridian knows: every
+// cloudflared accessory in a project that reads the same token is one
+// tunnel. Git says where the connectors should run and which apps run beside
+// them; the agents say whether the connectors run. Meridian never asks
+// Cloudflare. It is a port of the Rails Tunnel and Tunnel::Setup.
+//
+// The tunnel routes each app's hostname to http://kamal-proxy:80 on whichever
+// connector Cloudflare picks, so an app is safe to serve through it only if it
+// runs on every connector's server.
+package tunnels
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"regexp"
+	"slices"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/bigint/meridian/server/internal/ingest"
+	"github.com/bigint/meridian/server/internal/store"
+	"github.com/bigint/meridian/server/internal/store/db"
+)
+
+const (
+	Image           = "cloudflare/cloudflared"
+	Secret          = "CLOUDFLARE_TUNNEL_TOKEN"
+	accessoriesKind = "accessories"
+)
+
+// States, least to most worrying.
+var States = []string{"running", "unknown", "stopped", "missing"}
+
+var ipFormat = regexp.MustCompile(`\A[\d.:]+\z`)
+
+// Connector is one cloudflared accessory on one host.
+type Connector struct {
+	Host      string
+	Server    *db.Server
+	State     string
+	Accessory store.Accessory
+	Config    db.App
+}
+
+// BootCommand starts it, as a person would type it.
+func (c Connector) BootCommand() string { return AccessoryCommand(c.Config, "boot", c.Accessory.Name) }
+
+// AccessoryCommand is a `kamal accessory` command for a config.
+func AccessoryCommand(config db.App, verb, name string) string {
+	parts := []string{"kamal accessory", verb, name, "-c", config.ConfigPath}
+	if config.Destination != "" {
+		parts = append(parts, "-d "+config.Destination)
+	}
+	return strings.Join(parts, " ")
+}
+
+// Coverage is an app with a hostname and the connector hosts it doesn't run on.
+type Coverage struct {
+	App     db.App
+	Missing []string
+	Total   int
+}
+
+func (c Coverage) Full() bool    { return len(c.Missing) == 0 }
+func (c Coverage) None() bool    { return len(c.Missing) == c.Total }
+func (c Coverage) Partial() bool { return !c.Full() && !c.None() }
+
+// Tunnel is every connector reading one token in one project.
+type Tunnel struct {
+	Project    db.Project
+	SecretName string
+	Connectors []Connector
+	Secret     *db.SecretName
+	Coverage   []Coverage
+}
+
+// Configs are the configs its connectors live in, in order.
+func (t *Tunnel) Configs() []db.App {
+	var out []db.App
+	for _, c := range t.Connectors {
+		if !slices.ContainsFunc(out, func(a db.App) bool { return a.ID == c.Config.ID }) {
+			out = append(out, c.Config)
+		}
+	}
+	return out
+}
+
+// Name is the config its connectors live in, else its secret.
+func (t *Tunnel) Name() string {
+	if c := t.Configs(); len(c) == 1 {
+		return c[0].Service
+	}
+	return t.SecretName
+}
+
+// ConnectorHosts are its connectors' hosts, once each.
+func (t *Tunnel) ConnectorHosts() []string {
+	var out []string
+	for _, c := range t.Connectors {
+		if !slices.Contains(out, c.Host) {
+			out = append(out, c.Host)
+		}
+	}
+	return out
+}
+
+// TokenSet: the token was set through Meridian.
+func (t *Tunnel) TokenSet() bool { return t.Secret != nil && t.Secret.LastSetAt.Valid }
+
+// Anchor is the id of its heading on the Tunnels page.
+func (t *Tunnel) Anchor() string {
+	return fmt.Sprintf("tunnel-%d-%s", t.Project.ID, Parameterize(t.SecretName))
+}
+
+// State is the worst of its connectors', unknown with none.
+func (t *Tunnel) State() string {
+	worst := -1
+	for _, c := range t.Connectors {
+		worst = max(worst, slices.Index(States, c.State))
+	}
+	if worst < 0 {
+		return "unknown"
+	}
+	return States[worst]
+}
+
+// Problems: a connector isn't running. An app missing from a connector's
+// server is advice, since Meridian can't see Cloudflare's routes.
+func (t *Tunnel) Problems() bool { return t.State() != "running" }
+
+// RunningCount is how many connectors run.
+func (t *Tunnel) RunningCount() int {
+	n := 0
+	for _, c := range t.Connectors {
+		if c.State == "running" {
+			n++
+		}
+	}
+	return n
+}
+
+// Parameterize is Rails' String#parameterize: lowercase words joined by "-".
+func Parameterize(s string) string {
+	var b strings.Builder
+	dash := false
+	for _, r := range strings.ToLower(s) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '_' {
+			if dash && b.Len() > 0 {
+				b.WriteByte('-')
+			}
+			b.WriteRune(r)
+			dash = false
+		} else {
+			dash = true
+		}
+	}
+	return b.String()
+}
+
+// Cloudflared: the accessory runs cloudflared.
+func Cloudflared(a store.Accessory) bool { return strings.HasPrefix(a.Image, Image) }
+
+// TokenSecret is the repository secret a connector reads its token from.
+func TokenSecret(a store.Accessory) string {
+	for _, s := range a.Secrets {
+		if strings.HasSuffix(s, "TUNNEL_TOKEN") {
+			return s
+		}
+	}
+	return ""
+}
+
+// LabelFor is the name a connector on host goes by: its first DNS label, or
+// the whole IP with dashes.
+func LabelFor(host string) string {
+	if ipFormat.MatchString(host) {
+		return strings.NewReplacer(".", "-", ":", "-").Replace(host)
+	}
+	return strings.SplitN(host, ".", 2)[0]
+}
+
+// World is what tunnels are read from, loaded once.
+type World struct {
+	Projects   map[int64]db.Project
+	Apps       []db.App // ordered by service, destination
+	Servers    []db.Server
+	appServers map[int64][]*db.Server
+	secrets    map[string]db.SecretName // project id + name
+	placements map[string]string        // server id + service: state, running first
+	now        time.Time
+}
+
+// Load reads the world in a handful of queries.
+func Load(ctx context.Context, q *db.Queries, now time.Time) (*World, error) {
+	w := &World{Projects: map[int64]db.Project{}, appServers: map[int64][]*db.Server{}, secrets: map[string]db.SecretName{}, placements: map[string]string{}, now: now}
+	projects, err := q.ListProjects(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range projects {
+		w.Projects[p.ID] = p
+	}
+	if w.Apps, err = q.ListAppsOrdered(ctx); err != nil {
+		return nil, err
+	}
+	if w.Servers, err = q.ListServersOrdered(ctx); err != nil {
+		return nil, err
+	}
+	byID := map[int64]*db.Server{}
+	for i := range w.Servers {
+		byID[w.Servers[i].ID] = &w.Servers[i]
+	}
+	assignments, err := q.ListAllAssignments(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range assignments {
+		if s := byID[a.ServerID]; s != nil && !slices.Contains(w.appServers[a.AppID], s) {
+			w.appServers[a.AppID] = append(w.appServers[a.AppID], s)
+		}
+	}
+	secrets, err := q.ListAllSecretNames(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, s := range secrets {
+		w.secrets[fmt.Sprint(s.ProjectID, " ", s.Name)] = s
+	}
+	var services []sql.NullString
+	for _, a := range w.Apps {
+		for _, acc := range a.Accessories {
+			if Cloudflared(acc) {
+				services = append(services, sql.NullString{String: acc.Service, Valid: true})
+			}
+		}
+	}
+	if len(services) > 0 {
+		rows, err := q.ListAccessoryPlacements(ctx, services)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range rows {
+			k := fmt.Sprint(r.ServerID, " ", r.Service.String)
+			if _, ok := w.placements[k]; !ok {
+				w.placements[k] = r.State.String
+			}
+		}
+	}
+	return w, nil
+}
+
+// ServerFor finds a host's server the way Server.for_host does, without
+// creating one: by hostname, else by name.
+func (w *World) ServerFor(host string) *db.Server {
+	for i := range w.Servers {
+		if w.Servers[i].Hostname == host {
+			return &w.Servers[i]
+		}
+	}
+	for i := range w.Servers {
+		if w.Servers[i].Name == host {
+			return &w.Servers[i]
+		}
+	}
+	return nil
+}
+
+// AppServers are the servers Git places an app on.
+func (w *World) AppServers(appID int64) []*db.Server { return w.appServers[appID] }
+
+// SecretNamed is a project's secret name, or nil.
+func (w *World) SecretNamed(projectID int64, name string) *db.SecretName {
+	if s, ok := w.secrets[fmt.Sprint(projectID, " ", name)]; ok {
+		return &s
+	}
+	return nil
+}
+
+func (w *World) state(server *db.Server, service string) string {
+	if server == nil || !server.LastSeenAt.Valid || ingest.Stale(*server, w.now) {
+		return "unknown"
+	}
+	st, ok := w.placements[fmt.Sprint(server.ID, " ", service)]
+	switch {
+	case !ok:
+		return "missing"
+	case st == "running":
+		return "running"
+	}
+	return "stopped"
+}
+
+// Deployable are a project's apps that aren't accessories-only configs.
+func (w *World) Deployable(projectID int64) []db.App {
+	var out []db.App
+	for _, a := range w.Apps {
+		if a.ProjectID == projectID && a.Kind != accessoriesKind {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// Coverage is every app with a hostname, and the hosts it doesn't run on.
+// Only roles behind kamal-proxy count.
+func (w *World) Coverage(apps []db.App, hosts []string) []Coverage {
+	var out []Coverage
+	for _, app := range apps {
+		if len(app.Hostnames) == 0 {
+			continue
+		}
+		var proxied []string
+		for _, r := range app.Roles {
+			if r.Proxy {
+				proxied = append(proxied, r.Hosts...)
+			}
+		}
+		var on []int64
+		for _, s := range w.AppServers(app.ID) {
+			if slices.Contains(proxied, s.Hostname) || slices.Contains(proxied, s.Name) {
+				on = append(on, s.ID)
+			}
+		}
+		c := Coverage{App: app, Total: len(hosts), Missing: []string{}}
+		for _, h := range hosts {
+			if s := w.ServerFor(h); s == nil || !slices.Contains(on, s.ID) {
+				c.Missing = append(c.Missing, h)
+			}
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+// All are the tunnels, of one project when projectID isn't 0, problems first.
+func (w *World) All(projectID int64) []*Tunnel {
+	type key struct {
+		project int64
+		secret  string
+	}
+	groups := map[key][]Connector{}
+	var order []key
+	for _, app := range w.Apps {
+		if projectID != 0 && app.ProjectID != projectID {
+			continue
+		}
+		for _, acc := range app.Accessories {
+			if !Cloudflared(acc) {
+				continue
+			}
+			secret := TokenSecret(acc)
+			if secret == "" {
+				secret = app.Service + "/" + acc.Name
+			}
+			k := key{app.ProjectID, secret}
+			if _, ok := groups[k]; !ok {
+				order = append(order, k)
+			}
+			for _, host := range acc.Hosts {
+				server := w.ServerFor(host)
+				groups[k] = append(groups[k], Connector{Host: host, Server: server, State: w.state(server, acc.Service), Accessory: acc, Config: app})
+			}
+		}
+	}
+	var out []*Tunnel
+	for _, k := range order {
+		t := &Tunnel{Project: w.Projects[k.project], SecretName: k.secret, Connectors: groups[k], Secret: w.SecretNamed(k.project, k.secret)}
+		t.Coverage = w.Coverage(w.Deployable(k.project), t.ConnectorHosts())
+		out = append(out, t)
+	}
+	idx := map[*Tunnel]int{}
+	for i, t := range out {
+		idx[t] = i
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		if a.Problems() != b.Problems() {
+			return a.Problems()
+		}
+		if sa, sb := slices.Index(States, a.State()), slices.Index(States, b.State()); sa != sb {
+			return sa > sb
+		}
+		return idx[a] < idx[b]
+	})
+	return out
+}
+
+// For is the project's tunnel, if it has one.
+func (w *World) For(projectID int64) *Tunnel {
+	if all := w.All(projectID); len(all) > 0 {
+		return all[0]
+	}
+	return nil
+}
+
+// ForConfig is the tunnel whose connectors this config runs, if any.
+func (w *World) ForConfig(config db.App) *Tunnel {
+	for _, t := range w.All(config.ProjectID) {
+		if slices.ContainsFunc(t.Configs(), func(a db.App) bool { return a.ID == config.ID }) {
+			return t
+		}
+	}
+	return nil
+}

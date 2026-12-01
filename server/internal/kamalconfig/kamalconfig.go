@@ -303,7 +303,8 @@ func (r *Runner) sweep(parse *os.Process) {
 	if r.ParseUser == "" {
 		return
 	}
-	cmd := exec.Command("/usr/bin/sudo", "--non-interactive", "--user="+r.ParseUser, "/usr/bin/env", "kill", "-KILL", "-1")
+	// procps-ng 4.0.4's kill takes -1 for a PID only after "--".
+	cmd := exec.Command("/usr/bin/sudo", "--non-interactive", "--user="+r.ParseUser, "/usr/bin/env", "kill", "-KILL", "--", "-1")
 	cmd.Env = []string{sudoPath}
 	cmd.Dir = os.TempDir()
 	if cmd.Start() != nil {

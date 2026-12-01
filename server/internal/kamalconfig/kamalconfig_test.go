@@ -417,7 +417,7 @@ func TestParseWithoutRuby(t *testing.T) {
 func TestCommandForTheParseUser(t *testing.T) {
 	getenv := map[string]string{"BUNDLE_PATH": "/usr/local/bundle", "SECRET_KEY_BASE": "x"}
 	r := &kamalconfig.Runner{
-		Dir:       "/rails/parser",
+		Dir:       "/meridian/parser",
 		Ruby:      "/usr/local/bin/ruby",
 		ParseUser: "meridian-parse",
 		Getenv:    func(k string) string { return getenv[k] },
@@ -431,10 +431,10 @@ func TestCommandForTheParseUser(t *testing.T) {
 	want := []string{
 		"/usr/bin/sudo", "--non-interactive", "--user=meridian-parse",
 		"/usr/bin/env", "--ignore-environment",
-		"BUNDLE_PATH=/usr/local/bundle", "BUNDLE_GEMFILE=/rails/parser/Gemfile",
+		"BUNDLE_PATH=/usr/local/bundle", "BUNDLE_GEMFILE=/meridian/parser/Gemfile",
 		"PATH=/usr/local/bin:/usr/bin:/bin", "HOME=/tmp/meridian-home-1", "LANG=C.UTF-8",
 		"/usr/bin/timeout", "--signal=KILL", "60",
-		"/usr/local/bin/ruby", "-rbundler/setup", "/rails/parser/kamal-parse",
+		"/usr/local/bin/ruby", "-rbundler/setup", "/meridian/parser/kamal-parse",
 	}
 	if !reflect.DeepEqual(argv, want) {
 		t.Errorf("argv\n%q\nwant\n%q", argv, want)
@@ -454,7 +454,7 @@ func TestTheParseUsersTimeoutIsWholeSecondsRoundedUp(t *testing.T) {
 		{100 * time.Millisecond, "1"},
 		{2 * time.Second, "2"},
 	} {
-		r := &kamalconfig.Runner{Dir: "/rails/parser", Ruby: "/usr/local/bin/ruby", ParseUser: "meridian-parse", Timeout: c.timeout}
+		r := &kamalconfig.Runner{Dir: "/meridian/parser", Ruby: "/usr/local/bin/ruby", ParseUser: "meridian-parse", Timeout: c.timeout}
 		_, argv := kamalconfig.Command(r, "/tmp/meridian-home-1")
 		i := slices.Index(argv, "--signal=KILL")
 		if i < 0 || argv[i+1] != c.want {
@@ -465,18 +465,18 @@ func TestTheParseUsersTimeoutIsWholeSecondsRoundedUp(t *testing.T) {
 
 func TestCommandWithoutAParseUser(t *testing.T) {
 	r := &kamalconfig.Runner{
-		Dir:    "/rails/parser",
+		Dir:    "/meridian/parser",
 		Ruby:   "/usr/local/bin/ruby",
 		Getenv: func(k string) string { return map[string]string{"GEM_HOME": "/gems", "SECRET_KEY_BASE": "x"}[k] },
 	}
 
 	env, argv := kamalconfig.Command(r, "/tmp/meridian-home-1")
 
-	wantEnv := []string{"GEM_HOME=/gems", "BUNDLE_GEMFILE=/rails/parser/Gemfile", "PATH=/usr/local/bin:/usr/bin:/bin", "HOME=/tmp/meridian-home-1", "LANG=C.UTF-8"}
+	wantEnv := []string{"GEM_HOME=/gems", "BUNDLE_GEMFILE=/meridian/parser/Gemfile", "PATH=/usr/local/bin:/usr/bin:/bin", "HOME=/tmp/meridian-home-1", "LANG=C.UTF-8"}
 	if !reflect.DeepEqual(env, wantEnv) {
 		t.Errorf("env %q, want %q", env, wantEnv)
 	}
-	if want := []string{"/usr/local/bin/ruby", "-rbundler/setup", "/rails/parser/kamal-parse"}; !reflect.DeepEqual(argv, want) {
+	if want := []string{"/usr/local/bin/ruby", "-rbundler/setup", "/meridian/parser/kamal-parse"}; !reflect.DeepEqual(argv, want) {
 		t.Errorf("argv %q, want %q", argv, want)
 	}
 }
@@ -593,7 +593,7 @@ func readLog(t *testing.T, path string) []string {
 
 func TestTheParseUserIsSweptBeforeAndAfter(t *testing.T) {
 	calls := fakeSudo(t, "exit 0", 5*time.Second)
-	r := &kamalconfig.Runner{Dir: "/rails/parser", Ruby: "/usr/local/bin/ruby", ParseUser: "parse-test"}
+	r := &kamalconfig.Runner{Dir: "/meridian/parser", Ruby: "/usr/local/bin/ruby", ParseUser: "parse-test"}
 
 	result, err := parseOne(t, r, context.Background(), good("x"))
 	if err != nil {
@@ -630,7 +630,7 @@ func TestASweepThatFailsIsLogged(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			fakeSudo(t, c.sweep, c.wait)
 			var log bytes.Buffer
-			r := &kamalconfig.Runner{Dir: "/rails/parser", Ruby: "/usr/local/bin/ruby", ParseUser: "parse-test",
+			r := &kamalconfig.Runner{Dir: "/meridian/parser", Ruby: "/usr/local/bin/ruby", ParseUser: "parse-test",
 				Log: slog.New(slog.NewTextHandler(&log, nil))}
 
 			if _, err := parseOne(t, r, context.Background(), good("x")); err != nil {
@@ -654,7 +654,7 @@ func TestASweepThatFailsIsLogged(t *testing.T) {
 func TestAParserThatCantStartIsAnError(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "missing")
 
-	r := &kamalconfig.Runner{Dir: "/rails/parser", Ruby: missing}
+	r := &kamalconfig.Runner{Dir: "/meridian/parser", Ruby: missing}
 	_, err := parseOne(t, r, context.Background(), good("x"))
 	var e *kamalconfig.Error
 	if !errors.As(err, &e) || !strings.HasPrefix(e.Message, "Couldn't start the parser: ") {
@@ -665,7 +665,7 @@ func TestAParserThatCantStartIsAnError(t *testing.T) {
 	// parse says so too.
 	kamalconfig.StandInForSudo(t, missing, time.Second)
 	var log bytes.Buffer
-	r = &kamalconfig.Runner{Dir: "/rails/parser", Ruby: "/usr/local/bin/ruby", ParseUser: "parse-test",
+	r = &kamalconfig.Runner{Dir: "/meridian/parser", Ruby: "/usr/local/bin/ruby", ParseUser: "parse-test",
 		Log: slog.New(slog.NewTextHandler(&log, nil))}
 	_, err = parseOne(t, r, context.Background(), good("x"))
 	if !errors.As(err, &e) || !strings.HasPrefix(e.Message, "Couldn't start the parser: ") {

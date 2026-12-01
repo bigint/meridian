@@ -4,10 +4,7 @@
 # Meridian: the Go server, the Next.js server it runs, and the Kamal config
 # parser. Production only:
 # docker build -t meridian .
-# docker run -d -p 127.0.0.1:3000:80 -v meridian:/rails/storage -e SECRET_KEY_BASE=$(openssl rand -hex 64) -e MERIDIAN_URL=http://localhost:3000 meridian
-#
-# Everything lives under /rails, the path every install before v0.2.0 mounts
-# its data volume at (config/deploy.yml). Moving it would strand that data.
+# docker run -d -p 127.0.0.1:3000:80 -v meridian:/meridian/storage -e SECRET_KEY_BASE=$(openssl rand -hex 64) -e MERIDIAN_URL=http://localhost:3000 meridian
 
 # The Ruby parser/.ruby-version names. It runs the config parser, and nothing else.
 ARG RUBY_VERSION=4.0.10
@@ -60,8 +57,7 @@ RUN apt-get update -qq && \
     apt-get install --no-install-recommends -y procps sqlite3 sudo tini && \
     rm -rf /var/lib/apt/lists /var/cache/apt/archives
 
-# Meridian runs as meridian, which owns the data: uid 1000, as before v0.2.0,
-# so existing volumes stay its own. The web server runs as meridian-web and
+# Meridian runs as meridian, uid 1000, which owns the data. The web server runs as meridian-web and
 # Kamal configs are parsed as meridian-parse: neither can read the database or
 # Meridian's environment. meridian may run only env, and only as those users,
 # which can do less than it can. Without a pty, sudo hands the
@@ -79,7 +75,7 @@ RUN groupadd --system --gid 1000 meridian && \
     chmod 0440 /etc/sudoers.d/meridian && \
     visudo --check --quiet
 
-WORKDIR /rails
+WORKDIR /meridian
 
 # Owned by root, so neither user can change the code it runs. The Ruby image
 # makes /usr/local/bundle world-writable (1777), and COPY keeps that: without
@@ -87,31 +83,27 @@ WORKDIR /rails
 COPY --from=web /usr/local/bin/node /usr/local/bin/node
 COPY --from=parser /usr/local/bundle /usr/local/bundle
 RUN chmod 0755 /usr/local/bundle
-COPY --from=server /out/meridian /rails/bin/meridian
-COPY --from=web /src/web/.next/standalone /rails/web
-COPY parser/ /rails/parser/
+COPY --from=server /out/meridian /meridian/bin/meridian
+COPY --from=web /src/web/.next/standalone /meridian/web
+COPY parser/ /meridian/parser/
 
-# A fresh named volume takes the owner of the directory it is mounted on.
-# /rails/public/assets is empty: deploy files from before v0.2.0 set
-# asset_path, and Kamal stops a deploy when the image has no such directory. Only /tmp and /dev/shm
+# A fresh named volume takes the owner of the directory it is mounted on. Only /tmp and /dev/shm
 # stay writable by every user: what meridian-parse leaves there is deleted
 # before and after each parse.
-RUN install --directory --owner=meridian --group=meridian --mode=0700 /rails/storage && \
-    install --directory --mode=0755 /rails/public/assets && \
+RUN install --directory --owner=meridian --group=meridian --mode=0700 /meridian/storage && \
     chmod 0755 /var/tmp /run/lock
 
-# HTTP_PORT, the port before v0.2.0 too; PORT is not read.
-# /rails/bin on PATH, so `docker exec <container> meridian setup-code` works,
+# /meridian/bin on PATH, so `docker exec <container> meridian setup-code` works,
 # as the first-run page says. GEM_PATH, with no trailing ":", leaves the
 # user's own gem directory out of RubyGems' path, and BUNDLE_APP_CONFIG is
 # root's: neither RubyGems nor Bundler reads a directory a parse could write.
-ENV HTTP_PORT=80 \
-    PATH="/rails/bin:$PATH" \
-    MERIDIAN_DATA_DIR=/rails/storage \
-    MERIDIAN_WEB_DIR=/rails/web \
+ENV PORT=80 \
+    PATH="/meridian/bin:$PATH" \
+    MERIDIAN_DATA_DIR=/meridian/storage \
+    MERIDIAN_WEB_DIR=/meridian/web \
     MERIDIAN_WEB_USER=meridian-web \
     MERIDIAN_PARSE_USER=meridian-parse \
-    MERIDIAN_PARSER_DIR=/rails/parser \
+    MERIDIAN_PARSER_DIR=/meridian/parser \
     BUNDLE_DEPLOYMENT=1 \
     BUNDLE_PATH=/usr/local/bundle \
     BUNDLE_WITHOUT=development:test \
@@ -125,4 +117,4 @@ USER 1000:1000
 # SIGTERM on to the Go server and exits with its status.
 ENTRYPOINT ["/usr/bin/tini", "--"]
 EXPOSE 80
-CMD ["/rails/bin/meridian"]
+CMD ["/meridian/bin/meridian"]

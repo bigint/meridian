@@ -32,7 +32,7 @@ aliases:
 
 # The SQLite database lives here. Back it up with Litestream: https://meridian.yoginth.com/operate/backups.
 volumes:
-  - "meridian_storage:/rails/storage"
+  - "meridian_storage:/meridian/storage"
 
 builder:
   arch: amd64

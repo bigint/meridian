@@ -17,17 +17,17 @@ import (
 // v0.1.8's, the last v0.1 release, and the one main reached after it, which
 // added projects.checked_at and projects.sync_error.
 const (
-	V018Version      = "20261128120000"
-	LastRailsVersion = "20261130120000"
+	V018Version    = "20261128120000"
+	LastV01Version = "20261130120000"
 )
 
 // OldestRelease is the release a database must be from to be upgraded.
 const OldestRelease = "v0.1.8"
 
-// ErrOlderRails reports a v0.1 database from before OldestRelease.
-var ErrOlderRails = errors.New("database is from an older Meridian")
+// ErrOlderV01 reports a v0.1 database from before OldestRelease.
+var ErrOlderV01 = errors.New("database is from an older Meridian")
 
-// catchUpV018 brings a v0.1.8 database to LastRailsVersion. Nobody knows when
+// catchUpV018 brings a v0.1.8 database to LastV01Version. Nobody knows when
 // a project was last read, so counting from now gives the first sync after the
 // upgrade time to run before the board says Meridian can't read it.
 const catchUpV018 = `ALTER TABLE projects ADD COLUMN checked_at datetime(6);
@@ -80,7 +80,7 @@ func Migrate(ctx context.Context, s *Store) error {
 
 		adopt := false
 		if len(applied) == 0 {
-			if adopt, err = isRailsDatabase(ctx, tx); err != nil {
+			if adopt, err = isV01Database(ctx, tx); err != nil {
 				return err
 			}
 		}
@@ -103,10 +103,10 @@ func Migrate(ctx context.Context, s *Store) error {
 	})
 }
 
-// isRailsDatabase reports whether tx sees a v0.1 database, brings one from
-// v0.1.8 up to LastRailsVersion, and errors with ErrOlderRails or
+// isV01Database reports whether tx sees a v0.1 database, brings one from
+// v0.1.8 up to LastV01Version, and errors with ErrOlderV01 or
 // ErrNewerDatabase for any other.
-func isRailsDatabase(ctx context.Context, tx *sql.Tx) (bool, error) {
+func isV01Database(ctx context.Context, tx *sql.Tx) (bool, error) {
 	var n int
 	if err := tx.QueryRowContext(ctx,
 		"SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'").Scan(&n); err != nil {
@@ -122,7 +122,7 @@ func isRailsDatabase(ctx context.Context, tx *sql.Tx) (bool, error) {
 	// Versions are fixed-width timestamps, so string order is time order.
 	if !newest.Valid || newest.String < V018Version {
 		return false, fmt.Errorf("%w (at %q, need %s): upgrade to %s first",
-			ErrOlderRails, newest.String, V018Version, OldestRelease)
+			ErrOlderV01, newest.String, V018Version, OldestRelease)
 	}
 	if newest.String == V018Version {
 		if _, err := tx.ExecContext(ctx, catchUpV018, time.Now().UTC().Format(Layout)); err != nil {
@@ -130,8 +130,8 @@ func isRailsDatabase(ctx context.Context, tx *sql.Tx) (bool, error) {
 		}
 		return true, nil
 	}
-	if newest.String > LastRailsVersion {
-		return false, fmt.Errorf("%w (at %q, newest known %s)", ErrNewerDatabase, newest.String, LastRailsVersion)
+	if newest.String > LastV01Version {
+		return false, fmt.Errorf("%w (at %q, newest known %s)", ErrNewerDatabase, newest.String, LastV01Version)
 	}
 	return true, nil
 }

@@ -48,20 +48,21 @@ The migrations run while the old container still serves.
 
 ### The database
 
-The SQLite file, `production.sqlite3`, lives in the `meridian_storage` volume, mounted at `/rails/storage`. The volume outlives every container, so a deploy keeps all data. Don't remove the volume. To move Meridian to another host, copy the volume too.
+The SQLite file, `production.sqlite3`, lives in the `meridian_storage` volume, mounted at `/meridian/storage`. The volume outlives every container, so a deploy keeps all data. Don't remove the volume. To move Meridian to another host, copy the volume too.
 
 ### From v0.1 to v0.2
 
 v0.2.0 replaces the Rails app with a Go server and a Next.js app. Your data comes along: the new server migrates the same database file in place.
 
-1. Upgrade to the last v0.1 release first, if you aren't on it.
-2. Remove the `job` role from your `config/deploy.yml`, if you added one, and `SOLID_QUEUE_IN_PUMA`. The `console` alias and `asset_path` can go too.
-3. Deploy v0.2.0.
-4. Sign in again. Sessions from v0.1 don't carry over.
-5. Once you're happy, delete the three old database files from the volume. Nothing reads them any more: `production_cache.sqlite3`, `production_queue.sqlite3` and `production_cable.sqlite3`, each with its `-shm` and `-wal`.
+1. Upgrade to v0.1.8 first, if you're on an older release.
+2. In your `config/deploy.yml`, mount the volume at its new path: `meridian_storage:/meridian/storage`. It's the same volume, so your data comes along.
+3. Remove the `job` role, if you added one, `SOLID_QUEUE_IN_PUMA`, the `console` alias and `asset_path`. If you set `RAILS_LOG_LEVEL`, set `MERIDIAN_LOG_LEVEL` instead.
+4. Deploy v0.2.0.
+5. Sign in again. Sessions from v0.1 don't carry over.
+6. Once you're happy, delete the three old database files from the volume. Nothing reads them any more: `production_cache.sqlite3`, `production_queue.sqlite3` and `production_cable.sqlite3`, each with its `-shm` and `-wal`.
 
 ```bash
-kamal app exec --reuse "rm -f /rails/storage/production_cache.sqlite3* /rails/storage/production_queue.sqlite3* /rails/storage/production_cable.sqlite3*"
+kamal app exec --reuse "rm -f /meridian/storage/production_cache.sqlite3* /meridian/storage/production_queue.sqlite3* /meridian/storage/production_cable.sqlite3*"
 ```
 
 Agents keep working unchanged.

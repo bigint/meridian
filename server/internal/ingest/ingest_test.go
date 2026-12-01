@@ -49,7 +49,7 @@ type world struct {
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
-	st := storetest.NewFromRailsSynced(t)
+	st := storetest.NewFromV01Synced(t)
 	w := &world{t: t, st: st, q: db.New(st.ReadDB()), now: time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)}
 	w.svc = &ingest.Service{Store: st, Now: func() time.Time { return w.now }}
 	w.web1 = w.token("web-1", false)

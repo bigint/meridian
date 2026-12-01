@@ -74,7 +74,7 @@ func report(t *testing.T, st *store.Store, now time.Time, raw []byte) {
 }
 
 func TestDriftOnTheBoard(t *testing.T) {
-	st := storetest.NewFromRailsSynced(t)
+	st := storetest.NewFromV01Synced(t)
 	now := time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)
 	report(t, st, now, web1(t))
 
@@ -103,7 +103,7 @@ func TestDriftOnTheBoard(t *testing.T) {
 }
 
 func TestNeedsAttentionListsMissingBeforeStray(t *testing.T) {
-	st := storetest.NewFromRailsSynced(t)
+	st := storetest.NewFromV01Synced(t)
 	now := time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)
 	// web-1 runs tools (Git doesn't place it: stray) and no api if Git put api there.
 	report(t, st, now, web1(t))
@@ -120,7 +120,7 @@ func TestNeedsAttentionListsMissingBeforeStray(t *testing.T) {
 }
 
 func TestAStaleServerTurnsItsCellsStale(t *testing.T) {
-	st := storetest.NewFromRailsSynced(t)
+	st := storetest.NewFromV01Synced(t)
 	now := time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)
 	report(t, st, now, web1(t))
 	later := now.Add(46 * time.Second)

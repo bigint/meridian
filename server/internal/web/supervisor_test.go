@@ -246,7 +246,7 @@ func testConfig(t *testing.T, env map[string]string) config.Config {
 		"MERIDIAN_INTERNAL_TOKEN": "test-token",
 		"MERIDIAN_VERSION":        "1.2.3",
 		"MERIDIAN_WEB_DIR":        "/srv/web",
-		"HTTP_PORT":               "3000",
+		"PORT":                    "3000",
 	}
 	for k, v := range env {
 		base[k] = v

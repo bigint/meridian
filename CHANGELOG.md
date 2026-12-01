@@ -6,9 +6,10 @@ Meridian is rewritten as a Go server and a Next.js app, in one container with SQ
 
 ### Upgrading
 
-- Upgrade to the last v0.1 release first, if you aren't on it.
+- Upgrade to v0.1.8 first, if you're on an older release.
+- Mount the volume at its new path in `config/deploy.yml`: `meridian_storage:/meridian/storage`. It's the same volume, so the data comes along.
 - Sign in again: sessions from v0.1 don't carry over.
-- Remove the `job` role from your `config/deploy.yml`, if you added one, and `SOLID_QUEUE_IN_PUMA`. The `console` alias and `asset_path` can go too.
+- Remove the `job` role from your `config/deploy.yml`, if you added one, `SOLID_QUEUE_IN_PUMA`, the `console` alias and `asset_path`.
 - The three old database files can be deleted: `production_cache.sqlite3`, `production_queue.sqlite3` and `production_cable.sqlite3`. See [Upgrading](docs/operate/upgrading.mdx).
 
 ### Added
@@ -23,7 +24,7 @@ Meridian is rewritten as a Go server and a Next.js app, in one container with SQ
 
 - The server is Go and the pages are Next.js, run as their own user, `meridian-web`, which can't read the database or Meridian's environment. Meridian keeps one database file, migrated in place.
 - Pages refresh themselves when an agent reports, a sync lands or a deploy moves, at most every 2 seconds.
-- `MERIDIAN_LOG_LEVEL` sets how much Meridian logs. `RAILS_LOG_LEVEL` still works.
+- `MERIDIAN_LOG_LEVEL` sets how much Meridian logs, in place of `RAILS_LOG_LEVEL`. Meridian listens on `PORT`, in place of `HTTP_PORT`, and lives under `/meridian` in the image instead of `/rails`.
 
 - A tunnel's edge config no longer shows as an app on the Apps list, in type to go or in a project's app count. Its old app page opens its tunnel on the Tunnels page.
 - When GitHub says the rate limit is used up, Meridian sends nothing more with that App installation or token until the time GitHub gave, or for a minute when it gives none. A deploy in the meantime says when Meridian asks again.

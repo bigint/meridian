@@ -40,10 +40,10 @@ func loadSQL(t *testing.T, s *Store, path string) {
 	}
 }
 
-func openRails(t *testing.T) *Store {
+func openV01(t *testing.T) *Store {
 	t.Helper()
 	s := openTemp(t)
-	loadSQL(t, s, "testdata/rails.sql")
+	loadSQL(t, s, "testdata/v01.sql")
 	return s
 }
 
@@ -110,8 +110,8 @@ func TestMigrateCreatesSchemaInEmptyDatabase(t *testing.T) {
 	}
 }
 
-func TestMigrateAdoptsLastRailsRelease(t *testing.T) {
-	s := openRails(t)
+func TestMigrateAdoptsV01(t *testing.T) {
+	s := openV01(t)
 	before := queryStrings(t, s, "SELECT version FROM schema_migrations ORDER BY version")
 	if err := Migrate(context.Background(), s); err != nil {
 		t.Fatal(err)
@@ -130,9 +130,9 @@ func TestMigrateAdoptsLastRailsRelease(t *testing.T) {
 // A v0.1.8 install, the last release, upgrades: its projects gain
 // checked_at, counted from the upgrade, and sync_error.
 func TestMigrateUpgradesV018(t *testing.T) {
-	s := openRails(t)
+	s := openV01(t)
 	for _, q := range []string{
-		"DELETE FROM schema_migrations WHERE version = '" + LastRailsVersion + "'",
+		"DELETE FROM schema_migrations WHERE version = '" + LastV01Version + "'",
 		"ALTER TABLE projects DROP COLUMN checked_at",
 		"ALTER TABLE projects DROP COLUMN sync_error",
 		"INSERT INTO projects (name, repo_full_name, created_at, updated_at) VALUES ('infra', 'example/infra', '2026-11-28 12:00:00', '2026-11-28 12:00:00')",
@@ -157,14 +157,14 @@ func TestMigrateUpgradesV018(t *testing.T) {
 	}
 }
 
-func TestMigrateRefusesOlderRails(t *testing.T) {
-	s := openRails(t)
+func TestMigrateRefusesOlderV01(t *testing.T) {
+	s := openV01(t)
 	if _, err := s.write.Exec("DELETE FROM schema_migrations WHERE version >= ?", V018Version); err != nil {
 		t.Fatal(err)
 	}
 	err := Migrate(context.Background(), s)
-	if !errors.Is(err, ErrOlderRails) {
-		t.Fatalf("err = %v, want ErrOlderRails", err)
+	if !errors.Is(err, ErrOlderV01) {
+		t.Fatalf("err = %v, want ErrOlderV01", err)
 	}
 	if !strings.Contains(err.Error(), "upgrade to "+OldestRelease+" first") {
 		t.Fatalf("err = %q, want upgrade hint", err)
@@ -176,7 +176,7 @@ func TestMigrateRefusesOlderRails(t *testing.T) {
 }
 
 func TestMigrateRefusesNewerDatabase(t *testing.T) {
-	s := openRails(t)
+	s := openV01(t)
 	if _, err := s.write.Exec("INSERT INTO schema_migrations (version) VALUES ('20991231000000')"); err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +198,7 @@ func assertNoMigrationsTable(t *testing.T, s *Store) {
 }
 
 func TestMigrateIsIdempotent(t *testing.T) {
-	for name, open := range map[string]func(*testing.T) *Store{"empty": openTemp, "rails": openRails} {
+	for name, open := range map[string]func(*testing.T) *Store{"empty": openTemp, "v0.1": openV01} {
 		t.Run(name, func(t *testing.T) {
 			s := open(t)
 			ctx := context.Background()
@@ -216,20 +216,20 @@ func TestMigrateIsIdempotent(t *testing.T) {
 	}
 }
 
-func TestFreshSchemaMatchesRails(t *testing.T) {
+func TestFreshSchemaMatchesV01(t *testing.T) {
 	fresh := openTemp(t)
 	if err := Migrate(context.Background(), fresh); err != nil {
 		t.Fatal(err)
 	}
-	rails := openRails(t)
+	v01 := openV01(t)
 
 	in := "'" + strings.Join(appTables, "','") + "'"
 	q := `SELECT sql FROM sqlite_master WHERE sql IS NOT NULL AND
 		((type = 'table' AND name IN (` + in + `)) OR (type = 'index' AND tbl_name IN (` + in + `)))`
-	a, b := queryStrings(t, fresh, q), queryStrings(t, rails, q)
+	a, b := queryStrings(t, fresh, q), queryStrings(t, v01, q)
 	sort.Strings(a)
 	sort.Strings(b)
 	if len(a) == 0 || !reflect.DeepEqual(a, b) {
-		t.Fatalf("schema differs from Rails:\nfresh: %q\nrails: %q", a, b)
+		t.Fatalf("schema differs from v0.1:\nfresh: %q\nv0.1:  %q", a, b)
 	}
 }

@@ -18,19 +18,19 @@ func NewMigrated(t testing.TB) *store.Store {
 	return open(t, filepath.Join(t.TempDir(), "meridian.sqlite3"))
 }
 
-// NewFromRails returns a store holding the database the Rails app wrote
-// (testdata/rails.sql), migrated the way a real upgrade is.
-func NewFromRails(t testing.TB) *store.Store {
+// NewFromV01 returns a store holding a database v0.1 wrote
+// (testdata/v01.sql), migrated the way a real upgrade is.
+func NewFromV01(t testing.TB) *store.Store {
 	t.Helper()
-	return fromDump(t, "rails.sql")
+	return fromDump(t, "v01.sql")
 }
 
-// NewFromRailsSynced returns a store holding a database in which the Rails app
-// synced a project (testdata/rails_synced.sql), migrated the way a real
+// NewFromV01Synced returns a store holding a database in which v0.1
+// synced a project (testdata/v01_synced.sql), migrated the way a real
 // upgrade is.
-func NewFromRailsSynced(t testing.TB) *store.Store {
+func NewFromV01Synced(t testing.TB) *store.Store {
 	t.Helper()
-	return fromDump(t, "rails_synced.sql")
+	return fromDump(t, "v01_synced.sql")
 }
 
 func fromDump(t testing.TB, name string) *store.Store {

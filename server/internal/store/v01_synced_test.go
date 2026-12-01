@@ -11,9 +11,9 @@ import (
 	"github.com/bigint/meridian/server/internal/store/storetest"
 )
 
-// The JSON columns a Rails sync wrote scan into their types.
-func TestReadsWhatRailsWrote(t *testing.T) {
-	s := storetest.NewFromRailsSynced(t)
+// The JSON columns a v0.1 sync wrote scan into their types.
+func TestReadsWhatV01Wrote(t *testing.T) {
+	s := storetest.NewFromV01Synced(t)
 	ctx := context.Background()
 	rdb := s.ReadDB()
 
@@ -147,7 +147,7 @@ func TestReadsWhatRailsWrote(t *testing.T) {
 		if err := rows.Err(); err != nil {
 			t.Fatal(err)
 		}
-		// Rails writes a whole-second datetime without a fraction.
+		// v0.1 wrote a whole-second datetime without a fraction.
 		if !wholeSecond {
 			t.Error("no release has a committed_at without a fraction")
 		}

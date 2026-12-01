@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-func TestTimeScansRailsText(t *testing.T) {
+func TestTimeScansStoredText(t *testing.T) {
 	var got Time
 	if err := got.Scan("2026-11-25 17:31:44.142479"); err != nil {
 		t.Fatal(err)
@@ -39,7 +39,7 @@ func TestTimeScansWithoutFraction(t *testing.T) {
 	}
 }
 
-func TestTimeWritesRailsText(t *testing.T) {
+func TestTimeWritesStoredText(t *testing.T) {
 	loc := time.FixedZone("IST", 5*3600+1800)
 	v, _ := Time{time.Date(2026, 11, 25, 23, 1, 44, 142479000, loc)}.Value()
 	if v != "2026-11-25 17:31:44.142479" {

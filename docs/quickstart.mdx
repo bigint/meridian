@@ -16,7 +16,7 @@ Run Meridian on your own machine and point it at your real [infra repository](/r
   <Step title="Start Meridian">
     ```bash
     docker run -d --name meridian -p 127.0.0.1:3000:80 \
-      -v meridian:/rails/storage \
+      -v meridian:/meridian/storage \
       -e SECRET_KEY_BASE=$(openssl rand -hex 64) \
       -e MERIDIAN_URL=http://localhost:3000 \
       -e GITHUB_TOKEN=github_pat_… \

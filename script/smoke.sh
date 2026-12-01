@@ -28,7 +28,7 @@ docker build -t meridian-smoke .
 docker rm -f "$name" >/dev/null 2>&1 || true
 docker volume rm "$name" >/dev/null 2>&1 || true
 trap cleanup EXIT
-docker run -d --name "$name" -p 127.0.0.1:3900:80 -v "$name":/rails/storage \
+docker run -d --name "$name" -p 127.0.0.1:3900:80 -v "$name":/meridian/storage \
   -e SECRET_KEY_BASE=smoke-secret -e MERIDIAN_URL=http://localhost:3900 meridian-smoke >/dev/null
 
 for _ in $(seq 1 60); do curl -fsS http://localhost:3900/up >/dev/null 2>&1 && break; sleep 1; done
@@ -46,14 +46,11 @@ ok "the setup code is logged"
 printed="$(docker exec "$name" meridian setup-code)"
 test "$printed" = "$logged" || fail "meridian setup-code printed '$printed', the log says '$logged'"
 ok "meridian setup-code is on PATH and prints the logged code"
-test "$(docker exec "$name" stat -c '%U:%G %a' /rails/storage)" = "meridian:meridian 700" || fail "/rails/storage is not meridian:meridian 700"
-ok "/rails/storage is meridian:meridian, 700"
-docker exec "$name" test -s /rails/storage/production.sqlite3 || fail "the database is missing or empty"
+test "$(docker exec "$name" stat -c '%U:%G %a' /meridian/storage)" = "meridian:meridian 700" || fail "/meridian/storage is not meridian:meridian 700"
+ok "/meridian/storage is meridian:meridian, 700"
+docker exec "$name" test -s /meridian/storage/production.sqlite3 || fail "the database is missing or empty"
 ok "the database exists and is not empty"
 # kamal deploy copies it (asset_path in config/deploy.yml), and stops without it.
-test "$(docker exec "$name" stat -c '%U' /rails/public/assets)" = root || fail "/rails/public/assets is missing or not root's"
-docker exec "$name" test -d /rails/public/assets || fail "/rails/public/assets is not a directory"
-ok "/rails/public/assets is there, root's"
 
 # The web server runs as its own user and cannot read the database or
 # Meridian's environment. Check by UID, not by name: Next.js renames its
@@ -66,7 +63,7 @@ child_uids="$(docker exec "$name" sh -c 'ps -o uid= --ppid "$(pgrep -x sudo)"' |
 test "$child_uids" = 1002 || fail "sudo's children run as UID '$child_uids', not 1002"
 ok "the web server runs as UID 1002 (meridian-web)"
 alive
-if docker exec -u meridian-web "$name" cat /rails/storage/production.sqlite3 >/dev/null 2>&1; then
+if docker exec -u meridian-web "$name" cat /meridian/storage/production.sqlite3 >/dev/null 2>&1; then
   fail "meridian-web can read the database"
 fi
 ok "meridian-web cannot read the database"
@@ -74,8 +71,8 @@ if docker exec -u meridian-web "$name" cat /proc/1/environ >/dev/null 2>&1; then
   fail "meridian-web can read Meridian's environment"
 fi
 ok "meridian-web cannot read Meridian's environment"
-if docker exec -u meridian-web "$name" touch /rails/web/smoke >/dev/null 2>&1; then
-  fail "meridian-web can create a file under /rails/web"
+if docker exec -u meridian-web "$name" touch /meridian/web/smoke >/dev/null 2>&1; then
+  fail "meridian-web can create a file under /meridian/web"
 fi
 ok "meridian-web cannot change the code it runs"
 
@@ -99,18 +96,18 @@ ok "an orphaned process is reaped"
 
 # Configs are parsed as meridian-parse. It can read neither the database nor
 # the environment of Meridian or of the web server, and can write nowhere
-# under /rails.
+# under /meridian.
 meridian_pid="$(docker exec "$name" pgrep -x meridian)"
 web_pid="$(docker exec "$name" pgrep -o -u meridian-web)"
 test -n "$meridian_pid" && test -n "$web_pid" || fail "no meridian process ('$meridian_pid') or web server process ('$web_pid')"
 alive
-for target in /rails/storage/production.sqlite3 /proc/1/environ "/proc/$meridian_pid/environ" "/proc/$web_pid/environ"; do
+for target in /meridian/storage/production.sqlite3 /proc/1/environ "/proc/$meridian_pid/environ" "/proc/$web_pid/environ"; do
   if docker exec -u meridian-parse "$name" cat "$target" >/dev/null 2>&1; then fail "meridian-parse can read $target"; fi
 done
-for dir in /rails /rails/bin /rails/web /rails/storage; do
+for dir in /meridian /meridian/bin /meridian/web /meridian/storage; do
   if docker exec -u meridian-parse "$name" touch "$dir/smoke" >/dev/null 2>&1; then fail "meridian-parse can write under $dir"; fi
 done
-ok "meridian-parse cannot read the database or the environments, or write under /rails"
+ok "meridian-parse cannot read the database or the environments, or write under /meridian"
 
 # meridian may end everything meridian-parse runs, and nothing else. procps-ng
 # 4.0.4's kill takes -1 for a PID only after --.
@@ -136,10 +133,10 @@ config() {
   printf '%s\n' "$1" 'service: web' "image: $2" 'servers:' '  - web-1.example.com' \
     'registry:' '  server: ghcr.io' '  username: acme' '  password:' '    - KAMAL_REGISTRY_PASSWORD' 'builder:' '  arch: amd64'
 }
-seen='<%= [ ("db" if File.readable?("/rails/storage/production.sqlite3")), ("env" if File.readable?("/proc/1/environ")), ("write" if File.writable?("/rails") || File.writable?("/rails/parser")) ].compact.join("-").then { |s| s.empty? ? "sealed" : s } %>'
+seen='<%= [ ("db" if File.readable?("/meridian/storage/production.sqlite3")), ("env" if File.readable?("/proc/1/environ")), ("write" if File.writable?("/meridian") || File.writable?("/meridian/parser")) ].compact.join("-").then { |s| s.empty? ? "sealed" : s } %>'
 out="$(config '' "acme/uid-<%= Process.uid %>-$seen" | docker exec -i "$name" meridian parse-check -)"
 grep -q 'image acme/uid-1001-sealed$' <<<"$out" || fail "the parse was not sealed: $out"
-ok "a config's ERB runs as UID 1001 and can reach neither the database, the environment nor /rails"
+ok "a config's ERB runs as UID 1001 and can reach neither the database, the environment nor /meridian"
 
 config '<% Process.detach(spawn("sleep", "600", pgroup: true)) %>' acme/web | docker exec -i "$name" meridian parse-check - >/dev/null
 sleep 1
@@ -147,10 +144,10 @@ alive
 test -z "$(docker exec "$name" pgrep -u meridian-parse || true)" || fail "a process a config started outlived the parse"
 ok "nothing a config starts outlives its parse"
 
-for dir in /rails/parser /usr/local/bundle; do
+for dir in /meridian/parser /usr/local/bundle; do
   if docker exec -u meridian-parse "$name" touch "$dir/smoke" >/dev/null 2>&1; then fail "meridian-parse can write under $dir"; fi
 done
-if docker exec "$name" sh -c 'command -v fake-github || test -e /rails/bin/fake-github' >/dev/null 2>&1; then fail "the fake GitHub is in the image"; fi
+if docker exec "$name" sh -c 'command -v fake-github || test -e /meridian/bin/fake-github' >/dev/null 2>&1; then fail "the fake GitHub is in the image"; fi
 ok "the parser's files are read-only to it, and the fake GitHub is not in the image"
 
 # A parse can leave nothing for a later one. Its HOME, where RubyGems looks

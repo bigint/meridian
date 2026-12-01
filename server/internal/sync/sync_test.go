@@ -652,7 +652,7 @@ func TestSyncHundredsOfConfigs(t *testing.T) {
 }
 
 func TestSyncOnARailsWrittenDatabase(t *testing.T) {
-	w := worldOn(t, storetest.NewFromRailsSynced(t))
+	w := worldOn(t, storetest.NewFromV01Synced(t))
 	w.setRepo(nil, headA, map[string][]githubtest.Commit{versionFile: {{SHA: sha("c"), Content: "v42\n"}, {SHA: sha("b"), Content: "v41\n"}}})
 	before := w.apps()
 

@@ -414,7 +414,7 @@ func TestInstallationThatIsNotPositiveIsStoredNull(t *testing.T) {
 }
 
 func TestDeleteRemovesTheProjectAndNamesItInActivity(t *testing.T) {
-	s := newProjectsServer(t, storetest.NewFromRailsSynced(t))
+	s := newProjectsServer(t, storetest.NewFromV01Synced(t))
 	s.exec(t, `INSERT INTO placements (server_id, app_id, container_id, name, kind, observed_at) VALUES (1, 3, 'c1', 'web', 'app', '2026-12-01 14:00:00.000000')`)
 
 	w := s.call("DELETE", "/api/projects/1", "")
@@ -443,7 +443,7 @@ func TestDeleteRemovesTheProjectAndNamesItInActivity(t *testing.T) {
 }
 
 func TestSyncNowIsForced(t *testing.T) {
-	s := newProjectsServer(t, storetest.NewFromRailsSynced(t))
+	s := newProjectsServer(t, storetest.NewFromV01Synced(t))
 	events := s.count(t, `SELECT count(*) FROM events`)
 
 	w := s.call("POST", "/api/projects/1/sync", "")
@@ -506,7 +506,7 @@ func TestListProjects(t *testing.T) {
 	})
 
 	t.Run("from Rails", func(t *testing.T) {
-		s := newProjectsServer(t, storetest.NewFromRailsSynced(t))
+		s := newProjectsServer(t, storetest.NewFromV01Synced(t))
 		got := list(t, s)
 		if len(got) != 1 {
 			t.Fatalf("%+v", got)
@@ -526,7 +526,7 @@ func TestListProjects(t *testing.T) {
 }
 
 func TestShowProject(t *testing.T) {
-	s := newProjectsServer(t, storetest.NewFromRailsSynced(t))
+	s := newProjectsServer(t, storetest.NewFromV01Synced(t))
 	w := s.call("GET", "/api/projects/1", "")
 	if w.Code != 200 {
 		t.Fatalf("%d %s", w.Code, w.Body)
@@ -604,7 +604,7 @@ func TestShowProject(t *testing.T) {
 }
 
 func TestProjectNotFound(t *testing.T) {
-	s := newProjectsServer(t, storetest.NewFromRailsSynced(t))
+	s := newProjectsServer(t, storetest.NewFromV01Synced(t))
 	for _, c := range []struct{ method, path, body string }{
 		{"GET", "/api/projects/999", ""},
 		{"PUT", "/api/projects/999", projectBody(t, nil)},

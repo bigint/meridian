@@ -45,15 +45,15 @@ env:
 </ResponseField>
 
 <ResponseField name="MERIDIAN_LOG_LEVEL" type="string" default="info">
-  How much Meridian logs: `debug`, `info`, `warn` or `error`. Meridian logs to standard output, which `kamal app logs` reads. `debug` can log personal data. Unset, Meridian reads `RAILS_LOG_LEVEL`, which installs before v0.2.0 may still set.
+  How much Meridian logs: `debug`, `info`, `warn` or `error`. Meridian logs to standard output, which `kamal app logs` reads. `debug` can log personal data.
 </ResponseField>
 
-<ResponseField name="HTTP_PORT" type="integer" default="3000">
-  The port Meridian listens on. The image sets `80`, which kamal-proxy expects. `PORT` is not read.
+<ResponseField name="PORT" type="integer" default="3000">
+  The port Meridian listens on. The image sets `80`, which kamal-proxy expects.
 </ResponseField>
 
 <ResponseField name="MERIDIAN_DATA_DIR" type="string" default="storage">
-  Where the SQLite database lives, as `production.sqlite3`. The image sets `/rails/storage`, the volume in `config/deploy.yml`.
+  Where the SQLite database lives, as `production.sqlite3`. The image sets `/meridian/storage`, the volume in `config/deploy.yml`.
 </ResponseField>
 
 ## GitHub
@@ -88,7 +88,7 @@ The image sets these, and you shouldn't need to change them. They are here so no
   The user the web server runs as, through `sudo`, so it can't read Meridian's database or environment. Unset, it runs as Meridian's own user.
 </ResponseField>
 
-<ResponseField name="MERIDIAN_PARSER_DIR" type="string" default="/rails/parser">
+<ResponseField name="MERIDIAN_PARSER_DIR" type="string" default="/meridian/parser">
   Where the Kamal config parser and its `Gemfile` are.
 </ResponseField>
 

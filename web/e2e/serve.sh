@@ -17,26 +17,6 @@ fake_host=127.0.0.1
 fake_port=3190
 token=e2e-token
 
-# Run under another Bundler (bundle exec), this script would inherit its
-# environment: RUBYOPT preloads that bundle, BUNDLE_GEMFILE and BUNDLE_LOCKFILE
-# name its files (so bundle check in parser/ would check, and rewrite, the
-# wrong Gemfile.lock), and GEM_HOME and GEM_PATH point at its gems, hiding the
-# parser's gems from the parse. Drop all of it, for bundle check and
-# for Meridian alike, putting GEM_HOME and GEM_PATH back as they were before
-# Bundler changed them.
-unset RUBYOPT RUBYLIB BUNDLE_GEMFILE BUNDLE_LOCKFILE BUNDLE_BIN_PATH \
-  BUNDLER_SETUP BUNDLER_VERSION
-for name in GEM_HOME GEM_PATH; do
-  original="BUNDLER_ORIG_$name"
-  if [ -z "${!original+set}" ]; then
-    continue
-  elif [ "${!original}" = BUNDLER_ENVIRONMENT_PRESERVER_INTENTIONALLY_NIL ]; then
-    unset "$name"
-  else
-    export "$name=${!original}"
-  fi
-done
-
 if ! command -v ruby >/dev/null; then
   echo "serve.sh: ruby isn't on PATH (export PATH=\"/opt/homebrew/bin:\$PATH\")" >&2
   exit 1
@@ -97,7 +77,7 @@ fi
 export MERIDIAN_DATA_DIR="$tmp/data"
 export SECRET_KEY_BASE=e2e-secret
 export MERIDIAN_URL=http://127.0.0.1:3100
-export HTTP_PORT=3100
+export PORT=3100
 export MERIDIAN_WEB_DIR="$web/.next/standalone"
 export MERIDIAN_PARSER_DIR="$repository/parser"
 export GITHUB_API_URL="http://$fake_host:$fake_port/"

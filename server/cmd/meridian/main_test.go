@@ -110,7 +110,7 @@ func TestStartupWarnsOfMissingRubyAndAnUnusableGitHubApp(t *testing.T) {
 		"MERIDIAN_URL":           "http://meridian.example.com",
 		"SECRET_KEY_BASE":        "test-secret",
 		"MERIDIAN_DATA_DIR":      t.TempDir(),
-		"HTTP_PORT":              "0",
+		"PORT":                   "0",
 		"GITHUB_APP_ID":          "12345",
 		"GITHUB_APP_PRIVATE_KEY": "not-a-key-but-secret",
 	}
@@ -171,7 +171,7 @@ func TestSetupCodeIsLoggedAtAnyLevel(t *testing.T) {
 		"SECRET_KEY_BASE":    "test-secret",
 		"MERIDIAN_DATA_DIR":  t.TempDir(),
 		"MERIDIAN_LOG_LEVEL": "error",
-		"HTTP_PORT":          "0",
+		"PORT":               "0",
 	}
 	var out syncBuffer
 	var errs bytes.Buffer
@@ -299,7 +299,7 @@ func serveProject(t *testing.T, env map[string]string, check func(db.Project, in
 
 	all := map[string]string{
 		"MERIDIAN_URL": "http://meridian.example.com", "SECRET_KEY_BASE": "test-secret",
-		"MERIDIAN_DATA_DIR": dir, "HTTP_PORT": "0", "MERIDIAN_PARSER_DIR": kamalconfigtest.Dir(t),
+		"MERIDIAN_DATA_DIR": dir, "PORT": "0", "MERIDIAN_PARSER_DIR": kamalconfigtest.Dir(t),
 		// Set, so a developer's own GitHub settings never reach the server
 		// under test, and never GitHub.
 		"GITHUB_APP_ID": "", "GITHUB_APP_PRIVATE_KEY": "", "GITHUB_TOKEN": "", "GITHUB_API_URL": "",

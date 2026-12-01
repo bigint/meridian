@@ -54,29 +54,28 @@ func TestLoadHTTPS(t *testing.T) {
 	}
 }
 
-func TestLoadLogLevelFallsBackToRails(t *testing.T) {
-	base := map[string]string{"MERIDIAN_URL": "http://localhost:3000", "SECRET_KEY_BASE": "s", "RAILS_LOG_LEVEL": "debug"}
+func TestLoadLogLevel(t *testing.T) {
+	base := map[string]string{"MERIDIAN_URL": "http://localhost:3000", "SECRET_KEY_BASE": "s", "MERIDIAN_LOG_LEVEL": "warn"}
 	c, err := Load(env(base))
-	if err != nil || c.LogLevel != slog.LevelDebug {
-		t.Fatalf("got %v, %v", c.LogLevel, err)
-	}
-	base["MERIDIAN_LOG_LEVEL"] = "warn"
-	c, err = Load(env(base))
 	if err != nil || c.LogLevel != slog.LevelWarn {
 		t.Fatalf("got %v, %v", c.LogLevel, err)
 	}
+	base["MERIDIAN_LOG_LEVEL"] = "fatal"
+	if _, err := Load(env(base)); err == nil {
+		t.Fatal("an unknown level loaded")
+	}
 }
 
-func TestLoadPortIsHTTPPortNotPort(t *testing.T) {
-	base := map[string]string{"MERIDIAN_URL": "http://localhost:3000", "SECRET_KEY_BASE": "s", "PORT": "4000"}
+func TestLoadPort(t *testing.T) {
+	base := map[string]string{"MERIDIAN_URL": "http://localhost:3000", "SECRET_KEY_BASE": "s"}
 	c, err := Load(env(base))
 	if err != nil || c.Port != "3000" {
-		t.Fatalf("PORT=4000 alone: Port = %q, %v; want the default 3000", c.Port, err)
+		t.Fatalf("default: Port = %q, %v", c.Port, err)
 	}
-	base["HTTP_PORT"] = "80"
+	base["PORT"] = "80"
 	c, err = Load(env(base))
 	if err != nil || c.Port != "80" {
-		t.Fatalf("HTTP_PORT=80: Port = %q, %v", c.Port, err)
+		t.Fatalf("PORT=80: Port = %q, %v", c.Port, err)
 	}
 }
 
@@ -87,9 +86,9 @@ func TestLoadParser(t *testing.T) {
 		t.Fatalf("defaults: ParseUser %q, ParserDir %q, %v", c.ParseUser, c.ParserDir, err)
 	}
 	base["MERIDIAN_PARSE_USER"] = "meridian-parse"
-	base["MERIDIAN_PARSER_DIR"] = "/rails/parser"
+	base["MERIDIAN_PARSER_DIR"] = "/meridian/parser"
 	c, err = Load(env(base))
-	if err != nil || c.ParseUser != "meridian-parse" || c.ParserDir != "/rails/parser" {
+	if err != nil || c.ParseUser != "meridian-parse" || c.ParserDir != "/meridian/parser" {
 		t.Fatalf("set: ParseUser %q, ParserDir %q, %v", c.ParseUser, c.ParserDir, err)
 	}
 }

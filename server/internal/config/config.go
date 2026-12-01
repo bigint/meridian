@@ -18,8 +18,8 @@ type Config struct {
 	HTTPS         bool       // URL.Scheme == "https"
 	SecretKeyBase string     // SECRET_KEY_BASE
 	DataDir       string     // MERIDIAN_DATA_DIR, default "storage"
-	Port          string     // HTTP_PORT, default "3000"; PORT is not read
-	LogLevel      slog.Level // MERIDIAN_LOG_LEVEL, else RAILS_LOG_LEVEL, default info
+	Port          string     // PORT, default "3000"
+	LogLevel      slog.Level // MERIDIAN_LOG_LEVEL, default info
 	Version       string     // MERIDIAN_VERSION, default "dev"
 	WebDir        string     // MERIDIAN_WEB_DIR; empty means don't start the child
 	WebUser       string     // MERIDIAN_WEB_USER; empty means run it as this user
@@ -51,9 +51,7 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 
 	c.DataDir = orDefault(getenv("MERIDIAN_DATA_DIR"), "storage")
-	// HTTP_PORT, as v0.1 named the public port. v0.1 used PORT for an internal
-	// port, so an install that set it must not move the server.
-	c.Port = orDefault(getenv("HTTP_PORT"), "3000")
+	c.Port = orDefault(getenv("PORT"), "3000")
 	c.Version = orDefault(getenv("MERIDIAN_VERSION"), "dev")
 	c.WebDir = getenv("MERIDIAN_WEB_DIR")
 	c.WebUser = getenv("MERIDIAN_WEB_USER")
@@ -66,8 +64,7 @@ func Load(getenv func(string) string) (Config, error) {
 	c.GitHubToken = getenv("GITHUB_TOKEN")
 	c.GitHubAPIURL = orDefault(getenv("GITHUB_API_URL"), "https://api.github.com/")
 
-	level := orDefault(getenv("MERIDIAN_LOG_LEVEL"), getenv("RAILS_LOG_LEVEL"))
-	if c.LogLevel, err = parseLevel(level); err != nil {
+	if c.LogLevel, err = parseLevel(getenv("MERIDIAN_LOG_LEVEL")); err != nil {
 		return c, err
 	}
 
@@ -94,17 +91,16 @@ func orDefault(v, def string) string {
 	return v
 }
 
-// parseLevel accepts slog names plus the ones RAILS_LOG_LEVEL took in v0.1
-// (warning, fatal, unknown), which is still read.
+// parseLevel reads a log level: debug, info, warn or error.
 func parseLevel(s string) (slog.Level, error) {
 	switch strings.ToLower(strings.TrimSpace(s)) {
 	case "", "info":
 		return slog.LevelInfo, nil
 	case "debug":
 		return slog.LevelDebug, nil
-	case "warn", "warning":
+	case "warn":
 		return slog.LevelWarn, nil
-	case "error", "fatal", "unknown":
+	case "error":
 		return slog.LevelError, nil
 	}
 	return slog.LevelInfo, fmt.Errorf("unknown log level %q", s)

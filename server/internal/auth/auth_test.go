@@ -201,7 +201,7 @@ func TestAuthenticateFailures(t *testing.T) {
 
 func TestAuthenticateReadsRailsDigest(t *testing.T) {
 	t.Parallel()
-	s := storetest.NewFromRails(t)
+	s := storetest.NewFromV01(t)
 	a := NewService(s, "test-secret", newClock().Now)
 	u, err := a.Authenticate(context.Background(), "ada@example.com", "correct horse battery")
 	if err != nil || u.Name != "Ada" {

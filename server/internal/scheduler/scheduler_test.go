@@ -363,7 +363,9 @@ func TestExpiredSessionsAreDeletedAtStart(t *testing.T) {
 // panicSessions panics on every call.
 type panicSessions struct{}
 
-func (panicSessions) DeleteExpiredSessions(context.Context) (int64, error) { panic("sessions table gone") }
+func (panicSessions) DeleteExpiredSessions(context.Context) (int64, error) {
+	panic("sessions table gone")
+}
 
 func TestAPanickingTaskIsLoggedAndRunGoesOn(t *testing.T) {
 	log := &logBuffer{}

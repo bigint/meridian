@@ -30,6 +30,7 @@ import (
 	"github.com/bigint/meridian/server/internal/auth"
 	"github.com/bigint/meridian/server/internal/config"
 	"github.com/bigint/meridian/server/internal/githost"
+	"github.com/bigint/meridian/server/internal/ingest"
 	"github.com/bigint/meridian/server/internal/kamalconfig"
 	"github.com/bigint/meridian/server/internal/scheduler"
 	"github.com/bigint/meridian/server/internal/store"
@@ -278,6 +279,17 @@ func serve(ctx context.Context, getenv func(string) string, cfg config.Config, l
 		}
 	}()
 
+	// Agents' snapshots: validated in the request, applied one write
+	// transaction each from a bounded queue, until shutdown.
+	snapshots := &ingest.Ingest{Service: &ingest.Service{Store: st, Now: time.Now}, Log: log, Now: time.Now}
+	ingestCtx, stopIngest := context.WithCancel(context.Background())
+	ingestDone := make(chan struct{})
+	go func() { snapshots.Run(ingestCtx); close(ingestDone) }()
+	defer func() {
+		stopIngest()
+		<-ingestDone
+	}()
+
 	srv := &http.Server{
 		Addr: net.JoinHostPort("", cfg.Port),
 		Handler: api.NewHandler(api.Deps{
@@ -295,6 +307,7 @@ func serve(ctx context.Context, getenv func(string) string, cfg config.Config, l
 			GitHub:       ghCfg,
 			KamalVersion: kamalVersion,
 			Now:          time.Now,
+			Snapshots:    snapshots,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}

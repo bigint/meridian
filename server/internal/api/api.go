@@ -45,6 +45,11 @@ type Deps struct {
 	GitHub       githost.Config
 	KamalVersion string
 	Now          func() time.Time // the clock; time.Now when nil
+
+	// Snapshots is POST /agent/snapshots, the endpoint agents report to. It
+	// authenticates with an agent token, never a session, and lives outside
+	// /api, so the browser API's authentication doesn't apply to it.
+	Snapshots http.Handler
 }
 
 // NewHandler returns the whole HTTP surface. Middleware runs in this order:
@@ -72,6 +77,9 @@ func NewHandler(d Deps) http.Handler {
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "Not found.")
 	})
+	if d.Snapshots != nil {
+		mux.Handle("POST /agent/snapshots", d.Snapshots)
+	}
 	if d.Web != nil {
 		mux.Handle("/", d.Web)
 	}

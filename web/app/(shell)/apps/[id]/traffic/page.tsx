@@ -24,7 +24,7 @@ export default async function AppTrafficPage({
   )
   const app = view.app!
   return (
-    <div className="page--wide stack-l">
+    <>
       <PageHeader
         title="Traffic"
         meta={
@@ -60,6 +60,6 @@ export default async function AppTrafficPage({
           this app runs on.
         </EmptyState>
       )}
-    </div>
+    </>
   )
 }

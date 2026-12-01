@@ -16,7 +16,7 @@ export default async function TrafficPage() {
       ? `the first ${n} of ${view.proxy_servers} servers`
       : pluralize(n, "server")
   return (
-    <div className="page--wide stack-l">
+    <>
       <PageHeader
         title="Traffic"
         meta={`Every app, through kamal-proxy on ${where}`}
@@ -32,6 +32,6 @@ export default async function TrafficPage() {
           Traffic appears here once an agent reports kamal-proxy on a server.
         </EmptyState>
       )}
-    </div>
+    </>
   )
 }

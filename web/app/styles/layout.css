@@ -175,7 +175,7 @@
     @media (min-width: 64rem) { padding-inline: var(--space-xl); } }
   .main--narrow { inline-size: 100%; max-inline-size: 72rem; margin-inline: auto; }
   /* A wide page (the board) takes the whole width, as Rails' :wide did. */
-  .main--narrow:has(.page--wide) { max-inline-size: none; margin-inline: 0; }
+  .main--narrow:has(.page--wide), .main--narrow:has(> .logs) { max-inline-size: none; margin-inline: 0; }
 
   .page-header { display: flex; flex-direction: column; gap: var(--space); }
   .page-header__row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-s) var(--space); }

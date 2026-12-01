@@ -23,7 +23,7 @@ export default async function AppLogsPage({
   )
   const app = view.app!
   return (
-    <div className="page--wide stack-l">
+    <>
       <PageHeader
         title="Logs"
         meta={
@@ -45,6 +45,6 @@ export default async function AppLogsPage({
           Logs appear here once an agent reports its containers.
         </EmptyState>
       )}
-    </div>
+    </>
   )
 }

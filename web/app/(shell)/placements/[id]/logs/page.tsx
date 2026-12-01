@@ -23,7 +23,7 @@ export default async function PlacementLogsPage({
   )
   const p = view.placement!
   return (
-    <div className="page--wide stack-l">
+    <>
       <PageHeader
         title="Logs"
         meta={
@@ -57,6 +57,6 @@ export default async function PlacementLogsPage({
         )}
       </PageHeader>
       <LogsViewer view={view} />
-    </div>
+    </>
   )
 }

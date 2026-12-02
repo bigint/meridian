@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/base64"
 	"log/slog"
 	"strings"
 	"testing"
@@ -100,5 +101,38 @@ func TestLoadGitHub(t *testing.T) {
 	}
 	if c.GitHubAppID != "12345" || c.GitHubToken != "ghp_test" || c.GitHubAPIURL != "https://github.example.com/api/v3/" {
 		t.Fatalf("set: %q %q %q", c.GitHubAppID, c.GitHubToken, c.GitHubAPIURL)
+	}
+}
+
+func TestLoadSecretsKey(t *testing.T) {
+	base := map[string]string{"MERIDIAN_URL": "http://localhost:3000", "SECRET_KEY_BASE": "s"}
+	c, err := Load(env(base))
+	if err != nil || c.SecretsKey != nil {
+		t.Fatalf("unset: SecretsKey = %v, %v", c.SecretsKey, err)
+	}
+
+	key := strings.Repeat("k", 32)
+	base["MERIDIAN_SECRETS_KEY"] = base64.StdEncoding.EncodeToString([]byte(key))
+	c, err = Load(env(base))
+	if err != nil || string(c.SecretsKey) != key {
+		t.Fatalf("valid key: SecretsKey = %q, %v", c.SecretsKey, err)
+	}
+}
+
+func TestConfigSecretsKeyBadLength(t *testing.T) {
+	bad := map[string]string{
+		"short":   base64.StdEncoding.EncodeToString([]byte("too short")),
+		"long":    base64.StdEncoding.EncodeToString(make([]byte, 33)),
+		"not b64": "%%%not-base64%%%",
+	}
+	for name, value := range bad {
+		base := map[string]string{"MERIDIAN_URL": "http://localhost:3000", "SECRET_KEY_BASE": "s", "MERIDIAN_SECRETS_KEY": value}
+		_, err := Load(env(base))
+		if err == nil || !strings.Contains(err.Error(), "MERIDIAN_SECRETS_KEY") {
+			t.Fatalf("%s: got %v", name, err)
+		}
+		if strings.Contains(err.Error(), value) {
+			t.Fatalf("%s: the error echoes the value: %v", name, err)
+		}
 	}
 }

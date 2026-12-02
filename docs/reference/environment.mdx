@@ -52,6 +52,12 @@ env:
   Where the SQLite database lives, as `production.sqlite3`. The image sets `/meridian/storage`, the volume in `config/meridian.yml`.
 </ResponseField>
 
+<ResponseField name="MERIDIAN_SECRETS_KEY" type="string">
+  The key that encrypts secret values for projects that deploy with Meridian's servers, so Meridian can hand each server the values it needs. Meridian stores those values encrypted, and needs this key to read them. Make one with `openssl rand -base64 32`. It must decode to 32 bytes, and Meridian refuses to start if it doesn't.
+
+  If you lose this key, or change it, the stored values can't be read. You must set each secret again after you restore or change the key.
+</ResponseField>
+
 ## GitHub
 
 Meridian talks to GitHub as a GitHub App, or with a personal access token. When `GITHUB_APP_ID` and `GITHUB_APP_PRIVATE_KEY` are both set, Meridian uses the App, even if `GITHUB_TOKEN` is set too. See [GitHub App](/reference/github-app).

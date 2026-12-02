@@ -3,6 +3,7 @@ package config
 
 import (
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"fmt"
 	"log/slog"
@@ -29,6 +30,8 @@ type Config struct {
 	GitHubAppPrivateKey string // GITHUB_APP_PRIVATE_KEY, every literal `\n` turned into a newline
 	GitHubToken         string // GITHUB_TOKEN
 	GitHubAPIURL        string // GITHUB_API_URL, default "https://api.github.com/"
+
+	SecretsKey []byte // MERIDIAN_SECRETS_KEY, standard base64 of 32 bytes; nil when unset
 }
 
 // Load builds a Config from getenv (usually os.Getenv).
@@ -62,6 +65,18 @@ func Load(getenv func(string) string) (Config, error) {
 
 	if c.LogLevel, err = parseLevel(getenv("MERIDIAN_LOG_LEVEL")); err != nil {
 		return c, err
+	}
+
+	// The error names the variable only: the value is a secret, so it is never echoed.
+	if raw := strings.TrimSpace(getenv("MERIDIAN_SECRETS_KEY")); raw != "" {
+		key, err := base64.StdEncoding.DecodeString(raw)
+		if err != nil {
+			return c, fmt.Errorf("MERIDIAN_SECRETS_KEY must be standard base64 of 32 random bytes (make one with openssl rand -base64 32)")
+		}
+		if len(key) != 32 {
+			return c, fmt.Errorf("MERIDIAN_SECRETS_KEY must decode to 32 bytes, got %d (make one with openssl rand -base64 32)", len(key))
+		}
+		c.SecretsKey = key
 	}
 
 	c.InternalToken = getenv("MERIDIAN_INTERNAL_TOKEN")

@@ -17,7 +17,7 @@ func TestAgentInstallIsAKajiConfig(t *testing.T) {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 	install := decode[struct{ Install string }](t, w).Install
-	if !strings.Contains(install, "hosts: [SERVER]") || !strings.Contains(install, "ghcr.io/bigint/meridian-agent:test-version") {
+	if strings.Contains(install, "Meridian fills these in") || !strings.Contains(install, "hosts: [SERVER]") || !strings.Contains(install, "ghcr.io/bigint/meridian-agent:test-version") {
 		t.Fatalf("install:\n%s", install)
 	}
 	text := strings.ReplaceAll(install, "[SERVER]", "[web-1.example.com]")

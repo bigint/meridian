@@ -25,6 +25,9 @@ const httpBlock = "    http:\n" +
 
 func load(t *testing.T, name, text string) *appconfig.Config {
 	t.Helper()
+	if strings.Contains(text, "Meridian fills these in") || strings.Contains(text, "Variables") {
+		t.Errorf("%s keeps the template's notes on its variables:\n%s", name, text)
+	}
 	cfg, err := appconfig.Load(map[string]string{name: text}, name, "")
 	if err != nil {
 		t.Fatalf("%s: %v\n%s", name, err, text)
@@ -162,6 +165,22 @@ func TestWorkflowRunsKaji(t *testing.T) {
 		}
 		if deployEnv["KAJI_SSH_KEY"] != "${{ secrets.KAJI_SSH_KEY }}" {
 			t.Errorf("%s: deploy env = %v", tc.version, deployEnv)
+		}
+	}
+}
+
+// Every Kaji template documents its variables, and the notes never ship.
+func TestNotesAreDropped(t *testing.T) {
+	for _, name := range []string{"kaji/app.yml", "kaji/edge.yml", "kaji/agent.yml"} {
+		b, err := files.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(b), "# Variables (Meridian fills these in):") {
+			t.Errorf("%s has no notes to drop", name)
+		}
+		if text := Read(name); strings.Contains(text, "Meridian fills these in") || strings.Contains(text, "\n#\n#\n") {
+			t.Errorf("%s:\n%s", name, text)
 		}
 	}
 }

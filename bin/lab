@@ -33,6 +33,12 @@ KAJI_SSH_KEY id_ed25519
 UMAMI_POSTGRES_PASSWORD umami_postgres_password
 UMAMI_REPLICATION_PASSWORD umami_replication_password
 UMAMI_APP_SECRET umami_app_secret
+UMAMI_DATABASE_URL umami_database_url
+UMAMI_DATABASE_URL_LOCAL umami_database_url_local
+UMAMI_DATABASE_REPLICA_URL umami_database_replica_url
+UMAMI_DATABASE_REPLICA_URL_SYDNEY umami_database_replica_url_sydney
+UMAMI_DATABASE_REPLICA_URL_FRANKFURT umami_database_replica_url_frankfurt
+UMAMI_DATABASE_REPLICA_URL_NEWYORK umami_database_replica_url_newyork
 CLOUDFLARE_TUNNEL_TOKEN cloudflare_tunnel_token"
 
 usage() {
@@ -75,6 +81,24 @@ ensure_secrets() {
   random_secret umami_postgres_password 24
   random_secret umami_replication_password 24
   random_secret umami_app_secret 32
+  umami_urls
+}
+
+# Umami's database URLs, made from its Postgres password: Kaji reads each
+# secret whole from its environment. Writes reach the primary through its
+# server, except beside it, where a container can't reach its own server's
+# published port and uses the primary's container name on Kaji's network.
+# Every other region reads from the replica beside it.
+umami_urls() {
+  local password url
+  password="$(cat "$SECRETS/umami_postgres_password")"
+  url() { printf 'postgresql://umami:%s@%s:5432/umami' "$password" "$1"; }
+  url aps2-az1-node-01 > "$SECRETS/umami_database_url"
+  url umami-db > "$SECRETS/umami_database_url_local"
+  url umami-db-replica > "$SECRETS/umami_database_replica_url"
+  url umami-db-replica-sydney > "$SECRETS/umami_database_replica_url_sydney"
+  url umami-db-replica-frankfurt > "$SECRETS/umami_database_replica_url_frankfurt"
+  url umami-db-replica-newyork > "$SECRETS/umami_database_replica_url_newyork"
 }
 
 # A site's published versions (full commit SHAs), in the order GHCR lists them.
@@ -107,6 +131,10 @@ push_umami() {
   docker build -q --build-arg IMAGE="ghcr.io/umami-software/umami:$version" -t "$image" "$LAB/umami" >/dev/null
   docker push -q "$image" >/dev/null
   echo "umami: pushed $version"
+  # Its database, with the replication scripts built in.
+  docker build -q -t "$REGISTRY/lab/umami-db:17" "$LAB/umami-db" >/dev/null
+  docker push -q "$REGISTRY/lab/umami-db:17" >/dev/null
+  echo "umami-db: pushed 17"
 }
 
 kaji_smoke() {

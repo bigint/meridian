@@ -53,7 +53,7 @@ curl -H 'Host: yoginth.com' http://localhost/
 
 The lab also runs Umami, a web analytics app, with its database split across regions. Postgres writes go to the primary in Bangalore (`aps2-az1-node-01`). A streaming replica in Singapore (`apse1-az1-node-01`) serves the Singapore server's reads through Umami's `DATABASE_REPLICA_URL`. Umami runs on the three tunnel servers, at `https://umami.yoginth.net`, through the Cloudflare Tunnel `meridian-lab`. See [Cloudflare Tunnel](../docs/guides/cloudflare-tunnel.mdx) for how such a tunnel is set up.
 
-`bin/lab push umami VERSION` takes a release tag from `ghcr.io/umami-software/umami`, labels it (`lab/umami/`) and pushes it to the lab registry.
+`bin/lab push umami VERSION` takes a release tag from `ghcr.io/umami-software/umami`, labels it (`lab/umami/`) and pushes it to the lab registry. It also pushes the database image, `lab/umami-db:17`: Postgres with the primary's replication setup and the replicas' start script built in (`lab/umami-db/`), since Kaji mounts no files from the infra repository. Each region is a role of its own in `deploy/umami.yml`, so it can have its own database URLs.
 
 ## Before you start
 
@@ -85,7 +85,7 @@ This generates the lab's secrets, builds and starts the registry and the six ser
 bin/lab secrets owner/infra-repo
 ```
 
-This sets `REGISTRY_PASSWORD`, `KAJI_SSH_KEY`, `UMAMI_POSTGRES_PASSWORD`, `UMAMI_REPLICATION_PASSWORD` and `UMAMI_APP_SECRET` as repository secrets, and `CLOUDFLARE_TUNNEL_TOKEN` if `lab/.secrets/cloudflare_tunnel_token` holds one. It sets only the ones the repository lacks, so it never replaces a secret set elsewhere. A repository the lab used before Kaji may still hold `KAMAL_REGISTRY_PASSWORD` and `KAMAL_SSH_PRIVATE_KEY`. Nothing reads them now, so delete them under **Settings → Secrets and variables → Actions**.
+This sets `REGISTRY_PASSWORD`, `KAJI_SSH_KEY`, `UMAMI_POSTGRES_PASSWORD`, `UMAMI_REPLICATION_PASSWORD`, `UMAMI_APP_SECRET` and Umami's database URLs (`UMAMI_DATABASE_URL`, `UMAMI_DATABASE_URL_LOCAL` and one `UMAMI_DATABASE_REPLICA_URL…` per replica, made from the Postgres password) as repository secrets, and `CLOUDFLARE_TUNNEL_TOKEN` if `lab/.secrets/cloudflare_tunnel_token` holds one. It sets only the ones the repository lacks, so it never replaces a secret set elsewhere. A repository the lab used before Kaji may still hold `KAMAL_REGISTRY_PASSWORD` and `KAMAL_SSH_PRIVATE_KEY`. Nothing reads them now, so delete them under **Settings → Secrets and variables → Actions**.
 
 ### 4. Send the deploy workflow to the lab runner
 
@@ -129,7 +129,9 @@ Kaji's accessories aren't started by the deploy workflow. Start the databases on
 
 ```bash
 bin/lab kaji owner/infra-repo accessory up db -c deploy/umami.yml
-bin/lab kaji owner/infra-repo accessory up db-replica -c deploy/umami.yml
+for r in db-replica db-replica-sydney db-replica-frankfurt db-replica-newyork; do
+  bin/lab kaji owner/infra-repo accessory up "$r" -c deploy/umami.yml
+done
 ```
 
 Then log in to Umami as `admin` with the password `umami`, and change the password.
@@ -181,6 +183,7 @@ The servers publish no SSH port, so the smoke runs `kaji` in a throwaway `alpine
 | `id_ed25519`, `id_ed25519.pub`, `authorized_keys` | The SSH key Kaji uses to reach the servers |
 | `registry_password`, `htpasswd` | The registry user `lab`'s password |
 | `umami_postgres_password`, `umami_replication_password`, `umami_app_secret` | Umami's database, replication and app secrets |
+| `umami_database_url*`, `umami_database_replica_url*` | Umami's database URLs, written again from the Postgres password every time |
 | `cloudflare_tunnel_token` | Not generated. Put the tunnel's token here for `bin/lab secrets` and `bin/lab kaji owner/infra-repo` to pass on. |
 
 Each file is made only if it is missing, so running a command again keeps the secrets you have. A new `registry_password` gets a new `htpasswd` to match.

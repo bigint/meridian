@@ -66,6 +66,7 @@ accessories:
     cmd: []
     env: { clear: {}, secret: [POSTGRES_PASSWORD] }
     volumes: ["shop_db:/var/lib/postgresql/data"]
+    network: meridian-agent       # optional; default meridian. Kaji creates it on each host
 ```
 
 `secret` entries are names, or `NAME:SOURCE` to read the value from a differently named variable.

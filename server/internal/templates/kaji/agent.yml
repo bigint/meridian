@@ -20,6 +20,7 @@ accessories:
   docker:
     image: tecnativa/docker-socket-proxy:v0.4.1
     hosts: %{hosts}
+    network: meridian-agent   # apart from apps, which run on meridian
     env:
       clear: { CONTAINERS: "1", POST: "0" }
     volumes:
@@ -28,6 +29,7 @@ accessories:
   agent:
     image: ghcr.io/bigint/meridian-agent:%{agent_version}
     hosts: %{hosts}
+    network: meridian-agent
     env:
       clear:
         MERIDIAN_URL: %{meridian_url}

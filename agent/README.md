@@ -320,6 +320,7 @@ accessories:
   docker:
     image: tecnativa/docker-socket-proxy:v0.4.1   # pin a version or digest
     hosts: [web-1.example.com]
+    network: meridian-agent   # apart from apps, which run on meridian
     env:
       clear: { CONTAINERS: "1", POST: "0" }   # allow GET /containers/*, deny every other request
     volumes:
@@ -328,6 +329,7 @@ accessories:
   agent:
     image: ghcr.io/bigint/meridian-agent:<version>   # or your build of agent/Dockerfile
     hosts: [web-1.example.com]
+    network: meridian-agent
     env:
       clear:
         MERIDIAN_URL: https://meridian.example.com
@@ -341,9 +343,13 @@ accessories:
 ```
 
 Start both with `kaji accessory up docker` and `kaji accessory up agent`. The
-agent reaches the proxy by its container name (`meridian-agent-docker`), and
-Meridian over the host's own routes. Do not give the proxy a published port.
-Port 2375 must never be published on the host.
+proxy and the agent run on their own `meridian-agent` network, which Kaji
+creates on each host. Apps run on `meridian`, so no app container can reach the
+proxy: on a shared network it could ask for every container's environment,
+files and logs. The agent reaches the proxy by its container name
+(`meridian-agent-docker`) on that network, and Meridian over the host's own
+routes. Never give the proxy a `ports:` entry: port 2375 must never be
+published on the host.
 
 `CONTAINERS: 1` already covers the live stats and logs endpoints,
 `GET /containers/{id}/stats` and `GET /containers/{id}/logs`, so the proxy

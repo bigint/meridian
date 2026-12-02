@@ -38,17 +38,24 @@ func NewProxy(t *Table, log *accesslog.Logger) http.Handler {
 		},
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		svc, target, ok := t.Lookup(r.Host)
+		svc, target, release, ok := t.Acquire(r.Host)
 		if !ok {
 			http.NotFound(w, r)
 			return
 		}
-		release := target.Acquire()
 		defer release()
 		start := time.Now()
 		rw := &recorder{ResponseWriter: w}
+		// ReverseProxy panics with http.ErrAbortHandler when the response copy
+		// fails (client went away); log first, then let the panic continue.
+		defer func() {
+			p := recover()
+			log.Request(r, svc, rw.statusCode(), rw.bytes, time.Since(start))
+			if p != nil {
+				panic(p)
+			}
+		}()
 		rp.ServeHTTP(rw, r.WithContext(contextWith(r, target.Addr)))
-		log.Request(r, svc, rw.statusCode(), rw.bytes, time.Since(start))
 	})
 }
 

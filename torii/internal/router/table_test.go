@@ -2,6 +2,10 @@ package router
 
 import (
 	"context"
+	"fmt"
+	"runtime"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -101,5 +105,52 @@ func TestTargetDrain(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("drain did not finish after release")
+	}
+}
+
+func TestAcquireNeverReturnsDrainedTarget(t *testing.T) {
+	tb := NewTable()
+	tb.Swap(Service{Name: "s", Target: "t0:1", Hosts: []string{"s.test"}})
+	var drained sync.Map
+	var bad atomic.Int64
+	stop := make(chan struct{})
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				_, tg, release, ok := tb.Acquire("s.test")
+				if !ok {
+					bad.Add(1)
+					continue
+				}
+				if _, d := drained.Load(tg); d {
+					bad.Add(1)
+				}
+				runtime.Gosched()
+				if _, d := drained.Load(tg); d {
+					bad.Add(1)
+				}
+				release()
+			}
+		}()
+	}
+	for i := 1; i <= 2000; i++ {
+		old := tb.Swap(Service{Name: "s", Target: fmt.Sprintf("t%d:1", i), Hosts: []string{"s.test"}})
+		if err := old.Drain(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		drained.Store(old, true)
+	}
+	close(stop)
+	wg.Wait()
+	if n := bad.Load(); n != 0 {
+		t.Fatalf("%d acquisitions on a drained target", n)
 	}
 }

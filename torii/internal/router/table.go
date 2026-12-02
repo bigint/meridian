@@ -108,6 +108,27 @@ func (t *Table) Lookup(host string) (Service, *Target, bool) {
 	return e.svc, e.target, true
 }
 
+// Acquire looks up host and returns its target already acquired. It
+// re-checks the table after acquiring, so a Swap that published between the
+// lookup and the acquire is noticed and the lookup retried; with Swap storing
+// its snapshot before Drain runs, a drained target is never handed out.
+func (t *Table) Acquire(host string) (svc Service, target *Target, release func(), ok bool) {
+	name := ""
+	for {
+		s := t.snap.Load()
+		var found bool
+		if name, found = s.hosts[NormalizeHost(host)]; !found {
+			return Service{}, nil, nil, false
+		}
+		e := s.services[name]
+		release = e.target.Acquire()
+		if cur, still := t.snap.Load().services[name]; still && cur.target == e.target {
+			return e.svc, e.target, release, true
+		}
+		release()
+	}
+}
+
 func clone(s *snapshot) *snapshot {
 	n := &snapshot{
 		hosts:    make(map[string]string, len(s.hosts)),

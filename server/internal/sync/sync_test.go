@@ -115,7 +115,7 @@ image: example/ghcr
 servers:
   web:
     hosts: [web-9.example.com]
-env: { secret: [GITHUB_TOKEN, SMTP_PASSWORD, " smtp_user "] }
+env: { secret: [GITHUB_TOKEN, SMTP_PASSWORD, smtp_user] }
 registry: { server: ghcr.io, username: example, password: REGISTRY_PASSWORD }
 `
 	w.setRepo(map[string]*string{"deploy/replica.yml": &replica, "deploy/ghcr.yml": &ghcr}, sha("f"), nil)
@@ -135,7 +135,7 @@ registry: { server: ghcr.io, username: example, password: REGISTRY_PASSWORD }
 		t.Errorf("SMTP_PASSWORD apps = %q, want [ghcr]", got)
 	}
 	if got := appsOf("SMTP_USER"); !slices.Equal(got, []string{"ghcr"}) {
-		t.Errorf("SMTP_USER apps = %q, want [ghcr]: names are trimmed and upper-cased", got)
+		t.Errorf("SMTP_USER apps = %q, want [ghcr]: names are upper-cased", got)
 	}
 	if n := w.count(`SELECT count(*) FROM secret_names WHERE name LIKE 'GITHUB%'`); n != 0 {
 		t.Errorf("%d GITHUB_ names recorded, want none", n)

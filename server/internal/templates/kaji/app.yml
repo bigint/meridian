@@ -4,7 +4,10 @@
 # Variables (Meridian fills these in):
 #   app, description, kind, source_repo, image, registry, registry_username,
 #   port    the port the app listens on, as a bare number
-#   hosts   the servers, as a YAML flow list: [web-1.example.com]
+#   hosts   the servers, as a YAML flow list: [web-1.example.com]. A draft for
+#           a destination writes "[]" here and "" for http: that base fails to
+#           load on its own (the web role needs hosts), and loads only with
+#           its overlay, which sets servers.web.hosts and servers.web.http.hosts.
 #   http    "" while no hostname is known, otherwise the whole http block of
 #           the web role, indented four spaces, ending in a newline:
 #             "    http:\n      hosts: [shop.example.com]\n"

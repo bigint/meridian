@@ -17,15 +17,14 @@ var (
 
 // SecretRef splits an env.secret entry: NAME is the variable the container
 // gets, and its value is read from Kaji's environment variable SOURCE. A
-// plain NAME reads the variable of the same name. Spaces around either part
-// are ignored.
+// plain NAME reads the variable of the same name. Spaces are not trimmed; an
+// entry with any is invalid.
 func SecretRef(entry string) (env, source string) {
 	env, source, ok := strings.Cut(entry, ":")
-	env = strings.TrimSpace(env)
 	if !ok {
 		return env, env
 	}
-	return env, strings.TrimSpace(source)
+	return env, source
 }
 
 func validSecretRef(entry string) bool {

@@ -56,11 +56,20 @@ func TestTemplatesLoad(t *testing.T) {
 	})
 
 	t.Run("app with a destination overlay", func(t *testing.T) {
-		base := Render("kaji/app.yml", appVars(""))
+		v := appVars("")
+		v["hosts"] = "[]"
+		base := Render("kaji/app.yml", v)
 		overlay := "servers:\n  web:\n    hosts: [web-2.example.com]\n    http:\n      hosts: [shop.example.com]\n"
 		files := map[string]string{"config/shop.yml": base, "config/shop.production.yml": overlay}
-		if _, err := appconfig.Load(files, "config/shop.yml", "production"); err != nil {
+		if _, err := appconfig.Load(files, "config/shop.yml", ""); err == nil {
+			t.Fatal("a base with no hosts loaded without its overlay")
+		}
+		cfg, err := appconfig.Load(files, "config/shop.yml", "production")
+		if err != nil {
 			t.Fatal(err)
+		}
+		if got := cfg.Hostnames(); len(got) != 1 || got[0] != "shop.example.com" {
+			t.Fatalf("hostnames = %v", got)
 		}
 	})
 

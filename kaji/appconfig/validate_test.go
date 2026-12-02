@@ -165,3 +165,13 @@ func TestSecretBadEntry(t *testing.T) {
 		}
 	}
 }
+
+func TestSecretSpacesInvalid(t *testing.T) {
+	for _, entry := range []string{" A", "A ", "A: B", "A :B"} {
+		src := "app: a\naccessories:\n  db:\n    image: p:1\n    hosts: [h]\n    env: {secret: [\"" + entry + "\"]}\n"
+		var e *Error
+		if _, err := Load(map[string]string{"c.yml": src}, "c.yml", ""); !errors.As(err, &e) {
+			t.Errorf("%q: err = %v, want *Error", entry, err)
+		}
+	}
+}

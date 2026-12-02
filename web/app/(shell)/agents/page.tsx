@@ -39,19 +39,16 @@ export default async function AgentsPage() {
             <SectionTitle id="section-install">Install</SectionTitle>
           </SectionHeader>
           <p className="text-ink-muted">
-            Add the agent to a Kamal config that reaches every host, as two
-            accessories under <code>accessories:</code>. It only connects out to
-            Meridian, and reads Docker through a proxy that allows nothing but
-            reading containers: listing, inspecting, stats and logs.
+            Add the agent to your infra repository as a Kaji config of its own,
+            with two accessories. It only connects out to Meridian, and reads
+            Docker through a proxy that allows nothing but reading containers:
+            listing, inspecting, stats and logs.
           </p>
           <p className="text-ink-muted">
-            Replace <code>SERVICE</code> with the config&apos;s service, and{" "}
-            <code>REGION</code> and <code>PROVIDER</code> with your labels.{" "}
-            <code>roles: [ web ]</code> runs them on the web hosts only: list
-            every role that should report, or name the hosts with{" "}
-            <code>hosts:</code>.
+            Replace <code>SERVER</code> with every host that should report, and{" "}
+            <code>REGION</code> and <code>PROVIDER</code> with your labels.
           </p>
-          <CodeBlock code={list.install} label="config/deploy.yml" />
+          <CodeBlock code={list.install} label="config/meridian-agent.yml" />
         </SplitMain>
 
         <SplitAside as="div">
@@ -61,22 +58,16 @@ export default async function AgentsPage() {
               <ol className="list-decimal space-y-1 ps-5 text-ink-muted">
                 <li>Create a token.</li>
                 <li>
-                  Put it in <code>.kamal/secrets</code> as{" "}
-                  <code>MERIDIAN_TOKEN</code>.
+                  Export it as <code>MERIDIAN_TOKEN</code> where you run Kaji:
+                  Kaji reads secrets from its environment.
                 </li>
                 <li>
-                  Once per host, create the <code>meridian</code> network the
-                  two share:{" "}
+                  Run{" "}
                   <code>
-                    kamal server exec &quot;docker network inspect meridian
-                    &gt;/dev/null 2&gt;&amp;1 || docker network create
-                    meridian&quot;
+                    kaji accessory up docker -c config/meridian-agent.yml
                   </code>
-                  .
-                </li>
-                <li>
-                  Run <code>kamal accessory boot meridian_docker</code>, then{" "}
-                  <code>meridian_agent</code>.
+                  , then <code>agent</code>. Kaji creates the{" "}
+                  <code>meridian-agent</code> network the two share.
                 </li>
               </ol>
               <TokenForm />

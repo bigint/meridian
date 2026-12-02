@@ -164,7 +164,7 @@ export async function syncProject(id: number): Promise<void> {
   redirect(`/projects/${id}`)
 }
 
-// proposeWorkflow adds the CI workflow that runs Kamal: a pull request, or a
+// proposeWorkflow adds the CI workflow that runs Kaji: a pull request, or a
 // commit when the project allows direct commits.
 export async function proposeWorkflow(id: number): Promise<void> {
   checkedId(id)

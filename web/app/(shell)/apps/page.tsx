@@ -26,7 +26,7 @@ export default async function AppsPage({
     <>
       <PageHeader
         title="Apps"
-        meta="Every Kamal config in your infra repositories, one row per destination."
+        meta="Every Kaji config in your infra repositories, one row per destination."
       >
         <Filters action="/apps" method="get">
           <label htmlFor="q" className="sr-only">

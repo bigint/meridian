@@ -10,7 +10,7 @@ import { ButtonLink } from "@/components/ui/button"
 
 export const metadata: Metadata = { title: "Traffic · Meridian" }
 
-// An app's requests, as kamal-proxy logs them on every server it runs on.
+// An app's requests, as Torii logs them on every server it runs on.
 export default async function AppTrafficPage({
   params,
 }: {
@@ -36,7 +36,7 @@ export default async function AppTrafficPage({
             >
               {app.name}
             </Link>{" "}
-            through kamal-proxy on {pluralize(view.sources.length, "server")}
+            through Torii on {pluralize(view.sources.length, "server")}
           </>
         }
       >
@@ -52,12 +52,9 @@ export default async function AppTrafficPage({
           empty={`No requests yet. Each one ${app.name} serves shows up here, with the server and container that answered.`}
         />
       ) : (
-        <EmptyState
-          title={`No kamal-proxy reported for ${app.name}`}
-          icon="traffic"
-        >
-          Traffic appears here once an agent reports kamal-proxy on a server
-          this app runs on.
+        <EmptyState title={`No Torii reported for ${app.name}`} icon="traffic">
+          Traffic appears here once an agent reports Torii on a server this app
+          runs on.
         </EmptyState>
       )}
     </>

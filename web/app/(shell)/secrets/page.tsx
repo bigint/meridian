@@ -26,7 +26,7 @@ export default async function SecretsPage() {
       <PageHeader title="Secrets" />
       <p className="text-ink-muted">
         Names come from <code>env.secret</code> and{" "}
-        <code>registry.password</code> in your Kamal configs. Values go straight
+        <code>registry.password</code> in your Kaji configs. Values go straight
         to each repository&apos;s encrypted Actions secrets; Meridian never
         stores, logs or shows them.
       </p>

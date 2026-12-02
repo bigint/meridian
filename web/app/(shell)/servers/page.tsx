@@ -33,7 +33,7 @@ export default async function ServersPage({
       <AutoRefresh />
       <PageHeader
         title="Servers"
-        meta="Every server named in a Kamal config or reporting through an agent."
+        meta="Every server named in a Kaji config or reporting through an agent."
       >
         <Filters action="/servers" method="get" align="center">
           <label htmlFor="q" className="sr-only">

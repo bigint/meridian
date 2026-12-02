@@ -103,7 +103,7 @@ export default async function ConnectorsPage({
                     <p>
                       It&apos;s missing on {c.missing.join(", ")}. If its
                       hostname is routed through this tunnel, Cloudflare could
-                      send its requests there, where kamal-proxy answers 404.
+                      send its requests there, where Torii answers 404.
                     </p>
                   </AlertBox>
                 ))}

@@ -53,7 +53,7 @@ export default async function ProjectsPage() {
     <>
       <PageHeader
         title="Projects"
-        meta="A project is one Git repository that holds Kamal configs."
+        meta="A project is one Git repository that holds Kaji configs."
       >
         <ButtonLink href="/projects/new" variant="primary">
           <Icon name="plus" /> Add project

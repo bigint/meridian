@@ -123,7 +123,7 @@ export default async function AppPage({
     : []
   const destinationFlag = app.destination ? `-d ${app.destination}` : null
   const accessoryCommand = (verb: string, name: string) =>
-    ["kamal accessory", verb, name, "-c", app.config_path, destinationFlag]
+    ["kaji accessory", verb, name, "-c", app.config_path, destinationFlag]
       .filter(Boolean)
       .join(" ")
 
@@ -239,8 +239,8 @@ export default async function AppPage({
             <TitledSection title="Accessories" count={app.accessories.length}>
               <p className="text-xs text-ink-muted">
                 Run beside the app from the same config, such as databases and
-                caches. Kamal starts them with <code>kamal accessory boot</code>
-                ; <code>kamal deploy</code> leaves them alone.
+                caches. Kaji starts them with <code>kaji accessory up</code>;{" "}
+                <code>kaji deploy</code> leaves them alone.
               </p>
               <TableWrap>
                 <Table>
@@ -302,7 +302,7 @@ export default async function AppPage({
                       Start <span className="font-mono">{a.name}</span> with
                     </p>
                     <CodeBlock
-                      code={accessoryCommand("boot", a.name)}
+                      code={accessoryCommand("up", a.name)}
                       label="Terminal"
                     />
                   </div>
@@ -419,7 +419,9 @@ export default async function AppPage({
                   Start them with
                 </p>
                 <CodeBlock
-                  code={accessoryCommand("boot", "all")}
+                  code={app.accessories
+                    .map((a) => accessoryCommand("up", a.name))
+                    .join("\n")}
                   label="Terminal"
                 />
               </>

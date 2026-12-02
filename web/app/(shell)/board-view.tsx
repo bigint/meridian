@@ -93,7 +93,7 @@ export async function BoardView({
   const steps = [
     {
       title: "Connect your infra repository",
-      detail: "Meridian reads your Kamal configs from it.",
+      detail: "Meridian reads your Kaji configs from it.",
       href: "/projects/new",
       done: board.getting_started.projects,
     },
@@ -107,7 +107,7 @@ export async function BoardView({
     {
       title: "Deploy something",
       detail:
-        "Pick an app, type a version and press Deploy. Meridian commits it, and CI runs kamal deploy.",
+        "Pick an app, type a version and press Deploy. Meridian commits it, and CI runs kaji deploy.",
       href: "/apps",
       done: board.getting_started.deploys,
     },

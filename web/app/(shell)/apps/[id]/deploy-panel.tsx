@@ -117,7 +117,7 @@ export function DeployPanel({ app }: { app: AppDetail }) {
                     <>
                       A past release or a new image tag. Meridian commits it to{" "}
                       <code>{app.version_file}</code>, and CI runs{" "}
-                      <code>kamal deploy</code>.
+                      <code>kaji deploy</code>.
                     </>
                   }
                   name="version"

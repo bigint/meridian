@@ -50,7 +50,7 @@ const typed = {
   repo_full_name: "example/infra",
   default_branch: "main",
   installation_id: "7",
-  config_globs: "kamal/*.yml, config/deploy*.yml",
+  config_globs: "apps/*.yml, config/*.yml",
   direct_commits: "1",
 }
 
@@ -59,7 +59,7 @@ const sent = {
   repo_full_name: "example/infra",
   default_branch: "main",
   installation_id: 7,
-  config_globs: ["kamal/*.yml, config/deploy*.yml"],
+  config_globs: ["apps/*.yml, config/*.yml"],
   direct_commits: true,
 }
 

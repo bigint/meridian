@@ -87,7 +87,7 @@ export default async function TunnelSetupPage({
                     the long value after <code>--token</code>.
                   </StepText>
                   <StepNote>
-                    Don&apos;t run the command. Kamal runs a connector on each
+                    Don&apos;t run the command. Kaji runs a connector on each
                     server in step 5.
                   </StepNote>
                 </Step>
@@ -109,17 +109,13 @@ export default async function TunnelSetupPage({
                     <Link href={`/secrets#project-${setup.project.id}`}>
                       Secrets
                     </Link>{" "}
-                    page, and add the line below to <code>.kamal/secrets</code>{" "}
-                    so Kamal can read it.
+                    page. Step 5 reads it from your environment, as Kaji reads
+                    every secret.
                   </StepText>
                   <Facts className="my-1">
                     <dt>Secret</dt>
                     <dd>
                       <code>{setup.secret_name}</code>
-                    </dd>
-                    <dt>.kamal/secrets</dt>
-                    <dd>
-                      <code>{setup.secrets_line}</code>
                     </dd>
                   </Facts>
                 </Step>
@@ -132,7 +128,7 @@ export default async function TunnelSetupPage({
                     Commit this as <code>{setup.config_path}</code>: one
                     connector on each of the{" "}
                     {pluralize(setup.hosts.length, "server")} picked on the
-                    right. It runs only accessories, so Kamal never deploys an
+                    right. It runs only accessories, so Kaji never deploys an
                     app from it.
                   </StepText>
                   {gaps.map((c) => (

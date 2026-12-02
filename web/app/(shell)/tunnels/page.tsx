@@ -178,7 +178,7 @@ export default async function TunnelsPage() {
                           </span>
                         ))}
                         , so Cloudflare could send its requests there, where
-                        kamal-proxy answers 404. Add those servers to{" "}
+                        Torii answers 404. Add those servers to{" "}
                         <code>{c.config_path}</code> first.
                       </p>
                     </AlertBox>

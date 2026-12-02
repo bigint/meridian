@@ -108,8 +108,8 @@ export default async function ServerPage({
 
           <TitledSection title="Containers" count={server.placements.length}>
             <p className="text-xs text-ink-muted">
-              What runs with Kamal labels, as the agent last reported it.
-              Stopped containers Kamal keeps for rollback are left out.
+              What runs with Kaji labels, as the agent last reported it. Stopped
+              containers Kaji keeps from earlier deploys are left out.
             </p>
             <TableWrap>
               <Table>
@@ -154,7 +154,7 @@ export default async function ServerPage({
                             <span className="text-ink-faint"> · {p.role}</span>
                           )}
                         </div>
-                        {/* The long Kamal container name, cut short with
+                        {/* The long Kaji container name, cut short with
                             the full name in its tooltip. */}
                         <div
                           className="max-w-56 truncate font-mono text-xs text-ink-faint"

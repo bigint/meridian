@@ -7,7 +7,7 @@ import { pluralize } from "@/lib/text"
 
 export const metadata: Metadata = { title: "Traffic · Meridian" }
 
-// Every app's requests at once, as kamal-proxy logs them across the fleet.
+// Every app's requests at once, as Torii logs them across the fleet.
 export default async function TrafficPage() {
   const view = pageData(await (await api()).GET("/api/traffic"), "/traffic")
   const n = view.sources.length
@@ -19,7 +19,7 @@ export default async function TrafficPage() {
     <>
       <PageHeader
         title="Traffic"
-        meta={`Every app, through kamal-proxy on ${where}`}
+        meta={`Every app, through Torii on ${where}`}
       />
       {n > 0 ? (
         <LogsViewer
@@ -28,8 +28,8 @@ export default async function TrafficPage() {
           empty="No requests yet. Each one any app serves shows up here, with the server and container that answered."
         />
       ) : (
-        <EmptyState title="No kamal-proxy reported" icon="traffic">
-          Traffic appears here once an agent reports kamal-proxy on a server.
+        <EmptyState title="No Torii reported" icon="traffic">
+          Traffic appears here once an agent reports Torii on a server.
         </EmptyState>
       )}
     </>

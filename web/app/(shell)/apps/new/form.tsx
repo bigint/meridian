@@ -48,7 +48,7 @@ export function NewAppForm({
     <>
       <PageHeader
         title="New app"
-        meta="Meridian writes a Kamal config from a template, checks it with Kamal, and opens a pull request on the infra repository. Nothing runs until it is merged."
+        meta="Meridian writes a Kaji config from a template, checks it, and opens a pull request on the infra repository. Nothing runs until it is merged."
       />
       <form action={action} className="flex flex-col gap-5">
         {state.error && (
@@ -86,7 +86,7 @@ export function NewAppForm({
                 label="Name"
                 hint={
                   <>
-                    Kamal&apos;s <code>service</code>. Lowercase.
+                    The config&apos;s <code>app</code>. Lowercase.
                   </>
                 }
                 name="service"

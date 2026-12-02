@@ -40,8 +40,8 @@ export function ByHand({
         >
           <StepText>
             {direct
-              ? "Run this from a checkout from before the commit: Kamal no longer knows them after it."
-              : "Once the pull request is merged, Kamal no longer knows them."}
+              ? "Run this from a checkout from before the commit: Kaji no longer knows them after it."
+              : "Once the pull request is merged, Kaji no longer knows them."}
           </StepText>
           <CodeBlock
             code={change.remove_commands.join("\n")}

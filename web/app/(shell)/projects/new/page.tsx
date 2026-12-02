@@ -10,7 +10,7 @@ export default function NewProjectPage() {
     <>
       <PageHeader
         title="Add project"
-        meta="Point Meridian at a repository of Kamal configs."
+        meta="Point Meridian at a repository of Kaji configs."
       />
       <ProjectForm action={createProject} />
     </>

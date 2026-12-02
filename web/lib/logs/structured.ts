@@ -1,6 +1,6 @@
 import { CONTROLS, type Segment } from "./ansi"
 
-// Structured logs: a line that is one JSON object (kamal-proxy, slog, pino,
+// Structured logs: a line that is one JSON object (Torii, slog, pino,
 // zap and other JSON loggers…) reads as its level, its message and
 // then key=value fields, most useful first. Empty fields and a timestamp
 // that only repeats Docker's are left out; the whole object is one click away.
@@ -27,11 +27,10 @@ const NUMERIC_LEVELS: Record<number, string> = {
   60: "fatal",
 } // pino and bunyan
 
-// kamal-proxy's request lines (kamal-proxy v0.10.3, internal/server/
-// logging_middleware.go) read as what happened: the status, the request, how
-// long it took, the container that answered and who asked. Behind Cloudflare,
-// "who" is the visitor, their country and the Cloudflare location, when the
-// app's Kamal config logs those headers. A query string (often a long cache
+// Torii's request lines (torii/internal/accesslog) read as what happened: the
+// status, the request, how long it took, the container that answered and who
+// asked. Behind Cloudflare, "who" is the visitor, their country and the
+// Cloudflare location, when the app's config logs those headers. A query string (often a long cache
 // buster) shows as "?…"; it and the rest stay searchable and open on a click.
 const REQUEST_DRAWN = [
   "time",
@@ -56,7 +55,7 @@ type JSONObject = Record<string, unknown>
 export type Structured = { segments: Segment[]; hidden: string; pretty: string }
 
 // A line as Structured, or null when it isn't one JSON object. targets names
-// the containers kamal-proxy sends requests to, by short id.
+// the containers Torii sends requests to, by short id.
 export function parseStructured(
   message: string,
   targets: Record<string, string>,
@@ -232,7 +231,7 @@ function requestSegments(
   return segments
 }
 
-// kamal-proxy logs nanoseconds.
+// Torii logs nanoseconds.
 function took(nanoseconds: number): string {
   const milliseconds = nanoseconds / 1e6
   if (milliseconds < 10) return `${milliseconds.toFixed(1)} ms`

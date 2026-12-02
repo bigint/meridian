@@ -44,6 +44,10 @@ func (s *httpSource) Desired(ctx context.Context, etag string) (nodeapi.Desired,
 		return d, false, err
 	}
 	if etag != "" {
+		// The state holds the bare revision; the ETag is that revision quoted.
+		if !strings.HasPrefix(etag, `"`) {
+			etag = `"` + etag + `"`
+		}
 		req.Header.Set("If-None-Match", etag)
 	}
 	resp, err := s.do(req)

@@ -88,3 +88,18 @@ func TestReportNon2xxIsError(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestHTTPSourceQuotesBareRevision(t *testing.T) {
+	var got string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header.Get("If-None-Match")
+		w.WriteHeader(http.StatusNotModified)
+	}))
+	defer srv.Close()
+	if _, _, err := NewHTTPSource(srv.URL, "tok", srv.Client()).Desired(context.Background(), "rev1"); err != nil {
+		t.Fatal(err)
+	}
+	if got != `"rev1"` {
+		t.Fatalf("If-None-Match = %q, want %q", got, `"rev1"`)
+	}
+}

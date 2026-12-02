@@ -46,7 +46,10 @@ type Unit struct {
 	Version     string            `json:"version"` // "" = accessories only
 	Secrets     map[string]string `json:"secrets"` // only the names what runs on this host reads (appconfig HostSecrets)
 	Redeploys   int64             `json:"redeploys"`
-	Fingerprint string            `json:"fingerprint"` // Fingerprint(u) with this field empty
+	// Connector marks a unit that runs only cloudflare/cloudflared
+	// accessories: the node applies it last and removes it first.
+	Connector   bool   `json:"connector,omitempty"`
+	Fingerprint string `json:"fingerprint"` // Fingerprint(u) with this field empty
 }
 
 // Report is what a node sends to POST /agent/reports.

@@ -151,12 +151,33 @@ func (n *Node) Pass(ctx context.Context) error {
 	}
 	cur := n.last
 
+	// Connector units go last: Cloudflare Tunnel sends traffic to any node
+	// whose connector is up, so it comes up only once every other unit
+	// here has succeeded.
 	units := slices.Clone(cur.Units)
-	slices.SortFunc(units, func(a, b nodeapi.Unit) int { return strings.Compare(a.Key, b.Key) })
+	slices.SortFunc(units, func(a, b nodeapi.Unit) int {
+		if a.Connector != b.Connector {
+			if b.Connector {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(a.Key, b.Key)
+	})
 	wanted := map[string]bool{}
 	for _, u := range units {
 		wanted[u.Key] = true
+	}
+	held := false
+	for _, u := range units {
 		if !n.due(u) {
+			continue
+		}
+		if u.Connector && !n.appsUp(units) {
+			if !held {
+				n.logf("%s: connector held until every other unit succeeds", u.Key)
+			}
+			held = true
 			continue
 		}
 		if err := n.apply(ctx, u); err != nil {
@@ -164,9 +185,22 @@ func (n *Node) Pass(ctx context.Context) error {
 		}
 	}
 
+	// Connector units go first, so no traffic reaches what is being taken off.
 	removes := slices.Clone(cur.Remove)
 	slices.Sort(removes)
-	for _, key := range slices.Compact(removes) {
+	removes = slices.Compact(removes)
+	slices.SortStableFunc(removes, func(a, b string) int {
+		ca, cb := n.st.Units[a].Connector, n.st.Units[b].Connector
+		switch {
+		case ca == cb:
+			return 0
+		case ca:
+			return -1
+		default:
+			return 1
+		}
+	})
+	for _, key := range removes {
 		us, ok := n.st.Units[key]
 		if !ok || wanted[key] || !n.retryDue(us) {
 			continue
@@ -203,6 +237,21 @@ func fingerprint(u nodeapi.Unit) string {
 	return nodeapi.Fingerprint(u)
 }
 
+// appsUp reports whether every non-connector unit in units has succeeded at
+// its current fingerprint.
+func (n *Node) appsUp(units []nodeapi.Unit) bool {
+	for _, u := range units {
+		if u.Connector {
+			continue
+		}
+		us, ok := n.st.Units[u.Key]
+		if !ok || us.Status != nodeapi.StatusSucceeded || us.Fingerprint != fingerprint(u) {
+			return false
+		}
+	}
+	return true
+}
+
 // due reports whether u needs applying: its fingerprint is new, or it failed
 // and RetryAfter has passed since.
 func (n *Node) due(u nodeapi.Unit) bool {
@@ -236,7 +285,7 @@ func (n *Node) apply(ctx context.Context, u nodeapi.Unit) error {
 	}
 	n.logf("%s: applying %s", u.Key, describe(u))
 
-	app, err := n.deploy(ctx, u)
+	app, accessories, err := n.deploy(ctx, u)
 	if ctx.Err() != nil {
 		// Interrupted: leave state as it was so the next run applies it again.
 		return ctx.Err()
@@ -251,6 +300,15 @@ func (n *Node) apply(ctx context.Context, u nodeapi.Unit) error {
 		Destination: u.Destination,
 		Fingerprint: fp,
 		Status:      nodeapi.StatusSucceeded,
+	}
+	if u.Connector {
+		// Remembered so the connector can be taken down after it leaves
+		// the desired state; a config that didn't load keeps the last list.
+		us.Connector = true
+		us.Accessories = prev.Accessories
+		if accessories != nil {
+			us.Accessories = accessories
+		}
 	}
 	msg := ""
 	if err != nil {
@@ -275,11 +333,18 @@ func describe(u nodeapi.Unit) string {
 
 // deploy loads the unit's config, brings up its accessories on this host and,
 // when it has a version, deploys the app here. It returns the config's app
-// name when the config loaded.
-func (n *Node) deploy(ctx context.Context, u nodeapi.Unit) (string, error) {
+// name and the names of the accessories that run on this host when the
+// config loaded; accessories is nil when it did not.
+func (n *Node) deploy(ctx context.Context, u nodeapi.Unit) (app string, accessories []string, err error) {
 	cfg, err := appconfig.Load(u.Files, u.ConfigPath, u.Destination)
 	if err != nil {
-		return "", err
+		return "", nil, err
+	}
+	accessories = []string{}
+	for _, a := range cfg.Accessories {
+		if a.RunsOn(u.Host) {
+			accessories = append(accessories, a.Name)
+		}
 	}
 	o := n.options(u)
 	for _, a := range cfg.Accessories {
@@ -292,14 +357,14 @@ func (n *Node) deploy(ctx context.Context, u nodeapi.Unit) (string, error) {
 		a.Hosts = []string{u.Host}
 		one.Accessories = []appconfig.Accessory{a}
 		if err := deploy.AccessoryUp(ctx, &one, a.Name, o); err != nil {
-			return cfg.App, fmt.Errorf("accessory %s: %w", a.Name, err)
+			return cfg.App, accessories, fmt.Errorf("accessory %s: %w", a.Name, err)
 		}
 	}
 	if u.Version == "" {
-		return cfg.App, nil
+		return cfg.App, accessories, nil
 	}
 	o.Version = u.Version
-	return cfg.App, deploy.RunHost(ctx, cfg, u.Host, n.Docker, o)
+	return cfg.App, accessories, deploy.RunHost(ctx, cfg, u.Host, n.Docker, o)
 }
 
 func (n *Node) options(u nodeapi.Unit) deploy.Options {
@@ -317,10 +382,14 @@ func (n *Node) options(u nodeapi.Unit) deploy.Options {
 
 // remove takes a unit Meridian listed for removal off this host and forgets
 // it. A failure is reported and recorded as failed in state.json, so it is
-// retried after RetryAfter, across restarts too.
+// retried after RetryAfter, across restarts too. A connector unit's
+// accessories are taken down too: the only accessories a node removes.
 func (n *Node) remove(ctx context.Context, key string, us unitState) error {
 	var err error
-	if us.App != "" {
+	if us.Connector && us.App != "" {
+		err = n.connectorDown(ctx, us)
+	}
+	if err == nil && us.App != "" {
 		o := deploy.Options{ToriiImage: n.ToriiImage, Holder: n.holder(), Out: n.out()}
 		err = deploy.RemoveHost(ctx, n.Docker, us.App, us.Destination, o)
 	}
@@ -342,6 +411,31 @@ func (n *Node) remove(ctx context.Context, key string, us unitState) error {
 		return err
 	}
 	n.logf("%s: removed", key)
+	return nil
+}
+
+// connectorDown stops and removes each accessory a connector unit ran here.
+// The unit has left the desired state, so its config is rebuilt from
+// state.json: enough for deploy.AccessoryDown, on this host only.
+func (n *Node) connectorDown(ctx context.Context, us unitState) error {
+	o := deploy.Options{
+		ToriiImage: n.ToriiImage,
+		Holder:     n.holder(),
+		Connect: func(context.Context, string) (deploy.Docker, func() error, error) {
+			return n.Docker, func() error { return nil }, nil
+		},
+		Out: n.out(),
+	}
+	for _, name := range us.Accessories {
+		cfg := &appconfig.Config{
+			App:         us.App,
+			Destination: us.Destination,
+			Accessories: []appconfig.Accessory{{Name: name, Hosts: []string{n.Hostname}}},
+		}
+		if err := deploy.AccessoryDown(ctx, cfg, name, o); err != nil {
+			return fmt.Errorf("accessory %s: %w", name, err)
+		}
+	}
 	return nil
 }
 

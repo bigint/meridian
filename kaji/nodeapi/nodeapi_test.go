@@ -89,3 +89,12 @@ func TestRevisionOrderIndependent(t *testing.T) {
 		t.Errorf("order changed the revision: %q vs %q", Revision(d1), Revision(d2))
 	}
 }
+
+func TestConnectorInFingerprint(t *testing.T) {
+	plain := baseUnit()
+	conn := baseUnit()
+	conn.Connector = true
+	if Fingerprint(plain) == Fingerprint(conn) {
+		t.Error("Connector did not change the fingerprint")
+	}
+}

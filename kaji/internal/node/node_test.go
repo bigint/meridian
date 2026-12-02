@@ -709,3 +709,120 @@ func TestRejectedReportDoesNotBlockOthers(t *testing.T) {
 		t.Errorf("a refused report was sent again: %v", statuses(got))
 	}
 }
+
+// connectorUnit is a unit that runs only the cloudflared tunnel connector,
+// on every node.
+func connectorUnit() nodeapi.Unit {
+	u := nodeapi.Unit{
+		Key:        "edge",
+		Project:    7,
+		Host:       "n1",
+		ConfigPath: "config/edge.yml",
+		Files: map[string]string{"config/edge.yml": `app: edge
+accessories:
+  cloudflared:
+    image: cloudflare/cloudflared:2026.11.0
+    hosts: ["*"]
+    cmd: [tunnel, run]
+    env: { secret: [TUNNEL_TOKEN] }
+`},
+		Secrets:   map[string]string{"TUNNEL_TOKEN": "tok"},
+		Connector: true,
+	}
+	u.Fingerprint = nodeapi.Fingerprint(u)
+	return u
+}
+
+func indexOf(calls []string, call string) int { return slices.Index(calls, call) }
+
+func TestPassAppliesConnectorLast(t *testing.T) {
+	r := newRig(t, "")
+	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{connectorUnit(), unit("web", "v1")}})
+	r.start(t)
+	r.pass(t)
+	calls := r.f.Calls()
+	web, edge := indexOf(calls, "Start web-web-v1"), indexOf(calls, "Create edge-cloudflared")
+	if web < 0 || edge < 0 || edge < web {
+		t.Fatalf("want web started before the connector:\n%s", strings.Join(calls, "\n"))
+	}
+	// web's success shares a post with edge's start, so sort before comparing.
+	got := statuses(r.src.takeReports())
+	slices.Sort(got)
+	if want := []string{"edge:applying", "edge:succeeded", "web:applying", "web:succeeded"}; !slices.Equal(got, want) {
+		t.Fatalf("reports = %v, want %v", got, want)
+	}
+	us := readState(t, r.node.StatePath).Units["edge"]
+	if !us.Connector || !slices.Equal(us.Accessories, []string{"cloudflared"}) {
+		t.Errorf("state = %+v, want the connector and its accessory remembered", us)
+	}
+}
+
+func TestPassHoldsConnectorWhileAppFails(t *testing.T) {
+	r := newRig(t, "")
+	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{connectorUnit(), unit("web", "v1")}})
+	r.f.fail["Pull registry.example.com/web:v1"] = errors.New("registry said no")
+	r.start(t)
+	r.pass(t)
+	if calls := r.f.Calls(); contains(calls, "Create edge-cloudflared") {
+		t.Fatalf("connector started while web failed:\n%s", strings.Join(calls, "\n"))
+	}
+	if got := statuses(r.src.takeReports()); !slices.Equal(got, []string{"web:applying", "web:failed"}) {
+		t.Fatalf("reports = %v", got)
+	}
+
+	// Still failed, retry not due: still held.
+	r.f.reset()
+	r.clk.add(30 * time.Second)
+	r.pass(t)
+	if contains(r.f.Calls(), "Create edge-cloudflared") {
+		t.Fatal("connector started while web still failed")
+	}
+
+	delete(r.f.fail, "Pull registry.example.com/web:v1")
+	r.f.reset()
+	r.clk.add(31 * time.Second)
+	r.pass(t)
+	calls := r.f.Calls()
+	web, edge := indexOf(calls, "Start web-web-v1"), indexOf(calls, "Create edge-cloudflared")
+	if web < 0 || edge < 0 || edge < web {
+		t.Fatalf("want web then the connector once web succeeds:\n%s", strings.Join(calls, "\n"))
+	}
+}
+
+func TestPassRemovesConnectorFirst(t *testing.T) {
+	r := newRig(t, "")
+	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{connectorUnit(), unit("web", "v1")}})
+	r.start(t)
+	r.pass(t)
+	r.f.reset()
+	r.src.takeReports()
+
+	r.src.set(nodeapi.Desired{Remove: []string{"edge", "web"}})
+	r.pass(t)
+	calls := r.f.Calls()
+	stop, rm, web := indexOf(calls, "Stop edge-cloudflared"), indexOf(calls, "Remove edge-cloudflared"), indexOf(calls, "Stop web-web-v1")
+	if stop < 0 || rm < 0 || web < 0 || stop > web || rm > web {
+		t.Fatalf("want the connector stopped and removed before web:\n%s", strings.Join(calls, "\n"))
+	}
+	if contains(calls, "Stop web-db") || contains(calls, "Remove web-db") {
+		t.Error("a non-connector accessory was removed")
+	}
+	if got := statuses(r.src.takeReports()); !slices.Equal(got, []string{"edge:removed", "web:removed"}) {
+		t.Fatalf("reports = %v", got)
+	}
+}
+
+func TestOldStateWithoutConnectorLoads(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.json")
+	old := `{"etag":"e","units":{"shop":{"project":7,"app":"shop","destination":"","fingerprint":"x","status":"succeeded"}}}`
+	if err := os.WriteFile(path, []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st, err := loadState(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if us := st.Units["shop"]; us.Connector || len(us.Accessories) != 0 || us.App != "shop" {
+		t.Errorf("state = %+v", us)
+	}
+}

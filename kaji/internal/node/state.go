@@ -30,6 +30,10 @@ type unitState struct {
 	Fingerprint string    `json:"fingerprint"`
 	Status      string    `json:"status"`
 	FailedAt    time.Time `json:"failed_at,omitzero"`
+	// Connector and Accessories let a connector unit be removed after it
+	// has left the desired state: the accessories it ran on this host.
+	Connector   bool     `json:"connector,omitempty"`
+	Accessories []string `json:"accessories,omitempty"`
 }
 
 // loadState reads path; a missing file is an empty state.

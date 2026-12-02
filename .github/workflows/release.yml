@@ -27,6 +27,9 @@ jobs:
           - name: meridian-torii
             context: torii
             build-args: VERSION=${{ github.ref_name }}
+          - name: meridian-kaji
+            context: kaji
+            build-args: VERSION=${{ github.ref_name }}
           # The docs site: built from the root for CHANGELOG.md. It takes no VERSION.
           - name: meridian-docs
             context: .

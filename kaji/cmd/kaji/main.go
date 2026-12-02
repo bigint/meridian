@@ -41,6 +41,7 @@ commands:
   lock release -c <config> [-d <destination>]
   check -c <config> [-d <destination>]
   import <kamal deploy.yml> [-o <out.yml>]
+  node [--interval 5s]   (env: MERIDIAN_URL, MERIDIAN_TOKEN, KAJI_TORII_IMAGE, DOCKER_HOST, KAJI_NODE_STATE)
   version
 `
 
@@ -93,6 +94,8 @@ func dispatch(ctx context.Context, args []string, stdout, stderr io.Writer, gete
 		return cmdLock(ctx, rest, stdout, stderr, getenv)
 	case "import":
 		return cmdImport(rest, stdout, stderr)
+	case "node":
+		return cmdNode(ctx, rest, stderr, getenv)
 	case "help", "-h", "--help":
 		fmt.Fprint(stdout, usageText)
 		return nil

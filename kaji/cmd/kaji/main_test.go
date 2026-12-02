@@ -206,3 +206,29 @@ func TestToriiImageDefault(t *testing.T) {
 		}
 	}
 }
+
+func runEnv(env map[string]string, args ...string) (int, string) {
+	var o, e bytes.Buffer
+	code := run(args, &o, &e, func(k string) string { return env[k] })
+	return code, e.String()
+}
+
+func TestNodeCommandNeedsURLAndToken(t *testing.T) {
+	code, stderr := runEnv(nil, "node")
+	if code != 2 || !strings.Contains(stderr, "MERIDIAN_URL") {
+		t.Fatalf("code=%d stderr=%q", code, stderr)
+	}
+	code, stderr = runEnv(map[string]string{"MERIDIAN_URL": "https://m.example"}, "node")
+	if code != 2 || !strings.Contains(stderr, "MERIDIAN_TOKEN") {
+		t.Fatalf("code=%d stderr=%q", code, stderr)
+	}
+}
+
+func TestNodeCommandRejectsBadInterval(t *testing.T) {
+	env := map[string]string{"MERIDIAN_URL": "https://m.example", "MERIDIAN_TOKEN": "t"}
+	for _, iv := range []string{"0s", "-5s"} {
+		if code, stderr := runEnv(env, "node", "--interval", iv); code != 2 || !strings.Contains(stderr, "interval") {
+			t.Fatalf("%s: code=%d stderr=%q", iv, code, stderr)
+		}
+	}
+}

@@ -1,0 +1,93 @@
+package node
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+
+	"github.com/bigint/meridian/kaji/nodeapi"
+)
+
+// Version is the kaji version, sent in the User-Agent. main sets it.
+var Version = "dev"
+
+// maxBody is the largest response body a node reads.
+const maxBody = 8 << 20
+
+type httpSource struct {
+	base, token string
+	client      *http.Client
+}
+
+// NewHTTPSource is a Source that talks to Meridian's /agent endpoints.
+func NewHTTPSource(baseURL, token string, client *http.Client) Source {
+	if client == nil {
+		client = http.DefaultClient
+	}
+	return &httpSource{base: strings.TrimRight(baseURL, "/"), token: token, client: client}
+}
+
+func (s *httpSource) do(req *http.Request) (*http.Response, error) {
+	req.Header.Set("Authorization", "Bearer "+s.token)
+	req.Header.Set("User-Agent", "kaji-node/"+Version)
+	return s.client.Do(req)
+}
+
+func (s *httpSource) Desired(ctx context.Context, etag string) (nodeapi.Desired, bool, error) {
+	var d nodeapi.Desired
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.base+"/agent/desired", nil)
+	if err != nil {
+		return d, false, err
+	}
+	if etag != "" {
+		req.Header.Set("If-None-Match", etag)
+	}
+	resp, err := s.do(req)
+	if err != nil {
+		return d, false, fmt.Errorf("GET /agent/desired: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotModified {
+		return d, false, nil
+	}
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		return d, false, fmt.Errorf("GET /agent/desired: status %d", resp.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
+	if err != nil {
+		return d, false, fmt.Errorf("GET /agent/desired: read body: %w", err)
+	}
+	if len(body) > maxBody {
+		return d, false, fmt.Errorf("GET /agent/desired: response over %d bytes", maxBody)
+	}
+	if err := json.Unmarshal(body, &d); err != nil {
+		return nodeapi.Desired{}, false, fmt.Errorf("GET /agent/desired: decode: %w", err)
+	}
+	return d, true, nil
+}
+
+func (s *httpSource) Report(ctx context.Context, r nodeapi.Report) error {
+	b, err := json.Marshal(r)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.base+"/agent/reports", bytes.NewReader(b))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := s.do(req)
+	if err != nil {
+		return fmt.Errorf("POST /agent/reports: %w", err)
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxBody))
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		return fmt.Errorf("POST /agent/reports: status %d", resp.StatusCode)
+	}
+	return nil
+}

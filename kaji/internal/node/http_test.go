@@ -1,0 +1,90 @@
+package node
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/bigint/meridian/kaji/nodeapi"
+)
+
+func TestHTTPSourceSendsETagAnd304(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/agent/desired" || r.Header.Get("Authorization") != "Bearer tok" ||
+			!strings.HasPrefix(r.Header.Get("User-Agent"), "kaji-node/") {
+			t.Errorf("bad request: %s %v", r.URL.Path, r.Header)
+		}
+		if r.Header.Get("If-None-Match") == `"rev1"` {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		w.Header().Set("ETag", `"rev2"`)
+		_ = json.NewEncoder(w).Encode(nodeapi.Desired{Revision: "rev2"})
+	}))
+	defer srv.Close()
+	s := NewHTTPSource(srv.URL, "tok", srv.Client())
+	_, changed, err := s.Desired(context.Background(), `"rev1"`)
+	if err != nil || changed {
+		t.Fatalf("changed=%v err=%v", changed, err)
+	}
+	d, changed, err := s.Desired(context.Background(), "")
+	if err != nil || !changed || d.Revision != "rev2" {
+		t.Fatalf("d=%+v changed=%v err=%v", d, changed, err)
+	}
+}
+
+func TestHTTPSource403IsError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = io.WriteString(w, "secret-body-text")
+	}))
+	defer srv.Close()
+	_, _, err := NewHTTPSource(srv.URL, "tok", srv.Client()).Desired(context.Background(), "")
+	if err == nil || !strings.Contains(err.Error(), "403") || strings.Contains(err.Error(), "secret-body-text") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestHTTPSourceBodyLimit(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"revision":"` + strings.Repeat("a", 9<<20) + `"}`))
+	}))
+	defer srv.Close()
+	_, _, err := NewHTTPSource(srv.URL, "tok", srv.Client()).Desired(context.Background(), "")
+	if err == nil {
+		t.Fatal("want error for a 9 MiB body")
+	}
+}
+
+func TestReportPostsJSON(t *testing.T) {
+	var got nodeapi.Report
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/agent/reports" ||
+			r.Header.Get("Authorization") != "Bearer tok" || r.Header.Get("Content-Type") != "application/json" {
+			t.Errorf("bad request: %s %s %v", r.Method, r.URL.Path, r.Header)
+		}
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		w.WriteHeader(http.StatusAccepted)
+	}))
+	defer srv.Close()
+	err := NewHTTPSource(srv.URL+"/", "tok", srv.Client()).Report(context.Background(),
+		nodeapi.Report{Units: []nodeapi.UnitReport{{Key: "app", Status: "succeeded"}}})
+	if err != nil || len(got.Units) != 1 || got.Units[0].Key != "app" {
+		t.Fatalf("got=%+v err=%v", got, err)
+	}
+}
+
+func TestReportNon2xxIsError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusRequestEntityTooLarge)
+	}))
+	defer srv.Close()
+	err := NewHTTPSource(srv.URL, "tok", srv.Client()).Report(context.Background(), nodeapi.Report{})
+	if err == nil || !strings.Contains(err.Error(), "413") {
+		t.Fatalf("err = %v", err)
+	}
+}

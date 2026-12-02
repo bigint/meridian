@@ -1,7 +1,7 @@
 # Publishes the docs site, https://meridian.yoginth.com, whenever main changes what it is built
 # from. It builds docs/Dockerfile, pushes ghcr.io/bigint/meridian-docs:<commit>, and commits that
 # commit to kamal/meridian-docs.version in bigint/infra, whose Meridian deploy workflow rolls it out
-# with Kamal. The same steps as bigint/infra's shared site-deploy.yml, written out here because a
+# with Kaji. The same steps as bigint/infra's shared site-deploy.yml, written out here because a
 # public repository can't call a private repository's workflow.
 #
 # Only bigint/meridian runs it: it needs INFRA_DEPLOY_KEY, a write deploy key on bigint/infra.

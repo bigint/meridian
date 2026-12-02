@@ -19,7 +19,7 @@ docker run -d -p 127.0.0.1:3000:80 -v meridian:/meridian/storage -e SECRET_KEY_B
 
 Then open <http://localhost:3000>.
 
-To use it for real, create a GitHub App, deploy Meridian with Kamal (it ships its own `config/deploy.yml`), add your infra repository, and put the agent on your servers. [Install](docs/install.mdx) walks through all of it in about 15 minutes.
+To use it for real, create a GitHub App, deploy Meridian with Kaji (download it from the release, copy `config/meridian.yml`, set the secrets, then run `kaji deploy -c config/meridian.yml --version <tag>`), add your infra repository, and put the agent on your servers. [Install](docs/install.mdx) walks through all of it in about 15 minutes.
 
 ## Principles
 

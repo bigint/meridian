@@ -19,13 +19,13 @@ import (
 // DeployRequest is the body of PUT /services/{name}. Durations are Go
 // duration strings; empty means the default.
 type DeployRequest struct {
-	Target            string
-	Hosts             []string
-	TLS               bool
-	HealthPath        string
-	HealthTimeout     string
-	DrainTimeout      string
-	LogRequestHeaders []string
+	Target            string   `json:"target"`
+	Hosts             []string `json:"hosts"`
+	TLS               bool     `json:"tls"`
+	HealthPath        string   `json:"health_path"`
+	HealthTimeout     string   `json:"health_timeout"`
+	DrainTimeout      string   `json:"drain_timeout"`
+	LogRequestHeaders []string `json:"log_request_headers"`
 }
 
 var nameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)

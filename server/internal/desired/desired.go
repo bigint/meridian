@@ -18,20 +18,23 @@ import (
 	"github.com/bigint/meridian/server/internal/vault"
 )
 
-// Problem is why one app assigned to the server is left out of its desired
-// state. Exactly one of MissingSecrets, ConfigError and NoMatchingHost is set.
-// It never holds a secret's value.
+// Problem is why one app on the server is left out of its desired state.
+// Exactly one of MissingSecrets, ConfigError and NoMatchingHost is set. It
+// never holds a secret's value.
 type Problem struct {
 	AppID   int64  `json:"app_id"`
 	Project int64  `json:"project"`
 	Key     string `json:"key"`
-	// MissingSecrets are names the config reads that Meridian has no value
-	// for, or cannot open (no vault key, or a value sealed with another key).
+	// MissingSecrets are names what runs on this server reads that Meridian
+	// has no value for, or cannot open (no vault key, or a value sealed with
+	// another key).
 	MissingSecrets []string `json:"missing_secrets,omitempty"`
-	// ConfigError is why the app's kept config text does not load.
+	// ConfigError is why the kept config text of an app assigned here does
+	// not load.
 	ConfigError string `json:"config_error,omitempty"`
-	// NoMatchingHost: none of the roles assigned here lists the server's name
-	// or hostname in hosts: any more (the assignment is older than the text).
+	// NoMatchingHost: the app is assigned here, but neither its assigned
+	// roles nor its accessories list the server's name or hostname in hosts:
+	// any more (the assignment is older than the text).
 	NoMatchingHost bool `json:"no_matching_host,omitempty"`
 }
 
@@ -39,9 +42,11 @@ type Problem struct {
 type Problems []Problem
 
 // For returns the desired state of the server, and the apps it leaves out
-// and why. It only reads; pass Queries over the store's ReadDB. A nil vault
-// serves only units that read no secrets. Only a database error, or a server
-// that does not exist, fails it: one bad app is a Problem.
+// and why. An app of a nodes project is the server's when a role of it is
+// assigned here, or when one of its accessories lists the server in hosts:.
+// It only reads; pass Queries over the store's ReadDB. A nil vault serves
+// only units that read no secrets. Only a database error, or a server that
+// does not exist, fails it: one bad app is a Problem.
 func For(ctx context.Context, q *db.Queries, v *vault.Vault, serverID int64) (nodeapi.Desired, Problems, error) {
 	server, err := q.GetServer(ctx, serverID)
 	if err != nil {
@@ -51,98 +56,134 @@ func For(ctx context.Context, q *db.Queries, v *vault.Vault, serverID int64) (no
 	if err != nil {
 		return nodeapi.Desired{}, nil, fmt.Errorf("list assignments of server %d: %w", serverID, err)
 	}
+	assigned := map[int64]map[string]bool{} // app id -> roles assigned here
+	for _, r := range rows {
+		if assigned[r.AppID] == nil {
+			assigned[r.AppID] = map[string]bool{}
+		}
+		assigned[r.AppID][r.Role] = true
+	}
+	apps, nodes, err := nodesApps(ctx, q)
+	if err != nil {
+		return nodeapi.Desired{}, nil, err
+	}
 
 	d := nodeapi.Desired{Units: []nodeapi.Unit{}, Remove: []string{}}
 	var problems Problems
-	// Rows come ordered by app id, one per role: group them by app.
-	for start := 0; start < len(rows); {
-		end := start + 1
-		for end < len(rows) && rows[end].AppID == rows[start].AppID {
-			end++
-		}
-		app := rows[start:end]
-		start = end
-
-		unit, problem, err := build(ctx, q, v, server, app)
+	for _, app := range apps {
+		unit, problem, err := build(ctx, q, v, server, app, assigned[app.ID])
 		if err != nil {
 			return nodeapi.Desired{}, nil, err
 		}
-		if problem != nil {
+		switch {
+		case problem != nil:
 			problems = append(problems, *problem)
-			continue
+		case unit != nil:
+			d.Units = append(d.Units, *unit)
 		}
-		d.Units = append(d.Units, unit)
 	}
 	slices.SortFunc(d.Units, func(a, b nodeapi.Unit) int { return cmp.Compare(a.Key, b.Key) })
+	slices.SortFunc(problems, func(a, b Problem) int { return cmp.Compare(a.AppID, b.AppID) })
 
 	served := map[string]bool{}
 	for _, u := range d.Units {
 		served[u.Key] = true
 	}
-	if d.Remove, err = removals(ctx, q, serverID, served); err != nil {
+	if d.Remove, err = removals(ctx, q, serverID, nodes, apps, served); err != nil {
 		return nodeapi.Desired{}, nil, err
 	}
 	d.Revision = nodeapi.Revision(d)
 	return d, problems, nil
 }
 
-// build makes one app's unit from its assignment rows (one per role on this
-// server), or says why it cannot.
-func build(ctx context.Context, q *db.Queries, v *vault.Vault, server db.Server, rows []db.ListNodeAssignmentsForServerRow) (nodeapi.Unit, *Problem, error) {
-	row := rows[0]
-	problem := &Problem{AppID: row.AppID, Project: row.ProjectID, Key: nodeapi.Key(row.Service, row.Destination)}
+// nodesApps is every app of every project in nodes mode, and those
+// projects' ids.
+func nodesApps(ctx context.Context, q *db.Queries) ([]db.App, map[int64]bool, error) {
+	projects, err := q.ListProjects(ctx)
+	if err != nil {
+		return nil, nil, fmt.Errorf("list projects: %w", err)
+	}
+	var apps []db.App
+	nodes := map[int64]bool{}
+	for _, p := range projects {
+		if p.DeployMode != "nodes" {
+			continue
+		}
+		nodes[p.ID] = true
+		pa, err := q.ListAppsByProject(ctx, p.ID)
+		if err != nil {
+			return nil, nil, fmt.Errorf("list apps of project %d: %w", p.ID, err)
+		}
+		apps = append(apps, pa...)
+	}
+	return apps, nodes, nil
+}
 
-	files := map[string]string(maps.Clone(row.ConfigFiles))
+// build makes the app's unit for the server, given the roles assigned here
+// (none for an app that may only have an accessory here). It returns neither
+// unit nor problem when the app is not this server's.
+func build(ctx context.Context, q *db.Queries, v *vault.Vault, server db.Server, app db.App, roles map[string]bool) (*nodeapi.Unit, *Problem, error) {
+	problem := &Problem{AppID: app.ID, Project: app.ProjectID, Key: nodeapi.Key(app.Service, app.Destination)}
+
+	files := map[string]string(maps.Clone(app.ConfigFiles))
 	if files == nil {
 		files = map[string]string{}
 	}
-	cfg, err := appconfig.Load(files, row.ConfigPath, row.Destination)
+	cfg, err := appconfig.Load(files, app.ConfigPath, app.Destination)
 	if err != nil {
+		if len(roles) == 0 {
+			return nil, nil, nil // nothing says this app is the server's
+		}
 		problem.ConfigError = err.Error()
-		return nodeapi.Unit{}, problem, nil
+		return nil, problem, nil
 	}
 
-	host, ok := hostFor(cfg, rows, server)
+	host, ok := hostFor(cfg, roles, server)
 	if !ok {
+		if len(roles) == 0 {
+			return nil, nil, nil
+		}
 		problem.NoMatchingHost = true
-		return nodeapi.Unit{}, problem, nil
+		return nil, problem, nil
 	}
 
-	secrets, missing, err := openSecrets(ctx, q, v, row.ProjectID, cfg.Secrets())
+	secrets, missing, err := openSecrets(ctx, q, v, app.ProjectID, cfg.HostSecrets(host))
 	if err != nil {
-		return nodeapi.Unit{}, nil, err
+		return nil, nil, err
 	}
 	if len(missing) > 0 {
 		problem.MissingSecrets = missing
-		return nodeapi.Unit{}, problem, nil
+		return nil, problem, nil
 	}
 
-	version, err := versionOf(ctx, q, row)
-	if err != nil {
-		return nodeapi.Unit{}, nil, err
+	version := "" // accessories only, unless a role runs here
+	if hasRoleOn(cfg, host) {
+		if version, err = versionOf(ctx, q, app); err != nil {
+			return nil, nil, err
+		}
 	}
 
 	u := nodeapi.Unit{
-		Key: problem.Key, Project: row.ProjectID, Host: host, ConfigPath: row.ConfigPath,
-		Destination: row.Destination, Files: files, Version: version, Secrets: secrets,
-		Redeploys: row.Redeploys,
+		Key: problem.Key, Project: app.ProjectID, Host: host, ConfigPath: app.ConfigPath,
+		Destination: app.Destination, Files: files, Version: version, Secrets: secrets,
+		Redeploys: app.Redeploys,
 	}
 	u.Fingerprint = nodeapi.Fingerprint(u)
-	return u, nil, nil
+	return &u, nil, nil
 }
 
-// hostFor is the hosts: entry of a role assigned here that names the server,
-// as sync matched it: by the server's name, else by its hostname.
-func hostFor(cfg *appconfig.Config, rows []db.ListNodeAssignmentsForServerRow, server db.Server) (string, bool) {
-	assigned := map[string]bool{}
-	for _, r := range rows {
-		assigned[r.Role] = true
-	}
+// hostFor is the hosts: entry that names the server, as sync matches it: by
+// the server's name, else by its hostname. It looks in the roles assigned
+// here and in every accessory.
+func hostFor(cfg *appconfig.Config, roles map[string]bool, server db.Server) (string, bool) {
 	var hosts []string
 	for _, role := range cfg.Roles {
-		if assigned[role.Name] {
+		if roles[role.Name] {
 			hosts = append(hosts, role.Hosts...)
 		}
+	}
+	for _, a := range cfg.Accessories {
+		hosts = append(hosts, a.Hosts...)
 	}
 	for _, want := range []string{server.Name, server.Hostname} {
 		if slices.Contains(hosts, want) {
@@ -150,6 +191,12 @@ func hostFor(cfg *appconfig.Config, rows []db.ListNodeAssignmentsForServerRow, s
 		}
 	}
 	return "", false
+}
+
+// hasRoleOn reports whether a role of cfg runs on host, as Kaji's RunHost
+// decides it.
+func hasRoleOn(cfg *appconfig.Config, host string) bool {
+	return slices.ContainsFunc(cfg.Roles, func(r appconfig.Role) bool { return slices.Contains(r.Hosts, host) })
 }
 
 // openSecrets opens every named secret of the project. missing lists, in
@@ -185,71 +232,45 @@ func openSecrets(ctx context.Context, q *db.Queries, v *vault.Vault, projectID i
 // versionOf is the app's newest release's version when the app has a version
 // file. Without one, releases are named by commit, which is no image tag, so
 // the unit runs accessories only.
-func versionOf(ctx context.Context, q *db.Queries, row db.ListNodeAssignmentsForServerRow) (string, error) {
-	if !row.VersionPath.Valid || row.VersionPath.String == "" {
+func versionOf(ctx context.Context, q *db.Queries, app db.App) (string, error) {
+	if !app.VersionPath.Valid || app.VersionPath.String == "" {
 		return "", nil
 	}
-	release, err := q.GetLatestRelease(ctx, row.AppID)
+	release, err := q.GetLatestRelease(ctx, app.ID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
 	if err != nil {
-		return "", fmt.Errorf("get latest release of app %d: %w", row.AppID, err)
+		return "", fmt.Errorf("get latest release of app %d: %w", app.ID, err)
 	}
 	return release.Version, nil
 }
 
 // removals is the keys this server reported, not yet removed, whose project
-// is still nodes and has no app by that key any more, sorted. A key this
-// server is still served (by another project's app) is never removed.
-func removals(ctx context.Context, q *db.Queries, serverID int64, served map[string]bool) ([]string, error) {
+// still exists in nodes mode (nodes) and has no app by that key any more
+// (apps: every app of those projects), sorted. A key the server is still
+// served, by another project's app, is never removed.
+func removals(ctx context.Context, q *db.Queries, serverID int64, nodes map[int64]bool, apps []db.App, served map[string]bool) ([]string, error) {
 	reports, err := q.ListUnitReportsForServer(ctx, serverID)
 	if err != nil {
 		return nil, fmt.Errorf("list unit reports of server %d: %w", serverID, err)
 	}
-	// keysOf caches each project's current keys; nil means the project is
-	// gone or not nodes, so nothing of it is removed.
-	keysOf := map[int64]map[string]bool{}
+	keys := map[int64]map[string]bool{} // project -> its apps' keys
+	for _, a := range apps {
+		if keys[a.ProjectID] == nil {
+			keys[a.ProjectID] = map[string]bool{}
+		}
+		keys[a.ProjectID][nodeapi.Key(a.Service, a.Destination)] = true
+	}
 	remove := []string{}
 	for _, r := range reports {
-		if r.Status == nodeapi.StatusRemoved || served[r.UnitKey] {
+		if r.Status == nodeapi.StatusRemoved || served[r.UnitKey] || !nodes[r.ProjectID] {
 			continue
 		}
-		keys, seen := keysOf[r.ProjectID]
-		if !seen {
-			if keys, err = projectKeys(ctx, q, r.ProjectID); err != nil {
-				return nil, err
-			}
-			keysOf[r.ProjectID] = keys
-		}
-		if keys != nil && !keys[r.UnitKey] && !slices.Contains(remove, r.UnitKey) {
+		if !keys[r.ProjectID][r.UnitKey] && !slices.Contains(remove, r.UnitKey) {
 			remove = append(remove, r.UnitKey)
 		}
 	}
 	slices.Sort(remove)
 	return remove, nil
-}
-
-// projectKeys is the unit keys of every app the project has now, or nil when
-// the project is gone or not in nodes mode.
-func projectKeys(ctx context.Context, q *db.Queries, projectID int64) (map[string]bool, error) {
-	project, err := q.GetProject(ctx, projectID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("get project %d: %w", projectID, err)
-	}
-	if project.DeployMode != "nodes" {
-		return nil, nil
-	}
-	apps, err := q.ListAppsByProject(ctx, projectID)
-	if err != nil {
-		return nil, fmt.Errorf("list apps of project %d: %w", projectID, err)
-	}
-	keys := map[string]bool{}
-	for _, a := range apps {
-		keys[nodeapi.Key(a.Service, a.Destination)] = true
-	}
-	return keys, nil
 }

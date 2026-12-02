@@ -416,6 +416,8 @@ func TestForBadConfigLeavesOnlyThatUnitOut(t *testing.T) {
 	f.app(appSpec{project: p, service: "blog", files: files("blog", "web-1"), roles: []string{"web"}, server: s})
 	// No text at all: an app synced before config text was kept.
 	empty := f.app(appSpec{project: p, service: "wiki", files: nil, roles: []string{"web"}, server: s})
+	// Broken and not assigned here: nothing says it is this server's.
+	f.app(appSpec{project: p, service: "elsewhere", files: map[string]string{"deploy/elsewhere.yml": "app: [\n"}})
 
 	d, problems := f.For(s)
 	if got := keys(d.Units); !reflect.DeepEqual(got, []string{"blog"}) {
@@ -531,5 +533,170 @@ func TestForUnknownServerFails(t *testing.T) {
 	f := newFixture(t)
 	if _, _, err := f.forVault(99, f.vault); err == nil {
 		t.Error("For(unknown server) = nil error")
+	}
+}
+
+// splitYAML is shop with web on web-1 (reading WEB_S), jobs on web-2 (reading
+// JOBS_S), a db accessory from Docker Hub on db-1 (DB_S) and a cache
+// accessory from the app's registry on cache-1 (CACHE_S).
+const splitYAML = `app: shop
+image: ghcr.io/acme/shop
+servers:
+  web:
+    hosts: [web-1]
+    port: 3000
+    http:
+      hosts: [shop.example.com]
+    env:
+      secret: [WEB_S]
+  jobs:
+    hosts: [web-2]
+    env:
+      secret: [JOBS_S]
+env:
+  secret: [APP_S]
+registry:
+  server: ghcr.io
+  username: acme
+  password: REG
+accessories:
+  db:
+    image: postgres:17
+    hosts: [db-1.internal]
+    env: { secret: [DB_S] }
+  cache:
+    image: ghcr.io/acme/cache:1
+    hosts: [cache-1]
+    env: { secret: [CACHE_S] }
+`
+
+func (f *fixture) splitApp(p int64, roles []string, server int64) int64 {
+	f.t.Helper()
+	app := f.app(appSpec{project: p, service: "shop", files: map[string]string{"deploy/shop.yml": splitYAML},
+		versionPath: "VERSION", roles: roles, server: server})
+	f.release(app, "v3", f.now)
+	return app
+}
+
+func TestForSecretsOnlyWhatTheHostNeeds(t *testing.T) {
+	f := newFixture(t)
+	p := f.project("infra", "nodes")
+	web1 := f.server("web-1", "web-1")
+	f.splitApp(p, []string{"web"}, web1)
+	// JOBS_S, DB_S and CACHE_S are unset: none is read on web-1.
+	for _, n := range []string{"APP_S", "WEB_S", "REG"} {
+		f.secret(p, n, "v-"+n)
+	}
+
+	d, problems := f.For(web1)
+	if len(problems) != 0 || len(d.Units) != 1 {
+		t.Fatalf("units = %+v problems = %+v", d.Units, problems)
+	}
+	u := d.Units[0]
+	want := map[string]string{"APP_S": "v-APP_S", "WEB_S": "v-WEB_S", "REG": "v-REG"}
+	if !reflect.DeepEqual(u.Secrets, want) || u.Version != "v3" || u.Host != "web-1" {
+		t.Errorf("unit = %+v", u)
+	}
+}
+
+func TestForMissingSecretOfThisHostOnly(t *testing.T) {
+	f := newFixture(t)
+	p := f.project("infra", "nodes")
+	web2 := f.server("web-2", "web-2")
+	app := f.splitApp(p, []string{"jobs"}, web2)
+	f.secret(p, "APP_S", "a")
+
+	d, problems := f.For(web2)
+	if len(d.Units) != 0 {
+		t.Errorf("units = %+v, want none", d.Units)
+	}
+	want := Problems{{AppID: app, Project: p, Key: "shop", MissingSecrets: []string{"JOBS_S", "REG"}}}
+	if !reflect.DeepEqual(problems, want) {
+		t.Errorf("problems = %+v\nwant       %+v", problems, want)
+	}
+}
+
+func TestForAccessoryOnlyHostGetsUnit(t *testing.T) {
+	f := newFixture(t)
+	p := f.project("infra", "nodes")
+	web1 := f.server("web-1", "web-1")
+	db1 := f.server("db-1", "db-1.internal") // Git names it by hostname
+	f.splitApp(p, []string{"web"}, web1)
+	f.secret(p, "DB_S", "pg")
+
+	d, problems := f.For(db1)
+	if len(problems) != 0 || len(d.Units) != 1 {
+		t.Fatalf("units = %+v problems = %+v", d.Units, problems)
+	}
+	u := d.Units[0]
+	// No role here: accessories only, whatever the releases. Postgres comes
+	// from Docker Hub, so no registry login.
+	if u.Key != "shop" || u.Host != "db-1.internal" || u.Version != "" ||
+		!reflect.DeepEqual(u.Secrets, map[string]string{"DB_S": "pg"}) {
+		t.Errorf("unit = %+v", u)
+	}
+	if u.Fingerprint != nodeapi.Fingerprint(u) {
+		t.Error("fingerprint not set")
+	}
+}
+
+func TestForAccessoryFromAppRegistryNeedsLogin(t *testing.T) {
+	f := newFixture(t)
+	p := f.project("infra", "nodes")
+	web1 := f.server("web-1", "web-1")
+	cache1 := f.server("cache-1", "cache-1")
+	app := f.splitApp(p, []string{"web"}, web1)
+	f.secret(p, "CACHE_S", "c")
+
+	d, problems := f.For(cache1)
+	if len(d.Units) != 0 {
+		t.Errorf("units = %+v, want none", d.Units)
+	}
+	want := Problems{{AppID: app, Project: p, Key: "shop", MissingSecrets: []string{"REG"}}}
+	if !reflect.DeepEqual(problems, want) {
+		t.Errorf("problems = %+v\nwant       %+v", problems, want)
+	}
+	f.secret(p, "REG", "r")
+	if d, _ = f.For(cache1); len(d.Units) != 1 || d.Units[0].Secrets["REG"] != "r" {
+		t.Errorf("units = %+v", d.Units)
+	}
+}
+
+func TestForRoleAndAccessoryOnOneHostIsOneUnit(t *testing.T) {
+	f := newFixture(t)
+	p := f.project("infra", "nodes")
+	s := f.server("web-1", "web-1")
+	src := config("shop", "web-1", "APP_S") + "accessories:\n  db:\n    image: postgres:17\n    hosts: [web-1]\n    env: { secret: [DB_S] }\n"
+	app := f.app(appSpec{project: p, service: "shop", files: map[string]string{"deploy/shop.yml": src},
+		versionPath: "VERSION", roles: []string{"web", "jobs"}, server: s})
+	f.release(app, "v1", f.now)
+	f.secret(p, "APP_S", "a")
+	f.secret(p, "DB_S", "d")
+
+	d, problems := f.For(s)
+	if len(problems) != 0 || len(d.Units) != 1 {
+		t.Fatalf("units = %+v problems = %+v", d.Units, problems)
+	}
+	u := d.Units[0]
+	if u.Version != "v1" || u.Host != "web-1" || !reflect.DeepEqual(u.Secrets, map[string]string{"APP_S": "a", "DB_S": "d"}) {
+		t.Errorf("unit = %+v", u)
+	}
+}
+
+func TestForAccessoriesOnlyApp(t *testing.T) {
+	f := newFixture(t)
+	p := f.project("infra", "nodes")
+	s := f.server("db-1", "db-1")
+	src := "app: pg\naccessories:\n  db:\n    image: postgres:17\n    hosts: [db-1]\n"
+	f.app(appSpec{project: p, service: "pg", files: map[string]string{"deploy/pg.yml": src}})
+	ci := f.project("legacy", "ci")
+	f.app(appSpec{project: ci, service: "redis", files: map[string]string{"deploy/redis.yml": strings.ReplaceAll(src, "pg", "redis")}})
+
+	d, problems := f.For(s)
+	if len(problems) != 0 || !reflect.DeepEqual(keys(d.Units), []string{"pg"}) {
+		t.Fatalf("units = %+v problems = %+v", d.Units, problems)
+	}
+	if u := d.Units[0]; u.Host != "db-1" || u.Version != "" || len(u.Secrets) != 0 {
+		t.Errorf("unit = %+v", u)
 	}
 }

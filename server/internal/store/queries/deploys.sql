@@ -53,3 +53,16 @@ SELECT server_id, version FROM placements WHERE app_id = ? AND state = 'running'
 -- name: GetNewestUnfinishedDeploy :one
 SELECT * FROM deploys WHERE app_id = ? AND status != 'completed'
 ORDER BY created_at DESC, id DESC LIMIT 1;
+
+-- name: RestartDeploy :exec
+-- A nodes redeploy at a commit that already has a deploy: the deploy starts
+-- over, made now, so only reports from now on decide it.
+UPDATE deploys
+SET kind = ?, actor_id = ?, version = ?, status = 'pending', conclusion = NULL, started_at = NULL, finished_at = NULL,
+    created_at = ?, updated_at = ?
+WHERE id = ?;
+
+-- name: ClaimDeploy :exec
+-- A deploy sync made from a commit, claimed by the Meridian action that
+-- made the commit.
+UPDATE deploys SET kind = ?, actor_id = ?, updated_at = ? WHERE id = ?;

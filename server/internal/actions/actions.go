@@ -37,6 +37,9 @@ const (
 // CI passes it as --version, so it can't start with "-" (Kaji would read a flag).
 var VersionFormat = regexp.MustCompile(`\A\w[\w.-]{0,127}\z`)
 
+// NodesMode is the deploy_mode of a project whose Kaji nodes deploy it.
+const NodesMode = "nodes"
+
 // Refused is a request Meridian turns down, in words for the person.
 type Refused struct{ Message string }
 
@@ -221,10 +224,26 @@ func (a *Actions) RollBack(ctx context.Context, appID, releaseID int64, u auth.U
 // read now, so a version that just landed is never replaced by the one
 // before it. The deploy is recorded with that version at the head the run
 // starts from. It returns the version.
+//
+// A nodes project has no workflow: the app's redeploy counter moves, which
+// changes its units' fingerprints, so its nodes deploy it again. The counter
+// and the deploy move in one transaction.
 func (a *Actions) Redeploy(ctx context.Context, appID int64, u auth.User) (string, error) {
 	t, err := a.load(ctx, appID)
 	if err != nil {
 		return "", err
+	}
+	nodes := t.project.DeployMode == NodesMode
+	if nodes {
+		// With no server, no node would ever take it up, and the deploy
+		// would wait forever.
+		assigned, err := db.New(a.Store.ReadDB()).ListAssignmentsByApp(ctx, t.app.ID)
+		if err != nil {
+			return "", err
+		}
+		if len(assigned) == 0 {
+			return "", &Refused{t.name() + " has no server assigned"}
+		}
 	}
 	current, err := a.readVersionFile(ctx, t)
 	if err != nil {
@@ -241,19 +260,36 @@ func (a *Actions) Redeploy(ctx context.Context, appID int64, u auth.User) (strin
 	if err != nil {
 		return "", err
 	}
-	if err := a.Git.DispatchWorkflow(ctx, t.repo(), WorkflowFile, map[string]any{
-		"config": t.app.ConfigPath, "destination": t.app.Destination, "version": version,
-	}); err != nil {
-		return "", err
+	if !nodes {
+		if err := a.Git.DispatchWorkflow(ctx, t.repo(), WorkflowFile, map[string]any{
+			"config": t.app.ConfigPath, "destination": t.app.Destination, "version": version,
+		}); err != nil {
+			return "", err
+		}
 	}
 	now := a.now()
+	actor := sql.NullInt64{Int64: u.ID, Valid: true}
 	err = a.Store.WriteTx(ctx, func(tx *sql.Tx) error {
 		q := db.New(tx)
+		if nodes {
+			if err := q.IncrementAppRedeploys(ctx, db.IncrementAppRedeploysParams{UpdatedAt: store.Time{Time: now}, ID: t.app.ID}); err != nil {
+				return fmt.Errorf("count redeploy: %w", err)
+			}
+		}
 		existing, err := q.GetDeployByCommit(ctx, db.GetDeployByCommitParams{AppID: t.app.ID, CommitSha: head})
 		switch {
+		case nodes && err == nil:
+			// One deploy per commit: the one at the head starts over, made
+			// now, so reports from before it don't decide it.
+			if err := q.RestartDeploy(ctx, db.RestartDeployParams{
+				Kind: "redeploy", ActorID: actor, Version: version,
+				CreatedAt: store.Time{Time: now}, UpdatedAt: store.Time{Time: now}, ID: existing.ID,
+			}); err != nil {
+				return fmt.Errorf("record redeploy: %w", err)
+			}
 		case errors.Is(err, sql.ErrNoRows):
 			if _, err := q.CreateDeploy(ctx, db.CreateDeployParams{
-				AppID: t.app.ID, ActorID: sql.NullInt64{Int64: u.ID, Valid: true}, Kind: "redeploy", Version: version,
+				AppID: t.app.ID, ActorID: actor, Kind: "redeploy", Version: version,
 				CommitSha: head, Status: "pending", CreatedAt: store.Time{Time: now}, UpdatedAt: store.Time{Time: now},
 			}); err != nil {
 				return fmt.Errorf("record redeploy: %w", err)
@@ -276,13 +312,26 @@ func (a *Actions) Redeploy(ctx context.Context, appID int64, u auth.User) (strin
 func (a *Actions) recordDeploy(ctx context.Context, t target, kind, version, commit string, u auth.User) error {
 	now := a.now()
 	verb := map[string]string{"deploy": "Deployed", "rollback": "Rolled back"}[kind]
+	actor := sql.NullInt64{Int64: u.ID, Valid: true}
 	return a.Store.WriteTx(ctx, func(tx *sql.Tx) error {
 		q := db.New(tx)
-		if _, err := q.CreateDeploy(ctx, db.CreateDeployParams{
-			AppID: t.app.ID, ActorID: sql.NullInt64{Int64: u.ID, Valid: true}, Kind: kind, Version: version,
-			CommitSha: commit, Status: "pending", CreatedAt: store.Time{Time: now}, UpdatedAt: store.Time{Time: now},
-		}); err != nil {
-			return fmt.Errorf("record %s: %w", kind, err)
+		// In a nodes project a sync that read the commit first has made it a
+		// deploy with no actor: it is this one.
+		existing, err := q.GetDeployByCommit(ctx, db.GetDeployByCommitParams{AppID: t.app.ID, CommitSha: commit})
+		switch {
+		case t.project.DeployMode == NodesMode && err == nil:
+			if err := q.ClaimDeploy(ctx, db.ClaimDeployParams{Kind: kind, ActorID: actor, UpdatedAt: store.Time{Time: now}, ID: existing.ID}); err != nil {
+				return fmt.Errorf("record %s: %w", kind, err)
+			}
+		case err != nil && !errors.Is(err, sql.ErrNoRows):
+			return err
+		default:
+			if _, err := q.CreateDeploy(ctx, db.CreateDeployParams{
+				AppID: t.app.ID, ActorID: actor, Kind: kind, Version: version,
+				CommitSha: commit, Status: "pending", CreatedAt: store.Time{Time: now}, UpdatedAt: store.Time{Time: now},
+			}); err != nil {
+				return fmt.Errorf("record %s: %w", kind, err)
+			}
 		}
 		return events.Record(ctx, q, events.Event{
 			Action: "app." + kind, ActorID: u.ID, Subject: &events.Subject{Type: "App", ID: t.app.ID},

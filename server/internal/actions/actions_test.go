@@ -29,6 +29,7 @@ type fakeGit struct {
 	files        map[string]string
 	written      map[string]string
 	pulls        []struct{ Title, Body string }
+	dispatches   int
 }
 
 func (f *fakeGit) File(_ context.Context, _ githost.Repo, path, _ string) (*githost.Content, error) {
@@ -60,6 +61,9 @@ func (f *fakeGit) CreatePullRequest(_ context.Context, _ githost.Repo, _, title,
 }
 func (f *fakeGit) PutSecret(context.Context, githost.Repo, string, string) error { return nil }
 func (f *fakeGit) DispatchWorkflow(context.Context, githost.Repo, string, map[string]any) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.dispatches++
 	return nil
 }
 func (f *fakeGit) HeadSHA(context.Context, githost.Repo) (string, error) {
@@ -353,5 +357,161 @@ func TestDestinationFormatIsKajis(t *testing.T) {
 		if got, want := destinationFormat.MatchString(d), appconfig.ValidDestination(d); got != want {
 			t.Errorf("%q: New app %v, Kaji %v", d, got, want)
 		}
+	}
+}
+
+// nodesWeb is the fixture with project 1 deployed by nodes and web ·
+// production's version file holding v42.
+func nodesWeb(t *testing.T) (*Actions, *fakeGit) {
+	t.Helper()
+	a, git := newActions(t, "v0.3.0")
+	git.files = map[string]string{"deploy/web.production.version": "v42\n"}
+	err := a.Store.WriteTx(context.Background(), func(tx *sql.Tx) error {
+		_, err := tx.Exec(`UPDATE projects SET deploy_mode = 'nodes' WHERE id = 1`)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return a, git
+}
+
+type redeployRow struct {
+	kind, version, commit, status string
+	actor                         sql.NullInt64
+	conclusion                    sql.NullString
+	created                       store.Time
+}
+
+func redeployRows(t *testing.T, a *Actions, appID int64) []redeployRow {
+	t.Helper()
+	rows, err := a.Store.ReadDB().Query(`SELECT kind, version, commit_sha, status, actor_id, conclusion, created_at FROM deploys WHERE app_id = ? ORDER BY id`, appID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var out []redeployRow
+	for rows.Next() {
+		var r redeployRow
+		if err := rows.Scan(&r.kind, &r.version, &r.commit, &r.status, &r.actor, &r.conclusion, &r.created); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
+func redeploys(t *testing.T, a *Actions, appID int64) int {
+	t.Helper()
+	var n int
+	if err := a.Store.ReadDB().QueryRow(`SELECT redeploys FROM apps WHERE id = ?`, appID).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func TestRedeployNodesBumpsCounter(t *testing.T) {
+	a, git := nodesWeb(t)
+	version, err := a.Redeploy(context.Background(), 3, ada)
+	if err != nil || version != "v42" {
+		t.Fatalf("Redeploy = %q, %v", version, err)
+	}
+	if git.dispatches != 0 {
+		t.Errorf("%d workflow dispatches, want none", git.dispatches)
+	}
+	if n := redeploys(t, a, 3); n != 1 {
+		t.Errorf("redeploys = %d, want 1", n)
+	}
+	rows := redeployRows(t, a, 3)
+	var got *redeployRow
+	for i := range rows {
+		if rows[i].commit == "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" {
+			got = &rows[i]
+		}
+	}
+	if got == nil || got.kind != "redeploy" || got.version != "v42" || got.status != "pending" ||
+		got.actor.Int64 != ada.ID || !got.created.Time.Equal(clock) {
+		t.Fatalf("deploys = %+v, want a pending redeploy of v42 at the head, made now", rows)
+	}
+	var action string
+	if err := a.Store.ReadDB().QueryRow(`SELECT action FROM events ORDER BY id DESC LIMIT 1`).Scan(&action); err != nil || action != "app.redeploy" {
+		t.Errorf("newest event = %q, %v", action, err)
+	}
+
+	// Again at the same head: the deploy there starts over, made now, and the
+	// counter moves on.
+	if err := a.Store.WriteTx(context.Background(), func(tx *sql.Tx) error {
+		_, err := tx.Exec(`UPDATE deploys SET status = 'completed', conclusion = 'success' WHERE app_id = 3`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	later := clock.Add(time.Minute)
+	a.Now = func() time.Time { return later }
+	if _, err := a.Redeploy(context.Background(), 3, ada); err != nil {
+		t.Fatal(err)
+	}
+	if n := redeploys(t, a, 3); n != 2 {
+		t.Errorf("redeploys = %d, want 2", n)
+	}
+	for _, r := range redeployRows(t, a, 3) {
+		if r.commit == "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" &&
+			(r.status != "pending" || r.conclusion.Valid || !r.created.Time.Equal(later) || r.kind != "redeploy") {
+			t.Errorf("second redeploy = %+v, want pending again, made at %v", r, later)
+		}
+	}
+}
+
+func TestRedeployNodesNeedsAServer(t *testing.T) {
+	a, git := nodesWeb(t)
+	if err := a.Store.WriteTx(context.Background(), func(tx *sql.Tx) error {
+		_, err := tx.Exec(`DELETE FROM assignments WHERE app_id = 3`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	deploys := len(redeployRows(t, a, 3))
+	_, err := a.Redeploy(context.Background(), 3, ada)
+	var refused *Refused
+	if !errors.As(err, &refused) || refused.Message != "web · production has no server assigned" {
+		t.Fatalf("err = %v", err)
+	}
+	if n := redeploys(t, a, 3); n != 0 || len(redeployRows(t, a, 3)) != deploys || git.dispatches != 0 {
+		t.Errorf("redeploys %d, deploys %d (was %d), dispatches %d: want nothing written", n, len(redeployRows(t, a, 3)), deploys, git.dispatches)
+	}
+}
+
+func TestRedeployCIStillDispatches(t *testing.T) {
+	a, git := newActions(t, "v0.3.0")
+	git.files = map[string]string{"deploy/web.production.version": "v42\n"}
+	if _, err := a.Redeploy(context.Background(), 3, ada); err != nil {
+		t.Fatal(err)
+	}
+	if git.dispatches != 1 || redeploys(t, a, 3) != 0 {
+		t.Errorf("dispatches %d, redeploys %d: want 1 and 0", git.dispatches, redeploys(t, a, 3))
+	}
+}
+
+func TestDeployNodesClaimsTheDeploySyncMade(t *testing.T) {
+	a, _ := nodesWeb(t)
+	// A sync read the commit before the deploy was recorded.
+	commit := "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	if err := a.Store.WriteTx(context.Background(), func(tx *sql.Tx) error {
+		_, err := tx.Exec(`INSERT INTO deploys (app_id, kind, version, commit_sha, status, created_at, updated_at) VALUES (3, 'deploy', 'v43', ?, 'pending', ?, ?)`,
+			commit, store.Time{Time: clock}, store.Time{Time: clock})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Deploy(context.Background(), 3, "v43", ada); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	var actor sql.NullInt64
+	if err := a.Store.ReadDB().QueryRow(`SELECT count(*), max(actor_id) FROM deploys WHERE app_id = 3 AND commit_sha = ?`, commit).Scan(&n, &actor); err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 || actor.Int64 != ada.ID {
+		t.Errorf("%d deploys at the commit, actor %+v; want one, Ada's", n, actor)
 	}
 }

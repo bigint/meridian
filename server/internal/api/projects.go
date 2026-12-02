@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bigint/meridian/server/internal/actions"
 	"github.com/bigint/meridian/server/internal/events"
 	"github.com/bigint/meridian/server/internal/store"
 	"github.com/bigint/meridian/server/internal/store/db"
@@ -151,6 +152,7 @@ func (s *server) GetProject(ctx context.Context, req GetProjectRequestObject) (G
 		InstallationId:      installation,
 		ConfigGlobs:         append([]string{}, p.ConfigGlobs...),
 		DirectCommits:       p.DirectCommits,
+		DeployMode:          DeployMode(p.DeployMode),
 		LastSyncedCommitUrl: commitURL,
 		KajiVersion:         s.KajiVersion,
 		ConfigErrors:        errs,
@@ -242,9 +244,28 @@ func (s *server) saveProject(ctx context.Context, id, actorID int64, in ProjectI
 				return fmt.Errorf("get project: %w", err)
 			}
 		}
-		if errs, err := validateProject(ctx, q, want, id, globErrs); err != nil {
+		errs, err := validateProject(ctx, q, want, id, globErrs)
+		if err != nil {
 			return err
-		} else if len(errs) > 0 {
+		}
+		if errs == nil {
+			errs = formErrors{}
+		}
+		wasMode := was.DeployMode
+		if wasMode == "" {
+			wasMode = "ci" // a new project
+		}
+		mode := wasMode
+		if in.DeployMode.Set {
+			mode = in.DeployMode.orZero()
+			switch {
+			case mode != "ci" && mode != actions.NodesMode:
+				errs["deploy_mode"] = append(errs["deploy_mode"], "must be ci or nodes")
+			case mode == actions.NodesMode && wasMode != actions.NodesMode && s.Vault == nil:
+				errs["deploy_mode"] = append(errs["deploy_mode"], noSecretsKey)
+			}
+		}
+		if len(errs) > 0 {
 			return errs
 		}
 
@@ -276,11 +297,27 @@ func (s *server) saveProject(ctx context.Context, id, actorID int64, in ProjectI
 				}
 			}
 		}
-		return events.Record(ctx, q, events.Event{
+		if err := events.Record(ctx, q, events.Event{
 			Action:  action,
 			ActorID: actorID,
 			Subject: &events.Subject{Type: "Project", ID: id},
 			Details: store.Details{"summary": summary},
+			At:      now,
+		}); err != nil {
+			return err
+		}
+		if mode == wasMode {
+			return nil
+		}
+		if err := q.SetProjectDeployMode(ctx, db.SetProjectDeployModeParams{DeployMode: mode, UpdatedAt: store.Time{Time: now}, ID: id}); err != nil {
+			return fmt.Errorf("set deploy mode: %w", err)
+		}
+		how := map[string]string{"ci": "CI", actions.NodesMode: "nodes"}[mode]
+		return events.Record(ctx, q, events.Event{
+			Action:  "project.deploy_mode",
+			ActorID: actorID,
+			Subject: &events.Subject{Type: "Project", ID: id},
+			Details: store.Details{"summary": "Switched " + want.Name + " to deploying with " + how, "deploy_mode": mode},
 			At:      now,
 		})
 	})

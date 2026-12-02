@@ -91,6 +91,9 @@ type appPlan struct {
 	app         db.App
 	configFiles store.StringMap // the text appconfig.Load needs for the app
 	releases    []release
+	// hadReleases is whether the app had releases before this sync: the
+	// first look at an app's history is no deploy.
+	hadReleases bool
 }
 
 type release struct {
@@ -148,7 +151,8 @@ func (s *Syncer) Sync(ctx context.Context, projectID int64, force bool) (bool, e
 	written := true
 	err = s.Store.WriteTx(ctx, func(tx *sql.Tx) error {
 		q := db.New(tx)
-		if _, err := q.GetProject(ctx, projectID); errors.Is(err, sql.ErrNoRows) {
+		current, err := q.GetProject(ctx, projectID)
+		if errors.Is(err, sql.ErrNoRows) {
 			written = false
 			return nil
 		} else if err != nil {
@@ -156,8 +160,9 @@ func (s *Syncer) Sync(ctx context.Context, projectID int64, force bool) (bool, e
 		}
 		now := s.now()
 		servers := newServerFinder(q, now)
+		nodes := current.DeployMode == NodesMode
 		for _, plan := range plans {
-			if err := recordApp(ctx, q, servers, plan, now); err != nil {
+			if err := recordApp(ctx, q, servers, plan, nodes, now); err != nil {
 				return err
 			}
 		}
@@ -310,6 +315,7 @@ func (s *Syncer) planApps(ctx context.Context, project db.Project, repo githost.
 		plans = append(plans, plan)
 
 		found, exists := apps[key]
+		plan.hadReleases = exists && len(known[found.ID]) > 0
 		due := !exists || !maps.Equal(plan.app.SourceShas, found.SourceShas) || len(known[found.ID]) == 0
 		if !due {
 			continue
@@ -432,8 +438,9 @@ func releaseOf(app db.App, c githost.Commit, texts map[githost.FileRef]*string) 
 }
 
 // recordApp writes one parsed app, its assignments and its new releases
-// (App#record_config).
-func recordApp(ctx context.Context, q *db.Queries, servers *serverFinder, plan *appPlan, now time.Time) error {
+// (App#record_config). In a nodes project, the newest new release is also a
+// deploy, unless Meridian already recorded one at its commit.
+func recordApp(ctx context.Context, q *db.Queries, servers *serverFinder, plan *appPlan, nodes bool, now time.Time) error {
 	a := plan.app
 	name := words.AppName(a.Service, a.Destination)
 	found, err := q.GetAppByConfig(ctx, db.GetAppByConfigParams{ProjectID: a.ProjectID, ConfigPath: a.ConfigPath, Destination: a.Destination})
@@ -495,7 +502,31 @@ func recordApp(ctx context.Context, q *db.Queries, servers *serverFinder, plan *
 			return fmt.Errorf("record release %s of %s: %w", r.commitSHA, name, err)
 		}
 	}
+	if nodes && plan.hadReleases && len(plan.releases) > 0 && a.Kind != "accessories" {
+		if err := recordPush(ctx, q, id, plan.releases[0], now); err != nil {
+			return fmt.Errorf("record deploy of %s: %w", name, err)
+		}
+	}
 	return nil
+}
+
+// recordPush makes a release a nodes project's nodes will deploy into a
+// deploy, in the transaction that records the release, so the deploy is
+// there before desired state can change. A push no Meridian action made has
+// no actor; a commit Meridian made already has its deploy.
+func recordPush(ctx context.Context, q *db.Queries, appID int64, r release, now time.Time) error {
+	_, err := q.GetDeployByCommit(ctx, db.GetDeployByCommitParams{AppID: appID, CommitSha: r.commitSHA})
+	if err == nil {
+		return nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	_, err = q.CreateDeploy(ctx, db.CreateDeployParams{
+		AppID: appID, Kind: "deploy", Version: r.version, CommitSha: r.commitSHA, Status: "pending",
+		CreatedAt: store.Time{Time: now}, UpdatedAt: store.Time{Time: now},
+	})
+	return err
 }
 
 // configChanged compares the columns a config sets.

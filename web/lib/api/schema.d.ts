@@ -356,7 +356,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Run the deploy workflow again for the version in the version file */
+        /** Deploy the version in the version file again, by the workflow or the project's nodes */
         post: operations["redeployApp"];
         delete?: never;
         options?: never;
@@ -713,6 +713,11 @@ export interface components {
             installation_id: number | null;
             config_globs: string[];
             direct_commits: boolean;
+            /**
+             * @description Who deploys the project's apps: ci (the GitHub Actions workflow) or nodes (Kaji node agents). Optional: a missing key keeps the mode. nodes needs MERIDIAN_SECRETS_KEY.
+             * @enum {string}
+             */
+            deploy_mode?: "ci" | "nodes";
         };
         ProjectCreated: {
             /** Format: int64 */
@@ -761,6 +766,7 @@ export interface components {
         };
         Project: components["schemas"]["ProjectSummary"] & {
             default_branch: string;
+            deploy_mode: components["schemas"]["DeployMode"];
             /** Format: int64 */
             installation_id: number | null;
             config_globs: string[];
@@ -1336,10 +1342,20 @@ export interface components {
             service: string;
             count: number;
         };
+        /**
+         * @description Who deploys a project's apps; ci is the GitHub Actions workflow, nodes the Kaji node agents.
+         * @enum {string}
+         */
+        DeployMode: "ci" | "nodes";
         SecretInfo: {
             /** Format: int64 */
             id: number;
             name: string;
+            /**
+             * @description Where the value lives, GitHub's repository secrets for a ci project, encrypted in Meridian for a nodes project.
+             * @enum {string}
+             */
+            stored_in: "github" | "meridian";
             apps: string[];
             /** Format: date-time */
             last_set_at: string | null;

@@ -659,3 +659,81 @@ func TestProjectKeysAreAllRequired(t *testing.T) {
 		t.Errorf("%d events, want %d", n, events)
 	}
 }
+
+func (s *projectsServer) deployMode(t *testing.T, id int64) string {
+	t.Helper()
+	var mode string
+	if err := s.deps.Store.ReadDB().QueryRow(`SELECT deploy_mode FROM projects WHERE id = ?`, id).Scan(&mode); err != nil {
+		t.Fatal(err)
+	}
+	return mode
+}
+
+func TestDeployModeNeedsSecretsKey(t *testing.T) {
+	s := newProjectsServer(t, storetest.NewMigrated(t))
+	w := s.call("POST", "/api/projects", projectBody(t, nil))
+	id := decode[struct{ ID int64 }](t, w).ID
+	path := "/api/projects/" + strconv.FormatInt(id, 10)
+	events := s.count(t, `SELECT count(*) FROM events`)
+
+	w = s.call("PUT", path, projectBody(t, map[string]any{"deploy_mode": "nodes"}))
+	if w.Code != 422 || !strings.Contains(w.Body.String(), "Set MERIDIAN_SECRETS_KEY before deploying with nodes.") {
+		t.Fatalf("nodes without a key: %d %s", w.Code, w.Body)
+	}
+	if m := s.deployMode(t, id); m != "ci" {
+		t.Errorf("deploy_mode = %q, want ci", m)
+	}
+	if n := s.count(t, `SELECT count(*) FROM events`); n != events {
+		t.Errorf("%d events, want %d", n, events)
+	}
+}
+
+func TestSwitchingDeployModeIsAnEvent(t *testing.T) {
+	s := newProjectsServer(t, storetest.NewMigrated(t))
+	s.deps.Vault = testVault(t)
+	s.handler = NewHandler(s.deps)
+	w := s.call("POST", "/api/projects", projectBody(t, nil))
+	id := decode[struct{ ID int64 }](t, w).ID
+	path := "/api/projects/" + strconv.FormatInt(id, 10)
+
+	if w = s.call("PUT", path, projectBody(t, map[string]any{"deploy_mode": "bogus"})); w.Code != 422 {
+		t.Errorf("bogus mode: %d %s", w.Code, w.Body)
+	}
+	w = s.call("PUT", path, projectBody(t, map[string]any{"deploy_mode": "nodes"}))
+	if w.Code != 200 {
+		t.Fatalf("nodes: %d %s", w.Code, w.Body)
+	}
+	if m := s.deployMode(t, id); m != "nodes" {
+		t.Errorf("deploy_mode = %q, want nodes", m)
+	}
+	if e := s.newestEvent(t); e.action != "project.deploy_mode" || e.summary != "Switched Homelab to deploying with nodes" || e.subjectID.Int64 != id {
+		t.Errorf("event: %+v", e)
+	}
+	if got := decode[struct {
+		DeployMode string `json:"deploy_mode"`
+	}](t, s.call("GET", path, "")); got.DeployMode != "nodes" {
+		t.Errorf("read deploy_mode = %q", got.DeployMode)
+	}
+
+	// The same mode again changes nothing.
+	events := s.count(t, `SELECT count(*) FROM events WHERE action = 'project.deploy_mode'`)
+	s.call("PUT", path, projectBody(t, map[string]any{"deploy_mode": "nodes"}))
+	if n := s.count(t, `SELECT count(*) FROM events WHERE action = 'project.deploy_mode'`); n != events {
+		t.Errorf("%d mode events, want %d", n, events)
+	}
+	// Leaving the key out keeps the mode.
+	s.call("PUT", path, projectBody(t, nil))
+	if m := s.deployMode(t, id); m != "nodes" {
+		t.Errorf("deploy_mode = %q after a body without it, want nodes", m)
+	}
+
+	// Back to CI is always allowed, key or not.
+	s.deps.Vault = nil
+	s.handler = NewHandler(s.deps)
+	if w = s.call("PUT", path, projectBody(t, map[string]any{"deploy_mode": "ci"})); w.Code != 200 {
+		t.Fatalf("ci: %d %s", w.Code, w.Body)
+	}
+	if e := s.newestEvent(t); e.action != "project.deploy_mode" || e.summary != "Switched Homelab to deploying with CI" {
+		t.Errorf("event: %+v", e)
+	}
+}

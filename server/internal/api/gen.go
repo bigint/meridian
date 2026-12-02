@@ -100,6 +100,24 @@ func (e DeployInfoTone) Valid() bool {
 	}
 }
 
+// Defines values for DeployMode.
+const (
+	Ci    DeployMode = "ci"
+	Nodes DeployMode = "nodes"
+)
+
+// Valid indicates whether the value is a known member of the DeployMode enum.
+func (e DeployMode) Valid() bool {
+	switch e {
+	case Ci:
+		return true
+	case Nodes:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GitHubConnectionMode.
 const (
 	GitHubConnectionModeApp   GitHubConnectionMode = "app"
@@ -154,6 +172,24 @@ func (e LogViewStream) Valid() bool {
 	case Logs:
 		return true
 	case Traffic:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SecretInfoStoredIn.
+const (
+	Github   SecretInfoStoredIn = "github"
+	Meridian SecretInfoStoredIn = "meridian"
+)
+
+// Valid indicates whether the value is a known member of the SecretInfoStoredIn enum.
+func (e SecretInfoStoredIn) Valid() bool {
+	switch e {
+	case Github:
+		return true
+	case Meridian:
 		return true
 	default:
 		return false
@@ -496,6 +532,9 @@ type DeployInfo struct {
 // DeployInfoTone defines model for DeployInfo.Tone.
 type DeployInfoTone string
 
+// DeployMode Who deploys a project's apps; ci is the GitHub Actions workflow, nodes the Kaji node agents.
+type DeployMode string
+
 // DeployProgress defines model for DeployProgress.
 type DeployProgress struct {
 	Done      bool     `json:"done"`
@@ -710,25 +749,28 @@ type PlacementInfo struct {
 
 // Project defines model for Project.
 type Project struct {
-	Apps                []ProjectApp         `json:"apps"`
-	AppsCount           int                  `json:"apps_count"`
-	CheckedAt           *time.Time           `json:"checked_at"`
-	ConfigErrors        []ProjectConfigError `json:"config_errors"`
-	ConfigErrorsCount   int                  `json:"config_errors_count"`
-	ConfigGlobs         []string             `json:"config_globs"`
-	DefaultBranch       string               `json:"default_branch"`
-	DirectCommits       bool                 `json:"direct_commits"`
-	Id                  int64                `json:"id"`
-	InstallationId      *int64               `json:"installation_id"`
-	KajiVersion         string               `json:"kaji_version"`
-	LastSyncedCommitUrl *string              `json:"last_synced_commit_url"`
-	LastSyncedSha       *string              `json:"last_synced_sha"`
-	Name                string               `json:"name"`
-	RepoFullName        string               `json:"repo_full_name"`
-	RepoUrl             string               `json:"repo_url"`
-	SyncError           *string              `json:"sync_error"`
-	SyncedAt            *time.Time           `json:"synced_at"`
-	Unsynced            bool                 `json:"unsynced"`
+	Apps              []ProjectApp         `json:"apps"`
+	AppsCount         int                  `json:"apps_count"`
+	CheckedAt         *time.Time           `json:"checked_at"`
+	ConfigErrors      []ProjectConfigError `json:"config_errors"`
+	ConfigErrorsCount int                  `json:"config_errors_count"`
+	ConfigGlobs       []string             `json:"config_globs"`
+	DefaultBranch     string               `json:"default_branch"`
+
+	// DeployMode Who deploys a project's apps; ci is the GitHub Actions workflow, nodes the Kaji node agents.
+	DeployMode          DeployMode `json:"deploy_mode"`
+	DirectCommits       bool       `json:"direct_commits"`
+	Id                  int64      `json:"id"`
+	InstallationId      *int64     `json:"installation_id"`
+	KajiVersion         string     `json:"kaji_version"`
+	LastSyncedCommitUrl *string    `json:"last_synced_commit_url"`
+	LastSyncedSha       *string    `json:"last_synced_sha"`
+	Name                string     `json:"name"`
+	RepoFullName        string     `json:"repo_full_name"`
+	RepoUrl             string     `json:"repo_url"`
+	SyncError           *string    `json:"sync_error"`
+	SyncedAt            *time.Time `json:"synced_at"`
+	Unsynced            bool       `json:"unsynced"`
 }
 
 // ProjectApp defines model for ProjectApp.
@@ -757,12 +799,15 @@ type ProjectCreated struct {
 
 // ProjectInput Every key is required, so a missing key is a 422 and never a clear. A null installation_id clears it.
 type ProjectInput struct {
-	ConfigGlobs    Field[[]string] `json:"config_globs"`
-	DefaultBranch  Field[string]   `json:"default_branch"`
-	DirectCommits  Field[bool]     `json:"direct_commits"`
-	InstallationId Field[int64]    `json:"installation_id"`
-	Name           Field[string]   `json:"name"`
-	RepoFullName   Field[string]   `json:"repo_full_name"`
+	ConfigGlobs   Field[[]string] `json:"config_globs"`
+	DefaultBranch Field[string]   `json:"default_branch"`
+
+	// DeployMode Who deploys the project's apps: ci (the GitHub Actions workflow) or nodes (Kaji node agents). Optional: a missing key keeps the mode. nodes needs MERIDIAN_SECRETS_KEY.
+	DeployMode     Field[string] `json:"deploy_mode,omitempty"`
+	DirectCommits  Field[bool]   `json:"direct_commits"`
+	InstallationId Field[int64]  `json:"installation_id"`
+	Name           Field[string] `json:"name"`
+	RepoFullName   Field[string] `json:"repo_full_name"`
 }
 
 // ProjectList defines model for ProjectList.
@@ -845,7 +890,13 @@ type SecretInfo struct {
 	Id        int64      `json:"id"`
 	LastSetAt *time.Time `json:"last_set_at"`
 	Name      string     `json:"name"`
+
+	// StoredIn Where the value lives, GitHub's repository secrets for a ci project, encrypted in Meridian for a nodes project.
+	StoredIn SecretInfoStoredIn `json:"stored_in"`
 }
+
+// SecretInfoStoredIn Where the value lives, GitHub's repository secrets for a ci project, encrypted in Meridian for a nodes project.
+type SecretInfoStoredIn string
 
 // SecretInput defines model for SecretInput.
 type SecretInput struct {
@@ -1150,7 +1201,7 @@ type ServerInterface interface {
 	// AppLogs An app's logs, merged across every server it runs on
 	// (GET /api/apps/{id}/logs)
 	AppLogs(w http.ResponseWriter, r *http.Request, id ID)
-	// RedeployApp Run the deploy workflow again for the version in the version file
+	// RedeployApp Deploy the version in the version file again, by the workflow or the project's nodes
 	// (POST /api/apps/{id}/redeploy)
 	RedeployApp(w http.ResponseWriter, r *http.Request, id ID)
 	// RollBackApp Revert the newest release's commit; CI deploys the version before it
@@ -4764,7 +4815,7 @@ type StrictServerInterface interface {
 	// AppLogs An app's logs, merged across every server it runs on
 	// (GET /api/apps/{id}/logs)
 	AppLogs(ctx context.Context, request AppLogsRequestObject) (AppLogsResponseObject, error)
-	// RedeployApp Run the deploy workflow again for the version in the version file
+	// RedeployApp Deploy the version in the version file again, by the workflow or the project's nodes
 	// (POST /api/apps/{id}/redeploy)
 	RedeployApp(ctx context.Context, request RedeployAppRequestObject) (RedeployAppResponseObject, error)
 	// RollBackApp Revert the newest release's commit; CI deploys the version before it

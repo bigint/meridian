@@ -12,6 +12,29 @@ import (
 	"github.com/bigint/meridian/server/internal/store"
 )
 
+const claimDeploy = `-- name: ClaimDeploy :exec
+UPDATE deploys SET kind = ?, actor_id = ?, updated_at = ? WHERE id = ?
+`
+
+type ClaimDeployParams struct {
+	Kind      string
+	ActorID   sql.NullInt64
+	UpdatedAt store.Time
+	ID        int64
+}
+
+// A deploy sync made from a commit, claimed by the Meridian action that
+// made the commit.
+func (q *Queries) ClaimDeploy(ctx context.Context, arg ClaimDeployParams) error {
+	_, err := q.db.ExecContext(ctx, claimDeploy,
+		arg.Kind,
+		arg.ActorID,
+		arg.UpdatedAt,
+		arg.ID,
+	)
+	return err
+}
+
 const createDeploy = `-- name: CreateDeploy :one
 INSERT INTO deploys (app_id, release_id, actor_id, kind, version, commit_sha, status, conclusion, ci_run_id, ci_url, ci_updated_at, started_at, finished_at, created_at, updated_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -403,6 +426,36 @@ func (q *Queries) ListRunningVersionsOfApp(ctx context.Context, appID sql.NullIn
 		return nil, err
 	}
 	return items, nil
+}
+
+const restartDeploy = `-- name: RestartDeploy :exec
+UPDATE deploys
+SET kind = ?, actor_id = ?, version = ?, status = 'pending', conclusion = NULL, started_at = NULL, finished_at = NULL,
+    created_at = ?, updated_at = ?
+WHERE id = ?
+`
+
+type RestartDeployParams struct {
+	Kind      string
+	ActorID   sql.NullInt64
+	Version   string
+	CreatedAt store.Time
+	UpdatedAt store.Time
+	ID        int64
+}
+
+// A nodes redeploy at a commit that already has a deploy: the deploy starts
+// over, made now, so only reports from now on decide it.
+func (q *Queries) RestartDeploy(ctx context.Context, arg RestartDeployParams) error {
+	_, err := q.db.ExecContext(ctx, restartDeploy,
+		arg.Kind,
+		arg.ActorID,
+		arg.Version,
+		arg.CreatedAt,
+		arg.UpdatedAt,
+		arg.ID,
+	)
+	return err
 }
 
 const setDeployVersion = `-- name: SetDeployVersion :exec

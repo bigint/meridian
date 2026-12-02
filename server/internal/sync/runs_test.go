@@ -431,3 +431,73 @@ func TestPollMarksBelongToTheProjectsRepositoryAndBranch(t *testing.T) {
 		t.Error("another syncer has the mark")
 	}
 }
+
+func (w *world) nodes() {
+	w.t.Helper()
+	w.exec(`UPDATE projects SET deploy_mode = 'nodes' WHERE id = ?`, w.projectID)
+}
+
+func TestRunsSkipNodesProjects(t *testing.T) {
+	w := newWorld(t)
+	w.nodes()
+	w.serve(headA, nil, run(77, "in_progress", "", w.clock.Now()))
+	w.sync(false)
+	w.poll()
+	if n := w.fake.Count("GET", "/repos/example/infra/actions/runs"); n != 0 {
+		t.Errorf("%d workflow runs reads, want none for a nodes project", n)
+	}
+	if d := w.deploys(); len(d) != 0 {
+		t.Errorf("deploys = %+v, want none from runs", d)
+	}
+}
+
+func TestAPushToANodesAppIsADeploy(t *testing.T) {
+	w := newWorld(t)
+	w.nodes()
+	history := []githubtest.Commit{{SHA: sha("c"), Content: "v42\n"}, {SHA: sha("b"), Content: "v41\n"}}
+	w.setRepo(nil, headA, map[string][]githubtest.Commit{versionFile: history})
+	w.sync(false)
+	// Seeing history for the first time is no deploy.
+	if d := w.deploys(); len(d) != 0 {
+		t.Fatalf("deploys after the first sync = %+v, want none", d)
+	}
+
+	// Two commits land between syncs: one deploy, of the newest.
+	w.clock.Advance(time.Minute)
+	history = append([]githubtest.Commit{{SHA: sha("e"), Content: "v44\n"}, {SHA: sha("d"), Content: "v43\n"}}, history...)
+	w.setRepo(map[string]*string{versionFile: ptr("v44\n")}, sha("e"), map[string][]githubtest.Commit{versionFile: history})
+	w.sync(false)
+	d := w.onlyDeploy()
+	if d.App != "web · production" || d.Kind != "deploy" || d.Version != "v44" || d.Commit != sha("e") ||
+		d.Status != "pending" || d.ActorID.Valid {
+		t.Errorf("deploy = %+v, want a pending deploy of v44 at %s with no actor", d, sha("e"))
+	}
+	var created store.Time
+	if err := w.store.ReadDB().QueryRow(`SELECT created_at FROM deploys`).Scan(&created); err != nil || !created.Time.Equal(w.clock.Now()) {
+		t.Errorf("created_at = %v, %v; want %v", created, err, w.clock.Now())
+	}
+
+	// A commit Meridian already recorded a deploy for gets no second one.
+	w.clock.Advance(time.Minute)
+	w.exec(`INSERT INTO deploys (app_id, kind, version, commit_sha, status, created_at, updated_at) VALUES (?, 'deploy', 'v45', ?, 'pending', ?, ?)`,
+		w.app("web", "production").ID, sha("f"), store.Time{Time: w.clock.Now()}, store.Time{Time: w.clock.Now()})
+	history = append([]githubtest.Commit{{SHA: sha("f"), Content: "v45\n"}}, history...)
+	w.setRepo(map[string]*string{versionFile: ptr("v45\n")}, sha("f"), map[string][]githubtest.Commit{versionFile: history})
+	w.sync(false)
+	if n := w.count(`SELECT count(*) FROM deploys`); n != 2 {
+		t.Errorf("%d deploys, want 2", n)
+	}
+}
+
+func TestAPushToACIAppMakesNoDeployInSync(t *testing.T) {
+	w := newWorld(t)
+	history := []githubtest.Commit{{SHA: sha("c"), Content: "v42\n"}}
+	w.setRepo(nil, headA, map[string][]githubtest.Commit{versionFile: history})
+	w.sync(false)
+	history = append([]githubtest.Commit{{SHA: sha("d"), Content: "v43\n"}}, history...)
+	w.setRepo(map[string]*string{versionFile: ptr("v43\n")}, sha("d"), map[string][]githubtest.Commit{versionFile: history})
+	w.sync(false)
+	if d := w.deploys(); len(d) != 0 {
+		t.Errorf("deploys = %+v, want none: CI's runs make them", d)
+	}
+}

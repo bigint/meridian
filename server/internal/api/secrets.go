@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/bigint/meridian/server/internal/actions"
 	"github.com/bigint/meridian/server/internal/events"
 	"github.com/bigint/meridian/server/internal/githost"
 	"github.com/bigint/meridian/server/internal/store"
@@ -27,9 +28,18 @@ func (s *server) ListSecrets(ctx context.Context, _ ListSecretsRequestObject) (L
 	if err != nil {
 		return nil, fmt.Errorf("list secret names: %w", err)
 	}
+	storedIn := map[int64]SecretInfoStoredIn{}
+	for _, p := range projects {
+		storedIn[p.ID] = Github
+		if p.DeployMode == actions.NodesMode {
+			storedIn[p.ID] = Meridian
+		}
+	}
 	byProject := map[int64][]SecretInfo{}
 	for _, n := range names {
-		byProject[n.ProjectID] = append(byProject[n.ProjectID], SecretInfo{Apps: nonNil([]string(n.Apps)), Id: n.ID, LastSetAt: nullTime(n.LastSetAt), Name: n.Name})
+		byProject[n.ProjectID] = append(byProject[n.ProjectID], SecretInfo{
+			Apps: nonNil([]string(n.Apps)), Id: n.ID, LastSetAt: nullTime(n.LastSetAt), Name: n.Name, StoredIn: storedIn[n.ProjectID],
+		})
 	}
 	out := SecretList{Projects: []ProjectSecrets{}}
 	for _, p := range projects {
@@ -38,16 +48,46 @@ func (s *server) ListSecrets(ctx context.Context, _ ListSecretsRequestObject) (L
 	return ListSecrets200JSONResponse(out), nil
 }
 
-// putSecret sends the value to GitHub, then records when and by whom. The
-// value is never stored, logged or echoed.
+// noSecretsKey is why a nodes project can't take a secret value, or deploy
+// with nodes at all: Meridian has no key to seal values with.
+const noSecretsKey = "Set MERIDIAN_SECRETS_KEY before deploying with nodes."
+
+// errNoSecretsKey is putSecret refusing a nodes project's value with no vault.
+var errNoSecretsKey = errors.New("secrets: no MERIDIAN_SECRETS_KEY for a nodes project")
+
+// putSecret sends the value to GitHub, or for a nodes project seals it into
+// Meridian's own store, then records when and by whom. The value is never
+// stored in the clear, logged or echoed, and a nodes project's value never
+// goes to GitHub: with no vault it is errNoSecretsKey.
 func (s *server) putSecret(ctx context.Context, project db.Project, secret db.SecretName, value string, actorID int64) error {
-	repo := githost.Repo{FullName: project.RepoFullName, Branch: project.DefaultBranch, InstallationID: project.InstallationID.Int64}
-	if err := s.Actions.Git.PutSecret(ctx, repo, secret.Name, value); err != nil {
-		return err
+	nodes := project.DeployMode == actions.NodesMode
+	var nonce, sealed []byte
+	if nodes {
+		if s.Vault == nil {
+			return errNoSecretsKey
+		}
+		// Sealed for <project id>/<name>, as desired state opens it.
+		var err error
+		if nonce, sealed, err = s.Vault.Seal(project.ID, secret.Name, value); err != nil {
+			return err
+		}
+	} else {
+		repo := githost.Repo{FullName: project.RepoFullName, Branch: project.DefaultBranch, InstallationID: project.InstallationID.Int64}
+		if err := s.Actions.Git.PutSecret(ctx, repo, secret.Name, value); err != nil {
+			return err
+		}
 	}
 	now := s.clock()
 	return s.Store.WriteTx(ctx, func(tx *sql.Tx) error {
 		q := db.New(tx)
+		if nodes {
+			if err := q.UpsertSecretValue(ctx, db.UpsertSecretValueParams{
+				ProjectID: project.ID, Name: secret.Name, Nonce: nonce, Ciphertext: sealed,
+				CreatedAt: store.Time{Time: now}, UpdatedAt: store.Time{Time: now},
+			}); err != nil {
+				return fmt.Errorf("store secret value: %w", err)
+			}
+		}
 		if err := q.MarkSecretSet(ctx, db.MarkSecretSetParams{ID: secret.ID, LastSetAt: store.NullTime{Time: store.Time{Time: now}, Valid: true}, UpdatedAt: store.Time{Time: now}}); err != nil {
 			return err
 		}
@@ -95,6 +135,9 @@ func (s *server) AddSecret(ctx context.Context, req AddSecretRequestObject) (Add
 		if project, err = q.GetProject(ctx, req.Id); err != nil {
 			return err
 		}
+		if in.Value != nil && *in.Value != "" && project.DeployMode == actions.NodesMode && s.Vault == nil {
+			return &refusedErr{noSecretsKey}
+		}
 		if _, err := q.GetSecretNameByName(ctx, db.GetSecretNameByNameParams{ProjectID: project.ID, Name: name}); err == nil {
 			return &refusedErr{"Name has already been taken"}
 		} else if !errors.Is(err, sql.ErrNoRows) {
@@ -116,6 +159,9 @@ func (s *server) AddSecret(ctx context.Context, req AddSecretRequestObject) (Add
 		return AddSecret201JSONResponse{Notice: name + " added."}, nil
 	}
 	if err := s.putSecret(ctx, project, secret, *in.Value, u.ID); err != nil {
+		if errors.Is(err, errNoSecretsKey) {
+			return AddSecret422JSONResponse{Error: noSecretsKey}, nil
+		}
 		if msg, ok := githubRefused(err); ok {
 			return AddSecret502JSONResponse{Error: msg}, nil
 		}
@@ -152,6 +198,9 @@ func (s *server) SetSecret(ctx context.Context, req SetSecretRequestObject) (Set
 		return nil, err
 	}
 	if err := s.putSecret(ctx, project, secret, value, u.ID); err != nil {
+		if errors.Is(err, errNoSecretsKey) {
+			return SetSecret422JSONResponse{Error: noSecretsKey}, nil
+		}
 		if msg, ok := githubRefused(err); ok {
 			return SetSecret502JSONResponse{Error: msg}, nil
 		}

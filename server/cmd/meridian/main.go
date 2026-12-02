@@ -328,6 +328,7 @@ func serve(ctx context.Context, cfg config.Config, log, announce *slog.Logger) e
 			WebReady:      sup.Ready,
 			Log:           log,
 
+			Vault:       secrets,
 			Syncs:       sched,
 			Git:         git,
 			GitHub:      ghCfg,

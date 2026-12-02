@@ -21,6 +21,9 @@ import (
 // workflow says nothing about a deploy (decision 14).
 const WorkflowFile = "meridian-deploy.yml"
 
+// NodesMode is the deploy_mode of a project whose Kaji nodes deploy it.
+const NodesMode = "nodes"
+
 // runStatuses are the statuses of a run, in the order a run passes through
 // them: a deploy never moves back along it.
 var runStatuses = []string{"pending", "queued", "in_progress", "completed"}
@@ -70,6 +73,11 @@ func (s *Syncer) PollWorkflowRuns(ctx context.Context, projectID int64) error {
 	}
 	if err != nil {
 		return fmt.Errorf("poll runs: read project %d: %w", projectID, err)
+	}
+	// Nodes deploy a nodes project, and their reports move its deploys
+	// (decision 8): there is no workflow to poll.
+	if project.DeployMode == NodesMode {
+		return nil
 	}
 	runs, err := s.Git.WorkflowRuns(ctx, repoOf(project))
 	if err != nil {

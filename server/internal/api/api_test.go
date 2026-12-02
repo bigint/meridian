@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"log/slog"
 	"net/http"
@@ -10,9 +11,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bigint/meridian/server/internal/actions"
 	"github.com/bigint/meridian/server/internal/auth"
 	"github.com/bigint/meridian/server/internal/config"
+	"github.com/bigint/meridian/server/internal/githost"
 	"github.com/bigint/meridian/server/internal/store/storetest"
+	"github.com/bigint/meridian/server/internal/vault"
 )
 
 const (
@@ -298,5 +302,164 @@ func TestOtherPathsGoToWeb(t *testing.T) {
 	}
 	if w := s.do("GET", "/api/nope", "", ""); w.Code != 401 || w.Body.String() == "web" {
 		t.Errorf("unknown API path: %d %q", w.Code, w.Body)
+	}
+}
+
+// fakeWriter is a Git host's write side that records the secrets it was sent
+// and the workflows it was asked to run.
+type fakeWriter struct {
+	githost.Writer
+	files      map[string]string
+	secrets    map[string]string
+	dispatches int
+}
+
+func (f *fakeWriter) PutSecret(_ context.Context, _ githost.Repo, name, value string) error {
+	if f.secrets == nil {
+		f.secrets = map[string]string{}
+	}
+	f.secrets[name] = value
+	return nil
+}
+
+func (f *fakeWriter) File(_ context.Context, _ githost.Repo, path, _ string) (*githost.Content, error) {
+	if c, ok := f.files[path]; ok {
+		return &githost.Content{Content: c, SHA: "sha-" + path}, nil
+	}
+	return nil, githost.ErrNotFound
+}
+
+func (f *fakeWriter) DispatchWorkflow(context.Context, githost.Repo, string, map[string]any) error {
+	f.dispatches++
+	return nil
+}
+
+// headReader answers the head of every repository.
+type headReader struct{ githost.Host }
+
+func (headReader) HeadSHA(context.Context, githost.Repo) (string, error) {
+	return strings.Repeat("a", 40), nil
+}
+
+func testVault(t *testing.T) *vault.Vault {
+	t.Helper()
+	v, err := vault.New(bytes.Repeat([]byte{7}, vault.KeySize))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+// actionsServer is the projects server over the v0.1-synced database, with
+// project 1 deployed by nodes, a vault, and a fake Git host's write side.
+func actionsServer(t *testing.T, v *vault.Vault) (*projectsServer, *fakeWriter) {
+	t.Helper()
+	s := newProjectsServer(t, storetest.NewFromV01Synced(t))
+	git := &fakeWriter{files: map[string]string{"deploy/web.production.version": "v42\n"}}
+	s.deps.Vault = v
+	s.deps.Actions = &actions.Actions{Store: s.deps.Store, Git: git, Reader: headReader{s.deps.Git}, Now: s.deps.Now}
+	s.handler = NewHandler(s.deps)
+	s.exec(t, `UPDATE projects SET deploy_mode = 'nodes' WHERE id = 1`)
+	return s, git
+}
+
+func TestPutSecretNodesStoresInVault(t *testing.T) {
+	v := testVault(t)
+	s, git := actionsServer(t, v)
+	w := s.call("PUT", "/api/secrets/4", `{"value":"s3cret-master-key"}`)
+	if w.Code != 200 {
+		t.Fatalf("set: %d %s", w.Code, w.Body)
+	}
+	if len(git.secrets) != 0 {
+		t.Errorf("GitHub was sent %v, want nothing", git.secrets)
+	}
+	var nonce, sealed []byte
+	if err := s.deps.Store.ReadDB().QueryRow(`SELECT nonce, ciphertext FROM secret_values WHERE project_id = 1 AND name = 'RAILS_MASTER_KEY'`).Scan(&nonce, &sealed); err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(sealed, []byte("s3cret-master-key")) {
+		t.Error("the value is stored in the clear")
+	}
+	if got, err := v.Open(1, "RAILS_MASTER_KEY", nonce, sealed); err != nil || got != "s3cret-master-key" {
+		t.Errorf("Open = %q, %v", got, err)
+	}
+	if n := s.count(t, `SELECT count(*) FROM secret_names WHERE id = 4 AND last_set_at IS NOT NULL`); n != 1 {
+		t.Error("the secret is not marked set")
+	}
+	if e := s.newestEvent(t); e.action != "secret.set" {
+		t.Errorf("event: %+v", e)
+	}
+	if strings.Contains(s.logs.String(), "s3cret-master-key") {
+		t.Error("the value was logged")
+	}
+	if n := s.count(t, `SELECT count(*) FROM events WHERE details LIKE '%s3cret%'`); n != 0 {
+		t.Error("the value is in an event")
+	}
+
+	// A new name with a first value goes to the vault too.
+	if w = s.call("POST", "/api/projects/1/secrets", `{"name":"NEW_ONE","value":"v1"}`); w.Code != 201 {
+		t.Fatalf("add: %d %s", w.Code, w.Body)
+	}
+	if n := s.count(t, `SELECT count(*) FROM secret_values WHERE project_id = 1 AND name = 'NEW_ONE'`); n != 1 || len(git.secrets) != 0 {
+		t.Errorf("vault rows %d, GitHub %v", n, git.secrets)
+	}
+
+	// Listed as kept in Meridian.
+	list := decode[struct {
+		Projects []struct {
+			Secrets []struct {
+				Name     string `json:"name"`
+				StoredIn string `json:"stored_in"`
+			} `json:"secrets"`
+		} `json:"projects"`
+	}](t, s.call("GET", "/api/secrets", ""))
+	for _, p := range list.Projects {
+		for _, sec := range p.Secrets {
+			if sec.StoredIn != "meridian" {
+				t.Errorf("%s stored_in = %q, want meridian", sec.Name, sec.StoredIn)
+			}
+		}
+	}
+}
+
+func TestPutSecretNodesNeedsAKey(t *testing.T) {
+	s, git := actionsServer(t, nil)
+	w := s.call("PUT", "/api/secrets/4", `{"value":"s3cret"}`)
+	if w.Code != 422 || !strings.Contains(w.Body.String(), "Set MERIDIAN_SECRETS_KEY before deploying with nodes.") {
+		t.Fatalf("set: %d %s", w.Code, w.Body)
+	}
+	if len(git.secrets) != 0 || s.count(t, `SELECT count(*) FROM secret_values`) != 0 {
+		t.Errorf("GitHub %v; want nothing sent or stored", git.secrets)
+	}
+	if w = s.call("POST", "/api/projects/1/secrets", `{"name":"NEW_ONE","value":"v1"}`); w.Code != 422 {
+		t.Fatalf("add: %d %s", w.Code, w.Body)
+	}
+	if n := s.count(t, `SELECT count(*) FROM secret_names WHERE name = 'NEW_ONE'`); n != 0 {
+		t.Errorf("the name was added although its value was refused")
+	}
+}
+
+func TestPutSecretCIGoesToGitHub(t *testing.T) {
+	s, git := actionsServer(t, testVault(t))
+	s.exec(t, `UPDATE projects SET deploy_mode = 'ci' WHERE id = 1`)
+	if w := s.call("PUT", "/api/secrets/4", `{"value":"s3cret"}`); w.Code != 200 {
+		t.Fatalf("set: %d %s", w.Code, w.Body)
+	}
+	if git.secrets["RAILS_MASTER_KEY"] != "s3cret" || s.count(t, `SELECT count(*) FROM secret_values`) != 0 {
+		t.Errorf("GitHub %v; want the value there and nothing in Meridian", git.secrets)
+	}
+	if got := s.call("GET", "/api/secrets", "").Body.String(); !strings.Contains(got, `"stored_in":"github"`) {
+		t.Errorf("list: %s", got)
+	}
+}
+
+func TestRedeployNodesNotice(t *testing.T) {
+	s, git := actionsServer(t, nil)
+	w := s.call("POST", "/api/apps/3/redeploy", "")
+	if w.Code != 201 || !strings.Contains(w.Body.String(), "Asked the servers to deploy v42 again.") {
+		t.Fatalf("redeploy: %d %s", w.Code, w.Body)
+	}
+	if git.dispatches != 0 {
+		t.Errorf("%d dispatches, want none", git.dispatches)
 	}
 }

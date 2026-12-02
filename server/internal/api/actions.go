@@ -69,6 +69,15 @@ func (s *server) projectOfApp(ctx context.Context, appID int64) int64 {
 	return a.ProjectID
 }
 
+// projectMode is the project's deploy_mode, or "" when it can't be read.
+func (s *server) projectMode(ctx context.Context, projectID int64) string {
+	p, err := db.New(s.Store.ReadDB()).GetProject(ctx, projectID)
+	if err != nil {
+		return ""
+	}
+	return p.DeployMode
+}
+
 const tooMany = "Too many requests. Try again in a minute."
 
 func (s *server) DeployApp(ctx context.Context, req DeployAppRequestObject) (DeployAppResponseObject, error) {
@@ -144,7 +153,11 @@ func (s *server) RedeployApp(ctx context.Context, req RedeployAppRequestObject) 
 	version, err := s.Actions.Redeploy(ctx, req.Id, u)
 	if err == nil {
 		s.changed()
-		return RedeployApp201JSONResponse{Notice: fmt.Sprintf("Asked CI to deploy %s again.", version)}, nil
+		notice := "Asked CI to deploy %s again."
+		if s.projectMode(ctx, s.projectOfApp(ctx, req.Id)) == actions.NodesMode {
+			notice = "Asked the servers to deploy %s again."
+		}
+		return RedeployApp201JSONResponse{Notice: fmt.Sprintf(notice, version)}, nil
 	}
 	a, err := s.refusal(s.projectOfApp(ctx, req.Id), err)
 	if err != nil {

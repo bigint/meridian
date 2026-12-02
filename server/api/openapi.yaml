@@ -553,7 +553,7 @@ paths:
       - $ref: "#/components/parameters/ID"
     post:
       operationId: redeployApp
-      summary: Run the deploy workflow again for the version in the version file
+      summary: Deploy the version in the version file again, by the workflow or the project's nodes
       responses:
         "201":
           description: Done.
@@ -1046,6 +1046,15 @@ components:
           items: { type: string }
           x-go-type: "Field[[]string]"
         direct_commits: { type: boolean, x-go-type: "Field[bool]" }
+        deploy_mode:
+          description: >-
+            Who deploys the project's apps: ci (the GitHub Actions workflow) or
+            nodes (Kaji node agents). Optional: a missing key keeps the mode.
+            nodes needs MERIDIAN_SECRETS_KEY.
+          type: string
+          enum: [ci, nodes]
+          x-go-type: "Field[string]"
+          x-go-type-skip-optional-pointer: true
     ProjectCreated:
       type: object
       required: [id]
@@ -1108,9 +1117,10 @@ components:
       allOf:
         - $ref: "#/components/schemas/ProjectSummary"
         - type: object
-          required: [default_branch, installation_id, config_globs, direct_commits, last_synced_commit_url, kaji_version, config_errors, apps]
+          required: [default_branch, installation_id, config_globs, direct_commits, deploy_mode, last_synced_commit_url, kaji_version, config_errors, apps]
           properties:
             default_branch: { type: string }
+            deploy_mode: { $ref: "#/components/schemas/DeployMode" }
             installation_id: { type: integer, format: int64, nullable: true }
             config_globs:
               type: array
@@ -1945,12 +1955,20 @@ components:
       properties:
         service: { type: string }
         count: { type: integer }
+    DeployMode:
+      description: Who deploys a project's apps; ci is the GitHub Actions workflow, nodes the Kaji node agents.
+      type: string
+      enum: [ci, nodes]
     SecretInfo:
       type: object
-      required: [id, name, apps, last_set_at]
+      required: [id, name, apps, last_set_at, stored_in]
       properties:
         id: { type: integer, format: int64 }
         name: { type: string }
+        stored_in:
+          description: Where the value lives, GitHub's repository secrets for a ci project, encrypted in Meridian for a nodes project.
+          type: string
+          enum: [github, meridian]
         apps:
           type: array
           items: { type: string }

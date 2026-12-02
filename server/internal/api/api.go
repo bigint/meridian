@@ -18,6 +18,7 @@ import (
 	"github.com/bigint/meridian/server/internal/config"
 	"github.com/bigint/meridian/server/internal/githost"
 	"github.com/bigint/meridian/server/internal/store"
+	"github.com/bigint/meridian/server/internal/vault"
 )
 
 const (
@@ -50,6 +51,10 @@ type Deps struct {
 	Syncs interface {
 		SyncLater(projectID int64, force bool)
 	}
+	// Vault seals the secret values of nodes projects; nil when
+	// MERIDIAN_SECRETS_KEY is unset, and then no project can deploy with nodes.
+	Vault *vault.Vault
+
 	Git         githost.Host // for links
 	GitHub      githost.Config
 	KajiVersion string

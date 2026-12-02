@@ -17,7 +17,7 @@
 #                  "    image: cloudflare/cloudflared:2026.11.2\n"
 #                  "    hosts: [<host>]\n"
 #                  "    cmd: [tunnel, --no-autoupdate, run]\n"
-#                  "    env: {secret: [<secret>]}\n"
+#                  "    env: {secret: [TUNNEL_TOKEN:<secret>]}\n"
 #                <label> is lowercase letters, digits and hyphens.
 app: %{app}
 

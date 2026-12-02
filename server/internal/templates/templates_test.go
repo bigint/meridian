@@ -72,7 +72,7 @@ func TestTemplatesLoad(t *testing.T) {
 				"    image: cloudflare/cloudflared:2026.11.2\n" +
 				"    hosts: [" + h + "]\n" +
 				"    cmd: [tunnel, --no-autoupdate, run]\n" +
-				"    env: {secret: [TUNNEL_TOKEN_EDGE]}\n"
+				"    env: {secret: [TUNNEL_TOKEN:TUNNEL_TOKEN_EDGE]}\n"
 		}
 		text := Render("kaji/edge.yml", map[string]string{
 			"app": "edge", "tunnel": "edge", "secret": "TUNNEL_TOKEN_EDGE", "accessories": acc,

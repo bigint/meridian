@@ -171,3 +171,26 @@ func TestConnectorNameFitsKaji(t *testing.T) {
 		taken = append(taken, name)
 	}
 }
+
+// Once the tunnel exists, setup starts the connectors its config names, not
+// names made up from hosts: after a change, web-1.blr's is cloudflared-web-1-2.
+func TestSetupBootCommandsNameTheConfigsConnectors(t *testing.T) {
+	source := (&World{}).NewSetup(project, []string{"web-1.fra.example.com", "api-1.example.com"}).EdgeConfig()
+	c := NewConnectorChange(fromConfig(t, source), []string{"web-1.fra.example.com", "web-1.blr.example.com"})
+	c.Source = source
+	content := c.Content()
+	accessories := load(t, "config/edge.yml", content)
+
+	tun := fromConfig(t, content)
+	w := &World{Projects: map[int64]db.Project{project.ID: project}, Apps: []db.App{tun.Connectors[0].Config}}
+	commands := w.NewSetup(project, nil).BootCommands()
+	want := []string{"kaji accessory up cloudflared-web-1 -c config/edge.yml", "kaji accessory up cloudflared-web-1-2 -c config/edge.yml"}
+	if !slices.Equal(commands, want) {
+		t.Fatalf("boot commands = %q, want %q", commands, want)
+	}
+	for _, cmd := range commands {
+		if _, ok := accessories[strings.Fields(cmd)[3]]; !ok {
+			t.Errorf("%q names no accessory of:\n%s", cmd, content)
+		}
+	}
+}

@@ -89,9 +89,18 @@ func (s *Setup) config() db.App {
 
 func (s *Setup) ConfigPath() string { return s.config().ConfigPath }
 
-// BootCommands start each connector of the edge config, one per host.
+// BootCommands start each connector: those the tunnel's config names once
+// it exists, else one per host of the edge config to add.
 func (s *Setup) BootCommands() []string {
 	var out []string
+	if s.Tunnel != nil {
+		for _, c := range s.Tunnel.Connectors {
+			if cmd := c.BootCommand(); !slices.Contains(out, cmd) {
+				out = append(out, cmd)
+			}
+		}
+		return out
+	}
 	for _, c := range s.connectors() {
 		out = append(out, AccessoryCommand(s.config(), "up", c.name))
 	}

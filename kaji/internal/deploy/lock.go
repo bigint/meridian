@@ -62,3 +62,23 @@ func ReleaseLock(ctx context.Context, d Docker, app, destination string) error {
 	}
 	return d.Remove(ctx, c.ID)
 }
+
+// ReleaseLockHeldBy removes the deploy lock for app and destination only if
+// holder holds it. A missing lock, or one someone else holds, is left as it
+// is and reported as not released.
+func ReleaseLockHeldBy(ctx context.Context, d Docker, app, destination, holder string) (released bool, err error) {
+	c, err := d.Inspect(ctx, LockName(app, destination))
+	if errors.Is(err, docker.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if c.Labels[lockHolderLabel] != holder {
+		return false, nil
+	}
+	if err := d.Remove(ctx, c.ID); err != nil {
+		return false, err
+	}
+	return true, nil
+}

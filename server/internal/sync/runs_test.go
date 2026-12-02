@@ -525,3 +525,26 @@ func TestAPushToANodesAppWithNoServerIsNoDeploy(t *testing.T) {
 		t.Errorf("deploy = %+v, want v43 once the app has servers", d)
 	}
 }
+
+func TestAPushToANodesAppWithNoVersionFileIsNoDeploy(t *testing.T) {
+	// api has no version file: its releases are commits to its config, and
+	// its unit has no version a node could report, so a deploy of one
+	// would wait forever.
+	w := newWorld(t)
+	w.nodes()
+	const apiConfig = "deploy/api.yml"
+	history := []githubtest.Commit{{SHA: sha("c")}}
+	w.setRepo(nil, headA, map[string][]githubtest.Commit{apiConfig: history})
+	w.sync(false)
+
+	w.clock.Advance(time.Minute)
+	history = append([]githubtest.Commit{{SHA: sha("d")}}, history...)
+	w.setRepo(map[string]*string{apiConfig: ptr(w.fixture[apiConfig] + "\n# changed\n")}, sha("d"), map[string][]githubtest.Commit{apiConfig: history})
+	w.sync(false)
+	if n := w.count(`SELECT count(*) FROM releases JOIN apps ON apps.id = releases.app_id WHERE apps.service = 'api'`); n != 2 {
+		t.Fatalf("%d api releases, want 2", n)
+	}
+	if d := w.deploys(); len(d) != 0 {
+		t.Errorf("deploys = %+v, want none for an app with no version file", d)
+	}
+}

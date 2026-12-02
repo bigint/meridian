@@ -502,7 +502,9 @@ func recordApp(ctx context.Context, q *db.Queries, servers *serverFinder, plan *
 			return fmt.Errorf("record release %s of %s: %w", r.commitSHA, name, err)
 		}
 	}
-	if nodes && plan.hadReleases && len(plan.releases) > 0 && a.Kind != "accessories" {
+	// An app with no version file has no version a node reports, so a
+	// deploy of its release would never settle.
+	if nodes && plan.hadReleases && len(plan.releases) > 0 && a.Kind != "accessories" && a.VersionPath.Valid {
 		if err := recordPush(ctx, q, id, plan.releases[0], now); err != nil {
 			return fmt.Errorf("record deploy of %s: %w", name, err)
 		}

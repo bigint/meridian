@@ -21,6 +21,8 @@ This page lists every command that comes with Meridian, and what it does. Run th
 | `kaji import <deploy.yml> [-o <out.yml>]` | Converts a config from the format Meridian read before Kaji, printing a warning for each part it can't carry over. |
 | `kaji version` | Prints Kaji's version. |
 
+Torii's image is `ghcr.io/bigint/meridian-torii` at Kaji's own version. `--torii-image <ref>` on `deploy` and `torii upgrade` names another, and so does the environment variable `KAJI_TORII_IMAGE` when the flag isn't given. A Kaji built from source is version `dev`, which has no published Torii, so name one.
+
 ## The meridian binary
 
 The image puts `meridian` on the `PATH`. With no command, it runs the server.

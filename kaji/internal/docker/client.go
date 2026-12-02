@@ -270,7 +270,7 @@ func (c *Client) Pull(ctx context.Context, ref string, a *RegistryAuth) error {
 	}
 	resp, err := c.open(ctx, c.stream, http.MethodPost, "/images/create", q, nil, hdr)
 	if err != nil {
-		return err
+		return fmt.Errorf("pull %s: %w", ref, err)
 	}
 	defer resp.Body.Close()
 	dec := json.NewDecoder(resp.Body)

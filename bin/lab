@@ -137,6 +137,15 @@ push_umami() {
   echo "umami-db: pushed 17"
 }
 
+# Torii, built from torii/, in the open registry: the Torii every lab Kaji
+# runs (KAJI_TORII_IMAGE), since a Kaji built from source has no release of
+# its own to pull.
+TORII_IMAGE=open-registry:5000/meridian-torii:lab
+push_torii() {
+  docker build -q --build-arg VERSION=lab -t "$OPEN_REGISTRY/meridian-torii:lab" "$ROOT/torii" >/dev/null
+  docker push -q "$OPEN_REGISTRY/meridian-torii:lab" >/dev/null
+}
+
 kaji_smoke() {
   # Only the registries and the servers: never the runner, which registers on GitHub.
   ensure_secrets
@@ -155,8 +164,7 @@ kaji_smoke() {
       -t "$REGISTRY/lab/shop:$tag" "$LAB/kaji/app" >/dev/null
     docker push -q "$REGISTRY/lab/shop:$tag" >/dev/null
   done
-  docker build -q --build-arg VERSION=lab -t "$OPEN_REGISTRY/meridian-torii:lab" "$ROOT/torii" >/dev/null
-  docker push -q "$OPEN_REGISTRY/meridian-torii:lab" >/dev/null
+  push_torii
   # A static Linux kaji, run by the smoke in a container on the lab network.
   (cd "$ROOT/kaji" && CGO_ENABLED=0 GOOS=linux GOARCH="$(docker version -f '{{.Server.Arch}}')" \
     go build -o "$LAB/kaji/.bin/kaji" ./cmd/kaji)
@@ -169,7 +177,8 @@ case "${1:-}" in
     [ $# -eq 2 ] || die "usage: bin/lab up owner/infra-repo"
     repo="$2"
     ensure_secrets
-    compose up -d --build registry "${SERVERS[@]}"
+    compose up -d --build registry open-registry "${SERVERS[@]}"
+    push_torii
     echo "Registering the runner on $repo…"
     token="$(gh api -X POST "repos/$repo/actions/runners/registration-token" --jq .token)"
     RUNNER_REPO="$repo" RUNNER_TOKEN="$token" compose --profile runner up -d --build runner
@@ -253,7 +262,7 @@ case "${1:-}" in
     clone="$(mktemp -d)"
     trap 'rm -rf "$clone"' EXIT
     gh repo clone "$repo" "$clone" -- -q --depth 1
-    args=(--rm -i --network meridian-lab --entrypoint kaji -w /infra -v "$clone:/infra"
+    args=(--rm -i --network meridian-lab --entrypoint kaji -w /infra -v "$clone:/infra" -e KAJI_TORII_IMAGE="$TORII_IMAGE"
       -v "$SECRETS/id_ed25519:/root/.ssh/id_ed25519:ro")
     if [ -t 0 ] && [ -t 1 ]; then args+=(-t); fi
     # Passed by name, so the values stay out of the process list.

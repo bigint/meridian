@@ -45,6 +45,9 @@ services:
     environment:
       RUNNER_REPO: ${RUNNER_REPO:-}
       RUNNER_TOKEN: ${RUNNER_TOKEN:-}
+      # Kaji built from source has no Torii release to pull: bin/lab up
+      # pushes one built from torii/ (push_torii in bin/lab).
+      KAJI_TORII_IMAGE: open-registry:5000/meridian-torii:lab
     networks: [ lab ]
     restart: unless-stopped
     profiles: [ runner ]

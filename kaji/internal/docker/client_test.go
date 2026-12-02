@@ -175,7 +175,8 @@ func TestPullHTTPError(t *testing.T) {
 		reply(w, 404, `{"message":"pull access denied for x"}`)
 	})
 	err := c.Pull(context.Background(), "x:1", nil)
-	if err == nil || !strings.Contains(err.Error(), "pull access denied") || !strings.Contains(err.Error(), "POST") {
+	// The error names the image: a deploy pulls more than one (Torii's too).
+	if err == nil || !strings.Contains(err.Error(), "pull access denied") || !strings.Contains(err.Error(), "pull x:1") {
 		t.Fatalf("err = %v", err)
 	}
 }

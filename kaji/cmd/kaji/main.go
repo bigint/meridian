@@ -232,9 +232,15 @@ func (t *target) options(cfg *appconfig.Config, root, toriiImage string, stdout,
 	}
 }
 
-func toriiImageFor(override string) string {
+// toriiImageFor is the Torii image to run: --torii-image, else
+// KAJI_TORII_IMAGE, else the release's own. A build from source (version
+// dev) has no published Torii, so a lab or CI that builds Kaji names one.
+func toriiImageFor(override string, getenv func(string) string) string {
 	if override != "" {
 		return override
+	}
+	if v := getenv("KAJI_TORII_IMAGE"); v != "" {
+		return v
 	}
 	return toriiRepo + ":" + version
 }
@@ -246,7 +252,7 @@ func cmdDeploy(ctx context.Context, args []string, stdout, stderr io.Writer, get
 	v := fs.String("version", "", "the version to deploy; it becomes the image tag")
 	parallel := fs.Int("parallel", 10, "how many hosts to deploy at once")
 	holder := fs.String("holder", "", "who holds the deploy lock (default: the CI run, or user@host)")
-	toriiImage := fs.String("torii-image", "", "Torii image (default ghcr.io/bigint/meridian-torii:<kaji version>)")
+	toriiImage := fs.String("torii-image", "", "Torii image (default $KAJI_TORII_IMAGE, else ghcr.io/bigint/meridian-torii:<kaji version>)")
 	pos, err := parse(fs, args, stderr)
 	if err != nil {
 		return err
@@ -267,7 +273,7 @@ func cmdDeploy(ctx context.Context, args []string, stdout, stderr io.Writer, get
 	if cfg.AccessoriesOnly() {
 		return fmt.Errorf("%s runs only accessories: use kaji accessory up", cfg.App)
 	}
-	o := t.options(cfg, root, toriiImageFor(*toriiImage), stdout, stderr, getenv)
+	o := t.options(cfg, root, toriiImageFor(*toriiImage, getenv), stdout, stderr, getenv)
 	o.Version, o.Parallel = *v, *parallel
 	if *holder != "" {
 		o.Holder = *holder
@@ -313,7 +319,7 @@ func cmdAccessory(ctx context.Context, args []string, stdout, stderr io.Writer, 
 	if err != nil {
 		return err
 	}
-	o := t.options(cfg, root, toriiImageFor(""), stdout, stderr, getenv)
+	o := t.options(cfg, root, toriiImageFor("", getenv), stdout, stderr, getenv)
 	if pos[0] == "up" {
 		return deploy.AccessoryUp(ctx, cfg, pos[1], o)
 	}
@@ -324,7 +330,7 @@ func cmdTorii(ctx context.Context, args []string, stdout, stderr io.Writer, gete
 	fs := flag.NewFlagSet("torii", flag.ContinueOnError)
 	var t target
 	t.flags(fs)
-	toriiImage := fs.String("torii-image", "", "Torii image (default ghcr.io/bigint/meridian-torii:<kaji version>)")
+	toriiImage := fs.String("torii-image", "", "Torii image (default $KAJI_TORII_IMAGE, else ghcr.io/bigint/meridian-torii:<kaji version>)")
 	pos, err := parse(fs, args, stderr)
 	if err != nil {
 		return err
@@ -336,7 +342,7 @@ func cmdTorii(ctx context.Context, args []string, stdout, stderr io.Writer, gete
 	if err != nil {
 		return err
 	}
-	return deploy.ToriiUpgrade(ctx, cfg, t.options(cfg, root, toriiImageFor(*toriiImage), stdout, stderr, getenv))
+	return deploy.ToriiUpgrade(ctx, cfg, t.options(cfg, root, toriiImageFor(*toriiImage, getenv), stdout, stderr, getenv))
 }
 
 func cmdLock(ctx context.Context, args []string, stdout, stderr io.Writer, getenv func(string) string) error {

@@ -795,3 +795,65 @@ func TestRunRotatedSecretReplaces(t *testing.T) {
 		t.Fatal("worker not replaced")
 	}
 }
+
+func TestRunHostDeploysOneHost(t *testing.T) {
+	cfg := runCfg("h1", "h2")
+	c := newCluster("h1", "h2")
+	for _, f := range c.fakes {
+		oldVersion(f, cfg)
+	}
+	f := c.fakes["h1"]
+	f.add(docker.Container{Name: "torii", Image: toriiImage, State: "running"})
+
+	var out bytes.Buffer
+	if err := RunHost(context.Background(), cfg, "h1", f, c.options(&out)); err != nil {
+		t.Fatal(err)
+	}
+	calls := f.Calls()
+	inOrder(t, calls,
+		"Pull "+toriiImage,
+		"Create kaji-lock-shop",
+		"EnsureNetwork meridian",
+		"Inspect torii",
+		"Pull registry.example.com/shop:v2",
+		"ImageID registry.example.com/shop:v2",
+		"Create shop-web-v2",
+		"Start shop-web-v2",
+		"Stop shop-web-v1",
+		"Create shop-worker-v2",
+		"Start shop-worker-v2",
+		"Stop shop-worker-v1",
+		"Remove kaji-lock-shop",
+	)
+	if calls[len(calls)-1] != "Remove kaji-lock-shop" {
+		t.Fatalf("lock not removed last:\n%s", strings.Join(calls, "\n"))
+	}
+	if !strings.Contains(out.String(), "h1: done\n") {
+		t.Fatalf("output:\n%s", out.String())
+	}
+	if len(c.connects) != 0 {
+		t.Fatalf("connected to %v", c.connects)
+	}
+	if got := c.fakes["h2"].Calls(); len(got) != 0 {
+		t.Fatalf("h2 touched:\n%s", strings.Join(got, "\n"))
+	}
+}
+
+func TestRunHostMissingSecretNamesIt(t *testing.T) {
+	cfg := runCfg("h1")
+	c := newCluster("h1")
+	o := c.options(nil)
+	o.Getenv = func(k string) string {
+		if k == "SECRET_KEY_BASE" {
+			return ""
+		}
+		return secrets[k]
+	}
+	err := RunHost(context.Background(), cfg, "h1", c.fakes["h1"], o)
+	if err == nil || !strings.Contains(err.Error(), "SECRET_KEY_BASE") {
+		t.Fatalf("err = %v", err)
+	}
+	if got := c.fakes["h1"].Calls(); len(got) != 0 {
+		t.Fatalf("docker touched:\n%s", strings.Join(got, "\n"))
+	}
+}

@@ -90,20 +90,47 @@ func Run(ctx context.Context, cfg *appconfig.Config, o Options) error {
 	if err != nil {
 		return err
 	}
-	if o.Version == "" {
-		return errors.New("deploy: no version")
-	}
-	secrets, err := readSecrets(o, cfg.Secrets())
+	r, err := newRunner(cfg, o)
 	if err != nil {
 		return err
 	}
-
-	r := &runner{cfg: cfg, o: o, secrets: secrets, out: &syncWriter{w: o.Out}}
 	return eachHost(ctx, cfg.Hosts(), o, r.host)
 }
 
-// normalize fills Options defaults and checks what every command needs.
+// RunHost deploys cfg at o.Version to one host, on a Docker the caller
+// already holds. o.Connect is not used.
+func RunHost(ctx context.Context, cfg *appconfig.Config, host string, d Docker, o Options) error {
+	r, err := newRunner(cfg, o.withDefaults())
+	if err != nil {
+		return err
+	}
+	return r.host(ctx, host, d)
+}
+
+// newRunner checks the version and reads the secrets a deploy needs.
+func newRunner(cfg *appconfig.Config, o Options) (*runner, error) {
+	if o.Version == "" {
+		return nil, errors.New("deploy: no version")
+	}
+	secrets, err := readSecrets(o, cfg.Secrets())
+	if err != nil {
+		return nil, err
+	}
+	return &runner{cfg: cfg, o: o, secrets: secrets, out: &syncWriter{w: o.Out}}, nil
+}
+
+// normalize fills Options defaults and checks what every command that
+// connects to hosts needs.
 func (o Options) normalize() (Options, error) {
+	o = o.withDefaults()
+	if o.Connect == nil {
+		return o, errors.New("deploy: no Connect")
+	}
+	return o, nil
+}
+
+// withDefaults fills Options defaults.
+func (o Options) withDefaults() Options {
 	if o.Getenv == nil {
 		o.Getenv = os.Getenv
 	}
@@ -116,10 +143,7 @@ func (o Options) normalize() (Options, error) {
 	if o.Settle <= 0 {
 		o.Settle = defaultSettle
 	}
-	if o.Connect == nil {
-		return o, errors.New("deploy: no Connect")
-	}
-	return o, nil
+	return o
 }
 
 // registryPassword is a registry password as docker login --password-stdin

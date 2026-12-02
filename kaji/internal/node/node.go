@@ -200,13 +200,25 @@ func (n *Node) Pass(ctx context.Context) error {
 			return 1
 		}
 	})
+	// While a connector listed for removal is still here (its removal failed
+	// or waits for a retry), the other units stay too: they are removed on a
+	// later pass, once it is gone.
+	connectorPending := false
 	for _, key := range removes {
 		us, ok := n.st.Units[key]
-		if !ok || wanted[key] || !n.retryDue(us) {
+		if !ok || wanted[key] {
 			continue
 		}
-		if err := n.remove(ctx, key, us); err != nil {
-			return err
+		if !us.Connector && connectorPending {
+			continue
+		}
+		if n.retryDue(us) {
+			if err := n.remove(ctx, key, us); err != nil {
+				return err
+			}
+		}
+		if _, still := n.st.Units[key]; still && us.Connector {
+			connectorPending = true
 		}
 	}
 

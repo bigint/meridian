@@ -826,3 +826,46 @@ func TestOldStateWithoutConnectorLoads(t *testing.T) {
 		t.Errorf("state = %+v", us)
 	}
 }
+
+func TestFailedConnectorRemovalKeepsApps(t *testing.T) {
+	r := newRig(t, "")
+	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{connectorUnit(), unit("web", "v1")}})
+	r.start(t)
+	r.pass(t)
+	r.f.reset()
+	r.src.takeReports()
+
+	r.src.set(nodeapi.Desired{Remove: []string{"edge", "web"}})
+	r.f.fail["Stop edge-cloudflared"] = errors.New("docker hiccup")
+	r.pass(t)
+	if calls := r.f.Calls(); contains(calls, "Stop web-web-v1") || contains(calls, "Remove web-web-v1") {
+		t.Fatalf("web removed while the connector is still up:\n%s", strings.Join(calls, "\n"))
+	}
+	if got := statuses(r.src.takeReports()); !slices.Equal(got, []string{"edge:failed"}) {
+		t.Fatalf("reports = %v", got)
+	}
+
+	// Connector retry not due yet: web still waits.
+	delete(r.f.fail, "Stop edge-cloudflared")
+	r.f.reset()
+	r.clk.add(30 * time.Second)
+	r.pass(t)
+	if calls := r.f.Calls(); contains(calls, "Stop web-web-v1") {
+		t.Fatalf("web removed while the connector's removal waits for a retry:\n%s", strings.Join(calls, "\n"))
+	}
+
+	r.f.reset()
+	r.clk.add(31 * time.Second)
+	r.pass(t)
+	calls := r.f.Calls()
+	edge, web := indexOf(calls, "Remove edge-cloudflared"), indexOf(calls, "Stop web-web-v1")
+	if edge < 0 || web < 0 || edge > web {
+		t.Fatalf("want the connector removed, then web:\n%s", strings.Join(calls, "\n"))
+	}
+	if got := statuses(r.src.takeReports()); !slices.Equal(got, []string{"edge:removed", "web:removed"}) {
+		t.Fatalf("reports = %v", got)
+	}
+	if units := readState(t, r.node.StatePath).Units; len(units) != 0 {
+		t.Errorf("state still holds %v", units)
+	}
+}

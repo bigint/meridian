@@ -88,8 +88,9 @@ type appKey struct{ configPath, destination string }
 // appPlan is one config that parsed: its app's columns as they are to be
 // written, and the releases fetched for it, newest first.
 type appPlan struct {
-	app      db.App
-	releases []release
+	app         db.App
+	configFiles store.StringMap // the text appconfig.Load needs for the app
+	releases    []release
 }
 
 type release struct {
@@ -139,7 +140,7 @@ func (s *Syncer) Sync(ctx context.Context, projectID int64, force bool) (bool, e
 		checkResults(entries, results)
 	}
 
-	plans, err := s.planApps(ctx, project, repo, tree, entries, results)
+	plans, err := s.planApps(ctx, project, repo, tree, files, entries, results)
 	if err != nil {
 		return false, err
 	}
@@ -273,7 +274,7 @@ func entryKey(e appconfigs.Entry) appKey {
 // planApps takes each config that parsed as its app's columns, and reads the
 // releases due: the commits to its release source that it has no release
 // for, with the version file at each. It reads but never writes.
-func (s *Syncer) planApps(ctx context.Context, project db.Project, repo githost.Repo, tree map[string]string, entries []appconfigs.Entry, results []appconfigs.Result) ([]*appPlan, error) {
+func (s *Syncer) planApps(ctx context.Context, project db.Project, repo githost.Repo, tree, files map[string]string, entries []appconfigs.Entry, results []appconfigs.Result) ([]*appPlan, error) {
 	q := db.New(s.Store.ReadDB())
 	existing, err := q.ListAppsByProject(ctx, project.ID)
 	if err != nil {
@@ -305,7 +306,7 @@ func (s *Syncer) planApps(ctx context.Context, project db.Project, repo githost.
 		// The entry, not the parser's echo of it, names the app: the entry is
 		// what sync asked for, whatever the answer says.
 		key := entryKey(entries[i])
-		plan := &appPlan{app: assignConfig(project.ID, key, result, tree)}
+		plan := &appPlan{app: assignConfig(project.ID, key, result, tree), configFiles: configFilesOf(key, files)}
 		plans = append(plans, plan)
 
 		found, exists := apps[key]
@@ -385,6 +386,17 @@ func assignConfig(projectID int64, key appKey, r appconfigs.Result, tree map[str
 	return app
 }
 
+// configFilesOf is the files appconfig.Load needs for an app: its base config
+// and, with a destination, that overlay. Never the version file.
+func configFilesOf(key appKey, files map[string]string) store.StringMap {
+	out := store.StringMap{key.configPath: files[key.configPath]}
+	if key.destination != "" {
+		file := DestinationPath(key.configPath, key.destination)
+		out[file] = files[file]
+	}
+	return out
+}
+
 // releaseSource is the file whose commits are the app's releases: its version
 // file, else its destination file, else its config.
 func releaseSource(app db.App) string {
@@ -426,6 +438,8 @@ func recordApp(ctx context.Context, q *db.Queries, servers *serverFinder, plan *
 	name := words.AppName(a.Service, a.Destination)
 	found, err := q.GetAppByConfig(ctx, db.GetAppByConfigParams{ProjectID: a.ProjectID, ConfigPath: a.ConfigPath, Destination: a.Destination})
 	var id int64
+	var stored store.StringMap
+	touched := store.Time{Time: now} // for a new app, or one whose columns changed
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		id, err = q.CreateApp(ctx, db.CreateAppParams{
@@ -441,8 +455,10 @@ func recordApp(ctx context.Context, q *db.Queries, servers *serverFinder, plan *
 		return fmt.Errorf("read app %s: %w", name, err)
 	default:
 		id = found.ID
+		stored, touched = found.ConfigFiles, found.UpdatedAt
 		// Its updated_at moves only when a column changed, as a save! does.
 		if configChanged(found, a) {
+			touched = store.Time{Time: now}
 			err = q.UpdateAppConfig(ctx, db.UpdateAppConfigParams{
 				Service: a.Service, Kind: a.Kind, Image: a.Image, Hostnames: a.Hostnames, Roles: a.Roles,
 				Accessories: a.Accessories, SecretNames: a.SecretNames, VersionPath: a.VersionPath,
@@ -454,6 +470,13 @@ func recordApp(ctx context.Context, q *db.Queries, servers *serverFinder, plan *
 		}
 	}
 
+	// The text a node loads the app from, kept whenever the app parsed. It is
+	// bookkeeping: it moves updated_at only along with a changed column.
+	if !maps.Equal(stored, plan.configFiles) {
+		if err := q.SetAppConfigFiles(ctx, db.SetAppConfigFilesParams{ConfigFiles: plan.configFiles, UpdatedAt: touched, ID: id}); err != nil {
+			return fmt.Errorf("store config of app %s: %w", name, err)
+		}
+	}
 	if err := recordAssignments(ctx, q, servers, id, a.Roles, now); err != nil {
 		return fmt.Errorf("assign app %s: %w", name, err)
 	}

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/bigint/meridian/server/internal/words"
+	"maps"
 	"slices"
 	"strings"
 	gosync "sync"
@@ -16,6 +17,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/bigint/meridian/kaji/appconfig"
 	"github.com/bigint/meridian/server/internal/appconfigs"
 	"github.com/bigint/meridian/server/internal/appconfigs/appconfigstest"
 	"github.com/bigint/meridian/server/internal/githost"
@@ -843,3 +845,59 @@ func TestUnsynced(t *testing.T) {
 
 var _ Parser = appconfigs.Parser{}
 var _ Parser = (*appconfigstest.CachedRunner)(nil)
+
+// The files a node loads an app from are stored at sync: the base config, the
+// destination's overlay, and never the version file.
+func TestSyncStoresConfigFiles(t *testing.T) {
+	w := newWorld(t)
+	w.sync(false)
+
+	web := w.app("web", "production")
+	want := store.StringMap{
+		"deploy/web.yml":            w.fixture["deploy/web.yml"],
+		"deploy/web.production.yml": w.fixture["deploy/web.production.yml"],
+	}
+	if !maps.Equal(web.ConfigFiles, want) {
+		t.Fatalf("web production config_files keys = %v, want %v", slices.Sorted(maps.Keys(web.ConfigFiles)), slices.Sorted(maps.Keys(want)))
+	}
+	cfg, err := appconfig.Load(web.ConfigFiles, web.ConfigPath, web.Destination)
+	if err != nil {
+		t.Fatalf("Load stored files: %v", err)
+	}
+	if cfg.App != web.Service || cfg.Destination != "production" {
+		t.Errorf("loaded app, destination = %q, %q; want %q, production", cfg.App, cfg.Destination, web.Service)
+	}
+
+	api := w.app("api", "")
+	if got := slices.Sorted(maps.Keys(api.ConfigFiles)); !slices.Equal(got, []string{api.ConfigPath}) {
+		t.Errorf("api config_files keys = %v, want just %s", got, api.ConfigPath)
+	}
+	if _, err := appconfig.Load(api.ConfigFiles, api.ConfigPath, ""); err != nil {
+		t.Errorf("Load api: %v", err)
+	}
+}
+
+func TestSyncParseErrorKeepsConfigFiles(t *testing.T) {
+	w := newWorld(t)
+	w.sync(false)
+	before := w.app("web", "production").ConfigFiles
+
+	w.setRepo(map[string]*string{"deploy/web.production.yml": ptr("servers:\n  web:\n    hosts: web-1.example.com\n")}, sha("d"), nil)
+	w.sync(false)
+
+	if got := w.app("web", "production").ConfigFiles; !maps.Equal(got, before) {
+		t.Errorf("config_files after a parse error = %v, want the last good %v", got, before)
+	}
+}
+
+func TestSyncUpdatesConfigFiles(t *testing.T) {
+	w := newWorld(t)
+	w.sync(false)
+	text := w.fixture["deploy/web.production.yml"] + "\n# touched\n"
+	w.setRepo(map[string]*string{"deploy/web.production.yml": &text}, sha("d"), nil)
+	w.sync(false)
+
+	if got := w.app("web", "production").ConfigFiles["deploy/web.production.yml"]; got != text {
+		t.Errorf("overlay text not updated: %q", got)
+	}
+}

@@ -578,7 +578,7 @@ func TestNodesVersionCommitsSkipCI(t *testing.T) {
 
 func imageDraft() *Draft {
 	return &Draft{
-		ProjectID: 1, Service: "hello", Kind: "image", Image: "ghcr.io/Acme/web", AppPort: "8080", Hostname: "web.example.com",
+		ProjectID: 1, Service: "hello", Kind: "image", Image: "ghcr.io/acme/web", AppPort: "8080", Hostname: "web.example.com",
 		ServerIDs: []int64{1}, Version: "1.4.2",
 	}
 }
@@ -707,5 +707,22 @@ func TestNewAppImageRejectsTag(t *testing.T) {
 	d.Image = ""
 	if ok, _ := a.Validate(context.Background(), d); ok || d.Errors()["image"][0] != "can't be blank" {
 		t.Errorf("errors = %v", d.Errors())
+	}
+}
+
+func TestNewAppImageRepositoryIsLowerCase(t *testing.T) {
+	// Docker refuses a repository with capitals; a registry host is a
+	// hostname, so its case doesn't matter.
+	a, _ := newActions(t, "v0.3.0")
+	for image, valid := range map[string]bool{
+		"ghcr.io/Acme/web": false, "Nginx": false, "ghcr.io/acme/Web": false, "Acme/web": false,
+		"GHCR.io/acme/web": true, "Registry.Example.com:5000/acme/web": true,
+	} {
+		d := imageDraft()
+		d.Image = image
+		ok, err := a.Validate(context.Background(), d)
+		if err != nil || ok != valid {
+			t.Errorf("%s: valid = %v, want %v (%v)", image, ok, valid, d.Errors())
+		}
 	}
 }

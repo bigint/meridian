@@ -43,11 +43,16 @@ var (
 	hostnameFormat    = regexp.MustCompile(`(?i)\A[a-z0-9.-]+\.[a-z]{2,}\z`)
 	destinationFormat = regexp.MustCompile(`\A[a-z0-9][a-z0-9_-]{0,39}\z`)
 	registryFormat    = regexp.MustCompile(`(?i)\A[a-z0-9][a-z0-9.-]*(:\d{1,5})?(/[a-z0-9._-]+)*\z`)
-	// An image reference without a tag or digest: an optional registry host
-	// (with a port), then the repository path.
-	imageFormat   = regexp.MustCompile(`(?i)\A([a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:\d{1,5})?/)?[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*(/[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*)*\z`)
+	// An image reference without a tag or digest: an optional registry host,
+	// then the repository path. As Docker reads it, the first part is a host
+	// only with a dot or a port, or as localhost; a host's case doesn't
+	// matter, but a repository must be lower-case.
+	imageFormat   = regexp.MustCompile(`\A(` + imageLabel + `((\.` + imageLabel + `)+(:\d{1,5})?|:\d{1,5})/|localhost/)?[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*(/[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*)*\z`)
 	selectorSplit = regexp.MustCompile(`[\s,]+`)
 )
+
+// imageLabel is one label of a registry host, in either case.
+const imageLabel = `[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?`
 
 // Parser reads configs as sync does: appconfigs.Parser.
 type Parser interface {

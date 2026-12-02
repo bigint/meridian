@@ -15,7 +15,7 @@ import (
 const createProject = `-- name: CreateProject :one
 INSERT INTO projects (name, git_host, repo_full_name, default_branch, installation_id, config_globs, direct_commits, created_at, updated_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, name, git_host, repo_full_name, default_branch, installation_id, config_globs, direct_commits, last_synced_sha, synced_at, config_errors, parse_failed_sha, parse_failures, created_at, updated_at, checked_at, sync_error
+RETURNING id, name, git_host, repo_full_name, default_branch, installation_id, config_globs, direct_commits, last_synced_sha, synced_at, config_errors, parse_failed_sha, parse_failures, created_at, updated_at, checked_at, sync_error, deploy_mode
 `
 
 type CreateProjectParams struct {
@@ -61,6 +61,7 @@ func (q *Queries) CreateProject(ctx context.Context, arg CreateProjectParams) (P
 		&i.UpdatedAt,
 		&i.CheckedAt,
 		&i.SyncError,
+		&i.DeployMode,
 	)
 	return i, err
 }
@@ -75,7 +76,7 @@ func (q *Queries) DeleteProject(ctx context.Context, id int64) error {
 }
 
 const getProject = `-- name: GetProject :one
-SELECT id, name, git_host, repo_full_name, default_branch, installation_id, config_globs, direct_commits, last_synced_sha, synced_at, config_errors, parse_failed_sha, parse_failures, created_at, updated_at, checked_at, sync_error FROM projects WHERE id = ?
+SELECT id, name, git_host, repo_full_name, default_branch, installation_id, config_globs, direct_commits, last_synced_sha, synced_at, config_errors, parse_failed_sha, parse_failures, created_at, updated_at, checked_at, sync_error, deploy_mode FROM projects WHERE id = ?
 `
 
 func (q *Queries) GetProject(ctx context.Context, id int64) (Project, error) {
@@ -99,12 +100,13 @@ func (q *Queries) GetProject(ctx context.Context, id int64) (Project, error) {
 		&i.UpdatedAt,
 		&i.CheckedAt,
 		&i.SyncError,
+		&i.DeployMode,
 	)
 	return i, err
 }
 
 const getProjectByRepo = `-- name: GetProjectByRepo :one
-SELECT id, name, git_host, repo_full_name, default_branch, installation_id, config_globs, direct_commits, last_synced_sha, synced_at, config_errors, parse_failed_sha, parse_failures, created_at, updated_at, checked_at, sync_error FROM projects WHERE lower(repo_full_name) = lower(?1) AND id != ?2 LIMIT 1
+SELECT id, name, git_host, repo_full_name, default_branch, installation_id, config_globs, direct_commits, last_synced_sha, synced_at, config_errors, parse_failed_sha, parse_failures, created_at, updated_at, checked_at, sync_error, deploy_mode FROM projects WHERE lower(repo_full_name) = lower(?1) AND id != ?2 LIMIT 1
 `
 
 type GetProjectByRepoParams struct {
@@ -134,6 +136,7 @@ func (q *Queries) GetProjectByRepo(ctx context.Context, arg GetProjectByRepoPara
 		&i.UpdatedAt,
 		&i.CheckedAt,
 		&i.SyncError,
+		&i.DeployMode,
 	)
 	return i, err
 }
@@ -172,7 +175,7 @@ func (q *Queries) ListProjectAppCounts(ctx context.Context) ([]ListProjectAppCou
 }
 
 const listProjects = `-- name: ListProjects :many
-SELECT id, name, git_host, repo_full_name, default_branch, installation_id, config_globs, direct_commits, last_synced_sha, synced_at, config_errors, parse_failed_sha, parse_failures, created_at, updated_at, checked_at, sync_error FROM projects ORDER BY name, id
+SELECT id, name, git_host, repo_full_name, default_branch, installation_id, config_globs, direct_commits, last_synced_sha, synced_at, config_errors, parse_failed_sha, parse_failures, created_at, updated_at, checked_at, sync_error, deploy_mode FROM projects ORDER BY name, id
 `
 
 func (q *Queries) ListProjects(ctx context.Context) ([]Project, error) {
@@ -202,6 +205,7 @@ func (q *Queries) ListProjects(ctx context.Context) ([]Project, error) {
 			&i.UpdatedAt,
 			&i.CheckedAt,
 			&i.SyncError,
+			&i.DeployMode,
 		); err != nil {
 			return nil, err
 		}
@@ -275,6 +279,21 @@ type RecordSyncErrorParams struct {
 
 func (q *Queries) RecordSyncError(ctx context.Context, arg RecordSyncErrorParams) error {
 	_, err := q.db.ExecContext(ctx, recordSyncError, arg.SyncError, arg.ID)
+	return err
+}
+
+const setProjectDeployMode = `-- name: SetProjectDeployMode :exec
+UPDATE projects SET deploy_mode = ?, updated_at = ? WHERE id = ?
+`
+
+type SetProjectDeployModeParams struct {
+	DeployMode string
+	UpdatedAt  store.Time
+	ID         int64
+}
+
+func (q *Queries) SetProjectDeployMode(ctx context.Context, arg SetProjectDeployModeParams) error {
+	_, err := q.db.ExecContext(ctx, setProjectDeployMode, arg.DeployMode, arg.UpdatedAt, arg.ID)
 	return err
 }
 

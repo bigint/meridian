@@ -29,3 +29,19 @@ SELECT * FROM apps WHERE id = ?;
 
 -- name: ListAppsOrdered :many
 SELECT * FROM apps ORDER BY service, destination, id;
+
+-- name: SetAppConfigFiles :exec
+UPDATE apps SET config_files = ?, updated_at = ? WHERE id = ?;
+
+-- name: IncrementAppRedeploys :exec
+UPDATE apps SET redeploys = redeploys + 1, updated_at = ? WHERE id = ?;
+
+-- name: ListNodeAssignmentsForServer :many
+-- The apps a node-mode server runs, with the text its units are built from.
+SELECT assignments.role AS role, apps.id AS app_id, apps.service, apps.destination, apps.config_path,
+  apps.config_files, apps.redeploys, apps.version_path, projects.id AS project_id
+FROM assignments
+JOIN apps ON apps.id = assignments.app_id
+JOIN projects ON projects.id = apps.project_id
+WHERE assignments.server_id = ? AND projects.deploy_mode = 'nodes'
+ORDER BY apps.id, assignments.role;

@@ -44,3 +44,6 @@ DELETE FROM projects WHERE id = ?;
 -- name: ListProjectAppCounts :many
 -- Apps per project; accessories alone are not apps.
 SELECT project_id, count(*) AS apps FROM apps WHERE kind != 'accessories' GROUP BY project_id;
+
+-- name: SetProjectDeployMode :exec
+UPDATE projects SET deploy_mode = ?, updated_at = ? WHERE id = ?;

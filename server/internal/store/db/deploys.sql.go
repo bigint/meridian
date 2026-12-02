@@ -215,7 +215,7 @@ func (q *Queries) ListAppServers(ctx context.Context, appID int64) ([]Server, er
 }
 
 const listAppsAtCommit = `-- name: ListAppsAtCommit :many
-SELECT id, project_id, service, config_path, destination, kind, image, hostnames, roles, accessories, secret_names, version_path, source_shas, source_repo, created_at, updated_at FROM apps
+SELECT id, project_id, service, config_path, destination, kind, image, hostnames, roles, accessories, secret_names, version_path, source_shas, source_repo, created_at, updated_at, config_files, redeploys FROM apps
 WHERE project_id = ?1
   AND (id IN (SELECT releases.app_id FROM releases WHERE releases.commit_sha = ?2)
     OR id IN (SELECT deploys.app_id FROM deploys WHERE deploys.commit_sha = ?2))
@@ -254,6 +254,8 @@ func (q *Queries) ListAppsAtCommit(ctx context.Context, arg ListAppsAtCommitPara
 			&i.SourceRepo,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.ConfigFiles,
+			&i.Redeploys,
 		); err != nil {
 			return nil, err
 		}

@@ -14,7 +14,7 @@ import (
 
 var appTables = []string{
 	"accounts", "agent_tokens", "apps", "assignments", "deploys", "events",
-	"placements", "projects", "releases", "secret_names", "servers", "sessions", "users",
+	"placements", "projects", "releases", "secret_names", "secret_values", "servers", "sessions", "unit_reports", "users",
 }
 
 func openTemp(t *testing.T) *Store {
@@ -105,7 +105,7 @@ func TestMigrateCreatesSchemaInEmptyDatabase(t *testing.T) {
 	if !reflect.DeepEqual(got, appTables) {
 		t.Fatalf("tables = %v, want %v", got, appTables)
 	}
-	if v := queryStrings(t, s, "SELECT version FROM meridian_migrations"); !reflect.DeepEqual(v, []string{"1"}) {
+	if v := queryStrings(t, s, "SELECT version FROM meridian_migrations"); !reflect.DeepEqual(v, []string{"1", "2"}) {
 		t.Fatalf("versions = %v", v)
 	}
 }
@@ -119,7 +119,7 @@ func TestMigrateAdoptsV01(t *testing.T) {
 	if n := count(t, s, "users"); n != 1 {
 		t.Fatalf("users = %d, want 1", n)
 	}
-	if v := queryStrings(t, s, "SELECT version FROM meridian_migrations"); !reflect.DeepEqual(v, []string{"1"}) {
+	if v := queryStrings(t, s, "SELECT version FROM meridian_migrations"); !reflect.DeepEqual(v, []string{"1", "2"}) {
 		t.Fatalf("versions = %v", v)
 	}
 	if after := queryStrings(t, s, "SELECT version FROM schema_migrations ORDER BY version"); !reflect.DeepEqual(before, after) {
@@ -222,6 +222,9 @@ func TestFreshSchemaMatchesV01(t *testing.T) {
 		t.Fatal(err)
 	}
 	v01 := openV01(t)
+	if err := Migrate(context.Background(), v01); err != nil {
+		t.Fatal(err)
+	}
 
 	in := "'" + strings.Join(appTables, "','") + "'"
 	q := `SELECT sql FROM sqlite_master WHERE sql IS NOT NULL AND
@@ -231,5 +234,80 @@ func TestFreshSchemaMatchesV01(t *testing.T) {
 	sort.Strings(b)
 	if len(a) == 0 || !reflect.DeepEqual(a, b) {
 		t.Fatalf("schema differs from v0.1:\nfresh: %q\nv0.1:  %q", a, b)
+	}
+}
+
+// A v0.1 database migrates to 0002: existing projects are ci projects, apps
+// gain empty config text and no redeploys, and the node tables exist.
+func TestMigrate0002(t *testing.T) {
+	s := openV01(t)
+	if _, err := s.write.Exec("INSERT INTO projects (name, repo_full_name, created_at, updated_at) VALUES ('infra', 'example/infra', '2026-11-28 12:00:00', '2026-11-28 12:00:00')"); err != nil {
+		t.Fatal(err)
+	}
+	if err := Migrate(context.Background(), s); err != nil {
+		t.Fatal(err)
+	}
+	if got := queryStrings(t, s, "SELECT DISTINCT deploy_mode FROM projects"); !reflect.DeepEqual(got, []string{"ci"}) {
+		t.Fatalf("deploy_mode = %v, want [ci]", got)
+	}
+	if got := queryStrings(t, s, "SELECT version FROM meridian_migrations ORDER BY version"); !reflect.DeepEqual(got, []string{"1", "2"}) {
+		t.Fatalf("versions = %v", got)
+	}
+	for _, table := range []string{"secret_values", "unit_reports"} {
+		if n := queryStrings(t, s, "SELECT name FROM sqlite_master WHERE type = 'table' AND name = '"+table+"'"); len(n) != 1 {
+			t.Fatalf("table %s missing", table)
+		}
+	}
+	for _, q := range []string{
+		"INSERT INTO apps (project_id, service, config_path, created_at, updated_at) VALUES ((SELECT id FROM projects LIMIT 1), 'web', 'config/deploy.yml', '2026-11-28 12:00:00', '2026-11-28 12:00:00')",
+	} {
+		if _, err := s.write.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var files string
+	var redeploys int
+	if err := s.write.QueryRow("SELECT config_files, redeploys FROM apps").Scan(&files, &redeploys); err != nil {
+		t.Fatal(err)
+	}
+	if files != "{}" || redeploys != 0 {
+		t.Fatalf("config_files = %q, redeploys = %d", files, redeploys)
+	}
+}
+
+// Deleting a server or project takes its dependent rows with it, except a
+// project's unit reports, which outlive it.
+func TestNodeTablesCascade(t *testing.T) {
+	s := openTemp(t)
+	if err := Migrate(context.Background(), s); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		"INSERT INTO projects (id, name, repo_full_name, created_at, updated_at) VALUES (1, 'infra', 'example/infra', 'x', 'x')",
+		"INSERT INTO servers (id, name, hostname, created_at, updated_at) VALUES (1, 's', 'h', 'x', 'x')",
+		"INSERT INTO secret_values (project_id, name, nonce, ciphertext, created_at, updated_at) VALUES (1, 'A', x'00', x'00', 'x', 'x')",
+		"INSERT INTO unit_reports (server_id, project_id, unit_key, version, fingerprint, status, reported_at) VALUES (1, 1, 'k', 'v', 'f', 'running', 'x')",
+	} {
+		if _, err := s.write.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.write.Exec("INSERT INTO unit_reports (server_id, project_id, unit_key, version, fingerprint, status, reported_at) VALUES (99, 1, 'k', 'v', 'f', 'running', 'x')"); err == nil {
+		t.Fatal("report for a missing server was accepted")
+	}
+	if _, err := s.write.Exec("DELETE FROM projects WHERE id = 1"); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, s, "secret_values"); n != 0 {
+		t.Fatalf("secret_values = %d after project delete, want 0", n)
+	}
+	if n := count(t, s, "unit_reports"); n != 1 {
+		t.Fatalf("unit_reports = %d after project delete, want 1", n)
+	}
+	if _, err := s.write.Exec("DELETE FROM servers WHERE id = 1"); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, s, "unit_reports"); n != 0 {
+		t.Fatalf("unit_reports = %d after server delete, want 0", n)
 	}
 }

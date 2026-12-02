@@ -53,6 +53,10 @@ sql:
             go_type:
               import: github.com/bigint/meridian/server/internal/store
               type: Details
+          - column: "apps.config_files"
+            go_type:
+              import: github.com/bigint/meridian/server/internal/store
+              type: StringMap
           - column: "servers.labels"
             go_type:
               import: github.com/bigint/meridian/server/internal/store

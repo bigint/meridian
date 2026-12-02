@@ -48,6 +48,8 @@ type App struct {
 	SourceRepo  sql.NullString
 	CreatedAt   store.Time
 	UpdatedAt   store.Time
+	ConfigFiles store.StringMap
+	Redeploys   int64
 }
 
 type Assignment struct {
@@ -124,6 +126,7 @@ type Project struct {
 	UpdatedAt      store.Time
 	CheckedAt      store.NullTime
 	SyncError      sql.NullString
+	DeployMode     string
 }
 
 type Release struct {
@@ -148,6 +151,16 @@ type SecretName struct {
 	UpdatedAt store.Time
 }
 
+type SecretValue struct {
+	ID         int64
+	ProjectID  int64
+	Name       string
+	Nonce      []byte
+	Ciphertext []byte
+	CreatedAt  store.Time
+	UpdatedAt  store.Time
+}
+
 type Server struct {
 	ID              int64
 	MachineID       sql.NullString
@@ -170,6 +183,18 @@ type Session struct {
 	UserAgent sql.NullString
 	CreatedAt store.Time
 	UpdatedAt store.Time
+}
+
+type UnitReport struct {
+	ID          int64
+	ServerID    int64
+	ProjectID   int64
+	UnitKey     string
+	Version     string
+	Fingerprint string
+	Status      string
+	Error       sql.NullString
+	ReportedAt  store.Time
 }
 
 type User struct {

@@ -78,7 +78,7 @@ func (q *Queries) DeleteApp(ctx context.Context, id int64) error {
 }
 
 const getApp = `-- name: GetApp :one
-SELECT id, project_id, service, config_path, destination, kind, image, hostnames, roles, accessories, secret_names, version_path, source_shas, source_repo, created_at, updated_at FROM apps WHERE id = ?
+SELECT id, project_id, service, config_path, destination, kind, image, hostnames, roles, accessories, secret_names, version_path, source_shas, source_repo, created_at, updated_at, config_files, redeploys FROM apps WHERE id = ?
 `
 
 func (q *Queries) GetApp(ctx context.Context, id int64) (App, error) {
@@ -101,12 +101,14 @@ func (q *Queries) GetApp(ctx context.Context, id int64) (App, error) {
 		&i.SourceRepo,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ConfigFiles,
+		&i.Redeploys,
 	)
 	return i, err
 }
 
 const getAppByConfig = `-- name: GetAppByConfig :one
-SELECT id, project_id, service, config_path, destination, kind, image, hostnames, roles, accessories, secret_names, version_path, source_shas, source_repo, created_at, updated_at FROM apps WHERE project_id = ? AND config_path = ? AND destination = ?
+SELECT id, project_id, service, config_path, destination, kind, image, hostnames, roles, accessories, secret_names, version_path, source_shas, source_repo, created_at, updated_at, config_files, redeploys FROM apps WHERE project_id = ? AND config_path = ? AND destination = ?
 `
 
 type GetAppByConfigParams struct {
@@ -135,8 +137,24 @@ func (q *Queries) GetAppByConfig(ctx context.Context, arg GetAppByConfigParams) 
 		&i.SourceRepo,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ConfigFiles,
+		&i.Redeploys,
 	)
 	return i, err
+}
+
+const incrementAppRedeploys = `-- name: IncrementAppRedeploys :exec
+UPDATE apps SET redeploys = redeploys + 1, updated_at = ? WHERE id = ?
+`
+
+type IncrementAppRedeploysParams struct {
+	UpdatedAt store.Time
+	ID        int64
+}
+
+func (q *Queries) IncrementAppRedeploys(ctx context.Context, arg IncrementAppRedeploysParams) error {
+	_, err := q.db.ExecContext(ctx, incrementAppRedeploys, arg.UpdatedAt, arg.ID)
+	return err
 }
 
 const listAppHosts = `-- name: ListAppHosts :many
@@ -173,7 +191,7 @@ func (q *Queries) ListAppHosts(ctx context.Context) ([]ListAppHostsRow, error) {
 }
 
 const listAppsByProject = `-- name: ListAppsByProject :many
-SELECT id, project_id, service, config_path, destination, kind, image, hostnames, roles, accessories, secret_names, version_path, source_shas, source_repo, created_at, updated_at FROM apps WHERE project_id = ? ORDER BY service, destination, id
+SELECT id, project_id, service, config_path, destination, kind, image, hostnames, roles, accessories, secret_names, version_path, source_shas, source_repo, created_at, updated_at, config_files, redeploys FROM apps WHERE project_id = ? ORDER BY service, destination, id
 `
 
 func (q *Queries) ListAppsByProject(ctx context.Context, projectID int64) ([]App, error) {
@@ -202,6 +220,8 @@ func (q *Queries) ListAppsByProject(ctx context.Context, projectID int64) ([]App
 			&i.SourceRepo,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.ConfigFiles,
+			&i.Redeploys,
 		); err != nil {
 			return nil, err
 		}
@@ -217,7 +237,7 @@ func (q *Queries) ListAppsByProject(ctx context.Context, projectID int64) ([]App
 }
 
 const listAppsOrdered = `-- name: ListAppsOrdered :many
-SELECT id, project_id, service, config_path, destination, kind, image, hostnames, roles, accessories, secret_names, version_path, source_shas, source_repo, created_at, updated_at FROM apps ORDER BY service, destination, id
+SELECT id, project_id, service, config_path, destination, kind, image, hostnames, roles, accessories, secret_names, version_path, source_shas, source_repo, created_at, updated_at, config_files, redeploys FROM apps ORDER BY service, destination, id
 `
 
 func (q *Queries) ListAppsOrdered(ctx context.Context) ([]App, error) {
@@ -246,6 +266,8 @@ func (q *Queries) ListAppsOrdered(ctx context.Context) ([]App, error) {
 			&i.SourceRepo,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.ConfigFiles,
+			&i.Redeploys,
 		); err != nil {
 			return nil, err
 		}
@@ -258,6 +280,77 @@ func (q *Queries) ListAppsOrdered(ctx context.Context) ([]App, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const listNodeAssignmentsForServer = `-- name: ListNodeAssignmentsForServer :many
+SELECT assignments.role AS role, apps.id AS app_id, apps.service, apps.destination, apps.config_path,
+  apps.config_files, apps.redeploys, apps.version_path, projects.id AS project_id
+FROM assignments
+JOIN apps ON apps.id = assignments.app_id
+JOIN projects ON projects.id = apps.project_id
+WHERE assignments.server_id = ? AND projects.deploy_mode = 'nodes'
+ORDER BY apps.id, assignments.role
+`
+
+type ListNodeAssignmentsForServerRow struct {
+	Role        string
+	AppID       int64
+	Service     string
+	Destination string
+	ConfigPath  string
+	ConfigFiles store.StringMap
+	Redeploys   int64
+	VersionPath sql.NullString
+	ProjectID   int64
+}
+
+// The apps a node-mode server runs, with the text its units are built from.
+func (q *Queries) ListNodeAssignmentsForServer(ctx context.Context, serverID int64) ([]ListNodeAssignmentsForServerRow, error) {
+	rows, err := q.db.QueryContext(ctx, listNodeAssignmentsForServer, serverID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListNodeAssignmentsForServerRow
+	for rows.Next() {
+		var i ListNodeAssignmentsForServerRow
+		if err := rows.Scan(
+			&i.Role,
+			&i.AppID,
+			&i.Service,
+			&i.Destination,
+			&i.ConfigPath,
+			&i.ConfigFiles,
+			&i.Redeploys,
+			&i.VersionPath,
+			&i.ProjectID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const setAppConfigFiles = `-- name: SetAppConfigFiles :exec
+UPDATE apps SET config_files = ?, updated_at = ? WHERE id = ?
+`
+
+type SetAppConfigFilesParams struct {
+	ConfigFiles store.StringMap
+	UpdatedAt   store.Time
+	ID          int64
+}
+
+func (q *Queries) SetAppConfigFiles(ctx context.Context, arg SetAppConfigFilesParams) error {
+	_, err := q.db.ExecContext(ctx, setAppConfigFiles, arg.ConfigFiles, arg.UpdatedAt, arg.ID)
+	return err
 }
 
 const updateAppConfig = `-- name: UpdateAppConfig :exec

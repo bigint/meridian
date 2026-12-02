@@ -39,17 +39,26 @@ type Client struct {
 
 // New returns a Client that reaches Docker through connections from dial.
 func New(dial func(ctx context.Context) (net.Conn, error)) *Client {
-	t := &http.Transport{
-		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			return dial(ctx)
-		},
-		ResponseHeaderTimeout: callTimeout,
+	return newWithHeaderTimeout(dial, callTimeout)
+}
+
+// newWithHeaderTimeout is New with the one-shot header timeout injectable for tests.
+func newWithHeaderTimeout(dial func(ctx context.Context) (net.Conn, error), headerTimeout time.Duration) *Client {
+	dc := func(ctx context.Context, _, _ string) (net.Conn, error) { return dial(ctx) }
+	// Streams (pull, exec, stop) get a transport with no header timeout: Docker
+	// answers a stop only once the container has exited, and a pull or exec
+	// when it is done. Their bound is ctx.
+	return &Client{
+		http:   &http.Client{Transport: &http.Transport{DialContext: dc, ResponseHeaderTimeout: headerTimeout}},
+		stream: &http.Client{Transport: &http.Transport{DialContext: dc}},
 	}
-	return &Client{http: &http.Client{Transport: t}, stream: &http.Client{Transport: t}}
 }
 
 // Close drops idle connections.
-func (c *Client) Close() { c.http.CloseIdleConnections() }
+func (c *Client) Close() {
+	c.http.CloseIdleConnections()
+	c.stream.CloseIdleConnections()
+}
 
 // apiError is a non-2xx answer.
 type apiError struct {
@@ -339,11 +348,17 @@ func (c *Client) Start(ctx context.Context, id string) error {
 // already stopped is fine.
 func (c *Client) Stop(ctx context.Context, id string, timeout time.Duration) error {
 	path := "/containers/" + id + "/stop"
-	q := url.Values{"t": {strconv.Itoa(int(timeout.Seconds()))}}
-	// Docker waits up to the stop timeout before answering.
-	ctx, cancel := context.WithTimeout(ctx, timeout+callTimeout)
+	// Whole seconds: a positive sub-second timeout rounds up, a negative one is 0.
+	secs := int((timeout + time.Second - 1) / time.Second)
+	if secs < 0 {
+		secs = 0
+	}
+	q := url.Values{"t": {strconv.Itoa(secs)}}
+	// Docker answers only after the container exits or is killed, up to the
+	// stop timeout, so bound the call by ctx alone, with room to spare.
+	ctx, cancel := context.WithTimeout(ctx, time.Duration(secs)*time.Second+callTimeout)
 	defer cancel()
-	resp, err := c.open(ctx, c.http, http.MethodPost, path, q, nil, nil)
+	resp, err := c.open(ctx, c.stream, http.MethodPost, path, q, nil, nil)
 	if err != nil {
 		return notFound(http.MethodPost, path, err)
 	}
@@ -433,6 +448,7 @@ func (c *Client) List(ctx context.Context, labels map[string]string, all bool) (
 		ImageID string
 		Created int64
 		State   string
+		Status  string
 		Labels  map[string]string
 	}
 	if err := c.callJSON(ctx, http.MethodGet, "/containers/json", q, nil, &in); err != nil {
@@ -441,7 +457,7 @@ func (c *Client) List(ctx context.Context, labels map[string]string, all bool) (
 	out := make([]Container, 0, len(in))
 	for _, e := range in {
 		ct := Container{ID: e.ID, Image: e.Image, ImageID: e.ImageID, State: e.State,
-			Labels: e.Labels, Created: time.Unix(e.Created, 0)}
+			Health: healthFromStatus(e.Status), Labels: e.Labels, Created: time.Unix(e.Created, 0)}
 		if len(e.Names) > 0 {
 			ct.Name = strings.TrimPrefix(e.Names[0], "/")
 		}
@@ -509,4 +525,18 @@ func readMultiplexed(r io.Reader, limit int) (string, error) {
 			return "", fmt.Errorf("read stream: %w", err)
 		}
 	}
+}
+
+// healthFromStatus reads the health check state from a list entry's Status
+// ("Up 2 minutes (healthy)"), which has no structured Health field.
+func healthFromStatus(status string) string {
+	switch {
+	case strings.HasSuffix(status, "(healthy)"):
+		return "healthy"
+	case strings.HasSuffix(status, "(unhealthy)"):
+		return "unhealthy"
+	case strings.HasSuffix(status, "(health: starting)"):
+		return "starting"
+	}
+	return ""
 }

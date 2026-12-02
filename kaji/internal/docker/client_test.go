@@ -46,6 +46,11 @@ func (f *fake) all() []recorded {
 // newClient serves h over a unix socket and returns a client dialing it.
 func newClient(t *testing.T, h http.HandlerFunc) (*Client, *fake) {
 	t.Helper()
+	return newClientTimeout(t, callTimeout, h)
+}
+
+func newClientTimeout(t *testing.T, headerTimeout time.Duration, h http.HandlerFunc) (*Client, *fake) {
+	t.Helper()
 	dir, err := os.MkdirTemp("", "d")
 	if err != nil {
 		t.Fatal(err)
@@ -69,10 +74,10 @@ func newClient(t *testing.T, h http.HandlerFunc) (*Client, *fake) {
 	srv.Listener = l
 	srv.Start()
 	t.Cleanup(srv.Close)
-	return New(func(ctx context.Context) (net.Conn, error) {
+	return newWithHeaderTimeout(func(ctx context.Context) (net.Conn, error) {
 		var d net.Dialer
 		return d.DialContext(ctx, "unix", sock)
-	}), f
+	}, headerTimeout), f
 }
 
 func reply(w http.ResponseWriter, code int, body string) {
@@ -433,7 +438,7 @@ func TestListFiltersByLabel(t *testing.T) {
 	if q["filters"] != `{"label":["role=web","service=shop"]}` || q["all"] != "1" {
 		t.Fatalf("query = %v", q)
 	}
-	if len(got) != 1 || got[0].Name != "shop-web-v1" || got[0].State != "running" || got[0].ImageID != "sha256:b0c1" ||
+	if len(got) != 1 || got[0].Health != "healthy" || got[0].Name != "shop-web-v1" || got[0].State != "running" || got[0].ImageID != "sha256:b0c1" ||
 		got[0].Created.Unix() != 1764584430 || got[0].Labels["service"] != "shop" {
 		t.Fatalf("got = %+v", got)
 	}
@@ -538,5 +543,61 @@ func TestExecContainerMissing(t *testing.T) {
 	})
 	if _, _, err := c.Exec(context.Background(), "app", []string{"true"}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestListHealthFromStatus(t *testing.T) {
+	c, _ := newClient(t, func(w http.ResponseWriter, r *http.Request) {
+		reply(w, 200, `[
+ {"Id":"a","Names":["/a"],"State":"running","Status":"Up 5 seconds (unhealthy)"},
+ {"Id":"b","Names":["/b"],"State":"running","Status":"Up 1 second (health: starting)"},
+ {"Id":"c","Names":["/c"],"State":"running","Status":"Up 3 hours"},
+ {"Id":"d","Names":["/d"],"State":"exited","Status":"Exited (0) 2 minutes ago"}]`)
+	})
+	got, err := c.List(context.Background(), nil, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"unhealthy", "starting", "", ""}
+	for i, w := range want {
+		if got[i].Health != w {
+			t.Errorf("%s: health = %q, want %q", got[i].Name, got[i].Health, w)
+		}
+	}
+}
+
+func TestStopOutlivesHeaderTimeout(t *testing.T) {
+	c, f := newClientTimeout(t, 100*time.Millisecond, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/stop") {
+			time.Sleep(400 * time.Millisecond)
+		}
+		reply(w, 204, "")
+	})
+	if err := c.Stop(context.Background(), "abc", 5*time.Second); err != nil {
+		t.Fatalf("stop: %v", err)
+	}
+	// One-shot calls are still bound by the header timeout.
+	c2, _ := newClientTimeout(t, 100*time.Millisecond, func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(400 * time.Millisecond)
+		reply(w, 204, "")
+	})
+	if err := c2.Start(context.Background(), "abc"); err == nil {
+		t.Fatal("start should hit the header timeout")
+	}
+	_ = f
+}
+
+func TestStopClampsTimeout(t *testing.T) {
+	c, f := newClient(t, func(w http.ResponseWriter, r *http.Request) { reply(w, 204, "") })
+	for _, tc := range []struct {
+		d    time.Duration
+		want string
+	}{{500 * time.Millisecond, "t=1"}, {-3 * time.Second, "t=0"}, {0, "t=0"}, {1500 * time.Millisecond, "t=2"}} {
+		if err := c.Stop(context.Background(), "abc", tc.d); err != nil {
+			t.Fatal(err)
+		}
+		if q := f.last().RawQuery; q != tc.want {
+			t.Errorf("Stop(%v) query = %q, want %q", tc.d, q, tc.want)
+		}
 	}
 }

@@ -282,8 +282,11 @@ func (g *GitHub) DefaultBranch(ctx context.Context, repo Repo) (string, error) {
 // API call with a redirect to a pre-signed codeload URL. The API call carries
 // the installation's credentials; the redirect is not followed by the
 // client, which would refuse another host, but fetched with a plain request
-// that carries none. The body has no overall timeout, only ctx: a large
-// repository takes longer than a request should. The caller closes it.
+// that carries none. A host that never answers is cut off after
+// downloadHeaderTimeout, but the body has no timeout of its own: a large
+// repository takes longer than a request should, so callers bound the body
+// read with ctx. The caller closes it. No error quotes the download URL: its
+// query is a short-lived credential.
 func (g *GitHub) Tarball(ctx context.Context, repo Repo, sha string) (io.ReadCloser, error) {
 	cctx, c, owner, name, err := g.start(ctx, repo)
 	if err != nil {
@@ -316,16 +319,35 @@ func (g *GitHub) Tarball(ctx context.Context, repo Repo, sha string) (io.ReadClo
 	if err != nil {
 		return nil, &Error{Message: "GET " + path + ": " + err.Error()}
 	}
-	plain := &http.Client{Transport: g.base} // no credentials, no overall timeout
+	shown := location.Scheme + "://" + location.Host + location.Path // no query: it is the signature
+	plain := &http.Client{Transport: g.downloadTransport()}          // no credentials, no overall timeout
 	got, err := plain.Do(dl)
 	if err != nil {
-		return nil, fail(ctx, nil, err)
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, ctxErr
+		}
+		var urlErr *url.Error
+		if errors.As(err, &urlErr) {
+			err = urlErr.Err
+		}
+		return nil, &Error{Message: fmt.Sprintf("GET %s: %v", shown, err)}
 	}
 	if got.StatusCode != http.StatusOK {
 		got.Body.Close()
-		return nil, unreadable(&Error{Message: fmt.Sprintf("GET %s: %d", location.Redacted(), got.StatusCode)}, &github.Response{Response: got})
+		return nil, unreadable(&Error{Message: fmt.Sprintf("GET %s: %d", shown, got.StatusCode)}, &github.Response{Response: got})
 	}
 	return got.Body, nil
+}
+
+// downloadTransport is the base transport with a limit on how long the answer's
+// headers take.
+func (g *GitHub) downloadTransport() http.RoundTripper {
+	if t, ok := g.base.(*http.Transport); ok {
+		t = t.Clone()
+		t.ResponseHeaderTimeout = downloadHeaderTimeout
+		return t
+	}
+	return g.base
 }
 
 // unreadable makes a 403 an ErrNotFound too: GitHub answers 403 for a

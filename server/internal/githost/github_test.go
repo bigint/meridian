@@ -761,3 +761,46 @@ func TestDefaultBranch(t *testing.T) {
 		t.Fatalf("403: %v", err)
 	}
 }
+
+func TestTarballDownloadErrorsHideTheSignedURL(t *testing.T) {
+	e := appEnv(t)
+	repo := Repo{FullName: "example/infra", Branch: "main", InstallationID: 7}
+	sha := strings.Repeat("a", 40)
+	redirect := func(location string) {
+		e.fake.Clear()
+		e.fake.Fail("GET", "/repos/example/infra/tarball/", githubtest.Response{Status: 302, Header: map[string]string{"Location": location}})
+	}
+
+	// A status error: the fake has no such codeload path.
+	redirect(e.api + "/_codeload/nope?token=SECRET")
+	_, err := e.gh.Tarball(context.Background(), repo, sha)
+	if err == nil || strings.Contains(err.Error(), "SECRET") {
+		t.Fatalf("status error: %v", err)
+	}
+
+	// A transport error: nothing listens there.
+	dead := httptest.NewServer(http.NotFoundHandler())
+	addr := dead.URL
+	dead.Close()
+	redirect(addr + "/x?token=SECRET")
+	_, err = e.gh.Tarball(context.Background(), repo, sha)
+	if err == nil || strings.Contains(err.Error(), "SECRET") {
+		t.Fatalf("transport error: %v", err)
+	}
+}
+
+func TestTarballDownloadThatNeverAnswersIsCutOff(t *testing.T) {
+	old := downloadHeaderTimeout
+	downloadHeaderTimeout = 100 * time.Millisecond
+	t.Cleanup(func() { downloadHeaderTimeout = old })
+	release := make(chan struct{})
+	silent := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { <-release }))
+	t.Cleanup(func() { close(release); silent.Close() })
+
+	e := appEnv(t)
+	e.fake.Fail("GET", "/repos/example/infra/tarball/", githubtest.Response{Status: 302, Header: map[string]string{"Location": silent.URL + "/x?token=SECRET"}})
+	_, err := e.gh.Tarball(context.Background(), Repo{FullName: "example/infra", Branch: "main", InstallationID: 7}, strings.Repeat("a", 40))
+	if err == nil || strings.Contains(err.Error(), "SECRET") {
+		t.Fatalf("err = %v", err)
+	}
+}

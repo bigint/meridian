@@ -18,6 +18,11 @@ import (
 var (
 	connectTimeout = 5 * time.Second
 	requestTimeout = 20 * time.Second // the whole request, the answer's body included
+
+	// downloadHeaderTimeout is how long a tarball download waits for the
+	// answer's headers. The body has no timeout: a large repository takes as
+	// long as it takes, and the caller's context bounds it.
+	downloadHeaderTimeout = 30 * time.Second
 )
 
 // How long to send nothing after GitHub says too many requests: what it asks

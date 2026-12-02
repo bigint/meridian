@@ -167,6 +167,11 @@ func validate(c *Config, t *tree) error {
 		if len(a.Hosts) == 0 {
 			return fail(fmt.Sprintf("accessory %q needs hosts", a.Name), "accessories", a.Name)
 		}
+		if a.Network != "" {
+			if err := nameProblem("network", a.Network, "accessories", a.Name, "network"); err != nil {
+				return err
+			}
+		}
 		if err := secretProblem(t, a.Env, "accessories", a.Name, "env"); err != nil {
 			return err
 		}

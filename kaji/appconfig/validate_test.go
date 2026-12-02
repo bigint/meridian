@@ -25,6 +25,7 @@ func TestValidate(t *testing.T) {
 		{"http with empty hosts", "app: a\nimage: i\nservers:\n  web:\n    hosts: [h]\n    port: 1\n    http: {hosts: []}\n", "http.hosts", 7},
 		{"bad app", "app: Shop\nimage: i\n" + okRole, "app", 1},
 		{"accessory untagged", "app: a\nimage: i\n" + okRole + "accessories:\n  db:\n    image: postgres\n    hosts: [h]\n", "tag", 11},
+		{"bad accessory network", "app: a\nimage: i\n" + okRole + "accessories:\n  db:\n    image: p:1\n    hosts: [h]\n    network: Bad_Net\n", "network name", 13},
 		{"long role", "app: a\nimage: i\nservers:\n  " + long + ":\n    hosts: [h]\n", "role", 4},
 		{"bad accessory name", "app: a\nimage: i\n" + okRole + "accessories:\n  DB:\n    image: p:1\n    hosts: [h]\n", "accessory", 10},
 		{"duplicate role", "app: a\nimage: i\nservers:\n  web:\n    hosts: [h]\n  web:\n    hosts: [h]\n", "duplicate", 6},
@@ -96,6 +97,17 @@ func TestValidVersion(t *testing.T) {
 		if ValidVersion(v) {
 			t.Errorf("%q should be invalid", v)
 		}
+	}
+}
+
+func TestLoadAccessoryNetwork(t *testing.T) {
+	src := "app: edge\naccessories:\n  docker:\n    image: p:1\n    hosts: [h]\n    network: meridian-agent\n  other:\n    image: p:1\n    hosts: [h]\n"
+	c, err := Load(map[string]string{"c.yml": src}, "c.yml", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Accessories[0].Network != "meridian-agent" || c.Accessories[1].Network != "" {
+		t.Errorf("networks = %q, %q", c.Accessories[0].Network, c.Accessories[1].Network)
 	}
 }
 

@@ -65,4 +65,7 @@ type Accessory struct {
 	Cmd         []string
 	Env         Env
 	Volumes     []string
+	// Network is the Docker network the accessory runs on; empty means the
+	// default, meridian, which apps share.
+	Network string
 }

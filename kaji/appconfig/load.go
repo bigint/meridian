@@ -58,6 +58,7 @@ var (
 			"cmd":     leaf,
 			"env":     envShape,
 			"volumes": leaf,
+			"network": leaf,
 		}}},
 	}}
 )
@@ -108,6 +109,7 @@ type rawAccessory struct {
 	Cmd     []string `yaml:"cmd"`
 	Env     rawEnv   `yaml:"env"`
 	Volumes []string `yaml:"volumes"`
+	Network string   `yaml:"network"`
 }
 
 // Load reads the base config at path from files, which maps repo-relative
@@ -232,7 +234,7 @@ func decodeConfig(t *tree) (*Config, error) {
 		}
 		cfg.Accessories = append(cfg.Accessories, Accessory{
 			Name: name, Image: a.Image, Hosts: a.Hosts, Ports: a.Ports,
-			Cmd: a.Cmd, Env: Env(a.Env), Volumes: a.Volumes,
+			Cmd: a.Cmd, Env: Env(a.Env), Volumes: a.Volumes, Network: a.Network,
 		})
 		return nil
 	}); err != nil {

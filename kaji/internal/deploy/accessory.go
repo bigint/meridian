@@ -73,11 +73,16 @@ func accessorySpec(cfg *appconfig.Config, a appconfig.Accessory, secrets map[str
 		Env     []string
 		Ports   []string
 		Volumes []string
-	}{a.Image, a.Cmd, envList, a.Ports, a.Volumes})
+		Network string `json:",omitempty"` // omitted when default, so old hashes hold
+	}{a.Image, a.Cmd, envList, a.Ports, a.Volumes, a.Network})
 	sum := sha256.Sum256(b)
 	hash := hex.EncodeToString(sum[:])
 
 	name := AccessoryName(cfg.App, a.Name)
+	net := network
+	if a.Network != "" {
+		net = a.Network
+	}
 	return docker.ContainerSpec{
 		Image:   a.Image,
 		Cmd:     a.Cmd,
@@ -85,12 +90,12 @@ func accessorySpec(cfg *appconfig.Config, a appconfig.Accessory, secrets map[str
 		Labels:  map[string]string{"service": name, hashLabel: hash},
 		Volumes: a.Volumes,
 		Ports:   a.Ports,
-		Network: network,
+		Network: net,
 	}, hash
 }
 
 // AccessoryUp starts accessory name on each of its hosts if it is absent,
-// replaces it if its image, command, env, ports or volumes changed, and
+// replaces it if its image, command, env, ports, volumes or network changed, and
 // leaves it alone otherwise.
 func AccessoryUp(ctx context.Context, cfg *appconfig.Config, name string, o Options) error {
 	o, err := o.normalize()
@@ -136,6 +141,11 @@ func AccessoryUp(ctx context.Context, cfg *appconfig.Config, name string, o Opti
 			}
 		}()
 
+		if a.Network != "" && a.Network != network {
+			if err := d.EnsureNetwork(ctx, a.Network); err != nil {
+				return err
+			}
+		}
 		cname := AccessoryName(cfg.App, a.Name)
 		c, err := d.Inspect(ctx, cname)
 		switch {

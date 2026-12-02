@@ -62,6 +62,22 @@ func TestAccessoryUpCreates(t *testing.T) {
 	}
 }
 
+func TestAccessoryOwnNetwork(t *testing.T) {
+	cfg := accCfg("db1")
+	cfg.Accessories[0].Network = "meridian-agent"
+	c, o := accCluster("db1")
+	if err := AccessoryUp(context.Background(), cfg, "db", o); err != nil {
+		t.Fatal(err)
+	}
+	f := c.fakes["db1"]
+	if got := f.specs["shop-db"].Network; got != "meridian-agent" {
+		t.Fatalf("network = %q", got)
+	}
+	if count(f.Calls(), "EnsureNetwork meridian-agent") != 1 {
+		t.Fatalf("calls: %v", f.Calls())
+	}
+}
+
 func TestAccessoryLabels(t *testing.T) {
 	cfg := accCfg("db1")
 	c, o := accCluster("db1")

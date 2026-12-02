@@ -54,12 +54,15 @@ func TestConfigPaths(t *testing.T) {
 		t.Errorf("ConfigPaths = %v, want %v", got, want)
 	}
 
-	// A destination file ends in .yml, as Kamal looks for, whatever the base
-	// ends in.
+	// A destination file keeps its base's extension, as Kaji looks for it: a
+	// .yaml base's overlay is .<destination>.yaml, and a .yml file beside a
+	// .yaml base (or the other way round) is a config of its own.
 	got = ConfigPaths([]string{"deploy/*"}, []string{
-		"deploy/web.yml", "deploy/web.staging.yaml", "deploy/api.yaml", "deploy/api.eu.yml",
+		"deploy/web.yml", "deploy/web.staging.yaml", "deploy/api.yaml", "deploy/api.eu.yaml", "deploy/api.us.yml",
 	})
-	want = map[string][]string{"deploy/api.yaml": {"eu"}, "deploy/web.staging.yaml": {""}, "deploy/web.yml": {""}}
+	want = map[string][]string{
+		"deploy/api.yaml": {"eu"}, "deploy/api.us.yml": {""}, "deploy/web.staging.yaml": {""}, "deploy/web.yml": {""},
+	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("ConfigPaths = %v, want %v", got, want)
 	}
@@ -98,7 +101,7 @@ func TestDestinationAndVersionPaths(t *testing.T) {
 		{DestinationPath("deploy/web.yml", "staging"), "deploy/web.staging.yml"},
 		{VersionPath("deploy/web.yml", "production"), "deploy/web.production.version"},
 		{VersionPath("deploy/web.yml", ""), "deploy/web.version"},
-		{DestinationPath("deploy/api.yaml", "eu"), "deploy/api.eu.yml"},
+		{DestinationPath("deploy/api.yaml", "eu"), "deploy/api.eu.yaml"},
 		{VersionPath("deploy/api.yaml", "eu"), "deploy/api.eu.version"},
 	}
 	for _, c := range cases {

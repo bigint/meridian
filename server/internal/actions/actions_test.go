@@ -301,3 +301,27 @@ func TestNewAppNamesAreKajiNames(t *testing.T) {
 		t.Fatalf("errors = %v", got)
 	}
 }
+
+// A project whose configs end in .yaml gets a .yaml overlay, which is the one
+// Kaji reads.
+func TestNewAppYAMLOverlay(t *testing.T) {
+	a, _ := newActions(t, "v0.3.0")
+	err := a.Store.WriteTx(context.Background(), func(tx *sql.Tx) error {
+		_, err := tx.Exec(`UPDATE projects SET config_globs = '["config/*.yaml"]' WHERE id = 1`)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := shopDraft("node", "production")
+	if ok, err := a.Validate(context.Background(), d); err != nil || !ok {
+		t.Fatalf("validate: %v %v", err, d.Errors())
+	}
+	fs := files(d)
+	if _, ok := fs["config/shop.production.yaml"]; !ok {
+		t.Fatalf("files = %v", fs)
+	}
+	if _, err := appconfig.Load(fs, "config/shop.yaml", "production"); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -8,8 +8,9 @@ import (
 )
 
 // destinationFile is a config's destination overlay: deploy/web.staging.yml.
-// Kamal only ever looks for <base>.<destination>.yml, whatever the base ends in.
-var destinationFile = regexp.MustCompile(`\.([^./]+)\.yml\z`)
+// Kaji looks for <base>.<destination> with the base's own extension, so a
+// .yaml base's overlay ends in .yaml.
+var destinationFile = regexp.MustCompile(`\.([^./]+)(\.ya?ml)\z`)
 
 // yamlSuffix is the end of a config's path that a destination or a version
 // replaces.
@@ -18,8 +19,9 @@ var yamlSuffix = regexp.MustCompile(`\.ya?ml\z`)
 // ConfigPaths is each config among paths that matches a glob, with its
 // destinations, sorted: {"deploy/web.yml": ["production", "staging"],
 // "deploy/blog.yml": [""]}. "" stands for no destination. A matched path
-// ending .<destination>.yml is a destination file when the same path ending
-// .yml, or else .yaml, also matched; otherwise it is a config of its own.
+// ending .<destination>.yml (or .yaml) is a destination file when the same
+// path without .<destination>, with the same extension, also matched;
+// otherwise it is a config of its own.
 func ConfigPaths(globs, paths []string) map[string][]string {
 	matched := map[string]bool{}
 	var order []string
@@ -65,24 +67,27 @@ func baseOf(path string, matched map[string]bool) (base, destination string, ok 
 	if !validDestination(destination) {
 		return "", "", false
 	}
-	for _, ext := range []string{".yml", ".yaml"} {
-		if base := path[:m[0]] + ext; matched[base] {
-			return base, destination, true
-		}
+	if base := path[:m[0]] + path[m[4]:m[5]]; matched[base] {
+		return base, destination, true
 	}
 	return "", "", false
 }
 
-// validDestination is a destination the parser may be given: Kamal opens
-// <base>.<destination>.yml, so it must name a file beside the base.
+// validDestination is a destination the parser may be given: Kaji opens
+// <base>.<destination>.<ext>, so it must name a file beside the base.
 func validDestination(d string) bool {
 	return d != "" && d != "." && d != ".." && !strings.ContainsAny(d, "/\\\x00")
 }
 
-// DestinationPath is the destination's overlay of the config at path:
-// deploy/web.yml with staging is deploy/web.staging.yml.
+// DestinationPath is the destination's overlay of the config at path, with
+// the same extension: deploy/web.yml with staging is deploy/web.staging.yml,
+// deploy/api.yaml with eu is deploy/api.eu.yaml.
 func DestinationPath(path, destination string) string {
-	return yamlSuffix.ReplaceAllLiteralString(path, "."+destination+".yml")
+	ext := yamlSuffix.FindString(path)
+	if ext == "" {
+		ext = ".yml"
+	}
+	return yamlSuffix.ReplaceAllLiteralString(path, "") + "." + destination + ext
 }
 
 // VersionPath is the version file beside the config, for the destination

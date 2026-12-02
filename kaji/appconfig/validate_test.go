@@ -3,6 +3,7 @@ package appconfig
 import (
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -231,5 +232,42 @@ func TestAccessoryStarOnlyForCloudflared(t *testing.T) {
 	}
 	if _, err := Load(map[string]string{"c.yml": acc("cloudflare/cloudflared-extra:1")}, "c.yml", ""); err == nil {
 		t.Error("a different repository must not pass")
+	}
+}
+
+func TestIsTunnelConnector(t *testing.T) {
+	for image, want := range map[string]bool{
+		"cloudflare/cloudflared:2026.11.0":   true,
+		"docker.io/cloudflare/cloudflared:1": true,
+		"cloudflare/cloudflared@sha256:abc":  true,
+		"cloudflare/cloudflared":             true,
+		"cloudflare/cloudflared-extra:1":     false,
+		"ghcr.io/cloudflare/cloudflared:1":   false,
+		"postgres:17":                        false,
+	} {
+		if got := IsTunnelConnector(image); got != want {
+			t.Errorf("IsTunnelConnector(%q) = %v, want %v", image, got, want)
+		}
+	}
+}
+
+func TestResolveAllNodes(t *testing.T) {
+	load := func() *Config {
+		return &Config{
+			Roles:       []Role{{Name: "web", Hosts: []string{AllNodes}}, {Name: "jobs", Hosts: []string{"n1", AllNodes}}},
+			Accessories: []Accessory{{Name: "db", Hosts: []string{"n1"}}, {Name: "cf", Hosts: []string{AllNodes}}},
+		}
+	}
+	node := load()
+	node.ResolveAllNodes("n1", true)
+	if !slices.Equal(node.Roles[0].Hosts, []string{"n1"}) || !slices.Equal(node.Roles[1].Hosts, []string{"n1"}) ||
+		!slices.Equal(node.Accessories[1].Hosts, []string{"n1"}) {
+		t.Errorf("node: %+v", node)
+	}
+	other := load()
+	other.ResolveAllNodes("n1", false)
+	if len(other.Roles[0].Hosts) != 0 || !slices.Equal(other.Roles[1].Hosts, []string{"n1"}) ||
+		len(other.Accessories[1].Hosts) != 0 || !slices.Equal(other.Accessories[0].Hosts, []string{"n1"}) {
+		t.Errorf("not a node: %+v", other)
 	}
 }

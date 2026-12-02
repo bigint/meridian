@@ -52,7 +52,9 @@ type Problems []Problem
 
 // For returns the desired state of the server, and the apps it leaves out
 // and why. An app of a nodes project is the server's when a role of it is
-// assigned here, or when one of its accessories lists the server in hosts:.
+// assigned here, or when one of its accessories lists the server in hosts:,
+// or, on a server with role node, lists "*". Units for a node are marked
+// Node, so kaji node runs what "*" names there and nowhere else.
 // It only reads; pass Queries over the store's ReadDB. A nil vault serves
 // only units that read no secrets. Only a database error, or a server that
 // does not exist, fails it: one bad app is a Problem.
@@ -175,6 +177,11 @@ func build(ctx context.Context, q *db.Queries, v *vault.Vault, server db.Server,
 		return nil, problem, nil
 	}
 
+	// kaji node resolves "*" before it reads the config: on a node it is
+	// this host, elsewhere nothing. Secrets, version and connector follow
+	// the config as the node will read it.
+	node := isNode(server)
+	cfg.ResolveAllNodes(host, node)
 	secrets, missing, err := openSecrets(ctx, q, v, app.ProjectID, cfg.HostSecrets(host))
 	if err != nil {
 		return nil, nil, err
@@ -194,7 +201,7 @@ func build(ctx context.Context, q *db.Queries, v *vault.Vault, server db.Server,
 	u := nodeapi.Unit{
 		Key: problem.Key, Project: app.ProjectID, Host: host, ConfigPath: app.ConfigPath,
 		Destination: app.Destination, Files: files, Version: version, Secrets: secrets,
-		Redeploys: app.Redeploys, Connector: version == "" && onlyConnectors(cfg, host),
+		Redeploys: app.Redeploys, Connector: version == "" && onlyConnectors(cfg, host), Node: node,
 	}
 	u.Fingerprint = nodeapi.Fingerprint(u)
 	return &u, nil, nil
@@ -219,48 +226,37 @@ func hostFor(cfg *appconfig.Config, roles map[string]bool, server db.Server) (st
 			return want, true
 		}
 	}
-	if server.Role == nodeRole && slices.Contains(hosts, appconfig.AllNodes) {
+	if isNode(server) && slices.Contains(hosts, appconfig.AllNodes) {
 		return server.Name, true
 	}
 	return "", false
 }
 
-// nodeRole is the role of a server that hosts: ["*"] names.
-const nodeRole = "node"
+// isNode reports whether the server has the node role, which hosts: ["*"]
+// names.
+func isNode(server db.Server) bool { return server.Role == "node" }
 
 // hasRoleOn reports whether a role of cfg runs on host, as Kaji's RunHost
-// decides it: host is listed, or appconfig.AllNodes is.
+// decides it. cfg has had appconfig.AllNodes resolved, as kaji node does.
 func hasRoleOn(cfg *appconfig.Config, host string) bool {
 	return slices.ContainsFunc(cfg.Roles, func(r appconfig.Role) bool { return r.RunsOn(host) })
 }
 
-// cloudflared is the image repository of a tunnel connector.
-const cloudflared = "cloudflare/cloudflared"
-
 // onlyConnectors reports whether every accessory of cfg that runs on host,
-// of which there is at least one, is a cloudflared tunnel connector.
+// of which there is at least one, is a cloudflared tunnel connector. cfg has
+// had appconfig.AllNodes resolved.
 func onlyConnectors(cfg *appconfig.Config, host string) bool {
 	found := false
 	for _, a := range cfg.Accessories {
 		if !a.RunsOn(host) {
 			continue
 		}
-		if imageRepository(a.Image) != cloudflared {
+		if !appconfig.IsTunnelConnector(a.Image) {
 			return false
 		}
 		found = true
 	}
 	return found
-}
-
-// imageRepository is an image reference without its tag or digest and
-// without a docker.io prefix, as Kaji's validation reads it.
-func imageRepository(image string) string {
-	image, _, _ = strings.Cut(image, "@")
-	if i := strings.LastIndex(image, ":"); i > strings.LastIndex(image, "/") {
-		image = image[:i]
-	}
-	return strings.TrimPrefix(image, "docker.io/")
 }
 
 // openSecrets opens every named secret of the project. names are as the

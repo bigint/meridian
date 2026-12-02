@@ -21,8 +21,10 @@ type Config struct {
 	Accessories []Accessory // in file order
 }
 
-// AllNodes as a host means every node: Meridian expands it when it sends a
-// config to a node, and only kaji node accepts it.
+// AllNodes as a host means every server with Meridian's node role. Meridian
+// marks the units it sends to such servers (nodeapi.Unit.Node), and kaji
+// node resolves "*" per unit before it deploys: to the unit's host on a
+// node, to nothing elsewhere.
 const AllNodes = "*"
 
 // Role is a group of containers of one app that run on the same hosts.
@@ -82,6 +84,34 @@ func (r Role) RunsOn(host string) bool { return runsOn(r.Hosts, host) }
 
 // RunsOn reports whether the accessory runs on host: it is listed, or "*" is.
 func (a Accessory) RunsOn(host string) bool { return runsOn(a.Hosts, host) }
+
+// ResolveAllNodes replaces AllNodes in every role's and accessory's hosts
+// with host when the server is a node, and drops it otherwise, so RunsOn and
+// RunHost see "*" nowhere after it. kaji node calls it on each unit's config,
+// and Meridian on the config it builds the unit from.
+func (c *Config) ResolveAllNodes(host string, node bool) {
+	resolve := func(hosts []string) []string {
+		if !slices.Contains(hosts, AllNodes) {
+			return hosts
+		}
+		out := make([]string, 0, len(hosts))
+		for _, h := range hosts {
+			switch {
+			case h != AllNodes:
+				out = append(out, h)
+			case node && !slices.Contains(hosts, host):
+				out = append(out, host)
+			}
+		}
+		return out
+	}
+	for i := range c.Roles {
+		c.Roles[i].Hosts = resolve(c.Roles[i].Hosts)
+	}
+	for i := range c.Accessories {
+		c.Accessories[i].Hosts = resolve(c.Accessories[i].Hosts)
+	}
+}
 
 func runsOn(hosts []string, host string) bool {
 	return slices.Contains(hosts, host) || slices.Contains(hosts, AllNodes)

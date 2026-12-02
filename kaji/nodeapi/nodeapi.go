@@ -48,7 +48,10 @@ type Unit struct {
 	Redeploys   int64             `json:"redeploys"`
 	// Connector marks a unit that runs only cloudflare/cloudflared
 	// accessories: the node applies it last and removes it first.
-	Connector   bool   `json:"connector,omitempty"`
+	Connector bool `json:"connector,omitempty"`
+	// Node marks a unit for a server with Meridian's node role: hosts: ["*"]
+	// names it. On any other server "*" names nothing.
+	Node        bool   `json:"node,omitempty"`
 	Fingerprint string `json:"fingerprint"` // Fingerprint(u) with this field empty
 }
 

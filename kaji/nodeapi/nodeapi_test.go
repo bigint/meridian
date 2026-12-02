@@ -1,6 +1,11 @@
 package nodeapi
 
-import "testing"
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"testing"
+)
 
 func TestKey(t *testing.T) {
 	if got := Key("shop", ""); got != "shop" {
@@ -96,5 +101,41 @@ func TestConnectorInFingerprint(t *testing.T) {
 	conn.Connector = true
 	if Fingerprint(plain) == Fingerprint(conn) {
 		t.Error("Connector did not change the fingerprint")
+	}
+}
+
+func TestNodeInFingerprint(t *testing.T) {
+	plain := baseUnit()
+	node := baseUnit()
+	node.Node = true
+	if Fingerprint(plain) == Fingerprint(node) {
+		t.Error("Node did not change the fingerprint")
+	}
+}
+
+// A unit that is no node's and no connector hashes as it did before either
+// field existed, so existing units are not applied again.
+func TestNodeAndConnectorOmittedKeepFingerprint(t *testing.T) {
+	u := baseUnit()
+	// The JSON of the unit as it was before Connector and Node.
+	old := struct {
+		Key         string            `json:"key"`
+		Project     int64             `json:"project"`
+		Host        string            `json:"host"`
+		ConfigPath  string            `json:"config_path"`
+		Destination string            `json:"destination"`
+		Files       map[string]string `json:"files"`
+		Version     string            `json:"version"`
+		Secrets     map[string]string `json:"secrets"`
+		Redeploys   int64             `json:"redeploys"`
+		Fingerprint string            `json:"fingerprint"`
+	}{u.Key, u.Project, u.Host, u.ConfigPath, u.Destination, u.Files, u.Version, u.Secrets, u.Redeploys, ""}
+	b, err := json.Marshal(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(b)
+	if got, want := Fingerprint(u), hex.EncodeToString(sum[:]); got != want {
+		t.Errorf("fingerprint = %s, want %s", got, want)
 	}
 }

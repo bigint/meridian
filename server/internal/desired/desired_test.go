@@ -926,3 +926,33 @@ func TestDesiredConnectorNeedsOnlyCloudflared(t *testing.T) {
 		t.Errorf("units = %+v problems = %+v", d.Units, problems)
 	}
 }
+
+func TestDesiredStarRoleSkipsServerThatIsNoNode(t *testing.T) {
+	f := newFixture(t)
+	p := f.project("infra", "nodes")
+	node := f.server("node-1", "node-1")
+	f.setRole(node, "node")
+	for _, role := range []string{"", "build"} {
+		db1 := f.server("db-"+role, "db-"+role)
+		f.setRole(db1, role)
+		src := "app: shop" + role + "\nimage: ghcr.io/acme/shop\nservers:\n  web:\n    hosts: [\"*\"]\naccessories:\n  db:\n    image: postgres:17\n    hosts: [db-" + role + "]\n" +
+			"  cf:\n    image: cloudflare/cloudflared:2025.1.0\n    hosts: [\"*\"]\n"
+		app := f.app(appSpec{project: p, service: "shop" + role, files: map[string]string{"deploy/shop" + role + ".yml": src},
+			versionPath: "VERSION", roles: []string{"web"}, server: node})
+		f.release(app, "v1", f.now)
+
+		d, problems := f.For(db1)
+		if len(problems) != 0 || len(d.Units) != 1 {
+			t.Fatalf("role %q: units = %+v problems = %+v", role, d.Units, problems)
+		}
+		if u := d.Units[0]; u.Host != "db-"+role || u.Version != "" || u.Connector || u.Node {
+			t.Errorf("role %q: unit = %+v, want the accessory only", role, u)
+		}
+	}
+	d, _ := f.For(node)
+	for _, u := range d.Units {
+		if !u.Node || u.Version != "v1" || u.Host != "node-1" || u.Connector {
+			t.Errorf("node: unit = %+v", u)
+		}
+	}
+}

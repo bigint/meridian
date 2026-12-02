@@ -711,7 +711,7 @@ func TestRejectedReportDoesNotBlockOthers(t *testing.T) {
 }
 
 // connectorUnit is a unit that runs only the cloudflared tunnel connector,
-// on every node.
+// on every node, sent to a node.
 func connectorUnit() nodeapi.Unit {
 	u := nodeapi.Unit{
 		Key:        "edge",
@@ -728,6 +728,7 @@ accessories:
 `},
 		Secrets:   map[string]string{"TUNNEL_TOKEN": "tok"},
 		Connector: true,
+		Node:      true,
 	}
 	u.Fingerprint = nodeapi.Fingerprint(u)
 	return u
@@ -867,5 +868,60 @@ func TestFailedConnectorRemovalKeepsApps(t *testing.T) {
 	}
 	if units := readState(t, r.node.StatePath).Units; len(units) != 0 {
 		t.Errorf("state still holds %v", units)
+	}
+}
+
+// starUnit is an app whose web role runs on every node, with a db accessory
+// named for n1 and a cloudflared connector on every node.
+func starUnit(node bool) nodeapi.Unit {
+	u := nodeapi.Unit{
+		Key:        "edge",
+		Project:    7,
+		Host:       "n1",
+		ConfigPath: "config/edge.yml",
+		Files: map[string]string{"config/edge.yml": `app: edge
+image: registry.example.com/edge
+servers:
+  web:
+    hosts: ["*"]
+    port: 3000
+accessories:
+  db:
+    image: postgres:17
+    hosts: [n1]
+  cloudflared:
+    image: cloudflare/cloudflared:2026.11.0
+    hosts: ["*"]
+`},
+		Version: "v1",
+		Secrets: map[string]string{},
+		Node:    node,
+	}
+	u.Fingerprint = nodeapi.Fingerprint(u)
+	return u
+}
+
+func TestStarRunsOnlyOnANode(t *testing.T) {
+	r := newRig(t, "")
+	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{starUnit(false)}})
+	r.start(t)
+	r.pass(t)
+	calls := r.f.Calls()
+	if !contains(calls, "Create edge-db") {
+		t.Errorf("db, named for n1, did not start:\n%s", strings.Join(calls, "\n"))
+	}
+	if contains(calls, "Start edge-web-v1") || contains(calls, "Create edge-cloudflared") {
+		t.Fatalf("a \"*\" role or connector ran on a server that is no node:\n%s", strings.Join(calls, "\n"))
+	}
+	if got := statuses(r.src.takeReports()); !slices.Equal(got, []string{"edge:applying", "edge:succeeded"}) {
+		t.Fatalf("reports = %v", got)
+	}
+
+	r.f.reset()
+	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{starUnit(true)}})
+	r.pass(t)
+	calls = r.f.Calls()
+	if !contains(calls, "Start edge-web-v1") || !contains(calls, "Create edge-cloudflared") {
+		t.Fatalf("a node did not run the \"*\" role and connector:\n%s", strings.Join(calls, "\n"))
 	}
 }

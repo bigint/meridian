@@ -169,7 +169,7 @@ func validate(c *Config, t *tree) error {
 		if len(a.Hosts) == 0 {
 			return fail(fmt.Sprintf("accessory %q needs hosts", a.Name), "accessories", a.Name)
 		}
-		if slices.Contains(a.Hosts, AllNodes) && imageRepository(a.Image) != "cloudflare/cloudflared" {
+		if slices.Contains(a.Hosts, AllNodes) && !IsTunnelConnector(a.Image) {
 			return fail(fmt.Sprintf("accessory %q can't run on every node (%q); name its hosts", a.Name, AllNodes), "accessories", a.Name, "hosts")
 		}
 		if a.Network != "" {
@@ -236,6 +236,13 @@ func secretProblem(t *tree, env Env, keys ...string) error {
 // destination may hold underscores, as older Meridian configs do.
 func ValidDestination(d string) bool {
 	return destRe.MatchString(d) && len(d) <= maxName
+}
+
+// IsTunnelConnector reports whether image is the cloudflared tunnel
+// connector, cloudflare/cloudflared at any tag or digest: the only accessory
+// that may run on every node.
+func IsTunnelConnector(image string) bool {
+	return imageRepository(image) == "cloudflare/cloudflared"
 }
 
 // imageRepository is an image reference without its tag or digest and

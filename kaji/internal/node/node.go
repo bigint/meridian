@@ -352,6 +352,8 @@ func (n *Node) deploy(ctx context.Context, u nodeapi.Unit) (app string, accessor
 	if err != nil {
 		return "", nil, err
 	}
+	// "*" names this server only when Meridian marked it a node.
+	cfg.ResolveAllNodes(u.Host, u.Node)
 	accessories = []string{}
 	for _, a := range cfg.Accessories {
 		if a.RunsOn(u.Host) {

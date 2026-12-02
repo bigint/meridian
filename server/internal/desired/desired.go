@@ -177,10 +177,12 @@ func build(ctx context.Context, q *db.Queries, v *vault.Vault, server db.Server,
 		return nil, problem, nil
 	}
 
-	// kaji node resolves "*" before it reads the config: on a node it is
-	// this host, elsewhere nothing. Secrets, version and connector follow
-	// the config as the node will read it.
-	node := isNode(server)
+	// kaji node resolves "*" before it reads the config: on a unit marked
+	// Node it is this host, elsewhere nothing. Secrets, version and
+	// connector follow the config as the node will read it. Only a config
+	// that lists "*" is marked, as no other resolves differently: the rest
+	// keep the fingerprints they had before nodes had a role.
+	node := isNode(server) && listsAllNodes(cfg)
 	cfg.ResolveAllNodes(host, node)
 	secrets, missing, err := openSecrets(ctx, q, v, app.ProjectID, cfg.HostSecrets(host))
 	if err != nil {
@@ -235,6 +237,19 @@ func hostFor(cfg *appconfig.Config, roles map[string]bool, server db.Server) (st
 // isNode reports whether the server has the node role, which hosts: ["*"]
 // names.
 func isNode(server db.Server) bool { return server.Role == "node" }
+
+// listsAllNodes reports whether a role or an accessory of cfg lists
+// appconfig.AllNodes in its hosts.
+func listsAllNodes(cfg *appconfig.Config) bool {
+	for _, r := range cfg.Roles {
+		if slices.Contains(r.Hosts, appconfig.AllNodes) {
+			return true
+		}
+	}
+	return slices.ContainsFunc(cfg.Accessories, func(a appconfig.Accessory) bool {
+		return slices.Contains(a.Hosts, appconfig.AllNodes)
+	})
+}
 
 // hasRoleOn reports whether a role of cfg runs on host, as Kaji's RunHost
 // decides it. cfg has had appconfig.AllNodes resolved, as kaji node does.

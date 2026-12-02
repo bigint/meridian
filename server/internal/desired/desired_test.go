@@ -956,3 +956,28 @@ func TestDesiredStarRoleSkipsServerThatIsNoNode(t *testing.T) {
 		}
 	}
 }
+
+// A node's unit whose config lists no "*" is not marked Node, so it keeps
+// the fingerprint it had before nodes had a role.
+func TestDesiredNodeFlagOnlyWithStar(t *testing.T) {
+	f := newFixture(t)
+	p := f.project("infra", "nodes")
+	s := f.server("web-1", "web-1")
+	f.setRole(s, "node")
+	fs := files("shop", "web-1")
+	app := f.app(appSpec{project: p, service: "shop", files: fs, versionPath: "VERSION", roles: []string{"web", "jobs"}, server: s})
+	f.release(app, "v2", f.now)
+
+	d, problems := f.For(s)
+	if len(problems) != 0 || len(d.Units) != 1 {
+		t.Fatalf("units = %+v problems = %+v", d.Units, problems)
+	}
+	want := nodeapi.Unit{
+		Key: "shop", Project: p, Host: "web-1", ConfigPath: "deploy/shop.yml", Files: fs,
+		Version: "v2", Secrets: map[string]string{},
+	}
+	want.Fingerprint = nodeapi.Fingerprint(want)
+	if u := d.Units[0]; u.Node || u.Fingerprint != want.Fingerprint {
+		t.Errorf("unit = %+v\nwant fingerprint %s, Node false", u, want.Fingerprint)
+	}
+}

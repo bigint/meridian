@@ -49,8 +49,9 @@ type Unit struct {
 	// Connector marks a unit that runs only cloudflare/cloudflared
 	// accessories: the node applies it last and removes it first.
 	Connector bool `json:"connector,omitempty"`
-	// Node marks a unit for a server with Meridian's node role: hosts: ["*"]
-	// names it. On any other server "*" names nothing.
+	// Node marks a unit for a server with Meridian's node role whose config
+	// lists hosts: ["*"]: "*" names this server. Unmarked, "*" names
+	// nothing; a config without "*" is never marked.
 	Node        bool   `json:"node,omitempty"`
 	Fingerprint string `json:"fingerprint"` // Fingerprint(u) with this field empty
 }

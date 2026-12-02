@@ -85,7 +85,7 @@ This generates the lab's secrets, builds and starts the registry and the six ser
 bin/lab secrets owner/infra-repo
 ```
 
-This sets `REGISTRY_PASSWORD`, `KAJI_SSH_KEY`, `UMAMI_POSTGRES_PASSWORD`, `UMAMI_REPLICATION_PASSWORD` and `UMAMI_APP_SECRET` as repository secrets, and `CLOUDFLARE_TUNNEL_TOKEN` if `lab/.secrets/cloudflare_tunnel_token` holds one. It sets only the ones the repository lacks, so it never replaces a secret set elsewhere.
+This sets `REGISTRY_PASSWORD`, `KAJI_SSH_KEY`, `UMAMI_POSTGRES_PASSWORD`, `UMAMI_REPLICATION_PASSWORD` and `UMAMI_APP_SECRET` as repository secrets, and `CLOUDFLARE_TUNNEL_TOKEN` if `lab/.secrets/cloudflare_tunnel_token` holds one. It sets only the ones the repository lacks, so it never replaces a secret set elsewhere. A repository the lab used before Kaji may still hold `KAMAL_REGISTRY_PASSWORD` and `KAMAL_SSH_PRIVATE_KEY`. Nothing reads them now, so delete them under **Settings → Secrets and variables → Actions**.
 
 ### 4. Send the deploy workflow to the lab runner
 

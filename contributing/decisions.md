@@ -6,13 +6,19 @@ To add one, follow the [contributing rules](development.md#contributing): one sh
 
 ## 1. Configs are parsed in a clean subprocess
 
+> **Note:** Superseded by [61](#61-configs-are-parsed-in-process).
+
 `bin/kamal-parse` runs with an empty environment, a timeout, and a temporary checkout as its working directory. ERB in a Kamal config is arbitrary Ruby from the infra repository, so it must not see Meridian's credentials or memory.
 
 ## 2. Versions are passed as the placeholder 0 while parsing
 
+> **Note:** Superseded by [61](#61-configs-are-parsed-in-process).
+
 This stops Kamal from shelling out to git. Real versions come from releases.
 
 ## 3. Kamal errors are given line numbers
+
+> **Note:** Superseded by [61](#61-configs-are-parsed-in-process).
 
 Kamal's `ConfigurationError` reports a key path such as `servers/web/hosts`. Meridian walks the YAML node tree to find that key's line, so every error renders as `file:line`.
 
@@ -230,6 +236,8 @@ Opening logs or traffic no longer adds `logs.viewed` or `traffic.viewed`. A page
 
 ## 48. Configs are parsed as their own user
 
+> **Note:** Superseded by [61](#61-configs-are-parsed-in-process).
+
 `bin/kamal-parse` runs as `meridian-parse`, through `sudo`, which the image allows `rails` for `/usr/bin/env` only. An empty environment, as in [1](#1-configs-are-parsed-in-a-clean-subprocess), wasn't enough: as Meridian's own user, ERB could read `/proc/1/environ`, holding `SECRET_KEY_BASE` and the GitHub App's key, and read or write the SQLite databases. The entrypoint makes `storage`, `tmp` and `log` readable by `rails` only, and the parse writes its files into a folder of its own, from its standard input. A separate container would isolate more, the network too, but would make Meridian two containers to install.
 
 ## 49. One migration builds the schema
@@ -287,3 +295,9 @@ Kaji runs in CI over SSH, as Kamal did, so Meridian still never touches a server
 The web app is styled with Tailwind 4 again, and the hand-written stylesheets are gone. This reverses the CSS half of [decision 28](#28-back-to-vanilla-plain-css-partials-and-helpers-no-build-step) and brings back [decision 22](#22-tailwind-replaces-hand-written-css), for the reason of [decision 55](#55-go-and-nextjs-replace-rails): the maintainer chose the stack for its value as a career, and Tailwind is what Next.js jobs ask for. The build step 28 removed already came back with Next.js.
 
 Decision 22 failed because the code bent around Tailwind: arbitrary values, `!important`, class strings injected from builders. Three guards keep that from happening here. A test (`web/test/tailwind-classes.test.ts`) fails on bracketed values, arbitrary variants and properties, `!important`, raw palette colours, `dark:` variants and any `px` in the CSS. Tailwind's default tokens are used as they are, with no pixels, so sizes snap to its scale and text is a little larger than before. And the look lives in small components (`web/components/ui/`) with no `@apply`, so a class string is written once. What utilities can't say stays in `web/app/styles/app.css`, in blocks marked as exceptions. See [Design](design.md).
+
+## 61. Configs are parsed in process
+
+The server reads configs with `kaji/appconfig`, in its own process, the same package `kaji deploy` loads them with. Kaji's format has no ERB and no interpolation, so a config can't run code, and there is nothing to keep apart from Meridian's keys and data. So there is no subprocess, no parser user and no placeholder version, and errors carry their file and line from the YAML itself. `parser/`, Ruby, `meridian parse-check` and the `meridian-parse` user are gone, and the image is Go and Node only. This supersedes [1](#1-configs-are-parsed-in-a-clean-subprocess), [2](#2-versions-are-passed-as-the-placeholder-0-while-parsing), [3](#3-kamal-errors-are-given-line-numbers) and [48](#48-configs-are-parsed-as-their-own-user), and finishes the rewiring [decision 59](#59-kaji-and-torii-replace-kamal) left open: the templates and the CI workflow deploy with Kaji, and Torii is the proxy on every server.
+
+It is a clean break. A Kamal config in an infra repository is that config's parse error, such as `unknown key "service"`, and its app is kept as the last good parse left it until the config is converted. `kaji import` converts one config at a time. Meridian keeps no second reader for the old format.

@@ -1,6 +1,6 @@
 # Meridian
 
-Meridian is an open-source control room for [Kamal](https://kamal-deploy.org): see every app on every server, deploy, roll back and add apps, with Git as the record of everything.
+Meridian is an open-source control room for deploys: Kaji deploys, Torii routes, Git records everything. See every app on every server, deploy, roll back and add apps.
 
 A meridian is the line navigators measure every position against. Here that line is Git.
 
@@ -19,12 +19,12 @@ docker run -d -p 127.0.0.1:3000:80 -v meridian:/meridian/storage -e SECRET_KEY_B
 
 Then open <http://localhost:3000>.
 
-To use it for real, create a GitHub App, deploy Meridian with Kaji (download it from the release, copy `config/meridian.yml`, set the secrets, then run `kaji deploy -c config/meridian.yml --version <tag>`), add your infra repository, and put the agent on your servers. [Install](docs/install.mdx) walks through all of it in about 15 minutes.
+To use it for real, create a GitHub App, deploy Meridian with Kaji, add your infra repository, and put the agent on your servers. Kaji is a single binary on each [release](https://github.com/bigint/meridian/releases): download `kaji-linux-amd64` or `kaji-linux-arm64` (`kaji-darwin-arm64` on a Mac) and check it against the release's `checksums.txt`. Then copy `config/meridian.yml`, set the secrets it names and run `kaji deploy -c config/meridian.yml --version <tag>`. [Install](docs/install.mdx) walks through all of it in about 15 minutes.
 
 ## Principles
 
 1. **Git is the record.** Every change Meridian makes is a commit or a pull request to your infra repository, written as plain YAML. Uninstalling Meridian loses nothing but its audit trail.
-2. **One deploy path.** Meridian commits; CI runs Kamal. Deploy status comes from CI.
+2. **One deploy path.** Meridian commits; CI runs `kaji deploy`. Deploy status comes from CI.
 3. **Observe, never change, servers.** A read-only agent on each server reaches out to Meridian. Meridian never connects in.
 4. **Secrets are write-only.** Meridian stores secret names. Values go straight to GitHub and are never kept.
 5. **Generic.** No assumptions about providers, networks or hostnames.
@@ -34,15 +34,15 @@ To use it for real, create a GitHub App, deploy Meridian with Kaji (download it 
 ## How it works
 
 ```
-Operator ──▶ Meridian ──commits, PRs──▶ GitHub ──Actions──▶ kamal deploy ──SSH──▶ servers
-               ▲                         │                                       │
-               └─ polls every 30 s ──────┘     meridian-agent (outbound only) ────┘
+Operator ──▶ Meridian ──commits, PRs──▶ GitHub ──Actions──▶ kaji deploy ──SSH──▶ servers
+               ▲                         │                                      │
+               └─ polls every 30 s ──────┘    meridian-agent (outbound only) ────┘
 ```
 
 - **Board:** what needs attention first, in plain sentences; then apps × servers, with each cell's drift state: in sync, drifted, missing, stray, stale or unknown.
 - **Search:** type an app, server or project name in the search box in the top bar, press Enter.
-- **Deploy and roll back:** commit or revert a one-line version file next to the app's Kamal config. CI runs `kamal deploy`.
-- **New app:** a form that opens a pull request with a Kamal config for a static, Node (Next.js) or Rails app.
+- **Deploy and roll back:** commit or revert a one-line version file next to the app's Kaji config. CI runs `kaji deploy`.
+- **New app:** a form that opens a pull request with a Kaji config for a static, Node (Next.js) or Rails app.
 - **Secrets:** names come from your configs. Values are sealed for GitHub Actions secrets.
 
 ## Documentation
@@ -60,7 +60,7 @@ For working on Meridian itself: [development](contributing/development.md), [arc
 ## Development
 
 ```bash
-bin/setup        # installs the parser's gems, Go modules and the web app's packages
+bin/setup        # installs the Go modules and the web app's packages
 bin/dev          # the app on :3000
 bin/ci           # everything CI runs: lint, security, Go and web tests
 ```

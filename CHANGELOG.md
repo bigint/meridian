@@ -2,14 +2,18 @@
 
 ## Unreleased
 
-Meridian is rewritten as a Go server and a Next.js app, in one container with SQLite as before. Every page works as it did. Agents keep working unchanged.
+Meridian is rewritten as a Go server and a Next.js app, in one container with SQLite as before. It deploys with Kaji, its own deployer, and Torii, its own proxy, in place of Kamal and kamal-proxy. Every page works as it did. Agents keep working unchanged.
 
 ### Upgrading
 
 - Upgrade to v0.1.8 first, if you're on an older release.
-- Mount the volume at its new path in `config/deploy.yml`: `meridian_storage:/meridian/storage`. It's the same volume, so the data comes along.
+- Kamal configs are no longer read. Convert each one with `kaji import config/deploy.yml -o config/<app>.yml`, then fix what its warnings name. Until then, each Kamal config shows as a parse error, such as `unknown key "service"`, and its app stays as it was. See [Move from Kamal](docs/guides/move-from-kamal.mdx).
+- Rename the repository secrets: `KAMAL_REGISTRY_PASSWORD` is now `REGISTRY_PASSWORD`, and `KAMAL_SSH_PRIVATE_KEY` is now `KAJI_SSH_KEY`. `.kamal/secrets` is no longer read: Kaji reads every secret a config names from its environment.
+- Press **Add CI workflow** on each project's page, and merge it. The new workflow downloads Kaji from Meridian's release and runs `kaji deploy`.
+- Stop kamal-proxy on each server. The first `kaji deploy` there starts Torii on ports 80 and 443.
+- Deploy Meridian itself from `config/meridian.yml` with `kaji deploy -c config/meridian.yml --version <tag>`, and mount the volume at its new path: `meridian_storage:/meridian/storage`. It's the same volume, so the data comes along.
 - Sign in again: sessions from v0.1 don't carry over.
-- Remove the `job` role from your `config/deploy.yml`, if you added one, `SOLID_QUEUE_IN_PUMA`, the `console` alias and `asset_path`.
+- Remove the `job` role from Meridian's config, if you added one, and `SOLID_QUEUE_IN_PUMA`.
 - The three old database files can be deleted: `production_cache.sqlite3`, `production_queue.sqlite3` and `production_cable.sqlite3`. See [Upgrading](docs/operate/upgrading.mdx).
 
 ### Added
@@ -17,14 +21,19 @@ Meridian is rewritten as a Go server and a Next.js app, in one container with SQ
 - When Meridian hasn't read a project's repository from GitHub for two minutes, **Needs attention** says so first, with GitHub's reason and how old the board's Git side is. The project's page shows the reason as soon as a sync fails, and **Projects** shows `✕ Can't read GitHub`. A sync that stops finishing shows up the same way.
 - A project's page shows **Checked**: when Meridian last read the repository from GitHub.
 
-- `kamal setup-code`, an alias in `config/deploy.yml` that prints the first-run setup code.
 - The image includes `sqlite3`, for one-off backups.
-- Kaji, a deployer in Go, released as binaries: `kaji deploy`, `kaji accessory`, `kaji import` (from a Kamal config) and `kaji check`. Meridian's deploy path doesn't use it yet.
-- Torii, the per-server proxy Kaji drives, as the image `ghcr.io/bigint/meridian-torii`. Meridian's deploy path doesn't use it yet.
+- Kaji, a deployer in Go, released as binaries for Linux (amd64, arm64) and macOS (arm64), with `checksums.txt`: `kaji deploy`, `kaji accessory up|down`, `kaji torii upgrade`, `kaji lock release`, `kaji check`, `kaji import` (from a Kamal config) and `kaji version`.
+- Torii, the proxy on every server, as the image `ghcr.io/bigint/meridian-torii`. It gets Let's Encrypt certificates and switches to a new version once it passes its health check. **Traffic** reads its request lines.
+- `meridian check-config [file|-]` reads a Kaji config as the server would.
+- [Move from Kamal](docs/guides/move-from-kamal.mdx), a guide to converting an infra repository.
 
 ### Changed
 
 - The server is Go and the pages are Next.js, run as their own user, `meridian-web`, which can't read the database or Meridian's environment. Meridian keeps one database file, migrated in place.
+- Meridian reads Kaji configs, in its own process, with the same code `kaji deploy` uses: `config/<app>.yml`, with an overlay `config/<app>.<destination>.yml` per destination. The default config path is `config/*.yml`.
+- The CI workflow runs `kaji deploy`, and **New app** and **Tunnels** write Kaji configs. Tunnel routes go to `http://torii:80`.
+- The agent runs from a Kaji config of its own, `config/meridian-agent.yml`, on a Docker network of its own, `meridian-agent`. The **Agents** page shows it.
+- **Settings → Connections** shows the Kaji release the CI workflow downloads, in place of the Kamal version. The API's `kamal_version` is now `kaji_version`.
 - Pages refresh themselves when an agent reports, a sync lands or a deploy moves, at most every 2 seconds.
 - `MERIDIAN_LOG_LEVEL` sets how much Meridian logs, in place of `RAILS_LOG_LEVEL`. Meridian listens on `PORT`, in place of `HTTP_PORT`, and lives under `/meridian` in the image instead of `/rails`.
 
@@ -41,6 +50,8 @@ Meridian is rewritten as a Go server and a Next.js app, in one container with SQ
 ### Removed
 
 - The **Jobs** page at `/jobs`: there is no job queue any more.
+- Ruby leaves the image, with the Kamal config parser (`parser/`), `meridian parse-check`, `MERIDIAN_PARSE_USER`, `MERIDIAN_PARSER_DIR` and the `meridian-parse` user.
+- The `kamal logs` and `kamal setup-code` aliases. Use `docker logs meridian-web-<version>` and `docker exec meridian-web-<version> meridian setup-code` on Meridian's host.
 - `SOLID_QUEUE_IN_PUMA`, `JOB_CONCURRENCY`, `RAILS_MAX_THREADS`, `WEB_CONCURRENCY`, `PORT` and `PIDFILE`, and the GitHub settings in Rails credentials. Set GitHub's variables in the environment.
 
 ### Fixed

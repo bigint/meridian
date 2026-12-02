@@ -4,7 +4,7 @@ Thank you for helping. Meridian aims to be small, clear and boring in the best w
 
 ## Ground rules
 
-- **Read the [principles](README.md#principles).** A change that makes Meridian run Kamal itself, connect to servers, or keep secret values won't be merged.
+- **Read the [principles](README.md#principles).** A change that makes Meridian run Kaji itself, connect to servers, or keep secret values won't be merged.
 - **The API is the boundary.** The Go server owns the data and every rule; `server/api/openapi.yaml` is its contract. The Next.js app renders pages from the API and holds no state and no secrets.
 - **Tailwind on its default tokens, and small components.** No component library, no arbitrary values, no pixels, no inline `style` (the CSP blocks it). Styles are utilities in the markup, shared looks are components in `web/components/ui/`, and `web/app/styles/app.css` holds the theme and the few exceptions; a test checks the class rules. See [`contributing/design.md`](contributing/design.md).
 - **Icons come from Lucide,** through `lucide-react` (see `contributing/design.md`); don't draw new ones.
@@ -15,7 +15,7 @@ Thank you for helping. Meridian aims to be small, clear and boring in the best w
 
 ## Setup
 
-You need Go (see `server/go.mod`), Node 24 with corepack, and Ruby for the config parser (see `parser/.ruby-version`).
+You need Go (see `server/go.mod`) and Node 24 with corepack.
 
 ```bash
 bin/setup

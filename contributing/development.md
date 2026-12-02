@@ -1,6 +1,6 @@
 # Development
 
-This page is for working on Meridian itself. To run Meridian for your fleet, see [Install](../docs/install.mdx). To try it against real Kamal deploys on one laptop, see [Lab](../lab/README.md).
+This page is for working on Meridian itself. To run Meridian for your fleet, see [Install](../docs/install.mdx). To try it against real Kaji deploys on one laptop, see [Lab](../lab/README.md).
 
 ## Set up
 
@@ -8,9 +8,8 @@ You need these on your machine:
 
 | Tool | Version | Used for |
 | --- | --- | --- |
-| Go | `server/go.mod` and `agent/go.mod` (`1.27`) | The server and `meridian-agent` |
+| Go | `server/go.mod`, `agent/go.mod`, `kaji/go.mod` and `torii/go.mod` (`1.27`) | The server, `meridian-agent`, Kaji and Torii |
 | Node | `24`, with corepack for pnpm | The web app, and this docs site |
-| Ruby | `parser/.ruby-version` (`4.0.10`) | The Kamal config parser only |
 | Docker | any current | The image and `script/smoke.sh` |
 
 ### 1. Install what it needs
@@ -19,7 +18,7 @@ You need these on your machine:
 bin/setup
 ```
 
-`bin/setup` installs the parser's gems, the Go modules and the web app's packages. It is safe to run again at any time.
+`bin/setup` installs the Go modules and the web app's packages. It is safe to run again at any time.
 
 ### 2. Start the app
 
@@ -54,8 +53,7 @@ A GitHub App works too, with `GITHUB_APP_ID` and `GITHUB_APP_PRIVATE_KEY`. See [
 | Step | Command |
 | --- | --- |
 | Agent: vet, staticcheck, test | `cd agent && go vet ./...`, `staticcheck ./...`, `go test -race ./...` |
-| Parser: same Ruby as the image | `parser/.ruby-version` against `ARG RUBY_VERSION` in the `Dockerfile` |
-| Parser: gems installed | `cd parser && bundle check` |
+| Kaji, Torii: format, vet, staticcheck, govulncheck, test | In `kaji/` and in `torii/`: `gofmt -l .`, `go vet ./...`, `staticcheck ./...`, `govulncheck ./...`, `go test -race ./...` |
 | Server: format, vet, staticcheck, govulncheck | `gofmt -l .`, `go vet ./...`, `staticcheck ./...`, `govulncheck ./...` |
 | Server: generated code is current | `cd server && go generate ./... && git diff --exit-code -- .` |
 | Server: test | `cd server && go test -race ./...` |
@@ -90,10 +88,12 @@ cd server && go test -run TestBoard ./internal/fleet/  # some of it
 cd web && pnpm test                                     # the web app's unit tests
 cd web && pnpm e2e                                      # the browser tests
 cd agent && go test -race ./...                         # the agent
+cd kaji && go test -race ./...                          # Kaji
+cd torii && go test -race ./...                         # Torii
 ```
 
 - **GitHub is faked** by `server/internal/githost/githubtest`, a fake GitHub API the sync runs the real client against.
-- **Kamal parses for real,** in its own process, with the parser in `parser/`.
+- **Configs parse for real,** in process, with Kaji's own `kaji/appconfig`, the package `kaji deploy` uses.
 - **Upgrades have tests.** `server/internal/store/testdata` holds databases written by the v0.1 releases, and the store's tests migrate them as a real upgrade does.
 - **The browser tests** start the real Go server and Next.js on ports 3100 and 3001 (`web/e2e/serve.sh`), and check every page against the Content Security Policy.
 
@@ -113,13 +113,13 @@ bin/docs changelog    # write docs/changelog.mdx from CHANGELOG.md (bin/docs doe
 
 The CI workflow's `docs` job runs `bin/docs check`. It checks only and publishes nothing.
 
-The site ships as a container. `docs/Dockerfile` runs `mint export`, which writes the site as static files, and serves them with nginx on port `8080`, with `/up` for kamal-proxy. Build it from the repository root, because the Changelog page comes from `CHANGELOG.md`: `docker build -f docs/Dockerfile -t meridian-docs .`. The Release workflow publishes `ghcr.io/bigint/meridian-docs` with every version tag. `docs/config/deploy.yml` deploys it to `meridian.yoginth.com`. Keep `MINT_VERSION` in the Dockerfile the same as in `bin/docs`.
+The site ships as a container. `docs/Dockerfile` runs `mint export`, which writes the site as static files, and serves them with nginx on port `8080`, with `/up` for Torii. Build it from the repository root, because the Changelog page comes from `CHANGELOG.md`: `docker build -f docs/Dockerfile -t meridian-docs .`. The Release workflow publishes `ghcr.io/bigint/meridian-docs` with every version tag. `docs/config/meridian-docs.yml` deploys it to `meridian.yoginth.com` with Kaji. Keep `MINT_VERSION` in the Dockerfile the same as in `bin/docs`.
 
 ## Other tools
 
 | Command | What it does |
 | --- | --- |
-| `meridian parse-check [file]` | Parses a Kamal config as the server would, as `MERIDIAN_PARSE_USER` when set. |
+| `meridian check-config [file\|-]` | Reads a Kaji config as the server would, and prints its app and image or what is wrong with it. |
 | `meridian agent-token LABEL…` | Makes an agent token per label in `MERIDIAN_DATA_DIR`'s database. The lab uses it. |
 | `node script/world-map.mjs ne_110m_land.geojson` | Regenerates `web/public/world.svg` from Natural Earth's land outlines. |
 | `script/smoke.sh` | Builds the image, runs it, and checks it serves, keeps its users apart and stops cleanly. |

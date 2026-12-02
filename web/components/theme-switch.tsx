@@ -26,7 +26,7 @@ function saveTheme(value: Theme) {
 }
 
 // System, light or dark. The page's color-scheme decides every colour (see
-// colors.css); a cookie remembers the choice so the server renders it with no
+// app.css); a cookie remembers the choice so the server renders it with no
 // flash. System clears both and follows the operating system again.
 export function ThemeSwitch({ theme: initial }: { theme: Theme }) {
   const [theme, setTheme] = useState(initial)

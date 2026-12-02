@@ -67,7 +67,6 @@
     color-mix(in oklab, var(--color-indigo-400) 14%, transparent)
   );
   --color-accent-ink: light-dark(var(--color-white), var(--color-indigo-950));
-  --color-on-accent: var(--color-white);
 
   /* States. Always paired with a symbol and a word. */
   --color-ok: light-dark(var(--color-green-800), var(--color-green-400));

@@ -54,7 +54,7 @@ Classes are sorted by `prettier-plugin-tailwindcss`, which `pnpm lint` checks.
 | `canvas`, `surface`, `raised` | Page background, quiet panels and table heads, hover |
 | `ink`, `ink-muted`, `ink-faint` | Text, secondary text, placeholders |
 | `line`, `line-strong` | Borders and dividers |
-| `accent`, `accent-strong`, `accent-soft`, `accent-ink`, `on-accent` | Indigo: primary buttons, focus, current navigation, links; `on-accent` is text on a solid accent that stays white in both themes |
+| `accent`, `accent-strong`, `accent-soft`, `accent-ink` | Indigo: primary buttons, focus, current navigation, links |
 | `backdrop` | The dim layer behind the phone drawer |
 | `ok`, `warn`, `bad` and `info`, each with `-soft` and `-line`, and `mute` with `mute-soft` | Drift states, health, alerts and badges |
 

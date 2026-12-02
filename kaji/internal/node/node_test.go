@@ -248,9 +248,20 @@ func TestPassSkipsUnchangedFingerprint(t *testing.T) {
 func TestPassFetchErrorChangesNothing(t *testing.T) {
 	r := newRig(t, "")
 	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{unit("shop", "v1")}})
-	r.src.err = errors.New("meridian down")
 	r.start(t)
-	err := r.node.Pass(context.Background())
+	r.pass(t)
+	before, err := os.ReadFile(r.node.StatePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.f.reset()
+	r.src.takeReports()
+
+	// Meridian would now list shop for removal, but the fetch fails.
+	r.src.set(nodeapi.Desired{Remove: []string{"shop"}})
+	r.src.err = errors.New("meridian down")
+	r.clk.add(time.Hour)
+	err = r.node.Pass(context.Background())
 	if err == nil || !strings.Contains(err.Error(), "meridian down") {
 		t.Fatalf("err = %v", err)
 	}
@@ -260,8 +271,12 @@ func TestPassFetchErrorChangesNothing(t *testing.T) {
 	if got := r.src.takeReports(); len(got) != 0 {
 		t.Errorf("reports: %v", statuses(got))
 	}
-	if _, err := os.Stat(r.node.StatePath); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("state written: %v", err)
+	after, err := os.ReadFile(r.node.StatePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Errorf("state changed:\n%s\n---\n%s", before, after)
 	}
 }
 
@@ -520,5 +535,66 @@ func TestRunStopsWhenContextEnds(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("Run did not stop")
+	}
+}
+
+func TestStartReleasesOwnLockForUnknownKey(t *testing.T) {
+	r := newRig(t, "")
+	// A first deploy of "fresh" crashed while holding the lock: the unit
+	// never reached state.json.
+	r.f.add(docker.Container{Name: deploy.LockName("fresh", "staging"), State: "created",
+		Labels: map[string]string{deploy.LockHolderLabel: "kaji-node@n1"}})
+	r.f.add(docker.Container{Name: deploy.LockName("blog", ""), State: "created",
+		Labels: map[string]string{deploy.LockHolderLabel: "ci@x"}})
+	r.start(t)
+	if r.f.has(deploy.LockName("fresh", "staging")) {
+		t.Error("own lock for a key not in state kept")
+	}
+	if !r.f.has(deploy.LockName("blog", "")) {
+		t.Error("someone else's lock released")
+	}
+}
+
+func TestFailedRemovalRetriedAfterRestart(t *testing.T) {
+	r := newRig(t, "")
+	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{unit("shop", "v1")}})
+	r.start(t)
+	r.pass(t)
+
+	r.src.set(nodeapi.Desired{Remove: []string{"shop"}})
+	r.f.fail["Stop shop-web-v1"] = errors.New("docker hiccup")
+	r.pass(t)
+	if got := statuses(r.src.takeReports()); !slices.Equal(got[len(got)-1:], []string{"shop:failed"}) {
+		t.Fatalf("reports = %v", got)
+	}
+	us := readState(t, r.node.StatePath).Units["shop"]
+	if us.Status != nodeapi.StatusFailed || !us.FailedAt.Equal(r.clk.t) {
+		t.Fatalf("state after failed removal = %+v", us)
+	}
+	delete(r.f.fail, "Stop shop-web-v1")
+
+	// Restart: the stored ETag would get a 304 and hide the removal.
+	r.node = r.newNode(r.node.StatePath)
+	r.start(t)
+	r.f.reset()
+	r.clk.add(30 * time.Second)
+	r.pass(t)
+	if last := r.src.etags[len(r.src.etags)-1]; last != "" {
+		t.Errorf("first fetch after restart sent etag %q, want empty", last)
+	}
+	if contains(r.f.Calls(), "Remove shop-web-v1") {
+		t.Error("removal retried before RetryAfter")
+	}
+
+	r.clk.add(31 * time.Second)
+	r.pass(t)
+	if !contains(r.f.Calls(), "Remove shop-web-v1") {
+		t.Errorf("removal not retried:\n%s", strings.Join(r.f.Calls(), "\n"))
+	}
+	if got := statuses(r.src.takeReports()); !slices.Equal(got, []string{"shop:removed"}) {
+		t.Fatalf("reports = %v", got)
+	}
+	if _, ok := readState(t, r.node.StatePath).Units["shop"]; ok {
+		t.Error("shop not forgotten")
 	}
 }

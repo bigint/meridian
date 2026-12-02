@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -75,8 +74,8 @@ func (n *Node) logf(format string, args ...any) {
 	fmt.Fprintf(n.out(), "kaji node: "+format+"\n", args...)
 }
 
-// Start loads state.json and releases every deploy lock this node holds for
-// a unit it knows: such a lock was left by a pass that crashed.
+// Start loads state.json and releases every deploy lock this node holds on
+// the host: such a lock was left by a pass that crashed.
 func (n *Node) Start(ctx context.Context) error {
 	st, err := loadState(n.StatePath)
 	if err != nil {
@@ -84,18 +83,14 @@ func (n *Node) Start(ctx context.Context) error {
 	}
 	n.st = st
 	n.last = nil
-	for _, key := range slices.Sorted(maps.Keys(st.Units)) {
-		us := st.Units[key]
-		if us.App == "" {
-			continue
-		}
-		released, err := deploy.ReleaseLockHeldBy(ctx, n.Docker, us.App, us.Destination, n.holder())
-		if err != nil {
-			return fmt.Errorf("release lock of %s: %w", key, err)
-		}
-		if released {
-			n.logf("%s: released a lock left by an earlier run", key)
-		}
+	// Any lock this node holds was left by a pass that crashed, including
+	// one for a unit whose first deploy never reached state.json.
+	released, err := deploy.ReleaseLocksHeldBy(ctx, n.Docker, n.holder())
+	if err != nil {
+		return fmt.Errorf("release own locks: %w", err)
+	}
+	if released > 0 {
+		n.logf("released %d lock(s) left by an earlier run", released)
 	}
 	n.started = true
 	return nil
@@ -163,7 +158,7 @@ func (n *Node) Pass(ctx context.Context) error {
 	slices.Sort(removes)
 	for _, key := range slices.Compact(removes) {
 		us, ok := n.st.Units[key]
-		if !ok || wanted[key] {
+		if !ok || wanted[key] || !n.retryDue(us) {
 			continue
 		}
 		if err := n.remove(ctx, key, us); err != nil {
@@ -207,6 +202,15 @@ func (n *Node) due(u nodeapi.Unit) bool {
 	}
 	if us.Status != nodeapi.StatusFailed {
 		return false
+	}
+	return n.retryDue(us)
+}
+
+// retryDue reports whether a unit may be tried now: it has not failed, or
+// RetryAfter has passed since it did.
+func (n *Node) retryDue(us unitState) bool {
+	if us.Status != nodeapi.StatusFailed {
+		return true
 	}
 	return !n.now().Before(us.FailedAt.Add(n.retryAfter()))
 }
@@ -301,7 +305,8 @@ func (n *Node) options(u nodeapi.Unit) deploy.Options {
 }
 
 // remove takes a unit Meridian listed for removal off this host and forgets
-// it. A failure is reported and the unit kept, so the next pass tries again.
+// it. A failure is reported and recorded as failed in state.json, so it is
+// retried after RetryAfter, across restarts too.
 func (n *Node) remove(ctx context.Context, key string, us unitState) error {
 	var err error
 	if us.App != "" {
@@ -314,6 +319,12 @@ func (n *Node) remove(ctx context.Context, key string, us unitState) error {
 	if err != nil {
 		msg := truncate(err.Error(), nodeapi.MaxErrorBytes)
 		n.logf("%s: remove failed: %s", key, msg)
+		us.Status = nodeapi.StatusFailed
+		us.FailedAt = n.now()
+		n.st.Units[key] = us
+		if err := saveState(n.StatePath, n.st); err != nil {
+			return err
+		}
 		n.report(ctx, key, us.Project, "", us.Fingerprint, nodeapi.StatusFailed, msg)
 		return nil
 	}

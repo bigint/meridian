@@ -1,7 +1,7 @@
 ---
 title: "How Meridian works"
 sidebarTitle: "How it works"
-description: "Git says what should run. An agent on each server says what does run. Meridian shows the difference, and every change it makes is a commit that GitHub Actions deploys."
+description: "Git says what should run. An agent on each server says what does run. Meridian shows the difference, and every change it makes is a commit, deployed by GitHub Actions or by a node on each server."
 icon: "route"
 ---
 
@@ -11,7 +11,9 @@ Meridian shows what runs on your servers and lets you change it. This page expla
 
 Meridian compares two lists. Git says what should run on each server. A small program on each server, the [agent](/reference/glossary#agent), says what does run. The difference between the two lists is [drift](/reference/glossary#drift), and the board is built from it.
 
-Meridian never touches a server. To change what runs, it writes to Git. GitHub Actions sees the change and runs [Kaji](/reference/glossary#kaji), Meridian's deployer, which runs apps as Docker containers on your own servers over SSH.
+Meridian never touches a server. To change what runs, it writes to Git. Then one of two things acts on the change, and each [project](/reference/glossary#project) picks which, as its deploy mode. In `ci` mode, the default, GitHub Actions sees the change and runs [Kaji](/reference/glossary#kaji), Meridian's deployer, which runs apps as Docker containers on your own servers over SSH. In `nodes` mode, a `kaji node` on each server pulls the change from Meridian and applies it. See [The other path](#the-other-path-meridians-servers).
+
+The rest of this page follows the `ci` path.
 
 ```mermaid
 flowchart LR
@@ -97,6 +99,22 @@ sequenceDiagram
 
 A rollback works the same way. Meridian commits the previous version, and CI deploys it. See [Versions and releases](/concepts/versions-and-releases).
 
+## The other path: Meridian's servers
+
+A project in `nodes` mode needs no CI and no SSH. Git is still the record, and Deploy and Roll back still commit a version file. What changes is who acts on the commit.
+
+```mermaid
+flowchart LR
+  m[Meridian] -- "commits" --> gh[(GitHub)]
+  m -- "polls every 30 s" --> gh
+  n["kaji node<br/>on each server"] -- "asks what should run,<br/>reports what it did" --> m
+  n -- "local Docker socket" --> d[Containers]
+```
+
+Each node asks Meridian, about every 5 seconds, for the units Git places on its own server, and applies the ones that changed. It reports each as applying, succeeded or failed. Meridian takes a deploy's status from those reports, not from workflow runs. If Meridian is down, a node keeps running its last state.
+
+Meridian keeps secret values for these projects, encrypted, and sends a node only the ones its own units name. A node removes an app only when Meridian lists it for removal. The guide, [Deploy with Meridian's servers](/guides/deploy-with-nodes), switches a project.
+
 ## Where "should run" comes from
 
 Meridian reads each infra repository through the GitHub API. This read is a sync. It runs every 30 seconds, and when you press **Sync now**.
@@ -119,7 +137,7 @@ For every app on every server, Meridian compares the agent's report with the new
 | Roll back | A commit that puts back the version file's previous value. |
 | Redeploy | A request to run the deploy workflow again, for the version already in the file. |
 | New app, CI workflow, tunnel connectors | A pull request on a `meridian/…` branch, or a direct commit when the project allows it. |
-| Secret value | An encrypted GitHub Actions secret on the repository. Meridian keeps the name only. |
+| Secret value | An encrypted GitHub Actions secret on the repository. Meridian keeps the name only. In `nodes` mode, Meridian keeps the value, encrypted. |
 
 A commit that you asked for names you in a `Meridian-Actor:` line. Every action shows in [Activity](/guides/activity).
 
@@ -128,9 +146,9 @@ GitHub never calls Meridian. Meridian polls it, and finds each change within 30 
 ## What Meridian never does
 
 - It never opens an SSH connection, and it never runs Kaji itself.
-- It never stores, logs or shows a secret value.
-- It never reads a secret value from Git. Configs name secrets, and Kaji reads their values from its environment in CI.
-- It never changes a server.
+- It never logs or shows a secret value. In `ci` mode it never stores one either. In `nodes` mode it keeps each one encrypted.
+- It never reads a secret value from Git. Configs name secrets, and Kaji reads their values from its environment: in CI, or from what Meridian sends a node.
+- It never changes a server. In `nodes` mode, the node on the server does.
 
 If you uninstall Meridian, Git still holds every config, version and deploy. You lose only the activity log, your account, agent tokens and settings.
 
@@ -141,7 +159,7 @@ If you uninstall Meridian, Git still holds every config, version and deploy. You
 
   An agent's snapshot goes to `/agent/snapshots`. Meridian answers `202` and records it in a background job. The agent spaces its snapshots 15 seconds apart, give or take 20%. It reads Docker through a proxy that allows only `GET` requests under `/containers`. Live stats, logs and requests travel over a WebSocket to `/cable`, only while someone has the page open.
 
-  A deploy's status comes from the deploy workflow's runs. Meridian matches a run to an app by its commit SHA. It checks the branch's runs every 30 seconds. When a snapshot changes what a page shows, Meridian refreshes open boards for that server's region, at most about once a second.
+  In `ci` mode, a deploy's status comes from the deploy workflow's runs. Meridian matches a run to an app by its commit SHA. It checks the branch's runs every 30 seconds. When a snapshot changes what a page shows, Meridian refreshes open boards for that server's region, at most about once a second.
 </Accordion>
 
 ## Related

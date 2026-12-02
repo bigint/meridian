@@ -1,0 +1,137 @@
+---
+title: "Deploy with Meridian's servers, no CI"
+sidebarTitle: "Deploy with servers"
+description: "Let a Kaji node on each server pull what to run from Meridian, so a deploy needs no GitHub Actions and no SSH."
+icon: "server-cog"
+---
+
+By default, a deploy is a commit that [CI](/reference/glossary#ci-workflow) turns into `kaji deploy` over SSH. A project can choose another way. A small program on each server, `kaji node`, asks Meridian what should run there and makes it so. Nothing runs in GitHub Actions and nothing connects to your servers.
+
+This page switches one project to that way. It is the project's **deploy mode**: `ci` is the default, and `nodes` is this page.
+
+## How it differs from CI
+
+| | CI (default) | Servers (`nodes`) |
+| --- | --- | --- |
+| Who deploys | GitHub Actions, running `kaji deploy` | `kaji node` on each server |
+| How it reaches the server | SSH, from CI | The node connects out to Meridian |
+| Where secret values live | GitHub's Actions secrets | In Meridian, encrypted |
+| Where deploy status comes from | The workflow's runs | The nodes' reports |
+| What is the record | Git | Git |
+
+Git is still the record. Deploy and Roll back still commit a version file, and configs live in the infra repository as before. What changes is who acts on a commit: the node, not CI.
+
+## Before you start
+
+- A running Meridian and a project, with the [agent](/guides/agent) on each server the project's apps use.
+- A key for `MERIDIAN_SECRETS_KEY`, set on Meridian. See [Environment](/reference/environment). Without it, Meridian refuses to switch a project to `nodes`.
+- A **per-server** agent token for each server, not a fleet token. See [One token per server, or one for the fleet](/guides/agent#one-token-per-server-or-one-for-the-fleet).
+
+## Switch a project
+
+<Steps>
+  <Step title="Set the secrets key">
+    Make a key and give it to Meridian as `MERIDIAN_SECRETS_KEY`:
+
+    ```bash
+    openssl rand -base64 32
+    ```
+
+    Restart Meridian. Keep the key with your other backups. If you lose it, you set each secret again.
+  </Step>
+  <Step title="Set the project to deploy with Meridian's servers">
+    Edit the project and, under **Deploy with**, choose **Meridian's servers**. Meridian answers `Set MERIDIAN_SECRETS_KEY before deploying with nodes.` if the key is missing. Switching back to **CI (GitHub Actions)** is always allowed.
+  </Step>
+  <Step title="Delete the CI workflow">
+    Delete `.github/workflows/meridian-deploy.yml` from the infra repository. Meridian's own version commits on a `nodes` project carry `[skip ci]`, so they don't start it. A push you make yourself still does, and then CI and a node would both deploy the same app.
+  </Step>
+  <Step title="Set the secrets again">
+    On **Secrets**, the **Value** column now says where each value lives. A value set before the switch stays in GitHub, and a node can't read it. Set each one again, so Meridian keeps it encrypted. See [Secrets](#secrets).
+  </Step>
+</Steps>
+
+## Run a node on each server
+
+The node is the image `ghcr.io/bigint/meridian-kaji`, tagged with Meridian's release, such as `v0.1.8`. Its default command is `kaji node`.
+
+<Steps>
+  <Step title="Make a per-server token">
+    On **Agents**, create a token for the server and leave **Fleet token** unticked. Copy it. A node can read its units only with a token that is bound to one server. A fleet token, or a token no agent has used yet, gets `403`.
+  </Step>
+  <Step title="Run the agent with that token">
+    The agent's first snapshot is what binds the token to the server. So the agent comes first, with the same token. See [Install and run the agent](/guides/agent).
+  </Step>
+  <Step title="Start the node">
+    On the server, with `MERIDIAN_URL` and `MERIDIAN_TOKEN` set in the shell to the same values the agent uses:
+
+    ```bash
+    docker run -d --name kaji-node --restart unless-stopped \
+      -v /var/run/docker.sock:/var/run/docker.sock \
+      -v /etc/hostname:/host/etc/hostname:ro \
+      -v kaji-node:/var/lib/kaji-node \
+      -e MERIDIAN_URL -e MERIDIAN_TOKEN \
+      ghcr.io/bigint/meridian-kaji:v0.1.8
+    ```
+  </Step>
+</Steps>
+
+What each part does:
+
+| Part | Why |
+| --- | --- |
+| The Docker socket, read-write | The node starts and stops your containers. This is full control of Docker on that server, so run only the image you trust. |
+| `/etc/hostname` at `/host/etc/hostname` | The node names its deploy lock after the server, as `kaji-node@<hostname>`. |
+| The `kaji-node` volume | The node remembers what it applied in `/var/lib/kaji-node/state.json`. Without it, it applies everything again after a restart. |
+| `MERIDIAN_URL`, `MERIDIAN_TOKEN` | Where to ask, and who is asking. Use `https://`. The node warns when the URL is plain `http`. |
+| `KAJI_TORII_IMAGE` (optional) | The [Torii](/reference/glossary#torii) image the node uses. It defaults to `ghcr.io/bigint/meridian-torii`, tagged with the node's version. |
+
+The node asks Meridian about every 5 seconds. Meridian never connects to it.
+
+## Deploy
+
+Everything on the [Deploy](/guides/deploy) page works as before. Open the app, type a version and press **Deploy**. Meridian commits the version file, and each server's node sees it and applies it.
+
+- **Deploy and Roll back** commit as before, then create a deploy.
+- **Redeploy** runs the current version again. Meridian refuses it for an app with no server assigned.
+- **A direct Git push** that puts a new version in a version file counts as a deploy too, shown with no one's name. Only the newest new version of each sync is recorded, not history.
+
+The app's page shows **Deploys on each server**: **Waiting for the server**, **Deploying**, **Running** or **Failed**, with the error for a failure. A deploy is in progress once any server reports it is applying that version, is a success when every assigned server reports it succeeded, and is a failure when any reports it failed. Meridian takes this only from reports sent since the deploy was created, so an older report never settles a new deploy.
+
+A change to an app's environment replaces its containers, on a node and in CI too. Rotating a secret takes effect on the next deploy.
+
+## Secrets
+
+On a `nodes` project, **Set** and **Rotate** keep the value in Meridian, not in GitHub. Meridian seals it with AES-256-GCM, bound to the project and the secret's name, so a sealed value can't be copied to another name. It is never logged, never shown, and never in an activity event. The key is `MERIDIAN_SECRETS_KEY`.
+
+Each node gets only the secrets for the units on its own server: the env of the roles that run there, the accessories there, and the registry password when something there pulls from that registry. A server that doesn't run an app gets none of its secrets.
+
+If a unit needs a secret Meridian has no value for, Meridian leaves that unit out, and never runs it with an empty value. The app's page lists the missing names under **Deploys on each server**.
+
+## Add an app from an image
+
+**New app** has an **Image** kind for a ready-made image. You give the image name without a tag, a port, a hostname and a server. The config has no source repository and no Dockerfile notes, since nothing is built. The version is the image's tag. See [New app](/guides/new-app).
+
+## When Meridian is down
+
+A node keeps running what it last applied. It starts nothing and stops nothing while it can't reach Meridian, and it applies the newest state once it can.
+
+A node removes an app's containers only when Meridian names the app in the list of units to remove. A failed fetch changes nothing. Meridian lists a unit for removal when that server reported it, the project is still on `nodes`, and the app is gone from Git. Switching a project back to CI, or deleting it from Meridian, removes nothing. A node never removes accessories, such as databases.
+
+## Known limits
+
+- **A server that never reports** leaves a deploy in progress. There is no timeout yet.
+- **An app moved to another server** isn't removed from the old one. Remove its containers there yourself.
+- **Private images** need a `registry:` block written in the config by hand. See [New app](/guides/new-app).
+- **The first time a page needs to compute an app's problems** it takes a little longer, since Meridian loads each `nodes` app's config to check it.
+- **A project is one mode.** Apps on `nodes` and in CI can't share a project.
+
+## Related
+
+<Columns cols={2}>
+  <Card title="Servers and agents" icon="server" href="/concepts/servers-and-agents">
+    Tokens, and how Meridian matches a machine to a server.
+  </Card>
+  <Card title="How it works" icon="route" href="/concepts/how-it-works#the-other-path-meridians-servers">
+    The model, and the nodes path beside the CI one.
+  </Card>
+</Columns>

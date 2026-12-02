@@ -90,6 +90,7 @@
             "group": "Ship",
             "pages": [
               "guides/deploy",
+              "guides/deploy-with-nodes",
               "guides/new-app",
               "guides/secrets"
             ]

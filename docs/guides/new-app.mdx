@@ -40,6 +40,9 @@ The form is at **Apps** → **New app**, or **New app** on the board.
 | Node | a Next.js app (standalone output) | `3000` |
 | Rails | a Rails app, behind Thruster | `80` |
 | Other | any container | `3000` |
+| Image | a ready-made image, such as one from a registry | none: you give the port |
+
+An **Image** app asks for the image, without a tag, in place of a source repository. Its config has no `meridian.source` label and no registry block, and the proposal has no Dockerfile notes. For a private image, write a `registry:` block into the config by hand.
 
 A Rails app also gets `SECRET_KEY_BASE` under `env.secret`. Meridian stores the kind in the config as the label `meridian.kind`. A config without the label counts as **Other**.
 

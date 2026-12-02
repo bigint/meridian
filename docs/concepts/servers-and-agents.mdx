@@ -88,6 +88,8 @@ Every agent needs a token, which you create on the [Agents](/guides/agent) page.
 
 A per-server token is safer, because a leaked one reports for one machine only. A fleet token is easier to roll out through one Kaji config.
 
+A server in a [project](/reference/glossary#project) that deploys with Meridian's servers also runs a `kaji node`, which needs a per-server token that an agent has already used. Meridian answers a fleet token, an unused one or a revoked one with `403`. A node sees only the units Git places on its own server. The agent stays read-only and keeps reporting beside the node. See [Deploy with Meridian's servers](/guides/deploy-with-nodes).
+
 Each token can send at most 120 snapshots a minute. For a fleet token, the limit counts each machine on its own, up to 12,000 a minute for the whole token.
 
 ## Labels

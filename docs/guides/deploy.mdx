@@ -7,6 +7,10 @@ icon: "rocket"
 
 To deploy, you pick a version and click **Deploy**. Meridian writes that version into the app's [version file](/reference/glossary#version-file), a one-line file in your [infra repository](/reference/glossary#infra-repository). The [CI workflow](/reference/glossary#ci-workflow) in GitHub Actions sees the change and runs `kaji deploy`. [Kaji](/reference/glossary#kaji) is Meridian's deployer: it puts your app's containers on your servers. Meridian never connects to your servers itself.
 
+<Note>
+This page describes projects that deploy with CI. A project can instead [deploy with Meridian's servers](/guides/deploy-with-nodes), where a node on each server applies the commit and no workflow runs.
+</Note>
+
 ```mermaid
 sequenceDiagram
   actor You

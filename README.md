@@ -24,9 +24,9 @@ To use it for real, create a GitHub App, deploy Meridian with Kaji, add your inf
 ## Principles
 
 1. **Git is the record.** Every change Meridian makes is a commit or a pull request to your infra repository, written as plain YAML. Uninstalling Meridian loses nothing but its audit trail.
-2. **One deploy path.** Meridian commits; CI runs `kaji deploy`. Deploy status comes from CI.
-3. **Observe, never change, servers.** A read-only agent on each server reaches out to Meridian. Meridian never connects in.
-4. **Secrets are write-only.** Meridian stores secret names. Values go straight to GitHub and are never kept.
+2. **Two deploy paths, one record.** A project chooses its path. In `ci`, Meridian commits and CI runs `kaji deploy`, and deploy status comes from CI. In `nodes`, Meridian commits and a `kaji node` on each server applies it, and deploy status comes from the nodes' reports. Git is the record either way.
+3. **Meridian never connects in.** A read-only agent on each server reaches out to Meridian, and so does a `kaji node`. Only CI over SSH, or a node on the server itself, changes a server.
+4. **Secrets are write-only.** They are never logged or shown. They live either in GitHub, where Meridian keeps only the names, or, for projects that deploy with nodes, encrypted in Meridian.
 5. **Generic.** No assumptions about providers, networks or hostnames.
 6. **Scale is a feature.** Built for 500 servers and 200 apps from day one.
 7. **One container.** A Go server, a Next.js app and SQLite, with no other service to run.
@@ -37,13 +37,19 @@ To use it for real, create a GitHub App, deploy Meridian with Kaji, add your inf
 Operator ──▶ Meridian ──commits, PRs──▶ GitHub ──Actions──▶ kaji deploy ──SSH──▶ servers
                ▲                         │                                      │
                └─ polls every 30 s ──────┘    meridian-agent (outbound only) ────┘
+
+Operator ──▶ Meridian ──commits──▶ GitHub                         (projects in nodes mode)
+               ▲  └─ desired state, over HTTPS ──▶ kaji node on each server ──▶ containers
+               └──── reports ──────────────────────┘
 ```
+
+Each project picks its path: `ci` (the first line) or `nodes` (the second).
 
 - **Board:** what needs attention first, in plain sentences; then apps × servers, with each cell's drift state: in sync, drifted, missing, stray, stale or unknown.
 - **Search:** type an app, server or project name in the search box in the top bar, press Enter.
-- **Deploy and roll back:** commit or revert a one-line version file next to the app's Kaji config. CI runs `kaji deploy`.
-- **New app:** a form that opens a pull request with a Kaji config for a static, Node (Next.js) or Rails app.
-- **Secrets:** names come from your configs. Values are sealed for GitHub Actions secrets.
+- **Deploy and roll back:** commit or revert a one-line version file next to the app's Kaji config. CI runs `kaji deploy`, or, in `nodes` mode, each server's node applies it.
+- **New app:** a form that opens a pull request with a Kaji config for a static, Node (Next.js) or Rails app, or for a ready-made image.
+- **Secrets:** names come from your configs. Values are sealed for GitHub Actions secrets, or kept encrypted in Meridian for `nodes` projects.
 
 ## Documentation
 
@@ -51,7 +57,7 @@ The documentation is a [Mintlify](https://mintlify.com) site in [`docs/`](docs),
 
 - [Quickstart](docs/quickstart.mdx) and [Install](docs/install.mdx)
 - [How it works](docs/concepts/how-it-works.mdx) and [drift states](docs/concepts/drift.mdx)
-- Guides: [deploy and roll back](docs/guides/deploy.mdx), [new apps](docs/guides/new-app.mdx), [the agent](docs/guides/agent.mdx), [Cloudflare Tunnel](docs/guides/cloudflare-tunnel.mdx)
+- Guides: [deploy and roll back](docs/guides/deploy.mdx), [deploy with Meridian's servers](docs/guides/deploy-with-nodes.mdx), [new apps](docs/guides/new-app.mdx), [the agent](docs/guides/agent.mdx), [Cloudflare Tunnel](docs/guides/cloudflare-tunnel.mdx)
 - Reference: [environment variables](docs/reference/environment.mdx), [the infra repository](docs/reference/infra-repository.mdx), [the CI workflow](docs/reference/ci-workflow.mdx)
 - Operate: [security](docs/operate/security.mdx), [backups with Litestream](docs/operate/backups.mdx)
 

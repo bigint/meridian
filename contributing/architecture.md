@@ -1,6 +1,6 @@
 # Architecture
 
-Meridian is one container: a Go server and the Next.js app it runs. It reads Kaji configs from Git, and it reads running containers from a small agent on each server. It writes only to Git. The CI provider runs Kaji, and nothing else does.
+Meridian is one container: a Go server and the Next.js app it runs. It reads Kaji configs from Git, and it reads running containers from a small agent on each server. It writes only to Git, and to its own database for the projects that deploy with nodes. For a `ci` project the CI provider runs Kaji. For a `nodes` project a `kaji node` on each server does. Nothing else does.
 
 The Go server is what the world talks to. It serves the JSON API under `/api/`, the agents' `/agent/snapshots` and `/cable`, the browsers' `/live`, and `/up`, and passes every other request to the Next.js server it starts as a child on `127.0.0.1:3001`. The pages are React server components that call the API on each request; Next.js holds no state and no secrets. SQLite is the only database, with one writer.
 
@@ -20,7 +20,7 @@ flowchart TB
   servers -- "agent snapshots and /cable, outbound only" --> meridian
 ```
 
-Meridian never opens a connection to a server. The agent reads Docker read-only and connects out to Meridian. CI connects to the servers over SSH. Meridian learns of pushes and CI runs by polling GitHub every 30 seconds. GitHub never calls Meridian, so Meridian needs no public address for GitHub.
+Meridian never opens a connection to a server. The agent reads Docker read-only and connects out to Meridian. CI connects to the servers over SSH, or, for a `nodes` project, a node connects out to Meridian and works through its own Docker socket (see [Nodes](#nodes)). Meridian learns of pushes and CI runs by polling GitHub every 30 seconds. GitHub never calls Meridian, so Meridian needs no public address for GitHub.
 
 ## What should run comes from Git
 
@@ -120,6 +120,33 @@ sequenceDiagram
 - **New apps, tunnel connector changes and the CI workflow** arrive as pull requests on a `meridian/<slug>-<hex>` branch. A project setting commits them straight to the default branch instead.
 - **Deploy status** comes from the deploy workflow's runs (`.github/workflows/meridian-deploy.yml`; other workflows are ignored). Runs arrive through the 30-second poll, which hands each to the sync's run tracker (`server/internal/sync/runs.go`). A run is matched to apps by its `head_sha`; a dispatched run is matched by its run name, `deploy <config> <destination>`. A `Deploy` moves through `pending`, `queued`, `in_progress` and `completed`.
 - **Per-server progress** comes from the agents, not from CI. Kaji deploys every host in one CI job, so a server is done when its agent reports the target version running there.
+
+## Nodes
+
+A project's `deploy_mode` is `ci` or `nodes` ([decision 62](decisions.md#62-deploy-mode-is-a-project-setting)). Everything here applies to `nodes` projects only. The design is [the spec](specs/2026-12-02-platform-phase-1-design.md).
+
+```mermaid
+sequenceDiagram
+  participant N as kaji node
+  participant M as Meridian
+  participant D as Docker (local)
+  loop about every 5 s
+    N->>M: GET /agent/desired (If-None-Match: revision)
+    M-->>N: 200 Desired, or 304
+  end
+  N->>M: POST /agent/reports (applying)
+  N->>D: pull, deploy, Torii health switch
+  N->>M: POST /agent/reports (succeeded or failed)
+```
+
+- **Desired.** `server/internal/desired` builds one `nodeapi.Desired` per server from the database: a `Unit` for each app that Git places on it (a role, or an accessory, in the config's `hosts:`), with the config's files, the version, and the secrets that server's units need. The types are in `kaji/nodeapi`, which the server and Kaji share. `Revision` is a hash of the units' fingerprints and the removals, and is the ETag. `GET /agent/desired` answers only a per-server token that an agent's snapshot has bound to a server; anything else gets `403`.
+- **Reports.** A node posts what it did for each unit: `applying`, `succeeded`, `failed` or `removed`. `server/internal/nodes` stores the newest one per server and unit in `unit_reports`, and its `deploys.go` turns reports into a deploy's status. A report counts only if it was sent at or after the deploy was created. The body is at most 256 KiB and an error at most 4 KiB.
+- **Status.** A deploy is `in_progress` once any assigned server reports `applying` at its version, `completed/success` when every assigned server reports `succeeded` at it, and `completed/failure` when any reports `failed`. Workflow runs are not polled for a `nodes` project. A push that puts a new version in a version file, with no action of Meridian's, gets a deploy row from the sync, for the newest new release only.
+- **Secrets.** `server/internal/vault` seals a value with AES-256-GCM under `MERIDIAN_SECRETS_KEY`, with `<project id>/<name>` as the associated data, and `secret_values` holds the nonce and ciphertext. A unit gets only the names its server's roles and accessories read, and the registry password when something there pulls from it. A unit with a name that has no value is left out and shown as a problem on the app's page, never run with an empty value.
+- **Removal.** Desired's `Remove` lists a unit's key only when this server reported that unit, its project is still `nodes`, and no app of the project has the key any more. A node removes an app's containers and Torii services only for keys listed there. It never removes accessories. A fetch error, a project switched back to `ci`, or a deleted project changes nothing.
+- **A node alone.** Between fetches, and while Meridian is unreachable, a node keeps what runs. Units that failed are retried every 60 seconds. It keeps what it applied in `state.json`, and on start releases any deploy lock held by its own `kaji-node@<hostname>`.
+- **Env changes.** Kaji labels app containers `kaji.env` with a hash of the env they were created with, and replaces a container whose version matches but whose env hash doesn't. This holds for CI deploys too.
+- **Commits.** Version commits on a `nodes` project carry `[skip ci]`, so a leftover `meridian-deploy.yml` isn't started by Meridian's own commits.
 
 ## Background work
 

@@ -78,6 +78,24 @@ var (
 // deployed when another fails; the error lists every failed host as
 // "<host>: <reason>", one per line, sorted by host.
 func Run(ctx context.Context, cfg *appconfig.Config, o Options) error {
+	o, err := o.normalize()
+	if err != nil {
+		return err
+	}
+	if o.Version == "" {
+		return errors.New("deploy: no version")
+	}
+	secrets, err := readSecrets(o, cfg.Secrets())
+	if err != nil {
+		return err
+	}
+
+	r := &runner{cfg: cfg, o: o, secrets: secrets, out: &syncWriter{w: o.Out}}
+	return eachHost(ctx, cfg.Hosts(), o, r.host)
+}
+
+// normalize fills Options defaults and checks what every command needs.
+func (o Options) normalize() (Options, error) {
 	if o.Getenv == nil {
 		o.Getenv = os.Getenv
 	}
@@ -91,15 +109,16 @@ func Run(ctx context.Context, cfg *appconfig.Config, o Options) error {
 		o.Settle = defaultSettle
 	}
 	if o.Connect == nil {
-		return errors.New("deploy: no Connect")
+		return o, errors.New("deploy: no Connect")
 	}
-	if o.Version == "" {
-		return errors.New("deploy: no version")
-	}
+	return o, nil
+}
 
+// readSecrets reads names with o.Getenv; every empty one is reported at once.
+func readSecrets(o Options, names []string) (map[string]string, error) {
 	var missing []string
 	secrets := map[string]string{}
-	for _, name := range cfg.Secrets() {
+	for _, name := range names {
 		v := o.Getenv(name)
 		if v == "" {
 			missing = append(missing, name)
@@ -108,23 +127,37 @@ func Run(ctx context.Context, cfg *appconfig.Config, o Options) error {
 	}
 	if len(missing) > 0 {
 		slices.Sort(missing)
-		return fmt.Errorf("missing secrets: %s", strings.Join(missing, ", "))
+		return nil, fmt.Errorf("missing secrets: %s", strings.Join(missing, ", "))
 	}
+	return secrets, nil
+}
 
-	r := &runner{cfg: cfg, o: o, secrets: secrets, out: &syncWriter{w: o.Out}}
+// eachHost runs fn on every host, at most o.Parallel at a time, each on its
+// own Docker connection. Hosts that succeed stay done when another fails; the
+// error lists every failed host as "<host>: <reason>", one per line, sorted
+// by host.
+func eachHost(ctx context.Context, hosts []string, o Options, fn func(ctx context.Context, host string, d Docker) error) error {
 	var (
 		mu     sync.Mutex
 		failed = map[string]error{}
 		wg     sync.WaitGroup
 		sem    = make(chan struct{}, o.Parallel)
 	)
-	for _, host := range cfg.Hosts() {
+	for _, host := range hosts {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			if err := r.host(ctx, host); err != nil {
+			err := func() error {
+				d, closeFn, err := o.Connect(ctx, host)
+				if err != nil {
+					return err
+				}
+				defer func() { _ = closeFn() }()
+				return fn(ctx, host, d)
+			}()
+			if err != nil {
 				mu.Lock()
 				failed[host] = err
 				mu.Unlock()
@@ -166,13 +199,7 @@ func (r *runner) say(host, format string, args ...any) {
 }
 
 // host runs the whole deploy on one host.
-func (r *runner) host(ctx context.Context, host string) (err error) {
-	d, closeFn, err := r.o.Connect(ctx, host)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = closeFn() }()
-
+func (r *runner) host(ctx context.Context, host string, d Docker) (err error) {
 	pctx, cancel := context.WithTimeout(ctx, pullTimeout)
 	err = d.Pull(pctx, r.o.ToriiImage, nil)
 	cancel()
@@ -248,12 +275,7 @@ func (r *runner) host(ctx context.Context, host string) (err error) {
 func (r *runner) ensureTorii(ctx context.Context, d Docker, host string) error {
 	c, err := d.Inspect(ctx, toriiName)
 	if errors.Is(err, docker.ErrNotFound) {
-		id, err := d.Create(ctx, toriiName, docker.ContainerSpec{
-			Image:   r.o.ToriiImage,
-			Ports:   []string{"80:80", "443:443"},
-			Volumes: []string{"torii_state:/var/lib/torii", "torii_run:/run/torii"},
-			Network: network,
-		})
+		id, err := d.Create(ctx, toriiName, toriiSpec(r.o.ToriiImage))
 		if err != nil {
 			return err
 		}
@@ -273,6 +295,16 @@ func (r *runner) ensureTorii(ctx context.Context, d Docker, host string) error {
 		r.say(host, "started %s", toriiName)
 	}
 	return nil
+}
+
+// toriiSpec is how the proxy container is created, on deploy and on upgrade.
+func toriiSpec(image string) docker.ContainerSpec {
+	return docker.ContainerSpec{
+		Image:   image,
+		Ports:   []string{"80:80", "443:443"},
+		Volumes: []string{"torii_state:/var/lib/torii", "torii_run:/run/torii"},
+		Network: network,
+	}
 }
 
 // role deploys one role. On failure the new container is stopped and removed

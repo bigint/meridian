@@ -85,8 +85,8 @@ export default async function SettingsPage() {
   return (
     <>
       <PageHeader title="Settings" />
-      <div className="grid-2">
-        <div className="stack-l">
+      <div className="grid gap-6 lg:grid-cols-2">
+        <div className="flex flex-col gap-5">
           <AccountForm account={settings.account} />
           <UserForm user={settings.user} />
         </div>
@@ -118,7 +118,10 @@ export default async function SettingsPage() {
           </div>
           <CardFooter>
             Read from the environment, never stored. See{" "}
-            <a className="link" href={`${docsUrl}/reference/environment`}>
+            <a
+              className="text-accent hover:underline"
+              href={`${docsUrl}/reference/environment`}
+            >
               Environment
             </a>
             .

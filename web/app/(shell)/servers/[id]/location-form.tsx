@@ -50,7 +50,7 @@ export function LocationForm({
       <Button type="submit" disabled={pending}>
         Save location
       </Button>
-      {state.error && <p className="txt-small txt-bad">{state.error}</p>}
+      {state.error && <p className="text-xs text-bad">{state.error}</p>}
     </Filters>
   )
 }

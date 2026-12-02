@@ -38,13 +38,13 @@ export default async function AgentsPage() {
           <SectionHeader>
             <SectionTitle id="section-install">Install</SectionTitle>
           </SectionHeader>
-          <p className="txt-muted">
+          <p className="text-ink-muted">
             Add the agent to a Kamal config that reaches every host, as two
             accessories under <code>accessories:</code>. It only connects out to
             Meridian, and reads Docker through a proxy that allows nothing but
             reading containers: listing, inspecting, stats and logs.
           </p>
-          <p className="txt-muted">
+          <p className="text-ink-muted">
             Replace <code>SERVICE</code> with the config&apos;s service, and{" "}
             <code>REGION</code> and <code>PROVIDER</code> with your labels.{" "}
             <code>roles: [ web ]</code> runs them on the web hosts only: list
@@ -58,7 +58,7 @@ export default async function AgentsPage() {
           <Card>
             <CardHeader>Connect a server</CardHeader>
             <CardBody>
-              <ol className="list-numbered txt-muted">
+              <ol className="list-decimal space-y-1 ps-5 text-ink-muted">
                 <li>Create a token.</li>
                 <li>
                   Put it in <code>.kamal/secrets</code> as{" "}
@@ -101,8 +101,8 @@ export default async function AgentsPage() {
             <tbody>
               {tokens.map((token) => (
                 <tr key={token.id}>
-                  <th scope="row" className="nowrap">
-                    <span className="mono txt-small">{token.label}</span>
+                  <th scope="row" className="whitespace-nowrap">
+                    <span className="font-mono text-xs">{token.label}</span>
                     {token.fleet && (
                       <>
                         {" "}
@@ -110,21 +110,21 @@ export default async function AgentsPage() {
                       </>
                     )}
                   </th>
-                  <td className="nowrap">
+                  <td className="whitespace-nowrap">
                     {token.server ? (
                       <Link
                         href={`/servers/${token.server.id}`}
-                        className="mono txt-small"
+                        className="font-mono text-xs"
                       >
                         {token.server.name}
                       </Link>
                     ) : (
-                      <span className="txt-faint">
+                      <span className="text-ink-faint">
                         {token.fleet ? "many" : "binds on first contact"}
                       </span>
                     )}
                   </td>
-                  <td className="nowrap">
+                  <td className="whitespace-nowrap">
                     {token.revoked_at ? (
                       <Badge tone="bad">revoked</Badge>
                     ) : (
@@ -157,7 +157,7 @@ export default async function AgentsPage() {
       </TitledSection>
 
       <TitledSection title="Silent agents" count={silent.length}>
-        <p className="txt-small txt-muted">
+        <p className="text-xs text-ink-muted">
           Agents that haven&apos;t reported for three of their intervals, and at
           least 45 seconds.
         </p>
@@ -176,7 +176,7 @@ export default async function AgentsPage() {
                   <th scope="row">
                     <Link
                       href={`/servers/${server.id}`}
-                      className="mono txt-small"
+                      className="font-mono text-xs"
                     >
                       {server.name}
                     </Link>
@@ -184,7 +184,7 @@ export default async function AgentsPage() {
                   <td>
                     <TimeAgo time={server.last_seen_at} />
                   </td>
-                  <td className="mono txt-small">{server.agent_version}</td>
+                  <td className="font-mono text-xs">{server.agent_version}</td>
                 </tr>
               ))}
               {silent.length === 0 && (
@@ -194,7 +194,7 @@ export default async function AgentsPage() {
           </Table>
         </TableWrap>
         {never.length > 0 && (
-          <p className="txt-small txt-muted">
+          <p className="text-xs text-ink-muted">
             No agent has ever reported from {pluralize(never.length, "server")}:{" "}
             {never.slice(0, 20).map((server, i) => (
               <span key={server.id}>

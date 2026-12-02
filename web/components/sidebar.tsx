@@ -80,7 +80,7 @@ export function Sidebar({ collapsed: initial }: { collapsed: boolean }) {
           className="mb-3 flex items-center gap-2 px-2.5 text-sm font-semibold lg:collapsed:px-0"
           data-tooltip="Meridian"
         >
-          <Icon name="logo" className="txt-accent" size={24} />
+          <Icon name="logo" className="text-accent" size={24} />
           <span className="lg:collapsed:sr-only">Meridian</span>
         </Link>
 

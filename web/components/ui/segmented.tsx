@@ -4,14 +4,20 @@ import { cx } from "@/lib/cx"
 // (aria-pressed) or links (aria-current), styled by segmentClass.
 export function Segmented({
   as: Root = "div",
+  className,
   children,
   ...props
 }: {
   as?: "div" | "nav"
+  // Layout only: margin.
+  className?: string
 } & React.ComponentProps<"div">) {
   return (
     <Root
-      className="inline-flex rounded-md border border-line bg-surface p-0.5"
+      className={cx(
+        "inline-flex rounded-md border border-line bg-surface p-0.5",
+        className,
+      )}
       {...props}
     >
       {children}

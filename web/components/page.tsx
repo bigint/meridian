@@ -205,7 +205,7 @@ export function EmptyState({
 export function TimeAgo({ time }: { time: string | null | undefined }) {
   const date = time ? new Date(time) : null
   if (!date || Number.isNaN(date.getTime())) {
-    return <span className="txt-faint">never</span>
+    return <span className="text-ink-faint">never</span>
   }
   return (
     <time

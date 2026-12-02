@@ -80,17 +80,17 @@ export default async function ConnectorsPage({
                 <SectionHeader>
                   <SectionTitle id="section-changes">Changes</SectionTitle>
                 </SectionHeader>
-                <ul className="gap-s flex-col">
+                <ul className="flex-col gap-2">
                   {change.added.map((h) => (
-                    <li key={h} className="gap-s flex items-center">
+                    <li key={h} className="flex items-center gap-2">
                       <Badge tone="ok">+ add</Badge>
-                      <span className="mono txt-small">{h}</span>
+                      <span className="font-mono text-xs">{h}</span>
                     </li>
                   ))}
                   {change.removed.map((h) => (
-                    <li key={h} className="gap-s flex items-center">
+                    <li key={h} className="flex items-center gap-2">
                       <Badge tone="bad">− remove</Badge>
-                      <span className="mono txt-small">{h}</span>
+                      <span className="font-mono text-xs">{h}</span>
                     </li>
                   ))}
                 </ul>
@@ -162,14 +162,14 @@ export default async function ConnectorsPage({
                     defaultChecked={change.hosts.includes(s.hostname)}
                   />
                   <span>
-                    <span className="mono txt-small">{s.name}</span>
+                    <span className="font-mono text-xs">{s.name}</span>
                     {change.current.includes(s.hostname) && (
                       <>
                         {" "}
                         <Badge>now</Badge>
                       </>
                     )}
-                    <span className="txt-small txt-faint block">
+                    <span className="block text-xs text-ink-faint">
                       <Place server={s} />
                     </span>
                   </span>

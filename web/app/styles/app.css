@@ -1,11 +1,8 @@
 /* Meridian's styles. Tailwind 4 with its default tokens, plus Meridian's
    semantic colours below. The root layout imports only this file.
 
-   The layers merge Tailwind's with Meridian's, so the order is fixed here and
-   not by the order of the imports. The hand-written file below is being
-   converted to utilities and deleted; it keeps its layer meanwhile.
-
-   utilities.css  a few single-purpose classes */
+   The layers are listed first so their order is fixed here, not by the order
+   of the imports. */
 @layer theme, base, components, utilities;
 
 @import "tailwindcss";
@@ -13,8 +10,6 @@
 /* Tests and e2e name bad classes on purpose; they are not styled. */
 @source not "../../test";
 @source not "../../e2e";
-
-@import "./utilities.css";
 
 /* icons:size-4 styles the svg inside a button. */
 @custom-variant icons (& svg);
@@ -163,13 +158,11 @@
     color: var(--color-accent);
   }
   p a,
-  dd a,
-  .link {
+  dd a {
     color: var(--color-accent);
   }
   p a:hover,
-  dd a:hover,
-  .link:hover {
+  dd a:hover {
     text-decoration: underline;
   }
 
@@ -688,23 +681,4 @@
       );
     }
   }
-}
-
-/* Legacy: deleted in Task 9. The old variables the hand-written files read,
-   in terms of Tailwind's defaults. */
-:root {
-  --text-s: var(--text-xs);
-  --text: var(--text-sm);
-  --text-m: var(--text-sm);
-  --text-l: var(--text-lg);
-  --radius-small: var(--radius-sm);
-  --radius: var(--radius-md);
-  --radius-large: var(--radius-lg);
-  --space-xs: --spacing(1);
-  --space-s: --spacing(2);
-  --space: --spacing(3);
-  --space-m: --spacing(4);
-  --space-l: --spacing(5);
-  --space-xl: --spacing(6);
-  --shadow-float: var(--shadow-lg);
 }

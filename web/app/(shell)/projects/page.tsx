@@ -79,11 +79,11 @@ export default async function ProjectsPage() {
                 <th scope="row">
                   <Link href={`/projects/${project.id}`}>{project.name}</Link>
                 </th>
-                <td className="mono txt-small">
+                <td className="font-mono text-xs">
                   <a href={project.repo_url}>{project.repo_full_name}</a>
                 </td>
                 <td className="text-end">{project.apps_count}</td>
-                <td className="nowrap">
+                <td className="whitespace-nowrap">
                   {project.last_synced_sha && (
                     <>
                       <ShortSha sha={project.last_synced_sha} />{" "}

@@ -20,7 +20,7 @@ export function TokenForm() {
           <CodeBlock code={state.token} label="MERIDIAN_TOKEN" />
         </AlertBox>
       )}
-      <form action={action} className="stack">
+      <form action={action} className="flex flex-col gap-3">
         <Field label="Label" name="label" errors={state.errors}>
           <input
             type="text"
@@ -36,7 +36,7 @@ export function TokenForm() {
           <input type="checkbox" name="fleet" />
           <span>
             Fleet token, shared by many servers{" "}
-            <span className="txt-small txt-muted block">
+            <span className="block text-xs text-ink-muted">
               Meridian tells the servers apart by machine ID. One token per
               server is safer, because revoking it stops only that server.
             </span>

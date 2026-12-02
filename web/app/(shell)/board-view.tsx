@@ -114,7 +114,7 @@ export async function BoardView({
   ]
 
   return (
-    <div data-wide="" className="stack-l">
+    <div data-wide="" className="flex flex-col gap-5">
       <AutoRefresh />
       <PageHeader
         title="Board"
@@ -197,7 +197,7 @@ export async function BoardView({
           href={(state) => at({ state, page: undefined })}
         />
 
-        <div className="gap-l flex flex-wrap">
+        <div className="flex flex-wrap gap-5">
           <Disclosure summary="Filters" open={filtered.length > 0}>
             <Filters action={path} method="get">
               <input type="hidden" name="view" value={board.view} />
@@ -306,7 +306,7 @@ export async function BoardView({
         ) : (
           <>
             <Matrix board={board} />
-            <p className="txt-small txt-muted">
+            <p className="text-xs text-ink-muted">
               Each cell is the version a server runs. Green matches Git, a
               different version is drifted, a cross is missing, and dashed means
               the agent is silent or there is nothing to compare yet.

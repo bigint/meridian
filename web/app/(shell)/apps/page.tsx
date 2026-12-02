@@ -72,17 +72,17 @@ export default async function AppsPage({
                   <Badge>{app.kind}</Badge>
                 </td>
                 <td>{app.hostnames.join(", ")}</td>
-                <td className="mono txt-small">
+                <td className="font-mono text-xs">
                   {app.config_path}
                   {app.destination && ` -d ${app.destination}`}
                 </td>
-                <td className="nowrap">
+                <td className="whitespace-nowrap">
                   {app.release && (
                     <>
-                      <code className="txt-ink">
+                      <code className="text-ink">
                         {shortVersion(app.release.version)}
                       </code>{" "}
-                      <span className="txt-small">
+                      <span className="text-xs">
                         <TimeAgo time={app.release.committed_at} />
                       </span>
                     </>

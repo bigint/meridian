@@ -58,7 +58,7 @@ export function ProjectForm({
     direct_commits: project.direct_commits ? "1" : "",
   }
   return (
-    <form action={action} className="stack-l">
+    <form action={action} className="flex flex-col gap-5">
       {state.error && (
         <AlertBox tone="bad">
           <p>{state.error}</p>
@@ -149,7 +149,7 @@ export function ProjectForm({
           </Fields>
         </CardBody>
       </Card>
-      <div className="gap-s flex">
+      <div className="flex gap-2">
         <Button type="submit" variant="primary">
           {id === undefined ? "Create Project" : "Update Project"}
         </Button>

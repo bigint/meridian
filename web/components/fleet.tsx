@@ -10,12 +10,14 @@ export const PLACE_LABELS = ["city", "region", "lat", "lng"]
 export function Place({ server }: { server: Labelled }) {
   const city = server.labels.city
   const region = server.labels.region
-  if (!city && !region) return <span className="txt-faint">–</span>
+  if (!city && !region) return <span className="text-ink-faint">–</span>
   return (
     <>
       {city}
       {city && region && " "}
-      {region && <span className="mono txt-small txt-muted">{region}</span>}
+      {region && (
+        <span className="font-mono text-xs text-ink-muted">{region}</span>
+      )}
     </>
   )
 }

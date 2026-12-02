@@ -11,7 +11,7 @@ export default function AuthLayout({
           href="/"
           className="flex items-center justify-center gap-2 text-lg font-semibold"
         >
-          <Icon name="logo" className="txt-accent" size={24} /> Meridian
+          <Icon name="logo" className="text-accent" size={24} /> Meridian
         </Link>
         <div className="flex flex-col gap-5 rounded-lg border border-line bg-canvas p-6">
           {children}

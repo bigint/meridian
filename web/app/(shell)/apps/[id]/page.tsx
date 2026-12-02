@@ -47,7 +47,9 @@ type Instance = components["schemas"]["AccessoryInstance"]
 // One line that answers "is this app running what Git says?"
 function AppStatus({ app, cells }: { app: AppDetail; cells: BoardCell[] }) {
   if (cells.length === 0)
-    return <span className="txt-muted">Not assigned to any server yet.</span>
+    return (
+      <span className="text-ink-muted">Not assigned to any server yet.</span>
+    )
   if (!app.version_path)
     return (
       <Badge>
@@ -126,7 +128,7 @@ export default async function AppPage({
       .join(" ")
 
   return (
-    <div data-wide="" className="stack-l">
+    <div data-wide="" className="flex flex-col gap-5">
       <AutoRefresh />
       <PageHeader
         title={app.name}
@@ -135,14 +137,20 @@ export default async function AppPage({
             <Badge>{app.kind}</Badge>{" "}
             <span>
               in{" "}
-              <Link href={`/projects/${app.project.id}`} className="link">
+              <Link
+                href={`/projects/${app.project.id}`}
+                className="text-accent hover:underline"
+              >
                 {app.project.name}
               </Link>
             </span>
             {app.hostnames.map((host) => (
               <span key={host}>
                 {" "}
-                <a href={`https://${host}`} className="link mono txt-small">
+                <a
+                  href={`https://${host}`}
+                  className="font-mono text-xs text-accent hover:underline"
+                >
                   {host}
                 </a>
               </span>
@@ -197,7 +205,7 @@ export default async function AppPage({
                         <th scope="row">
                           <Link
                             href={`/servers/${cell.server_id}`}
-                            className="mono txt-small"
+                            className="font-mono text-xs"
                           >
                             {server?.name}
                           </Link>
@@ -213,7 +221,7 @@ export default async function AppPage({
                             cell.health
                           )}
                         </td>
-                        <td className="nowrap">
+                        <td className="whitespace-nowrap">
                           {server && <Place server={server} />}
                         </td>
                       </tr>
@@ -229,7 +237,7 @@ export default async function AppPage({
 
           {app.accessories.length > 0 && (
             <TitledSection title="Accessories" count={app.accessories.length}>
-              <p className="txt-small txt-muted">
+              <p className="text-xs text-ink-muted">
                 Run beside the app from the same config, such as databases and
                 caches. Kamal starts them with <code>kamal accessory boot</code>
                 ; <code>kamal deploy</code> leaves them alone.
@@ -254,18 +262,20 @@ export default async function AppPage({
                                 scope="rowgroup"
                                 rowSpan={accessory.instances.length}
                               >
-                                <span className="mono">{accessory.name}</span>
+                                <span className="font-mono">
+                                  {accessory.name}
+                                </span>
                               </th>
                               <td
                                 rowSpan={accessory.instances.length}
-                                className="mono txt-small"
+                                className="font-mono text-xs"
                               >
                                 {accessory.image || "–"}
                               </td>
                             </>
                           )}
-                          <td className="nowrap">
-                            <span className="mono txt-small">
+                          <td className="whitespace-nowrap">
+                            <span className="font-mono text-xs">
                               {instance.server_id ? (
                                 <Link href={`/servers/${instance.server_id}`}>
                                   {instance.host}
@@ -287,9 +297,9 @@ export default async function AppPage({
               {app.accessories
                 .filter((a) => a.instances.some((i) => i.state === "missing"))
                 .map((a) => (
-                  <div key={a.name} className="stack">
-                    <p className="txt-small txt-muted">
-                      Start <span className="mono">{a.name}</span> with
+                  <div key={a.name} className="flex flex-col gap-3">
+                    <p className="text-xs text-ink-muted">
+                      Start <span className="font-mono">{a.name}</span> with
                     </p>
                     <CodeBlock
                       code={accessoryCommand("boot", a.name)}
@@ -302,7 +312,7 @@ export default async function AppPage({
 
           <TitledSection title="Releases" count={app.releases.length}>
             {app.version_path && (
-              <p className="txt-small txt-muted">
+              <p className="text-xs text-ink-muted">
                 From the Git history of <code>{app.version_path}</code>.
               </p>
             )}
@@ -313,7 +323,7 @@ export default async function AppPage({
                     <Avatar name={release.author ?? ""} small />
                     <RowBody>
                       <RowTitle>
-                        <code className="txt-strong">
+                        <code className="font-semibold">
                           {shortVersion(release.version)}
                         </code>{" "}
                         {release.message}{" "}
@@ -321,7 +331,7 @@ export default async function AppPage({
                       </RowTitle>
                       <RowMeta>
                         {release.author} ·{" "}
-                        <a href={release.url} className="mono">
+                        <a href={release.url} className="font-mono">
                           {release.commit_sha.slice(0, 7)}
                         </a>
                       </RowMeta>
@@ -358,7 +368,7 @@ export default async function AppPage({
             <Facts>
               <dt>Config</dt>
               <dd>
-                <a href={app.config_url} className="mono">
+                <a href={app.config_url} className="font-mono">
                   {app.config_path}
                 </a>
                 {destinationFlag && (
@@ -383,14 +393,16 @@ export default async function AppPage({
                 {app.version_path ? (
                   <code>{app.version_path}</code>
                 ) : (
-                  <span className="txt-muted">
+                  <span className="text-ink-muted">
                     none yet: drift can&apos;t compare versions until one exists
                   </span>
                 )}
               </dd>
               <dt>Source</dt>
               <dd>
-                {app.source_repo || <span className="txt-muted">not set</span>}
+                {app.source_repo || (
+                  <span className="text-ink-muted">not set</span>
+                )}
               </dd>
               <dt>Secrets</dt>
               <dd>{app.secret_names.join(", ") || "–"}</dd>
@@ -402,7 +414,7 @@ export default async function AppPage({
           <Panel>
             {app.kind === "accessories" ? (
               <>
-                <p className="txt-muted">
+                <p className="text-ink-muted">
                   This config only runs accessories, so it is never deployed.
                   Start them with
                 </p>

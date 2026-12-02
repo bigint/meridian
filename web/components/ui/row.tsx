@@ -14,17 +14,21 @@ export function Rows({ children }: { children: React.ReactNode }) {
 export function Row({
   as: Root = "li",
   align = "center",
+  className,
   children,
   ...props
 }: {
   as?: "li" | "div"
   align?: "center" | "start"
+  // Layout only: margin.
+  className?: string
 } & React.HTMLAttributes<HTMLElement>) {
   return (
     <Root
       className={cx(
         "flex gap-3 border-b border-line px-4 py-3 last:border-b-0",
         align === "center" ? "items-center" : "items-start",
+        className,
       )}
       {...props}
     >

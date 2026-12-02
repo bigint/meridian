@@ -28,7 +28,10 @@ export default async function AppLogsPage({
         title="Logs"
         meta={
           <>
-            <Link href={`/apps/${app.id}`} className="link">
+            <Link
+              href={`/apps/${app.id}`}
+              className="text-accent hover:underline"
+            >
               {app.name}
             </Link>{" "}
             on {pluralize(view.servers_count, "server")}

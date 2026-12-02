@@ -57,10 +57,10 @@ export default async function TunnelsPage() {
             aria-labelledby={tunnel.anchor}
           >
             <CardHeader>
-              <h2 id={tunnel.anchor} className="gap-s flex items-center">
+              <h2 id={tunnel.anchor} className="flex items-center gap-2">
                 <Icon name="tunnels" />
-                <span className="mono">{tunnel.name}</span>
-                <span className="txt-small txt-muted">
+                <span className="font-mono">{tunnel.name}</span>
+                <span className="text-xs text-ink-muted">
                   {tunnel.project.repo_full_name} ·{" "}
                   {tunnel.config_paths.map((p, i) => (
                     <span key={p}>
@@ -70,7 +70,7 @@ export default async function TunnelsPage() {
                   ))}
                 </span>
               </h2>
-              <div className="gap-s flex items-center">
+              <div className="flex items-center gap-2">
                 <ButtonLink
                   href={`/tunnels/setup?project=${tunnel.project.id}`}
                   variant="plain"
@@ -109,17 +109,17 @@ export default async function TunnelsPage() {
               <span>Serves {pluralize(served.length, "app")}</span>
             </CardMeta>
             <CardBody>
-              <div className="grid-2">
-                <div className="stack">
+              <div className="grid gap-6 lg:grid-cols-2">
+                <div className="flex flex-col gap-3">
                   <Phase as="h3">Connectors</Phase>
-                  <ul className="gap-s flex-col">
+                  <ul className="flex-col gap-2">
                     {tunnel.connectors.map((c) => (
                       <li
                         key={`${c.name}-${c.host}`}
-                        className="gap-s flex items-center"
+                        className="flex items-center gap-2"
                       >
                         <ConnectorState state={c.state} />
-                        <span className="mono txt-small nowrap">
+                        <span className="font-mono text-xs whitespace-nowrap">
                           {c.server_id ? (
                             <Link href={`/servers/${c.server_id}`}>
                               {c.host}
@@ -132,33 +132,34 @@ export default async function TunnelsPage() {
                     ))}
                   </ul>
                   {missing.map((c) => (
-                    <div key={c.host} className="stack">
-                      <p className="txt-small txt-muted">
-                        Start <span className="mono">{c.host}</span>&apos;s with
+                    <div key={c.host} className="flex flex-col gap-3">
+                      <p className="text-xs text-ink-muted">
+                        Start <span className="font-mono">{c.host}</span>&apos;s
+                        with
                       </p>
                       <CodeBlock code={c.boot_command} label="Terminal" />
                     </div>
                   ))}
                 </div>
-                <div className="stack">
+                <div className="flex flex-col gap-3">
                   <Phase as="h3">Apps it can serve</Phase>
                   {served.length > 0 ? (
-                    <ul className="gap-s flex-col">
+                    <ul className="flex-col gap-2">
                       {served.map((c) => (
                         <li
                           key={c.app.id}
-                          className="gap-s flex flex-wrap items-center"
+                          className="flex flex-wrap items-center gap-2"
                         >
                           <Badge tone="ok">✓ every connector</Badge>
                           <Link href={`/apps/${c.app.id}`}>{c.app.name}</Link>
-                          <span className="mono txt-small txt-muted">
+                          <span className="font-mono text-xs text-ink-muted">
                             {c.hostnames.join(", ")}
                           </span>
                         </li>
                       ))}
                     </ul>
                   ) : (
-                    <p className="txt-muted">
+                    <p className="text-ink-muted">
                       No app runs on every connector&apos;s server yet.
                     </p>
                   )}
@@ -183,7 +184,7 @@ export default async function TunnelsPage() {
                     </AlertBox>
                   ))}
                   {elsewhere.length > 0 && (
-                    <p className="txt-small txt-muted">
+                    <p className="text-xs text-ink-muted">
                       On no connector&apos;s server, so not for this tunnel:{" "}
                       {elsewhere.map((c, i) => (
                         <span key={c.app.id}>

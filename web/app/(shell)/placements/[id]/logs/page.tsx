@@ -30,7 +30,10 @@ export default async function PlacementLogsPage({
         meta={
           <>
             <span className="font-mono text-xs">{p.name}</span> on{" "}
-            <Link href={`/servers/${p.server.id}`} className="link">
+            <Link
+              href={`/servers/${p.server.id}`}
+              className="text-accent hover:underline"
+            >
               {p.server.name}
             </Link>
             {!p.running && (

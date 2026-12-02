@@ -92,7 +92,7 @@ export function FirstRunForm() {
               required
               autoComplete="off"
               spellCheck={false}
-              className="mono"
+              className="font-mono"
             />
           </Field>
           <Field label="Name" name="name" errors={state.errors}>

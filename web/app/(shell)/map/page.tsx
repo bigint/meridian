@@ -104,7 +104,7 @@ export default async function MapPage({
   const filtered = Object.keys(map.filters).filter((k) => k !== "service")
 
   return (
-    <div data-wide="" className="stack-l">
+    <div data-wide="" className="flex flex-col gap-5">
       <AutoRefresh />
       <PageHeader
         title="Map"
@@ -379,7 +379,7 @@ export default async function MapPage({
                   <th scope="row">
                     <Link href={site.href}>{site.name}</Link>
                   </th>
-                  <td className="mono txt-small nowrap">
+                  <td className="font-mono text-xs whitespace-nowrap">
                     {site.regions || "–"}
                   </td>
                   <td>
@@ -394,7 +394,7 @@ export default async function MapPage({
                       ))}
                     </div>
                   </td>
-                  <td className="nowrap">
+                  <td className="whitespace-nowrap">
                     {site.stale ? (
                       <Badge>
                         <StateIcon state="stale" />
@@ -413,7 +413,7 @@ export default async function MapPage({
           </Table>
         </TableWrap>
         {map.unlocated.length > 0 && (
-          <p className="txt-small txt-muted">
+          <p className="text-xs text-ink-muted">
             {pluralize(map.unlocated.length, "server")} without a location (
             {map.unlocated.slice(0, 5).join(", ")}
             {map.unlocated.length > 5 && "…"}). Add <code>lat=…,lng=…</code> to{" "}

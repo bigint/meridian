@@ -43,7 +43,10 @@ export default async function ProjectPage({ params }: Props) {
       <PageHeader
         title={project.name}
         meta={
-          <a href={project.repo_url} className="mono txt-small link">
+          <a
+            href={project.repo_url}
+            className="font-mono text-xs text-accent hover:underline"
+          >
             {project.repo_full_name}
           </a>
         }
@@ -69,7 +72,7 @@ export default async function ProjectPage({ params }: Props) {
           title="Meridian can't read this repository from GitHub"
         >
           <p data-sync-error="">{project.sync_error}</p>
-          <p className="txt-small">
+          <p className="text-xs">
             It tries again every 30 seconds. Until it reads the repository, the
             board compares its apps with Git as of{" "}
             <TimeAgo time={project.checked_at} />.
@@ -90,7 +93,7 @@ export default async function ProjectPage({ params }: Props) {
         )
       )}
 
-      <div className="grid-2">
+      <div className="grid gap-6 lg:grid-cols-2">
         <TitledSection title="Repository">
           <Card>
             <CardBody>
@@ -113,7 +116,7 @@ export default async function ProjectPage({ params }: Props) {
                   {project.last_synced_sha ? (
                     <a
                       href={project.last_synced_commit_url ?? undefined}
-                      className="mono"
+                      className="font-mono"
                     >
                       {project.last_synced_sha.slice(0, 7)}
                     </a>
@@ -140,18 +143,21 @@ export default async function ProjectPage({ params }: Props) {
           count={project.config_errors.length}
         >
           {project.config_errors.length > 0 ? (
-            <ul className="gap-s flex-col" data-config-errors="">
+            <ul className="flex-col gap-2" data-config-errors="">
               {project.config_errors.map((error, i) => (
                 <li key={i}>
                   <AlertBox tone="bad">
                     <div>
-                      <code className="txt-strong">
+                      <code className="font-semibold">
                         {[error.file, error.line]
                           .filter((part) => part !== null)
                           .join(":")}
                       </code>{" "}
                       {error.url && (
-                        <a href={error.url} className="link txt-small">
+                        <a
+                          href={error.url}
+                          className="text-xs text-accent hover:underline"
+                        >
                           view
                         </a>
                       )}
@@ -189,7 +195,7 @@ export default async function ProjectPage({ params }: Props) {
                   <th scope="row">
                     <Link href={`/apps/${app.id}`}>{app.name}</Link>
                   </th>
-                  <td className="mono txt-small">{app.config_path}</td>
+                  <td className="font-mono text-xs">{app.config_path}</td>
                   <td>{app.destination || "–"}</td>
                   <td className="text-end">{app.servers_count}</td>
                   <td>{app.hostnames.join(", ")}</td>

@@ -187,10 +187,13 @@ export function LiveServer({
             )
           })}
         </div>
-        <p className="txt-small txt-muted" hidden={!(latest && !latest.host)}>
+        <p
+          className="text-xs text-ink-muted"
+          hidden={!(latest && !latest.host)}
+        >
           Host numbers need the agent&apos;s /proc mount.
         </p>
-        <p className="txt-small txt-muted" hidden={!waiting}>
+        <p className="text-xs text-ink-muted" hidden={!waiting}>
           Nothing yet. The agent needs MERIDIAN_LIVE on, and a reachable /cable.
         </p>
       </Section>

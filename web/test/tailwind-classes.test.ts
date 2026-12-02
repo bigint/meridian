@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from "node:fs"
-import { basename, join } from "node:path"
+import { join } from "node:path"
 import { expect, test } from "vitest"
 
 const root = join(import.meta.dirname, "..")
@@ -24,10 +24,6 @@ const files = ["app", "components"]
 const cssFiles = filesWith(join(root, "app/styles"), ".css").map(
   (f) => [f.slice(root.length + 1), f] as const,
 )
-
-// The stylesheets still written by hand. Each task that converts one to
-// utilities removes it from this list, and from then on it must be free of px.
-const LEGACY_CSS = ["utilities.css"]
 
 const STRING = /"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|`((?:[^`\\]|\\.)*)`/g
 
@@ -186,12 +182,14 @@ const ok = { default: "bg-canvas" }`
   expect(found).toContain("bg-canvas")
 })
 
-test.each(cssFiles.filter(([, f]) => !LEGACY_CSS.includes(basename(f))))(
-  "%s has no px",
-  (_, f) =>
-    expect(
-      readFileSync(f, "utf8").replace(/\/\*[\s\S]*?\*\//g, ""),
-    ).not.toMatch(/\d(\.\d+)?px\b/),
+test("app/styles holds only app.css", () => {
+  expect(readdirSync(join(root, "app/styles"))).toEqual(["app.css"])
+})
+
+test.each(cssFiles)("%s has no px", (_, f) =>
+  expect(readFileSync(f, "utf8").replace(/\/\*[\s\S]*?\*\//g, "")).not.toMatch(
+    /\d(\.\d+)?px\b/,
+  ),
 )
 
 // The rules themselves: each catches a known-bad class and spares a good one.

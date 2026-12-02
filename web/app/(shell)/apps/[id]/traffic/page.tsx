@@ -30,7 +30,10 @@ export default async function AppTrafficPage({
         title="Traffic"
         meta={
           <>
-            <Link href={`/apps/${app.id}`} className="link">
+            <Link
+              href={`/apps/${app.id}`}
+              className="text-accent hover:underline"
+            >
               {app.name}
             </Link>{" "}
             through kamal-proxy on {pluralize(view.sources.length, "server")}

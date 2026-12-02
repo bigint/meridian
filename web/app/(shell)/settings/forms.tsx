@@ -46,13 +46,13 @@ export function AccountForm({ account }: { account: Account }) {
     longitude: account.longitude?.toString() ?? "",
   }
   return (
-    <form action={action} className="stack-l">
+    <form action={action} className="flex flex-col gap-5">
       <ErrorBox error={state.error} />
       <ErrorSummary errors={state.errors} labels={accountLabels} />
       <Card>
         <CardHeader>Where Meridian runs</CardHeader>
         <CardBody>
-          <p className="txt-small txt-muted">
+          <p className="text-xs text-ink-muted">
             The map draws agent reports flowing into this place and deploys
             flowing out of it.
           </p>
@@ -110,7 +110,7 @@ export function UserForm({
   const [state, action] = useActionState(saveUser, initial)
   const values = state.values ?? user
   return (
-    <form action={action} className="stack-l">
+    <form action={action} className="flex flex-col gap-5">
       <ErrorBox error={state.error} />
       <ErrorSummary errors={state.errors} labels={userLabels} />
       <Card>

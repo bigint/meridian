@@ -200,7 +200,7 @@ export default async function TunnelSetupPage({
                     {served.map((c) => (
                       <Fragment key={c.app.id}>
                         <dt>{c.app.name}</dt>
-                        <dd className="gap-s flex flex-wrap">
+                        <dd className="flex flex-wrap gap-2">
                           {c.hostnames.map((h) => (
                             <code key={h}>{h}</code>
                           ))}
@@ -276,8 +276,8 @@ export default async function TunnelSetupPage({
                       defaultChecked={setup.hosts.includes(s.hostname)}
                     />
                     <span>
-                      <span className="mono txt-small">{s.name}</span>{" "}
-                      <span className="txt-small txt-faint">
+                      <span className="font-mono text-xs">{s.name}</span>{" "}
+                      <span className="text-xs text-ink-faint">
                         {pluralize(s.apps_count, "app")}
                       </span>
                     </span>
@@ -291,7 +291,7 @@ export default async function TunnelSetupPage({
                   {served.length ? (
                     served.map((c) => c.app.name).join(", ")
                   ) : (
-                    <span className="txt-faint">none</span>
+                    <span className="text-ink-faint">none</span>
                   )}
                 </dd>
                 {gaps.length > 0 && (
@@ -322,7 +322,7 @@ export default async function TunnelSetupPage({
                       running
                     </Badge>
                   ) : (
-                    <span className="txt-faint">not in Git yet</span>
+                    <span className="text-ink-faint">not in Git yet</span>
                   )}
                 </dd>
               </Facts>

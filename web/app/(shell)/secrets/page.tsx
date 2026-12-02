@@ -24,7 +24,7 @@ export default async function SecretsPage() {
   return (
     <>
       <PageHeader title="Secrets" />
-      <p className="txt-muted">
+      <p className="text-ink-muted">
         Names come from <code>env.secret</code> and{" "}
         <code>registry.password</code> in your Kamal configs. Values go straight
         to each repository&apos;s encrypted Actions secrets; Meridian never
@@ -40,7 +40,7 @@ export default async function SecretsPage() {
             >
               {project.name}
             </SectionTitle>
-            <span className="mono txt-small txt-muted">
+            <span className="font-mono text-xs text-ink-muted">
               {project.repo_full_name}
             </span>
           </SectionHeader>
@@ -64,7 +64,7 @@ export default async function SecretsPage() {
                       {secret.apps.length > 0 ? (
                         secret.apps.join(", ")
                       ) : (
-                        <span className="txt-faint">
+                        <span className="text-ink-faint">
                           not referenced by any config
                         </span>
                       )}
@@ -73,7 +73,7 @@ export default async function SecretsPage() {
                       {secret.last_set_at ? (
                         <TimeAgo time={secret.last_set_at} />
                       ) : (
-                        <span className="txt-faint">
+                        <span className="text-ink-faint">
                           not set through Meridian
                         </span>
                       )}

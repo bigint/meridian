@@ -77,26 +77,26 @@ export default async function ServersPage({
                 <th scope="row">
                   <Link
                     href={`/servers/${server.id}`}
-                    className="mono txt-small"
+                    className="font-mono text-xs"
                   >
                     {server.name}
                   </Link>
                 </th>
-                <td className="mono txt-small">
+                <td className="font-mono text-xs">
                   {server.hostname !== server.name && server.hostname}
                 </td>
-                <td className="nowrap">
+                <td className="whitespace-nowrap">
                   <Place server={server} />
                 </td>
                 <td>
                   <Labels labels={server.labels} />
                 </td>
-                <td className="mono txt-small">
+                <td className="font-mono text-xs">
                   {server.agent_version ?? (
-                    <span className="txt-faint">No agent yet</span>
+                    <span className="text-ink-faint">No agent yet</span>
                   )}
                 </td>
-                <td className="nowrap">
+                <td className="whitespace-nowrap">
                   <TimeAgo time={server.last_seen_at} />
                   {server.stale && (
                     <>

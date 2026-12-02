@@ -43,7 +43,7 @@ export default async function ServerPage({
   )
 
   return (
-    <div data-wide="" className="stack-l">
+    <div data-wide="" className="flex flex-col gap-5">
       <AutoRefresh />
       <PageHeader
         title={server.name}
@@ -107,7 +107,7 @@ export default async function ServerPage({
           </TitledSection>
 
           <TitledSection title="Containers" count={server.placements.length}>
-            <p className="txt-small txt-muted">
+            <p className="text-xs text-ink-muted">
               What runs with Kamal labels, as the agent last reported it.
               Stopped containers Kamal keeps for rollback are left out.
             </p>
@@ -151,7 +151,7 @@ export default async function ServerPage({
                             </>
                           )}
                           {p.role && (
-                            <span className="txt-faint"> · {p.role}</span>
+                            <span className="text-ink-faint"> · {p.role}</span>
                           )}
                         </div>
                         {/* The long Kamal container name, cut short with
@@ -163,16 +163,16 @@ export default async function ServerPage({
                           {p.name}
                         </div>
                       </td>
-                      <td className="mono txt-small">
+                      <td className="font-mono text-xs">
                         {p.version?.slice(0, 12)}
                       </td>
-                      <td className="nowrap">
+                      <td className="whitespace-nowrap">
                         {p.state}{" "}
                         {p.health === "unhealthy" ? (
                           <Badge tone="bad">unhealthy</Badge>
                         ) : (
                           p.health && (
-                            <span className="txt-faint">· {p.health}</span>
+                            <span className="text-ink-faint">· {p.health}</span>
                           )
                         )}
                       </td>
@@ -181,7 +181,7 @@ export default async function ServerPage({
                           p.state === "running" ? p.container_id : null
                         }
                       />
-                      <td className="nowrap">
+                      <td className="whitespace-nowrap">
                         <TimeAgo time={p.started_at} />
                       </td>
                       <td>
@@ -227,7 +227,7 @@ export default async function ServerPage({
                       {located ? (
                         `${server.latitude}, ${server.longitude}`
                       ) : (
-                        <span className="txt-faint">not set</span>
+                        <span className="text-ink-faint">not set</span>
                       )}
                     </dd>
                   </Facts>
@@ -237,7 +237,7 @@ export default async function ServerPage({
 
             {hasLabels && (
               <TitledSection title="Labels">
-                <div className="gap-xs flex flex-wrap">
+                <div className="flex flex-wrap gap-1">
                   <Labels labels={server.labels} />
                 </div>
               </TitledSection>
@@ -249,7 +249,7 @@ export default async function ServerPage({
                 latitude={server.latitude}
                 longitude={server.longitude}
               />
-              <p className="txt-small txt-muted">
+              <p className="text-xs text-ink-muted">
                 An agent that reports <code>lat</code> and <code>lng</code>{" "}
                 labels overrides this on its next snapshot.
               </p>

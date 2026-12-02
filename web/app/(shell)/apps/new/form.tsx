@@ -50,14 +50,14 @@ export function NewAppForm({
         title="New app"
         meta="Meridian writes a Kamal config from a template, checks it with Kamal, and opens a pull request on the infra repository. Nothing runs until it is merged."
       />
-      <form action={action} className="stack-l">
+      <form action={action} className="flex flex-col gap-5">
         {state.error && (
           <AlertBox tone="bad">
             <p>{state.error}</p>
           </AlertBox>
         )}
         <ErrorSummary errors={state.errors} labels={labels} />
-        <div className="grid-2">
+        <div className="grid gap-6 lg:grid-cols-2">
           <Card>
             <CardHeader>The app</CardHeader>
             <CardBody>
@@ -118,7 +118,7 @@ export function NewAppForm({
                 />
               </Field>
               <Field as="fieldset" label="Kind" name="kind">
-                <div className="gap-s flex-col">
+                <div className="flex-col gap-2">
                   {form.kinds.map((k) => (
                     <Check key={k.kind} align="center">
                       <input
@@ -127,10 +127,10 @@ export function NewAppForm({
                         value={k.kind}
                         defaultChecked={(v.kind ?? "node") === k.kind}
                       />{" "}
-                      <span className="txt-medium-weight">
+                      <span className="font-medium">
                         {k.kind.charAt(0).toUpperCase() + k.kind.slice(1)}
                       </span>{" "}
-                      <span className="txt-small txt-muted">
+                      <span className="text-xs text-ink-muted">
                         {k.description}, port {k.port}
                       </span>
                     </Check>
@@ -241,7 +241,7 @@ export function NewAppForm({
             </CardBody>
           </Card>
         </div>
-        <div className="gap-s flex">
+        <div className="flex gap-2">
           <Button type="submit" variant="primary" disabled={pending}>
             Open pull request
           </Button>
@@ -270,15 +270,15 @@ function Proposed({
           {p.direct ? "View commit" : `Open pull request #${p.number}`}
         </a>
       </PageHeader>
-      <div className="grid-2">
-        <div className="stack-l">
+      <div className="grid gap-6 lg:grid-cols-2">
+        <div className="flex flex-col gap-5">
           <Section aria-labelledby="section-by-hand">
             <SectionHeader>
               <SectionTitle id="section-by-hand">
                 Still to do by hand
               </SectionTitle>
             </SectionHeader>
-            <ol className="list-numbered">
+            <ol className="list-decimal space-y-1 ps-5">
               {proposed.manual_steps.map((step) => (
                 <li key={step}>{step}</li>
               ))}

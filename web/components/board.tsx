@@ -36,7 +36,7 @@ export function StateIcon({ state }: { state: string }) {
 export function StateBadge({ state }: { state: string | null | undefined }) {
   if (!state) {
     return (
-      <span className="txt-faint" data-tooltip="Nothing here">
+      <span className="text-ink-faint" data-tooltip="Nothing here">
         –
       </span>
     )
@@ -52,7 +52,7 @@ export function StateBadge({ state }: { state: string | null | undefined }) {
 // A chip's look. A link that is not the current filter lights up on hover.
 function chipClass(link: boolean, current?: boolean): string {
   return cx(
-    "inline-flex h-7 items-center gap-1.5 rounded-full border px-3 text-xs text-ink",
+    "inline-flex h-7 max-w-full items-center gap-1.5 rounded-full border px-3 text-xs text-ink",
     current ? "border-accent bg-accent-soft" : "border-line bg-canvas",
     link && !current && "hover:bg-surface",
     "icons:size-3.5 icons:stroke-2",
@@ -80,7 +80,7 @@ export function Chip({
           <StateIcon state={state} />
         </span>
       )}
-      <span>{label}</span>
+      <span className="truncate">{label}</span>
       {count !== undefined && (
         <span className="font-mono text-ink-muted">{count}</span>
       )}

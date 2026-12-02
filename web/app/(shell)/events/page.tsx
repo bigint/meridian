@@ -102,12 +102,14 @@ export default async function EventsPage({
         />
       )}
 
-      <div className="stack-l">
+      <div className="flex flex-col gap-5">
         {[...days].map(([day, events]) => (
-          <section key={day} aria-label={day} className="gap-s flex-col">
-            <h2 className="gap-s txt-medium flex items-center">
+          <section key={day} aria-label={day} className="flex-col gap-2">
+            <h2 className="flex items-center gap-2 text-sm">
               {dayTitle(day, now)}
-              <span className="mono txt-small txt-faint txt-normal">{day}</span>
+              <span className="font-mono text-xs font-normal text-ink-faint">
+                {day}
+              </span>
             </h2>
             <Rows>
               {events.map((event) => (
@@ -127,7 +129,10 @@ export default async function EventsPage({
                         <>
                           {" "}
                           ·{" "}
-                          <a href={event.pull_request} className="link">
+                          <a
+                            href={event.pull_request}
+                            className="text-accent hover:underline"
+                          >
                             pull request
                           </a>
                         </>
@@ -138,7 +143,7 @@ export default async function EventsPage({
                           ·{" "}
                           <a
                             href={event.ci_url}
-                            className="link"
+                            className="text-accent hover:underline"
                             target="_blank"
                             rel="noopener"
                           >
@@ -149,7 +154,7 @@ export default async function EventsPage({
                     </RowMeta>
                   </RowBody>
                   <RowTrail>
-                    <time dateTime={event.created_at} className="mono">
+                    <time dateTime={event.created_at} className="font-mono">
                       {event.created_at.slice(11, 16)}
                     </time>
                   </RowTrail>

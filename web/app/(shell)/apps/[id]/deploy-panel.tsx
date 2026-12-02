@@ -36,11 +36,11 @@ function Progress({ deploy }: { deploy: DeployInfo }) {
   return (
     <Card>
       <CardHeader>
-        <span className="gap-s flex min-w-0 flex-wrap items-center">
+        <span className="flex min-w-0 flex-wrap items-center gap-2">
           <Badge tone={tone}>{deploy.state_label}</Badge>
           <span>{heading(deploy)}</span>
         </span>
-        <span className="txt-small txt-muted nowrap">
+        <span className="text-xs whitespace-nowrap text-ink-muted">
           <TimeAgo time={deploy.created_at} />
         </span>
       </CardHeader>
@@ -48,14 +48,17 @@ function Progress({ deploy }: { deploy: DeployInfo }) {
         <span>By {deploy.requested_by}</span>
         <span>
           Commit{" "}
-          <a href={deploy.commit_url} className="mono link">
+          <a
+            href={deploy.commit_url}
+            className="font-mono text-accent hover:underline"
+          >
             {deploy.commit_sha.slice(0, 7)}
           </a>
         </span>
         {deploy.ci_url && (
           <a
             href={deploy.ci_url}
-            className="link"
+            className="text-accent hover:underline"
             target="_blank"
             rel="noopener"
           >
@@ -68,7 +71,7 @@ function Progress({ deploy }: { deploy: DeployInfo }) {
           <Row key={p.server_id}>
             <Link
               href={`/servers/${p.server_id}`}
-              className="mono txt-small nowrap"
+              className="font-mono text-xs whitespace-nowrap"
               data-tooltip={p.name}
             >
               {p.short_name}
@@ -128,7 +131,7 @@ export function DeployPanel({ app }: { app: AppDetail }) {
                     pattern={VERSION_PATTERN}
                     autoComplete="off"
                     placeholder={app.release?.version}
-                    className="mono"
+                    className="font-mono"
                   />
                   <datalist id={`versions-${app.id}`}>
                     {versions.map((v) => (
@@ -170,7 +173,7 @@ export function DeployPanel({ app }: { app: AppDetail }) {
         {app.current_deploy ? (
           <Progress deploy={app.current_deploy} />
         ) : (
-          <p className="txt-muted">No deploys through Meridian yet.</p>
+          <p className="text-ink-muted">No deploys through Meridian yet.</p>
         )}
       </Section>
     </>

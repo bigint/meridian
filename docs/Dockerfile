@@ -35,7 +35,7 @@ RUN npx --yes "mint@${MINT_VERSION}" export --output /tmp/site.zip && \
     mkdir /site && unzip -q /tmp/site.zip -d /site && \
     rm -rf /site/serve.js "/site/Start Docs.command" "/site/Start Docs.bat" /site/README.md /site/nginx.conf
 
-FROM docker.io/nginxinc/nginx-unprivileged:1.30-alpine
+FROM docker.io/nginxinc/nginx-unprivileged:1.31-alpine
 COPY docs/nginx.conf /etc/nginx/nginx.conf
 COPY --from=build /site/ /usr/share/nginx/html/
 EXPOSE 8080

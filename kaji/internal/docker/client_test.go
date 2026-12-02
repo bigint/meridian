@@ -233,6 +233,10 @@ func TestCreateSpec(t *testing.T) {
 			NetworkMode   string
 			RestartPolicy struct{ Name string }
 			PortBindings  map[string][]struct{ HostIp, HostPort string }
+			LogConfig     struct {
+				Type   string
+				Config map[string]string
+			}
 		}
 		NetworkingConfig struct {
 			EndpointsConfig map[string]json.RawMessage
@@ -262,6 +266,10 @@ func TestCreateSpec(t *testing.T) {
 	}
 	if b.HostConfig.NetworkMode != "meridian" {
 		t.Fatalf("mode = %q", b.HostConfig.NetworkMode)
+	}
+	if lc := b.HostConfig.LogConfig; lc.Type != "json-file" || len(lc.Config) != 2 ||
+		lc.Config["max-size"] != "10m" || lc.Config["max-file"] != "3" {
+		t.Fatalf("log config = %+v", lc)
 	}
 	if _, ok := b.NetworkingConfig.EndpointsConfig["meridian"]; !ok {
 		t.Fatalf("endpoints = %v", b.NetworkingConfig.EndpointsConfig)

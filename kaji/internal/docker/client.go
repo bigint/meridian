@@ -359,7 +359,8 @@ func parsePort(s string) (key string, b portBinding, err error) {
 	return parts[1] + "/" + proto, b, nil
 }
 
-// Create creates a container named name and returns its ID.
+// Create creates a container named name and returns its ID. Every container
+// gets json-file logs rotated at 10 MB, keeping three files.
 func (c *Client) Create(ctx context.Context, name string, s ContainerSpec) (string, error) {
 	exposed := map[string]struct{}{}
 	bindings := map[string][]portBinding{}
@@ -379,6 +380,11 @@ func (c *Client) Create(ctx context.Context, name string, s ContainerSpec) (stri
 		"Binds":         s.Volumes,
 		"PortBindings":  bindings,
 		"RestartPolicy": map[string]string{"Name": restart},
+		// Rotate logs: Docker's default json-file driver keeps them forever.
+		"LogConfig": map[string]any{
+			"Type":   "json-file",
+			"Config": map[string]string{"max-size": "10m", "max-file": "3"},
+		},
 	}
 	body := map[string]any{
 		"Image":        s.Image,

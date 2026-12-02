@@ -131,7 +131,8 @@ export default async function AgentsPage() {
                       <form action={revokeToken.bind(null, token.id)}>
                         <ConfirmButton
                           message={`Revoke “${token.label}”? Agents using it stop reporting.`}
-                          className="btn btn--small btn--plain btn--danger"
+                          variant="plain-danger"
+                          size="small"
                         >
                           Revoke
                         </ConfirmButton>

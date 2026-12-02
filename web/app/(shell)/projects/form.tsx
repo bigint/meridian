@@ -1,10 +1,10 @@
 "use client"
 
-import Link from "next/link"
 import { useActionState } from "react"
 import { ErrorSummary, FieldErrors } from "@/components/form-errors"
 import { AlertBox } from "@/components/page"
 import type { FormState } from "@/lib/api/action"
+import { Button, ButtonLink } from "@/components/ui/button"
 
 const initial: FormState = {}
 
@@ -152,15 +152,15 @@ export function ProjectForm({
         </div>
       </div>
       <div className="gap-s flex">
-        <button type="submit" className="btn btn--primary">
+        <Button type="submit" variant="primary">
           {id === undefined ? "Create Project" : "Update Project"}
-        </button>
-        <Link
+        </Button>
+        <ButtonLink
           href={id === undefined ? "/projects" : `/projects/${id}`}
-          className="btn btn--plain"
+          variant="plain"
         >
           Cancel
-        </Link>
+        </ButtonLink>
       </div>
     </form>
   )

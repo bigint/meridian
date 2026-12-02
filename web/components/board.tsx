@@ -4,6 +4,7 @@ import type { components } from "@/lib/api/schema"
 import { CHIP_TONES, LABELS, STATES } from "@/lib/drift"
 import { pluralize, truncate } from "@/lib/text"
 import { timeAgoInWords } from "@/lib/time"
+import { ButtonLink } from "@/components/ui/button"
 
 export type Board = components["schemas"]["Board"]
 export type BoardApp = components["schemas"]["BoardApp"]
@@ -150,19 +151,19 @@ export function Pagination({
   return (
     <nav className="pagination" aria-label="Pages">
       {previous ? (
-        <Link href={previous} className="btn btn--small">
+        <ButtonLink href={previous} size="small">
           <Icon name="previous" />
           {previousLabel}
-        </Link>
+        </ButtonLink>
       ) : (
         <span />
       )}
       <span className="txt-small txt-muted">{label}</span>
       {next ? (
-        <Link href={next} className="btn btn--small">
+        <ButtonLink href={next} size="small">
           <span>{nextLabel}</span>
           <Icon name="next" />
-        </Link>
+        </ButtonLink>
       ) : (
         <span />
       )}
@@ -304,33 +305,33 @@ function AttentionRow({
   let action: React.ReactNode
   if (project?.sync_error) {
     action = (
-      <Link href={`/projects/${project.id}`} className="btn btn--small">
+      <ButtonLink href={`/projects/${project.id}`} size="small">
         Open project
-      </Link>
+      </ButtonLink>
     )
   } else if (project) {
     action = (
-      <Link href="/jobs" className="btn btn--small">
+      <ButtonLink href="/jobs" size="small">
         See jobs
-      </Link>
+      </ButtonLink>
     )
   } else if (app) {
     action = (
-      <Link href={`/apps/${app.id}`} className="btn btn--small">
+      <ButtonLink href={`/apps/${app.id}`} size="small">
         Open {app.service}
-      </Link>
+      </ButtonLink>
     )
   } else if (server) {
     action = (
-      <Link href={`/servers/${server.id}`} className="btn btn--small">
+      <ButtonLink href={`/servers/${server.id}`} size="small">
         Open server
-      </Link>
+      </ButtonLink>
     )
   } else {
     action = (
-      <Link href="/agents" className="btn btn--small">
+      <ButtonLink href="/agents" size="small">
         See agents
-      </Link>
+      </ButtonLink>
     )
   }
 

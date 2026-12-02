@@ -1,12 +1,12 @@
 "use client"
 
-import Link from "next/link"
 import { useActionState } from "react"
 import { CodeBlock } from "@/components/code-block"
 import { ErrorSummary, FieldErrors } from "@/components/form-errors"
 import { AlertBox, PageHeader } from "@/components/page"
 import type { components } from "@/lib/api/schema"
 import { proposeApp, type DraftState } from "./actions"
+import { Button, ButtonLink, buttonClass } from "@/components/ui/button"
 
 type Form = components["schemas"]["NewAppForm"]
 
@@ -230,12 +230,12 @@ export function NewAppForm({
           </div>
         </div>
         <div className="gap-s flex">
-          <button type="submit" className="btn btn--primary" disabled={pending}>
+          <Button type="submit" variant="primary" disabled={pending}>
             Open pull request
-          </button>
-          <Link href="/apps" className="btn btn--plain">
+          </Button>
+          <ButtonLink href="/apps" variant="plain">
             Cancel
-          </Link>
+          </ButtonLink>
         </div>
       </form>
     </>
@@ -254,7 +254,7 @@ function Proposed({
         title={`${proposed.service} is ${p.direct ? "committed" : "ready for review"}`}
         meta={`It appears on the board once ${p.direct ? "the project syncs" : "the pull request is merged"}.`}
       >
-        <a href={p.url} className="btn btn--primary">
+        <a href={p.url} className={buttonClass("primary")}>
           {p.direct ? "View commit" : `Open pull request #${p.number}`}
         </a>
       </PageHeader>

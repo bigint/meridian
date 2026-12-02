@@ -5,6 +5,7 @@ import { ErrorSummary, FieldErrors } from "@/components/form-errors"
 import { AlertBox } from "@/components/page"
 import type { FormState } from "@/lib/api/action"
 import { saveAccount, saveUser } from "./actions"
+import { Button } from "@/components/ui/button"
 
 const initial: FormState = {}
 
@@ -97,9 +98,9 @@ export function AccountForm({ account }: { account: Account }) {
         </div>
       </div>
       <div>
-        <button type="submit" className="btn btn--primary">
+        <Button type="submit" variant="primary">
           Save
-        </button>
+        </Button>
       </div>
     </form>
   )
@@ -162,9 +163,9 @@ export function UserForm({
         </div>
       </div>
       <div>
-        <button type="submit" className="btn btn--primary">
+        <Button type="submit" variant="primary">
           Save account
-        </button>
+        </Button>
       </div>
     </form>
   )

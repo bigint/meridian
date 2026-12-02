@@ -1,25 +1,20 @@
 "use client"
 
+import { Button, type ButtonProps } from "@/components/ui/button"
+
 // A submit button that asks first and cancels the submit on no. Without
 // JavaScript it submits without asking.
 export function ConfirmButton({
   message,
-  className,
-  children,
-}: {
-  message: string
-  className?: string
-  children: React.ReactNode
-}) {
+  ...props
+}: { message: string } & Omit<ButtonProps, "type" | "onClick">) {
   return (
-    <button
+    <Button
       type="submit"
-      className={className}
       onClick={(event) => {
         if (!window.confirm(message)) event.preventDefault()
       }}
-    >
-      {children}
-    </button>
+      {...props}
+    />
   )
 }

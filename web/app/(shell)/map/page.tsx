@@ -16,6 +16,7 @@ import { pageData } from "@/lib/api/page"
 import { api } from "@/lib/api/server"
 import { LABELS, param, pathWith } from "@/lib/drift"
 import { pluralize } from "@/lib/text"
+import { Button, ButtonLink } from "@/components/ui/button"
 
 export const metadata: Metadata = { title: "Map · Meridian" }
 
@@ -195,13 +196,11 @@ export default async function MapPage({
               </select>
             </div>
           ))}
-          <button type="submit" className="btn">
-            Apply
-          </button>
+          <Button type="submit">Apply</Button>
           {Object.keys(map.filters).length > 0 && (
-            <Link href="/map" className="btn btn--plain">
+            <ButtonLink href="/map" variant="plain">
               Clear
-            </Link>
+            </ButtonLink>
           )}
         </form>
       </Disclosure>

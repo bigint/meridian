@@ -6,6 +6,7 @@ import { Badge, PageHeader, TimeAgo } from "@/components/page"
 import { pageData } from "@/lib/api/page"
 import { api } from "@/lib/api/server"
 import { param } from "@/lib/drift"
+import { ButtonLink } from "@/components/ui/button"
 
 export const metadata: Metadata = { title: "Apps · Meridian" }
 
@@ -37,9 +38,9 @@ export default async function AppsPage({
             placeholder="Search apps"
           />
         </form>
-        <Link href="/apps/new" className="btn btn--primary">
+        <ButtonLink href="/apps/new" variant="primary">
           <Icon name="plus" /> New app
-        </Link>
+        </ButtonLink>
       </PageHeader>
 
       <div className="table-wrap">

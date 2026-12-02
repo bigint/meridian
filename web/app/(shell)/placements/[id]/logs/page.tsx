@@ -5,6 +5,7 @@ import { LogsViewer } from "@/components/logs-viewer"
 import { Badge, PageHeader } from "@/components/page"
 import { idParam, pageData } from "@/lib/api/page"
 import { api } from "@/lib/api/server"
+import { ButtonLink } from "@/components/ui/button"
 
 export const metadata: Metadata = { title: "Logs · Meridian" }
 
@@ -41,19 +42,19 @@ export default async function PlacementLogsPage({
           </>
         }
       >
-        <Link href={`/servers/${p.server.id}`} className="btn btn--small">
+        <ButtonLink href={`/servers/${p.server.id}`} size="small">
           <Icon name="servers" />
           Server
-        </Link>
+        </ButtonLink>
         {p.app && (
-          <Link
+          <ButtonLink
             href={`/apps/${p.app.id}/logs`}
             prefetch={false}
-            className="btn btn--small"
+            size="small"
           >
             <Icon name="logs" />
             All of {p.app.name}
-          </Link>
+          </ButtonLink>
         )}
       </PageHeader>
       <LogsViewer view={view} />

@@ -9,6 +9,7 @@ import { api } from "@/lib/api/server"
 import { LiveContainer, LiveServer } from "@/components/live-stats"
 import { Icon } from "@/components/icon"
 import { LocationForm } from "./location-form"
+import { ButtonLink } from "@/components/ui/button"
 
 export const metadata: Metadata = { title: "Server · Meridian" }
 
@@ -182,15 +183,16 @@ export default async function ServerPage({
                         <TimeAgo time={p.started_at} />
                       </td>
                       <td>
-                        <Link
+                        <ButtonLink
                           href={`/placements/${p.id}/logs`}
                           prefetch={false}
-                          className="btn btn--icon btn--plain btn--small"
+                          variant="plain"
+                          size="icon"
                           aria-label={`Logs of ${p.name}`}
                           data-tooltip="Logs"
                         >
                           <Icon name="logs" />
-                        </Link>
+                        </ButtonLink>
                       </td>
                     </tr>
                   ))}

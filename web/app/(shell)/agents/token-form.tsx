@@ -5,6 +5,7 @@ import { CodeBlock } from "@/components/code-block"
 import { FieldErrors } from "@/components/form-errors"
 import { AlertBox } from "@/components/page"
 import { createToken, type TokenState } from "./actions"
+import { Button } from "@/components/ui/button"
 
 const initial: TokenState = {}
 
@@ -48,9 +49,9 @@ export function TokenForm() {
           </p>
         )}
         <div>
-          <button type="submit" className="btn btn--primary" disabled={pending}>
+          <Button type="submit" variant="primary" disabled={pending}>
             Create token
-          </button>
+          </Button>
         </div>
       </form>
     </>

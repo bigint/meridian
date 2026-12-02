@@ -5,6 +5,7 @@ import { CodeBlock } from "@/components/code-block"
 import { AlertBox, PageHeader } from "@/components/page"
 import { Step } from "@/components/tunnels"
 import { proposeConnectors, type ConnectorState } from "./actions"
+import { Button, buttonClass } from "@/components/ui/button"
 
 type Commands = {
   remove_commands: string[]
@@ -88,7 +89,7 @@ export function Propose({
           title={`Connector change ${p.direct ? "committed" : "ready for review"}`}
           meta={`Tunnel ${state.proposed.tunnel_name} in ${state.proposed.path}. The Tunnels page shows the new connectors once ${p.direct ? "the project syncs" : "the pull request is merged"} and they start.`}
         >
-          <a href={p.url} className="btn btn--primary">
+          <a href={p.url} className={buttonClass("primary")}>
             {p.direct ? "View commit" : `Open pull request #${p.number}`}
           </a>
         </PageHeader>
@@ -119,10 +120,10 @@ export function Propose({
           </ul>
         </AlertBox>
       )}
-      <form action={action} className="button_to">
-        <button type="submit" className="btn btn--primary" disabled={pending}>
+      <form action={action} className="inline">
+        <Button type="submit" variant="primary" disabled={pending}>
           {direct ? "Commit the change" : "Open a pull request"}
-        </button>
+        </Button>
       </form>
       {children}
     </>

@@ -16,6 +16,7 @@ import { pageData } from "@/lib/api/page"
 import { api } from "@/lib/api/server"
 import { MEANINGS, STATES, param, pathWith } from "@/lib/drift"
 import { pluralize } from "@/lib/text"
+import { Button, ButtonLink } from "@/components/ui/button"
 
 type BoardPage = components["schemas"]["BoardPage"]
 type Search = Record<string, string | string[] | undefined>
@@ -109,9 +110,9 @@ export async function BoardView({
         title="Board"
         meta={`${pluralize(board.apps.length, "app")} on ${pluralize(board.servers.length, "server")}, ${verdict}`}
       >
-        <Link href="/apps/new" className="btn btn--primary">
+        <ButtonLink href="/apps/new" variant="primary">
           <Icon name="plus" /> New app
-        </Link>
+        </ButtonLink>
       </PageHeader>
 
       {!steps.every((s) => s.done) && (
@@ -235,16 +236,14 @@ export async function BoardView({
                   ))}
                 </select>
               </div>
-              <button type="submit" className="btn">
-                Apply
-              </button>
+              <Button type="submit">Apply</Button>
               {Object.keys(board.filters).some((k) => k !== "view") && (
-                <Link
+                <ButtonLink
                   href={pathWith(path, {}, { view: board.view }, "everything")}
-                  className="btn btn--plain"
+                  variant="plain"
                 >
                   Clear
-                </Link>
+                </ButtonLink>
               )}
             </form>
           </Disclosure>
@@ -272,16 +271,13 @@ export async function BoardView({
             icon="board"
           >
             {board.projects.length === 0 ? (
-              <Link href="/projects/new" className="btn">
+              <ButtonLink href="/projects/new">
                 Connect your infra repository
-              </Link>
+              </ButtonLink>
             ) : (
-              <Link
-                href={pathWith(path, {}, { view: board.view })}
-                className="btn"
-              >
+              <ButtonLink href={pathWith(path, {}, { view: board.view })}>
                 Clear filters
-              </Link>
+              </ButtonLink>
             )}
           </EmptyState>
         ) : (

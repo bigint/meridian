@@ -5,6 +5,7 @@ import { ErrorSummary, FieldErrors } from "@/components/form-errors"
 import { AlertBox } from "@/components/page"
 import type { FormState } from "@/lib/api/action"
 import { firstRun, signIn } from "./actions"
+import { Button } from "@/components/ui/button"
 
 const initial: FormState = {}
 
@@ -50,9 +51,9 @@ export function SignInForm({ returnTo }: { returnTo: string }) {
             maxLength={72}
           />
         </div>
-        <button type="submit" className="btn btn--primary btn--block">
+        <Button type="submit" variant="primary" block>
           Sign in
-        </button>
+        </Button>
       </form>
     </>
   )
@@ -125,9 +126,9 @@ export function FirstRunForm() {
           <p className="field__hint">At least 12 characters.</p>
           <FieldErrors errors={state.errors} name="password" />
         </div>
-        <button type="submit" className="btn btn--primary btn--block">
+        <Button type="submit" variant="primary" block>
           Create account
-        </button>
+        </Button>
       </form>
     </>
   )

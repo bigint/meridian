@@ -7,6 +7,7 @@ import { Step } from "@/components/tunnels"
 import { pageData } from "@/lib/api/page"
 import { api } from "@/lib/api/server"
 import { pluralize } from "@/lib/text"
+import { Button, ButtonLink } from "@/components/ui/button"
 
 export const metadata: Metadata = { title: "Set up a tunnel · Meridian" }
 
@@ -48,9 +49,7 @@ export default async function TunnelSetupPage({
         title="Set up a tunnel"
         meta="One Cloudflare Tunnel for every app: a connector on each server, no open ports, and HTTPS from Cloudflare."
       >
-        <Link href="/tunnels" className="btn">
-          All tunnels
-        </Link>
+        <ButtonLink href="/tunnels">All tunnels</ButtonLink>
       </PageHeader>
 
       {!setup.project ? (
@@ -291,9 +290,7 @@ export default async function TunnelSetupPage({
                   Every app the tunnel serves must run on all of these.
                 </p>
               </fieldset>
-              <button type="submit" className="btn">
-                Show
-              </button>
+              <Button type="submit">Show</Button>
               <dl className="facts">
                 <dt>Ready to route</dt>
                 <dd>

@@ -4,6 +4,7 @@ import { Avatar } from "./avatar"
 import { Icon } from "./icon"
 import { Search } from "./search"
 import { ThemeSwitch, type Theme } from "./theme-switch"
+import { Button } from "@/components/ui/button"
 
 // The person on the right, and on phones the button that opens the
 // navigation drawer, with search on the left.
@@ -18,15 +19,17 @@ export function Topbar({
 }) {
   return (
     <div id="topbar" className="topbar">
-      <button
+      <Button
         type="button"
         popoverTarget="sidebar"
-        className="btn btn--icon btn--plain topbar__menu"
+        variant="plain"
+        size="icon"
+        className="lg:hidden"
         aria-label="Menu"
         data-tooltip="Menu"
       >
         <Icon name="menu" />
-      </button>
+      </Button>
 
       <Search />
 

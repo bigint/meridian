@@ -8,6 +8,7 @@ import { pageData } from "@/lib/api/page"
 import { api } from "@/lib/api/server"
 import { pluralize } from "@/lib/text"
 import { timeAgoInWords } from "@/lib/time"
+import { ButtonLink } from "@/components/ui/button"
 
 export const metadata: Metadata = { title: "Tunnels · Meridian" }
 
@@ -28,9 +29,9 @@ export default async function TunnelsPage() {
   return (
     <>
       <PageHeader title="Tunnels" meta={summary}>
-        <Link href="/tunnels/setup" className="btn btn--primary">
+        <ButtonLink href="/tunnels/setup" variant="primary">
           <Icon name="plus" /> Set up a tunnel
-        </Link>
+        </ButtonLink>
       </PageHeader>
 
       {tunnels.length === 0 && (
@@ -69,19 +70,18 @@ export default async function TunnelsPage() {
                 </span>
               </h2>
               <div className="gap-s flex items-center">
-                <Link
+                <ButtonLink
                   href={`/tunnels/setup?project=${tunnel.project.id}`}
-                  className="btn btn--plain"
+                  variant="plain"
                 >
                   Steps
-                </Link>
+                </ButtonLink>
                 {tunnel.config_paths.length === 1 && (
-                  <Link
+                  <ButtonLink
                     href={`/tunnels/connectors?project=${tunnel.project.id}&secret=${encodeURIComponent(tunnel.secret_name)}`}
-                    className="btn"
                   >
                     Edit connectors
-                  </Link>
+                  </ButtonLink>
                 )}
               </div>
             </div>

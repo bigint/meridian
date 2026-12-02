@@ -6,6 +6,7 @@ import type { components } from "@/lib/api/schema"
 import { pageData } from "@/lib/api/page"
 import { api } from "@/lib/api/server"
 import { param, pathWith } from "@/lib/drift"
+import { Button } from "@/components/ui/button"
 
 export const metadata: Metadata = { title: "Activity · Meridian" }
 
@@ -78,9 +79,7 @@ export default async function EventsPage({
               placeholder="app.deploy"
             />
           </div>
-          <button type="submit" className="btn">
-            Apply
-          </button>
+          <Button type="submit">Apply</Button>
         </form>
       </Disclosure>
 

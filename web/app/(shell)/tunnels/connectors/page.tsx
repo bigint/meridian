@@ -1,5 +1,4 @@
 import type { Metadata } from "next"
-import Link from "next/link"
 import { Disclosure } from "@/components/board"
 import { CodeBlock } from "@/components/code-block"
 import { Place } from "@/components/fleet"
@@ -7,6 +6,7 @@ import { AlertBox, Badge, EmptyState, PageHeader } from "@/components/page"
 import { pageData } from "@/lib/api/page"
 import { api } from "@/lib/api/server"
 import { ByHand, Propose } from "./propose"
+import { Button, ButtonLink } from "@/components/ui/button"
 
 export const metadata: Metadata = { title: "Edit connectors · Meridian" }
 
@@ -53,9 +53,7 @@ export default async function ConnectorsPage({
         title="Edit connectors"
         meta={`Cloudflare Tunnel ${tunnel.name}: which servers run a connector, in ${change.path}. Meridian proposes the change to ${tunnel.project.repo_full_name}; routes and the token stay in Cloudflare.`}
       >
-        <Link href="/tunnels" className="btn">
-          All tunnels
-        </Link>
+        <ButtonLink href="/tunnels">All tunnels</ButtonLink>
       </PageHeader>
       <div className="split">
         <div className="split__main">
@@ -174,9 +172,7 @@ export default async function ConnectorsPage({
                 Every app the tunnel serves must run on all of these.
               </p>
             </fieldset>
-            <button type="submit" className="btn">
-              Preview
-            </button>
+            <Button type="submit">Preview</Button>
           </form>
         </aside>
       </div>

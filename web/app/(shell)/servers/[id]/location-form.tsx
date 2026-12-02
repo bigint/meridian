@@ -4,6 +4,7 @@ import { useActionState } from "react"
 import { FieldErrors } from "@/components/form-errors"
 import type { FormState } from "@/lib/api/action"
 import { locateServer } from "../actions"
+import { Button } from "@/components/ui/button"
 
 const initial: FormState = {}
 
@@ -50,9 +51,9 @@ export function LocationForm({
         />
         <FieldErrors errors={state.errors} name="longitude" />
       </div>
-      <button type="submit" className="btn" disabled={pending}>
+      <Button type="submit" disabled={pending}>
         Save location
-      </button>
+      </Button>
       {state.error && <p className="txt-small txt-bad">{state.error}</p>}
     </form>
   )

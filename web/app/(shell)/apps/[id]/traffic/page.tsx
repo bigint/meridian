@@ -6,6 +6,7 @@ import { EmptyState, PageHeader } from "@/components/page"
 import { idParam, pageData } from "@/lib/api/page"
 import { api } from "@/lib/api/server"
 import { pluralize } from "@/lib/text"
+import { ButtonLink } from "@/components/ui/button"
 
 export const metadata: Metadata = { title: "Traffic · Meridian" }
 
@@ -36,14 +37,10 @@ export default async function AppTrafficPage({
           </>
         }
       >
-        <Link
-          href={`/apps/${app.id}/logs`}
-          prefetch={false}
-          className="btn btn--small"
-        >
+        <ButtonLink href={`/apps/${app.id}/logs`} prefetch={false} size="small">
           <Icon name="logs" />
           Logs
-        </Link>
+        </ButtonLink>
       </PageHeader>
       {view.sources.length > 0 ? (
         <LogsViewer

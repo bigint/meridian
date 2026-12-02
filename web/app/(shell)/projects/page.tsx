@@ -7,6 +7,7 @@ import { pageData } from "@/lib/api/page"
 import { api } from "@/lib/api/server"
 import { pluralize, truncate } from "@/lib/text"
 import { timeAgoInWords } from "@/lib/time"
+import { ButtonLink } from "@/components/ui/button"
 
 export const metadata: Metadata = { title: "Projects · Meridian" }
 
@@ -53,9 +54,9 @@ export default async function ProjectsPage() {
         title="Projects"
         meta="A project is one Git repository that holds Kamal configs."
       >
-        <Link href="/projects/new" className="btn btn--primary">
+        <ButtonLink href="/projects/new" variant="primary">
           <Icon name="plus" /> Add project
-        </Link>
+        </ButtonLink>
       </PageHeader>
 
       <div className="table-wrap">

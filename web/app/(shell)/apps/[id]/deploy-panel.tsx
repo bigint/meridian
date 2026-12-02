@@ -126,7 +126,7 @@ export function DeployPanel({ app }: { app: AppDetail }) {
               </div>
               <div>
                 <ConfirmButton
-                  className="btn btn--primary"
+                  variant="primary"
                   message={`Commit this version to ${app.version_file}?`}
                 >
                   Deploy
@@ -136,12 +136,9 @@ export function DeployPanel({ app }: { app: AppDetail }) {
             {app.version_path && app.release && (
               <>
                 <hr />
-                <form
-                  action={redeploy.bind(null, app.id)}
-                  className="button_to"
-                >
+                <form action={redeploy.bind(null, app.id)} className="inline">
                   <ConfirmButton
-                    className="btn btn--small"
+                    size="small"
                     message={`Run the deploy workflow again for the version in ${app.version_file}? Use this after rotating a secret.`}
                   >
                     Redeploy

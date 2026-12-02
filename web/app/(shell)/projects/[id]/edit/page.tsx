@@ -30,9 +30,9 @@ export default async function EditProjectPage({ params }: Props) {
   return (
     <>
       <PageHeader title={`Edit ${project.name}`}>
-        <form action={removeProject.bind(null, id)} className="button_to">
+        <form action={removeProject.bind(null, id)} className="inline">
           <ConfirmButton
-            className="btn btn--danger"
+            variant="danger"
             message="Remove this project from Meridian? Nothing in Git changes."
           >
             Remove project

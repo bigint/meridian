@@ -6,6 +6,7 @@ import { Badge, PageHeader, TimeAgo } from "@/components/page"
 import { pageData } from "@/lib/api/page"
 import { api } from "@/lib/api/server"
 import { param } from "@/lib/drift"
+import { Button } from "@/components/ui/button"
 
 export const metadata: Metadata = { title: "Servers · Meridian" }
 
@@ -52,9 +53,7 @@ export default async function ServersPage({
             />{" "}
             <span>Only silent agents</span>
           </label>
-          <button type="submit" className="btn">
-            Filter
-          </button>
+          <Button type="submit">Filter</Button>
         </form>
       </PageHeader>
 

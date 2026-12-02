@@ -7,7 +7,6 @@
 
    base.css       elements: type, links, forms, tables, focus
    layout.css     the shell: sidebar, top bar, page header, panels
-   buttons.css    .btn
    badges.css     .badge, .chip, .cell (a version on a server), .avatar
    blocks.css     cards, rows, tables, alerts, menus, empty states, tooltips…
    board.css      the board's matrix
@@ -25,7 +24,6 @@
 
 @import "./base.css";
 @import "./layout.css";
-@import "./buttons.css";
 @import "./badges.css";
 @import "./blocks.css";
 @import "./board.css";
@@ -33,6 +31,9 @@
 @import "./live.css";
 @import "./logs.css";
 @import "./utilities.css";
+
+/* icons:size-4 styles the svg inside a button. */
+@custom-variant icons (& svg);
 
 /* One palette for both themes. light-dark() picks a side from the page's
    color-scheme: the system's by default, or the person's choice

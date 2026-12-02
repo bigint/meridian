@@ -4,6 +4,7 @@ import { PageHeader, TimeAgo } from "@/components/page"
 import { pageData } from "@/lib/api/page"
 import { api } from "@/lib/api/server"
 import { addSecret, setSecret } from "./actions"
+import { Button } from "@/components/ui/button"
 
 export const metadata: Metadata = { title: "Secrets · Meridian" }
 
@@ -89,9 +90,9 @@ export default async function SecretsPage() {
                           required
                           autoComplete="off"
                         />
-                        <button type="submit" className="btn">
+                        <Button type="submit">
                           {secret.last_set_at ? "Rotate" : "Set"}
-                        </button>
+                        </Button>
                       </form>
                     </td>
                   </tr>
@@ -130,9 +131,7 @@ export default async function SecretsPage() {
                   autoComplete="off"
                 />
               </div>
-              <button type="submit" className="btn">
-                Add
-              </button>
+              <Button type="submit">Add</Button>
             </form>
           </Disclosure>
         </section>

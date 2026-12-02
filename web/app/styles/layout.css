@@ -209,9 +209,4 @@
     input:where(:not([type=checkbox], [type=radio], [type=submit], [type=hidden])) { max-inline-size: none; } }
 }
 
-/* The drawer's Menu button is a .btn (components layer), so hiding it on
-   wide screens has to come later in the cascade. */
-@layer modules {
-  .topbar__menu { @media (min-width: 64rem) { display: none; } }
-}
 

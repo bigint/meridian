@@ -32,7 +32,6 @@ const LEGACY_CSS = [
   "base.css",
   "blocks.css",
   "board.css",
-  "buttons.css",
   "layout.css",
   "live.css",
   "logs.css",
@@ -75,6 +74,20 @@ function classText(source: string): string[] {
   return out
 }
 
+// uiTokens returns every class name in every string literal of a source file.
+// components/ui/ keeps its classes in variant maps (const variants = { … }),
+// outside className= and cx(, so the whole file counts. Comments are dropped
+// first, so an apostrophe in one cannot pair with a quote elsewhere.
+function uiTokens(source: string): string[] {
+  const code = source
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/^\s*\/\/.*$/gm, "")
+  return [...code.matchAll(STRING)]
+    .map((s) => s[1] ?? s[2] ?? s[3] ?? "")
+    .flatMap((t) => t.replace(/\$\{[^}]*\}/g, " ").split(/\s+/))
+    .filter(Boolean)
+}
+
 // tokens splits class text into class names. A template's ${…} is blanked.
 function tokens(source: string): string[] {
   return classText(source)
@@ -99,6 +112,10 @@ const IMPORTANT = /(^|:)!|!$/
 const RAW_PALETTE =
   /(^|:)(bg|text|border|ring|fill|stroke|outline|divide|from|to|via|shadow|accent|caret|decoration)-(slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d/
 const DARK = /(^|:)dark:/
+
+const uiFiles = filesWith(join(root, "components/ui"), ".tsx").map(
+  (f) => [f.slice(root.length + 1), f] as const,
+)
 
 test("app.css is the only stylesheet the layout imports", () => {
   const imports = readFileSync(join(root, "app/layout.tsx"), "utf8").match(
@@ -126,6 +143,31 @@ test.each(files)("%s uses no raw palette colour", (_, f) =>
 test.each(files)("%s has no dark: variant", (_, f) =>
   expect(badTokens(f, DARK)).toEqual([]),
 )
+const RULES = {
+  bracketed: BRACKETED,
+  arbitrary: ARBITRARY,
+  important: IMPORTANT,
+  "raw palette": RAW_PALETTE,
+  dark: DARK,
+}
+test.each(uiFiles)("%s variant maps obey every class rule", (_, f) => {
+  const found = uiTokens(readFileSync(f, "utf8"))
+  for (const [name, re] of Object.entries(RULES))
+    expect(
+      found.filter((t) => re.test(t)),
+      name,
+    ).toEqual([])
+})
+test("a bad class in a ui variant map fails", () => {
+  const src = `const variants = { primary: "bg-zinc-800 p-2", plain: "w-[2px]" }
+// it's a comment
+const ok = { default: "bg-canvas" }`
+  const found = uiTokens(src)
+  expect(found.filter((t) => RAW_PALETTE.test(t))).toEqual(["bg-zinc-800"])
+  expect(found.filter((t) => BRACKETED.test(t))).toEqual(["w-[2px]"])
+  expect(found.filter((t) => RULES.dark.test(t))).toEqual([])
+})
+
 test.each(cssFiles.filter(([, f]) => !LEGACY_CSS.includes(basename(f))))(
   "%s has no px",
   (_, f) =>

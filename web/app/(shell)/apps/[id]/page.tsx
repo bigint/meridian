@@ -26,6 +26,7 @@ import { pluralize } from "@/lib/text"
 import { ConfirmButton } from "@/components/confirm-button"
 import { rollBack } from "../actions"
 import { DeployPanel } from "./deploy-panel"
+import { ButtonLink } from "@/components/ui/button"
 
 export const metadata: Metadata = { title: "App · Meridian" }
 
@@ -138,22 +139,18 @@ export default async function AppPage({
           </>
         }
       >
-        <Link
+        <ButtonLink
           href={`/apps/${app.id}/traffic`}
           prefetch={false}
-          className="btn btn--small"
+          size="small"
         >
           <Icon name="traffic" />
           Traffic
-        </Link>
-        <Link
-          href={`/apps/${app.id}/logs`}
-          prefetch={false}
-          className="btn btn--small"
-        >
+        </ButtonLink>
+        <ButtonLink href={`/apps/${app.id}/logs`} prefetch={false} size="small">
           <Icon name="logs" />
           Logs
-        </Link>
+        </ButtonLink>
       </PageHeader>
       <p data-app-status="">
         <AppStatus app={app} cells={cells} />
@@ -332,10 +329,11 @@ export default async function AppPage({
                         app.kind !== "accessories" && (
                           <form
                             action={rollBack.bind(null, app.id, release.id)}
-                            className="button_to"
+                            className="inline"
                           >
                             <ConfirmButton
-                              className="btn btn--small btn--danger"
+                              variant="danger"
+                              size="small"
                               message={`Revert ${release.commit_sha.slice(0, 7)} so the version file goes back to its previous value? CI deploys the result.`}
                             >
                               Roll back

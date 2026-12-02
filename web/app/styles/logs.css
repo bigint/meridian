@@ -14,7 +14,6 @@
   .logs__bar { justify-content: space-between; }
   .logs__tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-s); }
   .logs__filter { inline-size: 14rem; block-size: 1.75rem; font-size: var(--text-s); }
-  .logs .btn[aria-pressed="true"] { border-color: color-mix(in srgb, var(--color-accent) 40%, transparent); background: var(--color-accent-soft); color: var(--color-accent-strong); }
 
   /* One colour per container, light and dark: set on whatever carries data-tone,
      0 to 7. */

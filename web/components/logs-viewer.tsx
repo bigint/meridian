@@ -22,6 +22,7 @@ import {
 import { markRuns, matchRanges } from "@/lib/logs/highlight"
 import { clock } from "@/lib/logs/time"
 import { useLive } from "@/lib/use-live"
+import { Button } from "@/components/ui/button"
 
 type LogView = components["schemas"]["LogView"]
 
@@ -282,25 +283,27 @@ function Viewer({
               ))}
             </div>
           )}
-          <button
+          <Button
             type="button"
-            className="btn btn--small"
+            size="small"
             aria-pressed={wrap}
+            className="aria-pressed:border-accent/40 aria-pressed:bg-accent-soft aria-pressed:text-accent-strong"
             onClick={() => setWrap((w) => !w)}
           >
             Wrap
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
-            className="btn btn--small"
+            size="small"
             aria-pressed={follow}
+            className="aria-pressed:border-accent/40 aria-pressed:bg-accent-soft aria-pressed:text-accent-strong"
             onClick={() => changeFollow(!follow)}
           >
             Follow
-          </button>
-          <button type="button" className="btn btn--small" onClick={clear}>
+          </Button>
+          <Button type="button" size="small" onClick={clear}>
             Clear
-          </button>
+          </Button>
         </div>
         <span className="live__status" role="status">
           <span className="live__dot" aria-hidden="true"></span>
@@ -347,14 +350,16 @@ function Viewer({
         </p>
       </div>
 
-      <button
+      <Button
         type="button"
-        className="btn btn--small btn--primary logs__jump"
+        variant="primary"
+        size="small"
+        className="logs__jump"
         hidden={follow || unseen === 0}
         onClick={() => changeFollow(true)}
       >
         {plural(unseen, "new line")}, jump to latest
-      </button>
+      </Button>
     </div>
   )
 }

@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/bigint/meridian/kaji/nodeapi"
 )
 
 // state is what a node remembers between passes and restarts, in
@@ -15,6 +17,9 @@ import (
 type state struct {
 	ETag  string               `json:"etag"`
 	Units map[string]unitState `json:"units"` // by key
+	// Unsent is each unit's newest status Meridian has not accepted yet, by
+	// key; it is sent again until it is.
+	Unsent map[string]nodeapi.UnitReport `json:"unsent,omitempty"`
 }
 
 // unitState is the last apply of one unit.
@@ -29,7 +34,7 @@ type unitState struct {
 
 // loadState reads path; a missing file is an empty state.
 func loadState(path string) (state, error) {
-	st := state{Units: map[string]unitState{}}
+	st := state{Units: map[string]unitState{}, Unsent: map[string]nodeapi.UnitReport{}}
 	b, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return st, nil
@@ -42,6 +47,9 @@ func loadState(path string) (state, error) {
 	}
 	if st.Units == nil {
 		st.Units = map[string]unitState{}
+	}
+	if st.Unsent == nil {
+		st.Unsent = map[string]nodeapi.UnitReport{}
 	}
 	return st, nil
 }

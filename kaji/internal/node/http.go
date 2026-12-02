@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/bigint/meridian/kaji/nodeapi"
 )
@@ -90,8 +92,21 @@ func (s *httpSource) Report(ctx context.Context, r nodeapi.Report) error {
 	}
 	defer resp.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxBody))
+	if resp.StatusCode == http.StatusTooManyRequests {
+		if secs, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && secs > 0 {
+			return &RetryAfterError{After: time.Duration(secs) * time.Second}
+		}
+	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return fmt.Errorf("POST /agent/reports: status %d", resp.StatusCode)
 	}
 	return nil
+}
+
+// RetryAfterError is Meridian refusing a report for now (429), with how long
+// to wait before sending another.
+type RetryAfterError struct{ After time.Duration }
+
+func (e *RetryAfterError) Error() string {
+	return fmt.Sprintf("POST /agent/reports: status 429, retry after %s", e.After)
 }

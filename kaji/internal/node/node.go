@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -45,6 +46,10 @@ type Node struct {
 	started bool
 	st      state
 	last    *nodeapi.Desired // the last Desired a fetch returned
+	// reportAt is when reports may be sent again: after a refusal, the
+	// next pass; after a Retry-After, that long.
+	reportAt time.Time
+	held     bool // a report failed this pass: send no more in it
 }
 
 func (n *Node) holder() string { return "kaji-node@" + n.Hostname }
@@ -116,12 +121,17 @@ func (n *Node) Run(ctx context.Context, every time.Duration) error {
 	}
 }
 
-// Pass fetches the desired state, applies each unit that changed or whose
-// failure is due for a retry, removes each listed unit it knows, and reports
-// as it goes. A fetch error changes nothing.
+// Pass sends the reports Meridian has not accepted yet, fetches the desired
+// state, applies each unit that changed or whose failure is due for a retry,
+// removes each listed unit it knows, and reports as it goes. A fetch error
+// changes nothing.
 func (n *Node) Pass(ctx context.Context) error {
 	if !n.started {
 		return errors.New("node: Pass before Start")
+	}
+	n.held = false
+	if err := n.flush(ctx); err != nil {
+		return err
 	}
 	etag := n.st.ETag
 	if n.last == nil && n.anyFailed() {
@@ -174,7 +184,7 @@ func (n *Node) Pass(ctx context.Context) error {
 			return err
 		}
 	}
-	return nil
+	return n.flush(ctx)
 }
 
 func (n *Node) anyFailed() bool {
@@ -219,7 +229,11 @@ func (n *Node) retryDue(us unitState) bool {
 // when the outcome cannot be trusted: ctx ended, or state.json can't be saved.
 func (n *Node) apply(ctx context.Context, u nodeapi.Unit) error {
 	fp := fingerprint(u)
-	n.report(ctx, u.Key, u.Project, u.Version, fp, nodeapi.StatusApplying, "")
+	// The last unit's outcome goes in the same post as this one's start.
+	n.report(u.Key, u.Project, u.Version, fp, nodeapi.StatusApplying, "")
+	if err := n.flush(ctx); err != nil {
+		return err
+	}
 	n.logf("%s: applying %s", u.Key, describe(u))
 
 	app, err := n.deploy(ctx, u)
@@ -248,11 +262,8 @@ func (n *Node) apply(ctx context.Context, u nodeapi.Unit) error {
 		n.logf("%s: succeeded", u.Key)
 	}
 	n.st.Units[u.Key] = us
-	if err := saveState(n.StatePath, n.st); err != nil {
-		return err
-	}
-	n.report(ctx, u.Key, u.Project, u.Version, fp, us.Status, msg)
-	return nil
+	n.report(u.Key, u.Project, u.Version, fp, us.Status, msg)
+	return saveState(n.StatePath, n.st)
 }
 
 func describe(u nodeapi.Unit) string {
@@ -322,25 +333,23 @@ func (n *Node) remove(ctx context.Context, key string, us unitState) error {
 		us.Status = nodeapi.StatusFailed
 		us.FailedAt = n.now()
 		n.st.Units[key] = us
-		if err := saveState(n.StatePath, n.st); err != nil {
-			return err
-		}
-		n.report(ctx, key, us.Project, "", us.Fingerprint, nodeapi.StatusFailed, msg)
-		return nil
+		n.report(key, us.Project, "", us.Fingerprint, nodeapi.StatusFailed, msg)
+		return saveState(n.StatePath, n.st)
 	}
 	delete(n.st.Units, key)
+	n.report(key, us.Project, "", us.Fingerprint, nodeapi.StatusRemoved, "")
 	if err := saveState(n.StatePath, n.st); err != nil {
 		return err
 	}
 	n.logf("%s: removed", key)
-	n.report(ctx, key, us.Project, "", us.Fingerprint, nodeapi.StatusRemoved, "")
 	return nil
 }
 
-// report sends one unit's status. Reporting never blocks applying: a failure
-// is logged and dropped.
-func (n *Node) report(ctx context.Context, key string, project int64, version, fp, status, msg string) {
-	r := nodeapi.Report{Units: []nodeapi.UnitReport{{
+// report records one unit's status as unsent, replacing an older one of the
+// same unit: Meridian keeps only the newest. flush sends it; the caller saves
+// state.
+func (n *Node) report(key string, project int64, version, fp, status, msg string) {
+	n.st.Unsent[key] = nodeapi.UnitReport{
 		Key:         key,
 		Project:     project,
 		Version:     version,
@@ -348,10 +357,57 @@ func (n *Node) report(ctx context.Context, key string, project int64, version, f
 		Status:      status,
 		Error:       msg,
 		At:          n.now(),
-	}}}
-	if err := n.Source.Report(ctx, r); err != nil {
-		n.logf("%s: report %s: %v", key, status, err)
 	}
+}
+
+// maxReportUnits is the most units in one post: each error is at most 4 KiB,
+// so a post stays well under Meridian's 256 KiB.
+const maxReportUnits = 40
+
+// flush sends every unsent status, in posts of at most maxReportUnits, and
+// forgets each one Meridian accepted. Reporting never blocks applying: a
+// failure is logged, and the rest stay unsent for the next pass, or until a
+// Retry-After has passed. It returns an error only when state.json can't be
+// saved.
+func (n *Node) flush(ctx context.Context) error {
+	if len(n.st.Unsent) == 0 {
+		return nil
+	}
+	if n.held || n.now().Before(n.reportAt) {
+		return saveState(n.StatePath, n.st)
+	}
+	keys := slices.Sorted(maps.Keys(n.st.Unsent))
+	for len(keys) > 0 {
+		batch := keys[:min(len(keys), maxReportUnits)]
+		keys = keys[len(batch):]
+		r := nodeapi.Report{Units: make([]nodeapi.UnitReport, 0, len(batch))}
+		for _, k := range batch {
+			r.Units = append(r.Units, n.st.Unsent[k])
+		}
+		if err := n.Source.Report(ctx, r); err != nil {
+			n.held = true
+			var later *RetryAfterError
+			if errors.As(err, &later) {
+				n.reportAt = n.now().Add(later.After)
+			}
+			n.logf("report %s: %v", strings.Join(statusesOf(r), ", "), err)
+			break
+		}
+		for _, sent := range r.Units {
+			if cur, ok := n.st.Unsent[sent.Key]; ok && cur == sent {
+				delete(n.st.Unsent, sent.Key)
+			}
+		}
+	}
+	return saveState(n.StatePath, n.st)
+}
+
+func statusesOf(r nodeapi.Report) []string {
+	out := make([]string, 0, len(r.Units))
+	for _, u := range r.Units {
+		out = append(out, u.Key+" "+u.Status)
+	}
+	return out
 }
 
 // truncate cuts s to at most limit bytes without splitting a rune.

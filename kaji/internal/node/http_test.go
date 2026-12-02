@@ -3,11 +3,13 @@ package node
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bigint/meridian/kaji/nodeapi"
 )
@@ -101,5 +103,18 @@ func TestHTTPSourceQuotesBareRevision(t *testing.T) {
 	}
 	if got != `"rev1"` {
 		t.Fatalf("If-None-Match = %q, want %q", got, `"rev1"`)
+	}
+}
+
+func TestReport429CarriesRetryAfter(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Retry-After", "60")
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	defer srv.Close()
+	err := NewHTTPSource(srv.URL, "tok", srv.Client()).Report(context.Background(), nodeapi.Report{})
+	var later *RetryAfterError
+	if !errors.As(err, &later) || later.After != time.Minute {
+		t.Fatalf("err = %v, want a RetryAfterError of 1m", err)
 	}
 }

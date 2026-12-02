@@ -29,6 +29,7 @@ type fakeSource struct {
 	reportErr error
 	etags     []string
 	reports   []nodeapi.UnitReport
+	posts     int // reports accepted
 }
 
 func (s *fakeSource) set(d nodeapi.Desired) {
@@ -58,6 +59,7 @@ func (s *fakeSource) Report(_ context.Context, r nodeapi.Report) error {
 		return s.reportErr
 	}
 	s.reports = append(s.reports, r.Units...)
+	s.posts++
 	return nil
 }
 
@@ -596,5 +598,89 @@ func TestFailedRemovalRetriedAfterRestart(t *testing.T) {
 	}
 	if _, ok := readState(t, r.node.StatePath).Units["shop"]; ok {
 		t.Error("shop not forgotten")
+	}
+}
+
+func TestDroppedReportIsResentNextPass(t *testing.T) {
+	r := newRig(t, "")
+	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{unit("shop", "v1")}})
+	r.src.reportErr = errors.New("reports down")
+	r.start(t)
+	r.pass(t)
+	if us := readState(t, r.node.StatePath).Unsent["shop"]; us.Status != nodeapi.StatusSucceeded || us.Version != "v1" {
+		t.Fatalf("unsent = %+v, want shop succeeded at v1", us)
+	}
+
+	r.src.reportErr = nil
+	r.f.reset()
+	r.pass(t)
+	if got := statuses(r.src.takeReports()); !slices.Equal(got, []string{"shop:succeeded"}) {
+		t.Fatalf("reports = %v, want the dropped success sent again", got)
+	}
+	if len(r.f.Calls()) != 0 {
+		t.Errorf("resending applied again:\n%s", strings.Join(r.f.Calls(), "\n"))
+	}
+	if u := readState(t, r.node.StatePath).Unsent; len(u) != 0 {
+		t.Errorf("unsent after an accepted report = %+v", u)
+	}
+	r.pass(t)
+	if got := r.src.takeReports(); len(got) != 0 {
+		t.Errorf("sent again after it was accepted: %v", statuses(got))
+	}
+}
+
+func TestUnsentReportSurvivesRestart(t *testing.T) {
+	r := newRig(t, "")
+	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{unit("shop", "v1")}, Remove: []string{}})
+	r.src.reportErr = errors.New("reports down")
+	r.start(t)
+	r.pass(t)
+
+	r.node = r.newNode(r.node.StatePath)
+	r.start(t)
+	r.src.reportErr = nil
+	r.pass(t)
+	if got := statuses(r.src.takeReports()); !slices.Equal(got, []string{"shop:succeeded"}) {
+		t.Fatalf("reports = %v", got)
+	}
+}
+
+func TestReportsOfAPassShareAPost(t *testing.T) {
+	r := newRig(t, "")
+	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{unit("blog", "v1"), unit("shop", "v1")}})
+	r.start(t)
+	r.pass(t)
+	got := statuses(r.src.takeReports())
+	if want := []string{"blog:applying", "blog:succeeded", "shop:applying", "shop:succeeded"}; !slices.Equal(got, want) {
+		t.Fatalf("reports = %v, want %v", got, want)
+	}
+	// blog's success goes with shop's start.
+	if r.src.posts != 3 {
+		t.Errorf("%d posts, want 3", r.src.posts)
+	}
+}
+
+func TestReportsWaitOutRetryAfter(t *testing.T) {
+	r := newRig(t, "")
+	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{unit("blog", "v1"), unit("shop", "v1")}})
+	r.src.reportErr = &RetryAfterError{After: time.Minute}
+	r.start(t)
+	r.pass(t)
+	r.src.mu.Lock()
+	r.src.reportErr = nil
+	r.src.mu.Unlock()
+
+	r.clk.add(30 * time.Second)
+	r.pass(t)
+	if got := r.src.takeReports(); len(got) != 0 {
+		t.Fatalf("reported before Retry-After: %v", statuses(got))
+	}
+	r.clk.add(31 * time.Second)
+	r.pass(t)
+	if got := statuses(r.src.takeReports()); !slices.Equal(got, []string{"blog:succeeded", "shop:succeeded"}) {
+		t.Fatalf("reports = %v, want both, in one post", got)
+	}
+	if r.src.posts != 1 {
+		t.Errorf("%d posts, want 1", r.src.posts)
 	}
 }

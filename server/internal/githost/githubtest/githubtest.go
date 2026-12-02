@@ -9,6 +9,9 @@
 package githubtest
 
 import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
 	"crypto/sha1"
 	"crypto/sha256"
 	"encoding/base64"
@@ -113,6 +116,10 @@ const (
 	commitEmail    = "ada@example.com"
 	defaultAuthor  = "Ada Example"
 	jsonType       = "application/json; charset=utf-8"
+
+	// codeloadPrefix is where tarball redirects point: pre-signed, so no
+	// credentials are asked for, as on GitHub's codeload host.
+	codeloadPrefix = "/_codeload/"
 
 	// IssuedToken is the installation token the fake hands out.
 	IssuedToken = "ghs_test"
@@ -278,6 +285,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		w.WriteHeader(status)
 		io.WriteString(w, failed.Body)
+	case strings.HasPrefix(r.URL.Path, codeloadPrefix):
+		s.codeload(w, r)
 	case !s.authorized(r):
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"message": "Bad credentials", "documentation_url": "https://docs.github.com/rest", "status": "401"})
 	default:
@@ -375,8 +384,11 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request, req Request, now 
 		return
 	}
 
-	// /repos/{owner}/{name}/{rest...}
+	// /repos/{owner}/{name}[/{rest...}]
 	parts := strings.SplitN(strings.TrimPrefix(path, "/"), "/", 4)
+	if len(parts) == 3 && parts[0] == "repos" {
+		parts = append(parts, "")
+	}
 	if len(parts) < 4 || parts[0] != "repos" {
 		notFound(w)
 		return
@@ -391,6 +403,15 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request, req Request, now 
 	rest := parts[3]
 
 	switch {
+	case rest == "":
+		getJSON(w, r, map[string]any{"full_name": parts[1] + "/" + parts[2], "name": parts[2], "default_branch": repo.Branch})
+	case strings.HasPrefix(rest, "tarball/"):
+		ref := strings.TrimPrefix(rest, "tarball/")
+		if ref != repo.Head && ref != repo.Branch {
+			writeJSON(w, http.StatusNotFound, map[string]string{"message": "Not Found"})
+			return
+		}
+		http.Redirect(w, r, codeloadPrefix+parts[1]+"/"+parts[2]+"/tar.gz/"+repo.Head, http.StatusFound)
 	case strings.HasPrefix(rest, "branches/"):
 		branch := strings.TrimPrefix(rest, "branches/")
 		if branch != repo.Branch {
@@ -418,6 +439,43 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request, req Request, now 
 	default:
 		notFound(w)
 	}
+}
+
+// codeload serves a commit's files as a gzip tar wrapped in
+// owner-repo-<sha7>/, as GitHub's codeload host does.
+func (s *Server) codeload(w http.ResponseWriter, r *http.Request) {
+	parts := strings.Split(strings.TrimPrefix(r.URL.Path, codeloadPrefix), "/")
+	if len(parts) != 4 || parts[2] != "tar.gz" {
+		notFound(w)
+		return
+	}
+	s.mu.Lock()
+	repo, ok := s.repos[strings.ToLower(parts[0]+"/"+parts[1])]
+	s.mu.Unlock()
+	if !ok || parts[3] != repo.Head {
+		notFound(w)
+		return
+	}
+	root := parts[0] + "-" + parts[1] + "-" + repo.Head[:7] + "/"
+	paths := make([]string, 0, len(repo.Files))
+	for path := range repo.Files {
+		paths = append(paths, path)
+	}
+	sort.Strings(paths)
+	var buf bytes.Buffer
+	zw := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(zw)
+	tw.WriteHeader(&tar.Header{Typeflag: tar.TypeDir, Name: root, Mode: 0o755})
+	for _, path := range paths {
+		content := repo.Files[path]
+		tw.WriteHeader(&tar.Header{Typeflag: tar.TypeReg, Name: root + path, Mode: 0o644, Size: int64(len(content))})
+		io.WriteString(tw, content)
+	}
+	tw.Close()
+	zw.Close()
+	w.Header().Set("Content-Type", "application/x-gzip")
+	w.WriteHeader(http.StatusOK)
+	w.Write(buf.Bytes())
 }
 
 func treeOf(repo Repo) map[string]any {

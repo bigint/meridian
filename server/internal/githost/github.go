@@ -264,6 +264,82 @@ func (g *GitHub) WorkflowRuns(ctx context.Context, repo Repo) ([]WorkflowRun, er
 	return runs, nil
 }
 
+// DefaultBranch is the branch GitHub serves a repository's code from. A 403
+// or 404 is ErrNotFound: the installation can't read the repository.
+func (g *GitHub) DefaultBranch(ctx context.Context, repo Repo) (string, error) {
+	cctx, c, owner, name, err := g.start(ctx, repo)
+	if err != nil {
+		return "", err
+	}
+	r, resp, err := c.Repositories.Get(cctx, owner, name)
+	if err != nil {
+		return "", unreadable(fail(ctx, resp, err), resp)
+	}
+	return r.GetDefaultBranch(), nil
+}
+
+// Tarball streams the gzip tar of the repository at sha. GitHub answers the
+// API call with a redirect to a pre-signed codeload URL. The API call carries
+// the installation's credentials; the redirect is not followed by the
+// client, which would refuse another host, but fetched with a plain request
+// that carries none. The body has no overall timeout, only ctx: a large
+// repository takes longer than a request should. The caller closes it.
+func (g *GitHub) Tarball(ctx context.Context, repo Repo, sha string) (io.ReadCloser, error) {
+	cctx, c, owner, name, err := g.start(ctx, repo)
+	if err != nil {
+		return nil, err
+	}
+	path := fmt.Sprintf("repos/%s/%s/tarball/%s", owner, name, url.PathEscape(sha))
+	req, err := c.NewRequest(cctx, http.MethodGet, path, nil)
+	if err != nil {
+		return nil, &Error{Message: "GET " + path + ": " + err.Error()}
+	}
+	api := c.Client()
+	api.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	resp, err := api.Do(req)
+	if err != nil {
+		return nil, fail(ctx, nil, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusFound && resp.StatusCode != http.StatusOK {
+		ghResp := &github.Response{Response: resp}
+		return nil, unreadable(fail(ctx, ghResp, github.CheckResponse(resp)), ghResp)
+	}
+	if resp.StatusCode == http.StatusOK {
+		return nil, &Error{Message: "GET " + path + ": GitHub answered without a redirect to the tarball"}
+	}
+	location, err := resp.Location()
+	if err != nil {
+		return nil, &Error{Message: "GET " + path + ": GitHub's redirect has no usable Location"}
+	}
+	dl, err := http.NewRequestWithContext(ctx, http.MethodGet, location.String(), nil)
+	if err != nil {
+		return nil, &Error{Message: "GET " + path + ": " + err.Error()}
+	}
+	plain := &http.Client{Transport: g.base} // no credentials, no overall timeout
+	got, err := plain.Do(dl)
+	if err != nil {
+		return nil, fail(ctx, nil, err)
+	}
+	if got.StatusCode != http.StatusOK {
+		got.Body.Close()
+		return nil, unreadable(&Error{Message: fmt.Sprintf("GET %s: %d", location.Redacted(), got.StatusCode)}, &github.Response{Response: got})
+	}
+	return got.Body, nil
+}
+
+// unreadable makes a 403 an ErrNotFound too: GitHub answers 403 for a
+// repository the installation was not granted, and 404 for one it can't see.
+// A 403 for the rate limit never gets here: the transport turned it into a hold.
+func unreadable(err error, resp *github.Response) error {
+	var e *Error
+	if errors.As(err, &e) && e.Kind == nil && resp != nil && resp.Response != nil &&
+		(resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusNotFound) {
+		e.Kind = ErrNotFound
+	}
+	return err
+}
+
 // Tree is every file at the commit. GitHub cuts a very large tree short and
 // says so; read as whole, it would look as if the missing configs were deleted.
 func (g *GitHub) Tree(ctx context.Context, repo Repo, sha string) ([]Entry, error) {

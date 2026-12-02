@@ -1,6 +1,8 @@
 package githost
 
 import (
+	"archive/tar"
+	"compress/gzip"
 	"context"
 	"crypto"
 	"crypto/rand"
@@ -12,6 +14,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -649,5 +652,112 @@ func TestErrorsNeverCarryCredentials(t *testing.T) {
 		if line != "" && strings.Contains(message, line) {
 			t.Fatalf("a line of the key is in %q", message)
 		}
+	}
+}
+
+// untar reads a gzip tar into path to content, failing the test on bad input.
+func untar(t *testing.T, r io.Reader) map[string]string {
+	t.Helper()
+	zr, err := gzip.NewReader(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{}
+	tr := tar.NewReader(zr)
+	for {
+		h, err := tr.Next()
+		if err == io.EOF {
+			return files
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if h.Typeflag != tar.TypeReg {
+			continue
+		}
+		body, err := io.ReadAll(tr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[h.Name] = string(body)
+	}
+}
+
+func TestTarballFollowsRedirect(t *testing.T) {
+	e := appEnv(t)
+	head := strings.Repeat("b", 40)
+	e.fake.SetRepo("example/infra", githubtest.Repo{Head: head, Files: map[string]string{"Dockerfile": "FROM scratch\n", "src/main.go": "package main\n"}})
+	repo := Repo{FullName: "example/infra", Branch: "main", InstallationID: 7}
+
+	body, err := e.gh.Tarball(context.Background(), repo, head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer body.Close()
+	files := untar(t, body)
+	want := map[string]string{
+		"example-infra-bbbbbbb/Dockerfile":  "FROM scratch\n",
+		"example-infra-bbbbbbb/src/main.go": "package main\n",
+	}
+	if len(files) != len(want) {
+		t.Fatalf("files = %v, want %v", files, want)
+	}
+	for name, content := range want {
+		if files[name] != content {
+			t.Fatalf("%s = %q, want %q", name, files[name], content)
+		}
+	}
+
+	// The API call carries the installation's credentials; the download is
+	// pre-signed and carries none.
+	var api, download int
+	for _, r := range e.fake.Requests() {
+		switch {
+		case strings.HasPrefix(r.Path, "/repos/example/infra/tarball/"):
+			api++
+			if got := r.Header.Get("Authorization"); !strings.HasSuffix(got, " "+githubtest.IssuedToken) {
+				t.Fatalf("tarball API call sent %q", got)
+			}
+		case strings.HasPrefix(r.Path, "/_codeload/"):
+			download++
+			if got := r.Header.Get("Authorization"); got != "" {
+				t.Fatalf("download sent credentials %q", got)
+			}
+		}
+	}
+	if api != 1 || download != 1 {
+		t.Fatalf("api %d, download %d", api, download)
+	}
+}
+
+func TestTarballNotFound(t *testing.T) {
+	e := appEnv(t)
+	repo := Repo{FullName: "example/infra", Branch: "main", InstallationID: 7}
+	if _, err := e.gh.Tarball(context.Background(), repo, strings.Repeat("c", 40)); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unknown commit: %v", err)
+	}
+	if _, err := e.gh.Tarball(context.Background(), Repo{FullName: "example/gone", InstallationID: 7}, "abc"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unknown repo: %v", err)
+	}
+	e.fake.Fail("GET", "/repos/example/infra/tarball/", githubtest.Response{Status: 403, Body: `{"message":"Resource not accessible by integration"}`})
+	if _, err := e.gh.Tarball(context.Background(), repo, strings.Repeat("a", 40)); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("403: %v", err)
+	}
+}
+
+func TestDefaultBranch(t *testing.T) {
+	e := appEnv(t)
+	e.fake.SetRepo("example/infra", githubtest.Repo{Branch: "trunk"})
+	repo := Repo{FullName: "example/infra", InstallationID: 7}
+	got, err := e.gh.DefaultBranch(context.Background(), repo)
+	if err != nil || got != "trunk" {
+		t.Fatalf("DefaultBranch = %q, %v", got, err)
+	}
+	if _, err := e.gh.DefaultBranch(context.Background(), Repo{FullName: "example/gone", InstallationID: 7}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unknown repo: %v", err)
+	}
+	e.fake.Fail("GET", "/repos/example/infra", githubtest.Response{Status: 403, Body: `{"message":"Resource not accessible by integration"}`})
+	if _, err := e.gh.DefaultBranch(context.Background(), repo); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("403: %v", err)
 	}
 }

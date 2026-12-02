@@ -23,7 +23,7 @@ func Convert(src []byte) (out []byte, warnings []string, err error) {
 		return nil, nil, fmt.Errorf("expected a mapping at the top of the file")
 	}
 	c := &converter{}
-	root := doc.Content[0]
+	root := resolve(doc.Content[0])
 	c.dropERB(root, "")
 	res := c.convert(root)
 	var buf bytes.Buffer
@@ -38,7 +38,60 @@ func Convert(src []byte) (out []byte, warnings []string, err error) {
 	return buf.Bytes(), c.warnings, nil
 }
 
-type converter struct{ warnings []string }
+type converter struct {
+	warnings []string
+	app      string // the source's service, for naming volumes
+}
+
+// resolve returns n with every alias replaced by a copy of what it points to
+// and every merge key (<<) folded into its mapping, so anchors such as
+// x-replica: &replica reach the entries that use them. Keys written in the
+// mapping win over merged ones, as in YAML.
+func resolve(n *yaml.Node) *yaml.Node {
+	switch n.Kind {
+	case yaml.AliasNode:
+		return resolve(n.Alias)
+	case yaml.SequenceNode:
+		cp := *n
+		cp.Content = make([]*yaml.Node, len(n.Content))
+		for i, v := range n.Content {
+			cp.Content[i] = resolve(v)
+		}
+		return &cp
+	case yaml.MappingNode:
+		cp := *n
+		cp.Content = nil
+		var merged []*yaml.Node
+		own := map[string]bool{}
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			if n.Content[i].Tag != "!!merge" {
+				own[n.Content[i].Value] = true
+			}
+		}
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			k, v := n.Content[i], resolve(n.Content[i+1])
+			if k.Tag != "!!merge" {
+				cp.Content = append(cp.Content, k, v)
+				continue
+			}
+			sources := []*yaml.Node{v}
+			if v.Kind == yaml.SequenceNode {
+				sources = v.Content
+			}
+			for _, src := range sources {
+				for j := 0; j+1 < len(src.Content); j += 2 {
+					if key := src.Content[j].Value; !own[key] {
+						own[key] = true
+						merged = append(merged, src.Content[j], src.Content[j+1])
+					}
+				}
+			}
+		}
+		cp.Content = append(cp.Content, merged...)
+		return &cp
+	}
+	return n
+}
 
 func (c *converter) warn(format string, args ...any) {
 	c.warnings = append(c.warnings, fmt.Sprintf(format, args...))
@@ -126,6 +179,9 @@ func (c *converter) expectMap(n *yaml.Node, path string) *yaml.Node {
 func (c *converter) unknown(m *yaml.Node, path string, known ...string) {
 next:
 	for _, p := range pairs(m) {
+		if path == "" && strings.HasPrefix(p.key, "x-") {
+			continue // an anchor's home; resolve has copied it where it is used
+		}
 		for _, k := range known {
 			if p.key == k {
 				continue next
@@ -153,6 +209,39 @@ func (c *converter) strs(n *yaml.Node, path string) []string {
 	}
 	c.warn("%s is not a list and was dropped", path)
 	return nil
+}
+
+// hosts returns the host names of n. A tagged host (- web-1: primary) keeps
+// its name and loses its tag, with a warning: Kaji has no host tags.
+func (c *converter) hosts(n *yaml.Node, path string) []string {
+	if n.Kind != yaml.SequenceNode {
+		return c.strs(n, path)
+	}
+	var out []string
+	for i, v := range n.Content {
+		p := fmt.Sprintf("%s[%d]", path, i)
+		switch {
+		case v.Kind == yaml.ScalarNode:
+			out = append(out, v.Value)
+		case v.Kind == yaml.MappingNode && len(v.Content) == 2 && v.Content[0].Kind == yaml.ScalarNode:
+			out = append(out, v.Content[0].Value)
+			c.warn("%s: tag %s was dropped; Kaji has no host tags, so give the tagged hosts a role of their own", p, tagNames(v.Content[1]))
+		default:
+			c.warn("%s is not a plain value and was dropped", p)
+		}
+	}
+	return out
+}
+
+func tagNames(n *yaml.Node) string {
+	if n.Kind == yaml.SequenceNode {
+		var names []string
+		for _, v := range n.Content {
+			names = append(names, v.Value)
+		}
+		return strings.Join(names, ", ")
+	}
+	return n.Value
 }
 
 // command turns a Kamal command (a string) or a list into an argument list.
@@ -201,18 +290,34 @@ func (o *out) empty() bool { return len(o.n.Content) == 0 }
 
 func (c *converter) convert(root *yaml.Node) *yaml.Node {
 	res := newMap()
-	c.unknown(root, "", "service", "image", "servers", "proxy", "env", "registry", "ssh", "volumes", "labels", "accessories")
+	c.unknown(root, "", "service", "image", "servers", "proxy", "env", "registry", "ssh", "volumes", "labels", "accessories", "deploy_timeout")
 
 	if v := get(root, "service"); v != nil {
+		c.app = v.Value
 		res.set("app", str(v.Value))
 	}
-	if v := get(root, "image"); v != nil {
-		res.set("image", str(v.Value))
+	// A config labelled as running only accessories (Meridian's edge
+	// configs) has servers and an image only because Kamal demands them.
+	accessoriesOnly := false
+	if l := get(root, "labels"); l != nil {
+		if k := get(l, "meridian.kind"); k != nil && k.Value == "accessories" {
+			accessoriesOnly = true
+		}
 	}
-	if v := get(root, "servers"); v != nil {
-		res.set("servers", c.servers(v, get(root, "proxy")))
-	} else if get(root, "proxy") != nil {
-		c.warn("proxy is not converted: there are no servers to attach it to")
+	switch {
+	case accessoriesOnly:
+		if get(root, "servers") != nil || get(root, "image") != nil {
+			c.warn("servers and image are not converted: the config runs only accessories (meridian.kind: accessories)")
+		}
+	default:
+		if v := get(root, "image"); v != nil {
+			res.set("image", str(v.Value))
+		}
+		if v := get(root, "servers"); v != nil {
+			res.set("servers", c.servers(v, get(root, "proxy"), get(root, "deploy_timeout")))
+		} else if get(root, "proxy") != nil {
+			c.warn("proxy is not converted: there are no servers to attach it to")
+		}
 	}
 	if v := get(root, "env"); v != nil {
 		if e := c.env(v, "env"); e != nil {
@@ -256,22 +361,22 @@ type role struct {
 	env   *yaml.Node
 }
 
-func (c *converter) servers(n *yaml.Node, proxy *yaml.Node) *yaml.Node {
+func (c *converter) servers(n, proxy, timeout *yaml.Node) *yaml.Node {
 	var roles []role
 	switch n.Kind {
 	case yaml.SequenceNode:
-		roles = append(roles, role{name: "web", hosts: c.strs(n, "servers")})
+		roles = append(roles, role{name: "web", hosts: c.hosts(n, "servers")})
 	case yaml.MappingNode:
 		for _, p := range pairs(n) {
 			path := join("servers", p.key)
 			r := role{name: p.key}
 			switch p.val.Kind {
 			case yaml.SequenceNode:
-				r.hosts = c.strs(p.val, path)
+				r.hosts = c.hosts(p.val, path)
 			case yaml.MappingNode:
 				c.unknown(p.val, path, "hosts", "cmd", "env")
 				if h := get(p.val, "hosts"); h != nil {
-					r.hosts = c.strs(h, path+".hosts")
+					r.hosts = c.hosts(h, path+".hosts")
 				}
 				if cm := get(p.val, "cmd"); cm != nil {
 					r.cmd = c.command(cm, path+".cmd")
@@ -301,13 +406,16 @@ func (c *converter) servers(n *yaml.Node, proxy *yaml.Node) *yaml.Node {
 	if proxy != nil && proxied < 0 {
 		c.warn("proxy is not converted: no web role to attach it to")
 	}
+	if timeout != nil && (proxy == nil || proxied < 0) {
+		c.warn("deploy_timeout is not converted: Kaji's timeout is the http health timeout, and no role has http")
+	}
 
 	res := newMap()
 	for i, r := range roles {
 		m := newMap()
 		m.set("hosts", list(r.hosts))
 		if i == proxied && proxy != nil {
-			c.proxy(proxy, m)
+			c.proxy(proxy, timeout, m)
 		}
 		if len(r.cmd) > 0 {
 			// cmd goes before http, as in the config format.
@@ -336,7 +444,7 @@ func insertBefore(m *out, before, key string, v *yaml.Node) {
 
 // proxy writes the proxy settings into the role that runs the proxy: port and
 // http, in that order.
-func (c *converter) proxy(n *yaml.Node, role *out) {
+func (c *converter) proxy(n, timeout *yaml.Node, role *out) {
 	m := c.expectMap(n, "proxy")
 	if m == nil {
 		return
@@ -360,6 +468,9 @@ func (c *converter) proxy(n *yaml.Node, role *out) {
 	}
 	if len(hosts) == 0 {
 		c.warn("proxy has no host, so the role has no http section")
+		if timeout != nil {
+			c.warn("deploy_timeout is not converted: Kaji's timeout is the http health timeout, and the role has no http")
+		}
 		return
 	}
 	http := newMap()
@@ -374,6 +485,9 @@ func (c *converter) proxy(n *yaml.Node, role *out) {
 				http.set("health_path", str(p.Value))
 			}
 		}
+	}
+	if timeout != nil {
+		http.set("health_timeout", str(timeout.Value+"s"))
 	}
 	if l := get(m, "logging"); l != nil {
 		if lm := c.expectMap(l, "proxy.logging"); lm != nil {
@@ -413,6 +527,8 @@ func (c *converter) env(n *yaml.Node, path string) *yaml.Node {
 			}
 		case "secret":
 			secret = c.strs(p.val, join(path, "secret"))
+		case "tags":
+			c.warn("%s is not converted: Kaji has no host tags; give each tag a role of its own with its own env", join(path, "tags"))
 		default:
 			clear.set(p.key, str(p.val.Value))
 		}
@@ -495,14 +611,14 @@ func (c *converter) accessories(n *yaml.Node) *yaml.Node {
 		if am == nil {
 			continue
 		}
-		c.unknown(am, path, "image", "host", "hosts", "port", "env", "volumes", "cmd")
+		c.unknown(am, path, "image", "host", "hosts", "port", "env", "volumes", "cmd", "directories")
 		a := newMap()
 		if v := get(am, "image"); v != nil {
 			a.set("image", str(v.Value))
 		}
 		var hosts []string
 		if v := get(am, "hosts"); v != nil {
-			hosts = append(hosts, c.strs(v, path+".hosts")...)
+			hosts = append(hosts, c.hosts(v, path+".hosts")...)
 		}
 		if v := get(am, "host"); v != nil {
 			hosts = append(hosts, c.strs(v, path+".host")...)
@@ -523,8 +639,25 @@ func (c *converter) accessories(n *yaml.Node) *yaml.Node {
 				a.set("env", e)
 			}
 		}
+		var volumes []string
 		if v := get(am, "volumes"); v != nil {
-			a.set("volumes", blockList(c.strs(v, path+".volumes")))
+			volumes = c.strs(v, path+".volumes")
+		}
+		// Kamal keeps a directory under the accessory's own folder on the
+		// host; Kaji has named volumes, so the data starts empty.
+		if v := get(am, "directories"); v != nil {
+			for _, d := range c.strs(v, path+".directories") {
+				name, target, ok := strings.Cut(d, ":")
+				if !ok {
+					c.warn("%s.directories entry %q has no target and was dropped", path, d)
+					continue
+				}
+				volumes = append(volumes, c.app+"-"+p.key+"-"+strings.Trim(name, "/")+":"+target)
+			}
+			c.warn("%s.directories became named volumes; copy existing data into them before switching", path)
+		}
+		if len(volumes) > 0 {
+			a.set("volumes", blockList(volumes))
 		}
 		res.set(p.key, a.n)
 	}

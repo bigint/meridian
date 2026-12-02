@@ -235,3 +235,92 @@ func TestImportDropsOldMeridianAgent(t *testing.T) {
 		}
 	}
 }
+
+// A real config with tagged hosts, host-tag env, anchors and merge keys,
+// files, directories and a deploy timeout.
+func TestImportTagsAnchorsAndDirectories(t *testing.T) {
+	src, err := os.ReadFile("testdata/umami.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, warnings, err := Convert(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := load(t, out)
+
+	// Every host survives; only its tag is dropped.
+	web := cfg.Roles[0]
+	want := []string{"aps2-az1-node-01", "aps2-az1-node-02", "apse1-az1-node-01", "apse2-az1-node-01", "euc1-az1-node-01", "use1-az1-node-01"}
+	if strings.Join(web.Hosts, ",") != strings.Join(want, ",") {
+		t.Errorf("hosts = %v", web.Hosts)
+	}
+	if !hasWarning(warnings, "servers.web.hosts[0]", "tag primary") {
+		t.Errorf("no warning for the dropped tag: %q", warnings)
+	}
+	// env.tags is not a variable.
+	if _, ok := cfg.Env.Clear["tags"]; ok {
+		t.Errorf("env.tags became a variable: %v", cfg.Env.Clear)
+	}
+	if !hasWarning(warnings, "env.tags", "role") {
+		t.Errorf("no warning for env.tags: %q", warnings)
+	}
+	// deploy_timeout becomes the health timeout.
+	if web.HTTP == nil || web.HTTP.HealthTimeout.Seconds() != 180 {
+		t.Errorf("http = %+v", web.HTTP)
+	}
+
+	// Merge keys are resolved: every replica has the anchor's image, cmd and env.
+	byName := map[string]appconfig.Accessory{}
+	for _, a := range cfg.Accessories {
+		byName[a.Name] = a
+	}
+	for _, name := range []string{"db-replica", "db-replica-sydney", "db-replica-frankfurt", "db-replica-newyork"} {
+		a := byName[name]
+		if a.Image != "postgres:17-alpine" || len(a.Cmd) == 0 || a.Env.Clear["PRIMARY_HOST"] != "aps2-az1-node-01" {
+			t.Errorf("%s = %+v", name, a)
+		}
+		if len(a.Ports) != 1 || a.Ports[0] != "5432:5432" {
+			t.Errorf("%s ports = %v", name, a.Ports)
+		}
+		if len(a.Volumes) != 1 || a.Volumes[0] != "umami-"+name+"-data:/var/lib/postgresql/data" {
+			t.Errorf("%s volumes = %v", name, a.Volumes)
+		}
+	}
+	if hasWarning(warnings, "<<") || hasWarning(warnings, "x-replica") {
+		t.Errorf("merge keys warned instead of resolved: %q", warnings)
+	}
+	// directories become named volumes, with a warning; files can't be carried.
+	if v := byName["db"].Volumes; len(v) != 1 || v[0] != "umami-db-data:/var/lib/postgresql/data" {
+		t.Errorf("db volumes = %v", v)
+	}
+	if !hasWarning(warnings, "accessories.db.directories", "volume") {
+		t.Errorf("no warning for directories: %q", warnings)
+	}
+	if !hasWarning(warnings, "accessories.db.files") {
+		t.Errorf("no warning for files: %q", warnings)
+	}
+}
+
+func TestImportEdgeAnchors(t *testing.T) {
+	src, err := os.ReadFile("testdata/edge.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, warnings, err := Convert(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := load(t, out)
+	if len(cfg.Accessories) != 3 {
+		t.Fatalf("accessories = %+v", cfg.Accessories)
+	}
+	for _, a := range cfg.Accessories {
+		if a.Image != "cloudflare/cloudflared:2026.11.2" || len(a.Env.Secret) != 1 || a.Env.Secret[0] != "TUNNEL_TOKEN:CLOUDFLARE_TUNNEL_TOKEN" {
+			t.Errorf("%s = %+v", a.Name, a)
+		}
+	}
+	if !hasWarning(warnings, "options") {
+		t.Errorf("no warning for options: %q", warnings)
+	}
+}

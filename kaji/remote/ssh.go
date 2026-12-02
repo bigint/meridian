@@ -50,6 +50,17 @@ type Host struct {
 // cfg.KnownHosts (strict) if set, else against ~/.ssh/known_hosts when it
 // lists the host (strict), else trusted and announced on out.
 func Dial(ctx context.Context, host string, cfg appconfig.SSH, repoRoot string, a Auth, out io.Writer) (*Host, error) {
+	h, err := dial(ctx, host, cfg, repoRoot, a, out, false)
+	if err != nil && a.Pin != nil && a.Pin.Key != "" && strings.Contains(err.Error(), "no common algorithm for host key") {
+		// The server has no key of the pinned type, so it can't be the pinned
+		// key. Retry without the restriction so the key it does present is
+		// compared and reported as ErrHostKeyChanged.
+		return dial(ctx, host, cfg, repoRoot, a, out, true)
+	}
+	return h, err
+}
+
+func dial(ctx context.Context, host string, cfg appconfig.SSH, repoRoot string, a Auth, out io.Writer, anyHostKeyType bool) (*Host, error) {
 	method, release, err := a.method()
 	if err != nil {
 		return nil, err
@@ -60,6 +71,9 @@ func Dial(ctx context.Context, host string, cfg appconfig.SSH, repoRoot string, 
 	)
 	if a.Pin != nil {
 		cb, algos, err = a.Pin.callback()
+		if anyHostKeyType {
+			algos = nil
+		}
 	} else {
 		cb, algos, err = hostKeyCallback(host, cfg, repoRoot, a.Home, out)
 	}

@@ -573,3 +573,22 @@ func TestPinCallsOnFirst(t *testing.T) {
 		t.Fatalf("err = %v, want OnFirst's error", err)
 	}
 }
+
+func TestPinOtherKeyTypeIsChanged(t *testing.T) {
+	priv, signer := newKey(t)
+	ec, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ecSigner, err := ssh.NewSignerFromKey(ec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := startServerKeys(t, signer.PublicKey(), ecSigner)
+	_, pinned := newKey(t) // ed25519
+	pin := &HostKeyPin{Key: string(ssh.MarshalAuthorizedKey(pinned.PublicKey()))}
+	_, err = Dial(context.Background(), s.host, s.cfg(), t.TempDir(), Auth{KeyPEM: pemOf(t, priv), Pin: pin}, io.Discard)
+	if !errors.Is(err, ErrHostKeyChanged) {
+		t.Fatalf("err = %v, want ErrHostKeyChanged", err)
+	}
+}

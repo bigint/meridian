@@ -1,9 +1,9 @@
-// Command meridian-agent is a read-only observer that runs on each Kamal host.
-// It lists the host's Kamal containers through the Docker API and POSTs a
+// Command meridian-agent is a read-only observer that runs on each Kaji host.
+// It lists the host's Meridian containers through the Docker API and POSTs a
 // snapshot of them to Meridian on a jittered interval. While someone has the
 // server's page open in Meridian it also streams live CPU, memory and network
 // stats over an outbound WebSocket, and with MERIDIAN_LOGS on, the logs of the
-// Kamal containers someone is reading.
+// Meridian containers someone is reading.
 package main
 
 import (

@@ -1,11 +1,11 @@
 # meridian-agent
 
-A small, read-only observer for Kamal hosts. It runs on each server as a Kamal
-accessory, lists the host's Kamal containers through the Docker API, and POSTs
+A small, read-only observer for Kaji hosts. It runs on each server as a Kaji
+accessory, lists the host's Meridian containers through the Docker API, and POSTs
 a snapshot of them to Meridian every 15 seconds or so. While someone has the
 server's page open in Meridian it also streams live CPU, memory, network and
 disk numbers once a second ([Live stats](#live-stats)). With `MERIDIAN_LOGS=1`
-it tails the logs of Kamal containers that someone is reading
+it tails the logs of Meridian containers that someone is reading
 ([Container logs](#container-logs)). It never starts, stops or changes
 anything, and it is built from the Go standard library alone.
 
@@ -21,13 +21,13 @@ anything, and it is built from the Go standard library alone.
   under `/host/proc`, and the size of the filesystem holding
   `/host/etc/hostname`.
 
-Containers are recognised the way Kamal names them (kamal v2.12.0):
+Containers are recognised the way Kaji names them:
 
 | kind        | how it is recognised                              | `version`                                         |
 |-------------|---------------------------------------------------|---------------------------------------------------|
 | `app`       | `service` and `role` labels (plus `destination`)  | name minus `<service>-<role>[-<destination>]-`    |
 | `accessory` | `service` label only (`<service>-<accessory>`)    | `""`                                              |
-| `proxy`     | container named `kamal-proxy`                     | `""`                                              |
+| `proxy`     | container named `torii`                           | `""`                                              |
 
 Every other container is ignored and never inspected.
 
@@ -70,7 +70,7 @@ and `Content-Type: application/json`:
 - Every container key is always present. Unknown values are `""`. `health` is
   `""` when the container has no healthcheck, and `started_at` is `""` for a
   container that never started.
-- `containers` is sorted by name and includes stopped containers, because Kamal
+- `containers` is sorted by name and includes stopped containers, because Kaji
   keeps old versions around.
 - `truncated` appears only when the snapshot went over 1 MiB and containers
   were dropped from the end to fit.
@@ -117,7 +117,7 @@ agent does not know are ignored, and `tail` ([Container logs](#container-logs))
 has its own lease. Nothing streams outside a lease.
 
 **While a lease is live** the agent opens one
-`GET /containers/{id}/stats?stream=true` per running Kamal container (the same
+`GET /containers/{id}/stats?stream=true` per running Meridian container (the same
 filter snapshots use, at most 500, reconciled every 5 seconds), and once a
 second sends one frame as an ActionCable command:
 
@@ -196,10 +196,10 @@ warning at start if you set both). Nothing is tailed while nobody reads. The
 agent passes lines on and keeps none: it writes them to no file and to no log
 of its own, and Meridian does not store them either.
 
-**Only Kamal's containers.** Before every new tail the agent inspects the
+**Only Meridian's containers.** Before every new tail the agent inspects the
 container itself and follows it only if the rule from
 [What it reads](#what-it-reads) accepts it: an app, an accessory or
-kamal-proxy. It never follows its own container, and it does not matter what
+the proxy (torii). It never follows its own container, and it does not matter what
 Meridian asks for. At most 20 containers are followed at once.
 
 **Tail leases.** Inside ActionCable's envelope, like a watch lease:
@@ -222,7 +222,7 @@ Meridian asks for. At most 20 containers are followed at once.
   the follow.
 - With logs off, every tail is answered with
   `{"action":"logs","container":"<id>","off":true}` and nothing else happens.
-- A container the agent will not follow (not Kamal's, not found, its own, or
+- A container the agent will not follow (not Meridian's, not found, its own, or
   the 20 limit) is answered with
   `{"action":"logs","container":"<id>","refused":"<short reason>"}`.
 - A container that is not running and has no backlog asked for is not
@@ -293,7 +293,7 @@ and only while the line is subscribed. They are never queued.
 | `MERIDIAN_MACHINE_ID`  | `/host/etc/machine-id`, then `/etc/machine-id` | stable host id. Required one way or another |
 | `MERIDIAN_HOSTNAME`    | `/host/etc/hostname`, then the container hostname | reported hostname |
 | `MERIDIAN_LIVE`        | on                             | `0` or `false` turns the live stats line off entirely, container logs with it |
-| `MERIDIAN_LOGS`        | off                            | `1` or `true` lets Meridian tail the logs of Kamal containers ([Container logs](#container-logs)). Needs the live line |
+| `MERIDIAN_LOGS`        | off                            | `1` or `true` lets Meridian tail the logs of Meridian containers ([Container logs](#container-logs)). Needs the live line |
 
 The first snapshot is sent at startup. After a failure the delay doubles on
 each consecutive failure, up to 5 minutes, and it returns to the normal
@@ -313,44 +313,37 @@ the socket can still create containers. Put a filtering proxy in front of it and
 give the agent only the proxy:
 
 ```yaml
-# config/deploy.yml
+# config/meridian-agent.yml (Meridian generates this for you)
+app: meridian-agent
+
 accessories:
-  docker-proxy:
-    image: tecnativa/docker-socket-proxy   # pin a version or digest
-    roles: [web]
-    network: meridian   # not kamal: apps must not reach the proxy
+  docker:
+    image: tecnativa/docker-socket-proxy:v0.4.1   # pin a version or digest
+    hosts: [web-1.example.com]
     env:
-      clear:
-        CONTAINERS: 1   # allow GET /containers/*
-        POST: 0         # deny every non-GET request
+      clear: { CONTAINERS: "1", POST: "0" }   # allow GET /containers/*, deny every other request
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
 
   agent:
-    image: ghcr.io/example/meridian-agent   # your build of agent/Dockerfile
-    roles: [web]
-    network: meridian
+    image: ghcr.io/bigint/meridian-agent:<version>   # or your build of agent/Dockerfile
+    hosts: [web-1.example.com]
     env:
       clear:
         MERIDIAN_URL: https://meridian.example.com
-        DOCKER_HOST: tcp://<service>-docker-proxy:2375
+        DOCKER_HOST: tcp://meridian-agent-docker:2375
         MERIDIAN_LABELS: region=sgp,provider=ovh
-      secret:
-        - MERIDIAN_TOKEN
+      secret: [MERIDIAN_TOKEN]
     volumes:
       - /etc/machine-id:/host/etc/machine-id:ro
       - /etc/hostname:/host/etc/hostname:ro
       - /proc:/host/proc:ro                  # live host CPU, memory and load
 ```
 
-Kamal accessories join the `kamal` network unless told otherwise, and so do
-your apps: on it, any app container could ask the proxy for every container's
-environment, files and logs. Give the proxy and the agent a network of their
-own (`network: meridian` on both, after `docker network create meridian` once
-per host, for example with `kamal server exec`); the agent reaches the proxy
-by its container name (`<service>-docker-proxy`) there, and Meridian over the
-host's own routes. Do not give the proxy a `port:`. Port 2375 must never be
-published on the host.
+Start both with `kaji accessory up docker` and `kaji accessory up agent`. The
+agent reaches the proxy by its container name (`meridian-agent-docker`), and
+Meridian over the host's own routes. Do not give the proxy a published port.
+Port 2375 must never be published on the host.
 
 `CONTAINERS: 1` already covers the live stats and logs endpoints,
 `GET /containers/{id}/stats` and `GET /containers/{id}/logs`, so the proxy

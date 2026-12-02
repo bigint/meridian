@@ -338,7 +338,7 @@ type ListProxiesRow struct {
 	ServerName  string
 }
 
-// kamal-proxy on every server, the first 20 by server.
+// Torii on every server, the first 20 by server.
 func (q *Queries) ListProxies(ctx context.Context) ([]ListProxiesRow, error) {
 	rows, err := q.db.QueryContext(ctx, listProxies)
 	if err != nil {
@@ -406,7 +406,7 @@ type ListProxiesOfAppRow struct {
 	ServerName  string
 }
 
-// kamal-proxy on each server the app is placed on or assigned to, the first 20.
+// Torii on each server the app is placed on or assigned to, the first 20.
 func (q *Queries) ListProxiesOfApp(ctx context.Context, appID sql.NullInt64) ([]ListProxiesOfAppRow, error) {
 	rows, err := q.db.QueryContext(ctx, listProxiesOfApp, appID)
 	if err != nil {

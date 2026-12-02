@@ -34,7 +34,7 @@ const (
 // Why a tail is refused. Meridian shows these.
 const (
 	refusedNotFound = "container not found"
-	refusedNotKamal = "not a Kamal container"
+	refusedNotOurs  = "not a Meridian container"
 	refusedSelf     = "the agent's own container"
 	refusedCap      = "too many containers are being tailed"
 	refusedDocker   = "cannot read the container's logs"
@@ -284,7 +284,7 @@ func (f *follower) stillRunning() bool {
 }
 
 // admit is the check Meridian's say-so never replaces: the container exists
-// and is Kamal's, and is not the agent itself. It returns what to refuse with.
+// and is Meridian's, and is not the agent itself. It returns what to refuse with.
 func (f *follower) admit() (inspectedContainer, string) {
 	t := f.t
 	if t.self != "" && strings.HasPrefix(f.id, t.self) {
@@ -305,7 +305,7 @@ func (f *follower) admit() (inspectedContainer, string) {
 		return in, refusedNotFound
 	}
 	if _, ok := classify(strings.TrimPrefix(in.Name, "/"), in.Config.Labels); !ok {
-		return in, refusedNotKamal
+		return in, refusedNotOurs
 	}
 	return in, ""
 }

@@ -115,9 +115,9 @@ func testAgent(t *testing.T, dockerHost string, cfg config) *agent {
 	}
 }
 
-var wantContainers = []kamalContainer{
+var wantContainers = []container{
 	{
-		ID: strings.Repeat("d4", 32), Name: "kamal-proxy", Image: "basecamp/kamal-proxy:v0.10.3",
+		ID: strings.Repeat("d4", 32), Name: "torii", Image: "ghcr.io/bigint/meridian-torii:v0.2.0",
 		Kind: kindProxy, State: "running", StartedAt: "2026-11-16T00:00:00Z",
 	},
 	{
@@ -203,7 +203,7 @@ func TestClassify(t *testing.T) {
 		{"web-workers-staging-abc123_uncommitted_0123", map[string]string{"service": "web", "role": "workers", "destination": "staging"}, true, kindApp, "abc123_uncommitted_0123"},
 		{"renamed-by-hand", map[string]string{"service": "web", "role": "web"}, true, kindApp, ""},
 		{"web-redis", map[string]string{"service": "web-redis"}, true, kindAccessory, ""},
-		{"kamal-proxy", nil, true, kindProxy, ""},
+		{"torii", nil, true, kindProxy, ""},
 		{"grafana", map[string]string{"com.docker.compose.service": "grafana"}, false, "", ""},
 		{"loner", map[string]string{"role": "web"}, false, "", ""},
 	}
@@ -213,6 +213,19 @@ func TestClassify(t *testing.T) {
 			t.Errorf("classify(%q, %v) = kind %q version %q ok %v; want %q %q %v",
 				tt.name, tt.labels, c.Kind, c.Version, ok, tt.kind, tt.version, tt.ok)
 		}
+	}
+}
+
+func TestClassifyTorii(t *testing.T) {
+	c, ok := classify("torii", nil)
+	if !ok || c.Kind != kindProxy {
+		t.Fatalf("classify(torii) = kind %q ok %v; want %q true", c.Kind, ok, kindProxy)
+	}
+}
+
+func TestClassifyKamalProxyIsNotProxy(t *testing.T) {
+	if c, ok := classify("kamal-proxy", nil); ok {
+		t.Fatalf("classify(kamal-proxy) kept it as %q; want it ignored", c.Kind)
 	}
 }
 
@@ -304,7 +317,7 @@ func TestNextDelayKeepsAnIntervalLongerThanTheCap(t *testing.T) {
 func TestEncodeCappedTruncatesContainers(t *testing.T) {
 	snap := snapshot{AgentVersion: "test", MachineID: "m", Hostname: "h"}
 	for range 20000 {
-		snap.Containers = append(snap.Containers, kamalContainer{
+		snap.Containers = append(snap.Containers, container{
 			ID: strings.Repeat("f", 64), Name: "web-web-production-" + shaProd, Image: "registry.example.com/acme/web:" + shaProd,
 			Service: "web", Role: "web", Destination: "production", Version: shaProd, Kind: kindApp, State: "running",
 		})
@@ -341,7 +354,7 @@ func TestEncodeCappedSmallSnapshotUntouched(t *testing.T) {
 }
 
 func TestEncodeCappedErrorsInsteadOfPanicking(t *testing.T) {
-	snap := snapshot{Labels: map[string]string{"huge": strings.Repeat("x", 2*maxPayload)}, Containers: []kamalContainer{{Name: "a"}}}
+	snap := snapshot{Labels: map[string]string{"huge": strings.Repeat("x", 2*maxPayload)}, Containers: []container{{Name: "a"}}}
 	if _, _, err := encodeCapped(snap, maxPayload); err == nil {
 		t.Fatal("want error when labels alone exceed the cap")
 	}

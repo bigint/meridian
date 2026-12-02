@@ -29,9 +29,9 @@
   },
   {
     "Id": "d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4",
-    "Names": ["/kamal-proxy"],
-    "Image": "basecamp/kamal-proxy:v0.10.3",
-    "Command": "kamal-proxy run",
+    "Names": ["/torii"],
+    "Image": "ghcr.io/bigint/meridian-torii:v0.2.0",
+    "Command": "torii run",
     "Labels": {},
     "State": "running",
     "Status": "Up 9 days"

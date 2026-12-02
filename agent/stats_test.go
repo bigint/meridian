@@ -522,7 +522,7 @@ func (fd *liveDocker) allRequests() []string {
 }
 
 // containerList renders a /containers/json body: "<hex byte>:<name>:<state>"
-// entries; names starting with "kamal-" or "web-" get Kamal labels.
+// entries; names starting with "web-" get service labels.
 func containerList(entries ...string) []byte {
 	type entry struct {
 		ID     string            `json:"Id"`
@@ -641,13 +641,13 @@ func testHost() *hostMetrics {
 	return &hostMetrics{proc: "testdata/proc-b", statfs: fakeStatfs}
 }
 
-func TestSamplerStreamsOnlyWhileWatchedAndOnlyRunningKamalContainers(t *testing.T) {
+func TestSamplerStreamsOnlyWhileWatchedAndOnlyRunningMeridianContainers(t *testing.T) {
 	fd := newLiveDocker(t)
 	fd.setList(containerList(
 		"a1:web-web-production-3f2a:running", // app
-		"b2:web-web-9b8c:exited",             // stopped: Kamal keeps old versions
+		"b2:web-web-9b8c:exited",             // stopped: Kaji keeps old versions
 		"c3:web-db:running",                  // accessory
-		"e5:grafana:running",                 // not Kamal's
+		"e5:grafana:running",                 // not Meridian's
 	))
 	watches := make(chan int, 8)
 	ls := startSampler(t, fd.docker(t), testHost(), nil, watches)
@@ -658,12 +658,12 @@ func TestSamplerStreamsOnlyWhileWatchedAndOnlyRunningKamalContainers(t *testing.
 	}
 
 	watches <- 30
-	f := ls.frameWith(t, "both running Kamal containers", func(f liveFrame) bool { return len(f.Containers) == 2 })
+	f := ls.frameWith(t, "both running Meridian containers", func(f liveFrame) bool { return len(f.Containers) == 2 })
 	if ids := frameIDs(f); !slices.Equal(ids, []string{idA1, idC3}) {
-		t.Fatalf("frame containers = %v, want the running Kamal ones: %v", ids, []string{idA1, idC3})
+		t.Fatalf("frame containers = %v, want the running Meridian ones: %v", ids, []string{idA1, idC3})
 	}
 	if got := fd.streamedIDs(); !slices.Equal(got, []string{idA1, idC3}) {
-		t.Fatalf("stats streams opened for %v, want only the running Kamal containers", got)
+		t.Fatalf("stats streams opened for %v, want only the running Meridian containers", got)
 	}
 	for _, r := range fd.allRequests() {
 		if !strings.HasPrefix(r, "GET ") {
@@ -708,8 +708,8 @@ func TestSamplerFollowsContainersComingAndGoing(t *testing.T) {
 	watches <- 30
 	ls.frameWith(t, "a1 and c3", func(f liveFrame) bool { return slices.Equal(frameIDs(f), []string{idA1, idC3}) })
 
-	// c3 stops, kamal-proxy starts.
-	fd.setList(containerList("a1:web-web-production-3f2a:running", "c3:web-db:exited", "d4:kamal-proxy:running"))
+	// c3 stops, torii starts.
+	fd.setList(containerList("a1:web-web-production-3f2a:running", "c3:web-db:exited", "d4:torii:running"))
 	ls.frameWith(t, "a1 and d4", func(f liveFrame) bool { return slices.Equal(frameIDs(f), []string{idA1, idD4}) })
 	waitFor(t, "c3's stream to be cancelled", func() bool { return fd.activeFor(idC3) == 0 })
 	if fd.startedFor(idA1) != 1 {
@@ -848,7 +848,7 @@ func TestWatchMessageTurnsOnStatsFrames(t *testing.T) {
 		if err := json.Unmarshal([]byte(raw), &cmd); err != nil {
 			t.Fatalf("undecodable command %s: %v", raw, err)
 		}
-		if strings.Count(cmd.Data, `"cpu_cores"`) == 4 { // host + the 3 running Kamal containers
+		if strings.Count(cmd.Data, `"cpu_cores"`) == 4 { // host + the 3 running Meridian containers
 			break
 		}
 	}

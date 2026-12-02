@@ -46,7 +46,7 @@ func Proxy(target *url.URL, ready func() bool, publicHTTPS bool, log *slog.Logge
 	rp := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.SetURL(target)
-			// Keep what kamal-proxy already put in X-Forwarded-For;
+			// Keep what Torii already put in X-Forwarded-For;
 			// SetXForwarded appends the connection's address to it.
 			pr.Out.Header["X-Forwarded-For"] = pr.In.Header["X-Forwarded-For"]
 			pr.SetXForwarded()

@@ -8,13 +8,13 @@ import (
 	"github.com/bigint/meridian/server/internal/store/db"
 )
 
-// RequestService is the service a kamal-proxy request line was logged under:
-// its lines are one JSON object with msg "Request" (kamal-proxy v0.10.3).
+// RequestService is the service a Torii request line was logged under:
+// its lines are one JSON object with msg "Request".
 func RequestService(message string) (string, bool) {
 	if !strings.HasPrefix(message, "{") || !strings.Contains(message, `"Request"`) {
 		return "", false
 	}
-	// kamal-proxy repeats keys for logged headers; the decoder keeps the last.
+	// Torii repeats keys for logged headers; the decoder keeps the last.
 	var object struct {
 		Msg     string `json:"msg"`
 		Service string `json:"service"`
@@ -25,7 +25,7 @@ func RequestService(message string) (string, bool) {
 	return object.Service, true
 }
 
-// Services are the names kamal-proxy logs an app's requests under: Kamal
+// Services are the names Torii logs an app's requests under: Kaji
 // deploys each role as "<service>-<role>[-<destination>]".
 func Services(app db.App) []string {
 	var out []string
@@ -49,7 +49,7 @@ type trafficBatch struct {
 	Refused   string `json:"refused,omitempty"`
 }
 
-// relayTraffic hands a kamal-proxy batch to the readers of each app being
+// relayTraffic hands a Torii batch to the readers of each app being
 // read (their own requests) and of the fleet (every request), with the
 // batch's notices. Traffic is live only: a backlog's lines stop here.
 func (h *Hub) relayTraffic(ctx context.Context, serverID, proxyID int64, b Batch) {

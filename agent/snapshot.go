@@ -15,7 +15,7 @@ const (
 	kindAccessory = "accessory"
 	kindProxy     = "proxy"
 
-	proxyContainerName = "kamal-proxy"
+	proxyContainerName = "torii"
 )
 
 // snapshot is the JSON document POSTed to Meridian.
@@ -27,12 +27,12 @@ type snapshot struct {
 	// Meridian knows how long a silence means the agent is gone.
 	IntervalSeconds int               `json:"interval_seconds"`
 	Labels          map[string]string `json:"labels"`
-	Containers      []kamalContainer  `json:"containers"`
+	Containers      []container       `json:"containers"`
 	Truncated       bool              `json:"truncated,omitempty"`
 }
 
-// kamalContainer is one entry of a snapshot's containers.
-type kamalContainer struct {
+// container is one entry of a snapshot's containers.
+type container struct {
 	ID          string `json:"id"`
 	Name        string `json:"name"`
 	Image       string `json:"image"`
@@ -46,16 +46,16 @@ type kamalContainer struct {
 	StartedAt   string `json:"started_at"`
 }
 
-// classify decides whether a container is Kamal's and fills in the fields
+// classify decides whether a container is Meridian's and fills in the fields
 // derived from its name and labels.
 //
 // App containers carry service, role and destination labels and are named
-// "<service>-<role>[-<destination>]-<version>" (kamal v2.12.0,
-// lib/kamal/configuration/role.rb and commands/app.rb). Accessories carry only
-// a service label ("<service>-<accessory>"). kamal-proxy is recognised by name.
-func classify(name string, labels map[string]string) (kamalContainer, bool) {
+// "<service>-<role>[-<destination>]-<version>", the way Kaji names them.
+// Accessories carry only a service label ("<service>-<accessory>"). The proxy,
+// torii, is recognised by name.
+func classify(name string, labels map[string]string) (container, bool) {
 	service, role, destination := labels["service"], labels["role"], labels["destination"]
-	c := kamalContainer{Name: name, Service: service, Role: role, Destination: destination}
+	c := container{Name: name, Service: service, Role: role, Destination: destination}
 	switch {
 	case service != "" && role != "":
 		c.Kind = kindApp
@@ -71,7 +71,7 @@ func classify(name string, labels map[string]string) (kamalContainer, bool) {
 	case service != "":
 		c.Kind = kindAccessory
 	default:
-		return kamalContainer{}, false
+		return container{}, false
 	}
 	return c, true
 }
@@ -83,14 +83,14 @@ func containerName(names []string) string {
 	return strings.TrimPrefix(names[0], "/")
 }
 
-// collectContainers lists every container, keeps Kamal's, and inspects each
+// collectContainers lists every container, keeps Meridian's, and inspects each
 // one for its image, state, health and start time.
-func collectContainers(ctx context.Context, docker *dockerClient) ([]kamalContainer, error) {
+func collectContainers(ctx context.Context, docker *dockerClient) ([]container, error) {
 	listed, err := docker.listContainers(ctx)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]kamalContainer, 0, len(listed))
+	out := make([]container, 0, len(listed))
 	for _, l := range listed {
 		// The list only decides what to inspect; what is reported comes from
 		// the inspect.
@@ -119,7 +119,7 @@ func collectContainers(ctx context.Context, docker *dockerClient) ([]kamalContai
 		}
 		out = append(out, c)
 	}
-	slices.SortFunc(out, func(a, b kamalContainer) int { return strings.Compare(a.Name, b.Name) })
+	slices.SortFunc(out, func(a, b container) int { return strings.Compare(a.Name, b.Name) })
 	return out, nil
 }
 
@@ -130,7 +130,7 @@ func encodeCapped(s snapshot, limit int) ([]byte, bool, error) {
 		s.Labels = map[string]string{}
 	}
 	if s.Containers == nil {
-		s.Containers = []kamalContainer{}
+		s.Containers = []container{}
 	}
 	body, err := json.Marshal(s)
 	if err != nil || len(body) <= limit {

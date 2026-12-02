@@ -17,12 +17,12 @@ WHERE placements.id = ?;
 SELECT id, server_id, container_id FROM placements WHERE id IN (sqlc.slice('ids'));
 
 -- name: ListProxies :many
--- kamal-proxy on every server, the first 20 by server.
+-- Torii on every server, the first 20 by server.
 SELECT placements.*, servers.name AS server_name FROM placements JOIN servers ON servers.id = placements.server_id
 WHERE placements.kind = 'proxy' ORDER BY placements.server_id, placements.id LIMIT 20;
 
 -- name: ListProxiesOfApp :many
--- kamal-proxy on each server the app is placed on or assigned to, the first 20.
+-- Torii on each server the app is placed on or assigned to, the first 20.
 SELECT placements.*, servers.name AS server_name FROM placements JOIN servers ON servers.id = placements.server_id
 WHERE placements.kind = 'proxy' AND placements.server_id IN (
   SELECT p.server_id FROM placements p WHERE p.app_id = sqlc.arg(app_id)

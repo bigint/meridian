@@ -199,7 +199,7 @@ func TestProxyDoesNotLogACanceledRequest(t *testing.T) {
 }
 
 // TestForwardedAddressReachesTheWebServer runs a browser request through the
-// whole HTTP surface: what kamal-proxy put in X-Forwarded-For survives, and
+// whole HTTP surface: what Torii put in X-Forwarded-For survives, and
 // the connection's own address is added after it.
 func TestForwardedAddressReachesTheWebServer(t *testing.T) {
 	target, seen := upstream(t)

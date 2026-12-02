@@ -56,8 +56,8 @@ func logSources(ps []logPlacement) []LogSource {
 	return out
 }
 
-// logTargets are, for kamal-proxy's request lines, the containers it can
-// send a request to, by the short id Kamal deploys them with, named with a
+// logTargets are, for Torii's request lines, the containers it can
+// send a request to, by the short id Kaji deploys them with, named with a
 // short version.
 func (s *server) logTargets(ctx context.Context, ps []logPlacement) (StringMap, error) {
 	var servers []int64

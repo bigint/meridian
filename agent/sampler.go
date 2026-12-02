@@ -29,7 +29,7 @@ type liveFrame struct {
 }
 
 // sampler streams stats while somebody is watching. Each lease that turns the
-// sampler live opens a liveWindow: one stats stream per running Kamal
+// sampler live opens a liveWindow: one stats stream per running Meridian
 // container, reconciled every few seconds. Once a second a frame goes to
 // send. When the lease lapses the window is cancelled and every stream with it.
 type sampler struct {
@@ -123,7 +123,7 @@ func (s *sampler) stopLive() {
 	}
 }
 
-// reconcile starts a stream for each running Kamal container that has none,
+// reconcile starts a stream for each running Meridian container that has none,
 // and cancels the streams of containers that are gone or whose stream ended.
 func (s *sampler) reconcile(w *liveWindow) {
 	ctx, cancel := context.WithTimeout(w.ctx, dockerTimeout)
@@ -165,7 +165,7 @@ func (s *sampler) reconcile(w *liveWindow) {
 	}
 }
 
-// liveContainerIDs is the running Kamal containers (the same classify filter
+// liveContainerIDs is the running Meridian containers (the same classify filter
 // snapshots use), at most maxLiveContainers of them, lowest ids first.
 func liveContainerIDs(listed []listedContainer) map[string]struct{} {
 	var ids []string

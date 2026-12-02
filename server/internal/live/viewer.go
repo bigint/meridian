@@ -183,7 +183,7 @@ func (h *Hub) ServeViewer(w http.ResponseWriter, r *http.Request, userID, sessio
 	}
 }
 
-// Proxies are kamal-proxy on each server an app is placed on or assigned
+// Proxies are Torii on each server an app is placed on or assigned
 // to, or for the fleet, on every server: the first MaxPlacements of them.
 func (h *Hub) Proxies(ctx context.Context, subject string) ([]Placement, error) {
 	q := db.New(h.Store.ReadDB())

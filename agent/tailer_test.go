@@ -74,8 +74,8 @@ func newLogDocker(t *testing.T) *logDocker {
 
 func (fd *logDocker) docker(t *testing.T) *dockerClient { return mustDocker(t, fd.srv.URL) }
 
-// kamalApp is a running Kamal app container (name and labels as classify wants).
-func kamalApp(history ...logEntry) *logBox {
+// meridianApp is a running app container (name and labels as classify wants).
+func meridianApp(history ...logEntry) *logBox {
 	return &logBox{name: "web-web-production-3f2a", labels: map[string]string{"service": "web", "role": "web"}, status: "running", history: history}
 }
 
@@ -466,7 +466,7 @@ func allMessages(batches []logsOut) []string {
 func TestTailStreamsTheBacklogThenLiveLinesInTheDocumentedShape(t *testing.T) {
 	fd := newLogDocker(t)
 	id := containerID(0xa1)
-	fd.add(id, kamalApp(
+	fd.add(id, meridianApp(
 		old(1, 30, "boot"),
 		old(2, 20, "warn: cold cache"),
 		old(1, 10, "listening"),
@@ -520,7 +520,7 @@ func TestTailStreamsTheBacklogThenLiveLinesInTheDocumentedShape(t *testing.T) {
 func TestTailWithNoBacklogSendsOnlyNewLines(t *testing.T) {
 	fd := newLogDocker(t)
 	id := containerID(0xa1)
-	fd.add(id, kamalApp(old(1, 5, "before")))
+	fd.add(id, meridianApp(old(1, 5, "before")))
 	rig := startLogRig(t, fd, true)
 
 	rig.tail(id, 30, 0)
@@ -535,11 +535,11 @@ func TestTailWithNoBacklogSendsOnlyNewLines(t *testing.T) {
 	}
 }
 
-func TestTailRefusesWhatIsNotKamalsAndSaysWhy(t *testing.T) {
+func TestTailRefusesWhatIsNotMeridiansAndSaysWhy(t *testing.T) {
 	fd := newLogDocker(t)
-	grafana, kamalDB, gone := containerID(0xe5), containerID(0xc3), containerID(0xff)
+	grafana, accessoryDB, gone := containerID(0xe5), containerID(0xc3), containerID(0xff)
 	fd.add(grafana, &logBox{name: "grafana", labels: map[string]string{}, status: "running", history: []logEntry{old(1, 1, "secret")}})
-	fd.add(kamalDB, &logBox{name: "web-db", labels: map[string]string{"service": "web-db"}, status: "running"})
+	fd.add(accessoryDB, &logBox{name: "web-db", labels: map[string]string{"service": "web-db"}, status: "running"})
 	rig := startLogRig(t, fd, true)
 
 	rig.tail(grafana, 30, 200)
@@ -549,7 +549,7 @@ func TestTailRefusesWhatIsNotKamalsAndSaysWhy(t *testing.T) {
 		o := rig.next(t)
 		got[o.Container] = o
 	}
-	if o := got[grafana]; o.Refused != "not a Kamal container" || len(o.Lines) != 0 {
+	if o := got[grafana]; o.Refused != "not a Meridian container" || len(o.Lines) != 0 {
 		t.Fatalf("grafana: %s", o.raw)
 	}
 	assertJSONKeys(t, "refusal", []byte(got[grafana].raw), "action", "container", "refused")
@@ -557,12 +557,12 @@ func TestTailRefusesWhatIsNotKamalsAndSaysWhy(t *testing.T) {
 		t.Fatalf("missing container: %s", o.raw)
 	}
 	if reqs := fd.logRequests(grafana); len(reqs) != 0 {
-		t.Fatalf("the agent read a non-Kamal container's logs: %q", reqs)
+		t.Fatalf("the agent read a non-Meridian container's logs: %q", reqs)
 	}
 
-	// A Kamal accessory is fine.
-	rig.tail(kamalDB, 30, 0)
-	waitFor(t, "the accessory's follow", func() bool { return fd.activeFor(kamalDB) == 1 })
+	// An accessory is fine.
+	rig.tail(accessoryDB, 30, 0)
+	waitFor(t, "the accessory's follow", func() bool { return fd.activeFor(accessoryDB) == 1 })
 	rig.expectSilence(t, 100*time.Millisecond)
 }
 
@@ -571,7 +571,7 @@ func TestTailRefusesAnIdThatIsReallyANameOrAPrefix(t *testing.T) {
 	// container's name. The inspect then reports the real id.
 	fd := newLogDocker(t)
 	named := containerID(0xaa)
-	box := kamalApp(old(1, 1, "not yours"))
+	box := meridianApp(old(1, 1, "not yours"))
 	box.inspectID = containerID(0xbb)
 	fd.add(named, box)
 	rig := startLogRig(t, fd, true)
@@ -623,7 +623,7 @@ func TestTailNeverFollowsTheAgentsOwnContainer(t *testing.T) {
 func TestTailWithLogsOffAnswersOffOncePerRequestAndDoesNothingElse(t *testing.T) {
 	fd := newLogDocker(t)
 	id := containerID(0xa1)
-	fd.add(id, kamalApp(old(1, 1, "secret")))
+	fd.add(id, meridianApp(old(1, 1, "secret")))
 	rig := startLogRig(t, fd, false)
 
 	for i := range 3 {
@@ -643,7 +643,7 @@ func TestTailWithLogsOffAnswersOffOncePerRequestAndDoesNothingElse(t *testing.T)
 func TestLeaseLapseStopsFollowingAndClosesTheDockerStream(t *testing.T) {
 	fd := newLogDocker(t)
 	id := containerID(0xa1)
-	fd.add(id, kamalApp())
+	fd.add(id, meridianApp())
 	rig := startLogRig(t, fd, true)
 
 	rig.tail(id, 30, 0)
@@ -678,7 +678,7 @@ func TestLeaseLapseStopsFollowingAndClosesTheDockerStream(t *testing.T) {
 func TestSecondTailWithBacklogWhileFollowingFetchesTheHistoryOnce(t *testing.T) {
 	fd := newLogDocker(t)
 	id := containerID(0xa1)
-	fd.add(id, kamalApp(
+	fd.add(id, meridianApp(
 		old(1, 60, "one"), old(1, 50, "two"), old(2, 40, "three"), old(1, 30, "four"), old(1, 20, "five"), old(1, 10, "six"),
 	))
 	rig := startLogRig(t, fd, true)
@@ -719,7 +719,7 @@ func TestSecondTailWithBacklogWhileFollowingFetchesTheHistoryOnce(t *testing.T) 
 func TestTailAllowsTwentyContainersAndRefusesTheNext(t *testing.T) {
 	fd := newLogDocker(t)
 	for i := 1; i <= 21; i++ {
-		fd.add(containerID(i), kamalApp())
+		fd.add(containerID(i), meridianApp())
 	}
 	rig := startLogRig(t, fd, true)
 
@@ -754,7 +754,7 @@ func TestTailAllowsTwentyContainersAndRefusesTheNext(t *testing.T) {
 func TestEndedIsSentOnceWhenDockerClosesTheStream(t *testing.T) {
 	fd := newLogDocker(t)
 	id := containerID(0xa1)
-	fd.add(id, kamalApp(old(1, 5, "history")))
+	fd.add(id, meridianApp(old(1, 5, "history")))
 	rig := startLogRig(t, fd, true)
 
 	rig.tail(id, 30, 10)
@@ -805,7 +805,7 @@ func TestEndedIsSentOnceWhenDockerClosesTheStream(t *testing.T) {
 func TestTailDropsAndCountsLiveLinesPastTheBatchPaceInsteadOfFallingBehind(t *testing.T) {
 	fd := newLogDocker(t)
 	id := containerID(0xa7)
-	fd.add(id, kamalApp())
+	fd.add(id, meridianApp())
 	// A slow pace, so the burst is read far faster than batches may go.
 	rig := startLogRig(t, fd, true, func(tl *tailer) { tl.batchEvery = 200 * time.Millisecond })
 	rig.tail(id, 30, 0)
@@ -839,7 +839,7 @@ func TestTailSendsABacklogLongerThanOneBatchWhole(t *testing.T) {
 	for i := range maxBacklog {
 		history = append(history, old(1, 60, fmt.Sprint(i)))
 	}
-	fd.add(id, kamalApp(history...))
+	fd.add(id, meridianApp(history...))
 	rig := startLogRig(t, fd, true)
 	start := time.Now()
 	rig.tail(id, 30, maxBacklog)
@@ -865,7 +865,7 @@ func TestTailSendsABacklogLongerThanOneBatchWhole(t *testing.T) {
 func TestTailReopensAStreamCutWhileTheContainerRuns(t *testing.T) {
 	fd := newLogDocker(t)
 	id := containerID(0xa8)
-	fd.add(id, kamalApp(old(1, 5, "history")))
+	fd.add(id, meridianApp(old(1, 5, "history")))
 	rig := startLogRig(t, fd, true, func(tl *tailer) { tl.reopenAfter = 100 * time.Millisecond })
 	rig.tail(id, 30, 10)
 	waitFor(t, "the follow", func() bool { return fd.activeFor(id) == 1 })
@@ -900,8 +900,8 @@ func TestTailReopensAStreamCutWhileTheContainerRuns(t *testing.T) {
 func TestTailOfAStoppedContainerSendsItsHistoryAndEnded(t *testing.T) {
 	fd := newLogDocker(t)
 	id := containerID(0xb2)
-	box := kamalApp(old(1, 9, "one"), old(1, 8, "two"))
-	box.status = "exited" // Kamal keeps old versions around
+	box := meridianApp(old(1, 9, "one"), old(1, 8, "two"))
+	box.status = "exited" // Kaji keeps old versions around
 	fd.add(id, box)
 	rig := startLogRig(t, fd, true)
 
@@ -920,7 +920,7 @@ func TestTailOfAStoppedContainerSendsItsHistoryAndEnded(t *testing.T) {
 func TestTailFollowsARawTTYStream(t *testing.T) {
 	fd := newLogDocker(t)
 	id := containerID(0xa1)
-	box := kamalApp(old(1, 5, "from a terminal"))
+	box := meridianApp(old(1, 5, "from a terminal"))
 	box.tty = true
 	fd.add(id, box)
 	rig := startLogRig(t, fd, true)
@@ -937,7 +937,7 @@ func TestTailFollowsARawTTYStream(t *testing.T) {
 func TestTailKeepsConsumingWhileTheLineIsDownAndNeverReplays(t *testing.T) {
 	fd := newLogDocker(t)
 	id := containerID(0xa1)
-	fd.add(id, kamalApp())
+	fd.add(id, meridianApp())
 
 	var up atomic.Bool
 	var mu sync.Mutex
@@ -979,8 +979,8 @@ func TestTailKeepsConsumingWhileTheLineIsDownAndNeverReplays(t *testing.T) {
 func TestTailSurvivesAPanicInAFollower(t *testing.T) {
 	fd := newLogDocker(t)
 	a, b := containerID(0xa1), containerID(0xb2)
-	fd.add(a, kamalApp(old(1, 1, "boom")))
-	fd.add(b, kamalApp(old(1, 1, "fine")))
+	fd.add(a, meridianApp(old(1, 1, "boom")))
+	fd.add(b, meridianApp(old(1, 1, "fine")))
 
 	var logs syncBuffer
 	var calls atomic.Int32
@@ -1077,7 +1077,7 @@ func TestLineDeliversTailMessagesAndNeverBlocks(t *testing.T) {
 func TestStartLiveFollowsLogsOnlyWhenTheyAreOnAndWarnsWhenLiveIsOff(t *testing.T) {
 	fd := newLogDocker(t)
 	id := containerID(0xa1)
-	fd.add(id, kamalApp(logEntry{1, time.Now().Add(-time.Hour).Format(time.RFC3339Nano), "from before"}))
+	fd.add(id, meridianApp(logEntry{1, time.Now().Add(-time.Hour).Format(time.RFC3339Nano), "from before"}))
 	cs := newCableServer(t)
 	dockerHost := "tcp://" + fd.srv.Listener.Addr().String()
 

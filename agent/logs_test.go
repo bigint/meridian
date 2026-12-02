@@ -478,7 +478,7 @@ func TestBatchesHaveTheDocumentedShape(t *testing.T) {
 		want  string
 	}{
 		{logReply{Action: "logs", Container: "c0ffee", Off: true}, `{"action":"logs","container":"c0ffee","off":true}`},
-		{logReply{Action: "logs", Container: "c0ffee", Refused: "not a Kamal container"}, `{"action":"logs","container":"c0ffee","refused":"not a Kamal container"}`},
+		{logReply{Action: "logs", Container: "c0ffee", Refused: "not a Meridian container"}, `{"action":"logs","container":"c0ffee","refused":"not a Meridian container"}`},
 	} {
 		if got, _ := json.Marshal(tc.reply); string(got) != tc.want {
 			t.Errorf("reply = %s, want %s", got, tc.want)
@@ -510,7 +510,7 @@ func TestOwnContainerIDComesFromTheMountsThenTheHostname(t *testing.T) {
 	id := strings.Repeat("ab12", 16)
 	other := strings.Repeat("cd34", 16)
 	mountinfo := "2467 2455 0:52 / / rw - overlay overlay rw\n" +
-		"2468 2467 8:1 /var/lib/docker/volumes/kamal-proxy-config/_data /kamal-proxy ro - ext4 /dev/sda1 rw\n" +
+		"2468 2467 8:1 /var/lib/docker/volumes/torii-config/_data /torii ro - ext4 /dev/sda1 rw\n" +
 		"2469 2467 8:1 /var/lib/docker/containers/" + id + "/resolv.conf /etc/resolv.conf rw - ext4 /dev/sda1 rw\n" +
 		"2470 2467 8:1 /var/lib/docker/containers/" + id + "/hostname /etc/hostname rw - ext4 /dev/sda1 rw\n"
 	files := func(content string, err error) func(string) ([]byte, error) {

@@ -21,6 +21,9 @@ jobs:
           - name: meridian-agent
             context: agent
             build-args: VERSION=${{ github.ref_name }}
+          # The GHCR package must be public: Kaji pulls this image on every host
+          # without registry credentials. Making it public is a one-time manual
+          # step in the package settings.
           - name: meridian-torii
             context: torii
             build-args: VERSION=${{ github.ref_name }}
@@ -49,7 +52,10 @@ jobs:
             ghcr.io/${{ github.repository_owner }}/${{ matrix.name }}:latest
 
   # The kaji CLI: one static binary per platform, with checksums, on the release.
+  # It waits for the images so a binary never ships before the Torii image it
+  # defaults to.
   kaji:
+    needs: images
     runs-on: ubuntu-latest
     permissions:
       contents: write

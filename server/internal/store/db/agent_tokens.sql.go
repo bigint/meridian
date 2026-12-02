@@ -126,6 +126,28 @@ func (q *Queries) GetAgentToken(ctx context.Context, id int64) (AgentToken, erro
 	return i, err
 }
 
+const getAgentTokenByDigest = `-- name: GetAgentTokenByDigest :one
+SELECT id, server_id, label, digest, fleet, last_used_at, revoked_at, created_at, updated_at FROM agent_tokens WHERE digest = ?
+`
+
+// Revoked or not, so a revoked token can be told apart from an unknown one.
+func (q *Queries) GetAgentTokenByDigest(ctx context.Context, digest string) (AgentToken, error) {
+	row := q.db.QueryRowContext(ctx, getAgentTokenByDigest, digest)
+	var i AgentToken
+	err := row.Scan(
+		&i.ID,
+		&i.ServerID,
+		&i.Label,
+		&i.Digest,
+		&i.Fleet,
+		&i.LastUsedAt,
+		&i.RevokedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const isAgentTokenActive = `-- name: IsAgentTokenActive :one
 SELECT EXISTS (SELECT 1 FROM agent_tokens WHERE id = ? AND revoked_at IS NULL)
 `

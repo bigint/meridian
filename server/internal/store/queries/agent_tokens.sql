@@ -6,6 +6,10 @@ RETURNING *;
 -- name: GetActiveAgentTokenByDigest :one
 SELECT * FROM agent_tokens WHERE digest = ? AND revoked_at IS NULL;
 
+-- name: GetAgentTokenByDigest :one
+-- Revoked or not, so a revoked token can be told apart from an unknown one.
+SELECT * FROM agent_tokens WHERE digest = ?;
+
 -- name: GetAgentToken :one
 SELECT * FROM agent_tokens WHERE id = ?;
 

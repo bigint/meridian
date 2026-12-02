@@ -123,6 +123,35 @@ func (q *Queries) GetLatestRelease(ctx context.Context, appID int64) (Release, e
 	return i, err
 }
 
+const getNewestUnfinishedDeploy = `-- name: GetNewestUnfinishedDeploy :one
+SELECT id, app_id, release_id, actor_id, kind, version, commit_sha, status, conclusion, ci_run_id, ci_url, ci_updated_at, started_at, finished_at, created_at, updated_at FROM deploys WHERE app_id = ? AND status != 'completed'
+ORDER BY created_at DESC, id DESC LIMIT 1
+`
+
+func (q *Queries) GetNewestUnfinishedDeploy(ctx context.Context, appID int64) (Deploy, error) {
+	row := q.db.QueryRowContext(ctx, getNewestUnfinishedDeploy, appID)
+	var i Deploy
+	err := row.Scan(
+		&i.ID,
+		&i.AppID,
+		&i.ReleaseID,
+		&i.ActorID,
+		&i.Kind,
+		&i.Version,
+		&i.CommitSha,
+		&i.Status,
+		&i.Conclusion,
+		&i.CiRunID,
+		&i.CiUrl,
+		&i.CiUpdatedAt,
+		&i.StartedAt,
+		&i.FinishedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const getRelease = `-- name: GetRelease :one
 SELECT id, app_id, version, commit_sha, author, committed_at, message, created_at, updated_at FROM releases WHERE id = ?
 `

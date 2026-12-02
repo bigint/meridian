@@ -33,9 +33,11 @@ import (
 	"github.com/bigint/meridian/server/internal/config"
 	"github.com/bigint/meridian/server/internal/githost"
 	"github.com/bigint/meridian/server/internal/ingest"
+	"github.com/bigint/meridian/server/internal/nodes"
 	"github.com/bigint/meridian/server/internal/scheduler"
 	"github.com/bigint/meridian/server/internal/store"
 	gitsync "github.com/bigint/meridian/server/internal/sync"
+	"github.com/bigint/meridian/server/internal/vault"
 	"github.com/bigint/meridian/server/internal/web"
 )
 
@@ -286,6 +288,18 @@ func serve(ctx context.Context, cfg config.Config, log, announce *slog.Logger) e
 	// Agents' snapshots: validated in the request, applied one write
 	// transaction each from a bounded queue, until shutdown.
 	snapshots := &ingest.Ingest{Service: &ingest.Service{Store: st, Now: time.Now}, Log: log, Now: time.Now, Changed: hub.Changed}
+	// Kaji nodes: their desired state, with the secrets their units read
+	// opened by the vault (none without MERIDIAN_SECRETS_KEY), and their
+	// reports.
+	var secrets *vault.Vault
+	if cfg.SecretsKey != nil {
+		v, err := vault.New(cfg.SecretsKey)
+		if err != nil {
+			return fmt.Errorf("MERIDIAN_SECRETS_KEY: %w", err)
+		}
+		secrets = v
+	}
+	nodeAPI := &nodes.Handler{Store: st, Vault: secrets, Log: log, Now: time.Now, Changed: hub.Changed}
 	ingestCtx, stopIngest := context.WithCancel(context.Background())
 	ingestDone := make(chan struct{})
 	go func() { snapshots.Run(ingestCtx); close(ingestDone) }()
@@ -320,6 +334,8 @@ func serve(ctx context.Context, cfg config.Config, log, announce *slog.Logger) e
 			KajiVersion: cfg.Version,
 			Now:         time.Now,
 			Snapshots:   snapshots,
+			Desired:     http.HandlerFunc(nodeAPI.Desired),
+			Reports:     http.HandlerFunc(nodeAPI.Reports),
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}

@@ -127,13 +127,19 @@ func isHealthCheck(r *http.Request) bool {
 	return r.URL.Path == "/up" && (r.Method == http.MethodGet || r.Method == http.MethodHead)
 }
 
-// isAgent reports whether r is for an agent endpoint: a snapshot or the live
-// line. Agents authenticate with a token and send no session cookie, which
-// is what the host check guards against DNS rebinding, so they may reach
-// Meridian under any name, such as an internal one over a VPN.
+// isAgent reports whether r is for an agent endpoint: a snapshot, the live
+// line, or a node's desired state or report. Agents and nodes authenticate
+// with a token and send no session cookie, which is what the host check
+// guards against DNS rebinding, so they may reach Meridian under any name,
+// such as an internal one over a VPN.
 func isAgent(r *http.Request) bool {
-	return (r.Method == http.MethodPost && r.URL.Path == "/agent/snapshots") ||
-		(r.Method == http.MethodGet && r.URL.Path == "/cable")
+	switch {
+	case r.Method == http.MethodPost:
+		return r.URL.Path == "/agent/snapshots" || r.URL.Path == "/agent/reports"
+	case r.Method == http.MethodGet:
+		return r.URL.Path == "/cable" || r.URL.Path == "/agent/desired"
+	}
+	return false
 }
 
 // checkHost refuses requests for any host but MERIDIAN_URL's, except the

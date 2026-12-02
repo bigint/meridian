@@ -501,7 +501,8 @@ func TestUpIsNotLogged(t *testing.T) {
 
 // Agents authenticate with a token and carry no session cookie, so they may
 // reach Meridian under any name (host.docker.internal in the lab, an
-// internal hostname over a VPN). Only their two endpoints skip the check.
+// internal hostname over a VPN). Only their endpoints skip the check: the
+// snapshot, the live line, and the node's desired state and reports.
 func TestAgentEndpointsSkipHostCheck(t *testing.T) {
 	s := newServer(t)
 	for _, tc := range []struct {
@@ -510,7 +511,14 @@ func TestAgentEndpointsSkipHostCheck(t *testing.T) {
 	}{
 		{"POST", "/agent/snapshots", true},
 		{"GET", "/cable", true},
+		{"GET", "/agent/desired", true},
+		{"POST", "/agent/reports", true},
 		{"GET", "/agent/snapshots", false},
+		{"POST", "/agent/desired", false},
+		{"GET", "/agent/reports", false},
+		{"HEAD", "/agent/desired", false},
+		{"GET", "/agent/desired/x", false},
+		{"GET", "/agent/other", false},
 		{"POST", "/cable", false},
 		{"GET", "/api/first_run", false},
 		{"GET", "/live", false},
@@ -523,6 +531,35 @@ func TestAgentEndpointsSkipHostCheck(t *testing.T) {
 		}
 		if !tc.skips && got != 403 {
 			t.Errorf("%s %s with Host host.docker.internal: %d, want 403", tc.method, tc.path, got)
+		}
+	}
+}
+
+// The node endpoints reach their handlers under any host name, with no
+// session and no Origin, and only by their own method.
+func TestNodeEndpointsRouted(t *testing.T) {
+	s := newServer(t)
+	s.deps.Desired = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "desired") })
+	s.deps.Reports = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusAccepted)
+		io.WriteString(w, "reports")
+	})
+	s.handler = NewHandler(s.deps)
+	for _, tc := range []struct {
+		method, path, want string
+		code               int
+	}{
+		{"GET", "/agent/desired", "desired", 200},
+		{"POST", "/agent/reports", "reports", 202},
+		{"POST", "/agent/desired", "", 403},
+		{"GET", "/agent/reports", "", 403},
+	} {
+		r := httptest.NewRequest(tc.method, tc.path, strings.NewReader("{}"))
+		r.Host = "10.0.0.5:3000"
+		r.Header.Set("Origin", "https://evil.example")
+		w := s.serve(r)
+		if w.Code != tc.code || tc.want != "" && w.Body.String() != tc.want {
+			t.Errorf("%s %s: %d %q, want %d %q", tc.method, tc.path, w.Code, w.Body, tc.code, tc.want)
 		}
 	}
 }

@@ -59,6 +59,11 @@ type Deps struct {
 	// authenticates with an agent token, never a session, and lives outside
 	// /api, so the browser API's authentication doesn't apply to it.
 	Snapshots http.Handler
+
+	// Desired is GET /agent/desired and Reports is POST /agent/reports, what
+	// Kaji nodes read and report to. Like Snapshots they authenticate with
+	// an agent token, never a session.
+	Desired, Reports http.Handler
 }
 
 // NewHandler returns the whole HTTP surface. Middleware runs in this order:
@@ -88,6 +93,12 @@ func NewHandler(d Deps) http.Handler {
 	})
 	if d.Snapshots != nil {
 		mux.Handle("POST /agent/snapshots", d.Snapshots)
+	}
+	if d.Desired != nil {
+		mux.Handle("GET /agent/desired", d.Desired)
+	}
+	if d.Reports != nil {
+		mux.Handle("POST /agent/reports", d.Reports)
 	}
 	if d.Live != nil {
 		mux.HandleFunc("GET /cable", d.Live.ServeAgent)

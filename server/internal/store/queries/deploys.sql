@@ -49,3 +49,7 @@ WHERE assignments.app_id = ? ORDER BY servers.name, servers.id;
 
 -- name: ListRunningVersionsOfApp :many
 SELECT server_id, version FROM placements WHERE app_id = ? AND state = 'running';
+
+-- name: GetNewestUnfinishedDeploy :one
+SELECT * FROM deploys WHERE app_id = ? AND status != 'completed'
+ORDER BY created_at DESC, id DESC LIMIT 1;

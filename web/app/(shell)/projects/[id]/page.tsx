@@ -14,6 +14,9 @@ import { timeAgoInWords } from "@/lib/time"
 import { ConfirmButton } from "@/components/confirm-button"
 import { proposeWorkflow, syncProject } from "../actions"
 import { Button, ButtonLink } from "@/components/ui/button"
+import { EmptyRow, Table, TableWrap } from "@/components/ui/table"
+import { Facts } from "@/components/ui/facts"
+import { Card, CardBody } from "@/components/ui/card"
 
 type Props = { params: Promise<{ id: string }> }
 
@@ -89,9 +92,9 @@ export default async function ProjectPage({ params }: Props) {
 
       <div className="grid-2">
         <TitledSection title="Repository">
-          <div className="card">
-            <div className="card__body">
-              <dl className="facts">
+          <Card>
+            <CardBody>
+              <Facts>
                 <dt>Branch</dt>
                 <dd>
                   <code>{project.default_branch}</code>
@@ -127,9 +130,9 @@ export default async function ProjectPage({ params }: Props) {
                 <dd>
                   {project.direct_commits ? "Direct commits" : "Pull requests"}
                 </dd>
-              </dl>
-            </div>
-          </div>
+              </Facts>
+            </CardBody>
+          </Card>
         </TitledSection>
 
         <TitledSection
@@ -167,14 +170,14 @@ export default async function ProjectPage({ params }: Props) {
       </div>
 
       <TitledSection title="Configs found" count={project.apps.length}>
-        <div className="table-wrap">
-          <table className="table">
+        <TableWrap>
+          <Table>
             <thead>
               <tr>
                 <th scope="col">App</th>
                 <th scope="col">Config</th>
                 <th scope="col">Destination</th>
-                <th scope="col" className="table__end">
+                <th scope="col" className="text-end">
                   Servers
                 </th>
                 <th scope="col">Hostnames</th>
@@ -188,20 +191,16 @@ export default async function ProjectPage({ params }: Props) {
                   </th>
                   <td className="mono txt-small">{app.config_path}</td>
                   <td>{app.destination || "–"}</td>
-                  <td className="table__end">{app.servers_count}</td>
+                  <td className="text-end">{app.servers_count}</td>
                   <td>{app.hostnames.join(", ")}</td>
                 </tr>
               ))}
               {project.apps.length === 0 && (
-                <tr>
-                  <td colSpan={5} className="table__empty">
-                    No configs matched.
-                  </td>
-                </tr>
+                <EmptyRow columns={5}>No configs matched.</EmptyRow>
               )}
             </tbody>
-          </table>
-        </div>
+          </Table>
+        </TableWrap>
       </TitledSection>
     </>
   )

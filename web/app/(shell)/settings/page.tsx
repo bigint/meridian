@@ -4,6 +4,8 @@ import { Badge, PageHeader } from "@/components/page"
 import { pageData } from "@/lib/api/page"
 import { api } from "@/lib/api/server"
 import { AccountForm, UserForm } from "./forms"
+import { Card, CardHeader, CardFooter } from "@/components/ui/card"
+import { Row, RowBody, RowMeta, RowTitle, RowTrail } from "@/components/ui/row"
 
 export const metadata: Metadata = { title: "Settings · Meridian" }
 
@@ -89,36 +91,39 @@ export default async function SettingsPage() {
           <UserForm user={settings.user} />
         </div>
 
-        <div className="card connections">
-          <div className="card__header">Connections</div>
-          {connections.map((connection) => (
-            <div
-              className="row connection"
-              data-testid="connection"
-              key={connection.name}
-            >
-              <span className="connection__icon">
-                <Icon name={connection.icon} />
-              </span>
-              <div className="row__body">
-                <div className="row__title">{connection.name}</div>
-                <div className="row__meta">{connection.detail}</div>
-              </div>
-              <div className="row__trail">
-                <Badge tone={connection.tone} mono={connection.mono}>
-                  {connection.status}
-                </Badge>
-              </div>
-            </div>
-          ))}
-          <div className="card__footer txt-small txt-muted">
+        <Card className="self-start">
+          <CardHeader>Connections</CardHeader>
+          <div>
+            {connections.map((connection) => (
+              <Row
+                as="div"
+                align="start"
+                data-testid="connection"
+                key={connection.name}
+              >
+                <span className="grid size-8 shrink-0 place-items-center rounded-md border border-line bg-surface text-ink-muted">
+                  <Icon name={connection.icon} />
+                </span>
+                <RowBody>
+                  <RowTitle>{connection.name}</RowTitle>
+                  <RowMeta>{connection.detail}</RowMeta>
+                </RowBody>
+                <RowTrail className="mt-0.5">
+                  <Badge tone={connection.tone} mono={connection.mono}>
+                    {connection.status}
+                  </Badge>
+                </RowTrail>
+              </Row>
+            ))}
+          </div>
+          <CardFooter>
             Read from the environment, never stored. See{" "}
             <a className="link" href={`${docsUrl}/reference/environment`}>
               Environment
             </a>
             .
-          </div>
-        </div>
+          </CardFooter>
+        </Card>
       </div>
     </>
   )

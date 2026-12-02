@@ -8,6 +8,7 @@ import { api } from "@/lib/api/server"
 import { param } from "@/lib/drift"
 import { ButtonLink } from "@/components/ui/button"
 import { Filters } from "@/components/ui/field"
+import { EmptyRow, Table, TableWrap } from "@/components/ui/table"
 
 export const metadata: Metadata = { title: "Apps · Meridian" }
 
@@ -44,8 +45,8 @@ export default async function AppsPage({
         </ButtonLink>
       </PageHeader>
 
-      <div className="table-wrap">
-        <table className="table">
+      <TableWrap>
+        <Table>
           <thead>
             <tr>
               <th scope="col">App</th>
@@ -90,17 +91,15 @@ export default async function AppsPage({
               </tr>
             ))}
             {apps.length === 0 && (
-              <tr>
-                <td colSpan={6} className="table__empty">
-                  {q
-                    ? "No apps match."
-                    : "No apps yet. They appear when a project syncs."}
-                </td>
-              </tr>
+              <EmptyRow columns={6}>
+                {q
+                  ? "No apps match."
+                  : "No apps yet. They appear when a project syncs."}
+              </EmptyRow>
             )}
           </tbody>
-        </table>
-      </div>
+        </Table>
+      </TableWrap>
     </>
   )
 }

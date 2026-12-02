@@ -4,6 +4,8 @@ import { Badge, TimeAgo } from "@/components/page"
 import type { components } from "@/lib/api/schema"
 import { deployApp, redeploy } from "../actions"
 import { Field, Fields } from "@/components/ui/field"
+import { Card, CardHeader, CardBody, CardMeta } from "@/components/ui/card"
+import { Row, RowTrail } from "@/components/ui/row"
 
 type AppDetail = components["schemas"]["AppDetail"]
 type DeployInfo = components["schemas"]["DeployInfo"]
@@ -26,8 +28,8 @@ function heading(deploy: DeployInfo) {
 function Progress({ deploy }: { deploy: DeployInfo }) {
   const tone = deploy.tone === "info" ? undefined : deploy.tone
   return (
-    <div className="card">
-      <div className="card__header">
+    <Card>
+      <CardHeader>
         <span className="gap-s flex min-w-0 flex-wrap items-center">
           <Badge tone={tone}>{deploy.state_label}</Badge>
           <span>{heading(deploy)}</span>
@@ -35,8 +37,8 @@ function Progress({ deploy }: { deploy: DeployInfo }) {
         <span className="txt-small txt-muted nowrap">
           <TimeAgo time={deploy.created_at} />
         </span>
-      </div>
-      <div className="card__meta">
+      </CardHeader>
+      <CardMeta>
         <span>By {deploy.requested_by}</span>
         <span>
           Commit{" "}
@@ -54,10 +56,10 @@ function Progress({ deploy }: { deploy: DeployInfo }) {
             CI run ↗
           </a>
         )}
-      </div>
+      </CardMeta>
       <ul>
         {deploy.progress.map((p) => (
-          <li key={p.server_id} className="row">
+          <Row key={p.server_id}>
             <Link
               href={`/servers/${p.server_id}`}
               className="mono txt-small nowrap"
@@ -65,7 +67,7 @@ function Progress({ deploy }: { deploy: DeployInfo }) {
             >
               {p.short_name}
             </Link>
-            <span className="row__trail row__trail--shrink ml-auto">
+            <RowTrail shrink className="ml-auto">
               <code
                 className="truncate"
                 data-tooltip={p.versions.join(", ") || undefined}
@@ -79,11 +81,11 @@ function Progress({ deploy }: { deploy: DeployInfo }) {
               ) : (
                 <Badge>… Waiting</Badge>
               )}
-            </span>
-          </li>
+            </RowTrail>
+          </Row>
         ))}
       </ul>
-    </div>
+    </Card>
   )
 }
 
@@ -98,8 +100,8 @@ export function DeployPanel({ app }: { app: AppDetail }) {
             Ship a version
           </h2>
         </div>
-        <div className="card">
-          <div className="card__body">
+        <Card>
+          <CardBody>
             <form action={deployApp.bind(null, app.id)}>
               <Fields>
                 <Field
@@ -153,8 +155,8 @@ export function DeployPanel({ app }: { app: AppDetail }) {
                 </form>
               </>
             )}
-          </div>
-        </div>
+          </CardBody>
+        </Card>
       </section>
 
       <section className="section" aria-labelledby="deploy-heading">

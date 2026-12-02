@@ -6,6 +6,7 @@ import { AlertBox } from "@/components/page"
 import type { FormState } from "@/lib/api/action"
 import { Button, ButtonLink } from "@/components/ui/button"
 import { Check, Field, Fields } from "@/components/ui/field"
+import { Card, CardBody } from "@/components/ui/card"
 
 const initial: FormState = {}
 
@@ -64,8 +65,8 @@ export function ProjectForm({
         </AlertBox>
       )}
       <ErrorSummary errors={state.errors} labels={labels} />
-      <div className="card">
-        <div className="card__body">
+      <Card>
+        <CardBody>
           <Fields>
             <Field label="Name" name="name" errors={state.errors}>
               <input
@@ -146,8 +147,8 @@ export function ProjectForm({
               </span>
             </Check>
           </Fields>
-        </div>
-      </div>
+        </CardBody>
+      </Card>
       <div className="gap-s flex">
         <Button type="submit" variant="primary">
           {id === undefined ? "Create Project" : "Update Project"}

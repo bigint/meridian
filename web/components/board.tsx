@@ -7,6 +7,15 @@ import { timeAgoInWords } from "@/lib/time"
 import { avatarClass } from "@/components/avatar"
 import { badgeClass } from "@/components/ui/badge"
 import { ButtonLink } from "@/components/ui/button"
+import {
+  Row,
+  RowBody,
+  RowMeta,
+  Rows,
+  RowTitle,
+  RowTrail,
+} from "@/components/ui/row"
+import { TableWrap } from "@/components/ui/table"
 import { cellState, ink, stateTone } from "@/components/ui/tone"
 import { cx } from "@/lib/cx"
 
@@ -145,12 +154,15 @@ export function Disclosure({
   children: React.ReactNode
 }) {
   return (
-    <details className="disclosure" open={open}>
-      <summary>
-        <Icon name="chevron" />
+    <details className="group" open={open}>
+      <summary className="inline-flex items-center gap-1 text-xs font-medium text-ink-muted select-none hover:text-ink">
+        <Icon
+          name="chevron"
+          className="size-3.5 -rotate-90 transition-transform duration-150 group-open:rotate-0"
+        />
         {summary}
       </summary>
-      <div className="disclosure__body">{children}</div>
+      <div className="mt-3">{children}</div>
     </details>
   )
 }
@@ -170,7 +182,7 @@ export function Pagination({
 }) {
   if (!previous && !next) return null
   return (
-    <nav className="pagination" aria-label="Pages">
+    <nav className="flex items-center justify-between gap-3" aria-label="Pages">
       {previous ? (
         <ButtonLink href={previous} size="small">
           <Icon name="previous" />
@@ -179,7 +191,7 @@ export function Pagination({
       ) : (
         <span />
       )}
-      <span className="txt-small txt-muted">{label}</span>
+      <span className="text-xs text-ink-muted">{label}</span>
       {next ? (
         <ButtonLink href={next} size="small">
           <span>{nextLabel}</span>
@@ -357,19 +369,19 @@ function AttentionRow({
   }
 
   return (
-    <li className="row">
+    <Row>
       <span
         className={avatarClass(stateTone[item.state] ?? "mute")}
         aria-hidden="true"
       >
         <StateIcon state={item.state} />
       </span>
-      <div className="row__body">
-        <div className="row__title attention-sentence">{sentence}</div>
-        <div className="row__meta">{detail}</div>
-      </div>
-      <div className="row__trail">{action}</div>
-    </li>
+      <RowBody>
+        <RowTitle className="attention-sentence">{sentence}</RowTitle>
+        <RowMeta>{detail}</RowMeta>
+      </RowBody>
+      <RowTrail>{action}</RowTrail>
+    </Row>
   )
 }
 
@@ -403,12 +415,12 @@ export function Attention({
           Needs attention<span className="section__count">{items.length}</span>
         </h2>
       </div>
-      <ul className="rows">{rows(items.slice(0, shown), 0)}</ul>
+      <Rows>{rows(items.slice(0, shown), 0)}</Rows>
       {more > 0 && (
         <Disclosure
           summary={`${pluralize(more, "more thing")} ${more === 1 ? "needs" : "need"} attention`}
         >
-          <ul className="rows">{rows(items.slice(shown), shown)}</ul>
+          <Rows>{rows(items.slice(shown), shown)}</Rows>
         </Disclosure>
       )}
     </section>
@@ -442,7 +454,7 @@ export function Matrix({ board }: { board: Board }) {
   if (board.view === "apps") {
     const rows = [...new Set(board.groups.flatMap((g) => g.rows))]
     return (
-      <div className="table-wrap">
+      <TableWrap>
         <table className="matrix" data-board-grid="">
           <thead>
             {(grouped || board.groups.length > 1) && (
@@ -533,7 +545,7 @@ export function Matrix({ board }: { board: Board }) {
             })}
           </tbody>
         </table>
-      </div>
+      </TableWrap>
     )
   }
 
@@ -542,7 +554,7 @@ export function Matrix({ board }: { board: Board }) {
     .filter((a): a is BoardApp => Boolean(a))
     .sort((a, b) => a.name.localeCompare(b.name))
   return (
-    <div className="table-wrap">
+    <TableWrap>
       <table className="matrix" data-board-grid="">
         <thead>
           <tr>
@@ -597,7 +609,7 @@ export function Matrix({ board }: { board: Board }) {
           </tbody>
         ))}
       </table>
-    </div>
+    </TableWrap>
   )
 }
 

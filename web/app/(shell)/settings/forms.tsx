@@ -7,6 +7,7 @@ import type { FormState } from "@/lib/api/action"
 import { saveAccount, saveUser } from "./actions"
 import { Button } from "@/components/ui/button"
 import { Field, Fields } from "@/components/ui/field"
+import { Card, CardHeader, CardBody } from "@/components/ui/card"
 
 const initial: FormState = {}
 
@@ -48,9 +49,9 @@ export function AccountForm({ account }: { account: Account }) {
     <form action={action} className="stack-l">
       <ErrorBox error={state.error} />
       <ErrorSummary errors={state.errors} labels={accountLabels} />
-      <div className="card">
-        <div className="card__header">Where Meridian runs</div>
-        <div className="card__body">
+      <Card>
+        <CardHeader>Where Meridian runs</CardHeader>
+        <CardBody>
           <p className="txt-small txt-muted">
             The map draws agent reports flowing into this place and deploys
             flowing out of it.
@@ -90,8 +91,8 @@ export function AccountForm({ account }: { account: Account }) {
               />
             </Field>
           </Fields>
-        </div>
-      </div>
+        </CardBody>
+      </Card>
       <div>
         <Button type="submit" variant="primary">
           Save
@@ -112,9 +113,9 @@ export function UserForm({
     <form action={action} className="stack-l">
       <ErrorBox error={state.error} />
       <ErrorSummary errors={state.errors} labels={userLabels} />
-      <div className="card">
-        <div className="card__header">Your account</div>
-        <div className="card__body">
+      <Card>
+        <CardHeader>Your account</CardHeader>
+        <CardBody>
           <Fields>
             <Field label="Name" name="name" errors={state.errors}>
               <input
@@ -150,8 +151,8 @@ export function UserForm({
               />
             </Field>
           </Fields>
-        </div>
-      </div>
+        </CardBody>
+      </Card>
       <div>
         <Button type="submit" variant="primary">
           Save account

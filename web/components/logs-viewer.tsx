@@ -23,6 +23,7 @@ import { markRuns, matchRanges } from "@/lib/logs/highlight"
 import { clock } from "@/lib/logs/time"
 import { useLive } from "@/lib/use-live"
 import { Button } from "@/components/ui/button"
+import { Segmented, segmentClass } from "@/components/ui/segmented"
 
 type LogView = components["schemas"]["LogView"]
 
@@ -270,18 +271,19 @@ function Viewer({
             onChange={(e) => setQuery(e.target.value)}
           />
           {streams && (
-            <div className="segmented" role="group" aria-label="Streams">
+            <Segmented role="group" aria-label="Streams">
               {STREAMS.map(([label, value]) => (
                 <button
                   key={value}
                   type="button"
+                  className={segmentClass()}
                   aria-pressed={stream === value}
                   onClick={() => setStream(value)}
                 >
                   {label}
                 </button>
               ))}
-            </div>
+            </Segmented>
           )}
           <Button
             type="button"

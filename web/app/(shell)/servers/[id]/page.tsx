@@ -10,6 +10,9 @@ import { LiveContainer, LiveServer } from "@/components/live-stats"
 import { Icon } from "@/components/icon"
 import { LocationForm } from "./location-form"
 import { ButtonLink } from "@/components/ui/button"
+import { EmptyRow, Table, TableWrap } from "@/components/ui/table"
+import { Facts } from "@/components/ui/facts"
+import { Card, CardBody } from "@/components/ui/card"
 
 export const metadata: Metadata = { title: "Server · Meridian" }
 
@@ -63,8 +66,8 @@ export default async function ServerPage({
       <div className="split">
         <LiveServer serverId={server.id}>
           <TitledSection title="Apps" count={cells.length}>
-            <div className="table-wrap">
-              <table className="table">
+            <TableWrap>
+              <Table>
                 <thead>
                   <tr>
                     <th scope="col">Running</th>
@@ -95,15 +98,11 @@ export default async function ServerPage({
                     </tr>
                   ))}
                   {cells.length === 0 && (
-                    <tr>
-                      <td colSpan={4} className="table__empty">
-                        Nothing assigned here.
-                      </td>
-                    </tr>
+                    <EmptyRow columns={4}>Nothing assigned here.</EmptyRow>
                   )}
                 </tbody>
-              </table>
-            </div>
+              </Table>
+            </TableWrap>
           </TitledSection>
 
           <TitledSection title="Containers" count={server.placements.length}>
@@ -111,20 +110,20 @@ export default async function ServerPage({
               What runs with Kamal labels, as the agent last reported it.
               Stopped containers Kamal keeps for rollback are left out.
             </p>
-            <div className="table-wrap">
-              <table className="table">
+            <TableWrap>
+              <Table>
                 <thead>
                   <tr>
                     <th scope="col">Container</th>
                     <th scope="col">Version</th>
                     <th scope="col">State</th>
-                    <th scope="col" className="table__end">
+                    <th scope="col" className="text-end">
                       CPU
                     </th>
-                    <th scope="col" className="table__end">
+                    <th scope="col" className="text-end">
                       Memory
                     </th>
-                    <th scope="col" className="table__end">
+                    <th scope="col" className="text-end">
                       Network
                       <span className="sr-only"> in and out per second</span>
                     </th>
@@ -197,23 +196,19 @@ export default async function ServerPage({
                     </tr>
                   ))}
                   {server.placements.length === 0 && (
-                    <tr>
-                      <td colSpan={8} className="table__empty">
-                        No containers reported.
-                      </td>
-                    </tr>
+                    <EmptyRow columns={8}>No containers reported.</EmptyRow>
                   )}
                 </tbody>
-              </table>
-            </div>
+              </Table>
+            </TableWrap>
           </TitledSection>
         </LiveServer>
         <aside className="split__aside" aria-label="Machine">
           <div className="panel">
             <TitledSection title="Machine">
-              <div className="card">
-                <div className="card__body">
-                  <dl className="facts">
+              <Card>
+                <CardBody>
+                  <Facts>
                     <dt>Hostname</dt>
                     <dd>
                       <code>{server.hostname}</code>
@@ -232,9 +227,9 @@ export default async function ServerPage({
                         <span className="txt-faint">not set</span>
                       )}
                     </dd>
-                  </dl>
-                </div>
-              </div>
+                  </Facts>
+                </CardBody>
+              </Card>
             </TitledSection>
 
             {hasLabels && (

@@ -3,6 +3,18 @@ import { longTime, timeAgoInWords } from "@/lib/time"
 import { parameterize } from "@/lib/text"
 import { badgeClass } from "@/components/ui/badge"
 import type { Tone } from "@/components/ui/tone"
+import { cx } from "@/lib/cx"
+
+const alertTone = {
+  info: "border-accent/30 bg-accent-soft",
+  warn: "border-warn/30 bg-warn-soft",
+  bad: "border-bad/30 bg-bad-soft",
+}
+const alertIcon = {
+  info: "text-accent-strong",
+  warn: "text-warn",
+  bad: "text-bad",
+}
 
 // A page's title, a line of context, and its actions (the children).
 export function PageHeader({
@@ -63,13 +75,19 @@ export function AlertBox({
 }) {
   return (
     <div
-      className={tone ? `alert alert--${tone}` : "alert"}
+      className={cx(
+        "flex gap-2.5 rounded-md border px-3 py-2.5 text-sm",
+        alertTone[tone ?? "info"],
+      )}
       role={tone === "bad" ? "alert" : "status"}
     >
-      <Icon name={tone ?? "info"} className="alert__icon" />
-      <div className="alert__body">
+      <Icon
+        name={tone ?? "info"}
+        className={cx("mt-0.5 size-4", alertIcon[tone ?? "info"])}
+      />
+      <div className="flex min-w-0 flex-col gap-1">
         {title && (
-          <p className="alert__title" data-testid="alert-title">
+          <p className="font-medium" data-testid="alert-title">
             {title}
           </p>
         )}
@@ -112,10 +130,10 @@ export function EmptyState({
   children?: React.ReactNode
 }) {
   return (
-    <div className="empty">
-      {icon && <Icon name={icon} />}
-      <p className="empty__title">{title}</p>
-      {children && <div className="empty__body">{children}</div>}
+    <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed border-line px-6 py-10 text-center text-ink-muted">
+      {icon && <Icon name={icon} className="size-6 text-ink-faint" />}
+      <p className="font-medium text-ink">{title}</p>
+      {children && <div className="max-w-md">{children}</div>}
     </div>
   )
 }

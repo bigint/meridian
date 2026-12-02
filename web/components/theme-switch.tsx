@@ -35,13 +35,14 @@ export function ThemeSwitch({ theme: initial }: { theme: Theme }) {
   }
 
   return (
-    <div className="theme-switch">
+    <div className="grid grid-cols-3 rounded-md border border-line bg-surface p-0.5">
       {OPTIONS.map((option) => (
         <button
           key={option.name}
           type="button"
           onClick={() => pick(option.value)}
           aria-pressed={theme === option.value}
+          className="inline-flex h-7 cursor-pointer items-center justify-center gap-1.5 rounded-sm border-0 bg-transparent text-xs font-medium text-ink-muted hover:text-ink aria-pressed:bg-canvas aria-pressed:text-ink aria-pressed:ring-1 aria-pressed:ring-line icons:size-3.5"
         >
           <Icon name={option.icon} />
           {option.name}

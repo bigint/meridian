@@ -3,7 +3,7 @@
 import { useActionState } from "react"
 import { CodeBlock } from "@/components/code-block"
 import { AlertBox, PageHeader } from "@/components/page"
-import { Step } from "@/components/tunnels"
+import { Step, StepText, Walk } from "@/components/tunnels"
 import { proposeConnectors, type ConnectorState } from "./actions"
 import { Button, buttonClass } from "@/components/ui/button"
 
@@ -21,7 +21,7 @@ export function ByHand({
   direct: boolean
 }) {
   return (
-    <ol className="walk">
+    <Walk>
       {change.remove_commands.length > 0 && (
         <Step
           number={1}
@@ -32,11 +32,11 @@ export function ByHand({
           }
           done={false}
         >
-          <p className="walk__text">
+          <StepText>
             {direct
               ? "Run this from a checkout from before the commit: Kamal no longer knows them after it."
               : "Once the pull request is merged, Kamal no longer knows them."}
-          </p>
+          </StepText>
           <CodeBlock
             code={change.remove_commands.join("\n")}
             label="Terminal"
@@ -49,15 +49,15 @@ export function ByHand({
           title={`After ${direct ? "the commit" : "merging"}, start the new ones`}
           done={false}
         >
-          <p className="walk__text">
+          <StepText>
             With <code>{change.secret_name}</code> in the environment. Each
             should register four connections, and Cloudflare lists it under its
             server&apos;s name.
-          </p>
+          </StepText>
           <CodeBlock code={change.boot_commands.join("\n")} label="Terminal" />
         </Step>
       )}
-    </ol>
+    </Walk>
   )
 }
 

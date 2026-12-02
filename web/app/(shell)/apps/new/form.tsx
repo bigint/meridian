@@ -8,6 +8,7 @@ import type { components } from "@/lib/api/schema"
 import { proposeApp, type DraftState } from "./actions"
 import { Button, ButtonLink, buttonClass } from "@/components/ui/button"
 import { Check, Field, Fields, Hint } from "@/components/ui/field"
+import { Card, CardHeader, CardBody } from "@/components/ui/card"
 
 type Form = components["schemas"]["NewAppForm"]
 
@@ -51,9 +52,9 @@ export function NewAppForm({
         )}
         <ErrorSummary errors={state.errors} labels={labels} />
         <div className="grid-2">
-          <div className="card">
-            <div className="card__header">The app</div>
-            <div className="card__body">
+          <Card>
+            <CardHeader>The app</CardHeader>
+            <CardBody>
               <Field
                 label="Infra repository"
                 htmlFor="project_id"
@@ -140,12 +141,12 @@ export function NewAppForm({
                   defaultValue={v.hostname}
                 />
               </Field>
-            </div>
-          </div>
+            </CardBody>
+          </Card>
 
-          <div className="card">
-            <div className="card__header">Where it runs</div>
-            <div className="card__body">
+          <Card>
+            <CardHeader>Where it runs</CardHeader>
+            <CardBody>
               <Field
                 label="Servers"
                 hint="Hold ⌘ or Ctrl to choose several."
@@ -231,8 +232,8 @@ export function NewAppForm({
                 The first version is the image tag CI deploys once the pull
                 request is merged.
               </Hint>
-            </div>
-          </div>
+            </CardBody>
+          </Card>
         </div>
         <div className="gap-s flex">
           <Button type="submit" variant="primary" disabled={pending}>

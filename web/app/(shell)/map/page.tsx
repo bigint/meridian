@@ -18,6 +18,7 @@ import { LABELS, param, pathWith } from "@/lib/drift"
 import { pluralize } from "@/lib/text"
 import { Button, ButtonLink } from "@/components/ui/button"
 import { Field, Filters } from "@/components/ui/field"
+import { EmptyRow, Table, TableWrap } from "@/components/ui/table"
 
 export const metadata: Metadata = { title: "Map · Meridian" }
 
@@ -346,8 +347,8 @@ export default async function MapPage({
       )}
 
       <TitledSection title="Places" count={map.sites.length}>
-        <div className="table-wrap">
-          <table className="table">
+        <TableWrap>
+          <Table>
             <thead>
               <tr>
                 <th scope="col">Place</th>
@@ -390,15 +391,11 @@ export default async function MapPage({
                 </tr>
               ))}
               {map.sites.length === 0 && (
-                <tr>
-                  <td colSpan={4} className="table__empty">
-                    No server has a location yet.
-                  </td>
-                </tr>
+                <EmptyRow columns={4}>No server has a location yet.</EmptyRow>
               )}
             </tbody>
-          </table>
-        </div>
+          </Table>
+        </TableWrap>
         {map.unlocated.length > 0 && (
           <p className="txt-small txt-muted">
             {pluralize(map.unlocated.length, "server")} without a location (

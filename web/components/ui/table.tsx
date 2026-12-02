@@ -1,0 +1,48 @@
+import { cx } from "@/lib/cx"
+
+// A table scrolls sideways inside its own box, so a wide one never makes the
+// page scroll. relative keeps screen-reader-only text inside the box.
+export function TableWrap({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="relative overflow-x-auto rounded-lg border border-line">
+      {children}
+    </div>
+  )
+}
+
+// A data table: ruled rows, a quiet header, a row that lights up under the
+// pointer. Put it in a TableWrap. Right-align a number column with text-end.
+export function Table({
+  className,
+  ...props
+}: {
+  // Layout only: margin.
+  className?: string
+} & React.ComponentProps<"table">) {
+  return (
+    <table
+      className={cx(
+        "text-sm cells:border-t cells:border-line cells:px-3 cells:py-2 cells:align-middle data-cells:text-ink-muted head-cells:border-t-0 head-cells:bg-surface head-cells:text-xs head-cells:font-semibold head-cells:tracking-wider head-cells:whitespace-nowrap head-cells:text-ink-muted head-cells:uppercase row-heads:font-medium row-heads:text-ink body-rows:hover:bg-surface",
+        className,
+      )}
+      {...props}
+    />
+  )
+}
+
+// What a table shows in place of rows: one cell across all columns.
+export function EmptyRow({
+  columns,
+  children,
+}: {
+  columns: number
+  children: React.ReactNode
+}) {
+  return (
+    <tr>
+      <td colSpan={columns}>
+        <div className="py-4 text-center text-ink-faint">{children}</div>
+      </td>
+    </tr>
+  )
+}

@@ -3,12 +3,13 @@ import Link from "next/link"
 import { CodeBlock } from "@/components/code-block"
 import { Icon } from "@/components/icon"
 import { AlertBox, Badge, EmptyState, PageHeader } from "@/components/page"
-import { ConnectorState } from "@/components/tunnels"
+import { ConnectorState, Phase } from "@/components/tunnels"
 import { pageData } from "@/lib/api/page"
 import { api } from "@/lib/api/server"
 import { pluralize } from "@/lib/text"
 import { timeAgoInWords } from "@/lib/time"
 import { ButtonLink } from "@/components/ui/button"
+import { Card, CardHeader, CardBody, CardMeta } from "@/components/ui/card"
 
 export const metadata: Metadata = { title: "Tunnels · Meridian" }
 
@@ -50,12 +51,12 @@ export default async function TunnelsPage() {
         const elsewhere = tunnel.coverage.filter((c) => c.none)
         const missing = tunnel.connectors.filter((c) => c.state === "missing")
         return (
-          <section
+          <Card
+            as="section"
             key={tunnel.anchor}
-            className="card"
             aria-labelledby={tunnel.anchor}
           >
-            <div className="card__header">
+            <CardHeader>
               <h2 id={tunnel.anchor} className="gap-s flex items-center">
                 <Icon name="tunnels" />
                 <span className="mono">{tunnel.name}</span>
@@ -84,8 +85,8 @@ export default async function TunnelsPage() {
                   </ButtonLink>
                 )}
               </div>
-            </div>
-            <div className="card__meta">
+            </CardHeader>
+            <CardMeta>
               <span>
                 Token <code>{tunnel.secret_name}</code>{" "}
                 {tunnel.token_set_at ? (
@@ -106,11 +107,11 @@ export default async function TunnelsPage() {
                 running
               </span>
               <span>Serves {pluralize(served.length, "app")}</span>
-            </div>
-            <div className="card__body">
+            </CardMeta>
+            <CardBody>
               <div className="grid-2">
                 <div className="stack">
-                  <h3 className="walk__phase">Connectors</h3>
+                  <Phase as="h3">Connectors</Phase>
                   <ul className="gap-s flex-col">
                     {tunnel.connectors.map((c) => (
                       <li
@@ -140,7 +141,7 @@ export default async function TunnelsPage() {
                   ))}
                 </div>
                 <div className="stack">
-                  <h3 className="walk__phase">Apps it can serve</h3>
+                  <Phase as="h3">Apps it can serve</Phase>
                   {served.length > 0 ? (
                     <ul className="gap-s flex-col">
                       {served.map((c) => (
@@ -195,8 +196,8 @@ export default async function TunnelsPage() {
                   )}
                 </div>
               </div>
-            </div>
-          </section>
+            </CardBody>
+          </Card>
         )
       })}
     </>

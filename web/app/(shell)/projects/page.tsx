@@ -8,6 +8,7 @@ import { api } from "@/lib/api/server"
 import { pluralize, truncate } from "@/lib/text"
 import { timeAgoInWords } from "@/lib/time"
 import { ButtonLink } from "@/components/ui/button"
+import { EmptyRow, Table, TableWrap } from "@/components/ui/table"
 
 export const metadata: Metadata = { title: "Projects · Meridian" }
 
@@ -59,13 +60,13 @@ export default async function ProjectsPage() {
         </ButtonLink>
       </PageHeader>
 
-      <div className="table-wrap">
-        <table className="table">
+      <TableWrap>
+        <Table>
           <thead>
             <tr>
               <th scope="col">Project</th>
               <th scope="col">Repository</th>
-              <th scope="col" className="table__end">
+              <th scope="col" className="text-end">
                 Apps
               </th>
               <th scope="col">Synced</th>
@@ -81,7 +82,7 @@ export default async function ProjectsPage() {
                 <td className="mono txt-small">
                   <a href={project.repo_url}>{project.repo_full_name}</a>
                 </td>
-                <td className="table__end">{project.apps_count}</td>
+                <td className="text-end">{project.apps_count}</td>
                 <td className="nowrap">
                   {project.last_synced_sha && (
                     <>
@@ -96,15 +97,11 @@ export default async function ProjectsPage() {
               </tr>
             ))}
             {projects.length === 0 && (
-              <tr>
-                <td colSpan={5} className="table__empty">
-                  No projects yet.
-                </td>
-              </tr>
+              <EmptyRow columns={5}>No projects yet.</EmptyRow>
             )}
           </tbody>
-        </table>
-      </div>
+        </Table>
+      </TableWrap>
     </>
   )
 }

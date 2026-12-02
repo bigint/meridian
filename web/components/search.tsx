@@ -108,13 +108,17 @@ export function Search() {
       <div className="search__results">
         {shown &&
           (shown.results.length > 0 ? (
-            <ul className="results">
+            <ul className="overflow-hidden rounded-md border border-line bg-canvas py-1 shadow-lg">
               {shown.results.map((r) => (
                 <li key={`${r.kind}-${r.id}`}>
-                  <Link href={href(r)} onClick={() => change("")}>
+                  <Link
+                    href={href(r)}
+                    onClick={() => change("")}
+                    className="flex items-center gap-2 px-2.5 py-1.5 text-sm text-ink hover:bg-raised focus:bg-raised focus:outline-none icons:size-4 icons:text-ink-faint"
+                  >
                     <Icon name={KINDS[r.kind].icon} />
                     <span className="truncate">{r.name}</span>
-                    <span className="results__kind kind">
+                    <span className="ml-auto text-xs text-ink-faint">
                       {KINDS[r.kind].label}
                     </span>
                   </Link>
@@ -122,7 +126,7 @@ export function Search() {
               ))}
             </ul>
           ) : (
-            <p className="results results__none">
+            <p className="overflow-hidden rounded-md border border-line bg-canvas px-2.5 py-2 text-xs text-ink-muted shadow-lg">
               Nothing called “{shown.q.trim()}”.
             </p>
           ))}

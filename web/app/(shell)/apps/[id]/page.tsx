@@ -27,6 +27,16 @@ import { ConfirmButton } from "@/components/confirm-button"
 import { rollBack } from "../actions"
 import { DeployPanel } from "./deploy-panel"
 import { ButtonLink } from "@/components/ui/button"
+import { EmptyRow, Table, TableWrap } from "@/components/ui/table"
+import { Facts } from "@/components/ui/facts"
+import {
+  Row,
+  RowBody,
+  RowMeta,
+  Rows,
+  RowTitle,
+  RowTrail,
+} from "@/components/ui/row"
 
 export const metadata: Metadata = { title: "App · Meridian" }
 
@@ -159,8 +169,8 @@ export default async function AppPage({
       <div className="split">
         <div className="split__main">
           <TitledSection title="Servers" count={cells.length}>
-            <div className="table-wrap">
-              <table className="table">
+            <TableWrap>
+              <Table>
                 <thead>
                   <tr>
                     <th scope="col">Running</th>
@@ -209,15 +219,11 @@ export default async function AppPage({
                     )
                   })}
                   {cells.length === 0 && (
-                    <tr>
-                      <td colSpan={6} className="table__empty">
-                        Not assigned to any server.
-                      </td>
-                    </tr>
+                    <EmptyRow columns={6}>Not assigned to any server.</EmptyRow>
                   )}
                 </tbody>
-              </table>
-            </div>
+              </Table>
+            </TableWrap>
           </TitledSection>
 
           {app.accessories.length > 0 && (
@@ -227,8 +233,8 @@ export default async function AppPage({
                 caches. Kamal starts them with <code>kamal accessory boot</code>
                 ; <code>kamal deploy</code> leaves them alone.
               </p>
-              <div className="table-wrap">
-                <table className="table">
+              <TableWrap>
+                <Table>
                   <thead>
                     <tr>
                       <th scope="col">Accessory</th>
@@ -275,8 +281,8 @@ export default async function AppPage({
                       )),
                     )}
                   </tbody>
-                </table>
-              </div>
+                </Table>
+              </TableWrap>
               {app.accessories
                 .filter((a) => a.instances.some((i) => i.state === "missing"))
                 .map((a) => (
@@ -300,26 +306,26 @@ export default async function AppPage({
               </p>
             )}
             {app.releases.length > 0 ? (
-              <ul className="rows">
+              <Rows>
                 {app.releases.map((release, i) => (
-                  <li key={release.commit_sha} className="row">
+                  <Row key={release.commit_sha}>
                     <Avatar name={release.author ?? ""} small />
-                    <div className="row__body">
-                      <div className="row__title">
+                    <RowBody>
+                      <RowTitle>
                         <code className="txt-strong">
                           {shortVersion(release.version)}
                         </code>{" "}
                         {release.message}{" "}
                         {i === 0 && <Badge tone="accent">newest</Badge>}
-                      </div>
-                      <div className="row__meta">
+                      </RowTitle>
+                      <RowMeta>
                         {release.author} ·{" "}
                         <a href={release.url} className="mono">
                           {release.commit_sha.slice(0, 7)}
                         </a>
-                      </div>
-                    </div>
-                    <div className="row__trail">
+                      </RowMeta>
+                    </RowBody>
+                    <RowTrail>
                       <TimeAgo time={release.committed_at} />
                       {i === 0 &&
                         app.releases.length > 1 &&
@@ -338,17 +344,17 @@ export default async function AppPage({
                             </ConfirmButton>
                           </form>
                         )}
-                    </div>
-                  </li>
+                    </RowTrail>
+                  </Row>
                 ))}
-              </ul>
+              </Rows>
             ) : (
               <EmptyState title="No releases yet" icon="activity" />
             )}
           </TitledSection>
 
           <Disclosure summary="Configuration">
-            <dl className="facts">
+            <Facts>
               <dt>Config</dt>
               <dd>
                 <a href={app.config_url} className="mono">
@@ -387,7 +393,7 @@ export default async function AppPage({
               </dd>
               <dt>Secrets</dt>
               <dd>{app.secret_names.join(", ") || "–"}</dd>
-            </dl>
+            </Facts>
           </Disclosure>
         </div>
 

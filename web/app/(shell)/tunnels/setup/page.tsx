@@ -3,12 +3,13 @@ import Link from "next/link"
 import { Fragment } from "react"
 import { CodeBlock } from "@/components/code-block"
 import { AlertBox, Badge, EmptyState, PageHeader } from "@/components/page"
-import { Step } from "@/components/tunnels"
+import { Phase, Step, StepNote, StepText, Walk } from "@/components/tunnels"
 import { pageData } from "@/lib/api/page"
 import { api } from "@/lib/api/server"
 import { pluralize } from "@/lib/text"
 import { Button, ButtonLink } from "@/components/ui/button"
 import { Check, Field } from "@/components/ui/field"
+import { Facts } from "@/components/ui/facts"
 
 export const metadata: Metadata = { title: "Set up a tunnel · Meridian" }
 
@@ -64,58 +65,53 @@ export default async function TunnelSetupPage({
         <div className="split">
           <div className="split__main">
             <section aria-labelledby="phase-cloudflare">
-              <h2 id="phase-cloudflare" className="walk__phase">
-                In Cloudflare
-              </h2>
-              <ol className="walk">
+              <Phase id="phase-cloudflare">In Cloudflare</Phase>
+              <Walk>
                 <Step number={1} title="Create the tunnel" done={false}>
-                  <p className="walk__text">
+                  <StepText>
                     Open <strong>Networking → Tunnels</strong> and click{" "}
                     <strong>Create Tunnel</strong>. One tunnel serves every app.
-                  </p>
-                  <dl className="facts">
+                  </StepText>
+                  <Facts className="my-1">
                     <dt>Tunnel name</dt>
                     <dd>
                       <code>{setup.name}</code>
                     </dd>
-                  </dl>
+                  </Facts>
                 </Step>
                 <Step number={2} title="Copy its token" done={false}>
-                  <p className="walk__text">
+                  <StepText>
                     Under <strong>Install cloudflared connector</strong>, choose{" "}
                     <strong>Docker</strong> and copy the command. You need only
                     the long value after <code>--token</code>.
-                  </p>
-                  <p className="walk__note">
+                  </StepText>
+                  <StepNote>
                     Don&apos;t run the command. Kamal runs a connector on each
                     server in step 5.
-                  </p>
+                  </StepNote>
                 </Step>
-              </ol>
+              </Walk>
             </section>
 
             <section aria-labelledby="phase-git">
-              <h2 id="phase-git" className="walk__phase">
-                In Git{" "}
-                <span className="walk__where">
-                  {setup.project.repo_full_name}
-                </span>
-              </h2>
-              <ol className="walk">
+              <Phase id="phase-git" where={setup.project.repo_full_name}>
+                In Git
+              </Phase>
+              <Walk>
                 <Step
                   number={3}
                   title="Save the token"
                   done={setup.token_saved}
                 >
-                  <p className="walk__text">
+                  <StepText>
                     Set it on the{" "}
                     <Link href={`/secrets#project-${setup.project.id}`}>
                       Secrets
                     </Link>{" "}
                     page, and add the line below to <code>.kamal/secrets</code>{" "}
                     so Kamal can read it.
-                  </p>
-                  <dl className="facts">
+                  </StepText>
+                  <Facts className="my-1">
                     <dt>Secret</dt>
                     <dd>
                       <code>{setup.secret_name}</code>
@@ -124,20 +120,20 @@ export default async function TunnelSetupPage({
                     <dd>
                       <code>{setup.secrets_line}</code>
                     </dd>
-                  </dl>
+                  </Facts>
                 </Step>
                 <Step
                   number={4}
                   title="Add the connectors"
                   done={setup.in_config}
                 >
-                  <p className="walk__text">
+                  <StepText>
                     Commit this as <code>{setup.config_path}</code>: one
                     connector on each of the{" "}
                     {pluralize(setup.hosts.length, "server")} picked on the
                     right. It runs only accessories, so Kamal never deploys an
                     app from it.
-                  </p>
+                  </StepText>
                   {gaps.map((c) => (
                     <AlertBox
                       key={c.app.id}
@@ -158,48 +154,44 @@ export default async function TunnelSetupPage({
                       label={setup.config_path}
                     />
                   ) : (
-                    <p className="walk__note">
+                    <StepNote>
                       Pick at least one server on the right. A connector config
                       needs a server to run on.
-                    </p>
+                    </StepNote>
                   )}
                 </Step>
-              </ol>
+              </Walk>
             </section>
 
             <section aria-labelledby="phase-servers">
-              <h2 id="phase-servers" className="walk__phase">
-                On the servers
-              </h2>
-              <ol className="walk">
+              <Phase id="phase-servers">On the servers</Phase>
+              <Walk>
                 <Step
                   number={5}
                   title="Start the connectors"
                   done={setup.running}
                 >
-                  <p className="walk__text">
+                  <StepText>
                     Run this once, from a machine that can SSH to the servers,
                     with <code>{setup.secret_name}</code> in its environment.{" "}
                     <code>kamal deploy</code> doesn&apos;t start accessories.
-                  </p>
+                  </StepText>
                   <CodeBlock code={setup.boot_command} label="Terminal" />
                 </Step>
-              </ol>
+              </Walk>
             </section>
 
             <section aria-labelledby="phase-routes">
-              <h2 id="phase-routes" className="walk__phase">
-                In Cloudflare
-              </h2>
-              <ol className="walk">
+              <Phase id="phase-routes">In Cloudflare</Phase>
+              <Walk>
                 <Step number={6} title="Route each app's hostname" done={false}>
-                  <p className="walk__text">
+                  <StepText>
                     On the tunnel&apos;s <strong>Routes</strong> tab, add a{" "}
                     <strong>Published application</strong> for each hostname,
                     all to the same service URL. Cloudflare creates the DNS
                     records.
-                  </p>
-                  <dl className="facts">
+                  </StepText>
+                  <Facts className="my-1">
                     <dt>Service URL</dt>
                     <dd>
                       <code>http://kamal-proxy:80</code>
@@ -214,14 +206,14 @@ export default async function TunnelSetupPage({
                         </dd>
                       </Fragment>
                     ))}
-                  </dl>
+                  </Facts>
                   {served.length === 0 && (
-                    <p className="walk__note">
+                    <StepNote>
                       No app runs on all of these servers yet, so none is ready
                       to route.
-                    </p>
+                    </StepNote>
                   )}
-                  <p className="walk__note">
+                  <StepNote>
                     Serving a hostname the app doesn&apos;t answer to? Set{" "}
                     <strong>HTTP Host Header</strong> to one it does, under{" "}
                     <strong>Additional application settings → HTTP</strong>.
@@ -231,21 +223,21 @@ export default async function TunnelSetupPage({
                     <strong>DNS → Records</strong>; if one is missing, add a
                     proxied CNAME to{" "}
                     <code>&lt;tunnel ID&gt;.cfargotunnel.com</code>.
-                  </p>
+                  </StepNote>
                 </Step>
                 <Step
                   number={7}
                   title="Check it"
                   done={setup.running && gaps.length === 0}
                 >
-                  <p className="walk__text">
+                  <StepText>
                     The <Link href="/tunnels">Tunnels</Link> page shows every
                     connector <em>running</em> and no app missing from a
                     connector&apos;s server, and Cloudflare shows the tunnel as{" "}
                     <strong>Healthy</strong> with one replica per server.
-                  </p>
+                  </StepText>
                 </Step>
-              </ol>
+              </Walk>
             </section>
           </div>
 
@@ -292,7 +284,7 @@ export default async function TunnelSetupPage({
                 ))}
               </Field>
               <Button type="submit">Show</Button>
-              <dl className="facts">
+              <Facts>
                 <dt>Ready to route</dt>
                 <dd>
                   {served.length ? (
@@ -332,7 +324,7 @@ export default async function TunnelSetupPage({
                     <span className="txt-faint">not in Git yet</span>
                   )}
                 </dd>
-              </dl>
+              </Facts>
             </form>
           </aside>
         </div>

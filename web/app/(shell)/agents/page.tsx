@@ -9,6 +9,8 @@ import { api } from "@/lib/api/server"
 import { pluralize } from "@/lib/text"
 import { revokeToken } from "./actions"
 import { TokenForm } from "./token-form"
+import { EmptyRow, Table, TableWrap } from "@/components/ui/table"
+import { Card, CardHeader, CardBody } from "@/components/ui/card"
 
 export const metadata: Metadata = { title: "Agents · Meridian" }
 
@@ -50,9 +52,9 @@ export default async function AgentsPage() {
         </section>
 
         <div className="split__aside">
-          <div className="card">
-            <div className="card__header">Connect a server</div>
-            <div className="card__body">
+          <Card>
+            <CardHeader>Connect a server</CardHeader>
+            <CardBody>
               <ol className="list-numbered txt-muted">
                 <li>Create a token.</li>
                 <li>
@@ -75,20 +77,20 @@ export default async function AgentsPage() {
                 </li>
               </ol>
               <TokenForm />
-            </div>
-          </div>
+            </CardBody>
+          </Card>
         </div>
       </div>
 
       <TitledSection title="Tokens" count={tokens.length}>
-        <div className="table-wrap">
-          <table className="table">
+        <TableWrap>
+          <Table>
             <thead>
               <tr>
                 <th scope="col">Label</th>
                 <th scope="col">Server</th>
                 <th scope="col">Last used</th>
-                <th scope="col" className="table__end">
+                <th scope="col" className="text-end">
                   <span className="sr-only">Actions</span>
                 </th>
               </tr>
@@ -126,7 +128,7 @@ export default async function AgentsPage() {
                       <TimeAgo time={token.last_used_at} />
                     )}
                   </td>
-                  <td className="table__end">
+                  <td className="text-end">
                     {!token.revoked_at && (
                       <form action={revokeToken.bind(null, token.id)}>
                         <ConfirmButton
@@ -142,15 +144,13 @@ export default async function AgentsPage() {
                 </tr>
               ))}
               {tokens.length === 0 && (
-                <tr>
-                  <td colSpan={4} className="table__empty">
-                    No tokens yet. Create one to connect the first server.
-                  </td>
-                </tr>
+                <EmptyRow columns={4}>
+                  No tokens yet. Create one to connect the first server.
+                </EmptyRow>
               )}
             </tbody>
-          </table>
-        </div>
+          </Table>
+        </TableWrap>
       </TitledSection>
 
       <TitledSection title="Silent agents" count={silent.length}>
@@ -158,8 +158,8 @@ export default async function AgentsPage() {
           Agents that haven&apos;t reported for three of their intervals, and at
           least 45 seconds.
         </p>
-        <div className="table-wrap">
-          <table className="table">
+        <TableWrap>
+          <Table>
             <thead>
               <tr>
                 <th scope="col">Server</th>
@@ -185,15 +185,11 @@ export default async function AgentsPage() {
                 </tr>
               ))}
               {silent.length === 0 && (
-                <tr>
-                  <td colSpan={3} className="table__empty">
-                    Every agent is reporting.
-                  </td>
-                </tr>
+                <EmptyRow columns={3}>Every agent is reporting.</EmptyRow>
               )}
             </tbody>
-          </table>
-        </div>
+          </Table>
+        </TableWrap>
         {never.length > 0 && (
           <p className="txt-small txt-muted">
             No agent has ever reported from {pluralize(never.length, "server")}:{" "}

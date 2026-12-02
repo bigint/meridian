@@ -193,7 +193,7 @@ export function Tooltips() {
     <div
       ref={tip}
       id="tooltip"
-      className="tooltip"
+      className="pointer-events-none fixed max-w-80 rounded-sm bg-ink px-2 py-1 text-xs leading-snug font-medium wrap-anywhere text-canvas opacity-0 shadow-lg transition-opacity duration-100 ease-out open:opacity-100 motion-reduce:transition-none open:starting:opacity-0"
       popover="manual"
       role="tooltip"
     />

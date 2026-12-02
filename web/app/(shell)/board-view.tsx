@@ -1,4 +1,5 @@
 import Link from "next/link"
+import { cx } from "@/lib/cx"
 import { AutoRefresh } from "@/components/auto-refresh"
 import { Fragment } from "react"
 import {
@@ -18,6 +19,8 @@ import { MEANINGS, STATES, param, pathWith } from "@/lib/drift"
 import { pluralize } from "@/lib/text"
 import { Button, ButtonLink } from "@/components/ui/button"
 import { Field, Filters } from "@/components/ui/field"
+import { Segmented, segmentClass } from "@/components/ui/segmented"
+import { Facts } from "@/components/ui/facts"
 
 type BoardPage = components["schemas"]["BoardPage"]
 type Search = Record<string, string | string[] | undefined>
@@ -123,22 +126,36 @@ export async function BoardView({
               Getting started
             </h2>
           </div>
-          <ol className="steps">
+          <ol className="grid gap-2 sm:grid-cols-3">
             {steps.map((step, i) => (
               <li
                 key={step.title}
-                className={`step${step.done ? " step--done" : ""}`}
+                className={cx(
+                  "flex gap-3 rounded-lg border p-3",
+                  step.done ? "border-line bg-surface" : "border-accent/40",
+                )}
               >
-                <span className="step__mark">{step.done ? "✓" : i + 1}</span>
+                <span
+                  className={cx(
+                    "grid size-6 shrink-0 place-items-center rounded-full text-xs font-semibold",
+                    step.done
+                      ? "bg-ok-soft text-ok"
+                      : "bg-accent text-accent-ink",
+                  )}
+                >
+                  {step.done ? "✓" : i + 1}
+                </span>
                 <div>
                   {step.done ? (
-                    <span className="step__title">{step.title}</span>
+                    <span className="font-medium text-ink-muted line-through">
+                      {step.title}
+                    </span>
                   ) : (
-                    <Link href={step.href} className="step__title">
+                    <Link href={step.href} className="font-medium text-ink">
                       {step.title}
                     </Link>
                   )}
-                  <p className="step__detail">{step.detail}</p>
+                  <p className="mt-0.5 text-xs text-ink-muted">{step.detail}</p>
                 </div>
               </li>
             ))}
@@ -153,20 +170,22 @@ export async function BoardView({
           <h2 id="everything" className="section__title">
             Every app on every server
           </h2>
-          <nav className="segmented" aria-label="Arrange the grid">
+          <Segmented as="nav" aria-label="Arrange the grid">
             <Link
+              className={segmentClass()}
               href={at({ view: "apps", page: undefined })}
               aria-current={board.view === "apps" ? "true" : undefined}
             >
               Apps × servers
             </Link>
             <Link
+              className={segmentClass()}
               href={at({ view: "servers", page: undefined })}
               aria-current={board.view === "servers" ? "true" : undefined}
             >
               Servers × apps
             </Link>
-          </nav>
+          </Segmented>
         </div>
 
         <StateChips
@@ -248,7 +267,7 @@ export async function BoardView({
             </Filters>
           </Disclosure>
           <Disclosure summary="What do these mean?">
-            <dl className="facts">
+            <Facts>
               {STATES.map((state) => (
                 <Fragment key={state}>
                   <dt>
@@ -257,7 +276,7 @@ export async function BoardView({
                   <dd>{MEANINGS[state]}</dd>
                 </Fragment>
               ))}
-            </dl>
+            </Facts>
           </Disclosure>
         </div>
 

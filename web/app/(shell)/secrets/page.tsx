@@ -6,6 +6,7 @@ import { api } from "@/lib/api/server"
 import { addSecret, setSecret } from "./actions"
 import { Button } from "@/components/ui/button"
 import { Field, Filters } from "@/components/ui/field"
+import { EmptyRow, Table, TableWrap } from "@/components/ui/table"
 
 export const metadata: Metadata = { title: "Secrets · Meridian" }
 
@@ -39,8 +40,8 @@ export default async function SecretsPage() {
               {project.repo_full_name}
             </span>
           </div>
-          <div className="table-wrap">
-            <table className="table">
+          <TableWrap>
+            <Table>
               <thead>
                 <tr>
                   <th scope="col">Name</th>
@@ -98,15 +99,11 @@ export default async function SecretsPage() {
                   </tr>
                 ))}
                 {project.secrets.length === 0 && (
-                  <tr>
-                    <td colSpan={4} className="table__empty">
-                      No configs reference secrets.
-                    </td>
-                  </tr>
+                  <EmptyRow columns={4}>No configs reference secrets.</EmptyRow>
                 )}
               </tbody>
-            </table>
-          </div>
+            </Table>
+          </TableWrap>
           <Disclosure summary="Add another name">
             <Filters action={addSecret.bind(null, project.id)}>
               <Field

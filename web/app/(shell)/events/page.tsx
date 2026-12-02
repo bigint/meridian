@@ -8,6 +8,14 @@ import { api } from "@/lib/api/server"
 import { param, pathWith } from "@/lib/drift"
 import { Button } from "@/components/ui/button"
 import { Field, Filters } from "@/components/ui/field"
+import {
+  Row,
+  RowBody,
+  RowMeta,
+  Rows,
+  RowTitle,
+  RowTrail,
+} from "@/components/ui/row"
 
 export const metadata: Metadata = { title: "Activity · Meridian" }
 
@@ -101,13 +109,13 @@ export default async function EventsPage({
               {dayTitle(day, now)}
               <span className="mono txt-small txt-faint txt-normal">{day}</span>
             </h2>
-            <ul className="rows">
+            <Rows>
               {events.map((event) => (
-                <li key={event.id} className="row">
+                <Row key={event.id}>
                   <Avatar name={event.actor_name} small />
-                  <div className="row__body">
-                    <div className="row__title">{event.summary}</div>
-                    <div className="row__meta">
+                  <RowBody>
+                    <RowTitle>{event.summary}</RowTitle>
+                    <RowMeta>
                       {event.actor_name} · <code>{event.action}</code>
                       {event.commit && (
                         <>
@@ -138,16 +146,16 @@ export default async function EventsPage({
                           </a>
                         </>
                       )}
-                    </div>
-                  </div>
-                  <div className="row__trail">
+                    </RowMeta>
+                  </RowBody>
+                  <RowTrail>
                     <time dateTime={event.created_at} className="mono">
                       {event.created_at.slice(11, 16)}
                     </time>
-                  </div>
-                </li>
+                  </RowTrail>
+                </Row>
               ))}
-            </ul>
+            </Rows>
           </section>
         ))}
       </div>

@@ -6,7 +6,6 @@
    converted to utilities and deleted; each one keeps its layer meanwhile.
 
    layout.css     the shell: sidebar, top bar, page header, panels
-   blocks.css     cards, rows, tables, alerts, menus, empty states, tooltips…
    board.css      the board's matrix
    map.css        the world map
    live.css       a server's live host numbers and the per-container meters
@@ -21,7 +20,6 @@
 @source not "../../e2e";
 
 @import "./layout.css";
-@import "./blocks.css";
 @import "./board.css";
 @import "./map.css";
 @import "./live.css";
@@ -30,6 +28,22 @@
 
 /* icons:size-4 styles the svg inside a button. */
 @custom-variant icons (& svg);
+
+/* A table's cells, headings and rows, styled from the table
+   (components/ui/table.tsx), and a facts list's terms and definitions
+   (components/ui/facts.tsx). */
+@custom-variant cells (& :is(th, td));
+@custom-variant data-cells (& td);
+@custom-variant head-cells (& thead th);
+@custom-variant row-heads (& tbody th);
+@custom-variant body-rows (& tbody tr);
+@custom-variant terms (& dt);
+@custom-variant defs (& dd);
+
+/* A facts list is a column of terms as wide as the longest, then the values. */
+@utility grid-cols-facts {
+  grid-template-columns: max-content 1fr;
+}
 
 /* One palette for both themes. light-dark() picks a side from the page's
    color-scheme: the system's by default, or the person's choice
@@ -365,6 +379,21 @@
     border: 0;
     border-block-start: thin solid var(--color-line);
     margin: --spacing(4) 0;
+  }
+}
+
+@layer components {
+  /* Exception: the walkthrough's connector line (components/tunnels.tsx). It
+     is a pseudo-element drawn between one step's mark and the next, which
+     utilities can't place without a bracketed value. The last step has no
+     line under it. */
+  [data-walk-step]:not(:last-child)::before {
+    content: "";
+    position: absolute;
+    inset-block: --spacing(9) --spacing(2);
+    inset-inline-start: --spacing(3.5);
+    translate: -50% 0;
+    border-inline-start: thin solid var(--color-line);
   }
 }
 

@@ -22,9 +22,10 @@ import (
 
 // Kinds are the kinds of app "New app" writes, with their ports and words.
 var (
-	Kinds        = []string{"static", "node", "rails", "other"}
-	Ports        = map[string]int{"static": 80, "node": 3000, "rails": 80, "other": 3000}
-	Descriptions = map[string]string{"static": "a static site served by nginx", "node": "a Next.js app (standalone output)", "rails": "a Rails app", "other": "a container"}
+	Kinds = []string{"image", "static", "node", "rails", "other"}
+	// Ports are the kinds' ports. An image has none: the form asks (0).
+	Ports        = map[string]int{"image": 0, "static": 80, "node": 3000, "rails": 80, "other": 3000}
+	Descriptions = map[string]string{"image": "a ready-made image", "static": "a static site served by nginx", "node": "a Next.js app (standalone output)", "rails": "a Rails app", "other": "a container"}
 )
 
 // Behind a Cloudflare Tunnel, Torii sees cloudflared, not the visitor. These
@@ -42,7 +43,10 @@ var (
 	hostnameFormat    = regexp.MustCompile(`(?i)\A[a-z0-9.-]+\.[a-z]{2,}\z`)
 	destinationFormat = regexp.MustCompile(`\A[a-z0-9][a-z0-9_-]{0,39}\z`)
 	registryFormat    = regexp.MustCompile(`(?i)\A[a-z0-9][a-z0-9.-]*(:\d{1,5})?(/[a-z0-9._-]+)*\z`)
-	selectorSplit     = regexp.MustCompile(`[\s,]+`)
+	// An image reference without a tag or digest: an optional registry host
+	// (with a port), then the repository path.
+	imageFormat   = regexp.MustCompile(`(?i)\A([a-z0-9][a-z0-9.-]*(:\d{1,5})?/)?[a-z0-9._-]+(/[a-z0-9._-]+)*\z`)
+	selectorSplit = regexp.MustCompile(`[\s,]+`)
 )
 
 // Parser reads configs as sync does: appconfigs.Parser.
@@ -57,6 +61,7 @@ type Draft struct {
 	ProjectID     int64
 	Service       string
 	SourceRepo    string
+	Image         string // for the "image" kind: the reference without a tag, such as ghcr.io/acme/web
 	Kind          string
 	Hostname      string
 	ServerIDs     []int64
@@ -95,11 +100,27 @@ func (d *Draft) port() int {
 	return 3000
 }
 
-func (d *Draft) image() string { return strings.ToLower(d.SourceRepo) }
+// isImage is whether the app is a ready-made image: no source repository, no
+// Dockerfile.
+func (d *Draft) isImage() bool { return d.Kind == "image" }
+
+// nodes is whether the project's Kaji nodes deploy it, with no CI.
+func (d *Draft) nodes() bool { return d.project != nil && d.project.DeployMode == NodesMode }
+
+// hasTag is Kaji's rule (appconfig's hasTag, which isn't exported): a colon
+// before the last slash is a registry port, not a tag.
+func hasTag(image string) bool {
+	return strings.ContainsAny(image[strings.LastIndex(image, "/")+1:], ":@")
+}
 
 // imageRef is the image Kaji pulls: Kaji takes the registry from the image's
 // own name (ghcr.io/acme/shop), never from registry.server.
-func (d *Draft) imageRef() string { return d.Registry + "/" + d.image() }
+func (d *Draft) imageRef() string {
+	if d.isImage() {
+		return strings.ToLower(d.Image)
+	}
+	return d.Registry + "/" + strings.ToLower(d.SourceRepo)
+}
 
 func (d *Draft) registryUsername() string {
 	owner, _, _ := strings.Cut(d.SourceRepo, "/")
@@ -138,8 +159,11 @@ func (d *Draft) FileList() []File {
 	return []File{{d.ConfigPath(), d.config(true)}, {d.versionPath(), d.Version + "\n"}}
 }
 
-// Instructions are the Dockerfile notes for the kind.
+// Instructions are the Dockerfile notes for the kind. An image has none.
 func (d *Draft) Instructions() string {
+	if d.isImage() {
+		return ""
+	}
 	return strings.ReplaceAll(templates.Read("dockerfiles/"+d.Kind+".md"), "<service>", d.Service)
 }
 
@@ -163,9 +187,22 @@ func (d *Draft) ManualSteps() []string {
 	if t := d.tunnel(); t != nil {
 		steps = append(steps, fmt.Sprintf("To serve it through Cloudflare Tunnel %s, run it on %s and add a route for %s to http://torii:80 on the tunnel.", t.Name(), words.Sentence(t.ConnectorHosts()), d.Hostname))
 	}
+	if d.isImage() {
+		if d.nodes() {
+			return append(steps, "Merge the pull request. The servers' nodes then pull "+d.imageRef()+":"+d.Version+" and start it.")
+		}
+		return append(steps, "Merge the pull request. Deploys then go through the app's Deploy button.")
+	}
 	rails := ""
 	if d.Kind == "rails" {
 		rails = " and SECRET_KEY_BASE"
+	}
+	if d.nodes() {
+		return append(steps,
+			fmt.Sprintf("Add a Dockerfile to %s (see below) and push %s:<tag> to the registry.", d.SourceRepo, d.imageRef()),
+			"Set the REGISTRY_PASSWORD secret"+rails+" for the app before the servers pull.",
+			"Merge the pull request. The servers' nodes then deploy it.",
+		)
 	}
 	return append(steps,
 		fmt.Sprintf("Add a Dockerfile to %s (see below) and have its CI push %s:<tag>.", d.SourceRepo, d.imageRef()),
@@ -185,6 +222,10 @@ func (d *Draft) pullRequestBody() string {
 	dest := ""
 	if d.Destination != "" {
 		dest = " (destination `" + d.Destination + "`)"
+	}
+	if d.isImage() {
+		return fmt.Sprintf("Adds **%s**, %s, from `%s`.\n\n- Config: `%s`%s\n- Hosts: %s\n- URL: https://%s\n- First version: `%s` in `%s`\n\n### Before merging\n\n%s\n",
+			d.Service, Descriptions[d.Kind], d.imageRef(), d.ConfigPath(), dest, strings.Join(hosts, ", "), d.Hostname, d.Version, d.versionPath(), strings.Join(steps, "\n"))
 	}
 	return fmt.Sprintf("Adds **%s**, %s, from `%s`.\n\n- Config: `%s`%s\n- Hosts: %s\n- URL: https://%s\n- First version: `%s` in `%s`\n\n### Before merging\n\n%s\n\n### Dockerfile\n\n%s\n",
 		d.Service, Descriptions[d.Kind], d.SourceRepo, d.ConfigPath(), dest, strings.Join(hosts, ", "), d.Hostname, d.Version, d.versionPath(), strings.Join(steps, "\n"), d.Instructions())
@@ -211,6 +252,17 @@ func (d *Draft) httpYAML() string {
 // config is the base config. A base for a destination leaves the hosts and
 // the http block to its overlay.
 func (d *Draft) config(withServers bool) string {
+	if d.isImage() {
+		vars := map[string]string{
+			"app": d.Service, "description": Descriptions[d.Kind], "image": d.imageRef(), "port": strconv.Itoa(d.port()),
+			"hosts": "[]", "http": "", "env": "",
+		}
+		if withServers {
+			vars["hosts"] = d.hostsYAML()
+			vars["http"] = d.httpYAML()
+		}
+		return templates.Render("kaji/image.yml", vars)
+	}
 	vars := map[string]string{
 		"app": d.Service, "description": Descriptions[d.Kind], "kind": d.Kind, "source_repo": d.SourceRepo,
 		"image": d.imageRef(), "registry": d.Registry, "registry_username": d.registryUsername(), "port": strconv.Itoa(d.port()),
@@ -276,6 +328,7 @@ func (a *Actions) loadDraft(ctx context.Context, d *Draft) error {
 func (a *Actions) Validate(ctx context.Context, d *Draft) (bool, error) {
 	d.errors = nil
 	d.Service, d.SourceRepo, d.Hostname = strings.TrimSpace(d.Service), strings.TrimSpace(d.SourceRepo), strings.TrimSpace(d.Hostname)
+	d.Image = strings.TrimSpace(d.Image)
 	d.Destination, d.Registry, d.Version = strings.TrimSpace(d.Destination), strings.TrimSpace(d.Registry), strings.TrimSpace(d.Version)
 	if err := a.loadDraft(ctx, d); err != nil {
 		return false, err
@@ -288,9 +341,19 @@ func (a *Actions) Validate(ctx context.Context, d *Draft) (bool, error) {
 	} else if !serviceFormat.MatchString(d.Service) {
 		d.add("service", "must be lowercase letters, digits or -, at most 40")
 	}
-	if d.SourceRepo == "" {
+	switch {
+	case d.isImage():
+		switch {
+		case d.Image == "":
+			d.add("image", "can't be blank")
+		case hasTag(d.Image):
+			d.add("image", "must not have a tag or digest; the first version is the tag")
+		case !imageFormat.MatchString(d.Image):
+			d.add("image", "must be an image name such as ghcr.io/acme/web")
+		}
+	case d.SourceRepo == "":
 		d.add("source_repo", "can't be blank")
-	} else if !sourceFormat.MatchString(d.SourceRepo) {
+	case !sourceFormat.MatchString(d.SourceRepo):
 		d.add("source_repo", "must look like owner/name")
 	}
 	if d.Hostname == "" {
@@ -307,6 +370,9 @@ func (a *Actions) Validate(ctx context.Context, d *Draft) (bool, error) {
 	if !VersionFormat.MatchString(d.Version) {
 		d.add("version", "is invalid")
 	}
+	if d.isImage() && strings.TrimSpace(d.AppPort) == "" {
+		d.add("app_port", "can't be blank")
+	}
 	if p := strings.TrimSpace(d.AppPort); p != "" {
 		if n, err := strconv.Atoi(p); err != nil {
 			d.add("app_port", "is not a number")
@@ -314,7 +380,7 @@ func (a *Actions) Validate(ctx context.Context, d *Draft) (bool, error) {
 			d.add("app_port", "must be in 1..65535")
 		}
 	}
-	if !registryFormat.MatchString(d.Registry) {
+	if !d.isImage() && !registryFormat.MatchString(d.Registry) {
 		d.add("registry", "must be a registry host, such as ghcr.io")
 	}
 

@@ -548,3 +548,130 @@ func TestDeployClaimsTheRowWhateverTheMode(t *testing.T) {
 		t.Errorf("%d deploys at the commit, actor %+v; want one, Ada's", n, actor)
 	}
 }
+
+func imageDraft() *Draft {
+	return &Draft{
+		ProjectID: 1, Service: "hello", Kind: "image", Image: "ghcr.io/Acme/web", AppPort: "8080", Hostname: "web.example.com",
+		ServerIDs: []int64{1}, Version: "1.4.2",
+	}
+}
+
+func setNodesMode(t *testing.T, a *Actions) {
+	t.Helper()
+	err := a.Store.WriteTx(context.Background(), func(tx *sql.Tx) error {
+		_, err := tx.Exec(`UPDATE projects SET deploy_mode = 'nodes' WHERE id = 1`)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestNewAppImageKind(t *testing.T) {
+	if Kinds[0] != "image" {
+		t.Fatalf("kinds = %v", Kinds)
+	}
+	for _, mode := range []string{"ci", "nodes"} {
+		t.Run(mode, func(t *testing.T) {
+			a, _ := newActions(t, "v0.3.0")
+			if mode == "nodes" {
+				setNodesMode(t, a)
+			}
+			d := imageDraft()
+			ok, err := a.Validate(context.Background(), d)
+			if err != nil || !ok {
+				t.Fatalf("validate: %v %v", err, d.Errors())
+			}
+			fs := files(d)
+			if fs["deploy/hello.version"] != "1.4.2\n" || len(fs) != 2 {
+				t.Fatalf("files = %v", fs)
+			}
+			cfg, err := appconfig.Load(fs, "deploy/hello.yml", "")
+			if err != nil {
+				t.Fatalf("%v\n%s", err, fs["deploy/hello.yml"])
+			}
+			if cfg.Image != "ghcr.io/acme/web" || cfg.Roles[0].Port != 8080 || cfg.Labels["meridian.kind"] != "image" {
+				t.Errorf("config = %+v", cfg)
+			}
+			if _, ok := cfg.Labels["meridian.source_repo"]; ok || strings.Contains(fs["deploy/hello.yml"], "meridian.source") || strings.Contains(fs["deploy/hello.yml"], "registry:") {
+				t.Errorf("config names a source repository or registry:\n%s", fs["deploy/hello.yml"])
+			}
+			if got := cfg.Hostnames(); len(got) != 1 || got[0] != "web.example.com" {
+				t.Errorf("hostnames = %v", got)
+			}
+			body := strings.ToLower(d.pullRequestBody() + "\n" + strings.Join(d.ManualSteps(), "\n") + "\n" + d.Instructions())
+			for _, bad := range []string{"dockerfile", "build", "source repo", "workflow", "kamal"} {
+				if strings.Contains(body, bad) {
+					t.Errorf("the pull request mentions %q:\n%s", bad, body)
+				}
+			}
+			if mode == "nodes" && strings.Contains(body, " ci") {
+				t.Errorf("a nodes project's pull request mentions CI:\n%s", body)
+			}
+		})
+	}
+}
+
+func TestNewAppNodesBodyHasNoCI(t *testing.T) {
+	a, _ := newActions(t, "v0.3.0")
+	setNodesMode(t, a)
+	d := shopDraft("rails", "")
+	if ok, err := a.Validate(context.Background(), d); err != nil || !ok {
+		t.Fatalf("validate: %v %v", err, d.Errors())
+	}
+	body := d.pullRequestBody()
+	if strings.Contains(body, "CI") || strings.Contains(body, "workflow") {
+		t.Errorf("body mentions CI:\n%s", body)
+	}
+	a, _ = newActions(t, "v0.3.0")
+	d = shopDraft("rails", "")
+	if ok, err := a.Validate(context.Background(), d); err != nil || !ok {
+		t.Fatalf("validate: %v %v", err, d.Errors())
+	}
+	if !strings.Contains(d.pullRequestBody(), "have its CI push") {
+		t.Errorf("a ci project's body lost its CI notes:\n%s", d.pullRequestBody())
+	}
+}
+
+func TestNewAppImageNeedsPort(t *testing.T) {
+	a, _ := newActions(t, "v0.3.0")
+	d := imageDraft()
+	d.AppPort = ""
+	ok, err := a.Validate(context.Background(), d)
+	if err != nil || ok {
+		t.Fatalf("validate: %v %v", ok, err)
+	}
+	if got := d.Errors()["app_port"]; len(got) != 1 || got[0] != "can't be blank" {
+		t.Fatalf("errors = %v", d.Errors())
+	}
+	if len(d.Errors()["source_repo"]) != 0 {
+		t.Errorf("an image needs no source repository: %v", d.Errors())
+	}
+}
+
+func TestNewAppImageRejectsTag(t *testing.T) {
+	a, _ := newActions(t, "v0.3.0")
+	for _, image := range []string{"ghcr.io/acme/web:1.4", "ghcr.io/acme/web@sha256:abc", "web:latest"} {
+		d := imageDraft()
+		d.Image = image
+		ok, err := a.Validate(context.Background(), d)
+		if err != nil || ok {
+			t.Fatalf("%s: validate: %v %v", image, ok, err)
+		}
+		if got := d.Errors()["image"]; len(got) != 1 || !strings.Contains(got[0], "tag or digest") {
+			t.Errorf("%s: errors = %v", image, d.Errors())
+		}
+	}
+	for _, image := range []string{"localhost:5000/web", "nginx", "ghcr.io/acme/web"} {
+		d := imageDraft()
+		d.Image = image
+		if ok, err := a.Validate(context.Background(), d); err != nil || !ok {
+			t.Errorf("%s: %v %v", image, err, d.Errors())
+		}
+	}
+	d := imageDraft()
+	d.Image = ""
+	if ok, _ := a.Validate(context.Background(), d); ok || d.Errors()["image"][0] != "can't be blank" {
+		t.Errorf("errors = %v", d.Errors())
+	}
+}

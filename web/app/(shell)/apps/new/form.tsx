@@ -1,6 +1,6 @@
 "use client"
 
-import { useActionState } from "react"
+import { useActionState, useState } from "react"
 import { CodeBlock } from "@/components/code-block"
 import { ErrorSummary } from "@/components/form-errors"
 import {
@@ -22,6 +22,7 @@ const labels: Record<string, string> = {
   project: "Project",
   service: "Service",
   source_repo: "Source repo",
+  image: "Image",
   kind: "Kind",
   hostname: "Hostname",
   label_selector: "Label selector",
@@ -41,9 +42,11 @@ export function NewAppForm({
   projectId?: number
 }) {
   const [state, action, pending] = useActionState(proposeApp, initial)
+  const [kind, setKind] = useState<string | undefined>(undefined)
   if (state.proposed) return <Proposed proposed={state.proposed} />
   const v = state.values ?? {}
   const chosen = (v.server_ids ?? "").split(",").filter(Boolean)
+  const isImage = (kind ?? v.kind ?? "node") === "image"
   return (
     <>
       <PageHeader
@@ -103,21 +106,39 @@ export function NewAppForm({
                   defaultValue={v.service}
                 />
               </Field>
-              <Field
-                label="Source repository"
-                hint="Where the app's code and Dockerfile live."
-                name="source_repo"
-                errors={state.errors}
-              >
-                <input
-                  type="text"
-                  id="source_repo"
+              {isImage ? (
+                <Field
+                  label="Image"
+                  hint="Without a tag: the first version is the tag."
+                  name="image"
+                  errors={state.errors}
+                >
+                  <input
+                    type="text"
+                    id="image"
+                    name="image"
+                    required
+                    placeholder="ghcr.io/acme/web"
+                    defaultValue={v.image}
+                  />
+                </Field>
+              ) : (
+                <Field
+                  label="Source repository"
+                  hint="Where the app's code and Dockerfile live."
                   name="source_repo"
-                  required
-                  placeholder="acme/shop"
-                  defaultValue={v.source_repo}
-                />
-              </Field>
+                  errors={state.errors}
+                >
+                  <input
+                    type="text"
+                    id="source_repo"
+                    name="source_repo"
+                    required
+                    placeholder="acme/shop"
+                    defaultValue={v.source_repo}
+                  />
+                </Field>
+              )}
               <Field as="fieldset" label="Kind" name="kind">
                 <div className="flex flex-col gap-2">
                   {form.kinds.map((k) => (
@@ -127,12 +148,14 @@ export function NewAppForm({
                         name="kind"
                         value={k.kind}
                         defaultChecked={(v.kind ?? "node") === k.kind}
+                        onChange={() => setKind(k.kind)}
                       />{" "}
                       <span className="font-medium">
                         {k.kind.charAt(0).toUpperCase() + k.kind.slice(1)}
                       </span>{" "}
                       <span className="text-xs text-ink-muted">
-                        {k.description}, port {k.port}
+                        {k.description}
+                        {k.port > 0 && `, port ${k.port}`}
                       </span>
                     </Check>
                   ))}
@@ -210,18 +233,21 @@ export function NewAppForm({
                     type="number"
                     id="app_port"
                     name="app_port"
-                    placeholder="by kind"
+                    placeholder={isImage ? "8080" : "by kind"}
+                    required={isImage}
                     defaultValue={v.app_port}
                   />
                 </Field>
-                <Field label="Registry" name="registry" errors={state.errors}>
-                  <input
-                    type="text"
-                    id="registry"
-                    name="registry"
-                    defaultValue={v.registry ?? "ghcr.io"}
-                  />
-                </Field>
+                {!isImage && (
+                  <Field label="Registry" name="registry" errors={state.errors}>
+                    <input
+                      type="text"
+                      id="registry"
+                      name="registry"
+                      defaultValue={v.registry ?? "ghcr.io"}
+                    />
+                  </Field>
+                )}
                 <Field
                   label="First version"
                   name="version"
@@ -236,8 +262,9 @@ export function NewAppForm({
                 </Field>
               </Fields>
               <Hint>
-                The first version is the image tag CI deploys once the pull
-                request is merged.
+                {isImage
+                  ? "The first version is the image tag deployed once the pull request is merged."
+                  : "The first version is the image tag CI deploys once the pull request is merged."}
               </Hint>
             </CardBody>
           </Card>
@@ -294,14 +321,16 @@ function Proposed({
             ))}
           </Section>
         </div>
-        <Section aria-labelledby="section-dockerfile">
-          <SectionHeader>
-            <SectionTitle id="section-dockerfile">
-              Dockerfile for {proposed.source_repo}
-            </SectionTitle>
-          </SectionHeader>
-          <CodeBlock code={proposed.instructions} label="Instructions" />
-        </Section>
+        {proposed.instructions && (
+          <Section aria-labelledby="section-dockerfile">
+            <SectionHeader>
+              <SectionTitle id="section-dockerfile">
+                Dockerfile for {proposed.source_repo}
+              </SectionTitle>
+            </SectionHeader>
+            <CodeBlock code={proposed.instructions} label="Instructions" />
+          </Section>
+        )}
       </div>
     </>
   )

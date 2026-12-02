@@ -1786,11 +1786,12 @@ components:
           items: { $ref: "#/components/schemas/AppKind" }
     AppDraftInput:
       type: object
-      required: [project_id, service, source_repo, kind, hostname, server_ids, label_selector, destination, app_port, registry, version]
+      required: [project_id, service, source_repo, image, kind, hostname, server_ids, label_selector, destination, app_port, registry, version]
       properties:
         project_id: { type: integer, format: int64 }
         service: { type: string }
         source_repo: { type: string }
+        image: { type: string }
         kind: { type: string }
         hostname: { type: string }
         server_ids:

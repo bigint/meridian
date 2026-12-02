@@ -253,7 +253,7 @@ func (s *server) ProposeApp(ctx context.Context, req ProposeAppRequestObject) (P
 	}
 	in := orZero(req.Body)
 	d := &actions.Draft{
-		ProjectID: in.ProjectId, Service: in.Service, SourceRepo: in.SourceRepo, Kind: in.Kind, Hostname: in.Hostname,
+		ProjectID: in.ProjectId, Service: in.Service, SourceRepo: in.SourceRepo, Image: in.Image, Kind: in.Kind, Hostname: in.Hostname,
 		ServerIDs: in.ServerIds, LabelSelector: in.LabelSelector, Destination: in.Destination, AppPort: in.AppPort,
 		Registry: in.Registry, Version: in.Version,
 	}

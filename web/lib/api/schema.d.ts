@@ -1227,6 +1227,7 @@ export interface components {
             project_id: number;
             service: string;
             source_repo: string;
+            image: string;
             kind: string;
             hostname: string;
             server_ids: number[];

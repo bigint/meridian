@@ -290,6 +290,7 @@ type AppDraftInput struct {
 	AppPort       string  `json:"app_port"`
 	Destination   string  `json:"destination"`
 	Hostname      string  `json:"hostname"`
+	Image         string  `json:"image"`
 	Kind          string  `json:"kind"`
 	LabelSelector string  `json:"label_selector"`
 	ProjectId     int64   `json:"project_id"`

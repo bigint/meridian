@@ -56,7 +56,7 @@ func TestRemoveHostRemovesAppNotAccessories(t *testing.T) {
 func TestRemoveHostIgnoresToriiNotFound(t *testing.T) {
 	f := newFake()
 	shopWithAccessory(f, "")
-	f.exec = func(string, []string) (int, string, error) { return 1, "no service \"shop-web\"\n", nil }
+	f.exec = func(string, []string) (int, string, error) { return 1, "torii: no service \"shop-web\"\n", nil }
 	if err := RemoveHost(context.Background(), f, "shop", "", removeHostOptions()); err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +106,7 @@ func TestRemoveHostToriiErrorFails(t *testing.T) {
 	f := newFake()
 	shopWithAccessory(f, "")
 	f.exec = func(string, []string) (int, string, error) {
-		return 1, "gave up waiting for another change: context deadline exceeded\n", nil
+		return 1, "torii: gave up waiting for another change: context deadline exceeded\n", nil
 	}
 	err := RemoveHost(context.Background(), f, "shop", "", removeHostOptions())
 	if err == nil || !strings.Contains(err.Error(), "gave up waiting") {

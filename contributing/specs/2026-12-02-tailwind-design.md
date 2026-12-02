@@ -1,6 +1,6 @@
 # Tailwind replaces the hand-written CSS
 
-Status: approved, 2026-12-02. Implemented by `contributing/plans/2026-12-02-tailwind.md`.
+Status: approved, 2026-12-02.
 
 ## Why
 

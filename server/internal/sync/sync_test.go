@@ -924,3 +924,19 @@ func TestSyncBackfillsConfigFilesAtTheSameHead(t *testing.T) {
 		t.Errorf("Load backfilled files: %v", err)
 	}
 }
+
+func TestADroppedSecretNameTakesItsValue(t *testing.T) {
+	w := newWorld(t)
+	w.sync(false)
+	// RAILS_MASTER_KEY is read only by the web configs; a sealed value with
+	// no last_set_at goes with its name.
+	w.exec(`INSERT INTO secret_values (project_id, name, nonce, ciphertext, created_at, updated_at) VALUES (?, 'RAILS_MASTER_KEY', x'00', x'00', '2026-12-01 10:00:00', '2026-12-01 10:00:00')`, w.projectID)
+	w.setRepo(map[string]*string{"deploy/web.yml": nil, "deploy/web.production.yml": nil, "deploy/web.staging.yml": nil, versionFile: nil}, sha("f"), nil)
+	w.sync(false)
+	if n := w.count(`SELECT count(*) FROM secret_names WHERE name = 'RAILS_MASTER_KEY'`); n != 0 {
+		t.Fatalf("%d RAILS_MASTER_KEY names, want the name gone", n)
+	}
+	if n := w.count(`SELECT count(*) FROM secret_values WHERE name = 'RAILS_MASTER_KEY'`); n != 0 {
+		t.Errorf("%d sealed values left behind by their name", n)
+	}
+}

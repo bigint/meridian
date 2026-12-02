@@ -75,8 +75,9 @@ func recordSecretNames(ctx context.Context, q *db.Queries, projectID int64, now 
 		}
 		if r.LastSetAt.Valid {
 			err = q.UpdateSecretNameApps(ctx, db.UpdateSecretNameAppsParams{Apps: store.Strings{}, UpdatedAt: at, ID: r.ID})
-		} else {
-			err = q.DeleteSecretName(ctx, r.ID)
+		} else if err = q.DeleteSecretName(ctx, r.ID); err == nil {
+			// A sealed value goes with its name, in the same transaction.
+			err = q.DeleteSecretValue(ctx, db.DeleteSecretValueParams{ProjectID: projectID, Name: r.Name})
 		}
 		if err != nil {
 			return fmt.Errorf("drop secret name %s: %w", r.Name, err)

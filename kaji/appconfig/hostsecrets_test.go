@@ -2,6 +2,7 @@ package appconfig
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 )
 
@@ -69,5 +70,19 @@ func TestAccessoryUsesRegistry(t *testing.T) {
 	cfg.Registry.Server = ""
 	if cfg.AccessoryUsesRegistry(Accessory{Image: "ghcr.io/acme/cache:1"}) {
 		t.Error("no registry server, yet the accessory logs in")
+	}
+}
+
+func TestHostSecretsStarRole(t *testing.T) {
+	cfg := hostSecretsCfg()
+	cfg.Roles = append(cfg.Roles, Role{Name: "all", Hosts: []string{AllNodes}, Env: Env{Secret: []string{"ALL_S"}}})
+	for _, host := range []string{"h1", "h2", "h9"} {
+		got := cfg.RoleSecrets(host)
+		if !slices.Contains(got, "ALL_S") {
+			t.Errorf("RoleSecrets(%s) = %v, want ALL_S", host, got)
+		}
+	}
+	if got := cfg.HostSecrets("h9"); !slices.Contains(got, "ALL_S") || !slices.Contains(got, "REG") {
+		t.Errorf("HostSecrets(h9) = %v", got)
 	}
 }

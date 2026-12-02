@@ -14,7 +14,7 @@ func (c *Config) RoleSecrets(host string) []string {
 	}
 	entries := slices.Clone(c.Env.Secret)
 	for _, r := range c.Roles {
-		if slices.Contains(r.Hosts, host) {
+		if r.RunsOn(host) {
 			entries = append(entries, r.Env.Secret...)
 		}
 	}
@@ -41,7 +41,7 @@ func (c *Config) AccessorySecrets(a Accessory) []string {
 func (c *Config) HostSecrets(host string) []string {
 	names := c.RoleSecrets(host)
 	for _, a := range c.Accessories {
-		if slices.Contains(a.Hosts, host) {
+		if a.RunsOn(host) {
 			names = append(names, c.AccessorySecrets(a)...)
 		}
 	}
@@ -65,7 +65,7 @@ func registryHost(image string) string {
 }
 
 func (c *Config) hasRoleOn(host string) bool {
-	return slices.ContainsFunc(c.Roles, func(r Role) bool { return slices.Contains(r.Hosts, host) })
+	return slices.ContainsFunc(c.Roles, func(r Role) bool { return r.RunsOn(host) })
 }
 
 // sources is the source names of env.secret entries.

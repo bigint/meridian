@@ -3,6 +3,7 @@ package appconfig
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -168,6 +169,9 @@ func validate(c *Config, t *tree) error {
 		if len(a.Hosts) == 0 {
 			return fail(fmt.Sprintf("accessory %q needs hosts", a.Name), "accessories", a.Name)
 		}
+		if slices.Contains(a.Hosts, AllNodes) && imageRepository(a.Image) != "cloudflare/cloudflared" {
+			return fail(fmt.Sprintf("accessory %q can't run on every node (%q); name its hosts", a.Name, AllNodes), "accessories", a.Name, "hosts")
+		}
 		if a.Network != "" {
 			if err := nameProblem("network", a.Network, "accessories", a.Name, "network"); err != nil {
 				return err
@@ -232,4 +236,14 @@ func secretProblem(t *tree, env Env, keys ...string) error {
 // destination may hold underscores, as older Meridian configs do.
 func ValidDestination(d string) bool {
 	return destRe.MatchString(d) && len(d) <= maxName
+}
+
+// imageRepository is an image reference without its tag or digest and
+// without a docker.io prefix.
+func imageRepository(image string) string {
+	image, _, _ = strings.Cut(image, "@")
+	if i := strings.LastIndex(image, ":"); i > strings.LastIndex(image, "/") {
+		image = image[:i]
+	}
+	return strings.TrimPrefix(image, "docker.io/")
 }

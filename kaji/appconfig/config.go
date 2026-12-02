@@ -2,7 +2,10 @@
 // per app, with unknown keys and bad values reported by file and line.
 package appconfig
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 // Config is one app's deploy configuration.
 type Config struct {
@@ -17,6 +20,10 @@ type Config struct {
 	Labels      map[string]string
 	Accessories []Accessory // in file order
 }
+
+// AllNodes as a host means every node: Meridian expands it when it sends a
+// config to a node, and only kaji node accepts it.
+const AllNodes = "*"
 
 // Role is a group of containers of one app that run on the same hosts.
 type Role struct {
@@ -68,4 +75,14 @@ type Accessory struct {
 	// Network is the Docker network the accessory runs on; empty means the
 	// default, meridian, which apps share.
 	Network string
+}
+
+// RunsOn reports whether the role runs on host: it is listed, or "*" is.
+func (r Role) RunsOn(host string) bool { return runsOn(r.Hosts, host) }
+
+// RunsOn reports whether the accessory runs on host: it is listed, or "*" is.
+func (a Accessory) RunsOn(host string) bool { return runsOn(a.Hosts, host) }
+
+func runsOn(hosts []string, host string) bool {
+	return slices.Contains(hosts, host) || slices.Contains(hosts, AllNodes)
 }

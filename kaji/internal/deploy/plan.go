@@ -36,7 +36,7 @@ type RolePlan struct {
 func Plan(cfg *appconfig.Config, host, version, imageID string, hashes map[string]string, existing []docker.Container) []RolePlan {
 	var plans []RolePlan
 	for _, role := range cfg.Roles {
-		if !slices.Contains(role.Hosts, host) {
+		if !role.RunsOn(host) {
 			continue
 		}
 		plans = append(plans, planRole(cfg, role, version, imageID, hashes[role.Name], existing))

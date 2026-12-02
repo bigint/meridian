@@ -175,6 +175,9 @@ func readSecrets(o Options, names []string) (map[string]string, error) {
 // error lists every failed host as "<host>: <reason>", one per line, sorted
 // by host.
 func eachHost(ctx context.Context, hosts []string, o Options, fn func(ctx context.Context, host string, d Docker) error) error {
+	if slices.Contains(hosts, appconfig.AllNodes) {
+		return errors.New(`hosts: ["*"] is for kaji node; Meridian expands it`)
+	}
 	var (
 		mu     sync.Mutex
 		failed = map[string]error{}
@@ -285,7 +288,7 @@ func (r *runner) host(ctx context.Context, host string, d Docker) (err error) {
 
 	var existing []docker.Container
 	for _, role := range r.cfg.Roles {
-		if !slices.Contains(role.Hosts, host) {
+		if !role.RunsOn(host) {
 			continue
 		}
 		cs, err := d.List(ctx, map[string]string{
@@ -301,7 +304,7 @@ func (r *runner) host(ctx context.Context, host string, d Docker) (err error) {
 
 	hashes := map[string]string{}
 	for _, role := range r.cfg.Roles {
-		if slices.Contains(role.Hosts, host) {
+		if role.RunsOn(host) {
 			hashes[role.Name] = specHash(r.spec(ref, role))
 		}
 	}

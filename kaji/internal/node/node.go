@@ -283,7 +283,7 @@ func (n *Node) deploy(ctx context.Context, u nodeapi.Unit) (string, error) {
 	}
 	o := n.options(u)
 	for _, a := range cfg.Accessories {
-		if !slices.Contains(a.Hosts, u.Host) {
+		if !a.RunsOn(u.Host) {
 			continue
 		}
 		// AccessoryUp runs on every host the accessory names; give it a

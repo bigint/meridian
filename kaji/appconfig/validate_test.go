@@ -199,3 +199,37 @@ func TestUnderscoreNamesRejected(t *testing.T) {
 		}
 	}
 }
+
+func TestRoleRunsOnStar(t *testing.T) {
+	r := Role{Hosts: []string{"h1"}}
+	if !r.RunsOn("h1") || r.RunsOn("h2") {
+		t.Errorf("listed host: RunsOn(h1)=%v RunsOn(h2)=%v", r.RunsOn("h1"), r.RunsOn("h2"))
+	}
+	star := Role{Hosts: []string{AllNodes}}
+	if !star.RunsOn("anything") {
+		t.Error(`a "*" role runs on every host`)
+	}
+	a := Accessory{Hosts: []string{AllNodes}}
+	if !a.RunsOn("n9") || (Accessory{Hosts: []string{"h1"}}).RunsOn("n9") {
+		t.Error("Accessory.RunsOn disagrees with Role.RunsOn")
+	}
+}
+
+func TestAccessoryStarOnlyForCloudflared(t *testing.T) {
+	acc := func(image string) string {
+		return "app: edge\naccessories:\n  db:\n    image: " + image + "\n    hosts: [\"*\"]\n"
+	}
+	for _, image := range []string{"cloudflare/cloudflared:2026.11.0", "docker.io/cloudflare/cloudflared:1"} {
+		if _, err := Load(map[string]string{"c.yml": acc(image)}, "c.yml", ""); err != nil {
+			t.Errorf("%s: %v", image, err)
+		}
+	}
+	_, err := Load(map[string]string{"c.yml": acc("postgres:17")}, "c.yml", "")
+	e := asError(t, err)
+	if want := `accessory "db" can't run on every node ("*"); name its hosts`; e.Message != want {
+		t.Errorf("message = %q, want %q", e.Message, want)
+	}
+	if _, err := Load(map[string]string{"c.yml": acc("cloudflare/cloudflared-extra:1")}, "c.yml", ""); err == nil {
+		t.Error("a different repository must not pass")
+	}
+}

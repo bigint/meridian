@@ -918,3 +918,27 @@ func TestRunReportsEveryMissingSecret(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestRunRefusesStar(t *testing.T) {
+	cfg := runCfg(appconfig.AllNodes)
+	c := newCluster("h1")
+	err := Run(context.Background(), cfg, c.options(nil))
+	if want := `hosts: ["*"] is for kaji node; Meridian expands it`; err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("err = %v, want %q", err, want)
+	}
+	if len(c.connects) != 0 {
+		t.Errorf("connected to %v", c.connects)
+	}
+}
+
+func TestRunHostStarRole(t *testing.T) {
+	cfg := runCfg(appconfig.AllNodes)
+	f := newFake()
+	o := newCluster().options(nil)
+	if err := RunHost(context.Background(), cfg, "n1", f, o); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(deployExecs(f)); n == 0 {
+		t.Errorf("no deploy ran for a %q role", appconfig.AllNodes)
+	}
+}

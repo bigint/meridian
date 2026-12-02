@@ -592,3 +592,15 @@ func TestPinOtherKeyTypeIsChanged(t *testing.T) {
 		t.Fatalf("err = %v, want ErrHostKeyChanged", err)
 	}
 }
+
+func TestDialWithSigner(t *testing.T) {
+	_, signer := newKey(t)
+	s := startServer(t, signer.PublicKey())
+	// The signer comes first, ahead of every other source.
+	h, err := Dial(context.Background(), s.host, s.cfg(), t.TempDir(), Auth{Signer: signer, KeyPEM: "not a key"}, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	readHello(t, h)
+}

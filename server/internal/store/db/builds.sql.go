@@ -12,6 +12,23 @@ import (
 	"github.com/bigint/meridian/server/internal/store"
 )
 
+const cancelQueuedBuild = `-- name: CancelQueuedBuild :execrows
+UPDATE builds SET status = 'cancelled', finished_at = ? WHERE id = ? AND status = 'queued'
+`
+
+type CancelQueuedBuildParams struct {
+	FinishedAt store.NullTime
+	ID         int64
+}
+
+func (q *Queries) CancelQueuedBuild(ctx context.Context, arg CancelQueuedBuildParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, cancelQueuedBuild, arg.FinishedAt, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const clearServerHostKey = `-- name: ClearServerHostKey :exec
 UPDATE servers SET ssh_host_key = NULL, updated_at = ? WHERE id = ?
 `
@@ -24,6 +41,53 @@ type ClearServerHostKeyParams struct {
 func (q *Queries) ClearServerHostKey(ctx context.Context, arg ClearServerHostKeyParams) error {
 	_, err := q.db.ExecContext(ctx, clearServerHostKey, arg.UpdatedAt, arg.ID)
 	return err
+}
+
+const finishBuild = `-- name: FinishBuild :exec
+UPDATE builds SET status = ?, error = ?, log = ?, finished_at = ? WHERE id = ?
+`
+
+type FinishBuildParams struct {
+	Status     string
+	Error      sql.NullString
+	Log        string
+	FinishedAt store.NullTime
+	ID         int64
+}
+
+func (q *Queries) FinishBuild(ctx context.Context, arg FinishBuildParams) error {
+	_, err := q.db.ExecContext(ctx, finishBuild,
+		arg.Status,
+		arg.Error,
+		arg.Log,
+		arg.FinishedAt,
+		arg.ID,
+	)
+	return err
+}
+
+const getBuild = `-- name: GetBuild :one
+SELECT id, project_id, source_repo, commit_sha, image, tag, status, error, log, created_at, started_at, finished_at FROM builds WHERE id = ?
+`
+
+func (q *Queries) GetBuild(ctx context.Context, id int64) (Build, error) {
+	row := q.db.QueryRowContext(ctx, getBuild, id)
+	var i Build
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.SourceRepo,
+		&i.CommitSha,
+		&i.Image,
+		&i.Tag,
+		&i.Status,
+		&i.Error,
+		&i.Log,
+		&i.CreatedAt,
+		&i.StartedAt,
+		&i.FinishedAt,
+	)
+	return i, err
 }
 
 const getBuildServer = `-- name: GetBuildServer :one
@@ -98,6 +162,46 @@ func (q *Queries) InsertGlobalSecret(ctx context.Context, arg InsertGlobalSecret
 	return result.RowsAffected()
 }
 
+const listBuildsByImage = `-- name: ListBuildsByImage :many
+SELECT id, project_id, source_repo, commit_sha, image, tag, status, error, log, created_at, started_at, finished_at FROM builds WHERE image = ? ORDER BY created_at DESC, id DESC
+`
+
+func (q *Queries) ListBuildsByImage(ctx context.Context, image string) ([]Build, error) {
+	rows, err := q.db.QueryContext(ctx, listBuildsByImage, image)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Build
+	for rows.Next() {
+		var i Build
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProjectID,
+			&i.SourceRepo,
+			&i.CommitSha,
+			&i.Image,
+			&i.Tag,
+			&i.Status,
+			&i.Error,
+			&i.Log,
+			&i.CreatedAt,
+			&i.StartedAt,
+			&i.FinishedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listNodesProjectIDs = `-- name: ListNodesProjectIDs :many
 SELECT id FROM projects WHERE deploy_mode = 'nodes' ORDER BY id
 `
@@ -125,6 +229,129 @@ func (q *Queries) ListNodesProjectIDs(ctx context.Context) ([]int64, error) {
 	return items, nil
 }
 
+const oldestQueuedBuild = `-- name: OldestQueuedBuild :one
+SELECT id, project_id, source_repo, commit_sha, image, tag, status, error, log, created_at, started_at, finished_at FROM builds WHERE status = 'queued' ORDER BY created_at, id LIMIT 1
+`
+
+func (q *Queries) OldestQueuedBuild(ctx context.Context) (Build, error) {
+	row := q.db.QueryRowContext(ctx, oldestQueuedBuild)
+	var i Build
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.SourceRepo,
+		&i.CommitSha,
+		&i.Image,
+		&i.Tag,
+		&i.Status,
+		&i.Error,
+		&i.Log,
+		&i.CreatedAt,
+		&i.StartedAt,
+		&i.FinishedAt,
+	)
+	return i, err
+}
+
+const pinServerHostKey = `-- name: PinServerHostKey :execrows
+UPDATE servers SET ssh_host_key = ?, updated_at = ?
+WHERE id = ? AND (ssh_host_key IS NULL OR ssh_host_key = '')
+`
+
+type PinServerHostKeyParams struct {
+	SshHostKey sql.NullString
+	UpdatedAt  store.Time
+	ID         int64
+}
+
+// Pins the host key the first connection saw, unless one is pinned already.
+func (q *Queries) PinServerHostKey(ctx context.Context, arg PinServerHostKeyParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, pinServerHostKey, arg.SshHostKey, arg.UpdatedAt, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const queueBuild = `-- name: QueueBuild :execrows
+INSERT INTO builds (project_id, source_repo, commit_sha, image, tag, status, created_at)
+VALUES (?, ?, ?, ?, ?, 'queued', ?)
+ON CONFLICT (image, commit_sha) DO NOTHING
+`
+
+type QueueBuildParams struct {
+	ProjectID  int64
+	SourceRepo string
+	CommitSha  string
+	Image      string
+	Tag        string
+	CreatedAt  store.Time
+}
+
+// Queues a build of image at commit_sha, unless there is one already.
+func (q *Queries) QueueBuild(ctx context.Context, arg QueueBuildParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, queueBuild,
+		arg.ProjectID,
+		arg.SourceRepo,
+		arg.CommitSha,
+		arg.Image,
+		arg.Tag,
+		arg.CreatedAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const requeueBuilding = `-- name: RequeueBuilding :exec
+UPDATE builds SET status = 'queued', started_at = NULL WHERE status = 'building'
+`
+
+// Builds a stopped Meridian left building start again.
+func (q *Queries) RequeueBuilding(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, requeueBuilding)
+	return err
+}
+
+const setAppBuildProblem = `-- name: SetAppBuildProblem :exec
+UPDATE apps SET build_problem = ? WHERE id = ?
+`
+
+type SetAppBuildProblemParams struct {
+	BuildProblem sql.NullString
+	ID           int64
+}
+
+func (q *Queries) SetAppBuildProblem(ctx context.Context, arg SetAppBuildProblemParams) error {
+	_, err := q.db.ExecContext(ctx, setAppBuildProblem, arg.BuildProblem, arg.ID)
+	return err
+}
+
+const setBuildLog = `-- name: SetBuildLog :exec
+UPDATE builds SET log = ? WHERE id = ?
+`
+
+type SetBuildLogParams struct {
+	Log string
+	ID  int64
+}
+
+func (q *Queries) SetBuildLog(ctx context.Context, arg SetBuildLogParams) error {
+	_, err := q.db.ExecContext(ctx, setBuildLog, arg.Log, arg.ID)
+	return err
+}
+
+const setQueuedBuildsWaiting = `-- name: SetQueuedBuildsWaiting :exec
+UPDATE builds SET error = ?1 WHERE status = 'queued' AND error IS NOT ?1
+`
+
+// Says on every queued build why none can start.
+func (q *Queries) SetQueuedBuildsWaiting(ctx context.Context, reason sql.NullString) error {
+	_, err := q.db.ExecContext(ctx, setQueuedBuildsWaiting, reason)
+	return err
+}
+
 const setServerRole = `-- name: SetServerRole :exec
 UPDATE servers SET role = ?, ssh_address = ?, ssh_user = ?, ssh_port = ?, ssh_host_key = ?, updated_at = ?
 WHERE id = ?
@@ -149,6 +376,47 @@ func (q *Queries) SetServerRole(ctx context.Context, arg SetServerRoleParams) er
 		arg.SshHostKey,
 		arg.UpdatedAt,
 		arg.ID,
+	)
+	return err
+}
+
+const startBuild = `-- name: StartBuild :execrows
+UPDATE builds SET status = 'building', started_at = ?, error = NULL, log = ''
+WHERE id = ? AND status = 'queued'
+`
+
+type StartBuildParams struct {
+	StartedAt store.NullTime
+	ID        int64
+}
+
+func (q *Queries) StartBuild(ctx context.Context, arg StartBuildParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, startBuild, arg.StartedAt, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const supersedeQueuedBuilds = `-- name: SupersedeQueuedBuilds :exec
+UPDATE builds SET status = 'cancelled', error = ?, finished_at = ?
+WHERE image = ? AND status = 'queued' AND commit_sha != ?
+`
+
+type SupersedeQueuedBuildsParams struct {
+	Error      sql.NullString
+	FinishedAt store.NullTime
+	Image      string
+	CommitSha  string
+}
+
+// Cancels the image's queued builds of other commits: the newest commit wins.
+func (q *Queries) SupersedeQueuedBuilds(ctx context.Context, arg SupersedeQueuedBuildsParams) error {
+	_, err := q.db.ExecContext(ctx, supersedeQueuedBuilds,
+		arg.Error,
+		arg.FinishedAt,
+		arg.Image,
+		arg.CommitSha,
 	)
 	return err
 }

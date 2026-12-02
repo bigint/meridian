@@ -174,3 +174,13 @@ func TestNodesDeployIsNotWaitingForCI(t *testing.T) {
 		}
 	}
 }
+
+func TestAppDetailBuildProblem(t *testing.T) {
+	s, _ := actionsServer(t, nil)
+	const problem = "Meridian can't read acme/web through the project's GitHub App installation, so it can't build it."
+	s.exec(t, `UPDATE apps SET build_problem = ? WHERE id = 3`, problem)
+	got := appUnits(t, s)
+	if want := []string{"Set MERIDIAN_SECRETS_KEY before deploying with nodes.", problem}; !reflect.DeepEqual(got.Problems, want) {
+		t.Errorf("problems = %q, want %q", got.Problems, want)
+	}
+}

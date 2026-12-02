@@ -68,6 +68,11 @@ type Syncer struct {
 	// Changed, when set, is told that a sync or a workflow run changed what
 	// the pages show, so open pages can refresh.
 	Changed func()
+	// PollBuilds, when set, runs after each sync that succeeds: builds.Poll,
+	// which queues builds of the project's apps whose source repos moved on.
+	// It is a func, as package builds deploys through actions, which
+	// imports this package.
+	PollBuilds func(ctx context.Context, projectID int64) error
 
 	marks runMarks
 

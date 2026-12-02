@@ -78,7 +78,7 @@ func (q *Queries) DeleteApp(ctx context.Context, id int64) error {
 }
 
 const getApp = `-- name: GetApp :one
-SELECT id, project_id, service, config_path, destination, kind, image, hostnames, roles, accessories, secret_names, version_path, source_shas, source_repo, created_at, updated_at, config_files, redeploys, build_on_push, deploy_on_push FROM apps WHERE id = ?
+SELECT id, project_id, service, config_path, destination, kind, image, hostnames, roles, accessories, secret_names, version_path, source_shas, source_repo, created_at, updated_at, config_files, redeploys, build_on_push, deploy_on_push, build_problem FROM apps WHERE id = ?
 `
 
 func (q *Queries) GetApp(ctx context.Context, id int64) (App, error) {
@@ -105,12 +105,13 @@ func (q *Queries) GetApp(ctx context.Context, id int64) (App, error) {
 		&i.Redeploys,
 		&i.BuildOnPush,
 		&i.DeployOnPush,
+		&i.BuildProblem,
 	)
 	return i, err
 }
 
 const getAppByConfig = `-- name: GetAppByConfig :one
-SELECT id, project_id, service, config_path, destination, kind, image, hostnames, roles, accessories, secret_names, version_path, source_shas, source_repo, created_at, updated_at, config_files, redeploys, build_on_push, deploy_on_push FROM apps WHERE project_id = ? AND config_path = ? AND destination = ?
+SELECT id, project_id, service, config_path, destination, kind, image, hostnames, roles, accessories, secret_names, version_path, source_shas, source_repo, created_at, updated_at, config_files, redeploys, build_on_push, deploy_on_push, build_problem FROM apps WHERE project_id = ? AND config_path = ? AND destination = ?
 `
 
 type GetAppByConfigParams struct {
@@ -143,6 +144,7 @@ func (q *Queries) GetAppByConfig(ctx context.Context, arg GetAppByConfigParams) 
 		&i.Redeploys,
 		&i.BuildOnPush,
 		&i.DeployOnPush,
+		&i.BuildProblem,
 	)
 	return i, err
 }
@@ -195,7 +197,7 @@ func (q *Queries) ListAppHosts(ctx context.Context) ([]ListAppHostsRow, error) {
 }
 
 const listAppsByProject = `-- name: ListAppsByProject :many
-SELECT id, project_id, service, config_path, destination, kind, image, hostnames, roles, accessories, secret_names, version_path, source_shas, source_repo, created_at, updated_at, config_files, redeploys, build_on_push, deploy_on_push FROM apps WHERE project_id = ? ORDER BY service, destination, id
+SELECT id, project_id, service, config_path, destination, kind, image, hostnames, roles, accessories, secret_names, version_path, source_shas, source_repo, created_at, updated_at, config_files, redeploys, build_on_push, deploy_on_push, build_problem FROM apps WHERE project_id = ? ORDER BY service, destination, id
 `
 
 func (q *Queries) ListAppsByProject(ctx context.Context, projectID int64) ([]App, error) {
@@ -228,6 +230,7 @@ func (q *Queries) ListAppsByProject(ctx context.Context, projectID int64) ([]App
 			&i.Redeploys,
 			&i.BuildOnPush,
 			&i.DeployOnPush,
+			&i.BuildProblem,
 		); err != nil {
 			return nil, err
 		}
@@ -243,7 +246,7 @@ func (q *Queries) ListAppsByProject(ctx context.Context, projectID int64) ([]App
 }
 
 const listAppsOrdered = `-- name: ListAppsOrdered :many
-SELECT id, project_id, service, config_path, destination, kind, image, hostnames, roles, accessories, secret_names, version_path, source_shas, source_repo, created_at, updated_at, config_files, redeploys, build_on_push, deploy_on_push FROM apps ORDER BY service, destination, id
+SELECT id, project_id, service, config_path, destination, kind, image, hostnames, roles, accessories, secret_names, version_path, source_shas, source_repo, created_at, updated_at, config_files, redeploys, build_on_push, deploy_on_push, build_problem FROM apps ORDER BY service, destination, id
 `
 
 func (q *Queries) ListAppsOrdered(ctx context.Context) ([]App, error) {
@@ -276,6 +279,7 @@ func (q *Queries) ListAppsOrdered(ctx context.Context) ([]App, error) {
 			&i.Redeploys,
 			&i.BuildOnPush,
 			&i.DeployOnPush,
+			&i.BuildProblem,
 		); err != nil {
 			return nil, err
 		}

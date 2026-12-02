@@ -8,6 +8,9 @@ ALTER TABLE servers ADD COLUMN ssh_port INTEGER;
 ALTER TABLE servers ADD COLUMN ssh_host_key TEXT;
 ALTER TABLE apps ADD COLUMN build_on_push BOOLEAN NOT NULL DEFAULT 0;
 ALTER TABLE apps ADD COLUMN deploy_on_push BOOLEAN NOT NULL DEFAULT 0;
+-- Why Meridian can't build the app now, such as its source repo being
+-- unreadable; NULL when nothing stops it.
+ALTER TABLE apps ADD COLUMN build_problem TEXT;
 -- Secrets of Meridian itself, no project's: sealed with the AAD
 -- "global/<name>", so none opens as a project's value.
 CREATE TABLE "global_secrets" ("name" TEXT PRIMARY KEY NOT NULL, "nonce" blob NOT NULL, "ciphertext" blob NOT NULL, "updated_at" datetime(6) NOT NULL);

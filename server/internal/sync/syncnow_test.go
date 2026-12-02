@@ -275,3 +275,30 @@ func TestSyncNowReturnsOtherErrors(t *testing.T) {
 		t.Error("checked_at was written")
 	}
 }
+
+func TestSyncNowPollsBuildsAfterASync(t *testing.T) {
+	w := newWorld(t)
+	var polled []int64
+	w.syncer.PollBuilds = func(_ context.Context, projectID int64) error {
+		polled = append(polled, projectID)
+		return nil
+	}
+	w.syncNow()
+	if len(polled) != 1 || polled[0] != w.projectID {
+		t.Fatalf("polled %v, want project %d once", polled, w.projectID)
+	}
+
+	// No poll when the sync itself fails.
+	w.fake.Fail("GET", branchPath, githubtest.Response{Status: http.StatusBadGateway, Body: `{"message":"Bad gateway"}`})
+	w.syncNow()
+	if len(polled) != 1 {
+		t.Fatalf("polled %v after a failed sync, want no new poll", polled)
+	}
+
+	// Its error is SyncNow's.
+	w.fake.Clear()
+	w.syncer.PollBuilds = func(context.Context, int64) error { return errors.New("the store is gone") }
+	if err := w.syncer.SyncNow(w.ctx, w.projectID, false); err == nil || !strings.Contains(err.Error(), "the store is gone") {
+		t.Fatalf("SyncNow = %v, want the poll's error", err)
+	}
+}

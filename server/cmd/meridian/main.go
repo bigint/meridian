@@ -30,6 +30,7 @@ import (
 	"github.com/bigint/meridian/server/internal/api"
 	"github.com/bigint/meridian/server/internal/appconfigs"
 	"github.com/bigint/meridian/server/internal/auth"
+	"github.com/bigint/meridian/server/internal/builds"
 	"github.com/bigint/meridian/server/internal/config"
 	"github.com/bigint/meridian/server/internal/githost"
 	"github.com/bigint/meridian/server/internal/ingest"
@@ -270,6 +271,11 @@ func serve(ctx context.Context, cfg config.Config, log, announce *slog.Logger) e
 	// The live hub: agents' lines, browsers' streams, and pages' refreshes.
 	hub := live.NewHub(st, live.NewGrants(cfg.SecretKeyBase, time.Now), log, time.Now)
 	syncer := &gitsync.Syncer{Store: st, Git: git, Parser: appconfigs.Parser{}, Now: time.Now, Log: log, Changed: hub.Changed}
+	// After each sync, a nodes project's Build-on-push apps whose source
+	// repos moved on get a build queued.
+	syncer.PollBuilds = func(ctx context.Context, projectID int64) error {
+		return builds.Poll(ctx, st, git, projectID, time.Now())
+	}
 	schedCtx, stopSched := context.WithCancel(context.Background())
 	sched := scheduler.New(schedCtx, st, syncer, authSvc, log)
 	schedDone := make(chan struct{})
@@ -300,6 +306,17 @@ func serve(ctx context.Context, cfg config.Config, log, announce *slog.Logger) e
 		secrets = v
 	}
 	nodeAPI := &nodes.Handler{Store: st, Vault: secrets, Log: log, Now: time.Now, Changed: hub.Changed}
+	// Builds: one at a time on the build server, over SSH, until shutdown.
+	// TODO(Task 8): set Deploy to the Actions once it has DeployBuilt;
+	// until then pushed builds deploy nowhere.
+	buildRunner := &builds.Runner{Store: st, Git: git, Vault: secrets, Log: log, Now: time.Now}
+	buildCtx, stopBuilds := context.WithCancel(context.Background())
+	buildsDone := make(chan struct{})
+	go func() { buildRunner.Run(buildCtx); close(buildsDone) }()
+	defer func() {
+		stopBuilds()
+		<-buildsDone
+	}()
 	ingestCtx, stopIngest := context.WithCancel(context.Background())
 	ingestDone := make(chan struct{})
 	go func() { snapshots.Run(ingestCtx); close(ingestDone) }()

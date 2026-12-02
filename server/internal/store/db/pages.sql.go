@@ -26,7 +26,7 @@ func (q *Queries) CountEvents(ctx context.Context, pattern interface{}) (int64, 
 }
 
 const getAppWithProject = `-- name: GetAppWithProject :one
-SELECT apps.id, apps.project_id, apps.service, apps.config_path, apps.destination, apps.kind, apps.image, apps.hostnames, apps.roles, apps.accessories, apps.secret_names, apps.version_path, apps.source_shas, apps.source_repo, apps.created_at, apps.updated_at, apps.config_files, apps.redeploys, apps.build_on_push, apps.deploy_on_push, projects.name AS project_name, projects.repo_full_name
+SELECT apps.id, apps.project_id, apps.service, apps.config_path, apps.destination, apps.kind, apps.image, apps.hostnames, apps.roles, apps.accessories, apps.secret_names, apps.version_path, apps.source_shas, apps.source_repo, apps.created_at, apps.updated_at, apps.config_files, apps.redeploys, apps.build_on_push, apps.deploy_on_push, apps.build_problem, projects.name AS project_name, projects.repo_full_name
 FROM apps JOIN projects ON projects.id = apps.project_id
 WHERE apps.id = ?
 `
@@ -52,6 +52,7 @@ type GetAppWithProjectRow struct {
 	Redeploys    int64
 	BuildOnPush  bool
 	DeployOnPush bool
+	BuildProblem sql.NullString
 	ProjectName  string
 	RepoFullName string
 }
@@ -80,6 +81,7 @@ func (q *Queries) GetAppWithProject(ctx context.Context, id int64) (GetAppWithPr
 		&i.Redeploys,
 		&i.BuildOnPush,
 		&i.DeployOnPush,
+		&i.BuildProblem,
 		&i.ProjectName,
 		&i.RepoFullName,
 	)

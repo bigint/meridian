@@ -153,6 +153,10 @@ func (s *server) GetApp(ctx context.Context, req GetAppRequestObject) (GetAppRes
 		if out.Units, out.Problems, err = s.nodesStatus(ctx, q, app); err != nil {
 			return nil, err
 		}
+		// Why Meridian can't build the app, such as an unreadable source repo.
+		if a.BuildProblem.Valid {
+			out.Problems = append(out.Problems, a.BuildProblem.String)
+		}
 	}
 	// A tunnel's edge config runs no app: its page is the tunnel.
 	if a.Kind == "accessories" {

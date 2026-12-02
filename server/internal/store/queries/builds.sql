@@ -19,3 +19,52 @@ UPDATE servers SET ssh_host_key = NULL, updated_at = ? WHERE id = ?;
 
 -- name: ListNodesProjectIDs :many
 SELECT id FROM projects WHERE deploy_mode = 'nodes' ORDER BY id;
+
+-- name: PinServerHostKey :execrows
+-- Pins the host key the first connection saw, unless one is pinned already.
+UPDATE servers SET ssh_host_key = ?, updated_at = ?
+WHERE id = ? AND (ssh_host_key IS NULL OR ssh_host_key = '');
+
+-- name: SetAppBuildProblem :exec
+UPDATE apps SET build_problem = ? WHERE id = ?;
+
+-- name: QueueBuild :execrows
+-- Queues a build of image at commit_sha, unless there is one already.
+INSERT INTO builds (project_id, source_repo, commit_sha, image, tag, status, created_at)
+VALUES (?, ?, ?, ?, ?, 'queued', ?)
+ON CONFLICT (image, commit_sha) DO NOTHING;
+
+-- name: SupersedeQueuedBuilds :exec
+-- Cancels the image's queued builds of other commits: the newest commit wins.
+UPDATE builds SET status = 'cancelled', error = ?, finished_at = ?
+WHERE image = ? AND status = 'queued' AND commit_sha != ?;
+
+-- name: RequeueBuilding :exec
+-- Builds a stopped Meridian left building start again.
+UPDATE builds SET status = 'queued', started_at = NULL WHERE status = 'building';
+
+-- name: OldestQueuedBuild :one
+SELECT * FROM builds WHERE status = 'queued' ORDER BY created_at, id LIMIT 1;
+
+-- name: SetQueuedBuildsWaiting :exec
+-- Says on every queued build why none can start.
+UPDATE builds SET error = sqlc.narg(reason) WHERE status = 'queued' AND error IS NOT sqlc.narg(reason);
+
+-- name: StartBuild :execrows
+UPDATE builds SET status = 'building', started_at = ?, error = NULL, log = ''
+WHERE id = ? AND status = 'queued';
+
+-- name: SetBuildLog :exec
+UPDATE builds SET log = ? WHERE id = ?;
+
+-- name: FinishBuild :exec
+UPDATE builds SET status = ?, error = ?, log = ?, finished_at = ? WHERE id = ?;
+
+-- name: CancelQueuedBuild :execrows
+UPDATE builds SET status = 'cancelled', finished_at = ? WHERE id = ? AND status = 'queued';
+
+-- name: GetBuild :one
+SELECT * FROM builds WHERE id = ?;
+
+-- name: ListBuildsByImage :many
+SELECT * FROM builds WHERE image = ? ORDER BY created_at DESC, id DESC;

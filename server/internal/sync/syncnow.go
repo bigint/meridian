@@ -29,7 +29,8 @@ const failedSync = "Meridian couldn't finish syncing; see the server log."
 const keepFailureFor = 5 * time.Second
 
 // SyncNow is what the scheduler runs: the repository, then the deploy
-// workflow's runs. When GitHub fails, the project keeps why, and its page and
+// workflow's runs, then PollBuilds, which reads a nodes project's source
+// repos. When GitHub fails, the project keeps why, and its page and
 // the board say so, and SyncNow succeeds: the next try is 30 seconds away, and
 // a failed run every 30 seconds would bury the ones worth reading. Any other
 // error is returned; unless it is the sync being cancelled, the project keeps
@@ -41,6 +42,11 @@ func (s *Syncer) SyncNow(ctx context.Context, projectID int64, force bool) error
 	}
 	if err == nil {
 		err = s.PollWorkflowRuns(ctx, projectID)
+	}
+	// A source repo Meridian can't read is the app's problem, not the
+	// project's: PollBuilds fails only when Meridian itself does.
+	if err == nil && s.PollBuilds != nil {
+		err = s.PollBuilds(ctx, projectID)
 	}
 	if err == nil {
 		return s.reachedGitHost(ctx, projectID)

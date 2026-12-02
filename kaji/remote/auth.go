@@ -13,8 +13,10 @@ import (
 )
 
 // Auth names where SSH credentials come from, in priority order:
-// KeyPEM, then AgentSock, then the default key files under Home.
+// Signer, then KeyPEM, then AgentSock, then the default key files under Home.
 type Auth struct {
+	// Signer is a key already in hand, such as one opened from a vault.
+	Signer    ssh.Signer
 	KeyPEM    string
 	AgentSock string
 	Home      string
@@ -37,6 +39,8 @@ var errNoAuth = errors.New("no SSH credentials: set KAJI_SSH_KEY (key text) or S
 // anything it holds open.
 func (a Auth) method() (ssh.AuthMethod, func(), error) {
 	switch {
+	case a.Signer != nil:
+		return ssh.PublicKeys(a.Signer), func() {}, nil
 	case a.KeyPEM != "":
 		signer, err := parseKey([]byte(a.KeyPEM), "KAJI_SSH_KEY")
 		if err != nil {

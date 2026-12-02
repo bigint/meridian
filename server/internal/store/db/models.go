@@ -52,6 +52,7 @@ type App struct {
 	Redeploys    int64
 	BuildOnPush  bool
 	DeployOnPush bool
+	BuildProblem sql.NullString
 }
 
 type Assignment struct {

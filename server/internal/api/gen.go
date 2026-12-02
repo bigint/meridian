@@ -304,7 +304,7 @@ type AppDetail struct {
 	Kind        string     `json:"kind"`
 	Name        string     `json:"name"`
 
-	// Problems In a nodes project, why some server can't run the app now, such as a secret Meridian has no value for. Names only, never a value. Empty for a ci project.
+	// Problems In a nodes project, why some server can't run the app now, such as a secret Meridian has no value for, or why Meridian can't build it. Names only, never a value. Empty for a ci project.
 	Problems     []string      `json:"problems"`
 	Project      NamedRef      `json:"project"`
 	Release      *ReleaseInfo  `json:"release"`

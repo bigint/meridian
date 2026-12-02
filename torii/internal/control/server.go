@@ -1,0 +1,172 @@
+// Package control is Torii's control API: HTTP over a unix socket, served by
+// the proxy and called by the CLI.
+package control
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/bigint/meridian/torii/internal/router"
+	"github.com/bigint/meridian/torii/internal/state"
+)
+
+// DeployRequest is the body of PUT /services/{name}. Durations are Go
+// duration strings; empty means the default.
+type DeployRequest struct {
+	Target            string
+	Hosts             []string
+	TLS               bool
+	HealthPath        string
+	HealthTimeout     string
+	DrainTimeout      string
+	LogRequestHeaders []string
+}
+
+var nameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
+
+// Restore loads saved services into t without health-checking them: their
+// containers may still be starting.
+func Restore(t *router.Table, svcs []router.Service) {
+	for _, s := range svcs {
+		t.Swap(s)
+	}
+}
+
+type server struct {
+	table     *router.Table
+	statePath string
+	client    *http.Client
+
+	mu sync.Mutex // serialises deploys, removes and the saves after them
+}
+
+// NewServer returns the control API handler. It saves state to statePath
+// after every successful change.
+func NewServer(t *router.Table, statePath string) http.Handler {
+	s := &server{table: t, statePath: statePath, client: &http.Client{Timeout: 5 * time.Second}}
+	mux := http.NewServeMux()
+	mux.HandleFunc("PUT /services/{name}", s.deploy)
+	mux.HandleFunc("DELETE /services/{name}", s.remove)
+	mux.HandleFunc("GET /services", s.list)
+	return mux
+}
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	json.NewEncoder(w).Encode(v)
+}
+
+func writeErr(w http.ResponseWriter, code int, format string, args ...any) {
+	writeJSON(w, code, map[string]string{"error": fmt.Sprintf(format, args...)})
+}
+
+func parseDuration(label, v string) (time.Duration, error) {
+	if v == "" {
+		return 0, nil
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil {
+		return 0, fmt.Errorf("invalid %s %q: %v", label, v, err)
+	}
+	if d < 0 {
+		return 0, fmt.Errorf("invalid %s %q: must not be negative", label, v)
+	}
+	return d, nil
+}
+
+func (s *server) deploy(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	if !nameRE.MatchString(name) {
+		writeErr(w, http.StatusBadRequest, "invalid service name %q", name)
+		return
+	}
+	var req DeployRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid request body: %v", err)
+		return
+	}
+	if req.Target == "" {
+		writeErr(w, http.StatusBadRequest, "target is required")
+		return
+	}
+	if len(req.Hosts) == 0 {
+		writeErr(w, http.StatusBadRequest, "at least one host is required")
+		return
+	}
+	ht, err := parseDuration("health_timeout", req.HealthTimeout)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "%v", err)
+		return
+	}
+	dt, err := parseDuration("drain_timeout", req.DrainTimeout)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "%v", err)
+		return
+	}
+	path := req.HealthPath
+	if path != "" && !strings.HasPrefix(path, "/") {
+		path = "/" + path
+	}
+	svc := router.Service{
+		Name: name, Target: req.Target, Hosts: req.Hosts, TLS: req.TLS,
+		LogRequestHeaders: req.LogRequestHeaders,
+	}
+	opts := router.DeployOptions{HealthPath: path, HealthTimeout: ht, DrainTimeout: dt}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.table.Deploy(r.Context(), svc, opts, s.client); err != nil {
+		writeErr(w, http.StatusUnprocessableEntity, "%v", err)
+		return
+	}
+	if err := s.save(); err != nil {
+		writeErr(w, http.StatusInternalServerError, "service is live but not persisted: %v", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+func (s *server) remove(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	if !nameRE.MatchString(name) {
+		writeErr(w, http.StatusBadRequest, "invalid service name %q", name)
+		return
+	}
+	s.mu.Lock()
+	old, ok := s.table.Remove(name)
+	if !ok {
+		s.mu.Unlock()
+		writeErr(w, http.StatusNotFound, "no service %q", name)
+		return
+	}
+	saveErr := s.save()
+	s.mu.Unlock()
+
+	// Drain outside the lock so a slow drain does not block other changes;
+	// answering only afterwards means a caller who stops the container next
+	// drops nothing.
+	dctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	_ = old.Drain(dctx)
+
+	if saveErr != nil {
+		writeErr(w, http.StatusInternalServerError, "service removed but not persisted: %v", saveErr)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *server) list(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.table.Services())
+}
+
+func (s *server) save() error {
+	return state.Save(s.statePath, s.table.Services())
+}

@@ -15,6 +15,9 @@
 #             "      log_request_headers: [Cf-Connecting-Ip, Cf-Ipcountry, Cf-Ray]\n"
 #           An http block needs hosts, so it is never rendered empty.
 #   env     "" or the whole env block: "env:\n  secret: [SECRET_KEY_BASE]\n"
+#   build   "" or, in a project Meridian's servers deploy, the label line that
+#           starts the app with Build on push and Deploy on push on:
+#             "  meridian.build_on_push: \"true\"\n"
 app: %{app}
 image: %{image}
 
@@ -22,7 +25,7 @@ image: %{image}
 labels:
   meridian.kind: %{kind}
   meridian.source: %{source_repo}
-
+%{build}
 servers:
   web:
     hosts: %{hosts}

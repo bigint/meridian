@@ -280,6 +280,12 @@ func (d *Draft) config(withServers bool) string {
 	if d.Kind == "rails" {
 		vars["env"] = railsEnv
 	}
+	// Meridian builds an app with a source repo in a nodes project: it
+	// starts with Build on push and Deploy on push on.
+	vars["build"] = ""
+	if d.nodes() {
+		vars["build"] = "  " + gitsync.BuildOnPushLabel + ": \"true\"\n"
+	}
 	return templates.Render("kaji/app.yml", vars)
 }
 

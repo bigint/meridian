@@ -76,6 +76,33 @@ func (e BoardPageView) Valid() bool {
 	}
 }
 
+// Defines values for BuildInfoStatus.
+const (
+	BuildInfoStatusBuilding  BuildInfoStatus = "building"
+	BuildInfoStatusCancelled BuildInfoStatus = "cancelled"
+	BuildInfoStatusFailed    BuildInfoStatus = "failed"
+	BuildInfoStatusPushed    BuildInfoStatus = "pushed"
+	BuildInfoStatusQueued    BuildInfoStatus = "queued"
+)
+
+// Valid indicates whether the value is a known member of the BuildInfoStatus enum.
+func (e BuildInfoStatus) Valid() bool {
+	switch e {
+	case BuildInfoStatusBuilding:
+		return true
+	case BuildInfoStatusCancelled:
+		return true
+	case BuildInfoStatusFailed:
+		return true
+	case BuildInfoStatusPushed:
+		return true
+	case BuildInfoStatusQueued:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for DeployInfoTone.
 const (
 	Bad  DeployInfoTone = "bad"
@@ -201,22 +228,22 @@ func (e SecretInfoStoredIn) Valid() bool {
 
 // Defines values for UnitStatusStatus.
 const (
-	Applying  UnitStatusStatus = "applying"
-	Failed    UnitStatusStatus = "failed"
-	Succeeded UnitStatusStatus = "succeeded"
-	Waiting   UnitStatusStatus = "waiting"
+	UnitStatusStatusApplying  UnitStatusStatus = "applying"
+	UnitStatusStatusFailed    UnitStatusStatus = "failed"
+	UnitStatusStatusSucceeded UnitStatusStatus = "succeeded"
+	UnitStatusStatusWaiting   UnitStatusStatus = "waiting"
 )
 
 // Valid indicates whether the value is a known member of the UnitStatusStatus enum.
 func (e UnitStatusStatus) Valid() bool {
 	switch e {
-	case Applying:
+	case UnitStatusStatusApplying:
 		return true
-	case Failed:
+	case UnitStatusStatusFailed:
 		return true
-	case Succeeded:
+	case UnitStatusStatusSucceeded:
 		return true
-	case Waiting:
+	case UnitStatusStatusWaiting:
 		return true
 	default:
 		return false
@@ -289,20 +316,29 @@ type AgentTokenList struct {
 
 // AppDetail defines model for AppDetail.
 type AppDetail struct {
-	Accessories   []AccessoryInfo `json:"accessories"`
-	Board         Board           `json:"board"`
-	ConfigPath    string          `json:"config_path"`
-	ConfigUrl     string          `json:"config_url"`
-	CurrentDeploy *DeployInfo     `json:"current_deploy"`
+	Accessories []AccessoryInfo `json:"accessories"`
+	Board       Board           `json:"board"`
+
+	// BuildOnPush Whether Meridian builds an image from every commit to the source repo's default branch. Shared by every destination of the config.
+	BuildOnPush bool `json:"build_on_push"`
+
+	// Builds The newest 20 builds of the app's image in its project, newest first.
+	Builds        []BuildInfo `json:"builds"`
+	ConfigPath    string      `json:"config_path"`
+	ConfigUrl     string      `json:"config_url"`
+	CurrentDeploy *DeployInfo `json:"current_deploy"`
 
 	// DeployMode Who deploys a project's apps; ci is the GitHub Actions workflow, nodes the Kaji node agents.
-	DeployMode  DeployMode `json:"deploy_mode"`
-	Destination string     `json:"destination"`
-	Hostnames   []string   `json:"hostnames"`
-	Id          int64      `json:"id"`
-	Image       *string    `json:"image"`
-	Kind        string     `json:"kind"`
-	Name        string     `json:"name"`
+	DeployMode DeployMode `json:"deploy_mode"`
+
+	// DeployOnPush Whether a finished build's tag is committed to this destination's version file. Roll back turns it off.
+	DeployOnPush bool     `json:"deploy_on_push"`
+	Destination  string   `json:"destination"`
+	Hostnames    []string `json:"hostnames"`
+	Id           int64    `json:"id"`
+	Image        *string  `json:"image"`
+	Kind         string   `json:"kind"`
+	Name         string   `json:"name"`
 
 	// Problems In a nodes project, why some server can't run the app now, such as a secret Meridian has no value for, or why Meridian can't build it. Names only, never a value. Empty for a ci project.
 	Problems     []string      `json:"problems"`
@@ -481,9 +517,32 @@ type BoardServer struct {
 	Stale      bool       `json:"stale"`
 }
 
+// BuildInfo defines model for BuildInfo.
+type BuildInfo struct {
+	CommitSha string    `json:"commit_sha"`
+	CreatedAt time.Time `json:"created_at"`
+
+	// Error Why it failed, or why a queued build waits.
+	Error      *string         `json:"error"`
+	FinishedAt *time.Time      `json:"finished_at"`
+	Id         int64           `json:"id"`
+	StartedAt  *time.Time      `json:"started_at"`
+	Status     BuildInfoStatus `json:"status"`
+	Tag        string          `json:"tag"`
+}
+
+// BuildInfoStatus defines model for BuildInfo.Status.
+type BuildInfoStatus string
+
 // BuildKey defines model for BuildKey.
 type BuildKey struct {
 	PublicKey string `json:"public_key"`
+}
+
+// BuildSettingsRequest defines model for BuildSettingsRequest.
+type BuildSettingsRequest struct {
+	BuildOnPush  *bool `json:"build_on_push,omitempty"`
+	DeployOnPush *bool `json:"deploy_on_push,omitempty"`
 }
 
 // CandidateServer defines model for CandidateServer.
@@ -1214,6 +1273,9 @@ type CreateAgentTokenJSONRequestBody = AgentTokenInput
 // ProposeAppJSONRequestBody defines body for ProposeApp for application/json ContentType.
 type ProposeAppJSONRequestBody = AppDraftInput
 
+// SetBuildSettingsJSONRequestBody defines body for SetBuildSettings for application/json ContentType.
+type SetBuildSettingsJSONRequestBody = BuildSettingsRequest
+
 // DeployAppJSONRequestBody defines body for DeployApp for application/json ContentType.
 type DeployAppJSONRequestBody = DeployRequest
 
@@ -1276,6 +1338,9 @@ type ServerInterface interface {
 	// GetApp One app, where it runs, its releases and its accessories
 	// (GET /api/apps/{id})
 	GetApp(w http.ResponseWriter, r *http.Request, id ID)
+	// SetBuildSettings Turn Build on push (shared by every destination of the app's config) or Deploy on push (this destination's) on or off. A switch left out stays as it is.
+	// (PUT /api/apps/{id}/build-settings)
+	SetBuildSettings(w http.ResponseWriter, r *http.Request, id ID)
 	// DeployApp Commit a version to the app's version file; CI deploys it
 	// (POST /api/apps/{id}/deploys)
 	DeployApp(w http.ResponseWriter, r *http.Request, id ID)
@@ -1297,6 +1362,12 @@ type ServerInterface interface {
 	// GetBuildKey The public half of the SSH key Meridian reaches the build server with
 	// (GET /api/build-key)
 	GetBuildKey(w http.ResponseWriter, r *http.Request)
+	// CancelBuild Cancel a queued or running build
+	// (POST /api/builds/{id}/cancel)
+	CancelBuild(w http.ResponseWriter, r *http.Request, id ID)
+	// BuildLog A build's log, its last MiB
+	// (GET /api/builds/{id}/log)
+	BuildLog(w http.ResponseWriter, r *http.Request, id ID)
 	// ListEvents The audit trail, newest first, fifty a page
 	// (GET /api/events)
 	ListEvents(w http.ResponseWriter, r *http.Request, params ListEventsParams)
@@ -1539,6 +1610,32 @@ func (siw *ServerInterfaceWrapper) GetApp(w http.ResponseWriter, r *http.Request
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetApp(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetBuildSettings operation middleware
+func (siw *ServerInterfaceWrapper) SetBuildSettings(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetBuildSettings(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1820,6 +1917,58 @@ func (siw *ServerInterfaceWrapper) GetBuildKey(w http.ResponseWriter, r *http.Re
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetBuildKey(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CancelBuild operation middleware
+func (siw *ServerInterfaceWrapper) CancelBuild(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CancelBuild(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// BuildLog operation middleware
+func (siw *ServerInterfaceWrapper) BuildLog(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.BuildLog(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2827,6 +2976,9 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/apps/{id}/deploys", wrapper.DeployApp)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/apps/{id}/rollbacks", wrapper.RollBackApp)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/apps/{id}/redeploy", wrapper.RedeployApp)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/apps/{id}/build-settings", wrapper.SetBuildSettings)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/builds/{id}/cancel", wrapper.CancelBuild)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/builds/{id}/log", wrapper.BuildLog)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/projects/{id}/workflow", wrapper.ProposeWorkflow)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/secrets", wrapper.ListSecrets)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/projects/{id}/secrets", wrapper.AddSecret)
@@ -3146,6 +3298,59 @@ func (response GetApp404JSONResponse) VisitGetAppResponse(w http.ResponseWriter)
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetBuildSettingsRequestObject struct {
+	Id   ID `json:"id"`
+	Body *SetBuildSettingsJSONRequestBody
+}
+
+type SetBuildSettingsResponseObject interface {
+	VisitSetBuildSettingsResponse(w http.ResponseWriter) error
+}
+
+type SetBuildSettings204Response struct {
+}
+
+func (response SetBuildSettings204Response) VisitSetBuildSettingsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type SetBuildSettings401Response struct {
+}
+
+func (response SetBuildSettings401Response) VisitSetBuildSettingsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type SetBuildSettings404JSONResponse Error
+
+func (response SetBuildSettings404JSONResponse) VisitSetBuildSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetBuildSettings422JSONResponse Error
+
+func (response SetBuildSettings422JSONResponse) VisitSetBuildSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -3609,6 +3814,99 @@ func (response GetBuildKey422JSONResponse) VisitGetBuildKeyResponse(w http.Respo
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CancelBuildRequestObject struct {
+	Id ID `json:"id"`
+}
+
+type CancelBuildResponseObject interface {
+	VisitCancelBuildResponse(w http.ResponseWriter) error
+}
+
+type CancelBuild204Response struct {
+}
+
+func (response CancelBuild204Response) VisitCancelBuildResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type CancelBuild401Response struct {
+}
+
+func (response CancelBuild401Response) VisitCancelBuildResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type CancelBuild404JSONResponse Error
+
+func (response CancelBuild404JSONResponse) VisitCancelBuildResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CancelBuild409JSONResponse Error
+
+func (response CancelBuild409JSONResponse) VisitCancelBuildResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BuildLogRequestObject struct {
+	Id ID `json:"id"`
+}
+
+type BuildLogResponseObject interface {
+	VisitBuildLogResponse(w http.ResponseWriter) error
+}
+
+type BuildLog200TextResponse string
+
+func (response BuildLog200TextResponse) VisitBuildLogResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "text/plain")
+	w.WriteHeader(200)
+
+	_, err := w.Write([]byte(fmt.Sprint(response)))
+	return err
+}
+
+type BuildLog401Response struct {
+}
+
+func (response BuildLog401Response) VisitBuildLogResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type BuildLog404JSONResponse Error
+
+func (response BuildLog404JSONResponse) VisitBuildLogResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -5102,6 +5400,9 @@ type StrictServerInterface interface {
 	// GetApp One app, where it runs, its releases and its accessories
 	// (GET /api/apps/{id})
 	GetApp(ctx context.Context, request GetAppRequestObject) (GetAppResponseObject, error)
+	// SetBuildSettings Turn Build on push (shared by every destination of the app's config) or Deploy on push (this destination's) on or off. A switch left out stays as it is.
+	// (PUT /api/apps/{id}/build-settings)
+	SetBuildSettings(ctx context.Context, request SetBuildSettingsRequestObject) (SetBuildSettingsResponseObject, error)
 	// DeployApp Commit a version to the app's version file; CI deploys it
 	// (POST /api/apps/{id}/deploys)
 	DeployApp(ctx context.Context, request DeployAppRequestObject) (DeployAppResponseObject, error)
@@ -5123,6 +5424,12 @@ type StrictServerInterface interface {
 	// GetBuildKey The public half of the SSH key Meridian reaches the build server with
 	// (GET /api/build-key)
 	GetBuildKey(ctx context.Context, request GetBuildKeyRequestObject) (GetBuildKeyResponseObject, error)
+	// CancelBuild Cancel a queued or running build
+	// (POST /api/builds/{id}/cancel)
+	CancelBuild(ctx context.Context, request CancelBuildRequestObject) (CancelBuildResponseObject, error)
+	// BuildLog A build's log, its last MiB
+	// (GET /api/builds/{id}/log)
+	BuildLog(ctx context.Context, request BuildLogRequestObject) (BuildLogResponseObject, error)
 	// ListEvents The audit trail, newest first, fifty a page
 	// (GET /api/events)
 	ListEvents(ctx context.Context, request ListEventsRequestObject) (ListEventsResponseObject, error)
@@ -5454,6 +5761,39 @@ func (sh *strictHandler) GetApp(w http.ResponseWriter, r *http.Request, id ID) {
 	}
 }
 
+// SetBuildSettings operation middleware
+func (sh *strictHandler) SetBuildSettings(w http.ResponseWriter, r *http.Request, id ID) {
+	var request SetBuildSettingsRequestObject
+
+	request.Id = id
+
+	var body SetBuildSettingsJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SetBuildSettings(ctx, request.(SetBuildSettingsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetBuildSettings")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetBuildSettingsResponseObject); ok {
+		if err := validResponse.VisitSetBuildSettingsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // DeployApp operation middleware
 func (sh *strictHandler) DeployApp(w http.ResponseWriter, r *http.Request, id ID) {
 	var request DeployAppRequestObject
@@ -5641,6 +5981,58 @@ func (sh *strictHandler) GetBuildKey(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetBuildKeyResponseObject); ok {
 		if err := validResponse.VisitGetBuildKeyResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CancelBuild operation middleware
+func (sh *strictHandler) CancelBuild(w http.ResponseWriter, r *http.Request, id ID) {
+	var request CancelBuildRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CancelBuild(ctx, request.(CancelBuildRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CancelBuild")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CancelBuildResponseObject); ok {
+		if err := validResponse.VisitCancelBuildResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// BuildLog operation middleware
+func (sh *strictHandler) BuildLog(w http.ResponseWriter, r *http.Request, id ID) {
+	var request BuildLogRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.BuildLog(ctx, request.(BuildLogRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "BuildLog")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(BuildLogResponseObject); ok {
+		if err := validResponse.VisitBuildLogResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

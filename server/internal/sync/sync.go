@@ -45,6 +45,12 @@ const (
 // without the label.
 var Kinds = []string{"image", "static", "node", "rails", "other", "accessories"}
 
+// BuildOnPushLabel is the label New app writes into a nodes project's config
+// for an app Meridian builds: "true" starts the app with Build on push and
+// Deploy on push on, when sync first reads it. From then on the switches are
+// the operator's, label or not.
+const BuildOnPushLabel = "meridian.build_on_push"
+
 // maxText is the most bytes of text from the repository or the parser that is
 // stored in one column or JSON value: a commit message's first line, its
 // author, a version, a config error's class, file and message, and what a
@@ -398,6 +404,10 @@ func assignConfig(projectID int64, key appKey, r appconfigs.Result, tree map[str
 	if source := r.Labels["meridian.source"]; strings.TrimSpace(source) != "" {
 		app.SourceRepo = sql.NullString{String: source, Valid: true}
 	}
+	// Read only when the app is new: see recordApp.
+	if r.Labels[BuildOnPushLabel] == "true" && app.SourceRepo.Valid {
+		app.BuildOnPush, app.DeployOnPush = true, true
+	}
 	return app
 }
 
@@ -466,6 +476,12 @@ func recordApp(ctx context.Context, q *db.Queries, servers *serverFinder, plan *
 		})
 		if err != nil {
 			return fmt.Errorf("create app %s: %w", name, err)
+		}
+		// New app's builds start on, only where Meridian's servers deploy.
+		if nodes && a.BuildOnPush {
+			if err := q.SetAppSwitches(ctx, db.SetAppSwitchesParams{BuildOnPush: true, DeployOnPush: true, ID: id}); err != nil {
+				return fmt.Errorf("switch on builds of app %s: %w", name, err)
+			}
 		}
 	case err != nil:
 		return fmt.Errorf("read app %s: %w", name, err)

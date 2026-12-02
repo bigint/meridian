@@ -1055,3 +1055,42 @@ func TestNodeRoleRemovedDropsAssignments(t *testing.T) {
 		t.Errorf("assigned to %v, want %v", got, want)
 	}
 }
+
+// New app writes meridian.build_on_push into a nodes project's config: the
+// app starts with Build on push and Deploy on push on. Only a new app: the
+// switches are the operator's from then on.
+func TestBuildOnPushLabelStartsTheSwitches(t *testing.T) {
+	config := `app: shop
+image: example/shop
+servers:
+  web:
+    hosts: [node-1]
+labels: { meridian.kind: node, meridian.source: acme/shop, meridian.build_on_push: "true" }
+registry: { server: ghcr.io, username: example, password: REGISTRY_PASSWORD }
+`
+	switches := func(w *world) (bool, bool) {
+		shop := w.app("shop", "")
+		return shop.BuildOnPush, shop.DeployOnPush
+	}
+	w := nodesWorld(t)
+	w.setFiles(map[string]string{"deploy/shop.yml": config}, sha("1"), nil)
+	w.sync(false)
+	if b, d := switches(w); !b || !d {
+		t.Fatalf("new app: build %v, deploy %v; want both on", b, d)
+	}
+	// Turned off, they stay off at the next sync.
+	w.exec(`UPDATE apps SET build_on_push = 0, deploy_on_push = 0`)
+	w.setFiles(map[string]string{"deploy/shop.yml": config + "# changed\n"}, sha("2"), nil)
+	w.sync(false)
+	if b, d := switches(w); b || d {
+		t.Errorf("synced again: build %v, deploy %v; want both still off", b, d)
+	}
+
+	// A ci project ignores the label.
+	ci := newWorld(t)
+	ci.setFiles(map[string]string{"deploy/shop.yml": config}, sha("1"), nil)
+	ci.sync(false)
+	if b, d := switches(ci); b || d {
+		t.Errorf("ci: build %v, deploy %v; want both off", b, d)
+	}
+}

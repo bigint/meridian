@@ -16,7 +16,7 @@ func appVars(http string) map[string]string {
 		"app": "shop", "description": "Shop, a Rails app", "kind": "rails",
 		"source_repo": "acme/shop", "image": "ghcr.io/acme/shop",
 		"registry": "ghcr.io", "registry_username": "acme", "port": "3000",
-		"hosts": "[web-1.example.com]", "http": http, "env": "",
+		"hosts": "[web-1.example.com]", "http": http, "env": "", "build": "",
 	}
 }
 

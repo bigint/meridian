@@ -16,6 +16,7 @@ import (
 	"github.com/bigint/meridian/server/internal/store"
 	"github.com/bigint/meridian/server/internal/store/db"
 	"github.com/bigint/meridian/server/internal/store/storetest"
+	gitsync "github.com/bigint/meridian/server/internal/sync"
 	"github.com/bigint/meridian/server/internal/tunnels"
 )
 
@@ -31,6 +32,8 @@ type fakeGit struct {
 	messages     map[string]string // path -> the message of its last write
 	pulls        []struct{ Title, Body string }
 	dispatches   int
+	commits      []githost.Commit // what Commits answers, newest first
+	parent       string           // what ParentSHA answers
 }
 
 func (f *fakeGit) File(_ context.Context, _ githost.Repo, path, _ string) (*githost.Content, error) {
@@ -54,7 +57,12 @@ func (f *fakeGit) WriteFile(_ context.Context, _ githost.Repo, path, content, me
 	return "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", nil
 }
 
-func (f *fakeGit) ParentSHA(context.Context, githost.Repo, string) (string, error)  { return "", nil }
+func (f *fakeGit) ParentSHA(context.Context, githost.Repo, string) (string, error) {
+	return f.parent, nil
+}
+func (f *fakeGit) Commits(context.Context, githost.Repo, string, int) ([]githost.Commit, error) {
+	return f.commits, nil
+}
 func (f *fakeGit) CreateBranch(context.Context, githost.Repo, string, string) error { return nil }
 func (f *fakeGit) CreatePullRequest(_ context.Context, _ githost.Repo, _, title, body string) (int, string, error) {
 	f.mu.Lock()
@@ -724,5 +732,163 @@ func TestNewAppImageRepositoryIsLowerCase(t *testing.T) {
 		if err != nil || ok != valid {
 			t.Errorf("%s: valid = %v, want %v (%v)", image, ok, valid, d.Errors())
 		}
+	}
+}
+
+// eventDetails is the newest event's action, actor and details.
+func newestEvent(t *testing.T, a *Actions) (string, sql.NullInt64, store.Details) {
+	t.Helper()
+	var action string
+	var actor sql.NullInt64
+	var details store.Details
+	if err := a.Store.ReadDB().QueryRow(`SELECT action, actor_id, details FROM events ORDER BY id DESC LIMIT 1`).Scan(&action, &actor, &details); err != nil {
+		t.Fatal(err)
+	}
+	return action, actor, details
+}
+
+func onPush(t *testing.T, a *Actions, appID int64) bool {
+	t.Helper()
+	var on bool
+	if err := a.Store.ReadDB().QueryRow(`SELECT deploy_on_push FROM apps WHERE id = ?`, appID).Scan(&on); err != nil {
+		t.Fatal(err)
+	}
+	return on
+}
+
+func TestDeployBuiltCommitsWithoutActor(t *testing.T) {
+	a, git := nodesWeb(t)
+	if err := a.Store.WriteTx(context.Background(), func(tx *sql.Tx) error {
+		_, err := tx.Exec(`UPDATE apps SET build_on_push = 1, deploy_on_push = 1 WHERE id = 3`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	done, err := a.DeployBuilt(context.Background(), 3, "abc1234")
+	if err != nil || done != (Done{Version: "abc1234", Nodes: true}) {
+		t.Fatalf("DeployBuilt = %+v, %v", done, err)
+	}
+	if got := git.written["deploy/web.production.version"]; got != "abc1234\n" {
+		t.Errorf("version file = %q", got)
+	}
+	msg := git.messages["deploy/web.production.version"]
+	if !strings.HasPrefix(msg, "deploy(web-production): abc1234\n") || !strings.Contains(msg, "[skip ci]") || strings.Contains(msg, "Meridian-Actor") {
+		t.Errorf("message %q: want the deploy subject and [skip ci], with no actor", msg)
+	}
+	var found *redeployRow
+	rows := redeployRows(t, a, 3)
+	for i := range rows {
+		if rows[i].commit == "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" {
+			found = &rows[i]
+		}
+	}
+	if found == nil || found.kind != "deploy" || found.version != "abc1234" || found.actor.Valid || found.status != "pending" {
+		t.Fatalf("deploys = %+v, want a pending deploy of abc1234 with no actor", rows)
+	}
+	action, actor, details := newestEvent(t, a)
+	if action != "app.deploy" || actor.Valid || details["by"] != "Meridian" || details["version"] != "abc1234" {
+		t.Errorf("event = %s by %+v, %v; want app.deploy by Meridian", action, actor, details)
+	}
+}
+
+func TestDeployBuiltSameTagIsNoop(t *testing.T) {
+	a, git := nodesWeb(t)
+	git.files["deploy/web.production.version"] = "abc1234\n"
+	if err := a.Store.WriteTx(context.Background(), func(tx *sql.Tx) error {
+		_, err := tx.Exec(`UPDATE apps SET build_on_push = 1, deploy_on_push = 1 WHERE id = 3`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	deploys := len(redeployRows(t, a, 3))
+	done, err := a.DeployBuilt(context.Background(), 3, "abc1234")
+	if err != nil || done != (Done{}) {
+		t.Fatalf("DeployBuilt = %+v, %v; want nothing done and no error", done, err)
+	}
+	if len(git.written) != 0 || len(redeployRows(t, a, 3)) != deploys {
+		t.Errorf("written %v, deploys %d (was %d): want nothing", git.written, len(redeployRows(t, a, 3)), deploys)
+	}
+}
+
+func TestRollBackTurnsOffDeployOnPush(t *testing.T) {
+	for _, mode := range []string{"nodes", "ci"} {
+		t.Run(mode, func(t *testing.T) {
+			a, git := nodesWeb(t)
+			if mode == "ci" {
+				if err := a.Store.WriteTx(context.Background(), func(tx *sql.Tx) error {
+					_, err := tx.Exec(`UPDATE projects SET deploy_mode = 'ci' WHERE id = 1`)
+					return err
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := a.Store.WriteTx(context.Background(), func(tx *sql.Tx) error {
+				_, err := tx.Exec(`UPDATE apps SET build_on_push = 1, deploy_on_push = 1 WHERE id IN (3, 4)`)
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+			// Release 4 (v42, cccc…) is web · production's newest.
+			git.commits = []githost.Commit{{SHA: strings.Repeat("c", 40)}}
+			git.parent = strings.Repeat("b", 40)
+			git.files["deploy/web.production.version"] = "v41\n"
+			done, err := a.RollBack(context.Background(), 3, 4, ada)
+			if err != nil || done.Version != "v41" {
+				t.Fatalf("RollBack = %+v, %v", done, err)
+			}
+			action, _, details := newestEvent(t, a)
+			if action != "app.rollback" {
+				t.Fatalf("newest event = %s", action)
+			}
+			if mode == "nodes" {
+				if onPush(t, a, 3) {
+					t.Error("web · production still deploys on push")
+				}
+				if v, ok := details["deploy_on_push"]; !ok || v != false {
+					t.Errorf("details = %v, want deploy_on_push false", details)
+				}
+			} else {
+				if !onPush(t, a, 3) {
+					t.Error("a ci project's roll back changed deploy_on_push")
+				}
+				if _, ok := details["deploy_on_push"]; ok {
+					t.Errorf("details = %v, want no deploy_on_push", details)
+				}
+			}
+			if !onPush(t, a, 4) {
+				t.Error("web · staging stopped deploying on push")
+			}
+		})
+	}
+}
+
+func TestNewImageBuiltAppStartsWithSwitchesOn(t *testing.T) {
+	label := func(t *testing.T, mode string, d *Draft) (string, bool) {
+		t.Helper()
+		a, _ := newActions(t, "v0.3.0")
+		if mode == "nodes" {
+			setNodesMode(t, a)
+		}
+		if ok, err := a.Validate(context.Background(), d); err != nil || !ok {
+			t.Fatalf("validate: %v %v", err, d.Errors())
+		}
+		cfg, err := appconfig.Load(files(d), d.ConfigPath(), d.Destination)
+		if err != nil {
+			t.Fatal(err)
+		}
+		v, ok := cfg.Labels[gitsync.BuildOnPushLabel]
+		return v, ok
+	}
+	if v, ok := label(t, "nodes", shopDraft("node", "")); !ok || v != "true" {
+		t.Errorf("a nodes project's new app: label %q %v, want true", v, ok)
+	}
+	if v, ok := label(t, "nodes", shopDraft("rails", "production")); !ok || v != "true" {
+		t.Errorf("a nodes project's new app in a destination: label %q %v, want true", v, ok)
+	}
+	if _, ok := label(t, "ci", shopDraft("node", "")); ok {
+		t.Error("a ci project's new app builds on push")
+	}
+	if _, ok := label(t, "nodes", imageDraft()); ok {
+		t.Error("a ready-made image builds on push")
 	}
 }

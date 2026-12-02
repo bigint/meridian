@@ -162,29 +162,45 @@ func (q *Queries) InsertGlobalSecret(ctx context.Context, arg InsertGlobalSecret
 	return result.RowsAffected()
 }
 
-const listBuildsByImage = `-- name: ListBuildsByImage :many
-SELECT id, project_id, source_repo, commit_sha, image, tag, status, error, log, created_at, started_at, finished_at FROM builds WHERE image = ? ORDER BY created_at DESC, id DESC
+const listBuildsForApp = `-- name: ListBuildsForApp :many
+SELECT id, commit_sha, tag, status, error, created_at, started_at, finished_at FROM builds
+WHERE project_id = ? AND image = ? ORDER BY created_at DESC, id DESC LIMIT ?
 `
 
-func (q *Queries) ListBuildsByImage(ctx context.Context, image string) ([]Build, error) {
-	rows, err := q.db.QueryContext(ctx, listBuildsByImage, image)
+type ListBuildsForAppParams struct {
+	ProjectID int64
+	Image     string
+	Limit     int64
+}
+
+type ListBuildsForAppRow struct {
+	ID         int64
+	CommitSha  string
+	Tag        string
+	Status     string
+	Error      sql.NullString
+	CreatedAt  store.Time
+	StartedAt  store.NullTime
+	FinishedAt store.NullTime
+}
+
+// An app's builds, newest first, without their logs: an image is the
+// app's only within its project.
+func (q *Queries) ListBuildsForApp(ctx context.Context, arg ListBuildsForAppParams) ([]ListBuildsForAppRow, error) {
+	rows, err := q.db.QueryContext(ctx, listBuildsForApp, arg.ProjectID, arg.Image, arg.Limit)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []Build
+	var items []ListBuildsForAppRow
 	for rows.Next() {
-		var i Build
+		var i ListBuildsForAppRow
 		if err := rows.Scan(
 			&i.ID,
-			&i.ProjectID,
-			&i.SourceRepo,
 			&i.CommitSha,
-			&i.Image,
 			&i.Tag,
 			&i.Status,
 			&i.Error,
-			&i.Log,
 			&i.CreatedAt,
 			&i.StartedAt,
 			&i.FinishedAt,
@@ -328,6 +344,36 @@ func (q *Queries) SetAppBuildProblem(ctx context.Context, arg SetAppBuildProblem
 	return err
 }
 
+const setAppDeployOnPush = `-- name: SetAppDeployOnPush :exec
+UPDATE apps SET deploy_on_push = ? WHERE id = ?
+`
+
+type SetAppDeployOnPushParams struct {
+	DeployOnPush bool
+	ID           int64
+}
+
+func (q *Queries) SetAppDeployOnPush(ctx context.Context, arg SetAppDeployOnPushParams) error {
+	_, err := q.db.ExecContext(ctx, setAppDeployOnPush, arg.DeployOnPush, arg.ID)
+	return err
+}
+
+const setAppSwitches = `-- name: SetAppSwitches :exec
+UPDATE apps SET build_on_push = ?, deploy_on_push = ? WHERE id = ?
+`
+
+type SetAppSwitchesParams struct {
+	BuildOnPush  bool
+	DeployOnPush bool
+	ID           int64
+}
+
+// Build on push and Deploy on push of one app row.
+func (q *Queries) SetAppSwitches(ctx context.Context, arg SetAppSwitchesParams) error {
+	_, err := q.db.ExecContext(ctx, setAppSwitches, arg.BuildOnPush, arg.DeployOnPush, arg.ID)
+	return err
+}
+
 const setBuildLog = `-- name: SetBuildLog :exec
 UPDATE builds SET log = ? WHERE id = ?
 `
@@ -339,6 +385,22 @@ type SetBuildLogParams struct {
 
 func (q *Queries) SetBuildLog(ctx context.Context, arg SetBuildLogParams) error {
 	_, err := q.db.ExecContext(ctx, setBuildLog, arg.Log, arg.ID)
+	return err
+}
+
+const setConfigBuildOnPush = `-- name: SetConfigBuildOnPush :exec
+UPDATE apps SET build_on_push = ? WHERE project_id = ? AND config_path = ?
+`
+
+type SetConfigBuildOnPushParams struct {
+	BuildOnPush bool
+	ProjectID   int64
+	ConfigPath  string
+}
+
+// Build on push of every destination of a config: they share a source.
+func (q *Queries) SetConfigBuildOnPush(ctx context.Context, arg SetConfigBuildOnPushParams) error {
+	_, err := q.db.ExecContext(ctx, setConfigBuildOnPush, arg.BuildOnPush, arg.ProjectID, arg.ConfigPath)
 	return err
 }
 

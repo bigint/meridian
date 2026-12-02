@@ -306,10 +306,10 @@ func serve(ctx context.Context, cfg config.Config, log, announce *slog.Logger) e
 		secrets = v
 	}
 	nodeAPI := &nodes.Handler{Store: st, Vault: secrets, Log: log, Now: time.Now, Changed: hub.Changed}
+	acts := &actions.Actions{Store: st, Git: git, Reader: git, KajiVersion: cfg.Version, Parser: appconfigs.Parser{}, Now: time.Now}
 	// Builds: one at a time on the build server, over SSH, until shutdown.
-	// TODO(Task 8): set Deploy to the Actions once it has DeployBuilt;
-	// until then pushed builds deploy nowhere.
-	buildRunner := &builds.Runner{Store: st, Git: git, Vault: secrets, Log: log, Now: time.Now}
+	// A pushed build deploys where Deploy on push is on.
+	buildRunner := &builds.Runner{Store: st, Git: git, Vault: secrets, Deploy: acts, Log: log, Now: time.Now}
 	buildCtx, stopBuilds := context.WithCancel(context.Background())
 	buildsDone := make(chan struct{})
 	go func() { buildRunner.Run(buildCtx); close(buildsDone) }()
@@ -340,7 +340,8 @@ func serve(ctx context.Context, cfg config.Config, log, announce *slog.Logger) e
 			RedeployLimit: auth.NewLimiter(5, time.Minute, time.Now),
 			SecretLimit:   auth.NewLimiter(20, time.Minute, time.Now),
 			Live:          hub,
-			Actions:       &actions.Actions{Store: st, Git: git, Reader: git, KajiVersion: cfg.Version, Parser: appconfigs.Parser{}, Now: time.Now},
+			Actions:       acts,
+			Builds:        buildRunner,
 			Web:           web.Proxy(&url.URL{Scheme: "http", Host: web.Addr}, sup.Ready, cfg.HTTPS, log),
 			WebReady:      sup.Ready,
 			Log:           log,

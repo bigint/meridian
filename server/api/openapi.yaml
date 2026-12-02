@@ -587,6 +587,75 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+  /api/apps/{id}/build-settings:
+    parameters:
+      - $ref: "#/components/parameters/ID"
+    put:
+      operationId: setBuildSettings
+      summary: >-
+        Turn Build on push (shared by every destination of the app's config)
+        or Deploy on push (this destination's) on or off. A switch left out
+        stays as it is.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/BuildSettingsRequest" }
+      responses:
+        "204":
+          description: Saved.
+        "401":
+          description: Not signed in.
+        "404":
+          description: No such app.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "422":
+          description: Refused, with why, such as a project CI deploys.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /api/builds/{id}/cancel:
+    parameters:
+      - $ref: "#/components/parameters/ID"
+    post:
+      operationId: cancelBuild
+      summary: Cancel a queued or running build
+      responses:
+        "204":
+          description: Cancelled.
+        "401":
+          description: Not signed in.
+        "404":
+          description: No such build.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "409":
+          description: The build has finished.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /api/builds/{id}/log:
+    parameters:
+      - $ref: "#/components/parameters/ID"
+    get:
+      operationId: buildLog
+      summary: A build's log, its last MiB
+      responses:
+        "200":
+          description: The log.
+          content:
+            text/plain:
+              schema: { type: string }
+        "401":
+          description: Not signed in.
+        "404":
+          description: No such build.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
   /api/projects/{id}/workflow:
     parameters:
       - $ref: "#/components/parameters/ProjectID"
@@ -1373,8 +1442,18 @@ components:
       allOf:
         - $ref: "#/components/schemas/AppSummary"
         - type: object
-          required: [config_url, releases, accessories, board, image, roles, version_path, source_repo, secret_names, version_file, current_deploy, tunnel_anchor, units, problems, deploy_mode]
+          required: [config_url, releases, accessories, board, image, roles, version_path, source_repo, secret_names, version_file, current_deploy, tunnel_anchor, units, problems, deploy_mode, build_on_push, deploy_on_push, builds]
           properties:
+            build_on_push:
+              description: Whether Meridian builds an image from every commit to the source repo's default branch. Shared by every destination of the config.
+              type: boolean
+            deploy_on_push:
+              description: Whether a finished build's tag is committed to this destination's version file. Roll back turns it off.
+              type: boolean
+            builds:
+              description: The newest 20 builds of the app's image in its project, newest first.
+              type: array
+              items: { $ref: "#/components/schemas/BuildInfo" }
             deploy_mode: { $ref: "#/components/schemas/DeployMode" }
             units:
               description: In a nodes project, one per server the app is assigned to, with what that server last reported for the app's unit; empty for a ci project.
@@ -1407,6 +1486,28 @@ components:
               type: array
               items: { $ref: "#/components/schemas/AccessoryInfo" }
             board: { $ref: "#/components/schemas/Board" }
+    BuildInfo:
+      type: object
+      required: [id, commit_sha, tag, status, error, created_at, started_at, finished_at]
+      properties:
+        id: { type: integer, format: int64 }
+        commit_sha: { type: string }
+        tag: { type: string }
+        status:
+          type: string
+          enum: [queued, building, pushed, failed, cancelled]
+        error:
+          description: Why it failed, or why a queued build waits.
+          type: string
+          nullable: true
+        created_at: { type: string, format: date-time }
+        started_at: { type: string, format: date-time, nullable: true }
+        finished_at: { type: string, format: date-time, nullable: true }
+    BuildSettingsRequest:
+      type: object
+      properties:
+        build_on_push: { type: boolean }
+        deploy_on_push: { type: boolean }
     UnitStatus:
       type: object
       required: [server_id, server, status, version, reported_at, error]

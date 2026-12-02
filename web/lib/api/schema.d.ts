@@ -364,6 +364,63 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/apps/{id}/build-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Turn Build on push (shared by every destination of the app's config) or Deploy on push (this destination's) on or off. A switch left out stays as it is. */
+        put: operations["setBuildSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/builds/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel a queued or running build */
+        post: operations["cancelBuild"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/builds/{id}/log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        /** A build's log, its last MiB */
+        get: operations["buildLog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{id}/workflow": {
         parameters: {
             query?: never;
@@ -965,6 +1022,12 @@ export interface components {
             instances: components["schemas"]["AccessoryInstance"][];
         };
         AppDetail: components["schemas"]["AppSummary"] & {
+            /** @description Whether Meridian builds an image from every commit to the source repo's default branch. Shared by every destination of the config. */
+            build_on_push: boolean;
+            /** @description Whether a finished build's tag is committed to this destination's version file. Roll back turns it off. */
+            deploy_on_push: boolean;
+            /** @description The newest 20 builds of the app's image in its project, newest first. */
+            builds: components["schemas"]["BuildInfo"][];
             deploy_mode: components["schemas"]["DeployMode"];
             /** @description In a nodes project, one per server the app is assigned to, with what that server last reported for the app's unit; empty for a ci project. */
             units: components["schemas"]["UnitStatus"][];
@@ -982,6 +1045,26 @@ export interface components {
             releases: components["schemas"]["ReleaseInfo"][];
             accessories: components["schemas"]["AccessoryInfo"][];
             board: components["schemas"]["Board"];
+        };
+        BuildInfo: {
+            /** Format: int64 */
+            id: number;
+            commit_sha: string;
+            tag: string;
+            /** @enum {string} */
+            status: "queued" | "building" | "pushed" | "failed" | "cancelled";
+            /** @description Why it failed, or why a queued build waits. */
+            error: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            started_at: string | null;
+            /** Format: date-time */
+            finished_at: string | null;
+        };
+        BuildSettingsRequest: {
+            build_on_push?: boolean;
+            deploy_on_push?: boolean;
         };
         UnitStatus: {
             /** Format: int64 */
@@ -2582,6 +2665,138 @@ export interface operations {
             };
             /** @description GitHub refused. */
             502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    setBuildSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BuildSettingsRequest"];
+            };
+        };
+        responses: {
+            /** @description Saved. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such app. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Refused, with why, such as a project CI deploys. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    cancelBuild: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cancelled. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such build. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The build has finished. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    buildLog: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The log. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such build. */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

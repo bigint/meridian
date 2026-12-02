@@ -2,11 +2,14 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/bigint/meridian/server/internal/builds"
 )
 
 type unitJSON struct {
@@ -182,5 +185,170 @@ func TestAppDetailBuildProblem(t *testing.T) {
 	got := appUnits(t, s)
 	if want := []string{"Set MERIDIAN_SECRETS_KEY before deploying with nodes.", problem}; !reflect.DeepEqual(got.Problems, want) {
 		t.Errorf("problems = %q, want %q", got.Problems, want)
+	}
+}
+
+func (s *projectsServer) switches(t *testing.T, appID int64) (bool, bool) {
+	t.Helper()
+	var build, deploy bool
+	if err := s.deps.Store.ReadDB().QueryRow(`SELECT build_on_push, deploy_on_push FROM apps WHERE id = ?`, appID).Scan(&build, &deploy); err != nil {
+		t.Fatal(err)
+	}
+	return build, deploy
+}
+
+// Apps 3 and 4 are web · production and web · staging, of one config.
+func TestBuildSettingsSharedAcrossDestinations(t *testing.T) {
+	s, _ := actionsServer(t, testVault(t))
+	s.exec(t, `UPDATE apps SET source_repo = 'example/web' WHERE id IN (3, 4)`)
+	if w := s.call("PUT", "/api/apps/3/build-settings", `{"build_on_push":true}`); w.Code != 204 {
+		t.Fatalf("build on push: %d %s", w.Code, w.Body)
+	}
+	for _, id := range []int64{3, 4} {
+		if b, d := s.switches(t, id); !b || d {
+			t.Errorf("app %d: build %v, deploy %v; want build only", id, b, d)
+		}
+	}
+	if b, _ := s.switches(t, 1); b {
+		t.Error("another config's app builds on push")
+	}
+	e := s.newestEvent(t)
+	if e.action != "app.build_settings" || e.subjectID.Int64 != 3 || e.actorID.Int64 == 0 {
+		t.Errorf("event = %+v", e)
+	}
+
+	if w := s.call("PUT", "/api/apps/3/build-settings", `{"deploy_on_push":true}`); w.Code != 204 {
+		t.Fatalf("deploy on push: %d %s", w.Code, w.Body)
+	}
+	if b, d := s.switches(t, 3); !b || !d {
+		t.Errorf("production: build %v, deploy %v; want both", b, d)
+	}
+	if b, d := s.switches(t, 4); !b || d {
+		t.Errorf("staging: build %v, deploy %v; want build only", b, d)
+	}
+
+	if w := s.call("PUT", "/api/apps/4/build-settings", `{"build_on_push":false}`); w.Code != 204 {
+		t.Fatalf("off: %d %s", w.Code, w.Body)
+	}
+	if b, d := s.switches(t, 3); b || !d {
+		t.Errorf("production after staging turned builds off: build %v, deploy %v", b, d)
+	}
+	if w := s.call("PUT", "/api/apps/99/build-settings", `{"build_on_push":true}`); w.Code != 404 {
+		t.Errorf("no such app: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestBuildSettingsRefusedInCI(t *testing.T) {
+	s, _ := actionsServer(t, testVault(t))
+	s.exec(t, `UPDATE apps SET source_repo = 'example/web' WHERE id IN (3, 4)`)
+	s.exec(t, `UPDATE projects SET deploy_mode = 'ci' WHERE id = 1`)
+	w := s.call("PUT", "/api/apps/3/build-settings", `{"build_on_push":true,"deploy_on_push":true}`)
+	if w.Code != 422 || decode[Error](t, w).Error != "Builds work only in a project deploying with Meridian's servers." {
+		t.Fatalf("ci: %d %s", w.Code, w.Body)
+	}
+	if b, d := s.switches(t, 3); b || d {
+		t.Errorf("build %v, deploy %v; want both off", b, d)
+	}
+}
+
+func TestBuildSettingsNeedASourceRepo(t *testing.T) {
+	s, _ := actionsServer(t, testVault(t))
+	w := s.call("PUT", "/api/apps/3/build-settings", `{"build_on_push":true}`)
+	if w.Code != 422 || !strings.Contains(decode[Error](t, w).Error, "meridian.source") {
+		t.Fatalf("no source repo: %d %s", w.Code, w.Body)
+	}
+}
+
+type buildJSON struct {
+	ID         int64   `json:"id"`
+	CommitSha  string  `json:"commit_sha"`
+	Tag        string  `json:"tag"`
+	Status     string  `json:"status"`
+	Error      *string `json:"error"`
+	CreatedAt  string  `json:"created_at"`
+	StartedAt  *string `json:"started_at"`
+	FinishedAt *string `json:"finished_at"`
+}
+
+func TestAppDetailBuilds(t *testing.T) {
+	s, _ := actionsServer(t, testVault(t))
+	s.exec(t, `UPDATE apps SET build_on_push = 1, deploy_on_push = 1 WHERE id = 3`)
+	s.exec(t, `INSERT INTO projects (id, name, repo_full_name, created_at, updated_at) VALUES (2, 'Other', 'example/other', '2026-12-01 00:00:00', '2026-12-01 00:00:00')`)
+	for i := range 22 {
+		s.exec(t, `INSERT INTO builds (project_id, source_repo, commit_sha, image, tag, status, created_at) VALUES (1, 'example/web', ?, 'example/web', ?, 'pushed', ?)`,
+			fmt.Sprintf("%07d%s", i, strings.Repeat("0", 33)), fmt.Sprintf("%07d", i), fmt.Sprintf("2026-12-01 10:%02d:00", i))
+	}
+	s.exec(t, `INSERT INTO builds (project_id, source_repo, commit_sha, image, tag, status, error, log, created_at, started_at, finished_at)
+		VALUES (1, 'example/web', 'ffffffffffffffffffffffffffffffffffffffff', 'example/web', 'fffffff', 'failed', 'docker: no Dockerfile', 'step 1', '2026-12-01 11:00:00', '2026-12-01 11:00:01', '2026-12-01 11:00:09')`)
+	// The same image in another project, and another image: not this app's.
+	s.exec(t, `INSERT INTO builds (project_id, source_repo, commit_sha, image, tag, status, created_at) VALUES
+		(2, 'example/web', 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee', 'example/web2', 'eeeeeee', 'queued', '2026-12-01 12:00:00'),
+		(2, 'example/web', 'dddddddddddddddddddddddddddddddddddddddd', 'example/web', 'ddddddd', 'queued', '2026-12-01 12:00:00')`)
+
+	w := s.call("GET", "/api/apps/3", "")
+	if w.Code != 200 {
+		t.Fatalf("get app: %d %s", w.Code, w.Body)
+	}
+	got := decode[struct {
+		BuildOnPush  *bool       `json:"build_on_push"`
+		DeployOnPush *bool       `json:"deploy_on_push"`
+		Builds       []buildJSON `json:"builds"`
+	}](t, w)
+	if got.BuildOnPush == nil || !*got.BuildOnPush || got.DeployOnPush == nil || !*got.DeployOnPush {
+		t.Errorf("switches = %v, %v; want both on", got.BuildOnPush, got.DeployOnPush)
+	}
+	if len(got.Builds) != 20 {
+		t.Fatalf("%d builds, want the newest 20", len(got.Builds))
+	}
+	first := got.Builds[0]
+	str := func(v string) *string { return &v }
+	want := buildJSON{ID: first.ID, CommitSha: strings.Repeat("f", 40), Tag: "fffffff", Status: "failed", Error: str("docker: no Dockerfile"),
+		CreatedAt: "2026-12-01T11:00:00Z", StartedAt: str("2026-12-01T11:00:01Z"), FinishedAt: str("2026-12-01T11:00:09Z")}
+	if !reflect.DeepEqual(first, want) {
+		t.Errorf("newest build:\n got %s\nwant %s", jsonOf(t, first), jsonOf(t, want))
+	}
+	if got.Builds[1].Tag != "0000021" || got.Builds[19].Tag != "0000003" {
+		t.Errorf("order: second %s, last %s", got.Builds[1].Tag, got.Builds[19].Tag)
+	}
+	if strings.Contains(w.Body.String(), "step 1") {
+		t.Error("the app's detail carries a build log")
+	}
+
+	// An app with no image has no builds.
+	s.exec(t, `UPDATE apps SET image = NULL WHERE id = 3`)
+	if got := decode[struct {
+		Builds []buildJSON `json:"builds"`
+	}](t, s.call("GET", "/api/apps/3", "")); got.Builds == nil || len(got.Builds) != 0 {
+		t.Errorf("builds = %+v, want none", got.Builds)
+	}
+}
+
+func TestBuildLogAndCancel(t *testing.T) {
+	s, _ := actionsServer(t, testVault(t))
+	s.deps.Builds = &builds.Runner{Store: s.deps.Store, Now: s.deps.Now}
+	s.handler = NewHandler(s.deps)
+	s.exec(t, `INSERT INTO builds (id, project_id, source_repo, commit_sha, image, tag, status, log, created_at) VALUES
+		(1, 1, 'example/web', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'example/web', 'aaaaaaa', 'queued', '', '2026-12-01 10:00:00'),
+		(2, 1, 'example/web', 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', 'example/web', 'bbbbbbb', 'failed', ?, '2026-12-01 10:00:00')`, "Step 1/2\nno Dockerfile\n")
+
+	w := s.call("GET", "/api/builds/2/log", "")
+	if w.Code != 200 || w.Body.String() != "Step 1/2\nno Dockerfile\n" || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/plain") {
+		t.Errorf("log: %d %q %s", w.Code, w.Body, w.Header().Get("Content-Type"))
+	}
+	if w := s.call("GET", "/api/builds/9/log", ""); w.Code != 404 {
+		t.Errorf("no such build's log: %d", w.Code)
+	}
+
+	if w := s.call("POST", "/api/builds/1/cancel", ""); w.Code != 204 {
+		t.Fatalf("cancel queued: %d %s", w.Code, w.Body)
+	}
+	if n := s.count(t, `SELECT count(*) FROM builds WHERE id = 1 AND status = 'cancelled' AND finished_at IS NOT NULL`); n != 1 {
+		t.Error("the queued build isn't cancelled")
+	}
+	if w := s.call("POST", "/api/builds/2/cancel", ""); w.Code != 409 || decode[Error](t, w).Error != "The build has finished." {
+		t.Errorf("cancel finished: %d %s", w.Code, w.Body)
+	}
+	if w := s.call("POST", "/api/builds/9/cancel", ""); w.Code != 404 {
+		t.Errorf("cancel missing: %d %s", w.Code, w.Body)
 	}
 }

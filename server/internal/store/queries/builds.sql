@@ -66,5 +66,19 @@ UPDATE builds SET status = 'cancelled', finished_at = ? WHERE id = ? AND status 
 -- name: GetBuild :one
 SELECT * FROM builds WHERE id = ?;
 
--- name: ListBuildsByImage :many
-SELECT * FROM builds WHERE image = ? ORDER BY created_at DESC, id DESC;
+-- name: ListBuildsForApp :many
+-- An app's builds, newest first, without their logs: an image is the
+-- app's only within its project.
+SELECT id, commit_sha, tag, status, error, created_at, started_at, finished_at FROM builds
+WHERE project_id = ? AND image = ? ORDER BY created_at DESC, id DESC LIMIT ?;
+
+-- name: SetAppSwitches :exec
+-- Build on push and Deploy on push of one app row.
+UPDATE apps SET build_on_push = ?, deploy_on_push = ? WHERE id = ?;
+
+-- name: SetAppDeployOnPush :exec
+UPDATE apps SET deploy_on_push = ? WHERE id = ?;
+
+-- name: SetConfigBuildOnPush :exec
+-- Build on push of every destination of a config: they share a source.
+UPDATE apps SET build_on_push = ? WHERE project_id = ? AND config_path = ?;

@@ -43,10 +43,12 @@ type Deps struct {
 	DeployLimit, RedeployLimit *auth.Limiter
 	SecretLimit                *auth.Limiter // 20 a minute
 	Actions                    *actions.Actions
-	Live                       *live.Hub
-	Web                        http.Handler // everything that isn't /api or /up
-	WebReady                   func() bool
-	Log                        *slog.Logger
+	// Builds cancels builds: the build runner.
+	Builds   BuildCanceller
+	Live     *live.Hub
+	Web      http.Handler // everything that isn't /api or /up
+	WebReady func() bool
+	Log      *slog.Logger
 
 	Syncs interface {
 		SyncLater(projectID int64, force bool)

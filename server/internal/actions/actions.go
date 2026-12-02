@@ -122,7 +122,9 @@ func Trailer(u auth.User) string {
 // skipCI keeps GitHub's push workflows from running for a commit.
 const skipCI = "[skip ci]"
 
-func commitMessage(t target, verb, version string, u auth.User, body string) string {
+// commitMessage is a version-file commit's message. trailer names the
+// person who asked; "" when Meridian commits on its own.
+func commitMessage(t target, verb, version, trailer, body string) string {
 	scope := t.app.Service
 	if t.app.Destination != "" {
 		scope += "-" + t.app.Destination
@@ -136,7 +138,10 @@ func commitMessage(t target, verb, version string, u auth.User, body string) str
 		// a commit that says so, so the CI deploy workflow stays out of it.
 		parts = append(parts, skipCI)
 	}
-	return strings.Join(append(parts, Trailer(u)), "\n\n")
+	if trailer != "" {
+		parts = append(parts, trailer)
+	}
+	return strings.Join(parts, "\n\n")
 }
 
 // readVersionFile is the version file now, or nil when it isn't there.
@@ -176,17 +181,61 @@ func (a *Actions) Deploy(ctx context.Context, appID int64, version string, u aut
 		}
 		sha = current.SHA
 	}
-	commit, err := a.Git.WriteFile(ctx, t.repo(), t.versionFile(), version+"\n", commitMessage(t, "deploy", version, u, ""), sha, "")
+	commit, err := a.Git.WriteFile(ctx, t.repo(), t.versionFile(), version+"\n", commitMessage(t, "deploy", version, Trailer(u), ""), sha, "")
 	if err != nil {
 		return Done{}, moved(err)
 	}
-	return t.done(version), a.recordDeploy(ctx, t, "deploy", version, commit, u)
+	return t.done(version), a.recordDeploy(ctx, t, "deploy", version, commit, u.ID, nil, nil)
 }
+
+// DeployBuilt commits a tag Meridian built and pushed to the app's version
+// file, as Deploy does, for no one: the deploy has no actor, and Activity
+// says Meridian did it. A tag already in the version file is no change and
+// no error, so a build that deploys the version a person just deployed by
+// hand does nothing. It deploys only where Deploy on push is on as it reads
+// the app, so a roll back that turned it off since the build started wins.
+func (a *Actions) DeployBuilt(ctx context.Context, appID int64, tag string) (Done, error) {
+	t, err := a.load(ctx, appID)
+	if err != nil {
+		return Done{}, err
+	}
+	if !t.nodes() {
+		return Done{}, &Refused{BuildsNeedNodes}
+	}
+	if !VersionFormat.MatchString(tag) {
+		return Done{}, &Refused{"Version must be an image tag: letters, digits, _ . and -, not starting with . or -"}
+	}
+	if !t.app.DeployOnPush {
+		return Done{}, nil
+	}
+	current, err := a.readVersionFile(ctx, t)
+	if err != nil {
+		return Done{}, err
+	}
+	sha := ""
+	if current != nil {
+		if strings.TrimSpace(current.Content) == tag {
+			return Done{}, nil
+		}
+		sha = current.SHA
+	}
+	commit, err := a.Git.WriteFile(ctx, t.repo(), t.versionFile(), tag+"\n", commitMessage(t, "deploy", tag, "", ""), sha, "")
+	if err != nil {
+		return Done{}, moved(err)
+	}
+	return t.done(tag), a.recordDeploy(ctx, t, "deploy", tag, commit, 0, store.Details{"by": "Meridian"}, nil)
+}
+
+// BuildsNeedNodes is why a ci project has no builds.
+const BuildsNeedNodes = "Builds work only in a project deploying with Meridian's servers."
 
 // RollBack reverts the newest release: the version file goes back to what it
 // held before that release's commit. If Git has moved on since the last sync,
 // the release isn't the newest any more and reverting it would discard the
 // newer change, so that's a conflict. It returns the version restored.
+//
+// In a nodes project it also turns Deploy on push off for the app, in the
+// same transaction, so the next push builds but can't undo the roll back.
 func (a *Actions) RollBack(ctx context.Context, appID, releaseID int64, u auth.User) (Done, error) {
 	t, err := a.load(ctx, appID)
 	if err != nil {
@@ -233,11 +282,17 @@ func (a *Actions) RollBack(ctx context.Context, appID, releaseID int64, u auth.U
 		sha = current.SHA
 	}
 	commit, err := a.Git.WriteFile(ctx, t.repo(), t.versionFile(), previous+"\n",
-		commitMessage(t, "rollback", previous, u, "This reverts commit "+release.CommitSha+"."), sha, "")
+		commitMessage(t, "rollback", previous, Trailer(u), "This reverts commit "+release.CommitSha+"."), sha, "")
 	if err != nil {
 		return Done{}, moved(err)
 	}
-	return t.done(previous), a.recordDeploy(ctx, t, "rollback", previous, commit, u)
+	if !t.nodes() {
+		return t.done(previous), a.recordDeploy(ctx, t, "rollback", previous, commit, u.ID, nil, nil)
+	}
+	pause := func(q *db.Queries) error {
+		return q.SetAppDeployOnPush(ctx, db.SetAppDeployOnPushParams{DeployOnPush: false, ID: t.app.ID})
+	}
+	return t.done(previous), a.recordDeploy(ctx, t, "rollback", previous, commit, u.ID, store.Details{"deploy_on_push": false}, pause)
 }
 
 // Redeploy runs the CI workflow again for the version in the version file,
@@ -329,12 +384,24 @@ func (a *Actions) Redeploy(ctx context.Context, appID int64, u auth.User) (Done,
 	return t.done(version), err
 }
 
-func (a *Actions) recordDeploy(ctx context.Context, t target, kind, version, commit string, u auth.User) error {
+// recordDeploy records the deploy a version-file commit made, and its
+// event, in one transaction. actorID 0 is no one: Meridian. extra joins the
+// event's details, and also, when set, writes in the same transaction.
+func (a *Actions) recordDeploy(ctx context.Context, t target, kind, version, commit string, actorID int64, extra store.Details, also func(*db.Queries) error) error {
 	now := a.now()
 	verb := map[string]string{"deploy": "Deployed", "rollback": "Rolled back"}[kind]
-	actor := sql.NullInt64{Int64: u.ID, Valid: true}
+	actor := sql.NullInt64{Int64: actorID, Valid: actorID != 0}
+	details := store.Details{"summary": verb + " " + t.name() + " to " + version, "commit": commit, "version": version}
+	for k, v := range extra {
+		details[k] = v
+	}
 	return a.Store.WriteTx(ctx, func(tx *sql.Tx) error {
 		q := db.New(tx)
+		if also != nil {
+			if err := also(q); err != nil {
+				return err
+			}
+		}
 		// A sync of a nodes project that read the commit first has made it a
 		// deploy with no actor: it is this one. A CI commit never has one
 		// yet, and the project may have switched to nodes mid-action.
@@ -355,8 +422,8 @@ func (a *Actions) recordDeploy(ctx context.Context, t target, kind, version, com
 			}
 		}
 		return events.Record(ctx, q, events.Event{
-			Action: "app." + kind, ActorID: u.ID, Subject: &events.Subject{Type: "App", ID: t.app.ID},
-			Details: store.Details{"summary": verb + " " + t.name() + " to " + version, "commit": commit, "version": version}, At: now,
+			Action: "app." + kind, ActorID: actorID, Subject: &events.Subject{Type: "App", ID: t.app.ID},
+			Details: details, At: now,
 		})
 	})
 }

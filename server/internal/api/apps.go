@@ -14,6 +14,7 @@ import (
 	"github.com/bigint/meridian/kaji/nodeapi"
 	"github.com/bigint/meridian/server/internal/actions"
 	"github.com/bigint/meridian/server/internal/desired"
+	"github.com/bigint/meridian/server/internal/events"
 	"github.com/bigint/meridian/server/internal/fleet"
 	"github.com/bigint/meridian/server/internal/ingest"
 	"github.com/bigint/meridian/server/internal/store"
@@ -24,8 +25,10 @@ import (
 )
 
 const (
-	// releaseHistory is how many releases an app's page lists.
+	// releaseHistory is how many releases an app's page lists, and
+	// buildHistory how many builds.
 	releaseHistory = 20
+	buildHistory   = 20
 )
 
 var commitish = regexp.MustCompile(`\A[0-9a-fA-F]{7,40}\z`)
@@ -121,15 +124,20 @@ func (s *server) GetApp(ctx context.Context, req GetAppRequestObject) (GetAppRes
 	out := AppDetail{
 		Id: a.ID, Name: words.AppName(a.Service, a.Destination), Service: a.Service, Destination: a.Destination,
 		Kind: a.Kind, ConfigPath: a.ConfigPath, Hostnames: nonNil(a.Hostnames),
-		Project:     NamedRef{Id: a.ProjectID, Name: a.ProjectName},
-		ConfigUrl:   s.Git.FileURL(a.RepoFullName, ref, a.ConfigPath, 0),
-		Releases:    releases,
-		Accessories: accessories,
-		Board:       s.board(b),
-		Image:       nullString(a.Image),
-		VersionPath: nullString(a.VersionPath),
-		SourceRepo:  nullString(a.SourceRepo),
-		SecretNames: nonNil(a.SecretNames),
+		Project:      NamedRef{Id: a.ProjectID, Name: a.ProjectName},
+		ConfigUrl:    s.Git.FileURL(a.RepoFullName, ref, a.ConfigPath, 0),
+		Releases:     releases,
+		Accessories:  accessories,
+		Board:        s.board(b),
+		Image:        nullString(a.Image),
+		VersionPath:  nullString(a.VersionPath),
+		SourceRepo:   nullString(a.SourceRepo),
+		SecretNames:  nonNil(a.SecretNames),
+		BuildOnPush:  a.BuildOnPush,
+		DeployOnPush: a.DeployOnPush,
+	}
+	if out.Builds, err = buildsOf(ctx, q, a); err != nil {
+		return nil, err
 	}
 	out.Roles = make([]AppRole, 0, len(a.Roles))
 	for _, r := range a.Roles {
@@ -330,7 +338,7 @@ func (s *server) nodesStatus(ctx context.Context, q *db.Queries, app db.App) ([]
 	}
 	units := make([]UnitStatus, 0, len(servers))
 	for _, srv := range servers {
-		u := UnitStatus{ServerId: srv.ID, Server: srv.Name, Status: Waiting}
+		u := UnitStatus{ServerId: srv.ID, Server: srv.Name, Status: UnitStatusStatusWaiting}
 		if r, ok := reported[srv.ID]; ok {
 			at := r.ReportedAt.Time.UTC()
 			u.Status, u.Version, u.ReportedAt, u.Error = UnitStatusStatus(r.Status), &r.Version, &at, nullString(r.Error)
@@ -387,4 +395,96 @@ func problemTexts(p desired.Problem, server string) []string {
 		out = append(out, fmt.Sprintf("The app's name and destination are %d characters together; a server runs at most %d.", len(p.Key), nodeapi.MaxKeyBytes))
 	}
 	return out
+}
+
+// SetBuildSettings turns Build on push and Deploy on push on or off. Build
+// on push belongs to the config: its destinations share one source repo and
+// image, so it is set on every app row of the config. Deploy on push is this
+// destination's own.
+func (s *server) SetBuildSettings(ctx context.Context, req SetBuildSettingsRequestObject) (SetBuildSettingsResponseObject, error) {
+	u, err := s.actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	q := db.New(s.Store.ReadDB())
+	app, err := q.GetApp(ctx, req.Id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return SetBuildSettings404JSONResponse{Error: "Not found."}, nil
+	} else if err != nil {
+		return nil, fmt.Errorf("get app: %w", err)
+	}
+	project, err := q.GetProject(ctx, app.ProjectID)
+	if err != nil {
+		return nil, fmt.Errorf("get project: %w", err)
+	}
+	if project.DeployMode != actions.NodesMode {
+		return SetBuildSettings422JSONResponse{Error: actions.BuildsNeedNodes}, nil
+	}
+	body := orZero(req.Body)
+	if body.BuildOnPush != nil && *body.BuildOnPush {
+		switch {
+		case !app.SourceRepo.Valid:
+			return SetBuildSettings422JSONResponse{Error: "Build on push needs the source repo Meridian builds from: add the meridian.source label to the config."}, nil
+		case !app.Image.Valid:
+			return SetBuildSettings422JSONResponse{Error: "Build on push needs the image Meridian pushes: add image to the config."}, nil
+		}
+	}
+	if body.BuildOnPush == nil && body.DeployOnPush == nil {
+		return SetBuildSettings204Response{}, nil
+	}
+	onOff := map[bool]string{true: "on", false: "off"}
+	var changes []string
+	details := store.Details{}
+	if body.BuildOnPush != nil {
+		changes = append(changes, "Build on push "+onOff[*body.BuildOnPush])
+		details["build_on_push"] = *body.BuildOnPush
+	}
+	if body.DeployOnPush != nil {
+		changes = append(changes, "Deploy on push "+onOff[*body.DeployOnPush])
+		details["deploy_on_push"] = *body.DeployOnPush
+	}
+	details["summary"] = "Turned " + strings.Join(changes, " and ") + " for " + words.AppName(app.Service, app.Destination)
+	err = s.Store.WriteTx(ctx, func(tx *sql.Tx) error {
+		q := db.New(tx)
+		if body.BuildOnPush != nil {
+			if err := q.SetConfigBuildOnPush(ctx, db.SetConfigBuildOnPushParams{
+				BuildOnPush: *body.BuildOnPush, ProjectID: app.ProjectID, ConfigPath: app.ConfigPath,
+			}); err != nil {
+				return fmt.Errorf("set build on push: %w", err)
+			}
+		}
+		if body.DeployOnPush != nil {
+			if err := q.SetAppDeployOnPush(ctx, db.SetAppDeployOnPushParams{DeployOnPush: *body.DeployOnPush, ID: app.ID}); err != nil {
+				return fmt.Errorf("set deploy on push: %w", err)
+			}
+		}
+		return events.Record(ctx, q, events.Event{
+			Action: "app.build_settings", ActorID: u.ID, Subject: &events.Subject{Type: "App", ID: app.ID},
+			Details: details, At: s.clock(),
+		})
+	})
+	if err != nil {
+		return nil, err
+	}
+	s.changed()
+	return SetBuildSettings204Response{}, nil
+}
+
+// buildsOf is the newest builds of the app's image in its project.
+func buildsOf(ctx context.Context, q *db.Queries, app db.GetAppWithProjectRow) ([]BuildInfo, error) {
+	out := []BuildInfo{}
+	if !app.Image.Valid {
+		return out, nil
+	}
+	rows, err := q.ListBuildsForApp(ctx, db.ListBuildsForAppParams{ProjectID: app.ProjectID, Image: app.Image.String, Limit: buildHistory})
+	if err != nil {
+		return nil, fmt.Errorf("list builds: %w", err)
+	}
+	for _, b := range rows {
+		out = append(out, BuildInfo{
+			Id: b.ID, CommitSha: b.CommitSha, Tag: b.Tag, Status: BuildInfoStatus(b.Status), Error: nullString(b.Error),
+			CreatedAt: b.CreatedAt.Time.UTC(), StartedAt: nullTime(b.StartedAt), FinishedAt: nullTime(b.FinishedAt),
+		})
+	}
+	return out, nil
 }

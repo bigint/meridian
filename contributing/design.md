@@ -21,19 +21,19 @@ It is styled with Tailwind and built from small React components: pages are serv
 
 ## CSS
 
-Tailwind 4 on its default tokens, set up through `@tailwindcss/postcss`. Pages and components carry their styles as utilities in the markup, and `web/app/styles/app.css` is the only stylesheet; the root layout imports it. A test (`web/test/tailwind-classes.test.ts`) keeps it that way: `app/styles/` holds only `app.css`, and the CSS and every class string pass the rules below.
+Tailwind 4 on its default tokens, set up through `@tailwindcss/postcss`. Pages and components carry their styles as utilities in the markup, and `web/app/styles/app.css` is the only stylesheet; the root layout imports it. A test (`web/test/tailwind-classes.test.ts`) keeps it that way: `app/styles/` holds only `app.css`, and every string literal in a `.tsx` file (in `className=`, `cx(` or a constant map) passes the class rules below, and `app.css` has no `@apply`, no `dark:` and no `px` or `rem`.
 
 `app.css` holds, in order:
 
 - **The layer order**, `theme, base, components, utilities`.
 - **The theme**: the semantic colours below, over Tailwind's default palette. Spacing, type sizes, radii and shadows are Tailwind's defaults, so there are no pixels anywhere.
-- **Custom variants** the components use: `icons:` (the svg inside a button), `collapsed:` (inside the collapsed shell), `live-paused:`, and the table and facts variants (`cells:`, `head-cells:`, `body-rows:`, `terms:`, `defs:` and a few more), set from `components/ui/table.tsx` and `facts.tsx` so a cell needs no class. `grid-cols-facts` is the one custom utility.
+- **Custom variants** the components use: `icons:` (the svg inside a button), `collapsed:` (inside the collapsed shell), `live-paused:`, and the table and facts variants (`cells:`, `head-cells:`, `body-rows:`, `terms:`, `defs:` and a few more), set from `components/ui/table.tsx` and `facts.tsx` so a cell needs no class. `grid-cols-facts` is the one custom utility. The data-cell variant is `body-cells:`, so it is not mistaken for Tailwind's `data-*:` variants.
 - **The base layer**: type, links, inputs, selects (with their own chevron and, where the browser allows, their own list), checkboxes, tables, focus and `details`. Inputs, selects and tables are styled by element, so forms need no classes.
 - **Exceptions**, each a commented block that says what utilities can't express: the walkthrough's connector line, the shell's grid and phone drawer, the map's SVG paint, the live pulse and sparklines, and the log viewer's tones, ANSI colours and line grid. They are keyed on `data-` attributes and ids the markup carries anyway, such as `data-state`, `data-collapsed` and `data-tone`.
 
-The rules for a class string, in TSX and in `components/ui/`: no bracketed values (`w-[2px]`), no arbitrary variants or properties (`[&_svg]:size-4`), no `!important`, no raw palette colours (`bg-zinc-800`; use the semantic names), no `dark:` variants and no `@apply`. Bracketed attribute variants (`data-[state=live]:`, `aria-[current=true]:`) and variable references (`w-(--share)`) are allowed. An exception goes in `app.css`, not in a class.
+The rules for a class string, in TSX and in `components/ui/`: no bracketed values (`w-[2px]`), no arbitrary variants or properties (`[&_svg]:size-4`), no `!important`, no raw palette colours (`bg-zinc-800`; use the semantic names), no `dark:` variants and no `@apply`. Bracketed attribute variants (`data-[state=live]:`, `aria-[current=true]:`; the brackets hold an attribute test, never a media or container query or a selector with `&`, `.` or `_`) and variable references (`w-(--share)`) are allowed. An exception goes in `app.css`, not in a class.
 
-The look of a repeated thing is a component, not a copied class string: `web/components/ui/` holds `Button`, `Badge`, `Card`, `Table`, `Facts`, `Field`, `Row`, `Segmented`, `Split`, `LivePill` and the tone maps they share. A component takes `className` only for layout, such as margin, and puts it last in `cx` (`web/lib/cx.ts`), which joins class names and drops the falsy ones. It does not merge conflicting utilities, so give each property one source.
+The look of a repeated thing is a component, not a copied class string: `web/components/ui/` holds `Button`, `badgeClass`, `Card`, `Table`, `Facts`, `Field`, `Row`, `Segmented`, `Split`, `LivePill` and the tone maps they share. A component takes `className` only for layout, such as margin, and puts it last in `cx` (`web/lib/cx.ts`), which joins class names and drops the falsy ones. It does not merge conflicting utilities, so give each property one source.
 
 Classes are sorted by `prettier-plugin-tailwindcss`, which `pnpm lint` checks.
 
@@ -47,17 +47,18 @@ Classes are sorted by `prettier-plugin-tailwindcss`, which `pnpm lint` checks.
 --color-ink: light-dark(var(--color-zinc-900), var(--color-zinc-100));
 ```
 
-`light-dark()` follows the page's `color-scheme`. That is the system's by default, or the person's choice from **Theme: System / Light / Dark** in the account menu. `web/components/theme-switch.tsx` sets `html[data-theme]` and a `theme` cookie, so the server renders the same theme on the next page with no flash. System clears both. Nothing else in the CSS knows about themes.
+`light-dark()` follows the page's `color-scheme`. That is the system's by default, or the person's choice from **Theme: System / Light / Dark** in the account menu. `web/components/theme-switch.tsx` sets `html[data-theme]` and a `theme` cookie, so the server renders the same theme on the next page with no flash. System clears both. Nothing else in the CSS knows about themes. Lightning CSS compiles `light-dark()` into variables set at the root, so the theme switches on `<html>` only.
 
 | Token | Use |
 | --- | --- |
 | `canvas`, `surface`, `raised` | Page background, quiet panels and table heads, hover |
 | `ink`, `ink-muted`, `ink-faint` | Text, secondary text, placeholders |
 | `line`, `line-strong` | Borders and dividers |
-| `accent`, `accent-strong`, `accent-soft`, `accent-ink` | Indigo: primary buttons, focus, current navigation, links |
+| `accent`, `accent-strong`, `accent-soft`, `accent-ink`, `on-accent` | Indigo: primary buttons, focus, current navigation, links; `on-accent` is text on a solid accent that stays white in both themes |
+| `backdrop` | The dim layer behind the phone drawer |
 | `ok`, `warn`, `bad` and `info`, each with `-soft` and `-line`, and `mute` with `mute-soft` | Drift states, health, alerts and badges |
 
-Each token is a theme colour, used as `bg-surface`, `text-ink-muted` and so on. Neutrals are zinc. Type is the system sans stack at Tailwind's `text-sm`, with `font-mono` for technical values. Corners are `rounded-md` and `rounded-lg`.
+Each token is a theme colour, used as `bg-surface`, `text-ink-muted` and so on. Neutrals are zinc. Type is the system sans stack at Tailwind's `text-sm`, with `font-mono` for technical values. Corners are `rounded-md` and `rounded-lg`, with `rounded-sm` for small chips and segments and `rounded-full` for dots and pills.
 
 ## Layout
 
@@ -70,7 +71,7 @@ Each token is a theme colour, used as `bg-surface`, `text-ink-muted` and so on. 
 
 ## Components
 
-Small, repeated pieces are components in `web/components/page.tsx`: `PageHeader`, `TitledSection`, `AlertBox`, `Badge`, `EmptyState`, `TimeAgo`, `ShortSha`. The board's pieces are in `web/components/board.tsx`: `StateBadge`, `Chip`, `VersionCell`, `Matrix`, `Attention`, `Disclosure`, `Pagination`.
+Small, repeated pieces are components in `web/components/page.tsx`: `PageHeader`, `TitledSection`, `AlertBox`, `Badge`, `EmptyState`, `TimeAgo`, `ShortSha`. The board's pieces are in `web/components/board.tsx`: `StateBadge`, `Chip`, `VersionCell`, `Matrix`, `Attention`, `Disclosure`, `Pagination`. `Badge`, `AlertBox` and `EmptyState` are not in `components/ui/`; only `badgeClass` is.
 
 Links that change one query parameter (the board's chips and pages, Activity's pages) are built by `pathWith` (`web/lib/drift.ts`) from the page's own path and query, never from a URL the request carries, so a query string can't pick the link's host or route.
 

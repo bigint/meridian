@@ -93,11 +93,23 @@ function uiTokens(source: string): string[] {
     .filter(Boolean)
 }
 
-// tokens splits class text into class names. A template's ${…} is blanked.
+// A literal that is only one [attr] selector ("[data-shell]") names a data
+// hook for a script or a test, not a class.
+const HOOK = /^\[[a-z-]+(=[^\]\s]*)?\]$/
+
+// Strings that look like brackets but are form data: input pattern= regexes
+// and the hosts[] field name.
+const NOT_CLASS = new Set([
+  "[A-Za-z_][A-Za-z0-9_]*",
+  "[a-z0-9][a-z0-9_\\-]*",
+  "hosts[]",
+])
+
+// tokens splits every string literal of a TSX file into class names, whether
+// it sits in className=, cx( or a const map, and drops lone [attr] hooks. A
+// template's ${…} is blanked.
 function tokens(source: string): string[] {
-  return classText(source)
-    .flatMap((t) => t.replace(/\$\{[^}]*\}/g, " ").split(/\s+/))
-    .filter(Boolean)
+  return uiTokens(source).filter((t) => !HOOK.test(t) && !NOT_CLASS.has(t))
 }
 
 // badTokens returns the class tokens in a source file that match re.
@@ -110,12 +122,21 @@ function badTokens(file: string, re: RegExp): string[] {
 
 // Only these variants may take brackets: they test an attribute or state, not
 // a media query or a selector.
+// Only these variants may take brackets, and only to test an attribute or
+// state: data-[state=live], aria-[current=page], has-[input:checked]. No
+// media or container query ("@[600px]:", "min-[40rem]:"), no "&", "." or "_"
+// selector in the brackets.
 const BRACKETED =
-  /(^|:)(?!(?:data|aria|has|not|in|group-data|peer-data|group-aria|peer-aria|group-has|peer-has)-\[[^\]]*\]:)-?[a-z-]*\[|\]!|!$/
+  /(^|:)(?!(?:data|aria|has|not|in|group-data|peer-data|group-aria|peer-aria|group-has|peer-has)-\[[a-z-]+(?:[:=][^\]&._\s]+)?\]:)-?[@a-z-]*\[|\]!|!$/
 const ARBITRARY = /(^|:)\[/
 const IMPORTANT = /(^|:)!|!$/
-const RAW_PALETTE =
-  /(^|:)(bg|text|border|ring|fill|stroke|outline|divide|from|to|via|shadow|accent|caret|decoration)-(slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d/
+const PALETTE =
+  "slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose"
+// Any utility with a palette name and a step (bg-, border-t-, ring-offset-,
+// inset-ring-, placeholder-, …), or a --color-<palette> variable reference.
+const RAW_PALETTE = new RegExp(
+  `(^|:)[a-z-]+-(${PALETTE})-\\d|\\(--color-(${PALETTE})\\b`,
+)
 const DARK = /(^|:)dark:/
 
 const uiFiles = filesWith(join(root, "components/ui"), ".tsx").map(
@@ -192,6 +213,20 @@ test.each(cssFiles)("%s has no px", (_, f) =>
   ),
 )
 
+const stripComments = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, "")
+test.each(cssFiles)("%s has no @apply and no dark: variant", (_, f) => {
+  const css = stripComments(readFileSync(f, "utf8"))
+  expect(css).not.toMatch(/@apply\b/)
+  expect(css).not.toMatch(/\bdark:/)
+})
+test.each(cssFiles)("%s has no literal rem", (_, f) =>
+  expect(stripComments(readFileSync(f, "utf8"))).not.toMatch(/\d(\.\d+)?rem\b/),
+)
+test("a lone [attr] hook is not a class, but a bracketed class is", () => {
+  const src = `const a = "[data-shell]"; const b = { x: "[data-json]", y: "w-[2px] p-2" }`
+  expect(tokens(src)).toEqual(["w-[2px]", "p-2"])
+})
+
 // The rules themselves: each catches a known-bad class and spares a good one.
 const wrap = (c: string) => `<div className="${c}" />`
 test.each([
@@ -215,6 +250,12 @@ test.each([
     "group-data-[collapsed]:hidden",
   ],
   ["variable references", BRACKETED, "w-[2px]", "w-(--share)"],
+  ["container queries", BRACKETED, "@[600px]:flex", "data-[a=b]:flex"],
+  ["container queries", BRACKETED, "@min-[30rem]:grid", "aria-[a=b]:grid"],
+  ["container queries", BRACKETED, "@max-[20rem]:hidden", "has-[input]:flex"],
+  ["selectors in in-[]", BRACKETED, "in-[.foo_&]:hidden", "in-[a=b]:hidden"],
+  ["selectors in not-[]", BRACKETED, "not-[.x]:block", "not-[a=b]:block"],
+  ["selectors in has-[]", BRACKETED, "has-[&_svg]:p-2", "has-[a=b]:p-2"],
   ["arbitrary variants", ARBITRARY, "[&_svg]:size-4", "sm:size-4"],
   ["arbitrary variants", ARBITRARY, "sm:[&_svg]:size-4", "sm:size-4"],
   ["arbitrary properties", ARBITRARY, "[--x:1]", "w-(--share)"],
@@ -222,6 +263,12 @@ test.each([
   ["important", IMPORTANT, "p-2!", "p-2"],
   ["raw palette", RAW_PALETTE, "bg-zinc-800", "bg-canvas"],
   ["raw palette", RAW_PALETTE, "hover:bg-zinc-800", "hover:bg-raised"],
+  ["raw palette", RAW_PALETTE, "border-t-zinc-200", "border-t-line"],
+  ["raw palette", RAW_PALETTE, "border-s-red-500", "border-s-bad"],
+  ["raw palette", RAW_PALETTE, "ring-offset-blue-500", "ring-offset-canvas"],
+  ["raw palette", RAW_PALETTE, "inset-ring-zinc-200", "inset-ring-line"],
+  ["raw palette", RAW_PALETTE, "placeholder-gray-400", "placeholder-ink-faint"],
+  ["raw palette", RAW_PALETTE, "bg-(--color-zinc-800)", "bg-(--share)"],
   ["dark variants", DARK, "dark:bg-canvas", "bg-canvas"],
 ])("the %s rule tells bad from good", (_, re, bad, good) => {
   expect(badTokensIn(wrap(bad), re)).toEqual([bad])

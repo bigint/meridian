@@ -34,7 +34,7 @@ env:
 
   - An `https://` URL turns on forced HTTPS, HSTS (a header that tells browsers to use HTTPS only) and secure cookies. It also trusts the proxy in front that handles TLS, which is [Torii](/reference/glossary#torii).
   - A plain `http://` URL turns all of that off. Use it to try Meridian on a local network.
-  - Meridian answers only requests for this URL's host, in the `Host` header. It refuses every other host, except `/up`, which monitors and load balancers call by IP address.
+  - Meridian answers only requests for this URL's host, in the `Host` header. It refuses every other host, except `/up`, which monitors and load balancers call by IP address, and the agents' endpoints, which take an agent token and no cookie.
   - Unset, or without a host, Meridian refuses to start.
 
   The agent reads a variable with the same name. See [Agent](#agent).

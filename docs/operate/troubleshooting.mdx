@@ -39,7 +39,7 @@ Two places help with most problems:
     Set `MERIDIAN_URL` to the `http://` address.
   </Accordion>
   <Accordion title="Meridian answers 403 at an address that should work">
-    In production, Meridian answers only to `MERIDIAN_URL`'s host. It blocks a request for any other host, such as the server's IP address or a second DNS name. `/up` answers on any host.
+    In production, Meridian answers only to `MERIDIAN_URL`'s host. It blocks a request for any other host, such as the server's IP address or a second DNS name. `/up` answers on any host, and so do the two endpoints agents call, which need an agent token.
 
     Use the URL's host, or change `MERIDIAN_URL`.
   </Accordion>

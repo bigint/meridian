@@ -127,12 +127,21 @@ func isHealthCheck(r *http.Request) bool {
 	return r.URL.Path == "/up" && (r.Method == http.MethodGet || r.Method == http.MethodHead)
 }
 
+// isAgent reports whether r is for an agent endpoint: a snapshot or the live
+// line. Agents authenticate with a token and send no session cookie, which
+// is what the host check guards against DNS rebinding, so they may reach
+// Meridian under any name, such as an internal one over a VPN.
+func isAgent(r *http.Request) bool {
+	return (r.Method == http.MethodPost && r.URL.Path == "/agent/snapshots") ||
+		(r.Method == http.MethodGet && r.URL.Path == "/cable")
+}
+
 // checkHost refuses requests for any host but MERIDIAN_URL's, except the
-// health check and the Next.js server's own calls.
+// health check, the agents' endpoints and the Next.js server's own calls.
 func (d Deps) checkHost(next http.Handler) http.Handler {
 	want := d.Config.URL.Hostname()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if isHealthCheck(r) || d.isInternal(r) || strings.EqualFold(hostName(r.Host), want) {
+		if isHealthCheck(r) || isAgent(r) || d.isInternal(r) || strings.EqualFold(hostName(r.Host), want) {
 			next.ServeHTTP(w, r)
 			return
 		}

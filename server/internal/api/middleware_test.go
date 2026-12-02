@@ -498,3 +498,31 @@ func TestUpIsNotLogged(t *testing.T) {
 		t.Errorf("POST /up not logged: %q", s.logs)
 	}
 }
+
+// Agents authenticate with a token and carry no session cookie, so they may
+// reach Meridian under any name (host.docker.internal in the lab, an
+// internal hostname over a VPN). Only their two endpoints skip the check.
+func TestAgentEndpointsSkipHostCheck(t *testing.T) {
+	s := newServer(t)
+	for _, tc := range []struct {
+		method, path string
+		skips        bool
+	}{
+		{"POST", "/agent/snapshots", true},
+		{"GET", "/cable", true},
+		{"GET", "/agent/snapshots", false},
+		{"POST", "/cable", false},
+		{"GET", "/api/first_run", false},
+		{"GET", "/live", false},
+	} {
+		r := httptest.NewRequest(tc.method, tc.path, nil)
+		r.Host = "host.docker.internal:3000"
+		got := s.serve(r).Code
+		if tc.skips && got == 403 {
+			t.Errorf("%s %s with Host host.docker.internal: 403, want it past the host check", tc.method, tc.path)
+		}
+		if !tc.skips && got != 403 {
+			t.Errorf("%s %s with Host host.docker.internal: %d, want 403", tc.method, tc.path, got)
+		}
+	}
+}

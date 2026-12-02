@@ -22,6 +22,7 @@ A snapshot: what runs on one server. The [agent](/reference/glossary#agent) send
 - Each token can send 120 a minute.
 - A fleet token can send 120 a minute for each machine ID, and 12,000 a minute in all.
 - When 4,000 snapshots wait to be saved, Meridian answers `429` with `Retry-After: 15`.
+- It skips the `MERIDIAN_URL` host check, as `GET /cable` does: it needs an agent token and no session cookie, so an agent can call Meridian by an internal name.
 
 See [Agent protocol](/reference/agent-protocol#snapshots) for the fields and every status code.
 

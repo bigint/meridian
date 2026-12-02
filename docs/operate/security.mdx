@@ -110,7 +110,7 @@ Git holds your configs and their history. Meridian's database holds your account
   <Accordion title="First run, browser rules and the audit trail">
     - **First run.** Creating the account needs the setup code from Meridian's log. So whoever reaches a fresh install first can't take it over.
     - **Content Security Policy.** Scripts and styles load only from Meridian's own origin, or inline with a nonce. No framing, no plugins, and forms post only to Meridian.
-    - **Host check.** In production, Meridian answers only to `MERIDIAN_URL`'s host. That blocks DNS rebinding and forged `Host` headers.
+    - **Host check.** In production, Meridian answers only to `MERIDIAN_URL`'s host. That blocks DNS rebinding and forged `Host` headers. The agents' two endpoints, `POST /agent/snapshots` and `GET /cable`, answer on any host: they take an agent token and no session cookie, so an agent can reach Meridian by an internal name.
     - **One user.** Meridian has one account, made at first run. It can do everything Meridian can, so give it a long, unique password.
     - **Audit trail.** Every change Meridian makes is an event. Every commit it makes for you carries a `Meridian-Actor:` trailer.
   </Accordion>

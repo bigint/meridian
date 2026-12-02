@@ -319,6 +319,52 @@ func (q *Queries) ListAssignedServersNamed(ctx context.Context, arg ListAssigned
 	return items, nil
 }
 
+const listNodeServers = `-- name: ListNodeServers :many
+SELECT id, machine_id, name, hostname, labels, latitude, longitude, agent_version, interval_seconds, last_seen_at, created_at, updated_at, role, ssh_address, ssh_user, ssh_port, ssh_host_key FROM servers WHERE role = 'node' ORDER BY id
+`
+
+// The servers hosts: ["*"] names in a nodes project.
+func (q *Queries) ListNodeServers(ctx context.Context) ([]Server, error) {
+	rows, err := q.db.QueryContext(ctx, listNodeServers)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Server
+	for rows.Next() {
+		var i Server
+		if err := rows.Scan(
+			&i.ID,
+			&i.MachineID,
+			&i.Name,
+			&i.Hostname,
+			&i.Labels,
+			&i.Latitude,
+			&i.Longitude,
+			&i.AgentVersion,
+			&i.IntervalSeconds,
+			&i.LastSeenAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.Role,
+			&i.SshAddress,
+			&i.SshUser,
+			&i.SshPort,
+			&i.SshHostKey,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listServersWithMachineIDExcept = `-- name: ListServersWithMachineIDExcept :many
 SELECT id, machine_id, name, hostname, labels, latitude, longitude, agent_version, interval_seconds, last_seen_at, created_at, updated_at, role, ssh_address, ssh_user, ssh_port, ssh_host_key FROM servers WHERE machine_id = ? AND id != ?
 `

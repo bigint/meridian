@@ -25,6 +25,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/bigint/meridian/kaji/appconfig"
 	"github.com/bigint/meridian/server/internal/appconfigs"
 	"github.com/bigint/meridian/server/internal/githost"
 	"github.com/bigint/meridian/server/internal/store"
@@ -141,6 +142,9 @@ func (s *Syncer) Sync(ctx context.Context, projectID int64, force bool) (bool, e
 		// Before anything reads or writes on its account: a config refused
 		// here is that config's error, and keeps its app as it was.
 		checkResults(entries, results)
+		if project.DeployMode != NodesMode {
+			refuseAllNodes(entries, results)
+		}
 	}
 
 	plans, err := s.planApps(ctx, project, repo, tree, files, entries, results)
@@ -484,7 +488,7 @@ func recordApp(ctx context.Context, q *db.Queries, servers *serverFinder, plan *
 			return fmt.Errorf("store config of app %s: %w", name, err)
 		}
 	}
-	if err := recordAssignments(ctx, q, servers, id, a.Roles, now); err != nil {
+	if err := recordAssignments(ctx, q, servers, id, a.Roles, nodes, now); err != nil {
 		return fmt.Errorf("assign app %s: %w", name, err)
 	}
 	// Oldest first, so the newest of commits in the same second has the
@@ -561,22 +565,80 @@ type assignment struct {
 	role     string
 }
 
+// allNodesError is the config error of hosts: ["*"] in a project its own CI
+// deploys: there is no set of nodes for it to name.
+const allNodesError = `hosts: ["*"] works only in a project deploying with Meridian's servers`
+
+// refuseAllNodes makes each config that lists appconfig.AllNodes in a role's
+// or an accessory's hosts that config's error, keeping its app as it was.
+func refuseAllNodes(entries []appconfigs.Entry, results []appconfigs.Result) {
+	for i := range results {
+		r := &results[i]
+		if r.Error != nil || !listsAllNodes(*r) {
+			continue
+		}
+		file := entries[i].Path
+		*r = appconfigs.Result{
+			Path: entries[i].Path, Destination: entries[i].Destination,
+			Error: &store.ConfigError{Class: refusedClass, Message: allNodesError, File: &file},
+		}
+	}
+}
+
+func listsAllNodes(r appconfigs.Result) bool {
+	for _, role := range r.Roles {
+		if slices.Contains(role.Hosts, appconfig.AllNodes) {
+			return true
+		}
+	}
+	for _, a := range r.Accessories {
+		if slices.Contains(a.Hosts, appconfig.AllNodes) {
+			return true
+		}
+	}
+	return false
+}
+
 // recordAssignments makes the app's assignments exactly one per role and
 // host. Every server is found or made before any assignment is written, as
-// ServerForHost reads which servers have one.
-func recordAssignments(ctx context.Context, q *db.Queries, servers *serverFinder, appID int64, roles store.Roles, now time.Time) error {
+// ServerForHost reads which servers have one. In a nodes project the host
+// appconfig.AllNodes is every server with role node, as they are now; the
+// next sync follows a change of role. Elsewhere it names no server (the
+// config is refused before it gets here, unless the mode changed meanwhile).
+func recordAssignments(ctx context.Context, q *db.Queries, servers *serverFinder, appID int64, roles store.Roles, nodes bool, now time.Time) error {
 	var wanted []assignment
 	want := map[assignment]bool{}
+	add := func(serverID int64, role string) {
+		if a := (assignment{serverID, role}); !want[a] {
+			want[a] = true
+			wanted = append(wanted, a)
+		}
+	}
+	var nodeServers []db.Server
+	listed := false
 	for _, role := range roles {
 		for _, host := range role.Hosts {
+			if host == appconfig.AllNodes {
+				if !nodes {
+					continue
+				}
+				if !listed {
+					var err error
+					if nodeServers, err = q.ListNodeServers(ctx); err != nil {
+						return fmt.Errorf("list nodes: %w", err)
+					}
+					listed = true
+				}
+				for _, s := range nodeServers {
+					add(s.ID, role.Name)
+				}
+				continue
+			}
 			serverID, err := servers.forHost(ctx, host)
 			if err != nil {
 				return err
 			}
-			if a := (assignment{serverID, role.Name}); !want[a] {
-				want[a] = true
-				wanted = append(wanted, a)
-			}
+			add(serverID, role.Name)
 		}
 	}
 	existing, err := q.ListAssignmentsByApp(ctx, appID)

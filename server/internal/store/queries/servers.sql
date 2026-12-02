@@ -65,3 +65,7 @@ UPDATE servers SET last_seen_at = ? WHERE id = ?;
 INSERT INTO servers (name, hostname, created_at, updated_at)
 VALUES (?, ?, ?, ?)
 RETURNING id;
+
+-- name: ListNodeServers :many
+-- The servers hosts: ["*"] names in a nodes project.
+SELECT * FROM servers WHERE role = 'node' ORDER BY id;

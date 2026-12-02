@@ -819,3 +819,110 @@ func TestForKeyTooLong(t *testing.T) {
 		t.Errorf("problems = %+v\nwant       %+v", problems, want)
 	}
 }
+
+// setRole gives the server a role, as an operator does.
+func (f *fixture) setRole(serverID int64, role string) {
+	f.t.Helper()
+	f.write(func(q *db.Queries) error {
+		return q.SetServerRole(f.ctx, db.SetServerRoleParams{Role: role, UpdatedAt: f.ts(), ID: serverID})
+	})
+}
+
+func TestDesiredStarRoleUnit(t *testing.T) {
+	f := newFixture(t)
+	p := f.project("infra", "nodes")
+	node := f.server("node-1", "node-1.internal")
+	f.setRole(node, "node")
+	plain := f.server("plain-1", "plain-1")
+	fs := files("shop", `"*"`)
+	app := f.app(appSpec{project: p, service: "shop", files: fs, versionPath: "VERSION", roles: []string{"web", "jobs"}, server: node})
+	f.release(app, "v1", f.now)
+
+	d, problems := f.For(node)
+	if len(problems) != 0 || len(d.Units) != 1 {
+		t.Fatalf("units = %+v problems = %+v", d.Units, problems)
+	}
+	if u := d.Units[0]; u.Host != "node-1" || u.Version != "v1" || u.Connector {
+		t.Errorf("unit = %+v", u)
+	}
+
+	// Assigned to a server that is no node: "*" does not name it.
+	f.write(func(q *db.Queries) error {
+		return q.CreateAssignment(f.ctx, db.CreateAssignmentParams{AppID: app, ServerID: plain, Role: "web", CreatedAt: f.ts(), UpdatedAt: f.ts()})
+	})
+	d, problems = f.For(plain)
+	want := Problems{{AppID: app, Project: p, Key: "shop", NoMatchingHost: true}}
+	if len(d.Units) != 0 || !reflect.DeepEqual(problems, want) {
+		t.Errorf("units = %+v problems = %+v", d.Units, problems)
+	}
+}
+
+// tunnelYAML runs cloudflared on every node; web runs on web-1 only.
+const tunnelYAML = `app: edge
+image: ghcr.io/acme/edge
+servers:
+  web:
+    hosts: [web-1]
+accessories:
+  cf:
+    image: cloudflare/cloudflared:2025.1.0
+    hosts: ["*"]
+`
+
+func TestDesiredConnectorUnitOnEveryNode(t *testing.T) {
+	f := newFixture(t)
+	p := f.project("infra", "nodes")
+	n1 := f.server("node-1", "node-1")
+	f.setRole(n1, "node")
+	n2 := f.server("node-2", "node-2")
+	f.setRole(n2, "node")
+	web := f.server("web-1", "web-1")
+	f.setRole(web, "node")
+	plain := f.server("plain-1", "plain-1")
+	app := f.app(appSpec{project: p, service: "edge", files: map[string]string{"deploy/edge.yml": tunnelYAML},
+		versionPath: "VERSION", roles: []string{"web"}, server: web})
+	f.release(app, "v1", f.now)
+	tunnel := "app: tunnel\naccessories:\n  cf:\n    image: docker.io/cloudflare/cloudflared:latest\n    hosts: [\"*\"]\n"
+	f.app(appSpec{project: p, service: "tunnel", files: map[string]string{"deploy/tunnel.yml": tunnel}})
+
+	for _, s := range []int64{n1, n2} {
+		d, problems := f.For(s)
+		if len(problems) != 0 || !reflect.DeepEqual(keys(d.Units), []string{"edge", "tunnel"}) {
+			t.Fatalf("server %d: units = %+v problems = %+v", s, d.Units, problems)
+		}
+		for _, u := range d.Units {
+			if !u.Connector || u.Version != "" || u.Host != map[int64]string{n1: "node-1", n2: "node-2"}[s] {
+				t.Errorf("server %d: unit = %+v", s, u)
+			}
+			if u.Fingerprint != nodeapi.Fingerprint(u) {
+				t.Errorf("server %d: fingerprint not set", s)
+			}
+		}
+	}
+
+	// On web-1 edge runs its web role too, so it is no connector.
+	d, _ := f.For(web)
+	for _, u := range d.Units {
+		if want := u.Key == "tunnel"; u.Connector != want {
+			t.Errorf("web-1: unit %s connector = %v, want %v", u.Key, u.Connector, want)
+		}
+	}
+
+	if d, problems := f.For(plain); len(d.Units) != 0 || len(problems) != 0 {
+		t.Errorf("plain-1: units = %+v problems = %+v", d.Units, problems)
+	}
+}
+
+func TestDesiredConnectorNeedsOnlyCloudflared(t *testing.T) {
+	f := newFixture(t)
+	p := f.project("infra", "nodes")
+	s := f.server("db-1", "db-1")
+	f.setRole(s, "node")
+	src := "app: pg\naccessories:\n  db:\n    image: postgres:17\n    hosts: [db-1]\n  cf:\n    image: cloudflare/cloudflared:2025.1.0\n    hosts: [\"*\"]\n"
+	f.app(appSpec{project: p, service: "pg", files: map[string]string{"deploy/pg.yml": src}})
+
+	d, problems := f.For(s)
+	if len(problems) != 0 || len(d.Units) != 1 || d.Units[0].Connector {
+		t.Errorf("units = %+v problems = %+v", d.Units, problems)
+	}
+}

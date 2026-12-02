@@ -194,15 +194,16 @@ func build(ctx context.Context, q *db.Queries, v *vault.Vault, server db.Server,
 	u := nodeapi.Unit{
 		Key: problem.Key, Project: app.ProjectID, Host: host, ConfigPath: app.ConfigPath,
 		Destination: app.Destination, Files: files, Version: version, Secrets: secrets,
-		Redeploys: app.Redeploys,
+		Redeploys: app.Redeploys, Connector: version == "" && onlyConnectors(cfg, host),
 	}
 	u.Fingerprint = nodeapi.Fingerprint(u)
 	return &u, nil, nil
 }
 
 // hostFor is the hosts: entry that names the server, as sync matches it: by
-// the server's name, else by its hostname. It looks in the roles assigned
-// here and in every accessory.
+// the server's name, else by its hostname, else, for a server with role
+// node, appconfig.AllNodes, which stands for the server's name. It looks in
+// the roles assigned here and in every accessory.
 func hostFor(cfg *appconfig.Config, roles map[string]bool, server db.Server) (string, bool) {
 	var hosts []string
 	for _, role := range cfg.Roles {
@@ -218,13 +219,48 @@ func hostFor(cfg *appconfig.Config, roles map[string]bool, server db.Server) (st
 			return want, true
 		}
 	}
+	if server.Role == nodeRole && slices.Contains(hosts, appconfig.AllNodes) {
+		return server.Name, true
+	}
 	return "", false
 }
 
+// nodeRole is the role of a server that hosts: ["*"] names.
+const nodeRole = "node"
+
 // hasRoleOn reports whether a role of cfg runs on host, as Kaji's RunHost
-// decides it.
+// decides it: host is listed, or appconfig.AllNodes is.
 func hasRoleOn(cfg *appconfig.Config, host string) bool {
-	return slices.ContainsFunc(cfg.Roles, func(r appconfig.Role) bool { return slices.Contains(r.Hosts, host) })
+	return slices.ContainsFunc(cfg.Roles, func(r appconfig.Role) bool { return r.RunsOn(host) })
+}
+
+// cloudflared is the image repository of a tunnel connector.
+const cloudflared = "cloudflare/cloudflared"
+
+// onlyConnectors reports whether every accessory of cfg that runs on host,
+// of which there is at least one, is a cloudflared tunnel connector.
+func onlyConnectors(cfg *appconfig.Config, host string) bool {
+	found := false
+	for _, a := range cfg.Accessories {
+		if !a.RunsOn(host) {
+			continue
+		}
+		if imageRepository(a.Image) != cloudflared {
+			return false
+		}
+		found = true
+	}
+	return found
+}
+
+// imageRepository is an image reference without its tag or digest and
+// without a docker.io prefix, as Kaji's validation reads it.
+func imageRepository(image string) string {
+	image, _, _ = strings.Cut(image, "@")
+	if i := strings.LastIndex(image, ":"); i > strings.LastIndex(image, "/") {
+		image = image[:i]
+	}
+	return strings.TrimPrefix(image, "docker.io/")
 }
 
 // openSecrets opens every named secret of the project. names are as the

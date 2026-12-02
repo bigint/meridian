@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bigint/meridian/kaji/appconfig"
 	"github.com/bigint/meridian/server/internal/store"
 	"github.com/bigint/meridian/server/internal/store/db"
 )
@@ -137,7 +138,7 @@ func (f *serverFinder) reportedAs(ctx context.Context, host string) (int64, bool
 }
 
 // gitHosts is every host any app's config lists, for its roles or its
-// accessories.
+// accessories. appconfig.AllNodes names no one server, so it is left out.
 func gitHosts(ctx context.Context, q *db.Queries) (map[string]bool, error) {
 	rows, err := q.ListAppHosts(ctx)
 	if err != nil {
@@ -156,6 +157,7 @@ func gitHosts(ctx context.Context, q *db.Queries) (map[string]bool, error) {
 			}
 		}
 	}
+	delete(hosts, appconfig.AllNodes)
 	return hosts, nil
 }
 

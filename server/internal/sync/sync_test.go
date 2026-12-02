@@ -940,3 +940,118 @@ func TestADroppedSecretNameTakesItsValue(t *testing.T) {
 		t.Errorf("%d sealed values left behind by their name", n)
 	}
 }
+
+// starConfig is an app whose web role runs on every node.
+const starConfig = `app: edge
+image: example/edge
+servers:
+  web:
+    hosts: ["*"]
+`
+
+// nodesWorld is a nodes project with servers node-1 and node-2 (role node)
+// and plain-1 (no role).
+func nodesWorld(t *testing.T) *world {
+	t.Helper()
+	w := newWorld(t)
+	w.exec(`UPDATE projects SET deploy_mode = 'nodes' WHERE id = ?`, w.projectID)
+	for _, s := range []struct{ name, role string }{{"node-1", "node"}, {"node-2", "node"}, {"plain-1", ""}} {
+		w.exec(`INSERT INTO servers (name, hostname, role, created_at, updated_at) VALUES (?, ?, ?, '2026-12-03 00:00:00', '2026-12-03 00:00:00')`, s.name, s.name, s.role)
+	}
+	return w
+}
+
+// assignedTo is the names of the servers the app is assigned to, sorted.
+func (w *world) assignedTo(appID int64) []string {
+	w.t.Helper()
+	return w.strings(`SELECT servers.name FROM assignments JOIN servers ON servers.id = assignments.server_id
+		WHERE assignments.app_id = ? ORDER BY servers.name`, appID)
+}
+
+func TestStarAssignsEveryNode(t *testing.T) {
+	w := nodesWorld(t)
+	w.setFiles(map[string]string{"deploy/edge.yml": starConfig}, sha("1"), nil)
+	w.sync(false)
+	if errs := w.project().ConfigErrors; len(errs) != 0 {
+		t.Fatalf("config errors = %+v", errs)
+	}
+	if got, want := w.assignedTo(w.app("edge", "").ID), []string{"node-1", "node-2"}; !slices.Equal(got, want) {
+		t.Errorf("assigned to %v, want %v", got, want)
+	}
+	if n := w.count(`SELECT count(*) FROM assignments WHERE role = 'web'`); n != 2 {
+		t.Errorf("assignments = %d, want 2", n)
+	}
+}
+
+func TestStarIsConfigErrorInCI(t *testing.T) {
+	w := newWorld(t)
+	w.exec(`INSERT INTO servers (name, hostname, role, created_at, updated_at) VALUES ('node-1', 'node-1', 'node', '2026-12-03 00:00:00', '2026-12-03 00:00:00')`)
+	accessory := "app: tunnel\naccessories:\n  cf:\n    image: cloudflare/cloudflared:2025.1.0\n    hosts: [\"*\"]\n"
+	w.setFiles(map[string]string{"deploy/edge.yml": starConfig, "deploy/tunnel.yml": accessory}, sha("1"), nil)
+	w.sync(false)
+	errs := w.project().ConfigErrors
+	if len(errs) != 2 {
+		t.Fatalf("config errors = %+v, want 2", errs)
+	}
+	for _, e := range errs {
+		if e.Message != `hosts: ["*"] works only in a project deploying with Meridian's servers` {
+			t.Errorf("message = %q", e.Message)
+		}
+		if e.File == nil || !strings.HasPrefix(*e.File, "deploy/") {
+			t.Errorf("file = %v", e.File)
+		}
+	}
+	if w.hasApp("edge") || w.hasApp("tunnel") {
+		t.Error("an app was recorded")
+	}
+	if n := w.count(`SELECT count(*) FROM assignments`); n != 0 {
+		t.Errorf("assignments = %d, want 0", n)
+	}
+}
+
+func TestStarNeverCreatesServerRow(t *testing.T) {
+	for _, mode := range []string{"nodes", "ci"} {
+		t.Run(mode, func(t *testing.T) {
+			w := newWorld(t)
+			w.exec(`UPDATE projects SET deploy_mode = ? WHERE id = ?`, mode, w.projectID)
+			// No node yet, and an accessory listing "*" beside a named host.
+			config := starConfig + "accessories:\n  cf:\n    image: cloudflare/cloudflared:2025.1.0\n    hosts: [\"*\"]\n"
+			w.setFiles(map[string]string{"deploy/edge.yml": config}, sha("1"), nil)
+			w.sync(false)
+			if errs := w.project().ConfigErrors; mode == "nodes" && len(errs) != 0 {
+				t.Fatalf("config errors = %+v", errs)
+			}
+			if n := w.count(`SELECT count(*) FROM servers WHERE name = '*' OR hostname = '*'`); n != 0 {
+				t.Errorf("servers named * = %d", n)
+			}
+			if n := w.count(`SELECT count(*) FROM servers`); n != 0 {
+				t.Errorf("servers = %d, want 0", n)
+			}
+		})
+	}
+}
+
+func TestStarKeepsNamedHosts(t *testing.T) {
+	w := nodesWorld(t)
+	config := starConfig + "  jobs:\n    hosts: [plain-1]\n"
+	w.setFiles(map[string]string{"deploy/edge.yml": config}, sha("1"), nil)
+	w.sync(false)
+	got := w.strings(`SELECT servers.name || '/' || assignments.role FROM assignments JOIN servers ON servers.id = assignments.server_id ORDER BY 1`)
+	if want := []string{"node-1/web", "node-2/web", "plain-1/jobs"}; !slices.Equal(got, want) {
+		t.Errorf("assignments = %v, want %v", got, want)
+	}
+}
+
+func TestNodeRoleRemovedDropsAssignments(t *testing.T) {
+	w := nodesWorld(t)
+	w.setFiles(map[string]string{"deploy/edge.yml": starConfig}, sha("1"), nil)
+	w.sync(false)
+	app := w.app("edge", "").ID
+
+	w.exec(`UPDATE servers SET role = '' WHERE name = 'node-2'`)
+	w.exec(`UPDATE servers SET role = 'node' WHERE name = 'plain-1'`)
+	w.sync(true)
+	if got, want := w.assignedTo(app), []string{"node-1", "plain-1"}; !slices.Equal(got, want) {
+		t.Errorf("assigned to %v, want %v", got, want)
+	}
+}

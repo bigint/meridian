@@ -507,6 +507,8 @@ func TestListProjects(t *testing.T) {
 
 	t.Run("from v0.1", func(t *testing.T) {
 		s := newProjectsServer(t, storetest.NewFromV01Synced(t))
+		// Migration 0002 clears the sha to force a resync; this is about the shape read.
+		s.exec(t, `UPDATE projects SET last_synced_sha = ?`, infraSHA)
 		got := list(t, s)
 		if len(got) != 1 {
 			t.Fatalf("%+v", got)
@@ -527,6 +529,7 @@ func TestListProjects(t *testing.T) {
 
 func TestShowProject(t *testing.T) {
 	s := newProjectsServer(t, storetest.NewFromV01Synced(t))
+	s.exec(t, `UPDATE projects SET last_synced_sha = ?`, infraSHA)
 	w := s.call("GET", "/api/projects/1", "")
 	if w.Code != 200 {
 		t.Fatalf("%d %s", w.Code, w.Body)

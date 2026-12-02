@@ -679,8 +679,13 @@ func TestSyncOnAV01Database(t *testing.T) {
 	w.setRepo(nil, headA, map[string][]githubtest.Commit{versionFile: {{SHA: sha("c"), Content: "v42\n"}, {SHA: sha("b"), Content: "v41\n"}}})
 	before := w.apps()
 
+	// Migration 0002 reset last_synced_sha, so the head syncs once more, to
+	// store each app's config text; after that it is synced.
+	if !w.sync(false) {
+		t.Fatal("Sync of a migrated v0.1 database = false, want true")
+	}
 	if w.sync(false) {
-		t.Error("Sync of the head v0.1 synced = true, want false")
+		t.Error("Sync of the head just synced = true, want false")
 	}
 	if !w.sync(true) {
 		t.Fatal("forced Sync = false")
@@ -899,5 +904,22 @@ func TestSyncUpdatesConfigFiles(t *testing.T) {
 
 	if got := w.app("web", "production").ConfigFiles["deploy/web.production.yml"]; got != text {
 		t.Errorf("overlay text not updated: %q", got)
+	}
+}
+
+// The migration resets last_synced_sha so apps synced before it get their
+// config text on the next sync, with no new commit.
+func TestSyncBackfillsConfigFilesAtTheSameHead(t *testing.T) {
+	w := newWorld(t)
+	w.sync(false)
+	w.exec(`UPDATE apps SET config_files = '{}'`)
+	w.exec(`UPDATE projects SET last_synced_sha = NULL`)
+
+	if !w.sync(false) {
+		t.Fatal("Sync = false, want true: a reset project syncs again")
+	}
+	web := w.app("web", "production")
+	if _, err := appconfig.Load(web.ConfigFiles, web.ConfigPath, web.Destination); err != nil {
+		t.Errorf("Load backfilled files: %v", err)
 	}
 }

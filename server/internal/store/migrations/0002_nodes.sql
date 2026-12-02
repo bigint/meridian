@@ -1,6 +1,9 @@
 ALTER TABLE projects ADD COLUMN deploy_mode varchar DEFAULT 'ci' NOT NULL;
 ALTER TABLE apps ADD COLUMN config_files json DEFAULT '{}' NOT NULL;
 ALTER TABLE apps ADD COLUMN redeploys integer DEFAULT 0 NOT NULL;
+-- Every project resyncs once, so each app gets its config text: Sync skips a
+-- head it has already synced, and a quiet repo would leave config_files '{}'.
+UPDATE projects SET last_synced_sha = NULL;
 CREATE TABLE "secret_values" ("id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "project_id" integer NOT NULL REFERENCES "projects" ("id") ON DELETE CASCADE, "name" varchar NOT NULL, "nonce" blob NOT NULL, "ciphertext" blob NOT NULL, "created_at" datetime(6) NOT NULL, "updated_at" datetime(6) NOT NULL);
 CREATE UNIQUE INDEX "index_secret_values_on_project_id_and_name" ON "secret_values" ("project_id", "name");
 -- project_id has no foreign key on purpose: a deleted project's reports outlive

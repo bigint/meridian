@@ -241,11 +241,14 @@ func TestFreshSchemaMatchesV01(t *testing.T) {
 // gain empty config text and no redeploys, and the node tables exist.
 func TestMigrate0002(t *testing.T) {
 	s := openV01(t)
-	if _, err := s.write.Exec("INSERT INTO projects (name, repo_full_name, created_at, updated_at) VALUES ('infra', 'example/infra', '2026-11-28 12:00:00', '2026-11-28 12:00:00')"); err != nil {
+	if _, err := s.write.Exec("INSERT INTO projects (name, repo_full_name, last_synced_sha, created_at, updated_at) VALUES ('infra', 'example/infra', 'abc123', '2026-11-28 12:00:00', '2026-11-28 12:00:00')"); err != nil {
 		t.Fatal(err)
 	}
 	if err := Migrate(context.Background(), s); err != nil {
 		t.Fatal(err)
+	}
+	if n := queryStrings(t, s, "SELECT id FROM projects WHERE last_synced_sha IS NULL"); len(n) != 1 {
+		t.Fatalf("last_synced_sha not reset: %d projects have none, want 1", len(n))
 	}
 	if got := queryStrings(t, s, "SELECT DISTINCT deploy_mode FROM projects"); !reflect.DeepEqual(got, []string{"ci"}) {
 		t.Fatalf("deploy_mode = %v, want [ci]", got)

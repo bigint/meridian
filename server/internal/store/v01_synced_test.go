@@ -26,8 +26,8 @@ func TestReadsWhatV01Wrote(t *testing.T) {
 		if !slices.Equal(p.ConfigGlobs, store.Strings{"deploy/*.yml"}) {
 			t.Errorf("ConfigGlobs = %v", p.ConfigGlobs)
 		}
-		if want := strings.Repeat("a", 40); p.LastSyncedSha.String != want {
-			t.Errorf("LastSyncedSha = %q, want %q", p.LastSyncedSha.String, want)
+		if p.LastSyncedSha.Valid {
+			t.Errorf("LastSyncedSha = %q, want NULL: migration 0002 resets it so apps get config text", p.LastSyncedSha.String)
 		}
 		if len(p.ConfigErrors) != 1 {
 			t.Fatalf("ConfigErrors = %+v, want one", p.ConfigErrors)

@@ -253,6 +253,7 @@ func TestRunHappyPath(t *testing.T) {
 		web := f.specs["shop-web-v2"]
 		wantLabels := Labels("shop", "web", "", "v2")
 		wantLabels["team"] = "shop"
+		wantLabels[SpecHashLabel] = specHash(web)
 		if !maps.Equal(web.Labels, wantLabels) {
 			t.Fatalf("web labels %v", web.Labels)
 		}
@@ -739,5 +740,58 @@ func TestRunRegistryPasswordDropsTrailingNewline(t *testing.T) {
 	}
 	if a := c.fakes["h1"].pulls["registry.example.com/shop:v2"]; a == nil || a.Password != "pw" {
 		t.Fatalf("auth %+v", a)
+	}
+}
+
+func TestRunLabelsSpecHash(t *testing.T) {
+	cfg := runCfg("h1")
+	c := newCluster("h1")
+	f := c.fakes["h1"]
+	f.images["registry.example.com/shop:v2"] = "sha256:cur"
+	if err := Run(context.Background(), cfg, c.options(nil)); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"shop-web-v2", "shop-worker-v2"} {
+		ctr, ok := f.get(name)
+		if !ok {
+			t.Fatal(name)
+		}
+		s := f.specs[name]
+		s.Labels = nil
+		if got := ctr.Labels[SpecHashLabel]; got == "" || got != specHash(s) {
+			t.Fatalf("%s: label %q, want %q", name, got, specHash(s))
+		}
+	}
+}
+
+func TestRunRotatedSecretReplaces(t *testing.T) {
+	cfg := runCfg("h1")
+	c := newCluster("h1")
+	f := c.fakes["h1"]
+	f.images["registry.example.com/shop:v2"] = "sha256:cur"
+	if err := Run(context.Background(), cfg, c.options(nil)); err != nil {
+		t.Fatal(err)
+	}
+	first, _ := f.get("shop-worker-v2")
+
+	o := c.options(nil)
+	o.Getenv = func(k string) string {
+		if k == "WORKER_TOKEN" {
+			return "rotated"
+		}
+		return secrets[k]
+	}
+	if err := Run(context.Background(), cfg, o); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(f.Calls(), "Create shop-worker-v2"); n != 2 {
+		t.Fatalf("worker created %d times:\n%s", n, strings.Join(f.Calls(), "\n"))
+	}
+	if n := count(f.Calls(), "Create shop-web-v2"); n != 1 {
+		t.Fatalf("web created %d times", n)
+	}
+	cur, _ := f.get("shop-worker-v2")
+	if cur.ID == first.ID {
+		t.Fatal("worker not replaced")
 	}
 }

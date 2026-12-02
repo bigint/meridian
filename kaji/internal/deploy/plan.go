@@ -16,7 +16,8 @@ type RolePlan struct {
 	Role appconfig.Role
 	// Name is the target container name.
 	Name string
-	// Keep: a running container with Name and the target image exists.
+	// Keep: a running container with Name, the target image and the target spec
+	// exists.
 	Keep bool
 	// Rename: a container already holds Name but is stopped or has another
 	// image. The runner renames it out of the way before creating the new one.
@@ -30,19 +31,20 @@ type RolePlan struct {
 
 // Plan returns one RolePlan per role on host, in config order. existing holds
 // containers seen on the host; any whose service, role or destination label
-// does not match the role is ignored.
-func Plan(cfg *appconfig.Config, host, version, imageID string, existing []docker.Container) []RolePlan {
+// does not match the role is ignored. hashes maps a role name to the hash of
+// the spec a new container of that role would be created from.
+func Plan(cfg *appconfig.Config, host, version, imageID string, hashes map[string]string, existing []docker.Container) []RolePlan {
 	var plans []RolePlan
 	for _, role := range cfg.Roles {
 		if !slices.Contains(role.Hosts, host) {
 			continue
 		}
-		plans = append(plans, planRole(cfg, role, version, imageID, existing))
+		plans = append(plans, planRole(cfg, role, version, imageID, hashes[role.Name], existing))
 	}
 	return plans
 }
 
-func planRole(cfg *appconfig.Config, role appconfig.Role, version, imageID string, existing []docker.Container) RolePlan {
+func planRole(cfg *appconfig.Config, role appconfig.Role, version, imageID, hash string, existing []docker.Container) RolePlan {
 	p := RolePlan{Role: role, Name: ContainerName(cfg.App, role.Name, cfg.Destination, version)}
 
 	var mine []docker.Container
@@ -61,7 +63,9 @@ func planRole(cfg *appconfig.Config, role appconfig.Role, version, imageID strin
 	var stopped []docker.Container
 	for _, c := range mine {
 		if c.Name == p.Name {
-			if c.State == "running" && c.ImageID == imageID {
+			// A container without the label predates it and is kept.
+			if c.State == "running" && c.ImageID == imageID &&
+				(c.Labels[SpecHashLabel] == "" || c.Labels[SpecHashLabel] == hash) {
 				p.Keep = true
 				continue
 			}

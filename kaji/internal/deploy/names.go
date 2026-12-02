@@ -17,6 +17,10 @@ func ContainerName(app, role, destination, version string) string {
 	return Service(app, role, destination) + "-" + version
 }
 
+// SpecHashLabel holds the hash of the spec an app container was created from,
+// so a later deploy can tell whether its env or anything else changed.
+const SpecHashLabel = "meridian.spec.hash"
+
 // Labels returns a fresh label set for an app container. destination is the
 // empty string when there is none.
 func Labels(app, role, destination, version string) map[string]string {

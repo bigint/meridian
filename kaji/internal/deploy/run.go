@@ -2,6 +2,9 @@ package deploy
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -270,7 +273,14 @@ func (r *runner) host(ctx context.Context, host string, d Docker) (err error) {
 		existing = append(existing, cs...)
 	}
 
-	for _, p := range Plan(r.cfg, host, r.o.Version, imageID, existing) {
+	hashes := map[string]string{}
+	for _, role := range r.cfg.Roles {
+		if slices.Contains(role.Hosts, host) {
+			hashes[role.Name] = specHash(r.spec(ref, role))
+		}
+	}
+
+	for _, p := range Plan(r.cfg, host, r.o.Version, imageID, hashes, existing) {
 		if err := r.role(ctx, d, host, ref, p, existing); err != nil {
 			return err
 		}
@@ -518,7 +528,7 @@ func (r *runner) spec(ref string, role appconfig.Role) docker.ContainerSpec {
 		envList = append(envList, k+"="+env[k])
 	}
 
-	return docker.ContainerSpec{
+	s := docker.ContainerSpec{
 		Image:   ref,
 		Cmd:     role.Cmd,
 		Env:     envList,
@@ -526,6 +536,17 @@ func (r *runner) spec(ref string, role appconfig.Role) docker.ContainerSpec {
 		Volumes: r.cfg.Volumes,
 		Network: network,
 	}
+	s.Labels[SpecHashLabel] = specHash(s)
+	return s
+}
+
+// specHash is the sha256 hex of s as JSON with Labels emptied, so it covers
+// the image, command, env (secret values included), volumes and network.
+func specHash(s docker.ContainerSpec) string {
+	s.Labels = nil
+	b, _ := json.Marshal(s)
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
 }
 
 // liveError is a failure after which the new container must stay: Torii

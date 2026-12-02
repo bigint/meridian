@@ -76,7 +76,7 @@ func TestNames(t *testing.T) {
 func TestPlanSameVersionKeeps(t *testing.T) {
 	c := cfg()
 	ex := []docker.Container{ctr("shop", "web", "production", "v42", "running", "sha:a", 10)}
-	p := Plan(c, "h1", "v42", "sha:a", ex)
+	p := Plan(c, "h1", "v42", "sha:a", nil, ex)
 	if len(p) != 1 {
 		t.Fatalf("%d plans", len(p))
 	}
@@ -88,7 +88,7 @@ func TestPlanSameVersionKeeps(t *testing.T) {
 func TestPlanSameNameOtherImage(t *testing.T) {
 	c := cfg()
 	ex := []docker.Container{ctr("shop", "web", "production", "v42", "running", "sha:old", 10)}
-	p := Plan(c, "h1", "v42", "sha:new", ex)[0]
+	p := Plan(c, "h1", "v42", "sha:new", nil, ex)[0]
 	if p.Keep || p.Rename == nil || p.Rename.Name != "shop-web-production-v42" {
 		t.Fatalf("%+v", p)
 	}
@@ -100,7 +100,7 @@ func TestPlanSameNameOtherImage(t *testing.T) {
 func TestPlanSameNameStopped(t *testing.T) {
 	c := cfg()
 	ex := []docker.Container{ctr("shop", "web", "production", "v42", "exited", "sha:a", 10)}
-	p := Plan(c, "h1", "v42", "sha:a", ex)[0]
+	p := Plan(c, "h1", "v42", "sha:a", nil, ex)[0]
 	if p.Keep || p.Rename == nil || len(p.Stop) != 0 {
 		t.Fatalf("%+v", p)
 	}
@@ -116,7 +116,7 @@ func TestPlanStopsAndPrunes(t *testing.T) {
 		ctr("shop", "web", "production", "v41", "running", "sha:x", 41),
 		ctr("shop", "web", "production", "v40", "running", "sha:x", 40),
 	)
-	p := Plan(c, "h1", "v42", "sha:n", ex)[0]
+	p := Plan(c, "h1", "v42", "sha:n", nil, ex)[0]
 	if p.Keep || p.Rename != nil {
 		t.Fatalf("%+v", p)
 	}
@@ -138,7 +138,7 @@ func TestPlanKeepNotCountedOrPruned(t *testing.T) {
 	for i := 0; i < 7; i++ {
 		ex = append(ex, ctr("shop", "web", "production", fmt.Sprintf("o%d", i), "exited", "sha:x", i))
 	}
-	p := Plan(c, "h1", "v9", "sha:a", ex)[0]
+	p := Plan(c, "h1", "v9", "sha:a", nil, ex)[0]
 	if !p.Keep || len(p.Stop) != 0 {
 		t.Fatalf("%+v", p)
 	}
@@ -155,14 +155,14 @@ func TestPlanIgnoresOtherLabels(t *testing.T) {
 		ctr("other", "web", "production", "v1", "running", "sha:x", 3),
 		ctr("shop", "web", "production", "v0", "running", "sha:x", 4),
 	}
-	p := Plan(c, "h1", "v2", "sha:n", ex)[0]
+	p := Plan(c, "h1", "v2", "sha:n", nil, ex)[0]
 	if !slices.Equal(names(p.Stop), []string{"shop-web-production-v0"}) {
 		t.Fatalf("stop %v", names(p.Stop))
 	}
 	// A mislabelled container with the target name is not ours either.
 	ex = []docker.Container{ctr("shop", "web", "staging", "v2", "running", "sha:n", 1)}
 	ex[0].Name = "shop-web-production-v2"
-	p = Plan(c, "h1", "v2", "sha:n", ex)[0]
+	p = Plan(c, "h1", "v2", "sha:n", nil, ex)[0]
 	if p.Keep || p.Rename != nil || len(p.Stop) != 0 {
 		t.Fatalf("%+v", p)
 	}
@@ -170,14 +170,40 @@ func TestPlanIgnoresOtherLabels(t *testing.T) {
 
 func TestPlanOnlyRolesOnHost(t *testing.T) {
 	c := cfg()
-	if p := Plan(c, "h1", "v1", "sha:a", nil); len(p) != 1 || p[0].Role.Name != "web" || p[0].Name != "shop-web-production-v1" {
+	if p := Plan(c, "h1", "v1", "sha:a", nil, nil); len(p) != 1 || p[0].Role.Name != "web" || p[0].Name != "shop-web-production-v1" {
 		t.Fatalf("%+v", p)
 	}
-	p := Plan(c, "h2", "v1", "sha:a", nil)
+	p := Plan(c, "h2", "v1", "sha:a", nil, nil)
 	if len(p) != 2 || p[0].Role.Name != "web" || p[1].Role.Name != "worker" {
 		t.Fatalf("%+v", p)
 	}
-	if p := Plan(c, "nope", "v1", "sha:a", nil); len(p) != 0 {
+	if p := Plan(c, "nope", "v1", "sha:a", nil, nil); len(p) != 0 {
 		t.Fatalf("%+v", p)
+	}
+}
+
+func TestPlanSpecHashChangedReplaces(t *testing.T) {
+	c := ctr("shop", "web", "production", "v1", "running", "img1", 1)
+	c.Labels[SpecHashLabel] = "old"
+	p := Plan(cfg(), "h1", "v1", "img1", map[string]string{"web": "new"}, []docker.Container{c})
+	if p[0].Keep || p[0].Rename == nil || p[0].Rename.ID != c.ID {
+		t.Fatalf("%+v", p[0])
+	}
+}
+
+func TestPlanSpecHashSameKeeps(t *testing.T) {
+	c := ctr("shop", "web", "production", "v1", "running", "img1", 1)
+	c.Labels[SpecHashLabel] = "same"
+	p := Plan(cfg(), "h1", "v1", "img1", map[string]string{"web": "same"}, []docker.Container{c})
+	if !p[0].Keep || p[0].Rename != nil {
+		t.Fatalf("%+v", p[0])
+	}
+}
+
+func TestPlanMissingSpecHashKeeps(t *testing.T) {
+	c := ctr("shop", "web", "production", "v1", "running", "img1", 1)
+	p := Plan(cfg(), "h1", "v1", "img1", map[string]string{"web": "new"}, []docker.Container{c})
+	if !p[0].Keep || p[0].Rename != nil {
+		t.Fatalf("%+v", p[0])
 	}
 }

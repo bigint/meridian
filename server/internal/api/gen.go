@@ -180,16 +180,19 @@ func (e LogViewStream) Valid() bool {
 
 // Defines values for SecretInfoStoredIn.
 const (
-	Github   SecretInfoStoredIn = "github"
-	Meridian SecretInfoStoredIn = "meridian"
+	SecretInfoStoredInGithub   SecretInfoStoredIn = "github"
+	SecretInfoStoredInMeridian SecretInfoStoredIn = "meridian"
+	SecretInfoStoredInNone     SecretInfoStoredIn = "none"
 )
 
 // Valid indicates whether the value is a known member of the SecretInfoStoredIn enum.
 func (e SecretInfoStoredIn) Valid() bool {
 	switch e {
-	case Github:
+	case SecretInfoStoredInGithub:
 		return true
-	case Meridian:
+	case SecretInfoStoredInMeridian:
+		return true
+	case SecretInfoStoredInNone:
 		return true
 	default:
 		return false
@@ -865,6 +868,8 @@ type ProjectSaved struct {
 
 // ProjectSecrets defines model for ProjectSecrets.
 type ProjectSecrets struct {
+	// DeployMode Who deploys a project's apps; ci is the GitHub Actions workflow, nodes the Kaji node agents.
+	DeployMode   DeployMode   `json:"deploy_mode"`
 	Id           int64        `json:"id"`
 	Name         string       `json:"name"`
 	RepoFullName string       `json:"repo_full_name"`
@@ -927,11 +932,11 @@ type SecretInfo struct {
 	LastSetAt *time.Time `json:"last_set_at"`
 	Name      string     `json:"name"`
 
-	// StoredIn Where the value lives, GitHub's repository secrets for a ci project, encrypted in Meridian for a nodes project.
+	// StoredIn Where the value lives. meridian when Meridian holds it encrypted, github when it was set in GitHub's repository secrets through Meridian, none when neither.
 	StoredIn SecretInfoStoredIn `json:"stored_in"`
 }
 
-// SecretInfoStoredIn Where the value lives, GitHub's repository secrets for a ci project, encrypted in Meridian for a nodes project.
+// SecretInfoStoredIn Where the value lives. meridian when Meridian holds it encrypted, github when it was set in GitHub's repository secrets through Meridian, none when neither.
 type SecretInfoStoredIn string
 
 // SecretInput defines model for SecretInput.

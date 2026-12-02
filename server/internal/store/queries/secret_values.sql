@@ -8,3 +8,6 @@ SELECT * FROM secret_values WHERE project_id = ? AND name IN (sqlc.slice('names'
 
 -- name: DeleteSecretValue :exec
 DELETE FROM secret_values WHERE project_id = ? AND name = ?;
+
+-- name: ListSecretValueNames :many
+SELECT project_id, name FROM secret_values ORDER BY project_id, name;

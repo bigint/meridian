@@ -28,22 +28,36 @@ func (s *server) ListSecrets(ctx context.Context, _ ListSecretsRequestObject) (L
 	if err != nil {
 		return nil, fmt.Errorf("list secret names: %w", err)
 	}
-	storedIn := map[int64]SecretInfoStoredIn{}
-	for _, p := range projects {
-		storedIn[p.ID] = Github
-		if p.DeployMode == actions.NodesMode {
-			storedIn[p.ID] = Meridian
-		}
+	sealed, err := q.ListSecretValueNames(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list secret values: %w", err)
 	}
+	type key struct {
+		project int64
+		name    string
+	}
+	inMeridian := map[key]bool{}
+	for _, v := range sealed {
+		inMeridian[key{v.ProjectID, v.Name}] = true
+	}
+	// Where a value is comes from the data, not the mode: a value set before
+	// a switch stays where it was set.
 	byProject := map[int64][]SecretInfo{}
 	for _, n := range names {
+		where := SecretInfoStoredInNone
+		switch {
+		case inMeridian[key{n.ProjectID, n.Name}]:
+			where = SecretInfoStoredInMeridian
+		case n.LastSetAt.Valid:
+			where = SecretInfoStoredInGithub
+		}
 		byProject[n.ProjectID] = append(byProject[n.ProjectID], SecretInfo{
-			Apps: nonNil([]string(n.Apps)), Id: n.ID, LastSetAt: nullTime(n.LastSetAt), Name: n.Name, StoredIn: storedIn[n.ProjectID],
+			Apps: nonNil([]string(n.Apps)), Id: n.ID, LastSetAt: nullTime(n.LastSetAt), Name: n.Name, StoredIn: where,
 		})
 	}
 	out := SecretList{Projects: []ProjectSecrets{}}
 	for _, p := range projects {
-		out.Projects = append(out.Projects, ProjectSecrets{Id: p.ID, Name: p.Name, RepoFullName: p.RepoFullName, Secrets: nonNil(byProject[p.ID])})
+		out.Projects = append(out.Projects, ProjectSecrets{Id: p.ID, Name: p.Name, RepoFullName: p.RepoFullName, DeployMode: DeployMode(p.DeployMode), Secrets: nonNil(byProject[p.ID])})
 	}
 	return ListSecrets200JSONResponse(out), nil
 }
@@ -209,6 +223,10 @@ func (s *server) SetSecret(ctx context.Context, req SetSecretRequestObject) (Set
 			return SetSecret502JSONResponse{Error: msg}, nil
 		}
 		return nil, err
+	}
+	if project.DeployMode == actions.NodesMode {
+		// Nodes replace a unit whose env changed on their next poll.
+		return SetSecret200JSONResponse{Notice: secret.Name + " set. The servers restart what reads it within seconds."}, nil
 	}
 	return SetSecret200JSONResponse{Notice: secret.Name + " set. Redeploy the apps that use it to pick it up."}, nil
 }

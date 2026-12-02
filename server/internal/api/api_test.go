@@ -5,6 +5,7 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -408,7 +409,7 @@ func TestPutSecretNodesStoresInVault(t *testing.T) {
 		t.Errorf("vault rows %d, GitHub %v", n, git.secrets)
 	}
 
-	// Listed as kept in Meridian.
+	// The two set here are listed as kept in Meridian.
 	list := decode[struct {
 		Projects []struct {
 			Secrets []struct {
@@ -419,10 +420,64 @@ func TestPutSecretNodesStoresInVault(t *testing.T) {
 	}](t, s.call("GET", "/api/secrets", ""))
 	for _, p := range list.Projects {
 		for _, sec := range p.Secrets {
-			if sec.StoredIn != "meridian" {
+			if (sec.Name == "RAILS_MASTER_KEY" || sec.Name == "NEW_ONE") && sec.StoredIn != "meridian" {
 				t.Errorf("%s stored_in = %q, want meridian", sec.Name, sec.StoredIn)
 			}
 		}
+	}
+}
+
+func TestSecretStoredInComesFromTheData(t *testing.T) {
+	s, _ := actionsServer(t, testVault(t))
+	// 1: never set. 2: set in GitHub before the switch. 3 and 4: in Meridian.
+	s.exec(t, `UPDATE secret_names SET last_set_at = '2026-12-01 15:00:00' WHERE id IN (2, 4)`)
+	s.exec(t, `INSERT INTO secret_values (project_id, name, nonce, ciphertext, created_at, updated_at) VALUES
+		(1, 'REGISTRY_PASSWORD', x'00', x'00', '2026-12-01 15:00:00', '2026-12-01 15:00:00'),
+		(1, 'RAILS_MASTER_KEY', x'00', x'00', '2026-12-01 15:00:00', '2026-12-01 15:00:00')`)
+	storedIn := func() map[string]string {
+		list := decode[struct {
+			Projects []struct {
+				DeployMode string `json:"deploy_mode"`
+				Secrets    []struct {
+					Name     string `json:"name"`
+					StoredIn string `json:"stored_in"`
+				} `json:"secrets"`
+			} `json:"projects"`
+		}](t, s.call("GET", "/api/secrets", ""))
+		got := map[string]string{}
+		for _, p := range list.Projects {
+			got["mode"] = p.DeployMode
+			for _, sec := range p.Secrets {
+				got[sec.Name] = sec.StoredIn
+			}
+		}
+		return got
+	}
+	want := map[string]string{
+		"mode": "nodes", "API_TOKEN_PRODUCTION": "none", "DATABASE_URL": "github",
+		"REGISTRY_PASSWORD": "meridian", "RAILS_MASTER_KEY": "meridian",
+	}
+	if got := storedIn(); !maps.Equal(got, want) {
+		t.Errorf("nodes: %v, want %v", got, want)
+	}
+	// Back on CI, the data still says where each value is.
+	s.exec(t, `UPDATE projects SET deploy_mode = 'ci' WHERE id = 1`)
+	want["mode"] = "ci"
+	if got := storedIn(); !maps.Equal(got, want) {
+		t.Errorf("ci: %v, want %v", got, want)
+	}
+}
+
+func TestSetSecretNoticeSaysWhenItApplies(t *testing.T) {
+	s, _ := actionsServer(t, testVault(t))
+	w := s.call("PUT", "/api/secrets/4", `{"value":"v"}`)
+	if want := "RAILS_MASTER_KEY set. The servers restart what reads it within seconds."; !strings.Contains(w.Body.String(), want) {
+		t.Errorf("nodes notice: %s", w.Body)
+	}
+	s.exec(t, `UPDATE projects SET deploy_mode = 'ci' WHERE id = 1`)
+	w = s.call("PUT", "/api/secrets/4", `{"value":"v"}`)
+	if want := "RAILS_MASTER_KEY set. Redeploy the apps that use it to pick it up."; !strings.Contains(w.Body.String(), want) {
+		t.Errorf("ci notice: %s", w.Body)
 	}
 }
 

@@ -1946,11 +1946,12 @@ components:
           items: { $ref: "#/components/schemas/NamedRef" }
     ProjectSecrets:
       type: object
-      required: [id, name, repo_full_name, secrets]
+      required: [id, name, repo_full_name, deploy_mode, secrets]
       properties:
         id: { type: integer, format: int64 }
         name: { type: string }
         repo_full_name: { type: string }
+        deploy_mode: { $ref: "#/components/schemas/DeployMode" }
         secrets:
           type: array
           items: { $ref: "#/components/schemas/SecretInfo" }
@@ -1990,9 +1991,9 @@ components:
         id: { type: integer, format: int64 }
         name: { type: string }
         stored_in:
-          description: Where the value lives, GitHub's repository secrets for a ci project, encrypted in Meridian for a nodes project.
+          description: Where the value lives. meridian when Meridian holds it encrypted, github when it was set in GitHub's repository secrets through Meridian, none when neither.
           type: string
-          enum: [github, meridian]
+          enum: [github, meridian, none]
         apps:
           type: array
           items: { type: string }

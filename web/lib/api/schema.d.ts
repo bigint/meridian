@@ -1342,6 +1342,7 @@ export interface components {
             id: number;
             name: string;
             repo_full_name: string;
+            deploy_mode: components["schemas"]["DeployMode"];
             secrets: components["schemas"]["SecretInfo"][];
         };
         TunnelProject: {
@@ -1373,10 +1374,10 @@ export interface components {
             id: number;
             name: string;
             /**
-             * @description Where the value lives, GitHub's repository secrets for a ci project, encrypted in Meridian for a nodes project.
+             * @description Where the value lives. meridian when Meridian holds it encrypted, github when it was set in GitHub's repository secrets through Meridian, none when neither.
              * @enum {string}
              */
-            stored_in: "github" | "meridian";
+            stored_in: "github" | "meridian" | "none";
             apps: string[];
             /** Format: date-time */
             last_set_at: string | null;

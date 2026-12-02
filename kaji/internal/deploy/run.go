@@ -306,9 +306,10 @@ func (r *runner) role(ctx context.Context, d Docker, host, ref string, p RolePla
 	}
 
 	if role.HTTP != nil {
-		target, err := r.switchTorii(ctx, d, id, role)
+		target, err := r.switchTorii(ctx, d, id, p.Name, role)
 		if err != nil {
-			if !p.Keep {
+			var live *liveError
+			if !p.Keep && !errors.As(err, &live) {
 				discard(ctx, d, id)
 			}
 			return err
@@ -377,7 +378,7 @@ func (r *runner) start(ctx context.Context, d Docker, id string, role appconfig.
 // switchTorii points the role's Torii service at container id. Torii
 // health-checks the target before switching; a non-zero exit is a failure
 // carrying Torii's output.
-func (r *runner) switchTorii(ctx context.Context, d Docker, id string, role appconfig.Role) (string, error) {
+func (r *runner) switchTorii(ctx context.Context, d Docker, id, name string, role appconfig.Role) (string, error) {
 	h := role.HTTP
 	short := id
 	if len(short) > 12 {
@@ -401,7 +402,19 @@ func (r *runner) switchTorii(ctx context.Context, d Docker, id string, role appc
 	defer cancel()
 	code, out, err := d.Exec(ectx, toriiName, cmd)
 	if err != nil {
-		return "", fmt.Errorf("torii deploy %s: %w", service, err)
+		// The exec may still be running in Torii after the client gave up,
+		// so the outcome is unknown: ask Torii what it routes to now.
+		err = fmt.Errorf("torii deploy %s: %w", service, err)
+		current, found, lerr := toriiTarget(ctx, d, service)
+		switch {
+		case lerr != nil:
+			return "", &liveError{fmt.Errorf("%w; outcome unknown (torii list: %v); kept new container %s at %s; run 'torii list' on the host to see which target is serving",
+				err, lerr, name, target)}
+		case found && current == target:
+			return "", &liveError{fmt.Errorf("deploy interrupted after Torii switched %s to %s; the new version is serving, old versions were not stopped; rerun to finish",
+				service, target)}
+		}
+		return "", err
 	}
 	if code != 0 {
 		return "", fmt.Errorf("torii deploy %s: exit %d: %s", service, code, strings.TrimRight(out, "\n"))
@@ -436,6 +449,37 @@ func (r *runner) spec(ref string, role appconfig.Role) docker.ContainerSpec {
 		Volumes: r.cfg.Volumes,
 		Network: network,
 	}
+}
+
+// liveError is a failure after which the new container must stay: Torii
+// routes to it, or may.
+type liveError struct{ error }
+
+func (e *liveError) Unwrap() error { return e.error }
+
+// listTimeout bounds asking Torii for its routes after an interrupted deploy.
+const listTimeout = 30 * time.Second
+
+// toriiTarget returns the target Torii routes service to, on a context of its
+// own so it works after ctx is cancelled. found is false when Torii does not
+// know the service. torii list prints "name\ttarget\thosts[ tls]" lines.
+func toriiTarget(ctx context.Context, d Docker, service string) (target string, found bool, err error) {
+	lctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), listTimeout)
+	defer cancel()
+	code, out, err := d.Exec(lctx, toriiName, []string{"torii", "list"})
+	if err != nil {
+		return "", false, err
+	}
+	if code != 0 {
+		return "", false, fmt.Errorf("exit %d: %s", code, strings.TrimRight(out, "\n"))
+	}
+	for line := range strings.Lines(out) {
+		f := strings.Split(strings.TrimRight(line, "\r\n"), "\t")
+		if len(f) >= 2 && f[0] == service {
+			return f[1], true, nil
+		}
+	}
+	return "", false, nil
 }
 
 // discard stops and removes a failed new container, even when ctx is done.

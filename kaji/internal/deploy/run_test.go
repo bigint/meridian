@@ -522,3 +522,90 @@ func TestReleaseLock(t *testing.T) {
 		t.Fatal("inspect error swallowed")
 	}
 }
+
+// interrupted makes torii deploy fail with a transport error on h1, and torii
+// list answer with list (or fail with listErr). It returns the cluster, the
+// old containers and the run's error.
+func interrupted(t *testing.T, list func(newTarget, oldTarget string) string, listErr error) (*cluster, map[string]docker.Container, error) {
+	t.Helper()
+	cfg := runCfg("h1")
+	c := newCluster("h1")
+	f := c.fakes["h1"]
+	old := oldVersion(f, cfg)
+	f.exec = func(_ string, cmd []string) (int, string, error) {
+		switch cmd[1] {
+		case "deploy":
+			return 0, "", errors.New("ssh: stream closed")
+		case "list":
+			if listErr != nil {
+				return 0, "", listErr
+			}
+			n, _ := f.get("shop-web-v2")
+			return 0, list(n.ID[:12]+":3000", old["web"].ID[:12]+":3000"), nil
+		}
+		return 0, "", nil
+	}
+	err := Run(context.Background(), cfg, c.options(nil))
+	if err == nil {
+		t.Fatal("no error")
+	}
+	if _, ok := f.get("kaji-lock-shop"); ok {
+		t.Fatal("lock left behind")
+	}
+	if c.closed["h1"] != 1 {
+		t.Fatal("not closed")
+	}
+	calls := f.Calls()
+	if count(calls, "Stop shop-web-v1") != 0 || count(calls, "Create shop-worker-v2") != 0 {
+		t.Fatalf("went on after an interrupted switch:\n%s", strings.Join(calls, "\n"))
+	}
+	if o, _ := f.get(old["web"].Name); o.State != "running" {
+		t.Fatalf("old web %s", o.State)
+	}
+	return c, old, err
+}
+
+func TestRunInterruptedAfterSwitchKeepsNew(t *testing.T) {
+	c, _, err := interrupted(t, func(n, _ string) string {
+		return "other-web\tabc:80\tother.example.com\nshop-web\t" + n + "\tshop.example.com tls\n"
+	}, nil)
+	n, ok := c.fakes["h1"].get("shop-web-v2")
+	if !ok || n.State != "running" {
+		t.Fatalf("new container discarded: %+v", n)
+	}
+	want := "h1: deploy interrupted after Torii switched shop-web to " + n.ID[:12] +
+		":3000; the new version is serving, old versions were not stopped; rerun to finish"
+	if err.Error() != want {
+		t.Fatalf("err = %q\nwant  %q", err, want)
+	}
+}
+
+func TestRunInterruptedBeforeSwitchDiscardsNew(t *testing.T) {
+	for name, list := range map[string]func(n, o string) string{
+		"old target": func(_, o string) string { return "shop-web\t" + o + "\tshop.example.com tls\n" },
+		"absent":     func(_, _ string) string { return "other-web\tabc:80\tother.example.com\n" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, _, err := interrupted(t, list, nil)
+			if _, ok := c.fakes["h1"].get("shop-web-v2"); ok {
+				t.Fatal("new container kept")
+			}
+			if !strings.Contains(err.Error(), "ssh: stream closed") {
+				t.Fatalf("err = %q", err)
+			}
+		})
+	}
+}
+
+func TestRunInterruptedUnknownKeepsNew(t *testing.T) {
+	c, _, err := interrupted(t, nil, errors.New("ssh: connection lost"))
+	n, ok := c.fakes["h1"].get("shop-web-v2")
+	if !ok || n.State != "running" {
+		t.Fatal("new container discarded")
+	}
+	for _, s := range []string{"outcome unknown", "shop-web-v2", n.ID[:12] + ":3000", "torii list", "ssh: stream closed"} {
+		if !strings.Contains(err.Error(), s) {
+			t.Fatalf("err %q lacks %q", err, s)
+		}
+	}
+}

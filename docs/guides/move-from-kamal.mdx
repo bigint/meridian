@@ -145,7 +145,7 @@ Kamal's containers keep serving until Kaji replaces them. Switch one server at a
   </Step>
 </Steps>
 
-A Cloudflare Tunnel's routes change too: point every published application at `http://torii:80` instead of `http://kamal-proxy:80`. Its old edge config uses Kamal features that `kaji import` can't carry over, so delete it and open **Set up a tunnel** on Meridian's **Tunnels** page: it writes a Kaji edge config that reads the same token secret. Then `kaji accessory up` each connector, which replaces the one Kamal started. See [Cloudflare Tunnel](/guides/cloudflare-tunnel).
+A Cloudflare Tunnel's routes change too: point every published application at `http://torii:80` instead of `http://kamal-proxy:80`. Its old edge config uses Kamal features that `kaji import` can't carry over, so replace it: open **Set up a tunnel** on Meridian's **Tunnels** page, which writes a Kaji edge config. The new edge config reads the tunnel's token from `CLOUDFLARE_TUNNEL_TOKEN`, so set the token on the [Secrets](/guides/secrets) page under that name, or keep the old config until the new one is merged. Then delete the old config and `kaji accessory up` each connector, which replaces the one Kamal started. See [Cloudflare Tunnel](/guides/cloudflare-tunnel).
 
 ## Meridian's own deploy
 

@@ -112,7 +112,7 @@ export default async function TunnelsPage() {
               <div className="grid gap-6 lg:grid-cols-2">
                 <div className="flex flex-col gap-3">
                   <Phase as="h3">Connectors</Phase>
-                  <ul className="flex-col gap-2">
+                  <ul className="flex flex-col gap-2">
                     {tunnel.connectors.map((c) => (
                       <li
                         key={`${c.name}-${c.host}`}
@@ -144,7 +144,7 @@ export default async function TunnelsPage() {
                 <div className="flex flex-col gap-3">
                   <Phase as="h3">Apps it can serve</Phase>
                   {served.length > 0 ? (
-                    <ul className="flex-col gap-2">
+                    <ul className="flex flex-col gap-2">
                       {served.map((c) => (
                         <li
                           key={c.app.id}

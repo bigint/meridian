@@ -104,7 +104,7 @@ export default async function EventsPage({
 
       <div className="flex flex-col gap-5">
         {[...days].map(([day, events]) => (
-          <section key={day} aria-label={day} className="flex-col gap-2">
+          <section key={day} aria-label={day} className="flex flex-col gap-2">
             <h2 className="flex items-center gap-2 text-sm">
               {dayTitle(day, now)}
               <span className="font-mono text-xs font-normal text-ink-faint">

@@ -118,7 +118,7 @@ export function NewAppForm({
                 />
               </Field>
               <Field as="fieldset" label="Kind" name="kind">
-                <div className="flex-col gap-2">
+                <div className="flex flex-col gap-2">
                   {form.kinds.map((k) => (
                     <Check key={k.kind} align="center">
                       <input

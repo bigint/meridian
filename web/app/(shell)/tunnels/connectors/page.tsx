@@ -80,7 +80,7 @@ export default async function ConnectorsPage({
                 <SectionHeader>
                   <SectionTitle id="section-changes">Changes</SectionTitle>
                 </SectionHeader>
-                <ul className="flex-col gap-2">
+                <ul className="flex flex-col gap-2">
                   {change.added.map((h) => (
                     <li key={h} className="flex items-center gap-2">
                       <Badge tone="ok">+ add</Badge>

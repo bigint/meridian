@@ -229,6 +229,32 @@ test.each([
   expect(badTokensIn(`cx("a", \`${bad} \${x}\`)`, re)).toEqual([bad])
 })
 
+// Tailwind's flex-col only sets the direction: without flex or inline-flex the
+// element is a block and its gap does nothing. (The old .flex-col implied
+// display:flex.) A string with flex-col must also say flex.
+const FLEX_COL = /(^|:)flex-col$/
+const FLEX = /(^|:)(flex|inline-flex)$/
+function flexColAlone(source: string): string[] {
+  return classText(source).filter((text) => {
+    const names = text.replace(/\$\{[^}]*\}/g, " ").split(/\s+/)
+    return (
+      names.some((t) => FLEX_COL.test(t)) && !names.some((t) => FLEX.test(t))
+    )
+  })
+}
+test.each(files)("%s has no flex-col without flex", (_, f) =>
+  expect(flexColAlone(readFileSync(f, "utf8"))).toEqual([]),
+)
+test("the flex-col rule catches a bare flex-col and spares a flex one", () => {
+  expect(flexColAlone('<ul className="flex-col gap-2" />')).toEqual([
+    "flex-col gap-2",
+  ])
+  expect(flexColAlone('<ul className="flex flex-col gap-2" />')).toEqual([])
+  expect(flexColAlone('cx("lg:flex-col", "inline-flex")')).toEqual([
+    "lg:flex-col",
+  ])
+})
+
 // Prettier's Tailwind plugin once trimmed the space out of
 // `a${x ? " b" : ""}`, gluing two names into one. A literal inside ${…} must
 // keep a leading space, or be empty.

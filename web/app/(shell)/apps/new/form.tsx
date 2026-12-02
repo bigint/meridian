@@ -43,9 +43,15 @@ export function NewAppForm({
 }) {
   const [state, action, pending] = useActionState(proposeApp, initial)
   const [kind, setKind] = useState<string | undefined>(undefined)
+  const [project, setProject] = useState<string | undefined>(undefined)
   if (state.proposed) return <Proposed proposed={state.proposed} />
   const v = state.values ?? {}
   const chosen = (v.server_ids ?? "").split(",").filter(Boolean)
+  const projectValue =
+    project ?? v.project_id ?? String(projectId ?? form.projects[0]?.id ?? "")
+  const nodes =
+    form.projects.find((p) => String(p.id) === projectValue)?.deploy_mode ===
+    "nodes"
   const isImage = (kind ?? v.kind ?? "node") === "image"
   return (
     <>
@@ -73,10 +79,8 @@ export function NewAppForm({
                 <select
                   id="project_id"
                   name="project_id"
-                  defaultValue={
-                    v.project_id ??
-                    String(projectId ?? form.projects[0]?.id ?? "")
-                  }
+                  defaultValue={projectValue}
+                  onChange={(e) => setProject(e.target.value)}
                 >
                   {form.projects.map((p) => (
                     <option key={p.id} value={p.id}>
@@ -109,7 +113,7 @@ export function NewAppForm({
               {isImage ? (
                 <Field
                   label="Image"
-                  hint="Without a tag: the first version is the tag."
+                  hint="Without a tag: the first version is the tag. A private image needs a registry block added to the config by hand."
                   name="image"
                   errors={state.errors}
                 >
@@ -264,7 +268,9 @@ export function NewAppForm({
               <Hint>
                 {isImage
                   ? "The first version is the image tag deployed once the pull request is merged."
-                  : "The first version is the image tag CI deploys once the pull request is merged."}
+                  : nodes
+                    ? "The first version is the image tag the servers deploy once the pull request is merged."
+                    : "The first version is the image tag CI deploys once the pull request is merged."}
               </Hint>
             </CardBody>
           </Card>

@@ -1908,11 +1908,12 @@ components:
         port: { type: integer }
     ProjectRef:
       type: object
-      required: [id, name, repo_full_name]
+      required: [id, name, repo_full_name, deploy_mode]
       properties:
         id: { type: integer, format: int64 }
         name: { type: string }
         repo_full_name: { type: string }
+        deploy_mode: { $ref: "#/components/schemas/DeployMode" }
     ServerGroup:
       type: object
       required: [region, servers]

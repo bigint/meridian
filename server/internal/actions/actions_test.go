@@ -662,7 +662,14 @@ func TestNewAppImageRejectsTag(t *testing.T) {
 			t.Errorf("%s: errors = %v", image, d.Errors())
 		}
 	}
-	for _, image := range []string{"localhost:5000/web", "nginx", "ghcr.io/acme/web"} {
+	for _, image := range []string{"localhost:5000/web:1", "-x/web", "a..b/web", "ghcr.io/acme/web_"} {
+		d := imageDraft()
+		d.Image = image
+		if ok, err := a.Validate(context.Background(), d); err != nil || ok || len(d.Errors()["image"]) != 1 {
+			t.Errorf("%s: %v %v", image, err, d.Errors())
+		}
+	}
+	for _, image := range []string{"localhost:5000/web", "ghcr.io/acme/my_app-v2.x", "nginx", "ghcr.io/acme/web"} {
 		d := imageDraft()
 		d.Image = image
 		if ok, err := a.Validate(context.Background(), d); err != nil || !ok {

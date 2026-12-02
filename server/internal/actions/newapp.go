@@ -45,7 +45,7 @@ var (
 	registryFormat    = regexp.MustCompile(`(?i)\A[a-z0-9][a-z0-9.-]*(:\d{1,5})?(/[a-z0-9._-]+)*\z`)
 	// An image reference without a tag or digest: an optional registry host
 	// (with a port), then the repository path.
-	imageFormat   = regexp.MustCompile(`(?i)\A([a-z0-9][a-z0-9.-]*(:\d{1,5})?/)?[a-z0-9._-]+(/[a-z0-9._-]+)*\z`)
+	imageFormat   = regexp.MustCompile(`(?i)\A([a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:\d{1,5})?/)?[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*(/[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*)*\z`)
 	selectorSplit = regexp.MustCompile(`[\s,]+`)
 )
 

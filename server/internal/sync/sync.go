@@ -42,7 +42,7 @@ const (
 // "accessories" for a config that only runs accessories. A config labels its
 // own with meridian.kind; one with no roles and an accessory is "accessories"
 // without the label.
-var Kinds = []string{"static", "node", "rails", "other", "accessories"}
+var Kinds = []string{"image", "static", "node", "rails", "other", "accessories"}
 
 // maxText is the most bytes of text from the repository or the parser that is
 // stored in one column or JSON value: a commit message's first line, its

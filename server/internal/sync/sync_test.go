@@ -188,6 +188,7 @@ registry: { server: ghcr.io, username: example, password: REGISTRY_PASSWORD }
 	// Git is the record: a label taken out of the config clears it.
 	check(sha("3"), strings.Replace(config, "labels: { meridian.kind: node, meridian.source: acme/shop }\n", "", 1), "other", sql.NullString{})
 	check(sha("2"), strings.Replace(config, "meridian.kind: node, meridian.source: acme/shop", "meridian.kind: weird", 1), "other", sql.NullString{})
+	check(sha("5"), strings.Replace(config, "meridian.kind: node, meridian.source: acme/shop", "meridian.kind: image", 1), "image", sql.NullString{})
 	check(sha("1"), strings.Replace(config, "meridian.kind: node, meridian.source: acme/shop", `meridian.kind: accessories, meridian.source: " "`, 1), "accessories", sql.NullString{})
 }
 

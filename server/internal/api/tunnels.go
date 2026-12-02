@@ -97,7 +97,7 @@ func (s *server) TunnelSetup(ctx context.Context, req TunnelSetupRequestObject) 
 		}
 	}
 	setup := w.NewSetup(project, orZero(req.Params.Hosts))
-	out.Project = &ProjectRef{Id: project.ID, Name: project.Name, RepoFullName: project.RepoFullName}
+	out.Project = &ProjectRef{Id: project.ID, Name: project.Name, RepoFullName: project.RepoFullName, DeployMode: DeployMode(project.DeployMode)}
 	out.Name, out.SecretName = setup.Name(), setup.SecretName()
 	out.ConfigPath, out.BootCommands = setup.ConfigPath(), nonNil(setup.BootCommands())
 	out.Hosts = nonNil(setup.Hosts)
@@ -225,7 +225,7 @@ func (s *server) NewAppForm(ctx context.Context, _ NewAppFormRequestObject) (New
 		out.Kinds = append(out.Kinds, AppKind{Description: actions.Descriptions[k], Kind: k, Port: actions.Ports[k]})
 	}
 	for _, p := range projects {
-		out.Projects = append(out.Projects, ProjectRef{Id: p.ID, Name: p.Name, RepoFullName: p.RepoFullName})
+		out.Projects = append(out.Projects, ProjectRef{Id: p.ID, Name: p.Name, RepoFullName: p.RepoFullName, DeployMode: DeployMode(p.DeployMode)})
 	}
 	groups := map[string][]NamedRef{}
 	var regions []string

@@ -818,9 +818,11 @@ type ProjectList struct {
 
 // ProjectRef defines model for ProjectRef.
 type ProjectRef struct {
-	Id           int64  `json:"id"`
-	Name         string `json:"name"`
-	RepoFullName string `json:"repo_full_name"`
+	// DeployMode Who deploys a project's apps; ci is the GitHub Actions workflow, nodes the Kaji node agents.
+	DeployMode   DeployMode `json:"deploy_mode"`
+	Id           int64      `json:"id"`
+	Name         string     `json:"name"`
+	RepoFullName string     `json:"repo_full_name"`
 }
 
 // ProjectSaved defines model for ProjectSaved.

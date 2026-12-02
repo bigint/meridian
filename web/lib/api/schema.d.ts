@@ -1312,6 +1312,7 @@ export interface components {
             id: number;
             name: string;
             repo_full_name: string;
+            deploy_mode: components["schemas"]["DeployMode"];
         };
         ServerGroup: {
             region: string;

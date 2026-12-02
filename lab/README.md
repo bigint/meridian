@@ -24,6 +24,7 @@ flowchart TB
 
 - **Six servers**, named like AWS availability zones. Each one is a `docker:29-dind` container that runs `sshd` and its own Docker daemon, so Kamal deploys to it exactly as it would to a VM. Each keeps a machine ID of its own and trusts the lab's SSH key.
 - **`registry`**: a private image registry. It is `registry:5000` inside the lab and `localhost:5555` from your machine, with the user `lab` and a generated password.
+- **`open-registry`**: a second registry with no password, `open-registry:5000` inside the lab and `localhost:5556` from your machine. It holds only the Torii image: Kaji pulls Torii without registry credentials, as it would from its public home on GHCR.
 - **`runner`**: a GitHub Actions self-hosted runner, registered on your test infra repository with the labels `self-hosted` and `meridian-lab`. It has Kamal `2.12.0` and sits on the lab network, so the Meridian deploy workflow can run `kamal deploy` against the servers.
 
 The places are pretend, for the map. `bin/lab agents` reports them as the agent labels `region`, `city`, `lat` and `lng`, with `provider=lab`. They are set in `FLEET` at the top of `bin/lab`.
@@ -133,6 +134,25 @@ bin/lab kamal owner/infra-repo accessory boot db-replica -c deploy/umami.yml
 
 Then log in to Umami as `admin` with the password `umami`, and change the password.
 
+## Deploy with Kaji
+
+Kaji is Meridian's own deployer, and Torii its proxy. `bin/lab kaji` tries them against the lab without GitHub:
+
+```bash
+bin/lab kaji
+```
+
+It starts the registries and the servers (never the runner), then:
+
+1. Builds the test app in `lab/kaji/app`, a busybox web server on port `3000`, and pushes it to the lab registry three times as `lab/shop`: `a` and `b` answer `/` with `A` and `B`, and `broken` has no `/up`, so it fails its health check.
+2. Builds the Torii image from `torii/` and pushes it to `open-registry` as `meridian-torii:lab`.
+3. Builds a static Linux `kaji` into `lab/kaji/.bin/`, which is git-ignored.
+4. Runs `script/kaji-smoke.sh`.
+
+The smoke deploys `lab/kaji/shop.yml`: the app `shop`, one `web` role on `use1-az1-node-01` and `euc1-az1-node-01`, routed by Torii for `shop.lab.test` over plain HTTP. It deploys `a`, then sends requests through `use1-az1-node-01`'s Torii without pause while it deploys `b`. It passes only if every response is `200` and the last ones come from `b`. Then it deploys `broken`, expects `kaji` to exit `1`, and checks that `b` still answers. Last, it lists the containers on `use1-az1-node-01` with their `service`, `role` and `destination` labels, and checks they follow the names and labels the agent reads: `<service>-<role>[-<destination>]-<version>`, and no `service` label on `torii`. It prints `PASS` or `FAIL:` and the reason.
+
+The servers publish no SSH port, so the smoke runs `kaji` in a throwaway `alpine` container on the lab network, with the repository mounted read-only and the lab's SSH key in `KAJI_SSH_KEY`. Run `script/kaji-smoke.sh` again on its own once `bin/lab kaji` has built everything.
+
 ## Commands
 
 | Command | What it does |
@@ -144,6 +164,7 @@ Then log in to Umami as `admin` with the password `umami`, and change the passwo
 | `bin/lab agents` | Builds and pushes the agent, then runs it on every server with a fresh token. |
 | `bin/lab secrets owner/infra-repo` | Sets the repository secrets the infra repository needs, only the missing ones. |
 | `bin/lab kamal owner/infra-repo ARGS…` | Runs Kamal in the runner image on the lab network, against a fresh shallow clone of the repository. Use it for what the workflow doesn't do, such as `accessory boot` or `app exec`. |
+| `bin/lab kaji` | Starts the registries and servers, pushes a test app and Torii, and runs the Kaji smoke. |
 | `bin/lab ssh [server]` | Opens a shell on a server, `apse1-az1-node-01` by default. |
 | `bin/lab status` | Lists the lab's containers, then what runs on each server. |
 | `bin/lab down` | Stops and removes the lab's containers and their volumes. |
@@ -168,4 +189,5 @@ Each file is made only if it is missing, so running a command again keeps the se
 
 - The lab agent mounts the Docker socket directly, read-only, and runs as root. In production the agent reads Docker through a socket proxy on its own network. See [Agent](../docs/guides/agent.mdx).
 - The lab agent reports every 5 seconds instead of 15.
-- The servers trust the registry over plain HTTP (`--insecure-registry registry:5000`).
+- The servers trust the registries over plain HTTP (`--insecure-registry registry:5000` and `open-registry:5000`).
+- The servers' `sshd` allows forwarding (`AllowTcpForwarding yes`), which Alpine turns off by default: Kaji reaches Docker by forwarding its socket over SSH.

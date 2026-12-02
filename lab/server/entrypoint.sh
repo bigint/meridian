@@ -5,4 +5,4 @@ set -e
 mkdir -p /root/.ssh && cp /lab/authorized_keys /root/.ssh/authorized_keys && chmod 700 /root/.ssh && chmod 600 /root/.ssh/authorized_keys
 ssh-keygen -A >/dev/null
 /usr/sbin/sshd
-exec dockerd-entrypoint.sh --insecure-registry registry:5000
+exec dockerd-entrypoint.sh --insecure-registry registry:5000 --insecure-registry open-registry:5000

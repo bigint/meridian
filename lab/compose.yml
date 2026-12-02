@@ -21,6 +21,14 @@ services:
     networks: [ lab ]
     restart: unless-stopped
 
+  # An open registry, no password, for the Torii image: Kaji pulls Torii
+  # without credentials, as it would from a public registry.
+  open-registry:
+    image: registry:3
+    ports: [ "127.0.0.1:5556:5000" ]
+    networks: [ lab ]
+    restart: unless-stopped
+
   # The same servers as FLEET in bin/lab.
   apse1-az1-node-01: { <<: *server, hostname: apse1-az1-node-01 }
   euc1-az1-node-01: { <<: *server, hostname: euc1-az1-node-01 }

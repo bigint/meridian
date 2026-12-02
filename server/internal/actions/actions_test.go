@@ -295,13 +295,31 @@ func TestCheckConnectors(t *testing.T) {
 // the generated config's.
 func TestNewAppNamesAreKajiNames(t *testing.T) {
 	a, _ := newActions(t, "v0.3.0")
-	d := shopDraft("node", "eu_west")
+	d := shopDraft("node", "_eu")
 	d.Service = "my_shop"
 	if ok, err := a.Validate(context.Background(), d); err != nil || ok {
 		t.Fatalf("validate: %v %v", ok, err)
 	}
 	if got := d.Errors(); len(got["service"]) != 1 || got["service"][0] != "must be lowercase letters, digits or -, at most 40" || len(got["destination"]) != 1 {
 		t.Fatalf("errors = %v", got)
+	}
+}
+
+// A destination may hold underscores, as Kaji's destination rule allows, and
+// the configs New app writes for one load.
+func TestNewAppUnderscoreDestination(t *testing.T) {
+	a, _ := newActions(t, "v0.3.0")
+	d := shopDraft("node", "eu_west")
+	if ok, err := a.Validate(context.Background(), d); err != nil || !ok {
+		t.Fatalf("validate: %v %v", err, d.Errors())
+	}
+	fs := files(d)
+	cfg, err := appconfig.Load(fs, "deploy/shop.yml", "eu_west")
+	if err != nil {
+		t.Fatalf("%v\n%v", err, fs)
+	}
+	if cfg.Destination != "eu_west" {
+		t.Errorf("destination = %q", cfg.Destination)
 	}
 }
 
@@ -326,5 +344,14 @@ func TestNewAppYAMLOverlay(t *testing.T) {
 	}
 	if _, err := appconfig.Load(fs, "config/shop.yaml", "production"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// New app takes exactly the destinations Kaji takes.
+func TestDestinationFormatIsKajis(t *testing.T) {
+	for _, d := range []string{"production", "eu_west", "eu-west-1", "a", "_eu", "-eu", "Prod", "eu.west", "eu west", strings.Repeat("a", 40), strings.Repeat("a", 41)} {
+		if got, want := destinationFormat.MatchString(d), appconfig.ValidDestination(d); got != want {
+			t.Errorf("%q: New app %v, Kaji %v", d, got, want)
+		}
 	}
 }

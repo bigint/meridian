@@ -22,7 +22,7 @@ The form is at **Apps** → **New app**, or **New app** on the board.
   <Step title="Where it runs">
     - **Servers**: pick one or more, grouped by their `region` label. Hold ⌘ or Ctrl to pick several.
     - **…or every server with these labels**: a label selector such as `role=web,region=sgp`. It replaces the servers picked above. The config lists every server whose labels match all the terms.
-    - **Destination**: optional, such as `production`. Meridian then writes a base config plus a [destination](/reference/glossary#destination) file, a variant of the config.
+    - **Destination**: optional, such as `production`. Lowercase letters, digits, `-` and `_`, starting with a letter or digit, at most 40 characters. Meridian then writes a base config plus a [destination](/reference/glossary#destination) file, a variant of the config.
     - **Port**: the port the app listens on inside its container. Leave it blank for the kind's default.
     - **Registry**: the registry host, `ghcr.io` by default. A port and a path are allowed, such as `registry.example.com:5000/team`.
     - **First version**: the image tag CI deploys when you merge, `latest` by default. It follows the [version format](/guides/deploy#version-format).

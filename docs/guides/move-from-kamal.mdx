@@ -27,6 +27,8 @@ There is no fallback. After the upgrade, a Kamal config shows on the project's p
 
     Meridian knows an app by its config's path and destination. Keep the path, and the app keeps its deploys and releases, its version files and the project's **Config paths**. A config at a new path is a new app with no history, and the old one goes. If you rename one anyway, change the project's **Config paths** on its **Edit** page to match.
 
+    An app name must be lowercase letters, digits and dashes. If `kaji check` rejects one, such as `my_shop`, fix `app:` in the file and keep its path: the app keeps its history. Renaming the file instead starts a new app.
+
     `kaji import` prints a warning for each part it can't carry over, such as `builder is not converted` or `env.clear.DATABASE_URL contains ERB and was dropped`. Read every one. Kaji configs have no ERB and no aliases, hooks or builder: a value that ERB computed becomes a secret or a plain value, and a build moves to the source repository's CI.
 
     The import drops the agent's old accessories, `meridian_docker` and `meridian_agent`, with a warning for each. The agent gets its own config instead. See [Install the agent](/guides/agent).

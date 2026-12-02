@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/bigint/meridian/kaji/appconfig"
 )
 
 // destinationFile is a config's destination overlay: deploy/web.staging.yml.
@@ -73,10 +75,12 @@ func baseOf(path string, matched map[string]bool) (base, destination string, ok 
 	return "", "", false
 }
 
-// validDestination is a destination the parser may be given: Kaji opens
-// <base>.<destination>.<ext>, so it must name a file beside the base.
+// validDestination is a destination the parser may be given: one Kaji
+// accepts, so a file named otherwise is read as a config of its own. Kaji
+// opens <base>.<destination>.<ext>, and its rule keeps that file beside the
+// base.
 func validDestination(d string) bool {
-	return d != "" && d != "." && d != ".." && !strings.ContainsAny(d, "/\\\x00")
+	return appconfig.ValidDestination(d)
 }
 
 // DestinationPath is the destination's overlay of the config at path, with

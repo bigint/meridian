@@ -34,13 +34,13 @@ const tunnelHeaders = "      log_request_headers: [Cf-Connecting-Ip, Cf-Ipcountr
 
 const railsEnv = "env:\n  secret: [SECRET_KEY_BASE]\n"
 
-// Kaji's names for an app and a destination: lowercase letters, digits and
-// dashes, at most 40 characters.
+// Kaji's names: an app is lowercase letters, digits and dashes, at most 40
+// characters; a destination may also hold underscores.
 var (
 	serviceFormat     = regexp.MustCompile(`\A[a-z0-9][a-z0-9-]{0,39}\z`)
 	sourceFormat      = regexp.MustCompile(`\A[\w.-]+/[\w.-]+\z`)
 	hostnameFormat    = regexp.MustCompile(`(?i)\A[a-z0-9.-]+\.[a-z]{2,}\z`)
-	destinationFormat = regexp.MustCompile(`\A[a-z0-9][a-z0-9-]{0,39}\z`)
+	destinationFormat = regexp.MustCompile(`\A[a-z0-9][a-z0-9_-]{0,39}\z`)
 	registryFormat    = regexp.MustCompile(`(?i)\A[a-z0-9][a-z0-9.-]*(:\d{1,5})?(/[a-z0-9._-]+)*\z`)
 	selectorSplit     = regexp.MustCompile(`[\s,]+`)
 )

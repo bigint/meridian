@@ -2,6 +2,7 @@ package sync
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -108,5 +109,25 @@ func TestDestinationAndVersionPaths(t *testing.T) {
 		if c.got != c.want {
 			t.Errorf("got %q, want %q", c.got, c.want)
 		}
+	}
+}
+
+// A destination follows Kaji's rule: lowercase letters, digits, dashes and
+// underscores, at most 40 characters. Any other file is a config of its own.
+func TestConfigPathsDestinationFollowsKaji(t *testing.T) {
+	long := strings.Repeat("a", 41)
+	got := ConfigPaths([]string{"deploy/*.yml"}, []string{
+		"deploy/web.yml", "deploy/web.eu_west.yml", "deploy/web.staging-2.yml",
+		"deploy/web.Prod.yml", "deploy/web.a b.yml", "deploy/web._x.yml", "deploy/web." + long + ".yml",
+	})
+	want := map[string][]string{
+		"deploy/web.yml":              {"eu_west", "staging-2"},
+		"deploy/web.Prod.yml":         {""},
+		"deploy/web.a b.yml":          {""},
+		"deploy/web._x.yml":           {""},
+		"deploy/web." + long + ".yml": {""},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("ConfigPaths = %q, want %q", got, want)
 	}
 }

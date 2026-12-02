@@ -505,8 +505,9 @@ func (r *runner) spec(ref string, role appconfig.Role) docker.ContainerSpec {
 	env := map[string]string{}
 	maps.Copy(env, r.cfg.Env.Clear)
 	maps.Copy(env, role.Env.Clear)
-	for _, name := range slices.Concat(r.cfg.Env.Secret, role.Env.Secret) {
-		env[name] = r.secrets[name]
+	for _, entry := range slices.Concat(r.cfg.Env.Secret, role.Env.Secret) {
+		name, source := appconfig.SecretRef(entry)
+		env[name] = r.secrets[source]
 	}
 	var envList []string
 	for _, k := range slices.Sorted(maps.Keys(env)) {

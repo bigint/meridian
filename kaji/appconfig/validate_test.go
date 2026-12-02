@@ -1,6 +1,7 @@
 package appconfig
 
 import (
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
@@ -121,5 +122,46 @@ func TestLoadNothingToRun(t *testing.T) {
 	e := asError(t, err)
 	if e.Line != 1 || !strings.Contains(e.Message, "needs servers or accessories") {
 		t.Errorf("err = %+v", e)
+	}
+}
+
+const aliasSrc = `app: a
+accessories:
+  tunnel:
+    image: cloudflare/cloudflared:1
+    hosts: [h]
+    env: {secret: ["TUNNEL_TOKEN:TUNNEL_TOKEN_EDGE", PLAIN]}
+`
+
+func TestSecretAlias(t *testing.T) {
+	cfg, err := Load(map[string]string{"c.yml": aliasSrc}, "c.yml", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := cfg.Secrets(), []string{"PLAIN", "TUNNEL_TOKEN_EDGE"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("Secrets = %v, want %v", got, want)
+	}
+	for entry, want := range map[string][2]string{
+		"TUNNEL_TOKEN:TUNNEL_TOKEN_EDGE": {"TUNNEL_TOKEN", "TUNNEL_TOKEN_EDGE"},
+		"PLAIN":                          {"PLAIN", "PLAIN"},
+	} {
+		if env, source := SecretRef(entry); env != want[0] || source != want[1] {
+			t.Errorf("SecretRef(%q) = %q, %q", entry, env, source)
+		}
+	}
+}
+
+func TestSecretBadEntry(t *testing.T) {
+	for _, entry := range []string{"A:", ":B", "A:B:C", "1A", "A-B"} {
+		src := "app: a\naccessories:\n  db:\n    image: p:1\n    hosts: [h]\n    env:\n      secret:\n        - OK\n        - \"" + entry + "\"\n"
+		_, err := Load(map[string]string{"c.yml": src}, "c.yml", "")
+		var e *Error
+		if !errors.As(err, &e) {
+			t.Errorf("%q: err = %v, want *Error", entry, err)
+			continue
+		}
+		if e.Line != 9 {
+			t.Errorf("%q: line = %d, want 9", entry, e.Line)
+		}
 	}
 }

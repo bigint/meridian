@@ -125,3 +125,14 @@ func TestParseCancelled(t *testing.T) {
 		t.Errorf("err = %v, want context.Canceled", err)
 	}
 }
+
+func TestParseAccessorySecretAlias(t *testing.T) {
+	src := "app: edge\naccessories:\n  tunnel:\n    image: cloudflare/cloudflared:1\n    hosts: [h]\n    env: {secret: [\"TUNNEL_TOKEN:TUNNEL_TOKEN_EDGE\"]}\n"
+	results, err := appconfigs.Parser{}.Parse(context.Background(), map[string]string{"config/edge.yml": src}, []appconfigs.Entry{{Path: "config/edge.yml"}})
+	if err != nil || len(results) != 1 || results[0].Error != nil {
+		t.Fatalf("Parse = %+v, %v", results, err)
+	}
+	if got := results[0].Accessories[0].Secrets; !slices.Equal(got, []string{"TUNNEL_TOKEN_EDGE"}) {
+		t.Errorf("accessory Secrets = %v", got)
+	}
+}

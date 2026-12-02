@@ -70,8 +70,13 @@ func fill(r *Result, cfg *appconfig.Config) {
 		r.Roles = append(r.Roles, store.Role{Name: role.Name, Hosts: role.Hosts, Proxy: role.HTTP != nil})
 	}
 	for _, a := range cfg.Accessories {
+		var secrets []string
+		for _, entry := range a.Env.Secret {
+			_, source := appconfig.SecretRef(entry)
+			secrets = append(secrets, source)
+		}
 		r.Accessories = append(r.Accessories, store.Accessory{
-			Name: a.Name, Service: cfg.App + "-" + a.Name, Image: a.Image, Hosts: a.Hosts, Secrets: a.Env.Secret,
+			Name: a.Name, Service: cfg.App + "-" + a.Name, Image: a.Image, Hosts: a.Hosts, Secrets: secrets,
 		})
 	}
 }

@@ -277,3 +277,22 @@ func TestAccessoryDownRefusesLockedApp(t *testing.T) {
 		t.Fatalf("err: %v", err)
 	}
 }
+
+func TestAccessorySecretAlias(t *testing.T) {
+	cfg := accCfg("db1")
+	cfg.Accessories[0].Env = appconfig.Env{Secret: []string{"TUNNEL_TOKEN:TUNNEL_TOKEN_EDGE"}}
+	c := newCluster("db1")
+	o := c.options(nil)
+	o.Getenv = func(k string) string {
+		if k == "TUNNEL_TOKEN_EDGE" {
+			return "tok"
+		}
+		return secrets[k]
+	}
+	if err := AccessoryUp(context.Background(), cfg, "db", o); err != nil {
+		t.Fatal(err)
+	}
+	if env := c.fakes["db1"].specs["shop-db"].Env; !slices.Equal(env, []string{"TUNNEL_TOKEN=tok"}) {
+		t.Fatalf("env = %v", env)
+	}
+}

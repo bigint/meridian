@@ -68,6 +68,8 @@ accessories:
     volumes: ["shop_db:/var/lib/postgresql/data"]
 ```
 
+`secret` entries are names, or `NAME:SOURCE` to read the value from a differently named variable.
+
 Unknown keys are errors. A config with no `servers` may omit `image`; it runs only accessories, and `kaji deploy` refuses it. Every error names its file and line.
 
 ## Kaji deploy, per host

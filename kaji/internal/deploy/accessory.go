@@ -57,8 +57,9 @@ func accessoryAuth(cfg *appconfig.Config, a appconfig.Accessory) bool {
 func accessorySpec(cfg *appconfig.Config, a appconfig.Accessory, secrets map[string]string) (docker.ContainerSpec, string) {
 	env := map[string]string{}
 	maps.Copy(env, a.Env.Clear)
-	for _, name := range a.Env.Secret {
-		env[name] = secrets[name]
+	for _, entry := range a.Env.Secret {
+		name, source := appconfig.SecretRef(entry)
+		env[name] = secrets[source]
 	}
 	var envList []string
 	for _, k := range slices.Sorted(maps.Keys(env)) {
@@ -100,7 +101,11 @@ func AccessoryUp(ctx context.Context, cfg *appconfig.Config, name string, o Opti
 	if err != nil {
 		return err
 	}
-	needed := slices.Clone(a.Env.Secret)
+	var needed []string
+	for _, entry := range a.Env.Secret {
+		_, source := appconfig.SecretRef(entry)
+		needed = append(needed, source)
+	}
 	useAuth := accessoryAuth(cfg, a)
 	if useAuth && cfg.Registry.Password != "" {
 		needed = append(needed, cfg.Registry.Password)

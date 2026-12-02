@@ -12,19 +12,40 @@ import (
 var (
 	nameRe    = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 	versionRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
+	envNameRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 )
+
+// SecretRef splits an env.secret entry: NAME is the variable the container
+// gets, and its value is read from Kaji's environment variable SOURCE. A
+// plain NAME reads the variable of the same name. Spaces around either part
+// are ignored.
+func SecretRef(entry string) (env, source string) {
+	env, source, ok := strings.Cut(entry, ":")
+	env = strings.TrimSpace(env)
+	if !ok {
+		return env, env
+	}
+	return env, strings.TrimSpace(source)
+}
+
+func validSecretRef(entry string) bool {
+	env, source := SecretRef(entry)
+	return envNameRe.MatchString(env) && envNameRe.MatchString(source)
+}
 
 // ValidVersion reports whether v can be used as a version (an image tag and
 // part of a container name).
 func ValidVersion(v string) bool { return versionRe.MatchString(v) }
 
-// Secrets is every secret name the config uses (env, role env, accessory env
-// and the registry password), sorted and unique.
+// Secrets is every secret the config reads from Kaji's environment (env, role
+// env, accessory env and the registry password), by source name, sorted and
+// unique.
 func (c *Config) Secrets() []string {
 	set := map[string]bool{}
 	add := func(names ...string) {
 		for _, n := range names {
-			set[n] = true
+			_, source := SecretRef(n)
+			set[source] = true
 		}
 	}
 	add(c.Env.Secret...)
@@ -117,8 +138,14 @@ func validate(c *Config, t *tree) error {
 	if c.Image != "" && hasTag(c.Image) {
 		return fail(fmt.Sprintf("image %q must not have a tag or digest; the version is the tag", c.Image), "image")
 	}
+	if err := secretProblem(t, c.Env, "env"); err != nil {
+		return err
+	}
 	for _, r := range c.Roles {
 		if err := nameProblem("role", r.Name, "servers", r.Name); err != nil {
+			return err
+		}
+		if err := secretProblem(t, r.Env, "servers", r.Name, "env"); err != nil {
 			return err
 		}
 		if len(r.Hosts) == 0 {
@@ -141,6 +168,9 @@ func validate(c *Config, t *tree) error {
 		if len(a.Hosts) == 0 {
 			return fail(fmt.Sprintf("accessory %q needs hosts", a.Name), "accessories", a.Name)
 		}
+		if err := secretProblem(t, a.Env, "accessories", a.Name, "env"); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -160,4 +190,33 @@ func (t *tree) locate(keys ...string) *yaml.Node {
 		best, cur = cur.Content[i], cur.Content[i+1]
 	}
 	return best
+}
+
+// secretProblem checks the env.secret entries of the env mapping at keys,
+// and reports the first bad one at its own line.
+func secretProblem(t *tree, env Env, keys ...string) error {
+	for _, entry := range env.Secret {
+		if validSecretRef(entry) {
+			continue
+		}
+		n := t.locate(append(keys, "secret")...)
+		if n.Kind == yaml.ScalarNode { // the key; look for the entry in its value
+			cur := t.root
+			for _, k := range append(keys, "secret") {
+				i := find(cur, k)
+				if i < 0 {
+					break
+				}
+				cur = cur.Content[i+1]
+			}
+			for _, item := range cur.Content {
+				if item.Value == entry {
+					n = item
+					break
+				}
+			}
+		}
+		return &Error{File: t.fileOf(n), Line: n.Line, Message: fmt.Sprintf("secret %q must be NAME or NAME:SOURCE, each a letter or underscore followed by letters, digits and underscores", entry)}
+	}
+	return nil
 }

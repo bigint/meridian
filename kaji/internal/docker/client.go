@@ -18,11 +18,19 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
 const (
-	apiVersion    = "/v1.47"
+	// The client speaks API versions minAPI to maxAPI: every endpoint and
+	// field it uses exists from minAPI (Engine 20.10) on. It asks the daemon
+	// for its version once and uses the highest both support, because
+	// daemons refuse a version above their own and Engine 29 on refuses any
+	// below 1.44.
+	minAPI = "1.41"
+	maxAPI = "1.47"
+
 	callTimeout   = 30 * time.Second
 	maxResponse   = 16 << 20
 	maxExecOutput = 1 << 20
@@ -35,6 +43,9 @@ type Client struct {
 	// stream has no overall timeout (a pull or exec runs as long as it runs,
 	// bounded by ctx); only the time to the response headers is limited.
 	stream *http.Client
+
+	mu      sync.Mutex
+	version string // negotiated API version, e.g. "1.43"; empty until asked
 }
 
 // New returns a Client that reaches Docker through connections from dial.
@@ -79,9 +90,68 @@ func statusOf(err error) int {
 	return 0
 }
 
+// apiVersion returns the API version to use, asking the daemon on first use.
+// A failed ask is not remembered, so the next call asks again.
+func (c *Client) apiVersion(ctx context.Context) (string, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.version != "" {
+		return c.version, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, callTimeout)
+	defer cancel()
+	// The unversioned ping is answered by every daemon, with its API version
+	// in a header.
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://docker/_ping", nil)
+	if err != nil {
+		return "", err
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("GET /_ping: %w", err)
+	}
+	io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+	resp.Body.Close()
+	if resp.StatusCode/100 != 2 {
+		return "", &apiError{http.MethodGet, "/_ping", resp.StatusCode, http.StatusText(resp.StatusCode)}
+	}
+	c.version = negotiate(resp.Header.Get("Api-Version"))
+	return c.version, nil
+}
+
+// negotiate picks the version to speak to a daemon reporting server: the
+// highest both support. A daemon older than minAPI (or one that does not say)
+// gets minAPI and refuses it with a message naming both versions.
+func negotiate(server string) string {
+	switch {
+	case server == "" || versionLess(server, minAPI):
+		return minAPI
+	case versionLess(maxAPI, server):
+		return maxAPI
+	}
+	return server
+}
+
+// versionLess compares "major.minor" versions; malformed parts count as 0.
+func versionLess(a, b string) bool {
+	parse := func(v string) (int, int) {
+		major, minor, _ := strings.Cut(v, ".")
+		x, _ := strconv.Atoi(major)
+		y, _ := strconv.Atoi(minor)
+		return x, y
+	}
+	am, an := parse(a)
+	bm, bn := parse(b)
+	return am < bm || (am == bm && an < bn)
+}
+
 // open sends the request and returns the response for any 2xx or 304 status.
 // Other statuses become an *apiError carrying Docker's message.
 func (c *Client) open(ctx context.Context, hc *http.Client, method, path string, q url.Values, body any, hdr http.Header) (*http.Response, error) {
+	version, err := c.apiVersion(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var rd io.Reader
 	if body != nil {
 		b, err := json.Marshal(body)
@@ -90,7 +160,7 @@ func (c *Client) open(ctx context.Context, hc *http.Client, method, path string,
 		}
 		rd = bytes.NewReader(b)
 	}
-	u := url.URL{Scheme: "http", Host: "docker", Path: apiVersion + path, RawQuery: q.Encode()}
+	u := url.URL{Scheme: "http", Host: "docker", Path: "/v" + version + path, RawQuery: q.Encode()}
 	req, err := http.NewRequestWithContext(ctx, method, u.String(), rd)
 	if err != nil {
 		return nil, fmt.Errorf("%s %s: %w", method, path, err)

@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -29,6 +30,18 @@ type recorded struct {
 type fake struct {
 	mu   sync.Mutex
 	reqs []recorded
+
+	daemon string // API version the daemon reports; "" means 1.41
+	pings  int    // unversioned pings (version negotiation)
+}
+
+func (f *fake) daemonVersion() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.daemon == "" {
+		return "1.41"
+	}
+	return f.daemon
 }
 
 func (f *fake) last() recorded {
@@ -63,6 +76,16 @@ func newClientTimeout(t *testing.T, headerTimeout time.Duration, h http.HandlerF
 	}
 	f := &fake{}
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/_ping" {
+			// Version negotiation: an Engine 20.10 daemon. Not recorded, so
+			// tests see only the calls under test.
+			f.mu.Lock()
+			f.pings++
+			f.mu.Unlock()
+			w.Header().Set("Api-Version", f.daemonVersion())
+			io.WriteString(w, "OK")
+			return
+		}
 		b, _ := io.ReadAll(r.Body)
 		f.mu.Lock()
 		f.reqs = append(f.reqs, recorded{r.Method, r.URL.Path, r.URL.RawQuery, r.Header.Clone(), b})
@@ -91,7 +114,7 @@ func TestPing(t *testing.T) {
 	if err := c.Ping(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if got := f.last(); got.Method != "GET" || got.Path != "/v1.47/_ping" {
+	if got := f.last(); got.Method != "GET" || got.Path != "/v1.41/_ping" {
 		t.Fatalf("request = %+v", got)
 	}
 }
@@ -105,7 +128,7 @@ func TestPullSendsAuth(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 	got := f.last()
-	if got.Method != "POST" || got.Path != "/v1.47/images/create" {
+	if got.Method != "POST" || got.Path != "/v1.41/images/create" {
 		t.Fatalf("request = %+v", got)
 	}
 	if q := got.RawQuery; !strings.Contains(q, "fromImage=ghcr.io%2Fbigint%2Fapp") || !strings.Contains(q, "tag=v1") {
@@ -165,7 +188,7 @@ func TestImageID(t *testing.T) {
 	if err != nil || id != "sha256:abc123" {
 		t.Fatalf("id=%q err=%v", id, err)
 	}
-	if p := f.last().Path; p != "/v1.47/images/ghcr.io/bigint/app:v1/json" {
+	if p := f.last().Path; p != "/v1.41/images/ghcr.io/bigint/app:v1/json" {
 		t.Fatalf("path = %q", p)
 	}
 }
@@ -196,7 +219,7 @@ func TestCreateSpec(t *testing.T) {
 		t.Fatalf("id=%q err=%v", id, err)
 	}
 	got := f.last()
-	if got.Method != "POST" || got.Path != "/v1.47/containers/create" || got.RawQuery != "name=shop-web-v1" {
+	if got.Method != "POST" || got.Path != "/v1.41/containers/create" || got.RawQuery != "name=shop-web-v1" {
 		t.Fatalf("request = %+v", got)
 	}
 	var b struct {
@@ -296,7 +319,7 @@ func TestEnsureNetwork(t *testing.T) {
 		got := f.last()
 		var b struct{ Name, Driver string }
 		json.Unmarshal(got.Body, &b)
-		if got.Method != "POST" || got.Path != "/v1.47/networks/create" || b.Name != "meridian" || b.Driver != "bridge" {
+		if got.Method != "POST" || got.Path != "/v1.41/networks/create" || b.Name != "meridian" || b.Driver != "bridge" {
 			t.Fatalf("request = %+v %s", got, got.Body)
 		}
 	})
@@ -321,7 +344,7 @@ func TestStartStopRemoveRename(t *testing.T) {
 	if err := c.Start(ctx, "abc"); err != nil {
 		t.Fatal(err)
 	}
-	if g := f.last(); g.Method != "POST" || g.Path != "/v1.47/containers/abc/start" {
+	if g := f.last(); g.Method != "POST" || g.Path != "/v1.41/containers/abc/start" {
 		t.Fatalf("%+v", g)
 	}
 	status = 304
@@ -331,14 +354,14 @@ func TestStartStopRemoveRename(t *testing.T) {
 	if err := c.Stop(ctx, "abc", 30*time.Second); err != nil {
 		t.Fatalf("stop 304: %v", err)
 	}
-	if g := f.last(); g.Path != "/v1.47/containers/abc/stop" || g.RawQuery != "t=30" {
+	if g := f.last(); g.Path != "/v1.41/containers/abc/stop" || g.RawQuery != "t=30" {
 		t.Fatalf("%+v", g)
 	}
 	status = 204
 	if err := c.Remove(ctx, "abc"); err != nil {
 		t.Fatal(err)
 	}
-	if g := f.last(); g.Method != "DELETE" || g.Path != "/v1.47/containers/abc" || g.RawQuery != "force=1" {
+	if g := f.last(); g.Method != "DELETE" || g.Path != "/v1.41/containers/abc" || g.RawQuery != "force=1" {
 		t.Fatalf("%+v", g)
 	}
 	status = 404
@@ -349,7 +372,7 @@ func TestStartStopRemoveRename(t *testing.T) {
 	if err := c.Rename(ctx, "abc", "new name"); err != nil {
 		t.Fatal(err)
 	}
-	if g := f.last(); g.Path != "/v1.47/containers/abc/rename" || g.RawQuery != "name=new+name" {
+	if g := f.last(); g.Path != "/v1.41/containers/abc/rename" || g.RawQuery != "name=new+name" {
 		t.Fatalf("%+v", g)
 	}
 	status = 409
@@ -398,7 +421,7 @@ func TestInspect(t *testing.T) {
 		got.Labels["role"] != "web" || !got.Created.Equal(want) {
 		t.Fatalf("got = %+v", got)
 	}
-	if p := f.last().Path; p != "/v1.47/containers/shop-web-v1/json" {
+	if p := f.last().Path; p != "/v1.41/containers/shop-web-v1/json" {
 		t.Fatalf("path = %q", p)
 	}
 }
@@ -431,7 +454,7 @@ func TestListFiltersByLabel(t *testing.T) {
 		t.Fatal(err)
 	}
 	g := f.last()
-	if g.Method != "GET" || g.Path != "/v1.47/containers/json" {
+	if g.Method != "GET" || g.Path != "/v1.41/containers/json" {
 		t.Fatalf("%+v", g)
 	}
 	q, _ := parseQuery(g.RawQuery)
@@ -599,5 +622,78 @@ func TestStopClampsTimeout(t *testing.T) {
 		if q := f.last().RawQuery; q != tc.want {
 			t.Errorf("Stop(%v) query = %q, want %q", tc.d, q, tc.want)
 		}
+	}
+}
+
+func TestNegotiate(t *testing.T) {
+	for server, want := range map[string]string{
+		"":     "1.41", // daemon does not say
+		"1.40": "1.41", // too old: it refuses 1.41 with a clear message
+		"1.41": "1.41", // Engine 20.10
+		"1.43": "1.43", // Engine 24
+		"1.47": "1.47", // Engine 27
+		"1.52": "1.47", // Engine 29, which refuses anything below 1.44
+		"2.0":  "1.47",
+	} {
+		if got := negotiate(server); got != want {
+			t.Errorf("negotiate(%q) = %q, want %q", server, got, want)
+		}
+	}
+}
+
+func TestVersionAskedOnceAndUsed(t *testing.T) {
+	c, f := newClient(t, func(w http.ResponseWriter, r *http.Request) { reply(w, 200, `[]`) })
+	f.daemon = "1.52"
+	for range 3 {
+		if _, err := c.List(context.Background(), nil, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if f.pings != 1 {
+		t.Fatalf("asked the version %d times", f.pings)
+	}
+	if p := f.last().Path; p != "/v1.47/containers/json" {
+		t.Fatalf("path = %q", p)
+	}
+}
+
+func TestVersionAskFailureIsRetried(t *testing.T) {
+	var fail atomic.Bool
+	fail.Store(true)
+	dir, err := os.MkdirTemp("", "d")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	sock := filepath.Join(dir, "s")
+	l, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/_ping" {
+			if fail.Load() {
+				w.WriteHeader(500)
+				return
+			}
+			w.Header().Set("Api-Version", "1.45")
+			return
+		}
+		if r.URL.Path != "/v1.45/_ping" {
+			w.WriteHeader(400)
+		}
+	})}
+	go srv.Serve(l)
+	t.Cleanup(func() { srv.Close() })
+	c := New(func(ctx context.Context) (net.Conn, error) {
+		var d net.Dialer
+		return d.DialContext(ctx, "unix", sock)
+	})
+	if err := c.Ping(context.Background()); err == nil {
+		t.Fatal("want error when the daemon fails the version ask")
+	}
+	fail.Store(false)
+	if err := c.Ping(context.Background()); err != nil {
+		t.Fatalf("second try: %v", err)
 	}
 }

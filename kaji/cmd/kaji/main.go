@@ -220,9 +220,12 @@ func connector(cfg *appconfig.Config, root string, stderr io.Writer, getenv func
 	}
 }
 
+// options are the deploy options every command shares. Holder is the default
+// lock holder; a command with --holder overrides it.
 func (t *target) options(cfg *appconfig.Config, root, toriiImage string, stdout, stderr io.Writer, getenv func(string) string) deploy.Options {
 	return deploy.Options{
 		ToriiImage: toriiImage,
+		Holder:     defaultHolder(getenv),
 		Getenv:     getenv,
 		Out:        stdout,
 		Connect:    connector(cfg, root, stderr, getenv),
@@ -261,11 +264,11 @@ func cmdDeploy(ctx context.Context, args []string, stdout, stderr io.Writer, get
 	if err != nil {
 		return err
 	}
-	if *holder == "" {
-		*holder = defaultHolder(getenv)
-	}
 	o := t.options(cfg, root, toriiImageFor(*toriiImage), stdout, stderr, getenv)
-	o.Version, o.Parallel, o.Holder = *v, *parallel, *holder
+	o.Version, o.Parallel = *v, *parallel
+	if *holder != "" {
+		o.Holder = *holder
+	}
 	return deploy.Run(ctx, cfg, o)
 }
 

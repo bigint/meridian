@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -159,5 +160,19 @@ func TestDefaultHolder(t *testing.T) {
 	}
 	if h := defaultHolder(func(string) string { return "" }); !strings.Contains(h, "@") {
 		t.Errorf("holder = %q", h)
+	}
+}
+
+func TestOptionsSetDefaultHolder(t *testing.T) {
+	var tg target
+	get := func(k string) string {
+		if k == "GITHUB_RUN_ID" {
+			return "42"
+		}
+		return ""
+	}
+	o := tg.options(nil, "", "img", io.Discard, io.Discard, get)
+	if o.Holder != "github-run-42" {
+		t.Fatalf("holder = %q", o.Holder)
 	}
 }

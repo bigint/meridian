@@ -40,7 +40,9 @@ Git is still the record. Deploy and Roll back still commit a version file, and c
     Restart Meridian. Keep the key with your other backups. If you lose it, you set each secret again.
   </Step>
   <Step title="Set the project to deploy with Meridian's servers">
-    Edit the project and, under **Deploy with**, choose **Meridian's servers**. Meridian answers `Set MERIDIAN_SECRETS_KEY before deploying with nodes.` if the key is missing. Switching back to **CI (GitHub Actions)** is always allowed.
+    Edit the project and, under **Deploy with**, choose **Meridian's servers**. If the key is missing, the form says `Deploy with needs MERIDIAN_SECRETS_KEY set first`. Switching back to **CI (GitHub Actions)** is always allowed.
+
+    While the project deploys with Meridian's servers, its repository, branch and config globs can't change: an app the new settings no longer match would be removed from your servers. To move the configs, switch the project to CI first, in the same save if you like.
   </Step>
   <Step title="Delete the CI workflow">
     Delete `.github/workflows/meridian-deploy.yml` from the infra repository. Meridian's own version commits on a `nodes` project carry `[skip ci]`, so they don't start it. A push you make yourself still does, and then CI and a node would both deploy the same app.
@@ -52,7 +54,7 @@ Git is still the record. Deploy and Roll back still commit a version file, and c
 
 ## Run a node on each server
 
-The node is the image `ghcr.io/bigint/meridian-kaji`, tagged with Meridian's release, such as `v0.1.8`. Its default command is `kaji node`.
+The node is the image `ghcr.io/bigint/meridian-kaji`, tagged with Meridian's release, `<tag>` below. Its default command is `kaji node`. Nodes need a Meridian release that includes `kaji node`.
 
 <Steps>
   <Step title="Make a per-server token">
@@ -70,7 +72,7 @@ The node is the image `ghcr.io/bigint/meridian-kaji`, tagged with Meridian's rel
       -v /etc/hostname:/host/etc/hostname:ro \
       -v kaji-node:/var/lib/kaji-node \
       -e MERIDIAN_URL -e MERIDIAN_TOKEN \
-      ghcr.io/bigint/meridian-kaji:v0.1.8
+      ghcr.io/bigint/meridian-kaji:<tag>
     ```
   </Step>
 </Steps>
@@ -97,15 +99,19 @@ Everything on the [Deploy](/guides/deploy) page works as before. Open the app, t
 
 The app's page shows **Deploys on each server**: **Waiting for the server**, **Deploying**, **Running** or **Failed**, with the error for a failure. A deploy is in progress once any server reports it is applying that version, is a success when every assigned server reports it succeeded, and is a failure when any reports it failed. Meridian takes this only from reports sent since the deploy was created, so an older report never settles a new deploy.
 
-A change to an app's environment replaces its containers, on a node and in CI too. Rotating a secret takes effect on the next deploy.
+A change to an app's environment replaces its containers, on a node and in CI too. On a `nodes` project that is immediate for secrets: **Set** or **Rotate** re-applies every unit that reads the secret within seconds, on the nodes' next poll, and replaces its app and accessory containers. The Secrets page asks before it does. There is no need to redeploy.
 
 ## Secrets
 
-On a `nodes` project, **Set** and **Rotate** keep the value in Meridian, not in GitHub. Meridian seals it with AES-256-GCM, bound to the project and the secret's name, so a sealed value can't be copied to another name. It is never logged, never shown, and never in an activity event. The key is `MERIDIAN_SECRETS_KEY`.
+On a `nodes` project, **Set** and **Rotate** keep the value in Meridian, not in GitHub, and the servers restart everything that reads it within seconds, accessories included. Meridian seals it with AES-256-GCM, bound to the project and the secret's name, so a sealed value can't be copied to another name. It is never logged, never shown, and never in an activity event. The key is `MERIDIAN_SECRETS_KEY`.
 
 Each node gets only the secrets for the units on its own server: the env of the roles that run there, the accessories there, and the registry password when something there pulls from that registry. A server that doesn't run an app gets none of its secrets.
 
 If a unit needs a secret Meridian has no value for, Meridian leaves that unit out, and never runs it with an empty value. The app's page lists the missing names under **Deploys on each server**.
+
+Names are matched as the Secrets page lists them, upper-cased: a config's `database_url` reads the value set for `DATABASE_URL`. Names starting `GITHUB_` are GitHub's own and Meridian keeps no value for them, so a unit that reads one is always left out.
+
+The **Value** column says where each value is: **in Meridian, encrypted**, **in GitHub (nodes can't read it)**, or **not set**.
 
 ## Add an app from an image
 
@@ -122,7 +128,9 @@ A node removes an app's containers only when Meridian names the app in the list 
 - **A server that never reports** leaves a deploy in progress. There is no timeout yet.
 - **An app moved to another server** isn't removed from the old one. Remove its containers there yourself.
 - **Private images** need a `registry:` block written in the config by hand. See [New app](/guides/new-app).
-- **The first time a page needs to compute an app's problems** it takes a little longer, since Meridian loads each `nodes` app's config to check it.
+- **An app's problems are computed on every page load** of its page, so that page takes a little longer on a `nodes` project: Meridian loads the app's config to check it.
+- **A redeploy can show success early.** A node still applying the previous state can report success for the same version, and that counts for the redeploy.
+- **Switching a project from CI to nodes** leaves an unfinished CI deploy as it was. The next `nodes` deploy supersedes it.
 - **A project is one mode.** Apps on `nodes` and in CI can't share a project.
 
 ## Related

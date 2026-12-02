@@ -25,7 +25,7 @@ Meridian grows toward a Railway-style platform: build servers, regional compute 
 8. **Deploy status comes from node reports.** A `nodes` deploy is `in_progress` once any assigned server reports `applying` at its version, `completed/success` when every assigned server reports `succeeded` at it, and `completed/failure` when any reports `failed` at it. Workflow runs aren't polled for `nodes` projects.
 9. **Placement stays `hosts:` in phase 1.** The operator owns the fleet. Placement by region is phase 2.
 10. **"Image" is a New app kind.** You give an image, a port, a hostname and a server. Meridian proposes a config with no Dockerfile notes and no source repository.
-11. **Changed env replaces a container.** Kaji labels app containers `kaji.env=<sha256 of the env it was created with>`. A role whose running container has the same version but a different env hash is replaced. This holds for CI deploys too, so rotating a secret takes effect on the next deploy.
+11. **A changed spec replaces a container.** Kaji labels app containers `meridian.spec.hash=<sha256 of the whole spec it was created from>`: image, env, labels, volumes and the rest. A role whose running container has the same version but a different spec hash is replaced. This holds for CI deploys too, where a rotated secret takes effect on the next deploy. On `nodes`, a unit's secrets are part of its fingerprint, so setting or rotating a secret re-applies every unit that reads it on the next poll, within seconds, accessories included.
 
 ## Contract: `github.com/bigint/meridian/kaji/nodeapi`
 

@@ -12,10 +12,10 @@ It is styled with Tailwind and built from small React components: pages are serv
 ## Principles
 
 - **Sentences first, tables second.** Every page opens with what most people came for. The board starts with **Needs attention** in plain sentences ("web isn't running on web-2, but Git says it should"). The grid comes after.
-- **Technical values are monospace.** Versions, SHAs, hostnames, labels and file paths use `.mono`, so they line up and are easy to copy.
+- **Technical values are monospace.** Versions, SHAs, hostnames, labels and file paths use `font-mono`, so they line up and are easy to copy.
 - **State is never colour alone.** Every drift state is a symbol and a word as well as a tint (`✓ In sync`, `≠ Drifted`, `✕ Missing`, `? Stray`, `… Stale`, `– Unknown`).
-- **One primary action per view.** `.btn--primary` is indigo. Everything else is a plain, danger or quiet button.
-- **No shadows on the page.** Surfaces are separated by 1px lines and a slightly different background, never by elevation. Only what floats over the page (the account menu, search results, an open dropdown) gets one soft shadow, `--shadow-float`, so it reads as above the content.
+- **One primary action per view.** The primary `Button` variant is indigo. Everything else is a plain, danger or quiet button.
+- **No shadows on the page.** Surfaces are separated by 1px lines and a slightly different background, never by elevation. Only what floats over the page (the account menu, search results, an open dropdown) gets one soft shadow, `shadow-lg`, so it reads as above the content.
 - **Icons are Lucide's**, from `lucide-react`. `<Icon name="servers" />` (`web/components/icon.tsx`) maps a meaning to a Lucide icon in its `ICONS` table: add one there. The logo is Meridian's own.
 - **No keyboard shortcuts for now.** Every place is one click from the sidebar, or a few letters in the search box.
 

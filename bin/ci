@@ -35,9 +35,6 @@ step "Torii: staticcheck" "cd torii && $gobin/staticcheck ./..."
 step "Torii: govulncheck" "cd torii && $gobin/govulncheck ./..."
 step "Torii: test" "cd torii && go test -race ./..."
 
-step "Parser: same Ruby as the image" 'test "$(sed "s/^ruby-//" parser/.ruby-version)" = "$(sed -n "s/^ARG RUBY_VERSION=//p" Dockerfile)"'
-step "Parser: gems installed" "cd parser && bundle check"
-
 step "Server: format" 'test -z "$(cd server && gofmt -l .)"'
 step "Server: vet" "cd server && go vet ./..."
 step "Server: staticcheck" "cd server && $gobin/staticcheck ./..."

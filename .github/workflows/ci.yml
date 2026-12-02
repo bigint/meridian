@@ -14,12 +14,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # Ruby runs only the Kamal config parser: its own Gemfile, its own Ruby.
-      - uses: ruby/setup-ruby@v1
-        with:
-          working-directory: parser
-          bundler-cache: true
-
       # The agent has no dependencies, so no go.sum: key the cache on go.mod
       # for it, and on go.sum for the others.
       - uses: actions/setup-go@v7

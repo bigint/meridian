@@ -50,7 +50,6 @@ test "$(docker exec "$name" stat -c '%U:%G %a' /meridian/storage)" = "meridian:m
 ok "/meridian/storage is meridian:meridian, 700"
 docker exec "$name" test -s /meridian/storage/production.sqlite3 || fail "the database is missing or empty"
 ok "the database exists and is not empty"
-# kamal deploy copies it (asset_path in config/deploy.yml), and stops without it.
 
 # The web server runs as its own user and cannot read the database or
 # Meridian's environment. Check by UID, not by name: Next.js renames its
@@ -94,33 +93,6 @@ zombies="$(docker exec "$name" ps -eo stat= | grep -c '^Z' || true)"
 test "$zombies" = 0 || fail "$zombies orphaned processes were not reaped"
 ok "an orphaned process is reaped"
 
-# Configs are parsed as meridian-parse. It can read neither the database nor
-# the environment of Meridian or of the web server, and can write nowhere
-# under /meridian.
-meridian_pid="$(docker exec "$name" pgrep -x meridian)"
-web_pid="$(docker exec "$name" pgrep -o -u meridian-web)"
-test -n "$meridian_pid" && test -n "$web_pid" || fail "no meridian process ('$meridian_pid') or web server process ('$web_pid')"
-alive
-for target in /meridian/storage/production.sqlite3 /proc/1/environ "/proc/$meridian_pid/environ" "/proc/$web_pid/environ"; do
-  if docker exec -u meridian-parse "$name" cat "$target" >/dev/null 2>&1; then fail "meridian-parse can read $target"; fi
-done
-for dir in /meridian /meridian/bin /meridian/web /meridian/storage; do
-  if docker exec -u meridian-parse "$name" touch "$dir/smoke" >/dev/null 2>&1; then fail "meridian-parse can write under $dir"; fi
-done
-ok "meridian-parse cannot read the database or the environments, or write under /meridian"
-
-# meridian may end everything meridian-parse runs, and nothing else. procps-ng
-# 4.0.4's kill takes -1 for a PID only after --.
-docker exec -d -u meridian-parse "$name" sleep 600
-for _ in $(seq 1 20); do docker exec "$name" pgrep -u meridian-parse >/dev/null && break; sleep 0.2; done
-docker exec "$name" pgrep -u meridian-parse >/dev/null || fail "the meridian-parse sleep isn't running, so the kill would prove nothing"
-docker exec "$name" sudo --non-interactive --user=meridian-parse /usr/bin/env kill -KILL -- -1
-sleep 1
-alive
-test -z "$(docker exec "$name" pgrep -u meridian-parse || true)" || fail "a meridian-parse process survived the kill"
-curl -fsS http://localhost:3900/up >/dev/null || fail "/up stopped answering after the kill"
-ok "meridian can end what meridian-parse runs"
-
 # The image reads Kaji configs as sync does: a built-in one, and one on stdin.
 out="$(docker exec "$name" meridian check-config 2>&1)"
 test "$out" = "Read config/web.yml: app web, image acme/web" || fail "check-config said: $out"
@@ -129,11 +101,9 @@ out="$(printf '%s\n' 'app: shop' 'image: acme/shop' 'servers:' '  web:' '    hos
 test "$out" = "Read stdin: app shop, image acme/shop" || fail "check-config - said: $out"
 ok "the image reads Kaji configs"
 
-for dir in /meridian/parser /usr/local/bundle; do
-  if docker exec -u meridian-parse "$name" touch "$dir/smoke" >/dev/null 2>&1; then fail "meridian-parse can write under $dir"; fi
-done
 if docker exec "$name" sh -c 'command -v fake-github || test -e /meridian/bin/fake-github' >/dev/null 2>&1; then fail "the fake GitHub is in the image"; fi
-ok "the parser's files are read-only to it, and the fake GitHub is not in the image"
+if docker exec "$name" sh -c 'command -v ruby' >/dev/null 2>&1; then fail "Ruby is in the image"; fi
+ok "the fake GitHub and Ruby are not in the image"
 
 # Only /tmp and /dev/shm (a mount of its own, so not searched) are writable by
 # every user, after all the above.

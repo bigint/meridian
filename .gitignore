@@ -3,8 +3,6 @@
 !/storage/.keep
 /agent/meridian-agent
 /server/meridian
-/parser/.bundle
-/parser/vendor
 /lab/.secrets
 /docs/changelog.mdx
 /.claude

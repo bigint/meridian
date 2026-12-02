@@ -4,7 +4,7 @@
 #
 # To sync real repositories, set GITHUB_TOKEN (a personal access token), or the
 # App's two variables, GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY, before running
-# this: the server reads each project's Kamal configs with the parser in parser/.
+# this: the server reads each project's Kaji configs.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

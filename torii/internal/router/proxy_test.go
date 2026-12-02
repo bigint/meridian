@@ -2,6 +2,7 @@ package router
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -190,5 +191,33 @@ func TestProxyLogsAbortedStreamedResponse(t *testing.T) {
 	var m map[string]any
 	if err := json.Unmarshal([]byte(logs.String()), &m); err != nil || m["msg"] != "Request" {
 		t.Fatalf("bad line: %v %s", err, logs.String())
+	}
+}
+
+func TestProxyClientGoneIs499(t *testing.T) {
+	hung := make(chan struct{})
+	b := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(hung)
+		<-r.Context().Done()
+	}))
+	defer b.Close()
+	tb := NewTable()
+	tb.Swap(Service{Name: "s", Target: strings.TrimPrefix(b.URL, "http://"), Hosts: []string{"s.test"}})
+	var logs syncBuf
+	h := NewProxy(tb, accesslog.New(&logs))
+
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() { <-hung; cancel() }()
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest("GET", "http://s.test/", nil).WithContext(ctx))
+
+	logs.mu.Lock()
+	defer logs.mu.Unlock()
+	var m map[string]any
+	if err := json.Unmarshal(logs.b.Bytes(), &m); err != nil {
+		t.Fatalf("log: %v: %s", err, logs.b.String())
+	}
+	if m["status"] != float64(499) {
+		t.Fatalf("logged status = %v, want 499", m["status"])
 	}
 }

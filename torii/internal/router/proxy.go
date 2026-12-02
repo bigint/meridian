@@ -12,6 +12,10 @@ import (
 
 type ctxKey struct{}
 
+// statusClientClosedRequest is nginx's 499: the client closed the connection
+// before the response was ready.
+const statusClientClosedRequest = 499
+
 // NewProxy returns a handler that routes by request host to the table's
 // current target and logs every proxied request.
 func NewProxy(t *Table, log *accesslog.Logger) http.Handler {
@@ -34,6 +38,12 @@ func NewProxy(t *Table, log *accesslog.Logger) http.Handler {
 			pr.SetXForwarded()
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
+			if r.Context().Err() != nil {
+				// The client went away; the backend is not at fault. The
+				// status is only for the access log: nobody reads it.
+				w.WriteHeader(statusClientClosedRequest)
+				return
+			}
 			w.WriteHeader(http.StatusBadGateway)
 		},
 	}

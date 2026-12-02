@@ -30,8 +30,9 @@ const NUMERIC_LEVELS: Record<number, string> = {
 // Torii's request lines (torii/internal/accesslog) read as what happened: the
 // status, the request, how long it took, the container that answered and who
 // asked. Behind Cloudflare, "who" is the visitor, their country and the
-// Cloudflare location, when the app's config logs those headers. A query string (often a long cache
-// buster) shows as "?…"; it and the rest stay searchable and open on a click.
+// Cloudflare location, when the app's config logs those headers. A query
+// string (often a long cache buster) shows as "?…"; it and the rest stay
+// searchable and open on a click.
 const REQUEST_DRAWN = [
   "time",
   "level",

@@ -19,34 +19,44 @@ There is no fallback. After the upgrade, a Kamal config shows on the project's p
 
 <Steps>
   <Step title="Import each config">
-    Run `kaji import` once per Kamal config. Name the output after the app, as Meridian's default config path, `config/*.yml`, expects:
+    Run `kaji import` once per Kamal config, and write the result over the same file, so the config keeps its path:
 
     ```bash
-    kaji import config/deploy.yml -o config/shop.yml
+    kaji import config/deploy.yml -o config/deploy.yml
     ```
+
+    Meridian knows an app by its config's path and destination. Keep the path, and the app keeps its deploys and releases, its version files and the project's **Config paths**. A config at a new path is a new app with no history, and the old one goes. If you rename one anyway, change the project's **Config paths** on its **Edit** page to match.
 
     `kaji import` prints a warning for each part it can't carry over, such as `builder is not converted` or `env.clear.DATABASE_URL contains ERB and was dropped`. Read every one. Kaji configs have no ERB and no aliases, hooks or builder: a value that ERB computed becomes a secret or a plain value, and a build moves to the source repository's CI.
   </Step>
   <Step title="Import each destination file">
-    A Kamal destination file, such as `config/deploy.production.yml`, becomes an overlay next to the new base, with the same extension:
+    A Kamal destination file, such as `config/deploy.production.yml`, becomes an overlay of the converted base, in place too:
 
     ```bash
-    kaji import config/deploy.production.yml -o config/shop.production.yml
+    kaji import config/deploy.production.yml -o config/deploy.production.yml
     ```
 
     An overlay holds only what differs from the base, and Kaji merges it over the base. Delete what the import filled in by default, such as `port` with the warning `proxy.app_port is not set; using 80`, when the base sets it.
-  </Step>
-  <Step title="Move the version files">
-    Rename each version file to match its config: `config/deploy.production.version` becomes `config/shop.production.version`. Meridian starts the app's release history again from the renamed file.
+
+    A destination file that sets `proxy:` without `servers:` imports with the warning `proxy is not converted: there are no servers to attach it to`, and its host is dropped. Write it back by hand, under the role it belongs to:
+
+    ```yaml config/deploy.production.yml
+    servers:
+      web:
+        http:
+          hosts: [shop.example.com]
+    ```
+
+    The version files, such as `config/deploy.production.version`, keep their names and their history.
   </Step>
   <Step title="Check the result">
     `kaji check` reads a config as `kaji deploy` would, and names any error by file and line:
 
     ```bash
-    kaji check -c config/shop.yml -d production
+    kaji check -c config/deploy.yml -d production
     ```
 
-    Remove the Kamal files once every config passes: `config/deploy*.yml` and the `.kamal` folder.
+    Once every config passes, remove what only Kamal read, such as the `.kamal` folder.
   </Step>
 </Steps>
 
@@ -109,7 +119,7 @@ Kamal's containers keep serving until Kaji replaces them. Switch one server at a
     Deploy each app on the server from Meridian, or from your machine:
 
     ```bash
-    kaji deploy -c config/shop.yml -d production --version v43
+    kaji deploy -c config/deploy.yml -d production --version v43
     ```
 
     The first `kaji deploy` to a server starts Torii, which gets new certificates from Let's Encrypt. Deploy a version the server doesn't run yet. Kaji keeps a running container that already has the name and image it would start, and Torii can't reach one that Kamal started on its `kamal` network. If you have no new version, push the same image under a new tag.
@@ -118,7 +128,7 @@ Kamal's containers keep serving until Kaji replaces them. Switch one server at a
     Kaji replaces an accessory that Kamal started the first time you run:
 
     ```bash
-    kaji accessory up db -c config/shop.yml -d production
+    kaji accessory up db -c config/deploy.yml -d production
     ```
   </Step>
   <Step title="Clean up">

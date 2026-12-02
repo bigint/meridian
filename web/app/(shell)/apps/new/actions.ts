@@ -27,8 +27,8 @@ const fields = [
   "version",
 ] as const
 
-// proposeApp checks the draft with Kaji's config rules and proposes it. What it became, or
-// what's wrong with it, goes back to the form.
+// proposeApp checks the draft with Kaji's config rules and proposes it. What
+// it became, or what's wrong with it, goes back to the form.
 export async function proposeApp(
   _prev: DraftState,
   form: FormData,

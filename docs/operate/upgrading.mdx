@@ -99,7 +99,7 @@ Kaji starts that version again. It doesn't undo migrations. If the older release
 kaji torii upgrade -c config/meridian.yml
 ```
 
-Run it once per config whose servers you want upgraded. The image is `ghcr.io/bigint/meridian-torii`, tagged with Kaji's version.
+Run it once per config whose servers you want upgraded. Each server stops serving while its proxy is replaced, until the new Torii is up, so upgrade one at a time, at a quiet moment. That includes Meridian's own host: agents and the page pause with it. The image is `ghcr.io/bigint/meridian-torii`, tagged with Kaji's version.
 
 ## Upgrade agents
 

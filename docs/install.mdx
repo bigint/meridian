@@ -93,7 +93,7 @@ You need:
         http:
           hosts: [meridian.example.com]        # 2. where you'll reach it
           tls: true
-          health_path: /healthz
+          health_path: /up
 
     env:
       clear:
@@ -149,7 +149,7 @@ You need:
       </Tab>
     </Tabs>
 
-    Kaji connects over SSH with your SSH agent or `~/.ssh/id_ed25519`. To use another key, put the key itself, not its path, in `KAJI_SSH_KEY`.
+    Kaji connects over SSH with your SSH agent, `~/.ssh/id_ed25519` or `~/.ssh/id_rsa`. To use another key, put the key itself, not its path, in `KAJI_SSH_KEY`.
 
     <Warning>
     Keep `SECRET_KEY_BASE` safe, and never change it. Meridian signs session cookies with it and makes the setup code from it. A new value signs everyone out.

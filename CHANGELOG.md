@@ -7,7 +7,7 @@ Meridian is rewritten as a Go server and a Next.js app, in one container with SQ
 ### Upgrading
 
 - Upgrade to v0.1.8 first, if you're on an older release.
-- Kamal configs are no longer read. Convert each one with `kaji import config/deploy.yml -o config/<app>.yml`, then fix what its warnings name. Until then, each Kamal config shows as a parse error, such as `unknown key "service"`, and its app stays as it was. See [Move from Kamal](docs/guides/move-from-kamal.mdx).
+- Kamal configs are no longer read. Convert each one in place with `kaji import config/deploy.yml -o config/deploy.yml`, destination files too, then fix what its warnings name. Keep the paths: Meridian knows an app by its config path, so a renamed config is a new app with no history, and needs the project's **Config paths** changed to match. Until then, each Kamal config shows as a parse error, such as `unknown key "service"`, and its app stays as it was. See [Move from Kamal](docs/guides/move-from-kamal.mdx).
 - Rename the repository secrets: `KAMAL_REGISTRY_PASSWORD` is now `REGISTRY_PASSWORD`, and `KAMAL_SSH_PRIVATE_KEY` is now `KAJI_SSH_KEY`. `.kamal/secrets` is no longer read: Kaji reads every secret a config names from its environment.
 - Press **Add CI workflow** on each project's page, and merge it. The new workflow downloads Kaji from Meridian's release and runs `kaji deploy`.
 - Stop kamal-proxy on each server. The first `kaji deploy` there starts Torii on ports 80 and 443.

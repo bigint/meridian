@@ -8,7 +8,7 @@ This page lists every command that comes with Meridian, and what it does. Run th
 
 ## Kaji
 
-[Kaji](/reference/glossary#kaji) is Meridian's deployer, one binary on each release. `-c` names a config, and `-d` a [destination](/reference/glossary#destination). Kaji reads every secret a config names from its own environment, and connects over SSH with `KAJI_SSH_KEY`, your SSH agent, or `~/.ssh/id_ed25519`.
+[Kaji](/reference/glossary#kaji) is Meridian's deployer, one binary on each release. `-c` names a config, and `-d` a [destination](/reference/glossary#destination). Kaji reads every secret a config names from its own environment, and connects over SSH with `KAJI_SSH_KEY`, your SSH agent, `~/.ssh/id_ed25519` or `~/.ssh/id_rsa`, in that order.
 
 | Command | What it does |
 | --- | --- |

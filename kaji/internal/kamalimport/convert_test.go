@@ -205,3 +205,33 @@ func TestImportProxyWithoutHost(t *testing.T) {
 		})
 	}
 }
+
+func TestImportDropsOldMeridianAgent(t *testing.T) {
+	src, err := os.ReadFile("testdata/old-agent.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, warnings, err := Convert(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := load(t, out)
+	if len(cfg.Accessories) != 1 || cfg.Accessories[0].Name != "db" {
+		t.Errorf("accessories = %+v", cfg.Accessories)
+	}
+	for _, name := range []string{"meridian_docker", "meridian_agent"} {
+		want := "accessory " + name + " is Meridian's old agent and was dropped; install the agent with its own config (see Agents)"
+		found := false
+		for _, w := range warnings {
+			if w == want {
+				found = true
+			}
+			if strings.Contains(w, "accessories."+name+".") {
+				t.Errorf("warning about a dropped accessory's keys: %q", w)
+			}
+		}
+		if !found {
+			t.Errorf("no warning %q in %q", want, warnings)
+		}
+	}
+}

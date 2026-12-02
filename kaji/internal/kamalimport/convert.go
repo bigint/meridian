@@ -486,6 +486,10 @@ func (c *converter) accessories(n *yaml.Node) *yaml.Node {
 	}
 	res := newMap()
 	for _, p := range pairs(m) {
+		if p.key == "meridian_docker" || p.key == "meridian_agent" {
+			c.warn("accessory %s is Meridian's old agent and was dropped; install the agent with its own config (see Agents)", p.key)
+			continue
+		}
 		path := join("accessories", p.key)
 		am := c.expectMap(p.val, path)
 		if am == nil {

@@ -1,0 +1,41 @@
+service: shop
+image: ghcr.io/acme/shop
+servers:
+  web:
+    - web-1.example.com
+registry:
+  server: ghcr.io
+  username: acme
+  password:
+    - KAMAL_REGISTRY_PASSWORD
+accessories:
+  db:
+    image: postgres:16
+    host: web-1.example.com
+  meridian_docker:
+    image: tecnativa/docker-socket-proxy:v0.4.1
+    roles: [ web ]
+    network: meridian
+    env:
+      clear:
+        CONTAINERS: 1
+        POST: 0
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+
+  meridian_agent:
+    image: ghcr.io/bigint/meridian-agent:v0.1.8
+    roles: [ web ]
+    network: meridian
+    env:
+      clear:
+        MERIDIAN_URL: https://meridian.example.com
+        DOCKER_HOST: tcp://shop-meridian_docker:2375
+        MERIDIAN_LABELS: region=sgp,provider=ovh
+        MERIDIAN_LOGS: 1
+      secret:
+        - MERIDIAN_TOKEN
+    volumes:
+      - /etc/machine-id:/host/etc/machine-id:ro
+      - /etc/hostname:/host/etc/hostname:ro
+      - /proc:/host/proc:ro

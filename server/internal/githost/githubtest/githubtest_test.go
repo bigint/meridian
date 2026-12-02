@@ -96,7 +96,7 @@ func TestBranchTreeAndBlob(t *testing.T) {
 		}
 	}
 	decode(t, a, &tree)
-	if a.Status != 200 || tree.SHA != head || tree.Truncated || len(tree.Tree) != 10 {
+	if a.Status != 200 || tree.SHA != head || tree.Truncated || len(tree.Tree) != 8 {
 		t.Fatalf("tree: %d %s", a.Status, a.Body)
 	}
 	files, err := FilesFromDir(InfraDir(t))
@@ -119,11 +119,8 @@ func TestBranchTreeAndBlob(t *testing.T) {
 		}
 		seen[e.Path] = e.SHA
 	}
-	if len(seen) != 8 || len(dirs) != 2 || dirs[".kamal"] == "" || dirs["deploy"] == "" {
+	if len(seen) != 7 || len(dirs) != 1 || dirs["deploy"] == "" {
 		t.Errorf("blobs %d, directories %v", len(seen), dirs)
-	}
-	if _, ok := seen[".kamal/secrets"]; !ok {
-		t.Errorf("tree lacks .kamal/secrets: %v", seen)
 	}
 
 	a = get(t, ts, "/repos/example/infra/git/blobs/"+seen["deploy/web.production.version"])

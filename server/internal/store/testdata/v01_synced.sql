@@ -1,3 +1,6 @@
+-- Written by v0.1, except that the apps rows' source_shas and the secret names
+-- are regenerated for the Kaji fixture in server/testdata/infra. The JSON
+-- column shapes and the other tables are what v0.1 wrote.
 PRAGMA foreign_keys=OFF;
 BEGIN TRANSACTION;
 CREATE TABLE IF NOT EXISTS "accounts" ("id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "location_name" varchar, "latitude" float, "longitude" float, "created_at" datetime(6) NOT NULL, "updated_at" datetime(6) NOT NULL);

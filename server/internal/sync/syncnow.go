@@ -20,7 +20,7 @@ import (
 const maxSyncError = 500
 
 // failedSync is what the project keeps when a sync fails for a reason that is
-// neither GitHub's nor the parser's. The error itself, which may name more
+// not GitHub's. The error itself, which may name more
 // than a page should show, goes to the log.
 const failedSync = "Meridian couldn't finish syncing; see the server log."
 

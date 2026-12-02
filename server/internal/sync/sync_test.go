@@ -101,8 +101,8 @@ func TestSecretNames(t *testing.T) {
 		t.Errorf("REGISTRY_PASSWORD apps = %q, want %q", got, want)
 	}
 
-	tagged := `app: tagged
-image: example/tagged
+	replica := `app: replica
+image: example/replica
 servers:
   web:
     hosts: [web-1.example.com]
@@ -118,14 +118,14 @@ servers:
 env: { secret: [GITHUB_TOKEN, SMTP_PASSWORD, " smtp_user "] }
 registry: { server: ghcr.io, username: example, password: REGISTRY_PASSWORD }
 `
-	w.setRepo(map[string]*string{"deploy/tagged.yml": &tagged, "deploy/ghcr.yml": &ghcr}, sha("f"), nil)
+	w.setRepo(map[string]*string{"deploy/replica.yml": &replica, "deploy/ghcr.yml": &ghcr}, sha("f"), nil)
 	if !w.sync(false) {
 		t.Fatal("a config with a name GitHub can't store stopped the sync")
 	}
-	if got, want := w.app("tagged", "").SecretNames, (store.Strings{"DATABASE_URL", "REGISTRY_PASSWORD", "SINGAPORE_REPLICA_URL"}); !slices.Equal(got, want) {
-		t.Errorf("tagged secret names = %q, want %q", got, want)
+	if got, want := w.app("replica", "").SecretNames, (store.Strings{"DATABASE_URL", "REGISTRY_PASSWORD", "SINGAPORE_REPLICA_URL"}); !slices.Equal(got, want) {
+		t.Errorf("replica secret names = %q, want %q", got, want)
 	}
-	if got := appsOf("SINGAPORE_REPLICA_URL"); !slices.Equal(got, []string{"tagged"}) {
+	if got := appsOf("SINGAPORE_REPLICA_URL"); !slices.Equal(got, []string{"replica"}) {
 		t.Errorf("SINGAPORE_REPLICA_URL apps = %q", got)
 	}
 	if !w.hasApp("ghcr") {
@@ -642,6 +642,9 @@ func TestSyncHundredsOfConfigs(t *testing.T) {
 	}
 }
 
+// The snapshot is what v0.1 wrote, except that the apps rows' source_shas and
+// the secret names are regenerated for the Kaji fixture. The JSON column
+// shapes and the other tables are v0.1's.
 func TestSyncOnAV01Database(t *testing.T) {
 	w := worldOn(t, storetest.NewFromV01Synced(t))
 	w.setRepo(nil, headA, map[string][]githubtest.Commit{versionFile: {{SHA: sha("c"), Content: "v42\n"}, {SHA: sha("b"), Content: "v41\n"}}})
@@ -672,7 +675,7 @@ func TestSyncOnAV01Database(t *testing.T) {
 		}
 	}
 	if n := w.fake.Count("GET", "/repos/example/infra/commits"); n != 0 {
-		t.Errorf("%d commits requests: the source_shas v0.1 wrote differ from Go's", n)
+		t.Errorf("%d commits requests: the source_shas in the snapshot differ from Go's", n)
 	}
 }
 

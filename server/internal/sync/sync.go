@@ -98,9 +98,9 @@ type release struct {
 
 // Sync reads the project's repository at its branch head and records what it
 // describes. It returns false when there was nothing to do (the head was
-// synced) or the project no longer
-// exists, and true when it wrote. A Git host failure returns the
-// *githost.Error with nothing written. force syncs an unchanged head.
+// synced) or the project no longer exists, and true when it wrote. A Git host
+// failure returns the *githost.Error with nothing written. force syncs an
+// unchanged head.
 func (s *Syncer) Sync(ctx context.Context, projectID int64, force bool) (bool, error) {
 	project, err := db.New(s.Store.ReadDB()).GetProject(ctx, projectID)
 	if errors.Is(err, sql.ErrNoRows) {

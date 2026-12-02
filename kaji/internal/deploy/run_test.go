@@ -134,6 +134,19 @@ func inOrder(t *testing.T, calls []string, want ...string) {
 	}
 }
 
+// deployExecs is the torii deploy execs run on f.
+func deployExecs(f *fakeDocker) [][]string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out [][]string
+	for _, cmd := range f.execs {
+		if len(cmd) > 1 && cmd[0] == "torii" && cmd[1] == "deploy" {
+			out = append(out, cmd)
+		}
+	}
+	return out
+}
+
 func count(calls []string, prefix string) int {
 	n := 0
 	for _, c := range calls {
@@ -260,8 +273,9 @@ func TestRunHappyPath(t *testing.T) {
 
 		newWeb, _ := f.get("shop-web-v2")
 		want := []string{"torii", "deploy", "shop-web", "--target", newWeb.ID[:12] + ":3000",
-			"--host", "shop.example.com", "--tls", "--health-path", "/up", "--health-timeout", "30s"}
-		if len(f.execs) != 1 || !slices.Equal(f.execs[0], want) {
+			"--host", "shop.example.com", "--tls", "--health-path", "/up", "--health-timeout", "30s",
+			"--wait", "1m15s"} // health_timeout + 60s exec bound, less 15s
+		if execs := deployExecs(f); len(execs) != 1 || !slices.Equal(execs[0], want) {
 			t.Fatalf("%s: execs %q", h, f.execs)
 		}
 		inOrder(t, calls, "Start shop-web-v2", "Exec torii "+strings.Join(want, " "), "Stop shop-web-v1")
@@ -297,7 +311,10 @@ func TestRunHealthFailureKeepsOld(t *testing.T) {
 	c := newCluster("h1", "h2")
 	old := oldVersion(c.fakes["h1"], cfg)
 	oldVersion(c.fakes["h2"], cfg)
-	c.fakes["h1"].exec = func(string, []string) (int, string, error) {
+	c.fakes["h1"].exec = func(_ string, cmd []string) (int, string, error) {
+		if cmd[1] == "list" {
+			return 0, "", nil
+		}
 		return 1, "health check failed\n", nil
 	}
 
@@ -434,7 +451,7 @@ func TestRunSameVersionKeepsAndRepointsTorii(t *testing.T) {
 	if count(calls, "Create shop-web-v2") != 0 {
 		t.Fatalf("kept container recreated:\n%s", strings.Join(calls, "\n"))
 	}
-	if len(f.execs) != 1 || f.execs[0][4] != cur.ID[:12]+":3000" {
+	if execs := deployExecs(f); len(execs) != 1 || execs[0][4] != cur.ID[:12]+":3000" {
 		t.Fatalf("execs %q", f.execs)
 	}
 
@@ -532,6 +549,9 @@ func interrupted(t *testing.T, list func(newTarget, oldTarget string) string, li
 	c := newCluster("h1")
 	f := c.fakes["h1"]
 	old := oldVersion(f, cfg)
+	// Torii is already up, so the only torii list is the one after the
+	// interruption.
+	f.add(docker.Container{Name: "torii", Image: toriiImage, State: "running"})
 	f.exec = func(_ string, cmd []string) (int, string, error) {
 		switch cmd[1] {
 		case "deploy":
@@ -607,5 +627,66 @@ func TestRunInterruptedUnknownKeepsNew(t *testing.T) {
 		if !strings.Contains(err.Error(), s) {
 			t.Fatalf("err %q lacks %q", err, s)
 		}
+	}
+}
+
+func TestRunWaitsForFreshTorii(t *testing.T) {
+	defer func(i, d time.Duration) { toriiReadyInterval, toriiReadyTimeout = i, d }(toriiReadyInterval, toriiReadyTimeout)
+	toriiReadyInterval, toriiReadyTimeout = time.Millisecond, time.Second
+
+	for name, existing := range map[string]*docker.Container{
+		"created": nil,
+		"started": {Name: "torii", Image: toriiImage, State: "exited"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg := runCfg("h1")
+			c := newCluster("h1")
+			f := c.fakes["h1"]
+			if existing != nil {
+				f.add(*existing)
+			}
+			var lists atomic.Int32
+			f.exec = func(_ string, cmd []string) (int, string, error) {
+				if cmd[1] == "list" {
+					switch lists.Add(1) {
+					case 1:
+						return 0, "", errors.New("exec: torii is restarting")
+					case 2:
+						return 1, "torii control socket: dial unix /run/torii/torii.sock: connect: no such file or directory\n", nil
+					}
+				}
+				return 0, "", nil
+			}
+			if err := Run(context.Background(), cfg, c.options(nil)); err != nil {
+				t.Fatal(err)
+			}
+			if n := lists.Load(); n != 3 {
+				t.Fatalf("torii list ran %d times, want 3", n)
+			}
+			// The last list (the one that succeeded) comes before any app container.
+			calls := f.Calls()
+			last := slices.Index(calls, "Create shop-web-v2")
+			if last < 0 || count(calls[last:], "Exec torii torii list") != 0 {
+				t.Fatalf("deployed before Torii answered:\n%s", strings.Join(calls, "\n"))
+			}
+			inOrder(t, calls, "Start torii", "Exec torii torii list", "Create shop-web-v2")
+		})
+	}
+}
+
+func TestRunFreshToriiNeverReady(t *testing.T) {
+	defer func(i, d time.Duration) { toriiReadyInterval, toriiReadyTimeout = i, d }(toriiReadyInterval, toriiReadyTimeout)
+	toriiReadyInterval, toriiReadyTimeout = time.Millisecond, 50*time.Millisecond
+
+	cfg := runCfg("h1")
+	c := newCluster("h1")
+	f := c.fakes["h1"]
+	f.exec = func(string, []string) (int, string, error) { return 1, "no socket\n", nil }
+	err := Run(context.Background(), cfg, c.options(nil))
+	if err == nil || !strings.Contains(err.Error(), "torii not ready") || !strings.Contains(err.Error(), "no socket") {
+		t.Fatalf("err = %v", err)
+	}
+	if count(f.Calls(), "Create shop-web-v2") != 0 {
+		t.Fatal("deployed with Torii not answering")
 	}
 }

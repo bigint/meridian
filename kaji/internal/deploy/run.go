@@ -63,6 +63,9 @@ const (
 	stopTimeout     = 30 * time.Second
 	// execSlack is added to a role's health timeout to bound torii deploy.
 	execSlack = 60 * time.Second
+	// waitMargin is how much sooner than the exec bound torii deploy --wait
+	// ends, so Torii gives up, and so does not switch, before Kaji does.
+	waitMargin = 15 * time.Second
 	// cleanupTimeout bounds removing a failed container, on a context that
 	// survives the deploy's cancellation.
 	cleanupTimeout = 60 * time.Second
@@ -72,6 +75,8 @@ const (
 var (
 	healthInterval      = time.Second
 	workerHealthTimeout = 30 * time.Second
+	toriiReadyInterval  = 500 * time.Millisecond
+	toriiReadyTimeout   = 15 * time.Second
 )
 
 // Run deploys cfg at o.Version to every host. Hosts already deployed stay
@@ -283,7 +288,7 @@ func (r *runner) ensureTorii(ctx context.Context, d Docker, host string) error {
 			return err
 		}
 		r.say(host, "started %s", toriiName)
-		return nil
+		return waitTorii(ctx, d)
 	}
 	if err != nil {
 		return err
@@ -293,8 +298,34 @@ func (r *runner) ensureTorii(ctx context.Context, d Docker, host string) error {
 			return err
 		}
 		r.say(host, "started %s", toriiName)
+		return waitTorii(ctx, d)
 	}
 	return nil
+}
+
+// waitTorii polls torii list until it succeeds, so a freshly started proxy
+// has its control socket up before the first torii deploy.
+func waitTorii(ctx context.Context, d Docker) error {
+	wctx, cancel := context.WithTimeout(ctx, toriiReadyTimeout)
+	defer cancel()
+	for {
+		code, out, err := d.Exec(wctx, toriiName, []string{"torii", "list"})
+		if err == nil && code == 0 {
+			return nil
+		}
+		if err == nil {
+			err = fmt.Errorf("exit %d: %s", code, strings.TrimRight(out, "\n"))
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if serr := sleep(wctx, toriiReadyInterval); serr != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			return fmt.Errorf("%s not ready after %s: torii list: %w", toriiName, toriiReadyTimeout, err)
+		}
+	}
 }
 
 // toriiSpec is how the proxy container is created, on deploy and on upgrade.
@@ -429,8 +460,13 @@ func (r *runner) switchTorii(ctx context.Context, d Docker, id, name string, rol
 	for _, hdr := range h.LogRequestHeaders {
 		cmd = append(cmd, "--log-request-header", hdr)
 	}
+	// Docker does not kill an exec when its client goes away, so Torii must
+	// give up on its own, before Kaji does: a request Torii has dropped
+	// cannot switch to a container Kaji is about to discard.
+	bound := h.HealthTimeout + execSlack
+	cmd = append(cmd, "--wait", (bound - waitMargin).String())
 
-	ectx, cancel := context.WithTimeout(ctx, h.HealthTimeout+execSlack)
+	ectx, cancel := context.WithTimeout(ctx, bound)
 	defer cancel()
 	code, out, err := d.Exec(ectx, toriiName, cmd)
 	if err != nil {

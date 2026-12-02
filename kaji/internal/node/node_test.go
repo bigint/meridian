@@ -1,0 +1,524 @@
+package node
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/bigint/meridian/kaji/internal/deploy"
+	"github.com/bigint/meridian/kaji/internal/docker"
+	"github.com/bigint/meridian/kaji/nodeapi"
+)
+
+const toriiImage = "ghcr.io/bigint/meridian-torii:1.0.0"
+
+// fakeSource serves one Desired, answering "not changed" when the node sends
+// its revision back.
+type fakeSource struct {
+	mu        sync.Mutex
+	desired   nodeapi.Desired
+	err       error
+	reportErr error
+	etags     []string
+	reports   []nodeapi.UnitReport
+}
+
+func (s *fakeSource) set(d nodeapi.Desired) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	d.Revision = nodeapi.Revision(d)
+	s.desired = d
+}
+
+func (s *fakeSource) Desired(_ context.Context, etag string) (nodeapi.Desired, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.etags = append(s.etags, etag)
+	if s.err != nil {
+		return nodeapi.Desired{}, false, s.err
+	}
+	if etag != "" && etag == s.desired.Revision {
+		return nodeapi.Desired{}, false, nil
+	}
+	return s.desired, true, nil
+}
+
+func (s *fakeSource) Report(_ context.Context, r nodeapi.Report) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.reportErr != nil {
+		return s.reportErr
+	}
+	s.reports = append(s.reports, r.Units...)
+	return nil
+}
+
+func (s *fakeSource) takeReports() []nodeapi.UnitReport {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r := s.reports
+	s.reports = nil
+	return r
+}
+
+func statuses(rs []nodeapi.UnitReport) []string {
+	var out []string
+	for _, r := range rs {
+		out = append(out, r.Key+":"+r.Status)
+	}
+	return out
+}
+
+func config(app string) string {
+	return "app: " + app + `
+image: registry.example.com/` + app + `
+servers:
+  web:
+    hosts: [n1]
+    port: 3000
+    http:
+      hosts: [` + app + `.example.com]
+env:
+  secret: [SECRET_KEY_BASE]
+accessories:
+  db:
+    image: postgres:17
+    hosts: [n1]
+    env: { secret: [POSTGRES_PASSWORD] }
+  cache:
+    image: redis:7
+    hosts: [n2]
+`
+}
+
+func unit(app, version string) nodeapi.Unit {
+	u := nodeapi.Unit{
+		Key:        nodeapi.Key(app, ""),
+		Project:    7,
+		Host:       "n1",
+		ConfigPath: "config/" + app + ".yml",
+		Files:      map[string]string{"config/" + app + ".yml": config(app)},
+		Version:    version,
+		Secrets:    map[string]string{"SECRET_KEY_BASE": "skb", "POSTGRES_PASSWORD": "pg"},
+	}
+	u.Fingerprint = nodeapi.Fingerprint(u)
+	return u
+}
+
+func refingerprint(u nodeapi.Unit) nodeapi.Unit {
+	u.Fingerprint = nodeapi.Fingerprint(u)
+	return u
+}
+
+type clock struct{ t time.Time }
+
+func (c *clock) now() time.Time      { return c.t }
+func (c *clock) add(d time.Duration) { c.t = c.t.Add(d) }
+
+type rig struct {
+	node *Node
+	src  *fakeSource
+	f    *fakeDocker
+	clk  *clock
+	out  *bytes.Buffer
+}
+
+func newRig(t *testing.T, statePath string) *rig {
+	t.Helper()
+	if statePath == "" {
+		statePath = filepath.Join(t.TempDir(), "state.json")
+	}
+	r := &rig{src: &fakeSource{}, f: newFake(), clk: &clock{t: time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)}, out: &bytes.Buffer{}}
+	r.f.add(docker.Container{Name: "torii", Image: toriiImage, State: "running"})
+	r.node = r.newNode(statePath)
+	return r
+}
+
+func (r *rig) newNode(statePath string) *Node {
+	return &Node{
+		Source:     r.src,
+		Docker:     r.f,
+		Hostname:   "n1",
+		ToriiImage: toriiImage,
+		StatePath:  statePath,
+		Now:        r.clk.now,
+		Out:        r.out,
+		Settle:     time.Millisecond,
+	}
+}
+
+func (r *rig) start(t *testing.T) {
+	t.Helper()
+	if err := r.node.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (r *rig) pass(t *testing.T) {
+	t.Helper()
+	if err := r.node.Pass(context.Background()); err != nil {
+		t.Fatalf("pass: %v\nout:\n%s", err, r.out)
+	}
+}
+
+func readState(t *testing.T, path string) state {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s state
+	if err := json.Unmarshal(b, &s); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func contains(calls []string, call string) bool { return slices.Contains(calls, call) }
+
+func TestPassAppliesNewUnit(t *testing.T) {
+	r := newRig(t, "")
+	u := unit("shop", "v1")
+	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{u}})
+	r.start(t)
+	r.pass(t)
+
+	calls := r.f.Calls()
+	for _, want := range []string{
+		"Create kaji-lock-shop", "Create shop-db",
+		"Pull registry.example.com/shop:v1", "Create shop-web-v1", "Start shop-web-v1",
+		"Remove kaji-lock-shop",
+	} {
+		if !contains(calls, want) {
+			t.Errorf("missing %q in:\n%s", want, strings.Join(calls, "\n"))
+		}
+	}
+	if contains(calls, "Create shop-cache") {
+		t.Error("started an accessory for another host")
+	}
+	reps := r.src.takeReports()
+	if got := statuses(reps); !slices.Equal(got, []string{"shop:applying", "shop:succeeded"}) {
+		t.Fatalf("reports = %v", got)
+	}
+	if reps[1].Version != "v1" || reps[1].Fingerprint != u.Fingerprint || reps[1].Project != 7 || !reps[1].At.Equal(r.clk.t) {
+		t.Errorf("report = %+v", reps[1])
+	}
+	s := readState(t, r.node.StatePath)
+	us := s.Units["shop"]
+	if us.Fingerprint != u.Fingerprint || us.Status != nodeapi.StatusSucceeded || us.App != "shop" || us.Project != 7 {
+		t.Errorf("state = %+v", s)
+	}
+	if s.ETag != r.src.desired.Revision {
+		t.Errorf("etag = %q, want %q", s.ETag, r.src.desired.Revision)
+	}
+	b, _ := os.ReadFile(r.node.StatePath)
+	if strings.Contains(string(b), "skb") || strings.Contains(string(b), "pg\"") {
+		t.Errorf("state holds a secret: %s", b)
+	}
+}
+
+func TestPassSkipsUnchangedFingerprint(t *testing.T) {
+	r := newRig(t, "")
+	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{unit("shop", "v1")}})
+	r.start(t)
+	r.pass(t)
+	r.f.reset()
+	r.src.takeReports()
+
+	r.pass(t)
+	if got := r.f.Calls(); len(got) != 0 {
+		t.Errorf("docker calls on 304:\n%s", strings.Join(got, "\n"))
+	}
+	if got := r.src.takeReports(); len(got) != 0 {
+		t.Errorf("reports on 304: %v", statuses(got))
+	}
+	if r.src.etags[1] != r.src.desired.Revision {
+		t.Errorf("second fetch sent etag %q", r.src.etags[1])
+	}
+}
+
+func TestPassFetchErrorChangesNothing(t *testing.T) {
+	r := newRig(t, "")
+	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{unit("shop", "v1")}})
+	r.src.err = errors.New("meridian down")
+	r.start(t)
+	err := r.node.Pass(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "meridian down") {
+		t.Fatalf("err = %v", err)
+	}
+	if got := r.f.Calls(); len(got) != 0 {
+		t.Errorf("docker calls:\n%s", strings.Join(got, "\n"))
+	}
+	if got := r.src.takeReports(); len(got) != 0 {
+		t.Errorf("reports: %v", statuses(got))
+	}
+	if _, err := os.Stat(r.node.StatePath); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("state written: %v", err)
+	}
+}
+
+func TestPassEmptyVersionOnlyAccessories(t *testing.T) {
+	r := newRig(t, "")
+	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{unit("shop", "")}})
+	r.start(t)
+	r.pass(t)
+	calls := r.f.Calls()
+	if !contains(calls, "Create shop-db") || !contains(calls, "Pull postgres:17") {
+		t.Errorf("accessory not started:\n%s", strings.Join(calls, "\n"))
+	}
+	for _, c := range calls {
+		if strings.HasPrefix(c, "Pull registry.example.com/shop") || strings.HasPrefix(c, "Create shop-web") || c == "Create shop-cache" {
+			t.Errorf("unexpected %q", c)
+		}
+	}
+	if got := statuses(r.src.takeReports()); !slices.Equal(got, []string{"shop:applying", "shop:succeeded"}) {
+		t.Fatalf("reports = %v", got)
+	}
+}
+
+func TestPassFailureReportsAndRetries(t *testing.T) {
+	r := newRig(t, "")
+	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{unit("shop", "v1")}})
+	r.f.fail["Pull registry.example.com/shop:v1"] = errors.New("registry said no")
+	r.start(t)
+	r.pass(t)
+
+	reps := r.src.takeReports()
+	if got := statuses(reps); !slices.Equal(got, []string{"shop:applying", "shop:failed"}) {
+		t.Fatalf("reports = %v", got)
+	}
+	if !strings.Contains(reps[1].Error, "registry said no") {
+		t.Errorf("error = %q", reps[1].Error)
+	}
+	s := readState(t, r.node.StatePath)
+	if s.Units["shop"].Status != nodeapi.StatusFailed || !s.Units["shop"].FailedAt.Equal(r.clk.t) {
+		t.Errorf("state = %+v", s.Units["shop"])
+	}
+	if s.ETag != r.src.desired.Revision {
+		t.Errorf("etag not saved after a failed unit")
+	}
+
+	r.f.reset()
+	r.clk.add(30 * time.Second)
+	r.pass(t)
+	if got := r.f.Calls(); len(got) != 0 {
+		t.Errorf("retried before RetryAfter:\n%s", strings.Join(got, "\n"))
+	}
+
+	delete(r.f.fail, "Pull registry.example.com/shop:v1")
+	r.clk.add(31 * time.Second)
+	r.pass(t)
+	if !contains(r.f.Calls(), "Create shop-web-v1") {
+		t.Errorf("not retried after RetryAfter:\n%s", strings.Join(r.f.Calls(), "\n"))
+	}
+	if got := statuses(r.src.takeReports()); !slices.Equal(got, []string{"shop:applying", "shop:succeeded"}) {
+		t.Fatalf("retry reports = %v", got)
+	}
+}
+
+func TestPassErrorTruncatedTo4KiB(t *testing.T) {
+	r := newRig(t, "")
+	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{unit("shop", "v1")}})
+	r.f.fail["Pull registry.example.com/shop:v1"] = errors.New(strings.Repeat("é", 5000))
+	r.start(t)
+	r.pass(t)
+	reps := r.src.takeReports()
+	e := reps[len(reps)-1].Error
+	if len(e) == 0 || len(e) > nodeapi.MaxErrorBytes {
+		t.Fatalf("error is %d bytes", len(e))
+	}
+	if !strings.HasSuffix(e, "é") {
+		t.Errorf("error cut inside a rune: %q", e[len(e)-4:])
+	}
+}
+
+func TestPassSecretRotationRedeploys(t *testing.T) {
+	r := newRig(t, "")
+	u := unit("shop", "v1")
+	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{u}})
+	r.start(t)
+	r.pass(t)
+	r.f.reset()
+	r.src.takeReports()
+
+	u.Secrets = map[string]string{"SECRET_KEY_BASE": "rotated", "POSTGRES_PASSWORD": "pg"}
+	u = refingerprint(u)
+	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{u}})
+	r.pass(t)
+	if !contains(r.f.Calls(), "Create shop-web-v1") {
+		t.Errorf("no new container after a secret change:\n%s", strings.Join(r.f.Calls(), "\n"))
+	}
+	if got := statuses(r.src.takeReports()); !slices.Equal(got, []string{"shop:applying", "shop:succeeded"}) {
+		t.Fatalf("reports = %v", got)
+	}
+	if got := readState(t, r.node.StatePath).Units["shop"].Fingerprint; got != u.Fingerprint {
+		t.Errorf("fingerprint = %q", got)
+	}
+}
+
+func TestPassRemovesOnlyListedKnownKeys(t *testing.T) {
+	r := newRig(t, "")
+	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{unit("shop", "v1")}})
+	r.start(t)
+	r.pass(t)
+	r.f.reset()
+	r.src.takeReports()
+
+	r.src.set(nodeapi.Desired{Remove: []string{"shop", "ghost"}})
+	r.pass(t)
+	calls := r.f.Calls()
+	if !contains(calls, "Remove shop-web-v1") {
+		t.Errorf("shop not removed:\n%s", strings.Join(calls, "\n"))
+	}
+	if contains(calls, "Remove shop-db") || contains(calls, "Stop shop-db") {
+		t.Error("an accessory was removed")
+	}
+	for _, c := range calls {
+		if strings.Contains(c, "ghost") {
+			t.Errorf("touched ghost: %q", c)
+		}
+	}
+	if got := statuses(r.src.takeReports()); !slices.Equal(got, []string{"shop:removed"}) {
+		t.Fatalf("reports = %v", got)
+	}
+	if _, ok := readState(t, r.node.StatePath).Units["shop"]; ok {
+		t.Error("shop not forgotten")
+	}
+}
+
+func TestPassNeverRemovesUnlisted(t *testing.T) {
+	r := newRig(t, "")
+	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{unit("shop", "v1")}})
+	r.start(t)
+	r.pass(t)
+	r.f.reset()
+	r.src.takeReports()
+
+	r.src.set(nodeapi.Desired{})
+	r.pass(t)
+	if got := r.f.Calls(); len(got) != 0 {
+		t.Errorf("docker calls:\n%s", strings.Join(got, "\n"))
+	}
+	if got := r.src.takeReports(); len(got) != 0 {
+		t.Errorf("reports: %v", statuses(got))
+	}
+	if _, ok := readState(t, r.node.StatePath).Units["shop"]; !ok {
+		t.Error("state forgot an unlisted unit")
+	}
+}
+
+func TestStartReleasesOwnLocks(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.json")
+	old := state{ETag: "old", Units: map[string]unitState{
+		"shop": {Project: 7, App: "shop", Fingerprint: "x", Status: nodeapi.StatusSucceeded},
+		"blog": {Project: 8, App: "blog", Fingerprint: "y", Status: nodeapi.StatusSucceeded},
+	}}
+	b, _ := json.Marshal(old)
+	if err := os.WriteFile(path, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := newRig(t, path)
+	r.f.add(docker.Container{Name: deploy.LockName("shop", ""), State: "created",
+		Labels: map[string]string{"meridian.lock.holder": "kaji-node@n1"}})
+	r.f.add(docker.Container{Name: deploy.LockName("blog", ""), State: "created",
+		Labels: map[string]string{"meridian.lock.holder": "ci@x"}})
+	r.start(t)
+	if r.f.has(deploy.LockName("shop", "")) {
+		t.Error("own lock kept")
+	}
+	if !r.f.has(deploy.LockName("blog", "")) {
+		t.Fatal("someone else's lock released")
+	}
+
+	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{unit("blog", "v1")}})
+	r.pass(t)
+	reps := r.src.takeReports()
+	if got := statuses(reps); !slices.Equal(got, []string{"blog:applying", "blog:failed"}) {
+		t.Fatalf("reports = %v", got)
+	}
+	if !strings.Contains(reps[1].Error, "ci@x") {
+		t.Errorf("error = %q", reps[1].Error)
+	}
+}
+
+func TestStateSurvivesRestart(t *testing.T) {
+	r := newRig(t, "")
+	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{unit("shop", "v1")}})
+	r.start(t)
+	r.pass(t)
+	r.f.reset()
+	r.src.takeReports()
+
+	r.node = r.newNode(r.node.StatePath)
+	r.start(t)
+	r.pass(t)
+	if last := r.src.etags[len(r.src.etags)-1]; last != r.src.desired.Revision {
+		t.Errorf("restarted node sent etag %q, want %q", last, r.src.desired.Revision)
+	}
+	for _, c := range r.f.Calls() {
+		if strings.HasPrefix(c, "Pull") || strings.HasPrefix(c, "Create") {
+			t.Errorf("redeployed after restart: %q", c)
+		}
+	}
+}
+
+func TestRestartRetriesFailedUnitOnNextFetch(t *testing.T) {
+	r := newRig(t, "")
+	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{unit("shop", "v1")}})
+	r.f.fail["Pull registry.example.com/shop:v1"] = errors.New("registry said no")
+	r.start(t)
+	r.pass(t)
+	delete(r.f.fail, "Pull registry.example.com/shop:v1")
+	r.f.reset()
+
+	r.node = r.newNode(r.node.StatePath)
+	r.start(t)
+	r.clk.add(time.Minute)
+	r.pass(t)
+	if !contains(r.f.Calls(), "Create shop-web-v1") {
+		t.Errorf("failed unit not retried after restart:\n%s", strings.Join(r.f.Calls(), "\n"))
+	}
+}
+
+func TestReportFailureDoesNotBlock(t *testing.T) {
+	r := newRig(t, "")
+	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{unit("shop", "v1")}})
+	r.src.reportErr = errors.New("reports down")
+	r.start(t)
+	r.pass(t)
+	if !contains(r.f.Calls(), "Create shop-web-v1") {
+		t.Error("not applied")
+	}
+	if readState(t, r.node.StatePath).Units["shop"].Status != nodeapi.StatusSucceeded {
+		t.Error("not recorded")
+	}
+	if !strings.Contains(r.out.String(), "reports down") {
+		t.Errorf("report error not logged:\n%s", r.out)
+	}
+}
+
+func TestRunStopsWhenContextEnds(t *testing.T) {
+	r := newRig(t, "")
+	r.src.set(nodeapi.Desired{})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- r.node.Run(ctx, time.Millisecond) }()
+	time.Sleep(20 * time.Millisecond)
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Run = %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Run did not stop")
+	}
+}

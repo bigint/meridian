@@ -1170,7 +1170,6 @@ export interface components {
             project: components["schemas"]["ProjectRef"] | null;
             name: string;
             secret_name: string;
-            secrets_line: string;
             config_path: string;
             boot_commands: string[];
             hosts: string[];

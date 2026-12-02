@@ -1673,7 +1673,7 @@ components:
         apps_count: { type: integer }
     TunnelSetup:
       type: object
-      required: [projects, project, name, secret_name, secrets_line, config_path, boot_commands, hosts, candidates, coverage, edge_config, token_saved, in_config, running, connectors_running, connectors_count]
+      required: [projects, project, name, secret_name, config_path, boot_commands, hosts, candidates, coverage, edge_config, token_saved, in_config, running, connectors_running, connectors_count]
       properties:
         projects:
           type: array
@@ -1684,7 +1684,6 @@ components:
             - $ref: "#/components/schemas/ProjectRef"
         name: { type: string }
         secret_name: { type: string }
-        secrets_line: { type: string }
         config_path: { type: string }
         boot_commands:
           type: array

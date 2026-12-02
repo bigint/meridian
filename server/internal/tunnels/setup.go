@@ -75,8 +75,6 @@ func (s *Setup) SecretName() string {
 	return Secret
 }
 
-func (s *Setup) SecretsLine() string { return s.SecretName() + "=$" + s.SecretName() }
-
 // config is the tunnel's config, else the one the edge config would be.
 func (s *Setup) config() db.App {
 	if s.Tunnel != nil {

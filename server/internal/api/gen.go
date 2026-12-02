@@ -980,7 +980,6 @@ type TunnelSetup struct {
 	Projects          []NamedRef        `json:"projects"`
 	Running           bool              `json:"running"`
 	SecretName        string            `json:"secret_name"`
-	SecretsLine       string            `json:"secrets_line"`
 	TokenSaved        bool              `json:"token_saved"`
 }
 

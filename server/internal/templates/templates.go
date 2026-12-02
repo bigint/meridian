@@ -1,5 +1,5 @@
 // Package templates holds the files Meridian writes into repositories or
-// shows to copy: the CI workflow, Kamal configs, the agent's accessories and
+// shows to copy: the CI workflow, Kaji configs, the agent's accessories and
 // the Dockerfile notes for each kind of app. Every %{name} is replaced.
 package templates
 
@@ -8,7 +8,7 @@ import (
 	"regexp"
 )
 
-//go:embed github kamal dockerfiles
+//go:embed github kamal kaji dockerfiles
 var files embed.FS
 
 var placeholder = regexp.MustCompile(`%\{(\w+)\}`)

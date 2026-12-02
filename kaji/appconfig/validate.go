@@ -45,6 +45,12 @@ func (c *Config) Secrets() []string {
 	return out
 }
 
+// AccessoriesOnly reports whether the config runs only accessories: no roles,
+// so no app image to deploy.
+func (c *Config) AccessoriesOnly() bool {
+	return len(c.Roles) == 0 && len(c.Accessories) > 0
+}
+
 // Hostnames is every public hostname Torii serves for this app, unique, in
 // config order.
 func (c *Config) Hostnames() []string {
@@ -102,14 +108,14 @@ func validate(c *Config, t *tree) error {
 	if err := nameProblem("app", c.App, "app"); err != nil {
 		return err
 	}
-	if c.Image == "" {
+	if len(c.Roles) == 0 && len(c.Accessories) == 0 {
+		return fail("needs servers or accessories", "app")
+	}
+	if len(c.Roles) > 0 && c.Image == "" {
 		return fail("image is required", "image")
 	}
-	if hasTag(c.Image) {
+	if c.Image != "" && hasTag(c.Image) {
 		return fail(fmt.Sprintf("image %q must not have a tag or digest; the version is the tag", c.Image), "image")
-	}
-	if len(c.Roles) == 0 {
-		return fail("servers needs at least one role", "servers")
 	}
 	for _, r := range c.Roles {
 		if err := nameProblem("role", r.Name, "servers", r.Name); err != nil {

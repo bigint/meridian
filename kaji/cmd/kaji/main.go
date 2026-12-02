@@ -264,6 +264,9 @@ func cmdDeploy(ctx context.Context, args []string, stdout, stderr io.Writer, get
 	if err != nil {
 		return err
 	}
+	if cfg.AccessoriesOnly() {
+		return fmt.Errorf("%s runs only accessories: use kaji accessory up", cfg.App)
+	}
 	o := t.options(cfg, root, toriiImageFor(*toriiImage), stdout, stderr, getenv)
 	o.Version, o.Parallel = *v, *parallel
 	if *holder != "" {

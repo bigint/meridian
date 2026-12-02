@@ -176,3 +176,11 @@ func TestOptionsSetDefaultHolder(t *testing.T) {
 		t.Fatalf("holder = %q", o.Holder)
 	}
 }
+
+func TestDeployRefusesAccessoriesOnly(t *testing.T) {
+	repo(t, map[string]string{"config/edge.yml": "app: edge\naccessories:\n  tunnel:\n    image: cloudflare/cloudflared:2025.1.0\n    hosts: [h.example.com]\n"})
+	code, _, stderr := do("deploy", "-c", "config/edge.yml", "--version", "v1")
+	if code != 1 || !strings.Contains(stderr, "only accessories: use kaji accessory up") {
+		t.Errorf("code=%d stderr=%q", code, stderr)
+	}
+}

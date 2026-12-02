@@ -68,7 +68,7 @@ accessories:
     volumes: ["shop_db:/var/lib/postgresql/data"]
 ```
 
-Unknown keys are errors. Every error names its file and line.
+Unknown keys are errors. A config with no `servers` may omit `image`; it runs only accessories, and `kaji deploy` refuses it. Every error names its file and line.
 
 ## Kaji deploy, per host
 

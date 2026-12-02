@@ -97,3 +97,29 @@ func TestValidVersion(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadAccessoriesOnly(t *testing.T) {
+	src := "app: edge\naccessories:\n  tunnel:\n    image: cloudflare/cloudflared:2025.1.0\n    hosts: [h]\n"
+	c, err := Load(map[string]string{"c.yml": src}, "c.yml", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !c.AccessoriesOnly() || c.Image != "" {
+		t.Errorf("AccessoriesOnly=%v Image=%q", c.AccessoriesOnly(), c.Image)
+	}
+	full, err := Load(map[string]string{"c.yml": "app: a\nimage: i\n" + okRole}, "c.yml", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if full.AccessoriesOnly() {
+		t.Error("a config with roles is not accessories-only")
+	}
+}
+
+func TestLoadNothingToRun(t *testing.T) {
+	_, err := Load(map[string]string{"c.yml": "app: x\n"}, "c.yml", "")
+	e := asError(t, err)
+	if e.Line != 1 || !strings.Contains(e.Message, "needs servers or accessories") {
+		t.Errorf("err = %+v", e)
+	}
+}

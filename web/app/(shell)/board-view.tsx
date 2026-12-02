@@ -17,6 +17,7 @@ import { api } from "@/lib/api/server"
 import { MEANINGS, STATES, param, pathWith } from "@/lib/drift"
 import { pluralize } from "@/lib/text"
 import { Button, ButtonLink } from "@/components/ui/button"
+import { Field, Filters } from "@/components/ui/field"
 
 type BoardPage = components["schemas"]["BoardPage"]
 type Search = Record<string, string | string[] | undefined>
@@ -175,13 +176,12 @@ export async function BoardView({
 
         <div className="gap-l flex flex-wrap">
           <Disclosure summary="Filters" open={filtered.length > 0}>
-            <form action={path} method="get" className="filters">
+            <Filters action={path} method="get">
               <input type="hidden" name="view" value={board.view} />
               {board.state && (
                 <input type="hidden" name="state" value={board.state} />
               )}
-              <div className="field">
-                <label htmlFor="app">App</label>
+              <Field label="App" name="app">
                 <input
                   type="search"
                   id="app"
@@ -189,9 +189,8 @@ export async function BoardView({
                   defaultValue={query.app}
                   placeholder="Service"
                 />
-              </div>
-              <div className="field">
-                <label htmlFor="project">Project</label>
+              </Field>
+              <Field label="Project" name="project">
                 <select
                   id="project"
                   name="project"
@@ -204,12 +203,14 @@ export async function BoardView({
                     </option>
                   ))}
                 </select>
-              </div>
+              </Field>
               {LABEL_KEYS.map((key) => (
-                <div className="field" key={key}>
-                  <label htmlFor={key}>
-                    {key.charAt(0).toUpperCase() + key.slice(1)}
-                  </label>
+                <Field
+                  key={key}
+                  label={key.charAt(0).toUpperCase() + key.slice(1)}
+                  htmlFor={key}
+                  name={key}
+                >
                   <select id={key} name={key} defaultValue={query[key] ?? ""}>
                     <option value="">All</option>
                     {(board.label_values[key] ?? []).map((v) => (
@@ -218,10 +219,9 @@ export async function BoardView({
                       </option>
                     ))}
                   </select>
-                </div>
+                </Field>
               ))}
-              <div className="field">
-                <label htmlFor="group">Group by</label>
+              <Field label="Group by" name="group">
                 <select
                   id="group"
                   name="group"
@@ -235,7 +235,7 @@ export async function BoardView({
                     </option>
                   ))}
                 </select>
-              </div>
+              </Field>
               <Button type="submit">Apply</Button>
               {Object.keys(board.filters).some((k) => k !== "view") && (
                 <ButtonLink
@@ -245,7 +245,7 @@ export async function BoardView({
                   Clear
                 </ButtonLink>
               )}
-            </form>
+            </Filters>
           </Disclosure>
           <Disclosure summary="What do these mean?">
             <dl className="facts">

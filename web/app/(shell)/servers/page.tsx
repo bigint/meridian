@@ -7,6 +7,7 @@ import { pageData } from "@/lib/api/page"
 import { api } from "@/lib/api/server"
 import { param } from "@/lib/drift"
 import { Button } from "@/components/ui/button"
+import { Check, Filters } from "@/components/ui/field"
 
 export const metadata: Metadata = { title: "Servers · Meridian" }
 
@@ -33,7 +34,7 @@ export default async function ServersPage({
         title="Servers"
         meta="Every server named in a Kamal config or reporting through an agent."
       >
-        <form action="/servers" method="get" className="filters items-center">
+        <Filters action="/servers" method="get" className="items-center">
           <label htmlFor="q" className="sr-only">
             Search servers
           </label>
@@ -44,7 +45,7 @@ export default async function ServersPage({
             defaultValue={q}
             placeholder="Search servers"
           />
-          <label className="check items-center">
+          <Check className="items-center">
             <input
               type="checkbox"
               name="silent"
@@ -52,9 +53,9 @@ export default async function ServersPage({
               defaultChecked={silent}
             />{" "}
             <span>Only silent agents</span>
-          </label>
+          </Check>
           <Button type="submit">Filter</Button>
-        </form>
+        </Filters>
       </PageHeader>
 
       <div className="table-wrap">

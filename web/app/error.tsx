@@ -7,9 +7,9 @@ import { Button } from "@/components/ui/button"
 // Policy blocks.
 export default function ErrorPage({ retry }: { retry: () => void }) {
   return (
-    <div className="auth">
-      <main className="auth__column">
-        <div className="auth__card">
+    <div className="grid min-h-svh place-items-center bg-surface px-4">
+      <main className="flex w-full max-w-sm flex-col gap-6 py-12">
+        <div className="flex flex-col gap-5 rounded-lg border border-line bg-canvas p-6">
           <h1 className="page-header__title">Something went wrong</h1>
           <p>Meridian couldn&apos;t load this page.</p>
           <Button type="button" variant="primary" block onClick={() => retry()}>

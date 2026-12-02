@@ -2,11 +2,12 @@
 
 import { useActionState } from "react"
 import { CodeBlock } from "@/components/code-block"
-import { ErrorSummary, FieldErrors } from "@/components/form-errors"
+import { ErrorSummary } from "@/components/form-errors"
 import { AlertBox, PageHeader } from "@/components/page"
 import type { components } from "@/lib/api/schema"
 import { proposeApp, type DraftState } from "./actions"
 import { Button, ButtonLink, buttonClass } from "@/components/ui/button"
+import { Check, Field, Fields, Hint } from "@/components/ui/field"
 
 type Form = components["schemas"]["NewAppForm"]
 
@@ -53,8 +54,12 @@ export function NewAppForm({
           <div className="card">
             <div className="card__header">The app</div>
             <div className="card__body">
-              <div className="field">
-                <label htmlFor="project_id">Infra repository</label>
+              <Field
+                label="Infra repository"
+                htmlFor="project_id"
+                name="project"
+                errors={state.errors}
+              >
                 <select
                   id="project_id"
                   name="project_id"
@@ -69,10 +74,17 @@ export function NewAppForm({
                     </option>
                   ))}
                 </select>
-                <FieldErrors errors={state.errors} name="project" />
-              </div>
-              <div className="field">
-                <label htmlFor="service">Name</label>
+              </Field>
+              <Field
+                label="Name"
+                hint={
+                  <>
+                    Kamal&apos;s <code>service</code>. Lowercase.
+                  </>
+                }
+                name="service"
+                errors={state.errors}
+              >
                 <input
                   type="text"
                   id="service"
@@ -82,13 +94,13 @@ export function NewAppForm({
                   pattern="[a-z0-9][a-z0-9_\-]*"
                   defaultValue={v.service}
                 />
-                <p className="field__hint">
-                  Kamal&apos;s <code>service</code>. Lowercase.
-                </p>
-                <FieldErrors errors={state.errors} name="service" />
-              </div>
-              <div className="field">
-                <label htmlFor="source_repo">Source repository</label>
+              </Field>
+              <Field
+                label="Source repository"
+                hint="Where the app's code and Dockerfile live."
+                name="source_repo"
+                errors={state.errors}
+              >
                 <input
                   type="text"
                   id="source_repo"
@@ -97,16 +109,11 @@ export function NewAppForm({
                   placeholder="acme/shop"
                   defaultValue={v.source_repo}
                 />
-                <p className="field__hint">
-                  Where the app&apos;s code and Dockerfile live.
-                </p>
-                <FieldErrors errors={state.errors} name="source_repo" />
-              </div>
-              <fieldset className="field">
-                <legend>Kind</legend>
+              </Field>
+              <Field as="fieldset" label="Kind" name="kind">
                 <div className="gap-s flex-col">
                   {form.kinds.map((k) => (
-                    <label key={k.kind} className="check items-center">
+                    <Check key={k.kind} className="items-center">
                       <input
                         type="radio"
                         name="kind"
@@ -119,12 +126,11 @@ export function NewAppForm({
                       <span className="txt-small txt-muted">
                         {k.description}, port {k.port}
                       </span>
-                    </label>
+                    </Check>
                   ))}
                 </div>
-              </fieldset>
-              <div className="field">
-                <label htmlFor="hostname">Hostname</label>
+              </Field>
+              <Field label="Hostname" name="hostname" errors={state.errors}>
                 <input
                   type="text"
                   id="hostname"
@@ -133,16 +139,18 @@ export function NewAppForm({
                   placeholder="shop.example.com"
                   defaultValue={v.hostname}
                 />
-                <FieldErrors errors={state.errors} name="hostname" />
-              </div>
+              </Field>
             </div>
           </div>
 
           <div className="card">
             <div className="card__header">Where it runs</div>
             <div className="card__body">
-              <div className="field">
-                <label htmlFor="server_ids">Servers</label>
+              <Field
+                label="Servers"
+                hint="Hold ⌘ or Ctrl to choose several."
+                name="server_ids"
+              >
                 <select
                   id="server_ids"
                   name="server_ids"
@@ -160,12 +168,12 @@ export function NewAppForm({
                     </optgroup>
                   ))}
                 </select>
-                <p className="field__hint">Hold ⌘ or Ctrl to choose several.</p>
-              </div>
-              <div className="field">
-                <label htmlFor="label_selector">
-                  …or every server with these labels
-                </label>
+              </Field>
+              <Field
+                label="…or every server with these labels"
+                name="label_selector"
+                errors={state.errors}
+              >
                 <input
                   type="text"
                   id="label_selector"
@@ -173,10 +181,13 @@ export function NewAppForm({
                   placeholder="role=web,region=sgp"
                   defaultValue={v.label_selector}
                 />
-                <FieldErrors errors={state.errors} name="label_selector" />
-              </div>
-              <div className="field">
-                <label htmlFor="destination">Destination</label>
+              </Field>
+              <Field
+                label="Destination"
+                hint="Optional. Writes a base config plus a destination file."
+                name="destination"
+                errors={state.errors}
+              >
                 <input
                   type="text"
                   id="destination"
@@ -184,14 +195,9 @@ export function NewAppForm({
                   placeholder="production"
                   defaultValue={v.destination}
                 />
-                <p className="field__hint">
-                  Optional. Writes a base config plus a destination file.
-                </p>
-                <FieldErrors errors={state.errors} name="destination" />
-              </div>
-              <div className="fields fields--row">
-                <div className="field">
-                  <label htmlFor="app_port">Port</label>
+              </Field>
+              <Fields layout="row">
+                <Field label="Port" name="app_port" errors={state.errors}>
                   <input
                     type="number"
                     id="app_port"
@@ -199,33 +205,32 @@ export function NewAppForm({
                     placeholder="by kind"
                     defaultValue={v.app_port}
                   />
-                  <FieldErrors errors={state.errors} name="app_port" />
-                </div>
-                <div className="field">
-                  <label htmlFor="registry">Registry</label>
+                </Field>
+                <Field label="Registry" name="registry" errors={state.errors}>
                   <input
                     type="text"
                     id="registry"
                     name="registry"
                     defaultValue={v.registry ?? "ghcr.io"}
                   />
-                  <FieldErrors errors={state.errors} name="registry" />
-                </div>
-                <div className="field">
-                  <label htmlFor="version">First version</label>
+                </Field>
+                <Field
+                  label="First version"
+                  name="version"
+                  errors={state.errors}
+                >
                   <input
                     type="text"
                     id="version"
                     name="version"
                     defaultValue={v.version ?? "latest"}
                   />
-                  <FieldErrors errors={state.errors} name="version" />
-                </div>
-              </div>
-              <p className="field__hint">
+                </Field>
+              </Fields>
+              <Hint>
                 The first version is the image tag CI deploys once the pull
                 request is merged.
-              </p>
+              </Hint>
             </div>
           </div>
         </div>

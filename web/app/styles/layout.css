@@ -200,13 +200,6 @@
     border: 1px solid var(--color-line); border-radius: var(--radius-large); background: var(--color-surface);
     @media (min-width: 64rem) { position: sticky; inset-block-start: 4rem; max-block-size: calc(100svh - 5rem); overflow-y: auto; }
   }
-
-  /* Sign in and first run */
-  .auth { display: grid; place-items: center; min-block-size: 100svh; padding-inline: var(--space-m); background: var(--color-surface); }
-  .auth__column { inline-size: 100%; max-inline-size: 24rem; display: flex; flex-direction: column; gap: var(--space-xl); padding-block: 3rem; }
-  .auth__brand { display: flex; align-items: center; justify-content: center; gap: var(--space-s); font-size: var(--text-l); font-weight: 600; }
-  .auth__card { display: flex; flex-direction: column; gap: var(--space-l); padding: var(--space-xl); border: 1px solid var(--color-line); border-radius: var(--radius-large); background: var(--color-canvas);
-    input:where(:not([type=checkbox], [type=radio], [type=submit], [type=hidden])) { max-inline-size: none; } }
 }
 
 

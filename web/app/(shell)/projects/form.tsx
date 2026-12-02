@@ -1,10 +1,11 @@
 "use client"
 
 import { useActionState } from "react"
-import { ErrorSummary, FieldErrors } from "@/components/form-errors"
+import { ErrorSummary } from "@/components/form-errors"
 import { AlertBox } from "@/components/page"
 import type { FormState } from "@/lib/api/action"
 import { Button, ButtonLink } from "@/components/ui/button"
+import { Check, Field, Fields } from "@/components/ui/field"
 
 const initial: FormState = {}
 
@@ -65,9 +66,8 @@ export function ProjectForm({
       <ErrorSummary errors={state.errors} labels={labels} />
       <div className="card">
         <div className="card__body">
-          <div className="fields">
-            <div className="field">
-              <label htmlFor="name">Name</label>
+          <Fields>
+            <Field label="Name" name="name" errors={state.errors}>
               <input
                 type="text"
                 name="name"
@@ -76,10 +76,13 @@ export function ProjectForm({
                 autoFocus
                 defaultValue={values.name}
               />
-              <FieldErrors errors={state.errors} name="name" />
-            </div>
-            <div className="field">
-              <label htmlFor="repo_full_name">Repository</label>
+            </Field>
+            <Field
+              label="Repository"
+              hint="The GitHub repository that holds your Kamal configs, as owner/name."
+              name="repo_full_name"
+              errors={state.errors}
+            >
               <input
                 type="text"
                 name="repo_full_name"
@@ -88,14 +91,8 @@ export function ProjectForm({
                 placeholder="acme/infra"
                 defaultValue={values.repo_full_name}
               />
-              <p className="field__hint">
-                The GitHub repository that holds your Kamal configs, as
-                owner/name.
-              </p>
-              <FieldErrors errors={state.errors} name="repo_full_name" />
-            </div>
-            <div className="field">
-              <label htmlFor="default_branch">Branch</label>
+            </Field>
+            <Field label="Branch" name="default_branch" errors={state.errors}>
               <input
                 type="text"
                 name="default_branch"
@@ -103,40 +100,40 @@ export function ProjectForm({
                 required
                 defaultValue={values.default_branch}
               />
-              <FieldErrors errors={state.errors} name="default_branch" />
-            </div>
-            <div className="field">
-              <label htmlFor="installation_id">
-                GitHub App installation ID
-              </label>
+            </Field>
+            <Field
+              label="GitHub App installation ID"
+              hint="Shown in the URL after installing the Meridian GitHub App on this repository. Leave blank when Meridian uses a token."
+              name="installation_id"
+              errors={state.errors}
+            >
               <input
                 type="number"
                 name="installation_id"
                 id="installation_id"
                 defaultValue={values.installation_id}
               />
-              <p className="field__hint">
-                Shown in the URL after installing the Meridian GitHub App on
-                this repository. Leave blank when Meridian uses a token.
-              </p>
-              <FieldErrors errors={state.errors} name="installation_id" />
-            </div>
-            <div className="field">
-              <label htmlFor="config_globs">Config paths</label>
+            </Field>
+            <Field
+              label="Config paths"
+              hint={
+                <>
+                  Globs, comma separated. <code>config/deploy.staging.yml</code>{" "}
+                  is read as the <code>staging</code> destination of{" "}
+                  <code>config/deploy.yml</code>.
+                </>
+              }
+              name="config_globs"
+              errors={state.errors}
+            >
               <input
                 type="text"
                 name="config_globs"
                 id="config_globs"
                 defaultValue={values.config_globs}
               />
-              <p className="field__hint">
-                Globs, comma separated. <code>config/deploy.staging.yml</code>{" "}
-                is read as the <code>staging</code> destination of{" "}
-                <code>config/deploy.yml</code>.
-              </p>
-              <FieldErrors errors={state.errors} name="config_globs" />
-            </div>
-            <label className="check">
+            </Field>
+            <Check>
               <input
                 type="checkbox"
                 name="direct_commits"
@@ -147,8 +144,8 @@ export function ProjectForm({
               <span>
                 Commit changes directly instead of opening pull requests
               </span>
-            </label>
-          </div>
+            </Check>
+          </Fields>
         </div>
       </div>
       <div className="gap-s flex">

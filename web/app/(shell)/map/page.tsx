@@ -17,6 +17,7 @@ import { api } from "@/lib/api/server"
 import { LABELS, param, pathWith } from "@/lib/drift"
 import { pluralize } from "@/lib/text"
 import { Button, ButtonLink } from "@/components/ui/button"
+import { Field, Filters } from "@/components/ui/field"
 
 export const metadata: Metadata = { title: "Map · Meridian" }
 
@@ -156,12 +157,11 @@ export default async function MapPage({
       </div>
 
       <Disclosure summary="Filters" open={filtered.length > 0}>
-        <form action="/map" method="get" className="filters">
+        <Filters action="/map" method="get">
           {servicesFilter && (
             <input type="hidden" name="service" value={servicesFilter} />
           )}
-          <div className="field">
-            <label htmlFor="app">App</label>
+          <Field label="App" name="app">
             <input
               type="search"
               id="app"
@@ -169,9 +169,8 @@ export default async function MapPage({
               defaultValue={query.app}
               placeholder="Service"
             />
-          </div>
-          <div className="field">
-            <label htmlFor="project">Project</label>
+          </Field>
+          <Field label="Project" name="project">
             <select
               id="project"
               name="project"
@@ -184,12 +183,14 @@ export default async function MapPage({
                 </option>
               ))}
             </select>
-          </div>
+          </Field>
           {LABEL_KEYS.map((key) => (
-            <div className="field" key={key}>
-              <label htmlFor={key}>
-                {key.charAt(0).toUpperCase() + key.slice(1)}
-              </label>
+            <Field
+              key={key}
+              label={key.charAt(0).toUpperCase() + key.slice(1)}
+              htmlFor={key}
+              name={key}
+            >
               <select id={key} name={key} defaultValue={query[key] ?? ""}>
                 <option value="">All</option>
                 {(map.label_values[key] ?? []).map((v) => (
@@ -198,7 +199,7 @@ export default async function MapPage({
                   </option>
                 ))}
               </select>
-            </div>
+            </Field>
           ))}
           <Button type="submit">Apply</Button>
           {Object.keys(map.filters).length > 0 && (
@@ -206,7 +207,7 @@ export default async function MapPage({
               Clear
             </ButtonLink>
           )}
-        </form>
+        </Filters>
       </Disclosure>
 
       <figure className="world">

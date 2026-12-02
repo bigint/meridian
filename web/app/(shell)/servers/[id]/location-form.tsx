@@ -1,10 +1,10 @@
 "use client"
 
 import { useActionState } from "react"
-import { FieldErrors } from "@/components/form-errors"
 import type { FormState } from "@/lib/api/action"
 import { locateServer } from "../actions"
 import { Button } from "@/components/ui/button"
+import { Field, Filters } from "@/components/ui/field"
 
 const initial: FormState = {}
 
@@ -24,9 +24,8 @@ export function LocationForm({
   const value = (name: "latitude" | "longitude", saved: number | null) =>
     state.values?.[name] ?? (saved === null ? "" : String(saved))
   return (
-    <form action={action} className="filters">
-      <div className="field">
-        <label htmlFor="latitude">Latitude</label>
+    <Filters action={action}>
+      <Field label="Latitude" name="latitude" errors={state.errors}>
         <input
           type="number"
           id="latitude"
@@ -36,10 +35,8 @@ export function LocationForm({
           max={90}
           defaultValue={value("latitude", latitude)}
         />
-        <FieldErrors errors={state.errors} name="latitude" />
-      </div>
-      <div className="field">
-        <label htmlFor="longitude">Longitude</label>
+      </Field>
+      <Field label="Longitude" name="longitude" errors={state.errors}>
         <input
           type="number"
           id="longitude"
@@ -49,12 +46,11 @@ export function LocationForm({
           max={180}
           defaultValue={value("longitude", longitude)}
         />
-        <FieldErrors errors={state.errors} name="longitude" />
-      </div>
+      </Field>
       <Button type="submit" disabled={pending}>
         Save location
       </Button>
       {state.error && <p className="txt-small txt-bad">{state.error}</p>}
-    </form>
+    </Filters>
   )
 }

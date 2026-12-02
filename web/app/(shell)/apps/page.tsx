@@ -7,6 +7,7 @@ import { pageData } from "@/lib/api/page"
 import { api } from "@/lib/api/server"
 import { param } from "@/lib/drift"
 import { ButtonLink } from "@/components/ui/button"
+import { Filters } from "@/components/ui/field"
 
 export const metadata: Metadata = { title: "Apps · Meridian" }
 
@@ -26,7 +27,7 @@ export default async function AppsPage({
         title="Apps"
         meta="Every Kamal config in your infra repositories, one row per destination."
       >
-        <form action="/apps" method="get" className="filters">
+        <Filters action="/apps" method="get">
           <label htmlFor="q" className="sr-only">
             Search apps
           </label>
@@ -37,7 +38,7 @@ export default async function AppsPage({
             defaultValue={q}
             placeholder="Search apps"
           />
-        </form>
+        </Filters>
         <ButtonLink href="/apps/new" variant="primary">
           <Icon name="plus" /> New app
         </ButtonLink>

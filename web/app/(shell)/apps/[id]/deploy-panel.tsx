@@ -3,6 +3,7 @@ import { ConfirmButton } from "@/components/confirm-button"
 import { Badge, TimeAgo } from "@/components/page"
 import type { components } from "@/lib/api/schema"
 import { deployApp, redeploy } from "../actions"
+import { Field, Fields } from "@/components/ui/field"
 
 type AppDetail = components["schemas"]["AppDetail"]
 type DeployInfo = components["schemas"]["DeployInfo"]
@@ -99,39 +100,45 @@ export function DeployPanel({ app }: { app: AppDetail }) {
         </div>
         <div className="card">
           <div className="card__body">
-            <form action={deployApp.bind(null, app.id)} className="fields">
-              <div className="field">
-                <label htmlFor="version">Version</label>
-                <input
-                  type="text"
-                  id="version"
+            <form action={deployApp.bind(null, app.id)}>
+              <Fields>
+                <Field
+                  label="Version"
+                  hint={
+                    <>
+                      A past release or a new image tag. Meridian commits it to{" "}
+                      <code>{app.version_file}</code>, and CI runs{" "}
+                      <code>kamal deploy</code>.
+                    </>
+                  }
                   name="version"
-                  list={`versions-${app.id}`}
-                  required
-                  pattern={VERSION_PATTERN}
-                  autoComplete="off"
-                  placeholder={app.release?.version}
-                  className="mono"
-                />
-                <datalist id={`versions-${app.id}`}>
-                  {versions.map((v) => (
-                    <option key={v} value={v} />
-                  ))}
-                </datalist>
-                <p className="field__hint">
-                  A past release or a new image tag. Meridian commits it to{" "}
-                  <code>{app.version_file}</code>, and CI runs{" "}
-                  <code>kamal deploy</code>.
-                </p>
-              </div>
-              <div>
-                <ConfirmButton
-                  variant="primary"
-                  message={`Commit this version to ${app.version_file}?`}
                 >
-                  Deploy
-                </ConfirmButton>
-              </div>
+                  <input
+                    type="text"
+                    id="version"
+                    name="version"
+                    list={`versions-${app.id}`}
+                    required
+                    pattern={VERSION_PATTERN}
+                    autoComplete="off"
+                    placeholder={app.release?.version}
+                    className="mono"
+                  />
+                  <datalist id={`versions-${app.id}`}>
+                    {versions.map((v) => (
+                      <option key={v} value={v} />
+                    ))}
+                  </datalist>
+                </Field>
+                <div>
+                  <ConfirmButton
+                    variant="primary"
+                    message={`Commit this version to ${app.version_file}?`}
+                  >
+                    Deploy
+                  </ConfirmButton>
+                </div>
+              </Fields>
             </form>
             {app.version_path && app.release && (
               <>

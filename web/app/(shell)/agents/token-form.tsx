@@ -6,6 +6,7 @@ import { FieldErrors } from "@/components/form-errors"
 import { AlertBox } from "@/components/page"
 import { createToken, type TokenState } from "./actions"
 import { Button } from "@/components/ui/button"
+import { Check, Field } from "@/components/ui/field"
 
 const initial: TokenState = {}
 
@@ -20,8 +21,7 @@ export function TokenForm() {
         </AlertBox>
       )}
       <form action={action} className="stack">
-        <div className="field">
-          <label htmlFor="label">Label</label>
+        <Field label="Label" name="label" errors={state.errors}>
           <input
             type="text"
             id="label"
@@ -31,9 +31,8 @@ export function TokenForm() {
             defaultValue={state.token ? "" : state.values?.label}
             key={state.token ?? "form"}
           />
-          <FieldErrors errors={state.errors} name="label" />
-        </div>
-        <label className="check">
+        </Field>
+        <Check>
           <input type="checkbox" name="fleet" />
           <span>
             Fleet token, shared by many servers{" "}
@@ -42,11 +41,9 @@ export function TokenForm() {
               server is safer, because revoking it stops only that server.
             </span>
           </span>
-        </label>
+        </Check>
         {state.error && (
-          <p className="field__error" data-testid="field-error">
-            {state.error}
-          </p>
+          <FieldErrors errors={{ error: [state.error] }} name="error" />
         )}
         <div>
           <Button type="submit" variant="primary" disabled={pending}>

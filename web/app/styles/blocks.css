@@ -137,21 +137,6 @@
 
   .pagination { display: flex; align-items: center; justify-content: space-between; gap: var(--space); }
 
-  /* Forms */
-  .field { display: flex; flex-direction: column; gap: var(--space-xs); }
-  .field > label, .field > legend { font-size: var(--text-s); font-weight: 500; color: var(--color-ink-muted); }
-  .field__hint { font-size: var(--text-s); color: var(--color-ink-muted); }
-  .field__error { font-size: var(--text-s); color: var(--color-bad); }
-  .fields { display: flex; flex-direction: column; gap: var(--space-m); }
-  .fields--row { flex-direction: row; flex-wrap: wrap; align-items: flex-end; }
-  .fields--columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); }
-  .check { display: flex; align-items: flex-start; gap: var(--space-s); font-size: var(--text-m); input { margin-block-start: 0.125rem; } }
-
-  /* Dense inline forms: filters, set-a-secret. */
-  .filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space);
-    input:where(:not([type=checkbox], [type=radio], [type=submit], [type=hidden])), select { inline-size: auto; block-size: 2rem; font-size: var(--text-s); }
-    label { font-size: var(--text-s); font-weight: 500; color: var(--color-ink-muted); } }
-
   /* A menu floating over the page (a popover). Every section has the same
      inset, so labels, values and items line up. */
   .menu { overflow: hidden; border: 1px solid var(--color-line); border-radius: var(--radius-large); background: var(--color-canvas); box-shadow: var(--shadow-float); }

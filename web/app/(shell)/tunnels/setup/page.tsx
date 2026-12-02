@@ -8,6 +8,7 @@ import { pageData } from "@/lib/api/page"
 import { api } from "@/lib/api/server"
 import { pluralize } from "@/lib/text"
 import { Button, ButtonLink } from "@/components/ui/button"
+import { Check, Field } from "@/components/ui/field"
 
 export const metadata: Metadata = { title: "Set up a tunnel · Meridian" }
 
@@ -251,8 +252,7 @@ export default async function TunnelSetupPage({
           <aside className="split__aside">
             <form action="/tunnels/setup" method="get" className="panel">
               {setup.projects.length > 1 ? (
-                <div className="field">
-                  <label htmlFor="project">Project</label>
+                <Field label="Project" name="project">
                   <select
                     id="project"
                     name="project"
@@ -264,14 +264,18 @@ export default async function TunnelSetupPage({
                       </option>
                     ))}
                   </select>
-                </div>
+                </Field>
               ) : (
                 <input type="hidden" name="project" value={setup.project.id} />
               )}
-              <fieldset className="field">
-                <legend>Connector servers</legend>
+              <Field
+                as="fieldset"
+                label="Connector servers"
+                name="hosts"
+                hint="Every app the tunnel serves must run on all of these."
+              >
                 {setup.candidates.map((s) => (
-                  <label key={s.id} className="check">
+                  <Check key={s.id}>
                     <input
                       type="checkbox"
                       name="hosts"
@@ -284,12 +288,9 @@ export default async function TunnelSetupPage({
                         {pluralize(s.apps_count, "app")}
                       </span>
                     </span>
-                  </label>
+                  </Check>
                 ))}
-                <p className="field__hint">
-                  Every app the tunnel serves must run on all of these.
-                </p>
-              </fieldset>
+              </Field>
               <Button type="submit">Show</Button>
               <dl className="facts">
                 <dt>Ready to route</dt>

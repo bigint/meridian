@@ -42,7 +42,7 @@ export function FieldErrors({
   const messages = errors?.[name]
   if (!messages?.length) return null
   return (
-    <p className="field__error" data-testid="field-error">
+    <p className="text-xs text-bad" data-testid="field-error">
       {toSentence(messages)}
     </p>
   )

@@ -5,7 +5,6 @@
    not by the order of the imports. The hand-written files below are being
    converted to utilities and deleted; each one keeps its layer meanwhile.
 
-   base.css       elements: type, links, forms, tables, focus
    layout.css     the shell: sidebar, top bar, page header, panels
    blocks.css     cards, rows, tables, alerts, menus, empty states, tooltips…
    board.css      the board's matrix
@@ -13,7 +12,7 @@
    live.css       a server's live host numbers and the per-container meters
    logs.css       the log viewer
    utilities.css  a few single-purpose classes */
-@layer theme, reset, base, layout, components, modules, utilities;
+@layer theme, base, layout, components, modules, utilities;
 
 @import "tailwindcss";
 
@@ -21,7 +20,6 @@
 @source not "../../test";
 @source not "../../e2e";
 
-@import "./base.css";
 @import "./layout.css";
 @import "./blocks.css";
 @import "./board.css";
@@ -93,6 +91,8 @@
   --color-backdrop: color-mix(in oklab, var(--color-black) 40%, transparent);
 }
 
+/* Elements. Tailwind's preflight does the reset; this layer sets type, links,
+   forms, tables and details so none of them needs a class. */
 @layer base {
   :root {
     color-scheme: light dark;
@@ -102,6 +102,269 @@
   }
   html[data-theme="dark"] {
     color-scheme: dark;
+  }
+
+  /* What preflight leaves alone. */
+  svg {
+    flex-shrink: 0;
+    max-width: 100%;
+  }
+  [popover] {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    inset: auto;
+    color: inherit;
+  }
+
+  html,
+  body {
+    background: var(--color-canvas);
+  }
+
+  body {
+    min-height: 100svh;
+    font-family: var(--font-sans);
+    font-size: var(--text-sm);
+    line-height: var(--text-sm--line-height);
+    color: var(--color-ink);
+    font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-weight: var(--font-weight-semibold);
+    letter-spacing: var(--tracking-tight);
+  }
+
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
+  a:hover {
+    color: var(--color-accent);
+  }
+  p a,
+  dd a,
+  .link {
+    color: var(--color-accent);
+  }
+  p a:hover,
+  dd a:hover,
+  .link:hover {
+    text-decoration: underline;
+  }
+
+  code,
+  kbd,
+  samp,
+  pre {
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+  }
+
+  :focus-visible {
+    outline: --spacing(0.5) solid var(--color-accent);
+    outline-offset: --spacing(0.5);
+  }
+
+  /* Forms: every input looks right without a class. */
+  input:where(
+      :not(
+        [type="checkbox"],
+        [type="radio"],
+        [type="submit"],
+        [type="button"],
+        [type="hidden"],
+        [type="range"]
+      )
+    ),
+  select {
+    display: block;
+    inline-size: 100%;
+    max-inline-size: --spacing(112);
+    block-size: --spacing(9);
+    padding: 0 --spacing(2.5);
+    border: thin solid var(--color-line);
+    border-radius: var(--radius-md);
+    background: var(--color-canvas);
+    color: var(--color-ink);
+    font-size: var(--text-sm);
+
+    &::placeholder {
+      color: var(--color-ink-faint);
+    }
+    &:focus {
+      border-color: var(--color-accent);
+      outline: --spacing(0.5) solid var(--color-accent-soft);
+      outline-offset: 0;
+    }
+    &:disabled {
+      opacity: 0.6;
+    }
+  }
+  select[multiple] {
+    block-size: auto;
+    min-block-size: --spacing(40);
+    padding-block: --spacing(1);
+  }
+
+  /* A filters bar (components/ui/field.tsx) is denser. */
+  [data-dense]
+    :where(
+      input:not(
+        [type="checkbox"],
+        [type="radio"],
+        [type="submit"],
+        [type="button"],
+        [type="hidden"],
+        [type="range"]
+      ),
+      select
+    ) {
+    inline-size: auto;
+    block-size: --spacing(8);
+    font-size: var(--text-xs);
+  }
+
+  /* Dropdowns draw their own chevron (Lucide's, like the icons). Where the
+     browser supports appearance: base-select, the list they open is ours too,
+     drawn like a menu; elsewhere it stays the system's. */
+  select:not([multiple], [size]) {
+    --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2371717a' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    --check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E");
+    appearance: none;
+    padding-inline-end: --spacing(8);
+    background-image: var(--chevron);
+    background-repeat: no-repeat;
+    background-position: right --spacing(2.5) center;
+    background-size: --spacing(4);
+    cursor: pointer;
+
+    &:hover:not(:focus, :disabled) {
+      border-color: var(--color-line-strong);
+    }
+    &:disabled {
+      cursor: default;
+    }
+  }
+
+  @supports (appearance: base-select) {
+    /* A base-select is as wide as the chosen option, not the widest one, so
+       it gets a floor. While open, focus sits on an option, not the select,
+       so :open draws the focus ring (over :hover too). */
+    select:not([multiple], [size]) {
+      appearance: base-select;
+      min-inline-size: --spacing(32);
+      display: flex;
+      align-items: center;
+      gap: --spacing(1.5);
+      padding-inline-end: --spacing(2.5);
+      background-image: none;
+
+      &::picker-icon {
+        content: "";
+        inline-size: --spacing(4);
+        block-size: --spacing(4);
+        background: var(--color-ink-muted);
+        mask: var(--chevron) center / contain no-repeat;
+        transition: rotate var(--default-transition-duration);
+      }
+      &:open::picker-icon {
+        rotate: 180deg;
+      }
+      &:open,
+      &:open:hover {
+        border-color: var(--color-accent);
+        outline: --spacing(0.5) solid var(--color-accent-soft);
+        outline-offset: 0;
+      }
+
+      &::picker(select) {
+        appearance: base-select;
+        margin-block: --spacing(1);
+        padding: --spacing(1);
+        border: thin solid var(--color-line);
+        border-radius: var(--radius-lg);
+        background: var(--color-canvas);
+        box-shadow: var(--shadow-lg);
+        transition: opacity var(--default-transition-duration);
+      }
+
+      /* Inline padding lines each option's text up with the select's. */
+      option {
+        padding: --spacing(1.5);
+        border-radius: var(--radius-md);
+        cursor: pointer;
+
+        &:hover,
+        &:focus-visible {
+          background: var(--color-raised);
+          outline: 0;
+        }
+        &::checkmark {
+          order: 1;
+          margin-inline-start: auto;
+          content: "";
+          inline-size: --spacing(4);
+          block-size: --spacing(4);
+          background: var(--color-accent);
+          mask: var(--check) center / contain no-repeat;
+        }
+      }
+    }
+
+    @starting-style {
+      select:not([multiple], [size])::picker(select) {
+        opacity: 0;
+      }
+    }
+  }
+  input[type="checkbox"],
+  input[type="radio"] {
+    margin-block-start: --spacing(0.5);
+    inline-size: --spacing(4);
+    block-size: --spacing(4);
+    accent-color: var(--color-accent);
+  }
+  label {
+    cursor: default;
+  }
+
+  fieldset {
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  legend {
+    padding: 0;
+  }
+
+  /* Tables: compact, ruled, with a quiet header. */
+  table {
+    inline-size: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+  }
+  th {
+    text-align: start;
+    font-weight: var(--font-weight-medium);
+  }
+
+  details > summary {
+    cursor: pointer;
+    list-style: none;
+  }
+  details > summary::-webkit-details-marker {
+    display: none;
+  }
+
+  hr {
+    border: 0;
+    border-block-start: thin solid var(--color-line);
+    margin: --spacing(4) 0;
   }
 }
 

@@ -5,6 +5,7 @@ import { pageData } from "@/lib/api/page"
 import { api } from "@/lib/api/server"
 import { addSecret, setSecret } from "./actions"
 import { Button } from "@/components/ui/button"
+import { Field, Filters } from "@/components/ui/field"
 
 export const metadata: Metadata = { title: "Secrets · Meridian" }
 
@@ -73,9 +74,8 @@ export default async function SecretsPage() {
                       )}
                     </td>
                     <td>
-                      <form
+                      <Filters
                         action={setSecret.bind(null, secret.id, project.id)}
-                        className="filters"
                       >
                         <label
                           htmlFor={`value-${secret.id}`}
@@ -93,7 +93,7 @@ export default async function SecretsPage() {
                         <Button type="submit">
                           {secret.last_set_at ? "Rotate" : "Set"}
                         </Button>
-                      </form>
+                      </Filters>
                     </td>
                   </tr>
                 ))}
@@ -108,9 +108,12 @@ export default async function SecretsPage() {
             </table>
           </div>
           <Disclosure summary="Add another name">
-            <form action={addSecret.bind(null, project.id)} className="filters">
-              <div className="field">
-                <label htmlFor={`name-${project.id}`}>Name</label>
+            <Filters action={addSecret.bind(null, project.id)}>
+              <Field
+                label="Name"
+                htmlFor={`name-${project.id}`}
+                name={`name-${project.id}`}
+              >
                 <input
                   type="text"
                   id={`name-${project.id}`}
@@ -119,20 +122,21 @@ export default async function SecretsPage() {
                   placeholder="DATABASE_URL"
                   pattern="[A-Za-z_][A-Za-z0-9_]*"
                 />
-              </div>
-              <div className="field">
-                <label htmlFor={`secret_value_${project.id}`}>
-                  Value (optional)
-                </label>
+              </Field>
+              <Field
+                label="Value (optional)"
+                htmlFor={`secret_value_${project.id}`}
+                name={`secret_value_${project.id}`}
+              >
                 <input
                   type="password"
                   id={`secret_value_${project.id}`}
                   name="secret_value"
                   autoComplete="off"
                 />
-              </div>
+              </Field>
               <Button type="submit">Add</Button>
-            </form>
+            </Filters>
           </Disclosure>
         </section>
       ))}

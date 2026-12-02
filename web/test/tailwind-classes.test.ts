@@ -28,7 +28,6 @@ const cssFiles = filesWith(join(root, "app/styles"), ".css").map(
 // The stylesheets still written by hand. Each task that converts one to
 // utilities removes it from this list, and from then on it must be free of px.
 const LEGACY_CSS = [
-  "base.css",
   "blocks.css",
   "board.css",
   "layout.css",

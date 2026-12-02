@@ -1,11 +1,12 @@
 "use client"
 
 import { useActionState } from "react"
-import { ErrorSummary, FieldErrors } from "@/components/form-errors"
+import { ErrorSummary } from "@/components/form-errors"
 import { AlertBox } from "@/components/page"
 import type { FormState } from "@/lib/api/action"
 import { saveAccount, saveUser } from "./actions"
 import { Button } from "@/components/ui/button"
+import { Field, Fields } from "@/components/ui/field"
 
 const initial: FormState = {}
 
@@ -54,9 +55,8 @@ export function AccountForm({ account }: { account: Account }) {
             The map draws agent reports flowing into this place and deploys
             flowing out of it.
           </p>
-          <div className="fields fields--columns">
-            <div className="field">
-              <label htmlFor="location_name">Place</label>
+          <Fields layout="columns">
+            <Field label="Place" name="location_name" errors={state.errors}>
               <input
                 type="text"
                 name="location_name"
@@ -64,10 +64,8 @@ export function AccountForm({ account }: { account: Account }) {
                 placeholder="Singapore"
                 defaultValue={values.location_name}
               />
-              <FieldErrors errors={state.errors} name="location_name" />
-            </div>
-            <div className="field">
-              <label htmlFor="latitude">Latitude</label>
+            </Field>
+            <Field label="Latitude" name="latitude" errors={state.errors}>
               <input
                 type="number"
                 name="latitude"
@@ -78,10 +76,8 @@ export function AccountForm({ account }: { account: Account }) {
                 placeholder="1.35"
                 defaultValue={values.latitude}
               />
-              <FieldErrors errors={state.errors} name="latitude" />
-            </div>
-            <div className="field">
-              <label htmlFor="longitude">Longitude</label>
+            </Field>
+            <Field label="Longitude" name="longitude" errors={state.errors}>
               <input
                 type="number"
                 name="longitude"
@@ -92,9 +88,8 @@ export function AccountForm({ account }: { account: Account }) {
                 placeholder="103.82"
                 defaultValue={values.longitude}
               />
-              <FieldErrors errors={state.errors} name="longitude" />
-            </div>
-          </div>
+            </Field>
+          </Fields>
         </div>
       </div>
       <div>
@@ -120,19 +115,16 @@ export function UserForm({
       <div className="card">
         <div className="card__header">Your account</div>
         <div className="card__body">
-          <div className="fields">
-            <div className="field">
-              <label htmlFor="name">Name</label>
+          <Fields>
+            <Field label="Name" name="name" errors={state.errors}>
               <input
                 type="text"
                 name="name"
                 id="name"
                 defaultValue={values.name}
               />
-              <FieldErrors errors={state.errors} name="name" />
-            </div>
-            <div className="field">
-              <label htmlFor="email_address">Email</label>
+            </Field>
+            <Field label="Email" name="email_address" errors={state.errors}>
               <input
                 type="email"
                 name="email_address"
@@ -141,10 +133,13 @@ export function UserForm({
                 autoComplete="email"
                 defaultValue={values.email_address}
               />
-              <FieldErrors errors={state.errors} name="email_address" />
-            </div>
-            <div className="field">
-              <label htmlFor="password">New password</label>
+            </Field>
+            <Field
+              label="New password"
+              hint="Leave blank to keep the current one. A new password signs you out everywhere else."
+              name="password"
+              errors={state.errors}
+            >
               <input
                 type="password"
                 name="password"
@@ -153,13 +148,8 @@ export function UserForm({
                 minLength={12}
                 maxLength={72}
               />
-              <p className="field__hint">
-                Leave blank to keep the current one. A new password signs you
-                out everywhere else.
-              </p>
-              <FieldErrors errors={state.errors} name="password" />
-            </div>
-          </div>
+            </Field>
+          </Fields>
         </div>
       </div>
       <div>

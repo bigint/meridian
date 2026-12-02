@@ -7,6 +7,7 @@ import { pageData } from "@/lib/api/page"
 import { api } from "@/lib/api/server"
 import { param, pathWith } from "@/lib/drift"
 import { Button } from "@/components/ui/button"
+import { Field, Filters } from "@/components/ui/field"
 
 export const metadata: Metadata = { title: "Activity · Meridian" }
 
@@ -68,9 +69,8 @@ export default async function EventsPage({
       />
 
       <Disclosure summary="Filters" open={Boolean(actionName)}>
-        <form action="/events" method="get" className="filters">
-          <div className="field">
-            <label htmlFor="action_name">Action starts with</label>
+        <Filters action="/events" method="get">
+          <Field label="Action starts with" name="action_name">
             <input
               type="search"
               id="action_name"
@@ -78,9 +78,9 @@ export default async function EventsPage({
               defaultValue={actionName}
               placeholder="app.deploy"
             />
-          </div>
+          </Field>
           <Button type="submit">Apply</Button>
-        </form>
+        </Filters>
       </Disclosure>
 
       {data.events.length === 0 && (

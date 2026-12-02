@@ -7,6 +7,7 @@ import { pageData } from "@/lib/api/page"
 import { api } from "@/lib/api/server"
 import { ByHand, Propose } from "./propose"
 import { Button, ButtonLink } from "@/components/ui/button"
+import { Check, Field } from "@/components/ui/field"
 
 export const metadata: Metadata = { title: "Edit connectors · Meridian" }
 
@@ -144,10 +145,14 @@ export default async function ConnectorsPage({
           <form action="/tunnels/connectors" method="get" className="panel">
             <input type="hidden" name="project" value={tunnel.project.id} />
             <input type="hidden" name="secret" value={tunnel.secret_name} />
-            <fieldset className="field">
-              <legend>Connector servers</legend>
+            <Field
+              as="fieldset"
+              label="Connector servers"
+              name="hosts"
+              hint="Every app the tunnel serves must run on all of these."
+            >
               {change.candidates.map((s) => (
-                <label key={s.id} className="check">
+                <Check key={s.id}>
                   <input
                     type="checkbox"
                     name="hosts"
@@ -166,12 +171,9 @@ export default async function ConnectorsPage({
                       <Place server={s} />
                     </span>
                   </span>
-                </label>
+                </Check>
               ))}
-              <p className="field__hint">
-                Every app the tunnel serves must run on all of these.
-              </p>
-            </fieldset>
+            </Field>
             <Button type="submit">Preview</Button>
           </form>
         </aside>

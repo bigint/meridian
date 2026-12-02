@@ -197,7 +197,7 @@
 
 - [ ] **Step 2: Run** `cd torii && go test ./...` — expect FAIL.
 
-- [ ] **Step 3: Implement.** `run` loads state, serves the control socket (mode 0600), :80 (`Redirect` around the proxy) and :443 (`tls.Config{GetCertificate: manager.GetCertificate, NextProtos: h2, http/1.1}`), and shuts down gracefully on SIGTERM within 30s. Dockerfile: build `CGO_ENABLED=0 go build -trimpath -ldflags "-X main.version=$VERSION"` on `golang:1.27`, copy to `gcr.io/distroless/static`, `ENTRYPOINT ["/torii"]`, `CMD ["run"]`.
+- [ ] **Step 3: Implement.** `run` loads state, serves the control socket (mode 0600), :80 (`Redirect` around the proxy) and :443 (`tls.Config{GetCertificate: manager.GetCertificate, NextProtos: h2, http/1.1}`), and shuts down gracefully on SIGTERM within 30s. Dockerfile: build `CGO_ENABLED=0 go build -trimpath -ldflags "-X main.version=$VERSION"` on `golang:1.27`, copy to `/usr/local/bin/torii` on `gcr.io/distroless/static`, `ENTRYPOINT ["torii"]`, `CMD ["run"]`.
 
 - [ ] **Step 4: Run** `cd torii && go test -race ./... && docker build -t torii-test torii` — expect PASS and an image.
 

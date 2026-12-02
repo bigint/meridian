@@ -273,3 +273,9 @@ Agents in the field speak Action Cable's JSON protocol on `/cable`, and must kee
 ## 58. Browser tests are allowed
 
 The Rails app had no browser tests; the CSP and the pages were tested through integration tests. A Next.js app renders and runs in the browser, so a few things only a browser shows: that the Content Security Policy allows every page, that forms work without JavaScript, that the sidebar and theme render with no flicker. Playwright tests these against the real Go server and Next.js (`web/e2e`). They stay few: a change is tested in Go or with the web app's unit tests first.
+
+## 59. Kaji and Torii replace Kamal
+
+Kaji, a deployer, and Torii, a proxy, both in Go, replace Kamal and kamal-proxy. Meridian owns its one deploy path, under names of its own, and Ruby leaves the image once the product is rewired to them. That rewiring is not done: the server, the templates and the CI workflow still deploy with Kamal, and Kaji and Torii stand beside it, built and run end to end in the local lab. This supersedes the last sentences of [decision 55](#55-go-and-nextjs-replace-rails) that left Kamal parsing configs: the server will load them with `kaji/appconfig`, and `parser/` and Ruby go.
+
+Kaji runs in CI over SSH, as Kamal did, so Meridian still never touches a server and the agent stays read-only. Its config is a format of Meridian's own, with no ERB, and `kaji import` converts a Kamal config once. Torii runs on every server as one container, driven through `docker exec torii torii …`, with no network-facing admin port: its control socket is a file in the container. Kaji keeps the container names and labels the agent already reads, and Torii writes request lines in the shape the traffic view reads, so agents in the field work unchanged.

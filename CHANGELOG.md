@@ -19,6 +19,8 @@ Meridian is rewritten as a Go server and a Next.js app, in one container with SQ
 
 - `kamal setup-code`, an alias in `config/deploy.yml` that prints the first-run setup code.
 - The image includes `sqlite3`, for one-off backups.
+- Kaji, a deployer in Go, released as binaries: `kaji deploy`, `kaji accessory`, `kaji import` (from a Kamal config) and `kaji check`. Meridian's deploy path doesn't use it yet.
+- Torii, the per-server proxy Kaji drives, as the image `ghcr.io/bigint/meridian-torii`. Meridian's deploy path doesn't use it yet.
 
 ### Changed
 

@@ -20,6 +20,10 @@ const (
 	StatusRemoved   = "removed"
 )
 
+// MaxKeyBytes is the longest unit key Meridian takes in a report: an app's
+// name and destination together, joined by "-".
+const MaxKeyBytes = 100
+
 // MaxErrorBytes is the most of a UnitReport's Error a node sends; longer
 // errors are truncated by the node.
 const MaxErrorBytes = 4 << 10

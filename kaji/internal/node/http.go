@@ -91,16 +91,31 @@ func (s *httpSource) Report(ctx context.Context, r nodeapi.Report) error {
 		return fmt.Errorf("POST /agent/reports: %w", err)
 	}
 	defer resp.Body.Close()
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxBody))
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, maxBody))
 	if resp.StatusCode == http.StatusTooManyRequests {
 		if secs, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && secs > 0 {
 			return &RetryAfterError{After: time.Duration(secs) * time.Second}
 		}
 	}
+	switch resp.StatusCode {
+	case http.StatusBadRequest, http.StatusRequestEntityTooLarge, http.StatusUnprocessableEntity:
+		return &RejectedError{Status: resp.StatusCode, Message: strings.TrimSpace(truncate(string(body), 200))}
+	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return fmt.Errorf("POST /agent/reports: status %d", resp.StatusCode)
 	}
 	return nil
+}
+
+// RejectedError is Meridian refusing a report as invalid: sending the same
+// report again can never succeed, so the node drops it.
+type RejectedError struct {
+	Status  int
+	Message string
+}
+
+func (e *RejectedError) Error() string {
+	return fmt.Sprintf("POST /agent/reports: status %d: %s", e.Status, e.Message)
 }
 
 // RetryAfterError is Meridian refusing a report for now (429), with how long

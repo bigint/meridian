@@ -379,5 +379,8 @@ func problemTexts(p desired.Problem, server string) []string {
 	if p.ConflictsWith != 0 {
 		out = append(out, fmt.Sprintf("Another app runs as %s on %s, so this one can't.", p.Key, server))
 	}
+	if p.KeyTooLong {
+		out = append(out, fmt.Sprintf("The app's name and destination are %d characters together; a server runs at most %d.", len(p.Key), nodeapi.MaxKeyBytes))
+	}
 	return out
 }

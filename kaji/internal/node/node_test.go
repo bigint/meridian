@@ -27,6 +27,7 @@ type fakeSource struct {
 	desired   nodeapi.Desired
 	err       error
 	reportErr error
+	rejectKey string // a report naming this key is refused as invalid
 	etags     []string
 	reports   []nodeapi.UnitReport
 	posts     int // reports accepted
@@ -57,6 +58,11 @@ func (s *fakeSource) Report(_ context.Context, r nodeapi.Report) error {
 	defer s.mu.Unlock()
 	if s.reportErr != nil {
 		return s.reportErr
+	}
+	for _, u := range r.Units {
+		if s.rejectKey != "" && u.Key == s.rejectKey {
+			return &RejectedError{Status: 400, Message: "A unit's key must be 1 to 100 characters."}
+		}
 	}
 	s.reports = append(s.reports, r.Units...)
 	s.posts++
@@ -682,5 +688,24 @@ func TestReportsWaitOutRetryAfter(t *testing.T) {
 	}
 	if r.src.posts != 1 {
 		t.Errorf("%d posts, want 1", r.src.posts)
+	}
+}
+
+func TestRejectedReportDoesNotBlockOthers(t *testing.T) {
+	r := newRig(t, "")
+	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{unit("blog", "v1"), unit("cart", "v1"), unit("shop", "v1")}})
+	r.src.rejectKey = "cart"
+	r.start(t)
+	r.pass(t)
+	got := statuses(r.src.takeReports())
+	if want := []string{"blog:applying", "blog:succeeded", "shop:applying", "shop:succeeded"}; !slices.Equal(got, want) {
+		t.Fatalf("reports = %v, want %v: cart's refused report must not hold back the others", got, want)
+	}
+	if u := readState(t, r.node.StatePath).Unsent; len(u) != 0 {
+		t.Errorf("unsent = %+v, want a refused report dropped, not kept", u)
+	}
+	r.pass(t)
+	if got := r.src.takeReports(); len(got) != 0 {
+		t.Errorf("a refused report was sent again: %v", statuses(got))
 	}
 }

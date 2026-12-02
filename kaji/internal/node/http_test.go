@@ -118,3 +118,31 @@ func TestReport429CarriesRetryAfter(t *testing.T) {
 		t.Fatalf("err = %v, want a RetryAfterError of 1m", err)
 	}
 }
+
+func TestReport4xxIsRejected(t *testing.T) {
+	for _, code := range []int{http.StatusBadRequest, http.StatusRequestEntityTooLarge} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Error(w, "A unit's key must be 1 to 100 characters.", code)
+		}))
+		err := NewHTTPSource(srv.URL, "tok", srv.Client()).Report(context.Background(), nodeapi.Report{})
+		srv.Close()
+		var rejected *RejectedError
+		if !errors.As(err, &rejected) || rejected.Status != code || !strings.Contains(rejected.Message, "100 characters") {
+			t.Errorf("%d: err = %v, want a RejectedError carrying Meridian's reason", code, err)
+		}
+	}
+}
+
+func TestReportAuthFailureIsNotRejected(t *testing.T) {
+	for _, code := range []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusInternalServerError} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(code)
+		}))
+		err := NewHTTPSource(srv.URL, "tok", srv.Client()).Report(context.Background(), nodeapi.Report{})
+		srv.Close()
+		var rejected *RejectedError
+		if err == nil || errors.As(err, &rejected) {
+			t.Errorf("%d: err = %v, want an error the node retries", code, err)
+		}
+	}
+}

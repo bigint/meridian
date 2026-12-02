@@ -802,3 +802,20 @@ func TestForKeyHeldByLowerAppWithProblem(t *testing.T) {
 		t.Errorf("problems = %+v\nwant       %+v", problems, want)
 	}
 }
+
+func TestForKeyTooLong(t *testing.T) {
+	f := newFixture(t)
+	p := f.project("infra", "nodes")
+	s := f.server("web-1", "web-1")
+	long := strings.Repeat("a", nodeapi.MaxKeyBytes+1)
+	id := f.app(appSpec{project: p, service: long, files: files(long, "web-1"), roles: []string{"web"}, server: s})
+
+	d, problems := f.For(s)
+	if len(d.Units) != 0 {
+		t.Fatalf("units = %+v, want none: a node can't report a key that long", d.Units)
+	}
+	want := Problems{{AppID: id, Project: p, Key: long, KeyTooLong: true}}
+	if !reflect.DeepEqual(problems, want) {
+		t.Errorf("problems = %+v\nwant       %+v", problems, want)
+	}
+}

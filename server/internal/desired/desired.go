@@ -20,8 +20,8 @@ import (
 )
 
 // Problem is why one app on the server is left out of its desired state.
-// Exactly one of MissingSecrets, ConfigError, NoMatchingHost and
-// ConflictsWith is set. It
+// Exactly one of MissingSecrets, ConfigError, NoMatchingHost,
+// ConflictsWith and KeyTooLong is set. It
 // never holds a secret's value.
 type Problem struct {
 	AppID   int64  `json:"app_id"`
@@ -42,6 +42,9 @@ type Problem struct {
 	// the server: another app, of any project, with the same service and
 	// destination. The lowest app id holds a key.
 	ConflictsWith int64 `json:"conflicts_with,omitempty"`
+	// KeyTooLong: the app's name and destination together are longer than
+	// a node may report (nodeapi.MaxKeyBytes), so it would run unseen.
+	KeyTooLong bool `json:"key_too_long,omitempty"`
 }
 
 // Problems is every app left out, in app id order.
@@ -91,6 +94,10 @@ func For(ctx context.Context, q *db.Queries, v *vault.Vault, serverID int64) (no
 			continue // not this server's
 		}
 		key := nodeapi.Key(app.Service, app.Destination)
+		if len(key) > nodeapi.MaxKeyBytes {
+			problems = append(problems, Problem{AppID: app.ID, Project: app.ProjectID, Key: key, KeyTooLong: true})
+			continue
+		}
 		if id, taken := holder[key]; taken {
 			problems = append(problems, Problem{AppID: app.ID, Project: app.ProjectID, Key: key, ConflictsWith: id})
 			continue

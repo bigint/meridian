@@ -34,7 +34,7 @@ const (
 	// MaxReportBytes is the most a report's body may be.
 	MaxReportBytes = 256 << 10
 	// MaxKeyLength is the longest unit key a report may name.
-	MaxKeyLength = 100
+	MaxKeyLength = nodeapi.MaxKeyBytes
 )
 
 // Handler serves both endpoints.

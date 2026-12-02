@@ -367,8 +367,10 @@ const maxReportUnits = 40
 // flush sends every unsent status, in posts of at most maxReportUnits, and
 // forgets each one Meridian accepted. Reporting never blocks applying: a
 // failure is logged, and the rest stay unsent for the next pass, or until a
-// Retry-After has passed. It returns an error only when state.json can't be
-// saved.
+// Retry-After has passed. A post Meridian refuses as invalid is sent again
+// one unit at a time, and a unit refused on its own is dropped, so one bad
+// report never holds back the others. It returns an error only when
+// state.json can't be saved.
 func (n *Node) flush(ctx context.Context) error {
 	if len(n.st.Unsent) == 0 {
 		return nil
@@ -377,21 +379,40 @@ func (n *Node) flush(ctx context.Context) error {
 		return saveState(n.StatePath, n.st)
 	}
 	keys := slices.Sorted(maps.Keys(n.st.Unsent))
+	var batches [][]string
 	for len(keys) > 0 {
 		batch := keys[:min(len(keys), maxReportUnits)]
 		keys = keys[len(batch):]
+		batches = append(batches, batch)
+	}
+	for len(batches) > 0 {
+		batch := batches[0]
+		batches = batches[1:]
 		r := nodeapi.Report{Units: make([]nodeapi.UnitReport, 0, len(batch))}
 		for _, k := range batch {
 			r.Units = append(r.Units, n.st.Unsent[k])
 		}
-		if err := n.Source.Report(ctx, r); err != nil {
+		err := n.Source.Report(ctx, r)
+		var rejected *RejectedError
+		switch {
+		case errors.As(err, &rejected) && len(batch) > 1:
+			// Find the bad unit: the others go through on their own.
+			singles := make([][]string, 0, len(batch))
+			for _, k := range batch {
+				singles = append(singles, []string{k})
+			}
+			batches = append(singles, batches...)
+			continue
+		case errors.As(err, &rejected):
+			n.logf("report %s refused, dropped: %v", strings.Join(statusesOf(r), ", "), err)
+		case err != nil:
 			n.held = true
 			var later *RetryAfterError
 			if errors.As(err, &later) {
 				n.reportAt = n.now().Add(later.After)
 			}
 			n.logf("report %s: %v", strings.Join(statusesOf(r), ", "), err)
-			break
+			return saveState(n.StatePath, n.st)
 		}
 		for _, sent := range r.Units {
 			if cur, ok := n.st.Unsent[sent.Key]; ok && cur == sent {

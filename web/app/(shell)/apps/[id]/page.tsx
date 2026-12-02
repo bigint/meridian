@@ -26,6 +26,7 @@ import { pluralize } from "@/lib/text"
 import { ConfirmButton } from "@/components/confirm-button"
 import { rollBack } from "../actions"
 import { DeployPanel } from "./deploy-panel"
+import { Units } from "./units"
 import { ButtonLink } from "@/components/ui/button"
 import { EmptyRow, Table, TableWrap } from "@/components/ui/table"
 import { Facts } from "@/components/ui/facts"
@@ -177,6 +178,8 @@ export default async function AppPage({
 
       <Split>
         <SplitMain>
+          <Units app={app} />
+
           <TitledSection title="Servers" count={cells.length}>
             <TableWrap>
               <Table>

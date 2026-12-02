@@ -6,18 +6,21 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"github.com/bigint/meridian/server/internal/words"
 	"regexp"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/bigint/meridian/kaji/nodeapi"
+	"github.com/bigint/meridian/server/internal/actions"
+	"github.com/bigint/meridian/server/internal/desired"
 	"github.com/bigint/meridian/server/internal/fleet"
 	"github.com/bigint/meridian/server/internal/ingest"
 	"github.com/bigint/meridian/server/internal/store"
 	"github.com/bigint/meridian/server/internal/store/db"
 	gitsync "github.com/bigint/meridian/server/internal/sync"
 	"github.com/bigint/meridian/server/internal/tunnels"
+	"github.com/bigint/meridian/server/internal/words"
 )
 
 const (
@@ -141,6 +144,13 @@ func (s *server) GetApp(ctx context.Context, req GetAppRequestObject) (GetAppRes
 	}
 	if out.CurrentDeploy, err = s.currentDeploy(ctx, q, a.ID, a.RepoFullName); err != nil {
 		return nil, err
+	}
+	out.Units, out.Problems = []UnitStatus{}, []string{}
+	if project.DeployMode == actions.NodesMode {
+		app := db.App{ID: a.ID, ProjectID: a.ProjectID, Service: a.Service, Destination: a.Destination}
+		if out.Units, out.Problems, err = s.nodesStatus(ctx, q, app); err != nil {
+			return nil, err
+		}
 	}
 	// A tunnel's edge config runs no app: its page is the tunnel.
 	if a.Kind == "accessories" {
@@ -290,4 +300,81 @@ func deployState(d db.ListDeploysByAppRow, unclaimed bool) (string, string) {
 		label, tone = "Not started by CI", "warn"
 	}
 	return label, tone
+}
+
+// nodesStatus is, for an app of a nodes project, what each server it is
+// assigned to last reported for its unit (waiting when nothing yet), and why
+// some server can't run it now. It asks desired.For of each of those servers,
+// which is fine for one operator's fleet; problems name secrets, never their
+// values.
+func (s *server) nodesStatus(ctx context.Context, q *db.Queries, app db.App) ([]UnitStatus, []string, error) {
+	servers, err := q.ListAppServers(ctx, app.ID)
+	if err != nil {
+		return nil, nil, fmt.Errorf("list app servers: %w", err)
+	}
+	key := nodeapi.Key(app.Service, app.Destination)
+	reports, err := q.ListUnitReportsForApp(ctx, db.ListUnitReportsForAppParams{ProjectID: app.ProjectID, UnitKey: key})
+	if err != nil {
+		return nil, nil, fmt.Errorf("list unit reports: %w", err)
+	}
+	reported := map[int64]db.UnitReport{}
+	for _, r := range reports {
+		reported[r.ServerID] = r
+	}
+	units := make([]UnitStatus, 0, len(servers))
+	for _, srv := range servers {
+		u := UnitStatus{ServerId: srv.ID, Server: srv.Name, Status: Waiting}
+		if r, ok := reported[srv.ID]; ok {
+			at := r.ReportedAt.Time.UTC()
+			u.Status, u.Version, u.ReportedAt, u.Error = UnitStatusStatus(r.Status), &r.Version, &at, nullString(r.Error)
+		}
+		units = append(units, u)
+	}
+
+	if s.Vault == nil {
+		return units, []string{noSecretsKey}, nil
+	}
+	problems := []string{}
+	seen := map[string]bool{}
+	add := func(text string) {
+		if !seen[text] {
+			seen[text] = true
+			problems = append(problems, text)
+		}
+	}
+	for _, srv := range servers {
+		_, found, err := desired.For(ctx, q, s.Vault, srv.ID)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, p := range found {
+			if p.AppID != app.ID {
+				continue
+			}
+			for _, text := range problemTexts(p, srv.Name) {
+				add(text)
+			}
+		}
+	}
+	return units, problems, nil
+}
+
+// problemTexts says why a server leaves the app out, as the app's page shows
+// it: a missing secret by its name alone, so two servers missing it are one
+// line.
+func problemTexts(p desired.Problem, server string) []string {
+	var out []string
+	for _, name := range p.MissingSecrets {
+		out = append(out, "Meridian has no value for "+name+".")
+	}
+	if p.ConfigError != "" {
+		out = append(out, "The config doesn't load: "+p.ConfigError)
+	}
+	if p.NoMatchingHost {
+		out = append(out, "The config's hosts: no longer name "+server+".")
+	}
+	if p.ConflictsWith != 0 {
+		out = append(out, fmt.Sprintf("Another app runs as %s on %s, so this one can't.", p.Key, server))
+	}
+	return out
 }

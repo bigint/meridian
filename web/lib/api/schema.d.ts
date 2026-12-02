@@ -910,6 +910,10 @@ export interface components {
             instances: components["schemas"]["AccessoryInstance"][];
         };
         AppDetail: components["schemas"]["AppSummary"] & {
+            /** @description In a nodes project, one per server the app is assigned to, with what that server last reported for the app's unit; empty for a ci project. */
+            units: components["schemas"]["UnitStatus"][];
+            /** @description In a nodes project, why some server can't run the app now, such as a secret Meridian has no value for. Names only, never a value. Empty for a ci project. */
+            problems: string[];
             tunnel_anchor: string | null;
             version_file: string;
             current_deploy: components["schemas"]["DeployInfo"] | null;
@@ -922,6 +926,20 @@ export interface components {
             releases: components["schemas"]["ReleaseInfo"][];
             accessories: components["schemas"]["AccessoryInfo"][];
             board: components["schemas"]["Board"];
+        };
+        UnitStatus: {
+            /** Format: int64 */
+            server_id: number;
+            server: string;
+            /**
+             * @description What the server last reported for the app's unit; waiting when it has reported nothing yet.
+             * @enum {string}
+             */
+            status: "waiting" | "applying" | "succeeded" | "failed";
+            version: string | null;
+            /** Format: date-time */
+            reported_at: string | null;
+            error: string | null;
         };
         ServerSummary: {
             /** Format: int64 */

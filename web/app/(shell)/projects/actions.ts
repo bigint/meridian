@@ -12,7 +12,10 @@ import {
   type FormState,
 } from "@/lib/api/action"
 import { api } from "@/lib/api/server"
+import type { components } from "@/lib/api/schema"
 import { setFlash } from "@/lib/flash"
+
+type DeployMode = components["schemas"]["DeployMode"]
 
 // The form's fields, all of which a failed submit hands back to the form.
 const fields = [
@@ -22,6 +25,7 @@ const fields = [
   "installation_id",
   "config_globs",
   "direct_commits",
+  "deploy_mode",
 ] as const
 
 type Values = Record<(typeof fields)[number], string>
@@ -53,7 +57,8 @@ function refusal(values: Values): FormState | null {
 
 // projectBody is every key of the project's body, a blank one included: the API
 // refuses a body that leaves one out. The config paths go as typed; the API
-// splits them.
+// splits them. The deploy mode is the one key the API may go without, which
+// keeps the project's mode: it goes only when the form chose one.
 function projectBody(form: FormData, values: Values) {
   return {
     name: values.name,
@@ -62,6 +67,9 @@ function projectBody(form: FormData, values: Values) {
     installation_id: installationId(values.installation_id),
     config_globs: [values.config_globs],
     direct_commits: form.has("direct_commits"),
+    ...(values.deploy_mode && {
+      deploy_mode: values.deploy_mode as DeployMode,
+    }),
   }
 }
 

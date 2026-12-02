@@ -52,6 +52,7 @@ const typed = {
   installation_id: "7",
   config_globs: "apps/*.yml, config/*.yml",
   direct_commits: "1",
+  deploy_mode: "ci",
 }
 
 const sent = {
@@ -61,6 +62,7 @@ const sent = {
   installation_id: 7,
   config_globs: ["apps/*.yml, config/*.yml"],
   direct_commits: true,
+  deploy_mode: "ci",
 }
 
 const answer = (status: number, data?: unknown, error?: unknown) => ({
@@ -217,7 +219,7 @@ test("updateProject sends every key even when fields are blank", async () => {
   })
 })
 
-test("both actions send all six keys from an empty form", async () => {
+test("both actions send all six required keys from an empty form, and no deploy mode", async () => {
   post.mockResolvedValue(answer(201, { id: 3 }))
   put.mockResolvedValue(answer(200, { resync: false }))
   await expect(createProject({}, form({}))).rejects.toThrow()
@@ -341,4 +343,27 @@ test("syncProject says to try again and goes back to the project on a 500", asyn
   post.mockResolvedValue(answer(500, undefined, "boom"))
   await expect(syncProject(3)).rejects.toThrow("redirect:/projects/3")
   expect(setFlash).toHaveBeenCalledWith({ alert: tryAgain })
+})
+
+test("updateProject sends the deploy mode chosen", async () => {
+  put.mockResolvedValue(answer(200, { resync: false }))
+  await expect(
+    updateProject(3, {}, form({ ...typed, deploy_mode: "nodes" })),
+  ).rejects.toThrow("redirect:/projects/3")
+  expect(put).toHaveBeenCalledWith("/api/projects/{id}", {
+    ...atProject,
+    body: { ...sent, deploy_mode: "nodes" },
+  })
+})
+
+test("updateProject shows the deploy mode's error and keeps the choice", async () => {
+  const refused = "Set MERIDIAN_SECRETS_KEY before deploying with nodes."
+  put.mockResolvedValue(
+    answer(422, undefined, { errors: { deploy_mode: [refused] } }),
+  )
+  const values = { ...typed, deploy_mode: "nodes" }
+  expect(await updateProject(3, {}, form(values))).toEqual({
+    errors: { deploy_mode: [refused] },
+    values,
+  })
 })

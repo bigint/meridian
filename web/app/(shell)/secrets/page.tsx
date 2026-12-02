@@ -9,6 +9,7 @@ import {
 } from "@/components/page"
 import { pageData } from "@/lib/api/page"
 import { api } from "@/lib/api/server"
+import { storedIn } from "@/lib/nodes"
 import { addSecret, setSecret } from "./actions"
 import { Button } from "@/components/ui/button"
 import { Field, Filters } from "@/components/ui/field"
@@ -27,8 +28,9 @@ export default async function SecretsPage() {
       <p className="text-ink-muted">
         Names come from <code>env.secret</code> and{" "}
         <code>registry.password</code> in your Kaji configs. Values go straight
-        to each repository&apos;s encrypted Actions secrets; Meridian never
-        stores, logs or shows them.
+        to each repository&apos;s encrypted Actions secrets, or, for a project
+        that deploys with Meridian&apos;s servers, are kept encrypted in
+        Meridian. Meridian never logs or shows them.
       </p>
 
       {projects.map((project) => (
@@ -50,6 +52,7 @@ export default async function SecretsPage() {
                 <tr>
                   <th scope="col">Name</th>
                   <th scope="col">Used by</th>
+                  <th scope="col">Value</th>
                   <th scope="col">Last set</th>
                   <th scope="col">Set or rotate</th>
                 </tr>
@@ -68,6 +71,9 @@ export default async function SecretsPage() {
                           not referenced by any config
                         </span>
                       )}
+                    </td>
+                    <td className="whitespace-nowrap">
+                      {storedIn(secret.stored_in)}
                     </td>
                     <td>
                       {secret.last_set_at ? (
@@ -103,7 +109,7 @@ export default async function SecretsPage() {
                   </tr>
                 ))}
                 {project.secrets.length === 0 && (
-                  <EmptyRow columns={4}>No configs reference secrets.</EmptyRow>
+                  <EmptyRow columns={5}>No configs reference secrets.</EmptyRow>
                 )}
               </tbody>
             </Table>

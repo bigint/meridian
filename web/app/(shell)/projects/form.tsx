@@ -7,6 +7,10 @@ import type { FormState } from "@/lib/api/action"
 import { Button, ButtonLink } from "@/components/ui/button"
 import { Check, Field, Fields } from "@/components/ui/field"
 import { Card, CardBody } from "@/components/ui/card"
+import type { components } from "@/lib/api/schema"
+import { DEPLOY_MODES } from "@/lib/nodes"
+
+type DeployMode = components["schemas"]["DeployMode"]
 
 const initial: FormState = {}
 
@@ -17,6 +21,7 @@ const labels: Record<string, string> = {
   default_branch: "Default branch",
   installation_id: "Installation",
   config_globs: "Config globs",
+  deploy_mode: "Deploy with",
 }
 
 // What the form starts with: a new project's defaults, or the project's own.
@@ -27,6 +32,7 @@ export type ProjectFields = {
   installation_id: number | null
   config_globs: string[]
   direct_commits: boolean
+  deploy_mode: DeployMode
 }
 
 const newProject: ProjectFields = {
@@ -36,6 +42,7 @@ const newProject: ProjectFields = {
   installation_id: null,
   config_globs: ["config/*.yml"],
   direct_commits: false,
+  deploy_mode: "ci",
 }
 
 // ProjectForm adds a project (no id) or edits project id, through action.
@@ -56,6 +63,7 @@ export function ProjectForm({
     installation_id: project.installation_id?.toString() ?? "",
     config_globs: project.config_globs.join(", "),
     direct_commits: project.direct_commits ? "1" : "",
+    deploy_mode: project.deploy_mode,
   }
   return (
     <form action={action} className="flex flex-col gap-5">
@@ -146,6 +154,27 @@ export function ProjectForm({
                 Commit changes directly instead of opening pull requests
               </span>
             </Check>
+            <Field
+              as="fieldset"
+              label="Deploy with"
+              hint="With Meridian's servers, a Kaji node on each server deploys what Git says, and this project's secret values are kept encrypted in Meridian instead of in GitHub."
+              name="deploy_mode"
+              errors={state.errors}
+            >
+              <div className="flex flex-col gap-2">
+                {DEPLOY_MODES.map(({ mode, label }) => (
+                  <Check key={mode} align="center">
+                    <input
+                      type="radio"
+                      name="deploy_mode"
+                      value={mode}
+                      defaultChecked={values.deploy_mode === mode}
+                    />{" "}
+                    <span>{label}</span>
+                  </Check>
+                ))}
+              </div>
+            </Field>
           </Fields>
         </CardBody>
       </Card>

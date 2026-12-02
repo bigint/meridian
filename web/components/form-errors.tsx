@@ -3,7 +3,8 @@ import { pluralize, toSentence } from "@/lib/text"
 
 // ErrorSummary lists every field error above a form: "<label> <message>",
 // one to a line. labels
-// names each field the way a sentence starts.
+// names each field the way a sentence starts. A message that is a sentence
+// of its own, ending in a full stop, goes without the label.
 export function ErrorSummary({
   errors,
   labels,
@@ -13,7 +14,9 @@ export function ErrorSummary({
 }) {
   const messages = Object.entries(errors ?? {}).flatMap(([name, list]) =>
     list.map((message) =>
-      name === "base" ? message : `${labels[name] ?? name} ${message}`,
+      name === "base" || message.endsWith(".")
+        ? message
+        : `${labels[name] ?? name} ${message}`,
     ),
   )
   if (messages.length === 0) return null

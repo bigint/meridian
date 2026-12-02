@@ -48,6 +48,7 @@ export default async function EditProjectPage({ params }: Props) {
           installation_id: project.installation_id,
           config_globs: project.config_globs,
           direct_commits: project.direct_commits,
+          deploy_mode: project.deploy_mode,
         }}
         action={updateProject.bind(null, id)}
       />

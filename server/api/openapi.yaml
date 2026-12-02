@@ -1312,8 +1312,16 @@ components:
       allOf:
         - $ref: "#/components/schemas/AppSummary"
         - type: object
-          required: [config_url, releases, accessories, board, image, roles, version_path, source_repo, secret_names, version_file, current_deploy, tunnel_anchor]
+          required: [config_url, releases, accessories, board, image, roles, version_path, source_repo, secret_names, version_file, current_deploy, tunnel_anchor, units, problems]
           properties:
+            units:
+              description: In a nodes project, one per server the app is assigned to, with what that server last reported for the app's unit; empty for a ci project.
+              type: array
+              items: { $ref: "#/components/schemas/UnitStatus" }
+            problems:
+              description: In a nodes project, why some server can't run the app now, such as a secret Meridian has no value for. Names only, never a value. Empty for a ci project.
+              type: array
+              items: { type: string }
             tunnel_anchor: { type: string, nullable: true }
             version_file: { type: string }
             current_deploy:
@@ -1337,6 +1345,19 @@ components:
               type: array
               items: { $ref: "#/components/schemas/AccessoryInfo" }
             board: { $ref: "#/components/schemas/Board" }
+    UnitStatus:
+      type: object
+      required: [server_id, server, status, version, reported_at, error]
+      properties:
+        server_id: { type: integer, format: int64 }
+        server: { type: string }
+        status:
+          description: What the server last reported for the app's unit; waiting when it has reported nothing yet.
+          type: string
+          enum: [waiting, applying, succeeded, failed]
+        version: { type: string, nullable: true }
+        reported_at: { type: string, format: date-time, nullable: true }
+        error: { type: string, nullable: true }
     ServerSummary:
       type: object
       required: [id, name, short_name, hostname, labels, latitude, longitude, agent_version, interval_seconds, last_seen_at, reporting, stale]

@@ -196,6 +196,30 @@ func (e SecretInfoStoredIn) Valid() bool {
 	}
 }
 
+// Defines values for UnitStatusStatus.
+const (
+	Applying  UnitStatusStatus = "applying"
+	Failed    UnitStatusStatus = "failed"
+	Succeeded UnitStatusStatus = "succeeded"
+	Waiting   UnitStatusStatus = "waiting"
+)
+
+// Valid indicates whether the value is a known member of the UnitStatusStatus enum.
+func (e UnitStatusStatus) Valid() bool {
+	switch e {
+	case Applying:
+		return true
+	case Failed:
+		return true
+	case Succeeded:
+		return true
+	case Waiting:
+		return true
+	default:
+		return false
+	}
+}
+
 // AccessoryInfo defines model for AccessoryInfo.
 type AccessoryInfo struct {
 	Image     string              `json:"image"`
@@ -273,16 +297,22 @@ type AppDetail struct {
 	Image         *string         `json:"image"`
 	Kind          string          `json:"kind"`
 	Name          string          `json:"name"`
-	Project       NamedRef        `json:"project"`
-	Release       *ReleaseInfo    `json:"release"`
-	Releases      []ReleaseInfo   `json:"releases"`
-	Roles         []AppRole       `json:"roles"`
-	SecretNames   []string        `json:"secret_names"`
-	Service       string          `json:"service"`
-	SourceRepo    *string         `json:"source_repo"`
-	TunnelAnchor  *string         `json:"tunnel_anchor"`
-	VersionFile   string          `json:"version_file"`
-	VersionPath   *string         `json:"version_path"`
+
+	// Problems In a nodes project, why some server can't run the app now, such as a secret Meridian has no value for. Names only, never a value. Empty for a ci project.
+	Problems     []string      `json:"problems"`
+	Project      NamedRef      `json:"project"`
+	Release      *ReleaseInfo  `json:"release"`
+	Releases     []ReleaseInfo `json:"releases"`
+	Roles        []AppRole     `json:"roles"`
+	SecretNames  []string      `json:"secret_names"`
+	Service      string        `json:"service"`
+	SourceRepo   *string       `json:"source_repo"`
+	TunnelAnchor *string       `json:"tunnel_anchor"`
+
+	// Units In a nodes project, one per server the app is assigned to, with what that server last reported for the app's unit; empty for a ci project.
+	Units       []UnitStatus `json:"units"`
+	VersionFile string       `json:"version_file"`
+	VersionPath *string      `json:"version_path"`
 }
 
 // AppDraftInput defines model for AppDraftInput.
@@ -1036,6 +1066,21 @@ type TunnelSetup struct {
 	SecretName        string            `json:"secret_name"`
 	TokenSaved        bool              `json:"token_saved"`
 }
+
+// UnitStatus defines model for UnitStatus.
+type UnitStatus struct {
+	Error      *string    `json:"error"`
+	ReportedAt *time.Time `json:"reported_at"`
+	Server     string     `json:"server"`
+	ServerId   int64      `json:"server_id"`
+
+	// Status What the server last reported for the app's unit; waiting when it has reported nothing yet.
+	Status  UnitStatusStatus `json:"status"`
+	Version *string          `json:"version"`
+}
+
+// UnitStatusStatus What the server last reported for the app's unit; waiting when it has reported nothing yet.
+type UnitStatusStatus string
 
 // User defines model for User.
 type User struct {

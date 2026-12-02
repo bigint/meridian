@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/bigint/meridian/kaji/appconfig"
+	"go.yaml.in/yaml/v3"
 )
 
 func appVars(http string) map[string]string {
@@ -102,4 +103,65 @@ func TestTemplatesLoad(t *testing.T) {
 			t.Fatalf("unexpected config: %+v", cfg)
 		}
 	})
+}
+
+func TestWorkflowRunsKaji(t *testing.T) {
+	for _, tc := range []struct{ version, url string }{
+		{"v0.3.0", "https://github.com/bigint/meridian/releases/download/$KAJI_VERSION"},
+		{"latest", "https://github.com/bigint/meridian/releases/latest/download"},
+	} {
+		text := Render("github/meridian-deploy.yml", map[string]string{"branch": "main", "kaji_version": tc.version})
+		var doc struct {
+			On struct {
+				Push struct{ Branches []string } `yaml:"push"`
+			} `yaml:"on"`
+			Jobs map[string]struct {
+				Steps []struct {
+					Name string            `yaml:"name"`
+					Env  map[string]string `yaml:"env"`
+					Run  string            `yaml:"run"`
+				} `yaml:"steps"`
+			} `yaml:"jobs"`
+		}
+		if err := yaml.Unmarshal([]byte(text), &doc); err != nil {
+			t.Fatalf("%s: not YAML: %v", tc.version, err)
+		}
+		if got := doc.On.Push.Branches; len(got) != 1 || got[0] != "main" {
+			t.Errorf("%s: push branches = %v", tc.version, got)
+		}
+		lower := strings.ToLower(text)
+		for _, banned := range []string{"kamal", "ruby", "ssh-agent", "--skip-push"} {
+			if strings.Contains(lower, banned) {
+				t.Errorf("%s: the workflow mentions %q", tc.version, banned)
+			}
+		}
+		job, ok := doc.Jobs["kaji"]
+		if !ok {
+			t.Fatalf("%s: no kaji job in %v", tc.version, doc.Jobs)
+		}
+		var install, deploy string
+		var deployEnv map[string]string
+		for _, s := range job.Steps {
+			if s.Env["KAJI_VERSION"] != "" {
+				install = s.Run
+				if s.Env["KAJI_VERSION"] != tc.version {
+					t.Errorf("%s: KAJI_VERSION = %q", tc.version, s.Env["KAJI_VERSION"])
+				}
+			}
+			if strings.Contains(s.Run, "kaji deploy") {
+				deploy, deployEnv = s.Run, s.Env
+			}
+		}
+		for _, want := range []string{tc.url, "kaji-linux-$arch", "checksums.txt", "sha256sum -c"} {
+			if !strings.Contains(install, want) {
+				t.Errorf("%s: the install step lacks %q:\n%s", tc.version, want, install)
+			}
+		}
+		if !strings.Contains(deploy, `kaji deploy -c "$DEPLOY_CONFIG" ${DEPLOY_DESTINATION:+-d "$DEPLOY_DESTINATION"} --version "$DEPLOY_VERSION"`) {
+			t.Errorf("%s: deploy step = %q", tc.version, deploy)
+		}
+		if deployEnv["KAJI_SSH_KEY"] != "${{ secrets.KAJI_SSH_KEY }}" {
+			t.Errorf("%s: deploy env = %v", tc.version, deployEnv)
+		}
+	}
 }

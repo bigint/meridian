@@ -80,7 +80,7 @@ const ICONS = {
   download: ArrowDown,
   upload: ArrowUp,
   git_host: FolderGit2,
-  kamal: Ship,
+  kaji: Ship,
   logs: ScrollText,
   traffic: ArrowLeftRight,
   // Drift states, and a deploy going out.

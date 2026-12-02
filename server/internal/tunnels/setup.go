@@ -77,16 +77,26 @@ func (s *Setup) SecretName() string {
 
 func (s *Setup) SecretsLine() string { return s.SecretName() + "=$" + s.SecretName() }
 
-func (s *Setup) ConfigPath() string {
+// config is the tunnel's config, else the one the edge config would be.
+func (s *Setup) config() db.App {
 	if s.Tunnel != nil {
 		if c := s.Tunnel.Configs(); len(c) > 0 {
-			return c[0].ConfigPath
+			return c[0]
 		}
 	}
-	return ConfigPathFor(s.Project, SetupService)
+	return db.App{ConfigPath: ConfigPathFor(s.Project, SetupService)}
 }
 
-func (s *Setup) BootCommand() string { return "kamal accessory boot all -c " + s.ConfigPath() }
+func (s *Setup) ConfigPath() string { return s.config().ConfigPath }
+
+// BootCommands start each connector of the edge config, one per host.
+func (s *Setup) BootCommands() []string {
+	var out []string
+	for _, c := range s.connectors() {
+		out = append(out, AccessoryCommand(s.config(), "up", c.name))
+	}
+	return out
+}
 
 func (s *Setup) TokenSaved() bool {
 	sec := s.world.SecretNamed(s.Project.ID, s.SecretName())
@@ -96,34 +106,46 @@ func (s *Setup) TokenSaved() bool {
 func (s *Setup) InConfig() bool { return s.Tunnel != nil }
 func (s *Setup) Running() bool  { return s.Tunnel != nil && s.Tunnel.State() == "running" }
 
-// EdgeConfig is the accessories-only config that runs a connector on each host.
-func (s *Setup) EdgeConfig() string {
-	var hosts, accessories []string
+type named struct{ host, name string }
+
+// connectors are the hosts with their connectors' names: cloudflared-<short
+// name>, or, for servers whose short names clash, their whole names.
+func (s *Setup) connectors() []named {
 	short := map[string]string{}
 	counts := map[string]int{}
 	for _, h := range s.Hosts {
 		short[h] = LabelFor(h)
 		counts[short[h]]++
 	}
+	var out []named
+	var taken []string
 	for _, h := range s.Hosts {
-		hosts = append(hosts, "      - "+h+"\n")
-		// Servers whose short names clash go by their whole name.
 		label := short[h]
 		if counts[label] > 1 {
-			label = strings.NewReplacer(".", "-", ":", "-").Replace(h)
+			label = dashed(h)
 		}
-		accessories = append(accessories, "  cloudflared-"+label+":\n    <<: *cloudflared\n    host: "+h+"\n    options:\n      hostname: "+label+"\n")
+		name := connectorName(label, taken)
+		taken = append(taken, name)
+		out = append(out, named{h, name})
 	}
-	return templates.Render("kamal/edge.yml", map[string]string{
-		"tunnel": s.Name(), "secret": s.SecretName(), "config_path": s.ConfigPath(), "service": SetupService,
-		"hosts": strings.Join(hosts, ""), "accessories": strings.Join(accessories, "\n"),
+	return out
+}
+
+// EdgeConfig is the accessories-only config that runs a connector on each host.
+func (s *Setup) EdgeConfig() string {
+	var accessories strings.Builder
+	for _, c := range s.connectors() {
+		accessories.WriteString(connectorBlock(c.name, c.host, ConnectorImage, s.SecretName()))
+	}
+	return templates.Render("kaji/edge.yml", map[string]string{
+		"app": SetupService, "tunnel": s.Name(), "secret": s.SecretName(), "accessories": accessories.String(),
 	})
 }
 
 // ConfigPathFor is where a new config for service goes: the project's first
-// glob with one *, else config/deploy*.yml, with the service in the *.
+// glob with one *, else config/*.yml, with the service in the *.
 func ConfigPathFor(p db.Project, service string) string {
-	glob := "config/deploy*.yml"
+	glob := "config/*.yml"
 	for _, g := range p.ConfigGlobs {
 		g = strings.ReplaceAll(g, "**/", "")
 		if strings.Count(g, "*") == 1 {

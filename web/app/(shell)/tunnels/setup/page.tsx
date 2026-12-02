@@ -145,7 +145,7 @@ export default async function TunnelSetupPage({
                         It&apos;s missing on {c.missing.join(", ")}. Add them to{" "}
                         <code>{c.config_path}</code> and deploy it before
                         routing it, or Cloudflare will send some of its requests
-                        where kamal-proxy answers 404.
+                        where Torii answers 404.
                       </p>
                     </AlertBox>
                   ))}
@@ -175,9 +175,12 @@ export default async function TunnelSetupPage({
                   <StepText>
                     Run this once, from a machine that can SSH to the servers,
                     with <code>{setup.secret_name}</code> in its environment.{" "}
-                    <code>kamal deploy</code> doesn&apos;t start accessories.
+                    <code>kaji deploy</code> doesn&apos;t start accessories.
                   </StepText>
-                  <CodeBlock code={setup.boot_command} label="Terminal" />
+                  <CodeBlock
+                    code={setup.boot_commands.join("\n")}
+                    label="Terminal"
+                  />
                 </Step>
               </Walk>
             </section>
@@ -195,7 +198,7 @@ export default async function TunnelSetupPage({
                   <Facts className="my-1">
                     <dt>Service URL</dt>
                     <dd>
-                      <code>http://kamal-proxy:80</code>
+                      <code>http://torii:80</code>
                     </dd>
                     {served.map((c) => (
                       <Fragment key={c.app.id}>

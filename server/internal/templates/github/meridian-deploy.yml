@@ -1,7 +1,7 @@
-# Deploys with Kamal when a version file changes. Added by Meridian; edit freely.
+# Deploys with Kaji when a version file changes. Added by Meridian; edit freely.
 #
 # Meridian never deploys itself: it commits `<config>.version` (or
-# `<config>.<destination>.version`), and this workflow runs `kamal deploy`.
+# `<config>.<destination>.version`), and this workflow runs `kaji deploy`.
 # Redeploys use the same workflow through workflow_dispatch.
 name: Meridian deploy
 # Meridian matches redeploy runs by this name: "deploy <config> <destination>".
@@ -14,10 +14,10 @@ on:
   workflow_dispatch:
     inputs:
       config:
-        description: Kamal config path, e.g. config/deploy.yml
+        description: Config path, e.g. config/shop.yml
         required: true
       destination:
-        description: Kamal destination (optional)
+        description: Destination (optional)
         required: false
       version:
         description: Version to deploy
@@ -69,7 +69,7 @@ jobs:
               for ext in yml yaml; do
                 if [ -z "$config" ] && [ -f "$stem.$ext" ]; then config="$stem.$ext"; fi
               done
-              if [ -z "$config" ]; then echo "::warning::No Kamal config for $file"; continue; fi
+              if [ -z "$config" ]; then echo "::warning::No config for $file"; continue; fi
               jq -nc --arg c "$config" --arg d "$destination" --arg v "$(tr -d '[:space:]' < "$file")" \
                 '{config:$c, destination:$d, version:$v}' >> rows
             done
@@ -77,7 +77,7 @@ jobs:
           fi
           echo "matrix=$(cat matrix.json)" >> "$GITHUB_OUTPUT"
 
-  kamal:
+  kaji:
     needs: plan
     if: needs.plan.outputs.matrix != '[]'
     runs-on: ${{ vars.MERIDIAN_RUNS_ON || 'ubuntu-latest' }}
@@ -86,7 +86,7 @@ jobs:
       matrix:
         include: ${{ fromJson(needs.plan.outputs.matrix) }}
     name: deploy ${{ matrix.config }} ${{ matrix.destination }}
-    # One Kamal run per app at a time, whether a push or a dispatch started it.
+    # One Kaji run per app at a time, whether a push or a dispatch started it.
     # Runs for different apps never wait on or cancel each other; a newer
     # pending run for the same app replaces an older pending one.
     concurrency:
@@ -94,30 +94,48 @@ jobs:
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v6
-      - uses: ruby/setup-ruby@v1
-        if: runner.environment == 'github-hosted'
-        with:
-          ruby-version: "3.4"
-      - run: kamal version 2>/dev/null | grep -qx "%{kamal_version}" || gem install kamal -v %{kamal_version} --no-document
-      - uses: webfactory/ssh-agent@v0.9.0
-        with:
-          ssh-private-key: ${{ secrets.KAMAL_SSH_PRIVATE_KEY }}
-      # Every repository secret becomes an environment variable, so
-      # .kamal/secrets can read it as $NAME. Meridian's Secrets page sets them.
+      # Kaji from Meridian's release, checked against that release's checksums.
+      - name: Install Kaji
+        shell: bash
+        env:
+          KAJI_VERSION: "%{kaji_version}"
+          RUNNER_ARCH: ${{ runner.arch }}
+        run: |
+          set -euo pipefail
+          case "$RUNNER_ARCH" in
+            X64) arch=amd64 ;;
+            ARM64) arch=arm64 ;;
+            *) echo "::error::Kaji has no Linux build for $RUNNER_ARCH"; exit 1 ;;
+          esac
+          if [ "$KAJI_VERSION" = latest ]; then
+            base="https://github.com/bigint/meridian/releases/latest/download"
+          else
+            base="https://github.com/bigint/meridian/releases/download/$KAJI_VERSION"
+          fi
+          dir="$RUNNER_TEMP/kaji"
+          mkdir -p "$dir/bin"
+          cd "$dir"
+          curl -fsSL --retry 3 -o "kaji-linux-$arch" "$base/kaji-linux-$arch"
+          curl -fsSL --retry 3 -o checksums.txt "$base/checksums.txt"
+          grep " kaji-linux-$arch\$" checksums.txt | sha256sum -c -
+          install -m 0755 "kaji-linux-$arch" bin/kaji
+          echo "$dir/bin" >> "$GITHUB_PATH"
+      # Every repository secret becomes an environment variable, so a config's
+      # env.secret and registry password can name it. Meridian's Secrets page
+      # sets them.
       - name: Export secrets
         shell: bash
         env:
           SECRETS: ${{ toJSON(secrets) }}
         run: |
           echo "$SECRETS" | jq -r 'to_entries[] | select(.key != "github_token") | "\(.key)<<MERIDIAN_EOF\n\(.value)\nMERIDIAN_EOF"' >> "$GITHUB_ENV"
-      - name: Kamal
+      - name: Kaji
         shell: bash
         env:
           DEPLOY_CONFIG: ${{ matrix.config }}
           DEPLOY_DESTINATION: ${{ matrix.destination }}
           DEPLOY_VERSION: ${{ matrix.version }}
+          KAJI_SSH_KEY: ${{ secrets.KAJI_SSH_KEY }}
         run: |
           set -euo pipefail
-          args=(-c "$DEPLOY_CONFIG")
-          [ -n "$DEPLOY_DESTINATION" ] && args+=(-d "$DEPLOY_DESTINATION")
-          kamal deploy "${args[@]}" --version "$DEPLOY_VERSION" --skip-push
+          kaji deploy -c "$DEPLOY_CONFIG" ${DEPLOY_DESTINATION:+-d "$DEPLOY_DESTINATION"} --version "$DEPLOY_VERSION"

@@ -20,7 +20,7 @@ var ipHost = regexp.MustCompile(`\A[0-9.:]+\z`)
 // ServerForHost is the server Git's host names: the one
 // with that hostname, else that name, else the row an agent made before Git
 // listed the host, else a new row named by the host. Git names servers by the
-// host Kamal SSHes to; agents report the machine's own hostname. Either finds
+// host Kaji SSHes to; agents report the machine's own hostname. Either finds
 // the same row.
 func ServerForHost(ctx context.Context, q *db.Queries, host string, now time.Time) (int64, error) {
 	return newServerFinder(q, now).forHost(ctx, host)

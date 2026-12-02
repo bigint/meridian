@@ -2,7 +2,7 @@
 // someone asks: deploy, roll back and redeploy an app, and propose changes
 // (the CI workflow, a new app, tunnel connectors) as a pull request or a
 // direct commit. Deploys and rollbacks are commits to an app's version file;
-// CI runs Kamal.
+// CI runs Kaji.
 package actions
 
 import (
@@ -33,8 +33,8 @@ const (
 	accessories  = "accessories"
 )
 
-// VersionFormat is a Docker image tag. Kamal names containers after it, and
-// CI passes it as --version, so it can't start with "-" (Kamal would read a flag).
+// VersionFormat is a Docker image tag. Kaji names containers after it, and
+// CI passes it as --version, so it can't start with "-" (Kaji would read a flag).
 var VersionFormat = regexp.MustCompile(`\A\w[\w.-]{0,127}\z`)
 
 // Refused is a request Meridian turns down, in words for the person.
@@ -47,12 +47,14 @@ var ErrMoved = errors.New("the version file changed in Git")
 
 // Actions does the work. Git writes; Now is the clock.
 type Actions struct {
-	Store        *store.Store
-	Git          githost.Writer
-	Reader       githost.Host
-	KamalVersion string
-	Parser       Parser
-	Now          func() time.Time
+	Store  *store.Store
+	Git    githost.Writer
+	Reader githost.Host
+	// KajiVersion is the Kaji release CI downloads: Meridian's own version,
+	// "dev" for the latest release.
+	KajiVersion string
+	Parser      Parser
+	Now         func() time.Time
 }
 
 func (a *Actions) now() time.Time {
@@ -92,7 +94,7 @@ func (a *Actions) load(ctx context.Context, appID int64) (target, error) {
 		return target{}, err
 	}
 	if app.Kind == accessories {
-		return target{}, &Refused{words.AppName(app.Service, app.Destination) + " only runs accessories: start them with kamal accessory boot, not a deploy"}
+		return target{}, &Refused{words.AppName(app.Service, app.Destination) + " only runs accessories: start them with kaji accessory up, not a deploy"}
 	}
 	return target{app, project}, nil
 }
@@ -374,11 +376,15 @@ func (a *Actions) Propose(ctx context.Context, project db.Project, files []File,
 // File is one file of a proposal.
 type File struct{ Path, Content string }
 
-// ProposeWorkflow adds the CI workflow that runs Kamal.
+// ProposeWorkflow adds the CI workflow that runs Kaji.
 func (a *Actions) ProposeWorkflow(ctx context.Context, project db.Project, u auth.User) (Proposal, error) {
-	content := templates.Render("github/meridian-deploy.yml", map[string]string{"branch": project.DefaultBranch, "kamal_version": a.KamalVersion})
+	version := a.KajiVersion
+	if version == "" || version == "dev" {
+		version = "latest"
+	}
+	content := templates.Render("github/meridian-deploy.yml", map[string]string{"branch": project.DefaultBranch, "kaji_version": version})
 	return a.Propose(ctx, project, []File{{WorkflowPath, content}},
-		"ci: deploy with Kamal when a version file changes",
-		"Adds the workflow Meridian uses to ship deploys, rollbacks and redeploys. Every run is `kamal deploy` from this repository.\n\nBefore merging, add the `KAMAL_SSH_PRIVATE_KEY` and `KAMAL_REGISTRY_PASSWORD` repository secrets, plus any secrets your configs reference.",
+		"ci: deploy with Kaji when a version file changes",
+		"Adds the workflow Meridian uses to ship deploys, rollbacks and redeploys. Every run is `kaji deploy` from this repository, with Kaji "+version+" from Meridian's releases.\n\nBefore merging, add the `KAJI_SSH_KEY` (the deploy key, PEM) and `REGISTRY_PASSWORD` repository secrets, plus any secrets your configs reference.",
 		"ci", u)
 }

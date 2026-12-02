@@ -10,10 +10,10 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/bigint/meridian/server/internal/appconfigs"
 	"github.com/bigint/meridian/server/internal/auth"
 	"github.com/bigint/meridian/server/internal/githost"
 	"github.com/bigint/meridian/server/internal/ingest"
-	"github.com/bigint/meridian/server/internal/kamalconfig"
 	"github.com/bigint/meridian/server/internal/store/db"
 	gitsync "github.com/bigint/meridian/server/internal/sync"
 	"github.com/bigint/meridian/server/internal/templates"
@@ -27,29 +27,32 @@ var (
 	Descriptions = map[string]string{"static": "a static site served by nginx", "node": "a Next.js app (standalone output)", "rails": "a Rails app", "other": "a container"}
 )
 
-// Behind a Cloudflare Tunnel, kamal-proxy sees cloudflared, not the visitor.
-// These headers put the visitor, their country and the Cloudflare location on
-// each request line, which the app's Traffic page shows.
-const proxyLogging = "  logging:\n    request_headers:\n      - Cf-Connecting-Ip\n      - Cf-Ipcountry\n      - Cf-Ray\n"
+// Behind a Cloudflare Tunnel, Torii sees cloudflared, not the visitor. These
+// headers put the visitor, their country and the Cloudflare location on each
+// request line, which the app's Traffic page shows.
+const tunnelHeaders = "      log_request_headers: [Cf-Connecting-Ip, Cf-Ipcountry, Cf-Ray]\n"
 
-const railsSecrets = "\nenv:\n  secret:\n    - RAILS_MASTER_KEY\n"
+const railsEnv = "env:\n  secret: [SECRET_KEY_BASE]\n"
 
+// Kaji's names for an app and a destination: lowercase letters, digits and
+// dashes, at most 40 characters.
 var (
-	serviceFormat     = regexp.MustCompile(`\A[a-z0-9][a-z0-9_-]{0,62}\z`)
+	serviceFormat     = regexp.MustCompile(`\A[a-z0-9][a-z0-9-]{0,39}\z`)
 	sourceFormat      = regexp.MustCompile(`\A[\w.-]+/[\w.-]+\z`)
 	hostnameFormat    = regexp.MustCompile(`(?i)\A[a-z0-9.-]+\.[a-z]{2,}\z`)
-	destinationFormat = regexp.MustCompile(`\A[a-z0-9_-]+\z`)
+	destinationFormat = regexp.MustCompile(`\A[a-z0-9][a-z0-9-]{0,39}\z`)
 	registryFormat    = regexp.MustCompile(`(?i)\A[a-z0-9][a-z0-9.-]*(:\d{1,5})?(/[a-z0-9._-]+)*\z`)
 	selectorSplit     = regexp.MustCompile(`[\s,]+`)
 )
 
-// Parser checks configs with Kamal itself.
+// Parser reads configs as sync does: appconfigs.Parser.
 type Parser interface {
-	Parse(ctx context.Context, files map[string]string, entries []kamalconfig.Entry) ([]kamalconfig.Result, error)
+	Parse(ctx context.Context, files map[string]string, entries []appconfigs.Entry) ([]appconfigs.Result, error)
 }
 
-// Draft is the form behind "New app": it renders a Kamal config from a
-// template, checks it with Kamal, and proposes it to the infra repository.
+// Draft is the form behind "New app": it renders a Kaji config from a
+// template, checks it as sync would read it, and proposes it to the infra
+// repository.
 type Draft struct {
 	ProjectID     int64
 	Service       string
@@ -154,15 +157,15 @@ func (d *Draft) ManualSteps() []string {
 		fmt.Sprintf("If the servers are behind NAT, route %s through your tunnel to port 80/443 on them.", d.Hostname),
 	}
 	if t := d.tunnel(); t != nil {
-		steps = append(steps, fmt.Sprintf("To serve it through Cloudflare Tunnel %s, run it on %s and add a route for %s to http://kamal-proxy:80 on the tunnel.", t.Name(), words.Sentence(t.ConnectorHosts()), d.Hostname))
+		steps = append(steps, fmt.Sprintf("To serve it through Cloudflare Tunnel %s, run it on %s and add a route for %s to http://torii:80 on the tunnel.", t.Name(), words.Sentence(t.ConnectorHosts()), d.Hostname))
 	}
 	rails := ""
 	if d.Kind == "rails" {
-		rails = " and RAILS_MASTER_KEY"
+		rails = " and SECRET_KEY_BASE"
 	}
 	return append(steps,
 		fmt.Sprintf("Add a Dockerfile to %s (see below) and have its CI push %s/%s:<tag>.", d.SourceRepo, d.Registry, d.image()),
-		"Make sure the infra repository has the KAMAL_REGISTRY_PASSWORD secret"+rails+".",
+		"Make sure the infra repository has the REGISTRY_PASSWORD secret"+rails+".",
 		"Merge the pull request. Deploys then go through the app's Deploy button.",
 	)
 }
@@ -183,36 +186,44 @@ func (d *Draft) pullRequestBody() string {
 		d.Service, Descriptions[d.Kind], d.SourceRepo, d.ConfigPath(), dest, strings.Join(hosts, ", "), d.Hostname, d.Version, d.versionPath(), strings.Join(steps, "\n"), d.Instructions())
 }
 
-func (d *Draft) serversYAML() string {
-	var b strings.Builder
-	b.WriteString("servers:\n  web:\n")
+// hostsYAML is the servers picked, as a YAML flow list.
+func (d *Draft) hostsYAML() string {
+	var hosts []string
 	for _, s := range d.servers {
-		b.WriteString("    - " + s.Hostname + "\n")
+		hosts = append(hosts, s.Hostname)
 	}
-	return b.String()
+	return "[" + strings.Join(hosts, ", ") + "]"
 }
 
+// httpYAML is the web role's http block, indented under it.
+func (d *Draft) httpYAML() string {
+	out := "    http:\n      hosts: [" + d.Hostname + "]\n"
+	if d.tunnel() != nil {
+		out += tunnelHeaders
+	}
+	return out
+}
+
+// config is the base config. A base for a destination leaves the hosts and
+// the http block to its overlay.
 func (d *Draft) config(withServers bool) string {
 	vars := map[string]string{
-		"service": d.Service, "description": Descriptions[d.Kind], "kind": d.Kind, "source_repo": d.SourceRepo,
-		"image": d.image(), "registry": d.Registry, "registry_username": d.registryUsername(), "app_port": strconv.Itoa(d.port()),
-		"servers": "", "proxy_host": "", "proxy_logging": "", "env": "",
+		"app": d.Service, "description": Descriptions[d.Kind], "kind": d.Kind, "source_repo": d.SourceRepo,
+		"image": d.image(), "registry": d.Registry, "registry_username": d.registryUsername(), "port": strconv.Itoa(d.port()),
+		"hosts": "[]", "http": "", "env": "",
 	}
 	if withServers {
-		vars["servers"] = d.serversYAML() + "\n"
-		vars["proxy_host"] = "  host: " + d.Hostname + "\n"
-	}
-	if d.tunnel() != nil {
-		vars["proxy_logging"] = proxyLogging
+		vars["hosts"] = d.hostsYAML()
+		vars["http"] = d.httpYAML()
 	}
 	if d.Kind == "rails" {
-		vars["env"] = railsSecrets
+		vars["env"] = railsEnv
 	}
-	return templates.Render("kamal/app.yml", vars)
+	return templates.Render("kaji/app.yml", vars)
 }
 
 func (d *Draft) destinationConfig() string {
-	return fmt.Sprintf("# %s in %s. Generated by Meridian.\n%s\nproxy:\n  host: %s\n", d.Service, d.Destination, d.serversYAML(), d.Hostname)
+	return fmt.Sprintf("# %s in %s. Generated by Meridian.\nservers:\n  web:\n    hosts: %s\n%s", d.Service, d.Destination, d.hostsYAML(), d.httpYAML())
 }
 
 // load reads the project and the servers picked.
@@ -271,7 +282,7 @@ func (a *Actions) Validate(ctx context.Context, d *Draft) (bool, error) {
 	if d.Service == "" {
 		d.add("service", "can't be blank")
 	} else if !serviceFormat.MatchString(d.Service) {
-		d.add("service", "must be lowercase letters, digits, - or _")
+		d.add("service", "must be lowercase letters, digits or -, at most 40")
 	}
 	if d.SourceRepo == "" {
 		d.add("source_repo", "can't be blank")
@@ -303,8 +314,8 @@ func (a *Actions) Validate(ctx context.Context, d *Draft) (bool, error) {
 		d.add("registry", "must be a registry host, such as ghcr.io")
 	}
 
-	// Agents report the hostnames of servers they create, and Kamal
-	// evaluates ERB in the config they are written into.
+	// Agents report the hostnames of servers they create, and those go
+	// into the config's YAML.
 	if slices.ContainsFunc(d.selectorTerms(), func(t []string) bool { return len(t) < 2 }) {
 		d.add("label_selector", "must be labels like role=web, separated by commas")
 	}
@@ -337,8 +348,8 @@ func (a *Actions) Validate(ctx context.Context, d *Draft) (bool, error) {
 				}
 			}
 		}
-		// Two configs with one service and destination name the same
-		// containers and kamal-proxy service.
+		// Two configs with one app and destination name the same
+		// containers and Torii route.
 		for _, app := range d.world.Apps {
 			if app.ProjectID == d.project.ID && app.Service == d.Service && app.Destination == d.Destination {
 				d.add("service", fmt.Sprintf("is already the service of %s, in %s", words.AppName(app.Service, app.Destination), app.ConfigPath))
@@ -358,7 +369,7 @@ func (a *Actions) Validate(ctx context.Context, d *Draft) (bool, error) {
 		}
 	}
 
-	// Never propose a config Kamal would reject.
+	// Never propose a config sync couldn't read.
 	if len(d.errors) == 0 {
 		files := map[string]string{}
 		for _, f := range d.FileList() {
@@ -368,17 +379,14 @@ func (a *Actions) Validate(ctx context.Context, d *Draft) (bool, error) {
 		if d.Destination != "" {
 			dest = &d.Destination
 		}
-		results, err := a.Parser.Parse(ctx, files, []kamalconfig.Entry{{Path: d.ConfigPath(), Destination: dest}})
-		var parseErr *kamalconfig.Error
+		results, err := a.Parser.Parse(ctx, files, []appconfigs.Entry{{Path: d.ConfigPath(), Destination: dest}})
 		switch {
-		case errors.As(err, &parseErr):
-			d.add("base", "Kamal rejected the generated config: "+parseErr.Message)
 		case err != nil:
 			return false, err
 		case len(results) != 1:
-			d.add("base", "Kamal rejected the generated config: it read no config")
+			d.add("base", "The generated config is invalid: it read no config")
 		case results[0].Error != nil:
-			d.add("base", "Kamal rejected the generated config: "+results[0].Error.Message)
+			d.add("base", "The generated config is invalid: "+results[0].Error.Message)
 		}
 	}
 	return len(d.errors) == 0, nil
@@ -392,7 +400,7 @@ func (a *Actions) Submit(ctx context.Context, d *Draft, u auth.User) (Proposal, 
 		return Proposal{}, false, err
 	}
 	// A new app never replaces a file, even one Meridian doesn't list as an
-	// app, such as a config Kamal can't parse.
+	// app, such as a config that doesn't parse.
 	repo := githost.Repo{FullName: d.project.RepoFullName, Branch: d.project.DefaultBranch, InstallationID: d.project.InstallationID.Int64}
 	var taken []string
 	for _, f := range d.FileList() {

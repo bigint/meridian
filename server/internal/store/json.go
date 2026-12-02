@@ -18,7 +18,7 @@ type Strings []string
 // StringMap is apps.source_shas: path to blob SHA.
 type StringMap map[string]string
 
-// Role is one Kamal role of an app.
+// Role is one role of an app, as its config names it.
 type Role struct {
 	Name  string   `json:"name"`
 	Hosts []string `json:"hosts"`
@@ -38,7 +38,7 @@ func (r Role) MarshalJSON() ([]byte, error) {
 // Roles is apps.roles.
 type Roles []Role
 
-// Accessory is one Kamal accessory of an app.
+// Accessory is one accessory of an app, as its config names it.
 type Accessory struct {
 	Name    string   `json:"name"`
 	Service string   `json:"service"`

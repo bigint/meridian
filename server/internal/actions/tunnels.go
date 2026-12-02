@@ -6,9 +6,9 @@ import (
 	"reflect"
 	"slices"
 
+	"github.com/bigint/meridian/server/internal/appconfigs"
 	"github.com/bigint/meridian/server/internal/auth"
 	"github.com/bigint/meridian/server/internal/githost"
-	"github.com/bigint/meridian/server/internal/kamalconfig"
 	"github.com/bigint/meridian/server/internal/store"
 	"github.com/bigint/meridian/server/internal/store/db"
 	"github.com/bigint/meridian/server/internal/tunnels"
@@ -52,12 +52,8 @@ func (a *Actions) CheckConnectors(ctx context.Context, c *tunnels.ConnectorChang
 		return nil, err
 	}
 	c.Source = file.Content
-	parse := func(text string) (*kamalconfig.Result, string, error) {
-		results, err := a.Parser.Parse(ctx, map[string]string{c.Path(): text}, []kamalconfig.Entry{{Path: c.Path()}})
-		var parseErr *kamalconfig.Error
-		if errors.As(err, &parseErr) {
-			return nil, parseErr.Message, nil
-		}
+	parse := func(text string) (*appconfigs.Result, string, error) {
+		results, err := a.Parser.Parse(ctx, map[string]string{c.Path(): text}, []appconfigs.Entry{{Path: c.Path()}})
 		if err != nil {
 			return nil, "", err
 		}
@@ -78,9 +74,9 @@ func (a *Actions) CheckConnectors(ctx context.Context, c *tunnels.ConnectorChang
 		return nil, err
 	}
 	if after == nil {
-		return []string{"Kamal rejected the change: " + rejected}, nil
+		return []string{"The change makes the config invalid: " + rejected}, nil
 	}
-	split := func(r *kamalconfig.Result) (hosts []string, others store.Accessories) {
+	split := func(r *appconfigs.Result) (hosts []string, others store.Accessories) {
 		if r == nil {
 			return nil, nil
 		}

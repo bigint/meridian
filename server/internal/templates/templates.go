@@ -8,7 +8,7 @@ import (
 	"regexp"
 )
 
-//go:embed github kamal kaji dockerfiles
+//go:embed github kaji dockerfiles
 var files embed.FS
 
 var placeholder = regexp.MustCompile(`%\{(\w+)\}`)

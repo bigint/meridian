@@ -228,7 +228,7 @@ export interface paths {
         /** What the New app form offers */
         get: operations["newAppForm"];
         put?: never;
-        /** Propose a new app's Kamal config */
+        /** Propose a new app's Kaji config */
         post: operations["proposeApp"];
         delete?: never;
         options?: never;
@@ -375,7 +375,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Add the CI workflow that runs Kamal, as a pull request or a commit */
+        /** Add the CI workflow that runs Kaji, as a pull request or a commit */
         post: operations["proposeWorkflow"];
         delete?: never;
         options?: never;
@@ -466,7 +466,7 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** An app's requests, as kamal-proxy logs them */
+        /** An app's requests, as Torii logs them */
         get: operations["appTraffic"];
         put?: never;
         post?: never;
@@ -702,7 +702,7 @@ export interface components {
         };
         Connections: {
             github: components["schemas"]["GitHubConnection"];
-            kamal: components["schemas"]["KamalConnection"];
+            kaji: components["schemas"]["KajiConnection"];
         };
         /** @description Every key is required, so a missing key is a 422 and never a clear. A null installation_id clears it. */
         ProjectInput: {
@@ -766,7 +766,7 @@ export interface components {
             config_globs: string[];
             direct_commits: boolean;
             last_synced_commit_url: string | null;
-            kamal_version: string;
+            kaji_version: string;
             config_errors: components["schemas"]["ProjectConfigError"][];
             apps: components["schemas"]["ProjectApp"][];
         };
@@ -1010,7 +1010,7 @@ export interface components {
             created_at: string;
         };
         AgentTokenList: {
-            /** @description The two Kamal accessories that run the agent, for config/deploy.yml. */
+            /** @description The Kaji config that runs the agent, with SERVER for the reader to fill in. */
             install: string;
             tokens: components["schemas"]["AgentTokenInfo"][];
             silent: components["schemas"]["ServerSummary"][];
@@ -1172,7 +1172,7 @@ export interface components {
             secret_name: string;
             secrets_line: string;
             config_path: string;
-            boot_command: string;
+            boot_commands: string[];
             hosts: string[];
             candidates: components["schemas"]["CandidateServer"][];
             coverage: components["schemas"]["CoverageInfo"][];
@@ -1263,7 +1263,7 @@ export interface components {
             mode: "app" | "token" | "none";
             app_id: string | null;
         };
-        KamalConnection: {
+        KajiConnection: {
             version: string;
         };
         AppRole: {

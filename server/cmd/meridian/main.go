@@ -1,13 +1,10 @@
 // Command meridian serves Meridian: the API, and the Next.js server it starts,
 // supervises and reverse-proxies to.
 //
-//	meridian                      serve
-//	meridian setup-code           print the code that opens first run
-//	meridian parse-check [file|-] parse a Kamal config, as the server would
-//
-// parse-check ends everything the parse user runs, as the server's parses
-// do: run beside a live server, it can interrupt that server's parse in
-// flight, and the server's can interrupt it.
+//	meridian                       serve
+//	meridian setup-code            print the code that opens first run
+//	meridian check-config [file|-] read a Kaji config, as the server would
+//	meridian agent-token LABEL...  make agent tokens
 package main
 
 import (
@@ -25,7 +22,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"syscall"
@@ -37,7 +33,6 @@ import (
 	"github.com/bigint/meridian/server/internal/config"
 	"github.com/bigint/meridian/server/internal/githost"
 	"github.com/bigint/meridian/server/internal/ingest"
-	"github.com/bigint/meridian/server/internal/kamalconfig"
 	"github.com/bigint/meridian/server/internal/scheduler"
 	"github.com/bigint/meridian/server/internal/store"
 	gitsync "github.com/bigint/meridian/server/internal/sync"
@@ -46,12 +41,11 @@ import (
 
 const shutdownTimeout = 10 * time.Second
 
-const usage = `usage: meridian [setup-code | parse-check [file|-] | agent-token LABEL...]
+const usage = `usage: meridian [setup-code | check-config [file|-] | agent-token LABEL...]
 
-parse-check parses a Kamal config as the server would, as MERIDIAN_PARSE_USER
-when that is set, and ends everything that user runs before and after: run
-beside a live server, it can interrupt that server's parse in flight, and the
-server's can interrupt it.
+check-config reads a Kaji config as the server would, from the file, from
+stdin (-), or a small built-in one, and prints its app and image or what is
+wrong with it.
 
 agent-token makes a token for each label, in the database in MERIDIAN_DATA_DIR,
 and prints "LABEL TOKEN" lines. Tokens with that label before are deleted. The
@@ -79,8 +73,8 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 			}
 			fmt.Fprintln(stdout, auth.SetupCode(secret))
 			return 0
-		case "parse-check":
-			return parseCheck(ctx, args[1:], getenv, stdout, stderr)
+		case "check-config":
+			return checkConfig(ctx, args[1:], stdout, stderr)
 		case "agent-token":
 			return agentToken(ctx, args[1:], getenv, stdout, stderr)
 		default:
@@ -98,7 +92,7 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 	// The setup code is how the owner gets in, so it is logged whatever the
 	// level.
 	announce := slog.New(slog.NewTextHandler(stdout, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	if err := serve(ctx, getenv, cfg, log, announce); err != nil {
+	if err := serve(ctx, cfg, log, announce); err != nil {
 		log.Error("stopped", "error", err)
 		return 1
 	}
@@ -150,41 +144,36 @@ func agentToken(ctx context.Context, labels []string, getenv func(string) string
 	return 0
 }
 
-// smokeConfig is what parse-check parses when given no file, so an image can
-// check its parser with nothing mounted.
-const smokeConfig = `service: web
+// smokeConfig is what check-config reads when given no file, so an image can
+// check its config reader with nothing mounted.
+const smokeConfig = `app: web
 image: acme/web
 servers:
-  - web-1.example.com
+  web:
+    hosts: [web-1.example.com]
 registry:
   server: ghcr.io
   username: acme
-  password:
-    - KAMAL_REGISTRY_PASSWORD
-builder:
-  arch: amd64
+  password: REGISTRY_PASSWORD
 `
 
-// parseCheck parses one config, from the file named in args, stdin ("-") or
-// smokeConfig, the way the server parses one: as MERIDIAN_PARSE_USER when
-// that is set. It reads no other Meridian setting than MERIDIAN_PARSER_DIR,
-// and finds ruby on its own PATH. getenv is the process's environment, so
-// the variables that say where the gems are reach the parse.
-func parseCheck(ctx context.Context, args []string, getenv func(string) string, stdout, stderr io.Writer) int {
-	const path = "config/deploy.yml"
+// checkConfig reads one config, from the file named in args, stdin ("-") or
+// smokeConfig, with the parser sync uses.
+func checkConfig(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fail := func(err error) int {
 		fmt.Fprintf(stderr, "meridian: %v\n", err)
 		return 1
 	}
-
-	config := smokeConfig
+	path, config := "config/web.yml", smokeConfig
 	if len(args) > 0 {
 		var b []byte
 		var err error
 		if args[0] == "-" {
+			path = "stdin"
 			b, err = io.ReadAll(os.Stdin)
 		} else {
-			b, err = os.ReadFile(args[0])
+			path = args[0]
+			b, err = os.ReadFile(path)
 		}
 		if err != nil {
 			return fail(err)
@@ -192,20 +181,7 @@ func parseCheck(ctx context.Context, args []string, getenv func(string) string, 
 		config = string(b)
 	}
 
-	dir := getenv("MERIDIAN_PARSER_DIR")
-	if dir == "" {
-		dir = "../parser"
-	}
-	runner, err := newRunner(dir, getenv("MERIDIAN_PARSE_USER"), getenv, slog.New(slog.NewTextHandler(stderr, nil)))
-	if err != nil {
-		return fail(err)
-	}
-	version, err := kamalconfig.Version(runner.Dir)
-	if err != nil {
-		return fail(err)
-	}
-
-	results, err := runner.Parse(ctx, map[string]string{path: config}, []kamalconfig.Entry{{Path: path}})
+	results, err := appconfigs.Parser{}.Parse(ctx, map[string]string{path: config}, []appconfigs.Entry{{Path: path}})
 	if err != nil {
 		return fail(err)
 	}
@@ -218,7 +194,7 @@ func parseCheck(ctx context.Context, args []string, getenv func(string) string, 
 		fmt.Fprintf(stderr, "meridian: %s: %s\n", where, e.Message)
 		return 1
 	}
-	fmt.Fprintf(stdout, "Parsed %s with Kamal %s: service %s, image %s\n", path, version, result.Service, result.Image)
+	fmt.Fprintf(stdout, "Read %s: app %s, image %s\n", path, result.Service, result.Image)
 	return 0
 }
 
@@ -232,30 +208,11 @@ func githubConfig(cfg config.Config) githost.Config {
 	}
 }
 
-// newRunner is the runner of the config parser, as the server and parse-check
-// both set it up. dir is made absolute: the runner changes directory. Ruby is
-// the one on PATH, or "" when there is none, which makes every parse fail with
-// a message. A sweep after a parse that fails is logged to log.
-func newRunner(dir, parseUser string, getenv func(string) string, log *slog.Logger) (*kamalconfig.Runner, error) {
-	dir, err := filepath.Abs(dir)
-	if err != nil {
-		return nil, fmt.Errorf("find the parser: %w", err)
-	}
-	runner := &kamalconfig.Runner{Dir: dir, ParseUser: parseUser, Getenv: getenv, Log: log}
-	if ruby, err := exec.LookPath("ruby"); err == nil {
-		if runner.Ruby, err = filepath.Abs(ruby); err != nil {
-			return nil, fmt.Errorf("find ruby: %w", err)
-		}
-	}
-	return runner, nil
-}
-
 // serve runs until ctx ends, then stops the scheduler, stops accepting, lets
 // requests finish for up to 10 seconds, waits for the scheduler's syncs,
 // stops the Next.js server and closes the store. While no user exists it
 // writes the setup code to announce.
-func serve(ctx context.Context, getenv func(string) string, cfg config.Config, log, announce *slog.Logger) error {
-
+func serve(ctx context.Context, cfg config.Config, log, announce *slog.Logger) error {
 	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
 		return fmt.Errorf("create data directory: %w", err)
 	}
@@ -299,18 +256,6 @@ func serve(ctx context.Context, getenv func(string) string, cfg config.Config, l
 		}
 	}()
 
-	parser, err := newRunner(cfg.ParserDir, cfg.ParseUser, getenv, log)
-	if err != nil {
-		return err
-	}
-	if parser.Ruby == "" {
-		log.Warn("Ruby isn't on PATH: no Kamal config can be parsed")
-	}
-	kamalVersion, err := kamalconfig.Version(parser.Dir)
-	if err != nil {
-		log.Warn("can't tell the Kamal version", "error", err)
-		kamalVersion = "unknown"
-	}
 	ghCfg := githubConfig(cfg)
 	// The message names the setting, never its value.
 	if err := ghCfg.CheckApp(); err != nil {
@@ -319,7 +264,7 @@ func serve(ctx context.Context, getenv func(string) string, cfg config.Config, l
 	// One client for the process: a hold after GitHub says too many requests
 	// applies to every project on that installation or token.
 	git := githost.NewGitHub(ghCfg, time.Now)
-	log.Info("Git host", "github", ghCfg.Mode(), "kamal", kamalVersion)
+	log.Info("Git host", "github", ghCfg.Mode())
 	// The live hub: agents' lines, browsers' streams, and pages' refreshes.
 	hub := live.NewHub(st, live.NewGrants(cfg.SecretKeyBase, time.Now), log, time.Now)
 	syncer := &gitsync.Syncer{Store: st, Git: git, Parser: appconfigs.Parser{}, Now: time.Now, Log: log, Changed: hub.Changed}
@@ -364,17 +309,17 @@ func serve(ctx context.Context, getenv func(string) string, cfg config.Config, l
 			RedeployLimit: auth.NewLimiter(5, time.Minute, time.Now),
 			SecretLimit:   auth.NewLimiter(20, time.Minute, time.Now),
 			Live:          hub,
-			Actions:       &actions.Actions{Store: st, Git: git, Reader: git, KamalVersion: kamalVersion, Parser: parser, Now: time.Now},
+			Actions:       &actions.Actions{Store: st, Git: git, Reader: git, KajiVersion: cfg.Version, Parser: appconfigs.Parser{}, Now: time.Now},
 			Web:           web.Proxy(&url.URL{Scheme: "http", Host: web.Addr}, sup.Ready, cfg.HTTPS, log),
 			WebReady:      sup.Ready,
 			Log:           log,
 
-			Syncs:        sched,
-			Git:          git,
-			GitHub:       ghCfg,
-			KamalVersion: kamalVersion,
-			Now:          time.Now,
-			Snapshots:    snapshots,
+			Syncs:       sched,
+			Git:         git,
+			GitHub:      ghCfg,
+			KajiVersion: cfg.Version,
+			Now:         time.Now,
+			Snapshots:   snapshots,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}

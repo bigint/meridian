@@ -66,7 +66,7 @@ func (s *server) GetSettings(ctx context.Context, _ GetSettingsRequestObject) (G
 	if s.GitHub.Mode() == githost.ModeApp {
 		out.Connections.Github.AppId = &s.GitHub.AppID
 	}
-	out.Connections.Kamal.Version = s.KamalVersion
+	out.Connections.Kaji.Version = s.KajiVersion
 	return out, nil
 }
 

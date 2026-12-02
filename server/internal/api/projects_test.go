@@ -69,7 +69,7 @@ func newProjectsServer(t *testing.T, st *store.Store) *projectsServer {
 	s.deps.Auth = auth.NewService(st, s.deps.Config.SecretKeyBase, time.Now)
 	s.deps.Syncs = syncs
 	s.deps.Git = githost.NewGitHub(githost.Config{}, time.Now)
-	s.deps.KamalVersion = "2.12.0"
+	s.deps.KajiVersion = "v0.3.0"
 	s.deps.Now = func() time.Time { return now }
 	s.handler = NewHandler(s.deps)
 
@@ -146,7 +146,7 @@ func (s *projectsServer) newestEvent(t *testing.T) eventRow {
 	return e
 }
 
-const homelab = `{"name":"Homelab","repo_full_name":"example/homelab","default_branch":"main","installation_id":7,"config_globs":["kamal/*.yml, config/deploy*.yml"],"direct_commits":false}`
+const homelab = `{"name":"Homelab","repo_full_name":"example/homelab","default_branch":"main","installation_id":7,"config_globs":["apps/*.yml, config/deploy*.yml"],"direct_commits":false}`
 
 // omit, as a value in projectBody's overrides, leaves the key out of the body.
 type omit struct{}
@@ -201,7 +201,7 @@ func TestCreateProjectSyncsIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if globs != `["kamal/*.yml","config/deploy*.yml"]` || host != "github" || installation != 7 || created != "2026-12-01 14:24:00.000000" {
+	if globs != `["apps/*.yml","config/deploy*.yml"]` || host != "github" || installation != 7 || created != "2026-12-01 14:24:00.000000" {
 		t.Errorf("row: globs %s host %s installation %d created %s", globs, host, installation, created)
 	}
 	if got := s.syncs.seen(); len(got) != 1 || got[0] != (syncCall{id, false}) {
@@ -538,7 +538,7 @@ func TestShowProject(t *testing.T) {
 		ConfigGlobs         []string `json:"config_globs"`
 		DirectCommits       bool     `json:"direct_commits"`
 		LastSyncedCommitURL *string  `json:"last_synced_commit_url"`
-		KamalVersion        string   `json:"kamal_version"`
+		KajiVersion         string   `json:"kaji_version"`
 		ConfigErrors        []struct {
 			File    *string
 			Line    *int
@@ -557,7 +557,7 @@ func TestShowProject(t *testing.T) {
 	}](t, w)
 
 	if p.DefaultBranch != "main" || p.InstallationID == nil || *p.InstallationID != 1 || len(p.ConfigGlobs) != 1 || p.ConfigGlobs[0] != "deploy/*.yml" ||
-		p.DirectCommits || p.KamalVersion != "2.12.0" || p.AppsCount != 4 {
+		p.DirectCommits || p.KajiVersion != "v0.3.0" || p.AppsCount != 4 {
 		t.Errorf("settings: %+v", p)
 	}
 	if p.LastSyncedCommitURL == nil || *p.LastSyncedCommitURL != "https://github.com/example/infra/commit/"+infraSHA {

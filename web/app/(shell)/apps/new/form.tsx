@@ -98,7 +98,8 @@ export function NewAppForm({
                   name="service"
                   required
                   placeholder="shop"
-                  pattern="[a-z0-9][a-z0-9_\-]*"
+                  pattern="[a-z0-9][a-z0-9\-]*"
+                  maxLength={40}
                   defaultValue={v.service}
                 />
               </Field>

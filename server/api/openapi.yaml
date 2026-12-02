@@ -323,7 +323,7 @@ paths:
               schema: { $ref: "#/components/schemas/Error" }
     post:
       operationId: proposeApp
-      summary: Propose a new app's Kamal config
+      summary: Propose a new app's Kaji config
       requestBody:
         required: true
         content:
@@ -592,7 +592,7 @@ paths:
       - $ref: "#/components/parameters/ProjectID"
     post:
       operationId: proposeWorkflow
-      summary: Add the CI workflow that runs Kamal, as a pull request or a commit
+      summary: Add the CI workflow that runs Kaji, as a pull request or a commit
       responses:
         "201":
           description: Done.
@@ -740,7 +740,7 @@ paths:
       - $ref: "#/components/parameters/ID"
     get:
       operationId: appTraffic
-      summary: An app's requests, as kamal-proxy logs them
+      summary: An app's requests, as Torii logs them
       responses:
         "200":
           description: What the page streams, and the grant to stream it.
@@ -1026,10 +1026,10 @@ components:
         password: { type: string, x-go-type: "Field[string]" }
     Connections:
       type: object
-      required: [github, kamal]
+      required: [github, kaji]
       properties:
         github: { $ref: "#/components/schemas/GitHubConnection" }
-        kamal: { $ref: "#/components/schemas/KamalConnection" }
+        kaji: { $ref: "#/components/schemas/KajiConnection" }
     ProjectInput:
       description: >-
         Every key is required, so a missing key is a 422 and never a clear.
@@ -1108,7 +1108,7 @@ components:
       allOf:
         - $ref: "#/components/schemas/ProjectSummary"
         - type: object
-          required: [default_branch, installation_id, config_globs, direct_commits, last_synced_commit_url, kamal_version, config_errors, apps]
+          required: [default_branch, installation_id, config_globs, direct_commits, last_synced_commit_url, kaji_version, config_errors, apps]
           properties:
             default_branch: { type: string }
             installation_id: { type: integer, format: int64, nullable: true }
@@ -1117,7 +1117,7 @@ components:
               items: { type: string }
             direct_commits: { type: boolean }
             last_synced_commit_url: { type: string, nullable: true }
-            kamal_version: { type: string }
+            kaji_version: { type: string }
             config_errors:
               type: array
               items: { $ref: "#/components/schemas/ProjectConfigError" }
@@ -1446,7 +1446,7 @@ components:
       properties:
         install:
           type: string
-          description: The two Kamal accessories that run the agent, for config/deploy.yml.
+          description: The Kaji config that runs the agent, with SERVER for the reader to fill in.
         tokens:
           type: array
           items: { $ref: "#/components/schemas/AgentTokenInfo" }
@@ -1673,7 +1673,7 @@ components:
         apps_count: { type: integer }
     TunnelSetup:
       type: object
-      required: [projects, project, name, secret_name, secrets_line, config_path, boot_command, hosts, candidates, coverage, edge_config, token_saved, in_config, running, connectors_running, connectors_count]
+      required: [projects, project, name, secret_name, secrets_line, config_path, boot_commands, hosts, candidates, coverage, edge_config, token_saved, in_config, running, connectors_running, connectors_count]
       properties:
         projects:
           type: array
@@ -1686,7 +1686,9 @@ components:
         secret_name: { type: string }
         secrets_line: { type: string }
         config_path: { type: string }
-        boot_command: { type: string }
+        boot_commands:
+          type: array
+          items: { type: string }
         hosts:
           type: array
           items: { type: string }
@@ -1839,7 +1841,7 @@ components:
       properties:
         mode: { type: string, enum: [app, token, none] }
         app_id: { type: string, nullable: true }
-    KamalConnection:
+    KajiConnection:
       type: object
       required: [version]
       properties:

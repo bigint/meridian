@@ -74,9 +74,9 @@ export default async function SettingsPage() {
   const connections: Connection[] = [
     githubConnection(settings.connections.github),
     {
-      icon: "kamal",
-      name: "Kamal",
-      status: settings.connections.kamal.version,
+      icon: "kaji",
+      name: "Kaji",
+      status: settings.connections.kaji.version,
       mono: true,
       detail: "Reads your configs here, and runs your deploys in CI.",
     },

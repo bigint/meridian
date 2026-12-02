@@ -101,7 +101,7 @@ const HOOK = /^\[[a-z-]+(=[^\]\s]*)?\]$/
 // and the hosts[] field name.
 const NOT_CLASS = new Set([
   "[A-Za-z_][A-Za-z0-9_]*",
-  "[a-z0-9][a-z0-9_\\-]*",
+  "[a-z0-9][a-z0-9\\-]*",
   "hosts[]",
 ])
 

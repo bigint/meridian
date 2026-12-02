@@ -217,7 +217,7 @@ type AgentTokenInput struct {
 
 // AgentTokenList defines model for AgentTokenList.
 type AgentTokenList struct {
-	// Install The two Kamal accessories that run the agent, for config/deploy.yml.
+	// Install The Kaji config that runs the agent, with SERVER for the reader to fill in.
 	Install string           `json:"install"`
 	Never   []ServerSummary  `json:"never"`
 	Silent  []ServerSummary  `json:"silent"`
@@ -420,7 +420,7 @@ type CandidateServer struct {
 // Connections defines model for Connections.
 type Connections struct {
 	Github GitHubConnection `json:"github"`
-	Kamal  KamalConnection  `json:"kamal"`
+	Kaji   KajiConnection   `json:"kaji"`
 }
 
 // ConnectorChangeRequest defines model for ConnectorChangeRequest.
@@ -585,8 +585,8 @@ type JumpResults struct {
 	Results []JumpResult `json:"results"`
 }
 
-// KamalConnection defines model for KamalConnection.
-type KamalConnection struct {
+// KajiConnection defines model for KajiConnection.
+type KajiConnection struct {
 	Version string `json:"version"`
 }
 
@@ -720,7 +720,7 @@ type Project struct {
 	DirectCommits       bool                 `json:"direct_commits"`
 	Id                  int64                `json:"id"`
 	InstallationId      *int64               `json:"installation_id"`
-	KamalVersion        string               `json:"kamal_version"`
+	KajiVersion         string               `json:"kaji_version"`
 	LastSyncedCommitUrl *string              `json:"last_synced_commit_url"`
 	LastSyncedSha       *string              `json:"last_synced_sha"`
 	Name                string               `json:"name"`
@@ -966,7 +966,7 @@ type TunnelProject struct {
 
 // TunnelSetup defines model for TunnelSetup.
 type TunnelSetup struct {
-	BootCommand       string            `json:"boot_command"`
+	BootCommands      []string          `json:"boot_commands"`
 	Candidates        []CandidateServer `json:"candidates"`
 	ConfigPath        string            `json:"config_path"`
 	ConnectorsCount   int               `json:"connectors_count"`
@@ -1139,7 +1139,7 @@ type ServerInterface interface {
 	// NewAppForm What the New app form offers
 	// (GET /api/apps/new)
 	NewAppForm(w http.ResponseWriter, r *http.Request)
-	// ProposeApp Propose a new app's Kamal config
+	// ProposeApp Propose a new app's Kaji config
 	// (POST /api/apps/new)
 	ProposeApp(w http.ResponseWriter, r *http.Request)
 	// GetApp One app, where it runs, its releases and its accessories
@@ -1157,7 +1157,7 @@ type ServerInterface interface {
 	// RollBackApp Revert the newest release's commit; CI deploys the version before it
 	// (POST /api/apps/{id}/rollbacks)
 	RollBackApp(w http.ResponseWriter, r *http.Request, id ID)
-	// AppTraffic An app's requests, as kamal-proxy logs them
+	// AppTraffic An app's requests, as Torii logs them
 	// (GET /api/apps/{id}/traffic)
 	AppTraffic(w http.ResponseWriter, r *http.Request, id ID)
 	// GetBoard The apps by servers grid, what needs attention, and the filters
@@ -1202,7 +1202,7 @@ type ServerInterface interface {
 	// SyncProject Read the repository again now
 	// (POST /api/projects/{id}/sync)
 	SyncProject(w http.ResponseWriter, r *http.Request, id ProjectID)
-	// ProposeWorkflow Add the CI workflow that runs Kamal, as a pull request or a commit
+	// ProposeWorkflow Add the CI workflow that runs Kaji, as a pull request or a commit
 	// (POST /api/projects/{id}/workflow)
 	ProposeWorkflow(w http.ResponseWriter, r *http.Request, id ProjectID)
 	// ListSecrets Every project's secret names; values are never shown
@@ -4753,7 +4753,7 @@ type StrictServerInterface interface {
 	// NewAppForm What the New app form offers
 	// (GET /api/apps/new)
 	NewAppForm(ctx context.Context, request NewAppFormRequestObject) (NewAppFormResponseObject, error)
-	// ProposeApp Propose a new app's Kamal config
+	// ProposeApp Propose a new app's Kaji config
 	// (POST /api/apps/new)
 	ProposeApp(ctx context.Context, request ProposeAppRequestObject) (ProposeAppResponseObject, error)
 	// GetApp One app, where it runs, its releases and its accessories
@@ -4771,7 +4771,7 @@ type StrictServerInterface interface {
 	// RollBackApp Revert the newest release's commit; CI deploys the version before it
 	// (POST /api/apps/{id}/rollbacks)
 	RollBackApp(ctx context.Context, request RollBackAppRequestObject) (RollBackAppResponseObject, error)
-	// AppTraffic An app's requests, as kamal-proxy logs them
+	// AppTraffic An app's requests, as Torii logs them
 	// (GET /api/apps/{id}/traffic)
 	AppTraffic(ctx context.Context, request AppTrafficRequestObject) (AppTrafficResponseObject, error)
 	// GetBoard The apps by servers grid, what needs attention, and the filters
@@ -4816,7 +4816,7 @@ type StrictServerInterface interface {
 	// SyncProject Read the repository again now
 	// (POST /api/projects/{id}/sync)
 	SyncProject(ctx context.Context, request SyncProjectRequestObject) (SyncProjectResponseObject, error)
-	// ProposeWorkflow Add the CI workflow that runs Kamal, as a pull request or a commit
+	// ProposeWorkflow Add the CI workflow that runs Kaji, as a pull request or a commit
 	// (POST /api/projects/{id}/workflow)
 	ProposeWorkflow(ctx context.Context, request ProposeWorkflowRequestObject) (ProposeWorkflowResponseObject, error)
 	// ListSecrets Every project's secret names; values are never shown

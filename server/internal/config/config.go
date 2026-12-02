@@ -24,8 +24,6 @@ type Config struct {
 	WebDir        string     // MERIDIAN_WEB_DIR; empty means don't start the child
 	WebUser       string     // MERIDIAN_WEB_USER; empty means run it as this user
 	InternalToken string     // MERIDIAN_INTERNAL_TOKEN, else 32 random bytes as hex
-	ParseUser     string     // MERIDIAN_PARSE_USER; empty means parse configs as this user
-	ParserDir     string     // MERIDIAN_PARSER_DIR, default "../parser"
 
 	GitHubAppID         string // GITHUB_APP_ID
 	GitHubAppPrivateKey string // GITHUB_APP_PRIVATE_KEY, every literal `\n` turned into a newline
@@ -55,8 +53,6 @@ func Load(getenv func(string) string) (Config, error) {
 	c.Version = orDefault(getenv("MERIDIAN_VERSION"), "dev")
 	c.WebDir = getenv("MERIDIAN_WEB_DIR")
 	c.WebUser = getenv("MERIDIAN_WEB_USER")
-	c.ParseUser = getenv("MERIDIAN_PARSE_USER")
-	c.ParserDir = orDefault(getenv("MERIDIAN_PARSER_DIR"), "../parser")
 
 	c.GitHubAppID = getenv("GITHUB_APP_ID")
 	// A key in one line of an environment file writes its newlines as \n.

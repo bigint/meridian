@@ -50,10 +50,10 @@ type Deps struct {
 	Syncs interface {
 		SyncLater(projectID int64, force bool)
 	}
-	Git          githost.Host // for links
-	GitHub       githost.Config
-	KamalVersion string
-	Now          func() time.Time // the clock; time.Now when nil
+	Git         githost.Host // for links
+	GitHub      githost.Config
+	KajiVersion string
+	Now         func() time.Time // the clock; time.Now when nil
 
 	// Snapshots is POST /agent/snapshots, the endpoint agents report to. It
 	// authenticates with an agent token, never a session, and lives outside

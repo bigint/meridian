@@ -4,9 +4,9 @@
 // them; the agents say whether the connectors run. Meridian never asks
 // Cloudflare.
 //
-// The tunnel routes each app's hostname to http://kamal-proxy:80 on whichever
-// connector Cloudflare picks, so an app is safe to serve through it only if it
-// runs on every connector's server.
+// The tunnel routes each app's hostname to http://torii:80, Torii on whichever
+// connector's server Cloudflare picks, so an app is safe to serve through it
+// only if it runs on every connector's server.
 package tunnels
 
 import (
@@ -26,15 +26,22 @@ import (
 )
 
 const (
-	Image           = "cloudflare/cloudflared"
+	Image = "cloudflare/cloudflared"
+	// ConnectorImage is the image a connector Meridian writes runs.
+	ConnectorImage  = Image + ":2026.11.2"
 	Secret          = "CLOUDFLARE_TUNNEL_TOKEN"
 	accessoriesKind = "accessories"
+	// maxName is the longest accessory name Kaji takes.
+	maxName = 40
 )
 
 // States, least to most worrying.
 var States = []string{"running", "unknown", "stopped", "missing"}
 
-var ipFormat = regexp.MustCompile(`\A[\d.:]+\z`)
+var (
+	ipFormat   = regexp.MustCompile(`\A[\d.:]+\z`)
+	notInNames = regexp.MustCompile(`[^a-z0-9-]+`)
+)
 
 // Connector is one cloudflared accessory on one host.
 type Connector struct {
@@ -46,11 +53,11 @@ type Connector struct {
 }
 
 // BootCommand starts it, as a person would type it.
-func (c Connector) BootCommand() string { return AccessoryCommand(c.Config, "boot", c.Accessory.Name) }
+func (c Connector) BootCommand() string { return AccessoryCommand(c.Config, "up", c.Accessory.Name) }
 
-// AccessoryCommand is a `kamal accessory` command for a config.
+// AccessoryCommand is a `kaji accessory up|down` command for a config.
 func AccessoryCommand(config db.App, verb, name string) string {
-	parts := []string{"kamal accessory", verb, name, "-c", config.ConfigPath}
+	parts := []string{"kaji accessory", verb, name, "-c", config.ConfigPath}
 	if config.Destination != "" {
 		parts = append(parts, "-d "+config.Destination)
 	}
@@ -156,12 +163,52 @@ func TokenSecret(a store.Accessory) string {
 }
 
 // LabelFor is the name a connector on host goes by: its first DNS label, or
-// the whole IP with dashes.
+// the whole IP with dashes, in lowercase.
 func LabelFor(host string) string {
 	if ipFormat.MatchString(host) {
-		return strings.NewReplacer(".", "-", ":", "-").Replace(host)
+		return dashed(host)
 	}
-	return strings.SplitN(host, ".", 2)[0]
+	return strings.ToLower(strings.SplitN(host, ".", 2)[0])
+}
+
+// dashed is host in lowercase with its dots and colons as dashes.
+func dashed(host string) string {
+	return strings.ToLower(strings.NewReplacer(".", "-", ":", "-").Replace(host))
+}
+
+// connectorName is cloudflared-<label> as Kaji takes an accessory's name:
+// lowercase letters, digits and dashes, at most 40 characters. A name in
+// taken gets -2, -3, … instead.
+func connectorName(label string, taken []string) string {
+	label = strings.Trim(notInNames.ReplaceAllString(strings.ToLower(label), "-"), "-")
+	base := cut("cloudflared-"+label, maxName)
+	if !slices.Contains(taken, base) {
+		return base
+	}
+	for n := 2; ; n++ {
+		suffix := fmt.Sprintf("-%d", n)
+		if name := cut(base, maxName-len(suffix)) + suffix; !slices.Contains(taken, name) {
+			return name
+		}
+	}
+}
+
+// cut is s in at most n bytes (names are ASCII), without a dash at the end.
+func cut(s string, n int) string {
+	if len(s) > n {
+		s = s[:n]
+	}
+	return strings.TrimRight(s, "-")
+}
+
+// connectorBlock is one connector's entry under accessories:, as the edge
+// template documents it.
+func connectorBlock(name, host, image, secret string) string {
+	return "  " + name + ":\n" +
+		"    image: " + image + "\n" +
+		"    hosts: [" + host + "]\n" +
+		"    cmd: [tunnel, --no-autoupdate, run]\n" +
+		"    env: {secret: [TUNNEL_TOKEN:" + secret + "]}\n"
 }
 
 // World is what tunnels are read from, loaded once.
@@ -287,7 +334,7 @@ func (w *World) Deployable(projectID int64) []db.App {
 }
 
 // Coverage is every app with a hostname, and the hosts it doesn't run on.
-// Only roles behind kamal-proxy count.
+// Only roles behind Torii count.
 func (w *World) Coverage(apps []db.App, hosts []string) []Coverage {
 	var out []Coverage
 	for _, app := range apps {

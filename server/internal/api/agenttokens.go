@@ -36,7 +36,8 @@ func (s *server) ListAgentTokens(ctx context.Context, _ ListAgentTokensRequestOb
 	}
 	out := AgentTokenList{
 		Tokens: []AgentTokenInfo{}, Silent: []ServerSummary{}, Never: []ServerSummary{},
-		Install: templates.Render("kamal/agent-accessories.yml", map[string]string{"meridian_url": meridianURL, "agent_version": version}),
+		// The reader puts their servers in place of SERVER.
+		Install: templates.Render("kaji/agent.yml", map[string]string{"meridian_url": meridianURL, "agent_version": version, "hosts": "[SERVER]"}),
 	}
 	for _, t := range tokens {
 		info := AgentTokenInfo{

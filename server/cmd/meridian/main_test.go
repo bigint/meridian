@@ -9,7 +9,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -19,8 +18,6 @@ import (
 	"github.com/bigint/meridian/server/internal/config"
 	"github.com/bigint/meridian/server/internal/githost"
 	"github.com/bigint/meridian/server/internal/githost/githubtest"
-	"github.com/bigint/meridian/server/internal/kamalconfig"
-	"github.com/bigint/meridian/server/internal/kamalconfig/kamalconfigtest"
 	"github.com/bigint/meridian/server/internal/store"
 	"github.com/bigint/meridian/server/internal/store/db"
 )
@@ -62,15 +59,11 @@ func TestCommandErrorsGoToStderr(t *testing.T) {
 	}
 }
 
-// parse-check's sweep ends whatever the parse user runs, a live server's
-// parse included: the usage says so.
-func TestUsageWarnsThatParseCheckInterruptsAServersParse(t *testing.T) {
+func TestUsageNamesCheckConfig(t *testing.T) {
 	var out, errs bytes.Buffer
 	run(context.Background(), []string{"help"}, func(string) string { return "" }, &out, &errs)
-	text := strings.Join(strings.Fields(errs.String()), " ")
-	if !strings.Contains(text, "usage: meridian") ||
-		!strings.Contains(text, "beside a live server, it can interrupt that server's parse in flight, and the server's can interrupt it") {
-		t.Fatalf("usage %q doesn't warn that parse-check and a live server interrupt each other's parse", errs.String())
+	if text := errs.String(); !strings.Contains(text, "usage: meridian") || !strings.Contains(text, "check-config [file|-]") || strings.Contains(text, "parse-check") {
+		t.Fatalf("usage %q", text)
 	}
 }
 
@@ -104,8 +97,7 @@ func TestDrainStopsSyncsFirst(t *testing.T) {
 	}
 }
 
-func TestStartupWarnsOfMissingRubyAndAnUnusableGitHubApp(t *testing.T) {
-	t.Setenv("PATH", t.TempDir()) // no ruby
+func TestStartupWarnsOfAnUnusableGitHubApp(t *testing.T) {
 	env := map[string]string{
 		"MERIDIAN_URL":           "http://meridian.example.com",
 		"SECRET_KEY_BASE":        "test-secret",
@@ -134,7 +126,6 @@ func TestStartupWarnsOfMissingRubyAndAnUnusableGitHubApp(t *testing.T) {
 	<-done
 	log := out.String()
 	for _, want := range []string{
-		`level=WARN msg="Ruby isn't on PATH: no Kamal config can be parsed"`,
 		`level=WARN msg="the GitHub App settings can't be used" error="GITHUB_APP_PRIVATE_KEY isn't an RSA private key`,
 	} {
 		if strings.Count(log, want) != 1 {
@@ -143,6 +134,9 @@ func TestStartupWarnsOfMissingRubyAndAnUnusableGitHubApp(t *testing.T) {
 	}
 	if strings.Contains(log, "not-a-key-but-secret") {
 		t.Fatalf("the key is in the log: %q", log)
+	}
+	if strings.Contains(strings.ToLower(log), "ruby") || strings.Contains(strings.ToLower(log), "kamal") {
+		t.Fatalf("the log names Ruby or Kamal: %q", log)
 	}
 }
 
@@ -204,32 +198,35 @@ func TestSetupCodeIsLoggedAtAnyLevel(t *testing.T) {
 	}
 }
 
-func TestParseCheck(t *testing.T) {
-	kamalconfigtest.Runner(t) // fails, saying how to install them, without ruby or the gems
-	// The process's own environment for everything else, as main passes it:
-	// the passthrough variables (GEM_HOME under bin/ci) reach the parse.
-	getenv := func(k string) string {
-		if k == "MERIDIAN_PARSER_DIR" {
-			return kamalconfigtest.Dir(t)
-		}
-		return os.Getenv(k)
-	}
-
+func TestCheckConfig(t *testing.T) {
 	var out, errs bytes.Buffer
-	code := run(context.Background(), []string{"parse-check"}, getenv, &out, &errs)
-	want := "Parsed config/deploy.yml with Kamal 2.12.0: service web, image acme/web\n"
+	code := run(context.Background(), []string{"check-config"}, os.Getenv, &out, &errs)
+	want := "Read config/web.yml: app web, image acme/web\n"
 	if code != 0 || out.String() != want || errs.Len() != 0 {
 		t.Fatalf("default config: exit %d, stdout %q, stderr %q; want 0 and %q", code, out.String(), errs.String(), want)
 	}
 
-	bad := filepath.Join(t.TempDir(), "deploy.yml")
+	dir := t.TempDir()
+	good := filepath.Join(dir, "shop.yml")
+	text := "app: shop\nimage: acme/shop\nservers:\n  web:\n    hosts: [web-1.example.com]\nregistry:\n  server: ghcr.io\n  username: acme\n  password: REGISTRY_PASSWORD\n"
+	if err := os.WriteFile(good, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	errs.Reset()
+	code = run(context.Background(), []string{"check-config", good}, os.Getenv, &out, &errs)
+	if want := "Read " + good + ": app shop, image acme/shop\n"; code != 0 || out.String() != want || errs.Len() != 0 {
+		t.Fatalf("good file: exit %d, stdout %q, stderr %q; want 0 and %q", code, out.String(), errs.String(), want)
+	}
+
+	bad := filepath.Join(dir, "deploy.yml")
 	if err := os.WriteFile(bad, []byte("service: web\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	out.Reset()
 	errs.Reset()
-	code = run(context.Background(), []string{"parse-check", bad}, getenv, &out, &errs)
-	if code != 1 || out.Len() != 0 || !strings.HasPrefix(errs.String(), "meridian: config/deploy.yml") {
+	code = run(context.Background(), []string{"check-config", bad}, os.Getenv, &out, &errs)
+	if code != 1 || out.Len() != 0 || !strings.HasPrefix(errs.String(), "meridian: "+bad) || !strings.Contains(errs.String(), "service") {
 		t.Fatalf("bad config: exit %d, stdout %q, stderr %q; want 1 and a located error", code, out.String(), errs.String())
 	}
 }
@@ -274,7 +271,6 @@ func TestGitHubConfig(t *testing.T) {
 // (within 30 seconds); then it cancels, and returns run's exit status and log.
 func serveProject(t *testing.T, env map[string]string, check func(db.Project, int) bool) (int, string, db.Project) {
 	t.Helper()
-	kamalconfigtest.Runner(t) // fails, saying how to install them, without ruby or the gems
 	dir := t.TempDir()
 	ctx := context.Background()
 	st, err := store.Open(ctx, filepath.Join(dir, "production.sqlite3"))
@@ -299,7 +295,7 @@ func serveProject(t *testing.T, env map[string]string, check func(db.Project, in
 
 	all := map[string]string{
 		"MERIDIAN_URL": "http://meridian.example.com", "SECRET_KEY_BASE": "test-secret",
-		"MERIDIAN_DATA_DIR": dir, "PORT": "0", "MERIDIAN_PARSER_DIR": kamalconfigtest.Dir(t),
+		"MERIDIAN_DATA_DIR": dir, "PORT": "0",
 		// Set, so a developer's own GitHub settings never reach the server
 		// under test, and never GitHub.
 		"GITHUB_APP_ID": "", "GITHUB_APP_PRIVATE_KEY": "", "GITHUB_TOKEN": "", "GITHUB_API_URL": "",
@@ -307,18 +303,8 @@ func serveProject(t *testing.T, env map[string]string, check func(db.Project, in
 	for k, v := range env {
 		all[k] = v
 	}
-	// Only what the parse needs comes from the process: where ruby and the
-	// gems are. Nothing else, GitHub's settings above all, is read from it.
-	inherited := append([]string{"PATH", "HOME"}, kamalconfig.PassthroughEnv...)
-	getenv := func(k string) string {
-		if v, ok := all[k]; ok {
-			return v
-		}
-		if slices.Contains(inherited, k) {
-			return os.Getenv(k)
-		}
-		return ""
-	}
+	// Nothing, GitHub's settings above all, is read from the process.
+	getenv := func(k string) string { return all[k] }
 	var out syncBuffer
 	var errs bytes.Buffer
 	runCtx, cancel := context.WithCancel(ctx)

@@ -99,7 +99,7 @@ func (s *server) TunnelSetup(ctx context.Context, req TunnelSetupRequestObject) 
 	setup := w.NewSetup(project, orZero(req.Params.Hosts))
 	out.Project = &ProjectRef{Id: project.ID, Name: project.Name, RepoFullName: project.RepoFullName}
 	out.Name, out.SecretName, out.SecretsLine = setup.Name(), setup.SecretName(), setup.SecretsLine()
-	out.ConfigPath, out.BootCommand = setup.ConfigPath(), setup.BootCommand()
+	out.ConfigPath, out.BootCommands = setup.ConfigPath(), nonNil(setup.BootCommands())
 	out.Hosts = nonNil(setup.Hosts)
 	apps := w.Deployable(project.ID)
 	for _, srv := range setup.Candidates() {

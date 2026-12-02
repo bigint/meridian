@@ -5,7 +5,6 @@ import (
 	"github.com/bigint/meridian/server/internal/words"
 	"regexp"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/bigint/meridian/server/internal/ingest"
@@ -15,16 +14,14 @@ import (
 var (
 	entryKey = regexp.MustCompile(`\A  ([\w.-]+):`) // a key directly under accessories:
 	topLevel = regexp.MustCompile(`\A[^\s#]`)
-	listItem = regexp.MustCompile(`\A\s+- `)
-	listHost = regexp.MustCompile(`\A\s+- ["']?([^\s:"'#]+)`)
-	indentRe = regexp.MustCompile(`\A\s+`)
 )
 
 // ConnectorChange changes which servers run a tunnel's connectors, in the
-// connector config's own text. An added server gets a copy of an existing
-// connector entry with its host and hostname swapped in; a dropped server
-// loses its entry and the comments just above it. Every other line stays as
-// it was. Source is the config as it is on the default branch now.
+// connector config's own text. An added server gets a connector entry of its
+// own, as the edge config writes one, with the image of the connectors already
+// there; a dropped server loses its entry and the comments just above it.
+// Every other line stays as it was. Source is the config as it is on the
+// default branch now.
 type ConnectorChange struct {
 	Tunnel *Tunnel
 	Hosts  []string
@@ -87,11 +84,11 @@ func (c *ConnectorChange) template() Connector {
 	return c.Tunnel.Connectors[0]
 }
 
-// RemoveCommands stop the dropped connectors: Kamal forgets one once its entry is gone.
+// RemoveCommands stop the dropped connectors: Kaji forgets one once its entry is gone.
 func (c *ConnectorChange) RemoveCommands() []string {
 	var out []string
 	for _, conn := range c.removedConnectors() {
-		out = append(out, AccessoryCommand(c.Config(), "remove", conn.Accessory.Name)+" -y")
+		out = append(out, AccessoryCommand(c.Config(), "down", conn.Accessory.Name))
 	}
 	return out
 }
@@ -100,14 +97,15 @@ func (c *ConnectorChange) RemoveCommands() []string {
 func (c *ConnectorChange) BootCommands() []string {
 	var out []string
 	for _, h := range c.Added() {
-		out = append(out, AccessoryCommand(c.Config(), "boot", c.nameFor(h)))
+		out = append(out, AccessoryCommand(c.Config(), "up", c.nameFor(h)))
 	}
 	return out
 }
 
 // nameFor is named the way the file names them: production calls
-// kamal-blr-01's connector cloudflared-blr-01, so kamal-fra-01's is
-// cloudflared-fra-01. Otherwise cloudflared-<first DNS label>. Unique either way.
+// node-blr-01's connector cloudflared-blr-01, so node-fra-01's is
+// cloudflared-fra-01. Otherwise cloudflared-<first DNS label>. Unique either
+// way, and a name Kaji takes.
 func (c *ConnectorChange) nameFor(host string) string {
 	label, model := LabelFor(host), LabelFor(c.template().Host)
 	suffix := strings.TrimPrefix(c.template().Accessory.Name, "cloudflared-")
@@ -115,9 +113,8 @@ func (c *ConnectorChange) nameFor(host string) string {
 	if strings.HasSuffix(model, suffix) {
 		dropped = strings.TrimSuffix(model, suffix)
 	}
-	base := "cloudflared-" + label
 	if strings.HasPrefix(label, dropped) {
-		base = "cloudflared-" + strings.TrimPrefix(label, dropped)
+		label = strings.TrimPrefix(label, dropped)
 	}
 	var taken []string
 	removed := c.removedConnectors()
@@ -132,14 +129,7 @@ func (c *ConnectorChange) nameFor(host string) string {
 		}
 		taken = append(taken, c.nameFor(h))
 	}
-	if !slices.Contains(taken, base) {
-		return base
-	}
-	for n := 2; ; n++ {
-		if name := fmt.Sprintf("%s-%d", base, n); !slices.Contains(taken, name) {
-			return name
-		}
-	}
+	return connectorName(label, taken)
 }
 
 // Title is the commit or pull request's title.
@@ -165,7 +155,7 @@ func (c *ConnectorChange) Body(coverage []Coverage) string {
 	}
 	var steps []string
 	if cmds := c.RemoveCommands(); len(cmds) > 0 {
-		steps = append(steps, "Before merging, stop the dropped connectors (once merged, Kamal no longer knows them):\n\n```\n"+strings.Join(cmds, "\n")+"\n```")
+		steps = append(steps, "Before merging, stop the dropped connectors (once merged, Kaji no longer knows them):\n\n```\n"+strings.Join(cmds, "\n")+"\n```")
 	}
 	if cmds := c.BootCommands(); len(cmds) > 0 {
 		steps = append(steps, "After merging, start the new ones, with `"+c.Tunnel.SecretName+"` in the environment:\n\n```\n"+strings.Join(cmds, "\n")+"\n```")
@@ -183,9 +173,9 @@ func (c *ConnectorChange) Body(coverage []Coverage) string {
 		c.Tunnel.Name(), c.Path(), strings.Join(adds, "\n"), strings.Join(removes, "\n"), strings.Join(steps, "\n\n"))
 }
 
-// Problems are why the change can't be proposed, checked before Kamal sees
-// it. Hosts arrive in the URL, and Kamal evaluates ERB, so anything that
-// isn't plainly a host name is refused first.
+// Problems are why the change can't be proposed, checked before the config
+// is. Hosts arrive in the URL and go into YAML, so anything that isn't
+// plainly a host name is refused first.
 func (c *ConnectorChange) Problems() []string {
 	var out []string
 	var bad []string
@@ -221,7 +211,7 @@ func (c *ConnectorChange) Problems() []string {
 
 // Content is the config with the connectors changed.
 func (c *ConnectorChange) Content() string {
-	return strings.Join(c.syncServerHosts(c.editAccessories(lines(c.Source))), "")
+	return strings.Join(c.editAccessories(lines(c.Source)), "")
 }
 
 func lines(s string) []string {
@@ -233,8 +223,8 @@ func lines(s string) []string {
 }
 
 type entry struct {
-	name            string
-	first, key, end int
+	name       string
+	first, end int
 }
 
 // entries are each entry under accessories:, from the comments just above
@@ -261,7 +251,7 @@ func entries(ls []string) []entry {
 		for first > start+1 && strings.HasPrefix(ls[first-1], "  #") {
 			first--
 		}
-		out = append(out, entry{name: m[1], first: first, key: k})
+		out = append(out, entry{name: m[1], first: first})
 	}
 	for i := range out {
 		if i+1 < len(out) {
@@ -318,11 +308,9 @@ func (c *ConnectorChange) editAccessories(ls []string) []string {
 	if len(keep) > 0 {
 		anchor = keep[len(keep)-1]
 	}
-	model, ok := byName[c.template().Accessory.Name]
-	if !ok {
+	if _, ok := byName[c.template().Accessory.Name]; !ok {
 		return ls
 	}
-	core := trim(slices.Clone(ls[model.key:model.end]))
 	var gap []string
 	for _, n := range connectors {
 		e := byName[n]
@@ -334,7 +322,7 @@ func (c *ConnectorChange) editAccessories(ls []string) []string {
 	var fresh []string
 	for _, h := range c.Added() {
 		fresh = append(fresh, gap...)
-		fresh = append(fresh, c.connectorLines(core, h)...)
+		fresh = append(fresh, c.connectorLines(h)...)
 	}
 	var output []string
 	for _, e := range found {
@@ -358,79 +346,12 @@ func (c *ConnectorChange) editAccessories(ls []string) []string {
 	return append(out, ls[found[len(found)-1].end:]...)
 }
 
-func (c *ConnectorChange) connectorLines(core []string, host string) []string {
-	text := strings.Join(core, "")
-	text = entryKey.ReplaceAllLiteralString(text, "  "+c.nameFor(host)+":")
-	hostLine := regexp.MustCompile(`(?m)^(\s+host:\s*)` + regexp.QuoteMeta(c.template().Host) + `(\s|$)`)
-	text = hostLine.ReplaceAllString(text, "${1}"+host+"${2}")
-	hostname := regexp.MustCompile(`(?m)^(\s+hostname:\s*)\S+`)
-	text = hostname.ReplaceAllString(text, "${1}"+LabelFor(host))
-	return lines(text)
-}
-
-// syncServerHosts: the primary role's hosts list follows: an added server is
-// listed, and a dropped one leaves the list unless another accessory still
-// runs there.
-func (c *ConnectorChange) syncServerHosts(ls []string) []string {
-	start := slices.IndexFunc(ls, func(l string) bool { return strings.TrimRight(l, "\r\n") == "servers:" })
-	if start < 0 {
-		return ls
+// connectorLines are a connector's entry for host: the edge config's block,
+// running the image and reading the token the tunnel's connectors already do.
+func (c *ConnectorChange) connectorLines(host string) []string {
+	image := c.template().Accessory.Image
+	if image == "" {
+		image = ConnectorImage
 	}
-	stop := len(ls)
-	for i := start + 1; i < len(ls); i++ {
-		if topLevel.MatchString(ls[i]) {
-			stop = i
-			break
-		}
-	}
-	var items []int
-	for i := start + 1; i < stop; i++ {
-		if listItem.MatchString(ls[i]) {
-			items = append(items, i)
-		}
-	}
-	if len(items) == 0 {
-		return ls
-	}
-	listed := map[string]int{}
-	for _, i := range items {
-		if m := listHost.FindStringSubmatch(ls[i]); m != nil {
-			listed[m[1]] = i
-		}
-	}
-	var acc strings.Builder
-	for _, e := range entries(ls) {
-		acc.WriteString(strings.Join(ls[e.first:e.end], ""))
-	}
-	accessories := acc.String()
-	var drop []int
-	for _, h := range c.Removed() {
-		i, ok := listed[h]
-		if !ok {
-			continue
-		}
-		still := regexp.MustCompile(`(host:\s*|-\s*)` + regexp.QuoteMeta(h) + `(\s|$)`)
-		if !still.MatchString(accessories) {
-			drop = append(drop, i)
-		}
-	}
-	indent := indentRe.FindString(ls[items[len(items)-1]])
-	var insert []string
-	for _, h := range c.Added() {
-		if _, ok := listed[h]; !ok {
-			insert = append(insert, indent+"- "+h+"\n")
-		}
-	}
-	at := items[len(items)-1] + 1
-	out := slices.Clone(ls[:at])
-	out = append(out, insert...)
-	out = append(out, ls[at:]...)
-	sort.Sort(sort.Reverse(sort.IntSlice(drop)))
-	for _, i := range drop {
-		if i >= at {
-			i += len(insert)
-		}
-		out = append(out[:i], out[i+1:]...)
-	}
-	return out
+	return lines(connectorBlock(c.nameFor(host), host, image, c.Tunnel.SecretName))
 }

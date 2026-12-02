@@ -152,7 +152,7 @@ func (s *server) GetProject(ctx context.Context, req GetProjectRequestObject) (G
 		ConfigGlobs:         append([]string{}, p.ConfigGlobs...),
 		DirectCommits:       p.DirectCommits,
 		LastSyncedCommitUrl: commitURL,
-		KamalVersion:        s.KamalVersion,
+		KajiVersion:         s.KajiVersion,
 		ConfigErrors:        errs,
 		Apps:                out,
 	}), nil

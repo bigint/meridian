@@ -169,7 +169,7 @@ export default async function ProjectPage({ params }: Props) {
             </ul>
           ) : (
             <EmptyState title="No parse errors" icon="projects">
-              Every config parsed with Kamal {project.kamal_version}.
+              Every config parsed with Kaji {project.kaji_version}.
             </EmptyState>
           )}
         </TitledSection>

@@ -2,8 +2,7 @@
 # Builds the Go server, the fake GitHub and the standalone web app, then runs
 # Meridian on 127.0.0.1:3100 with an empty data directory, for the Playwright
 # specs. Meridian reads GitHub from the fake on 127.0.0.1:3190, which serves
-# server/testdata/infra as example/infra, and parses configs with the real
-# parser: ruby must be on PATH and parser/'s gems installed.
+# server/testdata/infra as example/infra.
 #
 # Meridian runs as a child, not with exec, so that both it and the fake stop
 # when this script is signalled or exits.
@@ -16,15 +15,6 @@ tmp="$here/.tmp"
 fake_host=127.0.0.1
 fake_port=3190
 token=e2e-token
-
-if ! command -v ruby >/dev/null; then
-  echo "serve.sh: ruby isn't on PATH (export PATH=\"/opt/homebrew/bin:\$PATH\")" >&2
-  exit 1
-fi
-if ! (cd "$repository/parser" && bundle check >/dev/null); then
-  echo "serve.sh: parser/'s gems aren't installed (cd parser && bundle install)" >&2
-  exit 1
-fi
 
 mkdir -p "$tmp"
 (cd "$repository/server" && go build -o "$tmp/meridian" ./cmd/meridian)
@@ -79,7 +69,6 @@ export SECRET_KEY_BASE=e2e-secret
 export MERIDIAN_URL=http://127.0.0.1:3100
 export PORT=3100
 export MERIDIAN_WEB_DIR="$web/.next/standalone"
-export MERIDIAN_PARSER_DIR="$repository/parser"
 export GITHUB_API_URL="http://$fake_host:$fake_port/"
 export GITHUB_TOKEN="$token"
 "$tmp/meridian" &

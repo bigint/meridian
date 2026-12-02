@@ -1,0 +1,40 @@
+# Meridian deploys itself with Kamal. Copy this file, fill in the five
+# numbered placeholders, put the secrets in .kamal/secrets, then
+# `kamal setup`. See https://meridian.yoginth.com/install.
+service: meridian
+image: ghcr.io/bigint/meridian             # 5. your registry, if you build the image yourself
+
+servers:
+  web:
+    - meridian.internal.example.com        # 1. the host to run on
+
+proxy:
+  host: meridian.example.com               # 2. where you'll reach it
+  ssl: true
+
+registry:
+  server: ghcr.io
+  username: your-github-user              # 3. a registry you can pull from
+  password:
+    - KAMAL_REGISTRY_PASSWORD
+
+env:
+  clear:
+    MERIDIAN_URL: https://meridian.example.com   # 4. same as proxy.host
+  secret:
+    - SECRET_KEY_BASE
+    - GITHUB_APP_ID
+    - GITHUB_APP_PRIVATE_KEY
+
+aliases:
+  logs: app logs -f
+  setup-code: app exec --reuse "meridian setup-code"
+
+# The SQLite database lives here. Back it up with Litestream: https://meridian.yoginth.com/operate/backups.
+volumes:
+  - "meridian_storage:/meridian/storage"
+
+builder:
+  arch: amd64
+  args:
+    VERSION: <%= `git describe --tags --always`.strip %>

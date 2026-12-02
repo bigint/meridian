@@ -1,0 +1,512 @@
+// Package docker is a small typed client for the Docker Engine API. It
+// speaks HTTP over whatever connection dial returns (in Kaji, an SSH channel
+// to /var/run/docker.sock), and uses no Docker SDK.
+package docker
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const (
+	apiVersion    = "/v1.47"
+	callTimeout   = 30 * time.Second
+	maxResponse   = 16 << 20
+	maxExecOutput = 1 << 20
+)
+
+// Client talks to one Docker Engine.
+type Client struct {
+	// http is for one-shot calls; each is additionally bounded by callTimeout.
+	http *http.Client
+	// stream has no overall timeout (a pull or exec runs as long as it runs,
+	// bounded by ctx); only the time to the response headers is limited.
+	stream *http.Client
+}
+
+// New returns a Client that reaches Docker through connections from dial.
+func New(dial func(ctx context.Context) (net.Conn, error)) *Client {
+	t := &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return dial(ctx)
+		},
+		ResponseHeaderTimeout: callTimeout,
+	}
+	return &Client{http: &http.Client{Transport: t}, stream: &http.Client{Transport: t}}
+}
+
+// Close drops idle connections.
+func (c *Client) Close() { c.http.CloseIdleConnections() }
+
+// apiError is a non-2xx answer.
+type apiError struct {
+	method, path string
+	status       int
+	message      string
+}
+
+func (e *apiError) Error() string {
+	return fmt.Sprintf("%s %s: %d %s", e.method, e.path, e.status, e.message)
+}
+
+func statusOf(err error) int {
+	var ae *apiError
+	if errors.As(err, &ae) {
+		return ae.status
+	}
+	return 0
+}
+
+// open sends the request and returns the response for any 2xx or 304 status.
+// Other statuses become an *apiError carrying Docker's message.
+func (c *Client) open(ctx context.Context, hc *http.Client, method, path string, q url.Values, body any, hdr http.Header) (*http.Response, error) {
+	var rd io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			return nil, fmt.Errorf("%s %s: %w", method, path, err)
+		}
+		rd = bytes.NewReader(b)
+	}
+	u := url.URL{Scheme: "http", Host: "docker", Path: apiVersion + path, RawQuery: q.Encode()}
+	req, err := http.NewRequestWithContext(ctx, method, u.String(), rd)
+	if err != nil {
+		return nil, fmt.Errorf("%s %s: %w", method, path, err)
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	for k, v := range hdr {
+		req.Header[k] = v
+	}
+	resp, err := hc.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("%s %s: %w", method, path, err)
+	}
+	if resp.StatusCode/100 == 2 || resp.StatusCode == http.StatusNotModified {
+		return resp, nil
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	msg := strings.TrimSpace(string(raw))
+	var m struct{ Message string }
+	if json.Unmarshal(raw, &m) == nil && m.Message != "" {
+		msg = m.Message
+	}
+	if msg == "" {
+		msg = http.StatusText(resp.StatusCode)
+	}
+	return nil, &apiError{method, path, resp.StatusCode, msg}
+}
+
+// call performs a one-shot request bounded by callTimeout and returns the
+// (size-limited) body.
+func (c *Client) call(ctx context.Context, method, path string, q url.Values, body any) ([]byte, int, error) {
+	ctx, cancel := context.WithTimeout(ctx, callTimeout)
+	defer cancel()
+	resp, err := c.open(ctx, c.http, method, path, q, body, nil)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer resp.Body.Close()
+	b, err := io.ReadAll(io.LimitReader(resp.Body, maxResponse))
+	if err != nil {
+		return nil, 0, fmt.Errorf("%s %s: read: %w", method, path, err)
+	}
+	return b, resp.StatusCode, nil
+}
+
+// callJSON is call plus decoding the answer into v.
+func (c *Client) callJSON(ctx context.Context, method, path string, q url.Values, body, v any) error {
+	b, _, err := c.call(ctx, method, path, q, body)
+	if err != nil {
+		return err
+	}
+	if v == nil {
+		return nil
+	}
+	if err := json.Unmarshal(b, v); err != nil {
+		return fmt.Errorf("%s %s: decode: %w", method, path, err)
+	}
+	return nil
+}
+
+func notFound(method, path string, err error) error {
+	if statusOf(err) == http.StatusNotFound {
+		return fmt.Errorf("%s %s: %w", method, path, ErrNotFound)
+	}
+	return err
+}
+
+// Ping checks that Docker answers.
+func (c *Client) Ping(ctx context.Context) error {
+	_, _, err := c.call(ctx, http.MethodGet, "/_ping", nil, nil)
+	return err
+}
+
+// EnsureNetwork creates the bridge network name unless it exists.
+func (c *Client) EnsureNetwork(ctx context.Context, name string) error {
+	err := c.callJSON(ctx, http.MethodGet, "/networks/"+name, nil, nil, nil)
+	if err == nil {
+		return nil
+	}
+	if statusOf(err) != http.StatusNotFound {
+		return err
+	}
+	err = c.callJSON(ctx, http.MethodPost, "/networks/create", nil,
+		map[string]any{"Name": name, "Driver": "bridge", "CheckDuplicate": true}, nil)
+	if statusOf(err) == http.StatusConflict {
+		return nil // created concurrently
+	}
+	return err
+}
+
+// Pull pulls ref, reading the progress stream to its end. An error message in
+// the stream is returned as an error.
+func (c *Client) Pull(ctx context.Context, ref string, a *RegistryAuth) error {
+	repo, tag := splitRef(ref)
+	q := url.Values{"fromImage": {repo}, "tag": {tag}}
+	var hdr http.Header
+	if a != nil {
+		b, err := json.Marshal(map[string]string{
+			"username": a.Username, "password": a.Password, "serveraddress": a.Server,
+		})
+		if err != nil {
+			return err
+		}
+		hdr = http.Header{"X-Registry-Auth": {base64.URLEncoding.EncodeToString(b)}}
+	}
+	resp, err := c.open(ctx, c.stream, http.MethodPost, "/images/create", q, nil, hdr)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	dec := json.NewDecoder(resp.Body)
+	var first error
+	for {
+		var m struct {
+			Error       string
+			ErrorDetail struct{ Message string }
+		}
+		if err := dec.Decode(&m); err != nil {
+			if err == io.EOF {
+				return first
+			}
+			if first != nil {
+				return first
+			}
+			return fmt.Errorf("POST /images/create: read progress: %w", err)
+		}
+		if first == nil {
+			switch {
+			case m.ErrorDetail.Message != "":
+				first = fmt.Errorf("pull %s: %s", ref, m.ErrorDetail.Message)
+			case m.Error != "":
+				first = fmt.Errorf("pull %s: %s", ref, m.Error)
+			}
+		}
+	}
+}
+
+// splitRef splits "host:5000/repo/name:tag" at the last ':' after the last
+// '/'. A missing tag is "latest". A digest reference is returned as the tag.
+func splitRef(ref string) (repo, tag string) {
+	if i := strings.Index(ref, "@"); i >= 0 {
+		return ref[:i], ref[i+1:]
+	}
+	slash := strings.LastIndex(ref, "/")
+	if colon := strings.LastIndex(ref, ":"); colon > slash {
+		return ref[:colon], ref[colon+1:]
+	}
+	return ref, "latest"
+}
+
+// ImageID returns the ID of the local image ref.
+func (c *Client) ImageID(ctx context.Context, ref string) (string, error) {
+	path := "/images/" + ref + "/json"
+	var out struct {
+		ID string `json:"Id"`
+	}
+	if err := c.callJSON(ctx, http.MethodGet, path, nil, nil, &out); err != nil {
+		return "", notFound(http.MethodGet, path, err)
+	}
+	return out.ID, nil
+}
+
+type portBinding struct {
+	HostIP   string `json:"HostIp"`
+	HostPort string
+}
+
+// parsePort reads "[host_ip:]host_port:container_port[/proto]".
+func parsePort(s string) (key string, b portBinding, err error) {
+	spec, proto := s, "tcp"
+	if i := strings.LastIndex(s, "/"); i >= 0 {
+		spec, proto = s[:i], s[i+1:]
+	}
+	if proto != "tcp" && proto != "udp" {
+		return "", b, fmt.Errorf("port %q: protocol must be tcp or udp", s)
+	}
+	parts := strings.Split(spec, ":")
+	switch len(parts) {
+	case 2:
+	case 3:
+		if net.ParseIP(parts[0]) == nil {
+			return "", b, fmt.Errorf("port %q: bad host ip %q", s, parts[0])
+		}
+		b.HostIP, parts = parts[0], parts[1:]
+	default:
+		return "", b, fmt.Errorf("port %q: want [host_ip:]host_port:container_port", s)
+	}
+	for _, p := range parts {
+		if n, err := strconv.Atoi(p); err != nil || n < 1 || n > 65535 {
+			return "", b, fmt.Errorf("port %q: bad port %q", s, p)
+		}
+	}
+	b.HostPort = parts[0]
+	return parts[1] + "/" + proto, b, nil
+}
+
+// Create creates a container named name and returns its ID.
+func (c *Client) Create(ctx context.Context, name string, s ContainerSpec) (string, error) {
+	exposed := map[string]struct{}{}
+	bindings := map[string][]portBinding{}
+	for _, p := range s.Ports {
+		key, b, err := parsePort(p)
+		if err != nil {
+			return "", err
+		}
+		exposed[key] = struct{}{}
+		bindings[key] = append(bindings[key], b)
+	}
+	restart := s.Restart
+	if restart == "" {
+		restart = "unless-stopped"
+	}
+	host := map[string]any{
+		"Binds":         s.Volumes,
+		"PortBindings":  bindings,
+		"RestartPolicy": map[string]string{"Name": restart},
+	}
+	body := map[string]any{
+		"Image":        s.Image,
+		"Cmd":          s.Cmd,
+		"Env":          s.Env,
+		"Labels":       s.Labels,
+		"ExposedPorts": exposed,
+		"HostConfig":   host,
+	}
+	if s.Network != "" {
+		host["NetworkMode"] = s.Network
+		body["NetworkingConfig"] = map[string]any{
+			"EndpointsConfig": map[string]any{s.Network: map[string]any{}},
+		}
+	}
+	var out struct {
+		ID string `json:"Id"`
+	}
+	err := c.callJSON(ctx, http.MethodPost, "/containers/create", url.Values{"name": {name}}, body, &out)
+	if statusOf(err) == http.StatusConflict {
+		return "", fmt.Errorf("create %s: %w: %v", name, ErrNameTaken, err)
+	}
+	if err != nil {
+		return "", err
+	}
+	return out.ID, nil
+}
+
+// Start starts a container; one already running is fine.
+func (c *Client) Start(ctx context.Context, id string) error {
+	path := "/containers/" + id + "/start"
+	_, _, err := c.call(ctx, http.MethodPost, path, nil, nil)
+	return notFound(http.MethodPost, path, err)
+}
+
+// Stop stops a container, waiting timeout before Docker kills it. One that is
+// already stopped is fine.
+func (c *Client) Stop(ctx context.Context, id string, timeout time.Duration) error {
+	path := "/containers/" + id + "/stop"
+	q := url.Values{"t": {strconv.Itoa(int(timeout.Seconds()))}}
+	// Docker waits up to the stop timeout before answering.
+	ctx, cancel := context.WithTimeout(ctx, timeout+callTimeout)
+	defer cancel()
+	resp, err := c.open(ctx, c.http, http.MethodPost, path, q, nil, nil)
+	if err != nil {
+		return notFound(http.MethodPost, path, err)
+	}
+	resp.Body.Close()
+	return nil
+}
+
+// Remove force-removes a container, keeping its volumes. A missing container
+// is fine.
+func (c *Client) Remove(ctx context.Context, id string) error {
+	_, _, err := c.call(ctx, http.MethodDelete, "/containers/"+id, url.Values{"force": {"1"}}, nil)
+	if statusOf(err) == http.StatusNotFound {
+		return nil
+	}
+	return err
+}
+
+// Rename renames a container.
+func (c *Client) Rename(ctx context.Context, id, name string) error {
+	path := "/containers/" + id + "/rename"
+	_, _, err := c.call(ctx, http.MethodPost, path, url.Values{"name": {name}}, nil)
+	switch statusOf(err) {
+	case http.StatusConflict:
+		return fmt.Errorf("rename to %s: %w: %v", name, ErrNameTaken, err)
+	case http.StatusNotFound:
+		return notFound(http.MethodPost, path, err)
+	}
+	return err
+}
+
+// Inspect returns one container by ID or name.
+func (c *Client) Inspect(ctx context.Context, idOrName string) (Container, error) {
+	path := "/containers/" + idOrName + "/json"
+	var in struct {
+		ID      string `json:"Id"`
+		Name    string
+		Image   string
+		Created string
+		State   struct {
+			Status string
+			Health *struct{ Status string }
+		}
+		Config struct {
+			Image  string
+			Labels map[string]string
+		}
+	}
+	if err := c.callJSON(ctx, http.MethodGet, path, nil, nil, &in); err != nil {
+		return Container{}, notFound(http.MethodGet, path, err)
+	}
+	out := Container{
+		ID:      in.ID,
+		Name:    strings.TrimPrefix(in.Name, "/"),
+		Image:   in.Config.Image,
+		ImageID: in.Image,
+		State:   in.State.Status,
+		Labels:  in.Config.Labels,
+	}
+	if in.State.Health != nil {
+		out.Health = in.State.Health.Status
+	}
+	if t, err := time.Parse(time.RFC3339Nano, in.Created); err == nil {
+		out.Created = t
+	}
+	return out, nil
+}
+
+// List returns the containers carrying all of labels; all includes stopped ones.
+func (c *Client) List(ctx context.Context, labels map[string]string, all bool) ([]Container, error) {
+	q := url.Values{}
+	if all {
+		q.Set("all", "1")
+	}
+	if len(labels) > 0 {
+		l := make([]string, 0, len(labels))
+		for k, v := range labels {
+			l = append(l, k+"="+v)
+		}
+		sort.Strings(l)
+		f, _ := json.Marshal(map[string][]string{"label": l})
+		q.Set("filters", string(f))
+	}
+	var in []struct {
+		ID      string `json:"Id"`
+		Names   []string
+		Image   string
+		ImageID string
+		Created int64
+		State   string
+		Labels  map[string]string
+	}
+	if err := c.callJSON(ctx, http.MethodGet, "/containers/json", q, nil, &in); err != nil {
+		return nil, err
+	}
+	out := make([]Container, 0, len(in))
+	for _, e := range in {
+		ct := Container{ID: e.ID, Image: e.Image, ImageID: e.ImageID, State: e.State,
+			Labels: e.Labels, Created: time.Unix(e.Created, 0)}
+		if len(e.Names) > 0 {
+			ct.Name = strings.TrimPrefix(e.Names[0], "/")
+		}
+		out = append(out, ct)
+	}
+	return out, nil
+}
+
+// Exec runs cmd in a running container and returns its exit code and combined
+// stdout and stderr (capped at 1 MiB).
+func (c *Client) Exec(ctx context.Context, container string, cmd []string) (int, string, error) {
+	createPath := "/containers/" + container + "/exec"
+	var created struct {
+		ID string `json:"Id"`
+	}
+	err := c.callJSON(ctx, http.MethodPost, createPath, nil,
+		map[string]any{"AttachStdout": true, "AttachStderr": true, "Cmd": cmd}, &created)
+	if err != nil {
+		return 0, "", notFound(http.MethodPost, createPath, err)
+	}
+	startPath := "/exec/" + created.ID + "/start"
+	resp, err := c.open(ctx, c.stream, http.MethodPost, startPath, nil,
+		map[string]any{"Detach": false, "Tty": false}, nil)
+	if err != nil {
+		return 0, "", err
+	}
+	out, err := readMultiplexed(resp.Body, maxExecOutput)
+	resp.Body.Close()
+	if err != nil {
+		return 0, "", fmt.Errorf("POST %s: %w", startPath, err)
+	}
+	var st struct{ ExitCode int }
+	if err := c.callJSON(ctx, http.MethodGet, "/exec/"+created.ID+"/json", nil, nil, &st); err != nil {
+		return 0, "", err
+	}
+	return st.ExitCode, out, nil
+}
+
+// readMultiplexed reads Docker's stream framing (8-byte header: stream type,
+// three zero bytes, big-endian length), joining stdout and stderr and keeping
+// at most limit bytes. The rest is read and dropped so the process isn't
+// blocked on a full pipe.
+func readMultiplexed(r io.Reader, limit int) (string, error) {
+	var buf bytes.Buffer
+	var hdr [8]byte
+	for {
+		if _, err := io.ReadFull(r, hdr[:]); err != nil {
+			if err == io.EOF {
+				return buf.String(), nil
+			}
+			return "", fmt.Errorf("read stream header: %w", err)
+		}
+		n := int64(binary.BigEndian.Uint32(hdr[4:]))
+		keep := int64(limit - buf.Len())
+		if keep > n {
+			keep = n
+		}
+		if keep > 0 {
+			if _, err := io.CopyN(&buf, r, keep); err != nil {
+				return "", fmt.Errorf("read stream: %w", err)
+			}
+			n -= keep
+		}
+		if _, err := io.CopyN(io.Discard, r, n); err != nil {
+			return "", fmt.Errorf("read stream: %w", err)
+		}
+	}
+}

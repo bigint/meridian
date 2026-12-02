@@ -261,6 +261,10 @@ func TestMigrate0002(t *testing.T) {
 			t.Fatalf("table %s missing", table)
 		}
 	}
+	// A deploy's status reads one project's reports of one unit.
+	if n := queryStrings(t, s, "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'index_unit_reports_on_project_id_and_unit_key'"); len(n) != 1 {
+		t.Fatal("index on unit_reports (project_id, unit_key) missing")
+	}
 	for _, q := range []string{
 		"INSERT INTO apps (project_id, service, config_path, created_at, updated_at) VALUES ((SELECT id FROM projects LIMIT 1), 'web', 'config/deploy.yml', '2026-11-28 12:00:00', '2026-11-28 12:00:00')",
 	} {

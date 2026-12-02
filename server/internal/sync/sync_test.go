@@ -16,10 +16,10 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/bigint/meridian/server/internal/appconfigs"
+	"github.com/bigint/meridian/server/internal/appconfigs/appconfigstest"
 	"github.com/bigint/meridian/server/internal/githost"
 	"github.com/bigint/meridian/server/internal/githost/githubtest"
-	"github.com/bigint/meridian/server/internal/kamalconfig"
-	"github.com/bigint/meridian/server/internal/kamalconfig/kamalconfigtest"
 	"github.com/bigint/meridian/server/internal/store"
 	"github.com/bigint/meridian/server/internal/store/storetest"
 )
@@ -62,7 +62,7 @@ func TestSyncRecordsWhatGitDescribes(t *testing.T) {
 	}
 
 	api := w.app("api", "")
-	if want := (store.Strings{"API_TOKEN_PRODUCTION", "DATABASE_URL", "KAMAL_REGISTRY_PASSWORD"}); !slices.Equal(api.SecretNames, want) {
+	if want := (store.Strings{"API_TOKEN_PRODUCTION", "DATABASE_URL", "REGISTRY_PASSWORD"}); !slices.Equal(api.SecretNames, want) {
 		t.Errorf("api secret names = %q, want %q", api.SecretNames, want)
 	}
 	if len(api.Accessories) != 1 || api.Accessories[0].Image != "postgres:17" ||
@@ -94,39 +94,35 @@ func TestSecretNames(t *testing.T) {
 		return apps
 	}
 	names := w.strings(`SELECT name FROM secret_names ORDER BY name`)
-	if want := []string{"API_TOKEN_PRODUCTION", "DATABASE_URL", "KAMAL_REGISTRY_PASSWORD", "RAILS_MASTER_KEY"}; !slices.Equal(names, want) {
+	if want := []string{"API_TOKEN_PRODUCTION", "DATABASE_URL", "RAILS_MASTER_KEY", "REGISTRY_PASSWORD"}; !slices.Equal(names, want) {
 		t.Errorf("secret names = %q, want %q", names, want)
 	}
-	if got, want := appsOf("KAMAL_REGISTRY_PASSWORD"), []string{"api", "blog", "web · production", "web · staging"}; !slices.Equal(got, want) {
-		t.Errorf("KAMAL_REGISTRY_PASSWORD apps = %q, want %q", got, want)
+	if got, want := appsOf("REGISTRY_PASSWORD"), []string{"api", "blog", "web · production", "web · staging"}; !slices.Equal(got, want) {
+		t.Errorf("REGISTRY_PASSWORD apps = %q, want %q", got, want)
 	}
 
-	tagged := `service: tagged
+	tagged := `app: tagged
 image: example/tagged
 servers:
   web:
-    hosts:
-      - web-1.example.com: singapore
+    hosts: [web-1.example.com]
 env:
-  secret: [ DATABASE_URL ]
-  tags:
-    singapore:
-      secret: [ "DATABASE_REPLICA_URL:SINGAPORE_REPLICA_URL" ]
-registry: { server: ghcr.io, username: example, password: [ KAMAL_REGISTRY_PASSWORD ] }
-builder: { arch: amd64 }
+  secret: [DATABASE_URL, SINGAPORE_REPLICA_URL]
+registry: { server: ghcr.io, username: example, password: REGISTRY_PASSWORD }
 `
-	ghcr := `service: ghcr
+	ghcr := `app: ghcr
 image: example/ghcr
-servers: [ web-9.example.com ]
-env: { secret: [ GITHUB_TOKEN, SMTP_PASSWORD, " smtp_user " ] }
-registry: { server: ghcr.io, username: example, password: [ KAMAL_REGISTRY_PASSWORD ] }
-builder: { arch: amd64 }
+servers:
+  web:
+    hosts: [web-9.example.com]
+env: { secret: [GITHUB_TOKEN, SMTP_PASSWORD, " smtp_user "] }
+registry: { server: ghcr.io, username: example, password: REGISTRY_PASSWORD }
 `
 	w.setRepo(map[string]*string{"deploy/tagged.yml": &tagged, "deploy/ghcr.yml": &ghcr}, sha("f"), nil)
 	if !w.sync(false) {
 		t.Fatal("a config with a name GitHub can't store stopped the sync")
 	}
-	if got, want := w.app("tagged", "").SecretNames, (store.Strings{"DATABASE_URL", "KAMAL_REGISTRY_PASSWORD", "SINGAPORE_REPLICA_URL"}); !slices.Equal(got, want) {
+	if got, want := w.app("tagged", "").SecretNames, (store.Strings{"DATABASE_URL", "REGISTRY_PASSWORD", "SINGAPORE_REPLICA_URL"}); !slices.Equal(got, want) {
 		t.Errorf("tagged secret names = %q, want %q", got, want)
 	}
 	if got := appsOf("SINGAPORE_REPLICA_URL"); !slices.Equal(got, []string{"tagged"}) {
@@ -169,12 +165,13 @@ builder: { arch: amd64 }
 
 func TestMeridianLabels(t *testing.T) {
 	w := newWorld(t)
-	config := `service: shop
+	config := `app: shop
 image: example/shop
-servers: [ web-9.example.com ]
+servers:
+  web:
+    hosts: [web-9.example.com]
 labels: { meridian.kind: node, meridian.source: acme/shop }
-registry: { server: ghcr.io, username: example, password: [ KAMAL_REGISTRY_PASSWORD ] }
-builder: { arch: amd64 }
+registry: { server: ghcr.io, username: example, password: REGISTRY_PASSWORD }
 `
 	check := func(head, config, kind string, source sql.NullString) {
 		t.Helper()
@@ -202,7 +199,7 @@ func TestParseErrorsCarryFileAndLine(t *testing.T) {
 	}
 	e := errs[0]
 	if e.File == nil || *e.File != "deploy/broken.yml" || e.Line == nil || *e.Line != 6 ||
-		!strings.Contains(e.Message, "servers/web/hosts: should be an array") {
+		!strings.Contains(e.Message, "cannot unmarshal") || e.Class != appconfigs.ErrorClass {
 		t.Errorf("config error = %+v (file %v, line %v)", e, e.File, e.Line)
 	}
 
@@ -249,6 +246,74 @@ func TestAConfigThatStopsParsingKeepsItsApp(t *testing.T) {
 	servers := w.strings(`SELECT DISTINCT servers.name FROM assignments JOIN servers ON servers.id = assignments.server_id WHERE app_id = ? ORDER BY servers.name`, web.ID)
 	if want := []string{"jobs-1.example.com", "web-1.example.com", "web-2.example.com"}; !slices.Equal(servers, want) {
 		t.Errorf("servers = %q, want %q", servers, want)
+	}
+}
+
+// A config turned back into Kamal YAML no longer parses: it is that config's
+// error, and its app, releases and deploys stay until it parses again.
+func TestSyncKamalConfigKeepsApps(t *testing.T) {
+	w := newWorld(t)
+	w.exec(`UPDATE projects SET config_globs = '["config/*.yml"]' WHERE id = ?`, w.projectID)
+	history := map[string][]githubtest.Commit{
+		"config/shop.version": {{SHA: sha("c"), Content: "v42\n"}, {SHA: sha("b"), Content: "v41\n"}},
+	}
+	w.setFiles(map[string]string{
+		"config/shop.yml":     appconfigstest.Good("shop"),
+		"config/shop.version": "v42\n",
+	}, headA, history)
+	if !w.sync(false) {
+		t.Fatal("Sync = false")
+	}
+	shop := w.app("shop", "")
+	w.exec(`INSERT INTO deploys (app_id, version, commit_sha, created_at, updated_at) VALUES (?, 'v42', ?, '2026-12-01 10:00:00.000000', '2026-12-01 10:00:00.000000')`, shop.ID, sha("c"))
+	if errs := w.project().ConfigErrors; len(errs) != 0 {
+		t.Fatalf("config errors = %+v, want none", errs)
+	}
+
+	kamal := "service: shop\nimage: example/shop\nservers:\n  - web-9.example.com\n"
+	w.setFiles(map[string]string{
+		"config/shop.yml":     kamal,
+		"config/shop.version": "v42\n",
+	}, sha("d"), history)
+	w.sync(false)
+
+	errs := w.project().ConfigErrors
+	if len(errs) != 1 {
+		t.Fatalf("config errors = %+v, want one", errs)
+	}
+	e := errs[0]
+	if e.Class != appconfigs.ErrorClass || e.File == nil || *e.File != "config/shop.yml" || e.Line == nil || *e.Line != 1 {
+		t.Errorf("config error = %+v (file %v, line %v)", e, e.File, e.Line)
+	}
+	if !w.hasApp("shop") {
+		t.Fatal("the app was removed")
+	}
+	deploys := w.count(`SELECT count(*) FROM deploys WHERE app_id = ?`, shop.ID)
+	releases := w.count(`SELECT count(*) FROM releases WHERE app_id = ?`, shop.ID)
+	if deploys != 1 || releases != 2 {
+		t.Errorf("deploys, releases = %d, %d; want 1, 2", deploys, releases)
+	}
+}
+
+// A YAML file that matches the glob but is no app's config is that file's
+// error, beside the apps that parsed.
+func TestSyncStrayYAMLIsConfigError(t *testing.T) {
+	w := newWorld(t)
+	w.exec(`UPDATE projects SET config_globs = '["config/*.yml"]' WHERE id = ?`, w.projectID)
+	w.setFiles(map[string]string{
+		"config/shop.yml":  appconfigstest.Good("shop"),
+		"config/notes.yml": "a: 1\n",
+	}, headA, nil)
+	if !w.sync(false) {
+		t.Fatal("Sync = false")
+	}
+
+	if apps := w.apps(); len(apps) != 1 || apps[0].Service != "shop" {
+		t.Errorf("apps = %+v, want only shop", apps)
+	}
+	errs := w.project().ConfigErrors
+	if len(errs) != 1 || errs[0].File == nil || *errs[0].File != "config/notes.yml" {
+		t.Errorf("config errors = %+v, want one for config/notes.yml", errs)
 	}
 }
 
@@ -302,81 +367,6 @@ func TestNoConfigsMatched(t *testing.T) {
 	}
 	if got := w.project().LastSyncedSha.String; got != headA {
 		t.Errorf("last_synced_sha = %q", got)
-	}
-}
-
-// crashing is a config that kills the parser: nothing is parsed.
-const crashing = "<% exit!(0) %>\nservice: gone\n"
-
-func TestParserCrashKeepsEveryApp(t *testing.T) {
-	w := newWorld(t)
-	w.sync(false)
-	w.setRepo(map[string]*string{"deploy/gone.yml": ptr(crashing)}, sha("5"), nil)
-
-	if !w.sync(false) {
-		t.Fatal("Sync = false, want true")
-	}
-	if n := len(w.apps()); n != 4 {
-		t.Errorf("%d apps, want 4", n)
-	}
-	p := w.project()
-	if len(p.ConfigErrors) != 1 || p.ConfigErrors[0].Class != "KamalConfig::Error" ||
-		p.ConfigErrors[0].Message != "The parser exited without a result" || p.ConfigErrors[0].File != nil || p.ConfigErrors[0].Line != nil {
-		t.Errorf("config errors = %+v", p.ConfigErrors)
-	}
-	if p.LastSyncedSha.String != headA {
-		t.Errorf("last_synced_sha = %q: a parser that may only have timed out doesn't mark the head synced", p.LastSyncedSha.String)
-	}
-	if p.ParseFailures != 1 || p.ParseFailedSha.String != sha("5") {
-		t.Errorf("parse_failures, parse_failed_sha = %d, %q", p.ParseFailures, p.ParseFailedSha.String)
-	}
-}
-
-func TestAFailedParseIsRetriedWithBackoff(t *testing.T) {
-	w := newWorld(t)
-	w.sync(false)
-	w.setRepo(map[string]*string{"deploy/gone.yml": ptr(crashing)}, sha("5"), nil)
-	if !w.sync(false) {
-		t.Fatal("the first try at the head was not made")
-	}
-
-	if w.sync(false) {
-		t.Error("tried again at once")
-	}
-	w.clock.Advance(61 * time.Second)
-	if !w.sync(false) {
-		t.Error("not tried again after a minute")
-	}
-	w.clock.Advance(61 * time.Second)
-	if w.sync(false) {
-		t.Error("tried again after one minute, want two")
-	}
-	p := w.project()
-	if p.ParseFailures != 2 || len(p.ConfigErrors) != 1 || p.ConfigErrors[0].Message != "The parser exited without a result" {
-		t.Errorf("parse_failures = %d, config errors = %+v", p.ParseFailures, p.ConfigErrors)
-	}
-
-	w.setRepo(map[string]*string{"deploy/gone.yml": ptr(kamalconfigtest.Good("gone"))}, sha("5"), nil)
-	w.clock.Advance(2 * time.Minute)
-	if !w.sync(false) {
-		t.Fatal("not tried again after two minutes")
-	}
-	p = w.project()
-	if p.LastSyncedSha.String != sha("5") || p.ParseFailures != 0 || p.ParseFailedSha.Valid {
-		t.Errorf("last_synced_sha, parse_failures, parse_failed_sha = %q, %d, %+v", p.LastSyncedSha.String, p.ParseFailures, p.ParseFailedSha)
-	}
-	if !w.hasApp("gone") {
-		t.Error("no app gone")
-	}
-
-	// force syncs at any time.
-	w.setRepo(map[string]*string{"deploy/gone.yml": ptr(crashing)}, sha("6"), nil)
-	w.sync(false)
-	if w.sync(false) {
-		t.Error("tried again at once")
-	}
-	if !w.sync(true) {
-		t.Error("a forced sync waited for the backoff")
 	}
 }
 
@@ -621,7 +611,7 @@ func TestSyncHundredsOfConfigs(t *testing.T) {
 	history := map[string][]githubtest.Commit{}
 	for i := range 300 {
 		name := fmt.Sprintf("app-%03d", i)
-		files["deploy/"+name+".yml"] = kamalconfigtest.Good(name)
+		files["deploy/"+name+".yml"] = appconfigstest.Good(name)
 		files["deploy/"+name+".version"] = "v3\n"
 		var commits []githubtest.Commit
 		for v := 3; v >= 1; v-- {
@@ -723,14 +713,14 @@ type stubParser struct {
 	class, file string // each result's error class and file, when not ""
 }
 
-func (p stubParser) Parse(_ context.Context, _ map[string]string, entries []kamalconfig.Entry) ([]kamalconfig.Result, error) {
+func (p stubParser) Parse(_ context.Context, _ map[string]string, entries []appconfigs.Entry) ([]appconfigs.Result, error) {
 	if p.err != nil {
 		return nil, p.err
 	}
-	results := make([]kamalconfig.Result, len(entries))
+	results := make([]appconfigs.Result, len(entries))
 	for i, e := range entries {
-		file, class := cmp.Or(p.file, e.Path), cmp.Or(p.class, "Kamal::ConfigurationError")
-		results[i] = kamalconfig.Result{Path: e.Path, Destination: e.Destination, Error: &store.ConfigError{Class: class, Message: p.message, File: &file}}
+		file, class := cmp.Or(p.file, e.Path), cmp.Or(p.class, appconfigs.ErrorClass)
+		results[i] = appconfigs.Result{Path: e.Path, Destination: e.Destination, Error: &store.ConfigError{Class: class, Message: p.message, File: &file}}
 	}
 	return results, nil
 }
@@ -766,17 +756,6 @@ func TestUntrustedTextIsCapped(t *testing.T) {
 			t.Errorf("%s is %d bytes, valid UTF-8 %v: %q", what, len(text), utf8.ValidString(text), text)
 		}
 	}
-
-	t.Run("parser failure", func(t *testing.T) {
-		w := newWorld(t)
-		w.syncer.Parser = stubParser{err: &kamalconfig.Error{Message: mangled}}
-		w.sync(false)
-		errs := w.project().ConfigErrors
-		if len(errs) != 1 {
-			t.Fatalf("config errors = %+v", errs)
-		}
-		check(t, "the parse failure", errs[0].Message)
-	})
 
 	t.Run("config errors", func(t *testing.T) {
 		w := newWorld(t)
@@ -832,5 +811,5 @@ func TestUnsynced(t *testing.T) {
 	}
 }
 
-var _ Parser = (*kamalconfig.Runner)(nil)
-var _ Parser = (*kamalconfigtest.CachedRunner)(nil)
+var _ Parser = appconfigs.Parser{}
+var _ Parser = (*appconfigstest.CachedRunner)(nil)

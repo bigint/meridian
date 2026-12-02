@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bigint/meridian/server/internal/kamalconfig"
+	"github.com/bigint/meridian/server/internal/appconfigs"
 	"github.com/bigint/meridian/server/internal/store"
 )
 
@@ -20,7 +20,7 @@ type inflatingParser struct {
 	hosts int
 }
 
-func (p inflatingParser) Parse(ctx context.Context, files map[string]string, entries []kamalconfig.Entry) ([]kamalconfig.Result, error) {
+func (p inflatingParser) Parse(ctx context.Context, files map[string]string, entries []appconfigs.Entry) ([]appconfigs.Result, error) {
 	results, err := p.Parser.Parse(ctx, files, entries)
 	for i := range results {
 		if entries[i].Path == p.path && results[i].Error == nil {
@@ -76,14 +76,13 @@ func TestAConfigListingTooManyHostsIsRefusedAndKeepsItsApp(t *testing.T) {
 	}
 }
 
-// Kamal takes "" for a host: ERB reading an environment variable the parser
-// doesn't have makes one. A server can't be named "".
+// A config may list "" for a host. A server can't be named "".
 func TestABlankHostIsAConfigError(t *testing.T) {
 	w := newWorld(t)
 	w.sync(false)
 	before := w.app("blog", "")
 
-	blank := strings.Replace(w.fixture["deploy/blog.yml"], `<%= "web-1.example.com" %>`, `"<%= ENV['WEB_HOST'] %>"`, 1)
+	blank := strings.Replace(w.fixture["deploy/blog.yml"], "hosts: [web-1.example.com]", `hosts: [""]`, 1)
 	w.setRepo(map[string]*string{"deploy/blog.yml": &blank}, sha("1"), nil)
 	w.sync(false)
 
@@ -106,8 +105,8 @@ func TestCheckResult(t *testing.T) {
 		}
 		return list
 	}
-	good := func() kamalconfig.Result {
-		return kamalconfig.Result{
+	good := func() appconfigs.Result {
+		return appconfigs.Result{
 			Service: "web",
 			Roles:   store.Roles{{Name: "web", Hosts: []string{"web-1.example.com", "192.0.2.1"}}},
 			Accessories: store.Accessories{
@@ -121,33 +120,33 @@ func TestCheckResult(t *testing.T) {
 
 	for _, c := range []struct {
 		name    string
-		change  func(*kamalconfig.Result)
+		change  func(*appconfigs.Result)
 		problem string
 	}{
-		{"a blank host", func(r *kamalconfig.Result) { r.Roles[0].Hosts[0] = "" }, "servers/web/hosts: a host is blank"},
-		{"a host of spaces", func(r *kamalconfig.Result) { r.Roles[0].Hosts[0] = " \t" }, "servers/web/hosts: a host is blank"},
-		{"a host with a space", func(r *kamalconfig.Result) { r.Roles[0].Hosts[0] = "web 1" }, "servers/web/hosts: a host has whitespace or a control character in it"},
-		{"a host with a newline", func(r *kamalconfig.Result) { r.Roles[0].Hosts[0] = "web-1\n" }, "servers/web/hosts: a host has whitespace or a control character in it"},
-		{"a host with a control character", func(r *kamalconfig.Result) { r.Roles[0].Hosts[0] = "web\x01" }, "servers/web/hosts: a host has whitespace or a control character in it"},
-		{"a host with a no-break space", func(r *kamalconfig.Result) { r.Roles[0].Hosts[0] = "web 1" }, "servers/web/hosts: a host has whitespace or a control character in it"},
-		{"a host not UTF-8", func(r *kamalconfig.Result) { r.Roles[0].Hosts[0] = "web\xff" }, "servers/web/hosts: a host is not valid UTF-8"},
-		{"a long host", func(r *kamalconfig.Result) { r.Roles[0].Hosts[0] = strings.Repeat("a", 254) }, "servers/web/hosts: a host is longer than 253 bytes"},
-		{"a blank role name", func(r *kamalconfig.Result) { r.Roles[0].Name = "" }, "servers: a role name is blank"},
-		{"a role name with a space", func(r *kamalconfig.Result) { r.Roles[0].Name = "web job" }, "servers: a role name has whitespace or a control character in it"},
-		{"a long role name", func(r *kamalconfig.Result) { r.Roles[0].Name = strings.Repeat("a", 254) }, "servers: a role name is longer than 253 bytes"},
-		{"a blank service", func(r *kamalconfig.Result) { r.Service = " " }, "service: is blank"},
-		{"a service with a space", func(r *kamalconfig.Result) { r.Service = "my web" }, "service: has whitespace or a control character in it"},
-		{"a blank accessory host", func(r *kamalconfig.Result) { r.Accessories[0].Hosts[0] = "" }, "accessories/db/hosts: a host is blank"},
-		{"too many roles", func(r *kamalconfig.Result) {
+		{"a blank host", func(r *appconfigs.Result) { r.Roles[0].Hosts[0] = "" }, "servers/web/hosts: a host is blank"},
+		{"a host of spaces", func(r *appconfigs.Result) { r.Roles[0].Hosts[0] = " \t" }, "servers/web/hosts: a host is blank"},
+		{"a host with a space", func(r *appconfigs.Result) { r.Roles[0].Hosts[0] = "web 1" }, "servers/web/hosts: a host has whitespace or a control character in it"},
+		{"a host with a newline", func(r *appconfigs.Result) { r.Roles[0].Hosts[0] = "web-1\n" }, "servers/web/hosts: a host has whitespace or a control character in it"},
+		{"a host with a control character", func(r *appconfigs.Result) { r.Roles[0].Hosts[0] = "web\x01" }, "servers/web/hosts: a host has whitespace or a control character in it"},
+		{"a host with a no-break space", func(r *appconfigs.Result) { r.Roles[0].Hosts[0] = "web 1" }, "servers/web/hosts: a host has whitespace or a control character in it"},
+		{"a host not UTF-8", func(r *appconfigs.Result) { r.Roles[0].Hosts[0] = "web\xff" }, "servers/web/hosts: a host is not valid UTF-8"},
+		{"a long host", func(r *appconfigs.Result) { r.Roles[0].Hosts[0] = strings.Repeat("a", 254) }, "servers/web/hosts: a host is longer than 253 bytes"},
+		{"a blank role name", func(r *appconfigs.Result) { r.Roles[0].Name = "" }, "servers: a role name is blank"},
+		{"a role name with a space", func(r *appconfigs.Result) { r.Roles[0].Name = "web job" }, "servers: a role name has whitespace or a control character in it"},
+		{"a long role name", func(r *appconfigs.Result) { r.Roles[0].Name = strings.Repeat("a", 254) }, "servers: a role name is longer than 253 bytes"},
+		{"a blank service", func(r *appconfigs.Result) { r.Service = " " }, "service: is blank"},
+		{"a service with a space", func(r *appconfigs.Result) { r.Service = "my web" }, "service: has whitespace or a control character in it"},
+		{"a blank accessory host", func(r *appconfigs.Result) { r.Accessories[0].Hosts[0] = "" }, "accessories/db/hosts: a host is blank"},
+		{"too many roles", func(r *appconfigs.Result) {
 			r.Roles = make(store.Roles, 101)
 			for i := range r.Roles {
 				r.Roles[i] = store.Role{Name: fmt.Sprintf("r%d", i)}
 			}
 		}, "servers: more than 100 roles"},
-		{"too many accessories", func(r *kamalconfig.Result) { r.Accessories = make(store.Accessories, 101) }, "accessories: more than 100 accessories"},
-		{"too many hosts", func(r *kamalconfig.Result) { r.Roles[0].Hosts = hosts(1000) }, "servers: more than 1000 hosts"},
-		{"too many hostnames", func(r *kamalconfig.Result) { r.Hostnames = hosts(1001) }, "proxy: more than 1000 hostnames"},
-		{"too many secrets", func(r *kamalconfig.Result) { r.Secrets = hosts(1000) }, "env: more than 1000 secrets"},
+		{"too many accessories", func(r *appconfigs.Result) { r.Accessories = make(store.Accessories, 101) }, "accessories: more than 100 accessories"},
+		{"too many hosts", func(r *appconfigs.Result) { r.Roles[0].Hosts = hosts(1000) }, "servers: more than 1000 hosts"},
+		{"too many hostnames", func(r *appconfigs.Result) { r.Hostnames = hosts(1001) }, "proxy: more than 1000 hostnames"},
+		{"too many secrets", func(r *appconfigs.Result) { r.Secrets = hosts(1000) }, "env: more than 1000 secrets"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r := good()
@@ -160,16 +159,16 @@ func TestCheckResult(t *testing.T) {
 }
 
 func TestCheckResultsCountsHostsAcrossTheSync(t *testing.T) {
-	var entries []kamalconfig.Entry
-	var results []kamalconfig.Result
+	var entries []appconfigs.Entry
+	var results []appconfigs.Result
 	for i := range 11 {
 		path := fmt.Sprintf("deploy/app-%02d.yml", i)
 		hosts := make([]string, 1000)
 		for h := range hosts {
 			hosts[h] = fmt.Sprintf("web-%d.example.com", h)
 		}
-		entries = append(entries, kamalconfig.Entry{Path: path})
-		results = append(results, kamalconfig.Result{Path: path, Service: "app", Roles: store.Roles{{Name: "web", Hosts: hosts}}})
+		entries = append(entries, appconfigs.Entry{Path: path})
+		results = append(results, appconfigs.Result{Path: path, Service: "app", Roles: store.Roles{{Name: "web", Hosts: hosts}}})
 	}
 	checkResults(entries, results)
 	for i, r := range results[:10] {
@@ -186,8 +185,8 @@ func TestCheckResultsCountsHostsAcrossTheSync(t *testing.T) {
 
 func TestCheckResultsCapsStoredText(t *testing.T) {
 	long := strings.Repeat("é", 400) // 800 bytes
-	entries := []kamalconfig.Entry{{Path: "deploy/web.yml"}}
-	results := []kamalconfig.Result{{
+	entries := []appconfigs.Entry{{Path: "deploy/web.yml"}}
+	results := []appconfigs.Result{{
 		Service: "web" + long, Image: long, Hostnames: store.Strings{long}, Secrets: store.Strings{long},
 		Labels:      map[string]string{"meridian.source": long},
 		Roles:       store.Roles{{Name: "web", Hosts: []string{"web-1.example.com"}}},

@@ -12,7 +12,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/bigint/meridian/server/internal/githost"
-	"github.com/bigint/meridian/server/internal/kamalconfig"
 	"github.com/bigint/meridian/server/internal/store"
 	"github.com/bigint/meridian/server/internal/store/db"
 )
@@ -49,7 +48,7 @@ func (s *Syncer) SyncNow(ctx context.Context, projectID int64, force bool) error
 	if failure, ok := errors.AsType[*githost.Error](err); ok {
 		return s.missedGitHost(ctx, projectID, failure)
 	}
-	if _, ok := errors.AsType[*kamalconfig.Error](err); ok || errors.Is(err, context.Canceled) {
+	if errors.Is(err, context.Canceled) {
 		return err
 	}
 	// The hold running out ends ctx too: write past it, briefly.

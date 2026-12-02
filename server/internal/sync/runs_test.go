@@ -185,7 +185,7 @@ func TestARunAtAHeadNotSyncedYetSyncsFirst(t *testing.T) {
 	w := newWorld(t)
 	w.sync(false)
 
-	api := strings.Replace(w.fixture["deploy/api.yml"], "    - DATABASE_URL\n", "    - DATABASE_URL\n    - NEW_SECRET\n", 1)
+	api := strings.Replace(w.fixture["deploy/api.yml"], "secret: [DATABASE_URL, API_TOKEN_PRODUCTION]", "secret: [DATABASE_URL, API_TOKEN_PRODUCTION, NEW_SECRET]", 1)
 	w.serve(sha("b"), map[string]*string{"deploy/api.yml": &api}, run(5, "in_progress", "", w.clock.Now(), at(sha("b"))))
 	w.poll()
 

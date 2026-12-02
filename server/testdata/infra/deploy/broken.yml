@@ -1,4 +1,4 @@
-service: broken
+app: broken
 image: example/broken
 
 servers:
@@ -8,3 +8,4 @@ servers:
 registry:
   server: ghcr.io
   username: example
+  password: REGISTRY_PASSWORD

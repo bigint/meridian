@@ -24,11 +24,11 @@ import (
 	"github.com/bigint/meridian/server/internal/store"
 )
 
-// fixture reads server/testdata/infra, the infra repository the tests sync,
+// fixture reads testdata/infra, a Kamal infra repository,
 // into a map of path to content.
 func fixture(t *testing.T) map[string]string {
 	t.Helper()
-	root := filepath.Join("..", "..", "testdata", "infra")
+	root := filepath.Join("testdata", "infra")
 	files := map[string]string{}
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {

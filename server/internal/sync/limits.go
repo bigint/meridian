@@ -6,7 +6,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/bigint/meridian/server/internal/kamalconfig"
+	"github.com/bigint/meridian/server/internal/appconfigs"
 	"github.com/bigint/meridian/server/internal/store"
 )
 
@@ -23,14 +23,14 @@ const (
 	maxName           = 253   // bytes of a host or a role name: a DNS name's most
 )
 
-// refusedClass is the class of a config error Meridian, not Kamal, found.
+// refusedClass is the class of a config error Meridian, not the parser, found.
 const refusedClass = "Meridian::ConfigError"
 
 // checkResults refuses, as that config's error, a parsed config too big to
 // record or naming a server that can't be saved. A config refused keeps its
 // app, as one that fails to parse does. It caps the text of every other result
 // as it is stored. It runs after the parse and before anything is written.
-func checkResults(entries []kamalconfig.Entry, results []kamalconfig.Result) {
+func checkResults(entries []appconfigs.Entry, results []appconfigs.Result) {
 	hosts := 0
 	for i := range results {
 		r := &results[i]
@@ -43,7 +43,7 @@ func checkResults(entries []kamalconfig.Entry, results []kamalconfig.Result) {
 		}
 		if problem != "" {
 			file := entries[i].Path
-			*r = kamalconfig.Result{
+			*r = appconfigs.Result{
 				Path: entries[i].Path, Destination: entries[i].Destination,
 				Error: &store.ConfigError{Class: refusedClass, Message: problem, File: &file},
 			}
@@ -55,8 +55,8 @@ func checkResults(entries []kamalconfig.Entry, results []kamalconfig.Result) {
 }
 
 // checkResult is how many hosts the config lists, and what is wrong with it,
-// if anything, in Kamal's manner: the key, then the problem.
-func checkResult(r kamalconfig.Result) (int, string) {
+// if anything: the key, then the problem.
+func checkResult(r appconfigs.Result) (int, string) {
 	if len(r.Roles) > maxRoles {
 		return 0, fmt.Sprintf("servers: more than %d roles", maxRoles)
 	}
@@ -126,7 +126,7 @@ func nameProblem(name string, most int) string {
 
 // capResult caps the text of a config that passed checkResult as it is
 // stored. Hosts and role names are already within maxName.
-func capResult(r *kamalconfig.Result) {
+func capResult(r *appconfigs.Result) {
 	r.Service = capText(r.Service)
 	r.Image = capText(r.Image)
 	r.Hostnames = capAll(r.Hostnames)

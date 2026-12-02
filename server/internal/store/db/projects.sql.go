@@ -232,39 +232,6 @@ func (q *Queries) RecordChecked(ctx context.Context, arg RecordCheckedParams) er
 	return err
 }
 
-const recordParseFailure = `-- name: RecordParseFailure :execrows
-UPDATE projects
-SET parse_failures = CASE WHEN parse_failed_sha = ?1 THEN parse_failures + 1 ELSE 1 END,
-    parse_failed_sha = ?1,
-    synced_at = ?2,
-    updated_at = ?3,
-    config_errors = ?4
-WHERE id = ?5
-`
-
-type RecordParseFailureParams struct {
-	Head         sql.NullString
-	SyncedAt     store.NullTime
-	UpdatedAt    store.Time
-	ConfigErrors store.ConfigErrors
-	ID           int64
-}
-
-// One more failure when the parser failed on this head last time too.
-func (q *Queries) RecordParseFailure(ctx context.Context, arg RecordParseFailureParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, recordParseFailure,
-		arg.Head,
-		arg.SyncedAt,
-		arg.UpdatedAt,
-		arg.ConfigErrors,
-		arg.ID,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
 const recordSync = `-- name: RecordSync :exec
 UPDATE projects
 SET last_synced_sha = ?,

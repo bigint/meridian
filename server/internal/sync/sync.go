@@ -1,5 +1,5 @@
 // Package sync reads a project's infrastructure repository from its Git host,
-// parses its Kamal configs, and records what should run where: apps, their
+// parses its Kaji configs, and records what should run where: apps, their
 // assignments to servers, their releases and the secret names they read.
 //
 // Every read of the Git host happens before the one write transaction:
@@ -25,16 +25,14 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/bigint/meridian/server/internal/appconfigs"
 	"github.com/bigint/meridian/server/internal/githost"
-	"github.com/bigint/meridian/server/internal/kamalconfig"
 	"github.com/bigint/meridian/server/internal/store"
 	"github.com/bigint/meridian/server/internal/store/db"
 )
 
 const (
-	History       = 20          // commits read per release source
-	ParseRetry    = time.Minute // a head the parser failed on is tried again after 1, 2, 4… minutes
-	ParseRetryMax = time.Hour
+	History = 20 // commits read per release source
 	// UnsyncedAfter is how long a project may go without its repository being
 	// read before what the board shows as Git's may be out of date.
 	UnsyncedAfter = 2 * time.Minute
@@ -51,12 +49,9 @@ var Kinds = []string{"static", "node", "rails", "other", "accessories"}
 // parsed config names (see capResult).
 const maxText = 500
 
-// parseErrorClass marks the parser itself failing, as v0.1 stored it.
-const parseErrorClass = "KamalConfig::Error"
-
-// Parser parses Kamal configs: kamalconfig.Runner, or a cached one in tests.
+// Parser parses Kaji configs: appconfigs.Parser, or a counting one in tests.
 type Parser interface {
-	Parse(ctx context.Context, files map[string]string, entries []kamalconfig.Entry) ([]kamalconfig.Result, error)
+	Parse(ctx context.Context, files map[string]string, entries []appconfigs.Entry) ([]appconfigs.Result, error)
 }
 
 // Syncer syncs projects. One sync of a project runs at a time; the scheduler
@@ -103,7 +98,7 @@ type release struct {
 
 // Sync reads the project's repository at its branch head and records what it
 // describes. It returns false when there was nothing to do (the head was
-// synced, or the parser failed on it a moment ago) or the project no longer
+// synced) or the project no longer
 // exists, and true when it wrote. A Git host failure returns the
 // *githost.Error with nothing written. force syncs an unchanged head.
 func (s *Syncer) Sync(ctx context.Context, projectID int64, force bool) (bool, error) {
@@ -123,25 +118,15 @@ func (s *Syncer) Sync(ctx context.Context, projectID int64, force bool) (bool, e
 	if !force && project.LastSyncedSha.Valid && head == project.LastSyncedSha.String {
 		return false, nil
 	}
-	if !force && parseRetryPending(project, head, s.now()) {
-		return false, nil
-	}
 
 	tree, entries, files, err := s.readConfigs(ctx, repo, head, project.ConfigGlobs)
 	if err != nil {
 		return false, err
 	}
 
-	var results []kamalconfig.Result
+	var results []appconfigs.Result
 	if len(entries) > 0 {
 		results, err = s.Parser.Parse(ctx, files, entries)
-		if failure, ok := errors.AsType[*kamalconfig.Error](err); ok {
-			// One config that hangs or kills the parser stops them all. Nothing
-			// parsed, so no app can be told apart from a removed one: keep them
-			// all, and say why on the project. The head isn't marked synced,
-			// since a timeout may pass, but it is tried again only with backoff.
-			return s.recordParseFailure(ctx, projectID, head, failure.Message)
-		}
 		if err != nil {
 			return false, fmt.Errorf("sync: parse %s: %w", project.RepoFullName, err)
 		}
@@ -231,20 +216,10 @@ func repoOf(p db.Project) githost.Repo {
 	return githost.Repo{FullName: p.RepoFullName, Branch: p.DefaultBranch, InstallationID: p.InstallationID.Int64}
 }
 
-// parseRetryPending: the parser failed on this head, and the backoff since
-// has not passed: 1, 2, 4… minutes after each failure, at most an hour.
-func parseRetryPending(p db.Project, head string, now time.Time) bool {
-	if !p.ParseFailedSha.Valid || p.ParseFailedSha.String != head || !p.SyncedAt.Valid {
-		return false
-	}
-	wait := min(ParseRetry<<min(max(p.ParseFailures-1, 0), 6), ParseRetryMax)
-	return p.SyncedAt.Time.After(now.Add(-wait))
-}
-
 // readConfigs reads the tree at head and the configs in it that match globs:
 // the tree as path to blob SHA, the parser's entries (each base config with
 // each destination, bases sorted), and the files they need.
-func (s *Syncer) readConfigs(ctx context.Context, repo githost.Repo, head string, globs []string) (map[string]string, []kamalconfig.Entry, map[string]string, error) {
+func (s *Syncer) readConfigs(ctx context.Context, repo githost.Repo, head string, globs []string) (map[string]string, []appconfigs.Entry, map[string]string, error) {
 	listed, err := s.Git.Tree(ctx, repo, head)
 	if err != nil {
 		return nil, nil, nil, err
@@ -257,12 +232,12 @@ func (s *Syncer) readConfigs(ctx context.Context, repo githost.Repo, head string
 	}
 
 	configs := ConfigPaths(globs, paths)
-	var entries []kamalconfig.Entry
+	var entries []appconfigs.Entry
 	files := map[string]string{}
 	for _, base := range slices.Sorted(maps.Keys(configs)) {
 		needed := []string{base}
 		for _, destination := range configs[base] {
-			entry := kamalconfig.Entry{Path: base}
+			entry := appconfigs.Entry{Path: base}
 			if destination != "" {
 				file := DestinationPath(base, destination)
 				if _, ok := tree[file]; !ok || !validDestination(destination) {
@@ -287,30 +262,7 @@ func (s *Syncer) readConfigs(ctx context.Context, repo githost.Repo, head string
 	return tree, entries, files, nil
 }
 
-// recordParseFailure writes only what the parser failing says: the head it
-// failed on, how many times in a row, and why. It returns false when the
-// project is gone.
-func (s *Syncer) recordParseFailure(ctx context.Context, projectID int64, head, message string) (bool, error) {
-	var rows int64
-	err := s.Store.WriteTx(ctx, func(tx *sql.Tx) error {
-		now := s.now()
-		var err error
-		rows, err = db.New(tx).RecordParseFailure(ctx, db.RecordParseFailureParams{
-			Head:         sql.NullString{String: head, Valid: true},
-			SyncedAt:     store.NullTime{Time: store.Time{Time: now}, Valid: true},
-			UpdatedAt:    store.Time{Time: now},
-			ConfigErrors: store.ConfigErrors{{Class: parseErrorClass, Message: capText(message)}},
-			ID:           projectID,
-		})
-		return err
-	})
-	if err != nil {
-		return false, fmt.Errorf("sync: record a parse failure of project %d: %w", projectID, err)
-	}
-	return rows > 0, nil
-}
-
-func entryKey(e kamalconfig.Entry) appKey {
+func entryKey(e appconfigs.Entry) appKey {
 	if e.Destination == nil {
 		return appKey{e.Path, ""}
 	}
@@ -320,7 +272,7 @@ func entryKey(e kamalconfig.Entry) appKey {
 // planApps takes each config that parsed as its app's columns, and reads the
 // releases due: the commits to its release source that it has no release
 // for, with the version file at each. It reads but never writes.
-func (s *Syncer) planApps(ctx context.Context, project db.Project, repo githost.Repo, tree map[string]string, entries []kamalconfig.Entry, results []kamalconfig.Result) ([]*appPlan, error) {
+func (s *Syncer) planApps(ctx context.Context, project db.Project, repo githost.Repo, tree map[string]string, entries []appconfigs.Entry, results []appconfigs.Result) ([]*appPlan, error) {
 	q := db.New(s.Store.ReadDB())
 	existing, err := q.ListAppsByProject(ctx, project.ID)
 	if err != nil {
@@ -395,7 +347,7 @@ func (s *Syncer) planApps(ctx context.Context, project db.Project, repo githost.
 
 // assignConfig is the app's columns as the parsed config sets them
 // (App#assign_config).
-func assignConfig(projectID int64, key appKey, r kamalconfig.Result, tree map[string]string) db.App {
+func assignConfig(projectID int64, key appKey, r appconfigs.Result, tree map[string]string) db.App {
 	app := db.App{
 		ProjectID:   projectID,
 		ConfigPath:  key.configPath,

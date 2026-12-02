@@ -34,7 +34,7 @@ const newProject: ProjectFields = {
   repo_full_name: "",
   default_branch: "main",
   installation_id: null,
-  config_globs: ["config/deploy*.yml"],
+  config_globs: ["config/*.yml"],
   direct_commits: false,
 }
 
@@ -80,7 +80,7 @@ export function ProjectForm({
             </Field>
             <Field
               label="Repository"
-              hint="The GitHub repository that holds your Kamal configs, as owner/name."
+              hint="The GitHub repository that holds your Kaji configs, as owner/name."
               name="repo_full_name"
               errors={state.errors}
             >
@@ -119,9 +119,9 @@ export function ProjectForm({
               label="Config paths"
               hint={
                 <>
-                  Globs, comma separated. <code>config/deploy.staging.yml</code>{" "}
+                  Globs, comma separated. <code>config/shop.staging.yml</code>{" "}
                   is read as the <code>staging</code> destination of{" "}
-                  <code>config/deploy.yml</code>.
+                  <code>config/shop.yml</code>.
                 </>
               }
               name="config_globs"

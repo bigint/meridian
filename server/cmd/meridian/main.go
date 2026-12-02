@@ -32,6 +32,7 @@ import (
 	"time"
 
 	"github.com/bigint/meridian/server/internal/api"
+	"github.com/bigint/meridian/server/internal/appconfigs"
 	"github.com/bigint/meridian/server/internal/auth"
 	"github.com/bigint/meridian/server/internal/config"
 	"github.com/bigint/meridian/server/internal/githost"
@@ -321,7 +322,7 @@ func serve(ctx context.Context, getenv func(string) string, cfg config.Config, l
 	log.Info("Git host", "github", ghCfg.Mode(), "kamal", kamalVersion)
 	// The live hub: agents' lines, browsers' streams, and pages' refreshes.
 	hub := live.NewHub(st, live.NewGrants(cfg.SecretKeyBase, time.Now), log, time.Now)
-	syncer := &gitsync.Syncer{Store: st, Git: git, Parser: parser, Now: time.Now, Log: log, Changed: hub.Changed}
+	syncer := &gitsync.Syncer{Store: st, Git: git, Parser: appconfigs.Parser{}, Now: time.Now, Log: log, Changed: hub.Changed}
 	schedCtx, stopSched := context.WithCancel(context.Background())
 	sched := scheduler.New(schedCtx, st, syncer, authSvc, log)
 	schedDone := make(chan struct{})

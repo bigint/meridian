@@ -9,16 +9,6 @@ INSERT INTO projects (name, git_host, repo_full_name, default_branch, installati
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING *;
 
--- name: RecordParseFailure :execrows
--- One more failure when the parser failed on this head last time too.
-UPDATE projects
-SET parse_failures = CASE WHEN parse_failed_sha = sqlc.arg(head) THEN parse_failures + 1 ELSE 1 END,
-    parse_failed_sha = sqlc.arg(head),
-    synced_at = sqlc.arg(synced_at),
-    updated_at = sqlc.arg(updated_at),
-    config_errors = sqlc.arg(config_errors)
-WHERE id = sqlc.arg(id);
-
 -- name: RecordSync :exec
 UPDATE projects
 SET last_synced_sha = ?,

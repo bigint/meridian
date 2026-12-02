@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bigint/meridian/server/internal/appconfigs/appconfigstest"
 	"github.com/bigint/meridian/server/internal/githost"
 	"github.com/bigint/meridian/server/internal/githost/githubtest"
-	"github.com/bigint/meridian/server/internal/kamalconfig/kamalconfigtest"
 	"github.com/bigint/meridian/server/internal/store"
 	"github.com/bigint/meridian/server/internal/store/db"
 	"github.com/bigint/meridian/server/internal/store/storetest"
@@ -54,7 +54,7 @@ type world struct {
 	ctx       context.Context
 	store     *store.Store
 	fake      *githubtest.Server
-	parser    *kamalconfigtest.CachedRunner
+	parser    *appconfigstest.CachedRunner
 	clock     *clock
 	syncer    *Syncer
 	projectID int64
@@ -89,7 +89,7 @@ func worldOn(t *testing.T, s *store.Store) *world {
 	w := &world{
 		t: t, ctx: context.Background(), store: s, fixture: fixture, projectID: 1,
 		fake:   githubtest.New(),
-		parser: kamalconfigtest.Cached(t),
+		parser: appconfigstest.Cached(t),
 		clock:  &clock{now: time.Now().UTC().Truncate(time.Second)},
 	}
 	w.fake.Now = w.clock.Now

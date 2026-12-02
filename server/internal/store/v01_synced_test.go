@@ -86,7 +86,7 @@ func TestReadsWhatV01Wrote(t *testing.T) {
 
 	t.Run("secret name", func(t *testing.T) {
 		var apps store.Strings
-		if err := rdb.QueryRowContext(ctx, `SELECT apps FROM secret_names WHERE name = 'KAMAL_REGISTRY_PASSWORD'`).Scan(&apps); err != nil {
+		if err := rdb.QueryRowContext(ctx, `SELECT apps FROM secret_names WHERE name = 'REGISTRY_PASSWORD'`).Scan(&apps); err != nil {
 			t.Fatal(err)
 		}
 		if want := (store.Strings{"api", "blog", "web · production", "web · staging"}); !slices.Equal(apps, want) {

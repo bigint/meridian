@@ -1,7 +1,6 @@
 servers:
   web:
-    - staging-1.example.com
-
-proxy:
-  host: staging.shop.example.com
-  app_port: 3000
+    hosts: [staging-1.example.com]
+    port: 3000
+    http:
+      hosts: [staging.shop.example.com]

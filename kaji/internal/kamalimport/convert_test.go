@@ -183,3 +183,25 @@ func TestImportKeyOrder(t *testing.T) {
 		}
 	}
 }
+
+func TestImportProxyWithoutHost(t *testing.T) {
+	for name, proxy := range map[string]string{
+		"no host":  "proxy:\n  app_port: 3000\n  ssl: true\n",
+		"erb host": "proxy:\n  host: <%= ENV[\"HOST\"] %>\n  app_port: 3000\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			src := "service: shop\nimage: ghcr.io/acme/shop\nservers: [1.1.1.1]\n" + proxy
+			out, warnings, err := Convert([]byte(src))
+			if err != nil {
+				t.Fatal(err)
+			}
+			cfg := load(t, out) // http without hosts would not load
+			if cfg.Roles[0].HTTP != nil || cfg.Roles[0].Port != 3000 {
+				t.Errorf("role = %+v", cfg.Roles[0])
+			}
+			if !hasWarning(warnings, "proxy has no host") {
+				t.Errorf("warnings = %q", warnings)
+			}
+		})
+	}
+}

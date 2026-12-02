@@ -118,7 +118,18 @@ func TestHealthTimeoutBareInteger(t *testing.T) {
 }
 
 func TestHTTPNullIsPresent(t *testing.T) {
+	// A bare http: is an http section (not an absent one), so it is held to
+	// the http rules: it needs hosts.
 	src := "app: a\nimage: i\nservers:\n  web:\n    hosts: [h]\n    port: 1\n    http:\n"
+	_, err := Load(map[string]string{"c.yml": src}, "c.yml", "")
+	e := asError(t, err)
+	if e.Line != 7 || !strings.Contains(e.Message, "http.hosts") {
+		t.Errorf("err = %+v", e)
+	}
+}
+
+func TestHTTPDefaults(t *testing.T) {
+	src := "app: a\nimage: i\nservers:\n  web:\n    hosts: [h]\n    port: 1\n    http:\n      hosts: [x]\n"
 	cfg, err := Load(map[string]string{"c.yml": src}, "c.yml", "")
 	if err != nil {
 		t.Fatal(err)

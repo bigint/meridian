@@ -20,6 +20,8 @@ func TestValidate(t *testing.T) {
 		{"no roles", "app: a\nimage: i\n", "servers", 0},
 		{"role without hosts", "app: a\nimage: i\nservers:\n  web:\n    port: 1\n", "hosts", 4},
 		{"http without port", "app: a\nimage: i\nservers:\n  web:\n    hosts: [h]\n    http:\n      hosts: [x]\n", "port", 4},
+		{"http without hosts", "app: a\nimage: i\nservers:\n  web:\n    hosts: [h]\n    port: 1\n    http:\n      health_path: /up\n", "http.hosts", 7},
+		{"http with empty hosts", "app: a\nimage: i\nservers:\n  web:\n    hosts: [h]\n    port: 1\n    http: {hosts: []}\n", "http.hosts", 7},
 		{"bad app", "app: Shop\nimage: i\n" + okRole, "app", 1},
 		{"accessory untagged", "app: a\nimage: i\n" + okRole + "accessories:\n  db:\n    image: postgres\n    hosts: [h]\n", "tag", 11},
 		{"long role", "app: a\nimage: i\nservers:\n  " + long + ":\n    hosts: [h]\n", "role", 4},

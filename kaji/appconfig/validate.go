@@ -118,6 +118,9 @@ func validate(c *Config, t *tree) error {
 		if len(r.Hosts) == 0 {
 			return fail(fmt.Sprintf("role %q needs hosts", r.Name), "servers", r.Name)
 		}
+		if r.HTTP != nil && len(r.HTTP.Hosts) == 0 {
+			return fail(fmt.Sprintf("role %q has http, so it needs at least one host in http.hosts", r.Name), "servers", r.Name, "http")
+		}
 		if r.HTTP != nil && r.Port == 0 {
 			return fail(fmt.Sprintf("role %q has http, so it needs the port the app listens on", r.Name), "servers", r.Name)
 		}

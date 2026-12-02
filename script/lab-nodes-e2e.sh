@@ -6,7 +6,8 @@
 # It switches the test project to nodes, sets HELLO_SECRET, deploys hello v1
 # and v2, rotates the secret and redeploys, then removes hello from Git and
 # waits until both servers have removed it. On success it puts the project
-# back in the deploy mode it had. It stops at the first failed check.
+# back in the deploy mode it had, and on a failure too. It stops at the first
+# failed check.
 #
 # Before it: bin/dev (with GITHUB_TOKEN), bin/lab up, bin/lab agents and
 # bin/lab nodes. Prints "nodes e2e: ok" at the end.
@@ -32,7 +33,34 @@ done
 
 jar="$(mktemp)"
 body="$(mktemp)"
-trap 'rm -f "$jar" "$body"' EXIT
+# Set once the project's mode is known: what restore puts back.
+project="" mode="" project_detail=""
+
+# restore puts the project back in the mode it started in, when it was
+# switched. It runs on every exit too, so a failed check never leaves the
+# project in nodes mode; it returns 1 when Meridian refuses.
+restore() {
+  [ -n "$mode" ] && [ "$mode" != nodes ] || return 0
+  local data status
+  data="$(jq -c --arg m "$mode" '{name, repo_full_name, default_branch, installation_id, config_globs, direct_commits, deploy_mode: $m}' <<< "$project_detail")"
+  status="$(curl -sS -o /dev/null -w '%{http_code}' -b "$jar" -c "$jar" -X PUT -H "Origin: $API" \
+    -H 'Content-Type: application/json' --data "$data" "$API/api/projects/$project" 2>/dev/null)" || status=000
+  if [ "$status" = 200 ]; then
+    echo "== Put project $project back in $mode mode"
+  else
+    echo "nodes e2e: WARNING: could not put project $project back in $mode mode (HTTP $status); do it in its settings" >&2
+    mode=""
+    return 1
+  fi
+  mode=""
+}
+cleanup() {
+  local rc=$?
+  restore || true
+  rm -f "$jar" "$body"
+  exit "$rc"
+}
+trap cleanup EXIT
 
 # api METHOD PATH [JSON]: the response body on stdout; fails on a status
 # other than 2xx or 304, naming the status and Meridian's error.
@@ -149,12 +177,12 @@ api POST /api/session "$(jq -nc --arg e "$email" --arg p "$password" '{email_add
 
 project="$(api GET /api/projects | jq -r --arg r "$REPO" '.projects[] | select(.repo_full_name == $r) | .id')"
 [ -n "$project" ] || fail "no project in Meridian for $REPO"
-detail="$(api GET "/api/projects/$project")"
-branch="$(jq -r .default_branch <<< "$detail")"
-mode="$(jq -r .deploy_mode <<< "$detail")"
+project_detail="$(api GET "/api/projects/$project")"
+branch="$(jq -r .default_branch <<< "$project_detail")"
+mode="$(jq -r .deploy_mode <<< "$project_detail")"
 
 step "Switch project $project ($REPO) from $mode to nodes"
-api PUT "/api/projects/$project" "$(jq -c '{name, repo_full_name, default_branch, installation_id, config_globs, direct_commits, deploy_mode: "nodes"}' <<< "$detail")" >/dev/null
+api PUT "/api/projects/$project" "$(jq -c '{name, repo_full_name, default_branch, installation_id, config_globs, direct_commits, deploy_mode: "nodes"}' <<< "$project_detail")" >/dev/null
 [ "$(api GET "/api/projects/$project" | jq -r .deploy_mode)" = nodes ] || fail "project $project is not in nodes mode"
 
 step "Commit $CONFIG to $REPO"
@@ -230,9 +258,5 @@ while :; do
   sleep 3
 done
 
-if [ "$mode" != nodes ]; then
-  step "Put project $project back in $mode mode"
-  api PUT "/api/projects/$project" "$(jq -c --arg m "$mode" '{name, repo_full_name, default_branch, installation_id, config_globs, direct_commits, deploy_mode: $m}' <<< "$detail")" >/dev/null
-fi
-
+restore || exit 1
 echo "nodes e2e: ok"

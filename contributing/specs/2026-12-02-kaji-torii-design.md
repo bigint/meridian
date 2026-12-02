@@ -1,6 +1,6 @@
 # Kaji and Torii: Meridian's own deployer and proxy
 
-Status: approved direction, 2026-12-02.
+Status: approved direction, 2026-12-02. Implemented by `contributing/plans/2026-12-02-kaji-torii.md`.
 
 ## Why
 

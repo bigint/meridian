@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/bigint/meridian/torii/internal/router"
@@ -43,13 +42,34 @@ type server struct {
 	statePath string
 	client    *http.Client
 
-	mu sync.Mutex // serialises deploys, removes and the saves after them
+	// sem is a one-slot semaphore serialising deploys, removes and the saves
+	// after them. Unlike a mutex, waiting for it can be abandoned when the
+	// caller goes away.
+	sem chan struct{}
 }
+
+// lock takes the semaphore, or returns ctx's error if ctx ends first.
+func (s *server) lock(ctx context.Context) error {
+	select {
+	case s.sem <- struct{}{}:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	// Both cases may be ready at once; never act for a caller who has gone.
+	if err := ctx.Err(); err != nil {
+		s.unlock()
+		return err
+	}
+	return nil
+}
+
+func (s *server) unlock() { <-s.sem }
 
 // NewServer returns the control API handler. It saves state to statePath
 // after every successful change.
 func NewServer(t *router.Table, statePath string) http.Handler {
-	s := &server{table: t, statePath: statePath, client: &http.Client{Timeout: 5 * time.Second}}
+	s := &server{table: t, statePath: statePath, client: &http.Client{Timeout: 5 * time.Second},
+		sem: make(chan struct{}, 1)}
 	mux := http.NewServeMux()
 	mux.HandleFunc("PUT /services/{name}", s.deploy)
 	mux.HandleFunc("DELETE /services/{name}", s.remove)
@@ -120,14 +140,28 @@ func (s *server) deploy(w http.ResponseWriter, r *http.Request) {
 	}
 	opts := router.DeployOptions{HealthPath: path, HealthTimeout: ht, DrainTimeout: dt}
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := s.table.Deploy(r.Context(), svc, opts, s.client); err != nil {
+	// A caller that gives up while queued (its context ends) must not have
+	// its target switched in later: it may already be removing the container.
+	if err := s.lock(r.Context()); err != nil {
+		writeErr(w, http.StatusServiceUnavailable, "gave up waiting for another change: %v", err)
+		return
+	}
+	drain, err := s.table.Promote(r.Context(), svc, opts, s.client)
+	if err != nil {
+		s.unlock()
 		writeErr(w, http.StatusUnprocessableEntity, "%v", err)
 		return
 	}
-	if err := s.save(); err != nil {
-		writeErr(w, http.StatusInternalServerError, "service is live but not persisted: %v", err)
+	saveErr := s.save()
+	s.unlock()
+
+	// Drain outside the lock, as remove does, so a slow drain does not block
+	// other services' deploys; answering only afterwards means a caller who
+	// stops the old container next drops nothing.
+	drain()
+
+	if saveErr != nil {
+		writeErr(w, http.StatusInternalServerError, "service is live but not persisted: %v", saveErr)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
@@ -139,15 +173,18 @@ func (s *server) remove(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "invalid service name %q", name)
 		return
 	}
-	s.mu.Lock()
+	if err := s.lock(r.Context()); err != nil {
+		writeErr(w, http.StatusServiceUnavailable, "gave up waiting for another change: %v", err)
+		return
+	}
 	old, ok := s.table.Remove(name)
 	if !ok {
-		s.mu.Unlock()
+		s.unlock()
 		writeErr(w, http.StatusNotFound, "no service %q", name)
 		return
 	}
 	saveErr := s.save()
-	s.mu.Unlock()
+	s.unlock()
 
 	// Drain outside the lock so a slow drain does not block other changes;
 	// answering only afterwards means a caller who stops the container next

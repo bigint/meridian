@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -157,5 +158,124 @@ func TestSaveFailureIs500(t *testing.T) {
 	err := c.Deploy(context.Background(), "shop-web", req(backend(t, 200)))
 	if err == nil || !strings.Contains(err.Error(), "not persisted") {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+// gated is a backend that fails its health check until open is closed, and
+// counts the requests it has seen.
+func gated(t *testing.T) (addr string, open chan struct{}, hits *atomic.Int32) {
+	open = make(chan struct{})
+	hits = new(atomic.Int32)
+	b := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		select {
+		case <-open:
+			w.WriteHeader(200)
+		default:
+			w.WriteHeader(503)
+		}
+	}))
+	t.Cleanup(b.Close)
+	return strings.TrimPrefix(b.URL, "http://"), open, hits
+}
+
+func TestQueuedDeployCancelledDoesNotSwitch(t *testing.T) {
+	table := router.NewTable()
+	c := startServer(t, table, filepath.Join(shortDir(t), "state.json"))
+
+	slowAddr, open, _ := gated(t)
+	slow := req(slowAddr)
+	slow.HealthTimeout = "10s"
+	first := make(chan error, 1)
+	go func() { first <- c.Deploy(context.Background(), "shop-web", slow) }()
+	time.Sleep(100 * time.Millisecond) // first now holds the lock
+
+	queuedAddr, queuedOpen, queuedHits := gated(t)
+	close(queuedOpen)
+	queued := req(queuedAddr)
+	queued.Hosts = []string{"blog.test"}
+	ctx, cancel := context.WithCancel(context.Background())
+	second := make(chan error, 1)
+	go func() { second <- c.Deploy(ctx, "blog-web", queued) }()
+	time.Sleep(100 * time.Millisecond) // second is queued behind first
+	cancel()
+	if err := <-second; err == nil {
+		t.Fatal("cancelled deploy reported success")
+	}
+
+	close(open)
+	if err := <-first; err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(200 * time.Millisecond) // room for a wrongly surviving request
+	if n := queuedHits.Load(); n != 0 {
+		t.Fatalf("cancelled deploy health-checked its target %d times", n)
+	}
+	if _, _, ok := table.Lookup("blog.test"); ok {
+		t.Fatal("cancelled deploy switched")
+	}
+	if svcs, _ := c.List(context.Background()); len(svcs) != 1 || svcs[0].Name != "shop-web" {
+		t.Fatalf("services = %v", svcs)
+	}
+}
+
+func TestDrainDoesNotBlockOtherDeploys(t *testing.T) {
+	table := router.NewTable()
+	c := startServer(t, table, filepath.Join(shortDir(t), "state.json"))
+	ctx := context.Background()
+	if err := c.Deploy(ctx, "shop-web", req(backend(t, 200))); err != nil {
+		t.Fatal(err)
+	}
+	// Hold a request on the old target so the redeploy's drain waits.
+	_, _, release, _ := table.Acquire("shop.test")
+	defer release()
+	redeploy := req(backend(t, 200))
+	redeploy.DrainTimeout = "10s"
+	draining := make(chan error, 1)
+	go func() { draining <- c.Deploy(ctx, "shop-web", redeploy) }()
+	time.Sleep(100 * time.Millisecond) // redeploy has swapped and is draining
+
+	other := req(backend(t, 200))
+	other.Hosts = []string{"blog.test"}
+	start := time.Now()
+	if err := c.Deploy(ctx, "blog-web", other); err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(start); d > 2*time.Second {
+		t.Fatalf("other service's deploy waited %v behind a drain", d)
+	}
+	select {
+	case err := <-draining:
+		t.Fatalf("redeploy answered before its drain finished: %v", err)
+	default:
+	}
+	release()
+	if err := <-draining; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestLockWaitEndsWithContext(t *testing.T) {
+	s := &server{sem: make(chan struct{}, 1)}
+	if err := s.lock(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	if err := s.lock(ctx); err == nil {
+		t.Fatal("got the lock while it was held")
+	}
+	if d := time.Since(start); d > time.Second {
+		t.Fatalf("waiter returned after %v", d)
+	}
+	done, stop := context.WithCancel(context.Background())
+	stop()
+	s.unlock()
+	if err := s.lock(done); err == nil {
+		t.Fatal("a caller whose context has ended took the free lock")
+	}
+	if err := s.lock(context.Background()); err != nil {
+		t.Fatalf("lock leaked: %v", err)
 	}
 }

@@ -93,10 +93,11 @@ func newFlagSet(name string) *flag.FlagSet {
 	return fs
 }
 
-func parseDeploy(args []string) (string, control.DeployRequest, error) {
+func parseDeploy(args []string) (string, control.DeployRequest, time.Duration, error) {
 	fs := newFlagSet("deploy")
 	var req control.DeployRequest
 	var hosts, headers multi
+	var wait time.Duration
 	fs.StringVar(&req.Target, "target", "", "")
 	fs.Var(&hosts, "host", "")
 	fs.BoolVar(&req.TLS, "tls", false, "")
@@ -104,15 +105,19 @@ func parseDeploy(args []string) (string, control.DeployRequest, error) {
 	fs.StringVar(&req.HealthTimeout, "health-timeout", "", "")
 	fs.StringVar(&req.DrainTimeout, "drain-timeout", "", "")
 	fs.Var(&headers, "log-request-header", "")
+	fs.DurationVar(&wait, "wait", 0, "")
 	pos, err := parseFlags(fs, args)
 	if err != nil {
-		return "", req, err
+		return "", req, 0, err
 	}
 	if len(pos) != 1 {
-		return "", req, errors.New("usage: torii deploy <service> --target <addr> --host <host>... [--tls]")
+		return "", req, 0, errors.New("usage: torii deploy <service> --target <addr> --host <host>... [--tls] [--wait <duration>]")
+	}
+	if wait < 0 {
+		return "", req, 0, fmt.Errorf("invalid --wait %s: must not be negative", wait)
 	}
 	req.Hosts, req.LogRequestHeaders = hosts, headers
-	return pos[0], req, nil
+	return pos[0], req, wait, nil
 }
 
 // signalContext is cancelled on SIGINT or SIGTERM.
@@ -121,14 +126,30 @@ func signalContext() (context.Context, context.CancelFunc) {
 }
 
 func runDeploy(args []string) error {
-	name, req, err := parseDeploy(args)
+	name, req, wait, err := parseDeploy(args)
 	if err != nil {
 		return err
 	}
-	socket := socketFromEnv()
 	ctx, stop := signalContext()
 	defer stop()
-	return control.Dial(socket).Deploy(ctx, name, req)
+	return deployWithin(ctx, control.Dial(socketFromEnv()), name, req, wait)
+}
+
+// deployWithin runs the deploy, bounded by wait when it is positive. The
+// bound covers queueing behind other changes as well as the health check;
+// when it passes the request is cancelled, and Torii does not switch a
+// service for a request that has gone.
+func deployWithin(ctx context.Context, c *control.Client, name string, req control.DeployRequest, wait time.Duration) error {
+	if wait > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, wait)
+		defer cancel()
+	}
+	err := c.Deploy(ctx, name, req)
+	if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return fmt.Errorf("deploy %s timed out after %s (--wait); not switched to %s", name, wait, req.Target)
+	}
+	return err
 }
 
 func runRemove(args []string) error {

@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bigint/meridian/kaji/docker"
 	"github.com/bigint/meridian/kaji/internal/deploy"
-	"github.com/bigint/meridian/kaji/internal/docker"
 	"github.com/bigint/meridian/kaji/nodeapi"
 )
 

@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/bigint/meridian/kaji/appconfig"
-	"github.com/bigint/meridian/kaji/internal/docker"
+	"github.com/bigint/meridian/kaji/docker"
 )
 
 var epoch = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)

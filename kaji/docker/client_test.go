@@ -706,3 +706,76 @@ func TestVersionAskFailureIsRetried(t *testing.T) {
 		t.Fatalf("second try: %v", err)
 	}
 }
+
+func TestBuildStreamsLogAndFailsOnErrorLine(t *testing.T) {
+	c, f := newClient(t, func(w http.ResponseWriter, r *http.Request) {
+		reply(w, 200, `{"stream":"Step 1/2"}`+"\n"+`{"error":"boom","errorDetail":{"message":"boom"}}`+"\n")
+	})
+	var log bytes.Buffer
+	err := c.Build(context.Background(), "reg/app:v1", strings.NewReader("TARBYTES"), &log)
+	if err == nil || !strings.Contains(err.Error(), "boom") {
+		t.Fatalf("err = %v", err)
+	}
+	if !strings.Contains(log.String(), "Step 1/2") {
+		t.Fatalf("log = %q", log.String())
+	}
+	got := f.last()
+	if got.Method != "POST" || got.Path != "/v1.41/build" {
+		t.Fatalf("request = %+v", got)
+	}
+	q, _ := url.ParseQuery(got.RawQuery)
+	if q.Get("t") != "reg/app:v1" || q.Get("rm") != "1" || q.Get("forcerm") != "1" {
+		t.Fatalf("query = %q", got.RawQuery)
+	}
+	if ct := got.Header.Get("Content-Type"); ct != "application/x-tar" {
+		t.Fatalf("content-type = %q", ct)
+	}
+	if string(got.Body) != "TARBYTES" {
+		t.Fatalf("body = %q", got.Body)
+	}
+}
+
+func TestBuildSuccess(t *testing.T) {
+	c, _ := newClient(t, func(w http.ResponseWriter, r *http.Request) {
+		reply(w, 200, `{"stream":"Successfully built abc"}`+"\n")
+	})
+	var log bytes.Buffer
+	if err := c.Build(context.Background(), "app:1", strings.NewReader("x"), &log); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(log.String(), "Successfully built abc") {
+		t.Fatalf("log = %q", log.String())
+	}
+}
+
+func TestPushSendsRegistryAuth(t *testing.T) {
+	c, f := newClient(t, func(w http.ResponseWriter, r *http.Request) {
+		reply(w, 200, `{"status":"The push refers to repository"}`+"\n"+`{"error":"denied","errorDetail":{"message":"denied"}}`+"\n")
+	})
+	var log bytes.Buffer
+	err := c.Push(context.Background(), "localhost:5000/bigint/app:v1", &RegistryAuth{Server: "localhost:5000", Username: "u", Password: "s3cret"}, &log)
+	if err == nil || !strings.Contains(err.Error(), "denied") {
+		t.Fatalf("err = %v", err)
+	}
+	if strings.Contains(log.String(), "s3cret") || strings.Contains(err.Error(), "s3cret") {
+		t.Fatal("password leaked")
+	}
+	got := f.last()
+	if got.Method != "POST" || got.Path != "/v1.41/images/localhost:5000/bigint/app/push" {
+		t.Fatalf("request = %+v", got)
+	}
+	if got.RawQuery != "tag=v1" {
+		t.Fatalf("query = %q", got.RawQuery)
+	}
+	raw, err := base64.URLEncoding.DecodeString(padB64(got.Header.Get("X-Registry-Auth")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var a map[string]string
+	if err := json.Unmarshal(raw, &a); err != nil {
+		t.Fatal(err)
+	}
+	if a["username"] != "u" || a["password"] != "s3cret" || a["serveraddress"] != "localhost:5000" {
+		t.Fatalf("auth = %v", a)
+	}
+}

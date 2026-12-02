@@ -17,7 +17,7 @@ import (
 	"time"
 
 	"github.com/bigint/meridian/kaji/appconfig"
-	"github.com/bigint/meridian/kaji/internal/docker"
+	"github.com/bigint/meridian/kaji/docker"
 )
 
 // Docker is what the runner needs from a host's Docker Engine;

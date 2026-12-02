@@ -15,10 +15,10 @@ import (
 	"syscall"
 
 	"github.com/bigint/meridian/kaji/appconfig"
+	"github.com/bigint/meridian/kaji/docker"
 	"github.com/bigint/meridian/kaji/internal/deploy"
-	"github.com/bigint/meridian/kaji/internal/docker"
 	"github.com/bigint/meridian/kaji/internal/kamalimport"
-	"github.com/bigint/meridian/kaji/internal/remote"
+	"github.com/bigint/meridian/kaji/remote"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".

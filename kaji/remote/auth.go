@@ -18,6 +18,8 @@ type Auth struct {
 	KeyPEM    string
 	AgentSock string
 	Home      string
+	// Pin, when set, replaces known_hosts checking with a pinned host key.
+	Pin *HostKeyPin
 }
 
 // AuthFromEnv reads KAJI_SSH_KEY, SSH_AUTH_SOCK and HOME.

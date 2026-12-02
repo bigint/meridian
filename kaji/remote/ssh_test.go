@@ -8,6 +8,7 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"encoding/pem"
+	"errors"
 	"io"
 	"net"
 	"os"
@@ -529,5 +530,46 @@ func TestUnreadableHomeKnownHostsFails(t *testing.T) {
 	t.Cleanup(func() { os.Chmod(sshDir, 0o700) })
 	if _, err := Dial(context.Background(), s.host, s.cfg(), t.TempDir(), Auth{KeyPEM: pemOf(t, priv), Home: home}, &out); err == nil {
 		t.Fatal("trusted with unreadable .ssh")
+	}
+}
+
+func TestPinRefusesChangedKey(t *testing.T) {
+	priv, signer := newKey(t)
+	s := startServer(t, signer.PublicKey())
+	_, other := newKey(t)
+	pin := &HostKeyPin{Key: string(ssh.MarshalAuthorizedKey(other.PublicKey()))}
+	_, err := Dial(context.Background(), s.host, s.cfg(), t.TempDir(), Auth{KeyPEM: pemOf(t, priv), Pin: pin}, io.Discard)
+	if !errors.Is(err, ErrHostKeyChanged) {
+		t.Fatalf("err = %v, want ErrHostKeyChanged", err)
+	}
+
+	pin = &HostKeyPin{Key: string(ssh.MarshalAuthorizedKey(s.hostKey.PublicKey()))}
+	h, err := Dial(context.Background(), s.host, s.cfg(), t.TempDir(), Auth{KeyPEM: pemOf(t, priv), Pin: pin}, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	readHello(t, h)
+}
+
+func TestPinCallsOnFirst(t *testing.T) {
+	priv, signer := newKey(t)
+	s := startServer(t, signer.PublicKey())
+	var got string
+	pin := &HostKeyPin{OnFirst: func(key string) error { got = key; return nil }}
+	h, err := Dial(context.Background(), s.host, s.cfg(), t.TempDir(), Auth{KeyPEM: pemOf(t, priv), Pin: pin}, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	if want := string(ssh.MarshalAuthorizedKey(s.hostKey.PublicKey())); got != want {
+		t.Fatalf("OnFirst key = %q, want %q", got, want)
+	}
+
+	boom := errors.New("store failed")
+	pin = &HostKeyPin{OnFirst: func(string) error { return boom }}
+	_, err = Dial(context.Background(), s.host, s.cfg(), t.TempDir(), Auth{KeyPEM: pemOf(t, priv), Pin: pin}, io.Discard)
+	if !errors.Is(err, boom) {
+		t.Fatalf("err = %v, want OnFirst's error", err)
 	}
 }

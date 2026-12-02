@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/bigint/meridian/kaji/internal/docker"
+	"github.com/bigint/meridian/kaji/docker"
 )
 
 // fakeDocker is an in-memory Docker host, trimmed from the deploy package's

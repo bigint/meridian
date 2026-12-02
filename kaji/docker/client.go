@@ -148,10 +148,6 @@ func versionLess(a, b string) bool {
 // open sends the request and returns the response for any 2xx or 304 status.
 // Other statuses become an *apiError carrying Docker's message.
 func (c *Client) open(ctx context.Context, hc *http.Client, method, path string, q url.Values, body any, hdr http.Header) (*http.Response, error) {
-	version, err := c.apiVersion(ctx)
-	if err != nil {
-		return nil, err
-	}
 	var rd io.Reader
 	if body != nil {
 		b, err := json.Marshal(body)
@@ -159,14 +155,25 @@ func (c *Client) open(ctx context.Context, hc *http.Client, method, path string,
 			return nil, fmt.Errorf("%s %s: %w", method, path, err)
 		}
 		rd = bytes.NewReader(b)
+		hdr = hdr.Clone()
+		if hdr == nil {
+			hdr = http.Header{}
+		}
+		hdr.Set("Content-Type", "application/json")
+	}
+	return c.openRaw(ctx, hc, method, path, q, rd, hdr)
+}
+
+// openRaw is open with a ready request body, sent with the headers in hdr.
+func (c *Client) openRaw(ctx context.Context, hc *http.Client, method, path string, q url.Values, rd io.Reader, hdr http.Header) (*http.Response, error) {
+	version, err := c.apiVersion(ctx)
+	if err != nil {
+		return nil, err
 	}
 	u := url.URL{Scheme: "http", Host: "docker", Path: "/v" + version + path, RawQuery: q.Encode()}
 	req, err := http.NewRequestWithContext(ctx, method, u.String(), rd)
 	if err != nil {
 		return nil, fmt.Errorf("%s %s: %w", method, path, err)
-	}
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
 	}
 	for k, v := range hdr {
 		req.Header[k] = v
@@ -253,30 +260,78 @@ func (c *Client) EnsureNetwork(ctx context.Context, name string) error {
 	return err
 }
 
+// encodeAuth encodes a registry credential for the X-Registry-Auth header.
+func encodeAuth(a *RegistryAuth) (http.Header, error) {
+	if a == nil {
+		return nil, nil
+	}
+	b, err := json.Marshal(map[string]string{
+		"username": a.Username, "password": a.Password, "serveraddress": a.Server,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return http.Header{"X-Registry-Auth": {base64.URLEncoding.EncodeToString(b)}}, nil
+}
+
 // Pull pulls ref, reading the progress stream to its end. An error message in
 // the stream is returned as an error.
 func (c *Client) Pull(ctx context.Context, ref string, a *RegistryAuth) error {
 	repo, tag := splitRef(ref)
 	q := url.Values{"fromImage": {repo}, "tag": {tag}}
-	var hdr http.Header
-	if a != nil {
-		b, err := json.Marshal(map[string]string{
-			"username": a.Username, "password": a.Password, "serveraddress": a.Server,
-		})
-		if err != nil {
-			return err
-		}
-		hdr = http.Header{"X-Registry-Auth": {base64.URLEncoding.EncodeToString(b)}}
+	hdr, err := encodeAuth(a)
+	if err != nil {
+		return err
 	}
 	resp, err := c.open(ctx, c.stream, http.MethodPost, "/images/create", q, nil, hdr)
 	if err != nil {
 		return fmt.Errorf("pull %s: %w", ref, err)
 	}
 	defer resp.Body.Close()
-	dec := json.NewDecoder(resp.Body)
+	return readProgress(resp.Body, "pull "+ref, "/images/create", nil)
+}
+
+// Build builds an image tagged tag from the tar archive in buildContext
+// (which holds the Dockerfile). Build output goes to log; an error line in
+// the stream is returned as an error.
+func (c *Client) Build(ctx context.Context, tag string, buildContext io.Reader, log io.Writer) error {
+	q := url.Values{"t": {tag}, "rm": {"1"}, "forcerm": {"1"}}
+	hdr := http.Header{"Content-Type": {"application/x-tar"}}
+	resp, err := c.openRaw(ctx, c.stream, http.MethodPost, "/build", q, buildContext, hdr)
+	if err != nil {
+		return fmt.Errorf("build %s: %w", tag, err)
+	}
+	defer resp.Body.Close()
+	return readProgress(resp.Body, "build "+tag, "/build", log)
+}
+
+// Push pushes ref to its registry, authenticating with a when it is not nil.
+// Progress goes to log; an error line in the stream is returned as an error.
+func (c *Client) Push(ctx context.Context, ref string, a *RegistryAuth, log io.Writer) error {
+	repo, tag := splitRef(ref)
+	hdr, err := encodeAuth(a)
+	if err != nil {
+		return err
+	}
+	resp, err := c.open(ctx, c.stream, http.MethodPost, "/images/"+repo+"/push", url.Values{"tag": {tag}}, nil, hdr)
+	if err != nil {
+		return fmt.Errorf("push %s: %w", ref, err)
+	}
+	defer resp.Body.Close()
+	return readProgress(resp.Body, "push "+ref, "/images/"+repo+"/push", log)
+}
+
+// readProgress reads Docker's JSON progress stream to its end, copying
+// stream and plain status lines to log (which may be nil). It returns the
+// first error message in the stream, prefixed with what.
+func readProgress(r io.Reader, what, path string, log io.Writer) error {
+	dec := json.NewDecoder(r)
 	var first error
 	for {
 		var m struct {
+			Stream      string
+			Status      string
+			ID          string `json:"id"`
 			Error       string
 			ErrorDetail struct{ Message string }
 		}
@@ -287,14 +342,22 @@ func (c *Client) Pull(ctx context.Context, ref string, a *RegistryAuth) error {
 			if first != nil {
 				return first
 			}
-			return fmt.Errorf("POST /images/create: read progress: %w", err)
+			return fmt.Errorf("POST %s: read progress: %w", path, err)
+		}
+		if log != nil {
+			switch {
+			case m.Stream != "":
+				io.WriteString(log, m.Stream)
+			case m.Status != "" && m.ID == "":
+				io.WriteString(log, m.Status+"\n")
+			}
 		}
 		if first == nil {
 			switch {
 			case m.ErrorDetail.Message != "":
-				first = fmt.Errorf("pull %s: %s", ref, m.ErrorDetail.Message)
+				first = fmt.Errorf("%s: %s", what, m.ErrorDetail.Message)
 			case m.Error != "":
-				first = fmt.Errorf("pull %s: %s", ref, m.Error)
+				first = fmt.Errorf("%s: %s", what, m.Error)
 			}
 		}
 	}

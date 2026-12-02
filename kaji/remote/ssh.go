@@ -1,6 +1,7 @@
 package remote
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -26,6 +27,19 @@ const (
 	dockerSocket   = "/var/run/docker.sock"
 )
 
+// ErrHostKeyChanged means the server presented a host key other than the pinned one.
+var ErrHostKeyChanged = errors.New("the server's SSH host key changed")
+
+// HostKeyPin pins the server's host key, replacing known_hosts checking.
+type HostKeyPin struct {
+	// Key is an ssh.MarshalAuthorizedKey line. When set, any other key fails
+	// with ErrHostKeyChanged.
+	Key string
+	// OnFirst is called with the presented key (an authorized_keys line) when
+	// Key is empty; the key is then trusted unless OnFirst returns an error.
+	OnFirst func(key string) error
+}
+
 // Host is an open SSH connection to one host.
 type Host struct {
 	client  *ssh.Client
@@ -40,7 +54,15 @@ func Dial(ctx context.Context, host string, cfg appconfig.SSH, repoRoot string, 
 	if err != nil {
 		return nil, err
 	}
-	cb, algos, err := hostKeyCallback(host, cfg, repoRoot, a.Home, out)
+	var (
+		cb    ssh.HostKeyCallback
+		algos []string
+	)
+	if a.Pin != nil {
+		cb, algos, err = a.Pin.callback()
+	} else {
+		cb, algos, err = hostKeyCallback(host, cfg, repoRoot, a.Home, out)
+	}
 	if err != nil {
 		release()
 		return nil, err
@@ -84,6 +106,35 @@ func Dial(ctx context.Context, host string, cfg appconfig.SSH, repoRoot string, 
 		return nil, fmt.Errorf("ssh %s@%s: %w", cfg.User, addr, err)
 	}
 	return &Host{client: ssh.NewClient(sc, chans, reqs), release: release}, nil
+}
+
+// callback checks the presented key against the pin, and asks for the pinned
+// key's type so the server offers a key that can be compared.
+func (p *HostKeyPin) callback() (ssh.HostKeyCallback, []string, error) {
+	if p.Key == "" {
+		return func(_ string, _ net.Addr, key ssh.PublicKey) error {
+			if p.OnFirst == nil {
+				return nil
+			}
+			return p.OnFirst(string(ssh.MarshalAuthorizedKey(key)))
+		}, nil, nil
+	}
+	want, _, _, _, err := ssh.ParseAuthorizedKey([]byte(p.Key))
+	if err != nil {
+		return nil, nil, fmt.Errorf("parse pinned host key: %w", err)
+	}
+	var algos []string
+	if t := want.Type(); t == ssh.KeyAlgoRSA {
+		algos = []string{ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSASHA256, ssh.KeyAlgoRSA}
+	} else {
+		algos = []string{t}
+	}
+	return func(_ string, _ net.Addr, key ssh.PublicKey) error {
+		if !bytes.Equal(key.Marshal(), want.Marshal()) {
+			return ErrHostKeyChanged
+		}
+		return nil
+	}, algos, nil
 }
 
 func hostKeyCallback(host string, cfg appconfig.SSH, repoRoot, home string, out io.Writer) (ssh.HostKeyCallback, []string, error) {

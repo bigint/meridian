@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/bigint/meridian/kaji/internal/docker"
+	"github.com/bigint/meridian/kaji/docker"
 )
 
 // LockHolderLabel is the lock container's label naming who holds it.

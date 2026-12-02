@@ -12,7 +12,7 @@ import (
 	"strings"
 
 	"github.com/bigint/meridian/kaji/appconfig"
-	"github.com/bigint/meridian/kaji/internal/docker"
+	"github.com/bigint/meridian/kaji/docker"
 )
 
 // hashLabel holds the hash of the spec an accessory container was created

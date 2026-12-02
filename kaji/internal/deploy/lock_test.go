@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/bigint/meridian/kaji/internal/docker"
+	"github.com/bigint/meridian/kaji/docker"
 )
 
 func TestReleaseLockHeldBy(t *testing.T) {

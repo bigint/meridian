@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/bigint/meridian/kaji/appconfig"
-	"github.com/bigint/meridian/kaji/internal/docker"
+	"github.com/bigint/meridian/kaji/docker"
 )
 
 func accCfg(hosts ...string) *appconfig.Config {

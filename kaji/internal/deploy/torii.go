@@ -5,7 +5,7 @@ import (
 	"errors"
 
 	"github.com/bigint/meridian/kaji/appconfig"
-	"github.com/bigint/meridian/kaji/internal/docker"
+	"github.com/bigint/meridian/kaji/docker"
 )
 
 // ToriiUpgrade brings Torii on every host of cfg to o.ToriiImage: it creates

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/bigint/meridian/kaji/internal/docker"
+	"github.com/bigint/meridian/kaji/docker"
 )
 
 func TestToriiUpgradeSkipsCurrent(t *testing.T) {

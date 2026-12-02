@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bigint/meridian/kaji/internal/docker"
+	"github.com/bigint/meridian/kaji/docker"
 	"github.com/bigint/meridian/kaji/internal/node"
 )
 

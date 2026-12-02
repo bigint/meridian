@@ -5,7 +5,7 @@ import (
 	"slices"
 
 	"github.com/bigint/meridian/kaji/appconfig"
-	"github.com/bigint/meridian/kaji/internal/docker"
+	"github.com/bigint/meridian/kaji/docker"
 )
 
 // keepStopped is how many old versions stay on a host, running or stopped.

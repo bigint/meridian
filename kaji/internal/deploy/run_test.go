@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/bigint/meridian/kaji/appconfig"
-	"github.com/bigint/meridian/kaji/internal/docker"
+	"github.com/bigint/meridian/kaji/docker"
 )
 
 const toriiImage = "ghcr.io/bigint/meridian-torii:1.0.0"

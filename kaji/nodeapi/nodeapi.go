@@ -40,7 +40,7 @@ type Unit struct {
 	Destination string            `json:"destination"`
 	Files       map[string]string `json:"files"`   // config path and overlay path -> text
 	Version     string            `json:"version"` // "" = accessories only
-	Secrets     map[string]string `json:"secrets"` // every name the config reads, and the registry password
+	Secrets     map[string]string `json:"secrets"` // only the names what runs on this host reads (appconfig HostSecrets)
 	Redeploys   int64             `json:"redeploys"`
 	Fingerprint string            `json:"fingerprint"` // Fingerprint(u) with this field empty
 }

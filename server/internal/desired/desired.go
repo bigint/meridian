@@ -19,7 +19,8 @@ import (
 )
 
 // Problem is why one app on the server is left out of its desired state.
-// Exactly one of MissingSecrets, ConfigError and NoMatchingHost is set. It
+// Exactly one of MissingSecrets, ConfigError, NoMatchingHost and
+// ConflictsWith is set. It
 // never holds a secret's value.
 type Problem struct {
 	AppID   int64  `json:"app_id"`
@@ -36,6 +37,10 @@ type Problem struct {
 	// roles nor its accessories list the server's name or hostname in hosts:
 	// any more (the assignment is older than the text).
 	NoMatchingHost bool `json:"no_matching_host,omitempty"`
+	// ConflictsWith is the id of the app that holds this app's unit key on
+	// the server: another app, of any project, with the same service and
+	// destination. The lowest app id holds a key.
+	ConflictsWith int64 `json:"conflicts_with,omitempty"`
 }
 
 // Problems is every app left out, in app id order.
@@ -70,26 +75,41 @@ func For(ctx context.Context, q *db.Queries, v *vault.Vault, serverID int64) (no
 
 	d := nodeapi.Desired{Units: []nodeapi.Unit{}, Remove: []string{}}
 	var problems Problems
+	// A node keeps one unit per key, so a key is held by one app: the lowest
+	// app id of those that are this server's, whether or not it can run now,
+	// so a missing secret never hands the key to another app. Apps are taken
+	// in id order to decide it whatever order they were listed in.
+	slices.SortFunc(apps, func(a, b db.App) int { return cmp.Compare(a.ID, b.ID) })
+	holder := map[string]int64{} // unit key -> app id holding it here
 	for _, app := range apps {
 		unit, problem, err := build(ctx, q, v, server, app, assigned[app.ID])
 		if err != nil {
 			return nodeapi.Desired{}, nil, err
 		}
-		switch {
-		case problem != nil:
+		if unit == nil && problem == nil {
+			continue // not this server's
+		}
+		key := nodeapi.Key(app.Service, app.Destination)
+		if id, taken := holder[key]; taken {
+			problems = append(problems, Problem{AppID: app.ID, Project: app.ProjectID, Key: key, ConflictsWith: id})
+			continue
+		}
+		holder[key] = app.ID
+		if problem != nil {
 			problems = append(problems, *problem)
-		case unit != nil:
+		} else {
 			d.Units = append(d.Units, *unit)
 		}
 	}
 	slices.SortFunc(d.Units, func(a, b nodeapi.Unit) int { return cmp.Compare(a.Key, b.Key) })
-	slices.SortFunc(problems, func(a, b Problem) int { return cmp.Compare(a.AppID, b.AppID) })
 
-	served := map[string]bool{}
-	for _, u := range d.Units {
-		served[u.Key] = true
+	// A key an app of this server holds is never removed, even when that app
+	// cannot run now or another project's report names it.
+	held := map[string]bool{}
+	for key := range holder {
+		held[key] = true
 	}
-	if d.Remove, err = removals(ctx, q, serverID, nodes, apps, served); err != nil {
+	if d.Remove, err = removals(ctx, q, serverID, nodes, apps, held); err != nil {
 		return nodeapi.Desired{}, nil, err
 	}
 	d.Revision = nodeapi.Revision(d)
@@ -248,9 +268,10 @@ func versionOf(ctx context.Context, q *db.Queries, app db.App) (string, error) {
 
 // removals is the keys this server reported, not yet removed, whose project
 // still exists in nodes mode (nodes) and has no app by that key any more
-// (apps: every app of those projects), sorted. A key the server is still
-// served, by another project's app, is never removed.
-func removals(ctx context.Context, q *db.Queries, serverID int64, nodes map[int64]bool, apps []db.App, served map[string]bool) ([]string, error) {
+// (apps: every app of those projects), sorted. A key
+// held by an app of this server (of any project, running or not) is never
+// removed.
+func removals(ctx context.Context, q *db.Queries, serverID int64, nodes map[int64]bool, apps []db.App, held map[string]bool) ([]string, error) {
 	reports, err := q.ListUnitReportsForServer(ctx, serverID)
 	if err != nil {
 		return nil, fmt.Errorf("list unit reports of server %d: %w", serverID, err)
@@ -264,7 +285,7 @@ func removals(ctx context.Context, q *db.Queries, serverID int64, nodes map[int6
 	}
 	remove := []string{}
 	for _, r := range reports {
-		if r.Status == nodeapi.StatusRemoved || served[r.UnitKey] || !nodes[r.ProjectID] {
+		if r.Status == nodeapi.StatusRemoved || held[r.UnitKey] || !nodes[r.ProjectID] {
 			continue
 		}
 		if !keys[r.ProjectID][r.UnitKey] && !slices.Contains(remove, r.UnitKey) {

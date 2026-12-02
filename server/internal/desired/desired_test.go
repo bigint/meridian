@@ -700,3 +700,77 @@ func TestForAccessoriesOnlyApp(t *testing.T) {
 		t.Errorf("unit = %+v", u)
 	}
 }
+
+func TestForKeyConflictAcrossProjects(t *testing.T) {
+	f := newFixture(t)
+	// Project "b" sorts first by name, so query order is not app id order.
+	pa := f.project("zz", "nodes")
+	pb := f.project("aa", "nodes")
+	s := f.server("web-1", "web-1")
+	first := f.app(appSpec{project: pa, service: "web", files: files("web", "web-1"), roles: []string{"web"}, server: s})
+	second := f.app(appSpec{project: pb, service: "web", files: files("web", "web-1"), roles: []string{"web"}, server: s})
+	// b once ran web here under its own project id; the clash must not
+	// turn that report into a removal.
+	f.report(s, pb, "web", nodeapi.StatusSucceeded)
+
+	var revisions []string
+	for range 3 {
+		d, problems := f.For(s)
+		if len(d.Units) != 1 || d.Units[0].Project != pa {
+			t.Fatalf("units = %+v, want only project %d's web", d.Units, pa)
+		}
+		want := Problems{{AppID: second, Project: pb, Key: "web", ConflictsWith: first}}
+		if !reflect.DeepEqual(problems, want) {
+			t.Fatalf("problems = %+v\nwant       %+v", problems, want)
+		}
+		if len(d.Remove) != 0 {
+			t.Errorf("remove = %v, want none", d.Remove)
+		}
+		revisions = append(revisions, d.Revision)
+	}
+	if revisions[0] != revisions[1] || revisions[1] != revisions[2] {
+		t.Errorf("revisions moved: %v", revisions)
+	}
+}
+
+func TestForKeyConflictInOneProject(t *testing.T) {
+	f := newFixture(t)
+	p := f.project("infra", "nodes")
+	s := f.server("web-1", "web-1")
+	first := f.app(appSpec{project: p, service: "web", configPath: "deploy/web.yml",
+		files: map[string]string{"deploy/web.yml": config("web", "web-1")}, roles: []string{"web"}, server: s})
+	second := f.app(appSpec{project: p, service: "web", configPath: "other/web.yml",
+		files: map[string]string{"other/web.yml": config("web", "web-1")}, roles: []string{"web"}, server: s})
+
+	d, problems := f.For(s)
+	if len(d.Units) != 1 || d.Units[0].ConfigPath != "deploy/web.yml" {
+		t.Fatalf("units = %+v, want deploy/web.yml's", d.Units)
+	}
+	want := Problems{{AppID: second, Project: p, Key: "web", ConflictsWith: first}}
+	if !reflect.DeepEqual(problems, want) {
+		t.Errorf("problems = %+v\nwant       %+v", problems, want)
+	}
+}
+
+func TestForKeyHeldByLowerAppWithProblem(t *testing.T) {
+	f := newFixture(t)
+	pa := f.project("a", "nodes")
+	pb := f.project("b", "nodes")
+	s := f.server("web-1", "web-1")
+	first := f.app(appSpec{project: pa, service: "web", files: files("web", "web-1", "MISSING"), roles: []string{"web"}, server: s})
+	second := f.app(appSpec{project: pb, service: "web", files: files("web", "web-1"), roles: []string{"web"}, server: s})
+
+	// The key stays the lower app's while it cannot run, so the higher app
+	// does not take it over until the secret is set.
+	d, problems := f.For(s)
+	if len(d.Units) != 0 {
+		t.Errorf("units = %+v, want none", d.Units)
+	}
+	want := Problems{
+		{AppID: first, Project: pa, Key: "web", MissingSecrets: []string{"MISSING"}},
+		{AppID: second, Project: pb, Key: "web", ConflictsWith: first},
+	}
+	if !reflect.DeepEqual(problems, want) {
+		t.Errorf("problems = %+v\nwant       %+v", problems, want)
+	}
+}

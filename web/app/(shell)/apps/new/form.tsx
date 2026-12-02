@@ -3,7 +3,13 @@
 import { useActionState } from "react"
 import { CodeBlock } from "@/components/code-block"
 import { ErrorSummary } from "@/components/form-errors"
-import { AlertBox, PageHeader } from "@/components/page"
+import {
+  AlertBox,
+  PageHeader,
+  Section,
+  SectionHeader,
+  SectionTitle,
+} from "@/components/page"
 import type { components } from "@/lib/api/schema"
 import { proposeApp, type DraftState } from "./actions"
 import { Button, ButtonLink, buttonClass } from "@/components/ui/button"
@@ -266,37 +272,35 @@ function Proposed({
       </PageHeader>
       <div className="grid-2">
         <div className="stack-l">
-          <section className="section" aria-labelledby="section-by-hand">
-            <div className="section__header">
-              <h2 id="section-by-hand" className="section__title">
+          <Section aria-labelledby="section-by-hand">
+            <SectionHeader>
+              <SectionTitle id="section-by-hand">
                 Still to do by hand
-              </h2>
-            </div>
+              </SectionTitle>
+            </SectionHeader>
             <ol className="list-numbered">
               {proposed.manual_steps.map((step) => (
                 <li key={step}>{step}</li>
               ))}
             </ol>
-          </section>
-          <section className="section" aria-labelledby="section-files">
-            <div className="section__header">
-              <h2 id="section-files" className="section__title">
-                Files
-              </h2>
-            </div>
+          </Section>
+          <Section aria-labelledby="section-files">
+            <SectionHeader>
+              <SectionTitle id="section-files">Files</SectionTitle>
+            </SectionHeader>
             {proposed.files.map((f) => (
               <CodeBlock key={f.path} code={f.content} label={f.path} />
             ))}
-          </section>
+          </Section>
         </div>
-        <section className="section" aria-labelledby="section-dockerfile">
-          <div className="section__header">
-            <h2 id="section-dockerfile" className="section__title">
+        <Section aria-labelledby="section-dockerfile">
+          <SectionHeader>
+            <SectionTitle id="section-dockerfile">
               Dockerfile for {proposed.source_repo}
-            </h2>
-          </div>
+            </SectionTitle>
+          </SectionHeader>
           <CodeBlock code={proposed.instructions} label="Instructions" />
-        </section>
+        </Section>
       </div>
     </>
   )

@@ -15,6 +15,8 @@ import {
   type MetricName,
 } from "@/lib/live-stats"
 import { useLive } from "@/lib/use-live"
+import { Section, SectionHeader, SectionTitle } from "@/components/page"
+import { SplitMain } from "@/components/ui/split"
 
 const TILES: [MetricName, string, IconName][] = [
   ["cpu", "CPU", "cpu"],
@@ -82,18 +84,19 @@ export function LiveServer({
     clock != null && lastFrameAt == null && clock.now - clock.start > HINT_AFTER
 
   return (
-    <div className="split__main">
+    <SplitMain>
       <div className="live" data-state={state}>
-        <section className="section" aria-labelledby="section-host-live">
-          <div className="section__header">
-            <h2 id="section-host-live" className="section__title">
-              Host
-            </h2>
+        <Section aria-labelledby="section-host-live">
+          {/* The pill sits by the title, not at the far end: its words
+              change with the state, and a right-aligned pill would jump as
+              they do. */}
+          <SectionHeader align="start">
+            <SectionTitle id="section-host-live">Host</SectionTitle>
             <span className="live__status" role="status">
               <span className="live__dot" aria-hidden="true"></span>
               <span>{STATUS[state]}</span>
             </span>
-          </div>
+          </SectionHeader>
           <div className="live__tiles">
             {TILES.map(([metric, label, icon]) => {
               const view = tile(metric, latest?.host, window)
@@ -155,10 +158,10 @@ export function LiveServer({
             Nothing yet. The agent needs MERIDIAN_LIVE on, and a reachable
             /cable.
           </p>
-        </section>
+        </Section>
       </div>
       <Latest value={latest}>{children}</Latest>
-    </div>
+    </SplitMain>
   )
 }
 

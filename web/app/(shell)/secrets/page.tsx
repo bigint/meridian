@@ -1,6 +1,12 @@
 import type { Metadata } from "next"
 import { Disclosure } from "@/components/board"
-import { PageHeader, TimeAgo } from "@/components/page"
+import {
+  PageHeader,
+  Section,
+  SectionHeader,
+  SectionTitle,
+  TimeAgo,
+} from "@/components/page"
 import { pageData } from "@/lib/api/page"
 import { api } from "@/lib/api/server"
 import { addSecret, setSecret } from "./actions"
@@ -26,20 +32,18 @@ export default async function SecretsPage() {
       </p>
 
       {projects.map((project) => (
-        <section
-          key={project.id}
-          className="section"
-          aria-labelledby={`project-${project.id}`}
-        >
-          <div className="section__header">
-            <h2 id={`project-${project.id}`} className="section__title">
+        <Section key={project.id} aria-labelledby={`project-${project.id}`}>
+          <SectionHeader>
+            <SectionTitle
+              id={`project-${project.id}`}
+              count={project.secrets.length}
+            >
               {project.name}
-              <span className="section__count">{project.secrets.length}</span>
-            </h2>
+            </SectionTitle>
             <span className="mono txt-small txt-muted">
               {project.repo_full_name}
             </span>
-          </div>
+          </SectionHeader>
           <TableWrap>
             <Table>
               <thead>
@@ -135,7 +139,7 @@ export default async function SecretsPage() {
               <Button type="submit">Add</Button>
             </Filters>
           </Disclosure>
-        </section>
+        </Section>
       ))}
     </>
   )

@@ -27,13 +27,78 @@ export function PageHeader({
   children?: React.ReactNode
 }) {
   return (
-    <header className="page-header">
-      <div className="page-header__row">
-        <h1 className="page-header__title">{title}</h1>
-        {meta && <span className="page-header__meta">{meta}</span>}
-        {children && <div className="page-header__actions">{children}</div>}
+    <header className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <PageTitle>{title}</PageTitle>
+        {meta && <span className="text-ink-muted">{meta}</span>}
+        {children && (
+          <div className="ms-auto flex flex-wrap items-center gap-2">
+            {children}
+          </div>
+        )}
       </div>
     </header>
+  )
+}
+
+// A page's h1, as PageHeader and the pages outside the shell show it.
+export function PageTitle({ children }: { children: React.ReactNode }) {
+  return <h1 className="text-lg font-bold tracking-tight">{children}</h1>
+}
+
+// A block of a page: a SectionHeader, then its content.
+export function Section({
+  className,
+  ...props
+}: {
+  // Layout only: margin, alignment.
+  className?: string
+} & React.ComponentProps<"section">) {
+  return (
+    <section {...props} className={cx("flex flex-col gap-2.5", className)} />
+  )
+}
+
+// A section's title line. Anything after the SectionTitle sits at the far
+// end, or with align="start" just after the title.
+export function SectionHeader({
+  align = "between",
+  children,
+}: {
+  align?: "between" | "start"
+  children: React.ReactNode
+}) {
+  return (
+    <div
+      className={cx(
+        "flex flex-wrap items-center gap-2",
+        align === "between" && "justify-between",
+      )}
+    >
+      {children}
+    </div>
+  )
+}
+
+// A section's h2, with how many things it lists.
+export function SectionTitle({
+  id,
+  count,
+  children,
+}: {
+  id: string
+  count?: number
+  children: React.ReactNode
+}) {
+  return (
+    <h2 id={id} className="text-sm font-semibold">
+      {children}
+      {count !== undefined && (
+        <span className="ms-1 font-mono font-normal text-ink-muted">
+          {count}
+        </span>
+      )}
+    </h2>
   )
 }
 
@@ -49,17 +114,14 @@ export function TitledSection({
 }) {
   const id = `section-${parameterize(title)}`
   return (
-    <section className="section" aria-labelledby={id}>
-      <div className="section__header">
-        <h2 id={id} className="section__title">
+    <Section aria-labelledby={id}>
+      <SectionHeader>
+        <SectionTitle id={id} count={count}>
           {title}
-          {count !== undefined && (
-            <span className="section__count">{count}</span>
-          )}
-        </h2>
-      </div>
+        </SectionTitle>
+      </SectionHeader>
       {children}
-    </section>
+    </Section>
   )
 }
 

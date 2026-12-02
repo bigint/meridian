@@ -13,6 +13,7 @@ import { ButtonLink } from "@/components/ui/button"
 import { EmptyRow, Table, TableWrap } from "@/components/ui/table"
 import { Facts } from "@/components/ui/facts"
 import { Card, CardBody } from "@/components/ui/card"
+import { Panel, Split, SplitAside } from "@/components/ui/split"
 
 export const metadata: Metadata = { title: "Server · Meridian" }
 
@@ -42,7 +43,7 @@ export default async function ServerPage({
   )
 
   return (
-    <div className="page--wide stack-l">
+    <div data-wide="" className="stack-l">
       <AutoRefresh />
       <PageHeader
         title={server.name}
@@ -63,7 +64,7 @@ export default async function ServerPage({
         }
       />
 
-      <div className="split">
+      <Split>
         <LiveServer serverId={server.id}>
           <TitledSection title="Apps" count={cells.length}>
             <TableWrap>
@@ -203,8 +204,8 @@ export default async function ServerPage({
             </TableWrap>
           </TitledSection>
         </LiveServer>
-        <aside className="split__aside" aria-label="Machine">
-          <div className="panel">
+        <SplitAside aria-label="Machine">
+          <Panel>
             <TitledSection title="Machine">
               <Card>
                 <CardBody>
@@ -251,9 +252,9 @@ export default async function ServerPage({
                 labels overrides this on its next snapshot.
               </p>
             </TitledSection>
-          </div>
-        </aside>
-      </div>
+          </Panel>
+        </SplitAside>
+      </Split>
     </div>
   )
 }

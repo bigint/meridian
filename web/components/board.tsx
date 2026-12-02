@@ -18,6 +18,7 @@ import {
 import { TableWrap } from "@/components/ui/table"
 import { cellState, ink, stateTone } from "@/components/ui/tone"
 import { cx } from "@/lib/cx"
+import { Section, SectionHeader, SectionTitle } from "@/components/page"
 
 export type Board = components["schemas"]["Board"]
 export type BoardApp = components["schemas"]["BoardApp"]
@@ -409,12 +410,12 @@ export function Attention({
       />
     ))
   return (
-    <section className="section" aria-labelledby="attention">
-      <div className="section__header">
-        <h2 id="attention" className="section__title">
-          Needs attention<span className="section__count">{items.length}</span>
-        </h2>
-      </div>
+    <Section aria-labelledby="attention">
+      <SectionHeader>
+        <SectionTitle id="attention" count={items.length}>
+          Needs attention
+        </SectionTitle>
+      </SectionHeader>
       <Rows>{rows(items.slice(0, shown), 0)}</Rows>
       {more > 0 && (
         <Disclosure
@@ -423,7 +424,7 @@ export function Attention({
           <Rows>{rows(items.slice(shown), shown)}</Rows>
         </Disclosure>
       )}
-    </section>
+    </Section>
   )
 }
 

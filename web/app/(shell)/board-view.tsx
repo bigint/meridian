@@ -11,7 +11,13 @@ import {
   StateChips,
 } from "@/components/board"
 import { Icon } from "@/components/icon"
-import { EmptyState, PageHeader } from "@/components/page"
+import {
+  EmptyState,
+  PageHeader,
+  Section,
+  SectionHeader,
+  SectionTitle,
+} from "@/components/page"
 import type { components } from "@/lib/api/schema"
 import { pageData } from "@/lib/api/page"
 import { api } from "@/lib/api/server"
@@ -108,7 +114,7 @@ export async function BoardView({
   ]
 
   return (
-    <div className="page--wide stack-l">
+    <div data-wide="" className="stack-l">
       <AutoRefresh />
       <PageHeader
         title="Board"
@@ -120,12 +126,12 @@ export async function BoardView({
       </PageHeader>
 
       {!steps.every((s) => s.done) && (
-        <section className="section" aria-labelledby="section-getting-started">
-          <div className="section__header">
-            <h2 id="section-getting-started" className="section__title">
+        <Section aria-labelledby="section-getting-started">
+          <SectionHeader>
+            <SectionTitle id="section-getting-started">
               Getting started
-            </h2>
-          </div>
+            </SectionTitle>
+          </SectionHeader>
           <ol className="grid gap-2 sm:grid-cols-3">
             {steps.map((step, i) => (
               <li
@@ -160,16 +166,14 @@ export async function BoardView({
               </li>
             ))}
           </ol>
-        </section>
+        </Section>
       )}
 
       <Attention board={board} projects={board.projects} />
 
-      <section className="section" aria-labelledby="everything">
-        <div className="section__header">
-          <h2 id="everything" className="section__title">
-            Every app on every server
-          </h2>
+      <Section aria-labelledby="everything">
+        <SectionHeader>
+          <SectionTitle id="everything">Every app on every server</SectionTitle>
           <Segmented as="nav" aria-label="Arrange the grid">
             <Link
               className={segmentClass()}
@@ -186,7 +190,7 @@ export async function BoardView({
               Servers × apps
             </Link>
           </Segmented>
-        </div>
+        </SectionHeader>
 
         <StateChips
           board={board}
@@ -317,7 +321,7 @@ export async function BoardView({
             board.page < board.pages ? at({ page: board.page + 1 }) : undefined
           }
         />
-      </section>
+      </Section>
     </div>
   )
 }

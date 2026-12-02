@@ -3,6 +3,7 @@ import { redirect } from "next/navigation"
 import { pageData } from "@/lib/api/page"
 import { api } from "@/lib/api/server"
 import { FirstRunForm } from "../forms"
+import { PageTitle } from "@/components/page"
 
 export const metadata: Metadata = { title: "Welcome · Meridian" }
 
@@ -17,7 +18,7 @@ export default async function FirstRunPage() {
   return (
     <>
       <div className="gap-xs flex-col">
-        <h1 className="page-header__title">Welcome to Meridian</h1>
+        <PageTitle>Welcome to Meridian</PageTitle>
         <p className="txt-muted">
           Create your account. Meridian has one user: you.
         </p>

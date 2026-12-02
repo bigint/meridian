@@ -103,7 +103,7 @@ export default async function MapPage({
   const filtered = Object.keys(map.filters).filter((k) => k !== "service")
 
   return (
-    <div className="page--wide stack-l">
+    <div data-wide="" className="stack-l">
       <AutoRefresh />
       <PageHeader
         title="Map"

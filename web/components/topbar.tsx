@@ -7,7 +7,9 @@ import { ThemeSwitch, type Theme } from "./theme-switch"
 import { Button } from "@/components/ui/button"
 
 // The person on the right, and on phones the button that opens the
-// navigation drawer, with search on the left.
+// navigation drawer, with search on the left. The account button stays lit
+// while its menu is open; the menu's narrow-screen cap is the shell exception
+// in app.css.
 export function Topbar({
   user,
   version,
@@ -18,7 +20,10 @@ export function Topbar({
   theme: Theme
 }) {
   return (
-    <div id="topbar" className="topbar">
+    <div
+      id="topbar"
+      className="sticky top-0 z-30 flex h-12 items-center gap-3 border-b border-line bg-canvas/95 px-4 backdrop-blur-sm lg:px-6"
+    >
       <Button
         type="button"
         popoverTarget="sidebar"
@@ -33,23 +38,23 @@ export function Topbar({
 
       <Search />
 
-      <div className="account">
+      <div className="group/account ms-auto">
         <button
           type="button"
           popoverTarget="account"
-          className="account__button"
+          className="flex cursor-pointer items-center gap-2 rounded-md border-0 bg-transparent py-1 ps-1 pe-2 text-ink-muted group-has-open/account:bg-raised group-has-open/account:text-ink hover:bg-raised hover:text-ink"
           aria-label={`Account: ${user.display_name}`}
         >
           <Avatar name={user.display_name} small />
-          <span className="account__name">{user.display_name}</span>
-          <Icon name="chevron" className="account__chevron" />
+          <span className="text-sm max-sm:hidden">{user.display_name}</span>
+          <Icon name="chevron" className="size-3.5 text-ink-faint" />
         </button>
         <div
           id="account"
           popover="auto"
-          className="account__menu overflow-hidden rounded-lg border border-line bg-canvas shadow-lg"
+          className="fixed end-4 top-13 w-68 overflow-hidden rounded-lg border border-line bg-canvas shadow-lg lg:end-6"
         >
-          <div className="account__who border-line p-3 not-first:border-t">
+          <div className="flex items-center gap-2 border-line p-3 not-first:border-t">
             <Avatar name={user.display_name} />
             <div className="min-w-0">
               <p className="truncate font-semibold">{user.display_name}</p>

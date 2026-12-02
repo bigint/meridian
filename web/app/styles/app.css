@@ -5,13 +5,12 @@
    not by the order of the imports. The hand-written files below are being
    converted to utilities and deleted; each one keeps its layer meanwhile.
 
-   layout.css     the shell: sidebar, top bar, page header, panels
    board.css      the board's matrix
    map.css        the world map
    live.css       a server's live host numbers and the per-container meters
    logs.css       the log viewer
    utilities.css  a few single-purpose classes */
-@layer theme, base, layout, components, modules, utilities;
+@layer theme, base, components, modules, utilities;
 
 @import "tailwindcss";
 
@@ -19,7 +18,6 @@
 @source not "../../test";
 @source not "../../e2e";
 
-@import "./layout.css";
 @import "./board.css";
 @import "./map.css";
 @import "./live.css";
@@ -28,6 +26,10 @@
 
 /* icons:size-4 styles the svg inside a button. */
 @custom-variant icons (& svg);
+
+/* Inside the collapsed shell (app/(shell)/layout.tsx sets data-collapsed). The
+   sidebar collapses only from 64rem up, so it is used as lg:collapsed:. */
+@custom-variant collapsed (&:where([data-collapsed] *));
 
 /* A table's cells, headings and rows, styled from the table
    (components/ui/table.tsx), and a facts list's terms and definitions
@@ -394,6 +396,58 @@
     inset-inline-start: --spacing(3.5);
     translate: -50% 0;
     border-inline-start: thin solid var(--color-line);
+  }
+
+  /* Exception: the shell (app/(shell)/layout.tsx, components/sidebar.tsx,
+     topbar.tsx and ui/split.tsx). Utilities can't express these without
+     bracketed values or arbitrary properties:
+     - the grid's tracks, the sidebar's width beside the page, which the
+       collapsed rail animates;
+     - the phone drawer's cap and its ::backdrop (the drawer is a popover);
+     - --tooltip and --tooltip-side, which components/tooltips.tsx reads from
+       the computed style: the expanded sidebar's names are on screen, so its
+       tooltips are off, and the collapsed rail turns them on, to the right;
+     - the caps that keep the account menu and a split's panel on screen. */
+  [data-shell] {
+    @variant lg {
+      grid-template-columns: --spacing(60) minmax(0, 1fr);
+      transition: grid-template-columns var(--default-transition-duration);
+    }
+    @variant motion-reduce {
+      transition: none;
+    }
+  }
+  [data-shell][data-collapsed] {
+    @variant lg {
+      grid-template-columns: --spacing(16) minmax(0, 1fr);
+    }
+  }
+
+  #sidebar {
+    max-inline-size: 85vw;
+
+    &::backdrop {
+      background: var(--color-backdrop);
+    }
+  }
+  #sidebar [data-tooltip] {
+    --tooltip: off;
+  }
+  [data-collapsed] #sidebar [data-tooltip] {
+    @variant lg {
+      --tooltip: on;
+      --tooltip-side: right;
+    }
+  }
+
+  #account {
+    max-inline-size: calc(100vw - --spacing(8));
+  }
+
+  [data-panel] {
+    @variant lg {
+      max-block-size: calc(100svh - --spacing(20));
+    }
   }
 }
 

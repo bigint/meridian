@@ -3,7 +3,14 @@ import Link from "next/link"
 import { AutoRefresh } from "@/components/auto-refresh"
 import { CodeBlock } from "@/components/code-block"
 import { ConfirmButton } from "@/components/confirm-button"
-import { Badge, PageHeader, TimeAgo, TitledSection } from "@/components/page"
+import {
+  Badge,
+  PageHeader,
+  SectionHeader,
+  SectionTitle,
+  TimeAgo,
+  TitledSection,
+} from "@/components/page"
 import { pageData } from "@/lib/api/page"
 import { api } from "@/lib/api/server"
 import { pluralize } from "@/lib/text"
@@ -11,6 +18,7 @@ import { revokeToken } from "./actions"
 import { TokenForm } from "./token-form"
 import { EmptyRow, Table, TableWrap } from "@/components/ui/table"
 import { Card, CardHeader, CardBody } from "@/components/ui/card"
+import { Split, SplitAside, SplitMain } from "@/components/ui/split"
 
 export const metadata: Metadata = { title: "Agents · Meridian" }
 
@@ -25,16 +33,11 @@ export default async function AgentsPage() {
         meta="Each server runs an agent that reports its containers to Meridian. It needs a token to report, and revoking the token stops it."
       />
 
-      <div className="split">
-        <section
-          className="section split__main"
-          aria-labelledby="section-install"
-        >
-          <div className="section__header">
-            <h2 id="section-install" className="section__title">
-              Install
-            </h2>
-          </div>
+      <Split>
+        <SplitMain as="section" aria-labelledby="section-install">
+          <SectionHeader>
+            <SectionTitle id="section-install">Install</SectionTitle>
+          </SectionHeader>
           <p className="txt-muted">
             Add the agent to a Kamal config that reaches every host, as two
             accessories under <code>accessories:</code>. It only connects out to
@@ -49,9 +52,9 @@ export default async function AgentsPage() {
             <code>hosts:</code>.
           </p>
           <CodeBlock code={list.install} label="config/deploy.yml" />
-        </section>
+        </SplitMain>
 
-        <div className="split__aside">
+        <SplitAside as="div">
           <Card>
             <CardHeader>Connect a server</CardHeader>
             <CardBody>
@@ -79,8 +82,8 @@ export default async function AgentsPage() {
               <TokenForm />
             </CardBody>
           </Card>
-        </div>
-      </div>
+        </SplitAside>
+      </Split>
 
       <TitledSection title="Tokens" count={tokens.length}>
         <TableWrap>

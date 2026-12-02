@@ -4,7 +4,7 @@
      below its header. logs_controller.js builds the rows and sets data-state
      (connecting, live, waiting, unavailable; the pill is live.css's) on .logs,
      data-wrap while long lines wrap, and data-multi when containers are merged. */
-  .main:has(> .logs) { block-size: calc(100svh - 3rem); } /* the top bar is 3rem */
+  #main:has(> .logs) { block-size: calc(100svh - 3rem); } /* the top bar is 3rem */
   .logs {
     position: relative; display: flex; flex-direction: column; flex: 1 1 0; min-block-size: 0;
     overflow: hidden; border: 1px solid var(--color-line); border-radius: var(--radius-large); background: var(--color-canvas);

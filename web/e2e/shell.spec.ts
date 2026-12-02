@@ -204,6 +204,31 @@ test("the phone drawer closes after picking a place", async ({ page }) => {
     .toBe(false)
 })
 
+test("on a phone the sidebar is a drawer and tables don't widen the page", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.goto("/")
+  const sidebar = page.locator("#sidebar")
+  const open = () => sidebar.evaluate((el) => el.matches(":popover-open"))
+  await expect(sidebar).toBeHidden()
+
+  await page.getByRole("button", { name: "Menu" }).click()
+  await expect.poll(open).toBe(true)
+  await expect(sidebar.getByRole("link", { name: "Apps" })).toBeVisible()
+  await expect(sidebar.getByText("Manage")).toBeVisible()
+
+  await page.keyboard.press("Escape")
+  await expect.poll(open).toBe(false)
+  await expect(sidebar).toBeHidden()
+
+  await page.goto("/apps")
+  await expect(page.getByRole("heading", { name: "Apps" })).toBeVisible()
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(375)
+})
+
 test("the server says so while the web app is down", async ({
   page,
   request,

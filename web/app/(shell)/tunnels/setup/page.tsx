@@ -10,6 +10,7 @@ import { pluralize } from "@/lib/text"
 import { Button, ButtonLink } from "@/components/ui/button"
 import { Check, Field } from "@/components/ui/field"
 import { Facts } from "@/components/ui/facts"
+import { PanelForm, Split, SplitAside, SplitMain } from "@/components/ui/split"
 
 export const metadata: Metadata = { title: "Set up a tunnel · Meridian" }
 
@@ -62,8 +63,8 @@ export default async function TunnelSetupPage({
           </p>
         </EmptyState>
       ) : (
-        <div className="split">
-          <div className="split__main">
+        <Split>
+          <SplitMain>
             <section aria-labelledby="phase-cloudflare">
               <Phase id="phase-cloudflare">In Cloudflare</Phase>
               <Walk>
@@ -239,10 +240,10 @@ export default async function TunnelSetupPage({
                 </Step>
               </Walk>
             </section>
-          </div>
+          </SplitMain>
 
-          <aside className="split__aside">
-            <form action="/tunnels/setup" method="get" className="panel">
+          <SplitAside>
+            <PanelForm action="/tunnels/setup" method="get">
               {setup.projects.length > 1 ? (
                 <Field label="Project" name="project">
                   <select
@@ -325,9 +326,9 @@ export default async function TunnelSetupPage({
                   )}
                 </dd>
               </Facts>
-            </form>
-          </aside>
-        </div>
+            </PanelForm>
+          </SplitAside>
+        </Split>
       )}
     </>
   )

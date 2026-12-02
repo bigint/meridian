@@ -2,12 +2,21 @@ import type { Metadata } from "next"
 import { Disclosure } from "@/components/board"
 import { CodeBlock } from "@/components/code-block"
 import { Place } from "@/components/fleet"
-import { AlertBox, Badge, EmptyState, PageHeader } from "@/components/page"
+import {
+  AlertBox,
+  Badge,
+  EmptyState,
+  PageHeader,
+  Section,
+  SectionHeader,
+  SectionTitle,
+} from "@/components/page"
 import { pageData } from "@/lib/api/page"
 import { api } from "@/lib/api/server"
 import { ByHand, Propose } from "./propose"
 import { Button, ButtonLink } from "@/components/ui/button"
 import { Check, Field } from "@/components/ui/field"
+import { PanelForm, Split, SplitAside, SplitMain } from "@/components/ui/split"
 
 export const metadata: Metadata = { title: "Edit connectors · Meridian" }
 
@@ -56,8 +65,8 @@ export default async function ConnectorsPage({
       >
         <ButtonLink href="/tunnels">All tunnels</ButtonLink>
       </PageHeader>
-      <div className="split">
-        <div className="split__main">
+      <Split>
+        <SplitMain>
           {!change.changed ? (
             <EmptyState title="Nothing to change yet" icon="tunnels">
               <p>
@@ -67,12 +76,10 @@ export default async function ConnectorsPage({
             </EmptyState>
           ) : (
             <>
-              <section className="section" aria-labelledby="section-changes">
-                <div className="section__header">
-                  <h2 id="section-changes" className="section__title">
-                    Changes
-                  </h2>
-                </div>
+              <Section aria-labelledby="section-changes">
+                <SectionHeader>
+                  <SectionTitle id="section-changes">Changes</SectionTitle>
+                </SectionHeader>
                 <ul className="gap-s flex-col">
                   {change.added.map((h) => (
                     <li key={h} className="gap-s flex items-center">
@@ -109,7 +116,7 @@ export default async function ConnectorsPage({
                     </ul>
                   </AlertBox>
                 )}
-              </section>
+              </Section>
               {ready && (
                 <Propose
                   project={tunnel.project.id}
@@ -117,20 +124,15 @@ export default async function ConnectorsPage({
                   hosts={change.hosts}
                   direct={direct}
                 >
-                  <section
-                    className="section"
-                    aria-labelledby="section-by-hand"
-                  >
-                    <div className="section__header">
-                      <h2 id="section-by-hand" className="section__title">
-                        By hand
-                      </h2>
-                    </div>
+                  <Section aria-labelledby="section-by-hand">
+                    <SectionHeader>
+                      <SectionTitle id="section-by-hand">By hand</SectionTitle>
+                    </SectionHeader>
                     <ByHand
                       change={{ ...change, secret_name: tunnel.secret_name }}
                       direct={direct}
                     />
-                  </section>
+                  </Section>
                   {change.content && (
                     <Disclosure summary={`${change.path} after the change`}>
                       <CodeBlock code={change.content} label={change.path} />
@@ -140,9 +142,9 @@ export default async function ConnectorsPage({
               )}
             </>
           )}
-        </div>
-        <aside className="split__aside">
-          <form action="/tunnels/connectors" method="get" className="panel">
+        </SplitMain>
+        <SplitAside>
+          <PanelForm action="/tunnels/connectors" method="get">
             <input type="hidden" name="project" value={tunnel.project.id} />
             <input type="hidden" name="secret" value={tunnel.secret_name} />
             <Field
@@ -175,9 +177,9 @@ export default async function ConnectorsPage({
               ))}
             </Field>
             <Button type="submit">Preview</Button>
-          </form>
-        </aside>
-      </div>
+          </PanelForm>
+        </SplitAside>
+      </Split>
     </>
   )
 }

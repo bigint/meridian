@@ -4,6 +4,7 @@ import { pageData } from "@/lib/api/page"
 import { api } from "@/lib/api/server"
 import { safeReturnTo } from "@/lib/return-to"
 import { SignInForm } from "../../forms"
+import { PageTitle } from "@/components/page"
 
 export const metadata: Metadata = { title: "Sign in · Meridian" }
 
@@ -25,7 +26,7 @@ export default async function SignInPage({
   )
   return (
     <>
-      <h1 className="page-header__title">Sign in</h1>
+      <PageTitle>Sign in</PageTitle>
       <SignInForm returnTo={returnTo} />
     </>
   )

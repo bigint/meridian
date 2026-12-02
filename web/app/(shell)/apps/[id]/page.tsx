@@ -37,6 +37,7 @@ import {
   RowTitle,
   RowTrail,
 } from "@/components/ui/row"
+import { Panel, Split, SplitAside, SplitMain } from "@/components/ui/split"
 
 export const metadata: Metadata = { title: "App · Meridian" }
 
@@ -125,7 +126,7 @@ export default async function AppPage({
       .join(" ")
 
   return (
-    <div className="page--wide stack-l">
+    <div data-wide="" className="stack-l">
       <AutoRefresh />
       <PageHeader
         title={app.name}
@@ -166,8 +167,8 @@ export default async function AppPage({
         <AppStatus app={app} cells={cells} />
       </p>
 
-      <div className="split">
-        <div className="split__main">
+      <Split>
+        <SplitMain>
           <TitledSection title="Servers" count={cells.length}>
             <TableWrap>
               <Table>
@@ -395,10 +396,10 @@ export default async function AppPage({
               <dd>{app.secret_names.join(", ") || "–"}</dd>
             </Facts>
           </Disclosure>
-        </div>
+        </SplitMain>
 
-        <aside className="split__aside" aria-label="Deploy">
-          <div className="panel">
+        <SplitAside aria-label="Deploy">
+          <Panel>
             {app.kind === "accessories" ? (
               <>
                 <p className="txt-muted">
@@ -413,9 +414,9 @@ export default async function AppPage({
             ) : (
               <DeployPanel app={app} />
             )}
-          </div>
-        </aside>
-      </div>
+          </Panel>
+        </SplitAside>
+      </Split>
     </div>
   )
 }

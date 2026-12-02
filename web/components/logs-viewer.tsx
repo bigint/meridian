@@ -254,6 +254,7 @@ function Viewer({
     <div
       className="logs"
       ref={root}
+      data-wide=""
       data-state={state === "rejected" ? "unavailable" : state}
       data-multi={multi ? "" : undefined}
       data-wrap={wrap ? "" : undefined}

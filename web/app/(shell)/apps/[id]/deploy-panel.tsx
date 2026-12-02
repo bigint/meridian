@@ -1,6 +1,12 @@
 import Link from "next/link"
 import { ConfirmButton } from "@/components/confirm-button"
-import { Badge, TimeAgo } from "@/components/page"
+import {
+  Badge,
+  Section,
+  SectionHeader,
+  SectionTitle,
+  TimeAgo,
+} from "@/components/page"
 import type { components } from "@/lib/api/schema"
 import { deployApp, redeploy } from "../actions"
 import { Field, Fields } from "@/components/ui/field"
@@ -94,12 +100,10 @@ export function DeployPanel({ app }: { app: AppDetail }) {
   const versions = [...new Set(app.releases.map((r) => r.version))]
   return (
     <>
-      <section className="section" aria-labelledby="ship-heading">
-        <div className="section__header">
-          <h2 id="ship-heading" className="section__title">
-            Ship a version
-          </h2>
-        </div>
+      <Section aria-labelledby="ship-heading">
+        <SectionHeader>
+          <SectionTitle id="ship-heading">Ship a version</SectionTitle>
+        </SectionHeader>
         <Card>
           <CardBody>
             <form action={deployApp.bind(null, app.id)}>
@@ -157,20 +161,18 @@ export function DeployPanel({ app }: { app: AppDetail }) {
             )}
           </CardBody>
         </Card>
-      </section>
+      </Section>
 
-      <section className="section" aria-labelledby="deploy-heading">
-        <div className="section__header">
-          <h2 id="deploy-heading" className="section__title">
-            Current deploy
-          </h2>
-        </div>
+      <Section aria-labelledby="deploy-heading">
+        <SectionHeader>
+          <SectionTitle id="deploy-heading">Current deploy</SectionTitle>
+        </SectionHeader>
         {app.current_deploy ? (
           <Progress deploy={app.current_deploy} />
         ) : (
           <p className="txt-muted">No deploys through Meridian yet.</p>
         )}
-      </section>
+      </Section>
     </>
   )
 }

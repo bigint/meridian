@@ -29,7 +29,6 @@ const cssFiles = filesWith(join(root, "app/styles"), ".css").map(
 // utilities removes it from this list, and from then on it must be free of px.
 const LEGACY_CSS = [
   "board.css",
-  "layout.css",
   "live.css",
   "logs.css",
   "map.css",

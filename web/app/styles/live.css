@@ -33,9 +33,6 @@
 
   /* Four across, or two by two: never three and a straggler. */
   .live { container-type: inline-size; }
-  /* The pill sits by the title, not at the far end: its words change
-     with the state, and a right-aligned pill would jump as they do. */
-  .live .section__header { justify-content: flex-start; }
   .live__tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space); }
   @container (inline-size < 44rem) {
     .live__tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -65,7 +62,7 @@
 
   /* Without frames the numbers are the last ones, not the current ones. */
   .live[data-state="paused"] :is(.live__value, .live__spark) { opacity: 0.5; }
-  .split__main:has(.live[data-state="paused"]) .stat { opacity: 0.5; }
+  div:has(> .live[data-state="paused"]) .stat { opacity: 0.5; }
 
   /* Service and role on top, the long Kamal container name under it,
      cut short with the full name in its title. */

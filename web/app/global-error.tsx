@@ -2,6 +2,7 @@
 
 import "./styles/app.css"
 import { Button } from "@/components/ui/button"
+import { PageTitle } from "@/components/page"
 
 // The root layout threw, so this replaces it, document and all. Next.js' own
 // error page styles itself inline, which the Content Security Policy blocks.
@@ -16,7 +17,7 @@ export default function GlobalError({ retry }: { retry: () => void }) {
         <div className="grid min-h-svh place-items-center bg-surface px-4">
           <main className="flex w-full max-w-sm flex-col gap-6 py-12">
             <div className="flex flex-col gap-5 rounded-lg border border-line bg-canvas p-6">
-              <h1 className="page-header__title">Something went wrong</h1>
+              <PageTitle>Something went wrong</PageTitle>
               <p>Meridian couldn&apos;t load this page.</p>
               <Button
                 type="button"

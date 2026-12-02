@@ -88,12 +88,15 @@ export function Search() {
   const shown = answer && answer.q === query && query.trim() ? answer : null
 
   return (
-    <div className="search">
+    <div className="relative w-full max-w-96">
       <form role="search" onSubmit={(e) => e.preventDefault()}>
         <label htmlFor="jump-q" className="sr-only">
           Search apps, servers and projects
         </label>
-        <Icon name="search" className="search__icon" />
+        <Icon
+          name="search"
+          className="pointer-events-none absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-ink-faint"
+        />
         <input
           type="search"
           id="jump-q"
@@ -103,9 +106,10 @@ export function Search() {
           value={query}
           onChange={(e) => change(e.target.value)}
           onKeyDown={key}
+          className="h-8 max-w-none ps-8 text-xs"
         />
       </form>
-      <div className="search__results">
+      <div className="absolute inset-x-0 top-full z-20 mt-1 empty:hidden">
         {shown &&
           (shown.results.length > 0 ? (
             <ul className="overflow-hidden rounded-md border border-line bg-canvas py-1 shadow-lg">

@@ -10,7 +10,9 @@ import { themeFrom } from "@/lib/theme"
 
 // The shell around every signed-in page: the sidebar, the top bar and the
 // page itself. The person, the collapsed sidebar and the theme are rendered
-// from the session and the cookies, so a reload shows no flicker.
+// from the session and the cookies, so a reload shows no flicker. The grid's
+// columns are the shell exception in app.css. A page marked data-wide (the
+// board, the map, logs) takes the whole width.
 export default async function ShellLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
@@ -24,14 +26,17 @@ export default async function ShellLayout({
 
   return (
     <div
-      className="shell"
+      className="lg:grid lg:min-h-svh"
       data-shell=""
       data-collapsed={collapsed ? "" : undefined}
     >
       <Sidebar collapsed={collapsed} />
       <div className="min-w-0">
         <Topbar user={session.user} version={session.version} theme={theme} />
-        <main id="main" className="main main--narrow">
+        <main
+          id="main"
+          className="mx-auto flex w-full max-w-6xl min-w-0 flex-col gap-5 px-4 py-5 has-data-wide:mx-0 has-data-wide:max-w-none lg:px-6"
+        >
           <FlashMessages key={flash?.id ?? "none"} flash={flash} />
           {children}
         </main>

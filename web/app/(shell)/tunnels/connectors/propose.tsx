@@ -2,7 +2,13 @@
 
 import { useActionState } from "react"
 import { CodeBlock } from "@/components/code-block"
-import { AlertBox, PageHeader } from "@/components/page"
+import {
+  AlertBox,
+  PageHeader,
+  Section,
+  SectionHeader,
+  SectionTitle,
+} from "@/components/page"
 import { Step, StepText, Walk } from "@/components/tunnels"
 import { proposeConnectors, type ConnectorState } from "./actions"
 import { Button, buttonClass } from "@/components/ui/button"
@@ -93,14 +99,12 @@ export function Propose({
             {p.direct ? "View commit" : `Open pull request #${p.number}`}
           </a>
         </PageHeader>
-        <section className="section" aria-labelledby="section-still">
-          <div className="section__header">
-            <h2 id="section-still" className="section__title">
-              Still to do by hand
-            </h2>
-          </div>
+        <Section aria-labelledby="section-still">
+          <SectionHeader>
+            <SectionTitle id="section-still">Still to do by hand</SectionTitle>
+          </SectionHeader>
           <ByHand change={state.proposed} direct={p.direct} />
-        </section>
+        </Section>
       </>
     )
   }

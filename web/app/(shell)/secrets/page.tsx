@@ -9,7 +9,8 @@ import {
 } from "@/components/page"
 import { pageData } from "@/lib/api/page"
 import { api } from "@/lib/api/server"
-import { storedIn } from "@/lib/nodes"
+import { rotateWarning, storedIn } from "@/lib/nodes"
+import { ConfirmButton } from "@/components/confirm-button"
 import { addSecret, setSecret } from "./actions"
 import { Button } from "@/components/ui/button"
 import { Field, Filters } from "@/components/ui/field"
@@ -73,7 +74,7 @@ export default async function SecretsPage() {
                       )}
                     </td>
                     <td className="whitespace-nowrap">
-                      {storedIn(secret.stored_in)}
+                      {storedIn(secret.stored_in, project.deploy_mode)}
                     </td>
                     <td>
                       {secret.last_set_at ? (
@@ -101,9 +102,14 @@ export default async function SecretsPage() {
                           required
                           autoComplete="off"
                         />
-                        <Button type="submit">
+                        <SetButton
+                          warning={rotateWarning(
+                            secret.name,
+                            project.deploy_mode,
+                          )}
+                        >
                           {secret.last_set_at ? "Rotate" : "Set"}
-                        </Button>
+                        </SetButton>
                       </Filters>
                     </td>
                   </tr>
@@ -149,4 +155,16 @@ export default async function SecretsPage() {
       ))}
     </>
   )
+}
+
+// SetButton asks first when setting the value restarts what reads it.
+function SetButton({
+  warning,
+  children,
+}: {
+  warning?: string
+  children: React.ReactNode
+}) {
+  if (!warning) return <Button type="submit">{children}</Button>
+  return <ConfirmButton message={warning}>{children}</ConfirmButton>
 }

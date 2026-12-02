@@ -18,10 +18,26 @@ export function unitStatus(status: UnitState) {
   return unitStates[status]
 }
 
-// Where a secret's value lives: GitHub for a ci project, Meridian's vault for
-// a nodes one.
-export function storedIn(where: StoredIn): string {
-  return where === "meridian" ? "in Meridian, encrypted" : "in GitHub"
+// Where a secret's value lives. A ci project reads GitHub's, so it says that;
+// a nodes project says where the value really is, since its nodes read only
+// Meridian's.
+export function storedIn(where: StoredIn, mode: DeployMode): string {
+  if (mode !== "nodes") return "in GitHub"
+  return {
+    meridian: "in Meridian, encrypted",
+    github: "in GitHub (nodes can't read it)",
+    none: "not set",
+  }[where]
+}
+
+// What Set or Rotate asks first on a nodes project, where the nodes apply a
+// new value on their next poll. A ci project asks nothing.
+export function rotateWarning(
+  name: string,
+  mode: DeployMode,
+): string | undefined {
+  if (mode !== "nodes") return undefined
+  return `The servers restart everything that reads ${name} within seconds, accessories included. Set it now?`
 }
 
 // The choices of a project's "Deploy with" setting.
@@ -38,10 +54,9 @@ export function deployer(mode: DeployMode) {
     // Ends "... and <deploys> kaji deploy."
     deploys: nodes ? "the servers deploy it with" : "CI runs",
     redeploy: (file: string) =>
-      (nodes
-        ? `Ask the servers to deploy the version in ${file} again?`
-        : `Run the deploy workflow again for the version in ${file}?`) +
-      " Use this after rotating a secret.",
+      nodes
+        ? `Ask the servers to deploy the version in ${file} again? A rotated secret already applies without this.`
+        : `Run the deploy workflow again for the version in ${file}? Use this after rotating a secret.`,
     result: nodes ? "The servers deploy the result." : "CI deploys the result.",
   }
 }

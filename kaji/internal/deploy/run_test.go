@@ -1,0 +1,524 @@
+package deploy
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/bigint/meridian/kaji/appconfig"
+	"github.com/bigint/meridian/kaji/internal/docker"
+)
+
+const toriiImage = "ghcr.io/bigint/meridian-torii:1.0.0"
+
+func runCfg(hosts ...string) *appconfig.Config {
+	return &appconfig.Config{
+		App:   "shop",
+		Image: "registry.example.com/shop",
+		Roles: []appconfig.Role{
+			{
+				Name: "web", Hosts: hosts, Port: 3000,
+				HTTP: &appconfig.HTTP{
+					Hosts: []string{"shop.example.com"}, TLS: true,
+					HealthPath: "/up", HealthTimeout: 30 * time.Second,
+				},
+				Env: appconfig.Env{Clear: map[string]string{"ROLE": "web"}},
+			},
+			{
+				Name: "worker", Hosts: hosts, Cmd: []string{"bin/jobs"},
+				Env: appconfig.Env{Clear: map[string]string{"ROLE": "worker"}, Secret: []string{"WORKER_TOKEN"}},
+			},
+		},
+		Env: appconfig.Env{
+			Clear:  map[string]string{"RAILS_ENV": "production", "ROLE": "app"},
+			Secret: []string{"SECRET_KEY_BASE"},
+		},
+		Registry: appconfig.Registry{Server: "registry.example.com", Username: "bot", Password: "REGISTRY_PASSWORD"},
+		Volumes:  []string{"data:/data"},
+		Labels:   map[string]string{"team": "shop", "service": "bogus"},
+	}
+}
+
+var secrets = map[string]string{
+	"SECRET_KEY_BASE":   "skb",
+	"WORKER_TOKEN":      "wt",
+	"REGISTRY_PASSWORD": "pw",
+}
+
+type cluster struct {
+	mu       sync.Mutex
+	fakes    map[string]*fakeDocker
+	connects []string
+	closed   map[string]int
+}
+
+func newCluster(hosts ...string) *cluster {
+	c := &cluster{fakes: map[string]*fakeDocker{}, closed: map[string]int{}}
+	for _, h := range hosts {
+		c.fakes[h] = newFake()
+	}
+	return c
+}
+
+func (c *cluster) options(out *bytes.Buffer) Options {
+	o := Options{
+		Version:    "v2",
+		ToriiImage: toriiImage,
+		Holder:     "ci-7",
+		Getenv:     func(k string) string { return secrets[k] },
+		Settle:     time.Millisecond,
+		Connect: func(_ context.Context, host string) (Docker, func() error, error) {
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			c.connects = append(c.connects, host)
+			f, ok := c.fakes[host]
+			if !ok {
+				return nil, nil, fmt.Errorf("no route to %s", host)
+			}
+			return f, func() error {
+				c.mu.Lock()
+				defer c.mu.Unlock()
+				c.closed[host]++
+				return nil
+			}, nil
+		},
+	}
+	if out != nil {
+		o.Out = out
+	}
+	return o
+}
+
+// oldVersion puts a running v1 of every role on f and returns them by role.
+func oldVersion(f *fakeDocker, cfg *appconfig.Config) map[string]docker.Container {
+	out := map[string]docker.Container{}
+	for _, r := range cfg.Roles {
+		out[r.Name] = f.add(docker.Container{
+			Name:    ContainerName(cfg.App, r.Name, cfg.Destination, "v1"),
+			Image:   cfg.Image + ":v1",
+			ImageID: "sha256:old",
+			State:   "running",
+			Labels:  Labels(cfg.App, r.Name, cfg.Destination, "v1"),
+			Created: time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC),
+		})
+	}
+	return out
+}
+
+func indexOf(t *testing.T, calls []string, call string) int {
+	t.Helper()
+	i := slices.Index(calls, call)
+	if i < 0 {
+		t.Fatalf("no call %q in\n%s", call, strings.Join(calls, "\n"))
+	}
+	return i
+}
+
+func inOrder(t *testing.T, calls []string, want ...string) {
+	t.Helper()
+	last := -1
+	for _, w := range want {
+		i := indexOf(t, calls, w)
+		if i <= last {
+			t.Fatalf("call %q out of order in\n%s", w, strings.Join(calls, "\n"))
+		}
+		last = i
+	}
+}
+
+func count(calls []string, prefix string) int {
+	n := 0
+	for _, c := range calls {
+		if strings.HasPrefix(c, prefix) {
+			n++
+		}
+	}
+	return n
+}
+
+func TestRunMissingSecrets(t *testing.T) {
+	cfg := runCfg("h1")
+	c := newCluster("h1")
+	o := c.options(nil)
+	o.Getenv = func(k string) string {
+		if k == "REGISTRY_PASSWORD" {
+			return "pw"
+		}
+		return ""
+	}
+	err := Run(context.Background(), cfg, o)
+	if err == nil || err.Error() != "missing secrets: SECRET_KEY_BASE, WORKER_TOKEN" {
+		t.Fatalf("err = %v", err)
+	}
+	if len(c.connects) != 0 {
+		t.Fatalf("connected to %v", c.connects)
+	}
+}
+
+func TestRunHappyPath(t *testing.T) {
+	cfg := runCfg("h1", "h2")
+	c := newCluster("h1", "h2")
+	old := map[string]map[string]docker.Container{}
+	for h, f := range c.fakes {
+		old[h] = oldVersion(f, cfg)
+	}
+	c.fakes["h1"].add(docker.Container{Name: "torii", Image: toriiImage, State: "running"})
+
+	var out bytes.Buffer
+	if err := Run(context.Background(), cfg, c.options(&out)); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, h := range []string{"h1", "h2"} {
+		f := c.fakes[h]
+		calls := f.Calls()
+		if c.closed[h] != 1 {
+			t.Fatalf("%s closed %d times", h, c.closed[h])
+		}
+		inOrder(t, calls,
+			"Pull "+toriiImage,
+			"Create kaji-lock-shop",
+			"EnsureNetwork meridian",
+			"Inspect torii",
+			"Pull registry.example.com/shop:v2",
+			"ImageID registry.example.com/shop:v2",
+			"Create shop-web-v2",
+			"Start shop-web-v2",
+			"Stop shop-web-v1",
+			"Create shop-worker-v2",
+			"Start shop-worker-v2",
+			"Stop shop-worker-v1",
+			"Remove kaji-lock-shop",
+		)
+		if calls[len(calls)-1] != "Remove kaji-lock-shop" {
+			t.Fatalf("%s: lock not removed last:\n%s", h, strings.Join(calls, "\n"))
+		}
+		if _, ok := f.get("kaji-lock-shop"); ok {
+			t.Fatalf("%s: lock left behind", h)
+		}
+		if count(calls, "Start kaji-lock") != 0 {
+			t.Fatalf("%s: lock started", h)
+		}
+
+		// Torii is created only where it was missing.
+		creates := count(calls, "Create torii")
+		if (h == "h1") != (creates == 0) {
+			t.Fatalf("%s: %d torii creates", h, creates)
+		}
+		if h == "h2" {
+			s := f.specs["torii"]
+			if s.Image != toriiImage || s.Network != "meridian" || len(s.Labels) != 0 ||
+				!slices.Equal(s.Ports, []string{"80:80", "443:443"}) ||
+				!slices.Equal(s.Volumes, []string{"torii_state:/var/lib/torii", "torii_run:/run/torii"}) {
+				t.Fatalf("torii spec %+v", s)
+			}
+			inOrder(t, calls, "Create torii", "Start torii", "Pull registry.example.com/shop:v2")
+		}
+
+		auth := f.pulls["registry.example.com/shop:v2"]
+		if auth == nil || *auth != (docker.RegistryAuth{Server: "registry.example.com", Username: "bot", Password: "pw"}) {
+			t.Fatalf("%s: auth %+v", h, auth)
+		}
+
+		lock := f.specs["kaji-lock-shop"]
+		if lock.Image != toriiImage || lock.Network != "" || !slices.Equal(lock.Cmd, []string{"true"}) ||
+			lock.Labels["meridian.lock.holder"] != "ci-7" {
+			t.Fatalf("lock spec %+v", lock)
+		}
+		if _, err := time.Parse(time.RFC3339, lock.Labels["meridian.lock.since"]); err != nil {
+			t.Fatalf("lock since: %v", err)
+		}
+
+		web := f.specs["shop-web-v2"]
+		wantLabels := Labels("shop", "web", "", "v2")
+		wantLabels["team"] = "shop"
+		if !maps.Equal(web.Labels, wantLabels) {
+			t.Fatalf("web labels %v", web.Labels)
+		}
+		if web.Image != "registry.example.com/shop:v2" || web.Network != "meridian" ||
+			!slices.Equal(web.Volumes, []string{"data:/data"}) || web.Cmd != nil {
+			t.Fatalf("web spec %+v", web)
+		}
+		if !slices.Equal(web.Env, []string{"RAILS_ENV=production", "ROLE=web", "SECRET_KEY_BASE=skb"}) {
+			t.Fatalf("web env %v", web.Env)
+		}
+		worker := f.specs["shop-worker-v2"]
+		if !slices.Equal(worker.Env, []string{"RAILS_ENV=production", "ROLE=worker", "SECRET_KEY_BASE=skb", "WORKER_TOKEN=wt"}) {
+			t.Fatalf("worker env %v", worker.Env)
+		}
+		if !slices.Equal(worker.Cmd, []string{"bin/jobs"}) {
+			t.Fatalf("worker cmd %v", worker.Cmd)
+		}
+
+		newWeb, _ := f.get("shop-web-v2")
+		want := []string{"torii", "deploy", "shop-web", "--target", newWeb.ID[:12] + ":3000",
+			"--host", "shop.example.com", "--tls", "--health-path", "/up", "--health-timeout", "30s"}
+		if len(f.execs) != 1 || !slices.Equal(f.execs[0], want) {
+			t.Fatalf("%s: execs %q", h, f.execs)
+		}
+		inOrder(t, calls, "Start shop-web-v2", "Exec torii "+strings.Join(want, " "), "Stop shop-web-v1")
+
+		for _, r := range []string{"web", "worker"} {
+			o, _ := f.get(old[h][r].Name)
+			if o.State != "exited" {
+				t.Fatalf("%s: old %s is %s", h, r, o.State)
+			}
+		}
+	}
+	for _, line := range []string{"h1: pulled registry.example.com/shop:v2", "h2: started shop-web-v2", "h1: done", "h2: done"} {
+		if !strings.Contains(out.String(), line+"\n") {
+			t.Fatalf("output lacks %q:\n%s", line, out.String())
+		}
+	}
+}
+
+func TestRunNoRegistryServerPullsWithoutAuth(t *testing.T) {
+	cfg := runCfg("h1")
+	cfg.Registry = appconfig.Registry{}
+	c := newCluster("h1")
+	if err := Run(context.Background(), cfg, c.options(nil)); err != nil {
+		t.Fatal(err)
+	}
+	if a, ok := c.fakes["h1"].pulls["registry.example.com/shop:v2"]; !ok || a != nil {
+		t.Fatalf("auth %+v %v", a, ok)
+	}
+}
+
+func TestRunHealthFailureKeepsOld(t *testing.T) {
+	cfg := runCfg("h1", "h2")
+	c := newCluster("h1", "h2")
+	old := oldVersion(c.fakes["h1"], cfg)
+	oldVersion(c.fakes["h2"], cfg)
+	c.fakes["h1"].exec = func(string, []string) (int, string, error) {
+		return 1, "health check failed\n", nil
+	}
+
+	err := Run(context.Background(), cfg, c.options(nil))
+	if err == nil {
+		t.Fatal("no error")
+	}
+	if !strings.HasPrefix(err.Error(), "h1: ") || !strings.Contains(err.Error(), "health check failed") {
+		t.Fatalf("err = %q", err)
+	}
+	if strings.Contains(err.Error(), "h2") {
+		t.Fatalf("h2 should have succeeded: %q", err)
+	}
+
+	f := c.fakes["h1"]
+	calls := f.Calls()
+	inOrder(t, calls, "Start shop-web-v2", "Stop shop-web-v2", "Remove shop-web-v2", "Remove kaji-lock-shop")
+	if count(calls, "Stop shop-web-v1") != 0 || count(calls, "Stop shop-worker-v1") != 0 {
+		t.Fatalf("old stopped:\n%s", strings.Join(calls, "\n"))
+	}
+	if count(calls, "Create shop-worker-v2") != 0 {
+		t.Fatalf("went on after a failed role:\n%s", strings.Join(calls, "\n"))
+	}
+	if _, ok := f.get("shop-web-v2"); ok {
+		t.Fatal("new container left behind")
+	}
+	if o, _ := f.get(old["web"].Name); o.State != "running" {
+		t.Fatalf("old web %s", o.State)
+	}
+	if _, ok := f.get("kaji-lock-shop"); ok {
+		t.Fatal("lock left behind")
+	}
+	if c.closed["h1"] != 1 {
+		t.Fatal("not closed")
+	}
+}
+
+func TestRunLockHeld(t *testing.T) {
+	cfg := runCfg("h1")
+	c := newCluster("h1")
+	f := c.fakes["h1"]
+	since := "2026-12-01T10:00:00Z"
+	f.add(docker.Container{Name: "kaji-lock-shop", State: "created",
+		Labels: map[string]string{"meridian.lock.holder": "ci-123", "meridian.lock.since": since}})
+
+	err := Run(context.Background(), cfg, c.options(nil))
+	if err == nil {
+		t.Fatal("no error")
+	}
+	want := "h1: lock held by ci-123 since " + since + "; run 'kaji lock release' if it is stale"
+	if err.Error() != want {
+		t.Fatalf("err = %q\nwant  %q", err, want)
+	}
+	calls := f.Calls()
+	if !slices.Equal(calls, []string{"Pull " + toriiImage, "Create kaji-lock-shop", "Inspect kaji-lock-shop"}) {
+		t.Fatalf("calls:\n%s", strings.Join(calls, "\n"))
+	}
+	if _, ok := f.get("kaji-lock-shop"); !ok {
+		t.Fatal("someone else's lock removed")
+	}
+}
+
+func TestRunWorkerMustStayUp(t *testing.T) {
+	cfg := runCfg("h1")
+	c := newCluster("h1")
+	f := c.fakes["h1"]
+	old := oldVersion(f, cfg)
+	f.startState["shop-worker-v2"] = "exited"
+
+	err := Run(context.Background(), cfg, c.options(nil))
+	if err == nil || !strings.HasPrefix(err.Error(), "h1: ") || !strings.Contains(err.Error(), "exited") {
+		t.Fatalf("err = %v", err)
+	}
+	calls := f.Calls()
+	inOrder(t, calls, "Start shop-worker-v2", "Inspect shop-worker-v2", "Stop shop-worker-v2", "Remove shop-worker-v2", "Remove kaji-lock-shop")
+	if count(calls, "Stop shop-worker-v1") != 0 {
+		t.Fatalf("old worker stopped:\n%s", strings.Join(calls, "\n"))
+	}
+	if o, _ := f.get(old["worker"].Name); o.State != "running" {
+		t.Fatal("old worker not running")
+	}
+	// The web role finished before the worker failed: it stays deployed.
+	if w, _ := f.get("shop-web-v2"); w.State != "running" {
+		t.Fatalf("web %+v", w)
+	}
+}
+
+func TestRunWorkerHealthCheck(t *testing.T) {
+	defer func(i, d time.Duration) { healthInterval, workerHealthTimeout = i, d }(healthInterval, workerHealthTimeout)
+	healthInterval = time.Millisecond
+
+	cfg := runCfg("h1")
+	cfg.Roles = cfg.Roles[1:]
+
+	c := newCluster("h1")
+	c.fakes["h1"].health["shop-worker-v2"] = []string{"starting", "starting", "healthy"}
+	if err := Run(context.Background(), cfg, c.options(nil)); err != nil {
+		t.Fatal(err)
+	}
+
+	c = newCluster("h1")
+	c.fakes["h1"].health["shop-worker-v2"] = []string{"starting", "unhealthy"}
+	err := Run(context.Background(), cfg, c.options(nil))
+	if err == nil || !strings.Contains(err.Error(), "unhealthy") {
+		t.Fatalf("err = %v", err)
+	}
+	if _, ok := c.fakes["h1"].get("shop-worker-v2"); ok {
+		t.Fatal("unhealthy container left behind")
+	}
+
+	workerHealthTimeout = 20 * time.Millisecond
+	c = newCluster("h1")
+	c.fakes["h1"].health["shop-worker-v2"] = []string{"starting"}
+	err = Run(context.Background(), cfg, c.options(nil))
+	if err == nil || !strings.Contains(err.Error(), "not healthy") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestRunSameVersionKeepsAndRepointsTorii(t *testing.T) {
+	cfg := runCfg("h1")
+	c := newCluster("h1")
+	f := c.fakes["h1"]
+	f.images["registry.example.com/shop:v2"] = "sha256:cur"
+	cur := f.add(docker.Container{Name: "shop-web-v2", State: "running", ImageID: "sha256:cur",
+		Labels: Labels("shop", "web", "", "v2")})
+	stale := f.add(docker.Container{Name: "shop-worker-v2", State: "running", ImageID: "sha256:older",
+		Labels: Labels("shop", "worker", "", "v2"), Created: time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)})
+
+	if err := Run(context.Background(), cfg, c.options(nil)); err != nil {
+		t.Fatal(err)
+	}
+	calls := f.Calls()
+	if count(calls, "Create shop-web-v2") != 0 {
+		t.Fatalf("kept container recreated:\n%s", strings.Join(calls, "\n"))
+	}
+	if len(f.execs) != 1 || f.execs[0][4] != cur.ID[:12]+":3000" {
+		t.Fatalf("execs %q", f.execs)
+	}
+
+	// The worker with the right name but another image is renamed away, by ID.
+	var renamed string
+	for _, call := range calls {
+		if strings.HasPrefix(call, "Rename shop-worker-v2 shop-worker-v2_replaced_") {
+			renamed = strings.Fields(call)[2]
+		}
+	}
+	if renamed == "" {
+		t.Fatalf("no rename:\n%s", strings.Join(calls, "\n"))
+	}
+	inOrder(t, calls, "Rename shop-worker-v2 "+renamed, "Create shop-worker-v2", "Start shop-worker-v2", "Stop "+renamed)
+	if o, _ := f.get(renamed); o.ID != stale.ID || o.State != "exited" {
+		t.Fatalf("renamed %+v", o)
+	}
+}
+
+func TestRunErrorsSortedByHost(t *testing.T) {
+	cfg := runCfg("h3", "h1", "h2")
+	c := newCluster("h2")
+	err := Run(context.Background(), cfg, c.options(nil))
+	if err == nil {
+		t.Fatal("no error")
+	}
+	want := "h1: no route to h1\nh3: no route to h3"
+	if err.Error() != want {
+		t.Fatalf("err = %q", err)
+	}
+}
+
+func TestRunParallelLimit(t *testing.T) {
+	var hosts []string
+	for i := range 25 {
+		hosts = append(hosts, fmt.Sprintf("h%02d", i))
+	}
+	cfg := runCfg(hosts...)
+	c := newCluster(hosts...)
+	o := c.options(nil)
+	o.Parallel = 10
+	var active, peak atomic.Int32
+	connect := o.Connect
+	o.Connect = func(ctx context.Context, host string) (Docker, func() error, error) {
+		n := active.Add(1)
+		for {
+			p := peak.Load()
+			if n <= p || peak.CompareAndSwap(p, n) {
+				break
+			}
+		}
+		time.Sleep(5 * time.Millisecond)
+		d, closeFn, err := connect(ctx, host)
+		if err != nil {
+			active.Add(-1)
+			return nil, nil, err
+		}
+		return d, func() error { active.Add(-1); return closeFn() }, nil
+	}
+	if err := Run(context.Background(), cfg, o); err != nil {
+		t.Fatal(err)
+	}
+	if p := peak.Load(); p > 10 || p < 2 {
+		t.Fatalf("peak %d", p)
+	}
+	if len(c.connects) != 25 {
+		t.Fatalf("%d connects", len(c.connects))
+	}
+}
+
+func TestReleaseLock(t *testing.T) {
+	f := newFake()
+	f.add(docker.Container{Name: "kaji-lock-shop-production", State: "created"})
+	if err := ReleaseLock(context.Background(), f, "shop", "production"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := f.get("kaji-lock-shop-production"); ok {
+		t.Fatal("lock not removed")
+	}
+	if err := ReleaseLock(context.Background(), f, "shop", "production"); err != nil {
+		t.Fatalf("missing lock: %v", err)
+	}
+	f.fail["Inspect kaji-lock-shop-production"] = errors.New("boom")
+	if err := ReleaseLock(context.Background(), f, "shop", "production"); err == nil {
+		t.Fatal("inspect error swallowed")
+	}
+}

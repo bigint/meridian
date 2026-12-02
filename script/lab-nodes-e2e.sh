@@ -11,6 +11,9 @@
 #
 # Before it: bin/dev (with GITHUB_TOKEN), bin/lab up, bin/lab agents and
 # bin/lab nodes. Prints "nodes e2e: ok" at the end.
+#
+# KEEP=1 stops after the rotation and leaves hello running on both servers,
+# with the project in nodes mode, to look at in Meridian.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -232,6 +235,13 @@ before="$(deploy_created)"
 api POST "/api/apps/$app/redeploy" >/dev/null
 wait_deployed v2 "$before"
 expect_serving "v2 $second"
+
+if [ "${KEEP:-}" = 1 ]; then
+  mode="" # stay in nodes mode
+  echo "   KEEP=1: hello stays up on ${SERVERS[*]}; project $project stays in nodes mode"
+  echo "nodes e2e: ok (kept)"
+  exit 0
+fi
 
 step "Remove hello from $REPO"
 delete_file "$CONFIG" "chore(hello): remove the nodes e2e app"

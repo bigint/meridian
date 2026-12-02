@@ -171,7 +171,7 @@ func TestNewAppConfigsLoad(t *testing.T) {
 			t.Fatalf("%v\n%s", err, fs["deploy/shop.yml"])
 		}
 		web := cfg.Roles[0]
-		if cfg.App != "shop" || cfg.Image != "acme/shop" || web.Port != 3000 || strings.Join(web.Hosts, " ") != "web-1.example.com web-2.example.com" {
+		if cfg.App != "shop" || cfg.Image != "ghcr.io/acme/shop" || web.Port != 3000 || strings.Join(web.Hosts, " ") != "web-1.example.com web-2.example.com" {
 			t.Errorf("config = %+v, web = %+v", cfg, web)
 		}
 		if got := cfg.Hostnames(); len(got) != 1 || got[0] != "store.example.com" {

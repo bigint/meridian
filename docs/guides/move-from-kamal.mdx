@@ -69,7 +69,9 @@ There is no fallback. After the upgrade, a Kamal config shows on the project's p
 | Kamal | Kaji |
 | --- | --- |
 | `service` | `app` |
-| `servers.<role>` or `servers.<role>.hosts` | `servers.<role>.hosts` |
+| `image` | `image`, with `registry.server` in front when the image doesn't name a registry: Kamal pulls `registry.server/image`, Kaji pulls the image as written |
+| `servers.<role>` or `servers.<role>.hosts` | `servers.<role>.hosts`. A tagged host keeps its name and loses its tag: Kaji has no host tags, so give tagged hosts a role of their own |
+| `deploy_timeout` | `servers.web.http.health_timeout` |
 | `proxy.host`, `proxy.hosts` | `servers.web.http.hosts` |
 | `proxy.ssl` | `servers.web.http.tls` |
 | `proxy.app_port` | `servers.web.port` |
@@ -77,6 +79,8 @@ There is no fallback. After the upgrade, a Kamal config shows on the project's p
 | `proxy.logging.request_headers` | `servers.web.http.log_request_headers` |
 | `registry.password: [NAME]` | `registry.password: NAME` |
 | `accessories.<name>.host` or `hosts` | `accessories.<name>.hosts`. An accessory placed by `roles` needs its hosts written in. |
+| `accessories.<name>.directories` | `accessories.<name>.volumes`, as named volumes `<app>-<accessory>-<name>`. They start empty: copy the data in before you switch |
+| YAML anchors and `<<` merge keys | Written out in full: Kaji configs have no anchors |
 
 See [Infra repository](/reference/infra-repository) for every file Meridian reads.
 

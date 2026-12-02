@@ -311,7 +311,7 @@ func (c *converter) convert(root *yaml.Node) *yaml.Node {
 		}
 	default:
 		if v := get(root, "image"); v != nil {
-			res.set("image", str(v.Value))
+			res.set("image", str(withRegistry(v.Value, get(root, "registry"))))
 		}
 		if v := get(root, "servers"); v != nil {
 			res.set("servers", c.servers(v, get(root, "proxy"), get(root, "deploy_timeout")))
@@ -544,6 +544,24 @@ func (c *converter) env(n *yaml.Node, path string) *yaml.Node {
 		res.set("secret", list(secret))
 	}
 	return res.n
+}
+
+// withRegistry is the image as Kaji pulls it. Kamal pulls
+// registry.server/image, Kaji the image as written, so the server goes in
+// front of an image that doesn't already name a registry.
+func withRegistry(image string, registry *yaml.Node) string {
+	server := ""
+	if s := get(registry, "server"); s != nil {
+		server = s.Value
+	}
+	switch server {
+	case "", "docker.io", "index.docker.io", "registry-1.docker.io":
+		return image
+	}
+	if first, _, ok := strings.Cut(image, "/"); ok && (strings.ContainsAny(first, ".:") || first == "localhost") {
+		return image
+	}
+	return server + "/" + image
 }
 
 func (c *converter) registry(n *yaml.Node) *yaml.Node {

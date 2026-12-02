@@ -324,3 +324,26 @@ func TestImportEdgeAnchors(t *testing.T) {
 		t.Errorf("no warning for options: %q", warnings)
 	}
 }
+
+// Kamal pulls registry.server/image; Kaji pulls the image as written.
+func TestImportPrefixesTheRegistry(t *testing.T) {
+	for _, tc := range []struct{ image, server, want string }{
+		{"bigint/yoginth-com", "registry:5000", "registry:5000/bigint/yoginth-com"},
+		{"acme/shop", "ghcr.io", "ghcr.io/acme/shop"},
+		{"ghcr.io/acme/shop", "ghcr.io", "ghcr.io/acme/shop"},
+		{"acme/shop", "", "acme/shop"},
+		{"acme/shop", "docker.io", "acme/shop"},
+	} {
+		src := "service: shop\nimage: " + tc.image + "\nservers: [web-1]\n"
+		if tc.server != "" {
+			src += "registry:\n  server: " + tc.server + "\n  username: u\n  password: [P]\n"
+		}
+		out, _, err := Convert([]byte(src))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg := load(t, out); cfg.Image != tc.want {
+			t.Errorf("%s on %q: image = %q, want %q", tc.image, tc.server, cfg.Image, tc.want)
+		}
+	}
+}

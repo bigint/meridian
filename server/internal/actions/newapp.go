@@ -97,6 +97,10 @@ func (d *Draft) port() int {
 
 func (d *Draft) image() string { return strings.ToLower(d.SourceRepo) }
 
+// imageRef is the image Kaji pulls: Kaji takes the registry from the image's
+// own name (ghcr.io/acme/shop), never from registry.server.
+func (d *Draft) imageRef() string { return d.Registry + "/" + d.image() }
+
 func (d *Draft) registryUsername() string {
 	owner, _, _ := strings.Cut(d.SourceRepo, "/")
 	return strings.ToLower(owner)
@@ -164,7 +168,7 @@ func (d *Draft) ManualSteps() []string {
 		rails = " and SECRET_KEY_BASE"
 	}
 	return append(steps,
-		fmt.Sprintf("Add a Dockerfile to %s (see below) and have its CI push %s/%s:<tag>.", d.SourceRepo, d.Registry, d.image()),
+		fmt.Sprintf("Add a Dockerfile to %s (see below) and have its CI push %s:<tag>.", d.SourceRepo, d.imageRef()),
 		"Make sure the infra repository has the REGISTRY_PASSWORD secret"+rails+".",
 		"Merge the pull request. Deploys then go through the app's Deploy button.",
 	)
@@ -209,7 +213,7 @@ func (d *Draft) httpYAML() string {
 func (d *Draft) config(withServers bool) string {
 	vars := map[string]string{
 		"app": d.Service, "description": Descriptions[d.Kind], "kind": d.Kind, "source_repo": d.SourceRepo,
-		"image": d.image(), "registry": d.Registry, "registry_username": d.registryUsername(), "port": strconv.Itoa(d.port()),
+		"image": d.imageRef(), "registry": d.Registry, "registry_username": d.registryUsername(), "port": strconv.Itoa(d.port()),
 		"hosts": "[]", "http": "", "env": "",
 	}
 	if withServers {

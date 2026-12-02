@@ -113,9 +113,7 @@ func (c *ConnectorChange) nameFor(host string) string {
 	if strings.HasSuffix(model, suffix) {
 		dropped = strings.TrimSuffix(model, suffix)
 	}
-	if strings.HasPrefix(label, dropped) {
-		label = strings.TrimPrefix(label, dropped)
-	}
+	label = strings.TrimPrefix(label, dropped)
 	var taken []string
 	removed := c.removedConnectors()
 	for _, conn := range c.Tunnel.Connectors {

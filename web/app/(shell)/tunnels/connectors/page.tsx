@@ -74,15 +74,15 @@ export default async function ConnectorsPage({
                     Changes
                   </h2>
                 </div>
-                <ul className="flex-col gap-s">
+                <ul className="gap-s flex-col">
                   {change.added.map((h) => (
-                    <li key={h} className="flex items-center gap-s">
+                    <li key={h} className="gap-s flex items-center">
                       <Badge tone="ok">+ add</Badge>
                       <span className="mono txt-small">{h}</span>
                     </li>
                   ))}
                   {change.removed.map((h) => (
-                    <li key={h} className="flex items-center gap-s">
+                    <li key={h} className="gap-s flex items-center">
                       <Badge tone="bad">− remove</Badge>
                       <span className="mono txt-small">{h}</span>
                     </li>
@@ -164,7 +164,7 @@ export default async function ConnectorsPage({
                         <Badge>now</Badge>
                       </>
                     )}
-                    <span className="block txt-small txt-faint">
+                    <span className="txt-small txt-faint block">
                       <Place server={s} />
                     </span>
                   </span>

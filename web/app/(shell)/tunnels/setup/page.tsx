@@ -207,7 +207,7 @@ export default async function TunnelSetupPage({
                     {served.map((c) => (
                       <Fragment key={c.app.id}>
                         <dt>{c.app.name}</dt>
-                        <dd className="flex flex-wrap gap-s">
+                        <dd className="gap-s flex flex-wrap">
                           {c.hostnames.map((h) => (
                             <code key={h}>{h}</code>
                           ))}

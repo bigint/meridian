@@ -97,8 +97,8 @@ export default async function EventsPage({
 
       <div className="stack-l">
         {[...days].map(([day, events]) => (
-          <section key={day} aria-label={day} className="flex-col gap-s">
-            <h2 className="flex items-center gap-s txt-medium">
+          <section key={day} aria-label={day} className="gap-s flex-col">
+            <h2 className="gap-s txt-medium flex items-center">
               {dayTitle(day, now)}
               <span className="mono txt-small txt-faint txt-normal">{day}</span>
             </h2>

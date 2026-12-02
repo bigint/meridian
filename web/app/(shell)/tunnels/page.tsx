@@ -55,7 +55,7 @@ export default async function TunnelsPage() {
             aria-labelledby={tunnel.anchor}
           >
             <div className="card__header">
-              <h2 id={tunnel.anchor} className="flex items-center gap-s">
+              <h2 id={tunnel.anchor} className="gap-s flex items-center">
                 <Icon name="tunnels" />
                 <span className="mono">{tunnel.name}</span>
                 <span className="txt-small txt-muted">
@@ -68,7 +68,7 @@ export default async function TunnelsPage() {
                   ))}
                 </span>
               </h2>
-              <div className="flex items-center gap-s">
+              <div className="gap-s flex items-center">
                 <Link
                   href={`/tunnels/setup?project=${tunnel.project.id}`}
                   className="btn btn--plain"
@@ -111,11 +111,11 @@ export default async function TunnelsPage() {
               <div className="grid-2">
                 <div className="stack">
                   <h3 className="walk__phase">Connectors</h3>
-                  <ul className="flex-col gap-s">
+                  <ul className="gap-s flex-col">
                     {tunnel.connectors.map((c) => (
                       <li
                         key={`${c.name}-${c.host}`}
-                        className="flex items-center gap-s"
+                        className="gap-s flex items-center"
                       >
                         <ConnectorState state={c.state} />
                         <span className="mono txt-small nowrap">
@@ -142,11 +142,11 @@ export default async function TunnelsPage() {
                 <div className="stack">
                   <h3 className="walk__phase">Apps it can serve</h3>
                   {served.length > 0 ? (
-                    <ul className="flex-col gap-s">
+                    <ul className="gap-s flex-col">
                       {served.map((c) => (
                         <li
                           key={c.app.id}
-                          className="flex items-center gap-s flex-wrap"
+                          className="gap-s flex flex-wrap items-center"
                         >
                           <Badge tone="ok">✓ every connector</Badge>
                           <Link href={`/apps/${c.app.id}`}>{c.app.name}</Link>

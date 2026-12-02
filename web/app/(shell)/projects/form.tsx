@@ -151,7 +151,7 @@ export function ProjectForm({
           </div>
         </div>
       </div>
-      <div className="flex gap-s">
+      <div className="gap-s flex">
         <button type="submit" className="btn btn--primary">
           {id === undefined ? "Create Project" : "Update Project"}
         </button>

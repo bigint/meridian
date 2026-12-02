@@ -125,7 +125,7 @@ export async function BoardView({
             {steps.map((step, i) => (
               <li
                 key={step.title}
-                className={`step${step.done ? " step--done" : ""}`}
+                className={`step${step.done ? "step--done" : ""}`}
               >
                 <span className="step__mark">{step.done ? "✓" : i + 1}</span>
                 <div>
@@ -172,7 +172,7 @@ export async function BoardView({
           href={(state) => at({ state, page: undefined })}
         />
 
-        <div className="flex flex-wrap gap-l">
+        <div className="gap-l flex flex-wrap">
           <Disclosure summary="Filters" open={filtered.length > 0}>
             <form action={path} method="get" className="filters">
               <input type="hidden" name="view" value={board.view} />

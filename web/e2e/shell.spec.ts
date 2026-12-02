@@ -107,6 +107,32 @@ test("the theme is rendered from the cookie", async ({ page }) => {
   await plain.context().close()
 })
 
+test("choosing a theme recolours the page", async ({ page }) => {
+  await page.goto("/")
+  const background = () =>
+    page.evaluate(() => getComputedStyle(document.body).backgroundColor)
+  // The computed value of a palette variable, as a colour the body can match.
+  const palette = (name: string) =>
+    page.evaluate((n) => {
+      const probe = document.createElement("span")
+      probe.style.color = `var(${n})`
+      document.body.append(probe)
+      const colour = getComputedStyle(probe).color
+      probe.remove()
+      return colour
+    }, name)
+
+  await page.getByRole("button", { name: /^Account:/ }).click()
+  await page.getByRole("button", { name: "Dark" }).click()
+  expect(await background()).toBe(await palette("--color-zinc-950"))
+
+  await page.getByRole("button", { name: "Light" }).click()
+  expect(await background()).toBe(await palette("--color-white"))
+
+  // Leave the theme as it was found.
+  await page.getByRole("button", { name: "System" }).click()
+})
+
 test("signing out ends the session", async ({ browser }) => {
   // Its own context, so the saved session the other tests use stays valid.
   const context = await browser.newContext({

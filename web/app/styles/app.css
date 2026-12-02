@@ -1,0 +1,126 @@
+/* Meridian's styles. Tailwind 4 with its default tokens, plus Meridian's
+   semantic colours below. The root layout imports only this file.
+
+   The layers merge Tailwind's with Meridian's, so the order is fixed here and
+   not by the order of the imports. The hand-written files below are being
+   converted to utilities and deleted; each one keeps its layer meanwhile.
+
+   base.css       elements: type, links, forms, tables, focus
+   layout.css     the shell: sidebar, top bar, page header, panels
+   buttons.css    .btn
+   badges.css     .badge, .chip, .cell (a version on a server), .avatar
+   blocks.css     cards, rows, tables, alerts, menus, empty states, tooltips…
+   board.css      the board's matrix
+   map.css        the world map
+   live.css       a server's live host numbers and the per-container meters
+   logs.css       the log viewer
+   utilities.css  a few single-purpose classes */
+@layer theme, reset, base, layout, components, modules, utilities;
+
+@import "tailwindcss";
+
+/* Tests and e2e name bad classes on purpose; they are not styled. */
+@source not "../../test";
+@source not "../../e2e";
+
+@import "./base.css";
+@import "./layout.css";
+@import "./buttons.css";
+@import "./badges.css";
+@import "./blocks.css";
+@import "./board.css";
+@import "./map.css";
+@import "./live.css";
+@import "./logs.css";
+@import "./utilities.css";
+
+/* One palette for both themes. light-dark() picks a side from the page's
+   color-scheme: the system's by default, or the person's choice
+   (html[data-theme], set by components/theme-switch.tsx and a cookie). Each
+   name points at a step of Tailwind's default palette. */
+@theme {
+  --color-canvas: light-dark(var(--color-white), var(--color-zinc-950));
+  --color-surface: light-dark(var(--color-zinc-50), var(--color-zinc-900));
+  --color-raised: light-dark(var(--color-zinc-100), var(--color-zinc-800));
+  --color-ink: light-dark(var(--color-zinc-900), var(--color-zinc-100));
+  --color-ink-muted: light-dark(var(--color-zinc-600), var(--color-zinc-400));
+  --color-ink-faint: light-dark(var(--color-zinc-400), var(--color-zinc-500));
+  --color-line: light-dark(var(--color-zinc-200), var(--color-zinc-800));
+  --color-line-strong: light-dark(var(--color-zinc-300), var(--color-zinc-700));
+
+  /* One accent: indigo. */
+  --color-accent: light-dark(var(--color-indigo-700), var(--color-indigo-400));
+  --color-accent-strong: light-dark(
+    var(--color-indigo-800),
+    var(--color-indigo-300)
+  );
+  --color-accent-soft: light-dark(
+    var(--color-indigo-50),
+    color-mix(in oklab, var(--color-indigo-400) 14%, transparent)
+  );
+  --color-accent-ink: light-dark(var(--color-white), var(--color-indigo-950));
+  --color-on-accent: var(--color-white);
+
+  /* States. Always paired with a symbol and a word. */
+  --color-ok: light-dark(var(--color-green-800), var(--color-green-400));
+  --color-ok-soft: light-dark(
+    var(--color-green-50),
+    color-mix(in oklab, var(--color-green-400) 10%, transparent)
+  );
+  --color-ok-line: light-dark(
+    var(--color-green-200),
+    color-mix(in oklab, var(--color-green-400) 30%, transparent)
+  );
+  --color-warn: light-dark(var(--color-amber-800), var(--color-amber-400));
+  --color-warn-soft: light-dark(
+    var(--color-amber-50),
+    color-mix(in oklab, var(--color-amber-400) 10%, transparent)
+  );
+  --color-warn-line: light-dark(var(--color-amber-500), var(--color-amber-600));
+  --color-bad: light-dark(var(--color-red-700), var(--color-red-400));
+  --color-bad-soft: light-dark(
+    var(--color-red-50),
+    color-mix(in oklab, var(--color-red-400) 10%, transparent)
+  );
+  --color-bad-line: light-dark(var(--color-red-400), var(--color-red-600));
+  --color-info: light-dark(var(--color-violet-700), var(--color-violet-400));
+  --color-info-soft: light-dark(
+    var(--color-violet-50),
+    color-mix(in oklab, var(--color-violet-400) 10%, transparent)
+  );
+  --color-info-line: light-dark(var(--color-violet-400), var(--color-violet-600));
+  --color-mute: light-dark(var(--color-zinc-600), var(--color-zinc-400));
+  --color-mute-soft: light-dark(var(--color-zinc-100), var(--color-zinc-800));
+  --color-backdrop: color-mix(in oklab, var(--color-black) 40%, transparent);
+}
+
+@layer base {
+  :root {
+    color-scheme: light dark;
+  }
+  html[data-theme="light"] {
+    color-scheme: light;
+  }
+  html[data-theme="dark"] {
+    color-scheme: dark;
+  }
+}
+
+/* Legacy: deleted in Task 9. The old variables the hand-written files read,
+   in terms of Tailwind's defaults. */
+:root {
+  --text-s: var(--text-xs);
+  --text: var(--text-sm);
+  --text-m: var(--text-sm);
+  --text-l: var(--text-lg);
+  --radius-small: var(--radius-sm);
+  --radius: var(--radius-md);
+  --radius-large: var(--radius-lg);
+  --space-xs: --spacing(1);
+  --space-s: --spacing(2);
+  --space: --spacing(3);
+  --space-m: --spacing(4);
+  --space-l: --spacing(5);
+  --space-xl: --spacing(6);
+  --shadow-float: var(--shadow-lg);
+}

@@ -1,0 +1,147 @@
+import { readdirSync, readFileSync } from "node:fs"
+import { basename, join } from "node:path"
+import { expect, test } from "vitest"
+
+const root = join(import.meta.dirname, "..")
+
+// filesWith lists every file under dir with the extension, or nothing if dir
+// does not exist.
+function filesWith(dir: string, ext: string): string[] {
+  let entries
+  try {
+    entries = readdirSync(dir, { withFileTypes: true, recursive: true })
+  } catch {
+    return []
+  }
+  return entries
+    .filter((e) => e.isFile() && e.name.endsWith(ext))
+    .map((e) => join(e.parentPath, e.name))
+}
+
+const files = ["app", "components"]
+  .flatMap((d) => filesWith(join(root, d), ".tsx"))
+  .map((f) => [f.slice(root.length + 1), f] as const)
+const cssFiles = filesWith(join(root, "app/styles"), ".css").map(
+  (f) => [f.slice(root.length + 1), f] as const,
+)
+
+// The stylesheets still written by hand. Each task that converts one to
+// utilities removes it from this list, and from then on it must be free of px.
+const LEGACY_CSS = [
+  "badges.css",
+  "base.css",
+  "blocks.css",
+  "board.css",
+  "buttons.css",
+  "layout.css",
+  "live.css",
+  "logs.css",
+  "map.css",
+  "utilities.css",
+]
+
+const STRING = /"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|`((?:[^`\\]|\\.)*)`/g
+
+// classText returns every string literal and template-literal chunk inside a
+// className= attribute or a cx( call.
+function classText(source: string): string[] {
+  const out: string[] = []
+  const starts = /className=|\bcx\(/g
+  let m
+  while ((m = starts.exec(source))) {
+    const from = m.index + m[0].length
+    let end = from
+    if (m[0] === "cx(" || source[from] === "{") {
+      // Scan to the matching close, so literals nested in expressions count.
+      let depth = m[0] === "cx(" ? 1 : 0
+      for (end = from; end < source.length; end++) {
+        const c = source[end]
+        if (c === "{" || c === "(") depth++
+        if (c === "}" || c === ")") depth--
+        if (depth === 0) {
+          end++
+          break
+        }
+      }
+    } else {
+      // className="...": just the literal.
+      end =
+        from +
+        (/^(?:"[^"]*"|'[^']*')/.exec(source.slice(from))?.[0].length ?? 0)
+    }
+    for (const s of source.slice(from, end).matchAll(STRING))
+      out.push(s[1] ?? s[2] ?? s[3] ?? "")
+  }
+  return out
+}
+
+// tokens splits class text into class names. A template's ${…} is blanked.
+function tokens(source: string): string[] {
+  return classText(source)
+    .flatMap((t) => t.replace(/\$\{[^}]*\}/g, " ").split(/\s+/))
+    .filter(Boolean)
+}
+
+// badTokens returns the class tokens in a source file that match re.
+function badTokensIn(source: string, re: RegExp): string[] {
+  return tokens(source).filter((t) => re.test(t))
+}
+function badTokens(file: string, re: RegExp): string[] {
+  return badTokensIn(readFileSync(file, "utf8"), re)
+}
+
+const BRACKETED = /(^|:)-?[a-z-]*\[(?!.*\]:)/
+const ARBITRARY = /^\[/
+const IMPORTANT = /(^|:)!|!$/
+const RAW_PALETTE =
+  /(^|:)(bg|text|border|ring|fill|stroke|outline|divide|from|to|via|shadow|accent|caret|decoration)-(slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d/
+const DARK = /(^|:)dark:/
+
+test("app.css is the only stylesheet the layout imports", () => {
+  const imports = readFileSync(join(root, "app/layout.tsx"), "utf8").match(
+    /import ".*\.css"/g,
+  )
+  expect(imports).toEqual(['import "./styles/app.css"'])
+})
+
+test("there are .tsx files to check", () => {
+  expect(files.length).toBeGreaterThan(0)
+})
+
+test.each(files)("%s has no bracketed values", (_, f) =>
+  expect(badTokens(f, BRACKETED)).toEqual([]),
+)
+test.each(files)("%s has no arbitrary variants or properties", (_, f) =>
+  expect(badTokens(f, ARBITRARY)).toEqual([]),
+)
+test.each(files)("%s has no important modifier", (_, f) =>
+  expect(badTokens(f, IMPORTANT)).toEqual([]),
+)
+test.each(files)("%s uses no raw palette colour", (_, f) =>
+  expect(badTokens(f, RAW_PALETTE)).toEqual([]),
+)
+test.each(files)("%s has no dark: variant", (_, f) =>
+  expect(badTokens(f, DARK)).toEqual([]),
+)
+test.each(cssFiles.filter(([, f]) => !LEGACY_CSS.includes(basename(f))))(
+  "%s has no px",
+  (_, f) =>
+    expect(
+      readFileSync(f, "utf8").replace(/\/\*[\s\S]*?\*\//g, ""),
+    ).not.toMatch(/\d(\.\d+)?px\b/),
+)
+
+// The rules themselves: each catches a known-bad class and spares a good one.
+const wrap = (c: string) => `<div className="${c}" />`
+test.each([
+  ["bracketed values", BRACKETED, "w-[2px]", "data-[state=live]:text-ok"],
+  ["variable references", BRACKETED, "w-[2px]", "w-(--share)"],
+  ["arbitrary variants", ARBITRARY, "[&_svg]:size-4", "sm:size-4"],
+  ["important", IMPORTANT, "!p-2", "p-2"],
+  ["raw palette", RAW_PALETTE, "bg-zinc-800", "bg-canvas"],
+  ["dark variants", DARK, "dark:bg-canvas", "bg-canvas"],
+])("the %s rule tells bad from good", (_, re, bad, good) => {
+  expect(badTokensIn(wrap(bad), re)).toEqual([bad])
+  expect(badTokensIn(wrap(good), re)).toEqual([])
+  expect(badTokensIn(`cx("a", \`${bad} \${x}\`)`, re)).toEqual([bad])
+})

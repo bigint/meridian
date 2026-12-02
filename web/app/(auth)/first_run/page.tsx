@@ -16,7 +16,7 @@ export default async function FirstRunPage() {
 
   return (
     <>
-      <div className="flex-col gap-xs">
+      <div className="gap-xs flex-col">
         <h1 className="page-header__title">Welcome to Meridian</h1>
         <p className="txt-muted">
           Create your account. Meridian has one user: you.

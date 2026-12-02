@@ -27,7 +27,7 @@ function Progress({ deploy }: { deploy: DeployInfo }) {
   return (
     <div className="card">
       <div className="card__header">
-        <span className="flex flex-wrap items-center gap-s min-w-0">
+        <span className="gap-s flex min-w-0 flex-wrap items-center">
           <Badge tone={tone}>{deploy.state_label}</Badge>
           <span>{heading(deploy)}</span>
         </span>

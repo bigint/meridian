@@ -237,7 +237,7 @@ export default async function ServerPage({
 
             {hasLabels && (
               <TitledSection title="Labels">
-                <div className="flex flex-wrap gap-xs">
+                <div className="gap-xs flex flex-wrap">
                   <Labels labels={server.labels} />
                 </div>
               </TitledSection>

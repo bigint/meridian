@@ -36,7 +36,7 @@ export function TokenForm() {
           <input type="checkbox" name="fleet" />
           <span>
             Fleet token, shared by many servers{" "}
-            <span className="block txt-small txt-muted">
+            <span className="txt-small txt-muted block">
               Meridian tells the servers apart by machine ID. One token per
               server is safer, because revoking it stops only that server.
             </span>

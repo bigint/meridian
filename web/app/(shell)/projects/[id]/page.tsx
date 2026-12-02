@@ -139,7 +139,7 @@ export default async function ProjectPage({ params }: Props) {
           count={project.config_errors.length}
         >
           {project.config_errors.length > 0 ? (
-            <ul className="flex-col gap-s" data-config-errors="">
+            <ul className="gap-s flex-col" data-config-errors="">
               {project.config_errors.map((error, i) => (
                 <li key={i}>
                   <AlertBox tone="bad">

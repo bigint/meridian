@@ -30,7 +30,7 @@ export function Step({
   children: React.ReactNode
 }) {
   return (
-    <li className={`walk__step${done ? " walk__step--done" : ""}`}>
+    <li className={`walk__step${done ? "walk__step--done" : ""}`}>
       <span className="walk__mark">
         {done ? <Icon name="copied" /> : number}
       </span>

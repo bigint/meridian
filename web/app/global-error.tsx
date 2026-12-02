@@ -1,17 +1,6 @@
 "use client"
 
-import "./styles/application.css"
-import "./styles/badges.css"
-import "./styles/base.css"
-import "./styles/blocks.css"
-import "./styles/board.css"
-import "./styles/buttons.css"
-import "./styles/colors.css"
-import "./styles/layout.css"
-import "./styles/live.css"
-import "./styles/logs.css"
-import "./styles/map.css"
-import "./styles/utilities.css"
+import "./styles/app.css"
 
 // The root layout threw, so this replaces it, document and all. Next.js' own
 // error page styles itself inline, which the Content Security Policy blocks.

@@ -104,7 +104,7 @@ export function NewAppForm({
               </div>
               <fieldset className="field">
                 <legend>Kind</legend>
-                <div className="flex-col gap-s">
+                <div className="gap-s flex-col">
                   {form.kinds.map((k) => (
                     <label key={k.kind} className="check items-center">
                       <input
@@ -229,7 +229,7 @@ export function NewAppForm({
             </div>
           </div>
         </div>
-        <div className="flex gap-s">
+        <div className="gap-s flex">
           <button type="submit" className="btn btn--primary" disabled={pending}>
             Open pull request
           </button>

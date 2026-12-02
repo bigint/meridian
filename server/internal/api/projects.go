@@ -265,6 +265,20 @@ func (s *server) saveProject(ctx context.Context, id, actorID int64, in ProjectI
 				errs["deploy_mode"] = append(errs["deploy_mode"], noSecretsKeyField)
 			}
 		}
+		// A nodes project's configs stay where they are: an app the new
+		// settings no longer match would be removed from its servers. A
+		// switch to CI in the same update may move them.
+		if wasMode == actions.NodesMode && mode == actions.NodesMode {
+			for field, changed := range map[string]bool{
+				"repo_full_name": was.RepoFullName != want.RepoFullName,
+				"default_branch": was.DefaultBranch != want.DefaultBranch,
+				"config_globs":   want.ConfigGlobs != nil && !slices.Equal(was.ConfigGlobs, want.ConfigGlobs),
+			} {
+				if changed && len(errs[field]) == 0 {
+					errs[field] = append(errs[field], movingNodesConfigs)
+				}
+			}
+		}
 		if len(errs) > 0 {
 			return errs
 		}
@@ -326,6 +340,10 @@ func (s *server) saveProject(ctx context.Context, id, actorID int64, in ProjectI
 	}
 	return id, resync, nil
 }
+
+// movingNodesConfigs is a nodes project's form error on the repository,
+// branch or config globs: a fragment put after the field's label.
+const movingNodesConfigs = "can't change while deploying with Meridian's servers; switch to CI first"
 
 // validateProject checks a project's settings, in a fixed order. id is
 // the project being saved, 0 for a new one; globErrs is what checkGlobs found.

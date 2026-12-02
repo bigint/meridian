@@ -738,3 +738,43 @@ func TestSwitchingDeployModeIsAnEvent(t *testing.T) {
 		t.Errorf("event: %+v", e)
 	}
 }
+
+func TestNodesProjectRefusesMovingItsConfigs(t *testing.T) {
+	s := newProjectsServer(t, storetest.NewMigrated(t))
+	s.deps.Vault = testVault(t)
+	s.handler = NewHandler(s.deps)
+	id := decode[struct{ ID int64 }](t, s.call("POST", "/api/projects", projectBody(t, nil))).ID
+	path := "/api/projects/" + strconv.FormatInt(id, 10)
+	if w := s.call("PUT", path, projectBody(t, map[string]any{"deploy_mode": "nodes"})); w.Code != 200 {
+		t.Fatalf("nodes: %d %s", w.Code, w.Body)
+	}
+
+	const msg = "can't change while deploying with Meridian's servers; switch to CI first"
+	for field, value := range map[string]any{
+		"repo_full_name": "example/elsewhere",
+		"default_branch": "release",
+		"config_globs":   []string{"deploy/*.yml"},
+	} {
+		w := s.call("PUT", path, projectBody(t, map[string]any{field: value}))
+		if want := `{"errors":{"` + field + `":["` + msg + `"]}}`; w.Code != 422 || strings.TrimSpace(w.Body.String()) != want {
+			t.Errorf("%s on nodes: %d %s", field, w.Code, w.Body)
+		}
+	}
+	if n := s.count(t, `SELECT count(*) FROM projects WHERE repo_full_name = 'example/homelab' AND default_branch = 'main'`); n != 1 {
+		t.Errorf("settings changed on a nodes project")
+	}
+
+	// Other settings still save, and the same globs written again are no change.
+	if w := s.call("PUT", path, projectBody(t, map[string]any{"name": "Lab", "config_globs": []string{" config/deploy*.yml "}})); w.Code != 200 {
+		t.Errorf("name on nodes: %d %s", w.Code, w.Body)
+	}
+
+	// Switching to CI in the same update may move them.
+	w := s.call("PUT", path, projectBody(t, map[string]any{"deploy_mode": "ci", "config_globs": []string{"deploy/*.yml"}}))
+	if w.Code != 200 {
+		t.Fatalf("ci and globs: %d %s", w.Code, w.Body)
+	}
+	if m := s.deployMode(t, id); m != "ci" {
+		t.Errorf("deploy_mode = %q, want ci", m)
+	}
+}

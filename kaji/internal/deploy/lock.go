@@ -9,9 +9,11 @@ import (
 	"github.com/bigint/meridian/kaji/internal/docker"
 )
 
+// LockHolderLabel is the lock container's label naming who holds it.
+const LockHolderLabel = "meridian.lock.holder"
+
 const (
-	lockHolderLabel = "meridian.lock.holder"
-	lockSinceLabel  = "meridian.lock.since"
+	lockSinceLabel = "meridian.lock.since"
 	// releaseTimeout bounds removing the lock, which runs on a context of
 	// its own so that a cancelled deploy still releases it.
 	releaseTimeout = 30 * time.Second
@@ -25,7 +27,7 @@ func takeLock(ctx context.Context, d Docker, app, destination, image, holder str
 		Image: image,
 		Cmd:   []string{"true"},
 		Labels: map[string]string{
-			lockHolderLabel: holder,
+			LockHolderLabel: holder,
 			lockSinceLabel:  time.Now().UTC().Format(time.RFC3339),
 		},
 	})
@@ -35,7 +37,7 @@ func takeLock(ctx context.Context, d Docker, app, destination, image, holder str
 			return nil, fmt.Errorf("lock %s is held: %w", name, ierr)
 		}
 		return nil, fmt.Errorf("lock held by %s since %s; run 'kaji lock release' if it is stale",
-			c.Labels[lockHolderLabel], c.Labels[lockSinceLabel])
+			c.Labels[LockHolderLabel], c.Labels[lockSinceLabel])
 	}
 	if err != nil {
 		return nil, fmt.Errorf("take lock: %w", err)
@@ -74,11 +76,28 @@ func ReleaseLockHeldBy(ctx context.Context, d Docker, app, destination, holder s
 	if err != nil {
 		return false, err
 	}
-	if c.Labels[lockHolderLabel] != holder {
+	if c.Labels[LockHolderLabel] != holder {
 		return false, nil
 	}
 	if err := d.Remove(ctx, c.ID); err != nil {
 		return false, err
 	}
 	return true, nil
+}
+
+// ReleaseLocksHeldBy removes every deploy lock on the host that holder
+// holds, whatever app it is for, and returns how many it removed.
+func ReleaseLocksHeldBy(ctx context.Context, d Docker, holder string) (int, error) {
+	locks, err := d.List(ctx, map[string]string{LockHolderLabel: holder}, true)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, c := range locks {
+		if err := d.Remove(ctx, c.ID); err != nil && !errors.Is(err, docker.ErrNotFound) {
+			return n, fmt.Errorf("release lock %s: %w", c.Name, err)
+		}
+		n++
+	}
+	return n, nil
 }

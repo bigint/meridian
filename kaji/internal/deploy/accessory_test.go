@@ -288,7 +288,7 @@ func TestAccessoryDownRefusesLockedApp(t *testing.T) {
 	cfg := accCfg("db1")
 	c, o := accCluster("db1")
 	f := c.fakes["db1"]
-	f.add(docker.Container{Name: LockName("shop", ""), State: "created", Labels: map[string]string{lockHolderLabel: "ci-1"}})
+	f.add(docker.Container{Name: LockName("shop", ""), State: "created", Labels: map[string]string{LockHolderLabel: "ci-1"}})
 	if err := AccessoryDown(context.Background(), cfg, "db", o); err == nil || !strings.Contains(err.Error(), "lock held by ci-1") {
 		t.Fatalf("err: %v", err)
 	}

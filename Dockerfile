@@ -12,8 +12,10 @@ ARG RUBY_VERSION=4.0.10
 # The Go server, as one static binary.
 FROM docker.io/library/golang:1.27 AS server
 WORKDIR /src/server
+COPY kaji/go.mod kaji/go.sum /src/kaji/
 COPY server/go.mod server/go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
+COPY kaji/ /src/kaji/
 COPY server/ ./
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 go build -trimpath -o /out/meridian ./cmd/meridian

@@ -1,7 +1,9 @@
-# The build context for Dockerfile.next: only the Go server, the web app and
-# the config parser. Everything else, the Rails app included, stays out.
+# The build context for Dockerfile.next: only the Go server, Kaji (the server
+# builds with its config package), the web app and the config parser.
+# Everything else, the Rails app included, stays out.
 *
 !/server/
+!/kaji/
 !/web/
 !/parser/
 

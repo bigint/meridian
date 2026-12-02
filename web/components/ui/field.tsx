@@ -8,7 +8,7 @@ const label = "text-xs font-medium text-ink-muted"
 const layouts = {
   stack: "flex-col",
   row: "flex-row flex-wrap items-end",
-  columns: "grid grid-cols-1 md:grid-cols-3",
+  columns: "grid grid-cols-1 @2xs:grid-cols-2 @md:grid-cols-3",
 }
 
 // Fields is a form's controls, one under another (or in a row, or in columns).
@@ -23,7 +23,7 @@ export function Fields({
   className?: string
   children: React.ReactNode
 }) {
-  return (
+  const group = (
     <div
       className={cx(
         layout !== "columns" && "flex",
@@ -35,15 +35,30 @@ export function Fields({
       {children}
     </div>
   )
+  // Columns follow the width of their container, not the window: about 9rem
+  // a column, as the old auto-fit grid did.
+  return layout === "columns" ? (
+    <div className="@container">{group}</div>
+  ) : (
+    group
+  )
 }
 
 // Filters is a form that sits in one dense line: a filter bar, or a form that
 // sets a single value. Its inputs are smaller (the base layer reads data-dense).
-export function Filters({ className, ...props }: React.ComponentProps<"form">) {
+export function Filters({
+  align = "end",
+  className,
+  ...props
+}: { align?: "end" | "center" } & React.ComponentProps<"form">) {
   return (
     <form
       data-dense=""
-      className={cx("flex flex-wrap items-end gap-3", className)}
+      className={cx(
+        "flex flex-wrap gap-3",
+        align === "center" ? "items-center" : "items-end",
+        className,
+      )}
       {...props}
     />
   )
@@ -96,15 +111,23 @@ export function Field({
 
 // Check is a checkbox or radio with its text, which may run to several lines.
 export function Check({
+  align = "start",
   className,
   children,
 }: {
-  // Layout only: margin, alignment.
+  align?: "start" | "center"
+  // Layout only: margin.
   className?: string
   children: React.ReactNode
 }) {
   return (
-    <label className={cx("flex items-start gap-2 text-sm", className)}>
+    <label
+      className={cx(
+        "flex gap-2 text-sm",
+        align === "center" ? "items-center" : "items-start",
+        className,
+      )}
+    >
       {children}
     </label>
   )

@@ -34,7 +34,7 @@ export default async function ServersPage({
         title="Servers"
         meta="Every server named in a Kamal config or reporting through an agent."
       >
-        <Filters action="/servers" method="get" className="items-center">
+        <Filters action="/servers" method="get" align="center">
           <label htmlFor="q" className="sr-only">
             Search servers
           </label>
@@ -45,7 +45,7 @@ export default async function ServersPage({
             defaultValue={q}
             placeholder="Search servers"
           />
-          <Check className="items-center">
+          <Check align="center">
             <input
               type="checkbox"
               name="silent"

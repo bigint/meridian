@@ -113,7 +113,7 @@ export function NewAppForm({
               <Field as="fieldset" label="Kind" name="kind">
                 <div className="gap-s flex-col">
                   {form.kinds.map((k) => (
-                    <Check key={k.kind} className="items-center">
+                    <Check key={k.kind} align="center">
                       <input
                         type="radio"
                         name="kind"

@@ -56,9 +56,6 @@ var ErrNotCancellable = errors.New("builds: the build is neither queued nor runn
 // errCancelled is the cause a cancelled build's context ends with.
 var errCancelled = errors.New("the build was cancelled")
 
-// errHostKeyChanged is a dial refused for the build server's new host key.
-var errHostKeyChanged = shown(hostKeyChanged)
-
 // errBuildEnded stops the tarball's copy once Docker is done reading it.
 var errBuildEnded = errors.New("the build ended")
 
@@ -180,9 +177,11 @@ func (r *Runner) Cancel(buildID int64) error {
 }
 
 // step runs the oldest queued build. It is true when the next one may run
-// at once; false when there is none, none can start (every queued build then
-// says why), or the build server can't be reached, so the rest wait for the
-// next try rather than each failing the same way.
+// at once; false when there is none, or none can start: no build server, no
+// vault, a build server Meridian can't reach or whose host key changed.
+// Then every queued build says why and waits for the next try. A build that
+// fails after Meridian reached the server ends failed, and the rest wait for
+// the next try too.
 func (r *Runner) step(ctx context.Context) (bool, error) {
 	q := db.New(r.Store.ReadDB())
 	b, err := q.OldestQueuedBuild(ctx)
@@ -193,50 +192,60 @@ func (r *Runner) step(ctx context.Context) (bool, error) {
 		return false, fmt.Errorf("builds: find a queued build: %w", err)
 	}
 	server, err := q.GetBuildServer(ctx)
-	waiting := ""
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
-		waiting = noBuildServer
+		return false, r.waitAll(ctx, noBuildServer)
 	case err != nil:
 		return false, fmt.Errorf("builds: find the build server: %w", err)
 	case r.Vault == nil:
-		waiting = noVault
+		return false, r.waitAll(ctx, noVault)
 	}
-	err = r.Store.WriteTx(ctx, func(tx *sql.Tx) error {
-		return db.New(tx).SetQueuedBuildsWaiting(ctx, sql.NullString{String: waiting, Valid: waiting != ""})
-	})
-	if err != nil {
-		return false, fmt.Errorf("builds: say why builds wait: %w", err)
-	}
-	if waiting != "" {
+
+	// Reach the server before the build starts: while it can't be reached,
+	// the build stays queued, as it was.
+	p, err := r.prepare(ctx, b, server)
+	if ctx.Err() != nil {
 		return false, nil
+	}
+	var w waiting
+	if errors.As(err, &w) {
+		return false, r.waitAll(ctx, string(w))
+	}
+	if p != nil {
+		defer p.close()
+		if err := r.waitAll(ctx, ""); err != nil {
+			return false, err
+		}
 	}
 
 	buildCtx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	r.mu.Lock()
 	var started int64
-	err = r.Store.WriteTx(ctx, func(tx *sql.Tx) (err error) {
+	startErr := r.Store.WriteTx(ctx, func(tx *sql.Tx) (err error) {
 		started, err = db.New(tx).StartBuild(ctx, db.StartBuildParams{
 			StartedAt: store.NullTime{Time: store.Time{Time: r.now()}, Valid: true}, ID: b.ID,
 		})
 		return err
 	})
-	if err == nil && started == 1 {
+	if startErr == nil && started == 1 {
 		r.running = &runningBuild{id: b.ID, cancel: cancel}
 	}
 	r.mu.Unlock()
-	if err != nil {
-		return false, fmt.Errorf("builds: start build %d: %w", b.ID, err)
+	if startErr != nil {
+		return false, fmt.Errorf("builds: start build %d: %w", b.ID, startErr)
 	}
 	if started == 0 {
 		return true, nil // cancelled or superseded since it was read
 	}
 
 	log := &buildLog{}
-	stopFlush := r.flushLog(buildCtx, b.ID, log)
-	err = r.build(buildCtx, b, server, log)
-	stopFlush()
+	if err == nil {
+		log.hide(p.password)
+		stopFlush := r.flushLog(buildCtx, b.ID, log)
+		err = r.build(buildCtx, b, p, log)
+		stopFlush()
+	}
 	r.mu.Lock()
 	r.running = nil
 	r.mu.Unlock()
@@ -249,11 +258,6 @@ func (r *Runner) step(ctx context.Context) (bool, error) {
 		fmt.Fprintln(log, "Cancelled.")
 	case ctx.Err() != nil:
 		return false, nil // Meridian is stopping: the next start queues it again
-	case errors.Is(err, errHostKeyChanged):
-		// Nothing ran on the server: the build waits, with the others,
-		// until the operator accepts the new key.
-		fmt.Fprintln(log, hostKeyChanged)
-		return false, r.wait(ctx, b.ID, hostKeyChanged, log)
 	default:
 		status, reason = "failed", firstLine(log.redact(err.Error()))
 		fmt.Fprintln(log, "Error: "+reason)
@@ -263,8 +267,7 @@ func (r *Runner) step(ctx context.Context) (bool, error) {
 	}
 	if status != "pushed" {
 		r.log().Info("build ended", "build", b.ID, "image", b.Image, "tag", b.Tag, "status", status, "error", reason)
-		var down unreachable
-		return !errors.As(err, &down), nil
+		return status == "cancelled", nil
 	}
 	r.log().Info("build pushed", "build", b.ID, "image", b.Image, "tag", b.Tag)
 	if r.deploy(ctx, b, log) {
@@ -275,20 +278,14 @@ func (r *Runner) step(ctx context.Context) (bool, error) {
 	return true, nil
 }
 
-// wait puts build id back in the queue, and says on every queued build why
-// none runs.
-func (r *Runner) wait(ctx context.Context, id int64, reason string, log *buildLog) error {
-	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), writeTimeout)
-	defer cancel()
-	err := r.Store.WriteTx(wctx, func(tx *sql.Tx) error {
-		q := db.New(tx)
-		if err := q.RequeueBuild(wctx, db.RequeueBuildParams{Log: log.String(), ID: id}); err != nil {
-			return err
-		}
-		return q.SetQueuedBuildsWaiting(wctx, sql.NullString{String: reason, Valid: true})
+// waitAll says reason ("" for none) on every queued build whose error
+// differs: why none can start.
+func (r *Runner) waitAll(ctx context.Context, reason string) error {
+	err := r.Store.WriteTx(ctx, func(tx *sql.Tx) error {
+		return db.New(tx).SetQueuedBuildsWaiting(ctx, sql.NullString{String: reason, Valid: reason != ""})
 	})
 	if err != nil {
-		return fmt.Errorf("builds: queue build %d again: %w", id, err)
+		return fmt.Errorf("builds: say why builds wait: %w", err)
 	}
 	return nil
 }
@@ -348,40 +345,55 @@ func (r *Runner) flushLog(ctx context.Context, id int64, log *buildLog) func() {
 	return func() { close(stop); <-done }
 }
 
-// build builds b on server and pushes it. Every step's output goes to log.
-func (r *Runner) build(ctx context.Context, b db.Build, server db.Server, log *buildLog) error {
+// prepared is a build ready to run: the server's Docker, reached, and what
+// to push where.
+type prepared struct {
+	project  db.Project
+	ref      string
+	auth     *docker.RegistryAuth
+	password string // hidden from the log
+	client   *docker.Client
+	close    func()
+	banner   string
+}
+
+// prepare reads what b needs and reaches the build server's Docker. A server
+// it can't reach, or whose host key changed, is a waiting error: the build
+// hasn't started. Any other error fails the build.
+func (r *Runner) prepare(ctx context.Context, b db.Build, server db.Server) (*prepared, error) {
 	q := db.New(r.Store.ReadDB())
 	project, err := q.GetProject(ctx, b.ProjectID)
 	if err != nil {
-		return fmt.Errorf("read the project: %w", err)
+		return nil, fmt.Errorf("read the project: %w", err)
 	}
 	apps, err := r.appsOf(ctx, b, false)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if len(apps) == 0 {
-		return fmt.Errorf("no app builds %s from %s any more", b.Image, b.SourceRepo)
+		return nil, fmt.Errorf("no app builds %s from %s any more", b.Image, b.SourceRepo)
 	}
 	app := apps[0]
 	cfg, err := appconfig.Load(maps.Clone(map[string]string(app.ConfigFiles)), app.ConfigPath, app.Destination)
 	if err != nil {
-		return fmt.Errorf("the config doesn't load: %w", err)
+		return nil, fmt.Errorf("the config doesn't load: %w", err)
 	}
 	auth, err := r.registryAuth(ctx, project.ID, cfg.Registry)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	p := &prepared{project: project, ref: b.Image + ":" + b.Tag, auth: auth}
 	if auth != nil {
-		log.hide(auth.Password)
+		p.password = auth.Password
 	}
 
 	_, signer, err := buildkey.Get(ctx, r.Store, r.Vault)
 	if err != nil {
-		return fmt.Errorf("open Meridian's build key: %w", err)
+		return nil, fmt.Errorf("open Meridian's build key: %w", err)
 	}
 	addr := strings.TrimSpace(server.SshAddress.String)
 	if addr == "" {
-		return fmt.Errorf("the build server %s has no SSH address; set it on its page", server.Name)
+		return nil, waiting(fmt.Sprintf("The build server %s has no SSH address. Set it on its page.", server.Name))
 	}
 	user, port := server.SshUser.String, int(server.SshPort.Int64)
 	if user == "" {
@@ -394,22 +406,31 @@ func (r *Runner) build(ctx context.Context, b db.Build, server db.Server, log *b
 	if pin.Key == "" {
 		pin.OnFirst = func(key string) error { return r.pinHostKey(ctx, server.ID, key) }
 	}
-	ref := b.Image + ":" + b.Tag
-	fmt.Fprintf(log, "Building %s from %s at %s on %s (%s@%s:%d)\n", ref, b.SourceRepo, b.CommitSha, server.Name, user, addr, port)
 	dial := r.Dial
 	if dial == nil {
 		dial = DialSSH
 	}
 	client, closeClient, err := dial(ctx, addr, port, user, signer, pin)
 	if errors.Is(err, remote.ErrHostKeyChanged) {
-		return errHostKeyChanged
+		return nil, waiting(hostKeyChanged)
 	}
 	if err != nil {
-		return unreachable("Meridian can't reach the build server: " + err.Error())
+		return nil, waiting("Meridian can't reach the build server: " + firstLine(err.Error()))
 	}
-	defer closeClient()
+	if err := client.Ping(ctx); err != nil {
+		closeClient()
+		return nil, waiting("Meridian can't reach the build server's Docker: " + firstLine(err.Error()))
+	}
+	p.client, p.close = client, closeClient
+	p.banner = fmt.Sprintf("Building %s from %s at %s on %s (%s@%s:%d)\n", p.ref, b.SourceRepo, b.CommitSha, server.Name, user, addr, port)
+	return p, nil
+}
 
-	tarball, err := r.Git.Tarball(ctx, githost.Repo{FullName: b.SourceRepo, InstallationID: project.InstallationID.Int64}, b.CommitSha)
+// build builds b with p's Docker and pushes it. Every step's output goes to
+// log.
+func (r *Runner) build(ctx context.Context, b db.Build, p *prepared, log *buildLog) error {
+	io.WriteString(log, p.banner)
+	tarball, err := r.Git.Tarball(ctx, githost.Repo{FullName: b.SourceRepo, InstallationID: p.project.InstallationID.Int64}, b.CommitSha)
 	if err != nil {
 		return fmt.Errorf("download %s at %s: %w", b.SourceRepo, shortSHA(b.CommitSha), err)
 	}
@@ -421,7 +442,7 @@ func (r *Runner) build(ctx context.Context, b db.Build, server db.Server, log *b
 		pw.CloseWithError(err)
 		stripped <- err
 	}()
-	buildErr := client.Build(ctx, ref, pr, log)
+	buildErr := p.client.Build(ctx, p.ref, pr, log)
 	pr.CloseWithError(errBuildEnded)
 	if err := <-stripped; err != nil && !errors.Is(err, errBuildEnded) && ctx.Err() == nil {
 		return fmt.Errorf("read the source of %s: %w", b.SourceRepo, err)
@@ -430,8 +451,8 @@ func (r *Runner) build(ctx context.Context, b db.Build, server db.Server, log *b
 		return buildErr
 	}
 
-	fmt.Fprintf(log, "Pushing %s\n", ref)
-	return client.Push(ctx, ref, auth, log)
+	fmt.Fprintf(log, "Pushing %s\n", p.ref)
+	return p.client.Push(ctx, p.ref, p.auth, log)
 }
 
 // appsOf is the project's apps built by b, oldest first; with onPush, only
@@ -526,11 +547,11 @@ type shown string
 
 func (s shown) Error() string { return string(s) }
 
-// unreachable is a build server Meridian can't reach: the build fails, and
-// the queue waits for the next try.
-type unreachable string
+// waiting is why no build can start now, such as a build server Meridian
+// can't reach: every queued build says so and waits for the next try.
+type waiting string
 
-func (u unreachable) Error() string { return string(u) }
+func (w waiting) Error() string { return string(w) }
 
 // firstLine is text up to its first line break, trimmed.
 func firstLine(text string) string {

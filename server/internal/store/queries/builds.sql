@@ -68,7 +68,3 @@ SELECT * FROM builds WHERE id = ?;
 
 -- name: ListBuildsByImage :many
 SELECT * FROM builds WHERE image = ? ORDER BY created_at DESC, id DESC;
-
--- name: RequeueBuild :exec
--- A build that couldn't start on the build server waits again.
-UPDATE builds SET status = 'queued', started_at = NULL, log = ? WHERE id = ? AND status = 'building';

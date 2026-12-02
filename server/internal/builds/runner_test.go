@@ -69,6 +69,8 @@ func (d *fakeDocker) serve(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimPrefix(r.URL.Path, "/v1.47")
 	enc := json.NewEncoder(w)
 	switch {
+	case path == "/_ping":
+		io.WriteString(w, "OK")
 	case r.Method == http.MethodPost && path == "/build":
 		tag := r.URL.Query().Get("t")
 		entries := readTar(d.t, r.Body)
@@ -299,41 +301,62 @@ func TestRunnerBuildsPushesAndDeploys(t *testing.T) {
 	}
 }
 
-func TestRunnerBuildServerDownFailsBuild(t *testing.T) {
+func TestRunnerWaitsWhileTheBuildServerIsDown(t *testing.T) {
 	f := newRunnerFixture(t)
 	f.app(appSpec{project: f.project, service: "web", buildOnPush: true, deployOnPush: true})
 	f.app(appSpec{project: f.project, service: "api", buildOnPush: true, deployOnPush: true})
-	first := f.queued("acme/web-src", sha('b'))
-	second := f.queued("acme/api-src", sha('c'))
-	f.dialer.err = errors.New("connect to 10.0.0.9:2222: connection refused")
+	builds := []db.Build{f.queued("acme/web-src", sha('b')), f.queued("acme/api-src", sha('c'))}
+	f.dialer.err = errors.New("connect to 10.0.0.9:2222: connection refused\nmore")
 
-	f.runner.drain(f.ctx) // one try
+	for range 3 { // three tries
+		f.runner.drain(f.ctx)
+	}
 
-	got := f.build(first.ID)
-	if got.Status != "failed" || !strings.Contains(got.Error.String, "connection refused") || !got.FinishedAt.Valid {
-		t.Fatalf("build = %+v, want failed with the reason", got)
+	const want = "Meridian can't reach the build server: connect to 10.0.0.9:2222: connection refused"
+	for _, b := range builds {
+		if got := f.build(b.ID); got.Status != "queued" || got.StartedAt.Valid || got.Error.String != want {
+			t.Fatalf("build = %+v, want queued, saying %q", got, want)
+		}
 	}
-	if strings.Contains(got.Error.String, "\n") {
-		t.Fatalf("error %q, want its first line", got.Error.String)
-	}
-	if !strings.Contains(got.Log, "connection refused") {
-		t.Fatalf("log = %q, want the reason", got.Log)
-	}
-	if b := f.build(second.ID); b.Status != "queued" {
-		t.Fatalf("other build = %+v, want it still queued for the next try", b)
-	}
-	if len(f.dialer.calls) != 1 {
-		t.Fatalf("dialled %d times in one try, want once", len(f.dialer.calls))
+	if len(f.dialer.calls) != 3 {
+		t.Fatalf("dialled %d times in three tries, want once each", len(f.dialer.calls))
 	}
 	if len(f.docker.built)+len(f.docker.pushed)+len(f.deploys.calls) != 0 {
 		t.Fatal("something was built, pushed or deployed")
 	}
 
-	// The server is back: the next try builds the one that waited.
+	// The server is back: the next try builds both.
 	f.dialer.err = nil
 	f.runner.drain(f.ctx)
-	if b := f.build(second.ID); b.Status != "pushed" {
-		t.Fatalf("other build = %+v, want pushed on the next try", b)
+	for _, b := range builds {
+		if got := f.build(b.ID); got.Status != "pushed" || got.Error.Valid {
+			t.Fatalf("build = %+v, want pushed once the server is back", got)
+		}
+	}
+}
+
+func TestRunnerFailedBuildEndsTheTry(t *testing.T) {
+	f := newRunnerFixture(t)
+	f.app(appSpec{project: f.project, service: "web", buildOnPush: true, deployOnPush: true})
+	f.app(appSpec{project: f.project, service: "api", buildOnPush: true, deployOnPush: true})
+	first := f.queued("acme/web-src", sha('b'))
+	second := f.queued("acme/api-src", sha('c'))
+	// Docker fails the build, after Meridian reached it.
+	f.docker.buildLines = []map[string]any{{"error": "no space left on device", "errorDetail": map[string]any{"message": "no space left on device"}}}
+
+	f.runner.drain(f.ctx)
+
+	if got := f.build(first.ID); got.Status != "failed" || !strings.Contains(got.Error.String, "no space left on device") {
+		t.Fatalf("build = %+v, want failed with Docker's reason", got)
+	}
+	if got := f.build(second.ID); got.Status != "queued" || got.Error.Valid {
+		t.Fatalf("other build = %+v, want queued for the next try", got)
+	}
+
+	f.docker.buildLines = nil
+	f.runner.drain(f.ctx)
+	if got := f.build(second.ID); got.Status != "pushed" {
+		t.Fatalf("other build = %+v, want pushed on the next try", got)
 	}
 }
 

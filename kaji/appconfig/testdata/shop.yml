@@ -1,0 +1,37 @@
+app: shop
+image: ghcr.io/acme/shop
+servers:
+  web:
+    hosts: [web-1.example.com]
+    port: 3000
+    cmd: [bin/server]
+    http:
+      hosts: [shop.example.com]
+      tls: true
+      health_path: /up
+      health_timeout: 30s
+      log_request_headers: [Cf-Connecting-Ip, Cf-Ipcountry, Cf-Ray]
+    env:
+      clear: { WEB_CONCURRENCY: "2" }
+  jobs:
+    hosts: [web-1.example.com]
+    cmd: [bin/jobs]
+env:
+  clear: { RAILS_ENV: production }
+  secret: [SECRET_KEY_BASE]
+registry:
+  server: ghcr.io
+  username: acme
+  password: REGISTRY_PASSWORD
+ssh:
+  known_hosts: config/known_hosts
+volumes: ["shop_storage:/app/storage"]
+labels: { meridian.kind: rails }
+accessories:
+  db:
+    image: postgres:17
+    hosts: [db-1.example.com]
+    ports: ["127.0.0.1:5432:5432"]
+    cmd: []
+    env: { clear: {}, secret: [POSTGRES_PASSWORD] }
+    volumes: ["shop_db:/var/lib/postgresql/data"]

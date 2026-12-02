@@ -40,7 +40,8 @@ const (
 
 // Kinds are the values of an app's kind: what New app can make, and
 // "accessories" for a config that only runs accessories. A config labels its
-// own with meridian.kind.
+// own with meridian.kind; one with no roles and an accessory is "accessories"
+// without the label.
 var Kinds = []string{"static", "node", "rails", "other", "accessories"}
 
 // maxText is the most bytes of text from the repository or the parser that is
@@ -373,6 +374,10 @@ func assignConfig(projectID int64, key appKey, r appconfigs.Result, tree map[str
 	// Git is the record: a label taken out of the config clears it.
 	if kind := r.Labels["meridian.kind"]; slices.Contains(Kinds, kind) {
 		app.Kind = kind
+	}
+	// A config with no roles has nothing to deploy: it only runs accessories.
+	if len(r.Roles) == 0 && len(r.Accessories) > 0 {
+		app.Kind = "accessories"
 	}
 	if source := r.Labels["meridian.source"]; strings.TrimSpace(source) != "" {
 		app.SourceRepo = sql.NullString{String: source, Valid: true}

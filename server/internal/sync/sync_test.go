@@ -189,6 +189,33 @@ registry: { server: ghcr.io, username: example, password: REGISTRY_PASSWORD }
 	check(sha("1"), strings.Replace(config, "meridian.kind: node, meridian.source: acme/shop", `meridian.kind: accessories, meridian.source: " "`, 1), "accessories", sql.NullString{})
 }
 
+// A config with no roles and an accessory only runs accessories, label or
+// not: it stays off the board and gets no Deploy button.
+func TestAccessoriesOnlyConfigIsAccessories(t *testing.T) {
+	w := newWorld(t)
+	config := `app: db
+image: example/unused
+accessories:
+  db:
+    image: postgres:17
+    hosts: [db-1.example.com]
+`
+	w.setFiles(map[string]string{"deploy/db.yml": config}, sha("1"), nil)
+	w.sync(false)
+	if errs := w.project().ConfigErrors; len(errs) != 0 {
+		t.Fatalf("config errors = %+v", errs)
+	}
+	if got := w.app("db", "").Kind; got != "accessories" {
+		t.Errorf("kind = %q, want accessories", got)
+	}
+	// With a role it is an app again.
+	w.setFiles(map[string]string{"deploy/db.yml": config + "servers:\n  web:\n    hosts: [web-1.example.com]\n"}, sha("2"), nil)
+	w.sync(false)
+	if got := w.app("db", "").Kind; got != "other" {
+		t.Errorf("kind with a role = %q, want other", got)
+	}
+}
+
 func TestParseErrorsCarryFileAndLine(t *testing.T) {
 	w := newWorld(t)
 	w.sync(false)

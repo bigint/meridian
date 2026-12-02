@@ -206,7 +206,7 @@ docker logs meridian-agent-agent
     | --- | --- |
     | **`<version>` is already in `<file>`. Use Redeploy to run it again.** | The commit would change nothing, so CI would never run. Press **Redeploy**. |
     | **Version must be an image tag** | A [version](/reference/glossary#version) is a Docker tag: letters, digits, `_`, `.` and `-`, not starting with `.` or `-`. |
-    | **only runs accessories** | The config is labelled `meridian.kind: accessories`. Start its accessories with `kaji accessory up`. |
+    | **only runs accessories** | The config is labelled `meridian.kind: accessories`, or it has accessories and no roles. Start its accessories with `kaji accessory up`. |
   </Accordion>
   <Accordion title="Roll back or Redeploy is refused">
     | Message | Why, and the fix |

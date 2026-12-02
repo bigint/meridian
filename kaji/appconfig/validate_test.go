@@ -187,3 +187,15 @@ func TestSecretSpacesInvalid(t *testing.T) {
 		}
 	}
 }
+
+func TestUnderscoreNamesRejected(t *testing.T) {
+	for _, src := range []string{
+		"app: my_shop\nimage: i\n",
+		"app: shop\nimage: i\nservers:\n  web_1:\n    hosts: [a]\n",
+		"app: shop\nimage: i\naccessories:\n  my_db:\n    image: postgres\n    hosts: [a]\n",
+	} {
+		if _, err := Load(map[string]string{"c.yml": src}, "c.yml", ""); err == nil {
+			t.Errorf("accepted:\n%s", src)
+		}
+	}
+}

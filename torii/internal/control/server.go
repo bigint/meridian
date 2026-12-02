@@ -27,7 +27,9 @@ type DeployRequest struct {
 	LogRequestHeaders []string `json:"log_request_headers"`
 }
 
-var nameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
+// nameRE matches a service name, <app>-<role>[-<destination>]. A destination
+// may hold underscores, so the name may too.
+var nameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
 
 // Restore loads saved services into t without health-checking them: their
 // containers may still be starting.

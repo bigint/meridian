@@ -111,6 +111,13 @@ func TestControlValidation(t *testing.T) {
 	if err := c.Remove(ctx, "Bad_Name"); err == nil {
 		t.Error("bad name accepted on remove")
 	}
+	// A destination may hold underscores, so a service name may too.
+	if err := c.Deploy(ctx, "shop-web-eu_west", req(be)); err != nil {
+		t.Errorf("underscore destination: %v", err)
+	}
+	if err := c.Remove(ctx, "shop-web-eu_west"); err != nil {
+		t.Errorf("underscore destination on remove: %v", err)
+	}
 }
 
 func TestStateSurvivesRestart(t *testing.T) {

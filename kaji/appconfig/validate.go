@@ -11,6 +11,7 @@ import (
 
 var (
 	nameRe    = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
+	destRe    = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
 	versionRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
 	envNameRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 )
@@ -223,4 +224,12 @@ func secretProblem(t *tree, env Env, keys ...string) error {
 		return &Error{File: t.fileOf(n), Line: n.Line, Message: fmt.Sprintf("secret %q must be NAME or NAME:SOURCE, each a letter or underscore followed by letters, digits and underscores", entry)}
 	}
 	return nil
+}
+
+// ValidDestination reports whether d is a destination name Kaji accepts:
+// lowercase letters, digits, dashes and underscores, starting with a letter
+// or digit, at most 40 characters. Unlike app, role and accessory names, a
+// destination may hold underscores, as older Meridian configs do.
+func ValidDestination(d string) bool {
+	return destRe.MatchString(d) && len(d) <= maxName
 }

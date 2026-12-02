@@ -123,8 +123,8 @@ func Load(files map[string]string, path, destination string) (*Config, error) {
 	}
 	root := base
 	if destination != "" {
-		if !nameRe.MatchString(destination) || len(destination) > maxName {
-			return nil, &Error{File: path, Message: fmt.Sprintf("invalid destination %q: use lowercase letters, digits and dashes, at most %d characters", destination, maxName)}
+		if !ValidDestination(destination) {
+			return nil, &Error{File: path, Message: fmt.Sprintf("invalid destination %q: use lowercase letters, digits, dashes and underscores, at most %d characters", destination, maxName)}
 		}
 		over, err := readTree(files, overlayPath(path, destination))
 		if err != nil {

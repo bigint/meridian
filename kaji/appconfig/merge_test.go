@@ -139,3 +139,30 @@ func TestHTTPDefaults(t *testing.T) {
 		t.Errorf("http = %+v", h)
 	}
 }
+
+func TestUnderscoreDestination(t *testing.T) {
+	files := map[string]string{
+		"config/shop.yml":         overlayBase,
+		"config/shop.eu_west.yml": "env:\n  clear:\n    B: \"3\"\n",
+	}
+	cfg, err := Load(files, "config/shop.yml", "eu_west")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Destination != "eu_west" || cfg.Env.Clear["B"] != "3" {
+		t.Errorf("cfg = %+v", cfg)
+	}
+}
+
+func TestValidDestination(t *testing.T) {
+	for _, d := range []string{"production", "eu_west", "eu-west-1", "1st", "a", strings.Repeat("a", 40)} {
+		if !ValidDestination(d) {
+			t.Errorf("%q rejected", d)
+		}
+	}
+	for _, d := range []string{"", "Prod", "_eu", "-eu", "eu.west", "eu west", strings.Repeat("a", 41)} {
+		if ValidDestination(d) {
+			t.Errorf("%q accepted", d)
+		}
+	}
+}

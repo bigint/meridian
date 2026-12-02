@@ -2,13 +2,17 @@ package remote
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -36,7 +40,7 @@ func Dial(ctx context.Context, host string, cfg appconfig.SSH, repoRoot string, 
 	if err != nil {
 		return nil, err
 	}
-	cb, err := hostKeyCallback(host, cfg, repoRoot, a.Home, out)
+	cb, algos, err := hostKeyCallback(host, cfg, repoRoot, a.Home, out)
 	if err != nil {
 		release()
 		return nil, err
@@ -64,9 +68,10 @@ func Dial(ctx context.Context, host string, cfg appconfig.SSH, repoRoot string, 
 	}()
 
 	sc, chans, reqs, err := ssh.NewClientConn(conn, addr, &ssh.ClientConfig{
-		User:            cfg.User,
-		Auth:            []ssh.AuthMethod{method},
-		HostKeyCallback: cb,
+		User:              cfg.User,
+		Auth:              []ssh.AuthMethod{method},
+		HostKeyCallback:   cb,
+		HostKeyAlgorithms: algos,
 	})
 	close(stop)
 	<-done
@@ -81,40 +86,116 @@ func Dial(ctx context.Context, host string, cfg appconfig.SSH, repoRoot string, 
 	return &Host{client: ssh.NewClient(sc, chans, reqs), release: release}, nil
 }
 
-func hostKeyCallback(host string, cfg appconfig.SSH, repoRoot, home string, out io.Writer) (ssh.HostKeyCallback, error) {
+func hostKeyCallback(host string, cfg appconfig.SSH, repoRoot, home string, out io.Writer) (ssh.HostKeyCallback, []string, error) {
 	trust := func(hostname string, remote net.Addr, key ssh.PublicKey) error {
 		_, err := fmt.Fprintf(out, "kaji: trusting %s %s\n", host, ssh.FingerprintSHA256(key))
 		return err
 	}
-	strict := func(path string, fallbackIfUnlisted bool) (ssh.HostKeyCallback, error) {
-		check, err := knownhosts.New(path)
-		if err != nil {
-			return nil, fmt.Errorf("read known_hosts %s: %w", path, err)
-		}
-		return func(hostname string, remote net.Addr, key ssh.PublicKey) error {
-			err := check(hostname, remote, key)
-			if err == nil {
-				return nil
-			}
-			var ke *knownhosts.KeyError
-			if fallbackIfUnlisted && errors.As(err, &ke) && len(ke.Want) == 0 {
-				return trust(hostname, remote, key)
-			}
-			return fmt.Errorf("host key verification failed for %s (%s): %w", host, path, err)
-		}, nil
-	}
-
 	if cfg.KnownHosts != "" {
-		return strict(filepath.Join(repoRoot, cfg.KnownHosts), false)
+		cb, algos, _, err := strict(host, cfg.Port, filepath.Join(repoRoot, cfg.KnownHosts))
+		return cb, algos, err
 	}
 	if home != "" {
 		path := filepath.Join(home, ".ssh", "known_hosts")
-		if _, err := os.Stat(path); err == nil {
-			return strict(path, true)
+		if _, err := os.Stat(path); err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				return trust, nil, nil
+			}
+			return nil, nil, fmt.Errorf("read known_hosts %s: %w", path, err)
+		}
+		cb, algos, listed, err := strict(host, cfg.Port, path)
+		if err != nil {
+			return nil, nil, err
+		}
+		if !listed {
+			return trust, nil, nil
+		}
+		return cb, algos, nil
+	}
+	return trust, nil, nil
+}
+
+// strict checks keys against the known_hosts file at path. It reports whether
+// the file has any entry (plain key or @cert-authority) for the host, and the
+// host key algorithms matching those entries, so the server is asked for a
+// key type that can actually be verified.
+func strict(host string, port int, path string) (ssh.HostKeyCallback, []string, bool, error) {
+	check, err := knownhosts.New(path)
+	if err != nil {
+		return nil, nil, false, fmt.Errorf("read known_hosts %s: %w", path, err)
+	}
+	address := net.JoinHostPort(host, strconv.Itoa(port))
+	cb := func(hostname string, remote net.Addr, key ssh.PublicKey) error {
+		if err := check(hostname, remote, key); err != nil {
+			return fmt.Errorf("host key verification failed for %s (%s): %w", host, path, err)
+		}
+		return nil
+	}
+
+	_, probe, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	probeKey, err := ssh.NewPublicKey(probe.Public())
+	if err != nil {
+		return nil, nil, false, err
+	}
+	var ke *knownhosts.KeyError
+	if !errors.As(check(address, fakeAddr(address), probeKey), &ke) || len(ke.Want) == 0 {
+		return cb, nil, false, nil
+	}
+
+	var algos []string
+	seen := map[string]bool{}
+	add := func(as ...string) {
+		for _, a := range as {
+			if !seen[a] {
+				seen[a] = true
+				algos = append(algos, a)
+			}
 		}
 	}
-	return trust, nil
+	lines := map[string][]string{}
+	for _, k := range ke.Want {
+		if isCALine(lines, k.Filename, k.Line) {
+			add(certAlgos...)
+			continue
+		}
+		switch t := k.Key.Type(); t {
+		case ssh.KeyAlgoRSA:
+			add(ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSASHA256, ssh.KeyAlgoRSA)
+		default:
+			add(t)
+		}
+	}
+	return cb, algos, true, nil
 }
+
+var certAlgos = []string{
+	ssh.CertAlgoED25519v01,
+	ssh.CertAlgoECDSA256v01, ssh.CertAlgoECDSA384v01, ssh.CertAlgoECDSA521v01,
+	ssh.CertAlgoRSASHA512v01, ssh.CertAlgoRSASHA256v01, ssh.CertAlgoRSAv01,
+}
+
+func isCALine(cache map[string][]string, file string, line int) bool {
+	ls, ok := cache[file]
+	if !ok {
+		data, err := os.ReadFile(file)
+		if err == nil {
+			ls = strings.Split(string(data), "\n")
+		}
+		cache[file] = ls
+	}
+	if line < 1 || line > len(ls) {
+		return false
+	}
+	return strings.HasPrefix(strings.TrimSpace(ls[line-1]), "@cert-authority")
+}
+
+type fakeAddr string
+
+func (a fakeAddr) Network() string { return "tcp" }
+func (a fakeAddr) String() string  { return string(a) }
 
 // DialDocker opens a connection to the Docker Engine socket on the host.
 func (h *Host) DialDocker(ctx context.Context) (net.Conn, error) {

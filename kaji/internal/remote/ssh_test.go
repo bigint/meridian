@@ -3,7 +3,9 @@ package remote
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/elliptic"
 	"crypto/rand"
 	"encoding/pem"
 	"io"
@@ -64,6 +66,14 @@ type server struct {
 // direct-streamlocal channels by dialling the unix socket at sockPath.
 func startServer(t *testing.T, authorized ssh.PublicKey) *server {
 	t.Helper()
+	_, hk := newKey(t)
+	return startServerKeys(t, authorized, hk)
+}
+
+// startServerKeys is startServer with explicit host keys; the first is
+// reported as server.hostKey.
+func startServerKeys(t *testing.T, authorized ssh.PublicKey, hostKeys ...ssh.Signer) *server {
+	t.Helper()
 	dir := shortDir(t)
 	sockPath := filepath.Join(dir, "d.sock")
 	ul, err := net.Listen("unix", sockPath)
@@ -85,7 +95,6 @@ func startServer(t *testing.T, authorized ssh.PublicKey) *server {
 		}
 	}()
 
-	_, hostKey := newKey(t)
 	cfg := &ssh.ServerConfig{
 		PublicKeyCallback: func(_ ssh.ConnMetadata, k ssh.PublicKey) (*ssh.Permissions, error) {
 			if bytes.Equal(k.Marshal(), authorized.Marshal()) {
@@ -94,7 +103,9 @@ func startServer(t *testing.T, authorized ssh.PublicKey) *server {
 			return nil, io.ErrUnexpectedEOF
 		},
 	}
-	cfg.AddHostKey(hostKey)
+	for _, k := range hostKeys {
+		cfg.AddHostKey(k)
+	}
 
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -111,7 +122,7 @@ func startServer(t *testing.T, authorized ssh.PublicKey) *server {
 		}
 	}()
 	addr := l.Addr().(*net.TCPAddr)
-	return &server{host: "127.0.0.1", port: addr.Port, hostKey: hostKey, sockPath: sockPath}
+	return &server{host: "127.0.0.1", port: addr.Port, hostKey: hostKeys[0], sockPath: sockPath}
 }
 
 func serveConn(nc net.Conn, cfg *ssh.ServerConfig, sock string) {
@@ -380,5 +391,143 @@ func TestDialHonoursContext(t *testing.T) {
 	_, err = Dial(ctx, "127.0.0.1", appconfig.SSH{User: "root", Port: l.Addr().(*net.TCPAddr).Port}, t.TempDir(), Auth{KeyPEM: pemOf(t, priv), Home: t.TempDir()}, io.Discard)
 	if err == nil || time.Since(start) > 3*time.Second {
 		t.Fatalf("err = %v after %v", err, time.Since(start))
+	}
+}
+
+func newECDSASigner(t *testing.T) ssh.Signer {
+	t.Helper()
+	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := ssh.NewSignerFromKey(k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// A server holding ecdsa and ed25519 keys, pinned only by its ed25519 key,
+// must still connect even though Go prefers ecdsa.
+func TestPinnedNonPreferredKeyType(t *testing.T) {
+	priv, signer := newKey(t)
+	_, ed := newKey(t)
+	s := startServerKeys(t, signer.PublicKey(), newECDSASigner(t), ed)
+	repo := t.TempDir()
+	os.WriteFile(filepath.Join(repo, "kh"), []byte(knownHostLine(s.host, s.port, ed.PublicKey())), 0o600)
+	cfg := s.cfg()
+	cfg.KnownHosts = "kh"
+	h, err := Dial(context.Background(), s.host, cfg, repo, Auth{KeyPEM: pemOf(t, priv)}, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.Close()
+
+	// same through the home known_hosts
+	home := t.TempDir()
+	os.MkdirAll(filepath.Join(home, ".ssh"), 0o700)
+	os.WriteFile(filepath.Join(home, ".ssh", "known_hosts"), []byte(knownHostLine(s.host, s.port, ed.PublicKey())), 0o600)
+	var out bytes.Buffer
+	h, err = Dial(context.Background(), s.host, s.cfg(), t.TempDir(), Auth{KeyPEM: pemOf(t, priv), Home: home}, &out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.Close()
+	if out.Len() != 0 {
+		t.Fatalf("unexpected trust output %q", out.String())
+	}
+}
+
+func caLine(host string, port int, ca ssh.PublicKey) string {
+	return "@cert-authority [" + host + "]:" + strconv.Itoa(port) + " " + string(bytes.TrimSpace(ssh.MarshalAuthorizedKey(ca))) + "\n"
+}
+
+func TestCertAuthorityStrict(t *testing.T) {
+	priv, signer := newKey(t)
+	_, caSigner := newKey(t)
+	_, hk := newKey(t)
+
+	cert := &ssh.Certificate{
+		Key:             hk.PublicKey(),
+		CertType:        ssh.HostCert,
+		ValidPrincipals: []string{"127.0.0.1"},
+		ValidBefore:     ssh.CertTimeInfinity,
+	}
+	if err := cert.SignCert(rand.Reader, caSigner); err != nil {
+		t.Fatal(err)
+	}
+	certSigner, err := ssh.NewCertSigner(cert, hk)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	home := t.TempDir()
+	os.MkdirAll(filepath.Join(home, ".ssh"), 0o700)
+	writeKH := func(s *server, ca ssh.PublicKey) {
+		os.WriteFile(filepath.Join(home, ".ssh", "known_hosts"), []byte(caLine(s.host, s.port, ca)), 0o600)
+	}
+	auth := Auth{KeyPEM: pemOf(t, priv), Home: home}
+
+	// host certificate signed by the CA is accepted without trusting anew
+	s := startServerKeys(t, signer.PublicKey(), certSigner)
+	writeKH(s, caSigner.PublicKey())
+	var out bytes.Buffer
+	h, err := Dial(context.Background(), s.host, s.cfg(), t.TempDir(), auth, &out)
+	if err != nil {
+		t.Fatalf("cert: %v", err)
+	}
+	h.Close()
+	if out.Len() != 0 {
+		t.Fatalf("unexpected trust output %q", out.String())
+	}
+
+	// a plain-key server is rejected, not trusted
+	plain := startServer(t, signer.PublicKey())
+	writeKH(plain, caSigner.PublicKey())
+	out.Reset()
+	_, err = Dial(context.Background(), plain.host, plain.cfg(), t.TempDir(), auth, &out)
+	if err == nil || !strings.Contains(err.Error(), "host key") {
+		t.Fatalf("plain key under CA: err = %v", err)
+	}
+	if out.Len() != 0 {
+		t.Fatalf("trusted anyway: %q", out.String())
+	}
+
+	// a certificate from another CA is rejected
+	_, otherCA := newKey(t)
+	writeKH(s, otherCA.PublicKey())
+	if _, err := Dial(context.Background(), s.host, s.cfg(), t.TempDir(), auth, io.Discard); err == nil {
+		t.Fatal("cert from untrusted CA accepted")
+	}
+}
+
+func TestUnreadableHomeKnownHostsFails(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("permissions are not enforced for root")
+	}
+	priv, signer := newKey(t)
+	s := startServer(t, signer.PublicKey())
+	home := t.TempDir()
+	sshDir := filepath.Join(home, ".ssh")
+	os.MkdirAll(sshDir, 0o700)
+	path := filepath.Join(sshDir, "known_hosts")
+	os.WriteFile(path, []byte(knownHostLine("other.example", 22, s.hostKey.PublicKey())), 0o600)
+	os.Chmod(path, 0)
+	t.Cleanup(func() { os.Chmod(path, 0o600) })
+	var out bytes.Buffer
+	_, err := Dial(context.Background(), s.host, s.cfg(), t.TempDir(), Auth{KeyPEM: pemOf(t, priv), Home: home}, &out)
+	if err == nil || !strings.Contains(err.Error(), "known_hosts") {
+		t.Fatalf("err = %v", err)
+	}
+	if out.Len() != 0 {
+		t.Fatalf("trusted anyway: %q", out.String())
+	}
+
+	// unreadable directory (stat fails with permission denied) also fails closed
+	os.Chmod(path, 0o600)
+	os.Chmod(sshDir, 0)
+	t.Cleanup(func() { os.Chmod(sshDir, 0o700) })
+	if _, err := Dial(context.Background(), s.host, s.cfg(), t.TempDir(), Auth{KeyPEM: pemOf(t, priv), Home: home}, &out); err == nil {
+		t.Fatal("trusted with unreadable .ssh")
 	}
 }

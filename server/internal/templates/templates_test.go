@@ -1,6 +1,9 @@
 package templates
 
 import (
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -155,7 +158,7 @@ func TestWorkflowRunsKaji(t *testing.T) {
 				deploy, deployEnv = s.Run, s.Env
 			}
 		}
-		for _, want := range []string{tc.url, "kaji-linux-$arch", "checksums.txt", "sha256sum -c"} {
+		for _, want := range []string{tc.url, "kaji-linux-$arch", "checksums.txt", "sha256sum -c", "command -v kaji", `[ "$KAJI_VERSION" = latest ]`, `"$(kaji version`} {
 			if !strings.Contains(install, want) {
 				t.Errorf("%s: the install step lacks %q:\n%s", tc.version, want, install)
 			}
@@ -182,5 +185,89 @@ func TestNotesAreDropped(t *testing.T) {
 		if text := Read(name); strings.Contains(text, "Meridian fills these in") || strings.Contains(text, "\n#\n#\n") {
 			t.Errorf("%s:\n%s", name, text)
 		}
+	}
+}
+
+// installStep is the workflow's Install Kaji script.
+func installStep(t *testing.T, version string) string {
+	t.Helper()
+	var doc struct {
+		Jobs map[string]struct {
+			Steps []struct {
+				Name string `yaml:"name"`
+				Run  string `yaml:"run"`
+			} `yaml:"steps"`
+		} `yaml:"jobs"`
+	}
+	text := Render("github/meridian-deploy.yml", map[string]string{"branch": "main", "kaji_version": version})
+	if err := yaml.Unmarshal([]byte(text), &doc); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range doc.Jobs["kaji"].Steps {
+		if s.Name == "Install Kaji" {
+			return s.Run
+		}
+	}
+	t.Fatal("no Install Kaji step")
+	return ""
+}
+
+// The Install Kaji step uses a kaji already on PATH, such as the lab
+// runner's, when the workflow wants latest or that very version; otherwise
+// it downloads one.
+func TestWorkflowUsesKajiOnPath(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("no bash")
+	}
+	for _, tc := range []struct {
+		name, want, onPath string
+		download           bool
+	}{
+		{"latest with kaji on PATH", "latest", "dev", false},
+		{"the same version on PATH", "v0.3.0", "v0.3.0", false},
+		{"another version on PATH", "v0.3.0", "v0.2.0", true},
+		{"no kaji on PATH", "v0.3.0", "", true},
+		{"latest without kaji", "latest", "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			bin := filepath.Join(dir, "bin")
+			if err := os.Mkdir(bin, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			write := func(name, body string) {
+				if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+body), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.onPath != "" {
+				write("kaji", "[ \"$1\" = version ] && echo "+tc.onPath+"\n")
+			}
+			// A download fails here, after leaving a mark.
+			write("curl", "touch "+filepath.Join(dir, "downloaded")+"\nexit 22\n")
+			cmd := exec.Command(bash, "-c", installStep(t, tc.want))
+			cmd.Env = []string{
+				"PATH=" + bin + ":/usr/bin:/bin",
+				"KAJI_VERSION=" + tc.want,
+				"RUNNER_ARCH=X64",
+				"RUNNER_TEMP=" + dir,
+				"GITHUB_PATH=" + filepath.Join(dir, "github_path"),
+			}
+			out, err := cmd.CombinedOutput()
+			_, statErr := os.Stat(filepath.Join(dir, "downloaded"))
+			downloaded := statErr == nil
+			if downloaded != tc.download {
+				t.Fatalf("downloaded = %v, want %v\n%s", downloaded, tc.download, out)
+			}
+			if !tc.download {
+				if err != nil {
+					t.Fatalf("%v\n%s", err, out)
+				}
+				if !strings.Contains(string(out), "Using kaji "+tc.onPath+" from "+filepath.Join(bin, "kaji")) {
+					t.Errorf("no log of the Kaji it uses:\n%s", out)
+				}
+			}
+		})
 	}
 }

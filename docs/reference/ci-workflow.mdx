@@ -125,6 +125,8 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       # Kaji from Meridian's release, checked against that release's checksums.
+      # A kaji already on the runner's PATH is used instead when it is the
+      # version wanted, or when the workflow wants the latest one.
       - name: Install Kaji
         shell: bash
         env:
@@ -132,6 +134,13 @@ jobs:
           RUNNER_ARCH: ${{ runner.arch }}
         run: |
           set -euo pipefail
+          if command -v kaji >/dev/null 2>&1; then
+            have="$(kaji version 2>/dev/null || true)"
+            if [ "$KAJI_VERSION" = latest ] || [ "$have" = "$KAJI_VERSION" ]; then
+              echo "Using kaji $have from $(command -v kaji)"
+              exit 0
+            fi
+          fi
           case "$RUNNER_ARCH" in
             X64) arch=amd64 ;;
             ARM64) arch=arm64 ;;
@@ -150,6 +159,7 @@ jobs:
           grep " kaji-linux-$arch\$" checksums.txt | sha256sum -c -
           install -m 0755 "kaji-linux-$arch" bin/kaji
           echo "$dir/bin" >> "$GITHUB_PATH"
+          echo "Using kaji $KAJI_VERSION from $base"
       # Every repository secret becomes an environment variable, so a config's
       # env.secret and registry password can name it. Meridian's Secrets page
       # sets them.
@@ -241,7 +251,7 @@ The `kaji` job runs once per row, named `deploy <config> <destination>`. `fail-f
 | Step | What it does |
 | --- | --- |
 | `actions/checkout@v6` | Checks out the commit the run is for. |
-| Install Kaji | Downloads `kaji-linux-amd64` or `kaji-linux-arm64`, for the runner, from Meridian's release, checks it against the release's `checksums.txt`, and puts it on the `PATH`. |
+| Install Kaji | Downloads `kaji-linux-amd64` or `kaji-linux-arm64`, for the runner, from Meridian's release, checks it against the release's `checksums.txt`, and puts it on the `PATH`. It skips the download when a `kaji` is already on the `PATH` and its `kaji version` is the version wanted, or the version wanted is `latest`. It logs which Kaji it uses. |
 | Export secrets | Turns every repository secret into an environment variable. |
 | Kaji | Runs `kaji deploy -c <config> [-d <destination>] --version <version>`, with `KAJI_SSH_KEY` in its environment. |
 
@@ -281,7 +291,7 @@ MERIDIAN_RUNS_ON = self-hosted
 
 Both jobs use it. Without it, they use `ubuntu-latest`.
 
-The runner needs `bash`, `git`, `jq`, `curl` and `sha256sum`, on Linux, amd64 or arm64. Kaji is one static binary, and the workflow downloads it on every run.
+The runner needs `bash`, `git`, `jq`, `curl` and `sha256sum`, on Linux, amd64 or arm64. Kaji is one static binary, and the workflow downloads it on every run, unless the runner already has that version on its `PATH`.
 
 ## What Meridian relies on
 

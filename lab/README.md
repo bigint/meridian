@@ -25,7 +25,7 @@ flowchart TB
 - **Six servers**, named like AWS availability zones. Each one is a `docker:29-dind` container that runs `sshd` and its own Docker daemon, so Kaji deploys to it exactly as it would to a VM. Each keeps a machine ID of its own and trusts the lab's SSH key.
 - **`registry`**: a private image registry. It is `registry:5000` inside the lab and `localhost:5555` from your machine, with the user `lab` and a generated password.
 - **`open-registry`**: a second registry with no password, `open-registry:5000` inside the lab and `localhost:5556` from your machine. It holds only the Torii image: Kaji pulls Torii without registry credentials, as it would from its public home on GHCR.
-- **`runner`**: a GitHub Actions self-hosted runner, registered on your test infra repository with the labels `self-hosted` and `meridian-lab`. It has Kaji, built from `kaji/` in this repository, and sits on the lab network, so the Meridian deploy workflow can run `kaji deploy` against the servers.
+- **`runner`**: a GitHub Actions self-hosted runner, registered on your test infra repository with the labels `self-hosted` and `meridian-lab`. It has Kaji, built from `kaji/` in this repository, and sits on the lab network, so the Meridian deploy workflow can run `kaji deploy` against the servers. A development build of Meridian writes a workflow that wants the `latest` Kaji, so the workflow uses the runner's own Kaji and downloads nothing. A workflow from a release downloads that release's Kaji.
 
 The places are pretend, for the map. `bin/lab agents` reports them as the agent labels `region`, `city`, `lat` and `lng`, with `provider=lab`. They are set in `FLEET` at the top of `bin/lab`.
 

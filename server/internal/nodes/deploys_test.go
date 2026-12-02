@@ -142,3 +142,71 @@ func TestApplyDeployStatusUnknownProjectOrKey(t *testing.T) {
 		return ApplyDeployStatus(f.ctx, q, project, "nope", f.now)
 	})
 }
+
+// A redeploy at the same version isn't decided by the rows the deploy
+// before it left: every server has to succeed again.
+func TestRedeploySameVersionWaitsForFreshReports(t *testing.T) {
+	f := newFixture(t)
+	project, app, t1, t2 := f.twoServers()
+	f.mustReport(t1, unit(project, "v2", nodeapi.StatusSucceeded))
+	f.mustReport(t2, unit(project, "v2", nodeapi.StatusSucceeded))
+	f.wantDeploy(app, "completed", "success")
+
+	f.now = f.now.Add(time.Minute)
+	f.deployKind(app, "v2", "redeploy")
+	f.now = f.now.Add(time.Second)
+	f.mustReport(t1, unit(project, "v2", nodeapi.StatusSucceeded))
+	f.wantDeploy(app, "in_progress", "")
+	f.mustReport(t2, unit(project, "v2", nodeapi.StatusApplying))
+	f.wantDeploy(app, "in_progress", "")
+	f.mustReport(t2, unit(project, "v2", nodeapi.StatusSucceeded))
+	f.wantDeploy(app, "completed", "success")
+}
+
+// A retry at the version that failed isn't failed again by the old row.
+func TestRetryAfterFailureIgnoresOldFailedRow(t *testing.T) {
+	f := newFixture(t)
+	project, app, t1, t2 := f.twoServers()
+	f.mustReport(t2, unit(project, "v2", nodeapi.StatusFailed))
+	f.wantDeploy(app, "completed", "failure")
+
+	f.now = f.now.Add(time.Minute)
+	f.deploy(app, "v2")
+	f.mustReport(t1, unit(project, "v2", nodeapi.StatusApplying))
+	f.wantDeploy(app, "in_progress", "")
+	f.mustReport(t1, unit(project, "v2", nodeapi.StatusSucceeded))
+	f.mustReport(t2, unit(project, "v2", nodeapi.StatusSucceeded))
+	f.wantDeploy(app, "completed", "success")
+}
+
+func TestCompletedDeployRecordsActivity(t *testing.T) {
+	f := newFixture(t)
+	project, app, t1, t2 := f.twoServers()
+	f.mustReport(t1, unit(project, "v2", nodeapi.StatusApplying))
+	if got := f.events(app); len(got) != 0 {
+		t.Fatalf("events while in progress: %v", got)
+	}
+	f.mustReport(t1, unit(project, "v2", nodeapi.StatusSucceeded))
+	f.mustReport(t2, unit(project, "v2", nodeapi.StatusSucceeded))
+	// A later report about a finished deploy records nothing more.
+	f.mustReport(t2, unit(project, "v2", nodeapi.StatusSucceeded))
+
+	f.now = f.now.Add(time.Minute)
+	f.deployKind(app, "v3", "deploy")
+	f.mustReport(t1, unit(project, "v3", nodeapi.StatusFailed))
+	got := f.events(app)
+	if len(got) != 2 || got[0] != "app.deploy.success" || got[1] != "app.deploy.failure" {
+		t.Fatalf("events %v, want [app.deploy.success app.deploy.failure]", got)
+	}
+}
+
+// With no assigned server nothing decides the deploy: it stays as it is.
+func TestDeployWithNoAssignedServerUnchanged(t *testing.T) {
+	f := newFixture(t)
+	project := f.project("acme", "nodes")
+	s1 := f.server("s1")
+	app := f.app(project, "web", nil)
+	f.deploy(app, "v2")
+	f.mustReport(f.token(s1, false), unit(project, "v2", nodeapi.StatusSucceeded))
+	f.wantDeploy(app, "pending", "")
+}

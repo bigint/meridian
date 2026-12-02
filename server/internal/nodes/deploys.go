@@ -10,6 +10,7 @@ import (
 	"github.com/bigint/meridian/kaji/nodeapi"
 	"github.com/bigint/meridian/server/internal/store"
 	"github.com/bigint/meridian/server/internal/store/db"
+	gitsync "github.com/bigint/meridian/server/internal/sync"
 )
 
 // ApplyDeployStatus moves the newest unfinished deploy of the project's app
@@ -20,6 +21,8 @@ import (
 // from servers not assigned the app, don't count. An applying with no final
 // report is never a failure: a node may be stopped mid-unit. Only nodes
 // projects are touched; a project that is gone or in ci mode is left alone.
+// Only reports made at or after the deploy's creation count. A deploy it
+// completes is recorded in the activity trail, as CI's are.
 func ApplyDeployStatus(ctx context.Context, q *db.Queries, projectID int64, unitKey string, now time.Time) error {
 	project, err := q.GetProject(ctx, projectID)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -67,13 +70,16 @@ func applyToApp(ctx context.Context, q *db.Queries, app db.App, byServer map[int
 		return fmt.Errorf("deploy status: servers of app %d: %w", app.ID, err)
 	}
 	if len(servers) == 0 {
-		return nil
+		return nil // on purpose: with no assigned server nothing can decide it; Task 11 may refuse such deploys
 	}
 
 	var started, succeeded, failed int
 	for _, s := range servers {
 		r, ok := byServer[s.ID]
-		if !ok || r.Version != d.Version {
+		// Only what the server said since the deploy was made counts, both on
+		// Meridian's clock: a redeploy or a retry at the same version must not
+		// be decided by rows left from before it.
+		if !ok || r.Version != d.Version || r.ReportedAt.Time.Before(d.CreatedAt.Time) {
 			continue
 		}
 		switch r.Status {
@@ -115,6 +121,11 @@ func applyToApp(ctx context.Context, q *db.Queries, app db.App, byServer map[int
 	})
 	if err != nil {
 		return fmt.Errorf("deploy status: update deploy %d: %w", d.ID, err)
+	}
+	if next.Status == "completed" {
+		if err := gitsync.RecordDeployOutcome(ctx, q, app, next, now); err != nil {
+			return fmt.Errorf("deploy status: %w", err)
+		}
 	}
 	return nil
 }

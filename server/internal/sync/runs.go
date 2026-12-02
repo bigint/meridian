@@ -273,7 +273,7 @@ func (s *Syncer) take(ctx context.Context, q *db.Queries, app db.App, before, d 
 	}
 
 	if d.Status == "completed" && (!sameTime(before.FinishedAt, d.FinishedAt) || before.CiRunID != d.CiRunID) {
-		return recordOutcome(ctx, q, app, d, now)
+		return RecordDeployOutcome(ctx, q, app, d, now)
 	}
 	return nil
 }
@@ -312,8 +312,10 @@ func statusRank(status string) int {
 	return -1
 }
 
-// recordOutcome writes how CI ended the deploy to the activity trail.
-func recordOutcome(ctx context.Context, q *db.Queries, app db.App, d db.Deploy, now time.Time) error {
+// RecordDeployOutcome writes how a finished deploy ended to the activity
+// trail: app.<kind>.<conclusion>. CI's runs and nodes' reports both end
+// deploys this way.
+func RecordDeployOutcome(ctx context.Context, q *db.Queries, app db.App, d db.Deploy, now time.Time) error {
 	by := "Git"
 	if d.ActorID.Valid {
 		user, err := q.GetUser(ctx, d.ActorID.Int64)

@@ -35,6 +35,7 @@ type fixture struct {
 	h       *Handler
 	logs    *bytes.Buffer
 	changed int
+	commits int
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -156,16 +157,46 @@ func (f *fixture) release(appID int64, version string) {
 
 // deploy makes a pending deploy of the app at the version.
 func (f *fixture) deploy(appID int64, version string) int64 {
+	return f.deployKind(appID, version, "deploy")
+}
+
+// deployKind makes a pending deploy of the kind, at the version, now, at a
+// commit of its own.
+func (f *fixture) deployKind(appID int64, version, kind string) int64 {
 	f.t.Helper()
+	f.commits++
+	commit := fmt.Sprintf("%040d", f.commits)
 	var id int64
 	f.write(func(q *db.Queries) (err error) {
 		id, err = q.CreateDeploy(f.ctx, db.CreateDeployParams{
-			AppID: appID, Kind: "deploy", Version: version, CommitSha: strings.Repeat("c", 40-len(version)) + version,
+			AppID: appID, Kind: kind, Version: version, CommitSha: commit,
 			Status: "pending", CreatedAt: f.ts(), UpdatedAt: f.ts(),
 		})
 		return err
 	})
 	return id
+}
+
+// events is the actions recorded about the app, oldest first.
+func (f *fixture) events(appID int64) []string {
+	f.t.Helper()
+	rows, err := f.store.ReadDB().QueryContext(f.ctx, `SELECT action FROM events WHERE subject_type = 'App' AND subject_id = ? ORDER BY id`, appID)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	defer rows.Close()
+	out := []string{}
+	for rows.Next() {
+		var a string
+		if err := rows.Scan(&a); err != nil {
+			f.t.Fatal(err)
+		}
+		out = append(out, a)
+	}
+	if err := rows.Err(); err != nil {
+		f.t.Fatal(err)
+	}
+	return out
 }
 
 func (f *fixture) getDeploy(appID int64) db.Deploy {

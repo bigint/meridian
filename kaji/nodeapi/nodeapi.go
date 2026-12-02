@@ -1,0 +1,112 @@
+// Package nodeapi is the contract between Meridian and `kaji node`: the
+// desired state a server pulls from Meridian, and the reports it sends back.
+// Both sides import it, so it depends only on the standard library.
+package nodeapi
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"sort"
+	"strings"
+	"time"
+)
+
+// Unit statuses reported by a node.
+const (
+	StatusApplying  = "applying"
+	StatusSucceeded = "succeeded"
+	StatusFailed    = "failed"
+	StatusRemoved   = "removed"
+)
+
+// MaxErrorBytes is the most of a UnitReport's Error a node sends; longer
+// errors are truncated by the node.
+const MaxErrorBytes = 4 << 10
+
+// Desired is what a server should be running, as served by GET /agent/desired.
+type Desired struct {
+	Revision string   `json:"revision"` // sha256 of units and remove; also the ETag
+	Units    []Unit   `json:"units"`
+	Remove   []string `json:"remove"` // unit keys
+}
+
+// Unit is one app's deploy on one destination.
+type Unit struct {
+	Key         string            `json:"key"` // Key(app, destination): "<app>" or "<app>-<destination>"
+	Project     int64             `json:"project"`
+	Host        string            `json:"host"` // the hosts: entry that names this server
+	ConfigPath  string            `json:"config_path"`
+	Destination string            `json:"destination"`
+	Files       map[string]string `json:"files"`   // config path and overlay path -> text
+	Version     string            `json:"version"` // "" = accessories only
+	Secrets     map[string]string `json:"secrets"` // every name the config reads, and the registry password
+	Redeploys   int64             `json:"redeploys"`
+	Fingerprint string            `json:"fingerprint"` // Fingerprint(u) with this field empty
+}
+
+// Report is what a node sends to POST /agent/reports.
+type Report struct {
+	Units []UnitReport `json:"units"`
+}
+
+// UnitReport is a node's status for one unit.
+type UnitReport struct {
+	Key         string    `json:"key"`
+	Project     int64     `json:"project"`
+	Version     string    `json:"version"`
+	Fingerprint string    `json:"fingerprint"`
+	Status      string    `json:"status"`          // applying | succeeded | failed | removed
+	Error       string    `json:"error,omitempty"` // at most 4 KiB
+	At          time.Time `json:"at"`
+}
+
+// Key returns the unit key for an app and destination.
+func Key(app, destination string) string {
+	if destination == "" {
+		return app
+	}
+	return app + "-" + destination
+}
+
+// Fingerprint returns the sha256 hex of the unit's JSON with Fingerprint
+// emptied. encoding/json sorts map keys, so map order cannot change it.
+func Fingerprint(u Unit) string {
+	u.Fingerprint = ""
+	b, err := json.Marshal(u)
+	if err != nil {
+		// Unit holds only strings, integers and maps of strings; Marshal
+		// cannot fail on it.
+		panic("nodeapi: marshal unit: " + err.Error())
+	}
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+// Revision returns the sha256 hex that identifies a Desired. Units are taken
+// in key order and removals sorted, so the order they arrive in does not
+// matter. Each entry is written with a tag and NUL/newline separators, so
+// no two different sets of entries produce the same input.
+func Revision(d Desired) string {
+	units := make([]Unit, len(d.Units))
+	copy(units, d.Units)
+	sort.Slice(units, func(i, j int) bool { return units[i].Key < units[j].Key })
+
+	removes := make([]string, len(d.Remove))
+	copy(removes, d.Remove)
+	sort.Strings(removes)
+
+	var sb strings.Builder
+	for _, u := range units {
+		fp := u.Fingerprint
+		if fp == "" {
+			fp = Fingerprint(u)
+		}
+		sb.WriteString("unit\x00" + u.Key + "\x00" + fp + "\n")
+	}
+	for _, k := range removes {
+		sb.WriteString("remove\x00" + k + "\n")
+	}
+	sum := sha256.Sum256([]byte(sb.String()))
+	return hex.EncodeToString(sum[:])
+}

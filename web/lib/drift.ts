@@ -29,16 +29,6 @@ export const MEANINGS: Record<string, string> = {
     "Nothing to compare yet: no agent on the server, or no version file for the app.",
 }
 
-export const CHIP_TONES: Record<string, string> = {
-  in_sync: "txt-ok",
-  drifted: "txt-warn",
-  missing: "txt-bad",
-  stray: "txt-info",
-  stale: "txt-muted",
-  unknown: "txt-muted",
-  deploying: "txt-info",
-}
-
 // pathWith is a path with its query changed: undefined or "" drops a key.
 // Built as a string, so a query can never pick the link's host.
 export function pathWith(

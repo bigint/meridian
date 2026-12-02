@@ -7,7 +7,6 @@
 
    base.css       elements: type, links, forms, tables, focus
    layout.css     the shell: sidebar, top bar, page header, panels
-   badges.css     .badge, .chip, .cell (a version on a server), .avatar
    blocks.css     cards, rows, tables, alerts, menus, empty states, tooltips…
    board.css      the board's matrix
    map.css        the world map
@@ -24,7 +23,6 @@
 
 @import "./base.css";
 @import "./layout.css";
-@import "./badges.css";
 @import "./blocks.css";
 @import "./board.css";
 @import "./map.css";

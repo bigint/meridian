@@ -46,10 +46,10 @@ export default async function ServerPage({
         meta={
           <>
             {server.stale ? (
-              <span className="badge" data-state="stale">
+              <Badge>
                 <StateIcon state="stale" />
                 Silent
-              </span>
+              </Badge>
             ) : !server.reporting ? (
               <Badge>No agent yet</Badge>
             ) : (

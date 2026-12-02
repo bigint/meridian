@@ -1,10 +1,14 @@
 import Link from "next/link"
 import { Icon, type IconName } from "@/components/icon"
 import type { components } from "@/lib/api/schema"
-import { CHIP_TONES, LABELS, STATES } from "@/lib/drift"
+import { LABELS, STATES } from "@/lib/drift"
 import { pluralize, truncate } from "@/lib/text"
 import { timeAgoInWords } from "@/lib/time"
+import { avatarClass } from "@/components/avatar"
+import { badgeClass } from "@/components/ui/badge"
 import { ButtonLink } from "@/components/ui/button"
+import { cellState, ink, stateTone } from "@/components/ui/tone"
+import { cx } from "@/lib/cx"
 
 export type Board = components["schemas"]["Board"]
 export type BoardApp = components["schemas"]["BoardApp"]
@@ -28,10 +32,20 @@ export function StateBadge({ state }: { state: string | null | undefined }) {
     )
   }
   return (
-    <span className="badge" data-state={state}>
+    <span className={badgeClass(stateTone[state])}>
       <StateIcon state={state} />
       {LABELS[state]}
     </span>
+  )
+}
+
+// A chip's look. A link that is not the current filter lights up on hover.
+function chipClass(link: boolean, current?: boolean): string {
+  return cx(
+    "inline-flex h-7 items-center gap-1.5 rounded-full border px-3 text-xs text-ink",
+    current ? "border-accent bg-accent-soft" : "border-line bg-canvas",
+    link && !current && "hover:bg-surface",
+    "icons:size-3.5 icons:stroke-2",
   )
 }
 
@@ -52,19 +66,21 @@ export function Chip({
   const body = (
     <>
       {state && (
-        <span className={`chip__icon ${CHIP_TONES[state] ?? ""}`}>
+        <span className={cx("contents", ink[stateTone[state] ?? "mute"])}>
           <StateIcon state={state} />
         </span>
       )}
       <span>{label}</span>
-      {count !== undefined && <span className="chip__count">{count}</span>}
+      {count !== undefined && (
+        <span className="font-mono text-ink-muted">{count}</span>
+      )}
     </>
   )
-  if (!href) return <span className="chip">{body}</span>
+  if (!href) return <span className={chipClass(false, false)}>{body}</span>
   return (
     <Link
       href={href}
-      className="chip"
+      className={chipClass(true, current)}
       aria-current={current ? "true" : undefined}
     >
       {body}
@@ -90,20 +106,25 @@ export function VersionCell({
     text = (
       <>
         <StateIcon state={cell.state} />
-        <span className="cell__version">
+        <span className="overflow-hidden text-ellipsis">
           {(cell.versions[0] ?? "").slice(0, 10)}
         </span>
       </>
     )
   } else {
     text = (
-      <span className="cell__version">{cell.version?.slice(0, 10) ?? "–"}</span>
+      <span className="overflow-hidden text-ellipsis">
+        {cell.version?.slice(0, 10) ?? "–"}
+      </span>
     )
   }
   const title = `${app?.name ?? "App"} on ${server?.name ?? "server"}: ${LABELS[cell.state]}${running ? `, running ${running}` : ""}`
   return (
     <span
-      className="cell"
+      className={cx(
+        "inline-flex h-6 max-w-24 min-w-11 items-center justify-center gap-0.5 overflow-hidden rounded-sm border px-1.5 font-mono text-xs font-medium whitespace-nowrap icons:size-3 icons:stroke-2",
+        cellState[cell.state] ?? cellState.unknown,
+      )}
       data-cell=""
       data-state={cell.state}
       data-tooltip={title}
@@ -337,7 +358,10 @@ function AttentionRow({
 
   return (
     <li className="row">
-      <span className="avatar" data-state={item.state} aria-hidden="true">
+      <span
+        className={avatarClass(stateTone[item.state] ?? "mute")}
+        aria-hidden="true"
+      >
         <StateIcon state={item.state} />
       </span>
       <div className="row__body">
@@ -588,7 +612,7 @@ export function StateChips({
   const total = Object.values(board.summary).reduce((a, b) => a + b, 0)
   return (
     <div
-      className="chips"
+      className="flex flex-wrap items-center gap-1.5"
       data-summary=""
       role="group"
       aria-label="Filter by state"

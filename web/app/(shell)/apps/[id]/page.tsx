@@ -310,9 +310,7 @@ export default async function AppPage({
                           {shortVersion(release.version)}
                         </code>{" "}
                         {release.message}{" "}
-                        {i === 0 && (
-                          <span className="badge badge--accent">newest</span>
-                        )}
+                        {i === 0 && <Badge tone="accent">newest</Badge>}
                       </div>
                       <div className="row__meta">
                         {release.author} ·{" "}

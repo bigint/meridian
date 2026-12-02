@@ -1,6 +1,8 @@
 import { Icon, type IconName } from "@/components/icon"
 import { longTime, timeAgoInWords } from "@/lib/time"
 import { parameterize } from "@/lib/text"
+import { badgeClass } from "@/components/ui/badge"
+import type { Tone } from "@/components/ui/tone"
 
 // A page's title, a line of context, and its actions (the children).
 export function PageHeader({
@@ -83,15 +85,14 @@ export function Badge({
   tooltip,
   children,
 }: {
-  tone?: "ok" | "warn" | "bad"
+  tone?: Tone
   mono?: boolean
   tooltip?: string
   children: React.ReactNode
 }) {
-  const classes = ["badge", tone && `badge--${tone}`, mono && "badge--mono"]
   return (
     <span
-      className={classes.filter(Boolean).join(" ")}
+      className={badgeClass(tone, mono)}
       data-testid="badge"
       data-tooltip={tooltip}
     >

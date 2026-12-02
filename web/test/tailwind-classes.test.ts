@@ -28,7 +28,6 @@ const cssFiles = filesWith(join(root, "app/styles"), ".css").map(
 // The stylesheets still written by hand. Each task that converts one to
 // utilities removes it from this list, and from then on it must be free of px.
 const LEGACY_CSS = [
-  "badges.css",
   "base.css",
   "blocks.css",
   "board.css",
@@ -74,16 +73,35 @@ function classText(source: string): string[] {
   return out
 }
 
+// stringsOf returns every string literal in source, skipping comments. It
+// walks the text once, so an apostrophe in a comment cannot pair with a quote
+// elsewhere and a // after code on the same line is still a comment.
+function stringsOf(source: string): string[] {
+  const out: string[] = []
+  let i = 0
+  while (i < source.length) {
+    const c = source[i]
+    if (c === "/" && source[i + 1] === "/") {
+      while (i < source.length && source[i] !== "\n") i++
+    } else if (c === "/" && source[i + 1] === "*") {
+      const end = source.indexOf("*/", i + 2)
+      i = end < 0 ? source.length : end + 2
+    } else if (c === '"' || c === "'" || c === "`") {
+      let j = i + 1
+      while (j < source.length && source[j] !== c)
+        j += source[j] === "\\" ? 2 : 1
+      out.push(source.slice(i + 1, j))
+      i = j + 1
+    } else i++
+  }
+  return out
+}
+
 // uiTokens returns every class name in every string literal of a source file.
 // components/ui/ keeps its classes in variant maps (const variants = { … }),
-// outside className= and cx(, so the whole file counts. Comments are dropped
-// first, so an apostrophe in one cannot pair with a quote elsewhere.
+// outside className= and cx(, so the whole file counts.
 function uiTokens(source: string): string[] {
-  const code = source
-    .replace(/\/\*[\s\S]*?\*\//g, "")
-    .replace(/^\s*\/\/.*$/gm, "")
-  return [...code.matchAll(STRING)]
-    .map((s) => s[1] ?? s[2] ?? s[3] ?? "")
+  return stringsOf(source)
     .flatMap((t) => t.replace(/\$\{[^}]*\}/g, " ").split(/\s+/))
     .filter(Boolean)
 }
@@ -128,6 +146,10 @@ test("there are .tsx files to check", () => {
   expect(files.length).toBeGreaterThan(0)
 })
 
+test("there are ui files to check", () => {
+  expect(uiFiles.length).toBeGreaterThan(0)
+})
+
 test.each(files)("%s has no bracketed values", (_, f) =>
   expect(badTokens(f, BRACKETED)).toEqual([]),
 )
@@ -159,13 +181,18 @@ test.each(uiFiles)("%s variant maps obey every class rule", (_, f) => {
     ).toEqual([])
 })
 test("a bad class in a ui variant map fails", () => {
-  const src = `const variants = { primary: "bg-zinc-800 p-2", plain: "w-[2px]" }
+  const src = `const variants = { primary: "bg-zinc-800 p-2", plain: "w-[2px]" } // it's here
 // it's a comment
+/* and "bg-red-500" in a block */
+const more = { a: "[&_svg]:size-4", b: "!p-2" }
 const ok = { default: "bg-canvas" }`
   const found = uiTokens(src)
   expect(found.filter((t) => RAW_PALETTE.test(t))).toEqual(["bg-zinc-800"])
-  expect(found.filter((t) => BRACKETED.test(t))).toEqual(["w-[2px]"])
+  expect(found.filter((t) => BRACKETED.test(t))).toContain("w-[2px]")
   expect(found.filter((t) => RULES.dark.test(t))).toEqual([])
+  expect(found.filter((t) => ARBITRARY.test(t))).toEqual(["[&_svg]:size-4"])
+  expect(found.filter((t) => IMPORTANT.test(t))).toEqual(["!p-2"])
+  expect(found).toContain("bg-canvas")
 })
 
 test.each(cssFiles.filter(([, f]) => !LEGACY_CSS.includes(basename(f))))(

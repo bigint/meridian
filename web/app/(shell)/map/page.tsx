@@ -108,10 +108,14 @@ export default async function MapPage({
         meta={`${pluralize(serverCount, "server")} in ${pluralize(map.sites.length, "place")}${map.hub ? ` · Meridian runs in ${map.hub.name}` : ""}`}
       />
 
-      <div className="chips" role="group" aria-label="Apps and places">
+      <div
+        className="flex flex-wrap items-center gap-1.5"
+        role="group"
+        aria-label="Apps and places"
+      >
         {map.services.length >= 2 && map.services.length <= 8 && (
           <>
-            <span className="chips__label">App</span>
+            <span className="me-1 text-xs text-ink-muted">App</span>
             <Chip
               label="All"
               count={map.services.length}
@@ -129,11 +133,11 @@ export default async function MapPage({
                 })}
               />
             ))}
-            <span className="chips__rule" aria-hidden="true"></span>
+            <span className="mx-1.5 h-5 w-px bg-line" aria-hidden="true"></span>
           </>
         )}
         {(problems.length > 0 || deploying > 0) && (
-          <span className="chips__label">Places</span>
+          <span className="me-1 text-xs text-ink-muted">Places</span>
         )}
         {problems.map(([state, n]) => (
           <Chip
@@ -361,7 +365,7 @@ export default async function MapPage({
                     {site.regions || "–"}
                   </td>
                   <td>
-                    <div className="cells">
+                    <div className="flex flex-wrap gap-1">
                       {site.cells.map((cell) => (
                         <VersionCell
                           key={`${cell.app_id}-${cell.server_id}`}

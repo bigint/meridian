@@ -90,7 +90,7 @@ func Run(ctx context.Context, cfg *appconfig.Config, o Options) error {
 	if err != nil {
 		return err
 	}
-	r, err := newRunner(cfg, o)
+	r, err := newRunner(cfg, o, cfg.Secrets())
 	if err != nil {
 		return err
 	}
@@ -98,21 +98,23 @@ func Run(ctx context.Context, cfg *appconfig.Config, o Options) error {
 }
 
 // RunHost deploys cfg at o.Version to one host, on a Docker the caller
-// already holds. o.Connect is not used.
+// already holds. o.Connect is not used. It reads only the secrets the roles
+// on host need (cfg.RoleSecrets), not those of other hosts' roles or of
+// accessories.
 func RunHost(ctx context.Context, cfg *appconfig.Config, host string, d Docker, o Options) error {
-	r, err := newRunner(cfg, o.withDefaults())
+	r, err := newRunner(cfg, o.withDefaults(), cfg.RoleSecrets(host))
 	if err != nil {
 		return err
 	}
 	return r.host(ctx, host, d)
 }
 
-// newRunner checks the version and reads the secrets a deploy needs.
-func newRunner(cfg *appconfig.Config, o Options) (*runner, error) {
+// newRunner checks the version and reads the named secrets.
+func newRunner(cfg *appconfig.Config, o Options, names []string) (*runner, error) {
 	if o.Version == "" {
 		return nil, errors.New("deploy: no version")
 	}
-	secrets, err := readSecrets(o, cfg.Secrets())
+	secrets, err := readSecrets(o, names)
 	if err != nil {
 		return nil, err
 	}

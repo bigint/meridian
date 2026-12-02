@@ -37,20 +37,10 @@ func findAccessory(cfg *appconfig.Config, name string) (appconfig.Accessory, err
 	return appconfig.Accessory{}, fmt.Errorf("no accessory %q; the config has: %s", name, strings.Join(names, ", "))
 }
 
-// registryHost is the registry an image reference is pulled from. The first
-// path element names one only if it looks like a host, as Docker decides.
-func registryHost(image string) string {
-	first, _, ok := strings.Cut(image, "/")
-	if ok && (strings.ContainsAny(first, ".:") || first == "localhost") {
-		return first
-	}
-	return "docker.io"
-}
-
 // accessoryAuth is the registry login for the accessory's image: the app's,
 // and only when the image comes from the app's registry.
 func accessoryAuth(cfg *appconfig.Config, a appconfig.Accessory) bool {
-	return cfg.Registry.Server != "" && registryHost(a.Image) == cfg.Registry.Server
+	return cfg.AccessoryUsesRegistry(a)
 }
 
 // accessorySpec is the container spec and its hash.
@@ -106,16 +96,8 @@ func AccessoryUp(ctx context.Context, cfg *appconfig.Config, name string, o Opti
 	if err != nil {
 		return err
 	}
-	var needed []string
-	for _, entry := range a.Env.Secret {
-		_, source := appconfig.SecretRef(entry)
-		needed = append(needed, source)
-	}
 	useAuth := accessoryAuth(cfg, a)
-	if useAuth && cfg.Registry.Password != "" {
-		needed = append(needed, cfg.Registry.Password)
-	}
-	secrets, err := readSecrets(o, needed)
+	secrets, err := readSecrets(o, cfg.AccessorySecrets(a))
 	if err != nil {
 		return err
 	}

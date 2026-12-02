@@ -857,3 +857,64 @@ func TestRunHostMissingSecretNamesIt(t *testing.T) {
 		t.Fatalf("docker touched:\n%s", strings.Join(got, "\n"))
 	}
 }
+
+// splitCfg runs web on h1 and worker (reading WORKER_TOKEN) on h2, with an
+// accessory on h3 reading DB_PASSWORD.
+func splitCfg() *appconfig.Config {
+	cfg := runCfg("h1")
+	cfg.Roles[1].Hosts = []string{"h2"}
+	cfg.Accessories = []appconfig.Accessory{{
+		Name: "db", Image: "postgres:17", Hosts: []string{"h3"},
+		Env: appconfig.Env{Secret: []string{"DB_PASSWORD"}},
+	}}
+	return cfg
+}
+
+func TestRunHostReadsOnlyItsRolesSecrets(t *testing.T) {
+	cfg := splitCfg()
+	c := newCluster("h1")
+	f := c.fakes["h1"]
+	f.add(docker.Container{Name: "torii", Image: toriiImage, State: "running"})
+	o := c.options(nil)
+	var read []string
+	o.Getenv = func(k string) string {
+		read = append(read, k)
+		if k == "WORKER_TOKEN" || k == "DB_PASSWORD" {
+			return ""
+		}
+		return secrets[k]
+	}
+	if err := RunHost(context.Background(), cfg, "h1", f, o); err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(read, "WORKER_TOKEN") || slices.Contains(read, "DB_PASSWORD") {
+		t.Errorf("read %v: worker and db are not on h1", read)
+	}
+}
+
+func TestRunHostStillNeedsItsRolesSecrets(t *testing.T) {
+	cfg := splitCfg()
+	c := newCluster("h2")
+	o := c.options(nil)
+	o.Getenv = func(k string) string {
+		if k == "WORKER_TOKEN" || k == "REGISTRY_PASSWORD" {
+			return ""
+		}
+		return secrets[k]
+	}
+	err := RunHost(context.Background(), cfg, "h2", c.fakes["h2"], o)
+	if err == nil || err.Error() != "missing secrets: REGISTRY_PASSWORD, WORKER_TOKEN" {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestRunReportsEveryMissingSecret(t *testing.T) {
+	cfg := splitCfg()
+	c := newCluster("h1", "h2")
+	o := c.options(nil)
+	o.Getenv = func(string) string { return "" }
+	err := Run(context.Background(), cfg, o)
+	if err == nil || err.Error() != "missing secrets: DB_PASSWORD, REGISTRY_PASSWORD, SECRET_KEY_BASE, WORKER_TOKEN" {
+		t.Fatalf("err = %v", err)
+	}
+}

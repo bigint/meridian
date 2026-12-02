@@ -125,7 +125,7 @@ func AccessoryUp(ctx context.Context, cfg *appconfig.Config, name string, o Opti
 		auth = &docker.RegistryAuth{
 			Server:   cfg.Registry.Server,
 			Username: cfg.Registry.Username,
-			Password: secrets[cfg.Registry.Password],
+			Password: registryPassword(secrets[cfg.Registry.Password]),
 		}
 	}
 

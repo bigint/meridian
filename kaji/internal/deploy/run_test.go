@@ -721,3 +721,23 @@ func TestRunFreshToriiNeverReady(t *testing.T) {
 		t.Fatal("deployed with Torii not answering")
 	}
 }
+
+// A registry password ends at its last line, as docker login --password-stdin
+// takes it: a secret stored from a file often keeps the file's newline.
+func TestRunRegistryPasswordDropsTrailingNewline(t *testing.T) {
+	cfg := runCfg("h1")
+	c := newCluster("h1")
+	o := c.options(nil)
+	o.Getenv = func(k string) string {
+		if k == "REGISTRY_PASSWORD" {
+			return "pw\r\n"
+		}
+		return secrets[k]
+	}
+	if err := Run(context.Background(), cfg, o); err != nil {
+		t.Fatal(err)
+	}
+	if a := c.fakes["h1"].pulls["registry.example.com/shop:v2"]; a == nil || a.Password != "pw" {
+		t.Fatalf("auth %+v", a)
+	}
+}

@@ -233,7 +233,8 @@ case "${1:-}" in
       elif [ ! -s "$SECRETS/$file" ]; then
         echo "$name: skipped, lab/.secrets/$file is missing"
       else
-        gh secret set "$name" --repo "$repo" < "$SECRETS/$file"
+        # Without the file's last newline: a secret is the value alone.
+        printf '%s' "$(cat "$SECRETS/$file")" | gh secret set "$name" --repo "$repo"
         echo "$name: set"
       fi
     done <<< "$REPO_SECRETS"

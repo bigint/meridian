@@ -119,6 +119,10 @@ func (o Options) normalize() (Options, error) {
 	return o, nil
 }
 
+// registryPassword is a registry password as docker login --password-stdin
+// takes it: without the line ending a secret stored from a file often keeps.
+func registryPassword(v string) string { return strings.TrimRight(v, "\r\n") }
+
 // readSecrets reads names with o.Getenv; every empty one is reported at once.
 func readSecrets(o Options, names []string) (map[string]string, error) {
 	var missing []string
@@ -235,7 +239,7 @@ func (r *runner) host(ctx context.Context, host string, d Docker) (err error) {
 		auth = &docker.RegistryAuth{
 			Server:   r.cfg.Registry.Server,
 			Username: r.cfg.Registry.Username,
-			Password: r.o.Getenv(r.cfg.Registry.Password),
+			Password: registryPassword(r.o.Getenv(r.cfg.Registry.Password)),
 		}
 	}
 	pctx, cancel = context.WithTimeout(ctx, pullTimeout)

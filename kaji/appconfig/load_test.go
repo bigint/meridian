@@ -45,7 +45,7 @@ func TestLoadBase(t *testing.T) {
 }
 
 func TestLoadDefaults(t *testing.T) {
-	src := "app: a\nimage: i\nservers:\n  web:\n    http:\n      hosts: [a.example.com]\n"
+	src := "app: a\nimage: i\nservers:\n  web:\n    hosts: [h]\n    port: 1\n    http:\n      hosts: [a.example.com]\n"
 	cfg, err := Load(map[string]string{"c.yml": src}, "c.yml", "")
 	if err != nil {
 		t.Fatal(err)
@@ -84,10 +84,10 @@ func TestLoadUnknownNestedKey(t *testing.T) {
 }
 
 func TestLoadBadYAML(t *testing.T) {
-	src := "app: shop\nimage: [x\n"
+	src := "app: shop\nimage: x\n  bad: y\n"
 	_, err := Load(map[string]string{"c.yml": src}, "c.yml", "")
 	e := asError(t, err)
-	if e.File != "c.yml" || e.Line == 0 {
+	if e.File != "c.yml" || e.Line != 3 {
 		t.Errorf("err = %+v", e)
 	}
 }

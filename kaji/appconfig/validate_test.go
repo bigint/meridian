@@ -1,0 +1,97 @@
+package appconfig
+
+import (
+	"reflect"
+	"strings"
+	"testing"
+)
+
+const okRole = "servers:\n  web:\n    hosts: [h]\n    port: 3000\n    http:\n      hosts: [x.example.com]\n"
+
+func TestValidate(t *testing.T) {
+	long := strings.Repeat("a", 41)
+	tests := []struct {
+		name, src, want string
+		line            int
+	}{
+		{"image tag", "app: a\nimage: ghcr.io/a/b:1\n" + okRole, "image", 2},
+		{"image digest", "app: a\nimage: ghcr.io/a/b@sha256:abc\n" + okRole, "image", 2},
+		{"image missing", "app: a\n" + okRole, "image", 0},
+		{"no roles", "app: a\nimage: i\n", "servers", 0},
+		{"role without hosts", "app: a\nimage: i\nservers:\n  web:\n    port: 1\n", "hosts", 4},
+		{"http without port", "app: a\nimage: i\nservers:\n  web:\n    hosts: [h]\n    http:\n      hosts: [x]\n", "port", 4},
+		{"bad app", "app: Shop\nimage: i\n" + okRole, "app", 1},
+		{"accessory untagged", "app: a\nimage: i\n" + okRole + "accessories:\n  db:\n    image: postgres\n    hosts: [h]\n", "tag", 11},
+		{"long role", "app: a\nimage: i\nservers:\n  " + long + ":\n    hosts: [h]\n", "role", 4},
+		{"bad accessory name", "app: a\nimage: i\n" + okRole + "accessories:\n  DB:\n    image: p:1\n    hosts: [h]\n", "accessory", 10},
+		{"duplicate role", "app: a\nimage: i\nservers:\n  web:\n    hosts: [h]\n  web:\n    hosts: [h]\n", "duplicate", 6},
+		{"duplicate accessory", "app: a\nimage: i\n" + okRole + "accessories:\n  db:\n    image: p:1\n    hosts: [h]\n  db:\n    image: p:1\n    hosts: [h]\n", "duplicate", 13},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := Load(map[string]string{"c.yml": tt.src}, "c.yml", "")
+			e := asError(t, err)
+			if !strings.Contains(e.Message, tt.want) || e.File != "c.yml" {
+				t.Errorf("err = %+v, want message containing %q", e, tt.want)
+			}
+			if tt.line != 0 && e.Line != tt.line {
+				t.Errorf("line = %d, want %d (%v)", e.Line, tt.line, e)
+			}
+		})
+	}
+}
+
+func TestValidMinimal(t *testing.T) {
+	_, err := Load(map[string]string{"c.yml": "app: a\nimage: localhost:5000/a/b\n" + okRole}, "c.yml", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+const secretsSrc = `app: a
+image: i
+servers:
+  web:
+    hosts: [h1, h2]
+    port: 1
+    http: {hosts: [x.example.com, y.example.com]}
+    env: {secret: [ROLE_S, SHARED]}
+  jobs:
+    hosts: [h2, h3]
+env: {secret: [SHARED, APP_S]}
+registry: {password: REG}
+accessories:
+  db:
+    image: p:1
+    hosts: [h9]
+    env: {secret: [DB_S, SHARED]}
+`
+
+func TestSecretsAndHosts(t *testing.T) {
+	cfg, err := Load(map[string]string{"c.yml": secretsSrc}, "c.yml", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := cfg.Secrets(), []string{"APP_S", "DB_S", "REG", "ROLE_S", "SHARED"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("secrets = %v", got)
+	}
+	if got, want := cfg.Hostnames(), []string{"x.example.com", "y.example.com"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("hostnames = %v", got)
+	}
+	if got, want := cfg.Hosts(), []string{"h1", "h2", "h3"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("hosts = %v", got)
+	}
+}
+
+func TestValidVersion(t *testing.T) {
+	for _, v := range []string{"v42", "1.2.3", "abc_def", strings.Repeat("a", 128)} {
+		if !ValidVersion(v) {
+			t.Errorf("%q should be valid", v)
+		}
+	}
+	for _, v := range []string{"", "-x", "a b", strings.Repeat("a", 129)} {
+		if ValidVersion(v) {
+			t.Errorf("%q should be invalid", v)
+		}
+	}
+}

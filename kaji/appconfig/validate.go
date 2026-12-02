@@ -1,0 +1,154 @@
+package appconfig
+
+import (
+	"fmt"
+	"regexp"
+	"sort"
+	"strings"
+
+	"go.yaml.in/yaml/v3"
+)
+
+var (
+	nameRe    = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
+	versionRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
+)
+
+// ValidVersion reports whether v can be used as a version (an image tag and
+// part of a container name).
+func ValidVersion(v string) bool { return versionRe.MatchString(v) }
+
+// Secrets is every secret name the config uses (env, role env, accessory env
+// and the registry password), sorted and unique.
+func (c *Config) Secrets() []string {
+	set := map[string]bool{}
+	add := func(names ...string) {
+		for _, n := range names {
+			set[n] = true
+		}
+	}
+	add(c.Env.Secret...)
+	for _, r := range c.Roles {
+		add(r.Env.Secret...)
+	}
+	for _, a := range c.Accessories {
+		add(a.Env.Secret...)
+	}
+	if c.Registry.Password != "" {
+		add(c.Registry.Password)
+	}
+	out := make([]string, 0, len(set))
+	for n := range set {
+		out = append(out, n)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// Hostnames is every public hostname Torii serves for this app, unique, in
+// config order.
+func (c *Config) Hostnames() []string {
+	var all []string
+	for _, r := range c.Roles {
+		if r.HTTP != nil {
+			all = append(all, r.HTTP.Hosts...)
+		}
+	}
+	return unique(all)
+}
+
+// Hosts is every server a role runs on, unique, in config order.
+func (c *Config) Hosts() []string {
+	var all []string
+	for _, r := range c.Roles {
+		all = append(all, r.Hosts...)
+	}
+	return unique(all)
+}
+
+func unique(in []string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, s := range in {
+		if !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// hasTag reports whether an image reference ends in a tag or digest. A colon
+// before the last slash is a registry port, not a tag.
+func hasTag(image string) bool {
+	last := image[strings.LastIndex(image, "/")+1:]
+	return strings.ContainsAny(last, ":@")
+}
+
+// validate checks a decoded config and returns the first problem as an
+// *Error at the line of the offending key, in the file that wrote it.
+func validate(c *Config, t *tree) error {
+	fail := func(msg string, keys ...string) error {
+		n := t.locate(keys...)
+		return &Error{File: t.fileOf(n), Line: n.Line, Message: msg}
+	}
+	nameProblem := func(what, name string, keys ...string) error {
+		if !nameRe.MatchString(name) || len(name) > maxName {
+			return fail(fmt.Sprintf("%s name %q must use lowercase letters, digits and dashes, start with a letter or digit, and be at most %d characters", what, name, maxName), keys...)
+		}
+		return nil
+	}
+
+	if err := nameProblem("app", c.App, "app"); err != nil {
+		return err
+	}
+	if c.Image == "" {
+		return fail("image is required", "image")
+	}
+	if hasTag(c.Image) {
+		return fail(fmt.Sprintf("image %q must not have a tag or digest; the version is the tag", c.Image), "image")
+	}
+	if len(c.Roles) == 0 {
+		return fail("servers needs at least one role", "servers")
+	}
+	for _, r := range c.Roles {
+		if err := nameProblem("role", r.Name, "servers", r.Name); err != nil {
+			return err
+		}
+		if len(r.Hosts) == 0 {
+			return fail(fmt.Sprintf("role %q needs hosts", r.Name), "servers", r.Name)
+		}
+		if r.HTTP != nil && r.Port == 0 {
+			return fail(fmt.Sprintf("role %q has http, so it needs the port the app listens on", r.Name), "servers", r.Name)
+		}
+	}
+	for _, a := range c.Accessories {
+		if err := nameProblem("accessory", a.Name, "accessories", a.Name); err != nil {
+			return err
+		}
+		if a.Image == "" || !hasTag(a.Image) {
+			return fail(fmt.Sprintf("accessory %q image %q needs a tag, such as postgres:17", a.Name, a.Image), "accessories", a.Name, "image")
+		}
+		if len(a.Hosts) == 0 {
+			return fail(fmt.Sprintf("accessory %q needs hosts", a.Name), "accessories", a.Name)
+		}
+	}
+	return nil
+}
+
+// locate returns the key node at the path of keys, or its nearest ancestor
+// when part of the path is absent, or the root.
+func (t *tree) locate(keys ...string) *yaml.Node {
+	best, cur := t.root, t.root
+	for _, k := range keys {
+		if cur == nil || cur.Kind != yaml.MappingNode {
+			break
+		}
+		i := find(cur, k)
+		if i < 0 {
+			break
+		}
+		best, cur = cur.Content[i], cur.Content[i+1]
+	}
+	return best
+}

@@ -2,6 +2,7 @@ package appconfig
 
 import (
 	"fmt"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -15,6 +16,7 @@ const (
 	defaultHealthTimeout = 30 * time.Second
 	defaultSSHUser       = "root"
 	defaultSSHPort       = 22
+	maxName              = 40
 )
 
 // shape describes the keys a mapping may hold. each, when set, is the shape
@@ -84,17 +86,19 @@ type rawEnv struct {
 }
 
 type rawRole struct {
-	Hosts []string `yaml:"hosts"`
-	Port  int      `yaml:"port"`
-	Cmd   []string `yaml:"cmd"`
-	HTTP  *struct {
-		Hosts             []string      `yaml:"hosts"`
-		TLS               bool          `yaml:"tls"`
-		HealthPath        string        `yaml:"health_path"`
-		HealthTimeout     time.Duration `yaml:"health_timeout"`
-		LogRequestHeaders []string      `yaml:"log_request_headers"`
-	} `yaml:"http"`
-	Env rawEnv `yaml:"env"`
+	Hosts []string  `yaml:"hosts"`
+	Port  int       `yaml:"port"`
+	Cmd   []string  `yaml:"cmd"`
+	HTTP  yaml.Node `yaml:"http"`
+	Env   rawEnv    `yaml:"env"`
+}
+
+type rawHTTP struct {
+	Hosts             []string  `yaml:"hosts"`
+	TLS               bool      `yaml:"tls"`
+	HealthPath        string    `yaml:"health_path"`
+	HealthTimeout     yaml.Node `yaml:"health_timeout"`
+	LogRequestHeaders []string  `yaml:"log_request_headers"`
 }
 
 type rawAccessory struct {
@@ -107,33 +111,82 @@ type rawAccessory struct {
 }
 
 // Load reads the base config at path from files, which maps repo-relative
-// paths to contents. Destination overlays are not applied yet.
+// paths to contents, then merges the destination's overlay over it when
+// destination is not empty (config/shop.yml and "production" give
+// config/shop.production.yml), and validates the result.
 func Load(files map[string]string, path, destination string) (*Config, error) {
+	base, err := readTree(files, path)
+	if err != nil {
+		return nil, err
+	}
+	root := base
+	if destination != "" {
+		if !nameRe.MatchString(destination) || len(destination) > maxName {
+			return nil, &Error{File: path, Message: fmt.Sprintf("invalid destination %q: use lowercase letters, digits and dashes, at most %d characters", destination, maxName)}
+		}
+		over, err := readTree(files, overlayPath(path, destination))
+		if err != nil {
+			return nil, err
+		}
+		root = merge(base, over)
+	}
+	cfg, err := decodeConfig(root)
+	if err != nil {
+		return nil, err
+	}
+	cfg.Destination = destination
+	if err := validate(cfg, root); err != nil {
+		return nil, err
+	}
+	return cfg, nil
+}
+
+// overlayPath names the overlay of the config at path: the same directory
+// and extension, with the destination after the base name.
+func overlayPath(path, destination string) string {
+	ext := filepath.Ext(path)
+	return strings.TrimSuffix(path, ext) + "." + destination + ext
+}
+
+// readTree parses one file, stamps every node with its file name, and checks
+// the file on its own so errors name the right file and line.
+func readTree(files map[string]string, path string) (*tree, error) {
 	src, ok := files[path]
 	if !ok {
 		return nil, &Error{File: path, Message: "file not found"}
 	}
-	root, err := parse(path, src)
+	n, err := parse(path, src)
 	if err != nil {
 		return nil, err
 	}
-	if err := checkKeys(path, root, rootShape); err != nil {
+	if err := checkNodes(path, n); err != nil {
 		return nil, err
 	}
+	if err := checkKeys(path, n, rootShape); err != nil {
+		return nil, err
+	}
+	t := &tree{root: n, file: map[*yaml.Node]string{}, path: path}
+	t.mark(n, path)
+	if _, err := decodeConfig(t); err != nil {
+		return nil, err
+	}
+	return t, nil
+}
 
+// decodeConfig turns a node tree into a Config, with defaults applied.
+func decodeConfig(t *tree) (*Config, error) {
 	var raw rawConfig
-	if err := decode(path, root, &raw); err != nil {
+	if err := decode(t.path, t.root, &raw); err != nil {
 		return nil, err
 	}
 	cfg := &Config{
-		App:         raw.App,
-		Image:       raw.Image,
-		Destination: destination,
-		Env:         Env(raw.Env),
-		Registry:    raw.Registry,
-		SSH:         SSH(raw.SSH),
-		Volumes:     raw.Volumes,
-		Labels:      raw.Labels,
+		App:      raw.App,
+		Image:    raw.Image,
+		Env:      Env(raw.Env),
+		Registry: raw.Registry,
+		SSH:      SSH(raw.SSH),
+		Volumes:  raw.Volumes,
+		Labels:   raw.Labels,
 	}
 	if cfg.SSH.User == "" {
 		cfg.SSH.User = defaultSSHUser
@@ -141,22 +194,30 @@ func Load(files map[string]string, path, destination string) (*Config, error) {
 	if cfg.SSH.Port == 0 {
 		cfg.SSH.Port = defaultSSHPort
 	}
-	if err := eachEntry(path, &raw.Servers, func(name string, n *yaml.Node) error {
+	if err := eachEntry(t, &raw.Servers, func(name string, n *yaml.Node) error {
 		var r rawRole
-		if err := decode(path, n, &r); err != nil {
+		if err := decode(t.fileOf(n), n, &r); err != nil {
 			return err
 		}
 		role := Role{Name: name, Hosts: r.Hosts, Port: r.Port, Cmd: r.Cmd, Env: Env(r.Env)}
-		if h := r.HTTP; h != nil {
+		if r.HTTP.Kind != 0 { // present, even when empty
+			var h rawHTTP
+			if err := decode(t.fileOf(&r.HTTP), &r.HTTP, &h); err != nil {
+				return err
+			}
 			role.HTTP = &HTTP{
 				Hosts: h.Hosts, TLS: h.TLS, HealthPath: h.HealthPath,
-				HealthTimeout: h.HealthTimeout, LogRequestHeaders: h.LogRequestHeaders,
+				HealthTimeout: defaultHealthTimeout, LogRequestHeaders: h.LogRequestHeaders,
 			}
 			if role.HTTP.HealthPath == "" {
 				role.HTTP.HealthPath = defaultHealthPath
 			}
-			if role.HTTP.HealthTimeout == 0 {
-				role.HTTP.HealthTimeout = defaultHealthTimeout
+			if n := &h.HealthTimeout; n.Kind != 0 && n.Tag != "!!null" {
+				d, err := time.ParseDuration(n.Value)
+				if err != nil || d <= 0 {
+					return &Error{File: t.fileOf(n), Line: n.Line, Message: fmt.Sprintf("health_timeout must be a duration such as 30s, got %q", n.Value)}
+				}
+				role.HTTP.HealthTimeout = d
 			}
 		}
 		cfg.Roles = append(cfg.Roles, role)
@@ -164,9 +225,9 @@ func Load(files map[string]string, path, destination string) (*Config, error) {
 	}); err != nil {
 		return nil, err
 	}
-	if err := eachEntry(path, &raw.Accessories, func(name string, n *yaml.Node) error {
+	if err := eachEntry(t, &raw.Accessories, func(name string, n *yaml.Node) error {
 		var a rawAccessory
-		if err := decode(path, n, &a); err != nil {
+		if err := decode(t.fileOf(n), n, &a); err != nil {
 			return err
 		}
 		cfg.Accessories = append(cfg.Accessories, Accessory{
@@ -196,6 +257,31 @@ func parse(path, src string) (*yaml.Node, error) {
 	return root, nil
 }
 
+// checkNodes fails on YAML features the format does not have: aliases and
+// merge keys (the format is plain YAML, so overlays and key checks are
+// exact), and a key repeated within one mapping.
+func checkNodes(path string, n *yaml.Node) error {
+	if n.Kind == yaml.AliasNode {
+		return &Error{File: path, Line: n.Line, Message: "YAML aliases are not supported; write the value out"}
+	}
+	seen := map[string]bool{}
+	for i, c := range n.Content {
+		if n.Kind == yaml.MappingNode && i%2 == 0 {
+			if c.Tag == "!!merge" {
+				return &Error{File: path, Line: c.Line, Message: "YAML merge keys (<<) are not supported; write the keys out"}
+			}
+			if seen[c.Value] {
+				return &Error{File: path, Line: c.Line, Message: fmt.Sprintf("duplicate key %q", c.Value)}
+			}
+			seen[c.Value] = true
+		}
+		if err := checkNodes(path, c); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // checkKeys fails on the first key that is not in s, in file order.
 func checkKeys(path string, n *yaml.Node, s *shape) error {
 	if n.Kind != yaml.MappingNode || (s.keys == nil && s.each == nil) {
@@ -219,12 +305,12 @@ func checkKeys(path string, n *yaml.Node, s *shape) error {
 
 // eachEntry calls fn for each name/value pair of a mapping node, in file
 // order. A zero node (key absent) has no entries.
-func eachEntry(path string, n *yaml.Node, fn func(name string, v *yaml.Node) error) error {
+func eachEntry(t *tree, n *yaml.Node, fn func(name string, v *yaml.Node) error) error {
 	if n.Kind == 0 {
 		return nil
 	}
 	if n.Kind != yaml.MappingNode {
-		return &Error{File: path, Line: n.Line, Message: "expected a mapping"}
+		return &Error{File: t.fileOf(n), Line: n.Line, Message: "expected a mapping"}
 	}
 	for i := 0; i+1 < len(n.Content); i += 2 {
 		if err := fn(n.Content[i].Value, n.Content[i+1]); err != nil {

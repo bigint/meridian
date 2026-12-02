@@ -307,7 +307,7 @@ func TestRunnerBuildServerDownFailsBuild(t *testing.T) {
 	second := f.queued("acme/api-src", sha('c'))
 	f.dialer.err = errors.New("connect to 10.0.0.9:2222: connection refused")
 
-	f.step()
+	f.runner.drain(f.ctx) // one try
 
 	got := f.build(first.ID)
 	if got.Status != "failed" || !strings.Contains(got.Error.String, "connection refused") || !got.FinishedAt.Valid {
@@ -320,10 +320,20 @@ func TestRunnerBuildServerDownFailsBuild(t *testing.T) {
 		t.Fatalf("log = %q, want the reason", got.Log)
 	}
 	if b := f.build(second.ID); b.Status != "queued" {
-		t.Fatalf("other build = %+v, want it still queued", b)
+		t.Fatalf("other build = %+v, want it still queued for the next try", b)
+	}
+	if len(f.dialer.calls) != 1 {
+		t.Fatalf("dialled %d times in one try, want once", len(f.dialer.calls))
 	}
 	if len(f.docker.built)+len(f.docker.pushed)+len(f.deploys.calls) != 0 {
 		t.Fatal("something was built, pushed or deployed")
+	}
+
+	// The server is back: the next try builds the one that waited.
+	f.dialer.err = nil
+	f.runner.drain(f.ctx)
+	if b := f.build(second.ID); b.Status != "pushed" {
+		t.Fatalf("other build = %+v, want pushed on the next try", b)
 	}
 }
 
@@ -356,13 +366,19 @@ func TestRunnerRefusesChangedHostKey(t *testing.T) {
 	const pinned = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIG9sZC1vbGQtb2xkLW9sZC1vbGQtb2xkLW9sZC1vbGQ"
 	f.exec(`UPDATE servers SET ssh_host_key = ? WHERE id = ?`, pinned, f.server)
 	f.app(appSpec{project: f.project, service: "web", buildOnPush: true, deployOnPush: true})
-	b := f.queued("acme/web-src", sha('b'))
+	f.app(appSpec{project: f.project, service: "api", buildOnPush: true, deployOnPush: true})
+	builds := []db.Build{f.queued("acme/web-src", sha('b')), f.queued("acme/api-src", sha('c'))}
 
-	f.step()
+	f.runner.drain(f.ctx) // one try
 
-	got := f.build(b.ID)
-	if got.Status != "failed" || !strings.Contains(got.Error.String, "host key changed") || !strings.Contains(got.Error.String, "page") {
-		t.Fatalf("build = %+v, want failed: the host key changed, accept it on the server's page", got)
+	for _, b := range builds {
+		got := f.build(b.ID)
+		if got.Status != "queued" || got.StartedAt.Valid || !strings.Contains(got.Error.String, "host key changed") || !strings.Contains(got.Error.String, "page") {
+			t.Fatalf("build = %+v, want queued: the host key changed, accept it on the server's page", got)
+		}
+	}
+	if len(f.dialer.calls) != 1 {
+		t.Fatalf("dialled %d times in one try, want once", len(f.dialer.calls))
 	}
 	server, err := db.New(f.store.ReadDB()).GetServer(f.ctx, f.server)
 	if err != nil {
@@ -373,6 +389,19 @@ func TestRunnerRefusesChangedHostKey(t *testing.T) {
 	}
 	if len(f.docker.built)+len(f.docker.pushed)+len(f.deploys.calls) != 0 {
 		t.Fatal("something was built, pushed or deployed")
+	}
+
+	// The operator accepts the new key: the next try builds both, with no
+	// new commit.
+	f.exec(`UPDATE servers SET ssh_host_key = NULL WHERE id = ?`, f.server)
+	f.runner.drain(f.ctx)
+	for _, b := range builds {
+		if got := f.build(b.ID); got.Status != "pushed" || got.Error.Valid {
+			t.Fatalf("build = %+v, want pushed once the key is accepted", got)
+		}
+	}
+	if server, _ = db.New(f.store.ReadDB()).GetServer(f.ctx, f.server); server.SshHostKey.String != f.dialer.hostKey {
+		t.Fatalf("pinned key = %q, want the new one", server.SshHostKey.String)
 	}
 }
 

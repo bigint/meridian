@@ -56,6 +56,9 @@ var ErrNotCancellable = errors.New("builds: the build is neither queued nor runn
 // errCancelled is the cause a cancelled build's context ends with.
 var errCancelled = errors.New("the build was cancelled")
 
+// errHostKeyChanged is a dial refused for the build server's new host key.
+var errHostKeyChanged = shown(hostKeyChanged)
+
 // errBuildEnded stops the tarball's copy once Docker is done reading it.
 var errBuildEnded = errors.New("the build ended")
 
@@ -125,19 +128,26 @@ func (r *Runner) Run(ctx context.Context) {
 	t := time.NewTicker(pollEvery)
 	defer t.Stop()
 	for {
-		for ctx.Err() == nil {
-			ran, err := r.step(ctx)
-			if err != nil && ctx.Err() == nil {
-				r.log().Error("run a build", "error", err)
-			}
-			if !ran || err != nil {
-				break
-			}
-		}
+		r.drain(ctx)
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
+		}
+	}
+}
+
+// drain is one try: it runs queued builds back to back until none is left,
+// none can start, or the build server can't be reached. The rest wait for
+// the next try.
+func (r *Runner) drain(ctx context.Context) {
+	for ctx.Err() == nil {
+		more, err := r.step(ctx)
+		if err != nil && ctx.Err() == nil {
+			r.log().Error("run a build", "error", err)
+		}
+		if !more || err != nil {
+			return
 		}
 	}
 }
@@ -169,8 +179,10 @@ func (r *Runner) Cancel(buildID int64) error {
 	return nil
 }
 
-// step runs the oldest queued build. It is false when none could run: there
-// is none, or none can start, and every queued build says why.
+// step runs the oldest queued build. It is true when the next one may run
+// at once; false when there is none, none can start (every queued build then
+// says why), or the build server can't be reached, so the rest wait for the
+// next try rather than each failing the same way.
 func (r *Runner) step(ctx context.Context) (bool, error) {
 	q := db.New(r.Store.ReadDB())
 	b, err := q.OldestQueuedBuild(ctx)
@@ -237,6 +249,11 @@ func (r *Runner) step(ctx context.Context) (bool, error) {
 		fmt.Fprintln(log, "Cancelled.")
 	case ctx.Err() != nil:
 		return false, nil // Meridian is stopping: the next start queues it again
+	case errors.Is(err, errHostKeyChanged):
+		// Nothing ran on the server: the build waits, with the others,
+		// until the operator accepts the new key.
+		fmt.Fprintln(log, hostKeyChanged)
+		return false, r.wait(ctx, b.ID, hostKeyChanged, log)
 	default:
 		status, reason = "failed", firstLine(log.redact(err.Error()))
 		fmt.Fprintln(log, "Error: "+reason)
@@ -246,7 +263,8 @@ func (r *Runner) step(ctx context.Context) (bool, error) {
 	}
 	if status != "pushed" {
 		r.log().Info("build ended", "build", b.ID, "image", b.Image, "tag", b.Tag, "status", status, "error", reason)
-		return true, nil
+		var down unreachable
+		return !errors.As(err, &down), nil
 	}
 	r.log().Info("build pushed", "build", b.ID, "image", b.Image, "tag", b.Tag)
 	if r.deploy(ctx, b, log) {
@@ -255,6 +273,24 @@ func (r *Runner) step(ctx context.Context) (bool, error) {
 		}
 	}
 	return true, nil
+}
+
+// wait puts build id back in the queue, and says on every queued build why
+// none runs.
+func (r *Runner) wait(ctx context.Context, id int64, reason string, log *buildLog) error {
+	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), writeTimeout)
+	defer cancel()
+	err := r.Store.WriteTx(wctx, func(tx *sql.Tx) error {
+		q := db.New(tx)
+		if err := q.RequeueBuild(wctx, db.RequeueBuildParams{Log: log.String(), ID: id}); err != nil {
+			return err
+		}
+		return q.SetQueuedBuildsWaiting(wctx, sql.NullString{String: reason, Valid: true})
+	})
+	if err != nil {
+		return fmt.Errorf("builds: queue build %d again: %w", id, err)
+	}
+	return nil
 }
 
 // finish records how build id ended, past ctx's end for a moment.
@@ -366,10 +402,10 @@ func (r *Runner) build(ctx context.Context, b db.Build, server db.Server, log *b
 	}
 	client, closeClient, err := dial(ctx, addr, port, user, signer, pin)
 	if errors.Is(err, remote.ErrHostKeyChanged) {
-		return shown(hostKeyChanged)
+		return errHostKeyChanged
 	}
 	if err != nil {
-		return shown("Meridian can't reach the build server: " + err.Error())
+		return unreachable("Meridian can't reach the build server: " + err.Error())
 	}
 	defer closeClient()
 
@@ -489,6 +525,12 @@ func (r *Runner) deploy(ctx context.Context, b db.Build, log *buildLog) bool {
 type shown string
 
 func (s shown) Error() string { return string(s) }
+
+// unreachable is a build server Meridian can't reach: the build fails, and
+// the queue waits for the next try.
+type unreachable string
+
+func (u unreachable) Error() string { return string(u) }
 
 // firstLine is text up to its first line break, trimmed.
 func firstLine(text string) string {

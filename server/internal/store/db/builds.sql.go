@@ -304,6 +304,21 @@ func (q *Queries) QueueBuild(ctx context.Context, arg QueueBuildParams) (int64, 
 	return result.RowsAffected()
 }
 
+const requeueBuild = `-- name: RequeueBuild :exec
+UPDATE builds SET status = 'queued', started_at = NULL, log = ? WHERE id = ? AND status = 'building'
+`
+
+type RequeueBuildParams struct {
+	Log string
+	ID  int64
+}
+
+// A build that couldn't start on the build server waits again.
+func (q *Queries) RequeueBuild(ctx context.Context, arg RequeueBuildParams) error {
+	_, err := q.db.ExecContext(ctx, requeueBuild, arg.Log, arg.ID)
+	return err
+}
+
 const requeueBuilding = `-- name: RequeueBuilding :exec
 UPDATE builds SET status = 'queued', started_at = NULL WHERE status = 'building'
 `

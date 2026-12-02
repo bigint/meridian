@@ -291,12 +291,15 @@ type AppDetail struct {
 	ConfigPath    string          `json:"config_path"`
 	ConfigUrl     string          `json:"config_url"`
 	CurrentDeploy *DeployInfo     `json:"current_deploy"`
-	Destination   string          `json:"destination"`
-	Hostnames     []string        `json:"hostnames"`
-	Id            int64           `json:"id"`
-	Image         *string         `json:"image"`
-	Kind          string          `json:"kind"`
-	Name          string          `json:"name"`
+
+	// DeployMode Who deploys a project's apps; ci is the GitHub Actions workflow, nodes the Kaji node agents.
+	DeployMode  DeployMode `json:"deploy_mode"`
+	Destination string     `json:"destination"`
+	Hostnames   []string   `json:"hostnames"`
+	Id          int64      `json:"id"`
+	Image       *string    `json:"image"`
+	Kind        string     `json:"kind"`
+	Name        string     `json:"name"`
 
 	// Problems In a nodes project, why some server can't run the app now, such as a secret Meridian has no value for. Names only, never a value. Empty for a ci project.
 	Problems     []string      `json:"problems"`

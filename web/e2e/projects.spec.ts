@@ -162,14 +162,14 @@ test("deploying with Meridian's servers needs a secrets key", async ({
   page,
 }) => {
   // serve.sh sets no MERIDIAN_SECRETS_KEY.
-  const refused = "Set MERIDIAN_SECRETS_KEY before deploying with nodes."
+  const refused = "needs MERIDIAN_SECRETS_KEY set first"
   await page.goto(`${infra}/edit`)
   await expect(page.getByLabel("CI (GitHub Actions)")).toBeChecked()
   await page.getByLabel("Meridian's servers").check()
   await page.getByRole("button", { name: "Update Project" }).click()
 
   await expect(page.getByRole("alert").getByRole("listitem")).toHaveText([
-    refused,
+    `Deploy with ${refused}`,
   ])
   await expect(page.getByTestId("field-error")).toHaveText(refused)
   await expect(page.getByLabel("Meridian's servers")).toBeChecked()

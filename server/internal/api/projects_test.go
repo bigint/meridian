@@ -677,7 +677,8 @@ func TestDeployModeNeedsSecretsKey(t *testing.T) {
 	events := s.count(t, `SELECT count(*) FROM events`)
 
 	w = s.call("PUT", path, projectBody(t, map[string]any{"deploy_mode": "nodes"}))
-	if w.Code != 422 || !strings.Contains(w.Body.String(), "Set MERIDIAN_SECRETS_KEY before deploying with nodes.") {
+	// A fragment the form's summary puts after the field's label.
+	if w.Code != 422 || !strings.Contains(w.Body.String(), `"deploy_mode":["needs MERIDIAN_SECRETS_KEY set first"]`) {
 		t.Fatalf("nodes without a key: %d %s", w.Code, w.Body)
 	}
 	if m := s.deployMode(t, id); m != "ci" {

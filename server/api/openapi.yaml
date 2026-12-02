@@ -1312,8 +1312,9 @@ components:
       allOf:
         - $ref: "#/components/schemas/AppSummary"
         - type: object
-          required: [config_url, releases, accessories, board, image, roles, version_path, source_repo, secret_names, version_file, current_deploy, tunnel_anchor, units, problems]
+          required: [config_url, releases, accessories, board, image, roles, version_path, source_repo, secret_names, version_file, current_deploy, tunnel_anchor, units, problems, deploy_mode]
           properties:
+            deploy_mode: { $ref: "#/components/schemas/DeployMode" }
             units:
               description: In a nodes project, one per server the app is assigned to, with what that server last reported for the app's unit; empty for a ci project.
               type: array

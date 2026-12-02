@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 type unitJSON struct {
@@ -18,8 +19,9 @@ type unitJSON struct {
 }
 
 type appUnitsJSON struct {
-	Units    []unitJSON `json:"units"`
-	Problems []string   `json:"problems"`
+	DeployMode string     `json:"deploy_mode"`
+	Units      []unitJSON `json:"units"`
+	Problems   []string   `json:"problems"`
 }
 
 func appUnits(t *testing.T, s *projectsServer) appUnitsJSON {
@@ -63,6 +65,9 @@ func TestAppDetailUnits(t *testing.T) {
 		(1, 1, 'web-staging', 'v9', 'f', 'succeeded', NULL, '2026-12-01 14:21:00')`)
 
 	got := appUnits(t, s)
+	if got.DeployMode != "nodes" {
+		t.Errorf("deploy_mode = %q, want nodes", got.DeployMode)
+	}
 	str := func(v string) *string { return &v }
 	want := []unitJSON{
 		{ServerID: 4, Server: "jobs-1.example.com", Status: "waiting"},
@@ -80,6 +85,9 @@ func TestAppDetailUnitsEmptyForCI(t *testing.T) {
 	s.exec(t, `INSERT INTO unit_reports (server_id, project_id, unit_key, version, fingerprint, status, error, reported_at)
 		VALUES (3, 1, 'web-production', 'v42', 'f', 'succeeded', NULL, '2026-12-01 14:20:00')`)
 	got := appUnits(t, s)
+	if got.DeployMode != "ci" {
+		t.Errorf("deploy_mode = %q, want ci", got.DeployMode)
+	}
 	if len(got.Units) != 0 || len(got.Problems) != 0 {
 		t.Errorf("ci project: units %+v problems %+v, want none", got.Units, got.Problems)
 	}
@@ -142,4 +150,27 @@ func jsonOf(t *testing.T, v any) string {
 		t.Fatal(err)
 	}
 	return string(b)
+}
+
+// A nodes deploy never has a CI run: waiting for the servers is not "Not
+// started by CI", and there is no run to link. A ci one still says so.
+func TestNodesDeployIsNotWaitingForCI(t *testing.T) {
+	for _, tc := range []struct{ mode, label string }{{"nodes", "Pending"}, {"ci", "Not started by CI"}} {
+		s, _ := actionsServer(t, testVault(t))
+		s.exec(t, `UPDATE projects SET deploy_mode = ? WHERE id = 1`, tc.mode)
+		s.exec(t, `INSERT INTO deploys (app_id, kind, version, commit_sha, status, created_at, updated_at)
+			VALUES (3, 'deploy', 'v43', 'dddddddddddddddddddddddddddddddddddddddd', 'pending', '2026-12-01 14:30:00', '2026-12-01 14:30:00')`)
+		*s.now = clock.Add(time.Hour) // well past fleet.UnclaimedAfter
+		got := decode[struct {
+			CurrentDeploy struct {
+				Version    string  `json:"version"`
+				StateLabel string  `json:"state_label"`
+				CiURL      *string `json:"ci_url"`
+			} `json:"current_deploy"`
+		}](t, s.call("GET", "/api/apps/3", ""))
+		d := got.CurrentDeploy
+		if d.Version != "v43" || d.StateLabel != tc.label || d.CiURL != nil {
+			t.Errorf("%s: current deploy = %+v, want %s and no CI link", tc.mode, d, tc.label)
+		}
+	}
 }

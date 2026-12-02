@@ -262,7 +262,7 @@ func (s *server) saveProject(ctx context.Context, id, actorID int64, in ProjectI
 			case mode != "ci" && mode != actions.NodesMode:
 				errs["deploy_mode"] = append(errs["deploy_mode"], "must be ci or nodes")
 			case mode == actions.NodesMode && wasMode != actions.NodesMode && s.Vault == nil:
-				errs["deploy_mode"] = append(errs["deploy_mode"], noSecretsKey)
+				errs["deploy_mode"] = append(errs["deploy_mode"], noSecretsKeyField)
 			}
 		}
 		if len(errs) > 0 {

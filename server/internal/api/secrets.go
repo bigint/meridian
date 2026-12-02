@@ -52,6 +52,10 @@ func (s *server) ListSecrets(ctx context.Context, _ ListSecretsRequestObject) (L
 // with nodes at all: Meridian has no key to seal values with.
 const noSecretsKey = "Set MERIDIAN_SECRETS_KEY before deploying with nodes."
 
+// noSecretsKeyField is noSecretsKey as a project form's deploy_mode error, a
+// fragment the form puts after the field's label: "Deploy with needs ...".
+const noSecretsKeyField = "needs MERIDIAN_SECRETS_KEY set first"
+
 // errNoSecretsKey is putSecret refusing a nodes project's value with no vault.
 var errNoSecretsKey = errors.New("secrets: no MERIDIAN_SECRETS_KEY for a nodes project")
 

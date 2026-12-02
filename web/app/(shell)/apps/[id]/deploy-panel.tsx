@@ -9,6 +9,7 @@ import {
 } from "@/components/page"
 import type { components } from "@/lib/api/schema"
 import { deployApp, redeploy } from "../actions"
+import { deployer } from "@/lib/nodes"
 import { Field, Fields } from "@/components/ui/field"
 import { Card, CardHeader, CardBody, CardMeta } from "@/components/ui/card"
 import { Row, RowTrail } from "@/components/ui/row"
@@ -101,6 +102,7 @@ function Progress({ deploy }: { deploy: DeployInfo }) {
 // Deploy, redeploy and the current deploy.
 export function DeployPanel({ app }: { app: AppDetail }) {
   const versions = [...new Set(app.releases.map((r) => r.version))]
+  const who = deployer(app.deploy_mode)
   return (
     <>
       <Section aria-labelledby="ship-heading">
@@ -116,7 +118,7 @@ export function DeployPanel({ app }: { app: AppDetail }) {
                   hint={
                     <>
                       A past release or a new image tag. Meridian commits it to{" "}
-                      <code>{app.version_file}</code>, and CI runs{" "}
+                      <code>{app.version_file}</code>, and {who.deploys}{" "}
                       <code>kaji deploy</code>.
                     </>
                   }
@@ -155,7 +157,7 @@ export function DeployPanel({ app }: { app: AppDetail }) {
                 <form action={redeploy.bind(null, app.id)} className="inline">
                   <ConfirmButton
                     size="small"
-                    message={`Run the deploy workflow again for the version in ${app.version_file}? Use this after rotating a secret.`}
+                    message={who.redeploy(app.version_file)}
                   >
                     Redeploy
                   </ConfirmButton>

@@ -27,6 +27,7 @@ import { ConfirmButton } from "@/components/confirm-button"
 import { rollBack } from "../actions"
 import { DeployPanel } from "./deploy-panel"
 import { Units } from "./units"
+import { deployer } from "@/lib/nodes"
 import { ButtonLink } from "@/components/ui/button"
 import { EmptyRow, Table, TableWrap } from "@/components/ui/table"
 import { Facts } from "@/components/ui/facts"
@@ -352,7 +353,7 @@ export default async function AppPage({
                             <ConfirmButton
                               variant="danger"
                               size="small"
-                              message={`Revert ${release.commit_sha.slice(0, 7)} so the version file goes back to its previous value? CI deploys the result.`}
+                              message={`Revert ${release.commit_sha.slice(0, 7)} so the version file goes back to its previous value? ${deployer(app.deploy_mode).result}`}
                             >
                               Roll back
                             </ConfirmButton>

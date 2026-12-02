@@ -910,6 +910,7 @@ export interface components {
             instances: components["schemas"]["AccessoryInstance"][];
         };
         AppDetail: components["schemas"]["AppSummary"] & {
+            deploy_mode: components["schemas"]["DeployMode"];
             /** @description In a nodes project, one per server the app is assigned to, with what that server last reported for the app's unit; empty for a ci project. */
             units: components["schemas"]["UnitStatus"][];
             /** @description In a nodes project, why some server can't run the app now, such as a secret Meridian has no value for. Names only, never a value. Empty for a ci project. */

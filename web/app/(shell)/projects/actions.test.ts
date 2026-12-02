@@ -357,7 +357,7 @@ test("updateProject sends the deploy mode chosen", async () => {
 })
 
 test("updateProject shows the deploy mode's error and keeps the choice", async () => {
-  const refused = "Set MERIDIAN_SECRETS_KEY before deploying with nodes."
+  const refused = "needs MERIDIAN_SECRETS_KEY set first"
   put.mockResolvedValue(
     answer(422, undefined, { errors: { deploy_mode: [refused] } }),
   )

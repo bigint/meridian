@@ -142,11 +142,13 @@ func (s *server) GetApp(ctx context.Context, req GetAppRequestObject) (GetAppRes
 	if out.VersionFile == "" {
 		out.VersionFile = gitsync.VersionPath(a.ConfigPath, a.Destination)
 	}
-	if out.CurrentDeploy, err = s.currentDeploy(ctx, q, a.ID, a.RepoFullName); err != nil {
+	nodes := project.DeployMode == actions.NodesMode
+	if out.CurrentDeploy, err = s.currentDeploy(ctx, q, a.ID, a.RepoFullName, nodes); err != nil {
 		return nil, err
 	}
+	out.DeployMode = DeployMode(project.DeployMode)
 	out.Units, out.Problems = []UnitStatus{}, []string{}
-	if project.DeployMode == actions.NodesMode {
+	if nodes {
 		app := db.App{ID: a.ID, ProjectID: a.ProjectID, Service: a.Service, Destination: a.Destination}
 		if out.Units, out.Problems, err = s.nodesStatus(ctx, q, app); err != nil {
 			return nil, err
@@ -237,8 +239,9 @@ func accessoriesOf(ctx context.Context, q *db.Queries, entries store.Accessories
 }
 
 // currentDeploy is the app's newest deploy, with each server's progress as
-// its agent reports the new version running; nil when there is none.
-func (s *server) currentDeploy(ctx context.Context, q *db.Queries, appID int64, repo string) (*DeployInfo, error) {
+// its agent reports the new version running; nil when there is none. A nodes
+// deploy never has a CI run, so it is never "Not started by CI".
+func (s *server) currentDeploy(ctx context.Context, q *db.Queries, appID int64, repo string, nodes bool) (*DeployInfo, error) {
 	rows, err := q.ListDeploysByApp(ctx, db.ListDeploysByAppParams{AppID: appID, Limit: 1})
 	if err != nil {
 		return nil, fmt.Errorf("list deploys: %w", err)
@@ -247,7 +250,7 @@ func (s *server) currentDeploy(ctx context.Context, q *db.Queries, appID int64, 
 		return nil, nil
 	}
 	d := rows[0]
-	unclaimed := !d.CiRunID.Valid && d.CreatedAt.Time.Before(s.clock().Add(-fleet.UnclaimedAfter))
+	unclaimed := !nodes && !d.CiRunID.Valid && d.CreatedAt.Time.Before(s.clock().Add(-fleet.UnclaimedAfter))
 	label, tone := deployState(d, unclaimed)
 	by := "Git"
 	if d.ActorID.Valid {

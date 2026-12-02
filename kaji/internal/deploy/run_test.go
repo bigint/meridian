@@ -543,7 +543,16 @@ func TestReleaseLock(t *testing.T) {
 // interrupted makes torii deploy fail with a transport error on h1, and torii
 // list answer with list (or fail with listErr). It returns the cluster, the
 // old containers and the run's error.
+// streamClosed is a torii deploy whose exec died: Kaji cannot tell how it ended.
+func streamClosed() (int, string, error) { return 0, "", errors.New("ssh: stream closed") }
+
 func interrupted(t *testing.T, list func(newTarget, oldTarget string) string, listErr error) (*cluster, map[string]docker.Container, error) {
+	return interruptedBy(t, streamClosed, list, listErr)
+}
+
+// interruptedBy runs a deploy whose torii deploy ends with deploy's result,
+// with torii list then answering list(newTarget, oldTarget) or listErr.
+func interruptedBy(t *testing.T, deploy func() (int, string, error), list func(newTarget, oldTarget string) string, listErr error) (*cluster, map[string]docker.Container, error) {
 	t.Helper()
 	cfg := runCfg("h1")
 	c := newCluster("h1")
@@ -555,7 +564,7 @@ func interrupted(t *testing.T, list func(newTarget, oldTarget string) string, li
 	f.exec = func(_ string, cmd []string) (int, string, error) {
 		switch cmd[1] {
 		case "deploy":
-			return 0, "", errors.New("ssh: stream closed")
+			return deploy()
 		case "list":
 			if listErr != nil {
 				return 0, "", listErr
@@ -614,6 +623,28 @@ func TestRunInterruptedBeforeSwitchDiscardsNew(t *testing.T) {
 				t.Fatalf("err = %q", err)
 			}
 		})
+	}
+}
+
+// --wait can run out while the old target drains, after the swap: Torii
+// exits non-zero although the new version is serving, and Kaji must keep it.
+func TestRunTimedOutAfterSwitchKeepsNew(t *testing.T) {
+	timedOut := func() (int, string, error) {
+		return 1, "torii: deploy shop-web timed out after 1m15s (--wait) while draining\n", nil
+	}
+	c, _, err := interruptedBy(t, timedOut, func(n, _ string) string {
+		return "shop-web\t" + n + "\tshop.example.com tls\n"
+	}, nil)
+	f := c.fakes["h1"]
+	n, ok := f.get("shop-web-v2")
+	if !ok || n.State != "running" {
+		t.Fatalf("live container discarded: %+v", n)
+	}
+	if !strings.Contains(err.Error(), "deploy interrupted after Torii switched shop-web to "+n.ID[:12]+":3000") {
+		t.Fatalf("err = %q", err)
+	}
+	if count(f.Calls(), "Stop shop-web-v1") != 0 {
+		t.Fatal("old version stopped while it may still be draining")
 	}
 }
 

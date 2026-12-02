@@ -65,6 +65,17 @@ func (s *server) lock(ctx context.Context) error {
 
 func (s *server) unlock() { <-s.sem }
 
+// promote health-checks and switches svc, then saves, holding the lock the
+// caller took; it gives the lock back on every path, a panic included.
+func (s *server) promote(ctx context.Context, svc router.Service, opts router.DeployOptions) (drain func(), saveErr, err error) {
+	defer s.unlock()
+	drain, err = s.table.Promote(ctx, svc, opts, s.client)
+	if err != nil {
+		return nil, nil, err
+	}
+	return drain, s.save(), nil
+}
+
 // NewServer returns the control API handler. It saves state to statePath
 // after every successful change.
 func NewServer(t *router.Table, statePath string) http.Handler {
@@ -146,14 +157,11 @@ func (s *server) deploy(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusServiceUnavailable, "gave up waiting for another change: %v", err)
 		return
 	}
-	drain, err := s.table.Promote(r.Context(), svc, opts, s.client)
+	drain, saveErr, err := s.promote(r.Context(), svc, opts)
 	if err != nil {
-		s.unlock()
 		writeErr(w, http.StatusUnprocessableEntity, "%v", err)
 		return
 	}
-	saveErr := s.save()
-	s.unlock()
 
 	// Drain outside the lock, as remove does, so a slow drain does not block
 	// other services' deploys; answering only afterwards means a caller who

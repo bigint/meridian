@@ -147,6 +147,19 @@ func deployWithin(ctx context.Context, c *control.Client, name string, req contr
 	}
 	err := c.Deploy(ctx, name, req)
 	if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		// The deadline may pass after the swap, while the old target drains,
+		// so look before saying which way it went.
+		lctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		svcs, lerr := c.List(lctx)
+		if lerr != nil {
+			return fmt.Errorf("deploy %s timed out after %s (--wait); outcome unknown: %v", name, wait, lerr)
+		}
+		for _, s := range svcs {
+			if s.Name == name && s.Target == req.Target {
+				return fmt.Errorf("deploy %s timed out after %s (--wait) while draining; switched to %s", name, wait, req.Target)
+			}
+		}
 		return fmt.Errorf("deploy %s timed out after %s (--wait); not switched to %s", name, wait, req.Target)
 	}
 	return err

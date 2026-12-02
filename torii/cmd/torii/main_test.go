@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -67,6 +68,10 @@ func TestDeployWaitTimesOut(t *testing.T) {
 	}
 	gone := make(chan struct{})
 	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet { // the list the CLI reads after timing out
+			io.WriteString(w, "[]")
+			return
+		}
 		io.Copy(io.Discard, r.Body) // the server notices a gone client once the body is read
 		<-r.Context().Done()
 		close(gone)
@@ -87,5 +92,45 @@ func TestDeployWaitTimesOut(t *testing.T) {
 	case <-gone:
 	case <-time.After(2 * time.Second):
 		t.Fatal("server request context did not end")
+	}
+}
+
+// The --wait deadline can pass after the swap, while the old target drains:
+// the message must then say it switched, not that it did not.
+func TestDeployWaitReportsWhatIsLive(t *testing.T) {
+	for name, tc := range map[string]struct {
+		target, want string
+	}{
+		"switched":     {"x:1", "while draining; switched to x:1"},
+		"not switched": {"old:1", "not switched to x:1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir, err := os.MkdirTemp("", "t")
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { os.RemoveAll(dir) })
+			sock := filepath.Join(dir, "s.sock")
+			l, err := net.Listen("unix", sock)
+			if err != nil {
+				t.Fatal(err)
+			}
+			srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodGet {
+					fmt.Fprintf(w, `[{"name":"svc","target":%q,"hosts":["a.test"]}]`, tc.target)
+					return
+				}
+				io.Copy(io.Discard, r.Body)
+				<-r.Context().Done() // still draining when the caller gives up
+			})}
+			go srv.Serve(l)
+			t.Cleanup(func() { srv.Close() })
+
+			err = deployWithin(context.Background(), control.Dial(sock), "svc",
+				control.DeployRequest{Target: "x:1", Hosts: []string{"a.test"}}, 100*time.Millisecond)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("err = %v, want it to contain %q", err, tc.want)
+			}
+		})
 	}
 }

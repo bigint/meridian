@@ -469,25 +469,29 @@ func (r *runner) switchTorii(ctx context.Context, d Docker, id, name string, rol
 	ectx, cancel := context.WithTimeout(ctx, bound)
 	defer cancel()
 	code, out, err := d.Exec(ectx, toriiName, cmd)
-	if err != nil {
+	switch {
+	case err != nil:
 		// The exec may still be running in Torii after the client gave up,
-		// so the outcome is unknown: ask Torii what it routes to now.
+		// so the outcome is unknown.
 		err = fmt.Errorf("torii deploy %s: %w", service, err)
-		current, found, lerr := toriiTarget(ctx, d, service)
-		switch {
-		case lerr != nil:
-			return "", &liveError{fmt.Errorf("%w; outcome unknown (torii list: %v); kept new container %s at %s; run 'torii list' on the host to see which target is serving",
-				err, lerr, name, target)}
-		case found && current == target:
-			return "", &liveError{fmt.Errorf("deploy interrupted after Torii switched %s to %s; the new version is serving, old versions were not stopped; rerun to finish",
-				service, target)}
-		}
-		return "", err
+	case code != 0:
+		// A non-zero exit is not proof that Torii did not switch: --wait can
+		// run out while the old target drains, after the swap.
+		err = fmt.Errorf("torii deploy %s: exit %d: %s", service, code, strings.TrimRight(out, "\n"))
+	default:
+		return target, nil
 	}
-	if code != 0 {
-		return "", fmt.Errorf("torii deploy %s: exit %d: %s", service, code, strings.TrimRight(out, "\n"))
+	// Ask Torii what it routes to now before the caller discards anything.
+	current, found, lerr := toriiTarget(ctx, d, service)
+	switch {
+	case lerr != nil:
+		return "", &liveError{fmt.Errorf("%w; outcome unknown (torii list: %v); kept new container %s at %s; run 'torii list' on the host to see which target is serving",
+			err, lerr, name, target)}
+	case found && current == target:
+		return "", &liveError{fmt.Errorf("deploy interrupted after Torii switched %s to %s; the new version is serving, old versions were not stopped; rerun to finish",
+			service, target)}
 	}
-	return target, nil
+	return "", err
 }
 
 // spec is the container spec for a new container of role.

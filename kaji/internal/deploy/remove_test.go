@@ -56,7 +56,7 @@ func TestRemoveHostRemovesAppNotAccessories(t *testing.T) {
 func TestRemoveHostIgnoresToriiNotFound(t *testing.T) {
 	f := newFake()
 	shopWithAccessory(f, "")
-	f.exec = func(string, []string) (int, string, error) { return 1, "service shop-web not found\n", nil }
+	f.exec = func(string, []string) (int, string, error) { return 1, "no service \"shop-web\"\n", nil }
 	if err := RemoveHost(context.Background(), f, "shop", "", removeHostOptions()); err != nil {
 		t.Fatal(err)
 	}
@@ -99,5 +99,23 @@ func TestRemoveHostLockHeld(t *testing.T) {
 		if _, ok := f.get(name); !ok {
 			t.Fatalf("%s removed", name)
 		}
+	}
+}
+
+func TestRemoveHostToriiErrorFails(t *testing.T) {
+	f := newFake()
+	shopWithAccessory(f, "")
+	f.exec = func(string, []string) (int, string, error) {
+		return 1, "gave up waiting for another change: context deadline exceeded\n", nil
+	}
+	err := RemoveHost(context.Background(), f, "shop", "", removeHostOptions())
+	if err == nil || !strings.Contains(err.Error(), "gave up waiting") {
+		t.Fatalf("err = %v", err)
+	}
+	if _, ok := f.get("shop-web-v1"); !ok {
+		t.Fatal("container removed after a failed torii remove")
+	}
+	if _, ok := f.get("kaji-lock-shop"); ok {
+		t.Fatal("lock left behind")
 	}
 }

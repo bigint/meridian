@@ -50,6 +50,7 @@ usage: bin/lab COMMAND
   push umami VERSION              Push an Umami release tag
   versions SITE                   List a site's versions, oldest first
   agents                          Run the agent on every server, each with a fresh token
+  nodes                           Run kaji node on every server, with its agent's token
   secrets owner/infra-repo        Set the repository secrets the repository lacks
   kaji owner/infra-repo ARGS...   Run Kaji on the lab network, against a fresh clone
   kaji                            Deploy a test app with Kaji and run script/kaji-smoke.sh
@@ -230,6 +231,41 @@ case "${1:-}" in
     done <<< "$FLEET"
     ;;
 
+  nodes)
+    # kaji node on every server, with the token of the agent beside it: the
+    # agent's snapshots bind that token to the server, as the node needs.
+    url="${MERIDIAN_URL:-http://host.docker.internal:3000}"
+    image="$OPEN_REGISTRY/meridian-kaji:lab"
+    docker build -q --build-arg VERSION=lab -t "$image" "$ROOT/kaji" >/dev/null
+    docker push -q "$image" >/dev/null
+    push_torii
+    # The test app script/lab-nodes-e2e.sh deploys: lab/kaji/hello, as v1 and v2.
+    for v in v1 v2; do
+      docker build -q --build-arg VERSION="$v" -t "$OPEN_REGISTRY/lab/hello:$v" "$LAB/kaji/hello" >/dev/null
+      docker push -q "$OPEN_REGISTRY/lab/hello:$v" >/dev/null
+    done
+    echo "Pushed meridian-kaji:lab, meridian-torii:lab and lab/hello:v1, :v2 to open-registry."
+    for server in "${SERVERS[@]}"; do
+      # The token goes from the agent's environment to kaji node's without
+      # leaving the server or reaching the process list.
+      docker exec -i -e MERIDIAN_URL="$url" -e KAJI_TORII_IMAGE="$TORII_IMAGE" \
+        "meridian-lab-$server-1" sh -euc '
+          MERIDIAN_TOKEN="$(docker inspect meridian-agent --format "{{range .Config.Env}}{{println .}}{{end}}" 2>/dev/null |
+            sed -n "s/^MERIDIAN_TOKEN=//p")"
+          [ -n "$MERIDIAN_TOKEN" ] || { echo "no agent here: run bin/lab agents first" >&2; exit 1; }
+          export MERIDIAN_TOKEN
+          docker rm -f kaji-node >/dev/null 2>&1 || true
+          host_ip="$(getent hosts host.docker.internal | cut -d" " -f1)"
+          docker run -d --pull always --name kaji-node --restart unless-stopped \
+            ${host_ip:+--add-host host.docker.internal:$host_ip} \
+            -v /var/run/docker.sock:/var/run/docker.sock -v /etc/hostname:/host/etc/hostname:ro \
+            -v kaji-node:/var/lib/kaji-node \
+            -e MERIDIAN_URL -e MERIDIAN_TOKEN -e KAJI_TORII_IMAGE \
+            open-registry:5000/meridian-kaji:lab >/dev/null' || die "$server: kaji node did not start"
+      echo "$server: kaji node running"
+    done
+    ;;
+
   secrets)
     # Sets only the secrets the repository lacks, so it never replaces one set elsewhere.
     [ $# -eq 2 ] || die "usage: bin/lab secrets owner/infra-repo"
@@ -296,6 +332,7 @@ case "${1:-}" in
     ;;
 
   *)
+    [ -z "${1:-}" ] || echo "bin/lab: $1: unknown command" >&2
     usage >&2
     exit 1
     ;;

@@ -1,0 +1,21 @@
+# hello: Meridian's ready-made image app, deployed by kaji node on two lab
+# servers. script/lab-nodes-e2e.sh commits it to the test infra repository as
+# deploy/hello.yml and removes it at the end. Its image is lab/kaji/hello,
+# pushed to the open registry by bin/lab nodes, so it needs no registry login.
+app: hello
+image: open-registry:5000/lab/hello
+
+# Meridian reads this label to know the app's kind.
+labels:
+  meridian.kind: image
+
+servers:
+  web:
+    hosts: [use1-az1-node-01, euc1-az1-node-01]
+    port: 3000
+    http:
+      hosts: [hello.lab]
+      tls: false
+      health_path: /up
+env:
+  secret: [HELLO_SECRET]

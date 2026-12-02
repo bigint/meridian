@@ -155,6 +155,35 @@ The smoke deploys `lab/kaji/shop.yml`: the app `shop`, one `web` role on `use1-a
 
 The servers publish no SSH port, so the smoke runs `kaji` in a throwaway `alpine` container on the lab network, with the repository mounted read-only and the lab's SSH key in `KAJI_SSH_KEY`. Run `script/kaji-smoke.sh` again on its own once `bin/lab kaji` has built everything.
 
+## Deploy with kaji node
+
+A project in `nodes` mode deploys without CI: `kaji node` runs on each server, asks Meridian what that server should run (`GET /agent/desired`), deploys it on the server's own Docker, and reports back. See [the phase 1 spec](../contributing/specs/2026-12-02-platform-phase-1-design.md).
+
+```bash
+GITHUB_TOKEN=github_pat_… bin/dev
+bin/lab up owner/infra-repo
+bin/lab agents
+bin/lab nodes
+script/lab-nodes-e2e.sh
+```
+
+`bin/dev` sets a development `MERIDIAN_SECRETS_KEY`, which a `nodes` project needs to keep its secret values. `bin/lab nodes`:
+
+1. Builds `kaji/Dockerfile` and pushes it to the open registry as `meridian-kaji:lab`, and pushes Torii as `meridian-torii:lab`.
+2. Builds the test app in `lab/kaji/hello`, a busybox web server on port `3000` whose `/` answers its version and the value of `HELLO_SECRET`, and pushes it to the open registry as `lab/hello:v1` and `:v2`.
+3. Runs `kaji node` on every server as the container `kaji-node`, with the token of the agent beside it (so run `bin/lab agents` first: a node needs a per-server token that the agent's snapshots have bound to the server), `KAJI_TORII_IMAGE=open-registry:5000/meridian-torii:lab`, the Docker socket, the server's `/etc/hostname`, and a volume for its state.
+
+`script/lab-nodes-e2e.sh` checks it end to end. It drives Meridian through its HTTP API, signed in with `lab/.secrets/meridian_test_email` and `meridian_test_password` (or `MERIDIAN_EMAIL` and `MERIDIAN_PASSWORD`), and the test infra repository (`LAB_REPO`, `bigint/meridian-infra-test` by default) through `gh`:
+
+1. Switches the repository's project to `nodes`.
+2. Commits `lab/kaji/hello.yml` as `deploy/hello.yml`: the `image` app `hello` on `use1-az1-node-01` and `euc1-az1-node-01`, routed for `hello.lab`.
+3. Sets `HELLO_SECRET`, deploys `v1`, then `v2`, and each time waits up to 180 s until the deploy succeeded and both servers report `succeeded` in the app's `units`, then checks both serve `200` with the version and the secret.
+4. Rotates `HELLO_SECRET`, redeploys, and checks the new value is served.
+5. Deletes `deploy/hello.yml` and its version file, and waits until Meridian has no `hello`, its `unit_reports` rows are gone, and neither server has a `hello` container.
+6. Puts the project back in the mode it had.
+
+It prints `nodes e2e: ok`, or `nodes e2e: FAIL:` and the first check that failed. While the project is in `nodes` mode, the deploy workflow still runs on each version commit; for `hello` it fails at once, since the repository has no `HELLO_SECRET`.
+
 ## Commands
 
 | Command | What it does |
@@ -164,6 +193,7 @@ The servers publish no SSH port, so the smoke runs `kaji` in a throwaway `alpine
 | `bin/lab push umami VERSION` | Pushes an Umami release tag. |
 | `bin/lab versions SITE` | Lists a site's versions as 7-character SHAs, oldest first. |
 | `bin/lab agents` | Builds and pushes the agent, then runs it on every server with a fresh token. |
+| `bin/lab nodes` | Builds and pushes Kaji, Torii and the hello app, then runs `kaji node` on every server with its agent's token. |
 | `bin/lab secrets owner/infra-repo` | Sets the repository secrets the infra repository needs, only the missing ones. |
 | `bin/lab kaji owner/infra-repo ARGS…` | Runs Kaji in the runner image on the lab network, against a fresh shallow clone of the repository. Use it for what the workflow doesn't do, such as `accessory up`. |
 | `bin/lab kaji` | Starts the registries and servers, pushes a test app and Torii, and runs the Kaji smoke. |

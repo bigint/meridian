@@ -2,7 +2,7 @@
 
 Meridian's interface is called **Inspector**: a dense grid of what runs where, and a side panel for the thing you picked. It should read like a well-made instrument panel. It is neutral, precise about versions and hosts, and quiet everywhere else. It has one accent colour, no shadows, and no decoration that carries no information.
 
-It is built from plain CSS and small React components: pages are server components that render HTML from the API, and only the few pieces that move in the browser (the theme switch, search, live numbers and logs) are client components. The direction, the map and the sidebar were each picked from mockups drawn side by side first. [Decisions 25 to 29](decisions.md#25-the-inspector-layout-picked-from-three-mockups) record why.
+It is styled with Tailwind and built from small React components: pages are server components that render HTML from the API, and only the few pieces that move in the browser (the theme switch, search, live numbers and logs) are client components. The direction, the map and the sidebar were each picked from mockups drawn side by side first. [Decisions 25 to 29](decisions.md#25-the-inspector-layout-picked-from-three-mockups) record why.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../docs/screenshots/board-dark.png">
@@ -21,33 +21,30 @@ It is built from plain CSS and small React components: pages are server componen
 
 ## CSS
 
-The styles live in `web/app/styles/`, imported once by the root layout. `application.css` sets the cascade order with layers: `reset, base, layout, components, modules, utilities`.
+Tailwind 4 on its default tokens, set up through `@tailwindcss/postcss`. Pages and components carry their styles as utilities in the markup, and `web/app/styles/app.css` is the only stylesheet; the root layout imports it. A test (`web/test/tailwind-classes.test.ts`) keeps it that way: `app/styles/` holds only `app.css`, and the CSS and every class string pass the rules below.
 
-| File | Holds |
-| --- | --- |
-| `application.css` | The layer order, and a comment that lists every file |
-| `colors.css` | The palette as custom properties, light and dark together through `light-dark()`, plus type sizes, radii and `--shadow-float` |
-| `base.css` | Elements: type, links, inputs, selects, tables, focus, `details` |
-| `layout.css` | The shell (sidebar, rail, top bar), page header, sections, the main and side panel split, the sign-in card |
-| `buttons.css` | `.btn` and its variants |
-| `badges.css` | `.badge`, `.chip`, `.cell` (a version on a server), `.avatar` |
-| `blocks.css` | Cards, tables, rows, facts, disclosures, segmented controls, empty states, alerts, code blocks, steps, walkthroughs, copyable values, fields, filters, menus, the theme switch, search results, pagination, tooltips |
-| `board.css` | The board's matrix |
-| `map.css` | The world map |
-| `live.css` | A server's live host tiles with their sparklines, the per-container meters, and the live status pill |
-| `logs.css` | The log viewer: toolbar, one colour per container, and the scroller of lines |
-| `utilities.css` | A short list of single-purpose classes (`flex`, `gap-s`, `txt-muted`, `mono`, `sr-only`) |
+`app.css` holds, in order:
 
-Class names follow a light BEM: a block (`.sidebar`), its parts (`.sidebar__link`) and variants (`.btn--primary`). State lives in attributes the markup needs anyway: `aria-current`, `data-state`, `data-collapsed`, `[open]`. For example, `web/lib/live-stats` sets `data-state` on `.live` to `connecting`, `live` or `paused`, and `web/lib/logs/viewer.js` sets it on `.logs`. Modern CSS does the rest: nesting, `:has()`, `color-mix()`, logical properties. Inputs, selects and tables are styled by element, so forms need no classes.
+- **The layer order**, `theme, base, components, utilities`.
+- **The theme**: the semantic colours below, over Tailwind's default palette. Spacing, type sizes, radii and shadows are Tailwind's defaults, so there are no pixels anywhere.
+- **Custom variants** the components use: `icons:` (the svg inside a button), `collapsed:` (inside the collapsed shell), `live-paused:`, and the table and facts variants (`cells:`, `head-cells:`, `body-rows:`, `terms:`, `defs:` and a few more), set from `components/ui/table.tsx` and `facts.tsx` so a cell needs no class. `grid-cols-facts` is the one custom utility.
+- **The base layer**: type, links, inputs, selects (with their own chevron and, where the browser allows, their own list), checkboxes, tables, focus and `details`. Inputs, selects and tables are styled by element, so forms need no classes.
+- **Exceptions**, each a commented block that says what utilities can't express: the walkthrough's connector line, the shell's grid and phone drawer, the map's SVG paint, the live pulse and sparklines, and the log viewer's tones, ANSI colours and line grid. They are keyed on `data-` attributes and ids the markup carries anyway, such as `data-state`, `data-collapsed` and `data-tone`.
+
+The rules for a class string, in TSX and in `components/ui/`: no bracketed values (`w-[2px]`), no arbitrary variants or properties (`[&_svg]:size-4`), no `!important`, no raw palette colours (`bg-zinc-800`; use the semantic names), no `dark:` variants and no `@apply`. Bracketed attribute variants (`data-[state=live]:`, `aria-[current=true]:`) and variable references (`w-(--share)`) are allowed. An exception goes in `app.css`, not in a class.
+
+The look of a repeated thing is a component, not a copied class string: `web/components/ui/` holds `Button`, `Badge`, `Card`, `Table`, `Facts`, `Field`, `Row`, `Segmented`, `Split`, `LivePill` and the tone maps they share. A component takes `className` only for layout, such as margin, and puts it last in `cx` (`web/lib/cx.ts`), which joins class names and drops the falsy ones. It does not merge conflicting utilities, so give each property one source.
+
+Classes are sorted by `prettier-plugin-tailwindcss`, which `pnpm lint` checks.
 
 > **Warning:** Never use an inline `style` attribute. The Content Security Policy blocks it.
 
 ## Colour and themes
 
-`colors.css` defines each colour once, for both themes:
+`app.css` defines each colour once, for both themes, as a step of Tailwind's palette:
 
-```css web/app/styles/colors.css
---color-ink: light-dark(#18181b, #f4f4f5);
+```css web/app/styles/app.css
+--color-ink: light-dark(var(--color-zinc-900), var(--color-zinc-100));
 ```
 
 `light-dark()` follows the page's `color-scheme`. That is the system's by default, or the person's choice from **Theme: System / Light / Dark** in the account menu. `web/components/theme-switch.tsx` sets `html[data-theme]` and a `theme` cookie, so the server renders the same theme on the next page with no flash. System clears both. Nothing else in the CSS knows about themes.
@@ -60,14 +57,14 @@ Class names follow a light BEM: a block (`.sidebar`), its parts (`.sidebar__link
 | `accent`, `accent-strong`, `accent-soft`, `accent-ink` | Indigo: primary buttons, focus, current navigation, links |
 | `ok`, `warn`, `bad` and `info`, each with `-soft` and `-line`, and `mute` with `mute-soft` | Drift states, health, alerts and badges |
 
-Each token is a custom property named `--color-<token>`. Neutrals are zinc. Type is the system sans stack at 13px (`--text`), with `ui-monospace` for technical values. Corners are 4, 6 and 8px (`--radius-small`, `--radius`, `--radius-large`).
+Each token is a theme colour, used as `bg-surface`, `text-ink-muted` and so on. Neutrals are zinc. Type is the system sans stack at Tailwind's `text-sm`, with `font-mono` for technical values. Corners are `rounded-md` and `rounded-lg`.
 
 ## Layout
 
 - **Sidebar** (`web/components/sidebar.tsx`): the main places, then Manage (Projects, Agents, Tunnels, Secrets), then Settings. One toggle collapses it to an icon rail and back. The choice is a cookie, so the server renders the right width on every page.
 - **Top bar** (`web/components/topbar.tsx`): search that finds any app, server or project as you type (Enter opens the first match), and the account menu.
 - **Phones:** the sidebar is a native `popover` drawer behind a **Menu** button, so it needs no JavaScript.
-- **Main column and side panel** (`.split`): an app and a server put their content on the left and what you act on in `.panel` on the right. An app's panel ships versions, and a server's holds its facts. The Board and the Map take the full width: an app's name on the board opens its page, and a place on the map opens its server, or the board for its region. On narrow screens the panel drops below.
+- **Main column and side panel** (`Split`): an app and a server put their content on the left and what you act on in a `Panel` on the right. An app's panel ships versions, and a server's holds its facts. The Board and the Map take the full width: an app's name on the board opens its page, and a place on the map opens its server, or the board for its region. On narrow screens the panel drops below.
 - **Logs and traffic** fill the page below their header, so the scroller of lines gets every row the window has.
 - **Error pages** are Next.js's own: `web/app/not-found.tsx`, `error.tsx` and `global-error.tsx`. While the web server is down, the Go server answers with a plain page of its own.
 

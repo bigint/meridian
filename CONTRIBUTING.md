@@ -6,7 +6,7 @@ Thank you for helping. Meridian aims to be small, clear and boring in the best w
 
 - **Read the [principles](README.md#principles).** A change that makes Meridian run Kamal itself, connect to servers, or keep secret values won't be merged.
 - **The API is the boundary.** The Go server owns the data and every rule; `server/api/openapi.yaml` is its contract. The Next.js app renders pages from the API and holds no state and no secrets.
-- **Plain CSS and small components.** No CSS framework, no component library. Styles live in `web/app/styles/`, one file per concern; reuse the components in `web/components/` and the existing classes before adding new ones, and never use inline `style` attributes (the CSP blocks them). See [`contributing/design.md`](contributing/design.md).
+- **Tailwind on its default tokens, and small components.** No component library, no arbitrary values, no pixels, no inline `style` (the CSP blocks it). Styles are utilities in the markup, shared looks are components in `web/components/ui/`, and `web/app/styles/app.css` holds the theme and the few exceptions; a test checks the class rules. See [`contributing/design.md`](contributing/design.md).
 - **Icons come from Lucide,** through `lucide-react` (see `contributing/design.md`); don't draw new ones.
 - **Prefer deleting code to adding it.** The only planned abstraction is the Git host adapter (`server/internal/githost`).
 - **Every change keeps `bin/ci` green.** A change in behaviour comes with a test: a Go test for the server, a unit test for the web app, and a browser test only for what only a browser shows.

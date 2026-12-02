@@ -30,6 +30,7 @@ Meridian is rewritten as a Go server and a Next.js app, in one container with SQ
 
 - A tunnel's edge config no longer shows as an app on the Apps list, in type to go or in a project's app count. Its old app page opens its tunnel on the Tunnels page.
 - When GitHub says the rate limit is used up, Meridian sends nothing more with that App installation or token until the time GitHub gave, or for a minute when it gives none. A deploy in the meantime says when Meridian asks again.
+- The pages are styled with Tailwind, in place of hand-written CSS. Text is a little larger, and some spacing moves by a step.
 - The map draws about 20 times faster on a large fleet: at 500 servers and 200 apps, in about 0.1 seconds instead of 2.
 - A snapshot that changes nothing no longer rewrites its server's containers: 8 queries instead of 37 for a server with 42. Only the containers that changed are written.
 - Agents' snapshots are saved by a worker of their own, so slow syncs can no longer hold them up until every server shows stale.

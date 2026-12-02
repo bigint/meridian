@@ -132,6 +132,8 @@ Toggle (« and »), Peek (a rail that slides out on hover) and Sections (folding
 
 ## 28. Back to vanilla: plain CSS, partials and helpers, no build step
 
+> **Note:** Its CSS half is reversed by [60](#60-tailwind-replaces-the-hand-written-css).
+
 This reverses [22](#22-tailwind-replaces-hand-written-css) and [23](#23-views-are-built-from-viewcomponent-components-browsed-in-lookbook) and restores the spec's "no Tailwind, no build step, no component libraries". Tailwind and ViewComponent worked, but they bent the code around them: about 200 arbitrary-value and group variants, `!important` overrides, a form builder that injected class strings, components that couldn't see the controller's form builder, and link-building lambdas passed into components. Meridian now follows how 37signals builds Rails apps: one small CSS file per concern with cascade layers, nesting and custom properties, `light-dark()` for themes, ERB partials and helpers, and inputs styled by element. Lookbook went with ViewComponent. Helpers and partials are covered by helper and integration tests instead. See [Design](design.md).
 
 ## 29. The theme is a per-browser cookie, not a user setting
@@ -279,3 +281,9 @@ The Rails app had no browser tests; the CSP and the pages were tested through in
 Kaji, a deployer, and Torii, a proxy, both in Go, replace Kamal and kamal-proxy. Meridian owns its one deploy path, under names of its own, and Ruby leaves the image once the product is rewired to them. That rewiring is not done: the server, the templates and the CI workflow still deploy with Kamal, and Kaji and Torii stand beside it, built and run end to end in the local lab. This supersedes the last sentences of [decision 55](#55-go-and-nextjs-replace-rails) that left Kamal parsing configs: the server will load them with `kaji/appconfig`, and `parser/` and Ruby go.
 
 Kaji runs in CI over SSH, as Kamal did, so Meridian still never touches a server and the agent stays read-only. Its config is a format of Meridian's own, with no ERB, and `kaji import` converts a Kamal config once. Torii runs on every server as one container, driven through `docker exec torii torii …`, with no network-facing admin port: its control socket is a file in the container. Kaji keeps the container names and labels the agent already reads, and Torii writes request lines in the shape the traffic view reads, so agents in the field work unchanged.
+
+## 60. Tailwind replaces the hand-written CSS
+
+The web app is styled with Tailwind 4 again, and the hand-written stylesheets are gone. This reverses the CSS half of [decision 28](#28-back-to-vanilla-plain-css-partials-and-helpers-no-build-step) and brings back [decision 22](#22-tailwind-replaces-hand-written-css), for the reason of [decision 55](#55-go-and-nextjs-replace-rails): the maintainer chose the stack for its value as a career, and Tailwind is what Next.js jobs ask for. The build step 28 removed already came back with Next.js.
+
+Decision 22 failed because the code bent around Tailwind: arbitrary values, `!important`, class strings injected from builders. Three guards keep that from happening here. A test (`web/test/tailwind-classes.test.ts`) fails on bracketed values, arbitrary variants and properties, `!important`, raw palette colours, `dark:` variants and any `px` in the CSS. Tailwind's default tokens are used as they are, with no pixels, so sizes snap to its scale and text is a little larger than before. And the look lives in small components (`web/components/ui/`) with no `@apply`, so a class string is written once. What utilities can't say stays in `web/app/styles/app.css`, in blocks marked as exceptions. See [Design](design.md).

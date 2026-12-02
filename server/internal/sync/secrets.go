@@ -4,14 +4,15 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"github.com/bigint/meridian/server/internal/words"
 	"regexp"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/bigint/meridian/server/internal/desired"
 	"github.com/bigint/meridian/server/internal/store"
 	"github.com/bigint/meridian/server/internal/store/db"
+	"github.com/bigint/meridian/server/internal/words"
 )
 
 // secretNameFormat is a name GitHub can store a secret under. Names starting
@@ -34,7 +35,7 @@ func recordSecretNames(ctx context.Context, q *db.Queries, projectID int64, now 
 	var names []string
 	for _, app := range apps {
 		for _, raw := range app.SecretNames {
-			name := strings.ToUpper(strip(raw))
+			name := desired.StoredSecretName(raw)
 			if strings.HasPrefix(name, "GITHUB_") || !secretNameFormat.MatchString(name) {
 				continue
 			}

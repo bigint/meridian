@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/bigint/meridian/kaji/appconfig"
 	"github.com/bigint/meridian/kaji/nodeapi"
@@ -219,34 +220,60 @@ func hasRoleOn(cfg *appconfig.Config, host string) bool {
 	return slices.ContainsFunc(cfg.Roles, func(r appconfig.Role) bool { return slices.Contains(r.Hosts, host) })
 }
 
-// openSecrets opens every named secret of the project. missing lists, in
-// name order, those with no value or none that opens; a nil vault opens none.
+// openSecrets opens every named secret of the project. names are as the
+// config writes them; each value is looked up under the name sync stores
+// (StoredSecretName) and returned under the config's own. missing lists, in
+// name order and as stored, those with no value or none that opens; a nil
+// vault opens none.
 func openSecrets(ctx context.Context, q *db.Queries, v *vault.Vault, projectID int64, names []string) (map[string]string, []string, error) {
 	values := map[string]string{}
 	if len(names) == 0 {
 		return values, nil, nil
 	}
-	if v == nil {
-		return nil, names, nil
+	stored := make([]string, len(names))
+	for i, n := range names {
+		stored[i] = StoredSecretName(n)
 	}
-	rows, err := q.GetSecretValues(ctx, db.GetSecretValuesParams{ProjectID: projectID, Names: names})
+	if v == nil {
+		return nil, sortedUnique(stored), nil
+	}
+	rows, err := q.GetSecretValues(ctx, db.GetSecretValuesParams{ProjectID: projectID, Names: stored})
 	if err != nil {
 		return nil, nil, fmt.Errorf("get secret values of project %d: %w", projectID, err)
 	}
+	opened := map[string]string{}
 	for _, r := range rows {
 		value, err := v.Open(projectID, r.Name, r.Nonce, r.Ciphertext)
 		if err != nil {
 			continue // sealed with another key: as good as missing
 		}
-		values[r.Name] = value
+		opened[r.Name] = value
 	}
 	var missing []string
-	for _, n := range names {
-		if _, ok := values[n]; !ok {
-			missing = append(missing, n)
+	for i, n := range names {
+		value, ok := opened[stored[i]]
+		if !ok {
+			missing = append(missing, stored[i])
+			continue
 		}
+		values[n] = value
 	}
-	return values, missing, nil
+	return values, sortedUnique(missing), nil
+}
+
+// StoredSecretName is the name sync records a config's secret name under:
+// trimmed and upper-cased. A name sync leaves out, such as one starting
+// GITHUB_, has no stored value, so a unit that reads it is left out.
+func StoredSecretName(name string) string {
+	return strings.ToUpper(strings.Trim(name, " \t\n\v\f\r\x00"))
+}
+
+// sortedUnique is names sorted, each once; nil when there are none.
+func sortedUnique(names []string) []string {
+	if len(names) == 0 {
+		return nil
+	}
+	return slices.Compact(slices.Sorted(slices.Values(names)))
 }
 
 // versionOf is the app's newest release's version when the app has a version

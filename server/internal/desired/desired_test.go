@@ -306,6 +306,34 @@ func TestForSecretsDecrypted(t *testing.T) {
 	}
 }
 
+func TestForSecretNamesAsSyncStoresThem(t *testing.T) {
+	// Sync stores names upper-cased; the node looks a value up under the
+	// name its config writes.
+	f := newFixture(t)
+	p := f.project("infra", "nodes")
+	s := f.server("web-1", "web-1")
+	app := f.app(appSpec{project: p, service: "shop", files: files("shop", "web-1", "secret_key_base"), roles: []string{"web"}, server: s})
+	f.secret(p, "SECRET_KEY_BASE", "s3cret")
+
+	d, problems := f.For(s)
+	if len(problems) != 0 || len(d.Units) != 1 {
+		t.Fatalf("units = %+v problems = %+v", d.Units, problems)
+	}
+	if got := d.Units[0].Secrets; !reflect.DeepEqual(got, map[string]string{"secret_key_base": "s3cret"}) {
+		t.Errorf("secrets = %v", got)
+	}
+
+	// A name sync never stores, such as GitHub's own, is missing as the
+	// Secrets page would name it.
+	f.write(func(q *db.Queries) error {
+		return q.SetAppConfigFiles(f.ctx, db.SetAppConfigFilesParams{ConfigFiles: store.StringMap(files("shop", "web-1", "secret_key_base", "github_token")), UpdatedAt: f.ts(), ID: app})
+	})
+	_, problems = f.For(s)
+	if len(problems) != 1 || !reflect.DeepEqual(problems[0].MissingSecrets, []string{"GITHUB_TOKEN"}) {
+		t.Errorf("problems = %+v, want GITHUB_TOKEN missing", problems)
+	}
+}
+
 func TestForMissingSecretLeavesUnitOut(t *testing.T) {
 	f := newFixture(t)
 	p := f.project("infra", "nodes")

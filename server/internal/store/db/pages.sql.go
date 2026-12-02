@@ -26,7 +26,7 @@ func (q *Queries) CountEvents(ctx context.Context, pattern interface{}) (int64, 
 }
 
 const getAppWithProject = `-- name: GetAppWithProject :one
-SELECT apps.id, apps.project_id, apps.service, apps.config_path, apps.destination, apps.kind, apps.image, apps.hostnames, apps.roles, apps.accessories, apps.secret_names, apps.version_path, apps.source_shas, apps.source_repo, apps.created_at, apps.updated_at, apps.config_files, apps.redeploys, projects.name AS project_name, projects.repo_full_name
+SELECT apps.id, apps.project_id, apps.service, apps.config_path, apps.destination, apps.kind, apps.image, apps.hostnames, apps.roles, apps.accessories, apps.secret_names, apps.version_path, apps.source_shas, apps.source_repo, apps.created_at, apps.updated_at, apps.config_files, apps.redeploys, apps.build_on_push, apps.deploy_on_push, projects.name AS project_name, projects.repo_full_name
 FROM apps JOIN projects ON projects.id = apps.project_id
 WHERE apps.id = ?
 `
@@ -50,6 +50,8 @@ type GetAppWithProjectRow struct {
 	UpdatedAt    store.Time
 	ConfigFiles  store.StringMap
 	Redeploys    int64
+	BuildOnPush  bool
+	DeployOnPush bool
 	ProjectName  string
 	RepoFullName string
 }
@@ -76,6 +78,8 @@ func (q *Queries) GetAppWithProject(ctx context.Context, id int64) (GetAppWithPr
 		&i.UpdatedAt,
 		&i.ConfigFiles,
 		&i.Redeploys,
+		&i.BuildOnPush,
+		&i.DeployOnPush,
 		&i.ProjectName,
 		&i.RepoFullName,
 	)
@@ -504,7 +508,7 @@ func (q *Queries) ListReleasesByApp(ctx context.Context, arg ListReleasesByAppPa
 }
 
 const listServersByHosts = `-- name: ListServersByHosts :many
-SELECT id, machine_id, name, hostname, labels, latitude, longitude, agent_version, interval_seconds, last_seen_at, created_at, updated_at FROM servers WHERE hostname IN (/*SLICE:hostnames*/?) OR name IN (/*SLICE:names*/?) ORDER BY id
+SELECT id, machine_id, name, hostname, labels, latitude, longitude, agent_version, interval_seconds, last_seen_at, created_at, updated_at, role, ssh_address, ssh_user, ssh_port, ssh_host_key FROM servers WHERE hostname IN (/*SLICE:hostnames*/?) OR name IN (/*SLICE:names*/?) ORDER BY id
 `
 
 type ListServersByHostsParams struct {
@@ -554,6 +558,11 @@ func (q *Queries) ListServersByHosts(ctx context.Context, arg ListServersByHosts
 			&i.LastSeenAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Role,
+			&i.SshAddress,
+			&i.SshUser,
+			&i.SshPort,
+			&i.SshHostKey,
 		); err != nil {
 			return nil, err
 		}

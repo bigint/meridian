@@ -225,7 +225,7 @@ func (q *Queries) GetReleaseAtCommit(ctx context.Context, arg GetReleaseAtCommit
 }
 
 const listAppServers = `-- name: ListAppServers :many
-SELECT DISTINCT servers.id, servers.machine_id, servers.name, servers.hostname, servers.labels, servers.latitude, servers.longitude, servers.agent_version, servers.interval_seconds, servers.last_seen_at, servers.created_at, servers.updated_at FROM servers JOIN assignments ON assignments.server_id = servers.id
+SELECT DISTINCT servers.id, servers.machine_id, servers.name, servers.hostname, servers.labels, servers.latitude, servers.longitude, servers.agent_version, servers.interval_seconds, servers.last_seen_at, servers.created_at, servers.updated_at, servers.role, servers.ssh_address, servers.ssh_user, servers.ssh_port, servers.ssh_host_key FROM servers JOIN assignments ON assignments.server_id = servers.id
 WHERE assignments.app_id = ? ORDER BY servers.name, servers.id
 `
 
@@ -252,6 +252,11 @@ func (q *Queries) ListAppServers(ctx context.Context, appID int64) ([]Server, er
 			&i.LastSeenAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Role,
+			&i.SshAddress,
+			&i.SshUser,
+			&i.SshPort,
+			&i.SshHostKey,
 		); err != nil {
 			return nil, err
 		}
@@ -267,7 +272,7 @@ func (q *Queries) ListAppServers(ctx context.Context, appID int64) ([]Server, er
 }
 
 const listAppsAtCommit = `-- name: ListAppsAtCommit :many
-SELECT id, project_id, service, config_path, destination, kind, image, hostnames, roles, accessories, secret_names, version_path, source_shas, source_repo, created_at, updated_at, config_files, redeploys FROM apps
+SELECT id, project_id, service, config_path, destination, kind, image, hostnames, roles, accessories, secret_names, version_path, source_shas, source_repo, created_at, updated_at, config_files, redeploys, build_on_push, deploy_on_push FROM apps
 WHERE project_id = ?1
   AND (id IN (SELECT releases.app_id FROM releases WHERE releases.commit_sha = ?2)
     OR id IN (SELECT deploys.app_id FROM deploys WHERE deploys.commit_sha = ?2))
@@ -308,6 +313,8 @@ func (q *Queries) ListAppsAtCommit(ctx context.Context, arg ListAppsAtCommitPara
 			&i.UpdatedAt,
 			&i.ConfigFiles,
 			&i.Redeploys,
+			&i.BuildOnPush,
+			&i.DeployOnPush,
 		); err != nil {
 			return nil, err
 		}

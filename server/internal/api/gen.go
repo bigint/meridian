@@ -481,6 +481,11 @@ type BoardServer struct {
 	Stale      bool       `json:"stale"`
 }
 
+// BuildKey defines model for BuildKey.
+type BuildKey struct {
+	PublicKey string `json:"public_key"`
+}
+
 // CandidateServer defines model for CandidateServer.
 type CandidateServer struct {
 	AppsCount int       `json:"apps_count"`
@@ -920,6 +925,14 @@ type ReleaseInfo struct {
 	Version     string    `json:"version"`
 }
 
+// RoleRequest role is "" (none), node or build. The SSH settings are kept only for build, which needs ssh_address.
+type RoleRequest struct {
+	Role       string  `json:"role"`
+	SshAddress *string `json:"ssh_address"`
+	SshPort    *int    `json:"ssh_port"`
+	SshUser    *string `json:"ssh_user"`
+}
+
 // RollbackRequest defines model for RollbackRequest.
 type RollbackRequest struct {
 	ReleaseId int64 `json:"release_id"`
@@ -969,8 +982,17 @@ type ServerDetail struct {
 	Name            string          `json:"name"`
 	Placements      []PlacementInfo `json:"placements"`
 	Reporting       bool            `json:"reporting"`
-	ShortName       string          `json:"short_name"`
-	Stale           bool            `json:"stale"`
+
+	// Role "" (none), node or build.
+	Role       string  `json:"role"`
+	ShortName  string  `json:"short_name"`
+	SshAddress *string `json:"ssh_address"`
+
+	// SshHostKeyPinned Whether a build has pinned the server's SSH host key.
+	SshHostKeyPinned bool    `json:"ssh_host_key_pinned"`
+	SshPort          *int    `json:"ssh_port"`
+	SshUser          *string `json:"ssh_user"`
+	Stale            bool    `json:"stale"`
 }
 
 // ServerGroup defines model for ServerGroup.
@@ -1216,6 +1238,9 @@ type SetSecretJSONRequestBody = SecretValue
 // UpdateServerLocationJSONRequestBody defines body for UpdateServerLocation for application/json ContentType.
 type UpdateServerLocationJSONRequestBody = LocationRequest
 
+// SetServerRoleJSONRequestBody defines body for SetServerRole for application/json ContentType.
+type SetServerRoleJSONRequestBody = RoleRequest
+
 // SignInJSONRequestBody defines body for SignIn for application/json ContentType.
 type SignInJSONRequestBody = SignInRequest
 
@@ -1269,6 +1294,9 @@ type ServerInterface interface {
 	// GetBoard The apps by servers grid, what needs attention, and the filters
 	// (GET /api/board)
 	GetBoard(w http.ResponseWriter, r *http.Request, params GetBoardParams)
+	// GetBuildKey The public half of the SSH key Meridian reaches the build server with
+	// (GET /api/build-key)
+	GetBuildKey(w http.ResponseWriter, r *http.Request)
 	// ListEvents The audit trail, newest first, fifty a page
 	// (GET /api/events)
 	ListEvents(w http.ResponseWriter, r *http.Request, params ListEventsParams)
@@ -1323,9 +1351,15 @@ type ServerInterface interface {
 	// GetServer One server, what runs on it, and its cells
 	// (GET /api/servers/{id})
 	GetServer(w http.ResponseWriter, r *http.Request, id ID)
+	// AcceptServerHostKey Forget the build server's pinned host key; the next build pins the one it finds
+	// (POST /api/servers/{id}/host-key/accept)
+	AcceptServerHostKey(w http.ResponseWriter, r *http.Request, id ID)
 	// UpdateServerLocation Place a server on the map; null latitude and longitude take it off
 	// (PUT /api/servers/{id}/location)
 	UpdateServerLocation(w http.ResponseWriter, r *http.Request, id ID)
+	// SetServerRole Give a server a role: none, node or build. The one build server needs the SSH address Meridian reaches it at.
+	// (PUT /api/servers/{id}/role)
+	SetServerRole(w http.ResponseWriter, r *http.Request, id ID)
 	// SignOut Sign out
 	// (DELETE /api/session)
 	SignOut(w http.ResponseWriter, r *http.Request)
@@ -1772,6 +1806,20 @@ func (siw *ServerInterfaceWrapper) GetBoard(w http.ResponseWriter, r *http.Reque
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetBoard(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetBuildKey operation middleware
+func (siw *ServerInterfaceWrapper) GetBuildKey(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetBuildKey(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2308,6 +2356,32 @@ func (siw *ServerInterfaceWrapper) GetServer(w http.ResponseWriter, r *http.Requ
 	handler.ServeHTTP(w, r)
 }
 
+// AcceptServerHostKey operation middleware
+func (siw *ServerInterfaceWrapper) AcceptServerHostKey(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AcceptServerHostKey(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // UpdateServerLocation operation middleware
 func (siw *ServerInterfaceWrapper) UpdateServerLocation(w http.ResponseWriter, r *http.Request) {
 
@@ -2325,6 +2399,32 @@ func (siw *ServerInterfaceWrapper) UpdateServerLocation(w http.ResponseWriter, r
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateServerLocation(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetServerRole operation middleware
+func (siw *ServerInterfaceWrapper) SetServerRole(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetServerRole(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2738,6 +2838,9 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/servers", wrapper.ListServers)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/servers/{id}", wrapper.GetServer)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/servers/{id}/location", wrapper.UpdateServerLocation)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/servers/{id}/role", wrapper.SetServerRole)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/servers/{id}/host-key/accept", wrapper.AcceptServerHostKey)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/build-key", wrapper.GetBuildKey)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/events", wrapper.ListEvents)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/jump", wrapper.Jump)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/agent_tokens", wrapper.ListAgentTokens)
@@ -3465,6 +3568,49 @@ type GetBoard401Response struct {
 func (response GetBoard401Response) VisitGetBoardResponse(w http.ResponseWriter) error {
 	w.WriteHeader(401)
 	return nil
+}
+
+type GetBuildKeyRequestObject struct {
+}
+
+type GetBuildKeyResponseObject interface {
+	VisitGetBuildKeyResponse(w http.ResponseWriter) error
+}
+
+type GetBuildKey200JSONResponse BuildKey
+
+func (response GetBuildKey200JSONResponse) VisitGetBuildKeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBuildKey401Response struct {
+}
+
+func (response GetBuildKey401Response) VisitGetBuildKeyResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetBuildKey422JSONResponse Error
+
+func (response GetBuildKey422JSONResponse) VisitGetBuildKeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type ListEventsRequestObject struct {
@@ -4307,6 +4453,44 @@ func (response GetServer404JSONResponse) VisitGetServerResponse(w http.ResponseW
 	return err
 }
 
+type AcceptServerHostKeyRequestObject struct {
+	Id ID `json:"id"`
+}
+
+type AcceptServerHostKeyResponseObject interface {
+	VisitAcceptServerHostKeyResponse(w http.ResponseWriter) error
+}
+
+type AcceptServerHostKey204Response struct {
+}
+
+func (response AcceptServerHostKey204Response) VisitAcceptServerHostKeyResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type AcceptServerHostKey401Response struct {
+}
+
+func (response AcceptServerHostKey401Response) VisitAcceptServerHostKeyResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type AcceptServerHostKey404JSONResponse Error
+
+func (response AcceptServerHostKey404JSONResponse) VisitAcceptServerHostKeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type UpdateServerLocationRequestObject struct {
 	Id   ID `json:"id"`
 	Body *UpdateServerLocationJSONRequestBody
@@ -4349,6 +4533,59 @@ func (response UpdateServerLocation404JSONResponse) VisitUpdateServerLocationRes
 type UpdateServerLocation422JSONResponse FormErrors
 
 func (response UpdateServerLocation422JSONResponse) VisitUpdateServerLocationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetServerRoleRequestObject struct {
+	Id   ID `json:"id"`
+	Body *SetServerRoleJSONRequestBody
+}
+
+type SetServerRoleResponseObject interface {
+	VisitSetServerRoleResponse(w http.ResponseWriter) error
+}
+
+type SetServerRole204Response struct {
+}
+
+func (response SetServerRole204Response) VisitSetServerRoleResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type SetServerRole401Response struct {
+}
+
+func (response SetServerRole401Response) VisitSetServerRoleResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type SetServerRole404JSONResponse Error
+
+func (response SetServerRole404JSONResponse) VisitSetServerRoleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetServerRole422JSONResponse FormErrors
+
+func (response SetServerRole422JSONResponse) VisitSetServerRoleResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -4883,6 +5120,9 @@ type StrictServerInterface interface {
 	// GetBoard The apps by servers grid, what needs attention, and the filters
 	// (GET /api/board)
 	GetBoard(ctx context.Context, request GetBoardRequestObject) (GetBoardResponseObject, error)
+	// GetBuildKey The public half of the SSH key Meridian reaches the build server with
+	// (GET /api/build-key)
+	GetBuildKey(ctx context.Context, request GetBuildKeyRequestObject) (GetBuildKeyResponseObject, error)
 	// ListEvents The audit trail, newest first, fifty a page
 	// (GET /api/events)
 	ListEvents(ctx context.Context, request ListEventsRequestObject) (ListEventsResponseObject, error)
@@ -4937,9 +5177,15 @@ type StrictServerInterface interface {
 	// GetServer One server, what runs on it, and its cells
 	// (GET /api/servers/{id})
 	GetServer(ctx context.Context, request GetServerRequestObject) (GetServerResponseObject, error)
+	// AcceptServerHostKey Forget the build server's pinned host key; the next build pins the one it finds
+	// (POST /api/servers/{id}/host-key/accept)
+	AcceptServerHostKey(ctx context.Context, request AcceptServerHostKeyRequestObject) (AcceptServerHostKeyResponseObject, error)
 	// UpdateServerLocation Place a server on the map; null latitude and longitude take it off
 	// (PUT /api/servers/{id}/location)
 	UpdateServerLocation(ctx context.Context, request UpdateServerLocationRequestObject) (UpdateServerLocationResponseObject, error)
+	// SetServerRole Give a server a role: none, node or build. The one build server needs the SSH address Meridian reaches it at.
+	// (PUT /api/servers/{id}/role)
+	SetServerRole(ctx context.Context, request SetServerRoleRequestObject) (SetServerRoleResponseObject, error)
 	// SignOut Sign out
 	// (DELETE /api/session)
 	SignOut(ctx context.Context, request SignOutRequestObject) (SignOutResponseObject, error)
@@ -5371,6 +5617,30 @@ func (sh *strictHandler) GetBoard(w http.ResponseWriter, r *http.Request, params
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetBoardResponseObject); ok {
 		if err := validResponse.VisitGetBoardResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetBuildKey operation middleware
+func (sh *strictHandler) GetBuildKey(w http.ResponseWriter, r *http.Request) {
+	var request GetBuildKeyRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetBuildKey(ctx, request.(GetBuildKeyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetBuildKey")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetBuildKeyResponseObject); ok {
+		if err := validResponse.VisitGetBuildKeyResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -5871,6 +6141,32 @@ func (sh *strictHandler) GetServer(w http.ResponseWriter, r *http.Request, id ID
 	}
 }
 
+// AcceptServerHostKey operation middleware
+func (sh *strictHandler) AcceptServerHostKey(w http.ResponseWriter, r *http.Request, id ID) {
+	var request AcceptServerHostKeyRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.AcceptServerHostKey(ctx, request.(AcceptServerHostKeyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AcceptServerHostKey")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AcceptServerHostKeyResponseObject); ok {
+		if err := validResponse.VisitAcceptServerHostKeyResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // UpdateServerLocation operation middleware
 func (sh *strictHandler) UpdateServerLocation(w http.ResponseWriter, r *http.Request, id ID) {
 	var request UpdateServerLocationRequestObject
@@ -5897,6 +6193,39 @@ func (sh *strictHandler) UpdateServerLocation(w http.ResponseWriter, r *http.Req
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateServerLocationResponseObject); ok {
 		if err := validResponse.VisitUpdateServerLocationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetServerRole operation middleware
+func (sh *strictHandler) SetServerRole(w http.ResponseWriter, r *http.Request, id ID) {
+	var request SetServerRoleRequestObject
+
+	request.Id = id
+
+	var body SetServerRoleJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SetServerRole(ctx, request.(SetServerRoleRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetServerRole")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetServerRoleResponseObject); ok {
+		if err := validResponse.VisitSetServerRoleResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

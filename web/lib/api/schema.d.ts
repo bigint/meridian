@@ -567,6 +567,61 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/servers/{id}/role": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Give a server a role: none, node or build. The one build server needs the SSH address Meridian reaches it at. */
+        put: operations["setServerRole"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/servers/{id}/host-key/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Forget the build server's pinned host key; the next build pins the one it finds */
+        post: operations["acceptServerHostKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/build-key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The public half of the SSH key Meridian reaches the build server with */
+        get: operations["getBuildKey"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/events": {
         parameters: {
             query?: never;
@@ -983,6 +1038,23 @@ export interface components {
         ServerDetail: components["schemas"]["ServerSummary"] & {
             placements: components["schemas"]["PlacementInfo"][];
             board: components["schemas"]["Board"];
+            /** @description "" (none), node or build. */
+            role: string;
+            ssh_address: string | null;
+            ssh_user: string | null;
+            ssh_port: number | null;
+            /** @description Whether a build has pinned the server's SSH host key. */
+            ssh_host_key_pinned: boolean;
+        };
+        /** @description role is "" (none), node or build. The SSH settings are kept only for build, which needs ssh_address. */
+        RoleRequest: {
+            role: string;
+            ssh_address?: string | null;
+            ssh_user?: string | null;
+            ssh_port?: number | null;
+        };
+        BuildKey: {
+            public_key: string;
         };
         /** @description Both keys are required, so a missing key is a 422 and never a clear. Null latitude and longitude take the server off the map. */
         LocationRequest: {
@@ -3021,6 +3093,127 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FormErrors"];
+                };
+            };
+        };
+    };
+    setServerRole: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoleRequest"];
+            };
+        };
+        responses: {
+            /** @description Saved. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such server. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The form has problems. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FormErrors"];
+                };
+            };
+        };
+    };
+    acceptServerHostKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Forgotten. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such server. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getBuildKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The public key, as an authorized_keys line. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BuildKey"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Refused, with why. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
                 };
             };
         };

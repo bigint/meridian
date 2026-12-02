@@ -6,6 +6,10 @@
 // only opens for the project and secret name it was sealed for. Moving a row
 // to another project or renaming it makes Open fail, rather than handing one
 // project's value to another.
+//
+// Meridian's own secrets, which belong to no project, are sealed by SealGlobal
+// with the AAD "global/<name>". A project's AAD starts with its numeric id, so
+// a global secret never opens as a project's value, nor one as the other.
 package vault
 
 import (
@@ -40,24 +44,42 @@ func New(key []byte) (*Vault, error) {
 	return &Vault{aead: aead}, nil
 }
 
+// SealGlobal encrypts value for Meridian's own secret name, which belongs to
+// no project.
+func (v *Vault) SealGlobal(name, value string) (nonce, ciphertext []byte, err error) {
+	return v.seal(globalAAD(name), value)
+}
+
+// OpenGlobal decrypts a value sealed by SealGlobal for the same name.
+func (v *Vault) OpenGlobal(name string, nonce, ciphertext []byte) (string, error) {
+	return v.open(globalAAD(name), nonce, ciphertext)
+}
+
 // Seal encrypts value for the secret name in projectID. It returns the nonce
 // and the ciphertext, which together are what the database stores.
 func (v *Vault) Seal(projectID int64, name, value string) (nonce, ciphertext []byte, err error) {
-	nonce = make([]byte, v.aead.NonceSize())
-	if _, err := rand.Read(nonce); err != nil {
-		return nil, nil, fmt.Errorf("vault nonce: %w", err)
-	}
-	ciphertext = v.aead.Seal(nil, nonce, []byte(value), aad(projectID, name))
-	return nonce, ciphertext, nil
+	return v.seal(aad(projectID, name), value)
 }
 
 // Open decrypts a value sealed by Seal for the same project and name. It fails
 // if the key, the project, the name or the bytes differ from what was sealed.
 func (v *Vault) Open(projectID int64, name string, nonce, ciphertext []byte) (string, error) {
+	return v.open(aad(projectID, name), nonce, ciphertext)
+}
+
+func (v *Vault) seal(ad []byte, value string) (nonce, ciphertext []byte, err error) {
+	nonce = make([]byte, v.aead.NonceSize())
+	if _, err := rand.Read(nonce); err != nil {
+		return nil, nil, fmt.Errorf("vault nonce: %w", err)
+	}
+	return nonce, v.aead.Seal(nil, nonce, []byte(value), ad), nil
+}
+
+func (v *Vault) open(ad, nonce, ciphertext []byte) (string, error) {
 	if len(nonce) != v.aead.NonceSize() {
 		return "", errors.New("vault: bad nonce length")
 	}
-	plain, err := v.aead.Open(nil, nonce, ciphertext, aad(projectID, name))
+	plain, err := v.aead.Open(nil, nonce, ciphertext, ad)
 	if err != nil {
 		return "", errors.New("vault: value does not open")
 	}
@@ -66,4 +88,8 @@ func (v *Vault) Open(projectID int64, name string, nonce, ciphertext []byte) (st
 
 func aad(projectID int64, name string) []byte {
 	return fmt.Appendf(nil, "%d/%s", projectID, name)
+}
+
+func globalAAD(name string) []byte {
+	return []byte("global/" + name)
 }

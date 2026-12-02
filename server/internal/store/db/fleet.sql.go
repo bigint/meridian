@@ -256,7 +256,7 @@ func (q *Queries) ListRunningAppPlacements(ctx context.Context) ([]ListRunningAp
 }
 
 const listServersOrdered = `-- name: ListServersOrdered :many
-SELECT id, machine_id, name, hostname, labels, latitude, longitude, agent_version, interval_seconds, last_seen_at, created_at, updated_at FROM servers ORDER BY name, id
+SELECT id, machine_id, name, hostname, labels, latitude, longitude, agent_version, interval_seconds, last_seen_at, created_at, updated_at, role, ssh_address, ssh_user, ssh_port, ssh_host_key FROM servers ORDER BY name, id
 `
 
 func (q *Queries) ListServersOrdered(ctx context.Context) ([]Server, error) {
@@ -281,6 +281,11 @@ func (q *Queries) ListServersOrdered(ctx context.Context) ([]Server, error) {
 			&i.LastSeenAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.Role,
+			&i.SshAddress,
+			&i.SshUser,
+			&i.SshPort,
+			&i.SshHostKey,
 		); err != nil {
 			return nil, err
 		}

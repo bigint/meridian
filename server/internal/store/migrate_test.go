@@ -13,7 +13,7 @@ import (
 )
 
 var appTables = []string{
-	"accounts", "agent_tokens", "apps", "assignments", "deploys", "events",
+	"accounts", "agent_tokens", "apps", "assignments", "builds", "deploys", "events", "global_secrets",
 	"placements", "projects", "releases", "secret_names", "secret_values", "servers", "sessions", "unit_reports", "users",
 }
 
@@ -105,7 +105,7 @@ func TestMigrateCreatesSchemaInEmptyDatabase(t *testing.T) {
 	if !reflect.DeepEqual(got, appTables) {
 		t.Fatalf("tables = %v, want %v", got, appTables)
 	}
-	if v := queryStrings(t, s, "SELECT version FROM meridian_migrations"); !reflect.DeepEqual(v, []string{"1", "2"}) {
+	if v := queryStrings(t, s, "SELECT version FROM meridian_migrations"); !reflect.DeepEqual(v, []string{"1", "2", "3"}) {
 		t.Fatalf("versions = %v", v)
 	}
 }
@@ -119,7 +119,7 @@ func TestMigrateAdoptsV01(t *testing.T) {
 	if n := count(t, s, "users"); n != 1 {
 		t.Fatalf("users = %d, want 1", n)
 	}
-	if v := queryStrings(t, s, "SELECT version FROM meridian_migrations"); !reflect.DeepEqual(v, []string{"1", "2"}) {
+	if v := queryStrings(t, s, "SELECT version FROM meridian_migrations"); !reflect.DeepEqual(v, []string{"1", "2", "3"}) {
 		t.Fatalf("versions = %v", v)
 	}
 	if after := queryStrings(t, s, "SELECT version FROM schema_migrations ORDER BY version"); !reflect.DeepEqual(before, after) {
@@ -253,7 +253,7 @@ func TestMigrate0002(t *testing.T) {
 	if got := queryStrings(t, s, "SELECT DISTINCT deploy_mode FROM projects"); !reflect.DeepEqual(got, []string{"ci"}) {
 		t.Fatalf("deploy_mode = %v, want [ci]", got)
 	}
-	if got := queryStrings(t, s, "SELECT version FROM meridian_migrations ORDER BY version"); !reflect.DeepEqual(got, []string{"1", "2"}) {
+	if got := queryStrings(t, s, "SELECT version FROM meridian_migrations ORDER BY version"); !reflect.DeepEqual(got, []string{"1", "2", "3"}) {
 		t.Fatalf("versions = %v", got)
 	}
 	for _, table := range []string{"secret_values", "unit_reports"} {
@@ -316,5 +316,93 @@ func TestNodeTablesCascade(t *testing.T) {
 	}
 	if n := count(t, s, "unit_reports"); n != 0 {
 		t.Fatalf("unit_reports = %d after server delete, want 0", n)
+	}
+}
+
+// A v0.1 database migrates to 0003: servers gain a role and the build
+// server's SSH settings, apps gain the push switches, and the build tables
+// exist with their constraints.
+func TestMigrate0003(t *testing.T) {
+	s := openV01(t)
+	if err := Migrate(context.Background(), s); err != nil {
+		t.Fatal(err)
+	}
+	exec := func(q string) error { _, err := s.write.Exec(q); return err }
+	for _, q := range []string{
+		"INSERT INTO projects (id, name, repo_full_name, created_at, updated_at) VALUES (1, 'infra', 'example/infra', 'x', 'x')",
+		"INSERT INTO servers (id, name, hostname, created_at, updated_at) VALUES (1, 's', 'h', 'x', 'x')",
+		"INSERT INTO apps (project_id, service, config_path, created_at, updated_at) VALUES (1, 'web', 'config/deploy.yml', 'x', 'x')",
+	} {
+		if err := exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var role string
+	var addr, user, hostKey sql.NullString
+	var port sql.NullInt64
+	if err := s.write.QueryRow("SELECT role, ssh_address, ssh_user, ssh_port, ssh_host_key FROM servers").Scan(&role, &addr, &user, &port, &hostKey); err != nil {
+		t.Fatal(err)
+	}
+	if role != "" || addr.Valid || user.Valid || port.Valid || hostKey.Valid {
+		t.Fatalf("new server: role %q, ssh %v %v %v %v", role, addr, user, port, hostKey)
+	}
+	if err := exec("UPDATE servers SET role = 'build'"); err != nil {
+		t.Fatalf("role build: %v", err)
+	}
+	if err := exec("UPDATE servers SET role = 'boss'"); err == nil {
+		t.Fatal("role 'boss' was accepted")
+	}
+	var buildOnPush, deployOnPush bool
+	if err := s.write.QueryRow("SELECT build_on_push, deploy_on_push FROM apps").Scan(&buildOnPush, &deployOnPush); err != nil {
+		t.Fatal(err)
+	}
+	if buildOnPush || deployOnPush {
+		t.Fatalf("build_on_push = %v, deploy_on_push = %v", buildOnPush, deployOnPush)
+	}
+	if err := exec("INSERT INTO global_secrets (name, nonce, ciphertext, updated_at) VALUES ('build_ssh_key', x'00', x'00', 'x')"); err != nil {
+		t.Fatal(err)
+	}
+	if err := exec("INSERT INTO global_secrets (name, nonce, ciphertext, updated_at) VALUES ('build_ssh_key', x'00', x'00', 'x')"); err == nil {
+		t.Fatal("a second global secret of the same name was accepted")
+	}
+	build := func(sha, status string) error {
+		return exec("INSERT INTO builds (project_id, source_repo, commit_sha, image, tag, status, created_at) VALUES (1, 'example/app', '" + sha + "', 'registry.example/app', 'abc', '" + status + "', 'x')")
+	}
+	if err := build("abc", "queued"); err != nil {
+		t.Fatal(err)
+	}
+	var log string
+	if err := s.write.QueryRow("SELECT log FROM builds").Scan(&log); err != nil || log != "" {
+		t.Fatalf("log = %q, %v", log, err)
+	}
+	if err := build("abc", "queued"); err == nil {
+		t.Fatal("a second build of the same image and commit was accepted")
+	}
+	if err := build("def", "exploded"); err == nil {
+		t.Fatal("status 'exploded' was accepted")
+	}
+	if n := queryStrings(t, s, "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'builds' AND sql LIKE '%status%created_at%'"); len(n) != 1 {
+		t.Fatalf("index on builds (status, created_at): %v", n)
+	}
+}
+
+// Deleting a project takes its builds with it. A fresh database, since the
+// v0.1 dump turns foreign keys off on its connection.
+func TestBuildsCascade(t *testing.T) {
+	s := openTemp(t)
+	if err := Migrate(context.Background(), s); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		"INSERT INTO projects (id, name, repo_full_name, created_at, updated_at) VALUES (1, 'infra', 'example/infra', 'x', 'x')",
+		"INSERT INTO builds (project_id, source_repo, commit_sha, image, tag, created_at) VALUES (1, 'example/app', 'abc', 'registry.example/app', 'abc', 'x')",
+		"DELETE FROM projects WHERE id = 1",
+	} {
+		if _, err := s.write.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := count(t, s, "builds"); n != 0 {
+		t.Fatalf("builds = %d after project delete, want 0", n)
 	}
 }

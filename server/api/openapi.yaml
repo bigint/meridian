@@ -850,6 +850,67 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/FormErrors" }
+  /api/servers/{id}/role:
+    parameters:
+      - $ref: "#/components/parameters/ID"
+    put:
+      operationId: setServerRole
+      summary: >-
+        Give a server a role: none, node or build. The one build server needs
+        the SSH address Meridian reaches it at.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RoleRequest" }
+      responses:
+        "204":
+          description: Saved.
+        "401":
+          description: Not signed in.
+        "404":
+          description: No such server.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "422":
+          description: The form has problems.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FormErrors" }
+  /api/servers/{id}/host-key/accept:
+    parameters:
+      - $ref: "#/components/parameters/ID"
+    post:
+      operationId: acceptServerHostKey
+      summary: Forget the build server's pinned host key; the next build pins the one it finds
+      responses:
+        "204":
+          description: Forgotten.
+        "401":
+          description: Not signed in.
+        "404":
+          description: No such server.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /api/build-key:
+    get:
+      operationId: getBuildKey
+      summary: The public half of the SSH key Meridian reaches the build server with
+      responses:
+        "200":
+          description: The public key, as an authorized_keys line.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BuildKey" }
+        "401":
+          description: Not signed in.
+        "422":
+          description: Refused, with why.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
   /api/events:
     get:
       operationId: listEvents
@@ -1406,12 +1467,37 @@ components:
       allOf:
         - $ref: "#/components/schemas/ServerSummary"
         - type: object
-          required: [placements, board]
+          required: [placements, board, role, ssh_address, ssh_user, ssh_port, ssh_host_key_pinned]
           properties:
             placements:
               type: array
               items: { $ref: "#/components/schemas/PlacementInfo" }
             board: { $ref: "#/components/schemas/Board" }
+            role:
+              description: "\"\" (none), node or build."
+              type: string
+            ssh_address: { type: string, nullable: true }
+            ssh_user: { type: string, nullable: true }
+            ssh_port: { type: integer, nullable: true }
+            ssh_host_key_pinned:
+              description: Whether a build has pinned the server's SSH host key.
+              type: boolean
+    RoleRequest:
+      description: >-
+        role is "" (none), node or build. The SSH settings are kept only for
+        build, which needs ssh_address.
+      type: object
+      required: [role]
+      properties:
+        role: { type: string }
+        ssh_address: { type: string, nullable: true }
+        ssh_user: { type: string, nullable: true }
+        ssh_port: { type: integer, nullable: true }
+    BuildKey:
+      type: object
+      required: [public_key]
+      properties:
+        public_key: { type: string }
     LocationRequest:
       description: >-
         Both keys are required, so a missing key is a 422 and never a clear.

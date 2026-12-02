@@ -32,24 +32,26 @@ type AgentToken struct {
 }
 
 type App struct {
-	ID          int64
-	ProjectID   int64
-	Service     string
-	ConfigPath  string
-	Destination string
-	Kind        string
-	Image       sql.NullString
-	Hostnames   store.Strings
-	Roles       store.Roles
-	Accessories store.Accessories
-	SecretNames store.Strings
-	VersionPath sql.NullString
-	SourceShas  store.StringMap
-	SourceRepo  sql.NullString
-	CreatedAt   store.Time
-	UpdatedAt   store.Time
-	ConfigFiles store.StringMap
-	Redeploys   int64
+	ID           int64
+	ProjectID    int64
+	Service      string
+	ConfigPath   string
+	Destination  string
+	Kind         string
+	Image        sql.NullString
+	Hostnames    store.Strings
+	Roles        store.Roles
+	Accessories  store.Accessories
+	SecretNames  store.Strings
+	VersionPath  sql.NullString
+	SourceShas   store.StringMap
+	SourceRepo   sql.NullString
+	CreatedAt    store.Time
+	UpdatedAt    store.Time
+	ConfigFiles  store.StringMap
+	Redeploys    int64
+	BuildOnPush  bool
+	DeployOnPush bool
 }
 
 type Assignment struct {
@@ -59,6 +61,21 @@ type Assignment struct {
 	Role      string
 	CreatedAt store.Time
 	UpdatedAt store.Time
+}
+
+type Build struct {
+	ID         int64
+	ProjectID  int64
+	SourceRepo string
+	CommitSha  string
+	Image      string
+	Tag        string
+	Status     string
+	Error      sql.NullString
+	Log        string
+	CreatedAt  store.Time
+	StartedAt  store.NullTime
+	FinishedAt store.NullTime
 }
 
 type Deploy struct {
@@ -88,6 +105,13 @@ type Event struct {
 	SubjectID   sql.NullInt64
 	Details     store.Details
 	CreatedAt   store.Time
+}
+
+type GlobalSecret struct {
+	Name       string
+	Nonce      []byte
+	Ciphertext []byte
+	UpdatedAt  store.Time
 }
 
 type Placement struct {
@@ -174,6 +198,11 @@ type Server struct {
 	LastSeenAt      store.NullTime
 	CreatedAt       store.Time
 	UpdatedAt       store.Time
+	Role            string
+	SshAddress      sql.NullString
+	SshUser         sql.NullString
+	SshPort         sql.NullInt64
+	SshHostKey      sql.NullString
 }
 
 type Session struct {

@@ -78,3 +78,31 @@ func TestNewRejectsShortKey(t *testing.T) {
 		}
 	}
 }
+
+// A global secret opens only as that global secret: never as any project's
+// value, and no project's value opens as a global one.
+func TestSealGlobalNotOpenableAsProject(t *testing.T) {
+	v := newTestVault(t)
+	nonce, ct, err := v.SealGlobal("build_ssh_key", "private")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := v.OpenGlobal("build_ssh_key", nonce, ct); err != nil || got != "private" {
+		t.Fatalf("OpenGlobal = %q, %v", got, err)
+	}
+	if _, err := v.OpenGlobal("other", nonce, ct); err == nil {
+		t.Fatal("a global secret opened under another name")
+	}
+	for _, id := range []int64{0, 1, 42} {
+		if _, err := v.Open(id, "build_ssh_key", nonce, ct); err == nil {
+			t.Fatalf("a global secret opened as project %d's value", id)
+		}
+	}
+	pn, pct, err := v.Seal(1, "build_ssh_key", "project")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := v.OpenGlobal("build_ssh_key", pn, pct); err == nil {
+		t.Fatal("a project's value opened as a global secret")
+	}
+}

@@ -23,6 +23,18 @@ step "Agent: vet" "cd agent && go vet ./..."
 step "Agent: staticcheck" "cd agent && $gobin/staticcheck ./..."
 step "Agent: test" "cd agent && go test -race ./..."
 
+step "Kaji: format" 'test -z "$(cd kaji && gofmt -l .)"'
+step "Kaji: vet" "cd kaji && go vet ./..."
+step "Kaji: staticcheck" "cd kaji && $gobin/staticcheck ./..."
+step "Kaji: govulncheck" "cd kaji && $gobin/govulncheck ./..."
+step "Kaji: test" "cd kaji && go test -race ./..."
+
+step "Torii: format" 'test -z "$(cd torii && gofmt -l .)"'
+step "Torii: vet" "cd torii && go vet ./..."
+step "Torii: staticcheck" "cd torii && $gobin/staticcheck ./..."
+step "Torii: govulncheck" "cd torii && $gobin/govulncheck ./..."
+step "Torii: test" "cd torii && go test -race ./..."
+
 step "Parser: same Ruby as the image" 'test "$(sed "s/^ruby-//" parser/.ruby-version)" = "$(sed -n "s/^ARG RUBY_VERSION=//p" Dockerfile)"'
 step "Parser: gems installed" "cd parser && bundle check"
 

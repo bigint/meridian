@@ -21,7 +21,7 @@ jobs:
           bundler-cache: true
 
       # The agent has no dependencies, so no go.sum: key the cache on go.mod
-      # for it, and on go.sum for the server and its tools.
+      # for it, and on go.sum for the others.
       - uses: actions/setup-go@v7
         with:
           go-version-file: agent/go.mod
@@ -29,6 +29,8 @@ jobs:
             agent/go.mod
             server/go.sum
             server/tools/go.sum
+            kaji/go.sum
+            torii/go.sum
 
       - run: go install honnef.co/go/tools/cmd/staticcheck@2026.2.2
       - run: go install golang.org/x/vuln/cmd/govulncheck@v1.10.0

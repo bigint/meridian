@@ -80,7 +80,7 @@ test("the list shows each project's sync state", async ({ page }) => {
   const row = page.getByRole("row").filter({ hasText: "Infra" })
   await expect(row.locator("td").nth(1)).toHaveText("4")
   await expect(row.locator("code")).toHaveText("aaaaaaa")
-  await expect(row.locator(".badge")).toHaveText("✕ 1 parse error")
+  await expect(row.getByTestId("badge")).toHaveText("✕ 1 parse error")
 })
 
 test("a notice shows once, without JavaScript too", async ({ browser }) => {
@@ -107,13 +107,13 @@ test("a form with problems says so and keeps what was typed", async ({
   await page.getByRole("button", { name: "Create Project" }).click()
 
   const summary = page.getByRole("alert")
-  await expect(summary.locator(".alert__title")).toHaveText(
+  await expect(summary.getByTestId("alert-title")).toHaveText(
     "Please fix 1 problem",
   )
   await expect(summary.getByRole("listitem")).toHaveText([
     "Repo full name must look like owner/name",
   ])
-  await expect(page.locator(".field__error")).toHaveText(
+  await expect(page.getByTestId("field-error")).toHaveText(
     "must look like owner/name",
   )
   await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Nope")
@@ -161,7 +161,7 @@ test("a repository GitHub doesn't have says so", async ({ page }) => {
 
   await page.goto("/projects")
   const row = page.getByRole("row").filter({ hasText: "Gone" })
-  await expect(row.locator(".badge")).toHaveText("✕ Can't read GitHub")
+  await expect(row.getByTestId("badge")).toHaveText("✕ Can't read GitHub")
 })
 
 test("removing a project asks first", async ({ page }) => {

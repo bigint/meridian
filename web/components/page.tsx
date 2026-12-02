@@ -66,7 +66,11 @@ export function AlertBox({
     >
       <Icon name={tone ?? "info"} className="alert__icon" />
       <div className="alert__body">
-        {title && <p className="alert__title">{title}</p>}
+        {title && (
+          <p className="alert__title" data-testid="alert-title">
+            {title}
+          </p>
+        )}
         {children}
       </div>
     </div>
@@ -86,7 +90,11 @@ export function Badge({
 }) {
   const classes = ["badge", tone && `badge--${tone}`, mono && "badge--mono"]
   return (
-    <span className={classes.filter(Boolean).join(" ")} data-tooltip={tooltip}>
+    <span
+      className={classes.filter(Boolean).join(" ")}
+      data-testid="badge"
+      data-tooltip={tooltip}
+    >
       {children}
     </span>
   )

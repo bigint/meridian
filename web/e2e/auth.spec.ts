@@ -52,11 +52,11 @@ test("first run needs the setup code", async ({ page }) => {
   // The summary above the form, and the message under the field.
   const message = "Setup code doesn't match the one in Meridian's log"
   const summary = page.getByRole("alert")
-  await expect(summary.locator(".alert__title")).toHaveText(
+  await expect(summary.getByTestId("alert-title")).toHaveText(
     "Please fix 1 problem",
   )
   await expect(summary.getByRole("listitem")).toHaveText([message])
-  await expect(page.locator(".field__error")).toHaveText(
+  await expect(page.getByTestId("field-error")).toHaveText(
     "doesn't match the one in Meridian's log",
   )
   await expect(page).toHaveURL(/\/first_run$/)

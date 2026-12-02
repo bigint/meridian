@@ -42,7 +42,11 @@ export function TokenForm() {
             </span>
           </span>
         </label>
-        {state.error && <p className="field__error">{state.error}</p>}
+        {state.error && (
+          <p className="field__error" data-testid="field-error">
+            {state.error}
+          </p>
+        )}
         <div>
           <button type="submit" className="btn btn--primary" disabled={pending}>
             Create token

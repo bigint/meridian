@@ -23,7 +23,11 @@ export default async function ShellLayout({
   const flash = await readFlash()
 
   return (
-    <div className="shell" data-collapsed={collapsed ? "" : undefined}>
+    <div
+      className="shell"
+      data-shell=""
+      data-collapsed={collapsed ? "" : undefined}
+    >
       <Sidebar collapsed={collapsed} />
       <div className="min-w-0">
         <Topbar user={session.user} version={session.version} theme={theme} />

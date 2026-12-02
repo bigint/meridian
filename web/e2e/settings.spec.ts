@@ -93,13 +93,13 @@ test("connections say how GitHub is reached and which Kamal reads configs", asyn
   page,
 }) => {
   await page.goto("/settings")
-  const rows = page.locator(".connection")
-  await expect(rows.filter({ hasText: "GitHub" }).locator(".badge")).toHaveText(
-    "Token",
-  )
-  await expect(rows.filter({ hasText: "Kamal" }).locator(".badge")).toHaveText(
-    kamalVersion(),
-  )
+  const rows = page.getByTestId("connection")
+  await expect(
+    rows.filter({ hasText: "GitHub" }).getByTestId("badge"),
+  ).toHaveText("Token")
+  await expect(
+    rows.filter({ hasText: "Kamal" }).getByTestId("badge"),
+  ).toHaveText(kamalVersion())
 })
 
 test("the old settings address still works", async ({ page }) => {

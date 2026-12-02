@@ -92,7 +92,11 @@ export default async function SettingsPage() {
         <div className="card connections">
           <div className="card__header">Connections</div>
           {connections.map((connection) => (
-            <div className="row connection" key={connection.name}>
+            <div
+              className="row connection"
+              data-testid="connection"
+              key={connection.name}
+            >
               <span className="connection__icon">
                 <Icon name={connection.icon} />
               </span>

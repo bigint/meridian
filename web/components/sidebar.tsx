@@ -24,7 +24,7 @@ function PlaceLink({ place, pathname }: { place: Place; pathname: string }) {
 
 // saveCollapsed shows the sidebar collapsed or expanded, and remembers it.
 function saveCollapsed(from: HTMLElement | null, collapsed: boolean) {
-  from?.closest(".shell")?.toggleAttribute("data-collapsed", collapsed)
+  from?.closest("[data-shell]")?.toggleAttribute("data-collapsed", collapsed)
   document.cookie = `sidebar=${collapsed ? "collapsed" : "expanded"}; path=/; max-age=31536000; SameSite=Lax`
 }
 

@@ -76,18 +76,26 @@ test("a collapsed sidebar is rendered collapsed, with no flicker", async ({
 }) => {
   await page.goto("/")
   await page.getByRole("button", { name: "Collapse sidebar" }).click()
-  await expect(page.locator(".shell")).toHaveAttribute("data-collapsed", "")
+  await expect(page.locator("[data-shell]")).toHaveAttribute(
+    "data-collapsed",
+    "",
+  )
   await expect(
     page.getByRole("button", { name: "Expand sidebar" }),
   ).toHaveAttribute("aria-expanded", "false")
 
   const plain = await withoutScripts(page, "/")
-  await expect(plain.locator(".shell")).toHaveAttribute("data-collapsed", "")
+  await expect(plain.locator("[data-shell]")).toHaveAttribute(
+    "data-collapsed",
+    "",
+  )
   await plain.context().close()
 
   // Leave the saved state as it was found.
   await page.getByRole("button", { name: "Expand sidebar" }).click()
-  await expect(page.locator(".shell")).not.toHaveAttribute("data-collapsed")
+  await expect(page.locator("[data-shell]")).not.toHaveAttribute(
+    "data-collapsed",
+  )
 })
 
 test("the theme is rendered from the cookie", async ({ page }) => {

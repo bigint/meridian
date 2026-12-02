@@ -388,7 +388,7 @@ const Line = memo(function Line({
         json
           ? (e) => {
               // Selecting text, or clicking in the open object, isn't a toggle.
-              if ((e.target as Element).closest(".logs__json")) return
+              if ((e.target as Element).closest("[data-json]")) return
               if (window.getSelection()?.toString()) return
               onToggle(record.id)
             }
@@ -410,7 +410,11 @@ const Line = memo(function Line({
       <span className="logs__text">
         <Text record={record} query={query} />
       </span>
-      {json && expanded && <pre className="logs__json">{record.pretty}</pre>}
+      {json && expanded && (
+        <pre className="logs__json" data-json="">
+          {record.pretty}
+        </pre>
+      )}
     </div>
   )
 })

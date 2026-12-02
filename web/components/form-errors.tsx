@@ -41,5 +41,9 @@ export function FieldErrors({
 }) {
   const messages = errors?.[name]
   if (!messages?.length) return null
-  return <p className="field__error">{toSentence(messages)}</p>
+  return (
+    <p className="field__error" data-testid="field-error">
+      {toSentence(messages)}
+    </p>
+  )
 }

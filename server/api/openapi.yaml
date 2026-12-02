@@ -1442,13 +1442,16 @@ components:
       allOf:
         - $ref: "#/components/schemas/AppSummary"
         - type: object
-          required: [config_url, releases, accessories, board, image, roles, version_path, source_repo, secret_names, version_file, current_deploy, tunnel_anchor, units, problems, deploy_mode, build_on_push, deploy_on_push, builds]
+          required: [config_url, releases, accessories, board, image, roles, version_path, source_repo, secret_names, version_file, current_deploy, tunnel_anchor, units, problems, deploy_mode, build_on_push, deploy_on_push, deploy_paused_by_rollback, builds]
           properties:
             build_on_push:
               description: Whether Meridian builds an image from every commit to the source repo's default branch. Shared by every destination of the config.
               type: boolean
             deploy_on_push:
               description: Whether a finished build's tag is committed to this destination's version file. Roll back turns it off.
+              type: boolean
+            deploy_paused_by_rollback:
+              description: Whether Deploy on push is off because a roll back turned it off, rather than a person.
               type: boolean
             builds:
               description: The newest 20 builds of the app's image in its project, newest first.

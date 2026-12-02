@@ -15,6 +15,7 @@ import (
 	"github.com/bigint/meridian/server/internal/words"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/bigint/meridian/server/internal/auth"
@@ -66,6 +67,20 @@ type Actions struct {
 	KajiVersion string
 	Parser      Parser
 	Now         func() time.Time
+
+	// locks holds a *sync.Mutex per app ID: Deploy, DeployBuilt and RollBack
+	// of one app run one at a time, from reading the app to recording what
+	// they did. Meridian is one process, so a roll back and a build's deploy
+	// can't interleave.
+	locks sync.Map
+}
+
+// lockApp holds the app's lock until the returned func runs.
+func (a *Actions) lockApp(appID int64) func() {
+	m, _ := a.locks.LoadOrStore(appID, &sync.Mutex{})
+	mu := m.(*sync.Mutex)
+	mu.Lock()
+	return mu.Unlock
 }
 
 func (a *Actions) now() time.Time {
@@ -157,6 +172,7 @@ func (a *Actions) readVersionFile(ctx context.Context, t target) (*githost.Conte
 // read makes a concurrent change by someone else fail instead of being
 // overwritten.
 func (a *Actions) Deploy(ctx context.Context, appID int64, version string, u auth.User) (Done, error) {
+	defer a.lockApp(appID)()
 	t, err := a.load(ctx, appID)
 	if err != nil {
 		return Done{}, err
@@ -193,8 +209,10 @@ func (a *Actions) Deploy(ctx context.Context, appID int64, version string, u aut
 // says Meridian did it. A tag already in the version file is no change and
 // no error, so a build that deploys the version a person just deployed by
 // hand does nothing. It deploys only where Deploy on push is on as it reads
-// the app, so a roll back that turned it off since the build started wins.
+// the app, under the app's lock, so a roll back that turned it off since the
+// build started wins.
 func (a *Actions) DeployBuilt(ctx context.Context, appID int64, tag string) (Done, error) {
+	defer a.lockApp(appID)()
 	t, err := a.load(ctx, appID)
 	if err != nil {
 		return Done{}, err
@@ -237,6 +255,7 @@ const BuildsNeedNodes = "Builds work only in a project deploying with Meridian's
 // In a nodes project it also turns Deploy on push off for the app, in the
 // same transaction, so the next push builds but can't undo the roll back.
 func (a *Actions) RollBack(ctx context.Context, appID, releaseID int64, u auth.User) (Done, error) {
+	defer a.lockApp(appID)()
 	t, err := a.load(ctx, appID)
 	if err != nil {
 		return Done{}, err
@@ -290,7 +309,9 @@ func (a *Actions) RollBack(ctx context.Context, appID, releaseID int64, u auth.U
 		return t.done(previous), a.recordDeploy(ctx, t, "rollback", previous, commit, u.ID, nil, nil)
 	}
 	pause := func(q *db.Queries) error {
-		return q.SetAppDeployOnPush(ctx, db.SetAppDeployOnPushParams{DeployOnPush: false, ID: t.app.ID})
+		return q.PauseDeployOnPush(ctx, db.PauseDeployOnPushParams{
+			DeployPausedAt: store.NullTime{Time: store.Time{Time: a.now()}, Valid: true}, ID: t.app.ID,
+		})
 	}
 	return t.done(previous), a.recordDeploy(ctx, t, "rollback", previous, commit, u.ID, store.Details{"deploy_on_push": false}, pause)
 }

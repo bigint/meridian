@@ -332,13 +332,16 @@ type AppDetail struct {
 	DeployMode DeployMode `json:"deploy_mode"`
 
 	// DeployOnPush Whether a finished build's tag is committed to this destination's version file. Roll back turns it off.
-	DeployOnPush bool     `json:"deploy_on_push"`
-	Destination  string   `json:"destination"`
-	Hostnames    []string `json:"hostnames"`
-	Id           int64    `json:"id"`
-	Image        *string  `json:"image"`
-	Kind         string   `json:"kind"`
-	Name         string   `json:"name"`
+	DeployOnPush bool `json:"deploy_on_push"`
+
+	// DeployPausedByRollback Whether Deploy on push is off because a roll back turned it off, rather than a person.
+	DeployPausedByRollback bool     `json:"deploy_paused_by_rollback"`
+	Destination            string   `json:"destination"`
+	Hostnames              []string `json:"hostnames"`
+	Id                     int64    `json:"id"`
+	Image                  *string  `json:"image"`
+	Kind                   string   `json:"kind"`
+	Name                   string   `json:"name"`
 
 	// Problems In a nodes project, why some server can't run the app now, such as a secret Meridian has no value for, or why Meridian can't build it. Names only, never a value. Empty for a ci project.
 	Problems     []string      `json:"problems"`

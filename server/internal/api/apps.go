@@ -135,6 +135,8 @@ func (s *server) GetApp(ctx context.Context, req GetAppRequestObject) (GetAppRes
 		SecretNames:  nonNil(a.SecretNames),
 		BuildOnPush:  a.BuildOnPush,
 		DeployOnPush: a.DeployOnPush,
+		// A roll back turned Deploy on push off, not a person.
+		DeployPausedByRollback: a.DeployPausedAt.Valid && !a.DeployOnPush,
 	}
 	if out.Builds, err = buildsOf(ctx, q, a); err != nil {
 		return nil, err

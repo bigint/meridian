@@ -77,7 +77,12 @@ WHERE project_id = ? AND image = ? ORDER BY created_at DESC, id DESC LIMIT ?;
 UPDATE apps SET build_on_push = ?, deploy_on_push = ? WHERE id = ?;
 
 -- name: SetAppDeployOnPush :exec
-UPDATE apps SET deploy_on_push = ? WHERE id = ?;
+-- Deploy on push, set by hand: never paused by a roll back.
+UPDATE apps SET deploy_on_push = ?, deploy_paused_at = NULL WHERE id = ?;
+
+-- name: PauseDeployOnPush :exec
+-- A roll back turns Deploy on push off, and says when.
+UPDATE apps SET deploy_on_push = 0, deploy_paused_at = ? WHERE id = ?;
 
 -- name: SetConfigBuildOnPush :exec
 -- Build on push of every destination of a config: they share a source.

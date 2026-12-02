@@ -352,3 +352,39 @@ func TestBuildLogAndCancel(t *testing.T) {
 		t.Errorf("cancel missing: %d %s", w.Code, w.Body)
 	}
 }
+
+func TestDeployPausedByRollback(t *testing.T) {
+	s, _ := actionsServer(t, testVault(t))
+	paused := func() bool {
+		t.Helper()
+		w := s.call("GET", "/api/apps/3", "")
+		got := decode[struct {
+			Paused *bool `json:"deploy_paused_by_rollback"`
+		}](t, w)
+		if got.Paused == nil {
+			t.Fatalf("no deploy_paused_by_rollback: %s", w.Body)
+		}
+		return *got.Paused
+	}
+	if paused() {
+		t.Error("paused with no roll back")
+	}
+	s.exec(t, `UPDATE apps SET deploy_on_push = 0, deploy_paused_at = '2026-12-01 10:00:00' WHERE id = 3`)
+	if !paused() {
+		t.Error("a roll back's pause isn't shown")
+	}
+	// Turned back on by hand: no longer paused.
+	if w := s.call("PUT", "/api/apps/3/build-settings", `{"deploy_on_push":true}`); w.Code != 204 {
+		t.Fatalf("on: %d %s", w.Code, w.Body)
+	}
+	if paused() || s.count(t, `SELECT count(*) FROM apps WHERE id = 3 AND deploy_paused_at IS NULL AND deploy_on_push = 1`) != 1 {
+		t.Error("turning Deploy on push on kept the pause")
+	}
+	// Turned off by hand: off, not paused by a roll back.
+	if w := s.call("PUT", "/api/apps/3/build-settings", `{"deploy_on_push":false}`); w.Code != 204 {
+		t.Fatalf("off: %d %s", w.Code, w.Body)
+	}
+	if paused() || s.count(t, `SELECT count(*) FROM apps WHERE id = 3 AND deploy_paused_at IS NULL AND deploy_on_push = 0`) != 1 {
+		t.Error("turning Deploy on push off by hand reads as a roll back's pause")
+	}
+}

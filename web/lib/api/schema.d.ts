@@ -1026,6 +1026,8 @@ export interface components {
             build_on_push: boolean;
             /** @description Whether a finished build's tag is committed to this destination's version file. Roll back turns it off. */
             deploy_on_push: boolean;
+            /** @description Whether Deploy on push is off because a roll back turned it off, rather than a person. */
+            deploy_paused_by_rollback: boolean;
             /** @description The newest 20 builds of the app's image in its project, newest first. */
             builds: components["schemas"]["BuildInfo"][];
             deploy_mode: components["schemas"]["DeployMode"];

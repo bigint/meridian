@@ -32,27 +32,28 @@ type AgentToken struct {
 }
 
 type App struct {
-	ID           int64
-	ProjectID    int64
-	Service      string
-	ConfigPath   string
-	Destination  string
-	Kind         string
-	Image        sql.NullString
-	Hostnames    store.Strings
-	Roles        store.Roles
-	Accessories  store.Accessories
-	SecretNames  store.Strings
-	VersionPath  sql.NullString
-	SourceShas   store.StringMap
-	SourceRepo   sql.NullString
-	CreatedAt    store.Time
-	UpdatedAt    store.Time
-	ConfigFiles  store.StringMap
-	Redeploys    int64
-	BuildOnPush  bool
-	DeployOnPush bool
-	BuildProblem sql.NullString
+	ID             int64
+	ProjectID      int64
+	Service        string
+	ConfigPath     string
+	Destination    string
+	Kind           string
+	Image          sql.NullString
+	Hostnames      store.Strings
+	Roles          store.Roles
+	Accessories    store.Accessories
+	SecretNames    store.Strings
+	VersionPath    sql.NullString
+	SourceShas     store.StringMap
+	SourceRepo     sql.NullString
+	CreatedAt      store.Time
+	UpdatedAt      store.Time
+	ConfigFiles    store.StringMap
+	Redeploys      int64
+	BuildOnPush    bool
+	DeployOnPush   bool
+	DeployPausedAt store.NullTime
+	BuildProblem   sql.NullString
 }
 
 type Assignment struct {

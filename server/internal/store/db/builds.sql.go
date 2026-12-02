@@ -269,6 +269,21 @@ func (q *Queries) OldestQueuedBuild(ctx context.Context) (Build, error) {
 	return i, err
 }
 
+const pauseDeployOnPush = `-- name: PauseDeployOnPush :exec
+UPDATE apps SET deploy_on_push = 0, deploy_paused_at = ? WHERE id = ?
+`
+
+type PauseDeployOnPushParams struct {
+	DeployPausedAt store.NullTime
+	ID             int64
+}
+
+// A roll back turns Deploy on push off, and says when.
+func (q *Queries) PauseDeployOnPush(ctx context.Context, arg PauseDeployOnPushParams) error {
+	_, err := q.db.ExecContext(ctx, pauseDeployOnPush, arg.DeployPausedAt, arg.ID)
+	return err
+}
+
 const pinServerHostKey = `-- name: PinServerHostKey :execrows
 UPDATE servers SET ssh_host_key = ?, updated_at = ?
 WHERE id = ? AND (ssh_host_key IS NULL OR ssh_host_key = '')
@@ -345,7 +360,7 @@ func (q *Queries) SetAppBuildProblem(ctx context.Context, arg SetAppBuildProblem
 }
 
 const setAppDeployOnPush = `-- name: SetAppDeployOnPush :exec
-UPDATE apps SET deploy_on_push = ? WHERE id = ?
+UPDATE apps SET deploy_on_push = ?, deploy_paused_at = NULL WHERE id = ?
 `
 
 type SetAppDeployOnPushParams struct {
@@ -353,6 +368,7 @@ type SetAppDeployOnPushParams struct {
 	ID           int64
 }
 
+// Deploy on push, set by hand: never paused by a roll back.
 func (q *Queries) SetAppDeployOnPush(ctx context.Context, arg SetAppDeployOnPushParams) error {
 	_, err := q.db.ExecContext(ctx, setAppDeployOnPush, arg.DeployOnPush, arg.ID)
 	return err

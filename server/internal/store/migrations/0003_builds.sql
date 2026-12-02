@@ -8,6 +8,9 @@ ALTER TABLE servers ADD COLUMN ssh_port INTEGER;
 ALTER TABLE servers ADD COLUMN ssh_host_key TEXT;
 ALTER TABLE apps ADD COLUMN build_on_push BOOLEAN NOT NULL DEFAULT 0;
 ALTER TABLE apps ADD COLUMN deploy_on_push BOOLEAN NOT NULL DEFAULT 0;
+-- When a roll back turned deploy_on_push off; NULL when it is on, or was
+-- turned off by hand.
+ALTER TABLE apps ADD COLUMN deploy_paused_at datetime(6);
 -- Why Meridian can't build the app now, such as its source repo being
 -- unreadable; NULL when nothing stops it.
 ALTER TABLE apps ADD COLUMN build_problem TEXT;

@@ -32,13 +32,19 @@ type fakeGit struct {
 	messages     map[string]string // path -> the message of its last write
 	pulls        []struct{ Title, Body string }
 	dispatches   int
-	commits      []githost.Commit // what Commits answers, newest first
-	parent       string           // what ParentSHA answers
+	log          []string             // every write, in order: "path=content"
+	commits      []githost.Commit     // what Commits answers, newest first
+	parent       string               // what ParentSHA answers
+	atParent     map[string]string    // files at parent, when not as on the branch
+	afterWrite   func(content string) // called after each write, unlocked
 }
 
-func (f *fakeGit) File(_ context.Context, _ githost.Repo, path, _ string) (*githost.Content, error) {
+func (f *fakeGit) File(_ context.Context, _ githost.Repo, path, ref string) (*githost.Content, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if c, ok := f.atParent[path]; ok && ref != "" && ref == f.parent {
+		return &githost.Content{Content: c, SHA: "parent-" + path}, nil
+	}
 	if c, ok := f.files[path]; ok {
 		return &githost.Content{Content: c, SHA: "sha-" + path}, nil
 	}
@@ -54,6 +60,15 @@ func (f *fakeGit) WriteFile(_ context.Context, _ githost.Repo, path, content, me
 	}
 	f.written[path] = content
 	f.messages[path] = message
+	f.log = append(f.log, path+"="+content)
+	if f.files != nil {
+		f.files[path] = content
+	}
+	if hook := f.afterWrite; hook != nil {
+		f.mu.Unlock()
+		hook(content)
+		f.mu.Lock()
+	}
 	return "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", nil
 }
 
@@ -844,6 +859,9 @@ func TestRollBackTurnsOffDeployOnPush(t *testing.T) {
 				if onPush(t, a, 3) {
 					t.Error("web · production still deploys on push")
 				}
+				if !pausedAt(t, a, 3).Valid {
+					t.Error("the roll back didn't say it paused Deploy on push")
+				}
 				if v, ok := details["deploy_on_push"]; !ok || v != false {
 					t.Errorf("details = %v, want deploy_on_push false", details)
 				}
@@ -890,5 +908,87 @@ func TestNewImageBuiltAppStartsWithSwitchesOn(t *testing.T) {
 	}
 	if _, ok := label(t, "nodes", imageDraft()); ok {
 		t.Error("a ready-made image builds on push")
+	}
+}
+
+func pausedAt(t *testing.T, a *Actions, appID int64) store.NullTime {
+	t.Helper()
+	var at store.NullTime
+	if err := a.Store.ReadDB().QueryRow(`SELECT deploy_paused_at FROM apps WHERE id = ?`, appID).Scan(&at); err != nil {
+		t.Fatal(err)
+	}
+	return at
+}
+
+// rolledBackWeb is nodesWeb with Build and Deploy on push on for web ·
+// production, ready to roll back release 4 (v42) to v41.
+func rolledBackWeb(t *testing.T) (*Actions, *fakeGit) {
+	t.Helper()
+	a, git := nodesWeb(t)
+	if err := a.Store.WriteTx(context.Background(), func(tx *sql.Tx) error {
+		_, err := tx.Exec(`UPDATE apps SET build_on_push = 1, deploy_on_push = 1 WHERE id = 3`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	git.commits = []githost.Commit{{SHA: strings.Repeat("c", 40)}}
+	git.parent = strings.Repeat("b", 40)
+	git.atParent = map[string]string{"deploy/web.production.version": "v41\n"}
+	return a, git
+}
+
+// Review Focus #3: after a roll back, a build that finishes deploys nothing.
+func TestRollBackThenDeployBuiltWritesNothing(t *testing.T) {
+	a, git := rolledBackWeb(t)
+	if _, err := a.RollBack(context.Background(), 3, 4, ada); err != nil {
+		t.Fatal(err)
+	}
+	deploys := len(redeployRows(t, a, 3))
+	writes := len(git.log)
+	done, err := a.DeployBuilt(context.Background(), 3, "abc1234")
+	if err != nil || done != (Done{}) {
+		t.Fatalf("DeployBuilt = %+v, %v; want nothing", done, err)
+	}
+	if len(git.log) != writes || len(redeployRows(t, a, 3)) != deploys {
+		t.Errorf("writes %v, deploys %d (was %d): want none after the roll back", git.log[writes:], len(redeployRows(t, a, 3)), deploys)
+	}
+}
+
+// A build's deploy racing a roll back: it lands before the roll back's
+// commit or not at all, never after it. Here the build finishes just as the
+// roll back has committed and not yet recorded that it paused Deploy on push.
+func TestRollBackAndDeployBuiltNeverInterleave(t *testing.T) {
+	a, git := rolledBackWeb(t)
+	var wg sync.WaitGroup
+	var buildErr error
+	git.afterWrite = func(content string) {
+		if content != "v41\n" {
+			return
+		}
+		git.afterWrite = nil
+		wg.Add(1)
+		finished := make(chan struct{})
+		go func() {
+			defer wg.Done()
+			defer close(finished)
+			_, buildErr = a.DeployBuilt(context.Background(), 3, "abc1234")
+		}()
+		// Give the build every chance to deploy now, as it could without a lock.
+		select {
+		case <-finished:
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+	if _, err := a.RollBack(context.Background(), 3, 4, ada); err != nil {
+		t.Fatal(err)
+	}
+	wg.Wait()
+	if buildErr != nil {
+		t.Fatal(buildErr)
+	}
+	git.mu.Lock()
+	defer git.mu.Unlock()
+	if last := git.log[len(git.log)-1]; last != "deploy/web.production.version=v41\n" {
+		t.Fatalf("writes %q: the build's deploy landed after the roll back", git.log)
 	}
 }

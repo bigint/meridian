@@ -119,6 +119,9 @@ func Trailer(u auth.User) string {
 	return fmt.Sprintf("Meridian-Actor: %s <%s>", u.DisplayName(), u.EmailAddress)
 }
 
+// skipCI keeps GitHub's push workflows from running for a commit.
+const skipCI = "[skip ci]"
+
 func commitMessage(t target, verb, version string, u auth.User, body string) string {
 	scope := t.app.Service
 	if t.app.Destination != "" {
@@ -127,6 +130,11 @@ func commitMessage(t target, verb, version string, u auth.User, body string) str
 	parts := []string{fmt.Sprintf("%s(%s): %s", verb, scope, version)}
 	if body != "" {
 		parts = append(parts, body)
+	}
+	if t.nodes() {
+		// The project's nodes deploy it: GitHub runs no push workflow for
+		// a commit that says so, so the CI deploy workflow stays out of it.
+		parts = append(parts, skipCI)
 	}
 	return strings.Join(append(parts, Trailer(u)), "\n\n")
 }

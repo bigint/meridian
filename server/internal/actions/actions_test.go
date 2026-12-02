@@ -28,6 +28,7 @@ type fakeGit struct {
 	mu           sync.Mutex
 	files        map[string]string
 	written      map[string]string
+	messages     map[string]string // path -> the message of its last write
 	pulls        []struct{ Title, Body string }
 	dispatches   int
 }
@@ -41,13 +42,15 @@ func (f *fakeGit) File(_ context.Context, _ githost.Repo, path, _ string) (*gith
 	return nil, githost.ErrNotFound
 }
 
-func (f *fakeGit) WriteFile(_ context.Context, _ githost.Repo, path, content, _, _, _ string) (string, error) {
+func (f *fakeGit) WriteFile(_ context.Context, _ githost.Repo, path, content, message, _, _ string) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.written == nil {
 		f.written = map[string]string{}
+		f.messages = map[string]string{}
 	}
 	f.written[path] = content
+	f.messages[path] = message
 	return "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", nil
 }
 
@@ -546,6 +549,30 @@ func TestDeployClaimsTheRowWhateverTheMode(t *testing.T) {
 	}
 	if n != 1 || actor.Int64 != ada.ID {
 		t.Errorf("%d deploys at the commit, actor %+v; want one, Ada's", n, actor)
+	}
+}
+
+func TestNodesVersionCommitsSkipCI(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		nodes bool
+	}{{"ci", false}, {"nodes", true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, git := newActions(t, "v0.3.0")
+			if tc.nodes {
+				a, git = nodesWeb(t)
+			}
+			if _, err := a.Deploy(context.Background(), 3, "v43", ada); err != nil {
+				t.Fatal(err)
+			}
+			msg := git.messages["deploy/web.production.version"]
+			if got := strings.Contains(msg, "[skip ci]"); got != tc.nodes {
+				t.Errorf("message %q: has [skip ci] %v, want %v", msg, got, tc.nodes)
+			}
+			if !strings.HasPrefix(msg, "deploy(web-production): v43\n") || !strings.HasSuffix(msg, Trailer(ada)) {
+				t.Errorf("message %q: want the subject first and the trailer last", msg)
+			}
+		})
 	}
 }
 

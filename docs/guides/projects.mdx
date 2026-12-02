@@ -1,11 +1,11 @@
 ---
 title: "Connect an infra repository"
 sidebarTitle: "Projects"
-description: "Add the Git repository that holds your Kamal configs, pick which files Meridian reads, and add the CI workflow."
+description: "Add the Git repository that holds your Kaji configs, pick which files Meridian reads, and add the CI workflow."
 icon: "folder-git-2"
 ---
 
-A [project](/reference/glossary#project) is one [infra repository](/reference/glossary#infra-repository) added to Meridian. That is the Git repository that holds your Kamal configs. Add one, and the board shows every app in it.
+A [project](/reference/glossary#project) is one [infra repository](/reference/glossary#infra-repository) added to Meridian. That is the Git repository that holds your Kaji configs. Add one, and the board shows every app in it.
 
 Meridian reads the configs. It commits deploys, rollbacks, new apps, the CI workflow and tunnel connector changes back to the repository, and sets its Actions secrets. It changes nothing else there.
 
@@ -24,14 +24,14 @@ Meridian reads the configs. It commits deploys, rollbacks, new apps, the CI work
     - **Repository**: the GitHub repository, as `owner/name`, such as `acme/infra`. Each repository can be one project only, and case doesn't matter.
     - **Branch**: the branch Meridian reads and commits to, `main` by default.
     - **GitHub App installation ID**: the number at the end of the URL after you install the App. Leave it blank if Meridian uses a token.
-    - **Config paths**: which files are Kamal configs. See [Choose config paths](#choose-config-paths).
+    - **Config paths**: which files are Kaji configs. See [Choose config paths](#choose-config-paths).
     - **Commit changes directly instead of opening pull requests**: see [Direct commits](#direct-commits).
   </Step>
   <Step title="Save">
     Click **Create Project**. Meridian says `Project added. Syncing now.` and reads the repository in the background.
   </Step>
   <Step title="Check what it found">
-    The project's page lists **Configs found**, with each app's config, destination, server count and hostnames. **Parse errors** lists any config Kamal couldn't read.
+    The project's page lists **Configs found**, with each app's config, destination, server count and hostnames. **Parse errors** lists any config Meridian couldn't read.
   </Step>
 </Steps>
 
@@ -39,51 +39,51 @@ Next, add the CI workflow, so deploys can run.
 
 ## Add the CI workflow
 
-Meridian never runs Kamal. The [CI workflow](/reference/glossary#ci-workflow), `.github/workflows/meridian-deploy.yml`, does that in GitHub Actions.
+Meridian never runs Kaji. The [CI workflow](/reference/glossary#ci-workflow), `.github/workflows/meridian-deploy.yml`, does that in GitHub Actions.
 
 <Steps>
   <Step title="Add the two secrets">
-    Add `KAMAL_SSH_PRIVATE_KEY` and `KAMAL_REGISTRY_PASSWORD` to the repository, plus any secrets your configs use. See [Secrets](/guides/secrets#the-two-ci-secrets).
+    Add `KAJI_SSH_KEY` and `REGISTRY_PASSWORD` to the repository, plus any secrets your configs use. See [Secrets](/guides/secrets#the-two-ci-secrets).
   </Step>
   <Step title="Propose the workflow">
-    On the project's page, click **Add CI workflow** and confirm. Meridian opens a pull request titled `ci: deploy with Kamal when a version file changes`. If the project allows direct commits, it commits the file instead.
+    On the project's page, click **Add CI workflow** and confirm. Meridian opens a pull request titled `ci: deploy with Kaji when a version file changes`. If the project allows direct commits, it commits the file instead.
   </Step>
   <Step title="Merge it">
     Review and merge the pull request. Deploys work from then on.
   </Step>
 </Steps>
 
-The workflow runs `kamal deploy` when a push changes a `.version` file. Meridian also starts it for a redeploy.
+The workflow runs `kaji deploy` when a push changes a `.version` file. Meridian also starts it for a redeploy.
 
 You can edit the workflow, but keep its `run-name`, because Meridian finds redeploy runs by it. If GitHub's runners can't reach your servers, set the repository variable `MERIDIAN_RUNS_ON` to your own runner, such as `self-hosted`. See [CI workflow](/reference/ci-workflow).
 
 ## Choose config paths
 
-**Config paths** are patterns, separated by commas, that say which files in the repository are Kamal configs. The default, `config/deploy*.yml`, is Kamal's own layout.
+**Config paths** are patterns, separated by commas, that say which files in the repository are Kaji configs. The default is `config/*.yml`.
 
 - `*` matches within one folder.
 - `**/` matches any number of folders, including none.
 - `{a,b}` matches either word.
 - Only files ending in `.yml` or `.yaml` count.
 
-A file whose name ends in `.<destination>.yml` is a [destination](/reference/glossary#destination) of the config beside it, as in Kamal. With the default pattern:
+A file whose name ends in `.<destination>.yml` is a [destination](/reference/glossary#destination) of the config beside it. With the default pattern:
 
 <Tree>
   <Tree.Folder name="config" defaultOpen>
-    <Tree.File name="deploy.yml" />
-    <Tree.File name="deploy.staging.yml" />
-    <Tree.File name="deploy.production.yml" />
-    <Tree.File name="deploy.version" />
-    <Tree.File name="deploy-blog.yml" />
+    <Tree.File name="shop.yml" />
+    <Tree.File name="shop.staging.yml" />
+    <Tree.File name="shop.production.yml" />
+    <Tree.File name="blog.yml" />
+    <Tree.File name="blog.version" />
   </Tree.Folder>
 </Tree>
 
-That is two configs and three [apps](/reference/glossary#app). `config/deploy.yml` has the destinations `staging` and `production`, so it is two apps. `config/deploy-blog.yml` has none, so it is one app.
+That is two configs and three [apps](/reference/glossary#app). `config/shop.yml` has the destinations `staging` and `production`, so it is two apps. `config/blog.yml` has none, so it is one app.
 
-To keep one file per app in a folder, use `deploy/*.yml`. **New app** puts each new config at the first pattern with a single `*`, with the service name in its place. See [Where the config goes](/guides/new-app#where-the-config-goes).
+To keep your configs in another folder, use a pattern such as `deploy/*.yml`. **New app** puts each new config at the first pattern with a single `*`, with the app's name in its place. See [Where the config goes](/guides/new-app#where-the-config-goes).
 
 <Accordion title="Edge cases">
-  A file such as `config/deploy.staging.yml` is a destination only when `config/deploy.yml` or `config/deploy.yaml` exists.
+  A file such as `config/shop.staging.yml` is a destination only when `config/shop.yml` exists. An overlay keeps its base's extension: `config/shop.yaml` takes `config/shop.staging.yaml`.
 </Accordion>
 
 The full layout, with version files, is in [Infra repository](/reference/infra-repository).
@@ -104,7 +104,7 @@ Meridian reads a project again:
 - When you click **Sync now**, even if the branch hasn't moved. Meridian says `Syncing acme/infra.`
 - When you save a new repository, branch, installation ID or config paths.
 
-Each sync reads only the files that changed, and parses the configs with Kamal. The project's page shows **Synced**, with the commit and the time, and **Checked**, when Meridian last read the repository from GitHub.
+Each sync reads only the files that changed, and reads the configs with Kaji's own code. The project's page shows **Synced**, with the commit and the time, and **Checked**, when Meridian last read the repository from GitHub.
 
 When GitHub refuses or fails a sync, the project's page says why at the top, such as `GitHub's API rate limit is used up until 14:05 UTC. Meridian asks again after that.`, and **Projects** shows `✕ Can't read GitHub`. Meridian keeps trying every 30 seconds. If it hasn't read the repository for two minutes, the board lists it first under **Needs attention**. See [Troubleshooting](/operate/troubleshooting#github-and-sync).
 
@@ -112,11 +112,11 @@ An app whose config is gone from Git leaves the board. An app whose config fails
 
 ## Fix parse errors
 
-When Kamal can't read a config, the project's page lists it under **Parse errors**, and **Projects** shows a badge such as `✕ 2 parse errors`. Each error has the file and line, a **view** link, and Kamal's message:
+When Meridian can't read a config, the project's page lists it under **Parse errors**, and **Projects** shows a badge such as `✕ 2 parse errors`. Each error has the file and line, a **view** link, and its message:
 
 ```text
-config/deploy.staging.yml:14
-proxy: unknown key: hots
+config/shop.staging.yml:14
+unknown key "hots"
 ```
 
 <Steps>
@@ -127,15 +127,10 @@ proxy: unknown key: hots
     Fix the config and push to the branch. When the error is in a destination file, the line points there.
   </Step>
   <Step title="Check it cleared">
-    The next sync parses it again. **Parse errors** then says `No parse errors`, with the Kamal version it used.
+    The next sync parses it again. **Parse errors** then says `No parse errors`, with the Kaji version it used.
   </Step>
 </Steps>
 
-<Accordion title="When the parser hangs or crashes">
-  Then nothing in that sync parses. Meridian keeps every app as it was and shows one error without a file. Look at the configs the last push changed.
-
-  Meridian tries that commit again after 1 minute, then waits twice as long each time: 2, 4, 8 minutes, up to once an hour. It reads a new push at once.
-</Accordion>
 
 ## Edit or remove a project
 

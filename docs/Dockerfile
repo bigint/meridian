@@ -2,7 +2,7 @@
 # check=error=true
 
 # The documentation site, https://meridian.yoginth.com: `mint export` builds it
-# into static files, and nginx serves them on port 8080 with /up for kamal-proxy.
+# into static files, and nginx serves them on port 8080 with /up for Torii.
 # Build it from the repository root, since the changelog page comes from
 # CHANGELOG.md:
 #
@@ -36,9 +36,6 @@ RUN npx --yes "mint@${MINT_VERSION}" export --output /tmp/site.zip && \
     rm -rf /site/serve.js "/site/Start Docs.command" "/site/Start Docs.bat" /site/README.md /site/nginx.conf
 
 FROM docker.io/nginxinc/nginx-unprivileged:1.30-alpine
-# Kamal only boots images labelled with their service, and Meridian's deploys
-# use images built here, not by Kamal's own builder.
-LABEL service="meridian-docs"
 COPY docs/nginx.conf /etc/nginx/nginx.conf
 COPY --from=build /site/ /usr/share/nginx/html/
 EXPOSE 8080

@@ -8,7 +8,7 @@ Find what you see in the titles below. Each entry says why it happens, then how 
 
 Two places help with most problems:
 
-- `kamal logs` follows Meridian's log. For more detail, set `MERIDIAN_LOG_LEVEL` to `debug`.
+- `docker logs -f meridian-web-<version>`, on Meridian's host, follows Meridian's log. For more detail, set `MERIDIAN_LOG_LEVEL` to `debug`.
 - A project's page shows why its last sync failed, and **Needs attention** on the board lists every project Meridian can't read.
 
 ## Setup and sign-in
@@ -20,9 +20,11 @@ Two places help with most problems:
     Get the current code with either command. The second one always gives the current code.
 
     ```bash
-    kamal app logs | grep "setup code"
-    kamal app exec --reuse "meridian setup-code"
+    ssh meridian.internal.example.com 'docker logs meridian-web-v0.1.8 2>&1 | grep "setup code"'
+    ssh meridian.internal.example.com docker exec meridian-web-v0.1.8 meridian setup-code
     ```
+
+    The container is named after the version you deployed, `meridian-web-<version>`.
 
     Once one user exists, `/first_run` sends you to the board.
   </Accordion>
@@ -61,7 +63,7 @@ Two places help with most problems:
 
     1. **Synced** shows a commit. **never** means no sync has finished yet. A red box at the top of the page says why GitHub refused it. Without one, look in Meridian's log for the sync's error, then press **Sync now**.
     2. With the GitHub App, the project has the right **GitHub App installation ID**, and the App is installed on that repository.
-    3. **Configs** match your files. The default, `config/deploy*.yml`, doesn't find `deploy/web.yml`. Only files ending in `.yml` or `.yaml` count.
+    3. **Configs** match your files. The default, `config/*.yml`, doesn't find `deploy/web.yml`. Only files ending in `.yml` or `.yaml` count.
     4. **Parse errors** lists no error for the config.
 
     When you save new config paths, Meridian syncs at once. See [Choose config paths](/guides/projects#choose-config-paths).
@@ -79,22 +81,16 @@ Two places help with most problems:
     The sync isn't finishing, and GitHub reported no error. Meridian's log says why a sync failed. If none ran at all, restart Meridian.
   </Accordion>
   <Accordion title="The project page lists parse errors">
-    Kamal couldn't read a config. Each error gives the file and line, with a link to it on GitHub. Until the config parses again, its app stays as it was, with its deploys and releases.
+    Meridian couldn't read a config. Each error gives the file and line, with a link to it on GitHub. Until the config parses again, its app stays as it was, with its deploys and releases.
 
     Fix the config in Git and push. The next sync clears the error. See [Fix parse errors](/guides/projects#fix-parse-errors).
 
-    Three errors stop the whole project, not one config:
-
-    - **Parsing timed out after 60 seconds**. ERB in a config ran too long.
-    - **Parser failed**, followed by the parser's last lines. ERB crashed the parser.
-    - **The parser exited without a result**.
-
-    Meridian tries the same commit again after 1 minute, then waits twice as long each time, up to once an hour. A new commit or **Sync now** tries at once.
+    When every config fails with an error such as `unknown key "service"`, the configs are in the format Meridian read before it had Kaji. Convert each one with `kaji import`. See [Move to Kaji](/guides/move-from-kamal).
   </Accordion>
   <Accordion title="The sync fails with GitHub truncated the tree">
     The full message is **GitHub truncated the tree of `<sha>`: the repository has too many files to read**. GitHub cuts a file list short above about 100,000 files. Meridian stops rather than read part of it, because the missing configs would look deleted.
 
-    Keep the Kamal configs in a smaller repository.
+    Keep the Kaji configs in a smaller repository.
   </Accordion>
   <Accordion title="A secret named GITHUB_… is missing from the Secrets page">
     GitHub can't store secrets whose names start with `GITHUB_`, so Meridian leaves them off the **Secrets** page. The rest of the project syncs.
@@ -113,7 +109,7 @@ Two places help with most problems:
 Read the [agent](/reference/glossary#agent)'s log on the server first:
 
 ```bash
-kamal accessory logs meridian_agent
+docker logs meridian-agent-agent
 ```
 
 <AccordionGroup>
@@ -124,13 +120,13 @@ kamal accessory logs meridian_agent
     | --- | --- |
     | `invalid configuration` with `MERIDIAN_URL is required` or `MERIDIAN_TOKEN is required` | The variable is missing, and the agent exits with code 2. Set it. |
     | `no machine id` | The agent can't read the machine ID. Mount `/etc/machine-id:/host/etc/machine-id:ro`, or set `MERIDIAN_MACHINE_ID`. |
-    | `snapshot failed` with `docker:` | The agent can't reach Docker. `DOCKER_HOST` must name `<service>-meridian_docker` on port `2375`, with the config's real service. Both accessories must be on the `meridian` network. To mount the socket directly instead, give the agent the host's docker group, because the image runs as uid 65532. |
-    | `snapshot failed` with `post snapshot:` and a network error | The server can't reach `MERIDIAN_URL`. Use an address the server itself can reach, not a container name on Kamal's network. |
+    | `snapshot failed` with `docker:` | The agent can't reach Docker. `DOCKER_HOST` must name `meridian-agent-docker` on port `2375`, the socket proxy's container. Both accessories must be on the `meridian-agent` network. To mount the socket directly instead, give the agent the host's docker group, because the image runs as uid 65532. |
+    | `snapshot failed` with `post snapshot:` and a network error | The server can't reach `MERIDIAN_URL`. Use an address the server itself can reach, not a container name on a Docker network. |
   </Accordion>
   <Accordion title="The token shows Last used, but the server has no cells">
-    The agent reports, but Git and the agent name the server differently. Git uses the host Kamal connects to over SSH. The agent reports the machine's own hostname. Meridian matches them exactly, or by the first DNS label when only one server has it. IP addresses must match whole.
+    The agent reports, but Git and the agent name the server differently. Git uses the host Kaji connects to over SSH. The agent reports the machine's own hostname. Meridian matches them exactly, or by the first DNS label when only one server has it. IP addresses must match whole.
 
-    Find the agent's server under **Servers**, and compare its hostname with the host in your config. Set `MERIDIAN_HOSTNAME` on the agent to the host your config uses, then reboot the agent. See [Matching servers to Git](/guides/agent#matching-servers-to-git).
+    Find the agent's server under **Servers**, and compare its hostname with the host in your config. Set `MERIDIAN_HOSTNAME` on the agent to the host your config uses, then run `kaji accessory up agent -c config/meridian-agent.yml` again. See [Matching servers to Git](/guides/agent#matching-servers-to-git).
   </Accordion>
   <Accordion title="One machine shows as two servers">
     Same cause as above: Git and the agent name the machine differently, so Meridian can't match them. Set `MERIDIAN_HOSTNAME` on the agent to the host your config uses.
@@ -140,7 +136,7 @@ kamal accessory logs meridian_agent
   <Accordion title="The agent logs unexpected status 401">
     Meridian doesn't know the token, or someone revoked it. Meridian shows a token only once, so you can't get it back.
 
-    Create a new token on the **Agents** page, put it in `.kamal/secrets` as `MERIDIAN_TOKEN`, and reboot the agent accessory.
+    Create a new token on the **Agents** page, export it as `MERIDIAN_TOKEN`, and run `kaji accessory up agent -c config/meridian-agent.yml`. Kaji sees the changed value and replaces the container.
   </Accordion>
   <Accordion title="The agent logs 422: This token belongs to another server">
     A per-server token binds to the first server that reports with it, and a second machine is using it.
@@ -171,7 +167,7 @@ kamal accessory logs meridian_agent
     - The agent can't open `/cable`, and its log says so on each try. Make the proxy in front of Meridian pass WebSocket upgrades.
     - The server hasn't sent a snapshot yet. Meridian refuses the live connection until the first one arrives.
     - Host numbers are missing. Mount `/proc:/host/proc:ro`.
-    - Logs say they are off. Run the agent with `MERIDIAN_LOGS=1`. Logs follow only Kamal's containers, at most 20 at once.
+    - Logs say they are off. Run the agent with `MERIDIAN_LOGS=1`. Logs follow only Kaji's containers, at most 20 at once.
   </Accordion>
 </AccordionGroup>
 
@@ -190,7 +186,7 @@ kamal accessory logs meridian_agent
   <Accordion title="The deploy's CI run fails">
     Open the run from the deploy's CI link, and find which cause fits:
 
-    - The repository has no `KAMAL_SSH_PRIVATE_KEY` or `KAMAL_REGISTRY_PASSWORD` secret.
+    - The repository has no `KAJI_SSH_KEY` or `REGISTRY_PASSWORD` secret. Kaji then fails with `missing secrets: …`, or can't log in over SSH.
     - Your config names a secret that isn't set on the **Secrets** page.
     - The registry has no image with that tag.
     - GitHub's runners can't reach your servers. Set the repository variable `MERIDIAN_RUNS_ON` to a self-hosted runner.
@@ -210,7 +206,7 @@ kamal accessory logs meridian_agent
     | --- | --- |
     | **`<version>` is already in `<file>`. Use Redeploy to run it again.** | The commit would change nothing, so CI would never run. Press **Redeploy**. |
     | **Version must be an image tag** | A [version](/reference/glossary#version) is a Docker tag: letters, digits, `_`, `.` and `-`, not starting with `.` or `-`. |
-    | **only runs accessories** | The config is labelled `meridian.kind: accessories`. Start its accessories with `kamal accessory boot`. |
+    | **only runs accessories** | The config is labelled `meridian.kind: accessories`. Start its accessories with `kaji accessory up`. |
   </Accordion>
   <Accordion title="Roll back or Redeploy is refused">
     | Message | Why, and the fix |
@@ -223,7 +219,7 @@ kamal accessory logs meridian_agent
   <Accordion title="The deploy succeeded but cells stay drifted">
     [Drift](/reference/glossary#drift) compares Git's version with what agents report. A cell stays drifted while any container of that app on that server runs another version. When Git assigns a role there and nothing runs, the cell shows missing instead.
 
-    Open the server's page to see each container. Kamal names containers after the version, so the version in the file must be the image tag Kamal deployed.
+    Open the server's page to see each container. Kaji names containers after the version, so the version in the file must be the image tag Kaji deployed.
   </Accordion>
 </AccordionGroup>
 
@@ -236,7 +232,7 @@ kamal accessory logs meridian_agent
     Change the name to fit.
   </Accordion>
   <Accordion title="A new secret value doesn't reach the app">
-    Kamal reads secrets only when it deploys.
+    Kaji reads secrets only when it deploys.
 
     After you set a value, press **Redeploy** on each app that uses it.
   </Accordion>

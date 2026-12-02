@@ -51,7 +51,7 @@ The **Connections** card shows what Meridian read from its environment variables
 | Connection | Shows |
 | --- | --- |
 | GitHub | **App** and its ID, **Token** when only `GITHUB_TOKEN` is set, or **Not connected** |
-| Kamal | The Kamal version Meridian parses configs with, `2.12.0` in this release |
+| Kaji | The Kaji release the CI workflow downloads: Meridian's own version, or `dev` for a development build |
 
 ## Project settings
 
@@ -62,7 +62,7 @@ Each [project](/reference/glossary#project) is one infra repository. Add one und
 </ResponseField>
 
 <ResponseField name="Repository" type="text" required>
-  The GitHub repository that holds your Kamal configs, as `owner/name`. Each repository can be one project only, and case doesn't matter.
+  The GitHub repository that holds your Kaji configs, as `owner/name`. Each repository can be one project only, and case doesn't matter.
 </ResponseField>
 
 <ResponseField name="Branch" type="text" default="main" required>
@@ -73,8 +73,8 @@ Each [project](/reference/glossary#project) is one infra repository. Add one und
   The App installation Meridian reads the repository through. It is the number at the end of the URL GitHub shows after you install the App. Leave it blank if Meridian uses a token. See [GitHub App](/reference/github-app#installation-id).
 </ResponseField>
 
-<ResponseField name="Config paths" type="text" default="config/deploy*.yml" required>
-  File patterns, separated by commas, that say which files are Kamal configs. A file named `x.<destination>.yml` is the `<destination>` destination of `x.yml` or `x.yaml`, when both match. As in Kamal, only `.yml` destination files count. **New app** writes new configs at the first pattern with exactly one `*`. See [Infra repository](/reference/infra-repository#config-paths).
+<ResponseField name="Config paths" type="text" default="config/*.yml" required>
+  File patterns, separated by commas, that say which files are Kaji configs. A file named `x.<destination>.yml` is the `<destination>` destination of `x.yml`, when both match, and `x.<destination>.yaml` that of `x.yaml`. **New app** writes new configs at the first pattern with exactly one `*`. See [Infra repository](/reference/infra-repository#config-paths).
 </ResponseField>
 
 <ResponseField name="Direct commits" type="checkbox" default="off">

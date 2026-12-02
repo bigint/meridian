@@ -5,7 +5,7 @@ description: "Ship a version, run the same version again, or undo the newest rel
 icon: "rocket"
 ---
 
-To deploy, you pick a version and click **Deploy**. Meridian writes that version into the app's [version file](/reference/glossary#version-file), a one-line file in your [infra repository](/reference/glossary#infra-repository). The [CI workflow](/reference/glossary#ci-workflow) in GitHub Actions sees the change and runs `kamal deploy`. [Kamal](/reference/glossary#kamal) is the tool that puts your app's containers on your servers. Meridian never connects to your servers itself.
+To deploy, you pick a version and click **Deploy**. Meridian writes that version into the app's [version file](/reference/glossary#version-file), a one-line file in your [infra repository](/reference/glossary#infra-repository). The [CI workflow](/reference/glossary#ci-workflow) in GitHub Actions sees the change and runs `kaji deploy`. [Kaji](/reference/glossary#kaji) is Meridian's deployer: it puts your app's containers on your servers. Meridian never connects to your servers itself.
 
 ```mermaid
 sequenceDiagram
@@ -15,9 +15,9 @@ sequenceDiagram
   participant CI as CI workflow
   participant S as Servers
   You->>M: Deploy v1.4.2
-  M->>G: Commit config/deploy.version
+  M->>G: Commit config/shop.version
   G->>CI: push on **/*.version
-  CI->>S: kamal deploy --version v1.4.2
+  CI->>S: kaji deploy --version v1.4.2
   M->>G: Poll the run (queued, in progress, completed)
   S-->>M: Agents report the containers they run
   M-->>You: Current deploy, server by server
@@ -26,7 +26,7 @@ sequenceDiagram
 ## Before you start
 
 - The infra repository has the CI workflow, `.github/workflows/meridian-deploy.yml`. Add it with **Add CI workflow** on the project page. See [Projects](/guides/projects#add-the-ci-workflow).
-- The image for the version is already in your registry. The workflow runs `kamal deploy --skip-push`, so it never builds or pushes an image. Your source repository's CI does that.
+- The image for the version is already in your registry. The workflow runs `kaji deploy`, which never builds or pushes an image. Your source repository's CI does that.
 - To watch each server pick up the version, it runs the [agent](/reference/glossary#agent), a small program that reports what runs there. See [Install the agent](/guides/agent).
 
 ## Deploy a version
@@ -39,7 +39,7 @@ sequenceDiagram
     Under **Ship a version**, type the image tag in **Version**. The field suggests the versions of the last 20 releases. Pick an old one to go back to it, or type a new tag to ship new code.
   </Step>
   <Step title="Deploy">
-    Click **Deploy** and confirm `Commit this version to config/deploy.version?`. Meridian says `Committed. CI will deploy it.`
+    Click **Deploy** and confirm `Commit this version to config/shop.version?`. Meridian says `Committed. CI will deploy it.`
   </Step>
   <Step title="Watch it roll out">
     **Current deploy** shows the CI run and one row per server. A row turns to `✓ Running v1.4.2` when that server's agent reports the new version running.
@@ -55,12 +55,12 @@ To get to the app page from the board, click the app's name in the grid.
 
 ### What Meridian commits
 
-The version file sits next to the app's Kamal [config](/reference/glossary#config) and holds one line, the tag. The first deploy creates it. A [destination](/reference/glossary#destination) is a variant of a config, such as `staging`.
+The version file sits next to the app's Kaji [config](/reference/glossary#config) and holds one line, the tag. The first deploy creates it. A [destination](/reference/glossary#destination) is a variant of a config, such as `staging`.
 
 | Config | Destination | Version file |
 | --- | --- | --- |
-| `config/deploy.yml` | none | `config/deploy.version` |
-| `config/deploy.yml` | `staging` | `config/deploy.staging.version` |
+| `config/shop.yml` | none | `config/shop.version` |
+| `config/shop.yml` | `staging` | `config/shop.staging.version` |
 | `deploy/shop.yml` | `production` | `deploy/shop.production.version` |
 
 Until it exists, the app's cells on the board show **Unknown**. See [Versions and releases](/concepts/versions-and-releases).
@@ -73,7 +73,7 @@ deploy(shop-production): v1.4.2
 Meridian-Actor: Ada Lovelace <ada@example.com>
 ```
 
-The push starts the CI workflow, with one Kamal job per changed version file. See [CI workflow](/reference/ci-workflow) for how jobs queue.
+The push starts the CI workflow, with one Kaji job per changed version file. See [CI workflow](/reference/ci-workflow) for how jobs queue.
 
 ### Version format
 
@@ -92,10 +92,10 @@ A version is a Docker image tag. It starts with a letter, a digit or `_`. After 
 
 | Message | Why |
 | --- | --- |
-| `v1.4.2 is already in config/deploy.version. Use Redeploy to run it again.` | The commit would change nothing, so the workflow would never run. |
+| `v1.4.2 is already in config/shop.version. Use Redeploy to run it again.` | The commit would change nothing, so the workflow would never run. |
 | `The version file changed in Git since this page loaded. ...` | Someone changed the file after the page loaded. Meridian re-reads the repository. Check the new state and try again. |
 | `GitHub refused: ...` | Often a branch protection rule or a missing permission. See [GitHub App](/reference/github-app). |
-| `shop only runs accessories: start them with kamal accessory boot, not a deploy` | The config runs only accessories, such as a tunnel's connectors. It has no deploy form. |
+| `shop only runs accessories: start them with kaji accessory up, not a deploy` | The config runs only accessories, such as a tunnel's connectors. It has no deploy form. |
 
 ## Redeploy the current version
 
@@ -106,7 +106,7 @@ A version is a Docker image tag. It starts with a letter, a digit or `_`. After 
     On the app page, **Redeploy** is under **Ship a version**. It shows only when the app has a version file and at least one release.
   </Step>
   <Step title="Confirm">
-    Confirm `Run the deploy workflow again for the version in config/deploy.version? Use this after rotating a secret.`. Meridian says `Asked CI to deploy v1.4.2 again.`
+    Confirm `Run the deploy workflow again for the version in config/shop.version? Use this after rotating a secret.`. Meridian says `Asked CI to deploy v1.4.2 again.`
   </Step>
 </Steps>
 
@@ -170,7 +170,7 @@ The badge follows the CI run:
 Each server's row comes from its agent, never from CI. A server without an agent stays at `… Waiting`, even after CI succeeds. During a deploy, the map marks its servers' places as **Deploying**.
 
 <Note>
-**Success** means Kamal finished, not that every server runs the version. The rows tell you that. The board's cells turn **In sync** once every container matches Git. See [Drift](/concepts/drift).
+**Success** means Kaji finished, not that every server runs the version. The rows tell you that. The board's cells turn **In sync** once every container matches Git. See [Drift](/concepts/drift).
 </Note>
 
 Meridian checks GitHub for each run's status every 30 seconds.
@@ -192,7 +192,7 @@ Each action allows a few requests a minute from one IP address. Past that, Merid
     No CI run has started for the commit. Check that the branch has `.github/workflows/meridian-deploy.yml`, that GitHub Actions is on, and that the push changed a file ending in `.version`. Then open the commit's checks on GitHub to see whether a run started.
   </Accordion>
   <Accordion title="CI succeeded, but servers stay at Waiting">
-    The agents don't report the new version. There are three causes: the server has no agent, its agent has gone quiet, or Kamal didn't start the container. The server's page shows what its agent last reported. The CI run's log shows what Kamal did.
+    The agents don't report the new version. There are three causes: the server has no agent, its agent has gone quiet, or Kaji didn't start the container. The server's page shows what its agent last reported. The CI run's log shows what Kaji did.
   </Accordion>
   <Accordion title="The run fails with an image that can't be found">
     The workflow never builds images. Push `<registry>/<image>:<version>` from the source repository's CI first, then deploy that tag.

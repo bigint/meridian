@@ -76,7 +76,7 @@ User-Agent: meridian-agent/v0.1.8
 </ResponseField>
 
 <ResponseField name="hostname" type="string" required>
-  The host's name. It must be a plain host name of up to 253 characters: letters, digits, `.`, `_`, `:` and `-`. It must start with a letter or digit. **New app** writes it into Kamal configs, where any ERB code in it would run.
+  The host's name. It must be a plain host name of up to 253 characters: letters, digits, `.`, `_`, `:` and `-`. It must start with a letter or digit. **New app** writes it into Kaji configs, so nothing else may reach the YAML.
 </ResponseField>
 
 <ResponseField name="interval_seconds" type="integer">
@@ -88,16 +88,16 @@ User-Agent: meridian-agent/v0.1.8
 </ResponseField>
 
 <ResponseField name="containers" type="array" required>
-  Every Kamal container on the host, running or not, sorted by name, up to 2,000. Every key is always present, and unknown values are `""`.
+  Every container Kaji started on the host, and Torii, running or not, sorted by name, up to 2,000. Every key is always present, and unknown values are `""`.
 
   <Expandable title="container fields">
     <ResponseField name="id" type="string">The full container ID.</ResponseField>
     <ResponseField name="name" type="string">The container name.</ResponseField>
     <ResponseField name="image" type="string">The image reference.</ResponseField>
-    <ResponseField name="service" type="string">Kamal's `service` label.</ResponseField>
-    <ResponseField name="role" type="string">Kamal's `role` label.</ResponseField>
-    <ResponseField name="destination" type="string">Kamal's `destination` label.</ResponseField>
-    <ResponseField name="version" type="string">The container name minus `<service>-<role>[-<destination>]-`. Empty for accessories and kamal-proxy.</ResponseField>
+    <ResponseField name="service" type="string">The `service` label Kaji sets.</ResponseField>
+    <ResponseField name="role" type="string">The `role` label Kaji sets.</ResponseField>
+    <ResponseField name="destination" type="string">The `destination` label Kaji sets.</ResponseField>
+    <ResponseField name="version" type="string">The container name minus `<service>-<role>[-<destination>]-`. Empty for accessories and Torii.</ResponseField>
     <ResponseField name="kind" type="string">`app`, `accessory` or `proxy`.</ResponseField>
     <ResponseField name="state" type="string">Docker's state: `created`, `running`, `paused`, `restarting`, `removing`, `exited` or `dead`.</ResponseField>
     <ResponseField name="health" type="string">Docker's health status. Empty without a healthcheck.</ResponseField>
@@ -109,13 +109,13 @@ User-Agent: meridian-agent/v0.1.8
   Present, and `true`, only when the snapshot went over 1 MiB, so the agent dropped containers from the end to fit. Meridian then keeps the containers it no longer sees, instead of deleting them.
 </ResponseField>
 
-The agent recognises containers the way Kamal 2.12.0 names them:
+The agent recognises containers the way Kaji names them:
 
 | Kind | Recognised by |
 | --- | --- |
 | `app` | `service` and `role` labels, plus `destination` when there is one |
-| `accessory` | A `service` label and no `role` label. Kamal names it `<service>-<accessory>`. |
-| `proxy` | The container named `kamal-proxy` |
+| `accessory` | A `service` label and no `role` label. Kaji names it `<app>-<accessory>`. |
+| `proxy` | The container named `torii` |
 
 The agent ignores every other container and never inspects it.
 
@@ -212,7 +212,7 @@ For each lease, the agent keeps `until = max(until, now + min(seconds, 120))`. I
   {"type":"tail","container":"<64-hex id>","seconds":30,"backlog":200}
   ```
 
-  Someone is reading this container's logs, or an app's traffic through [kamal-proxy](/reference/glossary#kamal-proxy). A new logs reader asks for `backlog: 200` recent lines; a traffic reader asks for none (`backlog: 0`), and Meridian drops backlog lines before they reach traffic readers. Renewals come every 10 seconds, with `backlog: 0`. The agent accepts a backlog of up to 1,000.
+  Someone is reading this container's logs, or an app's traffic through [Torii](/reference/glossary#torii). A new logs reader asks for `backlog: 200` recent lines; a traffic reader asks for none (`backlog: 0`), and Meridian drops backlog lines before they reach traffic readers. Renewals come every 10 seconds, with `backlog: 0`. The agent accepts a backlog of up to 1,000.
 </ResponseField>
 
 When an agent subscribes, Meridian sends it any watch lease still running. It also sends a `tail` with `backlog: 200` for each container someone is still reading. Without this, the agent would miss leases sent while it was away. The agent ignores messages of any other type.
@@ -226,7 +226,7 @@ A frame is one message from the agent. The agent sends frames as Action Cable co
 ```
 
 <ResponseField name="stats" type="frame">
-  Sent once a second during a watch lease. It holds the host's CPU, memory, load and disk, and each running Kamal container's CPU, memory, network and disk rates.
+  Sent once a second during a watch lease. It holds the host's CPU, memory, load and disk, and each running container's CPU, memory, network and disk rates.
 
   Sizes are in bytes, and rates in bytes per second. `cpu_cores` is the number of cores busy, so `2.0` is two cores fully in use.
 
@@ -288,13 +288,13 @@ A frame is one message from the agent. The agent sends frames as Action Cable co
 Meridian keeps only the keys above, and for stats only finite numbers of zero or more. It passes them on to the browsers that are reading, and stores nothing, not even for a moment on disk.
 
 - A log batch reaches readers only if its container is on the agent's own server.
-- A kamal-proxy batch also feeds **Traffic**. Meridian reads kamal-proxy's JSON request lines, those with `"msg":"Request"`.
+- A Torii batch also feeds **Traffic**. Meridian reads Torii's JSON request lines, those with `"msg":"Request"`.
 - Meridian sends each request line only to the readers of the app whose service logged it. Every other line stops there.
 
 ## What the agent never sends
 
 - Environment variables, commands, entrypoints, mounts or binds. The agent decodes only the fields on this page, and throws away the rest of Docker's answer as it reads it. A test checks this against sample data full of secrets.
-- Anything about containers that aren't Kamal's.
+- Anything about containers that Kaji didn't start.
 - Logs, unless it runs with `MERIDIAN_LOGS=1` and someone is reading them. The agent writes them to no file and keeps none.
 - Docker API calls through `HTTP_PROXY`, even when one is set to reach Meridian.
 

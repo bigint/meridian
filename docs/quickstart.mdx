@@ -1,15 +1,15 @@
 ---
 title: "Quickstart"
-description: "Run Meridian on your machine with Docker, point it at your infra repository, and see every app your Kamal configs describe, in about five minutes."
+description: "Run Meridian on your machine with Docker, point it at your infra repository, and see every app your Kaji configs describe, in about five minutes."
 icon: "rocket"
 ---
 
-Run Meridian on your own machine and point it at your real [infra repository](/reference/glossary#infra-repository), the Git repository that holds your Kamal configs. Meridian reads it and shows every app on the board. Nothing changes on your servers unless you press **Deploy**.
+Run Meridian on your own machine and point it at your real [infra repository](/reference/glossary#infra-repository), the Git repository that holds your [Kaji configs](/reference/infra-repository). Meridian reads it and shows every app on the board. Nothing changes on your servers unless you press **Deploy**.
 
 ## Before you start
 
 - [Docker](https://docs.docker.com/get-docker/) and `openssl`.
-- An infra repository on GitHub with at least one Kamal config, such as `config/deploy.yml`.
+- An infra repository on GitHub with at least one Kaji config, such as `config/shop.yml`.
 - A GitHub personal access token that can reach that repository. A classic token needs the `repo` and `workflow` scopes. For a fine-grained token, see [Using a token instead](/reference/github-app#using-a-token-instead).
 
 <Steps>
@@ -50,9 +50,9 @@ Run Meridian on your own machine and point it at your real [infra repository](/r
     - **Name:** any name for the project, such as `Production`.
     - **Repository:** `owner/name`, such as `acme/infra`.
     - **Branch:** the branch your configs live on, such as `main`.
-    - **Config paths:** where your Kamal configs are. The default, `config/deploy*.yml`, finds `config/deploy.yml` and its destination files. Leave **GitHub App installation ID** empty: a token needs none.
+    - **Config paths:** where your Kaji configs are. The default, `config/*.yml`, finds every config in `config/` and its destination files. Leave **GitHub App installation ID** empty: a token needs none.
 
-    Press **Create Project**. Meridian reads the repository and lists every config it found. A config Kamal can't parse shows its file and line.
+    Press **Create Project**. Meridian reads the repository and lists every config it found. A config Meridian can't read shows its file and line.
   </Step>
 
   <Step title="Look at the board">
@@ -77,7 +77,7 @@ docker volume rm meridian
 
 <Columns cols={2}>
   <Card title="Install Meridian" icon="download" href="/install">
-    Connect GitHub, deploy Meridian with Kamal and add your infra repository.
+    Connect GitHub, deploy Meridian with Kaji and add your infra repository.
   </Card>
   <Card title="How Meridian works" icon="route" href="/concepts/how-it-works">
     Git, agents and drift, with one deploy from start to finish.

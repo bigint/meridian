@@ -1,19 +1,25 @@
 ---
 title: "Commands"
-description: "Every command, script and Kamal alias that comes with Meridian, and what each one does."
+description: "Every command and script that comes with Meridian, Kaji included, and what each one does."
 icon: "terminal"
 ---
 
-This page lists every command that comes with Meridian, and what it does. Run them from the root of a Meridian checkout, or inside the running container through [Kamal](/reference/glossary#kamal).
+This page lists every command that comes with Meridian, and what it does. Run them from the root of a Meridian checkout, or inside the running container with `docker exec` on its host. Kaji names Meridian's container `meridian-web-<version>`, such as `meridian-web-v0.1.8`.
 
-## Kamal aliases
+## Kaji
 
-Meridian's `config/deploy.yml` defines two aliases:
+[Kaji](/reference/glossary#kaji) is Meridian's deployer, one binary on each release. `-c` names a config, and `-d` a [destination](/reference/glossary#destination). Kaji reads every secret a config names from its own environment, and connects over SSH with `KAJI_SSH_KEY`, your SSH agent, or `~/.ssh/id_ed25519`.
 
-| Command | Runs |
+| Command | What it does |
 | --- | --- |
-| `kamal logs` | `kamal app logs -f`, which shows Meridian's log and keeps following it |
-| `kamal setup-code` | `kamal app exec --reuse "meridian setup-code"`, which prints the first-run setup code |
+| `kaji deploy -c <config> [-d <dest>] --version <v>` | Pulls `<image>:<v>` on every host and starts it, role by role. [Torii](/reference/glossary#torii) checks each web container's health before it switches traffic. Starts Torii on a host that lacks it. `--parallel N` sets how many hosts at once, 10 by default. |
+| `kaji accessory up <name> -c <config> [-d <dest>]` | Starts an accessory on its hosts, or replaces it when its image, command, env, ports, volumes or network changed. |
+| `kaji accessory down <name> -c <config> [-d <dest>]` | Stops and removes an accessory. |
+| `kaji torii upgrade -c <config> [-d <dest>]` | Replaces Torii on the config's hosts with the image of this Kaji's version. |
+| `kaji lock release -c <config> [-d <dest>]` | Removes the deploy lock a failed or stopped run left behind. |
+| `kaji check -c <config> [-d <dest>]` | Reads the config as `kaji deploy` would, and prints what is wrong with it, by file and line. |
+| `kaji import <deploy.yml> [-o <out.yml>]` | Converts a config from the format Meridian read before Kaji, printing a warning for each part it can't carry over. |
+| `kaji version` | Prints Kaji's version. |
 
 ## The meridian binary
 
@@ -23,12 +29,12 @@ The image puts `meridian` on the `PATH`. With no command, it runs the server.
   Prints the setup code that `/first_run` asks for before it creates your account. Meridian derives the code from `SECRET_KEY_BASE`, so it stores nothing. Meridian also logs it as `Meridian setup code: …` each time someone opens `/first_run`.
 
   ```bash
-  kamal app exec --reuse "meridian setup-code"
+  docker exec meridian-web-v0.1.8 meridian setup-code
   ```
 </ResponseField>
 
-<ResponseField name="meridian parse-check [file|-]" type="command">
-  Parses a Kamal config as the server would, as `MERIDIAN_PARSE_USER` when that is set, and prints what it read or why it failed. With no file it parses a small built-in config, so it checks the parser itself. `-` reads the config from standard input.
+<ResponseField name="meridian check-config [file|-]" type="command">
+  Reads a Kaji config as the server would, and prints its app and image, or what is wrong with it. With no file it reads a small built-in config. `-` reads the config from standard input.
 </ResponseField>
 
 <ResponseField name="meridian agent-token LABEL..." type="command">
@@ -40,7 +46,7 @@ Meridian migrates its database when it starts, so there is no migration command.
 ## Scripts in bin
 
 <ResponseField name="bin/setup" type="script">
-  Installs what development needs: the config parser's gems, the Go modules and the web app's packages. You can run it again safely.
+  Installs what development needs: the Go modules and the web app's packages. You can run it again safely.
 </ResponseField>
 
 <ResponseField name="bin/dev" type="script">
@@ -48,7 +54,7 @@ Meridian migrates its database when it starts, so there is no migration command.
 </ResponseField>
 
 <ResponseField name="bin/ci" type="script">
-  Runs every check a change must pass: the agent's and the server's `go vet`, `staticcheck` and `go test -race`, `gofmt`, `govulncheck`, that the generated code is current, the parser's Ruby and gems, and the web app's audit, lint, types, unit tests and browser tests. It says which failed at the end.
+  Runs every check a change must pass: `go vet`, `staticcheck` and `go test -race` for the agent, Kaji, Torii and the server, `gofmt` and `govulncheck`, that the generated code is current, and the web app's audit, lint, types, unit tests and browser tests. It says which failed at the end.
 </ResponseField>
 
 <ResponseField name="bin/docs" type="script">
@@ -70,8 +76,9 @@ Meridian migrates its database when it starts, so there is no migration command.
   | `push SITE [VERSION]` | Builds a site from `ghcr.io/bigint/<site>` and pushes it to the lab registry. `all` pushes every site. `push umami VERSION` pushes an Umami release. |
   | `versions SITE` | Lists a site's published versions, as short commit IDs. |
   | `agents` | Builds the agent, creates a token per server and starts an agent on each, with `MERIDIAN_INTERVAL=5s` and `MERIDIAN_LOGS=1`. `MERIDIAN_URL` defaults to `http://host.docker.internal:3000`. |
-  | `secrets owner/repo` | Sets the repository secrets the lab's `.kamal/secrets` reads, skipping any already set. |
-  | `kamal owner/repo ARGS...` | Runs Kamal against a fresh clone of the infra repository, inside the lab network. |
+  | `secrets owner/repo` | Sets the repository secrets the lab's configs name, skipping any already set. |
+  | `kaji owner/repo ARGS...` | Runs Kaji against a fresh clone of the infra repository, inside the lab network. |
+  | `kaji` | Deploys a test app with Kaji and runs `script/kaji-smoke.sh`. |
   | `ssh [server]` | Opens a shell on a lab server. The default is `apse1-az1-node-01`. |
   | `status` | Lists the lab's containers, and the containers on each server. |
   | `down` | Stops the lab and empties the servers and the registry, so push and run `agents` again after `up`. |
@@ -82,7 +89,8 @@ Meridian migrates its database when it starts, so there is no migration command.
 
 | Command | What it does |
 | --- | --- |
-| `script/smoke.sh` | Builds the image, runs it, and checks that it serves Meridian, keeps the web server and the parser apart from the data and the secrets, and stops cleanly. CI runs it. |
+| `script/smoke.sh` | Builds the image, runs it, and checks that it serves Meridian, keeps the web server apart from the data and the secrets, and stops cleanly. CI runs it. |
+| `script/kaji-smoke.sh` | Deploys a test app to the lab with Kaji, and checks that a new version drops no request, that a version failing its health check leaves the old one serving, and that the containers carry the names and labels the agent reads. `bin/lab kaji` runs it. |
 | `node script/world-map.mjs ne_110m_land.geojson` | Rebuilds `web/public/world.svg` from Natural Earth's land outlines. |
 | `node script/docs-changelog.mjs` | Writes `docs/changelog.mdx` from `CHANGELOG.md`. `bin/docs` runs it. |
 
@@ -93,10 +101,10 @@ Meridian migrates its database when it starts, so there is no migration command.
 | `meridian-agent` | Runs the agent with the configuration in [Environment variables](/reference/environment#agent). |
 | `meridian-agent -print` | Collects one snapshot, prints it as JSON and exits. It needs no URL or token. |
 
-To run it inside a running agent accessory:
+To run it inside a running agent accessory, on its server:
 
 ```bash
-kamal accessory exec --reuse meridian_agent "/meridian-agent -print"
+docker exec meridian-agent-agent /meridian-agent -print
 ```
 
 To build and test it:

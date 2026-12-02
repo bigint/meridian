@@ -16,34 +16,13 @@ Without a backup, losing the volume loses your account, agent tokens and Activit
 
 ## Stream changes with Litestream
 
-[Litestream](https://litestream.io) copies each SQLite change, as it happens, to an S3-compatible bucket, such as AWS S3, Backblaze B2, Cloudflare R2 or MinIO. Run it as a Kamal accessory beside Meridian, on the same volume. An accessory is an extra container Kamal runs beside an app.
+[Litestream](https://litestream.io) copies each SQLite change, as it happens, to an S3-compatible bucket, such as AWS S3, Backblaze B2, Cloudflare R2 or MinIO. Run it as a Kaji accessory beside Meridian, on the same volume. An accessory is an extra container Kaji runs beside an app.
 
 <Steps>
-  <Step title="Add the accessory">
-    Add this to Meridian's `config/deploy.yml`:
-
-    ```yaml config/deploy.yml
-    accessories:
-      litestream:
-        image: litestream/litestream:0.3.13
-        host: meridian.internal.example.com
-        cmd: replicate
-        files:
-          - config/litestream.yml:/etc/litestream.yml
-        volumes:
-          - "meridian_storage:/meridian/storage"
-        env:
-          secret:
-            - LITESTREAM_ACCESS_KEY_ID
-            - LITESTREAM_SECRET_ACCESS_KEY
-    ```
-
-    Use the same `host` as Meridian's `web` role, so both see the same volume.
-  </Step>
   <Step title="Say where to replicate">
-    Create `config/litestream.yml`:
+    Write `/etc/litestream.yml` on Meridian's host:
 
-    ```yaml config/litestream.yml
+    ```yaml /etc/litestream.yml
     dbs:
       - path: /meridian/storage/production.sqlite3
         replicas:
@@ -51,13 +30,33 @@ Without a backup, losing the volume loses your account, agent tokens and Activit
             endpoint: https://s3.example.com   # omit for AWS
     ```
   </Step>
-  <Step title="Add the bucket's keys">
-    Add `LITESTREAM_ACCESS_KEY_ID` and `LITESTREAM_SECRET_ACCESS_KEY` to `.kamal/secrets`. Read them from your environment or a password manager, like the other secrets.
+  <Step title="Add the accessory">
+    Add this to Meridian's `config/meridian.yml`:
+
+    ```yaml config/meridian.yml
+    accessories:
+      litestream:
+        image: litestream/litestream:0.3.13
+        hosts: [meridian.internal.example.com]
+        cmd: [replicate]
+        volumes:
+          - meridian_storage:/meridian/storage
+          - /etc/litestream.yml:/etc/litestream.yml:ro
+        env:
+          secret:
+            - LITESTREAM_ACCESS_KEY_ID
+            - LITESTREAM_SECRET_ACCESS_KEY
+    ```
+
+    Use the same host as Meridian's `web` role, so both see the same volume.
   </Step>
-  <Step title="Boot it">
+  <Step title="Add the bucket's keys">
+    Export `LITESTREAM_ACCESS_KEY_ID` and `LITESTREAM_SECRET_ACCESS_KEY` in the shell you run Kaji from. Read them from a password manager, like the other secrets.
+  </Step>
+  <Step title="Start it">
     ```bash
-    kamal accessory boot litestream
-    kamal accessory logs litestream
+    kaji accessory up litestream -c config/meridian.yml
+    ssh meridian.internal.example.com docker logs meridian-litestream
     ```
 
     The log shows each database it replicates.
@@ -66,23 +65,23 @@ Without a backup, losing the volume loses your account, agent tokens and Activit
 
 ## Restore from Litestream
 
-Litestream won't overwrite a file that exists, so move the old database aside first. Stop Meridian first, so nothing writes while you restore:
+Litestream won't overwrite a file that exists, so move the old database aside first. Stop Meridian first, so nothing writes while you restore. On Meridian's host, where `meridian-web-v0.1.8` is the container of the version that runs:
 
 ```bash
-kamal app stop
-kamal accessory exec --reuse litestream "sh -c 'mkdir -p /meridian/storage/old && mv /meridian/storage/production.sqlite3* /meridian/storage/old/'"
-kamal accessory exec --reuse litestream "litestream restore -o /meridian/storage/production.sqlite3 s3://your-bucket/meridian/production"
-kamal app boot
+docker stop meridian-web-v0.1.8
+docker exec meridian-litestream sh -c 'mkdir -p /meridian/storage/old && mv /meridian/storage/production.sqlite3* /meridian/storage/old/'
+docker exec meridian-litestream litestream restore -o /meridian/storage/production.sqlite3 s3://your-bucket/meridian/production
+docker start meridian-web-v0.1.8
 ```
 
-On boot, Meridian migrates the restored file, so it applies any migration the file lacks.
+On start, Meridian migrates the restored file, so it applies any migration the file lacks.
 
 ## Take a one-off copy
 
-The image includes the `sqlite3` command. Its `.backup` command takes a safe copy while Meridian runs:
+The image includes the `sqlite3` command. Its `.backup` command takes a safe copy while Meridian runs. On Meridian's host:
 
 ```bash
-kamal app exec --reuse "sqlite3 storage/production.sqlite3 '.backup storage/backup.sqlite3'"
+docker exec meridian-web-v0.1.8 sqlite3 storage/production.sqlite3 '.backup storage/backup.sqlite3'
 ```
 
 The copy lands in the volume, at `/var/lib/docker/volumes/meridian_storage/_data/backup.sqlite3` on the host. Copy it off the host with `scp`, then delete it from the volume.

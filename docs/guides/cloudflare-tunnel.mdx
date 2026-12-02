@@ -10,14 +10,14 @@ A Cloudflare Tunnel lets visitors reach your apps with no open ports on your ser
 Meridian never calls Cloudflare's API. It writes plain YAML to Git and keeps only the name of the token's secret. You create the tunnel and its routes in Cloudflare yourself.
 
 <Warning>
-Cloudflare sends each request to the nearest connector, not to the server that runs the app. So every connector's server must run every app the tunnel serves, or [kamal-proxy](/reference/glossary#kamal-proxy) answers `404`. Run your apps on the connector servers before you route them.
+Cloudflare sends each request to the nearest connector, not to the server that runs the app. So every connector's server must run every app the tunnel serves, or [Torii](/reference/glossary#torii) answers `404`. Run your apps on the connector servers before you route them.
 </Warning>
 
 ## Before you start
 
-- A [project](/reference/glossary#project) whose apps run behind kamal-proxy.
+- A [project](/reference/glossary#project) whose apps run behind Torii.
 - A Cloudflare account with your domain on it.
-- A machine that can SSH to the servers. You start the connectors from it with [Kamal](/reference/glossary#kamal).
+- A machine that can SSH to the servers. You start the connectors from it with [Kaji](/reference/glossary#kaji).
 
 ## Set up a tunnel
 
@@ -32,29 +32,26 @@ Meridian ticks off three steps itself: the token set on its Secrets page, the co
     In Cloudflare, open **Networking → Tunnels** and click **Create Tunnel**. The page suggests a **Tunnel name**, your project's name by default.
   </Step>
   <Step title="Copy its token">
-    Under **Install cloudflared connector**, choose **Docker** and copy the command. Keep only the long value after `--token`. Don't run the command. Kamal starts a connector on each server in step 5.
+    Under **Install cloudflared connector**, choose **Docker** and copy the command. Keep only the long value after `--token`. Don't run the command. Kaji starts a connector on each server in step 5.
   </Step>
   <Step title="Save the token">
-    On Meridian's [Secrets](/guides/secrets) page, set `CLOUDFLARE_TUNNEL_TOKEN`. Add this line to `.kamal/secrets`, so Kamal can read it:
-
-    ```bash .kamal/secrets
-    CLOUDFLARE_TUNNEL_TOKEN=$CLOUDFLARE_TUNNEL_TOKEN
-    ```
+    On Meridian's [Secrets](/guides/secrets) page, set `CLOUDFLARE_TUNNEL_TOKEN`. Kaji reads it from its environment in step 5, so keep the value at hand.
   </Step>
   <Step title="Add the connectors">
-    Commit the config the page shows. It goes at the project's first config path with one `*`, with `edge` in its place. With the default `config/deploy*.yml`, that is `config/deploy-edge.yml`. With `deploy/*.yml`, it is `deploy/edge.yml`. See [Choose config paths](/guides/projects#choose-config-paths).
+    Commit the config the page shows. It goes at the project's first config path with one `*`, with `edge` in its place. With the default `config/*.yml`, that is `config/edge.yml`. With `deploy/*.yml`, it is `deploy/edge.yml`. See [Choose config paths](/guides/projects#choose-config-paths).
   </Step>
   <Step title="Start them">
-    On that machine, with `CLOUDFLARE_TUNNEL_TOKEN` in its environment, run:
+    On that machine, with `CLOUDFLARE_TUNNEL_TOKEN` in its environment, run the commands the page gives, one per connector:
 
     ```bash
-    kamal accessory boot all -c config/deploy-edge.yml
+    kaji accessory up cloudflared-web-1 -c config/edge.yml
+    kaji accessory up cloudflared-web-2 -c config/edge.yml
     ```
 
-    `kamal deploy` doesn't start accessories. Each connector should register four connections.
+    `kaji deploy` doesn't start accessories. Each connector should register four connections.
   </Step>
   <Step title="Route each app's hostname">
-    On the tunnel's **Routes** tab, add a **Published application** for each hostname, all to `http://kamal-proxy:80`. Meridian's page lists the hostnames of every app that is ready.
+    On the tunnel's **Routes** tab, add a **Published application** for each hostname, all to `http://torii:80`. Meridian's page lists the hostnames of every app that is ready.
 
     Cloudflare doesn't always create the DNS record. In testing, it skipped 3 of 6. Check **DNS → Records**. If a record is missing, add a proxied CNAME to `<tunnel ID>.cfargotunnel.com`.
   </Step>
@@ -66,63 +63,40 @@ Meridian ticks off three steps itself: the token set on its Secrets page, the co
 ### Hostnames that need care
 
 - **Keep hostnames one level below the domain.** Cloudflare's free certificate covers `app.example.com`, not `app.team.example.com`.
-- **To serve a hostname the app doesn't answer to,** set **HTTP Host Header** to one it does. It is under **Additional application settings → HTTP**. kamal-proxy routes by the `Host` header, and apps such as nginx sites and Rails check it too.
+- **To serve a hostname the app doesn't answer to,** set **HTTP Host Header** to one it does. It is under **Additional application settings → HTTP**. Torii routes by the `Host` header, and apps such as nginx sites and Rails check it too.
 
 ### The connector config
 
-For two servers, with the default config path, the page writes this file. The template is `server/internal/templates/kamal/edge.yml`.
+For two servers, with the default config path, the page writes this file. The template is `server/internal/templates/kaji/edge.yml`.
 
-```yaml config/deploy-edge.yml
+```yaml config/edge.yml
 # Cloudflare Tunnel infra: a connector on each server below.
 # They all read the tunnel's token from CLOUDFLARE_TUNNEL_TOKEN.
-# Generated by Meridian; edit it like any Kamal config.
+# Generated by Meridian; edit it like any Kaji config.
 #
-# Accessories only: never `kamal deploy` this file. Start the connectors with
-#   kamal accessory boot all -c config/deploy-edge.yml
+# Accessories only: never `kaji deploy` this file. Start each connector with
+#   kaji accessory up cloudflared-<label> -c <path to this file>
 #
-# The tunnel routes each app's hostname to http://kamal-proxy:80, which routes
-# by Host. Cloudflare sends each request to the nearest connector, so every
+# The tunnel routes each app's hostname to http://torii:80, which routes by
+# Host. Cloudflare sends each request to the nearest connector, so every
 # server here must run every app the tunnel serves.
-service: edge
-image: edge   # unused: no app runs from this file
+app: edge
 
 # Tells Meridian this config runs only accessories, so the board leaves it out.
 labels:
   meridian.kind: accessories
 
-servers:
-  web:
-    proxy: false
-    hosts:
-      - web-1.example.com
-      - web-2.example.com
-
-# Required by Kamal; the connector image comes from Docker Hub.
-registry:
-  server: localhost:5555
-
-builder:
-  arch: amd64
-
-x-cloudflared: &cloudflared
-  image: cloudflare/cloudflared:2026.11.2
-  cmd: tunnel --no-autoupdate run
-  env:
-    secret:
-      - TUNNEL_TOKEN:CLOUDFLARE_TUNNEL_TOKEN
-
 accessories:
   cloudflared-web-1:
-    <<: *cloudflared
-    host: web-1.example.com
-    options:
-      hostname: web-1
-
+    image: cloudflare/cloudflared:2026.11.2
+    hosts: [web-1.example.com]
+    cmd: [tunnel, --no-autoupdate, run]
+    env: {secret: [TUNNEL_TOKEN:CLOUDFLARE_TUNNEL_TOKEN]}
   cloudflared-web-2:
-    <<: *cloudflared
-    host: web-2.example.com
-    options:
-      hostname: web-2
+    image: cloudflare/cloudflared:2026.11.2
+    hosts: [web-2.example.com]
+    cmd: [tunnel, --no-autoupdate, run]
+    env: {secret: [TUNNEL_TOKEN:CLOUDFLARE_TUNNEL_TOKEN]}
 ```
 
 <Accordion title="How this works under the hood">
@@ -132,20 +106,20 @@ accessories:
     CF -->|nearest connector| C1[cloudflared-web-1]
     CF --> C2[cloudflared-web-2]
     subgraph web-1
-      C1 --> P1[kamal-proxy] --> A1[shop, blog]
+      C1 --> P1[torii] --> A1[shop, blog]
     end
     subgraph web-2
-      C2 --> P2[kamal-proxy] --> A2[shop, blog]
+      C2 --> P2[torii] --> A2[shop, blog]
     end
   ```
 
   **One tunnel, one token.** The token lives in the repository secret `CLOUDFLARE_TUNNEL_TOKEN`. `cloudflared` reads `TUNNEL_TOKEN`, so the connectors map one to the other: `TUNNEL_TOKEN:CLOUDFLARE_TUNNEL_TOKEN`.
 
-  **A connector on each server.** The edge config runs only accessories, one `cloudflared-<server>` per server. Each has its own `hostname`, so Cloudflare lists every replica by server name. The `meridian.kind: accessories` label keeps the config off the board and the Apps list, and Meridian never deploys an app from it.
+  **A connector on each server.** The edge config runs only accessories, one `cloudflared-<server>` per server. Cloudflare lists every replica by its server's name. The `meridian.kind: accessories` label keeps the config off the board and the Apps list, and Meridian never deploys an app from it.
 
-  **Every hostname goes to kamal-proxy.** The tunnel routes each app's hostname to `http://kamal-proxy:80`. Accessories share Kamal's `kamal` Docker network, where the proxy container is named `kamal-proxy`. kamal-proxy then picks the app by the `Host` header.
+  **Every hostname goes to Torii.** The tunnel routes each app's hostname to `http://torii:80`. Accessories run on the `meridian` Docker network by default, where the proxy container is named `torii`. Torii then picks the app by the `Host` header.
 
-  **How Meridian finds a tunnel.** It takes every accessory in Git whose image starts with `cloudflare/cloudflared`, and groups them by the secret their token comes from. A tunnel whose connectors live in one config is named after that config's service.
+  **How Meridian finds a tunnel.** It takes every accessory in Git whose image starts with `cloudflare/cloudflared`, and groups them by the secret their token comes from. A tunnel whose connectors live in one config is named after that config's `app`.
 
   **Connector names.** Each connector is named after its server's first DNS label, such as `cloudflared-web-1`. A server known by IP address uses the whole address with dashes, such as `cloudflared-10-0-0-1`. When two servers share a first label, such as `web.sgp.example.com` and `web.fra.example.com`, both use their whole name, such as `cloudflared-web-sgp-example-com`.
 </Accordion>
@@ -166,10 +140,10 @@ Each tunnel shows its name, repository and config, and three facts:
 | --- | --- |
 | `running` | The agent reports the connector running. |
 | A Docker state, such as `exited` | The container exists, but doesn't run. |
-| `not started` | The server's agent reports, without that container. The page shows the `kamal accessory boot` command for it. |
+| `not started` | The server's agent reports, without that container. The page shows the `kaji accessory up` command for it. |
 | `unknown` | No agent is reporting from this server. Meridian doesn't know the server, or its agent is stale. |
 
-**Apps it can serve** lists the apps that run on every connector's server, in a role behind kamal-proxy. A server that runs only an app's workers has no route for it.
+**Apps it can serve** lists the apps that run on every connector's server, in a role behind Torii. A server that runs only an app's workers has no route for it.
 
 An app missing from one or more connector servers gets a warning, such as **Don't route shop through this tunnel yet**. The warning names the servers it is missing from. Meridian can't see Cloudflare's routes, so this is advice, not an error. Apps on no connector's server are listed below, without a warning.
 
@@ -187,10 +161,10 @@ You can change which servers run a connector. Click **Edit connectors** on a tun
     Click **Open a pull request**, or **Commit the change** if the project allows direct commits. The title reads like `feat(edge): add web-3.example.com as Cloudflare Tunnel connectors`.
   </Step>
   <Step title="Stop the dropped connectors, before you merge">
-    Run the `kamal accessory remove` command the page gives for each dropped connector. After the merge, Kamal no longer knows them.
+    Run the `kaji accessory down` command the page gives for each dropped connector. After the merge, Kaji no longer knows them.
   </Step>
   <Step title="Start the new ones, after you merge">
-    Run the `kamal accessory boot` command the page gives, with `CLOUDFLARE_TUNNEL_TOKEN` in the environment. Each new connector should register four connections. Cloudflare lists it under its server's name.
+    Run the `kaji accessory up` command the page gives, with `CLOUDFLARE_TUNNEL_TOKEN` in the environment. Each new connector should register four connections. Cloudflare lists it under its server's name.
   </Step>
 </Steps>
 
@@ -199,26 +173,23 @@ Routes and the token stay in Cloudflare.
 <Accordion title="How Meridian edits the connector config">
   Meridian edits the file's own text instead of writing it again. Everything else in it stays as it was: other accessories, such as a health check or a log agent, YAML anchors, and comments.
 
-  - **An added server** gets a copy of an existing connector entry, with its host and hostname swapped in. It follows the file's own naming. Next to `cloudflared-blr-01` for `kamal-blr-01`, the server `kamal-fra-01` gets `cloudflared-fra-01`. If that name is taken, it gets `-2`, then `-3`.
+  - **An added server** gets a connector entry of its own, with the image and token of the connectors already there. It follows the file's own naming. Next to `cloudflared-blr-01` for `node-blr-01`, the server `node-fra-01` gets `cloudflared-fra-01`. If that name is taken, it gets `-2`, then `-3`.
   - **A dropped server** loses its entry, and the comments right above it.
-  - **The primary role's server list** changes to match. A server stays listed while another accessory still runs there.
 
-  Kamal checks the result before Meridian proposes it. It must start connectors on exactly the ticked servers, and leave every other accessory alone. When Meridian can't make a change, it says why, such as a connector entry that lists several hosts. Edit those in Git.
+  Meridian reads the result as Kaji would before it proposes it. It must start connectors on exactly the ticked servers, and leave every other accessory alone. When Meridian can't make a change, it says why, such as a connector entry that lists several hosts. Edit those in Git.
 </Accordion>
 
 ## Traffic behind a tunnel
 
-Every request reaches kamal-proxy from `cloudflared`. So an app's [Traffic](/guides/traffic) page can't tell visitors apart, unless kamal-proxy logs Cloudflare's headers.
+Every request reaches Torii from `cloudflared`. So an app's [Traffic](/guides/traffic) page can't tell visitors apart, unless Torii logs Cloudflare's headers.
 
 **New app** adds these lines to the config when the project has a tunnel. For any other app, add them yourself and deploy:
 
-```yaml config/deploy.yml
-proxy:
-  logging:
-    request_headers:
-      - Cf-Connecting-Ip
-      - Cf-Ipcountry
-      - Cf-Ray
+```yaml config/shop.yml
+servers:
+  web:
+    http:
+      log_request_headers: [Cf-Connecting-Ip, Cf-Ipcountry, Cf-Ray]
 ```
 
 Each request then shows the visitor's address and country. It also shows the Cloudflare location it came through, the last part of `Cf-Ray`, such as `SIN`.
@@ -228,8 +199,8 @@ Each request then shows the visitor's address and country. It also shows the Clo
 The agents must reach Meridian. To serve Meridian through the tunnel:
 
 1. Run Meridian on the connector servers.
-2. Add a route for its hostname to `http://kamal-proxy:80`.
-3. Set `proxy.ssl: false` in Meridian's Kamal config, because Cloudflare handles TLS.
+2. Add a route for its hostname to `http://torii:80`.
+3. Set `tls: false` under `servers.web.http` in `config/meridian.yml`, because Cloudflare handles TLS.
 
 `MERIDIAN_URL` stays the public `https://` URL. Agents connect out over HTTPS and keep one WebSocket to `/cable`. Both work through a tunnel.
 

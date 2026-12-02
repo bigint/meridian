@@ -12,13 +12,13 @@ Meridian **can**:
 
 - Commit to your [infra repository](/reference/glossary#infra-repository) and open pull requests there, through its GitHub App.
 - Set the repository's GitHub Actions secrets.
-- Start the [CI workflow](/reference/glossary#ci-workflow), which runs [Kamal](/reference/glossary#kamal) against your servers.
-- Read what the [agents](/reference/glossary#agent) report about each server's Kamal containers.
+- Start the [CI workflow](/reference/glossary#ci-workflow), which runs [Kaji](/reference/glossary#kaji) against your servers.
+- Read what the [agents](/reference/glossary#agent) report about the containers Kaji runs on each server.
 
 Meridian **can't**:
 
 - Connect to a server. It has no SSH keys, and agents connect out to it.
-- Run Kamal itself.
+- Run Kaji itself.
 - Read a secret's value back from GitHub.
 - Start, stop or change a container through an agent. Agents only read.
 
@@ -53,7 +53,7 @@ Git holds your configs and their history. Meridian's database holds your account
     Install the App only on the infra repository. Use the App, not a personal access token, which reaches every repository its owner can. See [GitHub App](/reference/github-app).
   </Step>
   <Step title="Give servers the least access">
-    Run the agent behind the Docker socket proxy, both on their own `meridian` network, as the template does. Never put the proxy on Kamal's `kamal` network, and never publish its port. Anything that reaches port 2375 can read every container's environment variables, files and logs. See [Install the agent](/guides/agent).
+    Run the agent behind the Docker socket proxy, both on their own `meridian-agent` network, as the template does. Never put the proxy on the `meridian` network, where apps run, and never publish its port. Anything that reaches port 2375 can read every container's environment variables, files and logs. See [Install the agent](/guides/agent).
   </Step>
   <Step title="Back up the database">
     Losing it loses the activity trail, your account and agent tokens. Git keeps everything else. See [Backups](/operate/backups).
@@ -66,18 +66,16 @@ Git holds your configs and their history. Meridian's database holds your account
   <Accordion title="It never connects to servers">
     Agents connect out to Meridian. Meridian has no SSH keys and opens no connection to a server. Live stats, logs and traffic travel over a WebSocket that the agent opens to `/cable`. Meridian uses it only to say "someone is watching, send for 30 seconds".
   </Accordion>
-  <Accordion title="It never runs Kamal">
-    CI runs Kamal, from the repository, where every change is a commit or a reviewed pull request. Meridian commits version files and starts the workflow.
+  <Accordion title="It never runs Kaji">
+    CI runs Kaji, from the repository, where every change is a commit or a reviewed pull request. Meridian commits version files and starts the workflow.
   </Accordion>
   <Accordion title="Secret values are write-only">
     Meridian seals a value in the request that receives it, sends it to GitHub, and drops it. The value is never stored, never logged, never queued and never sent to other pages.
   </Accordion>
-  <Accordion title="Configs are parsed apart from Meridian">
-    ERB in a Kamal config is Ruby code from your infra repository. `parser/kamal-parse` runs it in a separate process with an empty environment, in a temporary folder that holds only the files fetched from Git. Meridian kills a parse that runs over 60 seconds, and refuses a path that points outside the folder.
+  <Accordion title="Configs are plain data">
+    A Kaji config is plain YAML, with no templating and no code, so reading one runs nothing from your infra repository. Meridian reads configs in its own process, with the same Go package `kaji deploy` uses. A key it doesn't know is an error. A config that names too many hosts, roles, accessories or secrets is refused as that config's error, so one repository can't hold Meridian's database for minutes.
 
-    In the image, that process also runs as its own user, `meridian-parse`, through `sudo`. Meridian's database and temporary files are readable only by Meridian's user, `meridian`, and so is Meridian's environment, where `SECRET_KEY_BASE` and the GitHub App's key live. Each parse runs in a fresh, empty home of its own, and everything `meridian-parse` left running or wrote is ended and deleted before and after it. So ERB can't read Meridian's keys or data, or change them. Outside the image, in development, the parse runs as your own user. Don't start the container with `--security-opt no-new-privileges`: `sudo` can't change user then, and every parse fails.
-
-    The parse can still reach the network, and it is not a full sandbox. So Meridian checks everything it writes into a Kamal config against a strict format first. That covers hosts from a URL, form fields, and host names that agents report. A host name can hold only letters, digits, `.`, `_`, `:` and `-`, so it can't carry ERB or YAML.
+    Meridian also checks everything it writes into a config against a strict format first. That covers hosts from a URL, form fields, and host names that agents report. A host name can hold only letters, digits, `.`, `_`, `:` and `-`, so it can't carry YAML.
   </Accordion>
   <Accordion title="The web server is apart from the data">
     Meridian's pages are rendered by a Next.js server that the Go server starts as its own user, `meridian-web`, through `sudo`, listening only on `127.0.0.1`. It can't read Meridian's database or environment, and it holds no keys: it calls Meridian's API with your session, like your browser does, and the API decides what you may see and do. Its own files are owned by root, so it can't change the code it runs.
@@ -88,7 +86,7 @@ Git holds your configs and their history. Meridian's database holds your account
     The socket proxy allows every read under `/containers`, so only the agent shares its network. See [Agent protocol](/reference/agent-protocol#what-the-agent-never-sends).
   </Accordion>
   <Accordion title="Logs are opt-in and never stored">
-    An agent sends no logs unless it runs with `MERIDIAN_LOGS=1`, and then only for Kamal's containers, checked on the server.
+    An agent sends no logs unless it runs with `MERIDIAN_LOGS=1`, and then only for Kaji's containers, checked on the server.
 
     The page you open gets a signed grant, bound to you, for exactly the containers it shows, and its stream carries nothing else. Lines pass through Meridian's memory on their way to your browser, and are written nowhere.
   </Accordion>

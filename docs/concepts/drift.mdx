@@ -57,7 +57,7 @@ For one app, one server and one role, Meridian asks these questions in order. Th
 
 Only containers in the `running` state count. A container that exited, is restarting or is paused counts as nothing running.
 
-A container belongs to an app when its Kamal labels `service` and `destination` match the app's. A container that matches no app in Meridian, such as one from a repository you haven't added, is not on the board.
+A container belongs to an app when its labels `service` and `destination`, which Kaji sets, match the app's. A container that matches no app in Meridian, such as one from a repository you haven't added, is not on the board.
 
 <Accordion title="How this works under the hood">
   The code is `fleet.State` in `server/internal/fleet/board.go`. It takes four inputs:
@@ -112,7 +112,7 @@ A stale cell is not a fault in the app. It says only that Meridian can't see the
 
 - **Whether the app works.** In sync means the right version runs. The **Health** column on the app's page shows the containers' health checks.
 - **Whether Git is right.** Meridian compares with the newest release it has read from Git. A new commit shows up within 30 seconds.
-- **Anything about containers without Kamal labels.** The agent reports only containers that Kamal started, plus `kamal-proxy`.
+- **Anything about containers without Kaji's labels.** The agent reports only containers that Kaji started, plus `torii`.
 
 ## Needs attention
 

@@ -1,44 +1,48 @@
 ---
 title: "Upgrading"
-description: "Move Meridian to a new release with Kamal, check it, and go back if you need to."
+description: "Move Meridian to a new release with Kaji, check it, and go back if you need to."
 icon: "circle-arrow-up"
 ---
 
-To upgrade, you deploy Meridian's new image with Kamal, as you deployed the first one. Each release publishes the app and agent images, tagged with the release and with `latest`:
+To upgrade, you deploy Meridian's new image with Kaji, as you deployed the first one. Each release publishes the app, agent and Torii images, tagged with the release and with `latest`, and the Kaji binaries:
 
 - `ghcr.io/bigint/meridian:<tag>`, the app.
 - `ghcr.io/bigint/meridian-agent:<tag>`, the agent.
+- `ghcr.io/bigint/meridian-torii:<tag>`, the proxy.
+- `kaji-linux-amd64`, `kaji-linux-arm64` and `kaji-darwin-arm64`, with `checksums.txt`, on the [release page](https://github.com/bigint/meridian/releases).
 
 Pin a tag, such as `v0.1.8`, not `latest`. Then you choose when to upgrade.
 
 ## Before you upgrade
 
-1. Read the release's entry in the [changelog](/changelog). If the release needs an extra step, its **Upgrading** section lists it. For example, press **Add CI workflow** again, or change the agent accessory.
+1. Read the release's entry in the [changelog](/changelog). If the release needs an extra step, its **Upgrading** section lists it. For example, press **Add CI workflow** again, upgrade Torii, or change the agent accessory.
 2. Back up the database, or check that Litestream is current. See [Backups](/operate/backups).
 
 ## Upgrade Meridian
 
-From your copy of Meridian's `config/deploy.yml`, deploy the new tag:
+Get the Kaji binary of the new release first, as in [Install](/install). Then, from your copy of Meridian's `config/meridian.yml`, with the secrets it names in your environment, deploy the new tag:
 
 <Tabs>
   <Tab title="Published image">
     ```bash
-    kamal deploy --skip-push --version v0.2.0
+    kaji deploy -c config/meridian.yml --version v0.2.0
     ```
 
-    `--skip-push` tells Kamal not to build. Each server pulls `ghcr.io/bigint/meridian:v0.2.0` instead.
+    Kaji never builds. Each server pulls `ghcr.io/bigint/meridian:v0.2.0`.
   </Tab>
   <Tab title="Your own build">
-    Check out the release. Kamal builds it and pushes it to your registry, the `image:` in `config/deploy.yml`:
+    Check out the release, build it and push it to your registry, the `image:` in `config/meridian.yml`. Then deploy that tag:
 
     ```bash
     git checkout v0.2.0
-    kamal deploy
+    docker build -t ghcr.io/you/meridian:v0.2.0 .
+    docker push ghcr.io/you/meridian:v0.2.0
+    kaji deploy -c config/meridian.yml --version v0.2.0
     ```
   </Tab>
 </Tabs>
 
-Kamal starts the new container beside the old one. Once `/up` answers, [kamal-proxy](/reference/glossary#kamal-proxy) sends traffic to the new container, and Kamal stops the old one. You and the agents see no downtime.
+Kaji starts the new container beside the old one. Once its health check answers, [Torii](/reference/glossary#torii) sends traffic to the new container, lets the old one finish its requests, and Kaji stops it. You and the agents see no downtime.
 
 ### What runs on boot
 
@@ -52,44 +56,55 @@ The SQLite file, `production.sqlite3`, lives in the `meridian_storage` volume, m
 
 ### From v0.1 to v0.2
 
-v0.2.0 replaces the Rails app with a Go server and a Next.js app. Your data comes along: the new server migrates the same database file in place.
+v0.2.0 replaces the Rails app with a Go server and a Next.js app, and deploys with Kaji and Torii. Your data comes along: the new server migrates the same database file in place.
 
 1. Upgrade to v0.1.8 first, if you're on an older release.
-2. In your `config/deploy.yml`, mount the volume at its new path: `meridian_storage:/meridian/storage`. It's the same volume, so your data comes along.
-3. Remove the `job` role, if you added one, `SOLID_QUEUE_IN_PUMA`, the `console` alias and `asset_path`. If you set `RAILS_LOG_LEVEL`, set `MERIDIAN_LOG_LEVEL` instead.
-4. Deploy v0.2.0.
-5. Sign in again. Sessions from v0.1 don't carry over.
-6. Once you're happy, delete the three old database files from the volume. Nothing reads them any more: `production_cache.sqlite3`, `production_queue.sqlite3` and `production_cable.sqlite3`, each with its `-shm` and `-wal`.
+2. Convert your infra repositories' configs, and Meridian's own, with `kaji import`. [Move to Kaji](/guides/move-from-kamal) walks through it. For Meridian's own config, you can instead start again from `config/meridian.yml`, as in [Install](/install).
+3. In Meridian's config, mount the volume at its new path: `meridian_storage:/meridian/storage`. It's the same volume, so your data comes along.
+4. Remove the `job` role, if you added one, and `SOLID_QUEUE_IN_PUMA`. If you set `RAILS_LOG_LEVEL`, set `MERIDIAN_LOG_LEVEL` instead.
+5. Stop the old proxy on Meridian's host, so the first `kaji deploy` can start Torii on ports 80 and 443, then deploy v0.2.0. The guide shows both steps.
+6. Sign in again. Sessions from v0.1 don't carry over.
+7. Once you're happy, delete the three old database files from the volume. Nothing reads them any more: `production_cache.sqlite3`, `production_queue.sqlite3` and `production_cable.sqlite3`, each with its `-shm` and `-wal`. On Meridian's host:
 
 ```bash
-kamal app exec --reuse "rm -f /meridian/storage/production_cache.sqlite3* /meridian/storage/production_queue.sqlite3* /meridian/storage/production_cable.sqlite3*"
+docker exec meridian-web-v0.2.0 sh -c 'rm -f /meridian/storage/production_cache.sqlite3* /meridian/storage/production_queue.sqlite3* /meridian/storage/production_cable.sqlite3*'
 ```
 
-Agents keep working unchanged.
+Agents keep working unchanged. Their accessories move to a Kaji config of their own when you convert the configs, and Meridian shows that config on the **Agents** page.
 
 ### Check it
 
 ```bash
 curl -fsS https://meridian.example.com/up
-kamal logs
+ssh meridian.internal.example.com docker logs meridian-web-v0.2.0
 ```
 
-`/up` answers when Meridian is up. **Settings → Connections** shows the Kamal version the new release parses configs with.
+`/up` answers when Meridian is up. **Settings → Connections** shows the Kaji release the new CI workflow downloads.
 
 ## Go back
 
-Kamal keeps the last five app containers on the host, stopped. `kamal rollback` starts one of them again. To return to the previous release:
+Kaji keeps the last five stopped containers of each role on the host. To return to the previous release, such as `v0.2.0` after `v0.2.1`, deploy its tag:
 
 ```bash
-kamal rollback v0.1.5
+kaji deploy -c config/meridian.yml --version v0.2.0
 ```
 
-`kamal rollback` doesn't undo migrations. If the older release can't read the migrated database, restore the backup you took before the upgrade.
+Kaji starts that version again. It doesn't undo migrations. If the older release can't read the migrated database, restore the backup you took before the upgrade.
+
+## Upgrade Torii
+
+`kaji deploy` starts [Torii](/reference/glossary#torii) on a server only when it is missing, and never replaces it. When a release's notes say Torii changed, upgrade it on each server with the new Kaji:
+
+```bash
+kaji torii upgrade -c config/meridian.yml
+```
+
+Run it once per config whose servers you want upgraded. The image is `ghcr.io/bigint/meridian-torii`, tagged with Kaji's version.
 
 ## Upgrade agents
 
-The agent runs as a Kamal accessory in an infra repository's config, so you upgrade it there. Change its image tag, then run `kamal accessory reboot meridian_agent`. See [Upgrade the agent](/guides/agent#upgrade-the-agent).
+The agent runs as a Kaji accessory in an infra repository's config, so you upgrade it there. Change its image tag, then run `kaji accessory up agent -c config/meridian-agent.yml`. See [Upgrade the agent](/guides/agent#upgrade-the-agent).
 
 ## Update the CI workflow
 
-The [CI workflow](/reference/glossary#ci-workflow) is a file in each infra repository, so a Meridian upgrade doesn't change it. When a release changes the workflow's template, press **Add CI workflow** on each project's page again. Then merge the pull request. See [CI workflow](/reference/ci-workflow).
+The [CI workflow](/reference/glossary#ci-workflow) is a file in each infra repository, so a Meridian upgrade doesn't change it. It downloads the Kaji of the Meridian release that wrote it. When a release changes the workflow's template, or to move CI to a newer Kaji, press **Add CI workflow** on each project's page again. Then merge the pull request. See [CI workflow](/reference/ci-workflow).

@@ -1,11 +1,11 @@
 ---
 title: "Add a new app"
 sidebarTitle: "New app"
-description: "Answer a few questions, and Meridian writes a Kamal config for a new app, checks it, and opens a pull request on your infra repository."
+description: "Answer a few questions, and Meridian writes a Kaji config for a new app, checks it, and opens a pull request on your infra repository."
 icon: "square-plus"
 ---
 
-The **New app** form turns a few answers into a [Kamal](/reference/glossary#kamal) [config](/reference/glossary#config), the file that says what an app is and where it runs. Meridian checks it and opens a pull request on your [infra repository](/reference/glossary#infra-repository). Nothing runs until you merge. Then CI deploys the first version.
+The **New app** form turns a few answers into a [Kaji](/reference/glossary#kaji) [config](/reference/glossary#config), the file that says what an app is and where it runs. Meridian checks it and opens a pull request on your [infra repository](/reference/glossary#infra-repository). Nothing runs until you merge. Then CI deploys the first version.
 
 The form is at **Apps** → **New app**, or **New app** on the board.
 
@@ -14,7 +14,7 @@ The form is at **Apps** → **New app**, or **New app** on the board.
 <Steps>
   <Step title="The app">
     - **Infra repository**: the project the config goes into.
-    - **Name**: Kamal's `service`. Lowercase letters, digits, `-` and `_`, starting with a letter or digit, at most 63 characters.
+    - **Name**: the config's `app`. Lowercase letters, digits and `-`, starting with a letter or digit, at most 40 characters.
     - **Source repository**: where the app's code and Dockerfile live, as `owner/name`. The image is named after it, in lowercase.
     - **Kind**: what the app is. It sets the default port and the Dockerfile guidance. See [Kinds](#kinds).
     - **Hostname**: the domain the app answers on, such as `shop.example.com`.
@@ -41,7 +41,7 @@ The form is at **Apps** → **New app**, or **New app** on the board.
 | Rails | a Rails app, behind Thruster | `80` |
 | Other | any container | `3000` |
 
-A Rails app also gets `RAILS_MASTER_KEY` under `env.secret`. Meridian stores the kind in the config as the label `meridian.kind`. A config without the label counts as **Other**.
+A Rails app also gets `SECRET_KEY_BASE` under `env.secret`. Meridian stores the kind in the config as the label `meridian.kind`. A config without the label counts as **Other**.
 
 ## The proposal
 
@@ -61,7 +61,7 @@ A direct commit deploys the first version straight away. On such a project, do t
 
 ## Before you merge
 
-Merging is the deploy. It puts the [version file](/reference/glossary#version-file) on the branch, so CI runs `kamal deploy` with the first version. Do these steps first. The pull request's checklist names them with your values.
+Merging is the deploy. It puts the [version file](/reference/glossary#version-file) on the branch, so CI runs `kaji deploy` with the first version. Do these steps first. The pull request's checklist names them with your values.
 
 <Steps>
   <Step title="Point DNS at the servers">
@@ -71,10 +71,10 @@ Merging is the deploy. It puts the [version file](/reference/glossary#version-fi
     Add a Dockerfile to the source repository, following the [guidance](#dockerfile-guidance) below. Have its CI push `ghcr.io/acme/shop:<tag>`. The deploy workflow never builds, so the first version must already be in the registry.
   </Step>
   <Step title="Check the secrets">
-    The infra repository needs the `KAMAL_REGISTRY_PASSWORD` secret, plus `RAILS_MASTER_KEY` for a Rails app. Set them on the [Secrets](/guides/secrets) page. `.kamal/secrets` must read them, such as `KAMAL_REGISTRY_PASSWORD=$KAMAL_REGISTRY_PASSWORD`.
+    The infra repository needs the `REGISTRY_PASSWORD` secret, plus `SECRET_KEY_BASE` for a Rails app. Set them on the [Secrets](/guides/secrets) page. The CI workflow hands every repository secret to Kaji.
   </Step>
   <Step title="Serve it through the tunnel, if you have one">
-    The checklist names the tunnel's connector servers. Run the app on all of them, and add a route for its hostname to `http://kamal-proxy:80`.
+    The checklist names the tunnel's connector servers. Run the app on all of them, and add a route for its hostname to `http://torii:80`.
   </Step>
   <Step title="Merge">
     Merge the pull request. From then on, you deploy with the app's **Deploy** button.
@@ -83,11 +83,11 @@ Merging is the deploy. It puts the [version file](/reference/glossary#version-fi
 
 ## After the merge
 
-Within 30 seconds Meridian reads the new config. The app appears on the board, and **Current deploy** on its page follows the first deploy. The files are yours from then on. Edit them like any Kamal config.
+Within 30 seconds Meridian reads the new config. The app appears on the board, and **Current deploy** on its page follows the first deploy. The files are yours from then on. Edit them like any Kaji config.
 
 ## If a check fails
 
-Meridian never proposes a config that would clash with another app, or that Kamal would reject.
+Meridian never proposes a config that would clash with another app, or that Kaji would reject.
 
 | Check | Message |
 | --- | --- |
@@ -97,27 +97,27 @@ Meridian never proposes a config that would clash with another app, or that Kama
 | At least one server | `Choose at least one server, or a label selector that matches some`. |
 | Servers that can be written into a config | `Can't write these servers into a config, their hostnames aren't host names: ...`. A hostname must start with a letter or digit and hold only letters, digits, `.`, `_`, `:` and `-`, so no spaces, quotes or `<%`. |
 | The config path is one the project reads | `... isn't matched by the project's config paths (...), so Meridian would never see it. Add a path with a * to the project.` |
-| No other config at that path | `already has a config at config/deploy-shop.yml`. Any destination of an existing config counts too. |
-| No other app with that service and destination | `is already the service of shop, in config/deploy-shop.yml`. Two such configs in one project would name the same containers. |
-| No other app on that hostname | `is already served by shop`. kamal-proxy gives a hostname to one service. Every project counts. |
-| No file in the way | `config/deploy-shop.yml already exists in acme/infra`. Meridian never replaces a file, even one it doesn't list as an app, such as a config Kamal can't parse. |
-| Kamal accepts it | `Kamal rejected the generated config: ...`. Meridian parses the result with the same Kamal version that reads your configs. |
+| No other config at that path | `already has a config at config/shop.yml`. Any destination of an existing config counts too. |
+| No other app with that name and destination | `is already the service of shop, in config/shop.yml`. Two such configs in one project would name the same containers. |
+| No other app on that hostname | `is already served by shop`. Torii gives a hostname to one app. Every project counts. |
+| No file in the way | `config/shop.yml already exists in acme/infra`. Meridian never replaces a file, even one it doesn't list as an app, such as a config that doesn't parse. |
+| Kaji accepts it | `The generated config is invalid: ...`. Meridian reads the result with the same code that reads your configs, and `kaji deploy` uses. |
 
 ## Where the config goes
 
-Meridian names the file from the project's config paths, the patterns that say where its configs live. It takes the first pattern with exactly one `*` and puts the service name in place of the `*`.
+Meridian names the file from the project's config paths, the patterns that say where its configs live. It takes the first pattern with exactly one `*` and puts the app's name in place of the `*`.
 
 | Project config path | Config for `shop` |
 | --- | --- |
-| `config/deploy*.yml` (the default) | `config/deploy-shop.yml` |
+| `config/*.yml` (the default) | `config/shop.yml` |
 | `deploy/*.yml` | `deploy/shop.yml` |
 | `deploy/**/*.yml` | `deploy/shop.yml` |
-| `kamal/*/deploy.yml` | `kamal/shop/deploy.yml` |
+| `apps/*/kaji.yml` | `apps/shop/kaji.yml` |
 
 If no path fits, add one with a `*` on the project's **Edit** page. See [Projects](/guides/projects#choose-config-paths).
 
 <Accordion title="Edge cases">
-  A `**/` doesn't count as a `*`. When the text before the `*` doesn't end in `/`, `.`, `-` or `_`, Meridian adds a `-`. If no path has a single `*`, Meridian falls back to `config/deploy*.yml`. That result must still match one of the project's config paths, or the check fails.
+  A `**/` doesn't count as a `*`. When the text before the `*` doesn't end in `/`, `.`, `-` or `_`, Meridian adds a `-`. If no path has a single `*`, Meridian falls back to `config/*.yml`. That result must still match one of the project's config paths, or the check fails.
 </Accordion>
 
 ## The files it writes
@@ -125,10 +125,10 @@ If no path fits, add one with a `*` on the project's **Edit** page. See [Project
 For a Node app named `shop` from `acme/shop` on two servers, without a destination:
 
 <CodeGroup>
-```yaml config/deploy-shop.yml
+```yaml config/shop.yml
 # shop: a Next.js app (standalone output)
-# Generated by Meridian. This file is yours: edit it like any Kamal config.
-service: shop
+# Generated by Meridian. This file is yours: edit it like any Kaji config.
+app: shop
 image: acme/shop
 
 # Meridian reads these labels to know the app's kind and source repository.
@@ -138,37 +138,29 @@ labels:
 
 servers:
   web:
-    - web-1.example.com
-    - web-2.example.com
-
-proxy:
-  host: shop.example.com
-  app_port: 3000
-  healthcheck:
-    path: /up
+    hosts: [web-1.example.com, web-2.example.com]
+    port: 3000
+    http:
+      hosts: [shop.example.com]
 
 registry:
   server: ghcr.io
   username: acme
-  password:
-    - KAMAL_REGISTRY_PASSWORD
-
-builder:
-  arch: amd64
+  password: REGISTRY_PASSWORD
 ```
 
-```text config/deploy-shop.version
+```text config/shop.version
 latest
 ```
 </CodeGroup>
 
-With a destination, `servers` and `proxy.host` move from the base config into the destination file. The version file carries the destination's name. For a Rails app with the destination `production`:
+With a destination, the hosts and the `http` block move from the base config into the destination file, which Kaji merges over the base. The version file carries the destination's name. For a Rails app with the destination `production`:
 
 <CodeGroup>
-```yaml config/deploy-shop.yml
+```yaml config/shop.yml
 # shop: a Rails app
-# Generated by Meridian. This file is yours: edit it like any Kamal config.
-service: shop
+# Generated by Meridian. This file is yours: edit it like any Kaji config.
+app: shop
 image: acme/shop
 
 # Meridian reads these labels to know the app's kind and source repository.
@@ -176,45 +168,38 @@ labels:
   meridian.kind: rails
   meridian.source: acme/shop
 
-proxy:
-  app_port: 80
-  healthcheck:
-    path: /up
-
+servers:
+  web:
+    hosts: []
+    port: 80
 env:
-  secret:
-    - RAILS_MASTER_KEY
+  secret: [SECRET_KEY_BASE]
 
 registry:
   server: ghcr.io
   username: acme
-  password:
-    - KAMAL_REGISTRY_PASSWORD
-
-builder:
-  arch: amd64
+  password: REGISTRY_PASSWORD
 ```
 
-```yaml config/deploy-shop.production.yml
+```yaml config/shop.production.yml
 # shop in production. Generated by Meridian.
 servers:
   web:
-    - web-1.example.com
-
-proxy:
-  host: shop.example.com
+    hosts: [web-1.example.com]
+    http:
+      hosts: [shop.example.com]
 ```
 
-```text config/deploy-shop.production.version
+```text config/shop.production.version
 latest
 ```
 </CodeGroup>
 
-The `meridian.source` label records the source repository, and the app's page shows it. If the project has a [Cloudflare Tunnel](/guides/cloudflare-tunnel), the config also logs Cloudflare's visitor headers under `proxy.logging`, for the [Traffic](/guides/traffic) page.
+The `meridian.source` label records the source repository, and the app's page shows it. Torii checks `GET /up`, the default `health_path`, before it sends traffic to a new version. To serve the app over HTTPS from Torii, add `tls: true` under `http`. If the project has a [Cloudflare Tunnel](/guides/cloudflare-tunnel), the config also logs Cloudflare's visitor headers with `log_request_headers`, for the [Traffic](/guides/traffic) page.
 
 ## Dockerfile guidance
 
-Every image must listen on the configured port and answer `GET /up` with a `200` once it is ready. Kamal starts only images labelled with their service. `kamal build` adds the label. If your CI builds the image another way, keep the `LABEL service="shop"` line.
+Every image must listen on the configured port and answer `GET /up` with a `200` once it is ready. Kaji labels the containers it starts, so the image needs no label of its own.
 
 <Tabs>
   <Tab title="Static">
@@ -222,7 +207,6 @@ Every image must listen on the configured port and answer `GET /up` with a `200`
 
     ```dockerfile Dockerfile
     FROM nginx:1.30-alpine
-    LABEL service="shop"
     COPY nginx.conf /etc/nginx/conf.d/default.conf
     COPY dist/ /usr/share/nginx/html/
     ```
@@ -258,7 +242,6 @@ Every image must listen on the configured port and answer `GET /up` with a `200`
     RUN npm run build
 
     FROM node:22-alpine
-    LABEL service="shop"
     WORKDIR /app
     ENV NODE_ENV=production PORT=3000 HOSTNAME=0.0.0.0
     COPY --from=build /app/.next/standalone ./
@@ -269,14 +252,14 @@ Every image must listen on the configured port and answer `GET /up` with a `200`
     ```
   </Tab>
   <Tab title="Rails">
-    Rails 8 ships a production `Dockerfile`, with Thruster on port 80, and a `/up` health check. Use them as `rails new` generates them. If your CI builds the image without `kamal build`, add `LABEL service="shop"`.
+    Rails 8 ships a production `Dockerfile`, with Thruster on port 80, and a `/up` health check. Use them as `rails new` generates them.
   </Tab>
   <Tab title="Other">
-    Any image works. It must listen on the configured port, answer `GET /up` with a `200` once it is ready, and carry `LABEL service="shop"`.
+    Any image works. It must listen on the configured port and answer `GET /up` with a `200` once it is ready.
   </Tab>
 </Tabs>
 
-To change what every new app gets, edit `server/internal/templates/dockerfiles/<kind>.md` for the guidance and `server/internal/templates/kamal/app.yml` for the config.
+To change what every new app gets, edit `server/internal/templates/dockerfiles/<kind>.md` for the guidance and `server/internal/templates/kaji/app.yml` for the config.
 
 ## Related
 

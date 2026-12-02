@@ -1,18 +1,18 @@
 ---
 title: "Watch an app's traffic"
 sidebarTitle: "Traffic"
-description: "See each request to an app, or to every app at once, as it happens, from kamal-proxy on each server. Meridian never stores the requests."
+description: "See each request to an app, or to every app at once, as it happens, from Torii on each server. Meridian never stores the requests."
 icon: "arrow-left-right"
 ---
 
-An app's **Traffic** page shows each request to the app as it happens. [kamal-proxy](/reference/glossary#kamal-proxy), Kamal's web proxy on each server, logs every request. Meridian reads that log on every server the app runs on, and shows you only the app's own requests.
+An app's **Traffic** page shows each request to the app as it happens. [Torii](/reference/glossary#torii), Meridian's web proxy on each server, logs every request. Meridian reads that log on every server the app runs on, and shows you only the app's own requests.
 
 On an app's page, click **Traffic**.
 
 ## Before you start
 
 - Each server runs the [agent](/reference/glossary#agent) with `MERIDIAN_LOGS=1`. Traffic uses the same setting as logs. See [Turn logs on](/guides/live-stats-and-logs#turn-logs-on). A server without it shows `Logs are off on web-1's agent. Set MERIDIAN_LOGS=1 there to turn them on.`
-- The agent has reported kamal-proxy on at least one of the app's servers. Until then the page says `No kamal-proxy reported for shop`.
+- The agent has reported Torii on at least one of the app's servers. Until then the page says `No Torii reported for shop`.
 
 ## What a request shows
 
@@ -25,26 +25,26 @@ web-1  200 GET shop.example.com/cart?…  4.2 ms  → shop-web-3f2a9c1e5b7d  fro
 - The chip at the start: the server the request came through.
 - The status, coloured: green below 300, muted for 3xx, amber for 4xx, red for 5xx.
 - The method, host and path. A query string shows as `?…`, since it is often a long cache buster. Click the line to read it.
-- How long kamal-proxy took to answer.
+- How long Torii took to answer.
 - The container that answered, by name and short version, when Meridian knows it.
 - Who asked, after `from`: the client address. Behind Cloudflare, you see the visitor's address and country and the Cloudflare location, such as `from 198.51.100.4 SG via SIN`. That needs the headers in [Behind a Cloudflare Tunnel](#behind-a-cloudflare-tunnel).
 
-Click a line to see every other field kamal-proxy logged. **Filter lines** searches those fields too.
+Click a line to see every other field Torii logged. **Filter lines** searches those fields too.
 
 The bar above the lines has **Filter lines**, **Wrap**, **Follow** and **Clear**, as on a logs page. It also has one chip per server, to hide or show that server's lines.
 
 ## Which servers and lines
 
-Meridian reads kamal-proxy on up to 20 servers. These are the servers where the app has containers, and where Git places it.
+Meridian reads Torii on up to 20 servers. These are the servers where the app has containers, and where Git places it.
 
-kamal-proxy logs every app's requests in one stream. Meridian keeps only lines whose `service` is one of the app's:
+Torii logs every app's requests in one stream. Meridian keeps only lines whose `service` is one of the app's:
 
 | Line's `service` | For |
 | --- | --- |
-| `shop-web` | each role, as `<service>-<role>` |
-| `shop-web-production` | an app with a destination, as `<service>-<role>-<destination>` |
+| `shop-web` | each role, as `<app>-<role>` |
+| `shop-web-production` | an app with a destination, as `<app>-<role>-<destination>` |
 
-Other apps' requests and kamal-proxy's own lines stop at Meridian and never reach the page.
+Other apps' requests and Torii's own lines stop at Meridian and never reach the page.
 
 <Note>
 The page shows requests from the moment you open it, with no history. Meridian doesn't store traffic, so a request served while nobody had the page open doesn't show up later.
@@ -52,26 +52,24 @@ The page shows requests from the moment you open it, with no history. Meridian d
 
 ## Every app at once
 
-**Traffic** in the sidebar shows every app's requests on one page. It reads kamal-proxy on every server, up to 20 of them, and keeps every request line, whatever its `service`. That includes requests for services that no app in Meridian owns. kamal-proxy's own lines still stop at Meridian.
+**Traffic** in the sidebar shows every app's requests on one page. It reads Torii on every server, up to 20 of them, and keeps every request line, whatever its `service`. That includes requests for services that no app in Meridian owns. Torii's own lines still stop at Meridian.
 
 Each line looks the same as on an app's page. The container after `→` and the host tell you which app answered. Type an app's name in **Filter lines** to see only its requests.
 
-With more than 20 servers, the header says so, such as `Every app, through kamal-proxy on the first 20 of 37 servers`. Open an app's **Traffic** to read its servers.
+With more than 20 servers, the header says so, such as `Every app, through Torii on the first 20 of 37 servers`. Open an app's **Traffic** to read its servers.
 
 ## Behind a Cloudflare Tunnel
 
-Through a tunnel, every request reaches kamal-proxy from `cloudflared`. So the client address is the tunnel connector's, not the visitor's. Log Cloudflare's headers to see the visitor:
+Through a tunnel, every request reaches Torii from `cloudflared`. So the client address is the tunnel connector's, not the visitor's. Log Cloudflare's headers to see the visitor:
 
-```yaml config/deploy.yml
-proxy:
-  logging:
-    request_headers:
-      - Cf-Connecting-Ip
-      - Cf-Ipcountry
-      - Cf-Ray
+```yaml config/shop.yml
+servers:
+  web:
+    http:
+      log_request_headers: [Cf-Connecting-Ip, Cf-Ipcountry, Cf-Ray]
 ```
 
-Then each request shows the visitor's address and country, and the Cloudflare location from the end of `Cf-Ray`, such as `SIN`. **New app** adds this block when the project has a tunnel. For any other app, add it and deploy. See [Cloudflare Tunnel](/guides/cloudflare-tunnel#traffic-behind-a-tunnel).
+Then each request shows the visitor's address and country, and the Cloudflare location from the end of `Cf-Ray`, such as `SIN`. **New app** adds this line when the project has a tunnel. For any other app, add it and deploy. See [Cloudflare Tunnel](/guides/cloudflare-tunnel#traffic-behind-a-tunnel).
 
 ## How long it streams
 

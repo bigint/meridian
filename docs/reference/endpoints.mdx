@@ -11,7 +11,7 @@ This page lists every address Meridian answers. Four are endpoints for machines,
 | `POST /agent/snapshots` | The agent | `Authorization: Bearer <agent token>` |
 | `GET /cable` | The agent | `Authorization: Bearer <agent token>` |
 | `GET /live` | Browsers | The session cookie, and a grant for logs and traffic |
-| `GET /up` | kamal-proxy and monitors | None |
+| `GET /up` | Load balancers and monitors | None |
 | `/api/…` | Meridian's own pages | The session cookie |
 
 ## POST /agent/snapshots
@@ -40,7 +40,7 @@ A browser's live stream: a WebSocket per open stream, from the same origin, with
 | `stream=refresh` | A message when something a page shows changed, so it refreshes | Sign-in |
 | `stream=stats&server_id=` | A server's host and container numbers | Sign-in |
 | `stream=logs&grant=` | Log lines of the containers the grant names | A grant |
-| `stream=traffic&grant=` | Requests through kamal-proxy, for an app or every app | A grant |
+| `stream=traffic&grant=` | Requests through Torii, for an app or every app | A grant |
 
 A logs or traffic page creates its grant when it loads, for exactly what it shows, bound to you, and it lasts 12 hours. When you sign out, or change your password and end your other sessions, Meridian closes those sessions' open streams.
 
@@ -51,7 +51,7 @@ The health check. It answers `200` when the database answers and the web server 
 - It needs no sign-in.
 - It skips forced HTTPS and the `MERIDIAN_URL` host check.
 
-[kamal-proxy](/reference/glossary#kamal-proxy) calls it by IP address before it sends traffic to a new container.
+Monitors and load balancers call it, by IP address or by name.
 
 ```bash
 curl -fsS https://meridian.example.com/up
@@ -79,10 +79,10 @@ Every other address is a page for you, in a browser. Every page except the last 
 | `/apps`, `/apps/:id` | Apps and an app's page, where you deploy, roll back and redeploy |
 | `/apps/new` | New app |
 | `/apps/:id/logs` | An app's logs, merged across its servers |
-| `/apps/:id/traffic` | An app's requests, from kamal-proxy |
+| `/apps/:id/traffic` | An app's requests, from Torii |
 | `/placements/:id/logs` | One container's logs |
 | `/servers`, `/servers/:id` | Servers and a server's page |
-| `/traffic` | Every app's requests, from kamal-proxy |
+| `/traffic` | Every app's requests, from Torii |
 | `/events` | Activity |
 | `/secrets` | Secret names per project |
 | `/tunnels`, `/tunnels/setup` | Tunnels and tunnel setup |

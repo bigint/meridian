@@ -7,11 +7,11 @@ icon: "key"
 
 This page lists every environment variable Meridian reads, with its default. Meridian keeps everything specific to your site here, so it stays out of the database and out of Git.
 
-Settings you change inside the app are on [Settings](/operate/settings). The **Connections** card on that page shows what Meridian read from the environment: GitHub and the Kamal version.
+Settings you change inside the app are on [Settings](/operate/settings). The **Connections** card on that page shows what Meridian read from the environment: GitHub and the Kaji release its CI workflow downloads.
 
-In Meridian's own `config/deploy.yml`, put plain values under `env.clear` and secrets under `env.secret`. [Kamal](/reference/glossary#kamal) reads the secrets from `.kamal/secrets`:
+In Meridian's own `config/meridian.yml`, put plain values under `env.clear` and secret names under `env.secret`. [Kaji](/reference/glossary#kaji) reads the secrets' values from its environment:
 
-```yaml config/deploy.yml
+```yaml config/meridian.yml
 env:
   clear:
     MERIDIAN_URL: https://meridian.example.com
@@ -32,28 +32,24 @@ env:
 <ResponseField name="MERIDIAN_URL" type="string" required>
   The address you and the agents use, for example `https://meridian.example.com`.
 
-  - An `https://` URL turns on forced HTTPS, HSTS (a header that tells browsers to use HTTPS only) and secure cookies. It also trusts the proxy in front that handles TLS, which is [kamal-proxy](/reference/glossary#kamal-proxy).
+  - An `https://` URL turns on forced HTTPS, HSTS (a header that tells browsers to use HTTPS only) and secure cookies. It also trusts the proxy in front that handles TLS, which is [Torii](/reference/glossary#torii).
   - A plain `http://` URL turns all of that off. Use it to try Meridian on a local network.
-  - Meridian answers only requests for this URL's host, in the `Host` header. It refuses every other host, except `/up`, which kamal-proxy calls by IP address.
+  - Meridian answers only requests for this URL's host, in the `Host` header. It refuses every other host, except `/up`, which monitors and load balancers call by IP address.
   - Unset, or without a host, Meridian refuses to start.
 
   The agent reads a variable with the same name. See [Agent](#agent).
 </ResponseField>
 
-<ResponseField name="MERIDIAN_PARSE_USER" type="string" default="meridian-parse">
-  The user Meridian parses Kamal configs as, through `sudo`, so ERB in a config can't read Meridian's databases or environment. The image creates the user and sets this. Unset, configs are parsed as Meridian's own user, which is only for development. See [Security](/operate/security#how-each-protection-works).
-</ResponseField>
-
 <ResponseField name="MERIDIAN_LOG_LEVEL" type="string" default="info">
-  How much Meridian logs: `debug`, `info`, `warn` or `error`. Meridian logs to standard output, which `kamal app logs` reads. `debug` can log personal data.
+  How much Meridian logs: `debug`, `info`, `warn` or `error`. Meridian logs to standard output, which `docker logs` reads. `debug` can log personal data.
 </ResponseField>
 
 <ResponseField name="PORT" type="integer" default="3000">
-  The port Meridian listens on. The image sets `80`, which kamal-proxy expects.
+  The port Meridian listens on. The image sets `80`, the `port` in `config/meridian.yml`.
 </ResponseField>
 
 <ResponseField name="MERIDIAN_DATA_DIR" type="string" default="storage">
-  Where the SQLite database lives, as `production.sqlite3`. The image sets `/meridian/storage`, the volume in `config/deploy.yml`.
+  Where the SQLite database lives, as `production.sqlite3`. The image sets `/meridian/storage`, the volume in `config/meridian.yml`.
 </ResponseField>
 
 ## GitHub
@@ -88,10 +84,6 @@ The image sets these, and you shouldn't need to change them. They are here so no
   The user the web server runs as, through `sudo`, so it can't read Meridian's database or environment. Unset, it runs as Meridian's own user.
 </ResponseField>
 
-<ResponseField name="MERIDIAN_PARSER_DIR" type="string" default="/meridian/parser">
-  Where the Kamal config parser and its `Gemfile` are.
-</ResponseField>
-
 <ResponseField name="MERIDIAN_INTERNAL_TOKEN" type="string">
   A secret the Go server and its web server share, so the web server's calls to the API pass the `Host` and `Origin` checks. It grants nothing else. Unset, Meridian makes a new one at each start.
 </ResponseField>
@@ -117,7 +109,7 @@ The [agent](/reference/glossary#agent) reads these in `agent/config.go`. If a va
 </ResponseField>
 
 <ResponseField name="DOCKER_HOST" type="string" default="unix:///var/run/docker.sock">
-  Where to reach the Docker API: `unix://…` or `tcp://host:port`. Point it at the read-only socket proxy, for example `tcp://<service>-meridian_docker:2375`.
+  Where to reach the Docker API: `unix://…` or `tcp://host:port`. Point it at the read-only socket proxy, for example `tcp://meridian-agent-docker:2375`.
 </ResponseField>
 
 <ResponseField name="MERIDIAN_INTERVAL" type="duration" default="15s">
@@ -137,7 +129,7 @@ The [agent](/reference/glossary#agent) reads these in `agent/config.go`. If a va
 </ResponseField>
 
 <ResponseField name="MERIDIAN_HOSTNAME" type="string">
-  The host name to report. Unset, the agent reads `/host/etc/hostname`, then falls back to the container's own host name. It must be a plain host name, because **New app** writes it into Kamal configs.
+  The host name to report. Unset, the agent reads `/host/etc/hostname`, then falls back to the container's own host name. It must be a plain host name, because **New app** writes it into Kaji configs.
 </ResponseField>
 
 <ResponseField name="MERIDIAN_LIVE" type="boolean" default="true">
@@ -145,7 +137,7 @@ The [agent](/reference/glossary#agent) reads these in `agent/config.go`. If a va
 </ResponseField>
 
 <ResponseField name="MERIDIAN_LOGS" type="boolean" default="false">
-  `1` or `true` lets Meridian follow the logs of Kamal containers while you read them. It needs the live line, so `MERIDIAN_LIVE=0` turns it off too. The accessory template sets it to `1`.
+  `1` or `true` lets Meridian follow the logs of Kaji's containers while you read them. It needs the live line, so `MERIDIAN_LIVE=0` turns it off too. The agent's config on the **Agents** page sets it to `"1"`.
 </ResponseField>
 
 <ResponseField name="-print" type="flag">
@@ -160,16 +152,12 @@ The [CI workflow](/reference/glossary#ci-workflow), `.github/workflows/meridian-
   The runner that both jobs use. Set it to `self-hosted`, or to one of your runner labels, when GitHub's hosted runners can't reach your servers. Set it in the infra repository under **Settings → Secrets and variables → Actions → Variables**.
 </ResponseField>
 
-<ResponseField name="KAMAL_SSH_PRIVATE_KEY" type="repository secret" required>
-  The private key Kamal uses to connect to your servers over SSH. The workflow loads it into an `ssh-agent`.
+<ResponseField name="KAJI_SSH_KEY" type="repository secret" required>
+  The private key, in PEM form, Kaji uses to connect to your servers over SSH.
 </ResponseField>
 
-<ResponseField name="KAMAL_REGISTRY_PASSWORD" type="repository secret" required>
-  The password Kamal uses to log in to your image registry, as `registry.password` names it in your configs.
+<ResponseField name="REGISTRY_PASSWORD" type="repository secret" required>
+  The password Kaji uses to log in to your image registry, as `registry.password` names it in your configs.
 </ResponseField>
 
-The workflow passes every other repository secret to the Kamal step as an environment variable with the same name. So `.kamal/secrets` can read it as `$NAME`.
-
-## The config parser
-
-`parser/kamal-parse` reads your Kamal configs, and it runs with an empty environment. Meridian passes it only `BUNDLE_PATH`, `BUNDLE_WITHOUT`, `BUNDLE_DEPLOYMENT`, `BUNDLE_FROZEN`, `BUNDLE_APP_CONFIG`, `GEM_HOME` and `GEM_PATH`. It adds its own `BUNDLE_GEMFILE`, `PATH`, `HOME` and `LANG`. So ERB code in a Kamal config can't read any variable on this page. See [Security](/operate/security).
+The workflow passes every other repository secret to the Kaji step as an environment variable with the same name, and Kaji reads each secret a config names from there.

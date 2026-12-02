@@ -1,7 +1,7 @@
 ---
 title: "Install Meridian"
 sidebarTitle: "Install"
-description: "Connect Meridian to GitHub, deploy it with Kamal, add your infra repository and put the agent on your servers. It takes about 15 minutes."
+description: "Connect Meridian to GitHub, deploy it with Kaji, add your infra repository and put the agent on your servers. It takes about 15 minutes."
 icon: "download"
 ---
 
@@ -9,17 +9,16 @@ import GitHubAppPermissions from "/snippets/github-app-permissions.mdx";
 
 This guide takes you from nothing to a board that shows every app on every server. To look around first without connecting anything, follow the [quickstart](/quickstart).
 
-Meridian is one container with SQLite inside it. You deploy it with [Kamal](/reference/glossary#kamal), a tool that deploys apps as Docker containers to your own servers over SSH.
+Meridian is one container with SQLite inside it. You deploy it with [Kaji](/reference/glossary#kaji), Meridian's deployer, which runs apps as Docker containers on your own servers over SSH.
 
 ## Before you start
 
 You need:
 
-- A server for Meridian that Kamal can reach over SSH, and that can reach `api.github.com` over HTTPS.
-- A DNS name for Meridian, such as `meridian.example.com`, pointing at that server. [kamal-proxy](/reference/glossary#kamal-proxy), Kamal's web proxy, gets a Let's Encrypt certificate for it. So ports 80 and 443 must be open.
-- [Kamal](https://kamal-deploy.org) 2 on your machine. Meridian is tested with Kamal 2.12.0.
+- A server for Meridian with Docker installed, that you can reach over SSH, and that can reach `api.github.com` over HTTPS.
+- A DNS name for Meridian, such as `meridian.example.com`, pointing at that server. [Torii](/reference/glossary#torii), Meridian's web proxy, gets a Let's Encrypt certificate for it. So ports 80 and 443 must be open.
 - A GitHub account or organisation where you can create a GitHub App, or a personal access token.
-- An [infra repository](/reference/glossary#infra-repository), the Git repository that holds your Kamal configs.
+- An [infra repository](/reference/glossary#infra-repository), the Git repository that holds your Kaji configs.
 
 <Steps>
   <Step title="Connect Meridian to GitHub">
@@ -58,7 +57,22 @@ You need:
     </Tabs>
   </Step>
 
-  <Step title="Fill in config/deploy.yml">
+  <Step title="Get Kaji">
+    Each Meridian [release](https://github.com/bigint/meridian/releases) carries Kaji as one binary: `kaji-linux-amd64`, `kaji-linux-arm64` and `kaji-darwin-arm64`, with a `checksums.txt` beside them. Download the one for your machine, check it and put it on your `PATH`:
+
+    ```bash
+    base=https://github.com/bigint/meridian/releases/download/v0.1.8
+    curl -fsSLO "$base/kaji-linux-amd64"
+    curl -fsSLO "$base/checksums.txt"
+    grep " kaji-linux-amd64$" checksums.txt | sha256sum -c -
+    install -m 0755 kaji-linux-amd64 /usr/local/bin/kaji
+    kaji version
+    ```
+
+    On a Mac, use `kaji-darwin-arm64` and `shasum -a 256 -c -` instead of `sha256sum -c -`.
+  </Step>
+
+  <Step title="Fill in config/meridian.yml">
     Clone Meridian at the release you want to run:
 
     ```bash
@@ -66,91 +80,76 @@ You need:
     cd meridian
     ```
 
-    `config/deploy.yml` has five numbered placeholders to fill in. Here they are, highlighted:
+    `config/meridian.yml` has five numbered placeholders to fill in. Here they are, highlighted:
 
-    ```yaml config/deploy.yml {2,6,9,14,20}
-    service: meridian
+    ```yaml config/meridian.yml {2,6,9,15,23}
+    app: meridian
     image: ghcr.io/bigint/meridian             # 5. your registry, if you build the image yourself
 
     servers:
       web:
-        - meridian.internal.example.com        # 1. the host to run on
-
-    proxy:
-      host: meridian.example.com               # 2. where you'll reach it
-      ssl: true
-
-    registry:
-      server: ghcr.io
-      username: your-github-user              # 3. a registry you can pull from
-      password:
-        - KAMAL_REGISTRY_PASSWORD
+        hosts: [meridian.internal.example.com] # 1. the host to run on
+        port: 80
+        http:
+          hosts: [meridian.example.com]        # 2. where you'll reach it
+          tls: true
+          health_path: /healthz
 
     env:
       clear:
-        MERIDIAN_URL: https://meridian.example.com   # 4. same as proxy.host
+        MERIDIAN_URL: https://meridian.example.com   # 3. same as http.hosts
       secret:
         - SECRET_KEY_BASE
         - GITHUB_APP_ID
         - GITHUB_APP_PRIVATE_KEY
+
+    registry:
+      server: ghcr.io
+      username: your-github-user              # 4. a registry you can pull from
+      password: REGISTRY_PASSWORD
     ```
 
     | # | Key | Set it to |
     | --- | --- | --- |
-    | 1 | `servers.web` | The host Kamal connects to over SSH. |
-    | 2 | `proxy.host` | The DNS name you use to reach Meridian. |
-    | 3 | `registry.username` | A user that can pull from the registry. For the published image, any GitHub user with a token that can read packages. |
-    | 4 | `env.clear.MERIDIAN_URL` | `https://` followed by `proxy.host`. Meridian answers only to this host. |
+    | 1 | `servers.web.hosts` | The host Kaji connects to over SSH. |
+    | 2 | `servers.web.http.hosts` | The DNS name you use to reach Meridian. |
+    | 3 | `env.clear.MERIDIAN_URL` | `https://` followed by that DNS name. Meridian answers only to this host. |
+    | 4 | `registry.username` | A user that can pull from the registry. For the published image, any GitHub user with a token that can read packages. |
     | 5 | `image` | Leave it to run the published image. Set your own registry and repository only if you build the image yourself. |
 
     If you use a personal access token instead of an App, change the secret list:
 
-    ```yaml config/deploy.yml
+    ```yaml config/meridian.yml
       secret:
         - SECRET_KEY_BASE
         - GITHUB_TOKEN
     ```
 
-    The rest of the file keeps Meridian's SQLite databases on the `meridian_storage` volume. It also adds two commands, `kamal console` and `kamal logs`.
+    The rest of the file keeps Meridian's SQLite database on the `meridian_storage` volume.
   </Step>
 
   <Step title="Provide the secrets">
-    Kamal reads Meridian's secrets from `.kamal/secrets`. That file reads each one from your shell's environment. Never put a real value in the file itself.
+    Kaji reads every secret a config names from its own environment. Set them in your shell, or read them from a password manager. Never write a real value into the config.
 
     <Tabs>
       <Tab title="GitHub App">
-        ```bash .kamal/secrets
-        KAMAL_REGISTRY_PASSWORD=$KAMAL_REGISTRY_PASSWORD
-        SECRET_KEY_BASE=$MERIDIAN_SECRET_KEY_BASE
-        GITHUB_APP_ID=$MERIDIAN_GITHUB_APP_ID
-        GITHUB_APP_PRIVATE_KEY=$MERIDIAN_GITHUB_APP_PRIVATE_KEY
-        ```
-
-        Set the values in your shell, or read them from a password manager:
-
         ```bash
-        export KAMAL_REGISTRY_PASSWORD=...        # a token that can pull from the registry
-        export MERIDIAN_SECRET_KEY_BASE=$(openssl rand -hex 64)
-        export MERIDIAN_GITHUB_APP_ID=123456
-        export MERIDIAN_GITHUB_APP_PRIVATE_KEY="$(cat meridian.private-key.pem)"
+        export REGISTRY_PASSWORD=...              # a token that can pull from the registry
+        export SECRET_KEY_BASE=$(openssl rand -hex 64)
+        export GITHUB_APP_ID=123456
+        export GITHUB_APP_PRIVATE_KEY="$(cat meridian.private-key.pem)"
         ```
       </Tab>
       <Tab title="Personal access token">
-        Replace the two `GITHUB_APP_*` lines in `.kamal/secrets` to match the secret list in `config/deploy.yml`:
-
-        ```bash .kamal/secrets
-        KAMAL_REGISTRY_PASSWORD=$KAMAL_REGISTRY_PASSWORD
-        SECRET_KEY_BASE=$MERIDIAN_SECRET_KEY_BASE
-        GITHUB_TOKEN=$MERIDIAN_GITHUB_TOKEN
-        ```
-
         ```bash
-        export KAMAL_REGISTRY_PASSWORD=...
-        export MERIDIAN_SECRET_KEY_BASE=$(openssl rand -hex 64)
-        export MERIDIAN_GITHUB_TOKEN=github_pat_...
+        export REGISTRY_PASSWORD=...
+        export SECRET_KEY_BASE=$(openssl rand -hex 64)
+        export GITHUB_TOKEN=github_pat_...
         ```
       </Tab>
     </Tabs>
+
+    Kaji connects over SSH with your SSH agent or `~/.ssh/id_ed25519`. To use another key, put the key itself, not its path, in `KAJI_SSH_KEY`.
 
     <Warning>
     Keep `SECRET_KEY_BASE` safe, and never change it. Meridian signs session cookies with it and makes the setup code from it. A new value signs everyone out.
@@ -160,22 +159,24 @@ You need:
   <Step title="Deploy Meridian">
     <Tabs>
       <Tab title="Published image">
-        Use the published image instead of building one:
+        Deploy the published image of a release:
 
         ```bash
-        kamal setup --skip-push --version v0.1.8
+        kaji deploy -c config/meridian.yml --version v0.1.8
         ```
       </Tab>
       <Tab title="Your own build">
-        With your registry in placeholders 3 and 5, Kamal builds your checkout, pushes the image and deploys it:
+        With your registry in placeholders 4 and 5, build and push your checkout, then deploy that tag:
 
         ```bash
-        kamal setup
+        docker build -t ghcr.io/you/meridian:my-build .
+        docker push ghcr.io/you/meridian:my-build
+        kaji deploy -c config/meridian.yml --version my-build
         ```
       </Tab>
     </Tabs>
 
-    `kamal setup` installs Docker on the host if it is missing, starts kamal-proxy and starts Meridian. On first start, Meridian creates its databases. Check that it answers:
+    The first `kaji deploy` to a host starts [Torii](/reference/glossary#torii), Meridian's web proxy, which gets a Let's Encrypt certificate for your DNS name. Then Kaji starts Meridian as the container `meridian-web-v0.1.8`. On first start, Meridian creates its database. Check that it answers:
 
     ```bash
     curl https://meridian.example.com/up
@@ -185,11 +186,11 @@ You need:
   </Step>
 
   <Step title="Create your account">
-    Open `https://meridian.example.com`. Meridian shows **Welcome to Meridian** and asks for a **Setup code**. The code proves that you run the server. Opening the page writes it to Meridian's log. Read it with either command:
+    Open `https://meridian.example.com`. Meridian shows **Welcome to Meridian** and asks for a **Setup code**. The code proves that you run the server. Opening the page writes it to Meridian's log. Read it with either command, where the container's name ends in the version you deployed:
 
     ```bash
-    kamal app logs | grep "setup code"
-    kamal app exec --reuse 'meridian setup-code'
+    ssh meridian.internal.example.com 'docker logs meridian-web-v0.1.8 2>&1 | grep "setup code"'
+    ssh meridian.internal.example.com docker exec meridian-web-v0.1.8 meridian setup-code
     ```
 
     Enter the code, your name, your email and a password of at least 12 characters. Press **Create account**. Meridian signs you in and opens **Projects**. This is the only account. You can change your name, email and password later under [Settings](/operate/settings).
@@ -204,7 +205,7 @@ You need:
     | **Repository** | The infra repository as `owner/name`, such as `acme/infra`. |
     | **Branch** | The branch that holds what should run. The default is `main`. |
     | **GitHub App installation ID** | The number from step 1. Leave it blank with a token. |
-    | **Config paths** | File patterns for your Kamal configs, comma-separated. The default is `config/deploy*.yml`. Use `kamal/*.yml` for one config per app in a `kamal/` folder. |
+    | **Config paths** | File patterns for your Kaji configs, comma-separated. The default is `config/*.yml`. Use `deploy/*.yml` for configs in a `deploy/` folder. |
 
     Leave **Commit changes directly instead of opening pull requests** off. Turn it on only if you want new apps and the CI workflow committed straight to the branch.
 
@@ -212,20 +213,15 @@ You need:
   </Step>
 
   <Step title="Add the CI workflow">
-    On the project's page, press **Add CI workflow**. Meridian opens a pull request that adds the [CI workflow](/reference/glossary#ci-workflow), `.github/workflows/meridian-deploy.yml`. It runs `kamal deploy` each time a [version file](/reference/glossary#version-file) changes.
+    On the project's page, press **Add CI workflow**. Meridian opens a pull request that adds the [CI workflow](/reference/glossary#ci-workflow), `.github/workflows/meridian-deploy.yml`. It runs `kaji deploy` each time a [version file](/reference/glossary#version-file) changes.
 
     Before you merge it, add these repository secrets to the infra repository, on Meridian's [Secrets](/guides/secrets) page or in GitHub:
 
-    - `KAMAL_SSH_PRIVATE_KEY`, a private key that can SSH to your app servers.
-    - `KAMAL_REGISTRY_PASSWORD`, a token that can pull your app images.
+    - `KAJI_SSH_KEY`, a private key in PEM form that can SSH to your app servers.
+    - `REGISTRY_PASSWORD`, a token that can pull your app images.
     - Every secret your configs list under `env.secret`.
 
-    The workflow turns every repository secret into an environment variable. So your infra repository's `.kamal/secrets` reads each one as `$NAME`:
-
-    ```bash .kamal/secrets
-    KAMAL_REGISTRY_PASSWORD=$KAMAL_REGISTRY_PASSWORD
-    DATABASE_URL=$DATABASE_URL
-    ```
+    The workflow turns every repository secret into an environment variable, and Kaji reads each secret a config names from there.
 
     The workflow runs on `ubuntu-latest`. If GitHub's machines can't reach your servers over SSH, set the repository variable `MERIDIAN_RUNS_ON` to the label of your own runner. See [CI workflow](/reference/ci-workflow).
   </Step>
@@ -233,22 +229,16 @@ You need:
   <Step title="Put the agent on your servers">
     The [agent](/reference/glossary#agent) is a small read-only program on each server that tells Meridian what runs there. Until an agent reports, every cell on the board shows as **unknown**.
 
-    Open **Agents** in Meridian. It shows two Kamal accessories, with your Meridian URL filled in. Add them to a Kamal config that reaches every host.
+    Open **Agents** in Meridian. It shows a Kaji config with two accessories, with your Meridian URL filled in. Commit it to your infra repository as `config/meridian-agent.yml`.
 
     1. Give the token a **Label**, such as `web-1`, press **Create token** and copy it. Meridian shows it once.
-    2. Put the token in that config's `.kamal/secrets` as `MERIDIAN_TOKEN`.
-    3. In the accessories, replace `SERVICE` with the config's service. Replace `REGION` and `PROVIDER` with your own labels.
-    4. Create the agent's Docker network once on every host:
+    2. Export the token as `MERIDIAN_TOKEN` in the shell you run Kaji from.
+    3. In the config, replace `SERVER` with your hosts. Replace `REGION` and `PROVIDER` with your own labels.
+    4. Start the accessories:
 
        ```bash
-       kamal server exec "docker network inspect meridian >/dev/null 2>&1 || docker network create meridian"
-       ```
-
-    5. Start the accessories:
-
-       ```bash
-       kamal accessory boot meridian_docker
-       kamal accessory boot meridian_agent
+       kaji accessory up docker -c config/meridian-agent.yml
+       kaji accessory up agent -c config/meridian-agent.yml
        ```
 
     Within 15 seconds, the server's cells change from **unknown** to their real state. [Install the agent](/guides/agent) covers tokens, labels and every setting.
@@ -262,7 +252,7 @@ Open **Settings**. The **Connections** card shows how Meridian reaches GitHub:
 | Connection | Expect |
 | --- | --- |
 | GitHub | **App 123456**, or **Token** with a personal access token |
-| Kamal | The Kamal version Meridian parses configs with, `2.12.0` |
+| Kaji | The Kaji release the CI workflow downloads: Meridian's own version, such as `v0.1.8` |
 
 The board's **Getting started** list ticks off three steps as you go. They are a project connected, an agent reporting and a first deploy. The list goes away when all three are done.
 

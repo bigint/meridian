@@ -40,6 +40,6 @@ Make these changes in order. Stop as soon as the board keeps up.
 
 ## Watch it
 
-- `kamal logs` says `snapshot queue full` when Meridian falls behind on snapshots, and agents get `429` until it catches up.
+- Meridian's log (`docker logs meridian-web-<version>` on its host) says `snapshot queue full` when Meridian falls behind on snapshots, and agents get `429` until it catches up.
 - The **Agents** page lists silent servers. If many go silent at once while their agents run, the problem is Meridian, not the servers.
-- `kamal logs` shows each request and its time.
+- The same log shows each request and its time.

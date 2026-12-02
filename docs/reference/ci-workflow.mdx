@@ -1,23 +1,23 @@
 ---
 title: "CI workflow"
-description: "The GitHub Actions workflow that runs Kamal for Meridian: what starts it, its inputs, its run name, its two jobs, secrets and self-hosted runners."
+description: "The GitHub Actions workflow that runs Kaji for Meridian: what starts it, its inputs, its run name, its two jobs, secrets and self-hosted runners."
 icon: "play"
 ---
 
-The [CI workflow](/reference/glossary#ci-workflow) is the GitHub Actions file `.github/workflows/meridian-deploy.yml` in your infra repository. It runs Kamal for Meridian. Every deploy, rollback and redeploy goes through this one file.
+The [CI workflow](/reference/glossary#ci-workflow) is the GitHub Actions file `.github/workflows/meridian-deploy.yml` in your infra repository. It runs Kaji for Meridian. Every deploy, rollback and redeploy goes through this one file.
 
-Meridian never runs Kamal against your servers. It commits a version file, or asks GitHub to start this workflow. The workflow then runs `kamal deploy`.
+Meridian never runs Kaji against your servers. It commits a version file, or asks GitHub to start this workflow. The workflow then runs `kaji deploy`.
 
 ## Add or update it
 
 On the project's page, press **Add CI workflow**. Meridian opens a pull request with the file, or commits it when the project has **Direct commits** on.
 
-Meridian fills in two values. The branch in `on.push.branches` is the project's branch. The Kamal version is the one Meridian reads configs with, `2.12.0` in this release.
+Meridian fills in two values. The branch in `on.push.branches` is the project's branch. The Kaji version is Meridian's own release, such as `v0.1.8`, so CI deploys with the Kaji that matches the Meridian that wrote the file. A development build of Meridian writes `latest`.
 
 Before you merge it, add two repository secrets under **Settings → Secrets and variables → Actions**:
 
-- `KAMAL_SSH_PRIVATE_KEY`, the key Kamal uses to connect to your servers over SSH.
-- `KAMAL_REGISTRY_PASSWORD`, the password that your configs' `registry.password` names.
+- `KAJI_SSH_KEY`, the private key, in PEM form, Kaji uses to connect to your servers over SSH.
+- `REGISTRY_PASSWORD`, the password that your configs' `registry.password` names.
 
 Add the secrets your configs use too, from Meridian's **Secrets** page. See [Secrets](/guides/secrets).
 
@@ -28,10 +28,10 @@ When a Meridian release changes the template, press **Add CI workflow** again to
 This is the file Meridian adds for a project on `main`:
 
 ```yaml .github/workflows/meridian-deploy.yml
-# Deploys with Kamal when a version file changes. Added by Meridian; edit freely.
+# Deploys with Kaji when a version file changes. Added by Meridian; edit freely.
 #
 # Meridian never deploys itself: it commits `<config>.version` (or
-# `<config>.<destination>.version`), and this workflow runs `kamal deploy`.
+# `<config>.<destination>.version`), and this workflow runs `kaji deploy`.
 # Redeploys use the same workflow through workflow_dispatch.
 name: Meridian deploy
 # Meridian matches redeploy runs by this name: "deploy <config> <destination>".
@@ -44,10 +44,10 @@ on:
   workflow_dispatch:
     inputs:
       config:
-        description: Kamal config path, e.g. config/deploy.yml
+        description: Config path, e.g. config/shop.yml
         required: true
       destination:
-        description: Kamal destination (optional)
+        description: Destination (optional)
         required: false
       version:
         description: Version to deploy
@@ -99,7 +99,7 @@ jobs:
               for ext in yml yaml; do
                 if [ -z "$config" ] && [ -f "$stem.$ext" ]; then config="$stem.$ext"; fi
               done
-              if [ -z "$config" ]; then echo "::warning::No Kamal config for $file"; continue; fi
+              if [ -z "$config" ]; then echo "::warning::No config for $file"; continue; fi
               jq -nc --arg c "$config" --arg d "$destination" --arg v "$(tr -d '[:space:]' < "$file")" \
                 '{config:$c, destination:$d, version:$v}' >> rows
             done
@@ -107,7 +107,7 @@ jobs:
           fi
           echo "matrix=$(cat matrix.json)" >> "$GITHUB_OUTPUT"
 
-  kamal:
+  kaji:
     needs: plan
     if: needs.plan.outputs.matrix != '[]'
     runs-on: ${{ vars.MERIDIAN_RUNS_ON || 'ubuntu-latest' }}
@@ -116,7 +116,7 @@ jobs:
       matrix:
         include: ${{ fromJson(needs.plan.outputs.matrix) }}
     name: deploy ${{ matrix.config }} ${{ matrix.destination }}
-    # One Kamal run per app at a time, whether a push or a dispatch started it.
+    # One Kaji run per app at a time, whether a push or a dispatch started it.
     # Runs for different apps never wait on or cancel each other; a newer
     # pending run for the same app replaces an older pending one.
     concurrency:
@@ -124,33 +124,51 @@ jobs:
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v6
-      - uses: ruby/setup-ruby@v1
-        if: runner.environment == 'github-hosted'
-        with:
-          ruby-version: "3.4"
-      - run: kamal version 2>/dev/null | grep -qx "2.12.0" || gem install kamal -v 2.12.0 --no-document
-      - uses: webfactory/ssh-agent@v0.9.0
-        with:
-          ssh-private-key: ${{ secrets.KAMAL_SSH_PRIVATE_KEY }}
-      # Every repository secret becomes an environment variable, so
-      # .kamal/secrets can read it as $NAME. Meridian's Secrets page sets them.
+      # Kaji from Meridian's release, checked against that release's checksums.
+      - name: Install Kaji
+        shell: bash
+        env:
+          KAJI_VERSION: "v0.1.8"
+          RUNNER_ARCH: ${{ runner.arch }}
+        run: |
+          set -euo pipefail
+          case "$RUNNER_ARCH" in
+            X64) arch=amd64 ;;
+            ARM64) arch=arm64 ;;
+            *) echo "::error::Kaji has no Linux build for $RUNNER_ARCH"; exit 1 ;;
+          esac
+          if [ "$KAJI_VERSION" = latest ]; then
+            base="https://github.com/bigint/meridian/releases/latest/download"
+          else
+            base="https://github.com/bigint/meridian/releases/download/$KAJI_VERSION"
+          fi
+          dir="$RUNNER_TEMP/kaji"
+          mkdir -p "$dir/bin"
+          cd "$dir"
+          curl -fsSL --retry 3 -o "kaji-linux-$arch" "$base/kaji-linux-$arch"
+          curl -fsSL --retry 3 -o checksums.txt "$base/checksums.txt"
+          grep " kaji-linux-$arch\$" checksums.txt | sha256sum -c -
+          install -m 0755 "kaji-linux-$arch" bin/kaji
+          echo "$dir/bin" >> "$GITHUB_PATH"
+      # Every repository secret becomes an environment variable, so a config's
+      # env.secret and registry password can name it. Meridian's Secrets page
+      # sets them.
       - name: Export secrets
         shell: bash
         env:
           SECRETS: ${{ toJSON(secrets) }}
         run: |
           echo "$SECRETS" | jq -r 'to_entries[] | select(.key != "github_token") | "\(.key)<<MERIDIAN_EOF\n\(.value)\nMERIDIAN_EOF"' >> "$GITHUB_ENV"
-      - name: Kamal
+      - name: Kaji
         shell: bash
         env:
           DEPLOY_CONFIG: ${{ matrix.config }}
           DEPLOY_DESTINATION: ${{ matrix.destination }}
           DEPLOY_VERSION: ${{ matrix.version }}
+          KAJI_SSH_KEY: ${{ secrets.KAJI_SSH_KEY }}
         run: |
           set -euo pipefail
-          args=(-c "$DEPLOY_CONFIG")
-          [ -n "$DEPLOY_DESTINATION" ] && args+=(-d "$DEPLOY_DESTINATION")
-          kamal deploy "${args[@]}" --version "$DEPLOY_VERSION" --skip-push
+          kaji deploy -c "$DEPLOY_CONFIG" ${DEPLOY_DESTINATION:+-d "$DEPLOY_DESTINATION"} --version "$DEPLOY_VERSION"
 ```
 
 The comment at the top says "edit freely", and you can. Keep the parts listed in [What Meridian relies on](#what-meridian-relies-on).
@@ -172,20 +190,20 @@ Two triggers start the workflow: `push` and `workflow_dispatch`.
 A dispatched run takes these three inputs.
 
 <ResponseField name="config" type="string" required>
-  The Kamal config path, for example `deploy/web.yml`.
+  The config path, for example `deploy/web.yml`.
 </ResponseField>
 
 <ResponseField name="destination" type="string">
-  The Kamal destination, for example `production`. Leave it empty for an app without one.
+  The destination, for example `production`. Leave it empty for an app without one.
 </ResponseField>
 
 <ResponseField name="version" type="string" required>
   The image tag to deploy. For a redeploy, it is the version in the version file.
 </ResponseField>
 
-A dispatched run always runs `kamal deploy`.
+A dispatched run always runs `kaji deploy`.
 
-The workflow passes each input to the shell as an environment variable, never as part of the script, so an input can't run commands. The `kamal` job does the same with its matrix row.
+The workflow passes each input to the shell as an environment variable, never as part of the script, so an input can't run commands. The `kaji` job does the same with its matrix row.
 
 ## Run name
 
@@ -202,7 +220,7 @@ For a push run, Meridian looks at its newest commit instead, and finds the deplo
 
 ## The plan job
 
-The `plan` job turns the trigger into a list of Kamal runs. GitHub calls this list a matrix.
+The `plan` job turns the trigger into a list of Kaji runs. GitHub calls this list a matrix.
 
 - **On a dispatch**, the list has one row, built from the three inputs.
 - **On a push**, it has one row per version file the push changed. `plan` compares against the commit before the push. When that commit is unknown, as on a new branch, it starts from the parent commit.
@@ -212,24 +230,22 @@ For each version file, `plan` finds the config:
 
 1. `<config>.<destination>.version` belongs to `<config>.yml` or `<config>.yaml`, with destination `<destination>`, when that config exists.
 2. Otherwise, `<stem>.version` belongs to `<stem>.yml` or `<stem>.yaml`, with no destination.
-3. If it finds no config, the run logs the warning `No Kamal config for <file>` and skips the file.
+3. If it finds no config, the run logs the warning `No config for <file>` and skips the file.
 
-The version is the file's content with whitespace removed. If the list is empty, the `kamal` job is skipped.
+The version is the file's content with whitespace removed. If the list is empty, the `kaji` job is skipped.
 
-## The kamal job
+## The kaji job
 
-The `kamal` job runs once per row, named `deploy <config> <destination>`. `fail-fast: false` keeps the other apps going when one fails.
+The `kaji` job runs once per row, named `deploy <config> <destination>`. `fail-fast: false` keeps the other apps going when one fails.
 
 | Step | What it does |
 | --- | --- |
 | `actions/checkout@v6` | Checks out the commit the run is for. |
-| `ruby/setup-ruby@v1` | Installs Ruby 3.4, on GitHub-hosted runners only. |
-| Install Kamal | Installs the pinned Kamal version, unless that exact version is already there. |
-| `webfactory/ssh-agent@v0.9.0` | Loads `KAMAL_SSH_PRIVATE_KEY` into an SSH agent. |
+| Install Kaji | Downloads `kaji-linux-amd64` or `kaji-linux-arm64`, for the runner, from Meridian's release, checks it against the release's `checksums.txt`, and puts it on the `PATH`. |
 | Export secrets | Turns every repository secret into an environment variable. |
-| Kamal | Runs `kamal deploy -c <config> [-d <destination>] --version <version> --skip-push`. |
+| Kaji | Runs `kaji deploy -c <config> [-d <destination>] --version <version>`, with `KAJI_SSH_KEY` in its environment. |
 
-`--skip-push` means CI never builds an image. The source repository's own CI pushes the image, and Kamal pulls it on each server.
+Kaji never builds an image. The source repository's own CI pushes the image, and Kaji pulls it on each server.
 
 ### Concurrency
 
@@ -239,7 +255,7 @@ concurrency:
   cancel-in-progress: false
 ```
 
-This block makes Kamal run one at a time per app, whether a push or a dispatch started it.
+This block makes Kaji run one at a time per app, whether a push or a dispatch started it.
 
 - GitHub never cancels a running deploy.
 - Runs for different apps never wait for each other.
@@ -251,14 +267,9 @@ This block makes Kamal run one at a time per app, whether a push or a dispatch s
 echo "$SECRETS" | jq -r 'to_entries[] | select(.key != "github_token") | "\(.key)<<MERIDIAN_EOF\n\(.value)\nMERIDIAN_EOF"' >> "$GITHUB_ENV"
 ```
 
-This line turns every repository secret except `github_token` into an environment variable with the same name, for the Kamal step. The `MERIDIAN_EOF` marker keeps values with several lines, such as a key, whole. `.kamal/secrets` then reads each one as `$NAME`:
+This line turns every repository secret except `github_token` into an environment variable with the same name, for the Kaji step. The `MERIDIAN_EOF` marker keeps values with several lines, such as a key, whole. Kaji then reads each secret a config names, such as `REGISTRY_PASSWORD` or `SECRET_KEY_BASE`, from its environment.
 
-```bash .kamal/secrets
-KAMAL_REGISTRY_PASSWORD=$KAMAL_REGISTRY_PASSWORD
-RAILS_MASTER_KEY=$RAILS_MASTER_KEY
-```
-
-The values you set on Meridian's **Secrets** page are repository secrets, so they reach Kamal this way.
+The values you set on Meridian's **Secrets** page are repository secrets, so they reach Kaji this way.
 
 ## Self-hosted runners
 
@@ -270,7 +281,7 @@ MERIDIAN_RUNS_ON = self-hosted
 
 Both jobs use it. Without it, they use `ubuntu-latest`.
 
-The runner needs `bash`, `git`, `jq`, `ssh-agent`, and Ruby with `gem`. The workflow skips `ruby/setup-ruby` on self-hosted runners, so the Ruby on the runner's `PATH` installs Kamal.
+The runner needs `bash`, `git`, `jq`, `curl` and `sha256sum`, on Linux, amd64 or arm64. Kaji is one static binary, and the workflow downloads it on every run.
 
 ## What Meridian relies on
 

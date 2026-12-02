@@ -6,8 +6,7 @@
 !script/docs-changelog.mjs
 !docs/
 
-# Not part of the site: Kamal's files, and the changelog page the build writes.
-docs/.kamal
+# Not part of the site: the Kaji config, and the changelog page the build writes.
 docs/config
 docs/changelog.mdx
 docs/Dockerfile*

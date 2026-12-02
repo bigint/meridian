@@ -1,7 +1,7 @@
 ---
-title: "A control room for Kamal"
+title: "A control room for deploys"
 sidebarTitle: "Introduction"
-description: "Meridian is an open-source control room for Kamal. See every app on every server, deploy and roll back, and add apps. Git keeps the record of every change."
+description: "Meridian is an open-source control room for deploys: Kaji deploys, Torii routes, Git records everything. See every app on every server, deploy and roll back, and add apps. Git keeps the record of every change."
 icon: "house"
 mode: "custom"
 ---
@@ -11,7 +11,7 @@ mode: "custom"
   <div className="max-w-3xl">
     <p className="text-sm font-semibold tracking-wide text-primary dark:text-primary-light">Open source · MIT licence · v0.1.8</p>
     <h1 className="mt-4 text-5xl lg:text-6xl font-bold tracking-tight text-gray-900 dark:text-gray-50">Meridian</h1>
-    <p className="mt-6 text-2xl leading-snug text-gray-700 dark:text-gray-200">An open-source control room for <a href="https://kamal-deploy.org" className="underline decoration-primary/40 underline-offset-4">Kamal</a>. See every app on every server. Deploy, roll back and add apps.</p>
+    <p className="mt-6 text-2xl leading-snug text-gray-700 dark:text-gray-200">An open-source control room for deploys: Kaji deploys, Torii routes, Git records everything. See every app on every server. Deploy, roll back and add apps.</p>
     <p className="mt-6 text-lg text-gray-500 dark:text-gray-400">Navigators measure every position from a line called a meridian. Meridian measures every server against Git.</p>
     <div className="mt-10 flex flex-wrap gap-3">
       <a href="/quickstart" className="inline-flex items-center rounded-full bg-primary dark:bg-primary-light px-5 py-2.5 text-sm font-semibold text-white dark:text-gray-950 no-underline">Get started</a>
@@ -27,7 +27,7 @@ mode: "custom"
 
   <div className="mt-24 max-w-3xl">
     <h2 className="text-3xl font-bold tracking-tight text-gray-900 dark:text-gray-50">What it does</h2>
-    <p className="mt-4 text-lg text-gray-600 dark:text-gray-300">Meridian reads your Kamal configs from Git to learn what should run. A small agent on each server reports what does run. The board shows where the two differ. To change anything, Meridian commits to Git, and GitHub Actions runs Kamal.</p>
+    <p className="mt-4 text-lg text-gray-600 dark:text-gray-300">Meridian reads your Kaji configs from Git to learn what should run. A small agent on each server reports what does run. The board shows where the two differ. To change anything, Meridian commits to Git, and GitHub Actions runs Kaji.</p>
   </div>
 
   <div className="mt-10">
@@ -36,10 +36,10 @@ mode: "custom"
         Every app on every server, marked in sync, drifted, missing, stray, stale or unknown. A map shows where each one runs.
       </Card>
       <Card title="Deploy and roll back" icon="rocket" href="/guides/deploy">
-        Type a version and press **Deploy**. Meridian commits it to a one-line version file, and GitHub Actions runs `kamal deploy`.
+        Type a version and press **Deploy**. Meridian commits it to a one-line version file, and GitHub Actions runs `kaji deploy`.
       </Card>
       <Card title="Add apps" icon="box" href="/guides/new-app">
-        Fill in a form for a static, Node or Rails app. Meridian writes the Kamal config, checks it with Kamal and opens a pull request.
+        Fill in a form for a static, Node or Rails app. Meridian writes the Kaji config, checks it and opens a pull request.
       </Card>
       <Card title="Set secrets" icon="key" href="/guides/secrets">
         Meridian reads secret names from your configs. You type a value, and it goes straight to GitHub Actions secrets. Meridian never keeps it.
@@ -52,7 +52,7 @@ mode: "custom"
 
   <div className="mt-24 max-w-3xl">
     <h2 className="text-3xl font-bold tracking-tight text-gray-900 dark:text-gray-50">How it works</h2>
-    <p className="mt-4 text-lg text-gray-600 dark:text-gray-300">Meridian writes only to GitHub. GitHub Actions runs Kamal, and Kamal reaches your servers over SSH. The agent on each server only connects out to Meridian, so Meridian needs no way in to your servers.</p>
+    <p className="mt-4 text-lg text-gray-600 dark:text-gray-300">Meridian writes only to GitHub. GitHub Actions runs Kaji, and Kaji reaches your servers over SSH. The agent on each server only connects out to Meridian, so Meridian needs no way in to your servers.</p>
   </div>
 
   <div className="mt-8">
@@ -62,10 +62,10 @@ flowchart LR
   op([Operator]) -->|HTTPS| m[Meridian]
   m -->|"commits, pull requests"| gh[(GitHub)]
   m -->|polls every 30 s| gh
-  gh -->|Actions| k["kamal deploy"]
+  gh -->|Actions| k["kaji deploy"]
   k -->|SSH| apps
   subgraph servers ["Your servers"]
-    apps["apps and kamal-proxy"]
+    apps["apps and Torii"]
     agent["meridian-agent"]
   end
   agent -.->|"outbound only"| m
@@ -87,7 +87,7 @@ flowchart LR
         Every change Meridian makes is a commit or a pull request to your infra repository. If you uninstall Meridian, Git still holds every config, version and deploy.
       </Card>
       <Card title="2. One deploy path" icon="route">
-        Meridian commits, and GitHub Actions runs Kamal. The deploy status comes from that run.
+        Meridian commits, and GitHub Actions runs `kaji deploy`. The deploy status comes from that run.
       </Card>
       <Card title="3. Observe servers, never change them" icon="eye">
         A read-only agent on each server connects out to Meridian. Meridian never connects in.
@@ -120,7 +120,7 @@ flowchart LR
         Run Meridian in Docker and see your own infra repository on the board.
       </Card>
       <Card title="Install" icon="download" href="/install">
-        Connect GitHub, deploy Meridian with Kamal and add your infra repository.
+        Connect GitHub, deploy Meridian with Kaji and add your infra repository.
       </Card>
       <Card title="Tour" icon="compass" href="/tour">
         Each screen, what it shows and what you can do there.
@@ -129,7 +129,7 @@ flowchart LR
         The six states, and the exact rule behind each one.
       </Card>
       <Card title="Install the agent" icon="radio" href="/guides/agent">
-        Add two Kamal accessories, a token and one Docker network.
+        Add a Kaji config with two accessories, and a token.
       </Card>
       <Card title="Reference" icon="list" href="/reference/environment">
         Every setting, endpoint, file format and command.

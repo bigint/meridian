@@ -1,10 +1,10 @@
 ---
 title: "Infra repository"
-description: "Every file Meridian reads or writes in your infra repository, the rules it adds to Kamal, and the commits and branches it makes."
+description: "Every file Meridian reads or writes in your infra repository, the rules it follows, and the commits and branches it makes."
 icon: "folder-tree"
 ---
 
-The [infra repository](/reference/glossary#infra-repository) is the Git repository that holds your Kamal configs. Meridian reads it on every sync and writes to it for every deploy. This page lists every file and rule involved.
+The [infra repository](/reference/glossary#infra-repository) is the Git repository that holds your Kaji configs. Meridian reads it on every sync and writes to it for every deploy. This page lists every file and rule involved.
 
 A [project](/reference/glossary#project) is one infra repository added to Meridian.
 
@@ -15,9 +15,6 @@ A [project](/reference/glossary#project) is one infra repository added to Meridi
     <Tree.Folder name="workflows" defaultOpen>
       <Tree.File name="meridian-deploy.yml" />
     </Tree.Folder>
-  </Tree.Folder>
-  <Tree.Folder name=".kamal" defaultOpen>
-    <Tree.File name="secrets" />
   </Tree.Folder>
   <Tree.Folder name="deploy" defaultOpen>
     <Tree.File name="blog.yml" />
@@ -51,16 +48,16 @@ With the config path `deploy/*.yml`, Meridian sees four apps and one accessories
 
 ## Config paths
 
-Config paths tell Meridian which files are [configs](/reference/glossary#config). Each project has a list of them: file patterns (globs), separated by commas. The default is `config/deploy*.yml`.
+Config paths tell Meridian which files are [configs](/reference/glossary#config). Each project has a list of them: file patterns (globs), separated by commas. The default is `config/*.yml`.
 
 - Patterns match whole folder names. `*` stops at `/`, and `**` matches across folders.
 - Only files that end in `.yml` or `.yaml` count.
 
-**New app** writes a new config at the first pattern with exactly one `*`, with the service name in place of the `*`. It drops any `**/` in that pattern first.
+**New app** writes a new config at the first pattern with exactly one `*`, with the app's name in place of the `*`. It drops any `**/` in that pattern first.
 
 | Config paths | New app `shop` goes to |
 | --- | --- |
-| `config/deploy*.yml` | `config/deploy-shop.yml` |
+| `config/*.yml` | `config/shop.yml` |
 | `deploy/*.yml` | `deploy/shop.yml` |
 | `deploy/**/*.yml` | `deploy/shop.yml` |
 
@@ -68,10 +65,10 @@ When no pattern has one `*`, **New app** refuses to create the app, because sync
 
 ## Destinations
 
-A [destination](/reference/glossary#destination) is a variant of a config, such as `staging` or `production`. A file named `x.<destination>.yml` is the `<destination>` destination of `x.yml`, or of `x.yaml`, when both match the config paths. Kamal reads it with `-d <destination>`, on top of the base config.
+A [destination](/reference/glossary#destination) is a variant of a config, such as `staging` or `production`. A file named `x.<destination>.yml` is the `<destination>` destination of `x.yml`, when both match the config paths. Kaji reads it with `-d <destination>` and merges it over the base config: maps merge key by key, and scalars and lists replace.
 
 - A config with destination files becomes one app per destination. The base config on its own is then not an app.
-- Only `.yml` destination files count, as in Kamal. `web.staging.yaml` next to `web.yml` is a config of its own.
+- A destination file keeps its base's extension. `web.staging.yaml` next to `web.yml` is a config of its own.
 
 ## Version files
 
@@ -81,7 +78,7 @@ A [version file](/reference/glossary#version-file) sits next to its config and h
 | --- | --- | --- |
 | `deploy/blog.yml` | none | `deploy/blog.version` |
 | `deploy/web.yml` | `production` | `deploy/web.production.version` |
-| `config/deploy.yaml` | none | `config/deploy.version` |
+| `config/shop.yaml` | none | `config/shop.version` |
 
 ```text deploy/web.production.version
 3f2a9c1e
@@ -122,8 +119,7 @@ Git is the record. If you take a label out of the config, Meridian clears it on 
 Meridian lists the secrets each config names, so you can set them on the **Secrets** page. It reads names, never values, from:
 
 - `env.secret`, at the top, under each role in `servers`, and under each accessory.
-- `env.tags.<tag>.secret` in each of those.
-- `registry.password`, when it is a list.
+- `registry.password`.
 
 For `KEY:ALIAS`, Meridian takes `ALIAS`, the name the secret has in the environment. It skips names that start with `GITHUB_`, because GitHub can't store them.
 
@@ -147,7 +143,7 @@ Meridian-Actor: Ada Lovelace <ada@example.com>
 ```
 </CodeGroup>
 
-- The part in brackets is the service, plus `-<destination>` when the app has one.
+- The part in brackets is the app, plus `-<destination>` when the app has one.
 - A rollback writes the version the file held before the newest release, and names that release's commit.
 
 Commits made outside Meridian count the same. A `git push` that changes a version file is a deploy, and Meridian shows it as one.
@@ -158,8 +154,8 @@ By default, Meridian opens a pull request for these three changes:
 
 | Change | Title | Branch |
 | --- | --- | --- |
-| New app | `feat(<service>): add <kind> app` | `meridian/new-<service>-<hex>` |
-| Add CI workflow | `ci: deploy with Kamal when a version file changes` | `meridian/ci-<hex>` |
+| New app | `feat(<app>): add <kind> app` | `meridian/new-<app>-<hex>` |
+| Add CI workflow | `ci: deploy with Kaji when a version file changes` | `meridian/ci-<hex>` |
 | Edit connectors | `feat(<tunnel>): add …; remove … as Cloudflare Tunnel connectors` | `meridian/tunnel-<tunnel>-<hex>` |
 
 `<hex>` is six random hexadecimal characters. Meridian creates the branch from the newest commit on the project's branch. It writes each file as its own commit, with the title and the `Meridian-Actor:` trailer as the message. Then it opens the pull request against the project's branch.
@@ -168,11 +164,11 @@ When the project has **Direct commits** on, Meridian commits your change straigh
 
 ## What Meridian never reads
 
-- `.kamal/secrets`, or any other `.kamal/secrets*` file. The CI workflow passes every repository secret in as an environment variable, and `.kamal/secrets` reads them as `$NAME`.
-- `.kamal/hooks`, Dockerfiles, and source code.
+- Secret values. A config names its secrets, and the CI workflow passes every repository secret to Kaji as an environment variable.
+- Dockerfiles and source code.
 - Any file outside the config paths, apart from version files.
 
-Kamal itself parses your configs, in a separate process with an empty environment. See [Security](/operate/security).
+Meridian reads your configs with Kaji's own code, in its own process. A config is plain YAML, with no templating, so reading it runs nothing. See [Security](/operate/security).
 
 <Accordion title="How sync reads the repository">
   On each sync, Meridian lists every path in the tree with its blob SHA, a hash of the file's content. It fetches configs and destination files only when their SHA changed, and reads version files only when they changed.

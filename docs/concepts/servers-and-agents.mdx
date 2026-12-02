@@ -10,7 +10,7 @@ A server in Meridian is one machine. This page explains how Meridian matches the
 
 Two sources name each server, and they rarely use the same name:
 
-- **Git** names it by the host that Kamal connects to over SSH, such as `web-1.internal.example.com` or `10.0.0.5`.
+- **Git** names it by the host that Kaji connects to over SSH, such as `web-1.internal.example.com` or `10.0.0.5`.
 - **The [agent](/reference/glossary#agent)**, the small read-only program on each server, names it by its machine id from `/etc/machine-id`. It also reports the machine's hostname, such as `web-1`.
 
 Meridian joins the two into one server by matching the agent's hostname with Git's host.
@@ -25,7 +25,7 @@ Meridian joins the two into one server by matching the agent's hostname with Git
 | `10.0.0.5` | `web-1` | A new server. Set `MERIDIAN_HOSTNAME=10.0.0.5`. |
 
 <Tip>
-If your configs list servers by IP address, set `MERIDIAN_HOSTNAME` on each agent to the address Kamal uses. Meridian never matches an IP address by its first part.
+If your configs list servers by IP address, set `MERIDIAN_HOSTNAME` on each agent to the address Kaji uses. Meridian never matches an IP address by its first part.
 </Tip>
 
 ## Servers from Git
@@ -86,7 +86,7 @@ Every agent needs a token, which you create on the [Agents](/guides/agent) page.
 | Per-server | Bound to the first server that reports with it. Another machine using it gets a `422`, unless that server has been silent for 10 minutes. | Only that server stops reporting. |
 | Fleet, shared by many servers | Each snapshot's machine id. | Every server that uses it stops reporting. |
 
-A per-server token is safer, because a leaked one reports for one machine only. A fleet token is easier to roll out through one Kamal config.
+A per-server token is safer, because a leaked one reports for one machine only. A fleet token is easier to roll out through one Kaji config.
 
 Each token can send at most 120 snapshots a minute. For a fleet token, the limit counts each machine on its own, up to 12,000 a minute for the whole token.
 
@@ -94,9 +94,9 @@ Each token can send at most 120 snapshots a minute. For a fleet token, the limit
 
 An agent sends labels from `MERIDIAN_LABELS`, a comma-separated list of `key=value` pairs:
 
-```yaml config/deploy.yml
+```yaml config/meridian-agent.yml
 accessories:
-  meridian_agent:
+  agent:
     env:
       clear:
         MERIDIAN_LABELS: region=sgp,provider=hetzner,role=web,city=Singapore
@@ -110,7 +110,7 @@ A few keys mean something to Meridian:
 | --- | --- |
 | `region` | A board filter and grouping. The board groups by region on its own above 30 servers, or when servers use more than one region. Live board updates go out per region. |
 | `provider` | A board and map filter, and grouping. |
-| `role` | A board and map filter, and grouping. It is a label of the machine, not Kamal's role. |
+| `role` | A board and map filter, and grouping. It is a label of the machine, not a config's role. |
 | `city` | The place name on the map. Without it, the most common `region` names the place. |
 | `lat`, `lng` | The server's position on the map. |
 
@@ -120,12 +120,12 @@ You can also set a server's position with **Save location** on its page. A posit
 
 ## What an agent reports
 
-Each snapshot holds the machine id, hostname, agent version, interval and labels. It also holds one entry for each container that Kamal started:
+Each snapshot holds the machine id, hostname, agent version, interval and labels. It also holds one entry for each container that Kaji started:
 
 - The container's name and image, and its service, role and destination labels.
-- Its version, read from the container name the way Kamal does.
+- Its version, read from the container name, which ends in it.
 - Its state, health and start time.
-- Its kind: an app, an accessory, or `kamal-proxy`.
+- Its kind: an app, an accessory, or the proxy, `torii`.
 
 Nothing else leaves the server in a snapshot: no environment variables, commands or mounts. Live stats, logs and traffic travel separately, only while someone watches. See [Agent protocol](/reference/agent-protocol).
 
@@ -137,7 +137,7 @@ A server turns stale after three silent intervals, 45 seconds at least. See [Dri
 
 <Columns cols={2}>
   <Card title="Install the agent" icon="radio" href="/guides/agent">
-    Two accessories in a Kamal config, a token and one network.
+    A Kaji config with two accessories, and a token.
   </Card>
   <Card title="Environment" icon="list" href="/reference/environment">
     Every agent setting and its default.

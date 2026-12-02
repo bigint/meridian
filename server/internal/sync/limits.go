@@ -10,15 +10,15 @@ import (
 	"github.com/bigint/meridian/server/internal/store"
 )
 
-// What one parse may describe. A config is the repository's to write, and ERB
-// can make a list of any length: a hundred thousand hosts would hold SQLite's
-// one write lock for minutes, and sign-in and every save with it.
+// What one parse may describe. A config is the repository's to write, and a
+// config can list any number of hosts: a hundred thousand hosts would hold
+// SQLite's one write lock for minutes, and sign-in and every save with it.
 const (
 	maxRoles          = 100
 	maxAccessories    = 100
 	maxHostsPerConfig = 1000  // its roles' hosts and its accessories'
 	maxHostsPerSync   = 10000 // of every config of the project
-	maxHostnames      = 1000  // the proxy's hostnames, of one config
+	maxHostnames      = 1000  // the http.hosts of one config's roles
 	maxSecrets        = 1000  // the secret names one config reads, its accessories' included
 	maxName           = 253   // bytes of a host or a role name: a DNS name's most
 )
@@ -75,7 +75,7 @@ func checkResult(r appconfigs.Result) (int, string) {
 	case hosts > maxHostsPerConfig:
 		return 0, fmt.Sprintf("servers: more than %d hosts", maxHostsPerConfig)
 	case len(r.Hostnames) > maxHostnames:
-		return 0, fmt.Sprintf("proxy: more than %d hostnames", maxHostnames)
+		return 0, fmt.Sprintf("http.hosts: more than %d hostnames", maxHostnames)
 	case secrets > maxSecrets:
 		return 0, fmt.Sprintf("env: more than %d secrets", maxSecrets)
 	}

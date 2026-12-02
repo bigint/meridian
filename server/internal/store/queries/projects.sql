@@ -10,6 +10,8 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING *;
 
 -- name: RecordSync :exec
+-- parse_failed_sha and parse_failures are no longer written anywhere else;
+-- this only clears what an older Meridian left in them.
 UPDATE projects
 SET last_synced_sha = ?,
     synced_at = ?,

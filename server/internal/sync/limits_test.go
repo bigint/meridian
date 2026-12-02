@@ -145,7 +145,7 @@ func TestCheckResult(t *testing.T) {
 		}, "servers: more than 100 roles"},
 		{"too many accessories", func(r *appconfigs.Result) { r.Accessories = make(store.Accessories, 101) }, "accessories: more than 100 accessories"},
 		{"too many hosts", func(r *appconfigs.Result) { r.Roles[0].Hosts = hosts(1000) }, "servers: more than 1000 hosts"},
-		{"too many hostnames", func(r *appconfigs.Result) { r.Hostnames = hosts(1001) }, "proxy: more than 1000 hostnames"},
+		{"too many hostnames", func(r *appconfigs.Result) { r.Hostnames = hosts(1001) }, "http.hosts: more than 1000 hostnames"},
 		{"too many secrets", func(r *appconfigs.Result) { r.Secrets = hosts(1000) }, "env: more than 1000 secrets"},
 	} {
 		t.Run(c.name, func(t *testing.T) {

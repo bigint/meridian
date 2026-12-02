@@ -251,6 +251,8 @@ type RecordSyncParams struct {
 	ID            int64
 }
 
+// parse_failed_sha and parse_failures are no longer written anywhere else;
+// this only clears what an older Meridian left in them.
 func (q *Queries) RecordSync(ctx context.Context, arg RecordSyncParams) error {
 	_, err := q.db.ExecContext(ctx, recordSync,
 		arg.LastSyncedSha,

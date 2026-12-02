@@ -301,8 +301,8 @@ func (s *Syncer) planApps(ctx context.Context, project db.Project, repo githost.
 		if result.Error != nil {
 			continue
 		}
-		// The entry, not the parser's echo of it, names the app: ERB in a
-		// config runs in the parser's process and could change its answer.
+		// The entry, not the parser's echo of it, names the app: the entry is
+		// what sync asked for, whatever the answer says.
 		key := entryKey(entries[i])
 		plan := &appPlan{app: assignConfig(project.ID, key, result, tree)}
 		plans = append(plans, plan)

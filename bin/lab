@@ -28,8 +28,8 @@ SITES=(yoginth-com asiafibernet-com nailbykyro-com asiagigafibernet-com occasion
 
 # The infra repository's secrets, and the files in lab/.secrets that hold them.
 REPO_SECRETS="\
-KAMAL_REGISTRY_PASSWORD registry_password
-KAMAL_SSH_PRIVATE_KEY id_ed25519
+REGISTRY_PASSWORD registry_password
+KAJI_SSH_KEY id_ed25519
 UMAMI_POSTGRES_PASSWORD umami_postgres_password
 UMAMI_REPLICATION_PASSWORD umami_replication_password
 UMAMI_APP_SECRET umami_app_secret
@@ -45,7 +45,7 @@ usage: bin/lab COMMAND
   versions SITE                   List a site's versions, oldest first
   agents                          Run the agent on every server, each with a fresh token
   secrets owner/infra-repo        Set the repository secrets the repository lacks
-  kamal owner/infra-repo ARGS...  Run Kamal on the lab network, against a fresh clone
+  kaji owner/infra-repo ARGS...   Run Kaji on the lab network, against a fresh clone
   kaji                            Deploy a test app with Kaji and run script/kaji-smoke.sh
   ssh [SERVER]                    Open a shell on a server (apse1-az1-node-01)
   status                          List the lab's containers, then what runs on each server
@@ -101,12 +101,39 @@ push_site() {
 }
 
 # Umami at a release tag such as 3.5.0: ghcr.io/umami-software/umami labelled
-# for Kamal and pushed as localhost:5555/umami-software/umami:VERSION.
+# for Kaji and pushed as localhost:5555/umami-software/umami:VERSION.
 push_umami() {
   local version="$1" image="$REGISTRY/umami-software/umami:$1"
   docker build -q --build-arg IMAGE="ghcr.io/umami-software/umami:$version" -t "$image" "$LAB/umami" >/dev/null
   docker push -q "$image" >/dev/null
   echo "umami: pushed $version"
+}
+
+kaji_smoke() {
+  # Only the registries and the servers: never the runner, which registers on GitHub.
+  ensure_secrets
+  compose up -d --build registry open-registry "${SERVERS[@]}"
+  for server in "${SERVERS[@]}"; do
+    for _ in $(seq 60); do
+      docker exec "meridian-lab-$server-1" docker info >/dev/null 2>&1 && break
+      sleep 1
+    done
+  done
+  registry_login
+  # The test app, lab/kaji/app: a and b name themselves, broken fails its health check.
+  for v in a:A:yes b:B:yes broken:broken:no; do
+    IFS=: read -r tag body healthy <<< "$v"
+    docker build -q --build-arg BODY="$body" --build-arg HEALTHY="$healthy" \
+      -t "$REGISTRY/lab/shop:$tag" "$LAB/kaji/app" >/dev/null
+    docker push -q "$REGISTRY/lab/shop:$tag" >/dev/null
+  done
+  docker build -q --build-arg VERSION=lab -t "$OPEN_REGISTRY/meridian-torii:lab" "$ROOT/torii" >/dev/null
+  docker push -q "$OPEN_REGISTRY/meridian-torii:lab" >/dev/null
+  # A static Linux kaji, run by the smoke in a container on the lab network.
+  (cd "$ROOT/kaji" && CGO_ENABLED=0 GOOS=linux GOARCH="$(docker version -f '{{.Server.Arch}}')" \
+    go build -o "$LAB/kaji/.bin/kaji" ./cmd/kaji)
+  echo "Pushed lab/shop:a, :b, :broken and meridian-torii:lab; built kaji. Running the smoke…"
+  exec "$ROOT/script/kaji-smoke.sh"
 }
 
 case "${1:-}" in
@@ -184,16 +211,20 @@ case "${1:-}" in
     done <<< "$REPO_SECRETS"
     ;;
 
-  kamal)
-    # For what the deploy workflow doesn't do, such as kamal accessory boot or app exec.
-    [ $# -ge 2 ] || die "usage: bin/lab kamal owner/infra-repo KAMAL_ARGS..."
+  kaji)
+    if [ $# -eq 1 ]; then
+      kaji_smoke
+    fi
+    # With a repository, Kaji itself, for what the deploy workflow doesn't do,
+    # such as accessory up.
+    [ $# -ge 3 ] || die "usage: bin/lab kaji [owner/infra-repo KAJI_ARGS...]"
     repo="$2"
     shift 2
     ensure_secrets
     clone="$(mktemp -d)"
     trap 'rm -rf "$clone"' EXIT
     gh repo clone "$repo" "$clone" -- -q --depth 1
-    args=(--rm -i --network meridian-lab --entrypoint kamal -w /infra -v "$clone:/infra"
+    args=(--rm -i --network meridian-lab --entrypoint kaji -w /infra -v "$clone:/infra"
       -v "$SECRETS/id_ed25519:/root/.ssh/id_ed25519:ro")
     if [ -t 0 ] && [ -t 1 ]; then args+=(-t); fi
     # Passed by name, so the values stay out of the process list.
@@ -203,33 +234,6 @@ case "${1:-}" in
       args+=(-e "$name")
     done <<< "$REPO_SECRETS"
     docker run "${args[@]}" meridian-lab-runner "$@"
-    ;;
-
-  kaji)
-    # Only the registries and the servers: never the runner, which registers on GitHub.
-    ensure_secrets
-    compose up -d --build registry open-registry "${SERVERS[@]}"
-    for server in "${SERVERS[@]}"; do
-      for _ in $(seq 60); do
-        docker exec "meridian-lab-$server-1" docker info >/dev/null 2>&1 && break
-        sleep 1
-      done
-    done
-    registry_login
-    # The test app, lab/kaji/app: a and b name themselves, broken fails its health check.
-    for v in a:A:yes b:B:yes broken:broken:no; do
-      IFS=: read -r tag body healthy <<< "$v"
-      docker build -q --build-arg BODY="$body" --build-arg HEALTHY="$healthy" \
-        -t "$REGISTRY/lab/shop:$tag" "$LAB/kaji/app" >/dev/null
-      docker push -q "$REGISTRY/lab/shop:$tag" >/dev/null
-    done
-    docker build -q --build-arg VERSION=lab -t "$OPEN_REGISTRY/meridian-torii:lab" "$ROOT/torii" >/dev/null
-    docker push -q "$OPEN_REGISTRY/meridian-torii:lab" >/dev/null
-    # A static Linux kaji, run by the smoke in a container on the lab network.
-    (cd "$ROOT/kaji" && CGO_ENABLED=0 GOOS=linux GOARCH="$(docker version -f '{{.Server.Arch}}')" \
-      go build -o "$LAB/kaji/.bin/kaji" ./cmd/kaji)
-    echo "Pushed lab/shop:a, :b, :broken and meridian-torii:lab; built kaji. Running the smoke…"
-    exec "$ROOT/script/kaji-smoke.sh"
     ;;
 
   ssh)

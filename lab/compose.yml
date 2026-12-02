@@ -38,7 +38,10 @@ services:
   aps2-az1-node-02: { <<: *server, hostname: aps2-az1-node-02 }
 
   runner:
-    build: ./runner
+    build:
+      context: ./runner
+      additional_contexts:
+        kaji: ../kaji
     environment:
       RUNNER_REPO: ${RUNNER_REPO:-}
       RUNNER_TOKEN: ${RUNNER_TOKEN:-}

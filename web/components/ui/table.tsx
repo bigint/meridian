@@ -12,6 +12,7 @@ export function TableWrap({ children }: { children: React.ReactNode }) {
 
 // A data table: ruled rows, a quiet header, a row that lights up under the
 // pointer. Put it in a TableWrap. Right-align a number column with text-end.
+// A cell marked data-tight (a fixed-width number) has tighter side padding.
 export function Table({
   className,
   ...props
@@ -22,7 +23,7 @@ export function Table({
   return (
     <table
       className={cx(
-        "text-sm cells:border-t cells:border-line cells:px-3 cells:py-2 cells:align-middle data-cells:text-ink-muted head-cells:border-t-0 head-cells:bg-surface head-cells:text-xs head-cells:font-semibold head-cells:tracking-wider head-cells:whitespace-nowrap head-cells:text-ink-muted head-cells:uppercase row-heads:font-medium row-heads:text-ink body-rows:hover:bg-surface",
+        "text-sm cells:border-t cells:border-line cells:px-3 cells:py-2 cells:align-middle data-cells:text-ink-muted head-cells:border-t-0 head-cells:bg-surface head-cells:text-xs head-cells:font-semibold head-cells:tracking-wider head-cells:whitespace-nowrap head-cells:text-ink-muted head-cells:uppercase row-heads:font-medium row-heads:text-ink body-rows:hover:bg-surface tight-cells:px-2",
         className,
       )}
       {...props}

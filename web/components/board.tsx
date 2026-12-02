@@ -244,9 +244,9 @@ function AttentionRow({
     : undefined
   const project = item.project_id ? projects.get(item.project_id) : undefined
   const cell = cellFor(board, item)
-  const appName = app && <strong>{app.name}</strong>
+  const appName = app && <strong className="font-semibold">{app.name}</strong>
   const serverName = server && (
-    <strong className="mono" data-tooltip={server.name}>
+    <strong className="font-mono font-semibold" data-tooltip={server.name}>
       {server.short_name}
     </strong>
   )
@@ -256,7 +256,11 @@ function AttentionRow({
   let detail: React.ReactNode
   switch (item.state) {
     case "unsynced": {
-      const repo = <strong className="mono">{project?.repo_full_name}</strong>
+      const repo = (
+        <strong className="font-mono font-semibold">
+          {project?.repo_full_name}
+        </strong>
+      )
       const checked = project?.checked_at ? new Date(project.checked_at) : null
       if (project?.sync_error) {
         sentence = <>Meridian can&apos;t read {repo} from GitHub.</>
@@ -327,7 +331,10 @@ function AttentionRow({
       } else {
         sentence = (
           <>
-            <strong>{pluralize(item.count, "agent")}</strong> stopped reporting.
+            <strong className="font-semibold">
+              {pluralize(item.count, "agent")}
+            </strong>{" "}
+            stopped reporting.
           </>
         )
         detail =
@@ -378,7 +385,7 @@ function AttentionRow({
         <StateIcon state={item.state} />
       </span>
       <RowBody>
-        <RowTitle className="attention-sentence">{sentence}</RowTitle>
+        <RowTitle>{sentence}</RowTitle>
         <RowMeta>{detail}</RowMeta>
       </RowBody>
       <RowTrail>{action}</RowTrail>
@@ -443,6 +450,21 @@ function groupTitle(board: Board, group: BoardGroup): string {
   return board.group_by ? `No ${board.group_by}` : "All servers"
 }
 
+// The matrix's cells. Each cell carries its own classes: the head row's
+// cells have no rule above them, and the name column stays put while the
+// grid scrolls sideways (sticky, on the canvas, lit with its row).
+const rule = "border-t border-line"
+const cell = "px-1 py-1.5 text-center"
+const regionStart = "border-s border-line"
+const head =
+  "px-3 py-2 text-start text-xs font-semibold tracking-wider text-ink-muted uppercase"
+const sticky = "sticky start-0 z-1 max-w-56 bg-canvas px-3 text-start"
+const name = cx(sticky, "font-normal group-hover:bg-surface")
+const nameLink = "block truncate font-medium text-ink hover:text-accent"
+const serverLink =
+  "inline-block max-w-24 overflow-hidden text-ellipsis align-bottom font-mono text-xs font-normal text-ink-muted hover:text-accent"
+const row = "group hover:bg-surface"
+
 // The board as one table. Apps × servers puts each group's servers under a
 // shared heading; servers × apps groups the rows instead.
 export function Matrix({ board }: { board: Board }) {
@@ -456,17 +478,20 @@ export function Matrix({ board }: { board: Board }) {
     const rows = [...new Set(board.groups.flatMap((g) => g.rows))]
     return (
       <TableWrap>
-        <table className="matrix" data-board-grid="">
+        <table className="text-sm" data-board-grid="">
           <thead>
             {(grouped || board.groups.length > 1) && (
               <tr>
-                <td className="matrix__name" colSpan={2}></td>
+                <td className={sticky} colSpan={2}></td>
                 {board.groups.map((group) => (
                   <th
                     key={group.name}
                     scope="colgroup"
                     colSpan={group.columns.length}
-                    className="matrix__region"
+                    className={cx(
+                      regionStart,
+                      "px-2 pt-2 text-start text-xs font-semibold whitespace-nowrap",
+                    )}
                   >
                     {groupTitle(board, group)}
                   </th>
@@ -474,10 +499,10 @@ export function Matrix({ board }: { board: Board }) {
               </tr>
             )}
             <tr>
-              <th scope="col" className="matrix__name matrix__head">
+              <th scope="col" className={cx(sticky, head)}>
                 App
               </th>
-              <th scope="col" className="matrix__head">
+              <th scope="col" className={head}>
                 Git
               </th>
               {board.groups.map((group) =>
@@ -488,9 +513,13 @@ export function Matrix({ board }: { board: Board }) {
                     <th
                       key={`${group.name}-${id}`}
                       scope="col"
-                      className={`matrix__server${i === 0 ? " matrix__first" : ""}`}
+                      className={cx(cell, i === 0 && regionStart)}
                     >
-                      <Link href={`/servers/${id}`} data-tooltip={server.name}>
+                      <Link
+                        href={`/servers/${id}`}
+                        className={serverLink}
+                        data-tooltip={server.name}
+                      >
                         {serverLabel(server, grouped)}
                       </Link>
                     </th>
@@ -504,11 +533,18 @@ export function Matrix({ board }: { board: Board }) {
               const app = apps.get(appId)
               if (!app) return null
               return (
-                <tr key={appId}>
-                  <th scope="row" className="matrix__name">
-                    <Link href={`/apps/${appId}`}>{app.name}</Link>
+                <tr key={appId} className={row}>
+                  <th scope="row" className={cx(name, rule, "py-1.5")}>
+                    <Link href={`/apps/${appId}`} className={nameLink}>
+                      {app.name}
+                    </Link>
                   </th>
-                  <td className="matrix__git">
+                  <td
+                    className={cx(
+                      rule,
+                      "px-2 py-1.5 text-start font-mono text-xs whitespace-nowrap text-ink-muted",
+                    )}
+                  >
                     {app.release && app.release_url ? (
                       <a
                         href={app.release_url}
@@ -524,15 +560,15 @@ export function Matrix({ board }: { board: Board }) {
                   </td>
                   {board.groups.map((group) =>
                     group.columns.map((serverId, i) => {
-                      const cell = cellAt(group, appId, serverId)
+                      const found = cellAt(group, appId, serverId)
                       return (
                         <td
                           key={`${group.name}-${serverId}`}
-                          className={i === 0 ? " matrix__first" : undefined}
+                          className={cx(rule, cell, i === 0 && regionStart)}
                         >
-                          {cell && (
+                          {found && (
                             <VersionCell
-                              cell={cell}
+                              cell={found}
                               app={app}
                               server={servers.get(serverId)}
                             />
@@ -556,15 +592,19 @@ export function Matrix({ board }: { board: Board }) {
     .sort((a, b) => a.name.localeCompare(b.name))
   return (
     <TableWrap>
-      <table className="matrix" data-board-grid="">
+      <table className="text-sm" data-board-grid="">
         <thead>
           <tr>
-            <th scope="col" className="matrix__name matrix__head">
+            <th scope="col" className={cx(sticky, head)}>
               Server
             </th>
             {columns.map((app) => (
-              <th key={app.id} scope="col" className="matrix__server">
-                <Link href={`/apps/${app.id}`} data-tooltip={app.name}>
+              <th key={app.id} scope="col" className={cell}>
+                <Link
+                  href={`/apps/${app.id}`}
+                  className={serverLink}
+                  data-tooltip={app.name}
+                >
                   {app.name}
                 </Link>
               </th>
@@ -574,8 +614,15 @@ export function Matrix({ board }: { board: Board }) {
         {board.groups.map((group) => (
           <tbody key={group.name}>
             {grouped && (
-              <tr className="matrix__group">
-                <th scope="rowgroup" colSpan={columns.length + 1}>
+              <tr>
+                <th
+                  scope="rowgroup"
+                  colSpan={columns.length + 1}
+                  className={cx(
+                    rule,
+                    "bg-surface px-3 py-1.5 text-start text-xs font-semibold",
+                  )}
+                >
                   {groupTitle(board, group)}
                 </th>
               </tr>
@@ -584,22 +631,22 @@ export function Matrix({ board }: { board: Board }) {
               const server = servers.get(serverId)
               if (!server) return null
               return (
-                <tr key={serverId}>
-                  <th scope="row" className="matrix__name">
+                <tr key={serverId} className={row}>
+                  <th scope="row" className={cx(name, rule, "py-1.5")}>
                     <Link
                       href={`/servers/${serverId}`}
-                      className="mono"
+                      className="block truncate font-mono text-xs text-ink hover:text-accent"
                       data-tooltip={server.name}
                     >
                       {serverLabel(server, false)}
                     </Link>
                   </th>
                   {columns.map((app) => {
-                    const cell = cellAt(group, app.id, serverId)
+                    const found = cellAt(group, app.id, serverId)
                     return (
-                      <td key={app.id}>
-                        {cell && (
-                          <VersionCell cell={cell} app={app} server={server} />
+                      <td key={app.id} className={cx(rule, cell)}>
+                        {found && (
+                          <VersionCell cell={found} app={app} server={server} />
                         )}
                       </td>
                     )

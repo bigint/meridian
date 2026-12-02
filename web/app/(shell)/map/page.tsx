@@ -35,6 +35,7 @@ const KEYS = [
   "role",
 ] as const
 const LABEL_KEYS = ["region", "provider", "role"] as const
+const legendItem = "inline-flex flex-wrap items-center justify-center gap-2"
 
 function siteTitle(site: MapSite): string {
   const state = site.deploying
@@ -48,7 +49,7 @@ function siteTitle(site: MapSite): string {
 function SiteMark({ site }: { site: MapSite }) {
   if (site.servers_count > 1) {
     return (
-      <text className="symbol" dy="0.35em">
+      <text dy="0.35em" fontSize={7}>
         {site.servers_count}
       </text>
     )
@@ -57,7 +58,7 @@ function SiteMark({ site }: { site: MapSite }) {
     site.deploying && site.state === "in_sync" ? "deploying" : site.state
   return (
     <g transform="translate(-3.5 -3.5)">
-      <Icon name={state as IconName} className="symbol" size={7} />
+      <Icon name={state as IconName} size={7} />
     </g>
   )
 }
@@ -211,9 +212,10 @@ export default async function MapPage({
         </Filters>
       </Disclosure>
 
-      <figure className="world">
-        <div className="world__frame">
+      <figure className="flex flex-col gap-3">
+        <div className="rounded-lg border border-line bg-surface p-2 sm:p-4">
           <svg
+            className="h-auto w-full overflow-visible"
             viewBox={`0 0 ${map.width} ${map.height}`}
             role="img"
             aria-labelledby="world-title world-desc"
@@ -224,8 +226,8 @@ export default async function MapPage({
               {pluralize(map.links.length, "shared-app link")}. Places that need
               attention are named; the table below lists every place.
             </desc>
-            <use href="/world.svg#land" className="world__land" />
-            <g className="world__links">
+            <use href="/world.svg#land" className="text-raised" />
+            <g data-map-links="">
               {map.links.map((link, i) => (
                 <path
                   key={i}
@@ -237,32 +239,33 @@ export default async function MapPage({
             </g>
             {map.hub && (
               <>
-                <g className="world__flows">
+                <g>
                   {map.flows.map((flow, i) => (
                     <path
                       key={i}
                       d={flow.d}
-                      className={`flow ${flow.kind}${flow.live ? " live" : ""}`}
+                      data-flow={flow.kind}
+                      data-live={flow.live ? "" : undefined}
                       data-tooltip={flow.title}
                     />
                   ))}
                 </g>
                 <g
-                  className="world__hub"
+                  className="fill-accent"
                   transform={`translate(${map.hub.x} ${map.hub.y})`}
                 >
                   <rect x="-5" y="-5" width="10" height="10" rx="2" />
                 </g>
               </>
             )}
-            <g className="world__sites">
+            <g>
               {map.sites.map((site) => (
                 <a
                   key={site.key}
                   href={site.href}
-                  className={["site", site.state, site.deploying && "deploying"]
-                    .filter(Boolean)
-                    .join(" ")}
+                  data-site=""
+                  data-state={site.state}
+                  data-deploying={site.deploying ? "" : undefined}
                   data-tooltip={siteTitle(site)}
                   aria-label={siteTitle(site)}
                 >
@@ -273,7 +276,7 @@ export default async function MapPage({
                 </a>
               ))}
             </g>
-            <g className="world__labels" aria-hidden="true">
+            <g data-map-labels="" aria-hidden="true">
               {[map.hub?.label, ...map.sites.map((s) => s.label)].map(
                 (label, i) =>
                   label ? (
@@ -290,8 +293,9 @@ export default async function MapPage({
                         x={label.x}
                         y={label.y}
                         dy="0.35em"
+                        fontSize={10}
                         textAnchor={label.anchor as "start" | "middle" | "end"}
-                        className={i === 0 ? "hub" : undefined}
+                        data-hub={i === 0 ? "" : undefined}
                       >
                         {label.text}
                       </text>
@@ -301,36 +305,48 @@ export default async function MapPage({
             </g>
           </svg>
         </div>
-        <figcaption className="world__legend">
-          <span>
-            <svg viewBox="0 0 24 8" aria-hidden="true">
-              <path d="M1 4 H23" className="legend-link" />
+        <figcaption className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-xs text-ink-muted">
+          <span className={legendItem}>
+            <svg
+              viewBox="0 0 24 8"
+              className="h-2 w-6 overflow-visible"
+              aria-hidden="true"
+            >
+              <path d="M1 4 H23" data-map-link="" />
             </svg>
             Runs the same app (thicker: more apps)
           </span>
           {map.hub && (
             <>
-              <span>
-                <svg viewBox="0 0 24 8" aria-hidden="true">
-                  <path d="M1 4 H23" className="flow report live" />
+              <span className={legendItem}>
+                <svg
+                  viewBox="0 0 24 8"
+                  className="h-2 w-6 overflow-visible"
+                  aria-hidden="true"
+                >
+                  <path d="M1 4 H23" data-flow="report" data-live="" />
                 </svg>
                 Agent reports, flowing in
               </span>
-              <span>
-                <svg viewBox="0 0 24 8" aria-hidden="true">
-                  <path d="M1 4 H23" className="flow deploy live" />
+              <span className={legendItem}>
+                <svg
+                  viewBox="0 0 24 8"
+                  className="h-2 w-6 overflow-visible"
+                  aria-hidden="true"
+                >
+                  <path d="M1 4 H23" data-flow="deploy" data-live="" />
                 </svg>
                 Deploy in progress, flowing out
               </span>
             </>
           )}
-          <span>
+          <span className={legendItem}>
             Worst state per place:{" "}
             {LEGEND_STATES.map((state) => (
               <StateBadge key={state} state={state} />
             ))}
           </span>
-          <span>
+          <span className={legendItem}>
             A number counts the servers at that spot. Places that need attention
             are named; hover over the others to see theirs.
           </span>

@@ -154,8 +154,10 @@ export default async function ServerPage({
                             <span className="txt-faint"> · {p.role}</span>
                           )}
                         </div>
+                        {/* The long Kamal container name, cut short with
+                            the full name in its tooltip. */}
                         <div
-                          className="container-cell__name mono txt-small txt-faint"
+                          className="max-w-56 truncate font-mono text-xs text-ink-faint"
                           data-tooltip={p.name}
                         >
                           {p.name}

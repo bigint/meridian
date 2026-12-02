@@ -24,18 +24,25 @@ const sizes: Record<ButtonSize, string> = {
   icon: "size-8 gap-1.5 p-0 text-sm",
 }
 
+// A toggle button (aria-pressed) lights up while it is on. Its variants come
+// after the variant's own colours and hover, so on beats both.
+const pressedLook =
+  "aria-pressed:border-accent/40 aria-pressed:bg-accent-soft aria-pressed:text-accent-strong"
+
 // buttonClass is a button's look, for an element that is not a <button> or a
 // next/link: a <label>, a <summary> or a plain <a>.
 export function buttonClass(
   variant: ButtonVariant = "default",
   size: ButtonSize = "default",
   block = false,
+  toggle = false,
 ): string {
   return cx(
     "inline-flex cursor-pointer items-center justify-center rounded-md border font-medium whitespace-nowrap transition-colors duration-100 disabled:pointer-events-none disabled:opacity-50 icons:size-4",
     variants[variant],
     sizes[size],
     block && "w-full",
+    toggle && pressedLook,
   )
 }
 
@@ -47,19 +54,27 @@ type Look = {
   className?: string
 }
 
-export type ButtonProps = Look & React.ComponentProps<"button">
+export type ButtonProps = Look & {
+  // A toggle: on or off, as aria-pressed, lit while on.
+  pressed?: boolean
+} & Omit<React.ComponentProps<"button">, "aria-pressed">
 
 export function Button({
   variant,
   size,
   block,
+  pressed,
   className,
   ...props
 }: ButtonProps) {
   return (
     <button
-      className={cx(buttonClass(variant, size, block), className)}
       {...props}
+      aria-pressed={pressed}
+      className={cx(
+        buttonClass(variant, size, block, pressed !== undefined),
+        className,
+      )}
     />
   )
 }

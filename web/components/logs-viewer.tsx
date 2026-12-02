@@ -18,11 +18,14 @@ import {
   type Batch,
   type Filter,
   type LogRecord,
+  type Notice,
 } from "@/lib/logs/book"
 import { markRuns, matchRanges } from "@/lib/logs/highlight"
 import { clock } from "@/lib/logs/time"
 import { useLive } from "@/lib/use-live"
+import { cx } from "@/lib/cx"
 import { Button } from "@/components/ui/button"
+import { LivePill, type LiveTone } from "@/components/ui/live-pill"
 import { Segmented, segmentClass } from "@/components/ui/segmented"
 
 type LogView = components["schemas"]["LogView"]
@@ -38,6 +41,14 @@ const STATUS: Record<State, string> = {
   live: "Live",
   waiting: "Waiting for new lines",
   unavailable: "Not streaming",
+}
+
+const TONE: Record<State, LiveTone> = {
+  rejected: "stopped",
+  connecting: "quiet",
+  live: "live",
+  waiting: "quiet",
+  unavailable: "stopped",
 }
 
 const STREAMS: [string, Filter["stream"]][] = [
@@ -250,23 +261,27 @@ function Viewer({
             ? "waiting"
             : "live"
 
+  // The viewer fills the page below its header (the logs exception in
+  // app.css sizes #main), and its scroller takes what the bars leave.
+  // data-multi and data-wrap reach the lines through the group.
   return (
     <div
-      className="logs"
+      className="group relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-line bg-canvas"
       ref={root}
+      data-logs=""
       data-wide=""
       data-state={state === "rejected" ? "unavailable" : state}
       data-multi={multi ? "" : undefined}
       data-wrap={wrap ? "" : undefined}
     >
-      <div className="logs__bar">
-        <div className="logs__tools">
+      <div className={cx(bar, "justify-between")}>
+        <div className="flex flex-wrap items-center gap-2">
           <input
             type="search"
             name="log_filter"
             placeholder="Filter lines"
             autoComplete="off"
-            className="logs__filter"
+            className="h-7 w-56 text-xs"
             aria-label="Filter lines"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -289,8 +304,7 @@ function Viewer({
           <Button
             type="button"
             size="small"
-            aria-pressed={wrap}
-            className="aria-pressed:border-accent/40 aria-pressed:bg-accent-soft aria-pressed:text-accent-strong"
+            pressed={wrap}
             onClick={() => setWrap((w) => !w)}
           >
             Wrap
@@ -298,8 +312,7 @@ function Viewer({
           <Button
             type="button"
             size="small"
-            aria-pressed={follow}
-            className="aria-pressed:border-accent/40 aria-pressed:bg-accent-soft aria-pressed:text-accent-strong"
+            pressed={follow}
             onClick={() => changeFollow(!follow)}
           >
             Follow
@@ -308,19 +321,16 @@ function Viewer({
             Clear
           </Button>
         </div>
-        <span className="live__status" role="status">
-          <span className="live__dot" aria-hidden="true"></span>
-          <span>{STATUS[state]}</span>
-        </span>
+        <LivePill tone={TONE[state]}>{STATUS[state]}</LivePill>
       </div>
 
       {multi && (
-        <div className="logs__sources" role="group" aria-label="Containers">
+        <div className={bar} role="group" aria-label="Containers">
           {view.sources.map((source) => (
             <button
               key={source.id}
               type="button"
-              className="logs__chip"
+              className={chip}
               aria-pressed={!hidden.has(source.id)}
               data-tooltip={source.title}
               data-tone={source.tone}
@@ -339,7 +349,7 @@ function Viewer({
       )}
 
       <div
-        className="logs__scroller"
+        className="min-h-0 flex-1 overflow-auto overscroll-contain font-mono text-xs/normal"
         role="log"
         aria-label="Container logs"
         aria-live="off"
@@ -347,24 +357,58 @@ function Viewer({
         ref={scroller}
         onScroll={scrolled}
       >
-        <div className="logs__lines">{rows}</div>
-        <p className="logs__empty" hidden={shown > 0}>
+        <div className="w-max min-w-full py-1 group-data-wrap:w-auto">
+          {rows}
+        </div>
+        <p
+          className="p-6 text-center font-sans text-sm text-ink-muted"
+          hidden={shown > 0}
+        >
           {lines.length ? "No lines match." : empty}
         </p>
       </div>
 
-      <Button
-        type="button"
-        variant="primary"
-        size="small"
-        className="logs__jump"
+      <div
+        className="absolute inset-x-0 bottom-4 mx-auto w-fit rounded-md shadow-lg"
         hidden={follow || unseen === 0}
-        onClick={() => changeFollow(true)}
       >
-        {plural(unseen, "new line")}, jump to latest
-      </Button>
+        <Button
+          type="button"
+          variant="primary"
+          size="small"
+          onClick={() => changeFollow(true)}
+        >
+          {plural(unseen, "new line")}, jump to latest
+        </Button>
+      </div>
     </div>
   )
+}
+
+// The toolbar and the containers' row.
+const bar =
+  "flex flex-wrap items-center gap-2 border-b border-line bg-surface px-3 py-2"
+
+// A container's colour: --tone is set per data-tone by the logs exception in
+// app.css.
+const tone =
+  "inline-flex min-w-0 items-center rounded-full bg-(--tone)/14 font-mono text-xs/5 whitespace-nowrap text-(--tone)"
+
+// A container you can hide: struck through and grey while off.
+const chip = cx(
+  tone,
+  "cursor-pointer gap-1 border border-(--tone)/35 ps-1.5 pe-2 before:size-2 before:rounded-full before:bg-current",
+  "aria-[pressed=false]:border-line aria-[pressed=false]:bg-transparent aria-[pressed=false]:text-ink-faint aria-[pressed=false]:line-through aria-[pressed=false]:before:bg-transparent aria-[pressed=false]:before:inset-ring",
+)
+
+// What the viewer says itself (lines skipped, a container that stopped, logs
+// that are off) is quieter than the container's own lines.
+const notice: Record<Notice | "none", string> = {
+  none: "text-ink",
+  off: "font-sans text-xs text-warn italic",
+  refused: "font-sans text-xs text-warn italic",
+  dropped: "font-sans text-xs text-ink-muted italic",
+  ended: "font-sans text-xs text-ink-muted italic",
 }
 
 // One row. Memoized: a new batch draws only the rows it adds, and typing in
@@ -387,7 +431,11 @@ const Line = memo(function Line({
   const json = record.pretty != null
   return (
     <div
-      className={json ? "logs__line logs__line--json" : "logs__line"}
+      className={cx(
+        "group/line grid gap-x-3 border-s-2 border-transparent px-3 hover:bg-surface data-[stream=err]:border-bad",
+        json && "cursor-pointer",
+      )}
+      data-log-line=""
       hidden={!visible}
       data-notice={record.notice}
       data-stream={record.stream}
@@ -403,23 +451,37 @@ const Line = memo(function Line({
           : undefined
       }
     >
-      <time className="logs__time" data-tooltip={record.title}>
+      <time
+        className="text-ink-faint tabular-nums select-none"
+        data-tooltip={record.title}
+      >
         {clock(record.key)}
       </time>
       {multi && (
         <span
-          className="logs__source"
+          className={cx(
+            tone,
+            "max-w-full self-start justify-self-start overflow-hidden px-2 text-ellipsis select-none",
+          )}
           data-tone={record.source.tone}
           data-tooltip={record.source.title}
         >
           {record.source.label}
         </span>
       )}
-      <span className="logs__text">
+      <span
+        className={cx(
+          "min-w-0 whitespace-pre group-data-wrap:wrap-anywhere group-data-wrap:whitespace-pre-wrap",
+          notice[record.notice ?? "none"],
+        )}
+      >
         <Text record={record} query={query} />
       </span>
       {json && expanded && (
-        <pre className="logs__json" data-json="">
+        <pre
+          className="-col-start-2 -col-end-1 mt-1 mb-2 cursor-text rounded-md border border-line bg-surface px-3 py-2 wrap-anywhere whitespace-pre-wrap text-ink-muted"
+          data-json=""
+        >
           {record.pretty}
         </pre>
       )}
@@ -436,14 +498,55 @@ function Text({ record, query }: { record: LogRecord; query: string }) {
   if (!ranges.length && only && !only.classes.length) return only.text
   return markRuns(segments, ranges).map((run, i) => {
     const parts = run.parts.map((part, j) =>
-      part.mark ? <mark key={j}>{part.text}</mark> : part.text,
+      part.mark ? (
+        <mark key={j} className="rounded-xs text-inherit">
+          {part.text}
+        </mark>
+      ) : (
+        part.text
+      ),
     )
-    return run.classes.length ? (
-      <span key={i} className={run.classes.join(" ")}>
+    if (!run.classes.length) return <Fragment key={i}>{parts}</Fragment>
+    const ansi = run.classes.find((c) => /^ansi-\d+$/.test(c))
+    return (
+      <span
+        key={i}
+        className={runClass(run.classes)}
+        data-ansi={ansi?.slice("ansi-".length)}
+      >
         {parts}
       </span>
-    ) : (
-      <Fragment key={i}>{parts}</Fragment>
     )
   })
+}
+
+// A run's classes (lib/logs/ansi.ts and structured.ts name them) as
+// utilities. A toned value drops the plain value's colour, so the two never
+// fight; ANSI colours are data-ansi, the logs exception in app.css.
+const SEGMENT: Record<string, string> = {
+  "json-level":
+    "me-0.5 inline-block min-w-9 rounded-sm px-1 text-center font-semibold",
+  "json-level--bad": "bg-bad-soft text-bad",
+  "json-level--warn": "bg-warn-soft text-warn",
+  "json-level--info": "bg-info-soft text-info",
+  "json-level--ok": "bg-ok-soft text-ok",
+  "json-level--quiet": "bg-raised text-ink-muted",
+  "json-message": "font-medium text-ink",
+  "json-key": "text-ink-faint",
+  "json-value": "text-ink-muted",
+  "json-value--warn": "text-warn",
+  "json-value--bad": "text-bad",
+  // An open line shows its whole object, so "+n more" steps aside.
+  "json-more": "text-ink-faint italic group-aria-expanded/line:invisible",
+  "ansi-bold": "font-bold",
+  "ansi-dim": "opacity-60",
+  "ansi-italic": "italic",
+  "ansi-underline": "underline",
+}
+
+function runClass(classes: readonly string[]): string {
+  const toned = classes.some((c) => c.startsWith("json-value--"))
+  return cx(
+    ...classes.map((c) => (toned && c === "json-value" ? null : SEGMENT[c])),
+  )
 }

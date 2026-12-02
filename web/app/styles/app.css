@@ -2,15 +2,11 @@
    semantic colours below. The root layout imports only this file.
 
    The layers merge Tailwind's with Meridian's, so the order is fixed here and
-   not by the order of the imports. The hand-written files below are being
-   converted to utilities and deleted; each one keeps its layer meanwhile.
+   not by the order of the imports. The hand-written file below is being
+   converted to utilities and deleted; it keeps its layer meanwhile.
 
-   board.css      the board's matrix
-   map.css        the world map
-   live.css       a server's live host numbers and the per-container meters
-   logs.css       the log viewer
    utilities.css  a few single-purpose classes */
-@layer theme, base, components, modules, utilities;
+@layer theme, base, components, utilities;
 
 @import "tailwindcss";
 
@@ -18,10 +14,6 @@
 @source not "../../test";
 @source not "../../e2e";
 
-@import "./board.css";
-@import "./map.css";
-@import "./live.css";
-@import "./logs.css";
 @import "./utilities.css";
 
 /* icons:size-4 styles the svg inside a button. */
@@ -41,6 +33,14 @@
 @custom-variant body-rows (& tbody tr);
 @custom-variant terms (& dt);
 @custom-variant defs (& dd);
+
+/* A cell marked data-tight: a fixed-width number, as in live-stats.tsx. It
+   beats the table's own cells: padding. */
+@custom-variant tight-cells (& :is(th, td)[data-tight]);
+
+/* While a server's live numbers are paused (components/live-stats.tsx sets
+   data-live on the column that holds them). */
+@custom-variant live-paused (&:where([data-live="paused"] *));
 
 /* A facts list is a column of terms as wide as the longest, then the values. */
 @utility grid-cols-facts {
@@ -447,6 +447,245 @@
   [data-panel] {
     @variant lg {
       max-block-size: calc(100svh - --spacing(20));
+    }
+  }
+}
+
+@layer components {
+  /* Exception: map — the world map's SVG paint (app/(shell)/map/page.tsx).
+     Stroke caps, dashes, opacity and paint order have no utilities, and a
+     site's fill follows its data-state. The text sizes are viewBox units, set
+     as fontSize attributes in the page, so they scale with the map. */
+  [data-map-links] path,
+  [data-map-link] {
+    fill: none;
+    stroke: var(--color-accent);
+    stroke-opacity: 0.75;
+    stroke-linecap: round;
+  }
+  [data-map-link] {
+    stroke-width: 2;
+  }
+
+  [data-flow] {
+    fill: none;
+    stroke: var(--color-ink-faint);
+    stroke-width: 1.2;
+    stroke-linecap: round;
+    stroke-dasharray: 1 5;
+  }
+  [data-flow="report"][data-live] {
+    stroke: var(--color-ok);
+  }
+  [data-flow="deploy"] {
+    stroke: var(--color-info);
+    stroke-width: 2;
+  }
+  [data-flow][data-live] {
+    animation: flow 1.2s linear infinite;
+
+    @variant motion-reduce {
+      animation: none;
+    }
+  }
+  @keyframes flow {
+    to {
+      stroke-dashoffset: -16;
+    }
+  }
+
+  [data-site] {
+    circle {
+      fill: var(--color-mute);
+      stroke: var(--color-canvas);
+      stroke-width: 1.5;
+    }
+    text {
+      fill: var(--color-canvas);
+      font-weight: var(--font-weight-extrabold);
+      text-anchor: middle;
+    }
+    svg {
+      color: var(--color-canvas);
+      stroke-width: 3.5;
+    }
+    &[data-state="in_sync"] circle {
+      fill: var(--color-ok);
+    }
+    &[data-state="drifted"] circle {
+      fill: var(--color-warn);
+    }
+    &[data-state="missing"] circle {
+      fill: var(--color-bad);
+    }
+    &:is([data-state="stray"], [data-deploying]) circle {
+      fill: var(--color-info);
+    }
+    &:is(:hover, :focus-visible) circle {
+      stroke: var(--color-ink);
+    }
+  }
+
+  [data-map-labels] {
+    pointer-events: none;
+
+    text {
+      fill: var(--color-ink);
+      font-weight: var(--font-weight-semibold);
+      paint-order: stroke;
+      stroke: var(--color-canvas);
+      stroke-width: 3;
+      stroke-linejoin: round;
+    }
+    text[data-hub] {
+      font-weight: var(--font-weight-bold);
+    }
+    line {
+      stroke: var(--color-ink-faint);
+      stroke-width: 0.8;
+    }
+  }
+
+  /* Exception: live — the pulse on a live dot and the sparklines'
+     strokes (components/ui/live-pill.tsx, components/live-stats.tsx). A
+     keyframe animation and vector-effect have no utilities. */
+  [data-pulse]::after {
+    @variant motion-safe {
+      animation: live-pulse 2s ease-out infinite;
+    }
+  }
+  @keyframes live-pulse {
+    0% {
+      opacity: 0.6;
+      scale: 1;
+    }
+    100% {
+      opacity: 0;
+      scale: 2.75;
+    }
+  }
+
+  [data-spark] {
+    vector-effect: non-scaling-stroke;
+  }
+  [data-spark="trace"] {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linejoin: round;
+  }
+  [data-spark="area"] {
+    fill: currentColor;
+    fill-opacity: 0.12;
+    stroke: none;
+  }
+  /* The whole window, before it fills: a dotted floor the line grows along. */
+  [data-spark="floor"] {
+    stroke: var(--color-line);
+    stroke-width: 1;
+    stroke-dasharray: 2 3;
+  }
+
+  /* Exception: logs — the log viewer (components/logs-viewer.tsx). Utilities
+     can't express:
+     - the page's height, so the viewer fills what the top bar leaves;
+     - a line's column tracks (12ch, the source column JS sizes, the rest);
+     - one colour per container (data-tone, 0 to 7) and per ANSI colour
+       (data-ansi, SGR 30-37 and 90-97), each a light and a dark step of
+       Tailwind's palette; ANSI black and white follow the ink, so they stay
+       readable on either theme;
+     - the filter's match highlight, a palette step in each theme. */
+  #main:has(> [data-logs]) {
+    block-size: calc(100svh - --spacing(12));
+  }
+
+  [data-log-line] {
+    grid-template-columns: 12ch minmax(0, 1fr);
+  }
+  [data-multi] [data-log-line] {
+    grid-template-columns: 12ch var(--source-width, 8ch) minmax(0, 1fr);
+  }
+
+  [data-logs] {
+    [data-tone="0"] {
+      --tone: light-dark(var(--color-indigo-700), var(--color-indigo-400));
+    }
+    [data-tone="1"] {
+      --tone: light-dark(var(--color-teal-700), var(--color-teal-400));
+    }
+    [data-tone="2"] {
+      --tone: light-dark(var(--color-amber-700), var(--color-amber-400));
+    }
+    [data-tone="3"] {
+      --tone: light-dark(var(--color-rose-700), var(--color-rose-400));
+    }
+    [data-tone="4"] {
+      --tone: light-dark(var(--color-sky-700), var(--color-sky-400));
+    }
+    [data-tone="5"] {
+      --tone: light-dark(var(--color-purple-700), var(--color-purple-400));
+    }
+    [data-tone="6"] {
+      --tone: light-dark(var(--color-lime-700), var(--color-lime-400));
+    }
+    [data-tone="7"] {
+      --tone: light-dark(var(--color-orange-700), var(--color-orange-400));
+    }
+
+    [data-ansi="30"] {
+      color: light-dark(var(--color-zinc-800), var(--color-zinc-500));
+    }
+    [data-ansi="31"] {
+      color: light-dark(var(--color-red-700), var(--color-red-400));
+    }
+    [data-ansi="32"] {
+      color: light-dark(var(--color-green-700), var(--color-green-400));
+    }
+    [data-ansi="33"] {
+      color: light-dark(var(--color-yellow-700), var(--color-yellow-400));
+    }
+    [data-ansi="34"] {
+      color: light-dark(var(--color-blue-700), var(--color-blue-400));
+    }
+    [data-ansi="35"] {
+      color: light-dark(var(--color-fuchsia-700), var(--color-fuchsia-400));
+    }
+    [data-ansi="36"] {
+      color: light-dark(var(--color-cyan-700), var(--color-cyan-400));
+    }
+    [data-ansi="37"] {
+      color: light-dark(var(--color-zinc-600), var(--color-zinc-300));
+    }
+    [data-ansi="90"] {
+      color: light-dark(var(--color-zinc-600), var(--color-zinc-400));
+    }
+    [data-ansi="91"] {
+      color: light-dark(var(--color-red-600), var(--color-red-300));
+    }
+    [data-ansi="92"] {
+      color: light-dark(var(--color-green-600), var(--color-green-300));
+    }
+    [data-ansi="93"] {
+      color: light-dark(var(--color-yellow-600), var(--color-yellow-300));
+    }
+    [data-ansi="94"] {
+      color: light-dark(var(--color-blue-600), var(--color-blue-300));
+    }
+    [data-ansi="95"] {
+      color: light-dark(var(--color-fuchsia-600), var(--color-fuchsia-300));
+    }
+    [data-ansi="96"] {
+      color: light-dark(var(--color-cyan-600), var(--color-cyan-300));
+    }
+    [data-ansi="97"] {
+      color: light-dark(var(--color-zinc-900), var(--color-zinc-50));
+    }
+
+    mark {
+      background: light-dark(
+        var(--color-amber-200),
+        color-mix(in oklab, var(--color-amber-400) 35%, transparent)
+      );
     }
   }
 }

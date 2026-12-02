@@ -62,6 +62,18 @@ test("adding a project syncs it and shows its apps", async ({ page }) => {
   })
 })
 
+test("an app with an accessory opens", async ({ page }) => {
+  await page.goto(infra)
+  await page.getByRole("link", { name: "api", exact: true }).first().click()
+  await expect(page).toHaveURL(/\/apps\/\d+$/)
+  await expect(page.getByRole("heading", { name: "api" })).toBeVisible()
+  const accessories = page
+    .locator("section")
+    .filter({ has: page.getByRole("heading", { name: /^Accessories/ }) })
+  await expect(accessories.getByText("db", { exact: true })).toBeVisible()
+  await expect(accessories.getByText("db-1.example.com")).toBeVisible()
+})
+
 test("a config error shows its file and line", async ({ page }) => {
   await page.goto(infra)
   const errors = page.locator("[data-config-errors]")

@@ -31,7 +31,9 @@ WHERE kind = 'accessory' AND service IN (sqlc.slice('services'))
 ORDER BY state = 'running' DESC, id;
 
 -- name: ListServersByHosts :many
-SELECT * FROM servers WHERE hostname IN (sqlc.slice('hosts')) OR name IN (sqlc.slice('hosts')) ORDER BY id;
+-- hostnames and names are the same list: sqlc fills in only the first use of a
+-- slice, so each IN needs its own.
+SELECT * FROM servers WHERE hostname IN (sqlc.slice('hostnames')) OR name IN (sqlc.slice('names')) ORDER BY id;
 
 -- name: UpdateServerLocation :exec
 UPDATE servers SET latitude = ?, longitude = ?, updated_at = ? WHERE id = ?;

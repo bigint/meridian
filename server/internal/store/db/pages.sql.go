@@ -500,19 +500,34 @@ func (q *Queries) ListReleasesByApp(ctx context.Context, arg ListReleasesByAppPa
 }
 
 const listServersByHosts = `-- name: ListServersByHosts :many
-SELECT id, machine_id, name, hostname, labels, latitude, longitude, agent_version, interval_seconds, last_seen_at, created_at, updated_at FROM servers WHERE hostname IN (/*SLICE:hosts*/?) OR name IN (/*SLICE:hosts*/?) ORDER BY id
+SELECT id, machine_id, name, hostname, labels, latitude, longitude, agent_version, interval_seconds, last_seen_at, created_at, updated_at FROM servers WHERE hostname IN (/*SLICE:hostnames*/?) OR name IN (/*SLICE:names*/?) ORDER BY id
 `
 
-func (q *Queries) ListServersByHosts(ctx context.Context, hosts []string) ([]Server, error) {
+type ListServersByHostsParams struct {
+	Hostnames []string
+	Names     []string
+}
+
+// hostnames and names are the same list: sqlc fills in only the first use of a
+// slice, so each IN needs its own.
+func (q *Queries) ListServersByHosts(ctx context.Context, arg ListServersByHostsParams) ([]Server, error) {
 	query := listServersByHosts
 	var queryParams []interface{}
-	if len(hosts) > 0 {
-		for _, v := range hosts {
+	if len(arg.Hostnames) > 0 {
+		for _, v := range arg.Hostnames {
 			queryParams = append(queryParams, v)
 		}
-		query = strings.Replace(query, "/*SLICE:hosts*/?", strings.Repeat(",?", len(hosts))[1:], 1)
+		query = strings.Replace(query, "/*SLICE:hostnames*/?", strings.Repeat(",?", len(arg.Hostnames))[1:], 1)
 	} else {
-		query = strings.Replace(query, "/*SLICE:hosts*/?", "NULL", 1)
+		query = strings.Replace(query, "/*SLICE:hostnames*/?", "NULL", 1)
+	}
+	if len(arg.Names) > 0 {
+		for _, v := range arg.Names {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:names*/?", strings.Repeat(",?", len(arg.Names))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:names*/?", "NULL", 1)
 	}
 	rows, err := q.db.QueryContext(ctx, query, queryParams...)
 	if err != nil {

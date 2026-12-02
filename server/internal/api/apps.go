@@ -169,7 +169,7 @@ func accessoriesOf(ctx context.Context, q *db.Queries, entries store.Accessories
 		hosts = append(hosts, e.Hosts...)
 		services = append(services, sql.NullString{String: e.Service, Valid: true})
 	}
-	servers, err := q.ListServersByHosts(ctx, hosts)
+	servers, err := q.ListServersByHosts(ctx, db.ListServersByHostsParams{Hostnames: hosts, Names: hosts})
 	if err != nil {
 		return nil, fmt.Errorf("accessory servers: %w", err)
 	}

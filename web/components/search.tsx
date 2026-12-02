@@ -122,7 +122,7 @@ export function Search() {
                   >
                     <Icon name={KINDS[r.kind].icon} />
                     <span className="truncate">{r.name}</span>
-                    <span className="ml-auto text-xs text-ink-faint">
+                    <span className="ms-auto text-xs text-ink-faint">
                       {KINDS[r.kind].label}
                     </span>
                   </Link>

@@ -129,7 +129,6 @@ export function LiveServer({
                   metric === "load" ? "Load, 1 minute average" : label
                 }
                 data-metric={metric}
-                data-level={view.level ?? undefined}
               >
                 <div className="flex items-center justify-between gap-2 px-3 text-xs">
                   <span className="inline-flex items-center gap-1.5 font-semibold text-accent icons:size-3.5">

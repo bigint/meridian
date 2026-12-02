@@ -22,7 +22,7 @@
    (components/ui/table.tsx), and a facts list's terms and definitions
    (components/ui/facts.tsx). */
 @custom-variant cells (& :is(th, td));
-@custom-variant data-cells (& td);
+@custom-variant body-cells (& td);
 @custom-variant head-cells (& thead th);
 @custom-variant row-heads (& tbody th);
 @custom-variant body-rows (& tbody tr);

@@ -136,7 +136,6 @@ export function VersionCell({
         cellState[cell.state] ?? cellState.unknown,
       )}
       data-cell=""
-      data-state={cell.state}
       data-tooltip={title}
     >
       <span className="sr-only">{LABELS[cell.state]}: </span>

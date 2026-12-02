@@ -44,7 +44,7 @@ export function Phase({
       {children}
       {where && " "}
       {where && (
-        <span className="ml-1 font-mono font-normal tracking-normal text-ink-faint normal-case">
+        <span className="ms-1 font-mono font-normal tracking-normal text-ink-faint normal-case">
           {where}
         </span>
       )}

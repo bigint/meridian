@@ -270,7 +270,6 @@ function Viewer({
       ref={root}
       data-logs=""
       data-wide=""
-      data-state={state === "rejected" ? "unavailable" : state}
       data-multi={multi ? "" : undefined}
       data-wrap={wrap ? "" : undefined}
     >
@@ -437,7 +436,6 @@ const Line = memo(function Line({
       )}
       data-log-line=""
       hidden={!visible}
-      data-notice={record.notice}
       data-stream={record.stream}
       aria-expanded={json ? expanded : undefined}
       onClick={

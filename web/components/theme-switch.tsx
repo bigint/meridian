@@ -1,7 +1,9 @@
 "use client"
 
 import { useState } from "react"
+import { cx } from "@/lib/cx"
 import { Icon, type IconName } from "./icon"
+import { Segmented, segmentClass } from "./ui/segmented"
 
 export type Theme = "light" | "dark" | null
 
@@ -35,19 +37,22 @@ export function ThemeSwitch({ theme: initial }: { theme: Theme }) {
   }
 
   return (
-    <div className="grid grid-cols-3 rounded-md border border-line bg-surface p-0.5">
+    <Segmented className="w-full">
       {OPTIONS.map((option) => (
         <button
           key={option.name}
           type="button"
           onClick={() => pick(option.value)}
           aria-pressed={theme === option.value}
-          className="inline-flex h-7 cursor-pointer items-center justify-center gap-1.5 rounded-sm border-0 bg-transparent text-xs font-medium text-ink-muted hover:text-ink aria-pressed:bg-canvas aria-pressed:text-ink aria-pressed:ring-1 aria-pressed:ring-line icons:size-3.5"
+          className={cx(
+            segmentClass(),
+            "inline-flex h-7 flex-1 items-center justify-center gap-1.5 icons:size-3.5",
+          )}
         >
           <Icon name={option.icon} />
           {option.name}
         </button>
       ))}
-    </div>
+    </Segmented>
   )
 }

@@ -224,6 +224,20 @@ test("on a phone the sidebar is a drawer and tables don't widen the page", async
 
   await page.goto("/apps")
   await expect(page.getByRole("heading", { name: "Apps" })).toBeVisible()
+  // The table is there with or without apps. Make one cell far wider than the
+  // phone, so the check cannot pass just because the data is empty.
+  const table = page.locator("table").first()
+  await expect(table).toBeVisible()
+  await table
+    .locator("td")
+    .first()
+    .evaluate((td) => {
+      const wide = document.createElement("div")
+      wide.style.width = "900px"
+      td.append(wide)
+    })
+  const wrap = table.locator("xpath=..")
+  expect(await wrap.evaluate((el) => el.scrollWidth)).toBeGreaterThan(375)
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(375)

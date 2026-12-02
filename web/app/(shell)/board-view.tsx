@@ -125,7 +125,7 @@ export async function BoardView({
             {steps.map((step, i) => (
               <li
                 key={step.title}
-                className={`step${step.done ? "step--done" : ""}`}
+                className={`step${step.done ? " step--done" : ""}`}
               >
                 <span className="step__mark">{step.done ? "✓" : i + 1}</span>
                 <div>

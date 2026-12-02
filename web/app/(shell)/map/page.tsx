@@ -237,7 +237,7 @@ export default async function MapPage({
                     <path
                       key={i}
                       d={flow.d}
-                      className={`flow ${flow.kind}${flow.live ? "live" : ""}`}
+                      className={`flow ${flow.kind}${flow.live ? " live" : ""}`}
                       data-tooltip={flow.title}
                     />
                   ))}

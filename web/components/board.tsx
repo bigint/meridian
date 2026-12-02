@@ -450,7 +450,7 @@ export function Matrix({ board }: { board: Board }) {
                     <th
                       key={`${group.name}-${id}`}
                       scope="col"
-                      className={`matrix__server${i === 0 ? "matrix__first" : ""}`}
+                      className={`matrix__server${i === 0 ? " matrix__first" : ""}`}
                     >
                       <Link href={`/servers/${id}`} data-tooltip={server.name}>
                         {serverLabel(server, grouped)}
@@ -490,7 +490,7 @@ export function Matrix({ board }: { board: Board }) {
                       return (
                         <td
                           key={`${group.name}-${serverId}`}
-                          className={i === 0 ? "matrix__first" : undefined}
+                          className={i === 0 ? " matrix__first" : undefined}
                         >
                           {cell && (
                             <VersionCell

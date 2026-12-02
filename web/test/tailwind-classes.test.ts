@@ -90,8 +90,11 @@ function badTokens(file: string, re: RegExp): string[] {
   return badTokensIn(readFileSync(file, "utf8"), re)
 }
 
-const BRACKETED = /(^|:)-?[a-z-]*\[(?!.*\]:)/
-const ARBITRARY = /^\[/
+// Only these variants may take brackets: they test an attribute or state, not
+// a media query or a selector.
+const BRACKETED =
+  /(^|:)(?!(?:data|aria|has|not|in|group-data|peer-data|group-aria|peer-aria|group-has|peer-has)-\[[^\]]*\]:)-?[a-z-]*\[|\]!|!$/
+const ARBITRARY = /(^|:)\[/
 const IMPORTANT = /(^|:)!|!$/
 const RAW_PALETTE =
   /(^|:)(bg|text|border|ring|fill|stroke|outline|divide|from|to|via|shadow|accent|caret|decoration)-(slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d/
@@ -135,13 +138,56 @@ test.each(cssFiles.filter(([, f]) => !LEGACY_CSS.includes(basename(f))))(
 const wrap = (c: string) => `<div className="${c}" />`
 test.each([
   ["bracketed values", BRACKETED, "w-[2px]", "data-[state=live]:text-ok"],
+  [
+    "bracketed variants",
+    BRACKETED,
+    "max-[600px]:hidden",
+    "aria-[current=page]:bg-raised",
+  ],
+  [
+    "bracketed variants",
+    BRACKETED,
+    "group-[.open]:block",
+    "has-[input:checked]:bg-raised",
+  ],
+  [
+    "bracketed variants",
+    BRACKETED,
+    "min-[40rem]:flex",
+    "group-data-[collapsed]:hidden",
+  ],
   ["variable references", BRACKETED, "w-[2px]", "w-(--share)"],
   ["arbitrary variants", ARBITRARY, "[&_svg]:size-4", "sm:size-4"],
+  ["arbitrary variants", ARBITRARY, "sm:[&_svg]:size-4", "sm:size-4"],
+  ["arbitrary properties", ARBITRARY, "[--x:1]", "w-(--share)"],
   ["important", IMPORTANT, "!p-2", "p-2"],
+  ["important", IMPORTANT, "p-2!", "p-2"],
   ["raw palette", RAW_PALETTE, "bg-zinc-800", "bg-canvas"],
+  ["raw palette", RAW_PALETTE, "hover:bg-zinc-800", "hover:bg-raised"],
   ["dark variants", DARK, "dark:bg-canvas", "bg-canvas"],
 ])("the %s rule tells bad from good", (_, re, bad, good) => {
   expect(badTokensIn(wrap(bad), re)).toEqual([bad])
   expect(badTokensIn(wrap(good), re)).toEqual([])
   expect(badTokensIn(`cx("a", \`${bad} \${x}\`)`, re)).toEqual([bad])
+})
+
+// Prettier's Tailwind plugin once trimmed the space out of
+// `a${x ? " b" : ""}`, gluing two names into one. A literal inside ${…} must
+// keep a leading space, or be empty.
+test.each(files)("%s glues no class names in a template", (_, f) =>
+  expect(
+    [
+      ...readFileSync(f, "utf8").matchAll(
+        /className=\{`[^`]*\$\{[^}]*\?\s*"([^"]+)"/g,
+      ),
+    ]
+      .map((m) => m[1] ?? "")
+      .filter((t) => !/^\s/.test(t) && !t.includes("${")),
+  ).toEqual([]),
+)
+test("the glue rule would have caught the trimmed class", () => {
+  const bad = 'className={`step${done ? "step--done" : ""}`}'
+  expect(/className=\{`[^`]*\$\{[^}]*\?\s*"([^"]+)"/.exec(bad)?.[1]).toBe(
+    "step--done",
+  )
 })

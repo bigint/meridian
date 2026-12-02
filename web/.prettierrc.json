@@ -2,5 +2,6 @@
   "semi": false,
   "plugins": ["prettier-plugin-tailwindcss"],
   "tailwindStylesheet": "./app/styles/app.css",
-  "tailwindFunctions": ["cx"]
+  "tailwindFunctions": ["cx"],
+  "tailwindPreserveWhitespace": true
 }

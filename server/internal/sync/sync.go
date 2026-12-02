@@ -511,11 +511,20 @@ func recordApp(ctx context.Context, q *db.Queries, servers *serverFinder, plan *
 }
 
 // recordPush makes a release a nodes project's nodes will deploy into a
-// deploy, in the transaction that records the release, so the deploy is
+// deploy, for an app assigned a server, in the transaction that records the release, so the deploy is
 // there before desired state can change. A push no Meridian action made has
 // no actor; a commit Meridian made already has its deploy.
 func recordPush(ctx context.Context, q *db.Queries, appID int64, r release, now time.Time) error {
-	_, err := q.GetDeployByCommit(ctx, db.GetDeployByCommitParams{AppID: appID, CommitSha: r.commitSHA})
+	// With no server, no node would take it up and it would wait forever,
+	// as a redeploy of such an app is refused.
+	assigned, err := q.ListAssignmentsByApp(ctx, appID)
+	if err != nil {
+		return err
+	}
+	if len(assigned) == 0 {
+		return nil
+	}
+	_, err = q.GetDeployByCommit(ctx, db.GetDeployByCommitParams{AppID: appID, CommitSha: r.commitSHA})
 	if err == nil {
 		return nil
 	}

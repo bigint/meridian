@@ -69,13 +69,12 @@ func (s *server) projectOfApp(ctx context.Context, appID int64) int64 {
 	return a.ProjectID
 }
 
-// projectMode is the project's deploy_mode, or "" when it can't be read.
-func (s *server) projectMode(ctx context.Context, projectID int64) string {
-	p, err := db.New(s.Store.ReadDB()).GetProject(ctx, projectID)
-	if err != nil {
-		return ""
+// deployer is who acts on an action's commit, as the action found it.
+func deployer(d actions.Done) string {
+	if d.Nodes {
+		return "The servers"
 	}
-	return p.DeployMode
+	return "CI"
 }
 
 const tooMany = "Too many requests. Try again in a minute."
@@ -88,10 +87,10 @@ func (s *server) DeployApp(ctx context.Context, req DeployAppRequestObject) (Dep
 	if !s.allowed(ctx, s.DeployLimit) {
 		return DeployApp429JSONResponse{Error: tooMany}, nil
 	}
-	_, err = s.Actions.Deploy(ctx, req.Id, orZero(req.Body).Version, u)
+	done, err := s.Actions.Deploy(ctx, req.Id, orZero(req.Body).Version, u)
 	if err == nil {
 		s.changed()
-		return DeployApp201JSONResponse{Notice: "Committed. CI will deploy it."}, nil
+		return DeployApp201JSONResponse{Notice: "Committed. " + deployer(done) + " will deploy it."}, nil
 	}
 	a, err := s.refusal(s.projectOfApp(ctx, req.Id), err)
 	if err != nil {
@@ -121,10 +120,10 @@ func (s *server) RollBackApp(ctx context.Context, req RollBackAppRequestObject) 
 	if !s.allowed(ctx, s.DeployLimit) {
 		return RollBackApp429JSONResponse{Error: tooMany}, nil
 	}
-	version, err := s.Actions.RollBack(ctx, req.Id, orZero(req.Body).ReleaseId, u)
+	done, err := s.Actions.RollBack(ctx, req.Id, orZero(req.Body).ReleaseId, u)
 	if err == nil {
 		s.changed()
-		return RollBackApp201JSONResponse{Notice: fmt.Sprintf("Committed a revert to %s. CI will deploy it.", version)}, nil
+		return RollBackApp201JSONResponse{Notice: fmt.Sprintf("Committed a revert to %s. %s will deploy it.", done.Version, deployer(done))}, nil
 	}
 	a, err := s.refusal(s.projectOfApp(ctx, req.Id), err)
 	if err != nil {
@@ -150,14 +149,14 @@ func (s *server) RedeployApp(ctx context.Context, req RedeployAppRequestObject) 
 	if !s.allowed(ctx, s.RedeployLimit) {
 		return RedeployApp429JSONResponse{Error: tooMany}, nil
 	}
-	version, err := s.Actions.Redeploy(ctx, req.Id, u)
+	done, err := s.Actions.Redeploy(ctx, req.Id, u)
 	if err == nil {
 		s.changed()
-		notice := "Asked CI to deploy %s again."
-		if s.projectMode(ctx, s.projectOfApp(ctx, req.Id)) == actions.NodesMode {
-			notice = "Asked the servers to deploy %s again."
+		who := "CI"
+		if done.Nodes {
+			who = "the servers"
 		}
-		return RedeployApp201JSONResponse{Notice: fmt.Sprintf(notice, version)}, nil
+		return RedeployApp201JSONResponse{Notice: fmt.Sprintf("Asked %s to deploy %s again.", who, done.Version)}, nil
 	}
 	a, err := s.refusal(s.projectOfApp(ctx, req.Id), err)
 	if err != nil {

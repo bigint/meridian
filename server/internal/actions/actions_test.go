@@ -412,9 +412,9 @@ func redeploys(t *testing.T, a *Actions, appID int64) int {
 
 func TestRedeployNodesBumpsCounter(t *testing.T) {
 	a, git := nodesWeb(t)
-	version, err := a.Redeploy(context.Background(), 3, ada)
-	if err != nil || version != "v42" {
-		t.Fatalf("Redeploy = %q, %v", version, err)
+	done, err := a.Redeploy(context.Background(), 3, ada)
+	if err != nil || done != (Done{Version: "v42", Nodes: true}) {
+		t.Fatalf("Redeploy = %+v, %v", done, err)
 	}
 	if git.dispatches != 0 {
 		t.Errorf("%d workflow dispatches, want none", git.dispatches)
@@ -484,8 +484,9 @@ func TestRedeployNodesNeedsAServer(t *testing.T) {
 func TestRedeployCIStillDispatches(t *testing.T) {
 	a, git := newActions(t, "v0.3.0")
 	git.files = map[string]string{"deploy/web.production.version": "v42\n"}
-	if _, err := a.Redeploy(context.Background(), 3, ada); err != nil {
-		t.Fatal(err)
+	done, err := a.Redeploy(context.Background(), 3, ada)
+	if err != nil || done != (Done{Version: "v42"}) {
+		t.Fatalf("Redeploy = %+v, %v", done, err)
 	}
 	if git.dispatches != 1 || redeploys(t, a, 3) != 0 {
 		t.Errorf("dispatches %d, redeploys %d: want 1 and 0", git.dispatches, redeploys(t, a, 3))
@@ -496,6 +497,37 @@ func TestDeployNodesClaimsTheDeploySyncMade(t *testing.T) {
 	a, _ := nodesWeb(t)
 	// A sync read the commit before the deploy was recorded.
 	commit := "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	synced := clock.Add(-time.Second)
+	if err := a.Store.WriteTx(context.Background(), func(tx *sql.Tx) error {
+		// A node already took it up.
+		_, err := tx.Exec(`INSERT INTO deploys (app_id, kind, version, commit_sha, status, created_at, updated_at) VALUES (3, 'deploy', 'v43', ?, 'in_progress', ?, ?)`,
+			commit, store.Time{Time: synced}, store.Time{Time: synced})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	done, err := a.Deploy(context.Background(), 3, "v43", ada)
+	if err != nil || done != (Done{Version: "v43", Nodes: true}) {
+		t.Fatalf("Deploy = %+v, %v", done, err)
+	}
+	rows := redeployRows(t, a, 3)
+	var claimed []redeployRow
+	for _, r := range rows {
+		if r.commit == commit {
+			claimed = append(claimed, r)
+		}
+	}
+	if len(claimed) != 1 || claimed[0].actor.Int64 != ada.ID || claimed[0].kind != "deploy" ||
+		claimed[0].status != "in_progress" || !claimed[0].created.Time.Equal(synced) {
+		t.Errorf("deploys at the commit = %+v; want one, Ada's, still in_progress and made at %v", claimed, synced)
+	}
+}
+
+func TestDeployClaimsTheRowWhateverTheMode(t *testing.T) {
+	// The project switched from ci to nodes, and a sync made the deploy,
+	// while this CI-mode action was committing.
+	a, _ := newActions(t, "v0.3.0")
+	commit := "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 	if err := a.Store.WriteTx(context.Background(), func(tx *sql.Tx) error {
 		_, err := tx.Exec(`INSERT INTO deploys (app_id, kind, version, commit_sha, status, created_at, updated_at) VALUES (3, 'deploy', 'v43', ?, 'pending', ?, ?)`,
 			commit, store.Time{Time: clock}, store.Time{Time: clock})
@@ -503,8 +535,9 @@ func TestDeployNodesClaimsTheDeploySyncMade(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.Deploy(context.Background(), 3, "v43", ada); err != nil {
-		t.Fatal(err)
+	done, err := a.Deploy(context.Background(), 3, "v43", ada)
+	if err != nil || done != (Done{Version: "v43"}) {
+		t.Fatalf("Deploy = %+v, %v", done, err)
 	}
 	var n int
 	var actor sql.NullInt64

@@ -501,3 +501,27 @@ func TestAPushToACIAppMakesNoDeployInSync(t *testing.T) {
 		t.Errorf("deploys = %+v, want none: CI's runs make them", d)
 	}
 }
+
+func TestAPushToANodesAppWithNoServerIsNoDeploy(t *testing.T) {
+	// Every host in a config that parses becomes a server, so an app with
+	// no assignment can't come from Git today: recordPush guards it anyway,
+	// as a redeploy of such an app is refused.
+	w := newWorld(t)
+	w.nodes()
+	w.setRepo(nil, headA, map[string][]githubtest.Commit{versionFile: {{SHA: sha("c"), Content: "v42\n"}}})
+	w.sync(false)
+	app := w.app("web", "production")
+	push := release{version: "v43", commitSHA: sha("d")}
+
+	w.exec(`DELETE FROM assignments WHERE app_id = ?`, app.ID)
+	w.writeTx(func(q *db.Queries) error { return recordPush(w.ctx, q, app.ID, push, w.clock.Now()) })
+	if d := w.deploys(); len(d) != 0 {
+		t.Errorf("deploys = %+v, want none for an app on no server", d)
+	}
+
+	w.sync(true) // its assignments come back from Git
+	w.writeTx(func(q *db.Queries) error { return recordPush(w.ctx, q, app.ID, push, w.clock.Now()) })
+	if d := w.onlyDeploy(); d.Version != "v43" || d.Commit != sha("d") {
+		t.Errorf("deploy = %+v, want v43 once the app has servers", d)
+	}
+}

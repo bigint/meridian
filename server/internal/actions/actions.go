@@ -40,6 +40,14 @@ var VersionFormat = regexp.MustCompile(`\A\w[\w.-]{0,127}\z`)
 // NodesMode is the deploy_mode of a project whose Kaji nodes deploy it.
 const NodesMode = "nodes"
 
+// Done is what a deploy, rollback or redeploy did: the version it asked for,
+// and whether the project's nodes deploy it rather than CI, as the action
+// itself read the project.
+type Done struct {
+	Version string
+	Nodes   bool
+}
+
 // Refused is a request Meridian turns down, in words for the person.
 type Refused struct{ Message string }
 
@@ -76,6 +84,10 @@ type target struct {
 func (t target) repo() githost.Repo {
 	return githost.Repo{FullName: t.project.RepoFullName, Branch: t.project.DefaultBranch, InstallationID: t.project.InstallationID.Int64}
 }
+
+func (t target) nodes() bool { return t.project.DeployMode == NodesMode }
+
+func (t target) done(version string) Done { return Done{Version: version, Nodes: t.nodes()} }
 
 func (t target) name() string { return words.AppName(t.app.Service, t.app.Destination) }
 
@@ -131,82 +143,82 @@ func (a *Actions) readVersionFile(ctx context.Context, t target) (*githost.Conte
 // Deploy writes version to the app's version file. Passing the blob SHA it
 // read makes a concurrent change by someone else fail instead of being
 // overwritten.
-func (a *Actions) Deploy(ctx context.Context, appID int64, version string, u auth.User) (string, error) {
+func (a *Actions) Deploy(ctx context.Context, appID int64, version string, u auth.User) (Done, error) {
 	t, err := a.load(ctx, appID)
 	if err != nil {
-		return "", err
+		return Done{}, err
 	}
 	version = strings.TrimSpace(version)
 	if version == "" {
-		return "", &Refused{"Version can't be blank"}
+		return Done{}, &Refused{"Version can't be blank"}
 	}
 	if !VersionFormat.MatchString(version) {
-		return "", &Refused{"Version must be an image tag: letters, digits, _ . and -, not starting with . or -"}
+		return Done{}, &Refused{"Version must be an image tag: letters, digits, _ . and -, not starting with . or -"}
 	}
 	current, err := a.readVersionFile(ctx, t)
 	if err != nil {
-		return "", err
+		return Done{}, err
 	}
 	sha := ""
 	if current != nil {
 		// The commit would change no file, so the workflow would never run
 		// and the deploy would wait forever.
 		if strings.TrimSpace(current.Content) == version {
-			return "", &Refused{fmt.Sprintf("%s is already in %s. Use Redeploy to run it again.", version, t.versionFile())}
+			return Done{}, &Refused{fmt.Sprintf("%s is already in %s. Use Redeploy to run it again.", version, t.versionFile())}
 		}
 		sha = current.SHA
 	}
 	commit, err := a.Git.WriteFile(ctx, t.repo(), t.versionFile(), version+"\n", commitMessage(t, "deploy", version, u, ""), sha, "")
 	if err != nil {
-		return "", moved(err)
+		return Done{}, moved(err)
 	}
-	return version, a.recordDeploy(ctx, t, "deploy", version, commit, u)
+	return t.done(version), a.recordDeploy(ctx, t, "deploy", version, commit, u)
 }
 
 // RollBack reverts the newest release: the version file goes back to what it
 // held before that release's commit. If Git has moved on since the last sync,
 // the release isn't the newest any more and reverting it would discard the
 // newer change, so that's a conflict. It returns the version restored.
-func (a *Actions) RollBack(ctx context.Context, appID, releaseID int64, u auth.User) (string, error) {
+func (a *Actions) RollBack(ctx context.Context, appID, releaseID int64, u auth.User) (Done, error) {
 	t, err := a.load(ctx, appID)
 	if err != nil {
-		return "", err
+		return Done{}, err
 	}
 	q := db.New(a.Store.ReadDB())
 	release, err := q.GetRelease(ctx, releaseID)
 	if err != nil || release.AppID != appID {
-		return "", sql.ErrNoRows
+		return Done{}, sql.ErrNoRows
 	}
 	latest, err := q.GetLatestRelease(ctx, appID)
 	if err != nil || latest.ID != release.ID {
-		return "", &Refused{"Only the newest release can be rolled back"}
+		return Done{}, &Refused{"Only the newest release can be rolled back"}
 	}
 	commits, err := a.Reader.Commits(ctx, t.repo(), t.versionFile(), 1)
 	if err != nil {
-		return "", err
+		return Done{}, err
 	}
 	if len(commits) == 0 || commits[0].SHA != release.CommitSha {
-		return "", ErrMoved
+		return Done{}, ErrMoved
 	}
 	short := release.CommitSha[:min(7, len(release.CommitSha))]
 	parent, err := a.Git.ParentSHA(ctx, t.repo(), release.CommitSha)
 	if err != nil {
-		return "", err
+		return Done{}, err
 	}
 	nothing := &Refused{fmt.Sprintf("Nothing to roll back to: %s didn't exist before %s. Deploy a version instead.", t.versionFile(), short)}
 	if parent == "" {
-		return "", nothing
+		return Done{}, nothing
 	}
 	before, err := a.Git.File(ctx, t.repo(), t.versionFile(), parent)
 	if errors.Is(err, githost.ErrNotFound) {
-		return "", nothing
+		return Done{}, nothing
 	} else if err != nil {
-		return "", err
+		return Done{}, err
 	}
 	previous := strings.TrimSpace(before.Content)
 	current, err := a.readVersionFile(ctx, t)
 	if err != nil {
-		return "", err
+		return Done{}, err
 	}
 	sha := ""
 	if current != nil {
@@ -215,9 +227,9 @@ func (a *Actions) RollBack(ctx context.Context, appID, releaseID int64, u auth.U
 	commit, err := a.Git.WriteFile(ctx, t.repo(), t.versionFile(), previous+"\n",
 		commitMessage(t, "rollback", previous, u, "This reverts commit "+release.CommitSha+"."), sha, "")
 	if err != nil {
-		return "", moved(err)
+		return Done{}, moved(err)
 	}
-	return previous, a.recordDeploy(ctx, t, "rollback", previous, commit, u)
+	return t.done(previous), a.recordDeploy(ctx, t, "rollback", previous, commit, u)
 }
 
 // Redeploy runs the CI workflow again for the version in the version file,
@@ -228,43 +240,43 @@ func (a *Actions) RollBack(ctx context.Context, appID, releaseID int64, u auth.U
 // A nodes project has no workflow: the app's redeploy counter moves, which
 // changes its units' fingerprints, so its nodes deploy it again. The counter
 // and the deploy move in one transaction.
-func (a *Actions) Redeploy(ctx context.Context, appID int64, u auth.User) (string, error) {
+func (a *Actions) Redeploy(ctx context.Context, appID int64, u auth.User) (Done, error) {
 	t, err := a.load(ctx, appID)
 	if err != nil {
-		return "", err
+		return Done{}, err
 	}
-	nodes := t.project.DeployMode == NodesMode
+	nodes := t.nodes()
 	if nodes {
 		// With no server, no node would ever take it up, and the deploy
 		// would wait forever.
 		assigned, err := db.New(a.Store.ReadDB()).ListAssignmentsByApp(ctx, t.app.ID)
 		if err != nil {
-			return "", err
+			return Done{}, err
 		}
 		if len(assigned) == 0 {
-			return "", &Refused{t.name() + " has no server assigned"}
+			return Done{}, &Refused{t.name() + " has no server assigned"}
 		}
 	}
 	current, err := a.readVersionFile(ctx, t)
 	if err != nil {
-		return "", err
+		return Done{}, err
 	}
 	version := ""
 	if current != nil {
 		version = strings.TrimSpace(current.Content)
 	}
 	if version == "" {
-		return "", &Refused{t.name() + " has no version file yet: deploy a version first"}
+		return Done{}, &Refused{t.name() + " has no version file yet: deploy a version first"}
 	}
 	head, err := a.Reader.HeadSHA(ctx, t.repo())
 	if err != nil {
-		return "", err
+		return Done{}, err
 	}
 	if !nodes {
 		if err := a.Git.DispatchWorkflow(ctx, t.repo(), WorkflowFile, map[string]any{
 			"config": t.app.ConfigPath, "destination": t.app.Destination, "version": version,
 		}); err != nil {
-			return "", err
+			return Done{}, err
 		}
 	}
 	now := a.now()
@@ -306,7 +318,7 @@ func (a *Actions) Redeploy(ctx context.Context, appID int64, u auth.User) (strin
 			Details: store.Details{"summary": "Redeployed " + t.name() + " at " + version, "version": version}, At: now,
 		})
 	})
-	return version, err
+	return t.done(version), err
 }
 
 func (a *Actions) recordDeploy(ctx context.Context, t target, kind, version, commit string, u auth.User) error {
@@ -315,11 +327,12 @@ func (a *Actions) recordDeploy(ctx context.Context, t target, kind, version, com
 	actor := sql.NullInt64{Int64: u.ID, Valid: true}
 	return a.Store.WriteTx(ctx, func(tx *sql.Tx) error {
 		q := db.New(tx)
-		// In a nodes project a sync that read the commit first has made it a
-		// deploy with no actor: it is this one.
+		// A sync of a nodes project that read the commit first has made it a
+		// deploy with no actor: it is this one. A CI commit never has one
+		// yet, and the project may have switched to nodes mid-action.
 		existing, err := q.GetDeployByCommit(ctx, db.GetDeployByCommitParams{AppID: t.app.ID, CommitSha: commit})
 		switch {
-		case t.project.DeployMode == NodesMode && err == nil:
+		case err == nil:
 			if err := q.ClaimDeploy(ctx, db.ClaimDeployParams{Kind: kind, ActorID: actor, UpdatedAt: store.Time{Time: now}, ID: existing.ID}); err != nil {
 				return fmt.Errorf("record %s: %w", kind, err)
 			}

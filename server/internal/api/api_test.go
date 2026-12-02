@@ -329,6 +329,10 @@ func (f *fakeWriter) File(_ context.Context, _ githost.Repo, path, _ string) (*g
 	return nil, githost.ErrNotFound
 }
 
+func (f *fakeWriter) WriteFile(context.Context, githost.Repo, string, string, string, string, string) (string, error) {
+	return strings.Repeat("b", 40), nil
+}
+
 func (f *fakeWriter) DispatchWorkflow(context.Context, githost.Repo, string, map[string]any) error {
 	f.dispatches++
 	return nil
@@ -461,5 +465,23 @@ func TestRedeployNodesNotice(t *testing.T) {
 	}
 	if git.dispatches != 0 {
 		t.Errorf("%d dispatches, want none", git.dispatches)
+	}
+}
+
+func TestDeployNoticesFollowTheMode(t *testing.T) {
+	for _, tc := range []struct{ mode, deploy, redeploy string }{
+		{"nodes", "Committed. The servers will deploy it.", "Asked the servers to deploy v42 again."},
+		{"ci", "Committed. CI will deploy it.", "Asked CI to deploy v42 again."},
+	} {
+		s, _ := actionsServer(t, nil)
+		s.exec(t, `UPDATE projects SET deploy_mode = ? WHERE id = 1`, tc.mode)
+		w := s.call("POST", "/api/apps/3/deploys", `{"version":"v43"}`)
+		if w.Code != 201 || !strings.Contains(w.Body.String(), tc.deploy) {
+			t.Errorf("%s deploy: %d %s", tc.mode, w.Code, w.Body)
+		}
+		w = s.call("POST", "/api/apps/3/redeploy", "")
+		if w.Code != 201 || !strings.Contains(w.Body.String(), tc.redeploy) {
+			t.Errorf("%s redeploy: %d %s", tc.mode, w.Code, w.Body)
+		}
 	}
 }

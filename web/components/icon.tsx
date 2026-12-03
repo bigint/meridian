@@ -43,7 +43,6 @@ import {
   Ship,
   Sun,
   TriangleAlert,
-  Waypoints,
   X
 } from "lucide-react";
 
@@ -55,7 +54,6 @@ const ICONS = {
   servers: Server,
   activity: Activity,
   agents: RadioTower,
-  tunnels: Waypoints,
   secrets: KeyRound,
   projects: FolderGit2,
   settings: Settings,

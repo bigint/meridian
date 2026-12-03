@@ -376,19 +376,6 @@
 }
 
 @layer components {
-  /* Exception: the walkthrough's connector line (components/tunnels.tsx). It
-     is a pseudo-element drawn between one step's mark and the next, which
-     utilities can't place without a bracketed value. The last step has no
-     line under it. */
-  [data-walk-step]:not(:last-child)::before {
-    content: "";
-    position: absolute;
-    inset-block: --spacing(9) --spacing(2);
-    inset-inline-start: --spacing(3.5);
-    translate: -50% 0;
-    border-inline-start: thin solid var(--color-line);
-  }
-
   /* Exception: the shell (app/(shell)/layout.tsx, components/sidebar.tsx,
      topbar.tsx and ui/split.tsx). Utilities can't express these without
      bracketed values or arbitrary properties:

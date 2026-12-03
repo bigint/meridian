@@ -1,7 +1,7 @@
 // The cookie the API signs a session in with.
 export const sessionCookie = "meridian_session";
 
-export type SetCookie = {
+type SetCookie = {
   name: string;
   value: string;
   secure: boolean;
@@ -13,7 +13,7 @@ export type SetCookie = {
 
 // parseSetCookie reads the parts of a Set-Cookie header the session relay
 // keeps, or returns null when the header has no name=value pair.
-export function parseSetCookie(header: string): SetCookie | null {
+function parseSetCookie(header: string): SetCookie | null {
   const [pair = "", ...attributes] = header.split(";");
   const eq = pair.indexOf("=");
   const name = pair.slice(0, eq).trim();
@@ -56,7 +56,7 @@ export function parseSetCookie(header: string): SetCookie | null {
 // sessionCookieFrom picks the session cookie out of a response's Set-Cookie
 // headers, ignoring other cookies and headers it can't read. The last one
 // wins, as in browsers.
-export function sessionCookieFrom(headers: string[]): SetCookie | null {
+function sessionCookieFrom(headers: string[]): SetCookie | null {
   let found: SetCookie | null = null;
   for (const header of headers) {
     const cookie = parseSetCookie(header);

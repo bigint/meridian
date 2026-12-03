@@ -26,14 +26,14 @@ export function startOver(path: string): void {
 
 // signInPath is the sign-in page that comes back to here, a path and its
 // query, or to / when here would leave the site.
-export function signInPath(here: string): string {
+function signInPath(here: string): string {
   return `/sign-in?return_to=${encodeURIComponent(safeReturnTo(here))}`;
 }
 
 // signInAgain sends the person to sign in when the API says the session is
 // over, to come back to this page. The proxy only looks for the cookie; the
 // API alone says whether it still signs anyone in.
-export function signInAgain(error: unknown): void {
+function signInAgain(error: unknown): void {
   if (!isStatus(error, 401) || leaving) return;
   const { pathname, search } = window.location;
   if (signInPages.has(pathname)) return;

@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import { setFlash } from "@/lib/flash";
 import { ApiError } from "./client";
 
-export const tryAgain = "Something went wrong. Try again.";
+const tryAgain = "Something went wrong. Try again.";
 
 // What a form shows after a failed submit: a sentence, or field errors by
 // field name.

@@ -33,7 +33,7 @@ type Level = "warn" | "bad" | null;
 const UNITS = ["B", "KB", "MB", "GB", "TB"];
 
 // Bytes in binary units: 512 B, 3.4 MB.
-export function formatBytes(bytes: number): string {
+function formatBytes(bytes: number): string {
   let value = bytes,
     unit = 0;
   while (value >= 1024 && unit < UNITS.length - 1) {
@@ -46,7 +46,7 @@ export function formatBytes(bytes: number): string {
 }
 
 // Bytes per second: 14.7 B/s, 1.2 KB/s, 3.0 MB/s.
-export function formatRate(bytes: number): string {
+function formatRate(bytes: number): string {
   if (bytes === 0) return "0 B/s";
   if (bytes < 1024) return `${bytes.toFixed(1)} B/s`;
   return `${formatBytes(bytes)}/s`;
@@ -118,7 +118,7 @@ type TileView = {
   area: string;
 };
 
-export const EMPTY_TILE: TileView = {
+const EMPTY_TILE: TileView = {
   value: "—",
   capacity: "",
   share: "",
@@ -160,7 +160,7 @@ export function tile(
 // Newest on the right, so the line grows in from the edge. The scale tops
 // out at 20% above the window's peak, but never below a tenth of capacity:
 // an idle machine reads as idle, not as a mountain range.
-export function sparkline(
+function sparkline(
   series: number[],
   capacity: number | undefined
 ): { trace: string; area: string } {
@@ -196,7 +196,7 @@ type ContainerView = {
   tx: string;
 };
 
-export const EMPTY_CONTAINER: ContainerView = {
+const EMPTY_CONTAINER: ContainerView = {
   cpu: "—",
   cpuShare: null,
   memory: "—",

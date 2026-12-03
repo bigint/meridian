@@ -4,7 +4,7 @@ import { cx } from "@/lib/cx";
 
 // initials returns the first letters of a name's first two words, or the first
 // two letters of a single word.
-export function initials(name: string): string {
+function initials(name: string): string {
   const words = name.match(/[\p{L}\p{N}]+/gu) ?? [];
   const letters =
     words.length > 1
@@ -19,7 +19,7 @@ export function initials(name: string): string {
 }
 
 // tone picks one of five tints; the same name always gets the same one.
-export function tone(name: string): number {
+function tone(name: string): number {
   return crc32(name) % 5;
 }
 

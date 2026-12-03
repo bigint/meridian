@@ -33,15 +33,6 @@ export function CardBody({ children }: { children: React.ReactNode }) {
   return <div className="flex flex-col gap-4 p-4">{children}</div>;
 }
 
-// Facts about the card, in a line under its header.
-export function CardMeta({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="flex flex-wrap gap-x-4 gap-y-1 border-b border-line px-4 py-2 text-xs text-ink-muted">
-      {children}
-    </div>
-  );
-}
-
 // A quiet line at the bottom.
 export function CardFooter({ children }: { children: React.ReactNode }) {
   return (

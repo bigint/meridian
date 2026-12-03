@@ -7,8 +7,6 @@ import { cx } from "@/lib/cx";
 import { Icon } from "./icon";
 import { isCurrent, PLACES, type Place } from "./places";
 
-export { isCurrent, PLACES };
-
 // A link or the toggle. Collapsed to the rail (lg:collapsed:), each is a
 // square icon; its name stays for screen readers and shows as a tooltip (the
 // shell exception in app.css switches the tooltips on).

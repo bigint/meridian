@@ -26,7 +26,6 @@ export type BoardServer = components["schemas"]["BoardServer"];
 export type BoardCell = components["schemas"]["BoardCell"];
 export type BoardGroup = components["schemas"]["BoardGroup"];
 export type AttentionItem = components["schemas"]["AttentionItem"];
-export type BoardProject = components["schemas"]["BoardProject"];
 
 export function StateIcon({ state }: { state: string }) {
   return <Icon name={state as IconName} />;

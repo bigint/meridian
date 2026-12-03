@@ -1,7 +1,7 @@
 import { truncate } from "@/lib/text";
 
 // The longest a notice or an alert is kept, in characters.
-export const flashLength = 500;
+const flashLength = 500;
 
 // A notice or an alert for one page: path is the pathname that shows it.
 // seen turns true once that page is on screen, so leaving it drops the

@@ -48,10 +48,3 @@ export function pathWith(
   const search = params.toString();
   return `${path}${search ? `?${search}` : ""}${anchor ? `#${anchor}` : ""}`;
 }
-
-// One query value from Next's searchParams: the first when repeated.
-export function param(
-  value: string | string[] | undefined
-): string | undefined {
-  return Array.isArray(value) ? value[0] : value;
-}

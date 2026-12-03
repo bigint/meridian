@@ -60,14 +60,3 @@ export function Panel({
 } & React.ComponentProps<"div">) {
   return <div {...props} data-panel="" className={cx(panel, className)} />;
 }
-
-// A panel that is a form, as the tunnel pages' choices are.
-export function PanelForm({
-  className,
-  ...props
-}: {
-  // Layout only: margin, alignment.
-  className?: string;
-} & React.ComponentProps<"form">) {
-  return <form {...props} data-panel="" className={cx(panel, className)} />;
-}

@@ -23,7 +23,7 @@ import (
 // Docker is what the runner needs from a host's Docker Engine;
 // *docker.Client implements it.
 type Docker interface {
-	EnsureNetwork(ctx context.Context, name string) error
+	EnsureNetwork(ctx context.Context, name, subnet string) error
 	Pull(ctx context.Context, ref string, auth *docker.RegistryAuth) error
 	ImageID(ctx context.Context, ref string) (string, error)
 	Create(ctx context.Context, name string, spec docker.ContainerSpec) (string, error)
@@ -258,7 +258,7 @@ func (r *runner) host(ctx context.Context, host string, d Docker) (err error) {
 		}
 	}()
 
-	if err := d.EnsureNetwork(ctx, network); err != nil {
+	if err := d.EnsureNetwork(ctx, network, ""); err != nil {
 		return err
 	}
 	if err := r.ensureTorii(ctx, d, host); err != nil {

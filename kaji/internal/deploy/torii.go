@@ -33,7 +33,7 @@ func upgradeTorii(ctx context.Context, d Docker, host, image string, out *syncWr
 	if err != nil {
 		return err
 	}
-	if err := d.EnsureNetwork(ctx, network); err != nil {
+	if err := d.EnsureNetwork(ctx, network, ""); err != nil {
 		return err
 	}
 

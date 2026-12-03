@@ -118,7 +118,10 @@ func (f *fakeDocker) get(name string) (docker.Container, bool) {
 	return docker.Container{}, false
 }
 
-func (f *fakeDocker) EnsureNetwork(_ context.Context, name string) error {
+func (f *fakeDocker) EnsureNetwork(_ context.Context, name, subnet string) error {
+	if subnet != "" {
+		name += " " + subnet
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if err := f.record("EnsureNetwork", name); err != nil {

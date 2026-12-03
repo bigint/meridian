@@ -14,11 +14,14 @@ import (
 
 	"github.com/bigint/meridian/kaji/docker"
 	"github.com/bigint/meridian/kaji/internal/node"
+	"github.com/bigint/meridian/kaji/mesh"
+	"github.com/bigint/meridian/kaji/nodeapi"
 )
 
 const (
 	defaultDockerHost = "unix:///var/run/docker.sock"
 	defaultNodeState  = "/var/lib/kaji-node/state.json"
+	defaultMeshKey    = "/var/lib/kaji-node/wg.key"
 	hostnameFile      = "/host/etc/hostname"
 )
 
@@ -64,6 +67,11 @@ func cmdNode(ctx context.Context, args []string, stderr io.Writer, getenv func(s
 		StatePath:  statePath,
 		Out:        stderr,
 	}
+	// The mesh needs the host's network, NET_ADMIN and /dev/net/tun: the
+	// installer runs kaji node with --network host --cap-add NET_ADMIN
+	// --device /dev/net/tun.
+	keyPath := orDefault(getenv("KAJI_MESH_KEY"), defaultMeshKey)
+	n.Mesh = func(ctx context.Context, m nodeapi.Mesh) error { return mesh.Apply(ctx, m, keyPath) }
 	fmt.Fprintf(stderr, "kaji node: %s starting, polling %s every %s\n", version, base, *interval)
 	return n.Run(ctx, *interval)
 }

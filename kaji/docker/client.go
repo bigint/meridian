@@ -243,17 +243,35 @@ func (c *Client) Ping(ctx context.Context) error {
 	return err
 }
 
-// EnsureNetwork creates the bridge network name unless it exists.
-func (c *Client) EnsureNetwork(ctx context.Context, name string) error {
-	err := c.callJSON(ctx, http.MethodGet, "/networks/"+name, nil, nil, nil)
+// EnsureNetwork creates the bridge network name unless it exists. With a
+// subnet, the network is made on it, and an existing network on another
+// subnet is an error that names both: Docker can't move a network.
+func (c *Client) EnsureNetwork(ctx context.Context, name, subnet string) error {
+	var existing struct {
+		IPAM struct{ Config []struct{ Subnet string } }
+	}
+	err := c.callJSON(ctx, http.MethodGet, "/networks/"+name, nil, nil, &existing)
 	if err == nil {
-		return nil
+		if subnet == "" {
+			return nil
+		}
+		var have []string
+		for _, cfg := range existing.IPAM.Config {
+			if cfg.Subnet == subnet {
+				return nil
+			}
+			have = append(have, cfg.Subnet)
+		}
+		return fmt.Errorf("network %s is on %s, not %s: remove it, with its containers, to move it", name, strings.Join(have, ", "), subnet)
 	}
 	if statusOf(err) != http.StatusNotFound {
 		return err
 	}
-	err = c.callJSON(ctx, http.MethodPost, "/networks/create", nil,
-		map[string]any{"Name": name, "Driver": "bridge", "CheckDuplicate": true}, nil)
+	body := map[string]any{"Name": name, "Driver": "bridge", "CheckDuplicate": true}
+	if subnet != "" {
+		body["IPAM"] = map[string]any{"Config": []map[string]string{{"Subnet": subnet}}}
+	}
+	err = c.callJSON(ctx, http.MethodPost, "/networks/create", nil, body, nil)
 	if statusOf(err) == http.StatusConflict {
 		return nil // created concurrently
 	}

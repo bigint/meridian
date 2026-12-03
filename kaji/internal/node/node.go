@@ -42,6 +42,9 @@ type Node struct {
 	Out        io.Writer
 	// Settle is passed to deploy.Options; zero means deploy's default.
 	Settle time.Duration
+	// Mesh puts this server on Meridian's mesh. Each pass calls it before
+	// any unit when the mesh changed or the last call failed; nil skips it.
+	Mesh func(context.Context, nodeapi.Mesh) error
 
 	started bool
 	st      state
@@ -50,6 +53,8 @@ type Node struct {
 	// next pass; after a Retry-After, that long.
 	reportAt time.Time
 	held     bool // a report failed this pass: send no more in it
+	// meshApplied is the mesh the last successful Mesh call set up.
+	meshApplied *nodeapi.Mesh
 }
 
 func (n *Node) holder() string { return "kaji-node@" + n.Hostname }
@@ -150,6 +155,9 @@ func (n *Node) Pass(ctx context.Context) error {
 		return nil
 	}
 	cur := n.last
+	if err := n.applyMesh(ctx, cur.Mesh); err != nil {
+		return err
+	}
 
 	// Connector units go last: Cloudflare Tunnel sends traffic to any node
 	// whose connector is up, so it comes up only once every other unit
@@ -604,4 +612,38 @@ func truncate(s string, limit int) string {
 		i--
 	}
 	return s[:i]
+}
+
+// network is the bridge every unit's containers join; on the mesh it is made
+// on this server's container subnet, so other servers can route to it.
+const network = "meridian"
+
+// applyMesh brings the mesh up when it changed, then makes sure the unit
+// network is on this server's subnet. Units wait until both are done.
+func (n *Node) applyMesh(ctx context.Context, m nodeapi.Mesh) error {
+	if n.Mesh == nil || m.Address == "" {
+		return nil
+	}
+	if n.meshApplied == nil || !meshEqual(*n.meshApplied, m) {
+		if err := n.Mesh(ctx, m); err != nil {
+			return fmt.Errorf("mesh: %w", err)
+		}
+		applied := m
+		n.meshApplied = &applied
+		n.logf("on the mesh as %s with %d peer(s)", m.Address, len(m.Peers))
+	}
+	if m.Subnet == "" {
+		return nil
+	}
+	if err := n.Docker.EnsureNetwork(ctx, network, m.Subnet); err != nil {
+		return fmt.Errorf("network %s: %w", network, err)
+	}
+	return nil
+}
+
+func meshEqual(a, b nodeapi.Mesh) bool {
+	return a.Address == b.Address && a.Subnet == b.Subnet && a.ListenPort == b.ListenPort &&
+		slices.EqualFunc(a.Peers, b.Peers, func(x, y nodeapi.Peer) bool {
+			return x.PublicKey == y.PublicKey && x.Endpoint == y.Endpoint && slices.Equal(x.AllowedIPs, y.AllowedIPs)
+		})
 }

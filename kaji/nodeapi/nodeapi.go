@@ -30,9 +30,25 @@ const MaxErrorBytes = 4 << 10
 
 // Desired is what a server should be running, as served by GET /agent/desired.
 type Desired struct {
-	Revision string   `json:"revision"` // sha256 of units and remove; also the ETag
+	Revision string   `json:"revision"` // sha256 of the mesh, units and remove; also the ETag
+	Mesh     Mesh     `json:"mesh"`
 	Units    []Unit   `json:"units"`
 	Remove   []string `json:"remove"` // unit keys
+}
+
+// Mesh is this server's place on Meridian's WireGuard mesh.
+type Mesh struct {
+	Address    string `json:"address"`     // "10.210.0.5/16"
+	Subnet     string `json:"subnet"`      // "10.211.3.0/24"; "" on a server that runs no units
+	ListenPort int    `json:"listen_port"` // 51820
+	Peers      []Peer `json:"peers"`
+}
+
+// Peer is another server on the mesh.
+type Peer struct {
+	PublicKey  string   `json:"public_key"`
+	Endpoint   string   `json:"endpoint"`    // "<public ip>:51820"
+	AllowedIPs []string `json:"allowed_ips"` // its /32 mesh address, plus its subnet if any
 }
 
 // Unit is one app's deploy on one destination.
@@ -108,6 +124,11 @@ func Revision(d Desired) string {
 	sort.Strings(removes)
 
 	var sb strings.Builder
+	mesh, err := json.Marshal(d.Mesh)
+	if err != nil {
+		panic("nodeapi: marshal mesh: " + err.Error())
+	}
+	sb.WriteString("mesh\x00" + string(mesh) + "\n")
 	for _, u := range units {
 		fp := u.Fingerprint
 		if fp == "" {

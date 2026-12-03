@@ -28,7 +28,7 @@ const (
 const usageText = `usage: kaji <command> [flags]
 
 commands:
-  node [--interval 5s]   (env: MERIDIAN_URL, MERIDIAN_TOKEN, KAJI_TORII_IMAGE, DOCKER_HOST, KAJI_NODE_STATE)
+  node [--interval 5s]   (env: MERIDIAN_URL, MERIDIAN_TOKEN, KAJI_TORII_IMAGE, DOCKER_HOST, KAJI_NODE_STATE, KAJI_MESH_KEY)
   version
 `
 

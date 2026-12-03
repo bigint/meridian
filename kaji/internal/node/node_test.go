@@ -992,3 +992,56 @@ func TestRenamedConnectorFailedTakedownIsRetried(t *testing.T) {
 		t.Errorf("state = %+v", us)
 	}
 }
+
+// The mesh comes up before any unit, and only when it changed; a mesh that
+// fails to apply leaves the units alone.
+func TestPassAppliesMeshFirst(t *testing.T) {
+	r := newRig(t, "")
+	var meshErr error
+	applied := 0
+	r.node.Mesh = func(_ context.Context, m nodeapi.Mesh) error {
+		applied++
+		r.f.mu.Lock()
+		defer r.f.mu.Unlock()
+		if err := r.f.record("Mesh", m.Address); err != nil {
+			return err
+		}
+		return meshErr
+	}
+	mesh := nodeapi.Mesh{Address: "10.210.0.5/16", Subnet: "10.211.3.0/24", ListenPort: 51820}
+	r.src.set(nodeapi.Desired{Mesh: mesh, Units: []nodeapi.Unit{unit("shop", "v1")}})
+	r.start(t)
+	r.f.reset()
+
+	meshErr = errors.New("no wireguard")
+	if err := r.node.Pass(context.Background()); err == nil {
+		t.Fatal("a failed mesh didn't fail the pass")
+	}
+	if calls := r.f.Calls(); !slices.Equal(calls, []string{"Mesh 10.210.0.5/16"}) {
+		t.Fatalf("after a failed mesh: %v", calls)
+	}
+
+	meshErr = nil
+	r.f.reset()
+	r.pass(t)
+	calls := r.f.Calls()
+	if len(calls) < 3 || calls[0] != "Mesh 10.210.0.5/16" || calls[1] != "EnsureNetwork meridian 10.211.3.0/24" {
+		t.Fatalf("calls = %v", calls)
+	}
+	if !contains(calls, "Start shop-web-v1") {
+		t.Fatalf("the unit didn't run after the mesh: %v", calls)
+	}
+
+	r.pass(t)
+	if applied != 2 {
+		t.Fatalf("the unchanged mesh was applied %d times, want 2", applied)
+	}
+}
+
+func TestRevisionCoversTheMesh(t *testing.T) {
+	a := nodeapi.Desired{Mesh: nodeapi.Mesh{Address: "10.210.0.5/16"}}
+	b := nodeapi.Desired{Mesh: nodeapi.Mesh{Address: "10.210.0.6/16"}}
+	if nodeapi.Revision(a) == nodeapi.Revision(b) {
+		t.Fatal("a new mesh address left the revision as it was")
+	}
+}

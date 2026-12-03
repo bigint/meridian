@@ -307,7 +307,7 @@ func TestCreateBadPortSendsNothing(t *testing.T) {
 func TestEnsureNetwork(t *testing.T) {
 	t.Run("exists", func(t *testing.T) {
 		c, f := newClient(t, func(w http.ResponseWriter, r *http.Request) { reply(w, 200, `{"Name":"meridian"}`) })
-		if err := c.EnsureNetwork(context.Background(), "meridian"); err != nil {
+		if err := c.EnsureNetwork(context.Background(), "meridian", ""); err != nil {
 			t.Fatal(err)
 		}
 		if n := len(f.all()); n != 1 {
@@ -322,7 +322,7 @@ func TestEnsureNetwork(t *testing.T) {
 			}
 			reply(w, 201, `{"Id":"n1"}`)
 		})
-		if err := c.EnsureNetwork(context.Background(), "meridian"); err != nil {
+		if err := c.EnsureNetwork(context.Background(), "meridian", ""); err != nil {
 			t.Fatal(err)
 		}
 		got := f.last()
@@ -340,10 +340,50 @@ func TestEnsureNetwork(t *testing.T) {
 			}
 			reply(w, 409, `{"message":"network with name meridian already exists"}`)
 		})
-		if err := c.EnsureNetwork(context.Background(), "meridian"); err != nil {
+		if err := c.EnsureNetwork(context.Background(), "meridian", ""); err != nil {
 			t.Fatal(err)
 		}
 	})
+}
+
+func TestEnsureNetworkSubnet(t *testing.T) {
+	t.Run("creates with the subnet", func(t *testing.T) {
+		c, f := newClient(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == "GET" {
+				reply(w, 404, `{"message":"no"}`)
+				return
+			}
+			reply(w, 201, `{"Id":"n1"}`)
+		})
+		if err := c.EnsureNetwork(context.Background(), "meridian", "10.211.3.0/24"); err != nil {
+			t.Fatal(err)
+		}
+		var b struct {
+			IPAM struct{ Config []struct{ Subnet string } }
+		}
+		json.Unmarshal(f.last().Body, &b)
+		if len(b.IPAM.Config) != 1 || b.IPAM.Config[0].Subnet != "10.211.3.0/24" {
+			t.Fatalf("body = %s", f.last().Body)
+		}
+	})
+	t.Run("an existing network with that subnet", func(t *testing.T) {
+		c, _ := newClient(t, func(w http.ResponseWriter, r *http.Request) {
+			reply(w, 200, `{"Name":"meridian","IPAM":{"Config":[{"Subnet":"10.211.3.0/24"}]}}`)
+		})
+		if err := c.EnsureNetwork(context.Background(), "meridian", "10.211.3.0/24"); err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
+func TestEnsureNetworkSubnetMismatch(t *testing.T) {
+	c, _ := newClient(t, func(w http.ResponseWriter, r *http.Request) {
+		reply(w, 200, `{"Name":"meridian","IPAM":{"Config":[{"Subnet":"172.18.0.0/16"}]}}`)
+	})
+	err := c.EnsureNetwork(context.Background(), "meridian", "10.211.3.0/24")
+	if err == nil || !strings.Contains(err.Error(), "172.18.0.0/16") || !strings.Contains(err.Error(), "10.211.3.0/24") {
+		t.Fatalf("err = %v", err)
+	}
 }
 
 func TestStartStopRemoveRename(t *testing.T) {

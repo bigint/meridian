@@ -124,7 +124,7 @@ func AccessoryUp(ctx context.Context, cfg *appconfig.Config, name string, o Opti
 		}()
 
 		if a.Network != "" && a.Network != network {
-			if err := d.EnsureNetwork(ctx, a.Network); err != nil {
+			if err := d.EnsureNetwork(ctx, a.Network, ""); err != nil {
 				return err
 			}
 		}
@@ -219,7 +219,7 @@ func lockHost(ctx context.Context, d Docker, cfg *appconfig.Config, o Options) (
 	if err != nil {
 		return nil, err
 	}
-	if err := d.EnsureNetwork(ctx, network); err != nil {
+	if err := d.EnsureNetwork(ctx, network, ""); err != nil {
 		_ = release()
 		return nil, err
 	}

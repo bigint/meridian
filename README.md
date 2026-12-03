@@ -12,7 +12,7 @@ On a fresh Ubuntu 22.04/24.04 or Debian 12/13 server, VM or Proxmox LXC containe
 curl -fsSL https://raw.githubusercontent.com/bigint/meridian/main/install.sh | sh -s -- --role control,builder,node
 ```
 
-That one server runs everything. The installer prints Meridian's URL and a setup code: open the URL, create your account, connect GitHub under **Settings → GitHub**, and add a service from a repo. To add servers, press **Add server** under **Servers** and run the line it shows on each one.
+That one server runs everything. The installer prints Meridian's URL and a setup code: open the URL, create your account, connect GitHub and Cloudflare under **Integrations**, and add a service from a repo. To add servers, press **Add server** under **Servers** and run the line it shows on each one.
 
 ## Principles
 
@@ -20,7 +20,7 @@ That one server runs everything. The installer prints Meridian's URL and a setup
 2. **Builds happen on the builder.** A build never runs on the control plane or a node, so it can't slow Meridian or your services. A failed build leaves the previous deployment serving.
 3. **Nodes pull, Meridian never connects in.** Every server connects out to Meridian over HTTPS, pinned to Meridian's own certificate, and to each other over a WireGuard mesh. Meridian holds no SSH key.
 4. **Variables are encrypted at rest.** Only you, signed in, can read them. They never appear in logs, events or build output.
-5. **Generic.** Any provider, any VM or LXC container. Generated domains need no DNS.
+5. **Generic.** Any provider, any VM or LXC container. Nodes need no open ports: Cloudflare reaches them through tunnels.
 6. **For one person.** One account, made at first run, does everything. There are no invites and no roles.
 7. **Small.** Meridian itself is one container: a Go server, a Next.js app and SQLite.
 
@@ -46,7 +46,7 @@ That one server runs everything. The installer prints Meridian's URL and a setup
 - **Services:** a project groups services. A service is a GitHub repo and branch, or an image.
 - **Builds:** `kaji build` on the builder builds each push with BuildKit: the repo's `Dockerfile` if it has one, otherwise a Railpack plan. Logs stream live. A newer commit replaces a queued build, and `[skip ci]` skips one.
 - **Deploys:** Meridian places each service on a node, and `kaji node` starts the new container beside the old one. Torii switches traffic once it's healthy.
-- **Domains:** every service gets `<service>-<project>-<4 hex>.<node IP>.sslip.io`, with a Let's Encrypt certificate.
+- **Domains:** with Cloudflare connected under **Integrations**, every service gets `<service>-<project>.<your zone>`. Each node runs a Cloudflare Tunnel beside Torii, and Meridian keeps each domain's DNS record pointing at the tunnel of the node the service runs on. Cloudflare serves HTTPS.
 - **Changes:** saving a setting stages it. **Deploy** applies the staged changes, building only when the source or build changed. Rollback restores an earlier deployment exactly and pauses auto-deploy.
 - **Board:** what needs attention first, in plain sentences; then services × servers, with each cell's drift state.
 

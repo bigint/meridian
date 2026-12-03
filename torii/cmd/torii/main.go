@@ -226,6 +226,9 @@ func runServer(args []string) error {
 	fs := newFlagSet("run")
 	httpAddr := fs.String("http", ":80", "")
 	httpsAddr := fs.String("https", ":443", "")
+	// The tunnel listener is for the node's Cloudflare Tunnel connector, on
+	// the meridian network; it is never published on the host.
+	tunnelAddr := fs.String("tunnel", ":8080", "")
 	socket := fs.String("socket", defaultSocket, "")
 	statePath := fs.String("state", defaultState, "")
 	certs := fs.String("certs", defaultCerts, "")
@@ -233,7 +236,7 @@ func runServer(args []string) error {
 	fallbackKey := fs.String("fallback-key", "", "")
 	pos, err := parseFlags(fs, args)
 	if err != nil || len(pos) != 0 {
-		return errors.New("usage: torii run [--http :80] [--https :443] [--socket path] [--state path] [--fallback-cert path --fallback-key path]")
+		return errors.New("usage: torii run [--http :80] [--https :443] [--tunnel :8080] [--socket path] [--state path] [--fallback-cert path --fallback-key path]")
 	}
 	fallback, err := loadFallback(*fallbackCert, *fallbackKey)
 	if err != nil {
@@ -262,6 +265,7 @@ func runServer(args []string) error {
 	}
 	httpSrv := timeouts(manager.HTTPHandler(tlsconf.Redirect(table, proxy)), *httpAddr)
 	httpsSrv := timeouts(proxy, *httpsAddr)
+	tunnelSrv := timeouts(router.Trusted(proxy), *tunnelAddr)
 	httpsSrv.TLSConfig = &tls.Config{
 		GetCertificate: tlsconf.Certificates(table, manager.GetCertificate, fallback),
 		NextProtos:     []string{"h2", "http/1.1", acme.ALPNProto},
@@ -271,11 +275,12 @@ func runServer(args []string) error {
 	ctx, stop := signalContext()
 	defer stop()
 
-	errc := make(chan error, 3)
+	errc := make(chan error, 4)
 	go func() { errc <- ctlSrv.Serve(ln) }()
 	go func() { errc <- httpSrv.ListenAndServe() }()
+	go func() { errc <- tunnelSrv.ListenAndServe() }()
 	go func() { errc <- httpsSrv.ListenAndServeTLS("", "") }()
-	slog.Info("torii started", "version", version, "http", *httpAddr, "https", *httpsAddr, "socket", *socket)
+	slog.Info("torii started", "version", version, "http", *httpAddr, "https", *httpsAddr, "tunnel", *tunnelAddr, "socket", *socket)
 
 	var serveErr error
 	select {
@@ -286,7 +291,7 @@ func runServer(args []string) error {
 	sctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	var wg sync.WaitGroup
-	for _, s := range []*http.Server{httpSrv, httpsSrv, ctlSrv} {
+	for _, s := range []*http.Server{httpSrv, httpsSrv, tunnelSrv, ctlSrv} {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()

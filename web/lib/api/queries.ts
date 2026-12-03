@@ -134,6 +134,11 @@ export const queries = {
       queryKey: ["github"],
       queryFn: () => data(api.GET("/api/github"))
     }),
+  cloudflare: () =>
+    queryOptions({
+      queryKey: ["cloudflare"],
+      queryFn: () => data(api.GET("/api/cloudflare"))
+    }),
   // A GITHUB_TOKEN lists repositories without an App, so they are asked for
   // even when no App is connected. GitHub's refusal is shown, not retried.
   githubRepos: () =>

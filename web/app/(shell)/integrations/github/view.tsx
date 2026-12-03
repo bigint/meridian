@@ -1,13 +1,86 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { ConfirmButton } from "@/components/confirm-button";
 import { AlertBox, Badge, PageHeader, TitledSection } from "@/components/page";
 import { Pending, Spinner } from "@/components/pending";
 import { Button, buttonClass } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { Field, Fields } from "@/components/ui/field";
 import { EmptyRow, Table, TableWrap } from "@/components/ui/table";
+import { clear, onSubmit, problemsOf, useAction } from "@/lib/api/action";
 import { ApiError } from "@/lib/api/client";
 import { queries } from "@/lib/api/queries";
+import type { components } from "@/lib/api/schema";
+import { deleteGitHubToken, saveGitHubToken } from "../changes";
+
+type Status = components["schemas"]["GitHubStatus"];
+
+// TokenCard keeps a personal access token, used while Meridian has no App.
+function TokenCard({ github }: { github: Status }) {
+  const save = useAction({
+    run: saveGitHubToken,
+    done: () => ({ notice: "GitHub token saved." })
+  });
+  const remove = useAction({
+    run: deleteGitHubToken,
+    alert: true,
+    done: () => ({ notice: "GitHub token removed." })
+  });
+  const state = problemsOf(save.error);
+  const from = github.token_from;
+  return (
+    <Card>
+      <CardHeader>Or a personal access token</CardHeader>
+      <CardBody>
+        <form
+          onSubmit={onSubmit((fields, form) =>
+            // The token is never left in the form.
+            save.mutate(fields, { onSettled: () => clear(form, "token") })
+          )}
+          className="flex flex-col items-start gap-3"
+        >
+          <p className="text-ink-muted">
+            {from === "settings"
+              ? "Meridian reads GitHub with the token saved here. A new one replaces it."
+              : from === "environment"
+                ? "Meridian reads GitHub with GITHUB_TOKEN from its environment. A token saved here wins over it."
+                : "Without an App, Meridian can read GitHub with a token. It needs read access to the repositories' contents; GitHub can't send pushes to it, so Meridian polls every minute."}
+          </p>
+          {state.error && <AlertBox tone="bad">{state.error}</AlertBox>}
+          <Fields>
+            <Field label="Token" name="token" errors={state.errors}>
+              <input
+                type="password"
+                name="token"
+                id="token"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="github_pat_…"
+                required
+              />
+            </Field>
+          </Fields>
+          <div className="flex gap-2">
+            <Button type="submit" disabled={save.isPending}>
+              Save token
+            </Button>
+            {from === "settings" && (
+              <ConfirmButton
+                message="Remove the GitHub token saved here?"
+                variant="plain-danger"
+                disabled={remove.isPending}
+                onConfirm={() => remove.mutate()}
+              >
+                Remove
+              </ConfirmButton>
+            )}
+          </div>
+        </form>
+      </CardBody>
+    </Card>
+  );
+}
 
 // GitHub: make Meridian's App, install it, and the repositories it reads.
 export function GitHubView() {
@@ -77,6 +150,8 @@ export function GitHubView() {
             )}
           </CardBody>
         </Card>
+
+        {!github.connected && <TokenCard github={github} />}
 
         {github.connected && (
           <TitledSection

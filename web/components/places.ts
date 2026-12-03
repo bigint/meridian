@@ -14,6 +14,12 @@ export const PLACES: Place[] = [
   { label: "Map", href: "/map", icon: "map", group: "main" },
   { label: "Servers", href: "/servers", icon: "servers", group: "main" },
   { label: "Activity", href: "/events", icon: "activity", group: "main" },
+  {
+    label: "Integrations",
+    href: "/integrations",
+    icon: "secrets",
+    group: "system"
+  },
   { label: "Settings", href: "/settings", icon: "settings", group: "system" }
 ];
 

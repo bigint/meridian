@@ -11,6 +11,15 @@ import (
 	"github.com/bigint/meridian/server/internal/store"
 )
 
+const deleteGlobalSecret = `-- name: DeleteGlobalSecret :exec
+DELETE FROM global_secrets WHERE name = ?
+`
+
+func (q *Queries) DeleteGlobalSecret(ctx context.Context, name string) error {
+	_, err := q.db.ExecContext(ctx, deleteGlobalSecret, name)
+	return err
+}
+
 const getGlobalSecret = `-- name: GetGlobalSecret :one
 SELECT name, nonce, ciphertext, updated_at FROM global_secrets WHERE name = ?
 `

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { ConfirmButton } from "@/components/confirm-button";
 import { AlertBox } from "@/components/page";
 import { Button } from "@/components/ui/button";
@@ -211,7 +212,14 @@ export function ServiceSettings({ service }: { service: Service }) {
                   </a>
                 ) : (
                   <span className="text-ink-faint">
-                    Generated at the first deploy
+                    Made at the first deploy, once{" "}
+                    <Link
+                      className="text-accent hover:underline"
+                      href="/integrations/cloudflare"
+                    >
+                      Cloudflare
+                    </Link>{" "}
+                    is connected
                   </span>
                 )}
               </dd>

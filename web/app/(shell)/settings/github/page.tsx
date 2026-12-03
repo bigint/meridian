@@ -1,8 +1,6 @@
-import type { Metadata } from "next";
-import { GitHubView } from "./view";
+import { redirect } from "next/navigation";
 
-export const metadata: Metadata = { title: "GitHub · Meridian" };
-
-export default function GitHubPage() {
-  return <GitHubView />;
+// GitHub moved to Integrations.
+export default function SettingsGitHubPage(): never {
+  redirect("/integrations/github");
 }

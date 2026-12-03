@@ -1,17 +1,13 @@
-// Package placement decides which node runs a service, and the domain it is
-// served on there.
+// Package placement decides which node runs a service.
 package placement
 
 import (
 	"context"
-	"crypto/rand"
 	"database/sql"
-	"encoding/hex"
 	"errors"
-	"fmt"
-	"strings"
 	"time"
 
+	"github.com/bigint/meridian/server/internal/cloudflare"
 	"github.com/bigint/meridian/server/internal/store"
 	"github.com/bigint/meridian/server/internal/store/db"
 )
@@ -22,8 +18,9 @@ var ErrNoNode = errors.New("placement: there is no node to run the service on; a
 // Place returns the node that runs the service. It keeps the service where
 // it is while that server is live, not deleted and still a node. Otherwise
 // it picks the live node with the most free memory at its last snapshot (a
-// node that never said counts as none free; ties go to the lowest id),
-// stores it, and gives the service a domain on that node.
+// node that never said counts as none free; ties go to the lowest id)
+// and stores it. A service without a domain gets one in the Cloudflare zone,
+// when Cloudflare is connected.
 func Place(ctx context.Context, st *store.Store, serviceID int64) (int64, error) {
 	var placed int64
 	err := st.WriteTx(ctx, func(tx *sql.Tx) error {
@@ -39,10 +36,7 @@ func Place(ctx context.Context, st *store.Store, serviceID int64) (int64, error)
 			}
 			if err == nil && !srv.DeletedAt.Valid && srv.NodeIndex.Valid {
 				placed = srv.ID
-				if svc.Domain.Valid {
-					return nil
-				}
-				return q.PlaceService(ctx, db.PlaceServiceParams{ServerID: svc.ServerID, Domain: domain(svc.Name, svc.ProjectName, srv), UpdatedAt: store.Time{Time: time.Now().UTC()}, ID: svc.ID})
+				return domain(ctx, q, svc)
 			}
 		}
 		nodes, err := q.ListLiveNodes(ctx)
@@ -60,25 +54,24 @@ func Place(ctx context.Context, st *store.Store, serviceID int64) (int64, error)
 			return ErrNoNode
 		}
 		placed = best.ID
-		return q.PlaceService(ctx, db.PlaceServiceParams{
-			ServerID: sql.NullInt64{Int64: best.ID, Valid: true}, Domain: domain(svc.Name, svc.ProjectName, *best),
+		if err := q.PlaceService(ctx, db.PlaceServiceParams{
+			ServerID: sql.NullInt64{Int64: best.ID, Valid: true}, Domain: svc.Domain,
 			UpdatedAt: store.Time{Time: time.Now().UTC()}, ID: svc.ID,
-		})
+		}); err != nil {
+			return err
+		}
+		return domain(ctx, q, svc)
 	})
 	return placed, err
 }
 
-// domain is a service's generated domain on node:
-// <service>-<project>-<4 hex>.<public IP with dashes>.sslip.io, or none when
-// the node has no public IP.
-func domain(service, project string, node db.Server) sql.NullString {
-	if !node.PublicIp.Valid || node.PublicIp.String == "" || strings.Contains(node.PublicIp.String, ":") {
-		return sql.NullString{}
+// domain gives svc a domain in the Cloudflare zone, unless it has one there
+// or Cloudflare isn't connected.
+func domain(ctx context.Context, q *db.Queries, svc db.GetServiceRow) error {
+	zone, ok, err := cloudflare.ZoneName(ctx, q)
+	if err != nil || !ok || (svc.Domain.Valid && cloudflare.InZone(svc.Domain.String, zone)) {
+		return err
 	}
-	b := make([]byte, 2)
-	if _, err := rand.Read(b); err != nil {
-		panic("placement: no randomness: " + err.Error())
-	}
-	ip := strings.ReplaceAll(node.PublicIp.String, ".", "-")
-	return sql.NullString{String: fmt.Sprintf("%s-%s-%s.%s.sslip.io", service, project, hex.EncodeToString(b), ip), Valid: true}
+	_, err = cloudflare.AssignDomain(ctx, q, svc.ID, svc.Name, svc.ProjectName, zone, time.Now().UTC())
+	return err
 }

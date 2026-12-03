@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/bigint/meridian/kaji/nodeapi"
+	"github.com/bigint/meridian/server/internal/cloudflare"
 	"github.com/bigint/meridian/server/internal/deployments"
 	"github.com/bigint/meridian/server/internal/join"
 	"github.com/bigint/meridian/server/internal/service"
@@ -33,9 +34,9 @@ const maxReportBytes = 1 << 20
 // Key is a service's unit key: replica 0 is the only one in this milestone.
 func Key(serviceID int64) string { return fmt.Sprintf("svc-%d-0", serviceID) }
 
-// For is server id's desired state: its mesh, a unit for each service placed
-// on it with a deploying or active deployment, and the keys of units it
-// reported that are no longer placed there. A deleted server has no mesh,
+// For is server id's desired state: its mesh, its tunnel, a unit for each
+// service placed on it with a deploying or active deployment, and the keys
+// of units it reported that are no longer placed there. A deleted server has no mesh,
 // but is still told what to remove.
 func For(ctx context.Context, st *store.Store, v *vault.Vault, serverID int64) (nodeapi.Desired, error) {
 	d := nodeapi.Desired{Units: []nodeapi.Unit{}, Remove: []string{}}
@@ -45,6 +46,9 @@ func For(ctx context.Context, st *store.Store, v *vault.Vault, serverID int64) (
 	}
 	d.Mesh = m
 	q := db.New(st.ReadDB())
+	if d.Tunnel, err = tunnel(ctx, q, v, serverID); err != nil {
+		return d, err
+	}
 	services, err := q.ListServicesOnServer(ctx, sql.NullInt64{Int64: serverID, Valid: true})
 	if err != nil {
 		return d, err
@@ -70,6 +74,26 @@ func For(ctx context.Context, st *store.Store, v *vault.Vault, serverID int64) (
 		}
 	}
 	return d, nil
+}
+
+// tunnel is the server's Cloudflare Tunnel, or nil while it has none made.
+// A deleted server has none: its row goes with the next reconcile.
+func tunnel(ctx context.Context, q *db.Queries, v *vault.Vault, serverID int64) (*nodeapi.Tunnel, error) {
+	t, err := q.GetTunnelOfServer(ctx, serverID)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && (!t.TunnelID.Valid || t.TokenCiphertext == nil)) || v == nil {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	srv, err := q.GetServer(ctx, serverID)
+	if err != nil || srv.DeletedAt.Valid {
+		return nil, err
+	}
+	token, err := v.OpenFor(cloudflare.TokenPurpose(t.ID), t.TokenNonce, t.TokenCiphertext)
+	if err != nil {
+		return nil, fmt.Errorf("tunnel %d: token: %w", t.ID, err)
+	}
+	return &nodeapi.Tunnel{Token: token}, nil
 }
 
 // unit is a service's unit from its current deployment; ok is false while

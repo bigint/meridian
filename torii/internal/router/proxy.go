@@ -12,6 +12,19 @@ import (
 
 type ctxKey struct{}
 
+type trustKey struct{}
+
+// Trusted marks the requests h serves as coming through a proxy Torii
+// trusts, a node's Cloudflare Tunnel connector: their X-Forwarded-For goes
+// on with the connector's address added, and their X-Forwarded-Proto is
+// kept, so a service sees the visitor and https rather than the connector
+// and http.
+func Trusted(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), trustKey{}, true)))
+	})
+}
+
 // statusClientClosedRequest is nginx's 499: the client closed the connection
 // before the response was ready.
 const statusClientClosedRequest = 499
@@ -35,7 +48,14 @@ func NewProxy(t *Table, log *accesslog.Logger) http.Handler {
 			addr, _ := pr.In.Context().Value(ctxKey{}).(string)
 			pr.Out.URL.Scheme = "http"
 			pr.Out.URL.Host = addr
+			trusted, _ := pr.In.Context().Value(trustKey{}).(bool)
+			if trusted {
+				pr.Out.Header["X-Forwarded-For"] = pr.In.Header["X-Forwarded-For"]
+			}
 			pr.SetXForwarded()
+			if proto := pr.In.Header.Get("X-Forwarded-Proto"); trusted && (proto == "http" || proto == "https") {
+				pr.Out.Header.Set("X-Forwarded-Proto", proto)
+			}
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
 			if r.Context().Err() != nil {

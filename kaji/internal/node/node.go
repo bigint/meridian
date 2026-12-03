@@ -35,10 +35,13 @@ type Node struct {
 	Docker     deploy.Docker
 	Hostname   string // holder is "kaji-node@" + Hostname
 	ToriiImage string
-	StatePath  string        // /var/lib/kaji-node/state.json
-	RetryAfter time.Duration // failed units; zero means 60s
-	Now        func() time.Time
-	Out        io.Writer
+	// CloudflaredImage is the tunnel connector's image; empty means
+	// DefaultCloudflaredImage.
+	CloudflaredImage string
+	StatePath        string        // /var/lib/kaji-node/state.json
+	RetryAfter       time.Duration // failed units; zero means 60s
+	Now              func() time.Time
+	Out              io.Writer
 	// Settle is passed to deploy.Options; zero means deploy's default.
 	Settle time.Duration
 	// Mesh puts this server on Meridian's mesh. Each pass calls it before
@@ -163,6 +166,14 @@ func (n *Node) Pass(ctx context.Context) error {
 	cur := n.last
 	if err := n.applyMesh(ctx, cur.Mesh); err != nil {
 		return err
+	}
+	// A connector that won't start holds back no unit: it's tried again
+	// next pass.
+	if err := n.applyTunnel(ctx, cur.Tunnel); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		n.logf("tunnel: %v", err)
 	}
 
 	units := slices.Clone(cur.Units)

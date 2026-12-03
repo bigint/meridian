@@ -29,10 +29,18 @@ const MaxErrorBytes = 4 << 10
 
 // Desired is what a server should be running, as served by GET /agent/desired.
 type Desired struct {
-	Revision string   `json:"revision"` // sha256 of the mesh, units and remove; also the ETag
+	Revision string   `json:"revision"` // sha256 of the mesh, tunnel, units and remove; also the ETag
 	Mesh     Mesh     `json:"mesh"`
+	Tunnel   *Tunnel  `json:"tunnel,omitempty"` // nil: no tunnel connector on this server
 	Units    []Unit   `json:"units"`
 	Remove   []string `json:"remove"` // unit keys
+}
+
+// Tunnel is this node's Cloudflare Tunnel. Its connector runs beside Torii
+// on the meridian network; Cloudflare holds its configuration, which sends
+// every request to Torii's tunnel listener.
+type Tunnel struct {
+	Token string `json:"token"`
 }
 
 // Mesh is this server's place on Meridian's WireGuard mesh.
@@ -121,6 +129,10 @@ func Revision(d Desired) string {
 		panic("nodeapi: marshal mesh: " + err.Error())
 	}
 	sb.WriteString("mesh\x00" + string(mesh) + "\n")
+	if d.Tunnel != nil {
+		sum := sha256.Sum256([]byte(d.Tunnel.Token))
+		sb.WriteString("tunnel\x00" + hex.EncodeToString(sum[:]) + "\n")
+	}
 	for _, u := range units {
 		fp := u.Fingerprint
 		if fp == "" {

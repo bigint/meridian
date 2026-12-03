@@ -29,7 +29,7 @@ const (
 const usageText = `usage: kaji <command> [flags]
 
 commands:
-  node [--interval 5s]   (env: MERIDIAN_URL, MERIDIAN_TOKEN, MERIDIAN_PIN, KAJI_TORII_IMAGE, DOCKER_HOST, KAJI_NODE_STATE, KAJI_MESH_KEY)
+  node [--interval 5s]   (env: MERIDIAN_URL, MERIDIAN_TOKEN, MERIDIAN_PIN, KAJI_TORII_IMAGE, KAJI_CLOUDFLARED_IMAGE, DOCKER_HOST, KAJI_NODE_STATE, KAJI_MESH_KEY)
   build [--interval 3s]  (env: MERIDIAN_URL, MERIDIAN_TOKEN, MERIDIAN_PIN, BUILDKIT_HOST, KAJI_BUILD_DIR) build Meridian's deployments on a builder
   mesh-key               (env: KAJI_MESH_KEY) print this server's WireGuard public key, making the key once
   version

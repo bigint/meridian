@@ -31,6 +31,14 @@ type AgentToken struct {
 	UpdatedAt  store.Time
 }
 
+type Cloudflare struct {
+	ID        int64
+	AccountID string
+	ZoneID    string
+	ZoneName  string
+	UpdatedAt store.Time
+}
+
 type Deployment struct {
 	ID                  int64
 	ServiceID           int64
@@ -50,6 +58,16 @@ type Deployment struct {
 	StartedAt           store.NullTime
 	FinishedAt          store.NullTime
 	HeardAt             store.NullTime
+}
+
+type DnsRecord struct {
+	ID        int64
+	ZoneID    string
+	Name      string
+	RecordID  string
+	Content   string
+	ServiceID sql.NullInt64
+	UpdatedAt store.Time
 }
 
 type Event struct {
@@ -144,6 +162,22 @@ type Session struct {
 	UserID    int64
 	CreatedAt store.Time
 	UpdatedAt store.Time
+}
+
+type Tunnel struct {
+	ID              int64
+	ServerID        int64
+	AccountID       string
+	Name            string
+	TunnelID        sql.NullString
+	TokenNonce      []byte
+	TokenCiphertext []byte
+	Status          sql.NullString
+	Connections     int64
+	Error           sql.NullString
+	CheckedAt       store.NullTime
+	CreatedAt       store.Time
+	UpdatedAt       store.Time
 }
 
 type UnitReport struct {

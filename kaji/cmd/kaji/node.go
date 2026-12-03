@@ -67,12 +67,13 @@ func cmdNode(ctx context.Context, args []string, stderr io.Writer, getenv func(s
 	c := docker.New(dial)
 	defer c.Close()
 	n := &node.Node{
-		Source:     node.NewHTTPSource(base, token, pinnedClient(meridianPin)),
-		Docker:     c,
-		Hostname:   hostname(),
-		ToriiImage: toriiImageFor(getenv),
-		StatePath:  statePath,
-		Out:        stderr,
+		Source:           node.NewHTTPSource(base, token, pinnedClient(meridianPin)),
+		Docker:           c,
+		Hostname:         hostname(),
+		ToriiImage:       toriiImageFor(getenv),
+		CloudflaredImage: getenv("KAJI_CLOUDFLARED_IMAGE"),
+		StatePath:        statePath,
+		Out:              stderr,
 	}
 	// The mesh needs the host's network, NET_ADMIN and /dev/net/tun: the
 	// installer runs kaji node with --network host --cap-add NET_ADMIN

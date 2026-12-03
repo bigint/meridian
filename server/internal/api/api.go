@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/bigint/meridian/server/internal/auth"
+	"github.com/bigint/meridian/server/internal/cloudflare"
 	"github.com/bigint/meridian/server/internal/config"
 	"github.com/bigint/meridian/server/internal/githost"
 	"github.com/bigint/meridian/server/internal/store"
@@ -49,7 +50,14 @@ type Deps struct {
 
 	Git    githost.Host // the services' source: branch heads, commits, repositories and branches
 	GitHub githost.Config
-	Now    func() time.Time // the clock; time.Now when nil
+	// UseGitHub points Git at the credentials Meridian has now: its App,
+	// the environment's App, a token kept in settings, or the environment's
+	// token, in that order. It runs after the token in settings changes.
+	UseGitHub func(context.Context) error
+
+	// Tunnels keeps Cloudflare in step with the services; nil without it.
+	Tunnels *cloudflare.Reconciler
+	Now     func() time.Time // the clock; time.Now when nil
 
 	// Snapshots is POST /agent/snapshots, the endpoint agents report to. It
 	// authenticates with an agent token, never a session, and lives outside

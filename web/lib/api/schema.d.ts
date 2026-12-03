@@ -361,6 +361,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/github/token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Keep a personal access token for GitHub, used while Meridian has no GitHub App */
+        put: operations["putGitHubToken"];
+        post?: never;
+        /** Forget the personal access token kept in settings */
+        delete: operations["deleteGitHubToken"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cloudflare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether Cloudflare is connected, each node's tunnel and the DNS records Meridian made */
+        get: operations["getCloudflare"];
+        /** Check an API token against the zone services' domains go in, then keep both */
+        put: operations["connectCloudflare"];
+        post?: never;
+        /** Delete the tunnels and records Meridian made, then forget the token and the zone */
+        delete: operations["disconnectCloudflare"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects": {
         parameters: {
             query?: never;
@@ -720,6 +757,11 @@ export interface components {
         };
         Connections: {
             github: components["schemas"]["GitHubConnection"];
+            cloudflare: components["schemas"]["CloudflareConnection"];
+        };
+        CloudflareConnection: {
+            connected: boolean;
+            zone_name: string | null;
         };
         StringMap: {
             [key: string]: string;
@@ -1110,6 +1152,16 @@ export interface components {
             deployment: components["schemas"]["Deployment"];
         };
         GitHubStatus: {
+            /**
+             * @description How Meridian reaches GitHub now.
+             * @enum {string}
+             */
+            mode: "app" | "token" | "none";
+            /**
+             * @description Where the personal access token comes from, when there is one.
+             * @enum {string|null}
+             */
+            token_from: "settings" | "environment" | null;
             connected: boolean;
             slug: string | null;
             install_url: string | null;
@@ -1137,6 +1189,49 @@ export interface components {
             /** @enum {string} */
             mode: "app" | "token" | "none";
             app_id: string | null;
+        };
+        GitHubTokenRequest: {
+            token: string;
+        };
+        CloudflareRequest: {
+            /** @description Blank keeps the token Meridian has. */
+            api_token: string;
+            /** @description The zone's name, such as example.com. */
+            zone: string;
+        };
+        CloudflareStatus: {
+            connected: boolean;
+            /** @description False without MERIDIAN_SECRETS_KEY, which keeps the token. */
+            can_connect: boolean;
+            zone_name: string | null;
+            account_id: string | null;
+            /**
+             * Format: date-time
+             * @description When Meridian last brought Cloudflare in line.
+             */
+            checked_at: string | null;
+            problems: string[];
+            tunnels: components["schemas"]["CloudflareTunnel"][];
+            records: components["schemas"]["CloudflareRecord"][];
+        };
+        CloudflareTunnel: {
+            server: components["schemas"]["NamedRef"];
+            name: string;
+            tunnel_id: string | null;
+            /** @description Cloudflare's word for it, inactive, healthy, degraded or down. */
+            status: string | null;
+            connections: number;
+            error: string | null;
+            /** Format: date-time */
+            checked_at: string | null;
+        };
+        CloudflareRecord: {
+            name: string;
+            service: components["schemas"]["NamedRef"] | null;
+            project: string | null;
+        };
+        CloudflareDisconnected: {
+            left: string[];
         };
         GettingStarted: {
             projects: boolean;
@@ -1972,6 +2067,161 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Error"];
                 };
+            };
+        };
+    };
+    putGitHubToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GitHubTokenRequest"];
+            };
+        };
+        responses: {
+            /** @description Checked with GitHub and kept, sealed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The token is missing, or GitHub refused it. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FormErrors"];
+                };
+            };
+        };
+    };
+    deleteGitHubToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Forgotten. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getCloudflare: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cloudflare's state. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CloudflareStatus"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    connectCloudflare: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CloudflareRequest"];
+            };
+        };
+        responses: {
+            /** @description Connected. Tunnels and records follow within a minute. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The form has problems, or Cloudflare refused the token or the zone. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FormErrors"];
+                };
+            };
+        };
+    };
+    disconnectCloudflare: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Disconnected; left lists what Cloudflare refused to delete. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CloudflareDisconnected"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

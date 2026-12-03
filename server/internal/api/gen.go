@@ -130,6 +130,45 @@ func (e GitHubConnectionMode) Valid() bool {
 	}
 }
 
+// Defines values for GitHubStatusMode.
+const (
+	GitHubStatusModeApp   GitHubStatusMode = "app"
+	GitHubStatusModeNone  GitHubStatusMode = "none"
+	GitHubStatusModeToken GitHubStatusMode = "token"
+)
+
+// Valid indicates whether the value is a known member of the GitHubStatusMode enum.
+func (e GitHubStatusMode) Valid() bool {
+	switch e {
+	case GitHubStatusModeApp:
+		return true
+	case GitHubStatusModeNone:
+		return true
+	case GitHubStatusModeToken:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GitHubStatusTokenFrom.
+const (
+	GitHubStatusTokenFromEnvironment GitHubStatusTokenFrom = "environment"
+	GitHubStatusTokenFromSettings    GitHubStatusTokenFrom = "settings"
+)
+
+// Valid indicates whether the value is a known member of the GitHubStatusTokenFrom enum.
+func (e GitHubStatusTokenFrom) Valid() bool {
+	switch e {
+	case GitHubStatusTokenFromEnvironment:
+		return true
+	case GitHubStatusTokenFromSettings:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for JoinTokenInputRoles.
 const (
 	Builder JoinTokenInputRoles = "builder"
@@ -385,9 +424,66 @@ type BuildLog struct {
 	Status     string     `json:"status"`
 }
 
+// CloudflareConnection defines model for CloudflareConnection.
+type CloudflareConnection struct {
+	Connected bool    `json:"connected"`
+	ZoneName  *string `json:"zone_name"`
+}
+
+// CloudflareDisconnected defines model for CloudflareDisconnected.
+type CloudflareDisconnected struct {
+	Left []string `json:"left"`
+}
+
+// CloudflareRecord defines model for CloudflareRecord.
+type CloudflareRecord struct {
+	Name    string    `json:"name"`
+	Project *string   `json:"project"`
+	Service *NamedRef `json:"service"`
+}
+
+// CloudflareRequest defines model for CloudflareRequest.
+type CloudflareRequest struct {
+	// ApiToken Blank keeps the token Meridian has.
+	ApiToken string `json:"api_token"`
+
+	// Zone The zone's name, such as example.com.
+	Zone string `json:"zone"`
+}
+
+// CloudflareStatus defines model for CloudflareStatus.
+type CloudflareStatus struct {
+	AccountId *string `json:"account_id"`
+
+	// CanConnect False without MERIDIAN_SECRETS_KEY, which keeps the token.
+	CanConnect bool `json:"can_connect"`
+
+	// CheckedAt When Meridian last brought Cloudflare in line.
+	CheckedAt *time.Time         `json:"checked_at"`
+	Connected bool               `json:"connected"`
+	Problems  []string           `json:"problems"`
+	Records   []CloudflareRecord `json:"records"`
+	Tunnels   []CloudflareTunnel `json:"tunnels"`
+	ZoneName  *string            `json:"zone_name"`
+}
+
+// CloudflareTunnel defines model for CloudflareTunnel.
+type CloudflareTunnel struct {
+	CheckedAt   *time.Time `json:"checked_at"`
+	Connections int        `json:"connections"`
+	Error       *string    `json:"error"`
+	Name        string     `json:"name"`
+	Server      NamedRef   `json:"server"`
+
+	// Status Cloudflare's word for it, inactive, healthy, degraded or down.
+	Status   *string `json:"status"`
+	TunnelId *string `json:"tunnel_id"`
+}
+
 // Connections defines model for Connections.
 type Connections struct {
-	Github GitHubConnection `json:"github"`
+	Cloudflare CloudflareConnection `json:"cloudflare"`
+	Github     GitHubConnection     `json:"github"`
 }
 
 // Deployment defines model for Deployment.
@@ -509,8 +605,25 @@ type GitHubStatus struct {
 	InstallUrl *string `json:"install_url"`
 
 	// Manifest The App manifest as JSON, the form's manifest field.
-	Manifest string  `json:"manifest"`
-	Slug     *string `json:"slug"`
+	Manifest string `json:"manifest"`
+
+	// Mode How Meridian reaches GitHub now.
+	Mode GitHubStatusMode `json:"mode"`
+	Slug *string          `json:"slug"`
+
+	// TokenFrom Where the personal access token comes from, when there is one.
+	TokenFrom *GitHubStatusTokenFrom `json:"token_from"`
+}
+
+// GitHubStatusMode How Meridian reaches GitHub now.
+type GitHubStatusMode string
+
+// GitHubStatusTokenFrom Where the personal access token comes from, when there is one.
+type GitHubStatusTokenFrom string
+
+// GitHubTokenRequest defines model for GitHubTokenRequest.
+type GitHubTokenRequest struct {
+	Token string `json:"token"`
 }
 
 // JoinTokenCreated defines model for JoinTokenCreated.
@@ -907,6 +1020,12 @@ type ListServersParams struct {
 // CreateAgentTokenJSONRequestBody defines body for CreateAgentToken for application/json ContentType.
 type CreateAgentTokenJSONRequestBody = AgentTokenInput
 
+// ConnectCloudflareJSONRequestBody defines body for ConnectCloudflare for application/json ContentType.
+type ConnectCloudflareJSONRequestBody = CloudflareRequest
+
+// PutGitHubTokenJSONRequestBody defines body for PutGitHubToken for application/json ContentType.
+type PutGitHubTokenJSONRequestBody = GitHubTokenRequest
+
 // CreateJoinTokenJSONRequestBody defines body for CreateJoinToken for application/json ContentType.
 type CreateJoinTokenJSONRequestBody = JoinTokenInput
 
@@ -954,6 +1073,15 @@ type ServerInterface interface {
 	// GetBoard The apps by servers grid, what needs attention, and the filters
 	// (GET /api/board)
 	GetBoard(w http.ResponseWriter, r *http.Request, params GetBoardParams)
+	// DisconnectCloudflare Delete the tunnels and records Meridian made, then forget the token and the zone
+	// (DELETE /api/cloudflare)
+	DisconnectCloudflare(w http.ResponseWriter, r *http.Request)
+	// GetCloudflare Whether Cloudflare is connected, each node's tunnel and the DNS records Meridian made
+	// (GET /api/cloudflare)
+	GetCloudflare(w http.ResponseWriter, r *http.Request)
+	// ConnectCloudflare Check an API token against the zone services' domains go in, then keep both
+	// (PUT /api/cloudflare)
+	ConnectCloudflare(w http.ResponseWriter, r *http.Request)
 	// GetBuildLog A deployment and its build log, the log's last 1 MiB
 	// (GET /api/deployments/{id}/build-log)
 	GetBuildLog(w http.ResponseWriter, r *http.Request, id ID)
@@ -975,6 +1103,12 @@ type ServerInterface interface {
 	// ListGitHubBranches A repository's branches, at most 1,000
 	// (GET /api/github/repos/{owner}/{repo}/branches)
 	ListGitHubBranches(w http.ResponseWriter, r *http.Request, owner string, repo string, params ListGitHubBranchesParams)
+	// DeleteGitHubToken Forget the personal access token kept in settings
+	// (DELETE /api/github/token)
+	DeleteGitHubToken(w http.ResponseWriter, r *http.Request)
+	// PutGitHubToken Keep a personal access token for GitHub, used while Meridian has no GitHub App
+	// (PUT /api/github/token)
+	PutGitHubToken(w http.ResponseWriter, r *http.Request)
 	// CreateJoinToken A one-time token and the line that joins a server with it
 	// (POST /api/join-tokens)
 	CreateJoinToken(w http.ResponseWriter, r *http.Request)
@@ -1279,6 +1413,48 @@ func (siw *ServerInterfaceWrapper) GetBoard(w http.ResponseWriter, r *http.Reque
 	handler.ServeHTTP(w, r)
 }
 
+// DisconnectCloudflare operation middleware
+func (siw *ServerInterfaceWrapper) DisconnectCloudflare(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DisconnectCloudflare(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetCloudflare operation middleware
+func (siw *ServerInterfaceWrapper) GetCloudflare(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetCloudflare(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ConnectCloudflare operation middleware
+func (siw *ServerInterfaceWrapper) ConnectCloudflare(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ConnectCloudflare(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetBuildLog operation middleware
 func (siw *ServerInterfaceWrapper) GetBuildLog(w http.ResponseWriter, r *http.Request) {
 
@@ -1473,6 +1649,34 @@ func (siw *ServerInterfaceWrapper) ListGitHubBranches(w http.ResponseWriter, r *
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListGitHubBranches(w, r, owner, repo, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteGitHubToken operation middleware
+func (siw *ServerInterfaceWrapper) DeleteGitHubToken(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteGitHubToken(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PutGitHubToken operation middleware
+func (siw *ServerInterfaceWrapper) PutGitHubToken(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PutGitHubToken(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2453,6 +2657,11 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/github", wrapper.GetGitHub)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/github/repos", wrapper.ListGitHubRepos)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/github/repos/{owner}/{repo}/branches", wrapper.ListGitHubBranches)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/github/token", wrapper.DeleteGitHubToken)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/github/token", wrapper.PutGitHubToken)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/cloudflare", wrapper.DisconnectCloudflare)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/cloudflare", wrapper.GetCloudflare)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/cloudflare", wrapper.ConnectCloudflare)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/projects", wrapper.ListProjects)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/projects", wrapper.CreateProject)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/projects/{id}", wrapper.DeleteProject)
@@ -2617,6 +2826,102 @@ type GetBoard401Response struct {
 func (response GetBoard401Response) VisitGetBoardResponse(w http.ResponseWriter) error {
 	w.WriteHeader(401)
 	return nil
+}
+
+type DisconnectCloudflareRequestObject struct {
+}
+
+type DisconnectCloudflareResponseObject interface {
+	VisitDisconnectCloudflareResponse(w http.ResponseWriter) error
+}
+
+type DisconnectCloudflare200JSONResponse CloudflareDisconnected
+
+func (response DisconnectCloudflare200JSONResponse) VisitDisconnectCloudflareResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DisconnectCloudflare401Response struct {
+}
+
+func (response DisconnectCloudflare401Response) VisitDisconnectCloudflareResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetCloudflareRequestObject struct {
+}
+
+type GetCloudflareResponseObject interface {
+	VisitGetCloudflareResponse(w http.ResponseWriter) error
+}
+
+type GetCloudflare200JSONResponse CloudflareStatus
+
+func (response GetCloudflare200JSONResponse) VisitGetCloudflareResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetCloudflare401Response struct {
+}
+
+func (response GetCloudflare401Response) VisitGetCloudflareResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ConnectCloudflareRequestObject struct {
+	Body *ConnectCloudflareJSONRequestBody
+}
+
+type ConnectCloudflareResponseObject interface {
+	VisitConnectCloudflareResponse(w http.ResponseWriter) error
+}
+
+type ConnectCloudflare204Response struct {
+}
+
+func (response ConnectCloudflare204Response) VisitConnectCloudflareResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type ConnectCloudflare401Response struct {
+}
+
+func (response ConnectCloudflare401Response) VisitConnectCloudflareResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ConnectCloudflare422JSONResponse FormErrors
+
+func (response ConnectCloudflare422JSONResponse) VisitConnectCloudflareResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type GetBuildLogRequestObject struct {
@@ -2937,6 +3242,67 @@ func (response ListGitHubBranches502JSONResponse) VisitListGitHubBranchesRespons
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(502)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteGitHubTokenRequestObject struct {
+}
+
+type DeleteGitHubTokenResponseObject interface {
+	VisitDeleteGitHubTokenResponse(w http.ResponseWriter) error
+}
+
+type DeleteGitHubToken204Response struct {
+}
+
+func (response DeleteGitHubToken204Response) VisitDeleteGitHubTokenResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteGitHubToken401Response struct {
+}
+
+func (response DeleteGitHubToken401Response) VisitDeleteGitHubTokenResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type PutGitHubTokenRequestObject struct {
+	Body *PutGitHubTokenJSONRequestBody
+}
+
+type PutGitHubTokenResponseObject interface {
+	VisitPutGitHubTokenResponse(w http.ResponseWriter) error
+}
+
+type PutGitHubToken204Response struct {
+}
+
+func (response PutGitHubToken204Response) VisitPutGitHubTokenResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type PutGitHubToken401Response struct {
+}
+
+func (response PutGitHubToken401Response) VisitPutGitHubTokenResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type PutGitHubToken422JSONResponse FormErrors
+
+func (response PutGitHubToken422JSONResponse) VisitPutGitHubTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -4401,6 +4767,15 @@ type StrictServerInterface interface {
 	// GetBoard The apps by servers grid, what needs attention, and the filters
 	// (GET /api/board)
 	GetBoard(ctx context.Context, request GetBoardRequestObject) (GetBoardResponseObject, error)
+	// DisconnectCloudflare Delete the tunnels and records Meridian made, then forget the token and the zone
+	// (DELETE /api/cloudflare)
+	DisconnectCloudflare(ctx context.Context, request DisconnectCloudflareRequestObject) (DisconnectCloudflareResponseObject, error)
+	// GetCloudflare Whether Cloudflare is connected, each node's tunnel and the DNS records Meridian made
+	// (GET /api/cloudflare)
+	GetCloudflare(ctx context.Context, request GetCloudflareRequestObject) (GetCloudflareResponseObject, error)
+	// ConnectCloudflare Check an API token against the zone services' domains go in, then keep both
+	// (PUT /api/cloudflare)
+	ConnectCloudflare(ctx context.Context, request ConnectCloudflareRequestObject) (ConnectCloudflareResponseObject, error)
 	// GetBuildLog A deployment and its build log, the log's last 1 MiB
 	// (GET /api/deployments/{id}/build-log)
 	GetBuildLog(ctx context.Context, request GetBuildLogRequestObject) (GetBuildLogResponseObject, error)
@@ -4422,6 +4797,12 @@ type StrictServerInterface interface {
 	// ListGitHubBranches A repository's branches, at most 1,000
 	// (GET /api/github/repos/{owner}/{repo}/branches)
 	ListGitHubBranches(ctx context.Context, request ListGitHubBranchesRequestObject) (ListGitHubBranchesResponseObject, error)
+	// DeleteGitHubToken Forget the personal access token kept in settings
+	// (DELETE /api/github/token)
+	DeleteGitHubToken(ctx context.Context, request DeleteGitHubTokenRequestObject) (DeleteGitHubTokenResponseObject, error)
+	// PutGitHubToken Keep a personal access token for GitHub, used while Meridian has no GitHub App
+	// (PUT /api/github/token)
+	PutGitHubToken(ctx context.Context, request PutGitHubTokenRequestObject) (PutGitHubTokenResponseObject, error)
 	// CreateJoinToken A one-time token and the line that joins a server with it
 	// (POST /api/join-tokens)
 	CreateJoinToken(ctx context.Context, request CreateJoinTokenRequestObject) (CreateJoinTokenResponseObject, error)
@@ -4675,6 +5056,85 @@ func (sh *strictHandler) GetBoard(w http.ResponseWriter, r *http.Request, params
 	}
 }
 
+// DisconnectCloudflare operation middleware
+func (sh *strictHandler) DisconnectCloudflare(w http.ResponseWriter, r *http.Request) {
+	var request DisconnectCloudflareRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DisconnectCloudflare(ctx, request.(DisconnectCloudflareRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DisconnectCloudflare")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DisconnectCloudflareResponseObject); ok {
+		if err := validResponse.VisitDisconnectCloudflareResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetCloudflare operation middleware
+func (sh *strictHandler) GetCloudflare(w http.ResponseWriter, r *http.Request) {
+	var request GetCloudflareRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetCloudflare(ctx, request.(GetCloudflareRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetCloudflare")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetCloudflareResponseObject); ok {
+		if err := validResponse.VisitGetCloudflareResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ConnectCloudflare operation middleware
+func (sh *strictHandler) ConnectCloudflare(w http.ResponseWriter, r *http.Request) {
+	var request ConnectCloudflareRequestObject
+
+	var body ConnectCloudflareJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ConnectCloudflare(ctx, request.(ConnectCloudflareRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ConnectCloudflare")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ConnectCloudflareResponseObject); ok {
+		if err := validResponse.VisitConnectCloudflareResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetBuildLog operation middleware
 func (sh *strictHandler) GetBuildLog(w http.ResponseWriter, r *http.Request, id ID) {
 	var request GetBuildLogRequestObject
@@ -4848,6 +5308,61 @@ func (sh *strictHandler) ListGitHubBranches(w http.ResponseWriter, r *http.Reque
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListGitHubBranchesResponseObject); ok {
 		if err := validResponse.VisitListGitHubBranchesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteGitHubToken operation middleware
+func (sh *strictHandler) DeleteGitHubToken(w http.ResponseWriter, r *http.Request) {
+	var request DeleteGitHubTokenRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteGitHubToken(ctx, request.(DeleteGitHubTokenRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteGitHubToken")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteGitHubTokenResponseObject); ok {
+		if err := validResponse.VisitDeleteGitHubTokenResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PutGitHubToken operation middleware
+func (sh *strictHandler) PutGitHubToken(w http.ResponseWriter, r *http.Request) {
+	var request PutGitHubTokenRequestObject
+
+	var body PutGitHubTokenJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PutGitHubToken(ctx, request.(PutGitHubTokenRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PutGitHubToken")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PutGitHubTokenResponseObject); ok {
+		if err := validResponse.VisitPutGitHubTokenResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

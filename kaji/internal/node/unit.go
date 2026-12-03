@@ -50,9 +50,10 @@ func configFor(u nodeapi.Unit) (*appconfig.Config, string, string) {
 		if path == "" {
 			path = defaultHealthPath
 		}
+		// Cloudflare terminates TLS at its edge and reaches Torii through
+		// the node's tunnel, so Torii serves the domains over plain HTTP.
 		role.HTTP = &appconfig.HTTP{
 			Hosts:         u.Domains,
-			TLS:           true,
 			HealthPath:    path,
 			HealthTimeout: healthTimeout,
 		}

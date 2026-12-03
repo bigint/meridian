@@ -28,6 +28,7 @@ import (
 	"github.com/bigint/meridian/server/internal/api"
 	"github.com/bigint/meridian/server/internal/auth"
 	"github.com/bigint/meridian/server/internal/buildjobs"
+	"github.com/bigint/meridian/server/internal/cloudflare"
 	"github.com/bigint/meridian/server/internal/config"
 	"github.com/bigint/meridian/server/internal/desired"
 	"github.com/bigint/meridian/server/internal/githost"
@@ -219,12 +220,34 @@ func serve(ctx context.Context, cfg config.Config, log, announce *slog.Logger) e
 		git.SetConfig(githost.Config{AppID: strconv.FormatInt(app.ID, 10), PrivateKey: app.PrivateKey, APIURL: cfg.GitHubAPIURL})
 		log.Info("Git host", "github", githost.ModeApp, "app", app.Slug)
 	}
-	if app, err := github.LoadApp(ctx, st, secrets); err == nil {
-		useApp(app)
-	} else if errors.Is(err, github.ErrNoApp) {
+	// useGitHub picks the credentials: the App Meridian made, the
+	// environment's App, a token kept in settings, the environment's token.
+	useGitHub := func(ctx context.Context) error {
+		app, err := github.LoadApp(ctx, st, secrets)
+		switch {
+		case err == nil:
+			useApp(app)
+			return nil
+		case !errors.Is(err, github.ErrNoApp):
+			return fmt.Errorf("read the GitHub App: %w", err)
+		}
+		if ghCfg.Mode() != githost.ModeApp {
+			token, err := github.LoadToken(ctx, st, secrets)
+			if err != nil {
+				return fmt.Errorf("read the GitHub token: %w", err)
+			}
+			if token != "" {
+				git.SetConfig(githost.Config{Token: token, APIURL: cfg.GitHubAPIURL})
+				log.Info("Git host", "github", githost.ModeToken, "token", "settings")
+				return nil
+			}
+		}
+		git.SetConfig(ghCfg)
 		log.Info("Git host", "github", ghCfg.Mode())
-	} else {
-		return fmt.Errorf("read the GitHub App: %w", err)
+		return nil
+	}
+	if err := useGitHub(ctx); err != nil {
+		return err
 	}
 	// The live hub: agents' lines, browsers' streams, and pages' refreshes.
 	hub := live.NewHub(st, live.NewGrants(cfg.SecretKey, time.Now), log, time.Now)
@@ -298,10 +321,22 @@ func serve(ctx context.Context, cfg config.Config, log, announce *slog.Logger) e
 	joins := &join.Handler{Store: st, Now: time.Now, Log: log,
 		Units: func(r *http.Request, serverID int64, d *nodeapi.Desired) error {
 			got, err := desired.For(r.Context(), st, secrets, serverID)
-			d.Units, d.Remove = got.Units, got.Remove
+			d.Tunnel, d.Units, d.Remove = got.Tunnel, got.Units, got.Remove
 			return err
 		}}
 	reports := &desired.Reports{Store: st, Now: time.Now, Log: log, Changed: hub.Changed}
+
+	// Cloudflare: a tunnel for each node, and a DNS record for each placed
+	// service's domain, kept in step until shutdown.
+	tunnels := &cloudflare.Reconciler{Store: st, Vault: secrets, HTTP: &http.Client{Timeout: 30 * time.Second},
+		Log: log, Now: time.Now, Changed: hub.Changed}
+	tunnelsCtx, stopTunnels := context.WithCancel(context.Background())
+	tunnelsDone := make(chan struct{})
+	go func() { tunnels.Run(tunnelsCtx); close(tunnelsDone) }()
+	defer func() {
+		stopTunnels()
+		<-tunnelsDone
+	}()
 
 	// Builders claim queued deployments. A finished build is placed on a
 	// node.
@@ -310,6 +345,7 @@ func serve(ctx context.Context, cfg config.Config, log, announce *slog.Logger) e
 			if _, err := placement.Place(ctx, st, d.ServiceID); err != nil {
 				log.Warn("place a service", "service", d.ServiceID, "error", err)
 			}
+			tunnels.Kick()
 		}}
 
 	srv := &http.Server{
@@ -329,6 +365,8 @@ func serve(ctx context.Context, cfg config.Config, log, announce *slog.Logger) e
 			Vault:     secrets,
 			Git:       git,
 			GitHub:    ghCfg,
+			UseGitHub: useGitHub,
+			Tunnels:   tunnels,
 			Now:       time.Now,
 			Snapshots: snapshots,
 			Join:      http.HandlerFunc(joins.ServeJoin),

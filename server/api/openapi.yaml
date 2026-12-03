@@ -409,6 +409,74 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+  /api/github/token:
+    put:
+      operationId: putGitHubToken
+      summary: Keep a personal access token for GitHub, used while Meridian has no GitHub App
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GitHubTokenRequest" }
+      responses:
+        "204":
+          description: Checked with GitHub and kept, sealed.
+        "401":
+          description: Not signed in.
+        "422":
+          description: The token is missing, or GitHub refused it.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FormErrors" }
+    delete:
+      operationId: deleteGitHubToken
+      summary: Forget the personal access token kept in settings
+      responses:
+        "204":
+          description: Forgotten.
+        "401":
+          description: Not signed in.
+  /api/cloudflare:
+    get:
+      operationId: getCloudflare
+      summary: Whether Cloudflare is connected, each node's tunnel and the DNS records Meridian made
+      responses:
+        "200":
+          description: Cloudflare's state.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CloudflareStatus" }
+        "401":
+          description: Not signed in.
+    put:
+      operationId: connectCloudflare
+      summary: Check an API token against the zone services' domains go in, then keep both
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CloudflareRequest" }
+      responses:
+        "204":
+          description: Connected. Tunnels and records follow within a minute.
+        "401":
+          description: Not signed in.
+        "422":
+          description: The form has problems, or Cloudflare refused the token or the zone.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FormErrors" }
+    delete:
+      operationId: disconnectCloudflare
+      summary: Delete the tunnels and records Meridian made, then forget the token and the zone
+      responses:
+        "200":
+          description: Disconnected; left lists what Cloudflare refused to delete.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CloudflareDisconnected" }
+        "401":
+          description: Not signed in.
   /api/projects:
     get:
       operationId: listProjects
@@ -951,9 +1019,16 @@ components:
         password: { type: string, x-go-type: "Field[string]" }
     Connections:
       type: object
-      required: [github]
+      required: [github, cloudflare]
       properties:
         github: { $ref: "#/components/schemas/GitHubConnection" }
+        cloudflare: { $ref: "#/components/schemas/CloudflareConnection" }
+    CloudflareConnection:
+      type: object
+      required: [connected, zone_name]
+      properties:
+        connected: { type: boolean }
+        zone_name: { type: string, nullable: true }
     StringMap:
       type: object
       additionalProperties: { type: string }
@@ -1475,8 +1550,17 @@ components:
         deployment: { $ref: "#/components/schemas/Deployment" }
     GitHubStatus:
       type: object
-      required: [connected, slug, install_url, create_url, manifest, can_create]
+      required: [connected, slug, install_url, create_url, manifest, can_create, mode, token_from]
       properties:
+        mode:
+          type: string
+          enum: [app, token, none]
+          description: How Meridian reaches GitHub now.
+        token_from:
+          type: string
+          enum: [settings, environment]
+          nullable: true
+          description: Where the personal access token comes from, when there is one.
         connected: { type: boolean }
         slug: { type: string, nullable: true }
         install_url: { type: string, nullable: true }
@@ -1517,6 +1601,74 @@ components:
       properties:
         mode: { type: string, enum: [app, token, none] }
         app_id: { type: string, nullable: true }
+    GitHubTokenRequest:
+      type: object
+      required: [token]
+      properties:
+        token: { type: string }
+    CloudflareRequest:
+      type: object
+      required: [api_token, zone]
+      properties:
+        api_token:
+          type: string
+          description: Blank keeps the token Meridian has.
+        zone: { type: string, description: "The zone's name, such as example.com." }
+    CloudflareStatus:
+      type: object
+      required: [connected, can_connect, zone_name, account_id, checked_at, problems, tunnels, records]
+      properties:
+        connected: { type: boolean }
+        can_connect:
+          type: boolean
+          description: False without MERIDIAN_SECRETS_KEY, which keeps the token.
+        zone_name: { type: string, nullable: true }
+        account_id: { type: string, nullable: true }
+        checked_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: When Meridian last brought Cloudflare in line.
+        problems:
+          type: array
+          items: { type: string }
+        tunnels:
+          type: array
+          items: { $ref: "#/components/schemas/CloudflareTunnel" }
+        records:
+          type: array
+          items: { $ref: "#/components/schemas/CloudflareRecord" }
+    CloudflareTunnel:
+      type: object
+      required: [server, name, tunnel_id, status, connections, error, checked_at]
+      properties:
+        server: { $ref: "#/components/schemas/NamedRef" }
+        name: { type: string }
+        tunnel_id: { type: string, nullable: true }
+        status:
+          type: string
+          nullable: true
+          description: Cloudflare's word for it, inactive, healthy, degraded or down.
+        connections: { type: integer }
+        error: { type: string, nullable: true }
+        checked_at: { type: string, format: date-time, nullable: true }
+    CloudflareRecord:
+      type: object
+      required: [name, service, project]
+      properties:
+        name: { type: string }
+        service:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/NamedRef"
+        project: { type: string, nullable: true }
+    CloudflareDisconnected:
+      type: object
+      required: [left]
+      properties:
+        left:
+          type: array
+          items: { type: string }
     GettingStarted:
       type: object
       required: [projects, reports, deploys]

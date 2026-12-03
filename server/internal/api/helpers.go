@@ -30,4 +30,8 @@ func (s *server) changed() {
 	if s.Live != nil {
 		s.Live.Changed()
 	}
+	// A service placed, moved or gone changes its DNS record.
+	if s.Tunnels != nil {
+		s.Tunnels.Kick()
+	}
 }

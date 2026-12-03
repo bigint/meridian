@@ -90,18 +90,6 @@ export function Sidebar({ collapsed: initial }: { collapsed: boolean }) {
           ))}
         </nav>
 
-        <nav
-          className="mt-3 flex flex-col gap-1 border-t border-line pt-3"
-          aria-label="Manage"
-        >
-          <p className="px-2.5 pb-1 text-xs font-semibold tracking-wider text-ink-muted uppercase lg:collapsed:sr-only">
-            Manage
-          </p>
-          {inGroup("manage").map((place) => (
-            <PlaceLink key={place.href} place={place} pathname={pathname} />
-          ))}
-        </nav>
-
         <div className="mt-auto flex flex-col gap-1 pt-3">
           <nav className="flex flex-col gap-1" aria-label="System">
             {inGroup("system").map((place) => (

@@ -14,13 +14,11 @@ test("a place is current on its own pages, not on a path that merely starts with
 
 test("the places are listed in order", () => {
   expect(PLACES.map((p) => p.label)).toEqual([
+    "Projects",
     "Board",
     "Map",
     "Servers",
-    "Traffic",
     "Activity",
-    "Projects",
-    "Agents",
     "Settings",
   ])
 })

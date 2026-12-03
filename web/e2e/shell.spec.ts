@@ -8,16 +8,7 @@ import { userState } from "./state"
 // spend one of the ten attempts the server allows per 3 minutes.
 test.use({ storageState: userState })
 
-const labels = [
-  "Board",
-  "Map",
-  "Servers",
-  "Traffic",
-  "Activity",
-  "Projects",
-  "Agents",
-  "Settings",
-]
+const labels = ["Projects", "Board", "Map", "Servers", "Activity", "Settings"]
 
 // withoutScripts opens the page as the server renders it, with the
 // cookies this page holds and JavaScript off.
@@ -56,12 +47,12 @@ test("the sidebar names its places and offers to collapse", async ({
   const toggle = page.getByRole("button", { name: "Collapse sidebar" })
   await expect(toggle).toHaveAttribute("aria-expanded", "true")
 
-  await page.goto("/traffic/3")
-  await expect(sidebar.getByRole("link", { name: "Traffic" })).toHaveAttribute(
+  await page.goto("/events/3")
+  await expect(sidebar.getByRole("link", { name: "Activity" })).toHaveAttribute(
     "aria-current",
     "page",
   )
-  await expect(page.getByRole("heading", { name: "Traffic" })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Activity" })).toBeVisible()
   await expect(
     page.getByText("This page arrives in a later phase of the rewrite."),
   ).toBeVisible()
@@ -212,7 +203,7 @@ test("on a phone the sidebar is a drawer and tables don't widen the page", async
   await page.getByRole("button", { name: "Menu" }).click()
   await expect.poll(open).toBe(true)
   await expect(sidebar.getByRole("link", { name: "Servers" })).toBeVisible()
-  await expect(sidebar.getByText("Manage")).toBeVisible()
+  await expect(sidebar.getByRole("link", { name: "Projects" })).toBeVisible()
 
   await page.keyboard.press("Escape")
   await expect.poll(open).toBe(false)

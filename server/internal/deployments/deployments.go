@@ -239,9 +239,10 @@ func Rollback(ctx context.Context, st *store.Store, v *vault.Vault, deploymentID
 	return out, err
 }
 
-// Apply promotes the service's staged settings. When they need a new image,
-// or the variables changed on a repo service, it queues a build of the last
-// head; otherwise it deploys the active image again with the new settings.
+// Apply promotes the service's staged settings. When they need a new image
+// it queues a build of the last head; otherwise, variables included, it
+// deploys the active image again with the new settings, since a build never
+// sees the variables.
 func Apply(ctx context.Context, st *store.Store, v *vault.Vault, serviceID, actorID int64, now time.Time) (db.Deployment, error) {
 	var out db.Deployment
 	err := st.WriteTx(ctx, func(tx *sql.Tx) error {
@@ -274,7 +275,7 @@ func Apply(ctx context.Context, st *store.Store, v *vault.Vault, serviceID, acto
 			}
 			svc.Settings, svc.Draft = svc.Draft, nil
 		}
-		out, err = redeployTx(ctx, q, v, svc, actorID, service.NeedsBuild(old, next) || varsChanged, now)
+		out, err = redeployTx(ctx, q, v, svc, actorID, service.NeedsBuild(old, next), now)
 		return err
 	})
 	return out, err

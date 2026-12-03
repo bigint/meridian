@@ -216,3 +216,33 @@ func TestRollbackRestoresVariables(t *testing.T) {
 		t.Fatalf("variables = %v", vars)
 	}
 }
+
+// markActive says a deployment's node reported it running.
+func (e *env) markActive(id int64) {
+	e.t.Helper()
+	if err := e.st.WriteTx(context.Background(), func(tx *sql.Tx) error {
+		_, err := tx.Exec(`UPDATE deployments SET status = 'active' WHERE id = ?`, id)
+		return err
+	}); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+func TestApplyVariablesOnlyRedeploysTheActiveImage(t *testing.T) {
+	e := newEnv(t)
+	first := e.active("aaa", "reg/1-1:d1@sha256:a", now)
+	e.active("bbb", "reg/1-1:d2@sha256:b", now.Add(time.Minute))
+	rolled, err := deployments.Rollback(context.Background(), e.st, e.v, first.ID, 0, now.Add(2*time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.markActive(rolled.ID)
+	e.setVariables(map[string]string{"TOKEN": "new"}, now.Add(3*time.Minute))
+	d, err := deployments.Apply(context.Background(), e.st, e.v, e.id, 0, now.Add(4*time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Kind != "redeploy" || d.Status != "deploying" || d.Image != first.Image || d.CommitSha != "aaa" {
+		t.Fatalf("deployment = %+v", d)
+	}
+}

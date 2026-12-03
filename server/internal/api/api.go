@@ -70,6 +70,10 @@ type Deps struct {
 	// secret, and GitHubCallback is GET /github/callback, where GitHub
 	// sends the browser back after making the App. Neither uses a session.
 	GitHubWebhook, GitHubCallback http.Handler
+
+	// Builds is /agent/builds/..., where a builder claims build jobs, reads
+	// their source and sends their logs, with its agent token.
+	Builds http.Handler
 }
 
 // NewHandler returns the whole HTTP surface. Middleware runs in this order:
@@ -108,6 +112,9 @@ func NewHandler(d Deps) http.Handler {
 	}
 	if d.Join != nil {
 		mux.Handle("POST /agent/join", d.Join)
+	}
+	if d.Builds != nil {
+		mux.Handle("/agent/builds/", d.Builds)
 	}
 	if d.GitHubWebhook != nil {
 		mux.Handle("POST /github/webhook", d.GitHubWebhook)

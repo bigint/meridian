@@ -29,6 +29,7 @@ import (
 
 	"github.com/bigint/meridian/server/internal/api"
 	"github.com/bigint/meridian/server/internal/auth"
+	"github.com/bigint/meridian/server/internal/buildjobs"
 	"github.com/bigint/meridian/server/internal/config"
 	"github.com/bigint/meridian/server/internal/githost"
 	"github.com/bigint/meridian/server/internal/github"
@@ -320,6 +321,13 @@ func serve(ctx context.Context, cfg config.Config, log, announce *slog.Logger) e
 	// the mesh now, their units once placement lands.
 	joins := &join.Handler{Store: st, Now: time.Now, Log: log}
 
+	// Builders claim queued deployments. A build claimed before a restart
+	// and never heard from again goes back to the queue.
+	if err := buildjobs.RequeueStale(ctx, st, time.Now()); err != nil {
+		return fmt.Errorf("requeue stale builds: %w", err)
+	}
+	builds := &buildjobs.Handler{Store: st, Git: git, Now: time.Now, Log: log, Lines: hub.BuildLog, Changed: hub.Changed}
+
 	srv := &http.Server{
 		Addr: net.JoinHostPort("", cfg.Port),
 		Handler: api.NewHandler(api.Deps{
@@ -344,6 +352,7 @@ func serve(ctx context.Context, cfg config.Config, log, announce *slog.Logger) e
 
 			GitHubWebhook:  http.HandlerFunc(pushes.ServeWebhook),
 			GitHubCallback: callback,
+			Builds:         builds,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}

@@ -50,7 +50,13 @@ WHERE service_id = sqlc.arg(service_id) AND status IN ('active', 'deploying') AN
 UPDATE deployments SET status = 'active', finished_at = ? WHERE id = ? AND status = 'deploying';
 
 -- name: StaleBuilds :many
-SELECT id FROM deployments WHERE status = 'building' AND started_at < ?;
+-- Builds a builder claimed and never wrote a line for: it went away.
+SELECT id FROM deployments WHERE status = 'building' AND started_at < ? AND build_log = '';
+
+-- name: RemoveOlderDeploying :exec
+-- A newer image replaces older ones not yet running.
+UPDATE deployments SET status = 'removed', finished_at = sqlc.arg(now)
+WHERE service_id = sqlc.arg(service_id) AND status = 'deploying' AND id < sqlc.arg(keep);
 
 -- name: RequeueDeployment :exec
 UPDATE deployments SET status = 'queued', started_at = NULL, server_id = NULL, build_log = '' WHERE id = ?;

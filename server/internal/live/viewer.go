@@ -30,9 +30,22 @@ func (h *Hub) ServeViewer(w http.ResponseWriter, r *http.Request, userID, sessio
 		proxies     []Placement
 	)
 	refresh := false
+	var build int64
 	switch query.Get("stream") {
 	case "refresh":
 		refresh = true
+	case "build":
+		// A build's log, to anyone signed in, as the API serves it.
+		id, err := strconv.ParseInt(query.Get("deployment_id"), 10, 64)
+		if err != nil {
+			http.Error(w, "Not found", http.StatusNotFound)
+			return
+		}
+		if _, err := q.GetDeployment(r.Context(), id); err != nil {
+			http.Error(w, "Not found", http.StatusNotFound)
+			return
+		}
+		build = id
 	case "stats":
 		id, err := strconv.ParseInt(query.Get("server_id"), 10, 64)
 		if err != nil {
@@ -95,6 +108,8 @@ func (h *Hub) ServeViewer(w http.ResponseWriter, r *http.Request, userID, sessio
 	switch {
 	case refresh:
 		add(h.pages, 0, c)
+	case build != 0:
+		add(h.builds, build, c)
 	case statsServer != 0:
 		add(h.stats, statsServer, c)
 	case subject != "":
@@ -111,6 +126,9 @@ func (h *Hub) ServeViewer(w http.ResponseWriter, r *http.Request, userID, sessio
 		if refresh {
 			remove(h.pages, 0, c)
 		}
+		if build != 0 {
+			remove(h.builds, build, c)
+		}
 		remove(h.stats, statsServer, c)
 		remove(h.traffic, subject, c)
 		for _, p := range placements {
@@ -123,7 +141,7 @@ func (h *Hub) ServeViewer(w http.ResponseWriter, r *http.Request, userID, sessio
 
 	renew := func(backlog int) {
 		switch {
-		case refresh:
+		case refresh, build != 0:
 		case statsServer != 0:
 			h.Watch(statsServer)
 		case subject != "":

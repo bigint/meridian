@@ -462,6 +462,23 @@ func (q *Queries) OldestQueuedDeployment(ctx context.Context) (Deployment, error
 	return i, err
 }
 
+const removeOlderDeploying = `-- name: RemoveOlderDeploying :exec
+UPDATE deployments SET status = 'removed', finished_at = ?1
+WHERE service_id = ?2 AND status = 'deploying' AND id < ?3
+`
+
+type RemoveOlderDeployingParams struct {
+	Now       store.NullTime
+	ServiceID int64
+	Keep      int64
+}
+
+// A newer image replaces older ones not yet running.
+func (q *Queries) RemoveOlderDeploying(ctx context.Context, arg RemoveOlderDeployingParams) error {
+	_, err := q.db.ExecContext(ctx, removeOlderDeploying, arg.Now, arg.ServiceID, arg.Keep)
+	return err
+}
+
 const removeOtherActive = `-- name: RemoveOtherActive :exec
 UPDATE deployments SET status = 'removed', finished_at = ?1
 WHERE service_id = ?2 AND status IN ('active', 'deploying') AND id < ?3
@@ -509,9 +526,10 @@ func (q *Queries) SetDeploymentStatus(ctx context.Context, arg SetDeploymentStat
 }
 
 const staleBuilds = `-- name: StaleBuilds :many
-SELECT id FROM deployments WHERE status = 'building' AND started_at < ?
+SELECT id FROM deployments WHERE status = 'building' AND started_at < ? AND build_log = ''
 `
 
+// Builds a builder claimed and never wrote a line for: it went away.
 func (q *Queries) StaleBuilds(ctx context.Context, startedAt store.NullTime) ([]int64, error) {
 	rows, err := q.db.QueryContext(ctx, staleBuilds, startedAt)
 	if err != nil {

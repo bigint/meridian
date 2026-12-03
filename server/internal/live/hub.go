@@ -69,6 +69,7 @@ type Hub struct {
 	logs    map[int64]map[*conn]struct{}      // readers by placement id
 	traffic map[string]map[*conn]struct{}     // readers by "fleet" or app id
 	pages   map[int64]map[*conn]struct{}      // pages that refresh, all under 0
+	builds  map[int64]map[*conn]struct{}      // readers of a build log, by deployment id
 	readers map[*conn]reader                  // every browser stream, by whose session it is
 	dirty   bool                              // something changed since the last refresh
 
@@ -85,7 +86,7 @@ func NewHub(st *store.Store, grants *Grants, log *slog.Logger, now func() time.T
 	return &Hub{
 		Store: st, Grants: grants, Log: log, Now: now,
 		agents: map[int64]map[*agentConn]struct{}{}, byToken: map[int64]map[*agentConn]struct{}{},
-		stats: map[int64]map[*conn]struct{}{}, logs: map[int64]map[*conn]struct{}{}, traffic: map[string]map[*conn]struct{}{}, pages: map[int64]map[*conn]struct{}{}, readers: map[*conn]reader{},
+		stats: map[int64]map[*conn]struct{}{}, logs: map[int64]map[*conn]struct{}{}, traffic: map[string]map[*conn]struct{}{}, pages: map[int64]map[*conn]struct{}{}, builds: map[int64]map[*conn]struct{}{}, readers: map[*conn]reader{},
 		statsLease: map[int64]time.Time{}, statsSent: map[int64]time.Time{},
 		tailLease: map[int64]time.Time{}, tailSent: map[int64]time.Time{},
 		trafficWatch: map[string]time.Time{}, trafficServer: map[int64]time.Time{},
@@ -225,6 +226,13 @@ func (h *Hub) Changed() {
 	h.mu.Lock()
 	h.dirty = true
 	h.mu.Unlock()
+}
+
+// BuildLog sends a build's new log text to the pages reading it.
+func (h *Hub) BuildLog(deploymentID int64, text string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.toReaders(h.builds[deploymentID], encode(map[string]any{"type": "build", "data": text}))
 }
 
 func (h *Hub) flushRefresh() {

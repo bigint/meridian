@@ -3,23 +3,12 @@ import Link from "next/link"
 import { AutoRefresh } from "@/components/auto-refresh"
 import { StateBadge, StateIcon, VersionCell } from "@/components/board"
 import { Labels, PLACE_LABELS, Place } from "@/components/fleet"
-import {
-  AlertBox,
-  Badge,
-  PageHeader,
-  TimeAgo,
-  TitledSection,
-} from "@/components/page"
-import { ConfirmButton } from "@/components/confirm-button"
-import { bodyOf } from "@/lib/api/action"
-import { roleLabel } from "@/lib/nodes"
+import { Badge, PageHeader, TimeAgo, TitledSection } from "@/components/page"
 import { idParam, pageData } from "@/lib/api/page"
 import { api } from "@/lib/api/server"
 import { LiveContainer, LiveServer } from "@/components/live-stats"
 import { Icon } from "@/components/icon"
 import { LocationForm } from "./location-form"
-import { RoleForm, type BuildKey } from "./role-form"
-import { acceptHostKey } from "../actions"
 import { ButtonLink } from "@/components/ui/button"
 import { EmptyRow, Table, TableWrap } from "@/components/ui/table"
 import { Facts } from "@/components/ui/facts"
@@ -27,23 +16,6 @@ import { Card, CardBody } from "@/components/ui/card"
 import { Panel, Split, SplitAside } from "@/components/ui/split"
 
 export const metadata: Metadata = { title: "Server · Meridian" }
-
-// Meridian's public build key, or why it has none: a 422 says it has no
-// secrets key to keep one with.
-function readBuildKey(result: {
-  data?: { public_key: string }
-  error?: unknown
-  response: Response
-}): BuildKey {
-  if (result.data) return { publicKey: result.data.public_key }
-  const message = bodyOf(result.error)?.error
-  return {
-    error:
-      typeof message === "string"
-        ? message
-        : "Meridian can't show its build key right now.",
-  }
-}
 
 export default async function ServerPage({
   params,
@@ -56,11 +28,6 @@ export default async function ServerPage({
     await client.GET("/api/servers/{id}", { params: { path: { id } } }),
     `/servers/${id}`,
   )
-  // Only the build server asks for the key: the first ask creates it.
-  const buildKey =
-    server.role === "build"
-      ? readBuildKey(await client.GET("/api/build-key"))
-      : null
   const apps = new Map(server.board.apps.map((a) => [a.id, a]))
   const boardServer = server.board.servers.find((s) => s.id === server.id)
   // Every app here, not one board page of them.
@@ -98,24 +65,6 @@ export default async function ServerPage({
         }
       />
 
-      {server.ssh_host_key_changed && (
-        <AlertBox tone="bad" title="The build server's SSH host key changed">
-          <p>
-            Builds wait until you accept the new key. Accept it only if you know
-            why it changed, such as a reinstalled server.
-          </p>
-          <form action={acceptHostKey.bind(null, server.id)}>
-            <ConfirmButton
-              variant="danger"
-              size="small"
-              message={`Trust the host key ${server.name} presents now? The next build pins it.`}
-            >
-              Accept the new host key
-            </ConfirmButton>
-          </form>
-        </AlertBox>
-      )}
-
       <Split>
         <LiveServer serverId={server.id}>
           <TitledSection title="Apps" count={cells.length}>
@@ -140,7 +89,7 @@ export default async function ServerPage({
                         />
                       </td>
                       <th scope="row">
-                        <Link href={`/apps/${cell.app_id}`}>
+                        <Link href={`/services/${cell.app_id}`}>
                           {apps.get(cell.app_id)?.name}
                         </Link>
                       </th>
@@ -192,7 +141,9 @@ export default async function ServerPage({
                       <td>
                         <div>
                           {p.app ? (
-                            <Link href={`/apps/${p.app.id}`}>{p.service}</Link>
+                            <Link href={`/services/${p.app.id}`}>
+                              {p.service}
+                            </Link>
                           ) : (
                             p.service
                           )}
@@ -270,8 +221,12 @@ export default async function ServerPage({
                     </dd>
                     <dt>Agent</dt>
                     <dd>{server.agent_version ?? "No agent yet"}</dd>
-                    <dt>Role</dt>
-                    <dd>{roleLabel(server.role)}</dd>
+                    <dt>Roles</dt>
+                    <dd>
+                      {server.roles.length > 0
+                        ? server.roles.join(", ")
+                        : "None"}
+                    </dd>
                     <dt>Last seen</dt>
                     <dd>
                       <TimeAgo time={server.last_seen_at} />
@@ -296,17 +251,6 @@ export default async function ServerPage({
                 </div>
               </TitledSection>
             )}
-
-            <TitledSection title="Role">
-              <RoleForm
-                id={server.id}
-                role={server.role}
-                sshAddress={server.ssh_address}
-                sshUser={server.ssh_user}
-                sshPort={server.ssh_port}
-                buildKey={buildKey}
-              />
-            </TitledSection>
 
             <TitledSection title="Location on the map">
               <LocationForm

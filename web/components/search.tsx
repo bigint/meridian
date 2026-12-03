@@ -11,7 +11,7 @@ const KINDS: Record<
   Result["kind"],
   { path: string; icon: IconName; label: string }
 > = {
-  app: { path: "/apps", icon: "apps", label: "App" },
+  app: { path: "/services", icon: "apps", label: "Service" },
   server: { path: "/servers", icon: "servers", label: "Server" },
   project: { path: "/projects", icon: "projects", label: "Project" },
 }

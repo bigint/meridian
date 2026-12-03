@@ -26,50 +26,8 @@ func (q *Queries) DeleteUnitReport(ctx context.Context, arg DeleteUnitReportPara
 	return err
 }
 
-const listUnitReportsForApp = `-- name: ListUnitReportsForApp :many
-SELECT id, server_id, project_id, unit_key, version, fingerprint, status, error, reported_at FROM unit_reports WHERE project_id = ? AND unit_key = ? ORDER BY server_id
-`
-
-type ListUnitReportsForAppParams struct {
-	ProjectID int64
-	UnitKey   string
-}
-
-func (q *Queries) ListUnitReportsForApp(ctx context.Context, arg ListUnitReportsForAppParams) ([]UnitReport, error) {
-	rows, err := q.db.QueryContext(ctx, listUnitReportsForApp, arg.ProjectID, arg.UnitKey)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []UnitReport
-	for rows.Next() {
-		var i UnitReport
-		if err := rows.Scan(
-			&i.ID,
-			&i.ServerID,
-			&i.ProjectID,
-			&i.UnitKey,
-			&i.Version,
-			&i.Fingerprint,
-			&i.Status,
-			&i.Error,
-			&i.ReportedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listUnitReportsForServer = `-- name: ListUnitReportsForServer :many
-SELECT id, server_id, project_id, unit_key, version, fingerprint, status, error, reported_at FROM unit_reports WHERE server_id = ? ORDER BY unit_key
+SELECT id, server_id, unit_key, deployment_id, fingerprint, status, error, reported_at FROM unit_reports WHERE server_id = ? ORDER BY unit_key
 `
 
 func (q *Queries) ListUnitReportsForServer(ctx context.Context, serverID int64) ([]UnitReport, error) {
@@ -84,9 +42,8 @@ func (q *Queries) ListUnitReportsForServer(ctx context.Context, serverID int64) 
 		if err := rows.Scan(
 			&i.ID,
 			&i.ServerID,
-			&i.ProjectID,
 			&i.UnitKey,
-			&i.Version,
+			&i.DeploymentID,
 			&i.Fingerprint,
 			&i.Status,
 			&i.Error,
@@ -106,29 +63,27 @@ func (q *Queries) ListUnitReportsForServer(ctx context.Context, serverID int64) 
 }
 
 const upsertUnitReport = `-- name: UpsertUnitReport :exec
-INSERT INTO unit_reports (server_id, project_id, unit_key, version, fingerprint, status, error, reported_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT (server_id, unit_key) DO UPDATE SET project_id = excluded.project_id, version = excluded.version,
+INSERT INTO unit_reports (server_id, unit_key, deployment_id, fingerprint, status, error, reported_at)
+VALUES (?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT (server_id, unit_key) DO UPDATE SET deployment_id = excluded.deployment_id,
   fingerprint = excluded.fingerprint, status = excluded.status, error = excluded.error, reported_at = excluded.reported_at
 `
 
 type UpsertUnitReportParams struct {
-	ServerID    int64
-	ProjectID   int64
-	UnitKey     string
-	Version     string
-	Fingerprint string
-	Status      string
-	Error       sql.NullString
-	ReportedAt  store.Time
+	ServerID     int64
+	UnitKey      string
+	DeploymentID int64
+	Fingerprint  string
+	Status       string
+	Error        sql.NullString
+	ReportedAt   store.Time
 }
 
 func (q *Queries) UpsertUnitReport(ctx context.Context, arg UpsertUnitReportParams) error {
 	_, err := q.db.ExecContext(ctx, upsertUnitReport,
 		arg.ServerID,
-		arg.ProjectID,
 		arg.UnitKey,
-		arg.Version,
+		arg.DeploymentID,
 		arg.Fingerprint,
 		arg.Status,
 		arg.Error,

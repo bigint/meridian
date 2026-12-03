@@ -38,7 +38,7 @@ func (s *server) GetBoard(ctx context.Context, req GetBoardRequestObject) (GetBo
 	}
 	projects := make([]BoardProject, 0, len(rows))
 	for _, pr := range rows {
-		projects = append(projects, BoardProject{Id: pr.ID, Name: pr.Name, RepoFullName: pr.RepoFullName, SyncError: nullString(pr.SyncError), CheckedAt: nullTime(pr.CheckedAt)})
+		projects = append(projects, BoardProject{Id: pr.ID, Name: pr.Name})
 	}
 	started, err := q.GettingStarted(ctx)
 	if err != nil {
@@ -133,8 +133,6 @@ func (s *server) board(b *fleet.Board) Board {
 		}
 		if r, ok := b.Releases[a.ID]; ok {
 			ba.Release = &r.Version
-			u := s.versionURL(a.RepoFullName, a.SourceRepo, r.Version, r.CommitSha)
-			ba.ReleaseUrl = &u
 		}
 		out.Apps = append(out.Apps, ba)
 	}

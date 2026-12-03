@@ -5,7 +5,6 @@ package api
 import (
 	"context"
 	"errors"
-	"github.com/bigint/meridian/server/internal/actions"
 	"github.com/bigint/meridian/server/internal/live"
 	"io"
 	"log/slog"
@@ -38,29 +37,20 @@ type Deps struct {
 	Signer  auth.Signer
 	SignIns *auth.Limiter // 10 per 3 minutes, keyed by client IP
 
-	// DeployLimit is deploys and rollbacks, 10 a minute; RedeployLimit is
-	// redeploys, 5 a minute; both keyed by client IP.
-	DeployLimit, RedeployLimit *auth.Limiter
-	SecretLimit                *auth.Limiter // 20 a minute
-	Actions                    *actions.Actions
-	// Builds cancels builds: the build runner.
-	Builds   BuildCanceller
-	Live     *live.Hub
-	Web      http.Handler // everything that isn't /api or /up
-	WebReady func() bool
-	Log      *slog.Logger
+	// DeployLimit is deploys and rollbacks, 10 a minute, keyed by client IP.
+	DeployLimit *auth.Limiter
+	Live        *live.Hub
+	Web         http.Handler // everything that isn't /api or /up
+	WebReady    func() bool
+	Log         *slog.Logger
 
-	Syncs interface {
-		SyncLater(projectID int64, force bool)
-	}
 	// Vault seals the secret values of nodes projects; nil when
 	// MERIDIAN_SECRETS_KEY is unset, and then no project can deploy with nodes.
 	Vault *vault.Vault
 
-	Git         githost.Host // for links
-	GitHub      githost.Config
-	KajiVersion string
-	Now         func() time.Time // the clock; time.Now when nil
+	Git    githost.Host // for links
+	GitHub githost.Config
+	Now    func() time.Time // the clock; time.Now when nil
 
 	// Snapshots is POST /agent/snapshots, the endpoint agents report to. It
 	// authenticates with an agent token, never a session, and lives outside

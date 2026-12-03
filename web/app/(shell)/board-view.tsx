@@ -94,7 +94,7 @@ export async function BoardView({
     {
       title: "Connect your infra repository",
       detail: "Meridian reads your Kaji configs from it.",
-      href: "/projects/new",
+      href: "/projects",
       done: board.getting_started.projects,
     },
     {
@@ -108,7 +108,7 @@ export async function BoardView({
       title: "Deploy something",
       detail:
         "Pick an app, type a version and press Deploy. Meridian commits it, and CI runs kaji deploy.",
-      href: "/apps",
+      href: "/projects",
       done: board.getting_started.deploys,
     },
   ]
@@ -120,7 +120,7 @@ export async function BoardView({
         title="Board"
         meta={`${pluralize(board.apps.length, "app")} on ${pluralize(board.servers.length, "server")}, ${verdict}`}
       >
-        <ButtonLink href="/apps/new" variant="primary">
+        <ButtonLink href="/projects" variant="primary">
           <Icon name="plus" /> New app
         </ButtonLink>
       </PageHeader>
@@ -169,7 +169,7 @@ export async function BoardView({
         </Section>
       )}
 
-      <Attention board={board} projects={board.projects} />
+      <Attention board={board} />
 
       <Section aria-labelledby="everything">
         <SectionHeader>
@@ -294,7 +294,7 @@ export async function BoardView({
             icon="board"
           >
             {board.projects.length === 0 ? (
-              <ButtonLink href="/projects/new">
+              <ButtonLink href="/projects">
                 Connect your infra repository
               </ButtonLink>
             ) : (

@@ -3,7 +3,6 @@
 //
 //	meridian                       serve
 //	meridian setup-code            print the code that opens first run
-//	meridian check-config [file|-] read a Kaji config, as the server would
 //	meridian agent-token LABEL...  make agent tokens
 package main
 
@@ -12,7 +11,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"github.com/bigint/meridian/server/internal/actions"
 	"github.com/bigint/meridian/server/internal/agents"
 	"github.com/bigint/meridian/server/internal/live"
 	"github.com/bigint/meridian/server/internal/store/db"
@@ -28,27 +26,19 @@ import (
 	"time"
 
 	"github.com/bigint/meridian/server/internal/api"
-	"github.com/bigint/meridian/server/internal/appconfigs"
 	"github.com/bigint/meridian/server/internal/auth"
-	"github.com/bigint/meridian/server/internal/builds"
 	"github.com/bigint/meridian/server/internal/config"
 	"github.com/bigint/meridian/server/internal/githost"
 	"github.com/bigint/meridian/server/internal/ingest"
-	"github.com/bigint/meridian/server/internal/nodes"
 	"github.com/bigint/meridian/server/internal/scheduler"
 	"github.com/bigint/meridian/server/internal/store"
-	gitsync "github.com/bigint/meridian/server/internal/sync"
 	"github.com/bigint/meridian/server/internal/vault"
 	"github.com/bigint/meridian/server/internal/web"
 )
 
 const shutdownTimeout = 10 * time.Second
 
-const usage = `usage: meridian [setup-code | check-config [file|-] | agent-token LABEL...]
-
-check-config reads a Kaji config as the server would, from the file, from
-stdin (-), or a small built-in one, and prints its app and image or what is
-wrong with it.
+const usage = `usage: meridian [setup-code | agent-token LABEL...]
 
 agent-token makes a token for each label, in the database in MERIDIAN_DATA_DIR,
 and prints "LABEL TOKEN" lines. Tokens with that label before are deleted. The
@@ -76,8 +66,6 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 			}
 			fmt.Fprintln(stdout, auth.SetupCode(secret))
 			return 0
-		case "check-config":
-			return checkConfig(ctx, args[1:], stdout, stderr)
 		case "agent-token":
 			return agentToken(ctx, args[1:], getenv, stdout, stderr)
 		default:
@@ -144,60 +132,6 @@ func agentToken(ctx context.Context, labels []string, getenv func(string) string
 	for _, l := range lines {
 		fmt.Fprintln(stdout, l)
 	}
-	return 0
-}
-
-// smokeConfig is what check-config reads when given no file, so an image can
-// check its config reader with nothing mounted.
-const smokeConfig = `app: web
-image: acme/web
-servers:
-  web:
-    hosts: [web-1.example.com]
-registry:
-  server: ghcr.io
-  username: acme
-  password: REGISTRY_PASSWORD
-`
-
-// checkConfig reads one config, from the file named in args, stdin ("-") or
-// smokeConfig, with the parser sync uses.
-func checkConfig(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	fail := func(err error) int {
-		fmt.Fprintf(stderr, "meridian: %v\n", err)
-		return 1
-	}
-	path, config := "config/web.yml", smokeConfig
-	if len(args) > 0 {
-		var b []byte
-		var err error
-		if args[0] == "-" {
-			path = "stdin"
-			b, err = io.ReadAll(os.Stdin)
-		} else {
-			path = args[0]
-			b, err = os.ReadFile(path)
-		}
-		if err != nil {
-			return fail(err)
-		}
-		config = string(b)
-	}
-
-	results, err := appconfigs.Parser{}.Parse(ctx, map[string]string{path: config}, []appconfigs.Entry{{Path: path}})
-	if err != nil {
-		return fail(err)
-	}
-	result := results[0]
-	if e := result.Error; e != nil {
-		where := path
-		if e.Line != nil {
-			where = fmt.Sprintf("%s:%d", path, *e.Line)
-		}
-		fmt.Fprintf(stderr, "meridian: %s: %s\n", where, e.Message)
-		return 1
-	}
-	fmt.Fprintf(stdout, "Read %s: app %s, image %s\n", path, result.Service, result.Image)
 	return 0
 }
 
@@ -270,14 +204,8 @@ func serve(ctx context.Context, cfg config.Config, log, announce *slog.Logger) e
 	log.Info("Git host", "github", ghCfg.Mode())
 	// The live hub: agents' lines, browsers' streams, and pages' refreshes.
 	hub := live.NewHub(st, live.NewGrants(cfg.SecretKeyBase, time.Now), log, time.Now)
-	syncer := &gitsync.Syncer{Store: st, Git: git, Parser: appconfigs.Parser{}, Now: time.Now, Log: log, Changed: hub.Changed}
-	// After each sync, a nodes project's Build-on-push apps whose source
-	// repos moved on get a build queued.
-	syncer.PollBuilds = func(ctx context.Context, projectID int64) error {
-		return builds.Poll(ctx, st, git, projectID, time.Now())
-	}
 	schedCtx, stopSched := context.WithCancel(context.Background())
-	sched := scheduler.New(schedCtx, st, syncer, authSvc, log)
+	sched := scheduler.New(schedCtx, authSvc, log)
 	schedDone := make(chan struct{})
 	go func() { sched.Run(); close(schedDone) }()
 	defer func() {
@@ -285,9 +213,7 @@ func serve(ctx context.Context, cfg config.Config, log, announce *slog.Logger) e
 		select {
 		case <-schedDone:
 		case <-time.After(shutdownTimeout):
-			// A sync that ignores its context is left behind, so the store
-			// still closes.
-			log.Error("syncs are still running; closing anyway")
+			log.Error("scheduled tasks are still running; closing anyway")
 		}
 	}()
 
@@ -305,18 +231,6 @@ func serve(ctx context.Context, cfg config.Config, log, announce *slog.Logger) e
 		}
 		secrets = v
 	}
-	nodeAPI := &nodes.Handler{Store: st, Vault: secrets, Log: log, Now: time.Now, Changed: hub.Changed}
-	acts := &actions.Actions{Store: st, Git: git, Reader: git, KajiVersion: cfg.Version, Parser: appconfigs.Parser{}, Now: time.Now}
-	// Builds: one at a time on the build server, over SSH, until shutdown.
-	// A pushed build deploys where Deploy on push is on.
-	buildRunner := &builds.Runner{Store: st, Git: git, Vault: secrets, Deploy: acts, Log: log, Now: time.Now}
-	buildCtx, stopBuilds := context.WithCancel(context.Background())
-	buildsDone := make(chan struct{})
-	go func() { buildRunner.Run(buildCtx); close(buildsDone) }()
-	defer func() {
-		stopBuilds()
-		<-buildsDone
-	}()
 	ingestCtx, stopIngest := context.WithCancel(context.Background())
 	ingestDone := make(chan struct{})
 	go func() { snapshots.Run(ingestCtx); close(ingestDone) }()
@@ -331,30 +245,22 @@ func serve(ctx context.Context, cfg config.Config, log, announce *slog.Logger) e
 	srv := &http.Server{
 		Addr: net.JoinHostPort("", cfg.Port),
 		Handler: api.NewHandler(api.Deps{
-			Config:        cfg,
-			Store:         st,
-			Auth:          authSvc,
-			Signer:        auth.NewSigner(cfg.SecretKeyBase),
-			SignIns:       auth.NewLimiter(10, 3*time.Minute, time.Now),
-			DeployLimit:   auth.NewLimiter(10, time.Minute, time.Now),
-			RedeployLimit: auth.NewLimiter(5, time.Minute, time.Now),
-			SecretLimit:   auth.NewLimiter(20, time.Minute, time.Now),
-			Live:          hub,
-			Actions:       acts,
-			Builds:        buildRunner,
-			Web:           web.Proxy(&url.URL{Scheme: "http", Host: web.Addr}, sup.Ready, cfg.HTTPS, log),
-			WebReady:      sup.Ready,
-			Log:           log,
+			Config:      cfg,
+			Store:       st,
+			Auth:        authSvc,
+			Signer:      auth.NewSigner(cfg.SecretKeyBase),
+			SignIns:     auth.NewLimiter(10, 3*time.Minute, time.Now),
+			DeployLimit: auth.NewLimiter(10, time.Minute, time.Now),
+			Live:        hub,
+			Web:         web.Proxy(&url.URL{Scheme: "http", Host: web.Addr}, sup.Ready, cfg.HTTPS, log),
+			WebReady:    sup.Ready,
+			Log:         log,
 
-			Vault:       secrets,
-			Syncs:       sched,
-			Git:         git,
-			GitHub:      ghCfg,
-			KajiVersion: cfg.Version,
-			Now:         time.Now,
-			Snapshots:   snapshots,
-			Desired:     http.HandlerFunc(nodeAPI.Desired),
-			Reports:     http.HandlerFunc(nodeAPI.Reports),
+			Vault:     secrets,
+			Git:       git,
+			GitHub:    ghCfg,
+			Now:       time.Now,
+			Snapshots: snapshots,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}

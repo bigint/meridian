@@ -8,235 +8,32 @@ package db
 import (
 	"context"
 	"database/sql"
-
-	"github.com/bigint/meridian/server/internal/store"
 )
 
-const countActiveDeploysByApp = `-- name: CountActiveDeploysByApp :many
-SELECT app_id, COUNT(*) AS n FROM deploys
-WHERE (status != 'completed' AND ci_run_id IS NOT NULL)
-   OR (ci_run_id IS NULL AND created_at >= ?1)
-GROUP BY app_id
+const listRunningServicePlacements = `-- name: ListRunningServicePlacements :many
+SELECT service_id, server_id, role, version, health FROM placements
+WHERE state = 'running' AND service_id IS NOT NULL
 `
 
-type CountActiveDeploysByAppRow struct {
-	AppID int64
-	N     int64
+type ListRunningServicePlacementsRow struct {
+	ServiceID sql.NullInt64
+	ServerID  int64
+	Role      sql.NullString
+	Version   sql.NullString
+	Health    sql.NullString
 }
 
-// Deploys still running: claimed by a CI run and not completed, or made in
-// the last 15 minutes and not yet claimed.
-func (q *Queries) CountActiveDeploysByApp(ctx context.Context, unclaimedSince store.Time) ([]CountActiveDeploysByAppRow, error) {
-	rows, err := q.db.QueryContext(ctx, countActiveDeploysByApp, unclaimedSince)
+func (q *Queries) ListRunningServicePlacements(ctx context.Context) ([]ListRunningServicePlacementsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listRunningServicePlacements)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []CountActiveDeploysByAppRow
+	var items []ListRunningServicePlacementsRow
 	for rows.Next() {
-		var i CountActiveDeploysByAppRow
-		if err := rows.Scan(&i.AppID, &i.N); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listAllAssignments = `-- name: ListAllAssignments :many
-SELECT app_id, server_id, role FROM assignments
-`
-
-type ListAllAssignmentsRow struct {
-	AppID    int64
-	ServerID int64
-	Role     string
-}
-
-func (q *Queries) ListAllAssignments(ctx context.Context) ([]ListAllAssignmentsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listAllAssignments)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListAllAssignmentsRow
-	for rows.Next() {
-		var i ListAllAssignmentsRow
-		if err := rows.Scan(&i.AppID, &i.ServerID, &i.Role); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listDeployableAppsWithProject = `-- name: ListDeployableAppsWithProject :many
-SELECT apps.id, apps.project_id, apps.service, apps.destination, apps.kind, apps.config_path,
-  apps.version_path, apps.source_repo, apps.hostnames, projects.name AS project_name, projects.repo_full_name
-FROM apps JOIN projects ON projects.id = apps.project_id
-WHERE apps.kind != 'accessories'
-ORDER BY apps.service, apps.destination, apps.id
-`
-
-type ListDeployableAppsWithProjectRow struct {
-	ID           int64
-	ProjectID    int64
-	Service      string
-	Destination  string
-	Kind         string
-	ConfigPath   string
-	VersionPath  sql.NullString
-	SourceRepo   sql.NullString
-	Hostnames    store.Strings
-	ProjectName  string
-	RepoFullName string
-}
-
-func (q *Queries) ListDeployableAppsWithProject(ctx context.Context) ([]ListDeployableAppsWithProjectRow, error) {
-	rows, err := q.db.QueryContext(ctx, listDeployableAppsWithProject)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListDeployableAppsWithProjectRow
-	for rows.Next() {
-		var i ListDeployableAppsWithProjectRow
+		var i ListRunningServicePlacementsRow
 		if err := rows.Scan(
-			&i.ID,
-			&i.ProjectID,
-			&i.Service,
-			&i.Destination,
-			&i.Kind,
-			&i.ConfigPath,
-			&i.VersionPath,
-			&i.SourceRepo,
-			&i.Hostnames,
-			&i.ProjectName,
-			&i.RepoFullName,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listLatestReleases = `-- name: ListLatestReleases :many
-SELECT app_id, version, commit_sha FROM releases
-WHERE releases.id = (SELECT r.id FROM releases r WHERE r.app_id = releases.app_id ORDER BY r.committed_at DESC, r.id DESC LIMIT 1)
-`
-
-type ListLatestReleasesRow struct {
-	AppID     int64
-	Version   string
-	CommitSha string
-}
-
-// The newest release of every app: by commit time, then id.
-func (q *Queries) ListLatestReleases(ctx context.Context) ([]ListLatestReleasesRow, error) {
-	rows, err := q.db.QueryContext(ctx, listLatestReleases)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListLatestReleasesRow
-	for rows.Next() {
-		var i ListLatestReleasesRow
-		if err := rows.Scan(&i.AppID, &i.Version, &i.CommitSha); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listProjectsForBoard = `-- name: ListProjectsForBoard :many
-SELECT id, name, checked_at, created_at FROM projects ORDER BY name, id
-`
-
-type ListProjectsForBoardRow struct {
-	ID        int64
-	Name      string
-	CheckedAt store.NullTime
-	CreatedAt store.Time
-}
-
-func (q *Queries) ListProjectsForBoard(ctx context.Context) ([]ListProjectsForBoardRow, error) {
-	rows, err := q.db.QueryContext(ctx, listProjectsForBoard)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListProjectsForBoardRow
-	for rows.Next() {
-		var i ListProjectsForBoardRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.Name,
-			&i.CheckedAt,
-			&i.CreatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listRunningAppPlacements = `-- name: ListRunningAppPlacements :many
-SELECT app_id, server_id, role, version, health FROM placements
-WHERE state = 'running' AND app_id IS NOT NULL
-`
-
-type ListRunningAppPlacementsRow struct {
-	AppID    sql.NullInt64
-	ServerID int64
-	Role     sql.NullString
-	Version  sql.NullString
-	Health   sql.NullString
-}
-
-func (q *Queries) ListRunningAppPlacements(ctx context.Context) ([]ListRunningAppPlacementsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listRunningAppPlacements)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListRunningAppPlacementsRow
-	for rows.Next() {
-		var i ListRunningAppPlacementsRow
-		if err := rows.Scan(
-			&i.AppID,
+			&i.ServiceID,
 			&i.ServerID,
 			&i.Role,
 			&i.Version,
@@ -256,7 +53,7 @@ func (q *Queries) ListRunningAppPlacements(ctx context.Context) ([]ListRunningAp
 }
 
 const listServersOrdered = `-- name: ListServersOrdered :many
-SELECT id, machine_id, name, hostname, labels, latitude, longitude, agent_version, interval_seconds, last_seen_at, created_at, updated_at, role, ssh_address, ssh_user, ssh_port, ssh_host_key FROM servers ORDER BY name, id
+SELECT id, machine_id, name, hostname, labels, latitude, longitude, agent_version, interval_seconds, last_seen_at, roles, public_ip, mesh_index, node_index, wg_public_key, deleted_at, created_at, updated_at FROM servers ORDER BY name, id
 `
 
 func (q *Queries) ListServersOrdered(ctx context.Context) ([]Server, error) {
@@ -279,13 +76,14 @@ func (q *Queries) ListServersOrdered(ctx context.Context) ([]Server, error) {
 			&i.AgentVersion,
 			&i.IntervalSeconds,
 			&i.LastSeenAt,
+			&i.Roles,
+			&i.PublicIp,
+			&i.MeshIndex,
+			&i.NodeIndex,
+			&i.WgPublicKey,
+			&i.DeletedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
-			&i.Role,
-			&i.SshAddress,
-			&i.SshUser,
-			&i.SshPort,
-			&i.SshHostKey,
 		); err != nil {
 			return nil, err
 		}

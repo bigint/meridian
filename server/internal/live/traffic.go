@@ -3,6 +3,7 @@ package live
 import (
 	"context"
 	"encoding/json"
+	"strconv"
 	"strings"
 
 	"github.com/bigint/meridian/server/internal/store/db"
@@ -25,18 +26,10 @@ func RequestService(message string) (string, bool) {
 	return object.Service, true
 }
 
-// Services are the names Torii logs an app's requests under: Kaji
-// deploys each role as "<service>-<role>[-<destination>]".
-func Services(app db.App) []string {
-	var out []string
-	for _, r := range app.Roles {
-		parts := []string{app.Service, r.Name}
-		if app.Destination != "" {
-			parts = append(parts, app.Destination)
-		}
-		out = append(out, strings.Join(parts, "-"))
-	}
-	return out
+// Services are the names Torii logs a service's requests under: Kaji deploys
+// its one role as "svc-<id>-web".
+func Services(serviceID int64) []string {
+	return []string{"svc-" + strconv.FormatInt(serviceID, 10) + "-web"}
 }
 
 type trafficBatch struct {
@@ -60,7 +53,7 @@ func (h *Hub) relayTraffic(ctx context.Context, serverID, proxyID int64, b Batch
 		return
 	}
 	q := db.New(h.Store.ReadDB())
-	ids, err := q.ListAppIDsOnServer(ctx, serverID)
+	ids, err := q.ListServiceIDsOnServer(ctx, serverID)
 	if err != nil {
 		return
 	}
@@ -70,13 +63,9 @@ func (h *Hub) relayTraffic(ctx context.Context, serverID, proxyID int64, b Batch
 		if !id.Valid || !h.trafficLive(appKey(id.Int64)) {
 			continue
 		}
-		app, err := q.GetApp(ctx, id.Int64)
-		if err != nil {
-			continue
-		}
-		watched = append(watched, app.ID)
-		for _, s := range Services(app) {
-			owners[s] = app.ID
+		watched = append(watched, id.Int64)
+		for _, s := range Services(id.Int64) {
+			owners[s] = id.Int64
 		}
 	}
 	fleet := h.trafficLive(Fleet)

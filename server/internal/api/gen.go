@@ -16,30 +16,6 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
-// Defines values for AccessoryInstanceState.
-const (
-	Missing AccessoryInstanceState = "missing"
-	Running AccessoryInstanceState = "running"
-	Stopped AccessoryInstanceState = "stopped"
-	Unknown AccessoryInstanceState = "unknown"
-)
-
-// Valid indicates whether the value is a known member of the AccessoryInstanceState enum.
-func (e AccessoryInstanceState) Valid() bool {
-	switch e {
-	case Missing:
-		return true
-	case Running:
-		return true
-	case Stopped:
-		return true
-	case Unknown:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for BoardView.
 const (
 	BoardViewApps    BoardView = "apps"
@@ -70,75 +46,6 @@ func (e BoardPageView) Valid() bool {
 	case BoardPageViewApps:
 		return true
 	case BoardPageViewServers:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for BuildInfoStatus.
-const (
-	BuildInfoStatusBuilding  BuildInfoStatus = "building"
-	BuildInfoStatusCancelled BuildInfoStatus = "cancelled"
-	BuildInfoStatusFailed    BuildInfoStatus = "failed"
-	BuildInfoStatusPushed    BuildInfoStatus = "pushed"
-	BuildInfoStatusQueued    BuildInfoStatus = "queued"
-)
-
-// Valid indicates whether the value is a known member of the BuildInfoStatus enum.
-func (e BuildInfoStatus) Valid() bool {
-	switch e {
-	case BuildInfoStatusBuilding:
-		return true
-	case BuildInfoStatusCancelled:
-		return true
-	case BuildInfoStatusFailed:
-		return true
-	case BuildInfoStatusPushed:
-		return true
-	case BuildInfoStatusQueued:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for DeployInfoTone.
-const (
-	Bad  DeployInfoTone = "bad"
-	Info DeployInfoTone = "info"
-	Ok   DeployInfoTone = "ok"
-	Warn DeployInfoTone = "warn"
-)
-
-// Valid indicates whether the value is a known member of the DeployInfoTone enum.
-func (e DeployInfoTone) Valid() bool {
-	switch e {
-	case Bad:
-		return true
-	case Info:
-		return true
-	case Ok:
-		return true
-	case Warn:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for DeployMode.
-const (
-	Ci    DeployMode = "ci"
-	Nodes DeployMode = "nodes"
-)
-
-// Valid indicates whether the value is a known member of the DeployMode enum.
-func (e DeployMode) Valid() bool {
-	switch e {
-	case Ci:
-		return true
-	case Nodes:
 		return true
 	default:
 		return false
@@ -205,69 +112,6 @@ func (e LogViewStream) Valid() bool {
 	}
 }
 
-// Defines values for SecretInfoStoredIn.
-const (
-	SecretInfoStoredInGithub   SecretInfoStoredIn = "github"
-	SecretInfoStoredInMeridian SecretInfoStoredIn = "meridian"
-	SecretInfoStoredInNone     SecretInfoStoredIn = "none"
-)
-
-// Valid indicates whether the value is a known member of the SecretInfoStoredIn enum.
-func (e SecretInfoStoredIn) Valid() bool {
-	switch e {
-	case SecretInfoStoredInGithub:
-		return true
-	case SecretInfoStoredInMeridian:
-		return true
-	case SecretInfoStoredInNone:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for UnitStatusStatus.
-const (
-	UnitStatusStatusApplying  UnitStatusStatus = "applying"
-	UnitStatusStatusFailed    UnitStatusStatus = "failed"
-	UnitStatusStatusSucceeded UnitStatusStatus = "succeeded"
-	UnitStatusStatusWaiting   UnitStatusStatus = "waiting"
-)
-
-// Valid indicates whether the value is a known member of the UnitStatusStatus enum.
-func (e UnitStatusStatus) Valid() bool {
-	switch e {
-	case UnitStatusStatusApplying:
-		return true
-	case UnitStatusStatusFailed:
-		return true
-	case UnitStatusStatusSucceeded:
-		return true
-	case UnitStatusStatusWaiting:
-		return true
-	default:
-		return false
-	}
-}
-
-// AccessoryInfo defines model for AccessoryInfo.
-type AccessoryInfo struct {
-	Image     string              `json:"image"`
-	Instances []AccessoryInstance `json:"instances"`
-	Name      string              `json:"name"`
-	Service   string              `json:"service"`
-}
-
-// AccessoryInstance defines model for AccessoryInstance.
-type AccessoryInstance struct {
-	Host     string                 `json:"host"`
-	ServerId *int64                 `json:"server_id"`
-	State    AccessoryInstanceState `json:"state"`
-}
-
-// AccessoryInstanceState defines model for AccessoryInstance.State.
-type AccessoryInstanceState string
-
 // AccountSettings defines model for AccountSettings.
 type AccountSettings struct {
 	Latitude     *float64 `json:"latitude"`
@@ -312,109 +156,6 @@ type AgentTokenList struct {
 	Never   []ServerSummary  `json:"never"`
 	Silent  []ServerSummary  `json:"silent"`
 	Tokens  []AgentTokenInfo `json:"tokens"`
-}
-
-// AppDetail defines model for AppDetail.
-type AppDetail struct {
-	Accessories []AccessoryInfo `json:"accessories"`
-	Board       Board           `json:"board"`
-
-	// BuildOnPush Whether Meridian builds an image from every commit to the source repo's default branch. Shared by every destination of the config.
-	BuildOnPush bool `json:"build_on_push"`
-
-	// Builds The newest 20 builds of the app's image in its project, newest first.
-	Builds        []BuildInfo `json:"builds"`
-	ConfigPath    string      `json:"config_path"`
-	ConfigUrl     string      `json:"config_url"`
-	CurrentDeploy *DeployInfo `json:"current_deploy"`
-
-	// DeployMode Who deploys a project's apps; ci is the GitHub Actions workflow, nodes the Kaji node agents.
-	DeployMode DeployMode `json:"deploy_mode"`
-
-	// DeployOnPush Whether a finished build's tag is committed to this destination's version file. Roll back turns it off.
-	DeployOnPush bool `json:"deploy_on_push"`
-
-	// DeployPausedByRollback Whether Deploy on push is off because a roll back turned it off, rather than a person.
-	DeployPausedByRollback bool     `json:"deploy_paused_by_rollback"`
-	Destination            string   `json:"destination"`
-	Hostnames              []string `json:"hostnames"`
-	Id                     int64    `json:"id"`
-	Image                  *string  `json:"image"`
-	Kind                   string   `json:"kind"`
-	Name                   string   `json:"name"`
-
-	// Problems In a nodes project, why some server can't run the app now, such as a secret Meridian has no value for, or why Meridian can't build it. Names only, never a value. Empty for a ci project.
-	Problems     []string      `json:"problems"`
-	Project      NamedRef      `json:"project"`
-	Release      *ReleaseInfo  `json:"release"`
-	Releases     []ReleaseInfo `json:"releases"`
-	Roles        []AppRole     `json:"roles"`
-	SecretNames  []string      `json:"secret_names"`
-	Service      string        `json:"service"`
-	SourceRepo   *string       `json:"source_repo"`
-	TunnelAnchor *string       `json:"tunnel_anchor"`
-
-	// Units In a nodes project, one per server the app is assigned to, with what that server last reported for the app's unit; empty for a ci project.
-	Units       []UnitStatus `json:"units"`
-	VersionFile string       `json:"version_file"`
-	VersionPath *string      `json:"version_path"`
-}
-
-// AppDraftInput defines model for AppDraftInput.
-type AppDraftInput struct {
-	AppPort       string  `json:"app_port"`
-	Destination   string  `json:"destination"`
-	Hostname      string  `json:"hostname"`
-	Image         string  `json:"image"`
-	Kind          string  `json:"kind"`
-	LabelSelector string  `json:"label_selector"`
-	ProjectId     int64   `json:"project_id"`
-	Registry      string  `json:"registry"`
-	ServerIds     []int64 `json:"server_ids"`
-	Service       string  `json:"service"`
-	SourceRepo    string  `json:"source_repo"`
-	Version       string  `json:"version"`
-}
-
-// AppKind defines model for AppKind.
-type AppKind struct {
-	Description string `json:"description"`
-	Kind        string `json:"kind"`
-	Port        int    `json:"port"`
-}
-
-// AppList defines model for AppList.
-type AppList struct {
-	Apps []AppSummary `json:"apps"`
-}
-
-// AppProposed defines model for AppProposed.
-type AppProposed struct {
-	Files        []ProposedFile `json:"files"`
-	Instructions string         `json:"instructions"`
-	ManualSteps  []string       `json:"manual_steps"`
-	Proposal     ProposalInfo   `json:"proposal"`
-	Service      string         `json:"service"`
-	SourceRepo   string         `json:"source_repo"`
-}
-
-// AppRole defines model for AppRole.
-type AppRole struct {
-	Hosts int    `json:"hosts"`
-	Name  string `json:"name"`
-}
-
-// AppSummary defines model for AppSummary.
-type AppSummary struct {
-	ConfigPath  string       `json:"config_path"`
-	Destination string       `json:"destination"`
-	Hostnames   []string     `json:"hostnames"`
-	Id          int64        `json:"id"`
-	Kind        string       `json:"kind"`
-	Name        string       `json:"name"`
-	Project     NamedRef     `json:"project"`
-	Release     *ReleaseInfo `json:"release"`
-	Service     string       `json:"service"`
 }
 
 // AttentionItem defines model for AttentionItem.
@@ -501,11 +242,8 @@ type BoardPageView string
 
 // BoardProject defines model for BoardProject.
 type BoardProject struct {
-	CheckedAt    *time.Time `json:"checked_at"`
-	Id           int64      `json:"id"`
-	Name         string     `json:"name"`
-	RepoFullName string     `json:"repo_full_name"`
-	SyncError    *string    `json:"sync_error"`
+	Id   int64  `json:"id"`
+	Name string `json:"name"`
 }
 
 // BoardServer defines model for BoardServer.
@@ -520,141 +258,9 @@ type BoardServer struct {
 	Stale      bool       `json:"stale"`
 }
 
-// BuildInfo defines model for BuildInfo.
-type BuildInfo struct {
-	CommitSha string    `json:"commit_sha"`
-	CreatedAt time.Time `json:"created_at"`
-
-	// Error Why it failed, or why a queued build waits.
-	Error      *string         `json:"error"`
-	FinishedAt *time.Time      `json:"finished_at"`
-	Id         int64           `json:"id"`
-	StartedAt  *time.Time      `json:"started_at"`
-	Status     BuildInfoStatus `json:"status"`
-	Tag        string          `json:"tag"`
-
-	// Url The built commit on the Git host, in the source repo.
-	Url string `json:"url"`
-}
-
-// BuildInfoStatus defines model for BuildInfo.Status.
-type BuildInfoStatus string
-
-// BuildKey defines model for BuildKey.
-type BuildKey struct {
-	PublicKey string `json:"public_key"`
-}
-
-// BuildSettingsRequest defines model for BuildSettingsRequest.
-type BuildSettingsRequest struct {
-	BuildOnPush  *bool `json:"build_on_push,omitempty"`
-	DeployOnPush *bool `json:"deploy_on_push,omitempty"`
-}
-
-// CandidateServer defines model for CandidateServer.
-type CandidateServer struct {
-	AppsCount int       `json:"apps_count"`
-	Hostname  string    `json:"hostname"`
-	Id        int64     `json:"id"`
-	Labels    StringMap `json:"labels"`
-	Name      string    `json:"name"`
-}
-
 // Connections defines model for Connections.
 type Connections struct {
 	Github GitHubConnection `json:"github"`
-	Kaji   KajiConnection   `json:"kaji"`
-}
-
-// ConnectorChangeRequest defines model for ConnectorChangeRequest.
-type ConnectorChangeRequest struct {
-	Hosts   []string `json:"hosts"`
-	Project int64    `json:"project"`
-	Secret  string   `json:"secret"`
-}
-
-// ConnectorChangeView defines model for ConnectorChangeView.
-type ConnectorChangeView struct {
-	Added          []string          `json:"added"`
-	BootCommands   []string          `json:"boot_commands"`
-	Candidates     []CandidateServer `json:"candidates"`
-	Changed        bool              `json:"changed"`
-	Content        *string           `json:"content"`
-	Coverage       []CoverageInfo    `json:"coverage"`
-	Current        []string          `json:"current"`
-	Hosts          []string          `json:"hosts"`
-	Path           string            `json:"path"`
-	Problems       []string          `json:"problems"`
-	RemoveCommands []string          `json:"remove_commands"`
-	Removed        []string          `json:"removed"`
-	Tunnel         TunnelInfo        `json:"tunnel"`
-}
-
-// ConnectorInfo defines model for ConnectorInfo.
-type ConnectorInfo struct {
-	// BootCommand Starts the connector by hand; empty in a nodes project, whose nodes start their connectors.
-	BootCommand string `json:"boot_command"`
-	Host        string `json:"host"`
-	Name        string `json:"name"`
-	ServerId    *int64 `json:"server_id"`
-	State       string `json:"state"`
-}
-
-// ConnectorProposed defines model for ConnectorProposed.
-type ConnectorProposed struct {
-	BootCommands   []string     `json:"boot_commands"`
-	Path           string       `json:"path"`
-	Proposal       ProposalInfo `json:"proposal"`
-	RemoveCommands []string     `json:"remove_commands"`
-	SecretName     string       `json:"secret_name"`
-	TunnelName     string       `json:"tunnel_name"`
-}
-
-// CoverageInfo defines model for CoverageInfo.
-type CoverageInfo struct {
-	App        NamedRef `json:"app"`
-	ConfigPath string   `json:"config_path"`
-	Full       bool     `json:"full"`
-	Hostnames  []string `json:"hostnames"`
-	Missing    []string `json:"missing"`
-	None       bool     `json:"none"`
-	Partial    bool     `json:"partial"`
-	Total      int      `json:"total"`
-}
-
-// DeployInfo defines model for DeployInfo.
-type DeployInfo struct {
-	CiUrl       *string          `json:"ci_url"`
-	CommitSha   string           `json:"commit_sha"`
-	CommitUrl   string           `json:"commit_url"`
-	CreatedAt   time.Time        `json:"created_at"`
-	Id          int64            `json:"id"`
-	Kind        string           `json:"kind"`
-	Progress    []DeployProgress `json:"progress"`
-	RequestedBy string           `json:"requested_by"`
-	StateLabel  string           `json:"state_label"`
-	Tone        DeployInfoTone   `json:"tone"`
-	Version     string           `json:"version"`
-}
-
-// DeployInfoTone defines model for DeployInfo.Tone.
-type DeployInfoTone string
-
-// DeployMode Who deploys a project's apps; ci is the GitHub Actions workflow, nodes the Kaji node agents.
-type DeployMode string
-
-// DeployProgress defines model for DeployProgress.
-type DeployProgress struct {
-	Done      bool     `json:"done"`
-	Name      string   `json:"name"`
-	ServerId  int64    `json:"server_id"`
-	ShortName string   `json:"short_name"`
-	Versions  []string `json:"versions"`
-}
-
-// DeployRequest defines model for DeployRequest.
-type DeployRequest struct {
-	Version string `json:"version"`
 }
 
 // Error defines model for Error.
@@ -730,11 +336,6 @@ type JumpResultKind string
 // JumpResults defines model for JumpResults.
 type JumpResults struct {
 	Results []JumpResult `json:"results"`
-}
-
-// KajiConnection defines model for KajiConnection.
-type KajiConnection struct {
-	Version string `json:"version"`
 }
 
 // LocationRequest Both keys are required, so a missing key is a 422 and never a clear. Null latitude and longitude take the server off the map.
@@ -826,26 +427,6 @@ type NamedRef struct {
 	Name string `json:"name"`
 }
 
-// NewAppForm defines model for NewAppForm.
-type NewAppForm struct {
-	Kinds        []AppKind     `json:"kinds"`
-	Projects     []ProjectRef  `json:"projects"`
-	ServerGroups []ServerGroup `json:"server_groups"`
-}
-
-// NewConnectorConfig A nodes project's connector config moved to one connector on every node, proposed through ProposeConnectors with hosts ["*"].
-type NewConnectorConfig struct {
-	// Content The config after the change, as stored at the last sync; null when it can't be made.
-	Content  *string  `json:"content"`
-	Path     string   `json:"path"`
-	Problems []string `json:"problems"`
-}
-
-// Notice defines model for Notice.
-type Notice struct {
-	Notice string `json:"notice"`
-}
-
 // PlacementInfo defines model for PlacementInfo.
 type PlacementInfo struct {
 	App         *NamedRef  `json:"app"`
@@ -863,185 +444,6 @@ type PlacementInfo struct {
 	Version     *string    `json:"version"`
 }
 
-// Project defines model for Project.
-type Project struct {
-	Apps              []ProjectApp         `json:"apps"`
-	AppsCount         int                  `json:"apps_count"`
-	CheckedAt         *time.Time           `json:"checked_at"`
-	ConfigErrors      []ProjectConfigError `json:"config_errors"`
-	ConfigErrorsCount int                  `json:"config_errors_count"`
-	ConfigGlobs       []string             `json:"config_globs"`
-	DefaultBranch     string               `json:"default_branch"`
-
-	// DeployMode Who deploys a project's apps; ci is the GitHub Actions workflow, nodes the Kaji node agents.
-	DeployMode          DeployMode `json:"deploy_mode"`
-	DirectCommits       bool       `json:"direct_commits"`
-	Id                  int64      `json:"id"`
-	InstallationId      *int64     `json:"installation_id"`
-	KajiVersion         string     `json:"kaji_version"`
-	LastSyncedCommitUrl *string    `json:"last_synced_commit_url"`
-	LastSyncedSha       *string    `json:"last_synced_sha"`
-	Name                string     `json:"name"`
-	RepoFullName        string     `json:"repo_full_name"`
-	RepoUrl             string     `json:"repo_url"`
-	SyncError           *string    `json:"sync_error"`
-	SyncedAt            *time.Time `json:"synced_at"`
-	Unsynced            bool       `json:"unsynced"`
-}
-
-// ProjectApp defines model for ProjectApp.
-type ProjectApp struct {
-	ConfigPath   string   `json:"config_path"`
-	Destination  string   `json:"destination"`
-	Hostnames    []string `json:"hostnames"`
-	Id           int64    `json:"id"`
-	Name         string   `json:"name"`
-	ServersCount int      `json:"servers_count"`
-	Service      string   `json:"service"`
-}
-
-// ProjectConfigError defines model for ProjectConfigError.
-type ProjectConfigError struct {
-	File    *string `json:"file"`
-	Line    *int    `json:"line"`
-	Message string  `json:"message"`
-	Url     *string `json:"url"`
-}
-
-// ProjectCreated defines model for ProjectCreated.
-type ProjectCreated struct {
-	Id int64 `json:"id"`
-}
-
-// ProjectInput Every key is required, so a missing key is a 422 and never a clear. A null installation_id clears it.
-type ProjectInput struct {
-	ConfigGlobs   Field[[]string] `json:"config_globs"`
-	DefaultBranch Field[string]   `json:"default_branch"`
-
-	// DeployMode Who deploys the project's apps: ci (the GitHub Actions workflow) or nodes (Kaji node agents). Optional: a missing key keeps the mode. nodes needs MERIDIAN_SECRETS_KEY.
-	DeployMode     Field[string] `json:"deploy_mode,omitempty"`
-	DirectCommits  Field[bool]   `json:"direct_commits"`
-	InstallationId Field[int64]  `json:"installation_id"`
-	Name           Field[string] `json:"name"`
-	RepoFullName   Field[string] `json:"repo_full_name"`
-}
-
-// ProjectList defines model for ProjectList.
-type ProjectList struct {
-	Projects []ProjectSummary `json:"projects"`
-}
-
-// ProjectRef defines model for ProjectRef.
-type ProjectRef struct {
-	// DeployMode Who deploys a project's apps; ci is the GitHub Actions workflow, nodes the Kaji node agents.
-	DeployMode   DeployMode `json:"deploy_mode"`
-	Id           int64      `json:"id"`
-	Name         string     `json:"name"`
-	RepoFullName string     `json:"repo_full_name"`
-}
-
-// ProjectSaved defines model for ProjectSaved.
-type ProjectSaved struct {
-	Resync bool `json:"resync"`
-}
-
-// ProjectSecrets defines model for ProjectSecrets.
-type ProjectSecrets struct {
-	// DeployMode Who deploys a project's apps; ci is the GitHub Actions workflow, nodes the Kaji node agents.
-	DeployMode   DeployMode   `json:"deploy_mode"`
-	Id           int64        `json:"id"`
-	Name         string       `json:"name"`
-	RepoFullName string       `json:"repo_full_name"`
-	Secrets      []SecretInfo `json:"secrets"`
-}
-
-// ProjectSummary defines model for ProjectSummary.
-type ProjectSummary struct {
-	AppsCount         int        `json:"apps_count"`
-	CheckedAt         *time.Time `json:"checked_at"`
-	ConfigErrorsCount int        `json:"config_errors_count"`
-	Id                int64      `json:"id"`
-	LastSyncedSha     *string    `json:"last_synced_sha"`
-	Name              string     `json:"name"`
-	RepoFullName      string     `json:"repo_full_name"`
-	RepoUrl           string     `json:"repo_url"`
-	SyncError         *string    `json:"sync_error"`
-	SyncedAt          *time.Time `json:"synced_at"`
-	Unsynced          bool       `json:"unsynced"`
-}
-
-// ProjectSyncing defines model for ProjectSyncing.
-type ProjectSyncing struct {
-	RepoFullName string `json:"repo_full_name"`
-}
-
-// ProposalInfo defines model for ProposalInfo.
-type ProposalInfo struct {
-	Direct bool   `json:"direct"`
-	Number *int   `json:"number"`
-	Url    string `json:"url"`
-}
-
-// ProposedFile defines model for ProposedFile.
-type ProposedFile struct {
-	Content string `json:"content"`
-	Path    string `json:"path"`
-}
-
-// ReleaseInfo defines model for ReleaseInfo.
-type ReleaseInfo struct {
-	Author      *string   `json:"author"`
-	CommitSha   string    `json:"commit_sha"`
-	CommittedAt time.Time `json:"committed_at"`
-	Id          int64     `json:"id"`
-	Message     *string   `json:"message"`
-	Url         string    `json:"url"`
-	Version     string    `json:"version"`
-}
-
-// RoleRequest role is "" (none), node or build. The SSH settings are kept only for build, which needs ssh_address.
-type RoleRequest struct {
-	Role       string  `json:"role"`
-	SshAddress *string `json:"ssh_address"`
-	SshPort    *int    `json:"ssh_port"`
-	SshUser    *string `json:"ssh_user"`
-}
-
-// RollbackRequest defines model for RollbackRequest.
-type RollbackRequest struct {
-	ReleaseId int64 `json:"release_id"`
-}
-
-// SecretInfo defines model for SecretInfo.
-type SecretInfo struct {
-	Apps      []string   `json:"apps"`
-	Id        int64      `json:"id"`
-	LastSetAt *time.Time `json:"last_set_at"`
-	Name      string     `json:"name"`
-
-	// StoredIn Where the value lives. meridian when Meridian holds it encrypted, github when it was set in GitHub's repository secrets through Meridian, none when neither.
-	StoredIn SecretInfoStoredIn `json:"stored_in"`
-}
-
-// SecretInfoStoredIn Where the value lives. meridian when Meridian holds it encrypted, github when it was set in GitHub's repository secrets through Meridian, none when neither.
-type SecretInfoStoredIn string
-
-// SecretInput defines model for SecretInput.
-type SecretInput struct {
-	Name  string  `json:"name"`
-	Value *string `json:"value,omitempty"`
-}
-
-// SecretList defines model for SecretList.
-type SecretList struct {
-	Projects []ProjectSecrets `json:"projects"`
-}
-
-// SecretValue defines model for SecretValue.
-type SecretValue struct {
-	Value string `json:"value"`
-}
-
 // ServerDetail defines model for ServerDetail.
 type ServerDetail struct {
 	AgentVersion    *string         `json:"agent_version"`
@@ -1053,29 +455,16 @@ type ServerDetail struct {
 	LastSeenAt      *time.Time      `json:"last_seen_at"`
 	Latitude        *float64        `json:"latitude"`
 	Longitude       *float64        `json:"longitude"`
+	MeshAddress     *string         `json:"mesh_address"`
 	Name            string          `json:"name"`
 	Placements      []PlacementInfo `json:"placements"`
+	PublicIp        *string         `json:"public_ip"`
 	Reporting       bool            `json:"reporting"`
 
-	// Role "" (none), node or build.
-	Role       string  `json:"role"`
-	ShortName  string  `json:"short_name"`
-	SshAddress *string `json:"ssh_address"`
-
-	// SshHostKeyChanged Whether the build server presented a host key other than the pinned one, so queued builds wait until someone accepts the new key.
-	SshHostKeyChanged bool `json:"ssh_host_key_changed"`
-
-	// SshHostKeyPinned Whether a build has pinned the server's SSH host key.
-	SshHostKeyPinned bool    `json:"ssh_host_key_pinned"`
-	SshPort          *int    `json:"ssh_port"`
-	SshUser          *string `json:"ssh_user"`
-	Stale            bool    `json:"stale"`
-}
-
-// ServerGroup defines model for ServerGroup.
-type ServerGroup struct {
-	Region  string     `json:"region"`
-	Servers []NamedRef `json:"servers"`
+	// Roles Any of control, builder and node.
+	Roles     []string `json:"roles"`
+	ShortName string   `json:"short_name"`
+	Stale     bool     `json:"stale"`
 }
 
 // ServerList defines model for ServerList.
@@ -1127,73 +516,6 @@ type SignInRequest struct {
 // StringMap defines model for StringMap.
 type StringMap map[string]string
 
-// TunnelInfo defines model for TunnelInfo.
-type TunnelInfo struct {
-	Anchor      string          `json:"anchor"`
-	ConfigPaths []string        `json:"config_paths"`
-	Connectors  []ConnectorInfo `json:"connectors"`
-	Coverage    []CoverageInfo  `json:"coverage"`
-	Name        string          `json:"name"`
-
-	// NewConfig Set for a nodes project whose connectors still run on named servers.
-	NewConfig    *NewConnectorConfig `json:"new_config"`
-	Problems     bool                `json:"problems"`
-	Project      TunnelProject       `json:"project"`
-	RunningCount int                 `json:"running_count"`
-	SecretName   string              `json:"secret_name"`
-	State        string              `json:"state"`
-	TokenSetAt   *time.Time          `json:"token_set_at"`
-}
-
-// TunnelList defines model for TunnelList.
-type TunnelList struct {
-	Tunnels []TunnelInfo `json:"tunnels"`
-}
-
-// TunnelProject defines model for TunnelProject.
-type TunnelProject struct {
-	// DeployMode Who deploys a project's apps; ci is the GitHub Actions workflow, nodes the Kaji node agents.
-	DeployMode    DeployMode `json:"deploy_mode"`
-	DirectCommits bool       `json:"direct_commits"`
-	Id            int64      `json:"id"`
-	Name          string     `json:"name"`
-	RepoFullName  string     `json:"repo_full_name"`
-}
-
-// TunnelSetup defines model for TunnelSetup.
-type TunnelSetup struct {
-	BootCommands      []string          `json:"boot_commands"`
-	Candidates        []CandidateServer `json:"candidates"`
-	ConfigPath        string            `json:"config_path"`
-	ConnectorsCount   int               `json:"connectors_count"`
-	ConnectorsRunning int               `json:"connectors_running"`
-	Coverage          []CoverageInfo    `json:"coverage"`
-	EdgeConfig        string            `json:"edge_config"`
-	Hosts             []string          `json:"hosts"`
-	InConfig          bool              `json:"in_config"`
-	Name              string            `json:"name"`
-	Project           *ProjectRef       `json:"project"`
-	Projects          []NamedRef        `json:"projects"`
-	Running           bool              `json:"running"`
-	SecretName        string            `json:"secret_name"`
-	TokenSaved        bool              `json:"token_saved"`
-}
-
-// UnitStatus defines model for UnitStatus.
-type UnitStatus struct {
-	Error      *string    `json:"error"`
-	ReportedAt *time.Time `json:"reported_at"`
-	Server     string     `json:"server"`
-	ServerId   int64      `json:"server_id"`
-
-	// Status What the server last reported for the app's unit; waiting when it has reported nothing yet.
-	Status  UnitStatusStatus `json:"status"`
-	Version *string          `json:"version"`
-}
-
-// UnitStatusStatus What the server last reported for the app's unit; waiting when it has reported nothing yet.
-type UnitStatusStatus string
-
 // User defines model for User.
 type User struct {
 	DisplayName  string `json:"display_name"`
@@ -1228,14 +550,6 @@ type WorldMap struct {
 
 // ID defines model for ID.
 type ID = int64
-
-// ProjectID defines model for ProjectID.
-type ProjectID = int64
-
-// ListAppsParams defines parameters for ListApps.
-type ListAppsParams struct {
-	Q *string `form:"q,omitempty" json:"q,omitempty"`
-}
 
 // GetBoardParams defines parameters for GetBoard.
 type GetBoardParams struct {
@@ -1277,54 +591,14 @@ type ListServersParams struct {
 	Silent *bool   `form:"silent,omitempty" json:"silent,omitempty"`
 }
 
-// ConnectorChangeParams defines parameters for ConnectorChange.
-type ConnectorChangeParams struct {
-	Project *int      `form:"project,omitempty" json:"project,omitempty"`
-	Secret  *string   `form:"secret,omitempty" json:"secret,omitempty"`
-	Hosts   *[]string `form:"hosts,omitempty" json:"hosts,omitempty"`
-}
-
-// TunnelSetupParams defines parameters for TunnelSetup.
-type TunnelSetupParams struct {
-	Project *int      `form:"project,omitempty" json:"project,omitempty"`
-	Hosts   *[]string `form:"hosts,omitempty" json:"hosts,omitempty"`
-}
-
 // CreateAgentTokenJSONRequestBody defines body for CreateAgentToken for application/json ContentType.
 type CreateAgentTokenJSONRequestBody = AgentTokenInput
-
-// ProposeAppJSONRequestBody defines body for ProposeApp for application/json ContentType.
-type ProposeAppJSONRequestBody = AppDraftInput
-
-// SetBuildSettingsJSONRequestBody defines body for SetBuildSettings for application/json ContentType.
-type SetBuildSettingsJSONRequestBody = BuildSettingsRequest
-
-// DeployAppJSONRequestBody defines body for DeployApp for application/json ContentType.
-type DeployAppJSONRequestBody = DeployRequest
-
-// RollBackAppJSONRequestBody defines body for RollBackApp for application/json ContentType.
-type RollBackAppJSONRequestBody = RollbackRequest
 
 // CreateFirstUserJSONRequestBody defines body for CreateFirstUser for application/json ContentType.
 type CreateFirstUserJSONRequestBody = FirstRunRequest
 
-// CreateProjectJSONRequestBody defines body for CreateProject for application/json ContentType.
-type CreateProjectJSONRequestBody = ProjectInput
-
-// UpdateProjectJSONRequestBody defines body for UpdateProject for application/json ContentType.
-type UpdateProjectJSONRequestBody = ProjectInput
-
-// AddSecretJSONRequestBody defines body for AddSecret for application/json ContentType.
-type AddSecretJSONRequestBody = SecretInput
-
-// SetSecretJSONRequestBody defines body for SetSecret for application/json ContentType.
-type SetSecretJSONRequestBody = SecretValue
-
 // UpdateServerLocationJSONRequestBody defines body for UpdateServerLocation for application/json ContentType.
 type UpdateServerLocationJSONRequestBody = LocationRequest
-
-// SetServerRoleJSONRequestBody defines body for SetServerRole for application/json ContentType.
-type SetServerRoleJSONRequestBody = RoleRequest
 
 // SignInJSONRequestBody defines body for SignIn for application/json ContentType.
 type SignInJSONRequestBody = SignInRequest
@@ -1334,9 +608,6 @@ type UpdateAccountSettingsJSONRequestBody = AccountSettingsRequest
 
 // UpdateUserSettingsJSONRequestBody defines body for UpdateUserSettings for application/json ContentType.
 type UpdateUserSettingsJSONRequestBody = UserSettingsRequest
-
-// ProposeConnectorsJSONRequestBody defines body for ProposeConnectors for application/json ContentType.
-type ProposeConnectorsJSONRequestBody = ConnectorChangeRequest
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
@@ -1349,51 +620,9 @@ type ServerInterface interface {
 	// RevokeAgentToken Revoke a token; agents using it are refused from now on
 	// (DELETE /api/agent_tokens/{id})
 	RevokeAgentToken(w http.ResponseWriter, r *http.Request, id ID)
-	// ListApps Every app Meridian deploys, with its latest release
-	// (GET /api/apps)
-	ListApps(w http.ResponseWriter, r *http.Request, params ListAppsParams)
-	// NewAppForm What the New app form offers
-	// (GET /api/apps/new)
-	NewAppForm(w http.ResponseWriter, r *http.Request)
-	// ProposeApp Propose a new app's Kaji config
-	// (POST /api/apps/new)
-	ProposeApp(w http.ResponseWriter, r *http.Request)
-	// GetApp One app, where it runs, its releases and its accessories
-	// (GET /api/apps/{id})
-	GetApp(w http.ResponseWriter, r *http.Request, id ID)
-	// SetBuildSettings Turn Build on push (shared by every destination of the app's config) or Deploy on push (this destination's) on or off. A switch left out stays as it is.
-	// (PUT /api/apps/{id}/build-settings)
-	SetBuildSettings(w http.ResponseWriter, r *http.Request, id ID)
-	// DeployApp Commit a version to the app's version file; CI deploys it
-	// (POST /api/apps/{id}/deploys)
-	DeployApp(w http.ResponseWriter, r *http.Request, id ID)
-	// AppLogs An app's logs, merged across every server it runs on
-	// (GET /api/apps/{id}/logs)
-	AppLogs(w http.ResponseWriter, r *http.Request, id ID)
-	// RedeployApp Deploy the version in the version file again, by the workflow or the project's nodes
-	// (POST /api/apps/{id}/redeploy)
-	RedeployApp(w http.ResponseWriter, r *http.Request, id ID)
-	// RollBackApp Revert the newest release's commit; CI deploys the version before it
-	// (POST /api/apps/{id}/rollbacks)
-	RollBackApp(w http.ResponseWriter, r *http.Request, id ID)
-	// AppTraffic An app's requests, as Torii logs them
-	// (GET /api/apps/{id}/traffic)
-	AppTraffic(w http.ResponseWriter, r *http.Request, id ID)
 	// GetBoard The apps by servers grid, what needs attention, and the filters
 	// (GET /api/board)
 	GetBoard(w http.ResponseWriter, r *http.Request, params GetBoardParams)
-	// GetBuildKey The public half of the SSH key Meridian reaches the build server with
-	// (GET /api/build-key)
-	GetBuildKey(w http.ResponseWriter, r *http.Request)
-	// CancelBuild Cancel a queued or running build
-	// (POST /api/builds/{id}/cancel)
-	CancelBuild(w http.ResponseWriter, r *http.Request, id ID)
-	// BuildLog A build's log, its last MiB
-	// (GET /api/builds/{id}/log)
-	BuildLog(w http.ResponseWriter, r *http.Request, id ID)
-	// RebuildBuild Queue a failed or cancelled build again
-	// (POST /api/builds/{id}/rebuild)
-	RebuildBuild(w http.ResponseWriter, r *http.Request, id ID)
 	// ListEvents The audit trail, newest first, fifty a page
 	// (GET /api/events)
 	ListEvents(w http.ResponseWriter, r *http.Request, params ListEventsParams)
@@ -1412,51 +641,21 @@ type ServerInterface interface {
 	// PlacementLogs One container's logs
 	// (GET /api/placements/{id}/logs)
 	PlacementLogs(w http.ResponseWriter, r *http.Request, id ID)
-	// ListProjects Every project, by name
-	// (GET /api/projects)
-	ListProjects(w http.ResponseWriter, r *http.Request)
-	// CreateProject Add a project and sync it
-	// (POST /api/projects)
-	CreateProject(w http.ResponseWriter, r *http.Request)
-	// DeleteProject Remove a project from Meridian; nothing in Git changes
-	// (DELETE /api/projects/{id})
-	DeleteProject(w http.ResponseWriter, r *http.Request, id ProjectID)
-	// GetProject One project, with its apps and config errors
-	// (GET /api/projects/{id})
-	GetProject(w http.ResponseWriter, r *http.Request, id ProjectID)
-	// UpdateProject Replace a project's settings
-	// (PUT /api/projects/{id})
-	UpdateProject(w http.ResponseWriter, r *http.Request, id ProjectID)
-	// AddSecret Add a secret name, and set its first value when one is sent
-	// (POST /api/projects/{id}/secrets)
-	AddSecret(w http.ResponseWriter, r *http.Request, id ProjectID)
-	// SyncProject Read the repository again now
-	// (POST /api/projects/{id}/sync)
-	SyncProject(w http.ResponseWriter, r *http.Request, id ProjectID)
-	// ProposeWorkflow Add the CI workflow that runs Kaji, as a pull request or a commit
-	// (POST /api/projects/{id}/workflow)
-	ProposeWorkflow(w http.ResponseWriter, r *http.Request, id ProjectID)
-	// ListSecrets Every project's secret names; values are never shown
-	// (GET /api/secrets)
-	ListSecrets(w http.ResponseWriter, r *http.Request)
-	// SetSecret Set or rotate a secret's value; it is sent once and never stored
-	// (PUT /api/secrets/{id})
-	SetSecret(w http.ResponseWriter, r *http.Request, id ID)
 	// ListServers Every server, by name
 	// (GET /api/servers)
 	ListServers(w http.ResponseWriter, r *http.Request, params ListServersParams)
 	// GetServer One server, what runs on it, and its cells
 	// (GET /api/servers/{id})
 	GetServer(w http.ResponseWriter, r *http.Request, id ID)
-	// AcceptServerHostKey Forget the build server's pinned host key; the next build pins the one it finds
-	// (POST /api/servers/{id}/host-key/accept)
-	AcceptServerHostKey(w http.ResponseWriter, r *http.Request, id ID)
 	// UpdateServerLocation Place a server on the map; null latitude and longitude take it off
 	// (PUT /api/servers/{id}/location)
 	UpdateServerLocation(w http.ResponseWriter, r *http.Request, id ID)
-	// SetServerRole Give a server a role: none, node or build. The one build server needs the SSH address Meridian reaches it at.
-	// (PUT /api/servers/{id}/role)
-	SetServerRole(w http.ResponseWriter, r *http.Request, id ID)
+	// ServiceLogs An app's logs, merged across every server it runs on
+	// (GET /api/services/{id}/logs)
+	ServiceLogs(w http.ResponseWriter, r *http.Request, id ID)
+	// ServiceTraffic An app's requests, as Torii logs them
+	// (GET /api/services/{id}/traffic)
+	ServiceTraffic(w http.ResponseWriter, r *http.Request, id ID)
 	// SignOut Sign out
 	// (DELETE /api/session)
 	SignOut(w http.ResponseWriter, r *http.Request)
@@ -1478,18 +677,6 @@ type ServerInterface interface {
 	// FleetTraffic Every app's requests at once
 	// (GET /api/traffic)
 	FleetTraffic(w http.ResponseWriter, r *http.Request)
-	// ListTunnels Every Cloudflare Tunnel, problems first
-	// (GET /api/tunnels)
-	ListTunnels(w http.ResponseWriter, r *http.Request)
-	// ConnectorChange A change to which servers run a tunnel's connectors, checked
-	// (GET /api/tunnels/connectors)
-	ConnectorChange(w http.ResponseWriter, r *http.Request, params ConnectorChangeParams)
-	// ProposeConnectors Propose a connector change
-	// (POST /api/tunnels/connectors)
-	ProposeConnectors(w http.ResponseWriter, r *http.Request)
-	// TunnelSetup Setting up a project's tunnel for the servers picked
-	// (GET /api/tunnels/setup)
-	TunnelSetup(w http.ResponseWriter, r *http.Request, params TunnelSetupParams)
 	// GetUp Health check
 	// (GET /up)
 	GetUp(w http.ResponseWriter, r *http.Request)
@@ -1549,249 +736,6 @@ func (siw *ServerInterfaceWrapper) RevokeAgentToken(w http.ResponseWriter, r *ht
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.RevokeAgentToken(w, r, id)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// ListApps operation middleware
-func (siw *ServerInterfaceWrapper) ListApps(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// Parameter object where we will unmarshal all parameters from the context
-	var params ListAppsParams
-
-	// ------------- Optional query parameter "q" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
-		}
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListApps(w, r, params)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// NewAppForm operation middleware
-func (siw *ServerInterfaceWrapper) NewAppForm(w http.ResponseWriter, r *http.Request) {
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.NewAppForm(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// ProposeApp operation middleware
-func (siw *ServerInterfaceWrapper) ProposeApp(w http.ResponseWriter, r *http.Request) {
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ProposeApp(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// GetApp operation middleware
-func (siw *ServerInterfaceWrapper) GetApp(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "id" -------------
-	var id ID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetApp(w, r, id)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// SetBuildSettings operation middleware
-func (siw *ServerInterfaceWrapper) SetBuildSettings(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "id" -------------
-	var id ID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.SetBuildSettings(w, r, id)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// DeployApp operation middleware
-func (siw *ServerInterfaceWrapper) DeployApp(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "id" -------------
-	var id ID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.DeployApp(w, r, id)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// AppLogs operation middleware
-func (siw *ServerInterfaceWrapper) AppLogs(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "id" -------------
-	var id ID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.AppLogs(w, r, id)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// RedeployApp operation middleware
-func (siw *ServerInterfaceWrapper) RedeployApp(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "id" -------------
-	var id ID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.RedeployApp(w, r, id)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// RollBackApp operation middleware
-func (siw *ServerInterfaceWrapper) RollBackApp(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "id" -------------
-	var id ID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.RollBackApp(w, r, id)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// AppTraffic operation middleware
-func (siw *ServerInterfaceWrapper) AppTraffic(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "id" -------------
-	var id ID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.AppTraffic(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1929,98 +873,6 @@ func (siw *ServerInterfaceWrapper) GetBoard(w http.ResponseWriter, r *http.Reque
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetBoard(w, r, params)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// GetBuildKey operation middleware
-func (siw *ServerInterfaceWrapper) GetBuildKey(w http.ResponseWriter, r *http.Request) {
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetBuildKey(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// CancelBuild operation middleware
-func (siw *ServerInterfaceWrapper) CancelBuild(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "id" -------------
-	var id ID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.CancelBuild(w, r, id)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// BuildLog operation middleware
-func (siw *ServerInterfaceWrapper) BuildLog(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "id" -------------
-	var id ID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.BuildLog(w, r, id)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// RebuildBuild operation middleware
-func (siw *ServerInterfaceWrapper) RebuildBuild(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "id" -------------
-	var id ID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.RebuildBuild(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2261,230 +1113,6 @@ func (siw *ServerInterfaceWrapper) PlacementLogs(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
-// ListProjects operation middleware
-func (siw *ServerInterfaceWrapper) ListProjects(w http.ResponseWriter, r *http.Request) {
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListProjects(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// CreateProject operation middleware
-func (siw *ServerInterfaceWrapper) CreateProject(w http.ResponseWriter, r *http.Request) {
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.CreateProject(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// DeleteProject operation middleware
-func (siw *ServerInterfaceWrapper) DeleteProject(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "id" -------------
-	var id ProjectID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.DeleteProject(w, r, id)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// GetProject operation middleware
-func (siw *ServerInterfaceWrapper) GetProject(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "id" -------------
-	var id ProjectID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetProject(w, r, id)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// UpdateProject operation middleware
-func (siw *ServerInterfaceWrapper) UpdateProject(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "id" -------------
-	var id ProjectID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.UpdateProject(w, r, id)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// AddSecret operation middleware
-func (siw *ServerInterfaceWrapper) AddSecret(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "id" -------------
-	var id ProjectID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.AddSecret(w, r, id)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// SyncProject operation middleware
-func (siw *ServerInterfaceWrapper) SyncProject(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "id" -------------
-	var id ProjectID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.SyncProject(w, r, id)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// ProposeWorkflow operation middleware
-func (siw *ServerInterfaceWrapper) ProposeWorkflow(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "id" -------------
-	var id ProjectID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ProposeWorkflow(w, r, id)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// ListSecrets operation middleware
-func (siw *ServerInterfaceWrapper) ListSecrets(w http.ResponseWriter, r *http.Request) {
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListSecrets(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// SetSecret operation middleware
-func (siw *ServerInterfaceWrapper) SetSecret(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "id" -------------
-	var id ID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.SetSecret(w, r, id)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
 // ListServers operation middleware
 func (siw *ServerInterfaceWrapper) ListServers(w http.ResponseWriter, r *http.Request) {
 
@@ -2557,32 +1185,6 @@ func (siw *ServerInterfaceWrapper) GetServer(w http.ResponseWriter, r *http.Requ
 	handler.ServeHTTP(w, r)
 }
 
-// AcceptServerHostKey operation middleware
-func (siw *ServerInterfaceWrapper) AcceptServerHostKey(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "id" -------------
-	var id ID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.AcceptServerHostKey(w, r, id)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
 // UpdateServerLocation operation middleware
 func (siw *ServerInterfaceWrapper) UpdateServerLocation(w http.ResponseWriter, r *http.Request) {
 
@@ -2609,8 +1211,8 @@ func (siw *ServerInterfaceWrapper) UpdateServerLocation(w http.ResponseWriter, r
 	handler.ServeHTTP(w, r)
 }
 
-// SetServerRole operation middleware
-func (siw *ServerInterfaceWrapper) SetServerRole(w http.ResponseWriter, r *http.Request) {
+// ServiceLogs operation middleware
+func (siw *ServerInterfaceWrapper) ServiceLogs(w http.ResponseWriter, r *http.Request) {
 
 	var err error
 	_ = err
@@ -2625,7 +1227,33 @@ func (siw *ServerInterfaceWrapper) SetServerRole(w http.ResponseWriter, r *http.
 	}
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.SetServerRole(w, r, id)
+		siw.Handler.ServiceLogs(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ServiceTraffic operation middleware
+func (siw *ServerInterfaceWrapper) ServiceTraffic(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ServiceTraffic(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2724,139 +1352,6 @@ func (siw *ServerInterfaceWrapper) FleetTraffic(w http.ResponseWriter, r *http.R
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.FleetTraffic(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// ListTunnels operation middleware
-func (siw *ServerInterfaceWrapper) ListTunnels(w http.ResponseWriter, r *http.Request) {
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListTunnels(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// ConnectorChange operation middleware
-func (siw *ServerInterfaceWrapper) ConnectorChange(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// Parameter object where we will unmarshal all parameters from the context
-	var params ConnectorChangeParams
-
-	// ------------- Optional query parameter "project" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "project", r.URL.Query(), &params.Project, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "project"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "project", Err: err})
-		}
-		return
-	}
-
-	// ------------- Optional query parameter "secret" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "secret", r.URL.Query(), &params.Secret, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "secret"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "secret", Err: err})
-		}
-		return
-	}
-
-	// ------------- Optional query parameter "hosts" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "hosts", r.URL.Query(), &params.Hosts, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "hosts"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "hosts", Err: err})
-		}
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ConnectorChange(w, r, params)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// ProposeConnectors operation middleware
-func (siw *ServerInterfaceWrapper) ProposeConnectors(w http.ResponseWriter, r *http.Request) {
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ProposeConnectors(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// TunnelSetup operation middleware
-func (siw *ServerInterfaceWrapper) TunnelSetup(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// Parameter object where we will unmarshal all parameters from the context
-	var params TunnelSetupParams
-
-	// ------------- Optional query parameter "project" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "project", r.URL.Query(), &params.Project, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "project"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "project", Err: err})
-		}
-		return
-	}
-
-	// ------------- Optional query parameter "hosts" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "hosts", r.URL.Query(), &params.Hosts, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "hosts"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "hosts", Err: err})
-		}
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.TunnelSetup(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3009,43 +1504,15 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings", wrapper.GetSettings)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/account", wrapper.UpdateAccountSettings)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/user", wrapper.UpdateUserSettings)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/projects", wrapper.ListProjects)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/projects", wrapper.CreateProject)
-	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/projects/{id}", wrapper.DeleteProject)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/projects/{id}", wrapper.GetProject)
-	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/projects/{id}", wrapper.UpdateProject)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/projects/{id}/sync", wrapper.SyncProject)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/board", wrapper.GetBoard)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/map", wrapper.GetMap)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/apps", wrapper.ListApps)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/apps/new", wrapper.NewAppForm)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/apps/new", wrapper.ProposeApp)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/tunnels", wrapper.ListTunnels)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/tunnels/setup", wrapper.TunnelSetup)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/tunnels/connectors", wrapper.ConnectorChange)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/tunnels/connectors", wrapper.ProposeConnectors)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/apps/{id}", wrapper.GetApp)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/apps/{id}/deploys", wrapper.DeployApp)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/apps/{id}/rollbacks", wrapper.RollBackApp)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/apps/{id}/redeploy", wrapper.RedeployApp)
-	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/apps/{id}/build-settings", wrapper.SetBuildSettings)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/builds/{id}/cancel", wrapper.CancelBuild)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/builds/{id}/rebuild", wrapper.RebuildBuild)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/builds/{id}/log", wrapper.BuildLog)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/projects/{id}/workflow", wrapper.ProposeWorkflow)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/secrets", wrapper.ListSecrets)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/projects/{id}/secrets", wrapper.AddSecret)
-	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/secrets/{id}", wrapper.SetSecret)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/apps/{id}/logs", wrapper.AppLogs)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/apps/{id}/traffic", wrapper.AppTraffic)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/services/{id}/logs", wrapper.ServiceLogs)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/services/{id}/traffic", wrapper.ServiceTraffic)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/placements/{id}/logs", wrapper.PlacementLogs)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/traffic", wrapper.FleetTraffic)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/servers", wrapper.ListServers)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/servers/{id}", wrapper.GetServer)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/servers/{id}/location", wrapper.UpdateServerLocation)
-	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/servers/{id}/role", wrapper.SetServerRole)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/servers/{id}/host-key/accept", wrapper.AcceptServerHostKey)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/build-key", wrapper.GetBuildKey)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/events", wrapper.ListEvents)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/jump", wrapper.Jump)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/agent_tokens", wrapper.ListAgentTokens)
@@ -3166,638 +1633,6 @@ func (response RevokeAgentToken404JSONResponse) VisitRevokeAgentTokenResponse(w 
 	return err
 }
 
-type ListAppsRequestObject struct {
-	Params ListAppsParams
-}
-
-type ListAppsResponseObject interface {
-	VisitListAppsResponse(w http.ResponseWriter) error
-}
-
-type ListApps200JSONResponse AppList
-
-func (response ListApps200JSONResponse) VisitListAppsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ListApps401Response struct {
-}
-
-func (response ListApps401Response) VisitListAppsResponse(w http.ResponseWriter) error {
-	w.WriteHeader(401)
-	return nil
-}
-
-type NewAppFormRequestObject struct {
-}
-
-type NewAppFormResponseObject interface {
-	VisitNewAppFormResponse(w http.ResponseWriter) error
-}
-
-type NewAppForm200JSONResponse NewAppForm
-
-func (response NewAppForm200JSONResponse) VisitNewAppFormResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type NewAppForm401Response struct {
-}
-
-func (response NewAppForm401Response) VisitNewAppFormResponse(w http.ResponseWriter) error {
-	w.WriteHeader(401)
-	return nil
-}
-
-type NewAppForm404JSONResponse Error
-
-func (response NewAppForm404JSONResponse) VisitNewAppFormResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ProposeAppRequestObject struct {
-	Body *ProposeAppJSONRequestBody
-}
-
-type ProposeAppResponseObject interface {
-	VisitProposeAppResponse(w http.ResponseWriter) error
-}
-
-type ProposeApp201JSONResponse AppProposed
-
-func (response ProposeApp201JSONResponse) VisitProposeAppResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(201)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ProposeApp401Response struct {
-}
-
-func (response ProposeApp401Response) VisitProposeAppResponse(w http.ResponseWriter) error {
-	w.WriteHeader(401)
-	return nil
-}
-
-type ProposeApp404JSONResponse Error
-
-func (response ProposeApp404JSONResponse) VisitProposeAppResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ProposeApp422JSONResponse FormErrors
-
-func (response ProposeApp422JSONResponse) VisitProposeAppResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(422)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ProposeApp502JSONResponse Error
-
-func (response ProposeApp502JSONResponse) VisitProposeAppResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(502)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetAppRequestObject struct {
-	Id ID `json:"id"`
-}
-
-type GetAppResponseObject interface {
-	VisitGetAppResponse(w http.ResponseWriter) error
-}
-
-type GetApp200JSONResponse AppDetail
-
-func (response GetApp200JSONResponse) VisitGetAppResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetApp401Response struct {
-}
-
-func (response GetApp401Response) VisitGetAppResponse(w http.ResponseWriter) error {
-	w.WriteHeader(401)
-	return nil
-}
-
-type GetApp404JSONResponse Error
-
-func (response GetApp404JSONResponse) VisitGetAppResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type SetBuildSettingsRequestObject struct {
-	Id   ID `json:"id"`
-	Body *SetBuildSettingsJSONRequestBody
-}
-
-type SetBuildSettingsResponseObject interface {
-	VisitSetBuildSettingsResponse(w http.ResponseWriter) error
-}
-
-type SetBuildSettings204Response struct {
-}
-
-func (response SetBuildSettings204Response) VisitSetBuildSettingsResponse(w http.ResponseWriter) error {
-	w.WriteHeader(204)
-	return nil
-}
-
-type SetBuildSettings401Response struct {
-}
-
-func (response SetBuildSettings401Response) VisitSetBuildSettingsResponse(w http.ResponseWriter) error {
-	w.WriteHeader(401)
-	return nil
-}
-
-type SetBuildSettings404JSONResponse Error
-
-func (response SetBuildSettings404JSONResponse) VisitSetBuildSettingsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type SetBuildSettings422JSONResponse Error
-
-func (response SetBuildSettings422JSONResponse) VisitSetBuildSettingsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(422)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type DeployAppRequestObject struct {
-	Id   ID `json:"id"`
-	Body *DeployAppJSONRequestBody
-}
-
-type DeployAppResponseObject interface {
-	VisitDeployAppResponse(w http.ResponseWriter) error
-}
-
-type DeployApp201JSONResponse Notice
-
-func (response DeployApp201JSONResponse) VisitDeployAppResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(201)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type DeployApp401Response struct {
-}
-
-func (response DeployApp401Response) VisitDeployAppResponse(w http.ResponseWriter) error {
-	w.WriteHeader(401)
-	return nil
-}
-
-type DeployApp404JSONResponse Error
-
-func (response DeployApp404JSONResponse) VisitDeployAppResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type DeployApp409JSONResponse Error
-
-func (response DeployApp409JSONResponse) VisitDeployAppResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(409)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type DeployApp422JSONResponse Error
-
-func (response DeployApp422JSONResponse) VisitDeployAppResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(422)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type DeployApp429JSONResponse Error
-
-func (response DeployApp429JSONResponse) VisitDeployAppResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(429)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type DeployApp502JSONResponse Error
-
-func (response DeployApp502JSONResponse) VisitDeployAppResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(502)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type AppLogsRequestObject struct {
-	Id ID `json:"id"`
-}
-
-type AppLogsResponseObject interface {
-	VisitAppLogsResponse(w http.ResponseWriter) error
-}
-
-type AppLogs200JSONResponse LogView
-
-func (response AppLogs200JSONResponse) VisitAppLogsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type AppLogs401Response struct {
-}
-
-func (response AppLogs401Response) VisitAppLogsResponse(w http.ResponseWriter) error {
-	w.WriteHeader(401)
-	return nil
-}
-
-type AppLogs404JSONResponse Error
-
-func (response AppLogs404JSONResponse) VisitAppLogsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type RedeployAppRequestObject struct {
-	Id ID `json:"id"`
-}
-
-type RedeployAppResponseObject interface {
-	VisitRedeployAppResponse(w http.ResponseWriter) error
-}
-
-type RedeployApp201JSONResponse Notice
-
-func (response RedeployApp201JSONResponse) VisitRedeployAppResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(201)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type RedeployApp401Response struct {
-}
-
-func (response RedeployApp401Response) VisitRedeployAppResponse(w http.ResponseWriter) error {
-	w.WriteHeader(401)
-	return nil
-}
-
-type RedeployApp404JSONResponse Error
-
-func (response RedeployApp404JSONResponse) VisitRedeployAppResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type RedeployApp409JSONResponse Error
-
-func (response RedeployApp409JSONResponse) VisitRedeployAppResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(409)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type RedeployApp422JSONResponse Error
-
-func (response RedeployApp422JSONResponse) VisitRedeployAppResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(422)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type RedeployApp429JSONResponse Error
-
-func (response RedeployApp429JSONResponse) VisitRedeployAppResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(429)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type RedeployApp502JSONResponse Error
-
-func (response RedeployApp502JSONResponse) VisitRedeployAppResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(502)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type RollBackAppRequestObject struct {
-	Id   ID `json:"id"`
-	Body *RollBackAppJSONRequestBody
-}
-
-type RollBackAppResponseObject interface {
-	VisitRollBackAppResponse(w http.ResponseWriter) error
-}
-
-type RollBackApp201JSONResponse Notice
-
-func (response RollBackApp201JSONResponse) VisitRollBackAppResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(201)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type RollBackApp401Response struct {
-}
-
-func (response RollBackApp401Response) VisitRollBackAppResponse(w http.ResponseWriter) error {
-	w.WriteHeader(401)
-	return nil
-}
-
-type RollBackApp404JSONResponse Error
-
-func (response RollBackApp404JSONResponse) VisitRollBackAppResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type RollBackApp409JSONResponse Error
-
-func (response RollBackApp409JSONResponse) VisitRollBackAppResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(409)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type RollBackApp422JSONResponse Error
-
-func (response RollBackApp422JSONResponse) VisitRollBackAppResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(422)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type RollBackApp429JSONResponse Error
-
-func (response RollBackApp429JSONResponse) VisitRollBackAppResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(429)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type RollBackApp502JSONResponse Error
-
-func (response RollBackApp502JSONResponse) VisitRollBackAppResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(502)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type AppTrafficRequestObject struct {
-	Id ID `json:"id"`
-}
-
-type AppTrafficResponseObject interface {
-	VisitAppTrafficResponse(w http.ResponseWriter) error
-}
-
-type AppTraffic200JSONResponse LogView
-
-func (response AppTraffic200JSONResponse) VisitAppTrafficResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type AppTraffic401Response struct {
-}
-
-func (response AppTraffic401Response) VisitAppTrafficResponse(w http.ResponseWriter) error {
-	w.WriteHeader(401)
-	return nil
-}
-
-type AppTraffic404JSONResponse Error
-
-func (response AppTraffic404JSONResponse) VisitAppTrafficResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type GetBoardRequestObject struct {
 	Params GetBoardParams
 }
@@ -3826,194 +1661,6 @@ type GetBoard401Response struct {
 func (response GetBoard401Response) VisitGetBoardResponse(w http.ResponseWriter) error {
 	w.WriteHeader(401)
 	return nil
-}
-
-type GetBuildKeyRequestObject struct {
-}
-
-type GetBuildKeyResponseObject interface {
-	VisitGetBuildKeyResponse(w http.ResponseWriter) error
-}
-
-type GetBuildKey200JSONResponse BuildKey
-
-func (response GetBuildKey200JSONResponse) VisitGetBuildKeyResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetBuildKey401Response struct {
-}
-
-func (response GetBuildKey401Response) VisitGetBuildKeyResponse(w http.ResponseWriter) error {
-	w.WriteHeader(401)
-	return nil
-}
-
-type GetBuildKey422JSONResponse Error
-
-func (response GetBuildKey422JSONResponse) VisitGetBuildKeyResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(422)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type CancelBuildRequestObject struct {
-	Id ID `json:"id"`
-}
-
-type CancelBuildResponseObject interface {
-	VisitCancelBuildResponse(w http.ResponseWriter) error
-}
-
-type CancelBuild204Response struct {
-}
-
-func (response CancelBuild204Response) VisitCancelBuildResponse(w http.ResponseWriter) error {
-	w.WriteHeader(204)
-	return nil
-}
-
-type CancelBuild401Response struct {
-}
-
-func (response CancelBuild401Response) VisitCancelBuildResponse(w http.ResponseWriter) error {
-	w.WriteHeader(401)
-	return nil
-}
-
-type CancelBuild404JSONResponse Error
-
-func (response CancelBuild404JSONResponse) VisitCancelBuildResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type CancelBuild409JSONResponse Error
-
-func (response CancelBuild409JSONResponse) VisitCancelBuildResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(409)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type BuildLogRequestObject struct {
-	Id ID `json:"id"`
-}
-
-type BuildLogResponseObject interface {
-	VisitBuildLogResponse(w http.ResponseWriter) error
-}
-
-type BuildLog200TextResponse string
-
-func (response BuildLog200TextResponse) VisitBuildLogResponse(w http.ResponseWriter) error {
-
-	w.Header().Set("Content-Type", "text/plain")
-	w.WriteHeader(200)
-
-	_, err := w.Write([]byte(fmt.Sprint(response)))
-	return err
-}
-
-type BuildLog401Response struct {
-}
-
-func (response BuildLog401Response) VisitBuildLogResponse(w http.ResponseWriter) error {
-	w.WriteHeader(401)
-	return nil
-}
-
-type BuildLog404JSONResponse Error
-
-func (response BuildLog404JSONResponse) VisitBuildLogResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type RebuildBuildRequestObject struct {
-	Id ID `json:"id"`
-}
-
-type RebuildBuildResponseObject interface {
-	VisitRebuildBuildResponse(w http.ResponseWriter) error
-}
-
-type RebuildBuild204Response struct {
-}
-
-func (response RebuildBuild204Response) VisitRebuildBuildResponse(w http.ResponseWriter) error {
-	w.WriteHeader(204)
-	return nil
-}
-
-type RebuildBuild401Response struct {
-}
-
-func (response RebuildBuild401Response) VisitRebuildBuildResponse(w http.ResponseWriter) error {
-	w.WriteHeader(401)
-	return nil
-}
-
-type RebuildBuild404JSONResponse Error
-
-func (response RebuildBuild404JSONResponse) VisitRebuildBuildResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type RebuildBuild409JSONResponse Error
-
-func (response RebuildBuild409JSONResponse) VisitRebuildBuildResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(409)
-	_, err := buf.WriteTo(w)
-	return err
 }
 
 type ListEventsRequestObject struct {
@@ -4221,567 +1868,6 @@ func (response PlacementLogs404JSONResponse) VisitPlacementLogsResponse(w http.R
 	return err
 }
 
-type ListProjectsRequestObject struct {
-}
-
-type ListProjectsResponseObject interface {
-	VisitListProjectsResponse(w http.ResponseWriter) error
-}
-
-type ListProjects200JSONResponse ProjectList
-
-func (response ListProjects200JSONResponse) VisitListProjectsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ListProjects401Response struct {
-}
-
-func (response ListProjects401Response) VisitListProjectsResponse(w http.ResponseWriter) error {
-	w.WriteHeader(401)
-	return nil
-}
-
-type CreateProjectRequestObject struct {
-	Body *CreateProjectJSONRequestBody
-}
-
-type CreateProjectResponseObject interface {
-	VisitCreateProjectResponse(w http.ResponseWriter) error
-}
-
-type CreateProject201JSONResponse ProjectCreated
-
-func (response CreateProject201JSONResponse) VisitCreateProjectResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(201)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type CreateProject401Response struct {
-}
-
-func (response CreateProject401Response) VisitCreateProjectResponse(w http.ResponseWriter) error {
-	w.WriteHeader(401)
-	return nil
-}
-
-type CreateProject422JSONResponse FormErrors
-
-func (response CreateProject422JSONResponse) VisitCreateProjectResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(422)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type DeleteProjectRequestObject struct {
-	Id ProjectID `json:"id"`
-}
-
-type DeleteProjectResponseObject interface {
-	VisitDeleteProjectResponse(w http.ResponseWriter) error
-}
-
-type DeleteProject204Response struct {
-}
-
-func (response DeleteProject204Response) VisitDeleteProjectResponse(w http.ResponseWriter) error {
-	w.WriteHeader(204)
-	return nil
-}
-
-type DeleteProject401Response struct {
-}
-
-func (response DeleteProject401Response) VisitDeleteProjectResponse(w http.ResponseWriter) error {
-	w.WriteHeader(401)
-	return nil
-}
-
-type DeleteProject404JSONResponse Error
-
-func (response DeleteProject404JSONResponse) VisitDeleteProjectResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetProjectRequestObject struct {
-	Id ProjectID `json:"id"`
-}
-
-type GetProjectResponseObject interface {
-	VisitGetProjectResponse(w http.ResponseWriter) error
-}
-
-type GetProject200JSONResponse Project
-
-func (response GetProject200JSONResponse) VisitGetProjectResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetProject401Response struct {
-}
-
-func (response GetProject401Response) VisitGetProjectResponse(w http.ResponseWriter) error {
-	w.WriteHeader(401)
-	return nil
-}
-
-type GetProject404JSONResponse Error
-
-func (response GetProject404JSONResponse) VisitGetProjectResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type UpdateProjectRequestObject struct {
-	Id   ProjectID `json:"id"`
-	Body *UpdateProjectJSONRequestBody
-}
-
-type UpdateProjectResponseObject interface {
-	VisitUpdateProjectResponse(w http.ResponseWriter) error
-}
-
-type UpdateProject200JSONResponse ProjectSaved
-
-func (response UpdateProject200JSONResponse) VisitUpdateProjectResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type UpdateProject401Response struct {
-}
-
-func (response UpdateProject401Response) VisitUpdateProjectResponse(w http.ResponseWriter) error {
-	w.WriteHeader(401)
-	return nil
-}
-
-type UpdateProject404JSONResponse Error
-
-func (response UpdateProject404JSONResponse) VisitUpdateProjectResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type UpdateProject422JSONResponse FormErrors
-
-func (response UpdateProject422JSONResponse) VisitUpdateProjectResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(422)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type AddSecretRequestObject struct {
-	Id   ProjectID `json:"id"`
-	Body *AddSecretJSONRequestBody
-}
-
-type AddSecretResponseObject interface {
-	VisitAddSecretResponse(w http.ResponseWriter) error
-}
-
-type AddSecret201JSONResponse Notice
-
-func (response AddSecret201JSONResponse) VisitAddSecretResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(201)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type AddSecret401Response struct {
-}
-
-func (response AddSecret401Response) VisitAddSecretResponse(w http.ResponseWriter) error {
-	w.WriteHeader(401)
-	return nil
-}
-
-type AddSecret404JSONResponse Error
-
-func (response AddSecret404JSONResponse) VisitAddSecretResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type AddSecret422JSONResponse Error
-
-func (response AddSecret422JSONResponse) VisitAddSecretResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(422)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type AddSecret429JSONResponse Error
-
-func (response AddSecret429JSONResponse) VisitAddSecretResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(429)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type AddSecret502JSONResponse Error
-
-func (response AddSecret502JSONResponse) VisitAddSecretResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(502)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type SyncProjectRequestObject struct {
-	Id ProjectID `json:"id"`
-}
-
-type SyncProjectResponseObject interface {
-	VisitSyncProjectResponse(w http.ResponseWriter) error
-}
-
-type SyncProject202JSONResponse ProjectSyncing
-
-func (response SyncProject202JSONResponse) VisitSyncProjectResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(202)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type SyncProject401Response struct {
-}
-
-func (response SyncProject401Response) VisitSyncProjectResponse(w http.ResponseWriter) error {
-	w.WriteHeader(401)
-	return nil
-}
-
-type SyncProject404JSONResponse Error
-
-func (response SyncProject404JSONResponse) VisitSyncProjectResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ProposeWorkflowRequestObject struct {
-	Id ProjectID `json:"id"`
-}
-
-type ProposeWorkflowResponseObject interface {
-	VisitProposeWorkflowResponse(w http.ResponseWriter) error
-}
-
-type ProposeWorkflow201JSONResponse Notice
-
-func (response ProposeWorkflow201JSONResponse) VisitProposeWorkflowResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(201)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ProposeWorkflow401Response struct {
-}
-
-func (response ProposeWorkflow401Response) VisitProposeWorkflowResponse(w http.ResponseWriter) error {
-	w.WriteHeader(401)
-	return nil
-}
-
-type ProposeWorkflow404JSONResponse Error
-
-func (response ProposeWorkflow404JSONResponse) VisitProposeWorkflowResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ProposeWorkflow409JSONResponse Error
-
-func (response ProposeWorkflow409JSONResponse) VisitProposeWorkflowResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(409)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ProposeWorkflow422JSONResponse Error
-
-func (response ProposeWorkflow422JSONResponse) VisitProposeWorkflowResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(422)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ProposeWorkflow429JSONResponse Error
-
-func (response ProposeWorkflow429JSONResponse) VisitProposeWorkflowResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(429)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ProposeWorkflow502JSONResponse Error
-
-func (response ProposeWorkflow502JSONResponse) VisitProposeWorkflowResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(502)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ListSecretsRequestObject struct {
-}
-
-type ListSecretsResponseObject interface {
-	VisitListSecretsResponse(w http.ResponseWriter) error
-}
-
-type ListSecrets200JSONResponse SecretList
-
-func (response ListSecrets200JSONResponse) VisitListSecretsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ListSecrets401Response struct {
-}
-
-func (response ListSecrets401Response) VisitListSecretsResponse(w http.ResponseWriter) error {
-	w.WriteHeader(401)
-	return nil
-}
-
-type SetSecretRequestObject struct {
-	Id   ID `json:"id"`
-	Body *SetSecretJSONRequestBody
-}
-
-type SetSecretResponseObject interface {
-	VisitSetSecretResponse(w http.ResponseWriter) error
-}
-
-type SetSecret200JSONResponse Notice
-
-func (response SetSecret200JSONResponse) VisitSetSecretResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type SetSecret401Response struct {
-}
-
-func (response SetSecret401Response) VisitSetSecretResponse(w http.ResponseWriter) error {
-	w.WriteHeader(401)
-	return nil
-}
-
-type SetSecret404JSONResponse Error
-
-func (response SetSecret404JSONResponse) VisitSetSecretResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type SetSecret422JSONResponse Error
-
-func (response SetSecret422JSONResponse) VisitSetSecretResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(422)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type SetSecret429JSONResponse Error
-
-func (response SetSecret429JSONResponse) VisitSetSecretResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(429)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type SetSecret502JSONResponse Error
-
-func (response SetSecret502JSONResponse) VisitSetSecretResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(502)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type ListServersRequestObject struct {
 	Params ListServersParams
 }
@@ -4856,44 +1942,6 @@ func (response GetServer404JSONResponse) VisitGetServerResponse(w http.ResponseW
 	return err
 }
 
-type AcceptServerHostKeyRequestObject struct {
-	Id ID `json:"id"`
-}
-
-type AcceptServerHostKeyResponseObject interface {
-	VisitAcceptServerHostKeyResponse(w http.ResponseWriter) error
-}
-
-type AcceptServerHostKey204Response struct {
-}
-
-func (response AcceptServerHostKey204Response) VisitAcceptServerHostKeyResponse(w http.ResponseWriter) error {
-	w.WriteHeader(204)
-	return nil
-}
-
-type AcceptServerHostKey401Response struct {
-}
-
-func (response AcceptServerHostKey401Response) VisitAcceptServerHostKeyResponse(w http.ResponseWriter) error {
-	w.WriteHeader(401)
-	return nil
-}
-
-type AcceptServerHostKey404JSONResponse Error
-
-func (response AcceptServerHostKey404JSONResponse) VisitAcceptServerHostKeyResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type UpdateServerLocationRequestObject struct {
 	Id   ID `json:"id"`
 	Body *UpdateServerLocationJSONRequestBody
@@ -4947,34 +1995,39 @@ func (response UpdateServerLocation422JSONResponse) VisitUpdateServerLocationRes
 	return err
 }
 
-type SetServerRoleRequestObject struct {
-	Id   ID `json:"id"`
-	Body *SetServerRoleJSONRequestBody
+type ServiceLogsRequestObject struct {
+	Id ID `json:"id"`
 }
 
-type SetServerRoleResponseObject interface {
-	VisitSetServerRoleResponse(w http.ResponseWriter) error
+type ServiceLogsResponseObject interface {
+	VisitServiceLogsResponse(w http.ResponseWriter) error
 }
 
-type SetServerRole204Response struct {
+type ServiceLogs200JSONResponse LogView
+
+func (response ServiceLogs200JSONResponse) VisitServiceLogsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
-func (response SetServerRole204Response) VisitSetServerRoleResponse(w http.ResponseWriter) error {
-	w.WriteHeader(204)
-	return nil
+type ServiceLogs401Response struct {
 }
 
-type SetServerRole401Response struct {
-}
-
-func (response SetServerRole401Response) VisitSetServerRoleResponse(w http.ResponseWriter) error {
+func (response ServiceLogs401Response) VisitServiceLogsResponse(w http.ResponseWriter) error {
 	w.WriteHeader(401)
 	return nil
 }
 
-type SetServerRole404JSONResponse Error
+type ServiceLogs404JSONResponse Error
 
-func (response SetServerRole404JSONResponse) VisitSetServerRoleResponse(w http.ResponseWriter) error {
+func (response ServiceLogs404JSONResponse) VisitServiceLogsResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
@@ -4986,16 +2039,46 @@ func (response SetServerRole404JSONResponse) VisitSetServerRoleResponse(w http.R
 	return err
 }
 
-type SetServerRole422JSONResponse FormErrors
+type ServiceTrafficRequestObject struct {
+	Id ID `json:"id"`
+}
 
-func (response SetServerRole422JSONResponse) VisitSetServerRoleResponse(w http.ResponseWriter) error {
+type ServiceTrafficResponseObject interface {
+	VisitServiceTrafficResponse(w http.ResponseWriter) error
+}
+
+type ServiceTraffic200JSONResponse LogView
+
+func (response ServiceTraffic200JSONResponse) VisitServiceTrafficResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(422)
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ServiceTraffic401Response struct {
+}
+
+func (response ServiceTraffic401Response) VisitServiceTrafficResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ServiceTraffic404JSONResponse Error
+
+func (response ServiceTraffic404JSONResponse) VisitServiceTrafficResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -5250,209 +2333,6 @@ func (response FleetTraffic404JSONResponse) VisitFleetTrafficResponse(w http.Res
 	return err
 }
 
-type ListTunnelsRequestObject struct {
-}
-
-type ListTunnelsResponseObject interface {
-	VisitListTunnelsResponse(w http.ResponseWriter) error
-}
-
-type ListTunnels200JSONResponse TunnelList
-
-func (response ListTunnels200JSONResponse) VisitListTunnelsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ListTunnels401Response struct {
-}
-
-func (response ListTunnels401Response) VisitListTunnelsResponse(w http.ResponseWriter) error {
-	w.WriteHeader(401)
-	return nil
-}
-
-type ListTunnels404JSONResponse Error
-
-func (response ListTunnels404JSONResponse) VisitListTunnelsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ConnectorChangeRequestObject struct {
-	Params ConnectorChangeParams
-}
-
-type ConnectorChangeResponseObject interface {
-	VisitConnectorChangeResponse(w http.ResponseWriter) error
-}
-
-type ConnectorChange200JSONResponse ConnectorChangeView
-
-func (response ConnectorChange200JSONResponse) VisitConnectorChangeResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ConnectorChange401Response struct {
-}
-
-func (response ConnectorChange401Response) VisitConnectorChangeResponse(w http.ResponseWriter) error {
-	w.WriteHeader(401)
-	return nil
-}
-
-type ConnectorChange404JSONResponse Error
-
-func (response ConnectorChange404JSONResponse) VisitConnectorChangeResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ProposeConnectorsRequestObject struct {
-	Body *ProposeConnectorsJSONRequestBody
-}
-
-type ProposeConnectorsResponseObject interface {
-	VisitProposeConnectorsResponse(w http.ResponseWriter) error
-}
-
-type ProposeConnectors201JSONResponse ConnectorProposed
-
-func (response ProposeConnectors201JSONResponse) VisitProposeConnectorsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(201)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ProposeConnectors401Response struct {
-}
-
-func (response ProposeConnectors401Response) VisitProposeConnectorsResponse(w http.ResponseWriter) error {
-	w.WriteHeader(401)
-	return nil
-}
-
-type ProposeConnectors404JSONResponse Error
-
-func (response ProposeConnectors404JSONResponse) VisitProposeConnectorsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ProposeConnectors422JSONResponse FormErrors
-
-func (response ProposeConnectors422JSONResponse) VisitProposeConnectorsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(422)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ProposeConnectors502JSONResponse Error
-
-func (response ProposeConnectors502JSONResponse) VisitProposeConnectorsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(502)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type TunnelSetupRequestObject struct {
-	Params TunnelSetupParams
-}
-
-type TunnelSetupResponseObject interface {
-	VisitTunnelSetupResponse(w http.ResponseWriter) error
-}
-
-type TunnelSetup200JSONResponse TunnelSetup
-
-func (response TunnelSetup200JSONResponse) VisitTunnelSetupResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type TunnelSetup401Response struct {
-}
-
-func (response TunnelSetup401Response) VisitTunnelSetupResponse(w http.ResponseWriter) error {
-	w.WriteHeader(401)
-	return nil
-}
-
-type TunnelSetup404JSONResponse Error
-
-func (response TunnelSetup404JSONResponse) VisitTunnelSetupResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type GetUpRequestObject struct {
 }
 
@@ -5493,51 +2373,9 @@ type StrictServerInterface interface {
 	// RevokeAgentToken Revoke a token; agents using it are refused from now on
 	// (DELETE /api/agent_tokens/{id})
 	RevokeAgentToken(ctx context.Context, request RevokeAgentTokenRequestObject) (RevokeAgentTokenResponseObject, error)
-	// ListApps Every app Meridian deploys, with its latest release
-	// (GET /api/apps)
-	ListApps(ctx context.Context, request ListAppsRequestObject) (ListAppsResponseObject, error)
-	// NewAppForm What the New app form offers
-	// (GET /api/apps/new)
-	NewAppForm(ctx context.Context, request NewAppFormRequestObject) (NewAppFormResponseObject, error)
-	// ProposeApp Propose a new app's Kaji config
-	// (POST /api/apps/new)
-	ProposeApp(ctx context.Context, request ProposeAppRequestObject) (ProposeAppResponseObject, error)
-	// GetApp One app, where it runs, its releases and its accessories
-	// (GET /api/apps/{id})
-	GetApp(ctx context.Context, request GetAppRequestObject) (GetAppResponseObject, error)
-	// SetBuildSettings Turn Build on push (shared by every destination of the app's config) or Deploy on push (this destination's) on or off. A switch left out stays as it is.
-	// (PUT /api/apps/{id}/build-settings)
-	SetBuildSettings(ctx context.Context, request SetBuildSettingsRequestObject) (SetBuildSettingsResponseObject, error)
-	// DeployApp Commit a version to the app's version file; CI deploys it
-	// (POST /api/apps/{id}/deploys)
-	DeployApp(ctx context.Context, request DeployAppRequestObject) (DeployAppResponseObject, error)
-	// AppLogs An app's logs, merged across every server it runs on
-	// (GET /api/apps/{id}/logs)
-	AppLogs(ctx context.Context, request AppLogsRequestObject) (AppLogsResponseObject, error)
-	// RedeployApp Deploy the version in the version file again, by the workflow or the project's nodes
-	// (POST /api/apps/{id}/redeploy)
-	RedeployApp(ctx context.Context, request RedeployAppRequestObject) (RedeployAppResponseObject, error)
-	// RollBackApp Revert the newest release's commit; CI deploys the version before it
-	// (POST /api/apps/{id}/rollbacks)
-	RollBackApp(ctx context.Context, request RollBackAppRequestObject) (RollBackAppResponseObject, error)
-	// AppTraffic An app's requests, as Torii logs them
-	// (GET /api/apps/{id}/traffic)
-	AppTraffic(ctx context.Context, request AppTrafficRequestObject) (AppTrafficResponseObject, error)
 	// GetBoard The apps by servers grid, what needs attention, and the filters
 	// (GET /api/board)
 	GetBoard(ctx context.Context, request GetBoardRequestObject) (GetBoardResponseObject, error)
-	// GetBuildKey The public half of the SSH key Meridian reaches the build server with
-	// (GET /api/build-key)
-	GetBuildKey(ctx context.Context, request GetBuildKeyRequestObject) (GetBuildKeyResponseObject, error)
-	// CancelBuild Cancel a queued or running build
-	// (POST /api/builds/{id}/cancel)
-	CancelBuild(ctx context.Context, request CancelBuildRequestObject) (CancelBuildResponseObject, error)
-	// BuildLog A build's log, its last MiB
-	// (GET /api/builds/{id}/log)
-	BuildLog(ctx context.Context, request BuildLogRequestObject) (BuildLogResponseObject, error)
-	// RebuildBuild Queue a failed or cancelled build again
-	// (POST /api/builds/{id}/rebuild)
-	RebuildBuild(ctx context.Context, request RebuildBuildRequestObject) (RebuildBuildResponseObject, error)
 	// ListEvents The audit trail, newest first, fifty a page
 	// (GET /api/events)
 	ListEvents(ctx context.Context, request ListEventsRequestObject) (ListEventsResponseObject, error)
@@ -5556,51 +2394,21 @@ type StrictServerInterface interface {
 	// PlacementLogs One container's logs
 	// (GET /api/placements/{id}/logs)
 	PlacementLogs(ctx context.Context, request PlacementLogsRequestObject) (PlacementLogsResponseObject, error)
-	// ListProjects Every project, by name
-	// (GET /api/projects)
-	ListProjects(ctx context.Context, request ListProjectsRequestObject) (ListProjectsResponseObject, error)
-	// CreateProject Add a project and sync it
-	// (POST /api/projects)
-	CreateProject(ctx context.Context, request CreateProjectRequestObject) (CreateProjectResponseObject, error)
-	// DeleteProject Remove a project from Meridian; nothing in Git changes
-	// (DELETE /api/projects/{id})
-	DeleteProject(ctx context.Context, request DeleteProjectRequestObject) (DeleteProjectResponseObject, error)
-	// GetProject One project, with its apps and config errors
-	// (GET /api/projects/{id})
-	GetProject(ctx context.Context, request GetProjectRequestObject) (GetProjectResponseObject, error)
-	// UpdateProject Replace a project's settings
-	// (PUT /api/projects/{id})
-	UpdateProject(ctx context.Context, request UpdateProjectRequestObject) (UpdateProjectResponseObject, error)
-	// AddSecret Add a secret name, and set its first value when one is sent
-	// (POST /api/projects/{id}/secrets)
-	AddSecret(ctx context.Context, request AddSecretRequestObject) (AddSecretResponseObject, error)
-	// SyncProject Read the repository again now
-	// (POST /api/projects/{id}/sync)
-	SyncProject(ctx context.Context, request SyncProjectRequestObject) (SyncProjectResponseObject, error)
-	// ProposeWorkflow Add the CI workflow that runs Kaji, as a pull request or a commit
-	// (POST /api/projects/{id}/workflow)
-	ProposeWorkflow(ctx context.Context, request ProposeWorkflowRequestObject) (ProposeWorkflowResponseObject, error)
-	// ListSecrets Every project's secret names; values are never shown
-	// (GET /api/secrets)
-	ListSecrets(ctx context.Context, request ListSecretsRequestObject) (ListSecretsResponseObject, error)
-	// SetSecret Set or rotate a secret's value; it is sent once and never stored
-	// (PUT /api/secrets/{id})
-	SetSecret(ctx context.Context, request SetSecretRequestObject) (SetSecretResponseObject, error)
 	// ListServers Every server, by name
 	// (GET /api/servers)
 	ListServers(ctx context.Context, request ListServersRequestObject) (ListServersResponseObject, error)
 	// GetServer One server, what runs on it, and its cells
 	// (GET /api/servers/{id})
 	GetServer(ctx context.Context, request GetServerRequestObject) (GetServerResponseObject, error)
-	// AcceptServerHostKey Forget the build server's pinned host key; the next build pins the one it finds
-	// (POST /api/servers/{id}/host-key/accept)
-	AcceptServerHostKey(ctx context.Context, request AcceptServerHostKeyRequestObject) (AcceptServerHostKeyResponseObject, error)
 	// UpdateServerLocation Place a server on the map; null latitude and longitude take it off
 	// (PUT /api/servers/{id}/location)
 	UpdateServerLocation(ctx context.Context, request UpdateServerLocationRequestObject) (UpdateServerLocationResponseObject, error)
-	// SetServerRole Give a server a role: none, node or build. The one build server needs the SSH address Meridian reaches it at.
-	// (PUT /api/servers/{id}/role)
-	SetServerRole(ctx context.Context, request SetServerRoleRequestObject) (SetServerRoleResponseObject, error)
+	// ServiceLogs An app's logs, merged across every server it runs on
+	// (GET /api/services/{id}/logs)
+	ServiceLogs(ctx context.Context, request ServiceLogsRequestObject) (ServiceLogsResponseObject, error)
+	// ServiceTraffic An app's requests, as Torii logs them
+	// (GET /api/services/{id}/traffic)
+	ServiceTraffic(ctx context.Context, request ServiceTrafficRequestObject) (ServiceTrafficResponseObject, error)
 	// SignOut Sign out
 	// (DELETE /api/session)
 	SignOut(ctx context.Context, request SignOutRequestObject) (SignOutResponseObject, error)
@@ -5622,18 +2430,6 @@ type StrictServerInterface interface {
 	// FleetTraffic Every app's requests at once
 	// (GET /api/traffic)
 	FleetTraffic(ctx context.Context, request FleetTrafficRequestObject) (FleetTrafficResponseObject, error)
-	// ListTunnels Every Cloudflare Tunnel, problems first
-	// (GET /api/tunnels)
-	ListTunnels(ctx context.Context, request ListTunnelsRequestObject) (ListTunnelsResponseObject, error)
-	// ConnectorChange A change to which servers run a tunnel's connectors, checked
-	// (GET /api/tunnels/connectors)
-	ConnectorChange(ctx context.Context, request ConnectorChangeRequestObject) (ConnectorChangeResponseObject, error)
-	// ProposeConnectors Propose a connector change
-	// (POST /api/tunnels/connectors)
-	ProposeConnectors(ctx context.Context, request ProposeConnectorsRequestObject) (ProposeConnectorsResponseObject, error)
-	// TunnelSetup Setting up a project's tunnel for the servers picked
-	// (GET /api/tunnels/setup)
-	TunnelSetup(ctx context.Context, request TunnelSetupRequestObject) (TunnelSetupResponseObject, error)
 	// GetUp Health check
 	// (GET /up)
 	GetUp(ctx context.Context, request GetUpRequestObject) (GetUpResponseObject, error)
@@ -5762,290 +2558,6 @@ func (sh *strictHandler) RevokeAgentToken(w http.ResponseWriter, r *http.Request
 	}
 }
 
-// ListApps operation middleware
-func (sh *strictHandler) ListApps(w http.ResponseWriter, r *http.Request, params ListAppsParams) {
-	var request ListAppsRequestObject
-
-	request.Params = params
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.ListApps(ctx, request.(ListAppsRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ListApps")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ListAppsResponseObject); ok {
-		if err := validResponse.VisitListAppsResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// NewAppForm operation middleware
-func (sh *strictHandler) NewAppForm(w http.ResponseWriter, r *http.Request) {
-	var request NewAppFormRequestObject
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.NewAppForm(ctx, request.(NewAppFormRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "NewAppForm")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(NewAppFormResponseObject); ok {
-		if err := validResponse.VisitNewAppFormResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// ProposeApp operation middleware
-func (sh *strictHandler) ProposeApp(w http.ResponseWriter, r *http.Request) {
-	var request ProposeAppRequestObject
-
-	var body ProposeAppJSONRequestBody
-	if err := runtime.BindJSONBody(r, &body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.ProposeApp(ctx, request.(ProposeAppRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ProposeApp")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ProposeAppResponseObject); ok {
-		if err := validResponse.VisitProposeAppResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// GetApp operation middleware
-func (sh *strictHandler) GetApp(w http.ResponseWriter, r *http.Request, id ID) {
-	var request GetAppRequestObject
-
-	request.Id = id
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.GetApp(ctx, request.(GetAppRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "GetApp")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(GetAppResponseObject); ok {
-		if err := validResponse.VisitGetAppResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// SetBuildSettings operation middleware
-func (sh *strictHandler) SetBuildSettings(w http.ResponseWriter, r *http.Request, id ID) {
-	var request SetBuildSettingsRequestObject
-
-	request.Id = id
-
-	var body SetBuildSettingsJSONRequestBody
-	if err := runtime.BindJSONBody(r, &body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.SetBuildSettings(ctx, request.(SetBuildSettingsRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "SetBuildSettings")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(SetBuildSettingsResponseObject); ok {
-		if err := validResponse.VisitSetBuildSettingsResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// DeployApp operation middleware
-func (sh *strictHandler) DeployApp(w http.ResponseWriter, r *http.Request, id ID) {
-	var request DeployAppRequestObject
-
-	request.Id = id
-
-	var body DeployAppJSONRequestBody
-	if err := runtime.BindJSONBody(r, &body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.DeployApp(ctx, request.(DeployAppRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "DeployApp")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(DeployAppResponseObject); ok {
-		if err := validResponse.VisitDeployAppResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// AppLogs operation middleware
-func (sh *strictHandler) AppLogs(w http.ResponseWriter, r *http.Request, id ID) {
-	var request AppLogsRequestObject
-
-	request.Id = id
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.AppLogs(ctx, request.(AppLogsRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "AppLogs")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(AppLogsResponseObject); ok {
-		if err := validResponse.VisitAppLogsResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// RedeployApp operation middleware
-func (sh *strictHandler) RedeployApp(w http.ResponseWriter, r *http.Request, id ID) {
-	var request RedeployAppRequestObject
-
-	request.Id = id
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.RedeployApp(ctx, request.(RedeployAppRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "RedeployApp")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(RedeployAppResponseObject); ok {
-		if err := validResponse.VisitRedeployAppResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// RollBackApp operation middleware
-func (sh *strictHandler) RollBackApp(w http.ResponseWriter, r *http.Request, id ID) {
-	var request RollBackAppRequestObject
-
-	request.Id = id
-
-	var body RollBackAppJSONRequestBody
-	if err := runtime.BindJSONBody(r, &body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.RollBackApp(ctx, request.(RollBackAppRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "RollBackApp")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(RollBackAppResponseObject); ok {
-		if err := validResponse.VisitRollBackAppResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// AppTraffic operation middleware
-func (sh *strictHandler) AppTraffic(w http.ResponseWriter, r *http.Request, id ID) {
-	var request AppTrafficRequestObject
-
-	request.Id = id
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.AppTraffic(ctx, request.(AppTrafficRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "AppTraffic")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(AppTrafficResponseObject); ok {
-		if err := validResponse.VisitAppTrafficResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
 // GetBoard operation middleware
 func (sh *strictHandler) GetBoard(w http.ResponseWriter, r *http.Request, params GetBoardParams) {
 	var request GetBoardRequestObject
@@ -6065,108 +2577,6 @@ func (sh *strictHandler) GetBoard(w http.ResponseWriter, r *http.Request, params
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetBoardResponseObject); ok {
 		if err := validResponse.VisitGetBoardResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// GetBuildKey operation middleware
-func (sh *strictHandler) GetBuildKey(w http.ResponseWriter, r *http.Request) {
-	var request GetBuildKeyRequestObject
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.GetBuildKey(ctx, request.(GetBuildKeyRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "GetBuildKey")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(GetBuildKeyResponseObject); ok {
-		if err := validResponse.VisitGetBuildKeyResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// CancelBuild operation middleware
-func (sh *strictHandler) CancelBuild(w http.ResponseWriter, r *http.Request, id ID) {
-	var request CancelBuildRequestObject
-
-	request.Id = id
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.CancelBuild(ctx, request.(CancelBuildRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "CancelBuild")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(CancelBuildResponseObject); ok {
-		if err := validResponse.VisitCancelBuildResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// BuildLog operation middleware
-func (sh *strictHandler) BuildLog(w http.ResponseWriter, r *http.Request, id ID) {
-	var request BuildLogRequestObject
-
-	request.Id = id
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.BuildLog(ctx, request.(BuildLogRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "BuildLog")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(BuildLogResponseObject); ok {
-		if err := validResponse.VisitBuildLogResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// RebuildBuild operation middleware
-func (sh *strictHandler) RebuildBuild(w http.ResponseWriter, r *http.Request, id ID) {
-	var request RebuildBuildRequestObject
-
-	request.Id = id
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.RebuildBuild(ctx, request.(RebuildBuildRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "RebuildBuild")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(RebuildBuildResponseObject); ok {
-		if err := validResponse.VisitRebuildBuildResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -6333,288 +2743,6 @@ func (sh *strictHandler) PlacementLogs(w http.ResponseWriter, r *http.Request, i
 	}
 }
 
-// ListProjects operation middleware
-func (sh *strictHandler) ListProjects(w http.ResponseWriter, r *http.Request) {
-	var request ListProjectsRequestObject
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.ListProjects(ctx, request.(ListProjectsRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ListProjects")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ListProjectsResponseObject); ok {
-		if err := validResponse.VisitListProjectsResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// CreateProject operation middleware
-func (sh *strictHandler) CreateProject(w http.ResponseWriter, r *http.Request) {
-	var request CreateProjectRequestObject
-
-	var body CreateProjectJSONRequestBody
-	if err := runtime.BindJSONBody(r, &body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.CreateProject(ctx, request.(CreateProjectRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "CreateProject")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(CreateProjectResponseObject); ok {
-		if err := validResponse.VisitCreateProjectResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// DeleteProject operation middleware
-func (sh *strictHandler) DeleteProject(w http.ResponseWriter, r *http.Request, id ProjectID) {
-	var request DeleteProjectRequestObject
-
-	request.Id = id
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.DeleteProject(ctx, request.(DeleteProjectRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "DeleteProject")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(DeleteProjectResponseObject); ok {
-		if err := validResponse.VisitDeleteProjectResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// GetProject operation middleware
-func (sh *strictHandler) GetProject(w http.ResponseWriter, r *http.Request, id ProjectID) {
-	var request GetProjectRequestObject
-
-	request.Id = id
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.GetProject(ctx, request.(GetProjectRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "GetProject")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(GetProjectResponseObject); ok {
-		if err := validResponse.VisitGetProjectResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// UpdateProject operation middleware
-func (sh *strictHandler) UpdateProject(w http.ResponseWriter, r *http.Request, id ProjectID) {
-	var request UpdateProjectRequestObject
-
-	request.Id = id
-
-	var body UpdateProjectJSONRequestBody
-	if err := runtime.BindJSONBody(r, &body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.UpdateProject(ctx, request.(UpdateProjectRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "UpdateProject")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(UpdateProjectResponseObject); ok {
-		if err := validResponse.VisitUpdateProjectResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// AddSecret operation middleware
-func (sh *strictHandler) AddSecret(w http.ResponseWriter, r *http.Request, id ProjectID) {
-	var request AddSecretRequestObject
-
-	request.Id = id
-
-	var body AddSecretJSONRequestBody
-	if err := runtime.BindJSONBody(r, &body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.AddSecret(ctx, request.(AddSecretRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "AddSecret")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(AddSecretResponseObject); ok {
-		if err := validResponse.VisitAddSecretResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// SyncProject operation middleware
-func (sh *strictHandler) SyncProject(w http.ResponseWriter, r *http.Request, id ProjectID) {
-	var request SyncProjectRequestObject
-
-	request.Id = id
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.SyncProject(ctx, request.(SyncProjectRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "SyncProject")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(SyncProjectResponseObject); ok {
-		if err := validResponse.VisitSyncProjectResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// ProposeWorkflow operation middleware
-func (sh *strictHandler) ProposeWorkflow(w http.ResponseWriter, r *http.Request, id ProjectID) {
-	var request ProposeWorkflowRequestObject
-
-	request.Id = id
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.ProposeWorkflow(ctx, request.(ProposeWorkflowRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ProposeWorkflow")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ProposeWorkflowResponseObject); ok {
-		if err := validResponse.VisitProposeWorkflowResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// ListSecrets operation middleware
-func (sh *strictHandler) ListSecrets(w http.ResponseWriter, r *http.Request) {
-	var request ListSecretsRequestObject
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.ListSecrets(ctx, request.(ListSecretsRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ListSecrets")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ListSecretsResponseObject); ok {
-		if err := validResponse.VisitListSecretsResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// SetSecret operation middleware
-func (sh *strictHandler) SetSecret(w http.ResponseWriter, r *http.Request, id ID) {
-	var request SetSecretRequestObject
-
-	request.Id = id
-
-	var body SetSecretJSONRequestBody
-	if err := runtime.BindJSONBody(r, &body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.SetSecret(ctx, request.(SetSecretRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "SetSecret")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(SetSecretResponseObject); ok {
-		if err := validResponse.VisitSetSecretResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
 // ListServers operation middleware
 func (sh *strictHandler) ListServers(w http.ResponseWriter, r *http.Request, params ListServersParams) {
 	var request ListServersRequestObject
@@ -6667,32 +2795,6 @@ func (sh *strictHandler) GetServer(w http.ResponseWriter, r *http.Request, id ID
 	}
 }
 
-// AcceptServerHostKey operation middleware
-func (sh *strictHandler) AcceptServerHostKey(w http.ResponseWriter, r *http.Request, id ID) {
-	var request AcceptServerHostKeyRequestObject
-
-	request.Id = id
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.AcceptServerHostKey(ctx, request.(AcceptServerHostKeyRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "AcceptServerHostKey")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(AcceptServerHostKeyResponseObject); ok {
-		if err := validResponse.VisitAcceptServerHostKeyResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
 // UpdateServerLocation operation middleware
 func (sh *strictHandler) UpdateServerLocation(w http.ResponseWriter, r *http.Request, id ID) {
 	var request UpdateServerLocationRequestObject
@@ -6726,32 +2828,51 @@ func (sh *strictHandler) UpdateServerLocation(w http.ResponseWriter, r *http.Req
 	}
 }
 
-// SetServerRole operation middleware
-func (sh *strictHandler) SetServerRole(w http.ResponseWriter, r *http.Request, id ID) {
-	var request SetServerRoleRequestObject
+// ServiceLogs operation middleware
+func (sh *strictHandler) ServiceLogs(w http.ResponseWriter, r *http.Request, id ID) {
+	var request ServiceLogsRequestObject
 
 	request.Id = id
 
-	var body SetServerRoleJSONRequestBody
-	if err := runtime.BindJSONBody(r, &body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.SetServerRole(ctx, request.(SetServerRoleRequestObject))
+		return sh.ssi.ServiceLogs(ctx, request.(ServiceLogsRequestObject))
 	}
 	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "SetServerRole")
+		handler = middleware(handler, "ServiceLogs")
 	}
 
 	response, err := handler(r.Context(), w, r, request)
 
 	if err != nil {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(SetServerRoleResponseObject); ok {
-		if err := validResponse.VisitSetServerRoleResponse(w); err != nil {
+	} else if validResponse, ok := response.(ServiceLogsResponseObject); ok {
+		if err := validResponse.VisitServiceLogsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ServiceTraffic operation middleware
+func (sh *strictHandler) ServiceTraffic(w http.ResponseWriter, r *http.Request, id ID) {
+	var request ServiceTrafficRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ServiceTraffic(ctx, request.(ServiceTrafficRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ServiceTraffic")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ServiceTrafficResponseObject); ok {
+		if err := validResponse.VisitServiceTrafficResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -6941,113 +3062,6 @@ func (sh *strictHandler) FleetTraffic(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(FleetTrafficResponseObject); ok {
 		if err := validResponse.VisitFleetTrafficResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// ListTunnels operation middleware
-func (sh *strictHandler) ListTunnels(w http.ResponseWriter, r *http.Request) {
-	var request ListTunnelsRequestObject
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.ListTunnels(ctx, request.(ListTunnelsRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ListTunnels")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ListTunnelsResponseObject); ok {
-		if err := validResponse.VisitListTunnelsResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// ConnectorChange operation middleware
-func (sh *strictHandler) ConnectorChange(w http.ResponseWriter, r *http.Request, params ConnectorChangeParams) {
-	var request ConnectorChangeRequestObject
-
-	request.Params = params
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.ConnectorChange(ctx, request.(ConnectorChangeRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ConnectorChange")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ConnectorChangeResponseObject); ok {
-		if err := validResponse.VisitConnectorChangeResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// ProposeConnectors operation middleware
-func (sh *strictHandler) ProposeConnectors(w http.ResponseWriter, r *http.Request) {
-	var request ProposeConnectorsRequestObject
-
-	var body ProposeConnectorsJSONRequestBody
-	if err := runtime.BindJSONBody(r, &body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.ProposeConnectors(ctx, request.(ProposeConnectorsRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ProposeConnectors")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ProposeConnectorsResponseObject); ok {
-		if err := validResponse.VisitProposeConnectorsResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// TunnelSetup operation middleware
-func (sh *strictHandler) TunnelSetup(w http.ResponseWriter, r *http.Request, params TunnelSetupParams) {
-	var request TunnelSetupRequestObject
-
-	request.Params = params
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.TunnelSetup(ctx, request.(TunnelSetupRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "TunnelSetup")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(TunnelSetupResponseObject); ok {
-		if err := validResponse.VisitTunnelSetupResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

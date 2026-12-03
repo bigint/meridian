@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -184,7 +185,7 @@ func (s *Service) claim(ctx context.Context, q *db.Queries, snap *Snapshot, toke
 	// A rebuild that reported before the old machine had been silent long
 	// enough made a row of its own. Once it has, that row moves onto Git's.
 	if server.MachineID.String == snap.MachineID {
-		assigned, err := q.ServerHasAssignments(ctx, server.ID)
+		assigned, err := q.ServerHasAssignments(ctx, sql.NullInt64{Int64: server.ID, Valid: true})
 		if err != nil {
 			return db.Server{}, err
 		}
@@ -327,7 +328,7 @@ func releaseMachineID(ctx context.Context, q *db.Queries, machineID string, serv
 		return err
 	}
 	for _, server := range own {
-		assigned, err := q.ServerHasAssignments(ctx, server.ID)
+		assigned, err := q.ServerHasAssignments(ctx, sql.NullInt64{Int64: server.ID, Valid: true})
 		if err != nil {
 			return err
 		}
@@ -402,7 +403,7 @@ func (s *Service) recordPlacements(ctx context.Context, q *db.Queries, snap *Sna
 		before[p.ContainerID] = shown{
 			name: p.Name, kind: p.Kind, service: p.Service.String, role: p.Role.String, destination: p.Destination,
 			image: p.Image.String, version: p.Version.String, state: p.State.String, health: p.Health.String,
-			appID: p.AppID.Int64, startedAt: timeKey(p.StartedAt),
+			appID: p.ServiceID.Int64, startedAt: timeKey(p.StartedAt),
 		}
 	}
 
@@ -421,7 +422,7 @@ func (s *Service) recordPlacements(ctx context.Context, q *db.Queries, snap *Sna
 		}
 		if c.Kind == "app" {
 			if id, ok := appIDs[[2]string{c.Service, c.Destination}]; ok {
-				row.AppID = sql.NullInt64{Int64: id, Valid: true}
+				row.ServiceID = sql.NullInt64{Int64: id, Valid: true}
 			}
 		}
 		if c.StartedAt != nil {
@@ -430,7 +431,7 @@ func (s *Service) recordPlacements(ctx context.Context, q *db.Queries, snap *Sna
 		next := shown{
 			name: row.Name, kind: row.Kind, service: row.Service.String, role: row.Role.String, destination: row.Destination,
 			image: row.Image.String, version: row.Version.String, state: row.State.String, health: row.Health.String,
-			appID: row.AppID.Int64, startedAt: timeKey(row.StartedAt),
+			appID: row.ServiceID.Int64, startedAt: timeKey(row.StartedAt),
 		}
 		if was, ok := before[c.ID]; ok && was == next {
 			continue
@@ -455,48 +456,42 @@ func (s *Service) recordPlacements(ctx context.Context, q *db.Queries, snap *Sna
 	return changed, nil
 }
 
-// appIDsFor maps [service, destination] to an app id for every app container
-// in the snapshot. Where several configs share a service and destination,
-// the one Git places on this server wins, else the oldest.
-func appIDsFor(ctx context.Context, q *db.Queries, snap *Snapshot, serverID int64) (map[[2]string]int64, error) {
-	keys := map[[2]string]bool{}
-	var services []string
+// appIDsFor maps [service, destination] to a service id for every container
+// of one of Meridian's services: Kaji app "svc-<id>", for a service that
+// still exists.
+func appIDsFor(ctx context.Context, q *db.Queries, snap *Snapshot, _ int64) (map[[2]string]int64, error) {
+	out := map[[2]string]int64{}
 	for _, c := range snap.Containers {
 		if c.Kind != "app" {
 			continue
 		}
-		key := [2]string{c.Service, c.Destination}
-		if !keys[key] {
-			keys[key] = true
-			services = append(services, c.Service)
-		}
-	}
-	out := map[[2]string]int64{}
-	if len(services) == 0 {
-		return out, nil
-	}
-	candidates, err := q.ListAppsForServices(ctx, services)
-	if err != nil {
-		return nil, fmt.Errorf("apply snapshot: apps: %w", err)
-	}
-	here, err := q.ListAssignedAppIDsOnServer(ctx, serverID)
-	if err != nil {
-		return nil, err
-	}
-	assigned := map[int64]bool{}
-	for _, id := range here {
-		assigned[id] = true
-	}
-	for _, app := range candidates {
-		key := [2]string{app.Service, app.Destination}
-		if !keys[key] {
+		id, ok := ServiceID(c.Service)
+		if !ok {
 			continue
 		}
-		if current, ok := out[key]; !ok || (!assigned[current] && assigned[app.ID]) {
-			out[key] = app.ID
+		key := [2]string{c.Service, c.Destination}
+		if _, done := out[key]; done {
+			continue
+		}
+		exists, err := q.ServiceExists(ctx, id)
+		if err != nil {
+			return nil, fmt.Errorf("apply snapshot: services: %w", err)
+		}
+		if exists {
+			out[key] = id
 		}
 	}
 	return out, nil
+}
+
+// ServiceID reads the id out of a Kaji app name "svc-<id>".
+func ServiceID(app string) (int64, bool) {
+	rest, ok := strings.CutPrefix(app, "svc-")
+	if !ok {
+		return 0, false
+	}
+	id, err := strconv.ParseInt(rest, 10, 64)
+	return id, err == nil && id > 0
 }
 
 func timeKey(t store.NullTime) string {

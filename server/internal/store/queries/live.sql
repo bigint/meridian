@@ -1,13 +1,13 @@
 -- name: GetPlacementByContainer :one
-SELECT id, kind, app_id FROM placements WHERE server_id = ? AND container_id = ?;
+SELECT id, kind, service_id FROM placements WHERE server_id = ? AND container_id = ?;
 
 -- name: ListContainersOfServer :many
 SELECT id, container_id FROM placements WHERE server_id = ?;
 
--- name: ListAppIDsOnServer :many
-SELECT DISTINCT app_id FROM placements WHERE placements.server_id = sqlc.arg(server_id) AND app_id IS NOT NULL
+-- name: ListServiceIDsOnServer :many
+SELECT DISTINCT service_id FROM placements WHERE placements.server_id = sqlc.arg(server_id) AND service_id IS NOT NULL
 UNION
-SELECT DISTINCT app_id FROM assignments WHERE assignments.server_id = sqlc.arg(server_id);
+SELECT id FROM services WHERE services.server_id = sqlc.arg(server_id);
 
 -- name: GetPlacementWithServer :one
 SELECT placements.*, servers.name AS server_name FROM placements JOIN servers ON servers.id = placements.server_id
@@ -21,21 +21,21 @@ SELECT id, server_id, container_id FROM placements WHERE id IN (sqlc.slice('ids'
 SELECT placements.*, servers.name AS server_name FROM placements JOIN servers ON servers.id = placements.server_id
 WHERE placements.kind = 'proxy' ORDER BY placements.server_id, placements.id LIMIT 20;
 
--- name: ListProxiesOfApp :many
--- Torii on each server the app is placed on or assigned to, the first 20.
+-- name: ListProxiesOfService :many
+-- Torii on each server the service runs or is placed on, the first 20.
 SELECT placements.*, servers.name AS server_name FROM placements JOIN servers ON servers.id = placements.server_id
 WHERE placements.kind = 'proxy' AND placements.server_id IN (
-  SELECT p.server_id FROM placements p WHERE p.app_id = sqlc.arg(app_id)
-  UNION SELECT a.server_id FROM assignments a WHERE a.app_id = sqlc.arg(app_id))
+  SELECT p.server_id FROM placements p WHERE p.service_id = sqlc.arg(service_id)
+  UNION SELECT s.server_id FROM services s WHERE s.id = sqlc.arg(service_id) AND s.server_id IS NOT NULL)
 ORDER BY placements.server_id, placements.id LIMIT 20;
 
 -- name: CountProxyServers :one
 SELECT COUNT(DISTINCT server_id) FROM placements WHERE kind = 'proxy';
 
--- name: ListCurrentPlacementsOfApp :many
--- The app's current containers, running ones first, the first 20.
+-- name: ListCurrentPlacementsOfService :many
+-- The service's current containers, running ones first, the first 20.
 SELECT placements.*, servers.name AS server_name FROM placements JOIN servers ON servers.id = placements.server_id
-WHERE placements.app_id = sqlc.arg(app_id) AND (placements.state = 'running' OR NOT EXISTS (
+WHERE placements.service_id = sqlc.arg(service_id) AND (placements.state = 'running' OR NOT EXISTS (
   SELECT 1 FROM placements newer
   WHERE newer.server_id = placements.server_id AND newer.kind = placements.kind
     AND newer.service IS placements.service AND newer.role IS placements.role

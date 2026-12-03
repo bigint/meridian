@@ -16,14 +16,11 @@ test("the places are listed in order", () => {
   expect(PLACES.map((p) => p.label)).toEqual([
     "Board",
     "Map",
-    "Apps",
     "Servers",
     "Traffic",
     "Activity",
     "Projects",
     "Agents",
-    "Tunnels",
-    "Secrets",
     "Settings",
   ])
 })

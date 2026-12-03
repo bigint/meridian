@@ -89,11 +89,7 @@
           {
             "group": "Ship",
             "pages": [
-              "guides/deploy",
-              "guides/deploy-with-nodes",
-              "guides/builds",
-              "guides/new-app",
-              "guides/secrets"
+              "guides/builds"
             ]
           },
           {
@@ -109,9 +105,7 @@
             "group": "Fleet",
             "pages": [
               "guides/agent",
-              "guides/projects",
-              "guides/cloudflare-tunnel",
-              "guides/move-from-kamal"
+              "guides/projects"
             ]
           }
         ]
@@ -124,13 +118,6 @@
             "pages": [
               "reference/environment",
               "reference/github-app"
-            ]
-          },
-          {
-            "group": "Git and CI",
-            "pages": [
-              "reference/infra-repository",
-              "reference/ci-workflow"
             ]
           },
           {

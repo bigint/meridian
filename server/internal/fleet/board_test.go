@@ -74,7 +74,7 @@ func report(t *testing.T, st *store.Store, now time.Time, raw []byte) {
 }
 
 func TestDriftOnTheBoard(t *testing.T) {
-	st := storetest.NewFromV01Synced(t)
+	st := storetest.NewSeeded(t)
 	now := time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)
 	report(t, st, now, web1(t))
 
@@ -86,7 +86,7 @@ func TestDriftOnTheBoard(t *testing.T) {
 	for _, c := range b.All() {
 		byName[c.App.Name()+" @ "+c.Server.Name] = c
 	}
-	web := byName["web · production @ web-1.example.com"]
+	web := byName["web @ web-1.example.com"]
 	if web == nil {
 		t.Fatalf("no cell for web on web-1; cells: %v", keys(byName))
 	}
@@ -103,7 +103,7 @@ func TestDriftOnTheBoard(t *testing.T) {
 }
 
 func TestNeedsAttentionListsMissingBeforeStray(t *testing.T) {
-	st := storetest.NewFromV01Synced(t)
+	st := storetest.NewSeeded(t)
 	now := time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)
 	// web-1 runs tools (Git doesn't place it: stray) and no api if Git put api there.
 	report(t, st, now, web1(t))
@@ -120,7 +120,7 @@ func TestNeedsAttentionListsMissingBeforeStray(t *testing.T) {
 }
 
 func TestAStaleServerTurnsItsCellsStale(t *testing.T) {
-	st := storetest.NewFromV01Synced(t)
+	st := storetest.NewSeeded(t)
 	now := time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)
 	report(t, st, now, web1(t))
 	later := now.Add(46 * time.Second)
@@ -138,7 +138,7 @@ func TestTheBoardIsFastForAFleetOf500ServersAnd200Apps(t *testing.T) {
 	ctx := context.Background()
 	err := st.WriteTx(ctx, func(tx *sql.Tx) error {
 		ts := store.Time{Time: now}
-		if _, err := tx.Exec(`INSERT INTO projects (name, repo_full_name, default_branch, config_globs, direct_commits, config_errors, parse_failures, created_at, updated_at) VALUES ('infra','example/infra','main','[]',0,'[]',0,?,?)`, ts, ts); err != nil {
+		if _, err := tx.Exec(`INSERT INTO projects (name, created_at, updated_at) VALUES ('infra',?,?)`, ts, ts); err != nil {
 			return err
 		}
 		for s := 1; s <= 500; s++ {
@@ -147,25 +147,26 @@ func TestTheBoardIsFastForAFleetOf500ServersAnd200Apps(t *testing.T) {
 				return err
 			}
 		}
+		// Each service is placed on one server and runs there, and stray
+		// copies run on four more; one in ten runs an old version where it
+		// is placed.
 		for a := 1; a <= 200; a++ {
-			if _, err := tx.Exec(`INSERT INTO apps (project_id, service, config_path, destination, kind, hostnames, roles, accessories, secret_names, source_shas, version_path, created_at, updated_at) VALUES (1,?,?,'','other','[]','[]','[]','[]','{}',?,?,?)`,
-				fmt.Sprintf("app%d", a), fmt.Sprintf("deploy/app%d.yml", a), fmt.Sprintf("deploy/app%d.version", a), ts, ts); err != nil {
+			placed := (a*7)%500 + 1
+			if _, err := tx.Exec(`INSERT INTO services (project_id, name, settings, server_id, created_at, updated_at) VALUES (1,?,'{}',?,?,?)`,
+				fmt.Sprintf("app%d", a), placed, ts, ts); err != nil {
 				return err
 			}
-			if _, err := tx.Exec(`INSERT INTO releases (app_id, version, commit_sha, committed_at, created_at, updated_at) VALUES (?,?,?,?,?,?)`, a, "v2", "abc", ts, ts, ts); err != nil {
+			if _, err := tx.Exec(`INSERT INTO deployments (service_id, kind, image, settings, status, created_at) VALUES (?,'push',?,'{}','active',?)`, a, "r/x:v2", ts); err != nil {
 				return err
 			}
 			for k := 0; k < 5; k++ {
 				server := (a*7+k*97)%500 + 1
-				if _, err := tx.Exec(`INSERT INTO assignments (app_id, server_id, role, created_at, updated_at) VALUES (?,?,'web',?,?)`, a, server, ts, ts); err != nil {
-					return err
-				}
 				version := "v2"
 				if k == 0 && a%10 == 0 {
 					version = "v1"
 				}
-				if _, err := tx.Exec(`INSERT INTO placements (server_id, app_id, container_id, name, kind, service, role, destination, version, state, observed_at) VALUES (?,?,?,?,'app',?,'web','',?,'running',?)`,
-					server, a, fmt.Sprintf("c%d-%d", a, k), "n", fmt.Sprintf("app%d", a), version, ts); err != nil {
+				if _, err := tx.Exec(`INSERT INTO placements (server_id, service_id, container_id, name, kind, service, role, destination, version, state, observed_at) VALUES (?,?,?,?,'app',?,'web','',?,'running',?)`,
+					server, a, fmt.Sprintf("c%d-%d", a, k), "n", fmt.Sprintf("svc-%d", a), version, ts); err != nil {
 					return err
 				}
 			}

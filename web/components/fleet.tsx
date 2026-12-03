@@ -1,5 +1,4 @@
 import { Badge } from "@/components/page"
-import type { components } from "@/lib/api/schema"
 
 type Labelled = { labels: Record<string, string> }
 
@@ -35,11 +34,4 @@ export function Labels({ labels }: { labels: Record<string, string> }) {
     )
     return i === 0 ? [badge] : [" ", badge]
   })
-}
-
-export type ReleaseInfo = components["schemas"]["ReleaseInfo"]
-
-// A release's version, as the pages show it: its first 12 characters.
-export function shortVersion(version: string): string {
-  return version.slice(0, 12)
 }

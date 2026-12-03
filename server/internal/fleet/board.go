@@ -15,9 +15,7 @@ import (
 	"time"
 
 	"github.com/bigint/meridian/server/internal/ingest"
-	"github.com/bigint/meridian/server/internal/store"
 	"github.com/bigint/meridian/server/internal/store/db"
-	gitsync "github.com/bigint/meridian/server/internal/sync"
 )
 
 // The drift states, in the order the strip shows them.
@@ -98,19 +96,28 @@ func attentionRank(state string) int {
 	return len(Attention)
 }
 
-// App is an app as the board shows it.
+// WebRole is the one role a service runs as: Kaji's role name for it.
+const WebRole = "web"
+
+// ImageTag is the tag of an image ref, "d42" for "10.210.0.2:5000/1-2:d42@sha256:…".
+func ImageTag(ref string) string {
+	ref, _, _ = strings.Cut(ref, "@")
+	if i := strings.LastIndex(ref, ":"); i >= 0 && !strings.Contains(ref[i:], "/") {
+		return ref[i+1:]
+	}
+	return ""
+}
+
+// App is a service as the board shows it. The board still calls its rows
+// apps, as its API does.
 type App struct {
-	ID           int64
-	ProjectID    int64
-	ProjectName  string
-	RepoFullName string
-	Service      string
-	Destination  string
-	Kind         string
-	ConfigPath   string
-	Versioned    bool
-	SourceRepo   string
-	Hostnames    []string
+	ID          int64
+	ProjectID   int64
+	ProjectName string
+	Service     string
+	Destination string
+	Versioned   bool
+	Hostnames   []string
 }
 
 // Name is "web · production", or "web".
@@ -168,9 +175,8 @@ type AttentionItem struct {
 
 // Project is a project as the board needs it.
 type Project struct {
-	ID       int64
-	Name     string
-	Unsynced bool
+	ID   int64
+	Name string
 }
 
 // Release is an app's newest release.
@@ -236,74 +242,65 @@ func Load(ctx context.Context, q *db.Queries, f Filters, now time.Time) (*Board,
 		b.Servers[s.ID] = srv
 	}
 
-	apps, err := q.ListDeployableAppsWithProject(ctx)
+	services, err := q.ListAllServices(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("board: apps: %w", err)
+		return nil, fmt.Errorf("board: services: %w", err)
 	}
 	query := strings.ToLower(f.AppQuery)
-	for _, a := range apps {
-		if (f.AppID != 0 && a.ID != f.AppID) || (f.Project != 0 && a.ProjectID != f.Project) || (f.Service != "" && a.Service != f.Service) {
+	type pair struct{ app, server int64 }
+	assigned := map[pair][]string{}
+	for _, sv := range services {
+		if (f.AppID != 0 && sv.ID != f.AppID) || (f.Project != 0 && sv.ProjectID != f.Project) || (f.Service != "" && sv.Name != f.Service) {
 			continue
 		}
-		if query != "" && !strings.Contains(strings.ToLower(a.Service), query) && !strings.Contains(strings.ToLower(a.Destination), query) {
+		if query != "" && !strings.Contains(strings.ToLower(sv.Name), query) {
 			continue
 		}
-		b.Apps[a.ID] = &App{
-			ID: a.ID, ProjectID: a.ProjectID, ProjectName: a.ProjectName, RepoFullName: a.RepoFullName,
-			Service: a.Service, Destination: a.Destination, Kind: a.Kind, ConfigPath: a.ConfigPath,
-			Versioned: a.VersionPath.Valid && a.VersionPath.String != "", SourceRepo: a.SourceRepo.String, Hostnames: a.Hostnames,
+		b.Apps[sv.ID] = &App{ID: sv.ID, ProjectID: sv.ProjectID, ProjectName: sv.ProjectName, Service: sv.Name, Versioned: true}
+		if sv.Domain.Valid && sv.Domain.String != "" {
+			b.Apps[sv.ID].Hostnames = []string{sv.Domain.String}
+		}
+		if sv.ServerID.Valid && b.Servers[sv.ServerID.Int64] != nil {
+			k := pair{sv.ID, sv.ServerID.Int64}
+			assigned[k] = append(assigned[k], WebRole)
 		}
 	}
 
-	releases, err := q.ListLatestReleases(ctx)
+	active, err := q.ListActiveDeployments(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("board: releases: %w", err)
+		return nil, fmt.Errorf("board: deployments: %w", err)
 	}
-	for _, r := range releases {
-		if app, ok := b.Apps[r.AppID]; ok && app.Versioned {
-			b.Releases[r.AppID] = Release{Version: r.Version, CommitSha: r.CommitSha}
+	for _, d := range active {
+		if b.Apps[d.ServiceID] != nil {
+			b.Releases[d.ServiceID] = Release{Version: ImageTag(d.Image)}
 		}
 	}
 
-	projects, err := q.ListProjectsForBoard(ctx)
+	projects, err := q.ListProjects(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("board: projects: %w", err)
 	}
 	for _, p := range projects {
-		b.Projects = append(b.Projects, Project{ID: p.ID, Name: p.Name, Unsynced: gitsync.Unsynced(p.CheckedAt, p.CreatedAt, now)})
+		b.Projects = append(b.Projects, Project{ID: p.ID, Name: p.Name})
 	}
 
-	deploys, err := q.CountActiveDeploysByApp(ctx, store.Time{Time: now.Add(-UnclaimedAfter)})
+	busy, err := q.ListBusyServices(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("board: deploys: %w", err)
+		return nil, fmt.Errorf("board: deployments: %w", err)
 	}
-	for _, d := range deploys {
-		if d.N > 0 {
-			b.Deploying[d.AppID] = true
-		}
+	for _, id := range busy {
+		b.Deploying[id] = true
 	}
 
-	type pair struct{ app, server int64 }
-	assigned := map[pair][]string{}
-	assignments, err := q.ListAllAssignments(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("board: assignments: %w", err)
-	}
-	for _, a := range assignments {
-		if b.Apps[a.AppID] != nil && b.Servers[a.ServerID] != nil {
-			k := pair{a.AppID, a.ServerID}
-			assigned[k] = append(assigned[k], a.Role)
-		}
-	}
 	type container struct{ role, version, health string }
 	running := map[pair][]container{}
-	placements, err := q.ListRunningAppPlacements(ctx)
+	placements, err := q.ListRunningServicePlacements(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("board: placements: %w", err)
 	}
 	for _, p := range placements {
-		if b.Apps[p.AppID.Int64] != nil && b.Servers[p.ServerID] != nil {
-			k := pair{p.AppID.Int64, p.ServerID}
+		if b.Apps[p.ServiceID.Int64] != nil && b.Servers[p.ServerID] != nil {
+			k := pair{p.ServiceID.Int64, p.ServerID}
 			running[k] = append(running[k], container{p.Role.String, p.Version.String, p.Health.String})
 		}
 	}
@@ -496,12 +493,6 @@ func (b *Board) Attention() []AttentionItem {
 	})
 
 	var out []AttentionItem
-	for i := range b.Projects {
-		p := &b.Projects[i]
-		if p.Unsynced && (b.Filters.Project == 0 || p.ID == b.Filters.Project) {
-			out = append(out, AttentionItem{State: "unsynced", Project: p, Count: 1})
-		}
-	}
 	return append(out, items...)
 }
 

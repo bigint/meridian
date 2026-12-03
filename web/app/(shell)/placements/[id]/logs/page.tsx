@@ -51,7 +51,7 @@ export default async function PlacementLogsPage({
         </ButtonLink>
         {p.app && (
           <ButtonLink
-            href={`/apps/${p.app.id}/logs`}
+            href={`/services/${p.app.id}/logs`}
             prefetch={false}
             size="small"
           >

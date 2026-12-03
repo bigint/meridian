@@ -13,30 +13,10 @@ import (
 	"time"
 )
 
-// The schema_migrations versions a v0.1 database can be at to be upgraded:
-// v0.1.8's, the last v0.1 release, and the one main reached after it, which
-// added projects.checked_at and projects.sync_error.
-const (
-	V018Version    = "20261128120000"
-	LastV01Version = "20261130120000"
-)
-
-// OldestRelease is the release a database must be from to be upgraded.
-const OldestRelease = "v0.1.8"
-
-// ErrOlderV01 reports a v0.1 database from before OldestRelease.
-var ErrOlderV01 = errors.New("database is from an older Meridian")
-
-// catchUpV018 brings a v0.1.8 database to LastV01Version. Nobody knows when
-// a project was last read, so counting from now gives the first sync after the
-// upgrade time to run before the board says Meridian can't read it.
-const catchUpV018 = `ALTER TABLE projects ADD COLUMN checked_at datetime(6);
-ALTER TABLE projects ADD COLUMN sync_error varchar;
-UPDATE projects SET checked_at = ?;`
-
-// ErrNewerDatabase reports a database written by a Meridian newer than this
-// server knows: a downgrade, which would lose what that version added.
-var ErrNewerDatabase = errors.New("database is from a newer Meridian than this server knows")
+// ErrOldDatabase reports a database from a Meridian before the database
+// became the record (v0.x). Its apps lived in Git; nothing carries over, so
+// Meridian refuses it rather than guess.
+var ErrOldDatabase = errors.New("database is from an older Meridian (v0.x); start with an empty data directory")
 
 //go:embed migrations/*.sql
 var migrationFiles embed.FS
@@ -47,16 +27,22 @@ type migration struct {
 	sql     string
 }
 
-// Migrate brings the database up to date. A v0.1 database, which has a
-// schema_migrations table, is adopted: from v0.1.8 it first gets the one
-// change it lacks, then its schema is migration 1, so that migration is
-// recorded without running. Its other tables are left alone.
+// Migrate brings the database up to date. A database from v0.x, which has
+// an apps table or a schema_migrations table, is refused with ErrOldDatabase.
 func Migrate(ctx context.Context, s *Store) error {
 	migrations, err := loadMigrations()
 	if err != nil {
 		return err
 	}
 	return s.WriteTx(ctx, func(tx *sql.Tx) error {
+		var old int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table'
+			AND name IN ('apps', 'schema_migrations')`).Scan(&old); err != nil {
+			return fmt.Errorf("look for an old schema: %w", err)
+		}
+		if old > 0 {
+			return ErrOldDatabase
+		}
 		if _, err := tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS meridian_migrations (
 			version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)`); err != nil {
 			return fmt.Errorf("create meridian_migrations: %w", err)
@@ -77,21 +63,12 @@ func Migrate(ctx context.Context, s *Store) error {
 		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 			return fmt.Errorf("read meridian_migrations: %w", err)
 		}
-
-		adopt := false
-		if len(applied) == 0 {
-			if adopt, err = isV01Database(ctx, tx); err != nil {
-				return err
-			}
-		}
 		for _, m := range migrations {
 			if applied[m.version] {
 				continue
 			}
-			if !(adopt && m.version == 1) {
-				if _, err := tx.ExecContext(ctx, m.sql); err != nil {
-					return fmt.Errorf("migration %s: %w", m.name, err)
-				}
+			if _, err := tx.ExecContext(ctx, m.sql); err != nil {
+				return fmt.Errorf("migration %s: %w", m.name, err)
 			}
 			if _, err := tx.ExecContext(ctx,
 				"INSERT INTO meridian_migrations (version, applied_at) VALUES (?, ?)",
@@ -101,39 +78,6 @@ func Migrate(ctx context.Context, s *Store) error {
 		}
 		return nil
 	})
-}
-
-// isV01Database reports whether tx sees a v0.1 database, brings one from
-// v0.1.8 up to LastV01Version, and errors with ErrOlderV01 or
-// ErrNewerDatabase for any other.
-func isV01Database(ctx context.Context, tx *sql.Tx) (bool, error) {
-	var n int
-	if err := tx.QueryRowContext(ctx,
-		"SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'").Scan(&n); err != nil {
-		return false, fmt.Errorf("look for schema_migrations: %w", err)
-	}
-	if n == 0 {
-		return false, nil
-	}
-	var newest sql.NullString
-	if err := tx.QueryRowContext(ctx, "SELECT MAX(version) FROM schema_migrations").Scan(&newest); err != nil {
-		return false, fmt.Errorf("read schema_migrations: %w", err)
-	}
-	// Versions are fixed-width timestamps, so string order is time order.
-	if !newest.Valid || newest.String < V018Version {
-		return false, fmt.Errorf("%w (at %q, need %s): upgrade to %s first",
-			ErrOlderV01, newest.String, V018Version, OldestRelease)
-	}
-	if newest.String == V018Version {
-		if _, err := tx.ExecContext(ctx, catchUpV018, time.Now().UTC().Format(Layout)); err != nil {
-			return false, fmt.Errorf("bring the %s database up to date: %w", OldestRelease, err)
-		}
-		return true, nil
-	}
-	if newest.String > LastV01Version {
-		return false, fmt.Errorf("%w (at %q, newest known %s)", ErrNewerDatabase, newest.String, LastV01Version)
-	}
-	return true, nil
 }
 
 func loadMigrations() ([]migration, error) {

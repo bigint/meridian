@@ -52,9 +52,6 @@ type settingsBody struct {
 			Mode  string  `json:"mode"`
 			AppID *string `json:"app_id"`
 		} `json:"github"`
-		Kaji struct {
-			Version string `json:"version"`
-		} `json:"kaji"`
 	} `json:"connections"`
 }
 
@@ -263,15 +260,11 @@ func TestConnections(t *testing.T) {
 	for _, c := range cases {
 		s := signedUp(t)
 		s.deps.GitHub = c.cfg
-		s.deps.KajiVersion = "v0.3.0"
 		s.handler = NewHandler(s.deps)
 		b, raw := getSettings(t, s, cookieFor(t, s))
 		g := b.Connections.GitHub
 		if g.Mode != c.mode || (g.AppID == nil) != (c.appID == nil) || (c.appID != nil && *g.AppID != *c.appID) {
 			t.Errorf("%s: github = %+v", c.name, g)
-		}
-		if b.Connections.Kaji.Version != "v0.3.0" {
-			t.Errorf("%s: kaji = %+v", c.name, b.Connections.Kaji)
 		}
 		if strings.Contains(raw, token) || strings.Contains(raw, "PRIVATE KEY") {
 			t.Errorf("%s: the body holds a secret: %s", c.name, raw)

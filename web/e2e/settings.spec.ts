@@ -75,17 +75,12 @@ test("where Meridian runs is saved", async ({ page }) => {
   }
 })
 
-test("connections say how GitHub is reached and which Kaji runs deploys", async ({
-  page,
-}) => {
+test("connections say how GitHub is reached", async ({ page }) => {
   await page.goto("/settings")
   const rows = page.getByTestId("connection")
   await expect(
     rows.filter({ hasText: "GitHub" }).getByTestId("badge"),
-  ).toHaveText("Token")
-  await expect(
-    rows.filter({ hasText: "Kaji" }).getByTestId("badge"),
-  ).toHaveText("dev")
+  ).toHaveText("Not connected")
 })
 
 test("the old settings address still works", async ({ page }) => {

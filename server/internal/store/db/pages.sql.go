@@ -8,7 +8,6 @@ package db
 import (
 	"context"
 	"database/sql"
-	"strings"
 
 	"github.com/bigint/meridian/server/internal/store"
 )
@@ -25,75 +24,10 @@ func (q *Queries) CountEvents(ctx context.Context, pattern interface{}) (int64, 
 	return count, err
 }
 
-const getAppWithProject = `-- name: GetAppWithProject :one
-SELECT apps.id, apps.project_id, apps.service, apps.config_path, apps.destination, apps.kind, apps.image, apps.hostnames, apps.roles, apps.accessories, apps.secret_names, apps.version_path, apps.source_shas, apps.source_repo, apps.created_at, apps.updated_at, apps.config_files, apps.redeploys, apps.build_on_push, apps.deploy_on_push, apps.deploy_paused_at, apps.build_problem, projects.name AS project_name, projects.repo_full_name
-FROM apps JOIN projects ON projects.id = apps.project_id
-WHERE apps.id = ?
-`
-
-type GetAppWithProjectRow struct {
-	ID             int64
-	ProjectID      int64
-	Service        string
-	ConfigPath     string
-	Destination    string
-	Kind           string
-	Image          sql.NullString
-	Hostnames      store.Strings
-	Roles          store.Roles
-	Accessories    store.Accessories
-	SecretNames    store.Strings
-	VersionPath    sql.NullString
-	SourceShas     store.StringMap
-	SourceRepo     sql.NullString
-	CreatedAt      store.Time
-	UpdatedAt      store.Time
-	ConfigFiles    store.StringMap
-	Redeploys      int64
-	BuildOnPush    bool
-	DeployOnPush   bool
-	DeployPausedAt store.NullTime
-	BuildProblem   sql.NullString
-	ProjectName    string
-	RepoFullName   string
-}
-
-func (q *Queries) GetAppWithProject(ctx context.Context, id int64) (GetAppWithProjectRow, error) {
-	row := q.db.QueryRowContext(ctx, getAppWithProject, id)
-	var i GetAppWithProjectRow
-	err := row.Scan(
-		&i.ID,
-		&i.ProjectID,
-		&i.Service,
-		&i.ConfigPath,
-		&i.Destination,
-		&i.Kind,
-		&i.Image,
-		&i.Hostnames,
-		&i.Roles,
-		&i.Accessories,
-		&i.SecretNames,
-		&i.VersionPath,
-		&i.SourceShas,
-		&i.SourceRepo,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.ConfigFiles,
-		&i.Redeploys,
-		&i.BuildOnPush,
-		&i.DeployOnPush,
-		&i.DeployPausedAt,
-		&i.BuildProblem,
-		&i.ProjectName,
-		&i.RepoFullName,
-	)
-	return i, err
-}
-
 const gettingStarted = `-- name: GettingStarted :one
 SELECT EXISTS (SELECT 1 FROM projects) AS has_projects,
   EXISTS (SELECT 1 FROM servers WHERE last_seen_at IS NOT NULL) AS has_reports,
-  EXISTS (SELECT 1 FROM deploys) AS has_deploys
+  EXISTS (SELECT 1 FROM deployments) AS has_deploys
 `
 
 type GettingStartedRow struct {
@@ -109,56 +43,9 @@ func (q *Queries) GettingStarted(ctx context.Context) (GettingStartedRow, error)
 	return i, err
 }
 
-const jumpApps = `-- name: JumpApps :many
-SELECT id, service, destination, CAST((service LIKE ?1 ESCAPE '!') AS INTEGER) AS prefixed FROM apps
-WHERE kind != 'accessories' AND ((service LIKE ?2 ESCAPE '!') OR (destination LIKE ?2 ESCAPE '!'))
-ORDER BY prefixed DESC, length(service) + length(destination), service, destination
-LIMIT 8
-`
-
-type JumpAppsParams struct {
-	Prefix  string
-	Pattern string
-}
-
-type JumpAppsRow struct {
-	ID          int64
-	Service     string
-	Destination string
-	Prefixed    int64
-}
-
-func (q *Queries) JumpApps(ctx context.Context, arg JumpAppsParams) ([]JumpAppsRow, error) {
-	rows, err := q.db.QueryContext(ctx, jumpApps, arg.Prefix, arg.Pattern)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []JumpAppsRow
-	for rows.Next() {
-		var i JumpAppsRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.Service,
-			&i.Destination,
-			&i.Prefixed,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const jumpProjects = `-- name: JumpProjects :many
 SELECT id, name, CAST((name LIKE ?1 ESCAPE '!') AS INTEGER) AS prefixed FROM projects
-WHERE (name LIKE ?2 ESCAPE '!') OR (repo_full_name LIKE ?2 ESCAPE '!')
+WHERE name LIKE ?2 ESCAPE '!'
 ORDER BY prefixed DESC, length(name), name
 LIMIT 8
 `
@@ -238,39 +125,34 @@ func (q *Queries) JumpServers(ctx context.Context, arg JumpServersParams) ([]Jum
 	return items, nil
 }
 
-const listAccessoryPlacements = `-- name: ListAccessoryPlacements :many
-SELECT server_id, service, state FROM placements
-WHERE kind = 'accessory' AND service IN (/*SLICE:services*/?)
-ORDER BY state = 'running' DESC, id
+const jumpServices = `-- name: JumpServices :many
+SELECT id, name, CAST((name LIKE ?1 ESCAPE '!') AS INTEGER) AS prefixed FROM services
+WHERE name LIKE ?2 ESCAPE '!'
+ORDER BY prefixed DESC, length(name), name
+LIMIT 8
 `
 
-type ListAccessoryPlacementsRow struct {
-	ServerID int64
-	Service  sql.NullString
-	State    sql.NullString
+type JumpServicesParams struct {
+	Prefix  string
+	Pattern string
 }
 
-// Accessory containers of these services, running ones first.
-func (q *Queries) ListAccessoryPlacements(ctx context.Context, services []sql.NullString) ([]ListAccessoryPlacementsRow, error) {
-	query := listAccessoryPlacements
-	var queryParams []interface{}
-	if len(services) > 0 {
-		for _, v := range services {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:services*/?", strings.Repeat(",?", len(services))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:services*/?", "NULL", 1)
-	}
-	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+type JumpServicesRow struct {
+	ID       int64
+	Name     string
+	Prefixed int64
+}
+
+func (q *Queries) JumpServices(ctx context.Context, arg JumpServicesParams) ([]JumpServicesRow, error) {
+	rows, err := q.db.QueryContext(ctx, jumpServices, arg.Prefix, arg.Pattern)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ListAccessoryPlacementsRow
+	var items []JumpServicesRow
 	for rows.Next() {
-		var i ListAccessoryPlacementsRow
-		if err := rows.Scan(&i.ServerID, &i.Service, &i.State); err != nil {
+		var i JumpServicesRow
+		if err := rows.Scan(&i.ID, &i.Name, &i.Prefixed); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -285,7 +167,7 @@ func (q *Queries) ListAccessoryPlacements(ctx context.Context, services []sql.Nu
 }
 
 const listCurrentPlacementsByServer = `-- name: ListCurrentPlacementsByServer :many
-SELECT placements.id, placements.app_id, placements.container_id, placements.name, placements.kind,
+SELECT placements.id, placements.service_id, placements.container_id, placements.name, placements.kind,
   placements.service, placements.role, placements.destination, placements.image, placements.version,
   placements.state, placements.health, placements.started_at, placements.observed_at
 FROM placements
@@ -302,7 +184,7 @@ ORDER BY placements.service, placements.role, placements.name
 
 type ListCurrentPlacementsByServerRow struct {
 	ID          int64
-	AppID       sql.NullInt64
+	ServiceID   sql.NullInt64
 	ContainerID string
 	Name        string
 	Kind        string
@@ -330,7 +212,7 @@ func (q *Queries) ListCurrentPlacementsByServer(ctx context.Context, serverID in
 		var i ListCurrentPlacementsByServerRow
 		if err := rows.Scan(
 			&i.ID,
-			&i.AppID,
+			&i.ServiceID,
 			&i.ContainerID,
 			&i.Name,
 			&i.Kind,
@@ -401,172 +283,6 @@ func (q *Queries) ListEventsPage(ctx context.Context, arg ListEventsPageParams) 
 			&i.CreatedAt,
 			&i.ActorName,
 			&i.ActorEmail,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listLatestReleaseInfo = `-- name: ListLatestReleaseInfo :many
-SELECT id, app_id, version, commit_sha, author, committed_at, message FROM releases
-WHERE releases.id = (SELECT r.id FROM releases r WHERE r.app_id = releases.app_id ORDER BY r.committed_at DESC, r.id DESC LIMIT 1)
-`
-
-type ListLatestReleaseInfoRow struct {
-	ID          int64
-	AppID       int64
-	Version     string
-	CommitSha   string
-	Author      sql.NullString
-	CommittedAt store.Time
-	Message     sql.NullString
-}
-
-// The newest release of every app, with its author and message.
-func (q *Queries) ListLatestReleaseInfo(ctx context.Context) ([]ListLatestReleaseInfoRow, error) {
-	rows, err := q.db.QueryContext(ctx, listLatestReleaseInfo)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListLatestReleaseInfoRow
-	for rows.Next() {
-		var i ListLatestReleaseInfoRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.AppID,
-			&i.Version,
-			&i.CommitSha,
-			&i.Author,
-			&i.CommittedAt,
-			&i.Message,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listReleasesByApp = `-- name: ListReleasesByApp :many
-SELECT id, version, commit_sha, author, committed_at, message FROM releases
-WHERE app_id = ? ORDER BY committed_at DESC, id DESC LIMIT ?
-`
-
-type ListReleasesByAppParams struct {
-	AppID int64
-	Limit int64
-}
-
-type ListReleasesByAppRow struct {
-	ID          int64
-	Version     string
-	CommitSha   string
-	Author      sql.NullString
-	CommittedAt store.Time
-	Message     sql.NullString
-}
-
-func (q *Queries) ListReleasesByApp(ctx context.Context, arg ListReleasesByAppParams) ([]ListReleasesByAppRow, error) {
-	rows, err := q.db.QueryContext(ctx, listReleasesByApp, arg.AppID, arg.Limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListReleasesByAppRow
-	for rows.Next() {
-		var i ListReleasesByAppRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.Version,
-			&i.CommitSha,
-			&i.Author,
-			&i.CommittedAt,
-			&i.Message,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listServersByHosts = `-- name: ListServersByHosts :many
-SELECT id, machine_id, name, hostname, labels, latitude, longitude, agent_version, interval_seconds, last_seen_at, created_at, updated_at, role, ssh_address, ssh_user, ssh_port, ssh_host_key FROM servers WHERE hostname IN (/*SLICE:hostnames*/?) OR name IN (/*SLICE:names*/?) ORDER BY id
-`
-
-type ListServersByHostsParams struct {
-	Hostnames []string
-	Names     []string
-}
-
-// hostnames and names are the same list: sqlc fills in only the first use of a
-// slice, so each IN needs its own.
-func (q *Queries) ListServersByHosts(ctx context.Context, arg ListServersByHostsParams) ([]Server, error) {
-	query := listServersByHosts
-	var queryParams []interface{}
-	if len(arg.Hostnames) > 0 {
-		for _, v := range arg.Hostnames {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:hostnames*/?", strings.Repeat(",?", len(arg.Hostnames))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:hostnames*/?", "NULL", 1)
-	}
-	if len(arg.Names) > 0 {
-		for _, v := range arg.Names {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:names*/?", strings.Repeat(",?", len(arg.Names))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:names*/?", "NULL", 1)
-	}
-	rows, err := q.db.QueryContext(ctx, query, queryParams...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []Server
-	for rows.Next() {
-		var i Server
-		if err := rows.Scan(
-			&i.ID,
-			&i.MachineID,
-			&i.Name,
-			&i.Hostname,
-			&i.Labels,
-			&i.Latitude,
-			&i.Longitude,
-			&i.AgentVersion,
-			&i.IntervalSeconds,
-			&i.LastSeenAt,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.Role,
-			&i.SshAddress,
-			&i.SshUser,
-			&i.SshPort,
-			&i.SshHostKey,
 		); err != nil {
 			return nil, err
 		}

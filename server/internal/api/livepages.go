@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"github.com/bigint/meridian/server/internal/words"
 	"net/http"
 	"slices"
 	"strings"
@@ -115,15 +114,15 @@ func (s *server) logView(ctx context.Context, stream string, ps []logPlacement, 
 	}, nil
 }
 
-func (s *server) AppLogs(ctx context.Context, req AppLogsRequestObject) (AppLogsResponseObject, error) {
+func (s *server) ServiceLogs(ctx context.Context, req ServiceLogsRequestObject) (ServiceLogsResponseObject, error) {
 	q := db.New(s.Store.ReadDB())
-	app, err := q.GetApp(ctx, req.Id)
+	app, err := q.GetService(ctx, req.Id)
 	if errors.Is(err, sql.ErrNoRows) {
-		return AppLogs404JSONResponse{Error: "Not found."}, nil
+		return ServiceLogs404JSONResponse{Error: "Not found."}, nil
 	} else if err != nil {
 		return nil, err
 	}
-	rows, err := q.ListCurrentPlacementsOfApp(ctx, sql.NullInt64{Int64: app.ID, Valid: true})
+	rows, err := q.ListCurrentPlacementsOfService(ctx, sql.NullInt64{Int64: app.ID, Valid: true})
 	if err != nil {
 		return nil, err
 	}
@@ -137,8 +136,8 @@ func (s *server) AppLogs(ctx context.Context, req AppLogsRequestObject) (AppLogs
 	if err != nil {
 		return nil, err
 	}
-	out.App = &NamedRef{Id: app.ID, Name: words.AppName(app.Service, app.Destination)}
-	return AppLogs200JSONResponse(out), nil
+	out.App = &NamedRef{Id: app.ID, Name: app.Name}
+	return ServiceLogs200JSONResponse(out), nil
 }
 
 func (s *server) PlacementLogs(ctx context.Context, req PlacementLogsRequestObject) (PlacementLogsResponseObject, error) {
@@ -155,23 +154,23 @@ func (s *server) PlacementLogs(ctx context.Context, req PlacementLogsRequestObje
 		return nil, err
 	}
 	out.Placement = &LogPlacement{Id: p.ID, Name: p.Name, Running: p.State.String == "running", Server: NamedRef{Id: p.ServerID, Name: p.ServerName}, State: nullString(p.State)}
-	if p.AppID.Valid {
-		if app, err := q.GetApp(ctx, p.AppID.Int64); err == nil {
-			out.Placement.App = &NamedRef{Id: app.ID, Name: words.AppName(app.Service, app.Destination)}
+	if p.ServiceID.Valid {
+		if sv, err := q.GetService(ctx, p.ServiceID.Int64); err == nil {
+			out.Placement.App = &NamedRef{Id: sv.ID, Name: sv.Name}
 		}
 	}
 	return PlacementLogs200JSONResponse(out), nil
 }
 
-func (s *server) AppTraffic(ctx context.Context, req AppTrafficRequestObject) (AppTrafficResponseObject, error) {
+func (s *server) ServiceTraffic(ctx context.Context, req ServiceTrafficRequestObject) (ServiceTrafficResponseObject, error) {
 	q := db.New(s.Store.ReadDB())
-	app, err := q.GetApp(ctx, req.Id)
+	app, err := q.GetService(ctx, req.Id)
 	if errors.Is(err, sql.ErrNoRows) {
-		return AppTraffic404JSONResponse{Error: "Not found."}, nil
+		return ServiceTraffic404JSONResponse{Error: "Not found."}, nil
 	} else if err != nil {
 		return nil, err
 	}
-	rows, err := q.ListProxiesOfApp(ctx, sql.NullInt64{Int64: app.ID, Valid: true})
+	rows, err := q.ListProxiesOfService(ctx, sql.NullInt64{Int64: app.ID, Valid: true})
 	if err != nil {
 		return nil, err
 	}
@@ -183,8 +182,8 @@ func (s *server) AppTraffic(ctx context.Context, req AppTrafficRequestObject) (A
 	if err != nil {
 		return nil, err
 	}
-	out.App = &NamedRef{Id: app.ID, Name: words.AppName(app.Service, app.Destination)}
-	return AppTraffic200JSONResponse(out), nil
+	out.App = &NamedRef{Id: app.ID, Name: app.Name}
+	return ServiceTraffic200JSONResponse(out), nil
 }
 
 func (s *server) FleetTraffic(ctx context.Context, _ FleetTrafficRequestObject) (FleetTrafficResponseObject, error) {

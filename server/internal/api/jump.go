@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"github.com/bigint/meridian/server/internal/words"
 	"slices"
 	"strings"
 
@@ -26,7 +25,7 @@ func (s *server) Jump(ctx context.Context, req JumpRequestObject) (JumpResponseO
 	}
 	q := db.New(s.Store.ReadDB())
 	pattern, prefix := "%"+escapeLike(query)+"%", escapeLike(query)+"%"
-	apps, err := q.JumpApps(ctx, db.JumpAppsParams{Pattern: pattern, Prefix: prefix})
+	apps, err := q.JumpServices(ctx, db.JumpServicesParams{Pattern: pattern, Prefix: prefix})
 	if err != nil {
 		return nil, fmt.Errorf("jump apps: %w", err)
 	}
@@ -39,7 +38,7 @@ func (s *server) Jump(ctx context.Context, req JumpRequestObject) (JumpResponseO
 		return nil, fmt.Errorf("jump projects: %w", err)
 	}
 	for _, a := range apps {
-		out.Results = append(out.Results, JumpResult{Kind: JumpResultKindApp, Id: a.ID, Name: words.AppName(a.Service, a.Destination)})
+		out.Results = append(out.Results, JumpResult{Kind: JumpResultKindApp, Id: a.ID, Name: a.Name})
 	}
 	for _, srv := range servers {
 		out.Results = append(out.Results, JumpResult{Kind: JumpResultKindServer, Id: srv.ID, Name: srv.Name})

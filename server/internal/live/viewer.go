@@ -199,7 +199,7 @@ func (h *Hub) Proxies(ctx context.Context, subject string) ([]Placement, error) 
 	if err != nil {
 		return nil, nil
 	}
-	rows, err := q.ListProxiesOfApp(ctx, nullID(id))
+	rows, err := q.ListProxiesOfService(ctx, nullID(id))
 	for _, p := range rows {
 		out = append(out, Placement{ID: p.ID, ServerID: p.ServerID, ContainerID: p.ContainerID})
 	}

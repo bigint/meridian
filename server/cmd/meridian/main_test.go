@@ -3,12 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"net"
 	"net/http"
-	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -17,9 +13,6 @@ import (
 	"github.com/bigint/meridian/server/internal/auth"
 	"github.com/bigint/meridian/server/internal/config"
 	"github.com/bigint/meridian/server/internal/githost"
-	"github.com/bigint/meridian/server/internal/githost/githubtest"
-	"github.com/bigint/meridian/server/internal/store"
-	"github.com/bigint/meridian/server/internal/store/db"
 )
 
 func TestSetupCodeSubcommand(t *testing.T) {
@@ -56,14 +49,6 @@ func TestCommandErrorsGoToStderr(t *testing.T) {
 			t.Errorf("%q: exit %d, stdout %q, stderr %q; want exit %d, no stdout, stderr with %q",
 				tc.args, code, out.String(), errs.String(), tc.code, tc.want)
 		}
-	}
-}
-
-func TestUsageNamesCheckConfig(t *testing.T) {
-	var out, errs bytes.Buffer
-	run(context.Background(), []string{"help"}, func(string) string { return "" }, &out, &errs)
-	if text := errs.String(); !strings.Contains(text, "usage: meridian") || !strings.Contains(text, "check-config [file|-]") || strings.Contains(text, "parse-check") {
-		t.Fatalf("usage %q", text)
 	}
 }
 
@@ -198,39 +183,6 @@ func TestSetupCodeIsLoggedAtAnyLevel(t *testing.T) {
 	}
 }
 
-func TestCheckConfig(t *testing.T) {
-	var out, errs bytes.Buffer
-	code := run(context.Background(), []string{"check-config"}, os.Getenv, &out, &errs)
-	want := "Read config/web.yml: app web, image acme/web\n"
-	if code != 0 || out.String() != want || errs.Len() != 0 {
-		t.Fatalf("default config: exit %d, stdout %q, stderr %q; want 0 and %q", code, out.String(), errs.String(), want)
-	}
-
-	dir := t.TempDir()
-	good := filepath.Join(dir, "shop.yml")
-	text := "app: shop\nimage: acme/shop\nservers:\n  web:\n    hosts: [web-1.example.com]\nregistry:\n  server: ghcr.io\n  username: acme\n  password: REGISTRY_PASSWORD\n"
-	if err := os.WriteFile(good, []byte(text), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	out.Reset()
-	errs.Reset()
-	code = run(context.Background(), []string{"check-config", good}, os.Getenv, &out, &errs)
-	if want := "Read " + good + ": app shop, image acme/shop\n"; code != 0 || out.String() != want || errs.Len() != 0 {
-		t.Fatalf("good file: exit %d, stdout %q, stderr %q; want 0 and %q", code, out.String(), errs.String(), want)
-	}
-
-	bad := filepath.Join(dir, "deploy.yml")
-	if err := os.WriteFile(bad, []byte("service: web\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	out.Reset()
-	errs.Reset()
-	code = run(context.Background(), []string{"check-config", bad}, os.Getenv, &out, &errs)
-	if code != 1 || out.Len() != 0 || !strings.HasPrefix(errs.String(), "meridian: "+bad) || !strings.Contains(errs.String(), "service") {
-		t.Fatalf("bad config: exit %d, stdout %q, stderr %q; want 1 and a located error", code, out.String(), errs.String())
-	}
-}
-
 func TestGitHubConfig(t *testing.T) {
 	load := func(env map[string]string) config.Config {
 		env["MERIDIAN_URL"], env["SECRET_KEY_BASE"] = "http://meridian.example.com", "test-secret"
@@ -263,125 +215,5 @@ func TestGitHubConfig(t *testing.T) {
 	}
 	if none := githubConfig(load(map[string]string{})); none.Mode() != githost.ModeNone {
 		t.Fatalf("nothing set: mode %q, want none", none.Mode())
-	}
-}
-
-// serveProject runs the server over a data directory holding a project for
-// example/infra, with env added, until check says the database is as wanted
-// (within 30 seconds); then it cancels, and returns run's exit status and log.
-func serveProject(t *testing.T, env map[string]string, check func(db.Project, int) bool) (int, string, db.Project) {
-	t.Helper()
-	dir := t.TempDir()
-	ctx := context.Background()
-	st, err := store.Open(ctx, filepath.Join(dir, "production.sqlite3"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := store.Migrate(ctx, st); err != nil {
-		t.Fatal(err)
-	}
-	now := store.Time{Time: time.Now().UTC()}
-	err = st.WriteTx(ctx, func(tx *sql.Tx) error {
-		_, err := db.New(tx).CreateProject(ctx, db.CreateProjectParams{
-			Name: "Infra", GitHost: "github", RepoFullName: "example/infra", DefaultBranch: "main",
-			ConfigGlobs: store.Strings{"deploy/*.yml"}, CreatedAt: now, UpdatedAt: now,
-		})
-		return err
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	st.Close()
-
-	all := map[string]string{
-		"MERIDIAN_URL": "http://meridian.example.com", "SECRET_KEY_BASE": "test-secret",
-		"MERIDIAN_DATA_DIR": dir, "PORT": "0",
-		// Set, so a developer's own GitHub settings never reach the server
-		// under test, and never GitHub.
-		"GITHUB_APP_ID": "", "GITHUB_APP_PRIVATE_KEY": "", "GITHUB_TOKEN": "", "GITHUB_API_URL": "",
-	}
-	for k, v := range env {
-		all[k] = v
-	}
-	// Nothing, GitHub's settings above all, is read from the process.
-	getenv := func(k string) string { return all[k] }
-	var out syncBuffer
-	var errs bytes.Buffer
-	runCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	done := make(chan int, 1)
-	go func() { done <- run(runCtx, nil, getenv, &out, &errs) }()
-
-	var project db.Project
-	var apps int
-	deadline := time.Now().Add(30 * time.Second)
-	for {
-		read, err := store.Open(ctx, filepath.Join(dir, "production.sqlite3"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		q := db.New(read.ReadDB())
-		project, err = q.GetProject(ctx, 1)
-		if err == nil {
-			var list []db.App
-			if list, err = q.ListAppsByProject(ctx, 1); err == nil {
-				apps = len(list)
-			}
-		}
-		read.Close()
-		if err == nil && check(project, apps) {
-			break
-		}
-		if time.Now().After(deadline) {
-			cancel()
-			<-done
-			t.Fatalf("not synced as wanted in 30 seconds: %+v, %d apps; log %q", project, apps, out.String())
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	cancel()
-	select {
-	case code := <-done:
-		return code, out.String(), project
-	case <-time.After(15 * time.Second):
-		t.Fatal("run didn't return after its context ended")
-		return 0, "", project
-	}
-}
-
-func TestServeSyncsAProject(t *testing.T) {
-	files, err := githubtest.FilesFromDir(githubtest.InfraDir(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	fake := githubtest.New()
-	fake.PersonalToken = "ghp_test"
-	fake.SetRepo("example/infra", githubtest.Repo{Files: files})
-	gh := httptest.NewServer(fake)
-	defer gh.Close()
-
-	code, log, project := serveProject(t, map[string]string{
-		"GITHUB_TOKEN": "ghp_test", "GITHUB_API_URL": gh.URL + "/",
-	}, func(p db.Project, apps int) bool { return apps == 4 && p.CheckedAt.Valid })
-	if code != 0 {
-		t.Fatalf("exit = %d, log %q", code, log)
-	}
-	if project.SyncError.Valid {
-		t.Fatalf("sync_error = %q", project.SyncError.String)
-	}
-	if strings.Contains(log, "ghp_test") {
-		t.Fatalf("the token is in the log: %q", log)
-	}
-}
-
-// Without GitHub settings the server still starts, and a sync keeps why it
-// can't read the repository.
-func TestServeWithoutGitHubKeepsASyncError(t *testing.T) {
-	code, log, project := serveProject(t, nil, func(p db.Project, _ int) bool { return p.SyncError.Valid })
-	if code != 0 {
-		t.Fatalf("exit = %d, log %q", code, log)
-	}
-	if !strings.Contains(project.SyncError.String, "GitHub isn't connected") {
-		t.Fatalf("sync_error = %q", project.SyncError.String)
 	}
 }

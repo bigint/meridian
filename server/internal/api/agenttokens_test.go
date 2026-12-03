@@ -1,31 +1,25 @@
 package api
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
-
-	"github.com/bigint/meridian/kaji/appconfig"
-	"github.com/bigint/meridian/server/internal/store/storetest"
 )
 
-// The agent's install snippet is a Kaji config once the reader names a
-// server in place of SERVER.
-func TestAgentInstallIsAKajiConfig(t *testing.T) {
-	s := newProjectsServer(t, storetest.NewFromV01Synced(t))
-	w := s.call("GET", "/api/agent_tokens", "")
+// The agent's install snippet is one docker run with the token in it.
+func TestAgentInstallIsADockerRun(t *testing.T) {
+	s := signedUp(t)
+	w := s.do("GET", "/api/agent_tokens", "", cookieFor(t, s))
 	if w.Code != 200 {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
-	install := decode[struct{ Install string }](t, w).Install
-	if strings.Contains(install, "Meridian fills these in") || !strings.Contains(install, "hosts: [SERVER]") || !strings.Contains(install, "ghcr.io/bigint/meridian-agent:test-version") {
-		t.Fatalf("install:\n%s", install)
+	var body struct{ Install string }
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
 	}
-	text := strings.ReplaceAll(install, "[SERVER]", "[web-1.example.com]")
-	cfg, err := appconfig.Load(map[string]string{"config/meridian-agent.yml": text}, "config/meridian-agent.yml", "")
-	if err != nil {
-		t.Fatalf("%v\n%s", err, text)
-	}
-	if cfg.App != "meridian-agent" || len(cfg.Accessories) != 2 {
-		t.Fatalf("config = %+v", cfg)
+	if !strings.HasPrefix(body.Install, "docker run -d --name meridian-agent") ||
+		!strings.Contains(body.Install, "ghcr.io/bigint/meridian-agent:test-version") ||
+		!strings.Contains(body.Install, "MERIDIAN_URL=http://meridian.test") {
+		t.Fatalf("install:\n%s", body.Install)
 	}
 }

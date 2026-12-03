@@ -8,7 +8,6 @@ package db
 import (
 	"context"
 	"database/sql"
-	"strings"
 
 	"github.com/bigint/meridian/server/internal/store"
 )
@@ -36,79 +35,8 @@ func (q *Queries) DeletePlacementsOfServer(ctx context.Context, serverID int64) 
 	return err
 }
 
-const listAppsForServices = `-- name: ListAppsForServices :many
-SELECT id, service, destination FROM apps WHERE service IN (/*SLICE:services*/?) ORDER BY id
-`
-
-type ListAppsForServicesRow struct {
-	ID          int64
-	Service     string
-	Destination string
-}
-
-// Apps whose service is one of these, oldest first, to name a snapshot's containers.
-func (q *Queries) ListAppsForServices(ctx context.Context, services []string) ([]ListAppsForServicesRow, error) {
-	query := listAppsForServices
-	var queryParams []interface{}
-	if len(services) > 0 {
-		for _, v := range services {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:services*/?", strings.Repeat(",?", len(services))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:services*/?", "NULL", 1)
-	}
-	rows, err := q.db.QueryContext(ctx, query, queryParams...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListAppsForServicesRow
-	for rows.Next() {
-		var i ListAppsForServicesRow
-		if err := rows.Scan(&i.ID, &i.Service, &i.Destination); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listAssignedAppIDsOnServer = `-- name: ListAssignedAppIDsOnServer :many
-SELECT DISTINCT app_id FROM assignments WHERE server_id = ?
-`
-
-func (q *Queries) ListAssignedAppIDsOnServer(ctx context.Context, serverID int64) ([]int64, error) {
-	rows, err := q.db.QueryContext(ctx, listAssignedAppIDsOnServer, serverID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []int64
-	for rows.Next() {
-		var app_id int64
-		if err := rows.Scan(&app_id); err != nil {
-			return nil, err
-		}
-		items = append(items, app_id)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listPlacementsShown = `-- name: ListPlacementsShown :many
-SELECT id, container_id, name, kind, app_id, service, role, destination, image, version, state, health, started_at
+SELECT id, container_id, name, kind, service_id, service, role, destination, image, version, state, health, started_at
 FROM placements WHERE server_id = ?
 `
 
@@ -117,7 +45,7 @@ type ListPlacementsShownRow struct {
 	ContainerID string
 	Name        string
 	Kind        string
-	AppID       sql.NullInt64
+	ServiceID   sql.NullInt64
 	Service     sql.NullString
 	Role        sql.NullString
 	Destination string
@@ -143,7 +71,7 @@ func (q *Queries) ListPlacementsShown(ctx context.Context, serverID int64) ([]Li
 			&i.ContainerID,
 			&i.Name,
 			&i.Kind,
-			&i.AppID,
+			&i.ServiceID,
 			&i.Service,
 			&i.Role,
 			&i.Destination,
@@ -166,11 +94,22 @@ func (q *Queries) ListPlacementsShown(ctx context.Context, serverID int64) ([]Li
 	return items, nil
 }
 
+const serviceExists = `-- name: ServiceExists :one
+SELECT EXISTS (SELECT 1 FROM services WHERE id = ?)
+`
+
+func (q *Queries) ServiceExists(ctx context.Context, id int64) (bool, error) {
+	row := q.db.QueryRowContext(ctx, serviceExists, id)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const upsertPlacement = `-- name: UpsertPlacement :exec
-INSERT INTO placements (server_id, container_id, name, kind, app_id, service, role, destination, image, version, state, health, started_at, observed_at)
+INSERT INTO placements (server_id, container_id, name, kind, service_id, service, role, destination, image, version, state, health, started_at, observed_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (server_id, container_id) DO UPDATE SET
-  name = excluded.name, kind = excluded.kind, app_id = excluded.app_id, service = excluded.service,
+  name = excluded.name, kind = excluded.kind, service_id = excluded.service_id, service = excluded.service,
   role = excluded.role, destination = excluded.destination, image = excluded.image, version = excluded.version,
   state = excluded.state, health = excluded.health, started_at = excluded.started_at, observed_at = excluded.observed_at
 `
@@ -180,7 +119,7 @@ type UpsertPlacementParams struct {
 	ContainerID string
 	Name        string
 	Kind        string
-	AppID       sql.NullInt64
+	ServiceID   sql.NullInt64
 	Service     sql.NullString
 	Role        sql.NullString
 	Destination string
@@ -198,7 +137,7 @@ func (q *Queries) UpsertPlacement(ctx context.Context, arg UpsertPlacementParams
 		arg.ContainerID,
 		arg.Name,
 		arg.Kind,
-		arg.AppID,
+		arg.ServiceID,
 		arg.Service,
 		arg.Role,
 		arg.Destination,

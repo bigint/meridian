@@ -11,14 +11,11 @@ export type Place = {
 export const PLACES: Place[] = [
   { label: "Board", href: "/", icon: "board", group: "main" },
   { label: "Map", href: "/map", icon: "map", group: "main" },
-  { label: "Apps", href: "/apps", icon: "apps", group: "main" },
   { label: "Servers", href: "/servers", icon: "servers", group: "main" },
   { label: "Traffic", href: "/traffic", icon: "traffic", group: "main" },
   { label: "Activity", href: "/events", icon: "activity", group: "main" },
   { label: "Projects", href: "/projects", icon: "projects", group: "manage" },
   { label: "Agents", href: "/agents", icon: "agents", group: "manage" },
-  { label: "Tunnels", href: "/tunnels", icon: "tunnels", group: "manage" },
-  { label: "Secrets", href: "/secrets", icon: "secrets", group: "manage" },
   { label: "Settings", href: "/settings", icon: "settings", group: "system" },
 ]
 

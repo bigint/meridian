@@ -131,13 +131,13 @@ func (s *server) GetMap(ctx context.Context, req GetMapRequestObject) (GetMapRes
 		}
 	}
 
-	all, err := q.ListDeployableAppsWithProject(ctx)
+	all, err := q.ListAllServices(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("list apps: %w", err)
+		return nil, fmt.Errorf("list services: %w", err)
 	}
 	counts := map[string]int{}
 	for _, a := range all {
-		counts[a.Service]++
+		counts[a.Name]++
 	}
 	for service, n := range counts {
 		out.Services = append(out.Services, ServiceCount{Count: n, Service: service})

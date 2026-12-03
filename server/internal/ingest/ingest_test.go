@@ -49,7 +49,7 @@ type world struct {
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
-	st := storetest.NewFromV01Synced(t)
+	st := storetest.NewSeeded(t)
 	w := &world{t: t, st: st, q: db.New(st.ReadDB()), now: time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)}
 	w.svc = &ingest.Service{Store: st, Now: func() time.Time { return w.now }}
 	w.web1 = w.token("web-1", false)
@@ -160,7 +160,7 @@ func TestContainersMapToAppsByServiceAndDestination(t *testing.T) {
 	server, _ := w.ingest(web1(t), w.web1)
 	apps := map[string]int64{}
 	for _, r := range w.placements(server.ID) {
-		apps[r.ContainerID] = r.AppID.Int64
+		apps[r.ContainerID] = r.ServiceID.Int64
 	}
 	if apps["aaa111"] != 3 || apps["bbb222"] != 2 {
 		t.Fatalf("app ids = %v, want aaa111→3 (web production), bbb222→2 (blog)", apps)

@@ -31,72 +31,24 @@ type AgentToken struct {
 	UpdatedAt  store.Time
 }
 
-type App struct {
-	ID             int64
-	ProjectID      int64
-	Service        string
-	ConfigPath     string
-	Destination    string
-	Kind           string
-	Image          sql.NullString
-	Hostnames      store.Strings
-	Roles          store.Roles
-	Accessories    store.Accessories
-	SecretNames    store.Strings
-	VersionPath    sql.NullString
-	SourceShas     store.StringMap
-	SourceRepo     sql.NullString
-	CreatedAt      store.Time
-	UpdatedAt      store.Time
-	ConfigFiles    store.StringMap
-	Redeploys      int64
-	BuildOnPush    bool
-	DeployOnPush   bool
-	DeployPausedAt store.NullTime
-	BuildProblem   sql.NullString
-}
-
-type Assignment struct {
-	ID        int64
-	AppID     int64
-	ServerID  int64
-	Role      string
-	CreatedAt store.Time
-	UpdatedAt store.Time
-}
-
-type Build struct {
-	ID         int64
-	ProjectID  int64
-	SourceRepo string
-	CommitSha  string
-	Image      string
-	Tag        string
-	Status     string
-	Error      sql.NullString
-	Log        string
-	CreatedAt  store.Time
-	StartedAt  store.NullTime
-	FinishedAt store.NullTime
-}
-
-type Deploy struct {
-	ID          int64
-	AppID       int64
-	ReleaseID   sql.NullInt64
-	ActorID     sql.NullInt64
-	Kind        string
-	Version     string
-	CommitSha   string
-	Status      string
-	Conclusion  sql.NullString
-	CiRunID     sql.NullInt64
-	CiUrl       sql.NullString
-	CiUpdatedAt store.NullTime
-	StartedAt   store.NullTime
-	FinishedAt  store.NullTime
-	CreatedAt   store.Time
-	UpdatedAt   store.Time
+type Deployment struct {
+	ID                  int64
+	ServiceID           int64
+	ActorID             sql.NullInt64
+	Kind                string
+	CommitSha           string
+	CommitMessage       string
+	Image               string
+	Settings            store.RawJSON
+	VariablesNonce      []byte
+	VariablesCiphertext []byte
+	Status              string
+	Error               sql.NullString
+	BuildLog            string
+	ServerID            sql.NullInt64
+	CreatedAt           store.Time
+	StartedAt           store.NullTime
+	FinishedAt          store.NullTime
 }
 
 type Event struct {
@@ -116,10 +68,30 @@ type GlobalSecret struct {
 	UpdatedAt  store.Time
 }
 
+type Invite struct {
+	ID         int64
+	Digest     string
+	Email      string
+	InvitedBy  sql.NullInt64
+	ExpiresAt  store.Time
+	AcceptedAt store.NullTime
+	CreatedAt  store.Time
+}
+
+type JoinToken struct {
+	ID        int64
+	Digest    string
+	Roles     store.Strings
+	ExpiresAt store.Time
+	UsedAt    store.NullTime
+	ServerID  sql.NullInt64
+	CreatedAt store.Time
+}
+
 type Placement struct {
 	ID          int64
 	ServerID    int64
-	AppID       sql.NullInt64
+	ServiceID   sql.NullInt64
 	ContainerID string
 	Name        string
 	Kind        string
@@ -135,56 +107,10 @@ type Placement struct {
 }
 
 type Project struct {
-	ID             int64
-	Name           string
-	GitHost        string
-	RepoFullName   string
-	DefaultBranch  string
-	InstallationID sql.NullInt64
-	ConfigGlobs    store.Strings
-	DirectCommits  bool
-	LastSyncedSha  sql.NullString
-	SyncedAt       store.NullTime
-	ConfigErrors   store.ConfigErrors
-	ParseFailedSha sql.NullString
-	ParseFailures  int64
-	CreatedAt      store.Time
-	UpdatedAt      store.Time
-	CheckedAt      store.NullTime
-	SyncError      sql.NullString
-	DeployMode     string
-}
-
-type Release struct {
-	ID          int64
-	AppID       int64
-	Version     string
-	CommitSha   string
-	Author      sql.NullString
-	CommittedAt store.Time
-	Message     sql.NullString
-	CreatedAt   store.Time
-	UpdatedAt   store.Time
-}
-
-type SecretName struct {
 	ID        int64
-	ProjectID int64
 	Name      string
-	Apps      store.Strings
-	LastSetAt store.NullTime
 	CreatedAt store.Time
 	UpdatedAt store.Time
-}
-
-type SecretValue struct {
-	ID         int64
-	ProjectID  int64
-	Name       string
-	Nonce      []byte
-	Ciphertext []byte
-	CreatedAt  store.Time
-	UpdatedAt  store.Time
 }
 
 type Server struct {
@@ -198,13 +124,29 @@ type Server struct {
 	AgentVersion    sql.NullString
 	IntervalSeconds sql.NullInt64
 	LastSeenAt      store.NullTime
+	Roles           store.Strings
+	PublicIp        sql.NullString
+	MeshIndex       sql.NullInt64
+	NodeIndex       sql.NullInt64
+	WgPublicKey     sql.NullString
+	DeletedAt       store.NullTime
 	CreatedAt       store.Time
 	UpdatedAt       store.Time
-	Role            string
-	SshAddress      sql.NullString
-	SshUser         sql.NullString
-	SshPort         sql.NullInt64
-	SshHostKey      sql.NullString
+}
+
+type Service struct {
+	ID                 int64
+	ProjectID          int64
+	Name               string
+	Settings           store.RawJSON
+	Draft              store.RawJSON
+	ServerID           sql.NullInt64
+	Domain             sql.NullString
+	AutoDeployPausedAt store.NullTime
+	VariablesChangedAt store.NullTime
+	LastHead           sql.NullString
+	CreatedAt          store.Time
+	UpdatedAt          store.Time
 }
 
 type Session struct {
@@ -217,15 +159,14 @@ type Session struct {
 }
 
 type UnitReport struct {
-	ID          int64
-	ServerID    int64
-	ProjectID   int64
-	UnitKey     string
-	Version     string
-	Fingerprint string
-	Status      string
-	Error       sql.NullString
-	ReportedAt  store.Time
+	ID           int64
+	ServerID     int64
+	UnitKey      string
+	DeploymentID int64
+	Fingerprint  string
+	Status       string
+	Error        sql.NullString
+	ReportedAt   store.Time
 }
 
 type User struct {
@@ -235,4 +176,13 @@ type User struct {
 	PasswordDigest string
 	CreatedAt      store.Time
 	UpdatedAt      store.Time
+}
+
+type Variable struct {
+	ID         int64
+	ServiceID  int64
+	Name       string
+	Nonce      []byte
+	Ciphertext []byte
+	UpdatedAt  store.Time
 }

@@ -11,14 +11,11 @@ test.use({ storageState: userState })
 const labels = [
   "Board",
   "Map",
-  "Apps",
   "Servers",
   "Traffic",
   "Activity",
   "Projects",
   "Agents",
-  "Tunnels",
-  "Secrets",
   "Settings",
 ]
 
@@ -51,10 +48,9 @@ test("the sidebar names its places and offers to collapse", async ({
     "aria-current",
     "page",
   )
-  await expect(sidebar.getByRole("link", { name: "Apps" })).not.toHaveAttribute(
-    "aria-current",
-    "page",
-  )
+  await expect(
+    sidebar.getByRole("link", { name: "Servers" }),
+  ).not.toHaveAttribute("aria-current", "page")
   await expect(page.getByRole("heading", { name: "Board" })).toBeVisible()
 
   const toggle = page.getByRole("button", { name: "Collapse sidebar" })
@@ -181,7 +177,7 @@ test("the shell breaks no Content Security Policy", async ({ page }) => {
   // Collapsed, the links' tooltips are on, and the tooltip is the one thing
   // that writes styles.
   await page.getByRole("button", { name: "Collapse sidebar" }).click()
-  await page.locator("#sidebar").getByRole("link", { name: "Apps" }).hover()
+  await page.locator("#sidebar").getByRole("link", { name: "Servers" }).hover()
   await expect(page.locator("#tooltip")).toBeVisible()
   expect(problems).toEqual([])
 
@@ -195,8 +191,8 @@ test("the phone drawer closes after picking a place", async ({ page }) => {
   await page.getByRole("button", { name: "Menu" }).click()
   await expect(page.locator("#sidebar")).toBeVisible()
 
-  await page.locator("#sidebar").getByRole("link", { name: "Apps" }).click()
-  await expect(page).toHaveURL("/apps")
+  await page.locator("#sidebar").getByRole("link", { name: "Servers" }).click()
+  await expect(page).toHaveURL("/servers")
   await expect
     .poll(() =>
       page.locator("#sidebar").evaluate((el) => el.matches(":popover-open")),
@@ -215,15 +211,15 @@ test("on a phone the sidebar is a drawer and tables don't widen the page", async
 
   await page.getByRole("button", { name: "Menu" }).click()
   await expect.poll(open).toBe(true)
-  await expect(sidebar.getByRole("link", { name: "Apps" })).toBeVisible()
+  await expect(sidebar.getByRole("link", { name: "Servers" })).toBeVisible()
   await expect(sidebar.getByText("Manage")).toBeVisible()
 
   await page.keyboard.press("Escape")
   await expect.poll(open).toBe(false)
   await expect(sidebar).toBeHidden()
 
-  await page.goto("/apps")
-  await expect(page.getByRole("heading", { name: "Apps" })).toBeVisible()
+  await page.goto("/servers")
+  await expect(page.getByRole("heading", { name: "Servers" })).toBeVisible()
   // The table is there with or without apps. Make one cell far wider than the
   // phone, so the check cannot pass just because the data is empty.
   const table = page.locator("table").first()

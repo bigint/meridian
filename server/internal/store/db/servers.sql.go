@@ -15,7 +15,7 @@ import (
 const createAgentServer = `-- name: CreateAgentServer :one
 INSERT INTO servers (name, hostname, labels, created_at, updated_at)
 VALUES (?, ?, '{}', ?, ?)
-RETURNING id, machine_id, name, hostname, labels, latitude, longitude, agent_version, interval_seconds, last_seen_at, created_at, updated_at, role, ssh_address, ssh_user, ssh_port, ssh_host_key
+RETURNING id, machine_id, name, hostname, labels, latitude, longitude, agent_version, interval_seconds, last_seen_at, roles, public_ip, mesh_index, node_index, wg_public_key, deleted_at, created_at, updated_at
 `
 
 type CreateAgentServerParams struct {
@@ -44,13 +44,70 @@ func (q *Queries) CreateAgentServer(ctx context.Context, arg CreateAgentServerPa
 		&i.AgentVersion,
 		&i.IntervalSeconds,
 		&i.LastSeenAt,
+		&i.Roles,
+		&i.PublicIp,
+		&i.MeshIndex,
+		&i.NodeIndex,
+		&i.WgPublicKey,
+		&i.DeletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-		&i.Role,
-		&i.SshAddress,
-		&i.SshUser,
-		&i.SshPort,
-		&i.SshHostKey,
+	)
+	return i, err
+}
+
+const createJoinedServer = `-- name: CreateJoinedServer :one
+INSERT INTO servers (name, hostname, machine_id, roles, public_ip, mesh_index, node_index, wg_public_key, labels, created_at, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, '{}', ?, ?)
+RETURNING id, machine_id, name, hostname, labels, latitude, longitude, agent_version, interval_seconds, last_seen_at, roles, public_ip, mesh_index, node_index, wg_public_key, deleted_at, created_at, updated_at
+`
+
+type CreateJoinedServerParams struct {
+	Name        string
+	Hostname    string
+	MachineID   sql.NullString
+	Roles       store.Strings
+	PublicIp    sql.NullString
+	MeshIndex   sql.NullInt64
+	NodeIndex   sql.NullInt64
+	WgPublicKey sql.NullString
+	CreatedAt   store.Time
+	UpdatedAt   store.Time
+}
+
+func (q *Queries) CreateJoinedServer(ctx context.Context, arg CreateJoinedServerParams) (Server, error) {
+	row := q.db.QueryRowContext(ctx, createJoinedServer,
+		arg.Name,
+		arg.Hostname,
+		arg.MachineID,
+		arg.Roles,
+		arg.PublicIp,
+		arg.MeshIndex,
+		arg.NodeIndex,
+		arg.WgPublicKey,
+		arg.CreatedAt,
+		arg.UpdatedAt,
+	)
+	var i Server
+	err := row.Scan(
+		&i.ID,
+		&i.MachineID,
+		&i.Name,
+		&i.Hostname,
+		&i.Labels,
+		&i.Latitude,
+		&i.Longitude,
+		&i.AgentVersion,
+		&i.IntervalSeconds,
+		&i.LastSeenAt,
+		&i.Roles,
+		&i.PublicIp,
+		&i.MeshIndex,
+		&i.NodeIndex,
+		&i.WgPublicKey,
+		&i.DeletedAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
 	)
 	return i, err
 }
@@ -90,7 +147,7 @@ func (q *Queries) DeleteServer(ctx context.Context, id int64) error {
 }
 
 const getServer = `-- name: GetServer :one
-SELECT id, machine_id, name, hostname, labels, latitude, longitude, agent_version, interval_seconds, last_seen_at, created_at, updated_at, role, ssh_address, ssh_user, ssh_port, ssh_host_key FROM servers WHERE id = ?
+SELECT id, machine_id, name, hostname, labels, latitude, longitude, agent_version, interval_seconds, last_seen_at, roles, public_ip, mesh_index, node_index, wg_public_key, deleted_at, created_at, updated_at FROM servers WHERE id = ?
 `
 
 func (q *Queries) GetServer(ctx context.Context, id int64) (Server, error) {
@@ -107,19 +164,20 @@ func (q *Queries) GetServer(ctx context.Context, id int64) (Server, error) {
 		&i.AgentVersion,
 		&i.IntervalSeconds,
 		&i.LastSeenAt,
+		&i.Roles,
+		&i.PublicIp,
+		&i.MeshIndex,
+		&i.NodeIndex,
+		&i.WgPublicKey,
+		&i.DeletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-		&i.Role,
-		&i.SshAddress,
-		&i.SshUser,
-		&i.SshPort,
-		&i.SshHostKey,
 	)
 	return i, err
 }
 
 const getServerByHostname = `-- name: GetServerByHostname :one
-SELECT id, machine_id, name, hostname, labels, latitude, longitude, agent_version, interval_seconds, last_seen_at, created_at, updated_at, role, ssh_address, ssh_user, ssh_port, ssh_host_key FROM servers WHERE hostname = ? ORDER BY id LIMIT 1
+SELECT id, machine_id, name, hostname, labels, latitude, longitude, agent_version, interval_seconds, last_seen_at, roles, public_ip, mesh_index, node_index, wg_public_key, deleted_at, created_at, updated_at FROM servers WHERE hostname = ? ORDER BY id LIMIT 1
 `
 
 func (q *Queries) GetServerByHostname(ctx context.Context, hostname string) (Server, error) {
@@ -136,19 +194,20 @@ func (q *Queries) GetServerByHostname(ctx context.Context, hostname string) (Ser
 		&i.AgentVersion,
 		&i.IntervalSeconds,
 		&i.LastSeenAt,
+		&i.Roles,
+		&i.PublicIp,
+		&i.MeshIndex,
+		&i.NodeIndex,
+		&i.WgPublicKey,
+		&i.DeletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-		&i.Role,
-		&i.SshAddress,
-		&i.SshUser,
-		&i.SshPort,
-		&i.SshHostKey,
 	)
 	return i, err
 }
 
 const getServerByMachineID = `-- name: GetServerByMachineID :one
-SELECT id, machine_id, name, hostname, labels, latitude, longitude, agent_version, interval_seconds, last_seen_at, created_at, updated_at, role, ssh_address, ssh_user, ssh_port, ssh_host_key FROM servers WHERE machine_id = ?
+SELECT id, machine_id, name, hostname, labels, latitude, longitude, agent_version, interval_seconds, last_seen_at, roles, public_ip, mesh_index, node_index, wg_public_key, deleted_at, created_at, updated_at FROM servers WHERE machine_id = ?
 `
 
 func (q *Queries) GetServerByMachineID(ctx context.Context, machineID sql.NullString) (Server, error) {
@@ -165,19 +224,20 @@ func (q *Queries) GetServerByMachineID(ctx context.Context, machineID sql.NullSt
 		&i.AgentVersion,
 		&i.IntervalSeconds,
 		&i.LastSeenAt,
+		&i.Roles,
+		&i.PublicIp,
+		&i.MeshIndex,
+		&i.NodeIndex,
+		&i.WgPublicKey,
+		&i.DeletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-		&i.Role,
-		&i.SshAddress,
-		&i.SshUser,
-		&i.SshPort,
-		&i.SshHostKey,
 	)
 	return i, err
 }
 
 const getServerByName = `-- name: GetServerByName :one
-SELECT id, machine_id, name, hostname, labels, latitude, longitude, agent_version, interval_seconds, last_seen_at, created_at, updated_at, role, ssh_address, ssh_user, ssh_port, ssh_host_key FROM servers WHERE name = ? ORDER BY id LIMIT 1
+SELECT id, machine_id, name, hostname, labels, latitude, longitude, agent_version, interval_seconds, last_seen_at, roles, public_ip, mesh_index, node_index, wg_public_key, deleted_at, created_at, updated_at FROM servers WHERE name = ? ORDER BY id LIMIT 1
 `
 
 func (q *Queries) GetServerByName(ctx context.Context, name string) (Server, error) {
@@ -194,19 +254,20 @@ func (q *Queries) GetServerByName(ctx context.Context, name string) (Server, err
 		&i.AgentVersion,
 		&i.IntervalSeconds,
 		&i.LastSeenAt,
+		&i.Roles,
+		&i.PublicIp,
+		&i.MeshIndex,
+		&i.NodeIndex,
+		&i.WgPublicKey,
+		&i.DeletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-		&i.Role,
-		&i.SshAddress,
-		&i.SshUser,
-		&i.SshPort,
-		&i.SshHostKey,
 	)
 	return i, err
 }
 
 const getUnclaimedServerByHostname = `-- name: GetUnclaimedServerByHostname :one
-SELECT id, machine_id, name, hostname, labels, latitude, longitude, agent_version, interval_seconds, last_seen_at, created_at, updated_at, role, ssh_address, ssh_user, ssh_port, ssh_host_key FROM servers WHERE machine_id IS NULL AND hostname = ? ORDER BY id LIMIT 1
+SELECT id, machine_id, name, hostname, labels, latitude, longitude, agent_version, interval_seconds, last_seen_at, roles, public_ip, mesh_index, node_index, wg_public_key, deleted_at, created_at, updated_at FROM servers WHERE machine_id IS NULL AND hostname = ? ORDER BY id LIMIT 1
 `
 
 func (q *Queries) GetUnclaimedServerByHostname(ctx context.Context, hostname string) (Server, error) {
@@ -223,19 +284,20 @@ func (q *Queries) GetUnclaimedServerByHostname(ctx context.Context, hostname str
 		&i.AgentVersion,
 		&i.IntervalSeconds,
 		&i.LastSeenAt,
+		&i.Roles,
+		&i.PublicIp,
+		&i.MeshIndex,
+		&i.NodeIndex,
+		&i.WgPublicKey,
+		&i.DeletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-		&i.Role,
-		&i.SshAddress,
-		&i.SshUser,
-		&i.SshPort,
-		&i.SshHostKey,
 	)
 	return i, err
 }
 
 const getUnclaimedServerByName = `-- name: GetUnclaimedServerByName :one
-SELECT id, machine_id, name, hostname, labels, latitude, longitude, agent_version, interval_seconds, last_seen_at, created_at, updated_at, role, ssh_address, ssh_user, ssh_port, ssh_host_key FROM servers WHERE machine_id IS NULL AND name = ? ORDER BY id LIMIT 1
+SELECT id, machine_id, name, hostname, labels, latitude, longitude, agent_version, interval_seconds, last_seen_at, roles, public_ip, mesh_index, node_index, wg_public_key, deleted_at, created_at, updated_at FROM servers WHERE machine_id IS NULL AND name = ? ORDER BY id LIMIT 1
 `
 
 func (q *Queries) GetUnclaimedServerByName(ctx context.Context, name string) (Server, error) {
@@ -252,22 +314,23 @@ func (q *Queries) GetUnclaimedServerByName(ctx context.Context, name string) (Se
 		&i.AgentVersion,
 		&i.IntervalSeconds,
 		&i.LastSeenAt,
+		&i.Roles,
+		&i.PublicIp,
+		&i.MeshIndex,
+		&i.NodeIndex,
+		&i.WgPublicKey,
+		&i.DeletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-		&i.Role,
-		&i.SshAddress,
-		&i.SshUser,
-		&i.SshPort,
-		&i.SshHostKey,
 	)
 	return i, err
 }
 
 const listAssignedServersNamed = `-- name: ListAssignedServersNamed :many
-SELECT id, machine_id, name, hostname, labels, latitude, longitude, agent_version, interval_seconds, last_seen_at, created_at, updated_at, role, ssh_address, ssh_user, ssh_port, ssh_host_key FROM servers
+SELECT id, machine_id, name, hostname, labels, latitude, longitude, agent_version, interval_seconds, last_seen_at, roles, public_ip, mesh_index, node_index, wg_public_key, deleted_at, created_at, updated_at FROM servers
 WHERE (hostname = ?1 OR name = ?1)
   AND machine_id IS NOT NULL AND machine_id != ?2
-  AND EXISTS (SELECT 1 FROM assignments WHERE assignments.server_id = servers.id)
+  AND EXISTS (SELECT 1 FROM services WHERE services.server_id = servers.id)
 ORDER BY id
 `
 
@@ -276,8 +339,9 @@ type ListAssignedServersNamedParams struct {
 	MachineID sql.NullString
 }
 
-// Servers Git places, known by this host as hostname or name, that some
-// other machine claimed: candidates for a rebuilt machine to take back.
+// Servers with services placed on them, known by this host as hostname or
+// name, that some other machine claimed: candidates for a rebuilt machine to
+// take back.
 func (q *Queries) ListAssignedServersNamed(ctx context.Context, arg ListAssignedServersNamedParams) ([]Server, error) {
 	rows, err := q.db.QueryContext(ctx, listAssignedServersNamed, arg.Host, arg.MachineID)
 	if err != nil {
@@ -298,13 +362,14 @@ func (q *Queries) ListAssignedServersNamed(ctx context.Context, arg ListAssigned
 			&i.AgentVersion,
 			&i.IntervalSeconds,
 			&i.LastSeenAt,
+			&i.Roles,
+			&i.PublicIp,
+			&i.MeshIndex,
+			&i.NodeIndex,
+			&i.WgPublicKey,
+			&i.DeletedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
-			&i.Role,
-			&i.SshAddress,
-			&i.SshUser,
-			&i.SshPort,
-			&i.SshHostKey,
 		); err != nil {
 			return nil, err
 		}
@@ -319,13 +384,12 @@ func (q *Queries) ListAssignedServersNamed(ctx context.Context, arg ListAssigned
 	return items, nil
 }
 
-const listNodeServers = `-- name: ListNodeServers :many
-SELECT id, machine_id, name, hostname, labels, latitude, longitude, agent_version, interval_seconds, last_seen_at, created_at, updated_at, role, ssh_address, ssh_user, ssh_port, ssh_host_key FROM servers WHERE role = 'node' ORDER BY id
+const listLiveNodes = `-- name: ListLiveNodes :many
+SELECT id, machine_id, name, hostname, labels, latitude, longitude, agent_version, interval_seconds, last_seen_at, roles, public_ip, mesh_index, node_index, wg_public_key, deleted_at, created_at, updated_at FROM servers WHERE deleted_at IS NULL AND node_index IS NOT NULL ORDER BY id
 `
 
-// The servers hosts: ["*"] names in a nodes project.
-func (q *Queries) ListNodeServers(ctx context.Context) ([]Server, error) {
-	rows, err := q.db.QueryContext(ctx, listNodeServers)
+func (q *Queries) ListLiveNodes(ctx context.Context) ([]Server, error) {
+	rows, err := q.db.QueryContext(ctx, listLiveNodes)
 	if err != nil {
 		return nil, err
 	}
@@ -344,13 +408,61 @@ func (q *Queries) ListNodeServers(ctx context.Context) ([]Server, error) {
 			&i.AgentVersion,
 			&i.IntervalSeconds,
 			&i.LastSeenAt,
+			&i.Roles,
+			&i.PublicIp,
+			&i.MeshIndex,
+			&i.NodeIndex,
+			&i.WgPublicKey,
+			&i.DeletedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
-			&i.Role,
-			&i.SshAddress,
-			&i.SshUser,
-			&i.SshPort,
-			&i.SshHostKey,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listLiveServers = `-- name: ListLiveServers :many
+SELECT id, machine_id, name, hostname, labels, latitude, longitude, agent_version, interval_seconds, last_seen_at, roles, public_ip, mesh_index, node_index, wg_public_key, deleted_at, created_at, updated_at FROM servers WHERE deleted_at IS NULL ORDER BY id
+`
+
+// Servers that haven't been deleted, oldest first.
+func (q *Queries) ListLiveServers(ctx context.Context) ([]Server, error) {
+	rows, err := q.db.QueryContext(ctx, listLiveServers)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Server
+	for rows.Next() {
+		var i Server
+		if err := rows.Scan(
+			&i.ID,
+			&i.MachineID,
+			&i.Name,
+			&i.Hostname,
+			&i.Labels,
+			&i.Latitude,
+			&i.Longitude,
+			&i.AgentVersion,
+			&i.IntervalSeconds,
+			&i.LastSeenAt,
+			&i.Roles,
+			&i.PublicIp,
+			&i.MeshIndex,
+			&i.NodeIndex,
+			&i.WgPublicKey,
+			&i.DeletedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -366,7 +478,7 @@ func (q *Queries) ListNodeServers(ctx context.Context) ([]Server, error) {
 }
 
 const listServersWithMachineIDExcept = `-- name: ListServersWithMachineIDExcept :many
-SELECT id, machine_id, name, hostname, labels, latitude, longitude, agent_version, interval_seconds, last_seen_at, created_at, updated_at, role, ssh_address, ssh_user, ssh_port, ssh_host_key FROM servers WHERE machine_id = ? AND id != ?
+SELECT id, machine_id, name, hostname, labels, latitude, longitude, agent_version, interval_seconds, last_seen_at, roles, public_ip, mesh_index, node_index, wg_public_key, deleted_at, created_at, updated_at FROM servers WHERE machine_id = ? AND id != ?
 `
 
 type ListServersWithMachineIDExceptParams struct {
@@ -394,13 +506,14 @@ func (q *Queries) ListServersWithMachineIDExcept(ctx context.Context, arg ListSe
 			&i.AgentVersion,
 			&i.IntervalSeconds,
 			&i.LastSeenAt,
+			&i.Roles,
+			&i.PublicIp,
+			&i.MeshIndex,
+			&i.NodeIndex,
+			&i.WgPublicKey,
+			&i.DeletedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
-			&i.Role,
-			&i.SshAddress,
-			&i.SshUser,
-			&i.SshPort,
-			&i.SshHostKey,
 		); err != nil {
 			return nil, err
 		}
@@ -416,13 +529,13 @@ func (q *Queries) ListServersWithMachineIDExcept(ctx context.Context, arg ListSe
 }
 
 const listUnassignedAgentServers = `-- name: ListUnassignedAgentServers :many
-SELECT id, machine_id, name, hostname, labels, latitude, longitude, agent_version, interval_seconds, last_seen_at, created_at, updated_at, role, ssh_address, ssh_user, ssh_port, ssh_host_key FROM servers
-WHERE machine_id IS NOT NULL
-  AND NOT EXISTS (SELECT 1 FROM assignments WHERE assignments.server_id = servers.id)
+SELECT id, machine_id, name, hostname, labels, latitude, longitude, agent_version, interval_seconds, last_seen_at, roles, public_ip, mesh_index, node_index, wg_public_key, deleted_at, created_at, updated_at FROM servers
+WHERE machine_id IS NOT NULL AND deleted_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM services WHERE services.server_id = servers.id)
 ORDER BY id
 `
 
-// Servers an agent made (they have a machine ID) that no app is assigned to.
+// Servers an agent made (they have a machine ID) that no service is placed on.
 func (q *Queries) ListUnassignedAgentServers(ctx context.Context) ([]Server, error) {
 	rows, err := q.db.QueryContext(ctx, listUnassignedAgentServers)
 	if err != nil {
@@ -443,13 +556,14 @@ func (q *Queries) ListUnassignedAgentServers(ctx context.Context) ([]Server, err
 			&i.AgentVersion,
 			&i.IntervalSeconds,
 			&i.LastSeenAt,
+			&i.Roles,
+			&i.PublicIp,
+			&i.MeshIndex,
+			&i.NodeIndex,
+			&i.WgPublicKey,
+			&i.DeletedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
-			&i.Role,
-			&i.SshAddress,
-			&i.SshUser,
-			&i.SshPort,
-			&i.SshHostKey,
 		); err != nil {
 			return nil, err
 		}
@@ -465,7 +579,7 @@ func (q *Queries) ListUnassignedAgentServers(ctx context.Context) ([]Server, err
 }
 
 const listUnclaimedServers = `-- name: ListUnclaimedServers :many
-SELECT id, machine_id, name, hostname, labels, latitude, longitude, agent_version, interval_seconds, last_seen_at, created_at, updated_at, role, ssh_address, ssh_user, ssh_port, ssh_host_key FROM servers WHERE machine_id IS NULL ORDER BY id
+SELECT id, machine_id, name, hostname, labels, latitude, longitude, agent_version, interval_seconds, last_seen_at, roles, public_ip, mesh_index, node_index, wg_public_key, deleted_at, created_at, updated_at FROM servers WHERE machine_id IS NULL ORDER BY id
 `
 
 func (q *Queries) ListUnclaimedServers(ctx context.Context) ([]Server, error) {
@@ -488,13 +602,14 @@ func (q *Queries) ListUnclaimedServers(ctx context.Context) ([]Server, error) {
 			&i.AgentVersion,
 			&i.IntervalSeconds,
 			&i.LastSeenAt,
+			&i.Roles,
+			&i.PublicIp,
+			&i.MeshIndex,
+			&i.NodeIndex,
+			&i.WgPublicKey,
+			&i.DeletedAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
-			&i.Role,
-			&i.SshAddress,
-			&i.SshUser,
-			&i.SshPort,
-			&i.SshHostKey,
 		); err != nil {
 			return nil, err
 		}
@@ -531,14 +646,30 @@ func (q *Queries) RenameServer(ctx context.Context, arg RenameServerParams) erro
 }
 
 const serverHasAssignments = `-- name: ServerHasAssignments :one
-SELECT EXISTS (SELECT 1 FROM assignments WHERE server_id = ?)
+SELECT EXISTS (SELECT 1 FROM services WHERE server_id = ?)
 `
 
-func (q *Queries) ServerHasAssignments(ctx context.Context, serverID int64) (bool, error) {
+func (q *Queries) ServerHasAssignments(ctx context.Context, serverID sql.NullInt64) (bool, error) {
 	row := q.db.QueryRowContext(ctx, serverHasAssignments, serverID)
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const softDeleteServer = `-- name: SoftDeleteServer :exec
+UPDATE servers SET deleted_at = ?, mesh_index = NULL, node_index = NULL, updated_at = ? WHERE id = ?
+`
+
+type SoftDeleteServerParams struct {
+	DeletedAt store.NullTime
+	UpdatedAt store.Time
+	ID        int64
+}
+
+// A deleted server gives up its mesh and node indexes, so a new one can reuse them.
+func (q *Queries) SoftDeleteServer(ctx context.Context, arg SoftDeleteServerParams) error {
+	_, err := q.db.ExecContext(ctx, softDeleteServer, arg.DeletedAt, arg.UpdatedAt, arg.ID)
+	return err
 }
 
 const touchServerSeen = `-- name: TouchServerSeen :exec
@@ -552,6 +683,40 @@ type TouchServerSeenParams struct {
 
 func (q *Queries) TouchServerSeen(ctx context.Context, arg TouchServerSeenParams) error {
 	_, err := q.db.ExecContext(ctx, touchServerSeen, arg.LastSeenAt, arg.ID)
+	return err
+}
+
+const updateJoinedServer = `-- name: UpdateJoinedServer :exec
+UPDATE servers SET name = ?, hostname = ?, roles = ?, public_ip = ?, wg_public_key = ?, deleted_at = NULL,
+  mesh_index = ?, node_index = ?, updated_at = ?
+WHERE id = ?
+`
+
+type UpdateJoinedServerParams struct {
+	Name        string
+	Hostname    string
+	Roles       store.Strings
+	PublicIp    sql.NullString
+	WgPublicKey sql.NullString
+	MeshIndex   sql.NullInt64
+	NodeIndex   sql.NullInt64
+	UpdatedAt   store.Time
+	ID          int64
+}
+
+// A server that joins again (same machine) keeps its row and indexes.
+func (q *Queries) UpdateJoinedServer(ctx context.Context, arg UpdateJoinedServerParams) error {
+	_, err := q.db.ExecContext(ctx, updateJoinedServer,
+		arg.Name,
+		arg.Hostname,
+		arg.Roles,
+		arg.PublicIp,
+		arg.WgPublicKey,
+		arg.MeshIndex,
+		arg.NodeIndex,
+		arg.UpdatedAt,
+		arg.ID,
+	)
 	return err
 }
 
@@ -587,4 +752,58 @@ func (q *Queries) UpdateServerReport(ctx context.Context, arg UpdateServerReport
 		arg.ID,
 	)
 	return err
+}
+
+const usedMeshIndexes = `-- name: UsedMeshIndexes :many
+SELECT mesh_index FROM servers WHERE deleted_at IS NULL AND mesh_index IS NOT NULL ORDER BY mesh_index
+`
+
+func (q *Queries) UsedMeshIndexes(ctx context.Context) ([]sql.NullInt64, error) {
+	rows, err := q.db.QueryContext(ctx, usedMeshIndexes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []sql.NullInt64
+	for rows.Next() {
+		var mesh_index sql.NullInt64
+		if err := rows.Scan(&mesh_index); err != nil {
+			return nil, err
+		}
+		items = append(items, mesh_index)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const usedNodeIndexes = `-- name: UsedNodeIndexes :many
+SELECT node_index FROM servers WHERE deleted_at IS NULL AND node_index IS NOT NULL ORDER BY node_index
+`
+
+func (q *Queries) UsedNodeIndexes(ctx context.Context) ([]sql.NullInt64, error) {
+	rows, err := q.db.QueryContext(ctx, usedNodeIndexes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []sql.NullInt64
+	for rows.Next() {
+		var node_index sql.NullInt64
+		if err := rows.Scan(&node_index); err != nil {
+			return nil, err
+		}
+		items = append(items, node_index)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

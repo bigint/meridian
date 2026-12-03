@@ -534,32 +534,3 @@ func TestAgentEndpointsSkipHostCheck(t *testing.T) {
 		}
 	}
 }
-
-// The node endpoints reach their handlers under any host name, with no
-// session and no Origin, and only by their own method.
-func TestNodeEndpointsRouted(t *testing.T) {
-	s := newServer(t)
-	s.deps.Desired = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "desired") })
-	s.deps.Reports = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusAccepted)
-		io.WriteString(w, "reports")
-	})
-	s.handler = NewHandler(s.deps)
-	for _, tc := range []struct {
-		method, path, want string
-		code               int
-	}{
-		{"GET", "/agent/desired", "desired", 200},
-		{"POST", "/agent/reports", "reports", 202},
-		{"POST", "/agent/desired", "", 403},
-		{"GET", "/agent/reports", "", 403},
-	} {
-		r := httptest.NewRequest(tc.method, tc.path, strings.NewReader("{}"))
-		r.Host = "10.0.0.5:3000"
-		r.Header.Set("Origin", "https://evil.example")
-		w := s.serve(r)
-		if w.Code != tc.code || tc.want != "" && w.Body.String() != tc.want {
-			t.Errorf("%s %s: %d %q, want %d %q", tc.method, tc.path, w.Code, w.Body, tc.code, tc.want)
-		}
-	}
-}

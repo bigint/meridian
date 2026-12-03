@@ -5,10 +5,10 @@ SELECT * FROM servers WHERE hostname = ? ORDER BY id LIMIT 1;
 SELECT * FROM servers WHERE name = ? ORDER BY id LIMIT 1;
 
 -- name: ListUnassignedAgentServers :many
--- Servers an agent made (they have a machine ID) that no app is assigned to.
+-- Servers an agent made (they have a machine ID) that no service is placed on.
 SELECT * FROM servers
-WHERE machine_id IS NOT NULL
-  AND NOT EXISTS (SELECT 1 FROM assignments WHERE assignments.server_id = servers.id)
+WHERE machine_id IS NOT NULL AND deleted_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM services WHERE services.server_id = servers.id)
 ORDER BY id;
 
 -- name: RenameServer :exec
@@ -30,19 +30,20 @@ SELECT * FROM servers WHERE machine_id IS NULL AND name = ? ORDER BY id LIMIT 1;
 SELECT * FROM servers WHERE machine_id IS NULL ORDER BY id;
 
 -- name: ListAssignedServersNamed :many
--- Servers Git places, known by this host as hostname or name, that some
--- other machine claimed: candidates for a rebuilt machine to take back.
+-- Servers with services placed on them, known by this host as hostname or
+-- name, that some other machine claimed: candidates for a rebuilt machine to
+-- take back.
 SELECT * FROM servers
 WHERE (hostname = sqlc.arg(host) OR name = sqlc.arg(host))
   AND machine_id IS NOT NULL AND machine_id != sqlc.arg(machine_id)
-  AND EXISTS (SELECT 1 FROM assignments WHERE assignments.server_id = servers.id)
+  AND EXISTS (SELECT 1 FROM services WHERE services.server_id = servers.id)
 ORDER BY id;
 
 -- name: ListServersWithMachineIDExcept :many
 SELECT * FROM servers WHERE machine_id = ? AND id != ?;
 
 -- name: ServerHasAssignments :one
-SELECT EXISTS (SELECT 1 FROM assignments WHERE server_id = ?);
+SELECT EXISTS (SELECT 1 FROM services WHERE server_id = ?);
 
 -- name: DeleteServer :exec
 DELETE FROM servers WHERE id = ?;
@@ -66,6 +67,30 @@ INSERT INTO servers (name, hostname, created_at, updated_at)
 VALUES (?, ?, ?, ?)
 RETURNING id;
 
--- name: ListNodeServers :many
--- The servers hosts: ["*"] names in a nodes project.
-SELECT * FROM servers WHERE role = 'node' ORDER BY id;
+-- name: ListLiveServers :many
+-- Servers that haven't been deleted, oldest first.
+SELECT * FROM servers WHERE deleted_at IS NULL ORDER BY id;
+
+-- name: ListLiveNodes :many
+SELECT * FROM servers WHERE deleted_at IS NULL AND node_index IS NOT NULL ORDER BY id;
+
+-- name: UsedMeshIndexes :many
+SELECT mesh_index FROM servers WHERE deleted_at IS NULL AND mesh_index IS NOT NULL ORDER BY mesh_index;
+
+-- name: UsedNodeIndexes :many
+SELECT node_index FROM servers WHERE deleted_at IS NULL AND node_index IS NOT NULL ORDER BY node_index;
+
+-- name: CreateJoinedServer :one
+INSERT INTO servers (name, hostname, machine_id, roles, public_ip, mesh_index, node_index, wg_public_key, labels, created_at, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, '{}', ?, ?)
+RETURNING *;
+
+-- name: UpdateJoinedServer :exec
+-- A server that joins again (same machine) keeps its row and indexes.
+UPDATE servers SET name = ?, hostname = ?, roles = ?, public_ip = ?, wg_public_key = ?, deleted_at = NULL,
+  mesh_index = ?, node_index = ?, updated_at = ?
+WHERE id = ?;
+
+-- name: SoftDeleteServer :exec
+-- A deleted server gives up its mesh and node indexes, so a new one can reuse them.
+UPDATE servers SET deleted_at = ?, mesh_index = NULL, node_index = NULL, updated_at = ? WHERE id = ?;

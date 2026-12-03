@@ -12,7 +12,6 @@ import (
 	"github.com/bigint/meridian/server/internal/ingest"
 	"github.com/bigint/meridian/server/internal/store"
 	"github.com/bigint/meridian/server/internal/store/db"
-	"github.com/bigint/meridian/server/internal/templates"
 )
 
 func (s *server) ListAgentTokens(ctx context.Context, _ ListAgentTokensRequestObject) (ListAgentTokensResponseObject, error) {
@@ -36,8 +35,9 @@ func (s *server) ListAgentTokens(ctx context.Context, _ ListAgentTokensRequestOb
 	}
 	out := AgentTokenList{
 		Tokens: []AgentTokenInfo{}, Silent: []ServerSummary{}, Never: []ServerSummary{},
-		// The reader puts their servers in place of SERVER.
-		Install: templates.Render("kaji/agent.yml", map[string]string{"meridian_url": meridianURL, "agent_version": version, "hosts": "[SERVER]"}),
+		// Servers join from Servers → Add server; a token here is for an
+		// agent run by hand.
+		Install: fmt.Sprintf("docker run -d --name meridian-agent -e MERIDIAN_URL=%s -e MERIDIAN_TOKEN=<token> -v /var/run/docker.sock:/var/run/docker.sock:ro ghcr.io/bigint/meridian-agent:%s", meridianURL, version),
 	}
 	for _, t := range tokens {
 		info := AgentTokenInfo{

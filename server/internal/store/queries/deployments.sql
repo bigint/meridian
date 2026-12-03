@@ -1,0 +1,64 @@
+-- name: GetDeployment :one
+SELECT * FROM deployments WHERE id = ?;
+
+-- name: CreateDeployment :one
+INSERT INTO deployments (service_id, actor_id, kind, commit_sha, commit_message, image, settings,
+  variables_nonce, variables_ciphertext, status, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+RETURNING *;
+
+-- name: ListDeploymentsOfService :many
+SELECT id, service_id, actor_id, kind, commit_sha, commit_message, image, status, error, server_id,
+  created_at, started_at, finished_at
+FROM deployments WHERE service_id = ? ORDER BY id DESC LIMIT ?;
+
+-- name: CancelQueuedDeployments :many
+-- Queued deployments of the service, other than the one just made, are cancelled.
+UPDATE deployments SET status = 'cancelled', finished_at = sqlc.arg(now)
+WHERE service_id = sqlc.arg(service_id) AND status = 'queued' AND id != sqlc.arg(keep)
+RETURNING id;
+
+-- name: SetDeploymentStatus :exec
+UPDATE deployments SET status = ?, error = ?, finished_at = ? WHERE id = ?;
+
+-- name: StartDeploymentBuild :exec
+UPDATE deployments SET status = 'building', started_at = ?, server_id = ? WHERE id = ? AND status = 'queued';
+
+-- name: OldestQueuedDeployment :one
+SELECT * FROM deployments WHERE status = 'queued' ORDER BY created_at, id LIMIT 1;
+
+-- name: FinishBuild :exec
+UPDATE deployments SET status = 'deploying', image = ? WHERE id = ? AND status = 'building';
+
+-- name: AppendBuildLog :exec
+UPDATE deployments SET build_log = ? WHERE id = ?;
+
+-- name: ActiveDeployment :one
+SELECT * FROM deployments WHERE service_id = ? AND status = 'active' ORDER BY id DESC LIMIT 1;
+
+-- name: CurrentDeployment :one
+-- The deployment a node should run: the newest deploying one, else the active one.
+SELECT * FROM deployments WHERE service_id = ? AND status IN ('deploying', 'active')
+ORDER BY CASE status WHEN 'deploying' THEN 0 ELSE 1 END, id DESC LIMIT 1;
+
+-- name: RemoveOtherActive :exec
+UPDATE deployments SET status = 'removed', finished_at = sqlc.arg(now)
+WHERE service_id = sqlc.arg(service_id) AND status IN ('active', 'deploying') AND id < sqlc.arg(keep);
+
+-- name: ActivateDeployment :exec
+UPDATE deployments SET status = 'active', finished_at = ? WHERE id = ? AND status = 'deploying';
+
+-- name: StaleBuilds :many
+SELECT id FROM deployments WHERE status = 'building' AND started_at < ?;
+
+-- name: RequeueDeployment :exec
+UPDATE deployments SET status = 'queued', started_at = NULL, server_id = NULL, build_log = '' WHERE id = ?;
+
+-- name: ListActiveDeployments :many
+-- The active deployment of every service: the board compares it with what runs.
+SELECT d.service_id, d.id, d.image FROM deployments d
+WHERE d.status = 'active' AND d.id = (SELECT MAX(x.id) FROM deployments x WHERE x.service_id = d.service_id AND x.status = 'active');
+
+-- name: ListBusyServices :many
+-- Services with a deployment on its way: queued, building or deploying.
+SELECT DISTINCT service_id FROM deployments WHERE status IN ('queued', 'building', 'deploying');

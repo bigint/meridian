@@ -17,47 +17,31 @@ sql:
             go_type:
               import: github.com/bigint/meridian/server/internal/store
               type: NullTime
-          - column: "apps.hostnames"
+          - column: "services.settings"
             go_type:
               import: github.com/bigint/meridian/server/internal/store
-              type: Strings
-          - column: "apps.secret_names"
+              type: RawJSON
+          - column: "services.draft"
             go_type:
               import: github.com/bigint/meridian/server/internal/store
-              type: Strings
-          - column: "projects.config_globs"
+              type: RawJSON
+          - column: "deployments.settings"
             go_type:
               import: github.com/bigint/meridian/server/internal/store
-              type: Strings
-          - column: "secret_names.apps"
-            go_type:
-              import: github.com/bigint/meridian/server/internal/store
-              type: Strings
-          - column: "apps.source_shas"
-            go_type:
-              import: github.com/bigint/meridian/server/internal/store
-              type: StringMap
-          - column: "apps.roles"
-            go_type:
-              import: github.com/bigint/meridian/server/internal/store
-              type: Roles
-          - column: "apps.accessories"
-            go_type:
-              import: github.com/bigint/meridian/server/internal/store
-              type: Accessories
-          - column: "projects.config_errors"
-            go_type:
-              import: github.com/bigint/meridian/server/internal/store
-              type: ConfigErrors
+              type: RawJSON
           - column: "events.details"
             go_type:
               import: github.com/bigint/meridian/server/internal/store
               type: Details
-          - column: "apps.config_files"
-            go_type:
-              import: github.com/bigint/meridian/server/internal/store
-              type: StringMap
           - column: "servers.labels"
             go_type:
               import: github.com/bigint/meridian/server/internal/store
               type: StringMap
+          - column: "servers.roles"
+            go_type:
+              import: github.com/bigint/meridian/server/internal/store
+              type: Strings
+          - column: "join_tokens.roles"
+            go_type:
+              import: github.com/bigint/meridian/server/internal/store
+              type: Strings

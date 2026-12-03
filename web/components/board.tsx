@@ -2,7 +2,7 @@ import Link from "next/link"
 import { Icon, type IconName } from "@/components/icon"
 import type { components } from "@/lib/api/schema"
 import { LABELS, STATES } from "@/lib/drift"
-import { pluralize, truncate } from "@/lib/text"
+import { pluralize } from "@/lib/text"
 import { timeAgoInWords } from "@/lib/time"
 import { avatarClass } from "@/components/avatar"
 import { badgeClass } from "@/components/ui/badge"
@@ -229,19 +229,16 @@ function cellFor(board: Board, item: AttentionItem): BoardCell | undefined {
 function AttentionRow({
   item,
   board,
-  projects,
   now,
 }: {
   item: AttentionItem
   board: Board
-  projects: Map<number, BoardProject>
   now: Date
 }) {
   const app = item.app_id ? index(board.apps).get(item.app_id) : undefined
   const server = item.server_id
     ? index(board.servers).get(item.server_id)
     : undefined
-  const project = item.project_id ? projects.get(item.project_id) : undefined
   const cell = cellFor(board, item)
   const appName = app && <strong className="font-semibold">{app.name}</strong>
   const serverName = server && (
@@ -254,33 +251,6 @@ function AttentionRow({
   let sentence: React.ReactNode
   let detail: React.ReactNode
   switch (item.state) {
-    case "unsynced": {
-      const repo = (
-        <strong className="font-mono font-semibold">
-          {project?.repo_full_name}
-        </strong>
-      )
-      const checked = project?.checked_at ? new Date(project.checked_at) : null
-      if (project?.sync_error) {
-        sentence = <>Meridian can&apos;t read {repo} from GitHub.</>
-      } else if (checked) {
-        sentence = (
-          <>
-            Meridian hasn&apos;t read {repo} from GitHub for{" "}
-            {timeAgoInWords(checked, now)}.
-          </>
-        )
-      } else {
-        sentence = <>Meridian hasn&apos;t read {repo} from GitHub yet.</>
-      }
-      const read = checked
-        ? `The board compares its apps with Git as of ${timeAgoInWords(checked, now)} ago.`
-        : "Its apps reach the board once it does."
-      detail = project?.sync_error
-        ? `${read} ${truncate(project.sync_error, 160)}`
-        : `Its sync job isn't finishing, and the Jobs page says why. ${read}`
-      break
-    }
     case "missing": {
       const roles = cell ? rolesIn(cell, "missing") : []
       sentence = roleStates.every((s) => s === "missing") ? (
@@ -343,25 +313,7 @@ function AttentionRow({
   }
 
   let action: React.ReactNode
-  if (project?.sync_error) {
-    action = (
-      <ButtonLink href={`/projects/${project.id}`} size="small">
-        Open project
-      </ButtonLink>
-    )
-  } else if (project) {
-    action = (
-      <ButtonLink href="/jobs" size="small">
-        See jobs
-      </ButtonLink>
-    )
-  } else if (app) {
-    action = (
-      <ButtonLink href={`/apps/${app.id}`} size="small">
-        Open {app.service}
-      </ButtonLink>
-    )
-  } else if (server) {
+  if (server) {
     action = (
       <ButtonLink href={`/servers/${server.id}`} size="small">
         Open server
@@ -392,28 +344,15 @@ function AttentionRow({
   )
 }
 
-export function Attention({
-  board,
-  projects,
-}: {
-  board: Board
-  projects: BoardProject[]
-}) {
+export function Attention({ board }: { board: Board }) {
   const items = board.attention
   if (items.length === 0) return null
   const now = new Date()
-  const byId = index(projects)
   const shown = 4
   const more = items.length - shown
   const rows = (list: AttentionItem[], offset: number) =>
     list.map((item, i) => (
-      <AttentionRow
-        key={offset + i}
-        item={item}
-        board={board}
-        projects={byId}
-        now={now}
-      />
+      <AttentionRow key={offset + i} item={item} board={board} now={now} />
     ))
   return (
     <Section aria-labelledby="attention">
@@ -534,7 +473,7 @@ export function Matrix({ board }: { board: Board }) {
               return (
                 <tr key={appId} className={row}>
                   <th scope="row" className={cx(name, rule, "py-1.5")}>
-                    <Link href={`/apps/${appId}`} className={nameLink}>
+                    <Link href={`/services/${appId}`} className={nameLink}>
                       {app.name}
                     </Link>
                   </th>
@@ -600,7 +539,7 @@ export function Matrix({ board }: { board: Board }) {
             {columns.map((app) => (
               <th key={app.id} scope="col" className={cell}>
                 <Link
-                  href={`/apps/${app.id}`}
+                  href={`/services/${app.id}`}
                   className={serverLink}
                   data-tooltip={app.name}
                 >

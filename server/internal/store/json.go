@@ -177,3 +177,30 @@ func valueJSON(v any) (driver.Value, error) {
 	}
 	return string(bytes.TrimSuffix(buf.Bytes(), []byte("\n"))), nil
 }
+
+// RawJSON is a JSON column read and written as it is, such as a service's
+// settings. NULL reads as nil and nil writes NULL.
+type RawJSON []byte
+
+// Scan implements sql.Scanner.
+func (r *RawJSON) Scan(src any) error {
+	switch v := src.(type) {
+	case nil:
+		*r = nil
+	case string:
+		*r = RawJSON(v)
+	case []byte:
+		*r = append(RawJSON(nil), v...)
+	default:
+		return fmt.Errorf("store: can't read %T as JSON", src)
+	}
+	return nil
+}
+
+// Value implements driver.Valuer.
+func (r RawJSON) Value() (driver.Value, error) {
+	if r == nil {
+		return nil, nil
+	}
+	return string(r), nil
+}

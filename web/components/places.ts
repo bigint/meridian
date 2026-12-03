@@ -4,18 +4,16 @@ export type Place = {
   label: string
   href: string
   icon: IconName
-  group: "main" | "manage" | "system"
+  group: "main" | "system"
 }
 
 // The places the sidebar links to, in order. There is no Jobs link.
 export const PLACES: Place[] = [
+  { label: "Projects", href: "/projects", icon: "projects", group: "main" },
   { label: "Board", href: "/", icon: "board", group: "main" },
   { label: "Map", href: "/map", icon: "map", group: "main" },
   { label: "Servers", href: "/servers", icon: "servers", group: "main" },
-  { label: "Traffic", href: "/traffic", icon: "traffic", group: "main" },
   { label: "Activity", href: "/events", icon: "activity", group: "main" },
-  { label: "Projects", href: "/projects", icon: "projects", group: "manage" },
-  { label: "Agents", href: "/agents", icon: "agents", group: "manage" },
   { label: "Settings", href: "/settings", icon: "settings", group: "system" },
 ]
 

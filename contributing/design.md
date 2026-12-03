@@ -62,7 +62,7 @@ Each token is a theme colour, used as `bg-surface`, `text-ink-muted` and so on. 
 
 ## Layout
 
-- **Sidebar** (`web/components/sidebar.tsx`): the main places, then Manage (Projects, Agents, Tunnels, Secrets), then Settings. One toggle collapses it to an icon rail and back. The choice is a cookie, so the server renders the right width on every page.
+- **Sidebar** (`web/components/sidebar.tsx`): Projects, Board, Map, Servers and Activity, then Settings at the foot. One toggle collapses it to an icon rail and back. The choice is a cookie, so the server renders the right width on every page.
 - **Top bar** (`web/components/topbar.tsx`): search that finds any app, server or project as you type (Enter opens the first match), and the account menu.
 - **Phones:** the sidebar is a native `popover` drawer behind a **Menu** button, so it needs no JavaScript.
 - **Main column and side panel** (`Split`): an app and a server put their content on the left and what you act on in a `Panel` on the right. An app's panel ships versions, and a server's holds its facts. The Board and the Map take the full width: an app's name on the board opens its page, and a place on the map opens its server, or the board for its region. On narrow screens the panel drops below.

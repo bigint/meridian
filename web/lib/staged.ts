@@ -1,0 +1,30 @@
+import type { components } from "@/lib/api/schema"
+
+type Settings = components["schemas"]["ServiceSettings"]
+
+// staged names the settings a draft changes, in the order of the Settings
+// tab.
+export function staged(settings: Settings, draft: Settings | null): string[] {
+  if (!draft) return []
+  const a = settings
+  const b = draft
+  // A blank setting and a missing one are the same, as the API counts them.
+  const differ = (x?: string, y?: string) => (x ?? "") !== (y ?? "")
+  const names: [boolean, string][] = [
+    [differ(a.source.repo, b.source.repo), "repository"],
+    [differ(a.source.branch, b.source.branch), "branch"],
+    [differ(a.source.root_dir, b.source.root_dir), "root directory"],
+    [differ(a.source.image, b.source.image), "image"],
+    [a.auto_deploy !== b.auto_deploy, "auto-deploy"],
+    [differ(a.build_command, b.build_command), "build command"],
+    [differ(a.start_command, b.start_command), "start command"],
+    [a.port !== b.port, "port"],
+    [differ(a.health_path, b.health_path), "health check path"],
+    [
+      a.restart.policy !== b.restart.policy ||
+        a.restart.max_retries !== b.restart.max_retries,
+      "restart policy",
+    ],
+  ]
+  return names.filter(([changed]) => changed).map(([, name]) => name)
+}

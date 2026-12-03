@@ -129,3 +129,20 @@ func TestVariablesNeverInEvents(t *testing.T) {
 		t.Fatal("no variables.changed event naming the variable")
 	}
 }
+
+func TestBuildLogNamesItsDeployment(t *testing.T) {
+	s, cookie, _ := servicesServer(t)
+	id := newService(t, s, cookie)
+	ds := decode[DeploymentList](t, s.do("GET", "/api/services/"+strconv.FormatInt(id, 10)+"/deployments", "", cookie).Body.Bytes()).Deployments
+	w := s.do("GET", "/api/deployments/"+strconv.FormatInt(ds[0].Id, 10)+"/build-log", "", cookie)
+	if w.Code != 200 {
+		t.Fatalf("build log: %d %s", w.Code, w.Body)
+	}
+	log := decode[BuildLog](t, w.Body.Bytes())
+	if log.Status != "queued" || log.Deployment.Id != ds[0].Id || log.Deployment.ServiceId != id || log.Deployment.CommitSha != "abc1234" || log.Deployment.Actor == nil {
+		t.Fatalf("build log = %s", w.Body)
+	}
+	if w := s.do("GET", "/api/deployments/999/build-log", "", cookie); w.Code != 404 {
+		t.Fatalf("no deployment: %d %s", w.Code, w.Body)
+	}
+}

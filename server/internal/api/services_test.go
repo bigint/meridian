@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"strconv"
 	"strings"
@@ -15,9 +16,10 @@ import (
 type headGit struct {
 	fakeRepos
 	sha string
+	err error // HeadSHA's answer, when set
 }
 
-func (h *headGit) HeadSHA(context.Context, githost.Repo) (string, error) { return h.sha, nil }
+func (h *headGit) HeadSHA(context.Context, githost.Repo) (string, error) { return h.sha, h.err }
 func (h *headGit) Commits(context.Context, githost.Repo, string, int) ([]githost.Commit, error) {
 	return []githost.Commit{{SHA: h.sha, Message: "first\n\nbody"}}, nil
 }
@@ -144,5 +146,77 @@ func TestBuildLogNamesItsDeployment(t *testing.T) {
 	}
 	if w := s.do("GET", "/api/deployments/999/build-log", "", cookie); w.Code != 404 {
 		t.Fatalf("no deployment: %d %s", w.Code, w.Body)
+	}
+}
+
+// activate says the service's first deployment built image and runs.
+func activate(t *testing.T, s *testServer, cookie string, id int64, image string) {
+	t.Helper()
+	ds := decode[DeploymentList](t, s.do("GET", "/api/services/"+strconv.FormatInt(id, 10)+"/deployments", "", cookie).Body.Bytes()).Deployments
+	if err := s.deps.Store.WriteTx(context.Background(), func(tx *sql.Tx) error {
+		_, err := tx.Exec(`UPDATE deployments SET status = 'active', image = ? WHERE id = ?`, image, ds[len(ds)-1].Id)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func lastHead(t *testing.T, s *testServer, id int64) string {
+	t.Helper()
+	var head string
+	if err := s.deps.Store.ReadDB().QueryRow(`SELECT last_head FROM services WHERE id = ?`, id).Scan(&head); err != nil {
+		t.Fatal(err)
+	}
+	return head
+}
+
+// stage saves the service's settings, changed by change, as its draft.
+func stage(t *testing.T, s *testServer, cookie, id string, change func(*ServiceSettings)) {
+	t.Helper()
+	svc := decode[ServiceDetail](t, s.do("GET", "/api/services/"+id, "", cookie).Body.Bytes())
+	change(&svc.Settings)
+	draft, _ := json.Marshal(DraftInput{Settings: svc.Settings})
+	if w := s.do("PATCH", "/api/services/"+id+"/draft", string(draft), cookie); w.Code != 204 {
+		t.Fatalf("draft: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestApplyNewBranchBuildsItsHead(t *testing.T) {
+	s, cookie, now := servicesServer(t)
+	n := newService(t, s, cookie)
+	id := strconv.FormatInt(n, 10)
+	activate(t, s, cookie, n, "reg/1-1:d1@sha256:a")
+	s.deps.Git.(*headGit).sha = "def5678"
+	*now = now.Add(time.Minute)
+	branch := "next"
+	stage(t, s, cookie, id, func(st *ServiceSettings) { st.Source.Branch = &branch })
+	w := s.do("POST", "/api/services/"+id+"/apply", "", cookie)
+	if w.Code != 201 {
+		t.Fatalf("apply: %d %s", w.Code, w.Body)
+	}
+	if d := decode[Deployment](t, w.Body.Bytes()); d.CommitSha != "def5678" || d.Status != "queued" {
+		t.Fatalf("deployment = %s", w.Body)
+	}
+	if h := lastHead(t, s, n); h != "def5678" {
+		t.Fatalf("last head = %q", h)
+	}
+}
+
+func TestApplyUnreadableBranch409(t *testing.T) {
+	s, cookie, now := servicesServer(t)
+	n := newService(t, s, cookie)
+	id := strconv.FormatInt(n, 10)
+	activate(t, s, cookie, n, "reg/1-1:d1@sha256:a")
+	s.deps.Git.(*headGit).err = &githost.Error{Message: "GitHub can't find bigint/shop's branch next."}
+	*now = now.Add(time.Minute)
+	branch := "next"
+	stage(t, s, cookie, id, func(st *ServiceSettings) { st.Source.Branch = &branch })
+	w := s.do("POST", "/api/services/"+id+"/apply", "", cookie)
+	if w.Code != 409 || !strings.Contains(w.Body.String(), "branch next") {
+		t.Fatalf("apply: %d %s", w.Code, w.Body)
+	}
+	svc := decode[ServiceDetail](t, s.do("GET", "/api/services/"+id, "", cookie).Body.Bytes())
+	if svc.Draft == nil || lastHead(t, s, n) != "abc1234" {
+		t.Fatalf("service = %+v, last head %q", svc, lastHead(t, s, n))
 	}
 }

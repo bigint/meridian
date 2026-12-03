@@ -239,11 +239,68 @@ func Rollback(ctx context.Context, st *store.Store, v *vault.Vault, deploymentID
 	return out, err
 }
 
+// Head is a branch's newest commit, as GitHub has it now.
+type Head struct {
+	SHA, Message string
+}
+
+// staged is what applying a service's staged changes would do.
+type staged struct {
+	old, next service.Settings
+	build     bool // a repo service builds a branch head
+}
+
+// stage reads what applying svc's staged changes would do: ErrNothingToApply
+// when nothing is staged.
+func stage(ctx context.Context, q *db.Queries, svc db.GetServiceRow) (staged, error) {
+	pending, err := PendingVariables(ctx, q, svc)
+	if err != nil {
+		return staged{}, err
+	}
+	if svc.Draft == nil && !pending {
+		return staged{}, ErrNothingToApply
+	}
+	var out staged
+	if out.old, err = parse(svc.Settings); err != nil {
+		return staged{}, err
+	}
+	out.next = out.old
+	if svc.Draft != nil {
+		if out.next, err = parse(svc.Draft); err != nil {
+			return staged{}, err
+		}
+	}
+	active, err := q.ActiveDeployment(ctx, svc.ID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return staged{}, err
+	}
+	out.build = out.next.Source.Kind == service.KindRepo && (service.NeedsBuild(out.old, out.next) || active.Image == "")
+	return out, nil
+}
+
+// BuildSource says whether applying the service's staged changes builds a
+// branch head, and from which source, so the caller can read that head from
+// GitHub for Apply.
+func BuildSource(ctx context.Context, q *db.Queries, serviceID int64) (service.Source, bool, error) {
+	svc, err := q.GetService(ctx, serviceID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return service.Source{}, false, ErrNotFound
+	} else if err != nil {
+		return service.Source{}, false, err
+	}
+	st, err := stage(ctx, q, svc)
+	if err != nil {
+		return service.Source{}, false, err
+	}
+	return st.next.Source, st.build, nil
+}
+
 // Apply promotes the service's staged settings. When they need a new image
-// it queues a build of the last head; otherwise, variables included, it
-// deploys the active image again with the new settings, since a build never
-// sees the variables.
-func Apply(ctx context.Context, st *store.Store, v *vault.Vault, serviceID, actorID int64, now time.Time) (db.Deployment, error) {
+// it queues a build of head, which becomes the service's last head, or of
+// the last head when head is nil. Otherwise, variables included, it deploys
+// the active image again with the new settings, since a build never sees
+// the variables.
+func Apply(ctx context.Context, st *store.Store, v *vault.Vault, serviceID, actorID int64, head *Head, now time.Time) (db.Deployment, error) {
 	var out db.Deployment
 	err := st.WriteTx(ctx, func(tx *sql.Tx) error {
 		q := db.New(tx)
@@ -253,29 +310,17 @@ func Apply(ctx context.Context, st *store.Store, v *vault.Vault, serviceID, acto
 		} else if err != nil {
 			return err
 		}
-		newest, err := newestCreated(ctx, q, svc.ID)
+		plan, err := stage(ctx, q, svc)
 		if err != nil {
 			return err
 		}
-		varsChanged := svc.VariablesChangedAt.Valid && (newest.IsZero() || svc.VariablesChangedAt.Time.After(newest))
-		if svc.Draft == nil && !varsChanged {
-			return ErrNothingToApply
-		}
-		old, err := parse(svc.Settings)
-		if err != nil {
-			return err
-		}
-		next := old
 		if svc.Draft != nil {
-			if next, err = parse(svc.Draft); err != nil {
-				return err
-			}
 			if err := q.SetServiceSettings(ctx, db.SetServiceSettingsParams{Settings: svc.Draft, UpdatedAt: store.Time{Time: now}, ID: svc.ID}); err != nil {
 				return err
 			}
 			svc.Settings, svc.Draft = svc.Draft, nil
 		}
-		out, err = redeployTx(ctx, q, v, svc, actorID, service.NeedsBuild(old, next), now)
+		out, err = redeployTx(ctx, q, v, svc, actorID, plan.build, head, now)
 		return err
 	})
 	return out, err
@@ -294,16 +339,16 @@ func Redeploy(ctx context.Context, st *store.Store, v *vault.Vault, serviceID, a
 		} else if err != nil {
 			return err
 		}
-		out, err = redeployTx(ctx, q, v, svc, actorID, false, now)
+		out, err = redeployTx(ctx, q, v, svc, actorID, false, nil, now)
 		return err
 	})
 	return out, err
 }
 
-// redeployTx deploys svc's settings as stored. A repo service builds its
-// last head when build says so or it has no active image; an image service
-// always takes its settings' image.
-func redeployTx(ctx context.Context, q *db.Queries, v *vault.Vault, svc db.GetServiceRow, actorID int64, build bool, now time.Time) (db.Deployment, error) {
+// redeployTx deploys svc's settings as stored. A repo service builds head,
+// or its last head when head is nil, when build says so or it has no active
+// image; an image service always takes its settings' image.
+func redeployTx(ctx context.Context, q *db.Queries, v *vault.Vault, svc db.GetServiceRow, actorID int64, build bool, head *Head, now time.Time) (db.Deployment, error) {
 	settings, err := parse(svc.Settings)
 	if err != nil {
 		return db.Deployment{}, err
@@ -313,11 +358,14 @@ func redeployTx(ctx context.Context, q *db.Queries, v *vault.Vault, svc db.GetSe
 		return db.Deployment{}, err
 	}
 	if settings.Source.Kind != service.KindRepo || build || active.Image == "" {
-		var message string
-		if active.CommitSha == svc.LastHead.String {
+		sha, message := svc.LastHead.String, ""
+		if active.CommitSha == sha {
 			message = active.CommitMessage
 		}
-		return QueueTx(ctx, q, v, Request{ServiceID: svc.ID, Kind: KindManual, SHA: svc.LastHead.String, Message: message, ActorID: actorID}, now)
+		if head != nil && settings.Source.Kind == service.KindRepo {
+			sha, message = head.SHA, head.Message
+		}
+		return QueueTx(ctx, q, v, Request{ServiceID: svc.ID, Kind: KindManual, SHA: sha, Message: message, ActorID: actorID}, now)
 	}
 	nonce, ct, err := snapshotVariables(ctx, q, v, svc.ID)
 	if err != nil {

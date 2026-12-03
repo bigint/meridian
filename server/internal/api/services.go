@@ -407,10 +407,26 @@ func (s *server) ApplyService(ctx context.Context, req ApplyServiceRequestObject
 	if s.limited(ctx) {
 		return ApplyService429JSONResponse{Error: msgTooMany}, nil
 	}
-	if err := s.knowHead(ctx, req.Id); err != nil && !errors.Is(err, sql.ErrNoRows) {
-		s.Log.Warn("read a branch head", "service", req.Id, "error", err)
+	// A build reads the staged branch's head now: the last head may be
+	// another branch's, or older than GitHub's.
+	var head *deployments.Head
+	src, build, err := deployments.BuildSource(ctx, db.New(s.Store.ReadDB()), req.Id)
+	if errors.Is(err, deployments.ErrNotFound) {
+		return ApplyService404JSONResponse{Error: msgNoService}, nil
+	} else if msg := deployError(err); msg != "" {
+		return ApplyService409JSONResponse{Error: msg}, nil
+	} else if err != nil {
+		return nil, err
 	}
-	d, err := deployments.Apply(ctx, s.Store, s.Vault, req.Id, user.ID, s.clock())
+	if build {
+		sha, message, err := s.head(ctx, src)
+		if err != nil {
+			s.Log.Warn("read a branch head", "service", req.Id, "error", err)
+			return ApplyService409JSONResponse(gitError(err)), nil
+		}
+		head = &deployments.Head{SHA: sha, Message: message}
+	}
+	d, err := deployments.Apply(ctx, s.Store, s.Vault, req.Id, user.ID, head, s.clock())
 	if errors.Is(err, deployments.ErrNotFound) {
 		return ApplyService404JSONResponse{Error: msgNoService}, nil
 	} else if msg := deployError(err); msg != "" {

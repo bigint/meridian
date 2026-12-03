@@ -136,7 +136,7 @@ func TestApplyHealthPathOnlyRedeploys(t *testing.T) {
 	e := newEnv(t)
 	old := e.active("aaa", "10.210.0.2:5000/1-1:d1@sha256:abc", now)
 	e.draft(func(s *service.Settings) { s.HealthPath = "/up" })
-	d, err := deployments.Apply(context.Background(), e.st, e.v, e.id, 0, now.Add(time.Minute))
+	d, err := deployments.Apply(context.Background(), e.st, e.v, e.id, 0, nil, now.Add(time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,14 +154,14 @@ func TestApplyRootDirBuilds(t *testing.T) {
 	e := newEnv(t)
 	e.active("aaa", "10.210.0.2:5000/1-1:d1@sha256:abc", now)
 	e.draft(func(s *service.Settings) { s.Source.RootDir = "api" })
-	d, err := deployments.Apply(context.Background(), e.st, e.v, e.id, 0, now.Add(time.Minute))
+	d, err := deployments.Apply(context.Background(), e.st, e.v, e.id, 0, nil, now.Add(time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if d.Status != "queued" || d.Image != "" || d.CommitSha != "aaa" {
 		t.Fatalf("deployment = %+v", d)
 	}
-	if _, err := deployments.Apply(context.Background(), e.st, e.v, e.id, 0, now.Add(2*time.Minute)); err != deployments.ErrNothingToApply {
+	if _, err := deployments.Apply(context.Background(), e.st, e.v, e.id, 0, nil, now.Add(2*time.Minute)); err != deployments.ErrNothingToApply {
 		t.Fatalf("a second apply: %v", err)
 	}
 }
@@ -238,7 +238,7 @@ func TestApplyVariablesOnlyRedeploysTheActiveImage(t *testing.T) {
 	}
 	e.markActive(rolled.ID)
 	e.setVariables(map[string]string{"TOKEN": "new"}, now.Add(3*time.Minute))
-	d, err := deployments.Apply(context.Background(), e.st, e.v, e.id, 0, now.Add(4*time.Minute))
+	d, err := deployments.Apply(context.Background(), e.st, e.v, e.id, 0, nil, now.Add(4*time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}

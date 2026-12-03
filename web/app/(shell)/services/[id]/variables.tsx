@@ -4,7 +4,7 @@ import { useActionState, useState } from "react"
 import { AlertBox } from "@/components/page"
 import type { FormState } from "@/lib/api/action"
 import { Button } from "@/components/ui/button"
-import { Field, Hint } from "@/components/ui/field"
+import { Hint } from "@/components/ui/field"
 import { Table, TableWrap } from "@/components/ui/table"
 import { saveVariables } from "../actions"
 
@@ -12,9 +12,8 @@ const initial: FormState = {}
 
 type Row = { key: number; name: string; value: string }
 
-// The Variables tab: an editable table, values hidden until Show, and a box
-// to paste a .env into. Saving stages them; they deploy with the next
-// Deploy.
+// The Variables tab: an editable table, values hidden until Show. Saving
+// stages them; they deploy with the next Deploy.
 export function Variables({
   serviceId,
   vars,
@@ -141,22 +140,6 @@ export function Variables({
           Add variable
         </Button>
       </div>
-      <Field
-        label="Paste a .env"
-        hint="NAME=value lines. They are added to the table, replacing a name it already has."
-        name="raw"
-        errors={state.errors}
-      >
-        <textarea
-          id="raw"
-          name="raw"
-          rows={4}
-          className="font-mono"
-          spellCheck={false}
-          placeholder={"DATABASE_URL=postgres://…\nSECRET_KEY=…"}
-          defaultValue={state.values?.raw}
-        />
-      </Field>
       <div>
         <Button type="submit" variant="primary" disabled={pending}>
           Save variables

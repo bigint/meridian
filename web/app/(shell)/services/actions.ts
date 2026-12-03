@@ -237,40 +237,8 @@ export async function resumeAutoDeploy(id: number): Promise<void> {
   redirect(`/services/${id}`)
 }
 
-// dotenv reads pasted .env lines: NAME=value, with an optional export and
-// optional quotes. Blank lines and # comments are skipped.
-function dotenv(text: string): Record<string, string> | string[] {
-  const vars: Record<string, string> = {}
-  const problems: string[] = []
-  text.split(/\r?\n/).forEach((line, i) => {
-    const trimmed = line.trim()
-    if (trimmed === "" || trimmed.startsWith("#")) return
-    const at = trimmed.indexOf("=")
-    if (at <= 0) {
-      problems.push(`line ${i + 1} has no NAME=value`)
-      return
-    }
-    const name = trimmed
-      .slice(0, at)
-      .replace(/^export\s+/, "")
-      .trim()
-    let value = trimmed.slice(at + 1).trim()
-    const quote = value[0]
-    if (
-      value.length >= 2 &&
-      (quote === '"' || quote === "'") &&
-      value.endsWith(quote)
-    ) {
-      value = value.slice(1, -1)
-    }
-    vars[name] = value
-  })
-  return problems.length > 0 ? problems : vars
-}
-
-// saveVariables replaces service id's variables with the table's rows, then
-// what was pasted as .env on top. A row with no name is dropped. They deploy
-// with the next apply.
+// saveVariables replaces service id's variables with the table's rows. A row
+// with no name is dropped. They deploy with the next apply.
 export async function saveVariables(
   id: number,
   _prev: FormState,
@@ -278,7 +246,6 @@ export async function saveVariables(
 ): Promise<FormState> {
   checked(id)
   const path = `/services/${id}?tab=variables`
-  const raw = field(form, "raw")
   const names = form.getAll("name")
   const values = form.getAll("value")
   const vars: Record<string, string> = {}
@@ -287,11 +254,6 @@ export async function saveVariables(
     if (typeof name !== "string" || name.trim() === "") return
     vars[name.trim()] = typeof value === "string" ? value : ""
   })
-  const pasted = dotenv(raw)
-  // Values never go back to the form: only the pasted text, which the
-  // person typed a moment ago.
-  if (Array.isArray(pasted)) return { errors: { raw: pasted }, values: { raw } }
-  Object.assign(vars, pasted)
 
   const result = await attempt(async () =>
     (await api()).PUT("/api/services/{id}/variables", {
@@ -300,7 +262,8 @@ export async function saveVariables(
     }),
   )
   if (result?.response.status !== 204) {
-    return formFailure(result, { raw }, path)
+    // Values never go back to the form.
+    return formFailure(result, {}, path)
   }
   await setFlash({
     notice: "Variables saved. Deploy the changes to apply them.",

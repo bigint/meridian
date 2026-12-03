@@ -148,7 +148,7 @@ test("rollback goes to the new deployment", async () => {
   })
 })
 
-test("saveVariables merges the table and the pasted .env", async () => {
+test("saveVariables saves the table's rows, nothing else", async () => {
   put.mockResolvedValue({ response: { status: 204 } })
   await expect(
     saveVariables(
@@ -157,12 +157,12 @@ test("saveVariables merges the table and the pasted .env", async () => {
       form({
         name: ["PORT_NAME", "", "OLD"],
         value: ["web", "ignored", "1"],
-        raw: '# a comment\nOLD=2\nexport TOKEN="a b"\n\n',
+        raw: "OLD=2",
       }),
     ),
   ).rejects.toThrow("redirect:/services/4?tab=variables")
   expect(put).toHaveBeenCalledWith("/api/services/{id}/variables", {
     params: { path: { id: 4 } },
-    body: { vars: { PORT_NAME: "web", OLD: "2", TOKEN: "a b" } },
+    body: { vars: { PORT_NAME: "web", OLD: "1" } },
   })
 })

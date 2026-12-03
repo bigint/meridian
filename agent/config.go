@@ -16,6 +16,7 @@ const defaultInterval = 15 * time.Second
 type config struct {
 	url        string // Meridian base URL, no trailing slash
 	token      string
+	pin        string // MERIDIAN_PIN: trust only this certificate key
 	dockerHost string
 	interval   time.Duration
 	labels     map[string]string
@@ -45,6 +46,11 @@ func loadConfig(getenv func(string) string, readFile func(string) ([]byte, error
 			return cfg, fmt.Errorf("MERIDIAN_URL must be an http(s) URL, got %q", raw)
 		}
 		cfg.url = strings.TrimRight(raw, "/")
+	}
+	if cfg.pin = strings.TrimSpace(getenv("MERIDIAN_PIN")); cfg.pin != "" {
+		if err := validPin(cfg.pin); err != nil {
+			return cfg, err
+		}
 	}
 	if requireServer {
 		if cfg.url == "" {

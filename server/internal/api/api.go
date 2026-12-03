@@ -61,6 +61,10 @@ type Deps struct {
 	// Kaji nodes read and report to. Like Snapshots they authenticate with
 	// an agent token, never a session.
 	Desired, Reports http.Handler
+
+	// Join is POST /agent/join, where a new server trades its one-time join
+	// token for an agent token and its place on the mesh.
+	Join http.Handler
 }
 
 // NewHandler returns the whole HTTP surface. Middleware runs in this order:
@@ -96,6 +100,9 @@ func NewHandler(d Deps) http.Handler {
 	}
 	if d.Reports != nil {
 		mux.Handle("POST /agent/reports", d.Reports)
+	}
+	if d.Join != nil {
+		mux.Handle("POST /agent/join", d.Join)
 	}
 	if d.Live != nil {
 		mux.HandleFunc("GET /cable", d.Live.ServeAgent)

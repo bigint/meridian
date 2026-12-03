@@ -231,6 +231,21 @@ func (q *Queries) RevokeAgentToken(ctx context.Context, arg RevokeAgentTokenPara
 	return result.RowsAffected()
 }
 
+const revokeServerTokens = `-- name: RevokeServerTokens :exec
+UPDATE agent_tokens SET revoked_at = ?, updated_at = ? WHERE server_id = ? AND revoked_at IS NULL
+`
+
+type RevokeServerTokensParams struct {
+	RevokedAt store.NullTime
+	UpdatedAt store.Time
+	ServerID  sql.NullInt64
+}
+
+func (q *Queries) RevokeServerTokens(ctx context.Context, arg RevokeServerTokensParams) error {
+	_, err := q.db.ExecContext(ctx, revokeServerTokens, arg.RevokedAt, arg.UpdatedAt, arg.ServerID)
+	return err
+}
+
 const touchAgentToken = `-- name: TouchAgentToken :exec
 UPDATE agent_tokens SET last_used_at = ?, updated_at = ? WHERE id = ?
 `

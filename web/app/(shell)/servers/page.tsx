@@ -6,7 +6,7 @@ import { Badge, PageHeader, TimeAgo } from "@/components/page"
 import { pageData } from "@/lib/api/page"
 import { api } from "@/lib/api/server"
 import { param } from "@/lib/drift"
-import { Button } from "@/components/ui/button"
+import { Button, ButtonLink } from "@/components/ui/button"
 import { Check, Filters } from "@/components/ui/field"
 import { EmptyRow, Table, TableWrap } from "@/components/ui/table"
 
@@ -33,8 +33,11 @@ export default async function ServersPage({
       <AutoRefresh />
       <PageHeader
         title="Servers"
-        meta="Every server named in a Kaji config or reporting through an agent."
+        meta="Every server that joined Meridian or reports through an agent."
       >
+        <ButtonLink href="/servers/add" variant="primary">
+          Add server
+        </ButtonLink>
         <Filters action="/servers" method="get" align="center">
           <label htmlFor="q" className="sr-only">
             Search servers

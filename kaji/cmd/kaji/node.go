@@ -16,6 +16,7 @@ import (
 	"github.com/bigint/meridian/kaji/internal/node"
 	"github.com/bigint/meridian/kaji/mesh"
 	"github.com/bigint/meridian/kaji/nodeapi"
+	"github.com/bigint/meridian/kaji/pin"
 )
 
 const (
@@ -45,6 +46,12 @@ func cmdNode(ctx context.Context, args []string, stderr io.Writer, getenv func(s
 	if token == "" {
 		return usagef("MERIDIAN_TOKEN is required")
 	}
+	meridianPin := strings.TrimSpace(getenv("MERIDIAN_PIN"))
+	if meridianPin != "" {
+		if err := pin.Valid(meridianPin); err != nil {
+			return usagef("%v", err)
+		}
+	}
 	if plainHTTP(base) {
 		fmt.Fprintln(stderr, "kaji node: MERIDIAN_URL is plain http: the token and every report cross the network unencrypted. Use https://, or keep Meridian on a network you trust, such as a VPN or tailnet")
 	}
@@ -60,7 +67,7 @@ func cmdNode(ctx context.Context, args []string, stderr io.Writer, getenv func(s
 	c := docker.New(dial)
 	defer c.Close()
 	n := &node.Node{
-		Source:     node.NewHTTPSource(base, token, &http.Client{Timeout: 30 * time.Second}),
+		Source:     node.NewHTTPSource(base, token, pinnedClient(meridianPin)),
 		Docker:     c,
 		Hostname:   hostname(),
 		ToriiImage: toriiImageFor("", getenv),
@@ -138,4 +145,12 @@ func plainHTTP(raw string) bool {
 	}
 	ip := net.ParseIP(h)
 	return ip == nil || !ip.IsLoopback()
+}
+
+// pinnedClient is the client for Meridian: system roots, or only the key
+// MERIDIAN_PIN names.
+func pinnedClient(meridianPin string) *http.Client {
+	c := pin.Client(meridianPin)
+	c.Timeout = 30 * time.Second
+	return c
 }

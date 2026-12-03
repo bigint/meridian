@@ -9,6 +9,8 @@ import { api } from "@/lib/api/server"
 import { LiveContainer, LiveServer } from "@/components/live-stats"
 import { Icon } from "@/components/icon"
 import { LocationForm } from "./location-form"
+import { removeServer } from "../actions"
+import { ConfirmButton } from "@/components/confirm-button"
 import { ButtonLink } from "@/components/ui/button"
 import { EmptyRow, Table, TableWrap } from "@/components/ui/table"
 import { Facts } from "@/components/ui/facts"
@@ -262,6 +264,18 @@ export default async function ServerPage({
                 An agent that reports <code>lat</code> and <code>lng</code>{" "}
                 labels overrides this on its next snapshot.
               </p>
+            </TitledSection>
+
+            <TitledSection title="Remove">
+              <form action={removeServer.bind(null, server.id)}>
+                <ConfirmButton
+                  message={`Remove ${server.name}? Its tokens stop working and it leaves the mesh. Its history stays.`}
+                  variant="plain-danger"
+                  size="small"
+                >
+                  Remove server
+                </ConfirmButton>
+              </form>
             </TitledSection>
           </Panel>
         </SplitAside>

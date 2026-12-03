@@ -30,6 +30,7 @@ import (
 	"github.com/bigint/meridian/server/internal/config"
 	"github.com/bigint/meridian/server/internal/githost"
 	"github.com/bigint/meridian/server/internal/ingest"
+	"github.com/bigint/meridian/server/internal/join"
 	"github.com/bigint/meridian/server/internal/scheduler"
 	"github.com/bigint/meridian/server/internal/store"
 	"github.com/bigint/meridian/server/internal/vault"
@@ -242,6 +243,10 @@ func serve(ctx context.Context, cfg config.Config, log, announce *slog.Logger) e
 		<-ingestDone
 	}()
 
+	// Servers join with a one-time token and read their desired state:
+	// the mesh now, their units once placement lands.
+	joins := &join.Handler{Store: st, Now: time.Now, Log: log}
+
 	srv := &http.Server{
 		Addr: net.JoinHostPort("", cfg.Port),
 		Handler: api.NewHandler(api.Deps{
@@ -261,6 +266,8 @@ func serve(ctx context.Context, cfg config.Config, log, announce *slog.Logger) e
 			GitHub:    ghCfg,
 			Now:       time.Now,
 			Snapshots: snapshots,
+			Join:      http.HandlerFunc(joins.ServeJoin),
+			Desired:   http.HandlerFunc(joins.ServeDesired),
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}

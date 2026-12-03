@@ -1,7 +1,15 @@
 "use server"
 
 import { notFound, redirect } from "next/navigation"
-import { attempt, field, formFailure, type FormState } from "@/lib/api/action"
+import {
+  attempt,
+  bodyOf,
+  field,
+  formFailure,
+  signInAgain,
+  tryAgain,
+  type FormState,
+} from "@/lib/api/action"
 import { api } from "@/lib/api/server"
 import { setFlash } from "@/lib/flash"
 
@@ -43,4 +51,51 @@ export async function locateServer(
   }
   await setFlash({ notice: "Location saved." })
   redirect(`/servers/${id}`)
+}
+
+type Role = "control" | "builder" | "node"
+const roleNames: Role[] = ["control", "builder", "node"]
+
+// What the Add server form shows: the join line once, right after it was
+// made.
+export type JoinLineState = FormState & { command?: string; expiresAt?: string }
+
+// createJoinLine makes a one-time join token for the ticked roles and hands
+// back the line that installs and joins a server with it.
+export async function createJoinLine(
+  _prev: JoinLineState,
+  form: FormData,
+): Promise<JoinLineState> {
+  const roles = form
+    .getAll("role")
+    .filter((r): r is Role => roleNames.includes(r as Role))
+  if (roles.length === 0) {
+    return { errors: { roles: ["pick at least one role"] } }
+  }
+  const result = await attempt(async () =>
+    (await api()).POST("/api/join-tokens", { body: { roles } }),
+  )
+  if (result?.response.status !== 201 || !result.data) {
+    return formFailure(result, {}, "/servers/add")
+  }
+  return { command: result.data.command, expiresAt: result.data.expires_at }
+}
+
+// removeServer takes server id out: its tokens stop working and it leaves
+// the mesh.
+export async function removeServer(id: number): Promise<void> {
+  if (!Number.isSafeInteger(id) || id < 0) notFound()
+  const result = await attempt(async () =>
+    (await api()).DELETE("/api/servers/{id}", { params: { path: { id } } }),
+  )
+  const status = result?.response.status
+  if (status === 401) signInAgain(`/servers/${id}`)
+  if (status === 404) notFound()
+  if (status !== 204) {
+    const message = bodyOf(result?.error)?.error
+    await setFlash({ alert: typeof message === "string" ? message : tryAgain })
+    redirect(`/servers/${id}`)
+  }
+  await setFlash({ notice: "Server removed. Its tokens no longer work." })
+  redirect("/servers")
 }

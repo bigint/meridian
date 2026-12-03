@@ -75,7 +75,7 @@ func newLine(cfg config, log *slog.Logger, rnd func() float64) *line {
 		token:          cfg.token,
 		identifier:     string(identifier),
 		subscribe:      subscribe,
-		client:         newLineClient(),
+		client:         newLineClient(cfg.pin),
 		log:            log,
 		rand:           rnd,
 		readTimeout:    lineReadTimeout,
@@ -88,12 +88,13 @@ func newLine(cfg config, log *slog.Logger, rnd func() float64) *line {
 
 // newLineClient has no overall Timeout, which would cut the stream off.
 // Redirects are not followed: the Origin and token belong to one host.
-func newLineClient() *http.Client {
+func newLineClient(pin string) *http.Client {
 	return &http.Client{
 		Transport: &http.Transport{
 			Proxy:                 http.ProxyFromEnvironment,
 			DialContext:           (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
 			TLSHandshakeTimeout:   10 * time.Second,
+			TLSClientConfig:       pinnedTLS(pin),
 			ResponseHeaderTimeout: 10 * time.Second,
 			DisableKeepAlives:     true,
 		},

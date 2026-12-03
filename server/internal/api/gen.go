@@ -73,6 +73,27 @@ func (e GitHubConnectionMode) Valid() bool {
 	}
 }
 
+// Defines values for JoinTokenInputRoles.
+const (
+	Builder JoinTokenInputRoles = "builder"
+	Control JoinTokenInputRoles = "control"
+	Node    JoinTokenInputRoles = "node"
+)
+
+// Valid indicates whether the value is a known member of the JoinTokenInputRoles enum.
+func (e JoinTokenInputRoles) Valid() bool {
+	switch e {
+	case Builder:
+		return true
+	case Control:
+		return true
+	case Node:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for JumpResultKind.
 const (
 	JumpResultKindApp     JumpResultKind = "app"
@@ -340,6 +361,20 @@ type InviteCreated struct {
 type InviteInput struct {
 	Email *string `json:"email,omitempty"`
 }
+
+// JoinTokenCreated defines model for JoinTokenCreated.
+type JoinTokenCreated struct {
+	Command   string    `json:"command"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+// JoinTokenInput defines model for JoinTokenInput.
+type JoinTokenInput struct {
+	Roles []JoinTokenInputRoles `json:"roles"`
+}
+
+// JoinTokenInputRoles defines model for JoinTokenInput.Roles.
+type JoinTokenInputRoles string
 
 // JumpResult defines model for JumpResult.
 type JumpResult struct {
@@ -645,6 +680,9 @@ type CreateInviteJSONRequestBody = InviteInput
 // AcceptInviteJSONRequestBody defines body for AcceptInvite for application/json ContentType.
 type AcceptInviteJSONRequestBody = InviteAcceptance
 
+// CreateJoinTokenJSONRequestBody defines body for CreateJoinToken for application/json ContentType.
+type CreateJoinTokenJSONRequestBody = JoinTokenInput
+
 // UpdateServerLocationJSONRequestBody defines body for UpdateServerLocation for application/json ContentType.
 type UpdateServerLocationJSONRequestBody = LocationRequest
 
@@ -689,6 +727,9 @@ type ServerInterface interface {
 	// DeleteInvite Withdraw an invite; its link stops working
 	// (DELETE /api/invites/{id})
 	DeleteInvite(w http.ResponseWriter, r *http.Request, id ID)
+	// CreateJoinToken A one-time token and the line that joins a server with it
+	// (POST /api/join-tokens)
+	CreateJoinToken(w http.ResponseWriter, r *http.Request)
 	// Jump Apps, servers and projects whose names match, best first
 	// (GET /api/jump)
 	Jump(w http.ResponseWriter, r *http.Request, params JumpParams)
@@ -704,6 +745,9 @@ type ServerInterface interface {
 	// ListServers Every server, by name
 	// (GET /api/servers)
 	ListServers(w http.ResponseWriter, r *http.Request, params ListServersParams)
+	// DeleteServer Remove a server; its tokens stop working and it leaves the mesh
+	// (DELETE /api/servers/{id})
+	DeleteServer(w http.ResponseWriter, r *http.Request, id ID)
 	// GetServer One server, what runs on it, and its cells
 	// (GET /api/servers/{id})
 	GetServer(w http.ResponseWriter, r *http.Request, id ID)
@@ -1073,6 +1117,20 @@ func (siw *ServerInterfaceWrapper) DeleteInvite(w http.ResponseWriter, r *http.R
 	handler.ServeHTTP(w, r)
 }
 
+// CreateJoinToken operation middleware
+func (siw *ServerInterfaceWrapper) CreateJoinToken(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateJoinToken(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // Jump operation middleware
 func (siw *ServerInterfaceWrapper) Jump(w http.ResponseWriter, r *http.Request) {
 
@@ -1281,6 +1339,32 @@ func (siw *ServerInterfaceWrapper) ListServers(w http.ResponseWriter, r *http.Re
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListServers(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteServer operation middleware
+func (siw *ServerInterfaceWrapper) DeleteServer(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteServer(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1673,7 +1757,9 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/placements/{id}/logs", wrapper.PlacementLogs)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/traffic", wrapper.FleetTraffic)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/servers", wrapper.ListServers)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/servers/{id}", wrapper.DeleteServer)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/servers/{id}", wrapper.GetServer)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/join-tokens", wrapper.CreateJoinToken)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/servers/{id}/location", wrapper.UpdateServerLocation)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/events", wrapper.ListEvents)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/jump", wrapper.Jump)
@@ -2064,6 +2150,50 @@ func (response DeleteInvite404JSONResponse) VisitDeleteInviteResponse(w http.Res
 	return err
 }
 
+type CreateJoinTokenRequestObject struct {
+	Body *CreateJoinTokenJSONRequestBody
+}
+
+type CreateJoinTokenResponseObject interface {
+	VisitCreateJoinTokenResponse(w http.ResponseWriter) error
+}
+
+type CreateJoinToken201JSONResponse JoinTokenCreated
+
+func (response CreateJoinToken201JSONResponse) VisitCreateJoinTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateJoinToken401Response struct {
+}
+
+func (response CreateJoinToken401Response) VisitCreateJoinTokenResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type CreateJoinToken422JSONResponse FormErrors
+
+func (response CreateJoinToken422JSONResponse) VisitCreateJoinTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type JumpRequestObject struct {
 	Params JumpParams
 }
@@ -2225,6 +2355,44 @@ type ListServers401Response struct {
 func (response ListServers401Response) VisitListServersResponse(w http.ResponseWriter) error {
 	w.WriteHeader(401)
 	return nil
+}
+
+type DeleteServerRequestObject struct {
+	Id ID `json:"id"`
+}
+
+type DeleteServerResponseObject interface {
+	VisitDeleteServerResponse(w http.ResponseWriter) error
+}
+
+type DeleteServer204Response struct {
+}
+
+func (response DeleteServer204Response) VisitDeleteServerResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteServer401Response struct {
+}
+
+func (response DeleteServer401Response) VisitDeleteServerResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type DeleteServer404JSONResponse Error
+
+func (response DeleteServer404JSONResponse) VisitDeleteServerResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type GetServerRequestObject struct {
@@ -2775,6 +2943,9 @@ type StrictServerInterface interface {
 	// DeleteInvite Withdraw an invite; its link stops working
 	// (DELETE /api/invites/{id})
 	DeleteInvite(ctx context.Context, request DeleteInviteRequestObject) (DeleteInviteResponseObject, error)
+	// CreateJoinToken A one-time token and the line that joins a server with it
+	// (POST /api/join-tokens)
+	CreateJoinToken(ctx context.Context, request CreateJoinTokenRequestObject) (CreateJoinTokenResponseObject, error)
 	// Jump Apps, servers and projects whose names match, best first
 	// (GET /api/jump)
 	Jump(ctx context.Context, request JumpRequestObject) (JumpResponseObject, error)
@@ -2790,6 +2961,9 @@ type StrictServerInterface interface {
 	// ListServers Every server, by name
 	// (GET /api/servers)
 	ListServers(ctx context.Context, request ListServersRequestObject) (ListServersResponseObject, error)
+	// DeleteServer Remove a server; its tokens stop working and it leaves the mesh
+	// (DELETE /api/servers/{id})
+	DeleteServer(ctx context.Context, request DeleteServerRequestObject) (DeleteServerResponseObject, error)
 	// GetServer One server, what runs on it, and its cells
 	// (GET /api/servers/{id})
 	GetServer(ctx context.Context, request GetServerRequestObject) (GetServerResponseObject, error)
@@ -3149,6 +3323,37 @@ func (sh *strictHandler) DeleteInvite(w http.ResponseWriter, r *http.Request, id
 	}
 }
 
+// CreateJoinToken operation middleware
+func (sh *strictHandler) CreateJoinToken(w http.ResponseWriter, r *http.Request) {
+	var request CreateJoinTokenRequestObject
+
+	var body CreateJoinTokenJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateJoinToken(ctx, request.(CreateJoinTokenRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateJoinToken")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateJoinTokenResponseObject); ok {
+		if err := validResponse.VisitCreateJoinTokenResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // Jump operation middleware
 func (sh *strictHandler) Jump(w http.ResponseWriter, r *http.Request, params JumpParams) {
 	var request JumpRequestObject
@@ -3270,6 +3475,32 @@ func (sh *strictHandler) ListServers(w http.ResponseWriter, r *http.Request, par
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListServersResponseObject); ok {
 		if err := validResponse.VisitListServersResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteServer operation middleware
+func (sh *strictHandler) DeleteServer(w http.ResponseWriter, r *http.Request, id ID) {
+	var request DeleteServerRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteServer(ctx, request.(DeleteServerRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteServer")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteServerResponseObject); ok {
+		if err := validResponse.VisitDeleteServerResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

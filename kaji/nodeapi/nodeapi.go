@@ -142,3 +142,22 @@ func Revision(d Desired) string {
 	sum := sha256.Sum256([]byte(sb.String()))
 	return hex.EncodeToString(sum[:])
 }
+
+// JoinRequest is what a new server sends to POST /agent/join, with the
+// one-use join token from the line Meridian showed.
+type JoinRequest struct {
+	Token       string `json:"token"`
+	Hostname    string `json:"hostname"`
+	MachineID   string `json:"machine_id"`
+	PublicIP    string `json:"public_ip"`
+	WGPublicKey string `json:"wg_public_key"`
+}
+
+// JoinResult is Meridian's answer to a join: the server's ID and agent
+// token, the roles it was given and its address on the mesh.
+type JoinResult struct {
+	ServerID    int64    `json:"server_id"`
+	AgentToken  string   `json:"agent_token"`
+	Roles       []string `json:"roles"`
+	MeshAddress string   `json:"mesh_address"`
+}

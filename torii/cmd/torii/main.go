@@ -206,6 +206,22 @@ func socketFromEnv() string {
 	return defaultSocket
 }
 
+// loadFallback reads the certificate Torii serves to a hello with no name or
+// a host it doesn't issue for: nil without the flags.
+func loadFallback(certPath, keyPath string) (*tls.Certificate, error) {
+	switch {
+	case certPath == "" && keyPath == "":
+		return nil, nil
+	case certPath == "" || keyPath == "":
+		return nil, errors.New("--fallback-cert and --fallback-key go together")
+	}
+	c, err := tls.LoadX509KeyPair(certPath, keyPath)
+	if err != nil {
+		return nil, fmt.Errorf("fallback certificate: %w", err)
+	}
+	return &c, nil
+}
+
 func runServer(args []string) error {
 	fs := newFlagSet("run")
 	httpAddr := fs.String("http", ":80", "")
@@ -213,9 +229,15 @@ func runServer(args []string) error {
 	socket := fs.String("socket", defaultSocket, "")
 	statePath := fs.String("state", defaultState, "")
 	certs := fs.String("certs", defaultCerts, "")
+	fallbackCert := fs.String("fallback-cert", "", "")
+	fallbackKey := fs.String("fallback-key", "", "")
 	pos, err := parseFlags(fs, args)
 	if err != nil || len(pos) != 0 {
-		return errors.New("usage: torii run [--http :80] [--https :443] [--socket path] [--state path]")
+		return errors.New("usage: torii run [--http :80] [--https :443] [--socket path] [--state path] [--fallback-cert path --fallback-key path]")
+	}
+	fallback, err := loadFallback(*fallbackCert, *fallbackKey)
+	if err != nil {
+		return err
 	}
 
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
@@ -241,7 +263,7 @@ func runServer(args []string) error {
 	httpSrv := timeouts(manager.HTTPHandler(tlsconf.Redirect(table, proxy)), *httpAddr)
 	httpsSrv := timeouts(proxy, *httpsAddr)
 	httpsSrv.TLSConfig = &tls.Config{
-		GetCertificate: manager.GetCertificate,
+		GetCertificate: tlsconf.Certificates(table, manager.GetCertificate, fallback),
 		NextProtos:     []string{"h2", "http/1.1", acme.ALPNProto},
 	}
 	ctlSrv := &http.Server{Handler: control.NewServer(table, *statePath), ReadHeaderTimeout: 10 * time.Second}

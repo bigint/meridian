@@ -79,3 +79,10 @@ func TestNodeCommandRejectsBadInterval(t *testing.T) {
 		}
 	}
 }
+
+func TestNodeCommandRejectsABadPin(t *testing.T) {
+	env := map[string]string{"MERIDIAN_URL": "https://203.0.113.5", "MERIDIAN_TOKEN": "t", "MERIDIAN_PIN": "md5//abc"}
+	if code, stderr := runEnv(env, "node"); code != 2 || !strings.Contains(stderr, "MERIDIAN_PIN") {
+		t.Fatalf("code=%d stderr=%q", code, stderr)
+	}
+}

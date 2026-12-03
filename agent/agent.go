@@ -101,8 +101,11 @@ func (a *agent) snapshotBody(ctx context.Context) ([]byte, error) {
 // does not follow redirects: net/http would resend the Authorization header
 // to the same host over plain http, and turn the POST into a GET on a 301 or
 // 302. A redirect is reported as the unexpected status it is.
-func newSnapshotClient() *http.Client {
+func newSnapshotClient(pin string) *http.Client {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.TLSClientConfig = pinnedTLS(pin)
 	return &http.Client{
+		Transport:     t,
 		Timeout:       postTimeout,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}

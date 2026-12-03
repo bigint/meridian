@@ -128,14 +128,14 @@ func isHealthCheck(r *http.Request) bool {
 }
 
 // isAgent reports whether r is for an agent endpoint: a snapshot, the live
-// line, or a node's desired state or report. Agents and nodes authenticate
+// line, a server joining, or a node's desired state or report. Agents and nodes authenticate
 // with a token and send no session cookie, which is what the host check
 // guards against DNS rebinding, so they may reach Meridian under any name,
 // such as an internal one over a VPN.
 func isAgent(r *http.Request) bool {
 	switch {
 	case r.Method == http.MethodPost:
-		return r.URL.Path == "/agent/snapshots" || r.URL.Path == "/agent/reports"
+		return r.URL.Path == "/agent/snapshots" || r.URL.Path == "/agent/reports" || r.URL.Path == "/agent/join"
 	case r.Method == http.MethodGet:
 		return r.URL.Path == "/cable" || r.URL.Path == "/agent/desired"
 	}

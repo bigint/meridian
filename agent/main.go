@@ -51,7 +51,7 @@ func main() {
 	a := &agent{
 		cfg:    cfg,
 		docker: docker,
-		http:   newSnapshotClient(),
+		http:   newSnapshotClient(cfg.pin),
 		log:    logger,
 		rand:   rand.Float64,
 	}

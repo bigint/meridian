@@ -383,6 +383,41 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+    delete:
+      operationId: deleteServer
+      summary: Remove a server; its tokens stop working and it leaves the mesh
+      responses:
+        "204":
+          description: Removed.
+        "401":
+          description: Not signed in.
+        "404":
+          description: No such server.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /api/join-tokens:
+    post:
+      operationId: createJoinToken
+      summary: A one-time token and the line that joins a server with it
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/JoinTokenInput" }
+      responses:
+        "201":
+          description: Created; the command is shown once.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/JoinTokenCreated" }
+        "401":
+          description: Not signed in.
+        "422":
+          description: The form has problems.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FormErrors" }
   /api/servers/{id}/location:
     parameters:
       - $ref: "#/components/parameters/ID"
@@ -556,6 +591,19 @@ components:
       properties:
         id: { type: integer, format: int64 }
         url: { type: string }
+    JoinTokenInput:
+      type: object
+      required: [roles]
+      properties:
+        roles:
+          type: array
+          items: { type: string, enum: [control, builder, node] }
+    JoinTokenCreated:
+      type: object
+      required: [command, expires_at]
+      properties:
+        command: { type: string }
+        expires_at: { type: string, format: date-time }
     InviteAcceptance:
       type: object
       properties:

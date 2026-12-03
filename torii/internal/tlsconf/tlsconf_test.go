@@ -1,6 +1,7 @@
 package tlsconf
 
 import (
+	"crypto/tls"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -45,5 +46,29 @@ func TestRedirect(t *testing.T) {
 	}
 	if w := do("shop.test", "/.well-known/acme-challenge/x"); w.Code != http.StatusTeapot {
 		t.Errorf("acme: %d", w.Code)
+	}
+}
+
+func TestFallbackCertForIP(t *testing.T) {
+	fallback := &tls.Certificate{Certificate: [][]byte{[]byte("fallback")}}
+	managedCert := &tls.Certificate{Certificate: [][]byte{[]byte("managed")}}
+	managed := func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return managedCert, nil }
+	get := Certificates(table(), managed, fallback)
+	for name, want := range map[string]*tls.Certificate{
+		"":            fallback, // no SNI: a bare IP
+		"203.0.113.5": fallback,
+		"plain.test":  fallback, // a host without TLS
+		"other.test":  fallback, // a host Torii doesn't know
+		"shop.test":   managedCert,
+		"SHOP.test":   managedCert,
+	} {
+		got, err := get(&tls.ClientHelloInfo{ServerName: name})
+		if err != nil || got != want {
+			t.Errorf("%q: got %v, %v", name, got, err)
+		}
+	}
+	// Without a fallback, every hello goes to the manager, as before.
+	if got, _ := Certificates(table(), managed, nil)(&tls.ClientHelloInfo{}); got != managedCert {
+		t.Error("no fallback: the manager wasn't asked")
 	}
 }

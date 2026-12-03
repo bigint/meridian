@@ -11,6 +11,7 @@ import (
 	"github.com/bigint/meridian/server/internal/events"
 	"github.com/bigint/meridian/server/internal/fleet"
 	"github.com/bigint/meridian/server/internal/ingest"
+	"github.com/bigint/meridian/server/internal/join"
 	"github.com/bigint/meridian/server/internal/store"
 	"github.com/bigint/meridian/server/internal/store/db"
 )
@@ -171,11 +172,6 @@ func meshAddress(srv db.Server) *string {
 	if !srv.MeshIndex.Valid {
 		return nil
 	}
-	a := MeshAddress(srv.MeshIndex.Int64)
+	a := join.Address(srv.MeshIndex.Int64)
 	return &a
-}
-
-// MeshAddress is the mesh address of mesh index n.
-func MeshAddress(n int64) string {
-	return fmt.Sprintf("10.210.%d.%d", n/256, n%256)
 }

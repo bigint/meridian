@@ -4,6 +4,7 @@ package tlsconf
 
 import (
 	"context"
+	"crypto/tls"
 	"fmt"
 	"net/http"
 	"slices"
@@ -26,6 +27,20 @@ func Manager(t *router.Table, cacheDir string) *autocert.Manager {
 			}
 			return fmt.Errorf("tlsconf: host %q is not a TLS service", host)
 		},
+	}
+}
+
+// Certificates picks the certificate for a TLS hello: managed's for a host
+// with TLS on, and fallback for the rest, such as a hello with no name (a
+// bare IP) or a host Torii doesn't issue for. That is how Meridian answers
+// on its IP with a self-signed certificate its servers pin. With no
+// fallback every hello goes to managed.
+func Certificates(t *router.Table, managed func(*tls.ClientHelloInfo) (*tls.Certificate, error), fallback *tls.Certificate) func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+	return func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
+		if fallback == nil || slices.Contains(t.TLSHosts(), router.NormalizeHost(hello.ServerName)) {
+			return managed(hello)
+		}
+		return fallback, nil
 	}
 }
 

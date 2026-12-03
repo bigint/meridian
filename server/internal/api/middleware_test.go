@@ -503,7 +503,8 @@ func TestUpIsNotLogged(t *testing.T) {
 // Agents authenticate with a token and carry no session cookie, so they may
 // reach Meridian under any name (host.docker.internal in the lab, an
 // internal hostname over a VPN). Only their endpoints skip the check: the
-// snapshot, the live line, and the node's desired state and reports.
+// snapshot, the live line, a server joining, and the node's desired state
+// and reports.
 func TestAgentEndpointsSkipHostCheck(t *testing.T) {
 	s := newServer(t)
 	for _, tc := range []struct {
@@ -514,6 +515,8 @@ func TestAgentEndpointsSkipHostCheck(t *testing.T) {
 		{"GET", "/cable", true},
 		{"GET", "/agent/desired", true},
 		{"POST", "/agent/reports", true},
+		{"POST", "/agent/join", true},
+		{"GET", "/agent/join", false},
 		{"GET", "/agent/snapshots", false},
 		{"POST", "/agent/desired", false},
 		{"GET", "/agent/reports", false},

@@ -399,7 +399,7 @@ func TestPostSnapshotDoesNotFollowRedirects(t *testing.T) {
 		http.Redirect(w, r, "/elsewhere", http.StatusPermanentRedirect)
 	}))
 	defer srv.Close()
-	err := postSnapshot(context.Background(), newSnapshotClient(), srv.URL+postPath, "tok", []byte(`{}`))
+	err := postSnapshot(context.Background(), newSnapshotClient(""), srv.URL+postPath, "tok", []byte(`{}`))
 	if err == nil || !strings.Contains(err.Error(), "308") {
 		t.Fatalf("err = %v, want the 308 reported as an unexpected status", err)
 	}
@@ -529,7 +529,12 @@ func TestLoadConfig(t *testing.T) {
 		t.Fatalf("MERIDIAN_MACHINE_ID should win, got %q", cfg.machineID)
 	}
 
-	for key, bad := range map[string]string{"MERIDIAN_LABELS": "region", "MERIDIAN_INTERVAL": "soon", "MERIDIAN_URL": "ftp://x"} {
+	env["MERIDIAN_PIN"] = " sha256//" + strings.Repeat("A", 43) + "= "
+	if cfg, err := loadConfig(getenv, readFile, true); err != nil || cfg.pin != strings.TrimSpace(env["MERIDIAN_PIN"]) {
+		t.Fatalf("pin = %q, %v", cfg.pin, err)
+	}
+
+	for key, bad := range map[string]string{"MERIDIAN_LABELS": "region", "MERIDIAN_INTERVAL": "soon", "MERIDIAN_URL": "ftp://x", "MERIDIAN_PIN": "md5//abc"} {
 		old := env[key]
 		env[key] = bad
 		if _, err := loadConfig(getenv, readFile, true); err == nil {

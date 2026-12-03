@@ -432,11 +432,8 @@ type Error struct {
 type EventInfo struct {
 	Action      string    `json:"action"`
 	ActorName   string    `json:"actor_name"`
-	CiUrl       *string   `json:"ci_url"`
-	Commit      *string   `json:"commit"`
 	CreatedAt   time.Time `json:"created_at"`
 	Id          int64     `json:"id"`
-	PullRequest *string   `json:"pull_request"`
 	SubjectId   *int64    `json:"subject_id"`
 	SubjectType *string   `json:"subject_type"`
 	Summary     string    `json:"summary"`

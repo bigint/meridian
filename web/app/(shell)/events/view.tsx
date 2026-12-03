@@ -109,38 +109,6 @@ export function EventsView() {
                     <RowTitle>{event.summary}</RowTitle>
                     <RowMeta>
                       {event.actor_name} · <code>{event.action}</code>
-                      {event.commit && (
-                        <>
-                          {" "}
-                          · <code>{event.commit.slice(0, 7)}</code>
-                        </>
-                      )}
-                      {event.pull_request && (
-                        <>
-                          {" "}
-                          ·{" "}
-                          <a
-                            href={event.pull_request}
-                            className="text-accent hover:underline"
-                          >
-                            pull request
-                          </a>
-                        </>
-                      )}
-                      {event.ci_url && (
-                        <>
-                          {" "}
-                          ·{" "}
-                          <a
-                            href={event.ci_url}
-                            className="text-accent hover:underline"
-                            target="_blank"
-                            rel="noopener"
-                          >
-                            CI run ↗
-                          </a>
-                        </>
-                      )}
                     </RowMeta>
                   </RowBody>
                   <RowTrail>

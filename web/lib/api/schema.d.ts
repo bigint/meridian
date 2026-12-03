@@ -861,9 +861,6 @@ export interface components {
             longitude: number | null;
         };
         EventInfo: {
-            commit: string | null;
-            pull_request: string | null;
-            ci_url: string | null;
             /** Format: int64 */
             id: number;
             action: string;

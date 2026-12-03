@@ -1139,11 +1139,8 @@ components:
         longitude: { type: number, format: double, nullable: true, x-go-type: "Field[float64]", x-go-type-skip-optional-pointer: true }
     EventInfo:
       type: object
-      required: [id, action, summary, actor_name, subject_type, subject_id, created_at, commit, pull_request, ci_url]
+      required: [id, action, summary, actor_name, subject_type, subject_id, created_at]
       properties:
-        commit: { type: string, nullable: true }
-        pull_request: { type: string, nullable: true }
-        ci_url: { type: string, nullable: true }
         id: { type: integer, format: int64 }
         action: { type: string }
         summary: { type: string }

@@ -40,18 +40,9 @@ func (s *server) ListEvents(ctx context.Context, req ListEventsRequestObject) (L
 		out.Events = append(out.Events, EventInfo{
 			Id: r.ID, Action: r.Action, Summary: eventSummary(r.Action, r.Details), ActorName: actorName(r),
 			SubjectType: nullString(r.SubjectType), SubjectId: nullInt(r.SubjectID), CreatedAt: r.CreatedAt.Time.UTC(),
-			Commit: detail(r.Details, "commit"), PullRequest: detail(r.Details, "pull_request"), CiUrl: detail(r.Details, "ci_url"),
 		})
 	}
 	return ListEvents200JSONResponse(out), nil
-}
-
-// detail is one of an event's string details, or nil.
-func detail(d store.Details, key string) *string {
-	if v, ok := d[key].(string); ok && v != "" {
-		return &v
-	}
-	return nil
 }
 
 // actorName is who asked for it: a person, or else Meridian itself.

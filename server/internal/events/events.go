@@ -20,7 +20,7 @@ type Subject struct {
 // Event is one entry of the audit trail.
 type Event struct {
 	Action  string
-	ActorID int64         // 0: nobody (Git, or Meridian itself)
+	ActorID int64         // 0: Meridian itself
 	Subject *Subject      // nil: none
 	Details store.Details // carries "summary"
 	At      time.Time

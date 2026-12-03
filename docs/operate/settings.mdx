@@ -1,18 +1,14 @@
 ---
 title: "Settings"
-description: "Every setting on the Settings page, and every field of a project."
+description: "Every card on the Settings page: your account, people, GitHub, and where Meridian runs."
 icon: "cog"
 ---
 
-Meridian stores settings in two places: the **Settings** page, for the whole install, and each project's own fields. Keys, URLs and tuning are environment variables instead. See [Environment variables](/reference/environment).
+Meridian keeps its settings in its database. Keys and addresses are environment variables instead, in `/etc/meridian/meridian.env`. See [Environment variables](/reference/environment). Each service's own settings are on its page. See [Services](/guides/services#settings).
 
-## The Settings page
+## Where Meridian runs
 
-**Settings** (`/settings`) is one page. **Where Meridian runs** saves with **Save**, and Activity records `settings.updated`. **Your account** has its own **Save account** button.
-
-### Where Meridian runs
-
-Where Meridian itself sits on the map. The map centres its flows on this place: agent reports arrive here, and deploys go out from here.
+Where Meridian itself sits on the map. The map centres its flows on this place. **Save** keeps it, and Activity records `settings.updated`.
 
 <ResponseField name="Place" type="text">
   A name for the place, such as `Singapore`.
@@ -26,12 +22,12 @@ Where Meridian itself sits on the map. The map centres its flows on this place: 
   From -180 to 180.
 </ResponseField>
 
-### Your account
+## Your account
 
-Your own sign-in details. Meridian has one account, the one you made at first run.
+Your own sign-in details. Everyone has their own.
 
 <ResponseField name="Name" type="text">
-  Your name. Activity and the `Meridian-Actor:` trailer on Meridian's commits use it. When blank, they use your email address.
+  Your name, as Activity shows it. When blank, Activity uses your email address.
 </ResponseField>
 
 <ResponseField name="Email" type="email" required>
@@ -42,45 +38,22 @@ Your own sign-in details. Meridian has one account, the one you made at first ru
   From 12 to 72 characters. Leave it blank to keep the current one. A new password signs you out of every other session, and keeps you signed in here.
 </ResponseField>
 
-Click **Save account**, and Activity records `user.updated` as **Updated your account**.
+**Save account** keeps the changes, and Activity records `user.updated`.
 
-### Connections
+## People
 
-The **Connections** card shows what Meridian read from its environment variables. Meridian doesn't store it. To change it, change the variables.
+**Manage people** opens **Settings → People**, which lists everyone who can sign in and the open invites.
 
-| Connection | Shows |
-| --- | --- |
-| GitHub | **App** and its ID, **Token** when only `GITHUB_TOKEN` is set, or **Not connected** |
-| Kaji | The Kaji release the CI workflow downloads: Meridian's own version, or `dev` for a development build |
+- **Invite someone**: type an email and press **Create invite link**. Meridian shows the link once. Send it yourself: Meridian sends no email. It works once, within 7 days.
+- **Withdraw** an open invite, and its link stops working.
+- **Remove** someone, and they are signed out everywhere. Nobody can remove themselves, so there is always someone who can sign in.
 
-## Project settings
+The person who opens the link picks their name and a password of at least 12 characters, and presses **Join**. Everyone can do everything: there are no roles.
 
-Each [project](/reference/glossary#project) is one infra repository. Add one under **Projects → Add project**, and change it with **Edit** on the project's page. See [Projects](/guides/projects).
+## GitHub
 
-<ResponseField name="Name" type="text" required>
-  The project's name in Meridian.
-</ResponseField>
+**Settings → GitHub** connects Meridian to GitHub. **Create GitHub App** makes Meridian's own App, **Install** puts it on your repositories, and the page lists the installations. See [GitHub App](/reference/github-app).
 
-<ResponseField name="Repository" type="text" required>
-  The GitHub repository that holds your Kaji configs, as `owner/name`. Each repository can be one project only, and case doesn't matter.
-</ResponseField>
+## Connections
 
-<ResponseField name="Branch" type="text" default="main" required>
-  The branch Meridian reads and commits to. Meridian ignores pushes to other branches.
-</ResponseField>
-
-<ResponseField name="GitHub App installation ID" type="number">
-  The App installation Meridian reads the repository through. It is the number at the end of the URL GitHub shows after you install the App. Leave it blank if Meridian uses a token. See [GitHub App](/reference/github-app#installation-id).
-</ResponseField>
-
-<ResponseField name="Config paths" type="text" default="config/*.yml" required>
-  File patterns, separated by commas, that say which files are Kaji configs. A file named `x.<destination>.yml` is the `<destination>` destination of `x.yml`, when both match, and `x.<destination>.yaml` that of `x.yaml`. **New app** writes new configs at the first pattern with exactly one `*`. See [Infra repository](/reference/infra-repository#config-paths).
-</ResponseField>
-
-<ResponseField name="Direct commits" type="checkbox" default="off">
-  **Commit changes directly instead of opening pull requests.** When on, **New app**, **Add CI workflow** and **Edit connectors** commit to the branch. When off, each opens a pull request. Deploys and rollbacks are always commits.
-</ResponseField>
-
-A new repository, branch, installation ID or config paths syncs the project as soon as you save. Other changes wait for the next push, or for the check Meridian makes every 30 seconds.
-
-The project's page also has **Sync now**, **Add CI workflow**, **Parse errors** and, on its **Edit** page, **Remove project**. [Projects](/guides/projects) explains each one.
+The **Connections** card shows how Meridian reaches GitHub.

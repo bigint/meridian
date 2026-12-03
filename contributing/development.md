@@ -154,7 +154,7 @@ The docs and the README name the current release by hand. Before tagging, find t
 git grep -nF "$(git describe --tags --abbrev=0)" -- README.md docs .github
 ```
 
-That covers `README.md`, `docs/index.mdx`, `docs/install.mdx`, `docs/quickstart.mdx`, `docs/guides/agent.mdx`, `docs/operate/upgrading.mdx`, `docs/reference/agent-protocol.mdx` and the bug report template. Leave `CHANGELOG.md` alone.
+That covers `docs/reference/agent-protocol.mdx` and the bug report template; the install pages use `main` and `--version`, so they need no bump. Leave `CHANGELOG.md` alone.
 ### 3. Commit, tag and push
 
 ```bash

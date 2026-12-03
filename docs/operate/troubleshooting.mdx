@@ -6,234 +6,116 @@ icon: "wrench"
 
 Find what you see in the titles below. Each entry says why it happens, then how to fix it.
 
-Two places help with most problems:
+Three places help with most problems:
 
-- `docker logs -f meridian-web-<version>`, on Meridian's host, follows Meridian's log. For more detail, set `MERIDIAN_LOG_LEVEL` to `debug`.
-- A project's page shows why its last sync failed, and **Needs attention** on the board lists every project Meridian can't read.
+- `systemctl status 'meridian-*'` on a server shows which unit isn't running.
+- `journalctl -u <unit>` reads a unit's log, such as `journalctl -u meridian-server` on the control plane or `journalctl -u meridian-kaji-node` on a node. For more detail from Meridian, set `MERIDIAN_LOG_LEVEL=debug` in `/etc/meridian/meridian.env` and restart `meridian-server`.
+- A deployment's page shows why it failed, with its build log.
+
+## Install
+
+<AccordionGroup>
+  <Accordion title="The installer says the OS isn't supported">
+    It runs on Ubuntu 22.04 or 24.04 and Debian 12 or 13 only, and names the OS it found. Use one of those.
+  </Accordion>
+  <Accordion title="The installer says this LXC container can't run Docker or WireGuard yet">
+    The Proxmox container lacks nesting or `/dev/net/tun`. Add the lines it prints to `/etc/pve/lxc/<id>.conf` on the Proxmox host, restart the container and run the installer again. See [Proxmox LXC](/guides/servers#proxmox-lxc).
+  </Accordion>
+  <Accordion title="Meridian refused to join this server">
+    The installer says `Meridian at https://… refused to join this server; the join line works once, for an hour`. The join token was used already or is more than an hour old. Make a new line under **Servers → Add server**.
+
+    If `curl` complains about the certificate instead, the `--pin` doesn't match Meridian's certificate. Copy the whole line again from **Add server**.
+  </Accordion>
+  <Accordion title="can't tell this server's address; pass --public-ip">
+    The installer couldn't find the address the default route leaves from. Pass the address other servers reach this one at, as `--public-ip 203.0.113.7`.
+  </Accordion>
+  <Accordion title="Torii can't reach Meridian">
+    The control plane's Meridian didn't start. Read `journalctl -u meridian-server`. A bad `SECRET_KEY_BASE`, `MERIDIAN_URL` or `MERIDIAN_SECRETS_KEY` in `/etc/meridian/meridian.env` stops it, with a line that names the variable.
+  </Accordion>
+</AccordionGroup>
 
 ## Setup and sign-in
 
 <AccordionGroup>
+  <Accordion title="The browser warns about the certificate">
+    Meridian's certificate is self-signed, so every browser warns. Compare its fingerprint with `openssl x509 -in /etc/meridian/tls/cert.pem -noout -fingerprint -sha256` on the control plane, then accept it.
+  </Accordion>
   <Accordion title="The setup code doesn't match">
-    `/first_run` says **doesn't match the one in Meridian's log**. Meridian makes the code from `SECRET_KEY_BASE`, and logs it each time someone opens `/first_run`. If you changed `SECRET_KEY_BASE` after that log line, the code changed with it.
-
-    Get the current code with either command. The second one always gives the current code.
+    Meridian makes the code from `SECRET_KEY_BASE`. Get the current one on the control plane:
 
     ```bash
-    ssh meridian.internal.example.com 'docker logs meridian-web-v0.1.8 2>&1 | grep "setup code"'
-    ssh meridian.internal.example.com docker exec meridian-web-v0.1.8 meridian setup-code
+    docker exec meridian meridian setup-code
     ```
 
-    The container is named after the version you deployed, `meridian-web-<version>`.
-
-    Once one user exists, `/first_run` sends you to the board.
+    Once one person exists, `/first_run` sends you on.
+  </Accordion>
+  <Accordion title="An invite link says it no longer works">
+    An invite works once, within 7 days, and can be withdrawn. Make a new one under **Settings → People**.
   </Accordion>
   <Accordion title="Sign-in says Try again later">
     Sign-in allows 10 tries in 3 minutes from one address. Wait 3 minutes and try again.
-
-    **Try another email address or password** means the email address or password is wrong. Once signed in, change your password under **Settings → Your account**.
-  </Accordion>
-  <Accordion title="The browser loops between http and https, or the page won't load">
-    With an `https://` `MERIDIAN_URL`, Meridian sends every request to HTTPS. It expects a proxy in front of it to handle TLS. When nothing does, as when you try Meridian on a LAN, the page never loads.
-
-    Set `MERIDIAN_URL` to the `http://` address.
   </Accordion>
   <Accordion title="Meridian answers 403 at an address that should work">
-    In production, Meridian answers only to `MERIDIAN_URL`'s host. It blocks a request for any other host, such as the server's IP address or a second DNS name. `/up` answers on any host, and so do the two endpoints agents call, which need an agent token.
-
-    Use the URL's host, or change `MERIDIAN_URL`.
-  </Accordion>
-  <Accordion title="The page says your browser is too old">
-    Meridian needs a current Chrome, Edge, Firefox or Safari. It answers older browsers with a `406` page.
-
-    Update the browser, or use one of those four.
+    Meridian answers only to `MERIDIAN_URL`'s host. Use exactly that address, such as `https://203.0.113.5`.
   </Accordion>
 </AccordionGroup>
 
-## GitHub and sync
+## GitHub and builds
 
 <AccordionGroup>
-  <Accordion title="Settings says GitHub: Not connected">
-    Meridian found no GitHub credentials in its environment. Actions fail with **GitHub isn't connected: set GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY, or GITHUB_TOKEN**.
+  <Accordion title="A push doesn't deploy">
+    Check, in order:
 
-    Set those variables in the container's environment and redeploy Meridian. See [Environment variables](/reference/environment#github).
+    - The service's auto-deploy is on. After a rollback it is off, and the service page says so, with **Turn back on**.
+    - The head commit's message doesn't contain `[skip ci]`.
+    - The GitHub App is installed on the repository.
+
+    GitHub can't deliver webhooks to a Meridian with a self-signed certificate or on a private network. Meridian then finds the push by polling, within 60 seconds.
   </Accordion>
-  <Accordion title="A project shows no apps">
-    Meridian hasn't synced the project yet, can't reach the repository, or finds no configs. Check these on the project's page, in order:
-
-    1. **Synced** shows a commit. **never** means no sync has finished yet. A red box at the top of the page says why GitHub refused it. Without one, look in Meridian's log for the sync's error, then press **Sync now**.
-    2. With the GitHub App, the project has the right **GitHub App installation ID**, and the App is installed on that repository.
-    3. **Configs** match your files. The default, `config/*.yml`, doesn't find `deploy/web.yml`. Only files ending in `.yml` or `.yaml` count.
-    4. **Parse errors** lists no error for the config.
-
-    When you save new config paths, Meridian syncs at once. See [Choose config paths](/guides/projects#choose-config-paths).
+  <Accordion title="A deployment stays queued">
+    No builder is claiming builds. Check that a server has the `builder` role, and on it, `journalctl -u meridian-kaji-build`. The builder builds one deployment at a time, so others wait their turn.
   </Accordion>
-  <Accordion title="Needs attention says Meridian can't read a repository from GitHub">
-    Meridian hasn't read the repository for two minutes, and GitHub said why. Until it reads it again, the board compares the project's apps with Git as Meridian last read it, so a push since then isn't on the board. The project's page has GitHub's full answer. Meridian tries again every 30 seconds and clears the message once a read works.
-
-    - **GitHub's API rate limit is used up until 14:05 UTC**: GitHub refused more requests from the App installation or token. Meridian sends nothing more with it, from any project, until that time. Deploys in the meantime fail with the same message. A burst of syncs or another tool sharing a token uses up the limit. Wait, or give the busy tool a token of its own.
-    - **404 - Not Found**: the repository or branch was renamed or removed, or the App isn't installed on it any more. Check the project's **Repository**, **Branch** and **GitHub App installation ID**.
-    - **401 - Bad credentials**: the token or the App's key was revoked. See [Environment variables](/reference/environment#github).
-    - **GITHUB_APP_PRIVATE_KEY isn't an RSA private key**: the variable holds something other than the `.pem` file GitHub gave for the App.
-    - **500**, **502** or **503**: GitHub had trouble. Meridian keeps trying.
+  <Accordion title="The build fails with root directory isn't in the repository">
+    The service's root directory doesn't exist in that commit. Fix it under **Source** in the service's settings, then **Deploy**.
   </Accordion>
-  <Accordion title="Needs attention says Meridian hasn't read a repository for some minutes">
-    The sync isn't finishing, and GitHub reported no error. Meridian's log says why a sync failed. If none ran at all, restart Meridian.
-  </Accordion>
-  <Accordion title="The project page lists parse errors">
-    Meridian couldn't read a config. Each error gives the file and line, with a link to it on GitHub. Until the config parses again, its app stays as it was, with its deploys and releases.
-
-    Fix the config in Git and push. The next sync clears the error. See [Fix parse errors](/guides/projects#fix-parse-errors).
-
-    When every config fails with an error such as `unknown key "service"`, the configs are in the format Meridian read before it had Kaji. Convert each one with `kaji import`. See [Move to Kaji](/guides/move-from-kamal).
-  </Accordion>
-  <Accordion title="The sync fails with GitHub truncated the tree">
-    The full message is **GitHub truncated the tree of `<sha>`: the repository has too many files to read**. GitHub cuts a file list short above about 100,000 files. Meridian stops rather than read part of it, because the missing configs would look deleted.
-
-    Keep the Kaji configs in a smaller repository.
-  </Accordion>
-  <Accordion title="A secret named GITHUB_… is missing from the Secrets page">
-    GitHub can't store secrets whose names start with `GITHUB_`, so Meridian leaves them off the **Secrets** page. The rest of the project syncs.
-
-    Rename the secret in the config.
-  </Accordion>
-  <Accordion title="Pushes and CI runs show up late">
-    Meridian polls GitHub every 30 seconds, so a push or CI run can take up to 30 seconds to show. Longer than that:
-
-    - The project's page shows when it last synced. If that keeps falling behind, check Meridian's log for GitHub errors, such as a revoked token or an App no longer installed on the repository.
-  </Accordion>
-</AccordionGroup>
-
-## Agents
-
-Read the [agent](/reference/glossary#agent)'s log on the server first:
-
-```bash
-docker logs meridian-agent-agent
-```
-
-<AccordionGroup>
-  <Accordion title="A server never appears, or shows as never seen">
-    The agent on that server never reported. The **Agents** page lists such servers under **Silent agents**. Find the agent's log line below:
-
-    | Log line | Why, and the fix |
-    | --- | --- |
-    | `invalid configuration` with `MERIDIAN_URL is required` or `MERIDIAN_TOKEN is required` | The variable is missing, and the agent exits with code 2. Set it. |
-    | `no machine id` | The agent can't read the machine ID. Mount `/etc/machine-id:/host/etc/machine-id:ro`, or set `MERIDIAN_MACHINE_ID`. |
-    | `snapshot failed` with `docker:` | The agent can't reach Docker. `DOCKER_HOST` must name `meridian-agent-docker` on port `2375`, the socket proxy's container. Both accessories must be on the `meridian-agent` network. To mount the socket directly instead, give the agent the host's docker group, because the image runs as uid 65532. |
-    | `snapshot failed` with `post snapshot:` and a network error | The server can't reach `MERIDIAN_URL`. Use an address the server itself can reach, not a container name on a Docker network. |
-  </Accordion>
-  <Accordion title="The token shows Last used, but the server has no cells">
-    The agent reports, but Git and the agent name the server differently. Git uses the host Kaji connects to over SSH. The agent reports the machine's own hostname. Meridian matches them exactly, or by the first DNS label when only one server has it. IP addresses must match whole.
-
-    Find the agent's server under **Servers**, and compare its hostname with the host in your config. Set `MERIDIAN_HOSTNAME` on the agent to the host your config uses, then run `kaji accessory up agent -c config/meridian-agent.yml` again. See [Matching servers to Git](/guides/agent#matching-servers-to-git).
-  </Accordion>
-  <Accordion title="One machine shows as two servers">
-    Same cause as above: Git and the agent name the machine differently, so Meridian can't match them. Set `MERIDIAN_HOSTNAME` on the agent to the host your config uses.
-
-    A machine rebuilt with a new machine ID takes over its old server once the old agent has been silent for 10 minutes.
-  </Accordion>
-  <Accordion title="The agent logs unexpected status 401">
-    Meridian doesn't know the token, or someone revoked it. Meridian shows a token only once, so you can't get it back.
-
-    Create a new token on the **Agents** page, export it as `MERIDIAN_TOKEN`, and run `kaji accessory up agent -c config/meridian-agent.yml`. Kaji sees the changed value and replaces the container.
-  </Accordion>
-  <Accordion title="The agent logs 422: This token belongs to another server">
-    A per-server token binds to the first server that reports with it, and a second machine is using it.
-
-    Give each server its own token, or create a token with **Fleet token, shared by many servers** ticked. See [One token per server, or one for the fleet](/guides/agent#one-token-per-server-or-one-for-the-fleet).
-  </Accordion>
-  <Accordion title="The agent logs 429">
-    The agent sent too many snapshots. Meridian allows 120 a minute per token. A fleet token gets 120 a minute for each server, up to 12,000 a minute for the whole token. The agent waits as long as `Retry-After` says, then carries on.
-
-    One agent can't reach this limit on its own. It sends one snapshot per `MERIDIAN_INTERVAL`, which is at least 1 second, so at most 60 a minute.
-
-    A 429 means one of two things. Several machines report with one per-server token. Or a fleet token sends more than 12,000 a minute, which is 3,000 servers at the default 15 seconds. Give each server its own token, or split a very large fleet across fleet tokens.
-  </Accordion>
-  <Accordion title="Cells turn stale">
-    Meridian got no snapshot for three of the agent's intervals, and at least 45 seconds. A stopped agent, a server that lost its route to Meridian, and a revoked token all look the same here.
-
-    Read the agent's log. If many servers go stale at once while their agents run, look at Meridian instead. If Meridian's log says `snapshot queue full`, Meridian is falling behind. See [Scaling](/operate/scaling).
-  </Accordion>
-  <Accordion title="The server page stays at Connecting…">
-    The agent's WebSocket, its open connection to `/cable`, doesn't reach Meridian.
-
-    Check that `MERIDIAN_LIVE` isn't `0`. Check that every proxy between the agent and Meridian passes WebSockets through to `/cable`.
-  </Accordion>
-  <Accordion title="Live stats, logs or traffic stay empty">
-    Find the line that matches, and do what it says:
-
-    - The agent runs with `MERIDIAN_LIVE=0`. Remove it.
-    - The agent can't open `/cable`, and its log says so on each try. Make the proxy in front of Meridian pass WebSocket upgrades.
-    - The server hasn't sent a snapshot yet. Meridian refuses the live connection until the first one arrives.
-    - Host numbers are missing. Mount `/proc:/host/proc:ro`.
-    - Logs say they are off. Run the agent with `MERIDIAN_LOGS=1`. Logs follow only Kaji's containers, at most 20 at once.
+  <Accordion title="Railpack can't tell how to build the app">
+    Add a `Dockerfile` in the root directory, or set a custom build and start command under **Build**.
   </Accordion>
 </AccordionGroup>
 
 ## Deploys
 
 <AccordionGroup>
-  <Accordion title="A deploy stays Pending">
-    Meridian committed the [version file](/reference/glossary#version-file). The deploy waits for a run of `meridian-deploy.yml` at that commit, and no run has started. Look for the cause that fits:
-
-    - The infra repository has no [CI workflow](/reference/glossary#ci-workflow) on the project's branch. Press **Add CI workflow** on the project's page, and merge the pull request.
-    - Someone renamed the workflow file. Meridian tracks only `meridian-deploy.yml`.
-    - The workflow's `push` trigger doesn't cover the branch or `**/*.version`.
-
-    A run shows up within 30 seconds of starting. See [CI workflow](/reference/ci-workflow).
+  <Accordion title="A deployment fails after it built">
+    The new container didn't start, or didn't pass its health check. The deployment page says why, and the previous deployment keeps serving. Check that the app listens on `$PORT`, and that the health check path answers.
   </Accordion>
-  <Accordion title="The deploy's CI run fails">
-    Open the run from the deploy's CI link, and find which cause fits:
-
-    - The repository has no `KAJI_SSH_KEY` or `REGISTRY_PASSWORD` secret. Kaji then fails with `missing secrets: …`, or can't log in over SSH.
-    - Your config names a secret that isn't set on the **Secrets** page.
-    - The registry has no image with that tag.
-    - GitHub's runners can't reach your servers. Set the repository variable `MERIDIAN_RUNS_ON` to a self-hosted runner.
+  <Accordion title="The generated domain doesn't answer, or has no certificate">
+    Torii on the node gets the certificate from Let's Encrypt, which must reach the node on port 80. Open TCP ports 80 and 443 on the node to the internet. The domain carries the node's public IP. If that's wrong, join the node again, as **A server joined with the wrong address** under [Servers and the mesh](#servers-and-the-mesh) says.
   </Accordion>
-  <Accordion title="The version file changed in Git since this page loaded">
-    Someone changed the version file after Meridian read it. Meridian refuses to overwrite their change, and reads the file again.
-
-    Reload the page, check the new state, and try again.
-  </Accordion>
-  <Accordion title="GitHub refused the commit">
-    GitHub turned the commit away, for example because of branch protection or a repository rule on the project's branch. Meridian shows GitHub's message.
-
-    Let the App commit to the branch, or use a branch without that rule.
-  </Accordion>
-  <Accordion title="Deploy is refused">
-    | Message | Why, and the fix |
-    | --- | --- |
-    | **`<version>` is already in `<file>`. Use Redeploy to run it again.** | The commit would change nothing, so CI would never run. Press **Redeploy**. |
-    | **Version must be an image tag** | A [version](/reference/glossary#version) is a Docker tag: letters, digits, `_`, `.` and `-`, not starting with `.` or `-`. |
-    | **only runs accessories** | The config is labelled `meridian.kind: accessories`, or it has accessories and no roles. Start its accessories with `kaji accessory up`. |
-  </Accordion>
-  <Accordion title="Roll back or Redeploy is refused">
-    | Message | Why, and the fix |
-    | --- | --- |
-    | **Only the newest release can be rolled back** | Roll back reverts one [release](/reference/glossary#release), the newest. Deploy an older version instead. |
-    | **Nothing to roll back to** | The release created the version file, so there is no earlier version. Deploy one. |
-    | **has no version file yet: deploy a version first** | Redeploy runs the version in the version file, and there is none. Deploy a version. |
-    | **has no meridian-deploy.yml workflow** | The repository has no CI workflow. Add it first. |
-  </Accordion>
-  <Accordion title="The deploy succeeded but cells stay drifted">
-    [Drift](/reference/glossary#drift) compares Git's version with what agents report. A cell stays drifted while any container of that app on that server runs another version. When Git assigns a role there and nothing runs, the cell shows missing instead.
-
-    Open the server's page to see each container. Kaji names containers after the version, so the version in the file must be the image tag Kaji deployed.
+  <Accordion title="A service shows missing or drifted on the board">
+    Missing: Meridian placed it there and nothing runs. Drifted: an older deployment runs. Read `journalctl -u meridian-kaji-node` on the node. See [Drift](/concepts/drift).
   </Accordion>
 </AccordionGroup>
 
-## Secrets
+## Servers and the mesh
 
 <AccordionGroup>
-  <Accordion title="A secret name is refused">
-    A name must use capital letters, digits and `_`, start with a letter or `_`, and not start with `GITHUB_`. Meridian turns what you type into capitals.
-
-    Change the name to fit.
+  <Accordion title="A node can't pull images">
+    Images come from the builder's registry, over the mesh. On the node, `wg show` must list the builder as a peer with a recent handshake. If it doesn't, UDP `51820` is blocked between the two servers. Open it both ways.
   </Accordion>
-  <Accordion title="A new secret value doesn't reach the app">
-    Kaji reads secrets only when it deploys.
-
-    After you set a value, press **Redeploy** on each app that uses it.
+  <Accordion title="wg show lists a peer with no handshake">
+    The two servers can't reach each other on UDP `51820`, or one joined with the wrong public IP. Open the port, and check each server's `MERIDIAN_PUBLIC_IP` in `/etc/meridian/meridian.env`.
+  </Accordion>
+  <Accordion title="A server joined with the wrong address">
+    Running the installer again keeps a joined server's identity, address included. To change the address, press **Remove server** on its page, then on the server delete `/etc/meridian/meridian.env` and run a new join line with `--public-ip`.
+  </Accordion>
+  <Accordion title="A server shows stale">
+    Meridian got no snapshot from its agent for three intervals, and at least 45 seconds. On the server, read `journalctl -u meridian-agent`. If many servers go stale at once while their agents run, look at the control plane. See [Scaling](/operate/scaling).
+  </Accordion>
+  <Accordion title="Logs or traffic say they are off">
+    The server's agent runs without `MERIDIAN_LOGS=1`. See [Turn logs on](/guides/servers#turn-logs-on).
+  </Accordion>
+  <Accordion title="Host numbers are missing on a server's page">
+    The agent can't read the host's `/proc`. The installer doesn't mount it in this version, so the server's page shows per-container numbers only.
   </Accordion>
 </AccordionGroup>

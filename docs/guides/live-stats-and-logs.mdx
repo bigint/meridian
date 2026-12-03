@@ -1,19 +1,19 @@
 ---
 title: "Watch live stats and read logs"
 sidebarTitle: "Live stats and logs"
-description: "See a server's CPU, memory, load and disk once a second, and read a container's logs, or an app's across every server, as they are written."
+description: "See a server's CPU, memory, load and disk once a second, and read a container's logs, or a service's, as they are written."
 icon: "activity"
 ---
 
-A server's page shows its CPU, memory, load and disk once a second while you look at it. A logs page shows a container's log lines, or an app's lines from every server, as they are written. Both come from the [agent](/reference/glossary#agent) on each server, flow only while a page is open, and are never stored.
+A server's page shows its CPU, memory, load and disk once a second while you look at it. A logs page shows a container's log lines, or a service's, as they are written. Both come from the [agent](/reference/glossary#agent) on each server, flow only while a page is open, and are never stored.
 
 ## Live stats
 
 Open a server from **Servers**, the board, or the map. Its page has two live parts, **Host** and **Containers**.
 
 <Frame>
-  <img className="block dark:hidden" src="/screenshots/server.png" alt="A server page with live host tiles above the apps and containers tables" />
-  <img className="hidden dark:block" src="/screenshots/server-dark.png" alt="A server page with live host tiles above the apps and containers tables" />
+  <img className="block dark:hidden" src="/screenshots/server.png" alt="A server page with live host tiles above the services and containers tables" />
+  <img className="hidden dark:block" src="/screenshots/server-dark.png" alt="A server page with live host tiles above the services and containers tables" />
 </Frame>
 
 **Host** has four tiles:
@@ -27,7 +27,7 @@ Open a server from **Servers**, the board, or the map. Its page has two live par
 
 Each tile has a small chart and `avg · peak` over the last 120 frames, about two minutes. A tile turns amber at 75% of its capacity and red at 90%.
 
-**Containers** lists what runs with Kaji's labels, as the agent last reported it. Kaji keeps the stopped containers of earlier deploys, the newest five; those are left out. A stopped container shows only when nothing replaced it, such as an app that went down. Each running container gets live **CPU**, **Memory**, and **Network** in and out per second. Hover a value for the exact figure, such as the cores in use or the container's memory limit.
+**Containers** lists what runs with Kaji's labels, as the agent last reported it. Kaji keeps the stopped containers of earlier deploys, the newest five; those are left out. A stopped container shows only when nothing replaced it, such as a service that went down. Each running container gets live **CPU**, **Memory**, and **Network** in and out per second. Hover a value for the exact figure, such as the cores in use or the container's memory limit.
 
 The pill next to **Host** shows the stream's state:
 
@@ -41,30 +41,28 @@ The pill next to **Host** shows the stream's state:
 
 | Note under the tiles | Fix |
 | --- | --- |
-| `Host numbers need the agent's /proc mount.` | The agent can't read the host's `/proc`, so it sends only container numbers. Mount `/proc:/host/proc:ro` on the agent. The accessory template on the **Agents** page does this. |
+| `Host numbers need the agent's /proc mount.` | The agent can't read the host's `/proc`, so it sends only container numbers. It needs `/proc` mounted at `/host/proc`, read-only. The installer doesn't mount it in this version. |
 | `Nothing yet. The agent needs MERIDIAN_LIVE on, and a reachable /cable.` | No frame came in 15 seconds. Check two things: `MERIDIAN_LIVE` isn't `0`, and your proxy passes WebSockets through to Meridian's `/cable`. |
 
 ## Logs
 
 ### Turn logs on
 
-Logs are off until you turn them on in each agent. Set `MERIDIAN_LOGS: "1"` in the agent's accessory:
+Logs are off until you turn them on in each server's agent. The installer leaves them off. On the server:
 
-```yaml config/meridian-agent.yml
-  agent:
-    env:
-      clear:
-        MERIDIAN_LOGS: "1"
+```bash
+echo 'MERIDIAN_LOGS=1' >> /etc/meridian/meridian.env
+systemctl restart meridian-agent
 ```
 
-Then run `kaji accessory up agent -c config/meridian-agent.yml`, which replaces the container. The config on the **Agents** page sets `MERIDIAN_LOGS: "1"` already. Remove the line to keep a server's logs off Meridian. `MERIDIAN_LIVE=0` turns logs off too, because logs use the same connection as live stats. See [Install the agent](/guides/agent).
+Remove the line, and restart the agent, to keep a server's logs off Meridian again. `MERIDIAN_LIVE=0` turns logs off too, because logs use the same connection as live stats.
 
 ### Open logs
 
 <Steps>
   <Step title="Pick what to read">
     - **One container**: on a server's page, click the logs icon at the end of the container's row in **Containers**.
-    - **One app, every server**: on an app's page, click **Logs**. The page merges up to 20 of the app's current containers, from every server, running ones first. Like **Containers**, it leaves out the stopped ones Kaji keeps.
+    - **One service**: on a service's page, open the **Logs** tab. It follows the service's current container. Like **Containers**, it leaves out the stopped ones Kaji keeps.
   </Step>
   <Step title="Read">
     Each container starts with its last 200 lines, then new lines as they are written. Lines from several containers are merged by time. Each line has a coloured chip for its container.
@@ -78,7 +76,7 @@ The bar above the lines has:
 - **Wrap**: wrap long lines, or scroll them.
 - **Follow**: stay at the newest line. Scroll up and the page holds still, and a button counts the new lines below.
 - **Clear**: empty the page.
-- On an app's page, one chip per container. Click a chip to hide or show that container's lines.
+- With more than one container, one chip per container. Click a chip to hide or show that container's lines.
 
 A JSON line shows its level, message and first fields. Click it for the rest. The page keeps the newest 5,000 lines and drops older ones.
 
@@ -136,15 +134,15 @@ The agent keeps one WebSocket open to Meridian's `/cable`. It connects out to Me
 
 ## Nothing is stored
 
-Meridian passes stats and log lines on to the open pages and keeps them nowhere else. They go through the cable database, which keeps each message for about a minute. Leave the page, and the lines are gone. Activity doesn't record that you opened logs either.
+Meridian passes stats and log lines on to the open pages and keeps them nowhere else. Leave the page, and the lines are gone. Activity doesn't record that you opened logs either.
 
 ## Related
 
 <Columns cols={2}>
   <Card title="Traffic" icon="arrow-left-right" href="/guides/traffic">
-    An app's requests through Torii, live.
+    Requests through Torii, live.
   </Card>
-  <Card title="Install the agent" icon="server" href="/guides/agent">
-    Tokens, accessories, and the `/proc` mount.
+  <Card title="Servers" icon="server" href="/guides/servers">
+    Turning logs on, and labels.
   </Card>
 </Columns>

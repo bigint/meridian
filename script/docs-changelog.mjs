@@ -15,11 +15,14 @@ const REPOSITORY = "https://github.com/bigint/meridian/blob/main/"
 
 // The Markdown docs CHANGELOG.md links to, and where each lives on the site
 // now. A section that moved to a page of its own is keyed with its anchor.
+// Pages of the Git-driven model, gone from the site, link to GitHub as they
+// were.
 const PAGES = {
-  "docs/agent.md": "/guides/agent",
+  "docs/agent.md": "/guides/servers",
   "docs/agent.md#traffic": "/guides/traffic",
   "docs/architecture.md": `${REPOSITORY}contributing/architecture.md`,
-  "docs/cloudflare-tunnel.md": "/guides/cloudflare-tunnel",
+  "docs/cloudflare-tunnel.md": "https://github.com/bigint/meridian/blob/v0.1.8/docs/guides/cloudflare-tunnel.mdx",
+  "docs/guides/move-from-kamal.mdx": "https://github.com/bigint/meridian/blob/72b6358/docs/guides/move-from-kamal.mdx",
   "docs/configuration.md": "/operate/settings",
   "docs/decisions.md": `${REPOSITORY}contributing/decisions.md`,
   "docs/design.md": `${REPOSITORY}contributing/design.md`,

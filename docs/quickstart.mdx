@@ -1,85 +1,83 @@
 ---
 title: "Quickstart"
-description: "Run Meridian on your machine with Docker, point it at your infra repository, and see every app your Kaji configs describe, in about five minutes."
+description: "Install Meridian on one server with one command, connect GitHub, and have a repo built and live on a generated domain, in about ten minutes."
 icon: "rocket"
 ---
 
-Run Meridian on your own machine and point it at your real [infra repository](/reference/glossary#infra-repository), the Git repository that holds your [Kaji configs](/reference/infra-repository). Meridian reads it and shows every app on the board. Nothing changes on your servers unless you press **Deploy**.
+Put Meridian on one fresh server, connect a GitHub repo, and see it built and live on its own domain. That one server does everything: it runs Meridian, builds your code and runs it.
 
 ## Before you start
 
-- [Docker](https://docs.docker.com/get-docker/) and `openssl`.
-- An infra repository on GitHub with at least one Kaji config, such as `config/shop.yml`.
-- A GitHub personal access token that can reach that repository. A classic token needs the `repo` and `workflow` scopes. For a fine-grained token, see [Using a token instead](/reference/github-app#using-a-token-instead).
+- A fresh server, VM or Proxmox LXC container with Ubuntu 22.04 or 24.04, or Debian 12 or 13, and root access.
+- A public IP address, with TCP ports 80 and 443 open, so Let's Encrypt can issue your service's certificate.
+- A GitHub account, and a repository with an app that listens on `$PORT`. Any language Railpack knows works, or a `Dockerfile`.
 
 <Steps>
-  <Step title="Start Meridian">
-    ```bash
-    docker run -d --name meridian -p 127.0.0.1:3000:80 \
-      -v meridian:/meridian/storage \
-      -e SECRET_KEY_BASE=$(openssl rand -hex 64) \
-      -e MERIDIAN_URL=http://localhost:3000 \
-      -e GITHUB_TOKEN=github_pat_… \
-      ghcr.io/bigint/meridian:v0.1.8
-    ```
-
-    `127.0.0.1:` keeps Meridian on your own machine: without it, Docker publishes the port to your whole network, over plain HTTP. The `meridian` volume holds Meridian's SQLite databases. `MERIDIAN_URL` is the address you open Meridian at. A plain `http://` address turns off the redirect to HTTPS, which you want on your own machine. `GITHUB_TOKEN` is your token: Meridian makes every GitHub call as its owner.
-  </Step>
-
-  <Step title="Create your account">
-    Open [localhost:3000](http://localhost:3000). Meridian shows **Welcome to Meridian** and asks for a **Setup code**. Opening the page writes the code to the container's log. Read it:
+  <Step title="Run the installer">
+    On the server, as root:
 
     ```bash
-    docker logs meridian 2>&1 | grep "setup code"
+    curl -fsSL https://raw.githubusercontent.com/bigint/meridian/main/install.sh | sh -s -- --role control,builder,node
     ```
+
+    It installs Docker, starts Meridian, a builder and a node, and joins them into one mesh. It ends like this:
 
     ```text Output
-    [5f1c2e3a-8d4b-4f6e-9a7c-2b1d0e3f4a5b] Meridian setup code: 3e1f0c9a8b7d6e5f4a3b
+    == Done
+    Meridian:   https://203.0.113.5
+    Setup code: 3e1f0c9a8b7d6e5f4a3b
+    Pin:        sha256//q7l0…
     ```
 
-    Paste the code in. Add your name, an email and a password of at least 12 characters, and press **Create account**. Meridian signs you in and opens **Projects**.
-
-    <Tip>
-    `docker exec meridian meridian setup-code` prints the same code.
-    </Tip>
+    Keep the setup code for the next step. `docker exec meridian meridian setup-code` prints it again.
   </Step>
 
-  <Step title="Add your infra repository">
-    On **Projects**, press **Add project**. Fill in:
+  <Step title="Open Meridian">
+    Open the URL it printed. Meridian has no domain yet, so it uses a self-signed certificate, and your browser warns you. To check you've reached your own server, compare the certificate's SHA-256 fingerprint in the browser with the server's:
 
-    - **Name:** any name for the project, such as `Production`.
-    - **Repository:** `owner/name`, such as `acme/infra`.
-    - **Branch:** the branch your configs live on, such as `main`.
-    - **Config paths:** where your Kaji configs are. The default, `config/*.yml`, finds every config in `config/` and its destination files. Leave **GitHub App installation ID** empty: a token needs none.
+    ```bash
+    openssl x509 -in /etc/meridian/tls/cert.pem -noout -fingerprint -sha256
+    ```
 
-    Press **Create Project**. Meridian reads the repository and lists every config it found. A config Meridian can't read shows its file and line.
+    Then accept the warning. Meridian shows **Welcome to Meridian** and asks for the **Setup code**. Enter it with your name, an email and a password of at least 12 characters, and press **Create account**.
   </Step>
 
-  <Step title="Look at the board">
-    Open **Board** in the sidebar. Each row is an [app](/reference/glossary#app), one config plus one destination, and each column is a server from your configs.
+  <Step title="Connect GitHub">
+    Open **Settings → GitHub** and press **Create GitHub App**. GitHub asks you to name the App and create it, then sends you back to Meridian.
 
-    Every cell is **Unknown** for now. Git says what should run, but no [agent](/reference/glossary#agent) is reporting what does run. Install the agent on your servers to fill the cells in. See [Install the agent](/guides/agent).
+    Press **Install**, and pick the repositories Meridian may build. See [GitHub App](/reference/github-app).
+  </Step>
 
-    The [tour](/tour) covers every screen.
+  <Step title="Add a project and a service">
+    Open **Projects** and create a project, such as `demo`. On its page, add a service, pick **GitHub repo**, then your repository and its branch.
+
+    Meridian queues the first deployment at once.
+  </Step>
+
+  <Step title="Watch it build">
+    Open the deployment. Its build log streams as it's written: a `Dockerfile` if your repository has one at its root, otherwise Railpack.
+
+    When it ends `active`, open the service's domain, such as `https://web-demo-3f2a.203-0-113-5.sslip.io`. It's under **Networking** in the service's settings.
+  </Step>
+
+  <Step title="Push a change">
+    Push a commit to the branch. Within a minute, Meridian builds and deploys it, and the old version serves until the new one passes its health check.
   </Step>
 </Steps>
-
-## Clean up
-
-This removes the container and its data:
-
-```bash
-docker rm -f meridian
-docker volume rm meridian
-```
 
 ## Next
 
 <Columns cols={2}>
-  <Card title="Install Meridian" icon="download" href="/install">
-    Connect GitHub, deploy Meridian with Kaji and add your infra repository.
+  <Card title="Services" icon="box" href="/guides/services">
+    Settings, variables, staged changes and rollback.
+  </Card>
+  <Card title="Add servers" icon="server" href="/guides/servers">
+    Move builds and services onto servers of their own.
   </Card>
   <Card title="How Meridian works" icon="route" href="/concepts/how-it-works">
-    Git, agents and drift, with one deploy from start to finish.
+    The control plane, the builder, nodes and the mesh.
+  </Card>
+  <Card title="Install" icon="download" href="/install">
+    A control plane, a builder and nodes on separate servers.
   </Card>
 </Columns>

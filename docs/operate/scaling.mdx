@@ -1,45 +1,40 @@
 ---
 title: "Scaling"
-description: "How many servers one Meridian container handles, what limits it, and what to change for more."
+description: "How much one control plane, one builder and many nodes handle, what limits each, and what to change for more."
 icon: "gauge"
 ---
 
-Meridian is built to handle 500 servers and 200 apps in one container on one small machine, with SQLite. The defaults are set for that size.
+Meridian has one control plane and one builder, and as many nodes as you add. Each part has its own limit.
 
-## What one container does
+## The control plane
 
-| Load | At 500 servers | How Meridian handles it |
-| --- | --- | --- |
-| Snapshots | About 2,000 a minute, four per server | The request validates, queues the snapshot in memory and answers `202` in milliseconds. One worker applies the queue and writes only what changed. Past 4,000 waiting, the endpoint answers `429` and the agent tries again. |
-| Page refreshes | At most one every 2 seconds | Open pages refresh when a snapshot, a sync or a deploy changes something, at most once every 2 seconds however many change it. A snapshot that changes nothing refreshes nothing. |
-| GitHub polling | Two requests per project every 30 seconds | Requests carry ETags. A repository where nothing changed answers `304`, which costs no rate limit. If GitHub says the limit is used up anyway, Meridian sends nothing with that installation until the time GitHub gives. |
-| Live stats | Only for pages that are open | Nothing streams until someone opens a server's page, and it stops within 30 seconds of the last such page closing. |
+Meridian is one container with SQLite. Every server talks to it: each agent sends a snapshot every 15 seconds, and each `kaji node` asks for its desired state every 5 seconds.
 
-The board shows 25 rows a page, and groups servers by region above 30 servers.
+| Load | How Meridian handles it |
+| --- | --- |
+| Snapshots | The request validates, queues the snapshot in memory and answers `202` in milliseconds. One worker applies the queue and writes only what changed. Past 4,000 waiting, the endpoint answers `429` and the agent tries again. |
+| Page refreshes | Open pages refresh when something they show changes, at most once a second however much changes. |
+| GitHub | A webhook per push, and one read of each auto-deploy service's branch head every 60 seconds. |
+| Live stats and logs | Only for pages that are open. They stop within 30 seconds of the last such page closing. |
 
-## What limits it
+**SQLite has one writer.** Every write waits its turn. Meridian keeps each write short, so snapshots, reports and builds' logs never wait long. If many servers go stale at once while their agents run, Meridian is behind: its log says `snapshot queue full`.
 
-**SQLite has one writer.** Every write waits its turn: snapshots, syncs and sign-ins. Meridian keeps each write short. A sync reads everything it needs from GitHub before it starts writing. So a long first sync never blocks other writes while it waits on GitHub.
+To lighten the load, set `MERIDIAN_INTERVAL=30s` on each server's agent, in `/etc/meridian/meridian.env`. That halves the snapshots. A server then shows stale after 90 seconds of silence. Then give the control plane more CPU.
 
-**One process does it all.** The Go server applies snapshots, runs syncs and serves the API, and its web server renders pages, in one container. Snapshots never wait behind a sync: they have a worker of their own, and syncs read GitHub before they write.
+## The builder
 
-**Rate limits.** Each agent token can send 120 snapshots a minute. A fleet token gets 120 for each server, up to 12,000 a minute for the whole token. That is 3,000 servers at the default 15-second interval.
+The builder builds one deployment at a time. Others wait in the queue, oldest first, and a newer commit of the same service replaces its waiting one. If builds queue up, give the builder more CPU and memory. This version has one builder.
 
-## Larger fleets
+BuildKit keeps its cache on the builder's disk, in the `buildkit` volume, and the registry keeps every image in `/var/lib/meridian/registry`. Watch the builder's disk.
 
-Make these changes in order. Stop as soon as the board keeps up.
+## Nodes
 
-<Steps>
-  <Step title="Slow the agents down">
-    Set `MERIDIAN_INTERVAL` to `30s` or more on each agent. That halves the snapshot load. A server turns stale after three intervals with no snapshot. So at `30s`, a server shows stale after 90 seconds of silence.
-  </Step>
-  <Step title="Give the host more CPU">
-    Meridian runs on one host by design, so the next step is a bigger machine.
-  </Step>
-</Steps>
+Each service runs one container on one node, so a node needs room for the services placed on it. Meridian places a service on the node with the most free memory when it first deploys, or when its node is gone. To spread services out, add nodes: new services go to the emptiest node.
+
+Meridian takes up to 254 nodes, one for each container subnet in `10.211.0.0/16`.
 
 ## Watch it
 
-- Meridian's log (`docker logs meridian-web-<version>` on its host) says `snapshot queue full` when Meridian falls behind on snapshots, and agents get `429` until it catches up.
-- The **Agents** page lists silent servers. If many go silent at once while their agents run, the problem is Meridian, not the servers.
-- The same log shows each request and its time.
+- `journalctl -u meridian-server` on the control plane shows each request and its time.
+- **Servers** shows which servers are reporting and which have gone quiet.
+- A deployment that waits a long time in `queued` means the builder is busy or down.

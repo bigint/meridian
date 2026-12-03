@@ -1,107 +1,45 @@
 ---
 title: "Servers and agents"
-description: "How Meridian knows a machine: servers named in Git, the agent's machine id, how Meridian matches the two, tokens and labels."
+description: "How a server gets its identity when it joins, the token it reports with, its labels, what its agent reports, and when it counts as quiet."
 icon: "server"
 ---
 
-A server in Meridian is one machine. This page explains how Meridian matches the server named in Git with the agent that runs on it.
+A server in Meridian is one machine that joined with a join line. This page explains how it gets its identity, and what its agent tells Meridian.
 
-## The idea
+## Joining makes the server
 
-Two sources name each server, and they rarely use the same name:
+A server exists in Meridian from the moment it joins. The installer sends Meridian the one-time join token, along with:
 
-- **Git** names it by the host that Kaji connects to over SSH, such as `web-1.internal.example.com` or `10.0.0.5`.
-- **The [agent](/reference/glossary#agent)**, the small read-only program on each server, names it by its machine id from `/etc/machine-id`. It also reports the machine's hostname, such as `web-1`.
+- the machine's hostname and its machine ID, from `/etc/machine-id`,
+- its public IP address,
+- its WireGuard public key.
 
-Meridian joins the two into one server by matching the agent's hostname with Git's host.
+Meridian checks the token, which works once, for an hour, and answers with:
 
-## Examples
+- the server's ID and its roles,
+- its address on the mesh, from `10.210.0.0/16`, and on a node, its container subnet, from `10.211.0.0/16`,
+- an agent token of its own.
 
-| Git's host | The agent reports | Result |
-| --- | --- | --- |
-| `web-1.internal.example.com` | `web-1.internal.example.com` | Matched, same name |
-| `web-1.internal.example.com` | `web-1` | Matched, same first part |
-| `web-1.eu.example.com` and `web-1.us.example.com` | `web-1` | A new server, because two match |
-| `10.0.0.5` | `web-1` | A new server. Set `MERIDIAN_HOSTNAME=10.0.0.5`. |
+The installer keeps those in `/etc/meridian/meridian.env`. A join token that was used, or is more than an hour old, gets `410`. See [Add a server](/guides/servers#add-a-server).
 
-<Tip>
-If your configs list servers by IP address, set `MERIDIAN_HOSTNAME` on each agent to the address Kaji uses. Meridian never matches an IP address by its first part.
-</Tip>
+## One token per server
 
-## Servers from Git
+Every server has its own agent token, made when it joins. The agent, `kaji node` and `kaji build` all send it as `Authorization: Bearer`. Meridian stores only its SHA-256 digest.
 
-A sync creates a server for each host in a config's `servers`, named after the host. Until an agent reports from it, its apps show as **unknown** on the board.
+The token says which server is speaking:
 
-## Identity is the machine id
+- The agent's snapshots land on that server.
+- `kaji node` gets only the services placed on that server.
+- `kaji build` gets builds only if that server has the `builder` role. Otherwise Meridian answers `403`.
 
-The agent reads the machine id from `/host/etc/machine-id`, the host's file mounted into the container, then from `/etc/machine-id`. `MERIDIAN_MACHINE_ID` overrides both. The agent refuses to start without one.
-
-The hostname comes from `MERIDIAN_HOSTNAME`, then `/host/etc/hostname`, then the container's own hostname. It must be a DNS name or an IP address.
-
-## How an agent finds its server
-
-The first snapshot from a new machine id finds its server in this order:
-
-<Steps>
-  <Step title="The token's server">
-    A per-server token belongs to the first server it reported for, and its snapshots land there.
-  </Step>
-  <Step title="A server with the same machine id">
-    The machine has reported before, perhaps with another token.
-  </Step>
-  <Step title="An unclaimed server whose name is the reported hostname">
-    Unclaimed means no agent has reported for it yet. The server's hostname or name must equal the reported hostname exactly.
-  </Step>
-  <Step title="A silent server that Git places at the reported hostname">
-    Its old agent has been silent for 10 minutes, so the machine was rebuilt. See the edge cases below.
-  </Step>
-  <Step title="An unclaimed server with the same first DNS label">
-    The first label is the part before the first dot. The agent reports `web-1`, and Git says `web-1.internal.example.com`. This counts only when exactly one unclaimed server matches, and never for IP addresses.
-  </Step>
-  <Step title="A new server">
-    Named after the reported hostname. Git can claim it later.
-  </Step>
-</Steps>
-
-<Accordion title="Edge cases">
-  **An agent reports before Git names its server.** Meridian creates a server for the agent. Later, a sync finds the host in Git. Meridian looks for agent-made servers with no apps yet and the same first DNS label. If exactly one exists, Meridian takes it over and renames it to Git's host.
-
-  **A machine is rebuilt.** It gets a new machine id. Meridian hands it the old server when all three of these hold:
-
-  - Git places the server.
-  - The server's hostname or name is exactly the hostname the new agent reports. A first DNS label is not enough.
-  - The old agent has been silent for 10 minutes, or for its stale limit when that is longer.
-
-  Until then, a new machine on a fleet token reports as a server of its own, and Git's server shows as stale. After that, the next snapshot moves the new machine onto Git's server and deletes its own. A per-server token bound to the old server gets a `422` until then, and then takes the server over.
-
-  A shorter silence, or a server that Git doesn't place, is never taken over. So two live machines can't swap identities.
-</Accordion>
-
-## Tokens
-
-Every agent needs a token, which you create on the [Agents](/guides/agent) page. Meridian stores only a SHA-256 hash of it, never the token itself.
-
-| Token | Identity | If you revoke it |
-| --- | --- | --- |
-| Per-server | Bound to the first server that reports with it. Another machine using it gets a `422`, unless that server has been silent for 10 minutes. | Only that server stops reporting. |
-| Fleet, shared by many servers | Each snapshot's machine id. | Every server that uses it stops reporting. |
-
-A per-server token is safer, because a leaked one reports for one machine only. A fleet token is easier to roll out through one Kaji config.
-
-A server in a [project](/reference/glossary#project) that deploys with Meridian's servers also runs a `kaji node`, which needs a per-server token that an agent has already used. Meridian answers a fleet token, an unused one or a revoked one with `403`. A node sees only the units Git places on its own server. The agent stays read-only and keeps reporting beside the node. See [Deploy with Meridian's servers](/guides/deploy-with-nodes).
-
-Each token can send at most 120 snapshots a minute. For a fleet token, the limit counts each machine on its own, up to 12,000 a minute for the whole token.
+Removing a server revokes its token at once.
 
 ## Labels
 
-An agent sends labels from `MERIDIAN_LABELS`, a comma-separated list of `key=value` pairs:
+The agent sends labels from `MERIDIAN_LABELS`, a comma-separated list of `key=value` pairs, set in `/etc/meridian/meridian.env`:
 
-```yaml config/meridian-agent.yml
-accessories:
-  agent:
-    env:
-      clear:
-        MERIDIAN_LABELS: region=sgp,provider=hetzner,role=web,city=Singapore
+```text /etc/meridian/meridian.env
+MERIDIAN_LABELS=region=sgp,provider=hetzner,city=Singapore
 ```
 
 Each snapshot replaces the server's labels, so a label you remove goes at the next snapshot. Meridian keeps up to 32 labels, with keys up to 64 characters and values up to 128.
@@ -110,36 +48,36 @@ A few keys mean something to Meridian:
 
 | Label | Used for |
 | --- | --- |
-| `region` | A board filter and grouping. The board groups by region on its own above 30 servers, or when servers use more than one region. Live board updates go out per region. |
+| `region` | A board filter and grouping. The board groups by region on its own above 30 servers, or when servers use more than one region. |
 | `provider` | A board and map filter, and grouping. |
-| `role` | A board and map filter, and grouping. It is a label of the machine, not a config's role. |
+| `role` | A board and map filter, and grouping. It is a label you choose, apart from the server's roles. |
 | `city` | The place name on the map. Without it, the most common `region` names the place. |
 | `lat`, `lng` | The server's position on the map. |
-
-Other labels show on the server's page. **New app** takes a label selector, such as `role=web,region=sgp`, to pick every matching server.
 
 You can also set a server's position with **Save location** on its page. A position in the agent's labels replaces it at the next snapshot.
 
 ## What an agent reports
 
-Each snapshot holds the machine id, hostname, agent version, interval and labels. It also holds one entry for each container that Kaji started:
+Every 15 seconds, the agent sends a snapshot. It holds the machine ID, hostname, agent version, interval and labels, and one entry for each container Kaji started:
 
-- The container's name and image, and its service, role and destination labels.
-- Its version, read from the container name, which ends in it.
+- The container's name and image, and its `service` and `role` labels.
+- Its version, read from the end of the container name. For a service, that is its deployment, such as `d42`.
 - Its state, health and start time.
-- Its kind: an app, an accessory, or the proxy, `torii`.
+- Its kind: a service's container, or the proxy, `torii`.
 
 Nothing else leaves the server in a snapshot: no environment variables, commands or mounts. Live stats, logs and traffic travel separately, only while someone watches. See [Agent protocol](/reference/agent-protocol).
 
 ## Quiet agents
 
-A server turns stale after three silent intervals, 45 seconds at least. See [Drift](/concepts/drift#stale-timing). The **Silent agents** list on the Agents page shows every quiet server, then the servers no agent has ever reported from. On the Servers page, **Only silent agents** shows only the quiet ones.
+A server turns stale after three silent intervals, 45 seconds at least. See [Drift](/concepts/drift#stale-timing). Its cells on the board show stale, and its page keeps the last snapshot's containers until the agent reports again.
+
+A quiet agent doesn't mean the services stopped: `kaji node` and Torii keep running on their own. Check the agent's unit on the server with `systemctl status meridian-agent`.
 
 ## Related
 
 <Columns cols={2}>
-  <Card title="Install the agent" icon="radio" href="/guides/agent">
-    A Kaji config with two accessories, and a token.
+  <Card title="Servers" icon="radio" href="/guides/servers">
+    Roles, adding a server and the mesh.
   </Card>
   <Card title="Environment" icon="list" href="/reference/environment">
     Every agent setting and its default.

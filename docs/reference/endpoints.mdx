@@ -1,104 +1,105 @@
 ---
 title: "Endpoints"
-description: "The endpoints that machines call, the API the pages use, every page, and why there are no API tokens."
+description: "The endpoints that servers, GitHub and browsers call, the API the pages use, every page, and why there are no API tokens."
 icon: "route"
 ---
 
-This page lists every address Meridian answers. Four are endpoints for machines, `/api/` is the JSON API the pages are built on, and everything else is a page that needs you to be signed in, through the session cookie.
+This page lists every address Meridian answers. Endpoints under `/agent/` and `/cable` are for your servers, `/github/` is for GitHub, `/api/` is the JSON API the pages are built on, and everything else is a page that needs you signed in.
 
 | Endpoint | Caller | Auth |
 | --- | --- | --- |
+| `POST /agent/join` | The installer, joining a server | A one-time join token, in the body |
 | `POST /agent/snapshots` | The agent | `Authorization: Bearer <agent token>` |
 | `GET /cable` | The agent | `Authorization: Bearer <agent token>` |
+| `GET /agent/desired`, `POST /agent/reports` | `kaji node` | `Authorization: Bearer <agent token>` |
+| `/agent/builds/…` | `kaji build` | `Authorization: Bearer <agent token>` of a builder |
+| `POST /github/webhook` | GitHub | `X-Hub-Signature-256` with the App's webhook secret |
+| `GET /github/callback` | Your browser, back from GitHub | The signed state Meridian sent |
 | `GET /live` | Browsers | The session cookie, and a grant for logs and traffic |
-| `GET /up` | Load balancers and monitors | None |
+| `GET /up` | Monitors | None |
 | `/api/…` | Meridian's own pages | The session cookie |
 
-## POST /agent/snapshots
+The machine endpoints answer on any host, not only `MERIDIAN_URL`'s, since they take a token and no cookie.
 
-A snapshot: what runs on one server. The [agent](/reference/glossary#agent) sends one every 15 seconds by default. Meridian checks it, queues it, and answers `202`.
+## POST /agent/join
 
-- Meridian refuses a body over 1 MiB with `413`, before it reads the token.
-- Each token can send 120 a minute.
-- A fleet token can send 120 a minute for each machine ID, and 12,000 a minute in all.
-- When 4,000 snapshots wait to be saved, Meridian answers `429` with `Retry-After: 15`.
-- It skips the `MERIDIAN_URL` host check, as `GET /cable` does: it needs an agent token and no session cookie, so an agent can call Meridian by an internal name.
+The installer's one call. It sends the join token, hostname, machine ID, public IP and WireGuard public key, and gets back the server's ID, roles, mesh address and agent token. A token that was used, or is more than an hour old, gets `410`. See [Servers and agents](/concepts/servers-and-agents#joining-makes-the-server).
 
-See [Agent protocol](/reference/agent-protocol#snapshots) for the fields and every status code.
+## POST /agent/snapshots and GET /cable
 
-## GET /cable
+The agent's snapshots, every 15 seconds by default, and its live line for stats, logs and traffic. See [Agent protocol](/reference/agent-protocol).
 
-The agent's live line: a WebSocket that stays open, speaking Action Cable's JSON protocol (`actioncable-v1-json`), which agents since v0.1 speak. Only agents connect to it, with `Authorization: Bearer <agent token>`, and subscribe to `AgentChannel`. A connection without the header is refused.
+## GET /agent/desired and POST /agent/reports
 
-See [Agent protocol](/reference/agent-protocol#the-live-line).
+`kaji node` asks what should run on its server: the mesh, with its address and peers, the units placed there, and the units to remove. Each unit is one service's container, with its image, command, variables, port, domain, health check path and restart policy. The node reports each unit as it applies it, and Meridian moves the deployment to `active` or `failed` from those reports.
+
+## /agent/builds/
+
+`kaji build` on the builder:
+
+| Endpoint | Does |
+| --- | --- |
+| `POST /agent/builds/claim` | Takes the oldest queued deployment, `200` with the job, or `204` when there is none. |
+| `GET /agent/builds/{id}/source` | The commit's source, as a tarball Meridian streams from GitHub. |
+| `POST /agent/builds/{id}/log` | Appends up to 64 KiB of build log. `409` once the deployment is cancelled, which stops the build. |
+| `POST /agent/builds/{id}/finish` | The image's digest, or the error. |
+
+A server without the `builder` role gets `403` from each.
+
+## POST /github/webhook
+
+GitHub's push events. Meridian refuses a request whose signature doesn't match with `401`. See [GitHub App](/reference/github-app#how-pushes-reach-meridian).
 
 ## GET /live
 
-A browser's live stream: a WebSocket per open stream, from the same origin, with the session cookie.
-
-| Stream | What it carries | Needs |
-| --- | --- | --- |
-| `stream=refresh` | A message when something a page shows changed, so it refreshes | Sign-in |
-| `stream=stats&server_id=` | A server's host and container numbers | Sign-in |
-| `stream=logs&grant=` | Log lines of the containers the grant names | A grant |
-| `stream=traffic&grant=` | Requests through Torii, for an app or every app | A grant |
-
-A logs or traffic page creates its grant when it loads, for exactly what it shows, bound to you, and it lasts 12 hours. When you sign out, or change your password and end your other sessions, Meridian closes those sessions' open streams.
+A browser's live stream: a WebSocket per open stream, from the same origin, with the session cookie. It carries page refreshes, a server's stats, log lines, request lines and a build's log while it is written. A logs or traffic page gets a grant when it loads, for exactly what it shows, bound to you, for 12 hours.
 
 ## GET /up
 
-The health check. It answers `200` when the database answers and the web server is ready, and `503` while Meridian starts.
-
-- It needs no sign-in.
-- It skips forced HTTPS and the `MERIDIAN_URL` host check.
-
-Monitors and load balancers call it, by IP address or by name.
+The health check. It answers `200` when the database answers and the web server is ready, and `503` while Meridian starts. It needs no sign-in, and skips forced HTTPS and the host check.
 
 ```bash
-curl -fsS https://meridian.example.com/up
+curl -kfsS https://203.0.113.5/up
 ```
+
+`-k` is for the self-signed certificate.
 
 ## /api/
 
-The JSON API that every page is built on, described by [`server/api/openapi.yaml`](https://github.com/bigint/meridian/blob/main/server/api/openapi.yaml). It needs the session cookie, and a change needs the request's `Origin` to be Meridian's own. Rate limits count requests from one IP address:
+The JSON API every page is built on, described by [`server/api/openapi.yaml`](https://github.com/bigint/meridian/blob/main/server/api/openapi.yaml). It needs the session cookie, and a change needs the request's `Origin` to be Meridian's own. The main parts:
 
-| Action | Limit |
+| Path | What |
 | --- | --- |
-| Sign in | 10 tries in 3 minutes |
-| Deploy, roll back | 10 a minute each |
-| Redeploy | 5 a minute |
-| Add or set a secret | 20 a minute |
+| `/api/projects`, `/api/projects/{id}` | Projects. |
+| `/api/projects/{id}/services` | Add a service. |
+| `/api/services/{id}` | A service, its draft, its pending changes and its active deployment. |
+| `/api/services/{id}/draft`, `/api/services/{id}/apply` | Stage settings, discard them, deploy them. |
+| `/api/services/{id}/variables` | Read and replace variables. The only place their values are shown. |
+| `/api/services/{id}/deployments`, `/api/services/{id}/redeploy`, `/api/services/{id}/auto-deploy` | Deployments, Redeploy and **Turn back on**. |
+| `/api/deployments/{id}/rollback`, `/api/deployments/{id}/cancel`, `/api/deployments/{id}/build-log` | Roll back, cancel, read a build log. |
+| `/api/servers`, `/api/join-tokens` | Servers, removing one, and join lines. |
+| `/api/people`, `/api/invites` | Your team and its invites. |
+| `/api/github/manifest`, `/api/github/repos` | Create the GitHub App, and list repositories and branches. |
 
 ## Pages
 
-Every other address is a page for you, in a browser. Every page except the last two needs you signed in. A request from someone not signed in goes to `/session/new`.
+Every page except sign-in, first run and an invite needs you signed in. A request from someone not signed in goes to `/session/new`.
 
 | Path | What it is |
 | --- | --- |
-| `/`, `/board` | The board |
-| `/map` | The map |
-| `/apps`, `/apps/:id` | Apps and an app's page, where you deploy, roll back and redeploy |
-| `/apps/new` | New app |
-| `/apps/:id/logs` | An app's logs, merged across its servers |
-| `/apps/:id/traffic` | An app's requests, from Torii |
-| `/placements/:id/logs` | One container's logs |
-| `/servers`, `/servers/:id` | Servers and a server's page |
-| `/traffic` | Every app's requests, from Torii |
+| `/projects`, `/projects/:id` | Projects, and a project's services |
+| `/projects/:id/new` | Add a service |
+| `/services/:id` | A service: deployments, variables, settings and logs |
+| `/deployments/:id` | A deployment and its build log |
+| `/board`, `/map` | The board and the map |
+| `/servers`, `/servers/:id`, `/servers/add` | Servers, a server, and Add server |
+| `/traffic` | Requests through Torii |
 | `/events` | Activity |
-| `/secrets` | Secret names per project |
-| `/tunnels`, `/tunnels/setup` | Tunnels and tunnel setup |
-| `/tunnels/connectors` | Edit connectors |
-| `/agents` | Agent tokens and silent servers |
-| `/projects`, `/projects/:id` | Projects and a project's page |
-| `/projects/new`, `/projects/:id/edit` | Add and edit a project |
-| `/settings` | Settings |
-| `/session/new` | Sign in. No sign-in needed. |
-| `/first_run` | Create your account, with the setup code. Once the account exists, it sends you to the board. No sign-in needed. |
+| `/settings`, `/settings/people`, `/settings/github` | Settings, people and GitHub |
+| `/session/new` | Sign in. |
+| `/first_run` | Create the first account, with the setup code. |
+| `/invite/:token` | Accept an invite. |
 
 ## No API tokens
 
-The API is for Meridian's own pages, and there are no API tokens for you. This is on purpose:
-
-- Git is the interface for changes. To deploy from a script, commit the version file. Meridian sees the commit and CI deploys it, exactly as if someone pressed **Deploy**.
-- Agent tokens work only on `/agent/snapshots` and `/cable`. They can't read or change anything else.
-- The API checks the session cookie, and a change must come from Meridian's own origin, so another site can't drive it.
+The API is for Meridian's own pages, and there are no API tokens for people. Server tokens work only on the machine endpoints, and can't read or change anything else.

@@ -34,23 +34,20 @@ func TestVersion(t *testing.T) {
 }
 
 // A build from source has no Torii image of its own version, so the lab
-// names one in KAJI_TORII_IMAGE; --torii-image still wins.
+// names one in KAJI_TORII_IMAGE.
 func TestToriiImageDefault(t *testing.T) {
-	env := func(v string) func(string) string {
-		return func(k string) string {
+	for _, tc := range []struct{ env, want string }{
+		{"", toriiRepo + ":" + version},
+		{"open-registry:5000/meridian-torii:lab", "open-registry:5000/meridian-torii:lab"},
+	} {
+		getenv := func(k string) string {
 			if k == "KAJI_TORII_IMAGE" {
-				return v
+				return tc.env
 			}
 			return ""
 		}
-	}
-	for _, tc := range []struct{ flag, env, want string }{
-		{"", "", toriiRepo + ":" + version},
-		{"", "open-registry:5000/meridian-torii:lab", "open-registry:5000/meridian-torii:lab"},
-		{"x/torii:1", "open-registry:5000/meridian-torii:lab", "x/torii:1"},
-	} {
-		if got := toriiImageFor(tc.flag, env(tc.env)); got != tc.want {
-			t.Errorf("flag %q env %q: %q, want %q", tc.flag, tc.env, got, tc.want)
+		if got := toriiImageFor(getenv); got != tc.want {
+			t.Errorf("env %q: %q, want %q", tc.env, got, tc.want)
 		}
 	}
 }

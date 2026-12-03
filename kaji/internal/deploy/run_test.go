@@ -57,11 +57,10 @@ type cluster struct {
 	mu       sync.Mutex
 	fakes    map[string]*fakeDocker
 	connects []string
-	closed   map[string]int
 }
 
 func newCluster(hosts ...string) *cluster {
-	c := &cluster{fakes: map[string]*fakeDocker{}, closed: map[string]int{}}
+	c := &cluster{fakes: map[string]*fakeDocker{}}
 	for _, h := range hosts {
 		c.fakes[h] = newFake()
 	}
@@ -83,18 +82,18 @@ func (c *cluster) options(out *bytes.Buffer) Options {
 			if !ok {
 				return nil, nil, fmt.Errorf("no route to %s", host)
 			}
-			return f, func() error {
-				c.mu.Lock()
-				defer c.mu.Unlock()
-				c.closed[host]++
-				return nil
-			}, nil
+			return f, func() error { return nil }, nil
 		},
 	}
 	if out != nil {
 		o.Out = out
 	}
 	return o
+}
+
+// runOn deploys cfg on host's fake, as kaji node does on its own server.
+func (c *cluster) runOn(cfg *appconfig.Config, host string, o Options) error {
+	return RunHost(context.Background(), cfg, host, c.fakes[host], o)
 }
 
 // oldVersion puts a running v1 of every role on f and returns them by role.
@@ -157,25 +156,6 @@ func count(calls []string, prefix string) int {
 	return n
 }
 
-func TestRunMissingSecrets(t *testing.T) {
-	cfg := runCfg("h1")
-	c := newCluster("h1")
-	o := c.options(nil)
-	o.Getenv = func(k string) string {
-		if k == "REGISTRY_PASSWORD" {
-			return "pw"
-		}
-		return ""
-	}
-	err := Run(context.Background(), cfg, o)
-	if err == nil || err.Error() != "missing secrets: SECRET_KEY_BASE, WORKER_TOKEN" {
-		t.Fatalf("err = %v", err)
-	}
-	if len(c.connects) != 0 {
-		t.Fatalf("connected to %v", c.connects)
-	}
-}
-
 func TestRunHappyPath(t *testing.T) {
 	cfg := runCfg("h1", "h2")
 	c := newCluster("h1", "h2")
@@ -186,16 +166,15 @@ func TestRunHappyPath(t *testing.T) {
 	c.fakes["h1"].add(docker.Container{Name: "torii", Image: toriiImage, State: "running"})
 
 	var out bytes.Buffer
-	if err := Run(context.Background(), cfg, c.options(&out)); err != nil {
-		t.Fatal(err)
+	for _, h := range []string{"h1", "h2"} {
+		if err := c.runOn(cfg, h, c.options(&out)); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	for _, h := range []string{"h1", "h2"} {
 		f := c.fakes[h]
 		calls := f.Calls()
-		if c.closed[h] != 1 {
-			t.Fatalf("%s closed %d times", h, c.closed[h])
-		}
 		inOrder(t, calls,
 			"Pull "+toriiImage,
 			"Create kaji-lock-shop",
@@ -299,7 +278,7 @@ func TestRunNoRegistryServerPullsWithoutAuth(t *testing.T) {
 	cfg := runCfg("h1")
 	cfg.Registry = appconfig.Registry{}
 	c := newCluster("h1")
-	if err := Run(context.Background(), cfg, c.options(nil)); err != nil {
+	if err := c.runOn(cfg, "h1", c.options(nil)); err != nil {
 		t.Fatal(err)
 	}
 	if a, ok := c.fakes["h1"].pulls["registry.example.com/shop:v2"]; !ok || a != nil {
@@ -312,7 +291,7 @@ func TestRunPullsByDigest(t *testing.T) {
 	c := newCluster("h1")
 	o := c.options(nil)
 	o.Digest = "sha256:abc"
-	if err := Run(context.Background(), cfg, o); err != nil {
+	if err := c.runOn(cfg, "h1", o); err != nil {
 		t.Fatal(err)
 	}
 	f := c.fakes["h1"]
@@ -325,10 +304,9 @@ func TestRunPullsByDigest(t *testing.T) {
 }
 
 func TestRunHealthFailureKeepsOld(t *testing.T) {
-	cfg := runCfg("h1", "h2")
-	c := newCluster("h1", "h2")
+	cfg := runCfg("h1")
+	c := newCluster("h1")
 	old := oldVersion(c.fakes["h1"], cfg)
-	oldVersion(c.fakes["h2"], cfg)
 	c.fakes["h1"].exec = func(_ string, cmd []string) (int, string, error) {
 		if cmd[1] == "list" {
 			return 0, "", nil
@@ -336,15 +314,9 @@ func TestRunHealthFailureKeepsOld(t *testing.T) {
 		return 1, "health check failed\n", nil
 	}
 
-	err := Run(context.Background(), cfg, c.options(nil))
-	if err == nil {
-		t.Fatal("no error")
-	}
-	if !strings.HasPrefix(err.Error(), "h1: ") || !strings.Contains(err.Error(), "health check failed") {
-		t.Fatalf("err = %q", err)
-	}
-	if strings.Contains(err.Error(), "h2") {
-		t.Fatalf("h2 should have succeeded: %q", err)
+	err := c.runOn(cfg, "h1", c.options(nil))
+	if err == nil || !strings.Contains(err.Error(), "health check failed") {
+		t.Fatalf("err = %v", err)
 	}
 
 	f := c.fakes["h1"]
@@ -365,9 +337,6 @@ func TestRunHealthFailureKeepsOld(t *testing.T) {
 	if _, ok := f.get("kaji-lock-shop"); ok {
 		t.Fatal("lock left behind")
 	}
-	if c.closed["h1"] != 1 {
-		t.Fatal("not closed")
-	}
 }
 
 func TestRunLockHeld(t *testing.T) {
@@ -378,11 +347,11 @@ func TestRunLockHeld(t *testing.T) {
 	f.add(docker.Container{Name: "kaji-lock-shop", State: "created",
 		Labels: map[string]string{"meridian.lock.holder": "ci-123", "meridian.lock.since": since}})
 
-	err := Run(context.Background(), cfg, c.options(nil))
+	err := c.runOn(cfg, "h1", c.options(nil))
 	if err == nil {
 		t.Fatal("no error")
 	}
-	want := "h1: lock held by ci-123 since " + since + "; run 'kaji lock release' if it is stale"
+	want := "lock held by ci-123 since " + since + "; if it is stale, restarting kaji node releases it"
 	if err.Error() != want {
 		t.Fatalf("err = %q\nwant  %q", err, want)
 	}
@@ -402,8 +371,8 @@ func TestRunWorkerMustStayUp(t *testing.T) {
 	old := oldVersion(f, cfg)
 	f.startState["shop-worker-v2"] = "exited"
 
-	err := Run(context.Background(), cfg, c.options(nil))
-	if err == nil || !strings.HasPrefix(err.Error(), "h1: ") || !strings.Contains(err.Error(), "exited") {
+	err := c.runOn(cfg, "h1", c.options(nil))
+	if err == nil || !strings.Contains(err.Error(), "exited") {
 		t.Fatalf("err = %v", err)
 	}
 	calls := f.Calls()
@@ -429,13 +398,13 @@ func TestRunWorkerHealthCheck(t *testing.T) {
 
 	c := newCluster("h1")
 	c.fakes["h1"].health["shop-worker-v2"] = []string{"starting", "starting", "healthy"}
-	if err := Run(context.Background(), cfg, c.options(nil)); err != nil {
+	if err := c.runOn(cfg, "h1", c.options(nil)); err != nil {
 		t.Fatal(err)
 	}
 
 	c = newCluster("h1")
 	c.fakes["h1"].health["shop-worker-v2"] = []string{"starting", "unhealthy"}
-	err := Run(context.Background(), cfg, c.options(nil))
+	err := c.runOn(cfg, "h1", c.options(nil))
 	if err == nil || !strings.Contains(err.Error(), "unhealthy") {
 		t.Fatalf("err = %v", err)
 	}
@@ -446,7 +415,7 @@ func TestRunWorkerHealthCheck(t *testing.T) {
 	workerHealthTimeout = 20 * time.Millisecond
 	c = newCluster("h1")
 	c.fakes["h1"].health["shop-worker-v2"] = []string{"starting"}
-	err = Run(context.Background(), cfg, c.options(nil))
+	err = c.runOn(cfg, "h1", c.options(nil))
 	if err == nil || !strings.Contains(err.Error(), "not healthy") {
 		t.Fatalf("err = %v", err)
 	}
@@ -462,7 +431,7 @@ func TestRunSameVersionKeepsAndRepointsTorii(t *testing.T) {
 	stale := f.add(docker.Container{Name: "shop-worker-v2", State: "running", ImageID: "sha256:older",
 		Labels: Labels("shop", "worker", "", "v2"), Created: time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)})
 
-	if err := Run(context.Background(), cfg, c.options(nil)); err != nil {
+	if err := c.runOn(cfg, "h1", c.options(nil)); err != nil {
 		t.Fatal(err)
 	}
 	calls := f.Calls()
@@ -486,75 +455,6 @@ func TestRunSameVersionKeepsAndRepointsTorii(t *testing.T) {
 	inOrder(t, calls, "Rename shop-worker-v2 "+renamed, "Create shop-worker-v2", "Start shop-worker-v2", "Stop "+renamed)
 	if o, _ := f.get(renamed); o.ID != stale.ID || o.State != "exited" {
 		t.Fatalf("renamed %+v", o)
-	}
-}
-
-func TestRunErrorsSortedByHost(t *testing.T) {
-	cfg := runCfg("h3", "h1", "h2")
-	c := newCluster("h2")
-	err := Run(context.Background(), cfg, c.options(nil))
-	if err == nil {
-		t.Fatal("no error")
-	}
-	want := "h1: no route to h1\nh3: no route to h3"
-	if err.Error() != want {
-		t.Fatalf("err = %q", err)
-	}
-}
-
-func TestRunParallelLimit(t *testing.T) {
-	var hosts []string
-	for i := range 25 {
-		hosts = append(hosts, fmt.Sprintf("h%02d", i))
-	}
-	cfg := runCfg(hosts...)
-	c := newCluster(hosts...)
-	o := c.options(nil)
-	o.Parallel = 10
-	var active, peak atomic.Int32
-	connect := o.Connect
-	o.Connect = func(ctx context.Context, host string) (Docker, func() error, error) {
-		n := active.Add(1)
-		for {
-			p := peak.Load()
-			if n <= p || peak.CompareAndSwap(p, n) {
-				break
-			}
-		}
-		time.Sleep(5 * time.Millisecond)
-		d, closeFn, err := connect(ctx, host)
-		if err != nil {
-			active.Add(-1)
-			return nil, nil, err
-		}
-		return d, func() error { active.Add(-1); return closeFn() }, nil
-	}
-	if err := Run(context.Background(), cfg, o); err != nil {
-		t.Fatal(err)
-	}
-	if p := peak.Load(); p > 10 || p < 2 {
-		t.Fatalf("peak %d", p)
-	}
-	if len(c.connects) != 25 {
-		t.Fatalf("%d connects", len(c.connects))
-	}
-}
-
-func TestReleaseLock(t *testing.T) {
-	f := newFake()
-	f.add(docker.Container{Name: "kaji-lock-shop-production", State: "created"})
-	if err := ReleaseLock(context.Background(), f, "shop", "production"); err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := f.get("kaji-lock-shop-production"); ok {
-		t.Fatal("lock not removed")
-	}
-	if err := ReleaseLock(context.Background(), f, "shop", "production"); err != nil {
-		t.Fatalf("missing lock: %v", err)
-	}
-	f.fail["Inspect kaji-lock-shop-production"] = errors.New("boom")
-	if err := ReleaseLock(context.Background(), f, "shop", "production"); err == nil {
-		t.Fatal("inspect error swallowed")
 	}
 }
 
@@ -592,15 +492,12 @@ func interruptedBy(t *testing.T, deploy func() (int, string, error), list func(n
 		}
 		return 0, "", nil
 	}
-	err := Run(context.Background(), cfg, c.options(nil))
+	err := c.runOn(cfg, "h1", c.options(nil))
 	if err == nil {
 		t.Fatal("no error")
 	}
 	if _, ok := f.get("kaji-lock-shop"); ok {
 		t.Fatal("lock left behind")
-	}
-	if c.closed["h1"] != 1 {
-		t.Fatal("not closed")
 	}
 	calls := f.Calls()
 	if count(calls, "Stop shop-web-v1") != 0 || count(calls, "Create shop-worker-v2") != 0 {
@@ -620,7 +517,7 @@ func TestRunInterruptedAfterSwitchKeepsNew(t *testing.T) {
 	if !ok || n.State != "running" {
 		t.Fatalf("new container discarded: %+v", n)
 	}
-	want := "h1: deploy interrupted after Torii switched shop-web to " + n.ID[:12] +
+	want := "deploy interrupted after Torii switched shop-web to " + n.ID[:12] +
 		":3000; the new version is serving, old versions were not stopped; rerun to finish"
 	if err.Error() != want {
 		t.Fatalf("err = %q\nwant  %q", err, want)
@@ -706,7 +603,7 @@ func TestRunWaitsForFreshTorii(t *testing.T) {
 				}
 				return 0, "", nil
 			}
-			if err := Run(context.Background(), cfg, c.options(nil)); err != nil {
+			if err := c.runOn(cfg, "h1", c.options(nil)); err != nil {
 				t.Fatal(err)
 			}
 			if n := lists.Load(); n != 3 {
@@ -731,7 +628,7 @@ func TestRunFreshToriiNeverReady(t *testing.T) {
 	c := newCluster("h1")
 	f := c.fakes["h1"]
 	f.exec = func(string, []string) (int, string, error) { return 1, "no socket\n", nil }
-	err := Run(context.Background(), cfg, c.options(nil))
+	err := c.runOn(cfg, "h1", c.options(nil))
 	if err == nil || !strings.Contains(err.Error(), "torii not ready") || !strings.Contains(err.Error(), "no socket") {
 		t.Fatalf("err = %v", err)
 	}
@@ -752,7 +649,7 @@ func TestRunRegistryPasswordDropsTrailingNewline(t *testing.T) {
 		}
 		return secrets[k]
 	}
-	if err := Run(context.Background(), cfg, o); err != nil {
+	if err := c.runOn(cfg, "h1", o); err != nil {
 		t.Fatal(err)
 	}
 	if a := c.fakes["h1"].pulls["registry.example.com/shop:v2"]; a == nil || a.Password != "pw" {
@@ -765,7 +662,7 @@ func TestRunLabelsSpecHash(t *testing.T) {
 	c := newCluster("h1")
 	f := c.fakes["h1"]
 	f.images["registry.example.com/shop:v2"] = "sha256:cur"
-	if err := Run(context.Background(), cfg, c.options(nil)); err != nil {
+	if err := c.runOn(cfg, "h1", c.options(nil)); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"shop-web-v2", "shop-worker-v2"} {
@@ -786,7 +683,7 @@ func TestRunRotatedSecretReplaces(t *testing.T) {
 	c := newCluster("h1")
 	f := c.fakes["h1"]
 	f.images["registry.example.com/shop:v2"] = "sha256:cur"
-	if err := Run(context.Background(), cfg, c.options(nil)); err != nil {
+	if err := c.runOn(cfg, "h1", c.options(nil)); err != nil {
 		t.Fatal(err)
 	}
 	first, _ := f.get("shop-worker-v2")
@@ -798,7 +695,7 @@ func TestRunRotatedSecretReplaces(t *testing.T) {
 		}
 		return secrets[k]
 	}
-	if err := Run(context.Background(), cfg, o); err != nil {
+	if err := c.runOn(cfg, "h1", o); err != nil {
 		t.Fatal(err)
 	}
 	if n := count(f.Calls(), "Create shop-worker-v2"); n != 2 {
@@ -875,15 +772,10 @@ func TestRunHostMissingSecretNamesIt(t *testing.T) {
 	}
 }
 
-// splitCfg runs web on h1 and worker (reading WORKER_TOKEN) on h2, with an
-// accessory on h3 reading DB_PASSWORD.
+// splitCfg runs web on h1 and worker (reading WORKER_TOKEN) on h2.
 func splitCfg() *appconfig.Config {
 	cfg := runCfg("h1")
 	cfg.Roles[1].Hosts = []string{"h2"}
-	cfg.Accessories = []appconfig.Accessory{{
-		Name: "db", Image: "postgres:17", Hosts: []string{"h3"},
-		Env: appconfig.Env{Secret: []string{"DB_PASSWORD"}},
-	}}
 	return cfg
 }
 
@@ -896,7 +788,7 @@ func TestRunHostReadsOnlyItsRolesSecrets(t *testing.T) {
 	var read []string
 	o.Getenv = func(k string) string {
 		read = append(read, k)
-		if k == "WORKER_TOKEN" || k == "DB_PASSWORD" {
+		if k == "WORKER_TOKEN" {
 			return ""
 		}
 		return secrets[k]
@@ -904,8 +796,8 @@ func TestRunHostReadsOnlyItsRolesSecrets(t *testing.T) {
 	if err := RunHost(context.Background(), cfg, "h1", f, o); err != nil {
 		t.Fatal(err)
 	}
-	if slices.Contains(read, "WORKER_TOKEN") || slices.Contains(read, "DB_PASSWORD") {
-		t.Errorf("read %v: worker and db are not on h1", read)
+	if slices.Contains(read, "WORKER_TOKEN") {
+		t.Errorf("read %v: the worker is not on h1", read)
 	}
 }
 
@@ -922,40 +814,5 @@ func TestRunHostStillNeedsItsRolesSecrets(t *testing.T) {
 	err := RunHost(context.Background(), cfg, "h2", c.fakes["h2"], o)
 	if err == nil || err.Error() != "missing secrets: REGISTRY_PASSWORD, WORKER_TOKEN" {
 		t.Fatalf("err = %v", err)
-	}
-}
-
-func TestRunReportsEveryMissingSecret(t *testing.T) {
-	cfg := splitCfg()
-	c := newCluster("h1", "h2")
-	o := c.options(nil)
-	o.Getenv = func(string) string { return "" }
-	err := Run(context.Background(), cfg, o)
-	if err == nil || err.Error() != "missing secrets: DB_PASSWORD, REGISTRY_PASSWORD, SECRET_KEY_BASE, WORKER_TOKEN" {
-		t.Fatalf("err = %v", err)
-	}
-}
-
-func TestRunRefusesStar(t *testing.T) {
-	cfg := runCfg(appconfig.AllNodes)
-	c := newCluster("h1")
-	err := Run(context.Background(), cfg, c.options(nil))
-	if want := `hosts: ["*"] is for kaji node; Meridian expands it`; err == nil || !strings.Contains(err.Error(), want) {
-		t.Fatalf("err = %v, want %q", err, want)
-	}
-	if len(c.connects) != 0 {
-		t.Errorf("connected to %v", c.connects)
-	}
-}
-
-func TestRunHostStarRole(t *testing.T) {
-	cfg := runCfg(appconfig.AllNodes)
-	f := newFake()
-	o := newCluster().options(nil)
-	if err := RunHost(context.Background(), cfg, "n1", f, o); err != nil {
-		t.Fatal(err)
-	}
-	if n := len(deployExecs(f)); n == 0 {
-		t.Errorf("no deploy ran for a %q role", appconfig.AllNodes)
 	}
 }

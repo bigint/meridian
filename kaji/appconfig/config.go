@@ -1,9 +1,10 @@
-// Package appconfig reads a Meridian app's Kaji config: one base YAML file
-// per app, with unknown keys and bad values reported by file and line.
+// Package appconfig is the in-memory shape of one app's deploy: kaji node
+// builds a Config from each unit Meridian sends and hands it to the deployer.
 package appconfig
 
 import (
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -12,19 +13,12 @@ type Config struct {
 	App         string
 	Image       string // no tag or digest: the version is the tag
 	Destination string
-	Roles       []Role // in file order
+	Roles       []Role
 	Env         Env
 	Registry    Registry
-	SSH         SSH
 	Volumes     []string
 	Labels      map[string]string
-	Accessories []Accessory // in file order
 }
-
-// AllNodes as a host means every server with Meridian's node role.
-// ResolveAllNodes turns it into a host list before a deploy: the server's
-// own name on a node, nothing elsewhere.
-const AllNodes = "*"
 
 // Role is a group of containers of one app that run on the same hosts.
 type Role struct {
@@ -61,61 +55,29 @@ type Registry struct {
 	Server, Username, Password string
 }
 
-// SSH is how Kaji reaches the hosts.
-type SSH struct {
-	User       string
-	Port       int
-	KnownHosts string // path relative to the repo root; optional
-}
+// RunsOn reports whether the role runs on host.
+func (r Role) RunsOn(host string) bool { return slices.Contains(r.Hosts, host) }
 
-// Accessory is a long-lived container, such as a database, that deploys do
-// not replace.
-type Accessory struct {
-	Name, Image string
-	Hosts       []string
-	Ports       []string
-	Cmd         []string
-	Env         Env
-	Volumes     []string
-	// Network is the Docker network the accessory runs on; empty means the
-	// default, meridian, which apps share.
-	Network string
-}
-
-// RunsOn reports whether the role runs on host: it is listed, or "*" is.
-func (r Role) RunsOn(host string) bool { return runsOn(r.Hosts, host) }
-
-// RunsOn reports whether the accessory runs on host: it is listed, or "*" is.
-func (a Accessory) RunsOn(host string) bool { return runsOn(a.Hosts, host) }
-
-// ResolveAllNodes replaces AllNodes in every role's and accessory's hosts
-// with host when the server is a node, and drops it otherwise, so RunsOn and
-// RunHost see "*" nowhere after it. kaji node calls it on each unit's config,
-// and Meridian on the config it builds the unit from.
-func (c *Config) ResolveAllNodes(host string, node bool) {
-	resolve := func(hosts []string) []string {
-		if !slices.Contains(hosts, AllNodes) {
-			return hosts
-		}
-		out := make([]string, 0, len(hosts))
-		for _, h := range hosts {
-			switch {
-			case h != AllNodes:
+// Hosts is every server a role runs on, unique, in role order.
+func (c *Config) Hosts() []string {
+	var out []string
+	for _, r := range c.Roles {
+		for _, h := range r.Hosts {
+			if !slices.Contains(out, h) {
 				out = append(out, h)
-			case node && !slices.Contains(hosts, host):
-				out = append(out, host)
 			}
 		}
-		return out
 	}
-	for i := range c.Roles {
-		c.Roles[i].Hosts = resolve(c.Roles[i].Hosts)
-	}
-	for i := range c.Accessories {
-		c.Accessories[i].Hosts = resolve(c.Accessories[i].Hosts)
-	}
+	return out
 }
 
-func runsOn(hosts []string, host string) bool {
-	return slices.Contains(hosts, host) || slices.Contains(hosts, AllNodes)
+// SecretRef splits an env.secret entry: NAME is the variable the container
+// gets, and its value is read from Kaji's environment variable SOURCE. A
+// plain NAME reads the variable of the same name.
+func SecretRef(entry string) (env, source string) {
+	env, source, ok := strings.Cut(entry, ":")
+	if !ok {
+		return env, env
+	}
+	return env, source
 }

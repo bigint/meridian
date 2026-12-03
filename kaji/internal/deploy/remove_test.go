@@ -13,10 +13,9 @@ func removeHostOptions() Options {
 	return Options{ToriiImage: toriiImage, Holder: "node"}
 }
 
-// shopWithAccessory puts web v1 running, web v0 stopped and an accessory on f.
-func shopWithAccessory(f *fakeDocker, destination string) {
-	cfg := runCfg("h1")
-	cfg.Destination = destination
+// shopWithRoleless puts web v1 running, web v0 stopped and, labelled with the
+// app but no role, shop-db on f.
+func shopWithRoleless(f *fakeDocker, destination string) {
 	f.add(docker.Container{Name: ContainerName("shop", "web", destination, "v1"), State: "running",
 		Labels: Labels("shop", "web", destination, "v1")})
 	f.add(docker.Container{Name: ContainerName("shop", "web", destination, "v0"), State: "exited",
@@ -25,9 +24,9 @@ func shopWithAccessory(f *fakeDocker, destination string) {
 		Labels: map[string]string{"service": "shop"}})
 }
 
-func TestRemoveHostRemovesAppNotAccessories(t *testing.T) {
+func TestRemoveHostRemovesRolesOnly(t *testing.T) {
 	f := newFake()
-	shopWithAccessory(f, "")
+	shopWithRoleless(f, "")
 
 	if err := RemoveHost(context.Background(), f, "shop", "", removeHostOptions()); err != nil {
 		t.Fatal(err)
@@ -41,7 +40,7 @@ func TestRemoveHostRemovesAppNotAccessories(t *testing.T) {
 		}
 	}
 	if c, ok := f.get("shop-db"); !ok || c.State != "running" {
-		t.Fatalf("accessory touched: %+v %v", c, ok)
+		t.Fatalf("roleless container touched: %+v %v", c, ok)
 	}
 	if _, ok := f.get("kaji-lock-shop"); ok {
 		t.Fatal("lock left behind")
@@ -55,7 +54,7 @@ func TestRemoveHostRemovesAppNotAccessories(t *testing.T) {
 
 func TestRemoveHostIgnoresToriiNotFound(t *testing.T) {
 	f := newFake()
-	shopWithAccessory(f, "")
+	shopWithRoleless(f, "")
 	f.exec = func(string, []string) (int, string, error) { return 1, "torii: no service \"shop-web\"\n", nil }
 	if err := RemoveHost(context.Background(), f, "shop", "", removeHostOptions()); err != nil {
 		t.Fatal(err)
@@ -67,7 +66,7 @@ func TestRemoveHostIgnoresToriiNotFound(t *testing.T) {
 
 func TestRemoveHostOtherDestinationUntouched(t *testing.T) {
 	f := newFake()
-	shopWithAccessory(f, "staging")
+	shopWithRoleless(f, "staging")
 
 	if err := RemoveHost(context.Background(), f, "shop", "", removeHostOptions()); err != nil {
 		t.Fatal(err)
@@ -84,7 +83,7 @@ func TestRemoveHostOtherDestinationUntouched(t *testing.T) {
 
 func TestRemoveHostLockHeld(t *testing.T) {
 	f := newFake()
-	shopWithAccessory(f, "")
+	shopWithRoleless(f, "")
 	f.add(docker.Container{Name: "kaji-lock-shop", State: "created",
 		Labels: map[string]string{"meridian.lock.holder": "ci-123", "meridian.lock.since": "2026-12-01T10:00:00Z"}})
 
@@ -104,7 +103,7 @@ func TestRemoveHostLockHeld(t *testing.T) {
 
 func TestRemoveHostToriiErrorFails(t *testing.T) {
 	f := newFake()
-	shopWithAccessory(f, "")
+	shopWithRoleless(f, "")
 	f.exec = func(string, []string) (int, string, error) {
 		return 1, "torii: gave up waiting for another change: context deadline exceeded\n", nil
 	}

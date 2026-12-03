@@ -12,7 +12,6 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/bigint/meridian/kaji/appconfig"
 	"github.com/bigint/meridian/kaji/mesh"
 )
 
@@ -30,7 +29,7 @@ const (
 const usageText = `usage: kaji <command> [flags]
 
 commands:
-  node [--interval 5s]   (env: MERIDIAN_URL, MERIDIAN_TOKEN, KAJI_TORII_IMAGE, DOCKER_HOST, KAJI_NODE_STATE, KAJI_MESH_KEY)
+  node [--interval 5s]   (env: MERIDIAN_URL, MERIDIAN_TOKEN, MERIDIAN_PIN, KAJI_TORII_IMAGE, DOCKER_HOST, KAJI_NODE_STATE, KAJI_MESH_KEY)
   build [--interval 3s]  (env: MERIDIAN_URL, MERIDIAN_TOKEN, MERIDIAN_PIN, BUILDKIT_HOST, KAJI_BUILD_DIR) build Meridian's deployments on a builder
   mesh-key               (env: KAJI_MESH_KEY) print this server's WireGuard public key, making the key once
   version
@@ -54,8 +53,7 @@ func run(args []string, stdout, stderr io.Writer, getenv func(string) string) in
 		return exitOK
 	}
 	var ue usageError
-	var ce *appconfig.Error
-	if errors.As(err, &ue) || errors.As(err, &ce) {
+	if errors.As(err, &ue) {
 		fmt.Fprintf(stderr, "kaji: %v\n", err)
 		return exitUsage
 	}
@@ -115,13 +113,10 @@ func parse(fs *flag.FlagSet, args []string, stderr io.Writer) ([]string, error) 
 	}
 }
 
-// toriiImageFor is the Torii image to run: --torii-image, else
-// KAJI_TORII_IMAGE, else the release's own. A build from source (version
-// dev) has no published Torii, so a lab or CI that builds Kaji names one.
-func toriiImageFor(override string, getenv func(string) string) string {
-	if override != "" {
-		return override
-	}
+// toriiImageFor is the Torii image to run: KAJI_TORII_IMAGE, else the
+// release's own. A build from source (version dev) has no published Torii, so
+// a lab or CI that builds Kaji names one.
+func toriiImageFor(getenv func(string) string) string {
 	if v := getenv("KAJI_TORII_IMAGE"); v != "" {
 		return v
 	}

@@ -70,7 +70,7 @@ func cmdNode(ctx context.Context, args []string, stderr io.Writer, getenv func(s
 		Source:     node.NewHTTPSource(base, token, pinnedClient(meridianPin)),
 		Docker:     c,
 		Hostname:   hostname(),
-		ToriiImage: toriiImageFor("", getenv),
+		ToriiImage: toriiImageFor(getenv),
 		StatePath:  statePath,
 		Out:        stderr,
 	}

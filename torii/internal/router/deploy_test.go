@@ -23,15 +23,26 @@ func healthy(t *testing.T) *httptest.Server {
 	return s
 }
 
+// deploy promotes s and then drains the old target, as the control server
+// does.
+func deploy(ctx context.Context, tb *Table, s Service, o DeployOptions) error {
+	drain, err := tb.Promote(ctx, s, o, http.DefaultClient)
+	if err != nil {
+		return err
+	}
+	drain()
+	return nil
+}
+
 var fast = DeployOptions{HealthPath: "/up", HealthTimeout: 300 * time.Millisecond, DrainTimeout: 3 * time.Second, Interval: 10 * time.Millisecond}
 
-func TestDeployHealthFailureKeepsOld(t *testing.T) {
+func TestPromoteHealthFailureKeepsOld(t *testing.T) {
 	a := healthy(t)
 	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(500) }))
 	defer bad.Close()
 	tb := NewTable()
 	tb.Swap(Service{Name: "app", Target: addr(a), Hosts: []string{"x.test"}})
-	err := tb.Deploy(context.Background(), Service{Name: "app", Target: addr(bad), Hosts: []string{"x.test"}}, fast, http.DefaultClient)
+	err := deploy(context.Background(), tb, Service{Name: "app", Target: addr(bad), Hosts: []string{"x.test"}}, fast)
 	if err == nil {
 		t.Fatal("want error")
 	}
@@ -41,10 +52,10 @@ func TestDeployHealthFailureKeepsOld(t *testing.T) {
 	}
 }
 
-func TestDeployNewService(t *testing.T) {
+func TestPromoteNewService(t *testing.T) {
 	b := healthy(t)
 	tb := NewTable()
-	if err := tb.Deploy(context.Background(), Service{Name: "app", Target: addr(b), Hosts: []string{"x.test"}}, fast, http.DefaultClient); err != nil {
+	if err := deploy(context.Background(), tb, Service{Name: "app", Target: addr(b), Hosts: []string{"x.test"}}, fast); err != nil {
 		t.Fatal(err)
 	}
 	if _, tgt, ok := tb.Lookup("x.test"); !ok || tgt.Addr != addr(b) {
@@ -52,7 +63,7 @@ func TestDeployNewService(t *testing.T) {
 	}
 }
 
-func TestDeployCancelKeepsOld(t *testing.T) {
+func TestPromoteCancelKeepsOld(t *testing.T) {
 	a := healthy(t)
 	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(500) }))
 	defer bad.Close()
@@ -62,7 +73,7 @@ func TestDeployCancelKeepsOld(t *testing.T) {
 	defer cancel()
 	o := fast
 	o.HealthTimeout = 10 * time.Second
-	err := tb.Deploy(ctx, Service{Name: "app", Target: addr(bad), Hosts: []string{"x.test"}}, o, http.DefaultClient)
+	err := deploy(ctx, tb, Service{Name: "app", Target: addr(bad), Hosts: []string{"x.test"}}, o)
 	if err != context.DeadlineExceeded {
 		t.Fatalf("err = %v", err)
 	}
@@ -71,7 +82,7 @@ func TestDeployCancelKeepsOld(t *testing.T) {
 	}
 }
 
-func TestDeployDrainsInFlight(t *testing.T) {
+func TestPromoteDrainsInFlight(t *testing.T) {
 	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		time.Sleep(500 * time.Millisecond)
 		io.WriteString(w, "slow")
@@ -107,7 +118,7 @@ func TestDeployDrainsInFlight(t *testing.T) {
 
 	deployed := make(chan error, 1)
 	go func() {
-		deployed <- tb.Deploy(context.Background(), Service{Name: "app", Target: addr(b), Hosts: []string{"x.test"}}, fast, http.DefaultClient)
+		deployed <- deploy(context.Background(), tb, Service{Name: "app", Target: addr(b), Hosts: []string{"x.test"}}, fast)
 	}()
 	time.Sleep(150 * time.Millisecond)
 	if c, body := get(); c != 200 || body != "b" {
@@ -115,7 +126,7 @@ func TestDeployDrainsInFlight(t *testing.T) {
 	}
 	select {
 	case <-deployed:
-		t.Fatal("Deploy returned before in-flight request finished")
+		t.Fatal("drain returned before the in-flight request finished")
 	default:
 	}
 	if err := <-deployed; err != nil {
@@ -126,7 +137,7 @@ func TestDeployDrainsInFlight(t *testing.T) {
 	}
 }
 
-func TestDeployDrainTimeoutReturnsNil(t *testing.T) {
+func TestPromoteDrainTimeoutReturns(t *testing.T) {
 	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		time.Sleep(500 * time.Millisecond)
 	}))
@@ -147,7 +158,7 @@ func TestDeployDrainTimeoutReturnsNil(t *testing.T) {
 	o := fast
 	o.DrainTimeout = 50 * time.Millisecond
 	start := time.Now()
-	if err := tb.Deploy(context.Background(), Service{Name: "app", Target: addr(b), Hosts: []string{"x.test"}}, o, http.DefaultClient); err != nil {
+	if err := deploy(context.Background(), tb, Service{Name: "app", Target: addr(b), Hosts: []string{"x.test"}}, o); err != nil {
 		t.Fatal(err)
 	}
 	if d := time.Since(start); d > 400*time.Millisecond {

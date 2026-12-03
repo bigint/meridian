@@ -9,9 +9,10 @@ import (
 
 // RemoveHost removes app's containers from the host d talks to: for each
 // container labelled with the app, a role and destination, it removes the
-// role's Torii service (once per role; Torii answering `torii: no service "<name>"` is fine) and then stops and removes the
-// container. Accessories carry no role label and are never touched. It takes
-// the app's deploy lock for the duration.
+// role's Torii service (once per role; Torii answering `torii: no service
+// "<name>"` is fine) and then stops and removes the container. A container
+// with the app's label but no role label is not a role's and is never
+// touched. It takes the app's deploy lock for the duration.
 func RemoveHost(ctx context.Context, d Docker, app, destination string, o Options) (err error) {
 	o = o.withDefaults()
 	release, err := takeLock(ctx, d, app, destination, o.ToriiImage, o.Holder)

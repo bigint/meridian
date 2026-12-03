@@ -38,7 +38,7 @@ type Docker interface {
 
 var _ Docker = (*docker.Client)(nil)
 
-// Options configures Run.
+// Options configures RunHost, RemoveHost and ToriiUpgrade.
 type Options struct {
 	Version string
 	// Digest, when set, pins the pull: the image is pulled as
@@ -47,11 +47,12 @@ type Options struct {
 	ToriiImage string
 	// Holder names who holds the deploy lock, shown to anyone who finds it.
 	Holder string
-	// Parallel is how many hosts deploy at once; zero means 10.
+	// Parallel is how many hosts ToriiUpgrade works on at once; zero means 10.
 	Parallel int
 	// Getenv reads secrets; nil means os.Getenv.
 	Getenv func(string) string
-	// Connect opens a host's Docker; the returned func closes it.
+	// Connect opens a host's Docker for ToriiUpgrade; the returned func
+	// closes it.
 	Connect func(ctx context.Context, host string) (Docker, func() error, error)
 	// Out receives progress lines; nil discards them.
 	Out io.Writer
@@ -85,25 +86,9 @@ var (
 	toriiReadyTimeout   = 15 * time.Second
 )
 
-// Run deploys cfg at o.Version to every host. Hosts already deployed stay
-// deployed when another fails; the error lists every failed host as
-// "<host>: <reason>", one per line, sorted by host.
-func Run(ctx context.Context, cfg *appconfig.Config, o Options) error {
-	o, err := o.normalize()
-	if err != nil {
-		return err
-	}
-	r, err := newRunner(cfg, o, cfg.Secrets())
-	if err != nil {
-		return err
-	}
-	return eachHost(ctx, cfg.Hosts(), o, r.host)
-}
-
 // RunHost deploys cfg at o.Version to one host, on a Docker the caller
-// already holds. o.Connect is not used. It reads only the secrets the roles
-// on host need (cfg.RoleSecrets), not those of other hosts' roles or of
-// accessories.
+// already holds. It reads only the secrets the roles on host need
+// (cfg.RoleSecrets), not those of other hosts' roles.
 func RunHost(ctx context.Context, cfg *appconfig.Config, host string, d Docker, o Options) error {
 	r, err := newRunner(cfg, o.withDefaults(), cfg.RoleSecrets(host))
 	if err != nil {
@@ -124,8 +109,8 @@ func newRunner(cfg *appconfig.Config, o Options, names []string) (*runner, error
 	return &runner{cfg: cfg, o: o, secrets: secrets, out: &syncWriter{w: o.Out}}, nil
 }
 
-// normalize fills Options defaults and checks what every command that
-// connects to hosts needs.
+// normalize fills Options defaults and checks that ToriiUpgrade, which
+// connects to hosts itself, can.
 func (o Options) normalize() (Options, error) {
 	o = o.withDefaults()
 	if o.Connect == nil {
@@ -178,9 +163,6 @@ func readSecrets(o Options, names []string) (map[string]string, error) {
 // error lists every failed host as "<host>: <reason>", one per line, sorted
 // by host.
 func eachHost(ctx context.Context, hosts []string, o Options, fn func(ctx context.Context, host string, d Docker) error) error {
-	if slices.Contains(hosts, appconfig.AllNodes) {
-		return errors.New(`hosts: ["*"] is for kaji node; Meridian expands it`)
-	}
 	var (
 		mu     sync.Mutex
 		failed = map[string]error{}
@@ -325,7 +307,7 @@ func (r *runner) host(ctx context.Context, host string, d Docker) (err error) {
 }
 
 // ensureTorii boots the proxy if it is missing and starts it if it is stopped.
-// It never replaces a running one: upgrading Torii is a command of its own.
+// It never replaces a running one: upgrading Torii is ToriiUpgrade's job.
 func (r *runner) ensureTorii(ctx context.Context, d Docker, host string) error {
 	c, err := d.Inspect(ctx, toriiName)
 	if errors.Is(err, docker.ErrNotFound) {

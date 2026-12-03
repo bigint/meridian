@@ -36,7 +36,7 @@ func takeLock(ctx context.Context, d Docker, app, destination, image, holder str
 		if ierr != nil {
 			return nil, fmt.Errorf("lock %s is held: %w", name, ierr)
 		}
-		return nil, fmt.Errorf("lock held by %s since %s; run 'kaji lock release' if it is stale",
+		return nil, fmt.Errorf("lock held by %s since %s; if it is stale, restarting kaji node releases it",
 			c.Labels[LockHolderLabel], c.Labels[lockSinceLabel])
 	}
 	if err != nil {
@@ -50,39 +50,6 @@ func takeLock(ctx context.Context, d Docker, app, destination, image, holder str
 		}
 		return nil
 	}, nil
-}
-
-// ReleaseLock removes the deploy lock for app and destination. A missing lock
-// is not an error.
-func ReleaseLock(ctx context.Context, d Docker, app, destination string) error {
-	c, err := d.Inspect(ctx, LockName(app, destination))
-	if errors.Is(err, docker.ErrNotFound) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	return d.Remove(ctx, c.ID)
-}
-
-// ReleaseLockHeldBy removes the deploy lock for app and destination only if
-// holder holds it. A missing lock, or one someone else holds, is left as it
-// is and reported as not released.
-func ReleaseLockHeldBy(ctx context.Context, d Docker, app, destination, holder string) (released bool, err error) {
-	c, err := d.Inspect(ctx, LockName(app, destination))
-	if errors.Is(err, docker.ErrNotFound) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	if c.Labels[LockHolderLabel] != holder {
-		return false, nil
-	}
-	if err := d.Remove(ctx, c.ID); err != nil {
-		return false, err
-	}
-	return true, nil
 }
 
 // ReleaseLocksHeldBy removes every deploy lock on the host that holder

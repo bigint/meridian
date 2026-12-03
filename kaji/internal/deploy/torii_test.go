@@ -3,9 +3,12 @@ package deploy
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/bigint/meridian/kaji/docker"
 )
@@ -85,5 +88,43 @@ func TestToriiUpgradeTakesNoLock(t *testing.T) {
 	}
 	if count(c.fakes["web1"].Calls(), "Create kaji-lock") != 0 {
 		t.Fatal("took a lock")
+	}
+}
+
+func TestToriiUpgradeParallelLimit(t *testing.T) {
+	var hosts []string
+	for i := range 25 {
+		hosts = append(hosts, fmt.Sprintf("h%02d", i))
+	}
+	cfg := runCfg(hosts...)
+	c := newCluster(hosts...)
+	o := c.options(nil)
+	o.Parallel = 10
+	var active, peak atomic.Int32
+	connect := o.Connect
+	o.Connect = func(ctx context.Context, host string) (Docker, func() error, error) {
+		n := active.Add(1)
+		for {
+			p := peak.Load()
+			if n <= p || peak.CompareAndSwap(p, n) {
+				break
+			}
+		}
+		time.Sleep(5 * time.Millisecond)
+		d, closeFn, err := connect(ctx, host)
+		if err != nil {
+			active.Add(-1)
+			return nil, nil, err
+		}
+		return d, func() error { active.Add(-1); return closeFn() }, nil
+	}
+	if err := ToriiUpgrade(context.Background(), cfg, o); err != nil {
+		t.Fatal(err)
+	}
+	if p := peak.Load(); p > 10 || p < 2 {
+		t.Fatalf("peak %d", p)
+	}
+	if len(c.connects) != 25 {
+		t.Fatalf("%d connects", len(c.connects))
 	}
 }

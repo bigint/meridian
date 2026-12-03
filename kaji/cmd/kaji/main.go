@@ -115,7 +115,7 @@ func parse(fs *flag.FlagSet, args []string, stderr io.Writer) ([]string, error) 
 
 // toriiImageFor is the Torii image to run: KAJI_TORII_IMAGE, else the
 // release's own. A build from source (version dev) has no published Torii, so
-// a lab or CI that builds Kaji names one.
+// whoever builds Kaji from source names one.
 func toriiImageFor(getenv func(string) string) string {
 	if v := getenv("KAJI_TORII_IMAGE"); v != "" {
 		return v

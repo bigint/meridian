@@ -37,8 +37,5 @@ SELECT COUNT(*) FROM agent_tokens WHERE server_id = ? AND revoked_at IS NULL;
 -- name: UnbindTokensFromServer :exec
 UPDATE agent_tokens SET server_id = NULL, updated_at = ? WHERE server_id = ?;
 
--- name: DeleteAgentTokensByLabel :exec
-DELETE FROM agent_tokens WHERE label = ?;
-
 -- name: RevokeServerTokens :exec
 UPDATE agent_tokens SET revoked_at = ?, updated_at = ? WHERE server_id = ? AND revoked_at IS NULL;

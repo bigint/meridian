@@ -3,15 +3,12 @@
 //
 //	meridian                       serve
 //	meridian setup-code            print the code that opens first run
-//	meridian agent-token LABEL...  make agent tokens
 package main
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
-	"github.com/bigint/meridian/server/internal/agents"
 	"github.com/bigint/meridian/server/internal/live"
 	"github.com/bigint/meridian/server/internal/store/db"
 	"io"
@@ -46,14 +43,10 @@ import (
 
 const shutdownTimeout = 10 * time.Second
 
-const usage = `usage: meridian [setup-code | agent-token LABEL... | join-token --roles R[,R...]]
+const usage = `usage: meridian [setup-code | join-token --roles R[,R...]]
 
 join-token makes a one-time token for a server joining with roles (control,
 builder, node) and prints it. The installer uses it for the control server.
-
-agent-token makes a token for each label, in the database in MERIDIAN_DATA_DIR,
-and prints "LABEL TOKEN" lines. Tokens with that label before are deleted. The
-lab uses it to hand each of its servers a token of its own.
 `
 
 func main() {
@@ -77,8 +70,6 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 			}
 			fmt.Fprintln(stdout, auth.SetupCode(secret))
 			return 0
-		case "agent-token":
-			return agentToken(ctx, args[1:], getenv, stdout, stderr)
 		case "join-token":
 			return joinToken(ctx, args[1:], getenv, stdout, stderr)
 		default:
@@ -144,43 +135,6 @@ func joinToken(ctx context.Context, args []string, getenv func(string) string, s
 		return 1
 	}
 	fmt.Fprintln(stdout, token)
-	return 0
-}
-
-// agentToken replaces each label's tokens with a new one and prints them.
-func agentToken(ctx context.Context, labels []string, getenv func(string) string, stdout, stderr io.Writer) int {
-	if len(labels) == 0 {
-		fmt.Fprint(stderr, usage)
-		return 2
-	}
-	st, err := openStore(ctx, getenv)
-	if err != nil {
-		fmt.Fprintf(stderr, "meridian: %v\n", err)
-		return 1
-	}
-	defer st.Close()
-	var lines []string
-	err = st.WriteTx(ctx, func(tx *sql.Tx) error {
-		q := db.New(tx)
-		for _, label := range labels {
-			if err := q.DeleteAgentTokensByLabel(ctx, label); err != nil {
-				return err
-			}
-			_, token, err := agents.Create(ctx, q, label, false, time.Now())
-			if err != nil {
-				return err
-			}
-			lines = append(lines, label+" "+token)
-		}
-		return nil
-	})
-	if err != nil {
-		fmt.Fprintf(stderr, "meridian: %v\n", err)
-		return 1
-	}
-	for _, l := range lines {
-		fmt.Fprintln(stdout, l)
-	}
 	return 0
 }
 

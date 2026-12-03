@@ -75,15 +75,6 @@ func (q *Queries) CreateAgentToken(ctx context.Context, arg CreateAgentTokenPara
 	return i, err
 }
 
-const deleteAgentTokensByLabel = `-- name: DeleteAgentTokensByLabel :exec
-DELETE FROM agent_tokens WHERE label = ?
-`
-
-func (q *Queries) DeleteAgentTokensByLabel(ctx context.Context, label string) error {
-	_, err := q.db.ExecContext(ctx, deleteAgentTokensByLabel, label)
-	return err
-}
-
 const getActiveAgentTokenByDigest = `-- name: GetActiveAgentTokenByDigest :one
 SELECT id, server_id, label, digest, fleet, last_used_at, revoked_at, created_at, updated_at FROM agent_tokens WHERE digest = ? AND revoked_at IS NULL
 `

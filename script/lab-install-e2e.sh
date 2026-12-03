@@ -134,9 +134,9 @@ for addr in 10.210.0.1 10.210.0.3; do
 done
 
 step "Re-running the control install keeps its identity"
-before="$(in_box box-control grep -E '^(SECRET_KEY_BASE|MERIDIAN_SERVER_ID|MERIDIAN_PIN)=' /etc/meridian/meridian.env)"
+before="$(in_box box-control grep -E '^(SECRET_KEY_BASE|MERIDIAN_SERVER_ID|MERIDIAN_PIN)=' /etc/meridian/meridian.env | sort)"
 install box-control --role control,builder
-after="$(in_box box-control grep -E '^(SECRET_KEY_BASE|MERIDIAN_SERVER_ID|MERIDIAN_PIN)=' /etc/meridian/meridian.env)"
+after="$(in_box box-control grep -E '^(SECRET_KEY_BASE|MERIDIAN_SERVER_ID|MERIDIAN_PIN)=' /etc/meridian/meridian.env | sort)"
 [ "$before" = "$after" ] || fail "re-running changed the control's keys or identity"
 
 echo "install e2e: ok"

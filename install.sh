@@ -163,6 +163,7 @@ setting() {
 
 # save NAME VALUE: sets NAME in the env file, keeping the rest.
 save() {
+  [ "$(setting "$1")" != "$2" ] || return 0
   mkdir -p "$(dirname "$ENV_FILE")"
   touch "$ENV_FILE"
   chmod 0600 "$ENV_FILE"

@@ -48,6 +48,7 @@ Each project picks its path: `ci` (the first line) or `nodes` (the second).
 - **Board:** what needs attention first, in plain sentences; then apps × servers, with each cell's drift state: in sync, drifted, missing, stray, stale or unknown.
 - **Search:** type an app, server or project name in the search box in the top bar, press Enter.
 - **Deploy and roll back:** commit or revert a one-line version file next to the app's Kaji config. CI runs `kaji deploy`, or, in `nodes` mode, each server's node applies it.
+- **Builds:** in `nodes` mode, Meridian can build an app's image from its source repo on one build server, over SSH, and deploy the tag on push. See [builds](docs/guides/builds.mdx).
 - **New app:** a form that opens a pull request with a Kaji config for a static, Node (Next.js) or Rails app, or for a ready-made image.
 - **Secrets:** names come from your configs. Values are sealed for GitHub Actions secrets, or kept encrypted in Meridian for `nodes` projects.
 
@@ -57,7 +58,7 @@ The documentation is a [Mintlify](https://mintlify.com) site in [`docs/`](docs),
 
 - [Quickstart](docs/quickstart.mdx) and [Install](docs/install.mdx)
 - [How it works](docs/concepts/how-it-works.mdx) and [drift states](docs/concepts/drift.mdx)
-- Guides: [deploy and roll back](docs/guides/deploy.mdx), [deploy with Meridian's servers](docs/guides/deploy-with-nodes.mdx), [new apps](docs/guides/new-app.mdx), [the agent](docs/guides/agent.mdx), [Cloudflare Tunnel](docs/guides/cloudflare-tunnel.mdx)
+- Guides: [deploy and roll back](docs/guides/deploy.mdx), [deploy with Meridian's servers](docs/guides/deploy-with-nodes.mdx), [builds](docs/guides/builds.mdx), [new apps](docs/guides/new-app.mdx), [the agent](docs/guides/agent.mdx), [Cloudflare Tunnel](docs/guides/cloudflare-tunnel.mdx)
 - Reference: [environment variables](docs/reference/environment.mdx), [the infra repository](docs/reference/infra-repository.mdx), [the CI workflow](docs/reference/ci-workflow.mdx)
 - Operate: [security](docs/operate/security.mdx), [backups with Litestream](docs/operate/backups.mdx)
 

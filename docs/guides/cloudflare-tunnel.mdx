@@ -19,6 +19,14 @@ Cloudflare sends each request to the nearest connector, not to the server that r
 - A Cloudflare account with your domain on it.
 - A machine that can SSH to the servers. You start the connectors from it with [Kaji](/reference/glossary#kaji).
 
+## In a project that deploys with Meridian's servers
+
+In a `nodes` project, the **Tunnels** setup writes one `cloudflared` accessory with `hosts: ["*"]` instead of one per server. Each server with the **node** role runs a connector, so a new node needs no edit. You still create the tunnel, set `CLOUDFLARE_TUNNEL_TOKEN` and add the routes in Cloudflare.
+
+Each node starts the connector only after all its app units succeeded, and removes it before any app. This is because Cloudflare sends a request to the nearest connector, and a connector that runs before the apps would answer `404`. If removing the connector fails, the apps stay up. A project that already has per-server `edge.yml` files gets a proposed new config to commit.
+
+The nodes' own `kaji node` starts and stops the connector, so the `kaji accessory up` steps below are for projects that deploy with CI. See [Deploy with servers](/guides/deploy-with-nodes).
+
 ## Set up a tunnel
 
 Open **Tunnels** under **Manage**, and click **Set up a tunnel**. The page shows seven steps, filled in with your project's names.

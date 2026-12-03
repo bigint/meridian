@@ -321,3 +321,23 @@ Removal is explicit. A node removes an app's containers only for keys in `Desire
 ## 66. A nodes deploy's status comes from the nodes' reports
 
 A node reports each unit as applying, succeeded, failed or removed. A deploy is in progress once any assigned server reports applying at its version, a success when every assigned server reports succeeded, and a failure when any reports failed. Only reports sent since the deploy was created count, so an older report never settles a newer deploy of the same version. Workflow runs aren't polled for a `nodes` project. A push that puts a new version in a version file becomes a deploy, with no actor, and Redeploy creates a deploy row too and is refused for an app with no server assigned. There is no timeout: a server that never reports leaves its deploy in progress.
+
+## 67. Servers have roles
+
+A server has no role, `node` or `build`, set on its page. `node` marks a server that runs apps for every `hosts: ["*"]`, and `build` marks the one server that builds images. A server can't be both, and only one server is the build server. A role is Meridian's own data and not Git's, so it isn't in a config, and a server with no role changes nothing for anything that names it in `hosts:`. The design is [the spec](specs/2026-12-03-platform-phase-2-design.md).
+
+## 68. Builds run over SSH on one build server
+
+Meridian builds an app's image on its build server, over SSH, with an ed25519 key of its own that is sealed under `MERIDIAN_SECRETS_KEY`. This is the one place Meridian connects to a server, which [decision 63](#63-a-kaji-node-reconciles-and-meridian-never-connects-in) said it never does for nodes. The connection reaches only the build server's Docker, and the operator adds the key to its `authorized_keys` by hand. Host keys are pinned on first use, and a changed key leaves builds queued until the operator accepts it. The GitHub installation token never leaves Meridian: the source goes to the build server as a tarball Meridian fetched. A builder in Meridian's own container was rejected because it would need the Docker socket. A node doing the building was rejected because every node would then need the source token and a registry login that can push.
+
+## 69. Build and deploy on push, with roll back pausing it
+
+Two switches decide how far a push goes. **Build on push** is per app, and **Deploy on push** is per destination. With Build on push on, Meridian builds the newest commit of the source repo's default branch that lacks `[skip ci]`. With Deploy on push on, it commits the built tag to the version file, as a person's Deploy would. With Deploy on push off, the tag waits in the Deploy panel. Meridian's own version commits carry `[skip ci]`, so a source repo that is the infra repo doesn't build in a loop. Roll back turns Deploy on push off, because the next build would otherwise undo it. Turning it on again is a person's choice.
+
+## 70. `"*"` means every node
+
+In a `nodes` project, `hosts: ["*"]` places an app on every server with the `node` role, so a new node runs every app with nothing to edit. This changes [decision 62](#62-deploy-mode-is-a-project-setting)'s "Placement stays `hosts:` in the config" only by one word: placement is still `hosts:`, and `"*"` is a name for a set Meridian knows. It is refused in a `ci` project, which deploys to the hosts it names. An accessory can't use it, except `cloudflare/cloudflared`, since a database on every node is never what anyone meant. An accessory on a named server that has no role stays there.
+
+## 71. The tunnel connector starts last and stops first
+
+A Cloudflare Tunnel's connector in a `nodes` project is one `cloudflared` accessory with `hosts: ["*"]`. Cloudflare sends a request to the nearest connector, so a connector that starts before the apps would answer `404`. Each node starts it only after all its app units succeeded, and removes it before any app. If removing it fails, the apps stay up, because a connector left running is a smaller harm than apps taken down. This reverses the order that a connector is a thing the operator starts by hand, in [the tunnel guide](../docs/guides/cloudflare-tunnel.mdx), for `nodes` projects only.

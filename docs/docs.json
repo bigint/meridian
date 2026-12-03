@@ -91,6 +91,7 @@
             "pages": [
               "guides/deploy",
               "guides/deploy-with-nodes",
+              "guides/builds",
               "guides/new-app",
               "guides/secrets"
             ]

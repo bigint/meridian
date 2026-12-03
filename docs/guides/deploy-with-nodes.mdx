@@ -113,6 +113,10 @@ Names are matched as the Secrets page lists them, upper-cased: a config's `datab
 
 The **Value** column says where each value is: **in Meridian, encrypted**, **in GitHub (nodes can't read it)**, or **not set**.
 
+## Run every app on every node
+
+In a `nodes` project, `hosts: ["*"]` puts an app on every server with the **node** role. Give a server that role on its page, and the next sync places every such app on it. See [Build and deploy from source](/guides/builds#every-app-on-every-node).
+
 ## Add an app from an image
 
 **New app** has an **Image** kind for a ready-made image. You give the image name without a tag, a port, a hostname and a server. The config has no source repository and no Dockerfile notes, since nothing is built. The version is the image's tag. See [New app](/guides/new-app).
@@ -136,6 +140,9 @@ A node removes an app's containers only when Meridian names the app in the list 
 ## Related
 
 <Columns cols={2}>
+  <Card title="Build and deploy from source" icon="hammer" href="/guides/builds">
+    Let Meridian build images on one build server.
+  </Card>
   <Card title="Servers and agents" icon="server" href="/concepts/servers-and-agents">
     Tokens, and how Meridian matches a machine to a server.
   </Card>

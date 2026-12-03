@@ -43,15 +43,12 @@ type Supervisor struct {
 	Reprobe time.Duration // how often a ready child is probed again; 0 means 5 s
 	Log     *slog.Logger
 
-	ready    atomic.Bool
-	childPID atomic.Int64
+	ready atomic.Bool
 }
 
 // Ready reports whether the Next.js server has answered its probe since it
 // last started, and hasn't since failed three probes in a row.
 func (s *Supervisor) Ready() bool { return s.ready.Load() }
-
-func (s *Supervisor) pid() int { return int(s.childPID.Load()) }
 
 func (s *Supervisor) log() *slog.Logger {
 	if s.Log == nil {
@@ -106,7 +103,6 @@ func (s *Supervisor) runOnce(ctx context.Context) (bool, error) {
 	if err := cmd.Start(); err != nil {
 		return false, fmt.Errorf("start web server: %w", err)
 	}
-	s.childPID.Store(int64(cmd.Process.Pid))
 
 	exited := make(chan error, 1)
 	go func() { exited <- cmd.Wait() }()

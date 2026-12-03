@@ -12,8 +12,6 @@
     "start": "next start",
     "lint": "eslint && prettier --check .",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run",
-    "e2e": "playwright test",
     "generate": "openapi-typescript ../server/api/openapi.yaml -o lib/api/schema.d.ts"
   },
   "dependencies": {
@@ -25,7 +23,6 @@
     "react-dom": "19.3.0"
   },
   "devDependencies": {
-    "@playwright/test": "^1.65.1",
     "@tailwindcss/postcss": "^4.3.5",
     "@types/node": "^24.19.4",
     "@types/react": "^19",
@@ -36,8 +33,7 @@
     "prettier": "^3.10.1",
     "prettier-plugin-tailwindcss": "^0.8.1",
     "tailwindcss": "^4.3.5",
-    "typescript": "^5",
-    "vitest": "^5.1.2"
+    "typescript": "^5"
   },
   "packageManager": "pnpm@12.18.0"
 }

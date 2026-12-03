@@ -48,9 +48,3 @@ func (l *Limiter) Allow(key string) bool {
 	l.events[key] = append(recent, now)
 	return true
 }
-
-func (l *Limiter) size() int {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return len(l.events)
-}

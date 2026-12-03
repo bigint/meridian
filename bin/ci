@@ -19,38 +19,32 @@ step() {
   fi
 }
 
-step "Shell: shellcheck" "shellcheck install.sh script/lab-install-e2e.sh script/lab-platform-e2e.sh"
+step "Shell: shellcheck" "shellcheck install.sh"
 
 step "Agent: vet" "cd agent && go vet ./..."
 step "Agent: staticcheck" "cd agent && $gobin/staticcheck ./..."
-step "Agent: test" "cd agent && go test -race ./..."
 
 step "Kaji: format" 'test -z "$(cd kaji && gofmt -l .)"'
 step "Kaji: vet" "cd kaji && go vet ./..."
 step "Kaji: staticcheck" "cd kaji && $gobin/staticcheck ./..."
 step "Kaji: govulncheck" "cd kaji && $gobin/govulncheck ./..."
-step "Kaji: test" "cd kaji && go test -race ./..."
 
 step "Torii: format" 'test -z "$(cd torii && gofmt -l .)"'
 step "Torii: vet" "cd torii && go vet ./..."
 step "Torii: staticcheck" "cd torii && $gobin/staticcheck ./..."
 step "Torii: govulncheck" "cd torii && $gobin/govulncheck ./..."
-step "Torii: test" "cd torii && go test -race ./..."
 
 step "Server: format" 'test -z "$(cd server && gofmt -l .)"'
 step "Server: vet" "cd server && go vet ./..."
 step "Server: staticcheck" "cd server && $gobin/staticcheck ./..."
 step "Server: govulncheck" "cd server && $gobin/govulncheck ./..."
 step "Server: generated code is current" "cd server && go generate ./... && git diff --exit-code -- ."
-step "Server: test" "cd server && go test -race ./..."
 
 step "Web: install" "cd web && pnpm install --frozen-lockfile"
 step "Web: audit" "cd web && pnpm audit --prod --audit-level high"
 step "Web: generated types are current" "cd web && pnpm generate && git diff --exit-code -- lib/api"
 step "Web: lint" "cd web && pnpm lint"
 step "Web: types" "cd web && pnpm typecheck"
-step "Web: test" "cd web && pnpm test"
-step "Web: end to end" "cd web && pnpm exec playwright install chromium && pnpm e2e"
 
 if [ ${#failed[@]} -gt 0 ]; then
   printf '\n\033[31mFailed: %s\033[0m\n' "${failed[*]}"

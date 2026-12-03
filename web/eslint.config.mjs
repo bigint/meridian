@@ -12,9 +12,6 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
-    // What e2e/serve.sh builds and writes: binaries, data and the fake
-    // GitHub's repository.
-    "e2e/.tmp/**",
   ]),
 ])
 

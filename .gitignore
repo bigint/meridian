@@ -3,7 +3,6 @@
 !/storage/.keep
 /agent/meridian-agent
 /server/meridian
-/lab/.secrets
 /.claude
 /.superpowers
 .DS_Store

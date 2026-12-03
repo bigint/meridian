@@ -1,5 +1,0 @@
-{
-  "insecure-registries": ["meridian-install-registry:5000"],
-  "storage-driver": "overlay2",
-  "features": { "containerd-snapshotter": false }
-}

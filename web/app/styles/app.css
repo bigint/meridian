@@ -7,10 +7,6 @@
 
 @import "tailwindcss";
 
-/* Tests and e2e name bad classes on purpose; they are not styled. */
-@source not "../../test";
-@source not "../../e2e";
-
 /* icons:size-4 styles the svg inside a button. */
 @custom-variant icons (& svg);
 

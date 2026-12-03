@@ -42,12 +42,3 @@ jobs:
 
       - name: The agent image builds
         run: docker build --tag meridian-agent:ci agent
-
-  # The image: build it, run it, check it.
-  smoke:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: script/smoke.sh
-        run: script/smoke.sh

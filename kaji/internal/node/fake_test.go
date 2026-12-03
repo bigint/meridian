@@ -23,11 +23,19 @@ type fakeDocker struct {
 	containers []*docker.Container
 	images     map[string]string
 	fail       map[string]error
+	specs      map[string]docker.ContainerSpec // by container name, as created
 	n          int
 }
 
 func newFake() *fakeDocker {
-	return &fakeDocker{images: map[string]string{}, fail: map[string]error{}}
+	return &fakeDocker{images: map[string]string{}, fail: map[string]error{}, specs: map[string]docker.ContainerSpec{}}
+}
+
+func (f *fakeDocker) spec(name string) (docker.ContainerSpec, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	s, ok := f.specs[name]
+	return s, ok
 }
 
 func fakeID(seed string) string {
@@ -127,6 +135,7 @@ func (f *fakeDocker) Create(_ context.Context, name string, s docker.ContainerSp
 		return "", fmt.Errorf("create %s: %w", name, docker.ErrNameTaken)
 	}
 	f.n++
+	f.specs[name] = s
 	c := &docker.Container{
 		ID:      fakeID(fmt.Sprintf("new/%s/%d", name, f.n)),
 		Name:    name,

@@ -318,10 +318,13 @@ builder() {
   pull "$BUILDKIT_IMAGE" "$REGISTRY_IMAGE"
   mesh_ip="$(setting MERIDIAN_MESH_ADDRESS)"
   mkdir -p "$REGISTRY_DIR"
-  unit buildkitd buildkitd "" -- --privileged -v buildkit:/var/lib/buildkit "$BUILDKIT_IMAGE"
+  # kaji build runs on the host's network, where the name buildkitd doesn't
+  # resolve: buildkitd also listens on TCP, published on loopback only.
+  unit buildkitd buildkitd "" -- --privileged -p 127.0.0.1:1234:1234 -v buildkit:/var/lib/buildkit "$BUILDKIT_IMAGE" \
+    --addr unix:///run/buildkit/buildkitd.sock --addr tcp://0.0.0.0:1234
   # The registry listens on the mesh address only, once wg0 has it.
   unit registry registry "" -- -p "$mesh_ip:5000:5000" -v "$REGISTRY_DIR:/var/lib/registry" "$REGISTRY_IMAGE"
-  unit kaji-build kaji-build "" -- --network host --env-file "$ENV_FILE" \
+  unit kaji-build kaji-build "" -- --network host --env-file "$ENV_FILE" -e BUILDKIT_HOST=tcp://127.0.0.1:1234 \
     -v /var/run/docker.sock:/var/run/docker.sock "$KAJI_IMAGE" build
 }
 

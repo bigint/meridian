@@ -56,9 +56,8 @@ type Status struct {
 	Problems []string
 }
 
-// Reconciler makes Cloudflare match Meridian's record: one tunnel, a domain
-// for every service in the zone, and a DNS record for each of every
-// service's domains, pointing at the tunnel.
+// Reconciler makes Cloudflare match Meridian's record: one tunnel, and a
+// DNS record for each of every service's domains, pointing at it.
 type Reconciler struct {
 	Store *store.Store
 	Vault *vault.Vault
@@ -134,34 +133,17 @@ func (r *Reconciler) Run(ctx context.Context) {
 }
 
 // SaveToken checks and keeps the API token, then passes soon. It returns
-// the zone in use, "" when CLOUDFLARE_ZONE still needs setting.
+// the name of the account the tunnel is made in.
 func (r *Reconciler) SaveToken(ctx context.Context, token string) (string, error) {
 	r.run.Lock()
-	zone, err := SaveToken(ctx, r.Store, r.Vault, r.Client(token), r.now())
+	account, err := SaveToken(ctx, r.Store, r.Vault, r.Client(token), r.now())
 	r.run.Unlock()
 	if err == nil {
 		r.Kick()
 	}
-	return zone, err
+	return account, err
 }
 
-// SetZone sets the zone the domains Meridian makes go in, then passes soon.
-// Services' domains move to it.
-func (r *Reconciler) SetZone(ctx context.Context, zone string) error {
-	r.run.Lock()
-	token, ok, err := Token(ctx, r.Store, r.Vault)
-	switch {
-	case err == nil && !ok:
-		err = ErrNoToken
-	case err == nil:
-		err = SetZone(ctx, r.Store, r.Vault, r.Client(token), zone, r.now())
-	}
-	r.run.Unlock()
-	if err == nil {
-		r.Kick()
-	}
-	return err
-}
 
 // Pass brings Cloudflare in line once. Each record that fails is a problem
 // of the pass; the rest go on. It returns an error only when the record
@@ -204,9 +186,6 @@ func (p *pass) problem(format string, args ...any) {
 }
 
 func (p *pass) run(ctx context.Context) error {
-	if err := p.domains(ctx); err != nil {
-		return err
-	}
 	zones, err := p.c.ListZones(ctx)
 	if err != nil {
 		p.problem("The zones the token can see couldn't be read: %v", err)
@@ -217,28 +196,6 @@ func (p *pass) run(ctx context.Context) error {
 		return err
 	}
 	return p.records(ctx, zones, target)
-}
-
-// domains gives every service without a domain in the zone one.
-func (p *pass) domains(ctx context.Context) error {
-	rows, err := db.New(p.r.Store.ReadDB()).ListServiceDomains(ctx)
-	if err != nil {
-		return err
-	}
-	for _, row := range rows {
-		if row.Domain.Valid && InZone(row.Domain.String, p.s.ZoneName) {
-			continue
-		}
-		err := p.r.Store.WriteTx(ctx, func(tx *sql.Tx) error {
-			_, err := AssignDomain(ctx, db.New(tx), row.ID, row.Name, row.ProjectName, p.s.ZoneName, p.r.now())
-			return err
-		})
-		if err != nil {
-			return err
-		}
-		p.moved = true
-	}
-	return nil
 }
 
 // tunnel makes the tunnel when there is none, or none in the account in
@@ -390,28 +347,23 @@ type want struct {
 }
 
 // records makes, points and deletes DNS records so that each of every
-// service's domains is a CNAME to the tunnel: the one Meridian made in the
-// zone, and each of its own in whichever zone the token sees it in.
+// service's domains is a CNAME to the tunnel, in whichever zone the token
+// sees it in.
 func (p *pass) records(ctx context.Context, zones []Zone, target string) error {
 	q := db.New(p.r.Store.ReadDB())
-	services, err := q.ListServiceDomains(ctx)
-	if err != nil {
-		return err
-	}
-	custom, err := q.ListCustomDomains(ctx)
+	domains, err := q.ListCustomDomains(ctx)
 	if err != nil {
 		return err
 	}
 	wanted := map[string]want{}
-	for _, s := range services {
-		if s.Domain.Valid && InZone(s.Domain.String, p.s.ZoneName) {
-			wanted[s.Domain.String] = want{zone: p.s.ZoneID, service: s.ID}
-		}
-	}
-	for _, d := range custom {
+	for _, d := range domains {
 		z, ok := ZoneFor(zones, d.Name)
-		if !ok {
+		switch {
+		case !ok:
 			p.problem("%s isn't in a zone the token can see: add its domain to the Cloudflare account", d.Name)
+			continue
+		case z.Account.ID != p.s.AccountID:
+			p.problem("%s is in another Cloudflare account than the tunnel; save CLOUDFLARE_API_TOKEN again", d.Name)
 			continue
 		}
 		wanted[d.Name] = want{zone: z.ID, service: d.ServiceID}
@@ -479,17 +431,13 @@ func (p *pass) records(ctx context.Context, zones []Zone, target string) error {
 }
 
 // Disconnect deletes every record Meridian made and the tunnel at
-// Cloudflare, then forgets the token, the zone, and the domains made in it.
+// Cloudflare, then forgets the token. Services keep their domains.
 // What Cloudflare refused to delete, or what couldn't be deleted without
 // the token, is returned, to be deleted by hand.
 func (r *Reconciler) Disconnect(ctx context.Context) ([]string, error) {
 	r.run.Lock()
 	defer r.run.Unlock()
 	q := db.New(r.Store.ReadDB())
-	zone, hasZone, err := ZoneName(ctx, q)
-	if err != nil {
-		return nil, err
-	}
 	records, err := q.ListDNSRecords(ctx)
 	if err != nil {
 		return nil, err
@@ -524,7 +472,6 @@ func (r *Reconciler) Disconnect(ctx context.Context) ([]string, error) {
 			}
 		}
 	}
-	at := store.Time{Time: r.now()}
 	err = r.Store.WriteTx(ctx, func(tx *sql.Tx) error {
 		q := db.New(tx)
 		if err := q.DeleteAllDNSRecords(ctx); err != nil {
@@ -532,11 +479,6 @@ func (r *Reconciler) Disconnect(ctx context.Context) ([]string, error) {
 		}
 		if err := q.DeleteTunnel(ctx); err != nil {
 			return err
-		}
-		if hasZone {
-			if err := q.ClearDomainsIn(ctx, db.ClearDomainsInParams{UpdatedAt: at, Suffix: sql.NullString{String: "%." + zone, Valid: true}}); err != nil {
-				return err
-			}
 		}
 		if err := q.DeleteCloudflare(ctx); err != nil {
 			return err

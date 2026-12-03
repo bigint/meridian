@@ -156,7 +156,7 @@ export function deleteService(id: number): Promise<void> {
   return done(api.DELETE("/api/services/{id}", at(id)));
 }
 
-// addDomain serves the service on a domain of its own too. It takes effect
+// addDomain serves the service on one more domain. It takes effect
 // at once: domains aren't staged.
 export async function addDomain(id: number, form: FormData): Promise<void> {
   const name = field(form, "name").trim();

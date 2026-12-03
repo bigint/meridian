@@ -103,7 +103,7 @@ export function BoardView({ path }: { path: string }) {
     {
       title: "Deploy something",
       detail:
-        "Meridian builds the repo and puts it live on a generated domain.",
+        "Meridian builds the repo and runs it; add a domain to put it live.",
       href: "/projects/new",
       done: board.getting_started.deploys
     }

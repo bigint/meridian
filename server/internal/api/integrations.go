@@ -20,10 +20,9 @@ import (
 const (
 	keyGitHub          = "GITHUB_PAT"
 	keyCloudflareToken = "CLOUDFLARE_API_TOKEN"
-	keyCloudflareZone  = "CLOUDFLARE_ZONE"
 )
 
-var integrationKeys = []string{keyGitHub, keyCloudflareToken, keyCloudflareZone}
+var integrationKeys = []string{keyGitHub, keyCloudflareToken}
 
 // ListIntegrations is every key, whether it is set, and how it is doing.
 func (s *server) ListIntegrations(ctx context.Context, _ ListIntegrationsRequestObject) (ListIntegrationsResponseObject, error) {
@@ -32,11 +31,11 @@ func (s *server) ListIntegrations(ctx context.Context, _ ListIntegrationsRequest
 	if err != nil {
 		return nil, err
 	}
-	token, zone, err := s.cloudflareIntegrations(ctx)
+	token, err := s.cloudflareIntegration(ctx)
 	if err != nil {
 		return nil, err
 	}
-	out.Keys = append(out.Keys, gh, token, zone)
+	out.Keys = append(out.Keys, gh, token)
 	return out, nil
 }
 
@@ -51,38 +50,21 @@ func (s *server) gitHubIntegration(ctx context.Context) (Integration, error) {
 	return it, nil
 }
 
-func (s *server) cloudflareIntegrations(ctx context.Context) (Integration, Integration, error) {
+func (s *server) cloudflareIntegration(ctx context.Context) (Integration, error) {
 	token := Integration{Key: keyCloudflareToken, Secret: true, Problems: []string{}}
-	zone := Integration{Key: keyCloudflareZone, Problems: []string{}}
 	q := db.New(s.Store.ReadDB())
 	has, err := cloudflare.HasToken(ctx, q)
-	if err != nil {
-		return token, zone, err
-	}
-	name, zoneSet, err := cloudflare.ZoneName(ctx, q)
-	if err != nil {
-		return token, zone, err
-	}
-	if zoneSet {
-		zone.Set, zone.Value = true, &name
-		zone.From = ptr(IntegrationFromSettings)
-	}
-	if !has {
-		return token, zone, nil
+	if err != nil || !has {
+		return token, err
 	}
 	token.Set, token.Removable = true, true
 	token.From = ptr(IntegrationFromSettings)
-	if !zoneSet {
-		token.Tone = ptr(IntegrationTone("warn"))
-		token.Status = ptr("Set CLOUDFLARE_ZONE: the token sees several zones")
-		return token, zone, nil
-	}
 	t, err := q.GetTunnel(ctx)
 	switch {
 	case errors.Is(err, sql.ErrNoRows) || (err == nil && !t.TunnelID.Valid):
 		token.Tone, token.Status = ptr(IntegrationTone("warn")), ptr("Making the tunnel")
 	case err != nil:
-		return token, zone, err
+		return token, err
 	default:
 		token.Status = ptr(tunnelStatus(t))
 		token.Tone = ptr(IntegrationTone("ok"))
@@ -99,7 +81,7 @@ func (s *server) cloudflareIntegrations(ctx context.Context) (Integration, Integ
 	if len(token.Problems) > 0 {
 		token.Tone = ptr(IntegrationTone("bad"))
 	}
-	return token, zone, nil
+	return token, nil
 }
 
 // tunnelStatus is the tunnel in a few words: Cloudflare's word for it and
@@ -134,7 +116,7 @@ func (s *server) SetIntegration(ctx context.Context, req SetIntegrationRequestOb
 		value = strings.TrimSpace(req.Body.Value)
 	}
 	switch req.Key {
-	case keyGitHub, keyCloudflareToken, keyCloudflareZone:
+	case keyGitHub, keyCloudflareToken:
 	default:
 		return SetIntegration404JSONResponse{Error: "No such key."}, nil
 	}
@@ -166,32 +148,14 @@ func (s *server) SetIntegration(ctx context.Context, req SetIntegrationRequestOb
 		if s.Tunnels == nil {
 			return valueError("can't be kept without MERIDIAN_SECRETS_KEY"), nil
 		}
-		zone, err := s.Tunnels.SaveToken(ctx, value)
+		account, err := s.Tunnels.SaveToken(ctx, value)
 		if msg, ok := cloudflareRefusal(err); ok {
 			return valueError(msg), nil
 		} else if err != nil {
 			s.Log.Warn("save the Cloudflare token", "error", err)
 			return valueError("Cloudflare didn't answer; try again in a minute"), nil
 		}
-		summary = "Saved CLOUDFLARE_API_TOKEN"
-		if zone != "" {
-			summary += " for " + zone
-		}
-	case keyCloudflareZone:
-		if s.Tunnels == nil {
-			return valueError("can't be kept without MERIDIAN_SECRETS_KEY"), nil
-		}
-		zone := strings.ToLower(strings.TrimSuffix(value, "."))
-		err := s.Tunnels.SetZone(ctx, zone)
-		if errors.Is(err, cloudflare.ErrNoToken) {
-			return valueError("set CLOUDFLARE_API_TOKEN first"), nil
-		} else if msg, ok := cloudflareRefusal(err); ok {
-			return valueError(msg), nil
-		} else if err != nil {
-			s.Log.Warn("set the Cloudflare zone", "error", err)
-			return valueError("Cloudflare didn't answer; try again in a minute"), nil
-		}
-		summary = "Set CLOUDFLARE_ZONE to " + zone
+		summary = "Saved CLOUDFLARE_API_TOKEN for " + account
 	}
 	if err := s.record(ctx, user.ID, "integration.set", summary); err != nil {
 		return nil, err

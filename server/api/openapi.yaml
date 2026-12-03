@@ -782,7 +782,7 @@ paths:
       - $ref: "#/components/parameters/ID"
     post:
       operationId: addServiceDomain
-      summary: Serve the service on a domain of its own too, in a zone the Cloudflare token can see
+      summary: Serve the service on a domain, in a zone the Cloudflare token can see
       requestBody:
         required: true
         content:
@@ -1453,7 +1453,7 @@ components:
         name: { type: string }
         source: { $ref: "#/components/schemas/ServiceSource" }
         status: { type: string, nullable: true, description: "The newest deployment's status" }
-        domain: { type: string, nullable: true }
+        domain: { type: string, nullable: true, description: "Its public domain: the first one added." }
     ServiceSource:
       type: object
       required: [kind]
@@ -1512,11 +1512,11 @@ components:
           allOf:
             - $ref: "#/components/schemas/Deployment"
         auto_deploy_paused: { type: boolean }
-        domain: { type: string, nullable: true, description: "The domain Meridian made for it." }
+        domain: { type: string, nullable: true, description: "Its public domain: the first of domains." }
         domains:
           type: array
           items: { type: string }
-          description: Its own domains, besides the one Meridian made.
+          description: The domains it is served on, in the order they were added.
         server:
           nullable: true
           allOf:

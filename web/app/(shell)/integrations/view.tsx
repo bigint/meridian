@@ -19,8 +19,7 @@ type Integration = components["schemas"]["Integration"];
 // What an empty value looks like, by key.
 const examples: Record<string, string> = {
   GITHUB_PAT: "github_pat_…",
-  CLOUDFLARE_API_TOKEN: "Cloudflare API token",
-  CLOUDFLARE_ZONE: "example.com"
+  CLOUDFLARE_API_TOKEN: "Cloudflare API token"
 };
 
 // What removing a key does, by key.

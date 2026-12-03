@@ -14,7 +14,7 @@ import (
 
 const createService = `-- name: CreateService :one
 INSERT INTO services (project_id, name, settings, created_at, updated_at) VALUES (?, ?, ?, ?, ?)
-RETURNING id, project_id, name, settings, draft, server_id, domain, auto_deploy_paused_at, variables_changed_at, last_head, created_at, updated_at
+RETURNING id, project_id, name, settings, draft, server_id, auto_deploy_paused_at, variables_changed_at, last_head, created_at, updated_at
 `
 
 type CreateServiceParams struct {
@@ -41,7 +41,6 @@ func (q *Queries) CreateService(ctx context.Context, arg CreateServiceParams) (S
 		&i.Settings,
 		&i.Draft,
 		&i.ServerID,
-		&i.Domain,
 		&i.AutoDeployPausedAt,
 		&i.VariablesChangedAt,
 		&i.LastHead,
@@ -61,7 +60,7 @@ func (q *Queries) DeleteService(ctx context.Context, id int64) error {
 }
 
 const getService = `-- name: GetService :one
-SELECT services.id, services.project_id, services.name, services.settings, services.draft, services.server_id, services.domain, services.auto_deploy_paused_at, services.variables_changed_at, services.last_head, services.created_at, services.updated_at, projects.name AS project_name FROM services JOIN projects ON projects.id = services.project_id
+SELECT services.id, services.project_id, services.name, services.settings, services.draft, services.server_id, services.auto_deploy_paused_at, services.variables_changed_at, services.last_head, services.created_at, services.updated_at, projects.name AS project_name FROM services JOIN projects ON projects.id = services.project_id
 WHERE services.id = ?
 `
 
@@ -72,7 +71,6 @@ type GetServiceRow struct {
 	Settings           store.RawJSON
 	Draft              store.RawJSON
 	ServerID           sql.NullInt64
-	Domain             sql.NullString
 	AutoDeployPausedAt store.NullTime
 	VariablesChangedAt store.NullTime
 	LastHead           sql.NullString
@@ -91,7 +89,6 @@ func (q *Queries) GetService(ctx context.Context, id int64) (GetServiceRow, erro
 		&i.Settings,
 		&i.Draft,
 		&i.ServerID,
-		&i.Domain,
 		&i.AutoDeployPausedAt,
 		&i.VariablesChangedAt,
 		&i.LastHead,
@@ -103,7 +100,7 @@ func (q *Queries) GetService(ctx context.Context, id int64) (GetServiceRow, erro
 }
 
 const listAllServices = `-- name: ListAllServices :many
-SELECT services.id, services.project_id, services.name, services.settings, services.draft, services.server_id, services.domain, services.auto_deploy_paused_at, services.variables_changed_at, services.last_head, services.created_at, services.updated_at, projects.name AS project_name FROM services JOIN projects ON projects.id = services.project_id
+SELECT services.id, services.project_id, services.name, services.settings, services.draft, services.server_id, services.auto_deploy_paused_at, services.variables_changed_at, services.last_head, services.created_at, services.updated_at, projects.name AS project_name FROM services JOIN projects ON projects.id = services.project_id
 ORDER BY projects.name, services.name, services.id
 `
 
@@ -114,7 +111,6 @@ type ListAllServicesRow struct {
 	Settings           store.RawJSON
 	Draft              store.RawJSON
 	ServerID           sql.NullInt64
-	Domain             sql.NullString
 	AutoDeployPausedAt store.NullTime
 	VariablesChangedAt store.NullTime
 	LastHead           sql.NullString
@@ -139,7 +135,6 @@ func (q *Queries) ListAllServices(ctx context.Context) ([]ListAllServicesRow, er
 			&i.Settings,
 			&i.Draft,
 			&i.ServerID,
-			&i.Domain,
 			&i.AutoDeployPausedAt,
 			&i.VariablesChangedAt,
 			&i.LastHead,
@@ -161,7 +156,7 @@ func (q *Queries) ListAllServices(ctx context.Context) ([]ListAllServicesRow, er
 }
 
 const listAutoDeployServices = `-- name: ListAutoDeployServices :many
-SELECT id, project_id, name, settings, draft, server_id, domain, auto_deploy_paused_at, variables_changed_at, last_head, created_at, updated_at FROM services
+SELECT id, project_id, name, settings, draft, server_id, auto_deploy_paused_at, variables_changed_at, last_head, created_at, updated_at FROM services
 WHERE json_extract(settings, '$.source.kind') = 'repo'
   AND json_extract(settings, '$.auto_deploy') = 1
 ORDER BY id
@@ -184,7 +179,6 @@ func (q *Queries) ListAutoDeployServices(ctx context.Context) ([]Service, error)
 			&i.Settings,
 			&i.Draft,
 			&i.ServerID,
-			&i.Domain,
 			&i.AutoDeployPausedAt,
 			&i.VariablesChangedAt,
 			&i.LastHead,
@@ -205,7 +199,7 @@ func (q *Queries) ListAutoDeployServices(ctx context.Context) ([]Service, error)
 }
 
 const listServicesByRepoBranch = `-- name: ListServicesByRepoBranch :many
-SELECT id, project_id, name, settings, draft, server_id, domain, auto_deploy_paused_at, variables_changed_at, last_head, created_at, updated_at FROM services
+SELECT id, project_id, name, settings, draft, server_id, auto_deploy_paused_at, variables_changed_at, last_head, created_at, updated_at FROM services
 WHERE json_extract(settings, '$.source.repo') = CAST(?1 AS TEXT)
   AND json_extract(settings, '$.source.branch') = CAST(?2 AS TEXT)
 ORDER BY id
@@ -232,7 +226,6 @@ func (q *Queries) ListServicesByRepoBranch(ctx context.Context, arg ListServices
 			&i.Settings,
 			&i.Draft,
 			&i.ServerID,
-			&i.Domain,
 			&i.AutoDeployPausedAt,
 			&i.VariablesChangedAt,
 			&i.LastHead,
@@ -253,7 +246,7 @@ func (q *Queries) ListServicesByRepoBranch(ctx context.Context, arg ListServices
 }
 
 const listServicesOfProject = `-- name: ListServicesOfProject :many
-SELECT id, project_id, name, settings, draft, server_id, domain, auto_deploy_paused_at, variables_changed_at, last_head, created_at, updated_at FROM services WHERE project_id = ? ORDER BY name, id
+SELECT id, project_id, name, settings, draft, server_id, auto_deploy_paused_at, variables_changed_at, last_head, created_at, updated_at FROM services WHERE project_id = ? ORDER BY name, id
 `
 
 func (q *Queries) ListServicesOfProject(ctx context.Context, projectID int64) ([]Service, error) {
@@ -272,7 +265,6 @@ func (q *Queries) ListServicesOfProject(ctx context.Context, projectID int64) ([
 			&i.Settings,
 			&i.Draft,
 			&i.ServerID,
-			&i.Domain,
 			&i.AutoDeployPausedAt,
 			&i.VariablesChangedAt,
 			&i.LastHead,
@@ -293,7 +285,7 @@ func (q *Queries) ListServicesOfProject(ctx context.Context, projectID int64) ([
 }
 
 const listServicesOnServer = `-- name: ListServicesOnServer :many
-SELECT id, project_id, name, settings, draft, server_id, domain, auto_deploy_paused_at, variables_changed_at, last_head, created_at, updated_at FROM services WHERE server_id = ? ORDER BY id
+SELECT id, project_id, name, settings, draft, server_id, auto_deploy_paused_at, variables_changed_at, last_head, created_at, updated_at FROM services WHERE server_id = ? ORDER BY id
 `
 
 func (q *Queries) ListServicesOnServer(ctx context.Context, serverID sql.NullInt64) ([]Service, error) {
@@ -312,7 +304,6 @@ func (q *Queries) ListServicesOnServer(ctx context.Context, serverID sql.NullInt
 			&i.Settings,
 			&i.Draft,
 			&i.ServerID,
-			&i.Domain,
 			&i.AutoDeployPausedAt,
 			&i.VariablesChangedAt,
 			&i.LastHead,
@@ -348,23 +339,17 @@ func (q *Queries) PauseAutoDeploy(ctx context.Context, arg PauseAutoDeployParams
 }
 
 const placeService = `-- name: PlaceService :exec
-UPDATE services SET server_id = ?, domain = ?, updated_at = ? WHERE id = ?
+UPDATE services SET server_id = ?, updated_at = ? WHERE id = ?
 `
 
 type PlaceServiceParams struct {
 	ServerID  sql.NullInt64
-	Domain    sql.NullString
 	UpdatedAt store.Time
 	ID        int64
 }
 
 func (q *Queries) PlaceService(ctx context.Context, arg PlaceServiceParams) error {
-	_, err := q.db.ExecContext(ctx, placeService,
-		arg.ServerID,
-		arg.Domain,
-		arg.UpdatedAt,
-		arg.ID,
-	)
+	_, err := q.db.ExecContext(ctx, placeService, arg.ServerID, arg.UpdatedAt, arg.ID)
 	return err
 }
 

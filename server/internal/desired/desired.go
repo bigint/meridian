@@ -145,24 +145,14 @@ func serviceOf(key string) (int64, bool) {
 	return id, err == nil
 }
 
-// allDomains is every service's domains, by service: the one Meridian made,
-// then its own.
+// allDomains is every service's domains, by service.
 func allDomains(ctx context.Context, q *db.Queries) (map[int64][]string, error) {
-	made, err := q.ListServiceDomains(ctx)
+	rows, err := q.ListCustomDomains(ctx)
 	if err != nil {
 		return nil, err
 	}
 	out := map[int64][]string{}
-	for _, s := range made {
-		if s.Domain.Valid && s.Domain.String != "" {
-			out[s.ID] = append(out[s.ID], s.Domain.String)
-		}
-	}
-	custom, err := q.ListCustomDomains(ctx)
-	if err != nil {
-		return nil, err
-	}
-	for _, d := range custom {
+	for _, d := range rows {
 		out[d.ServiceID] = append(out[d.ServiceID], d.Name)
 	}
 	return out, nil
@@ -194,23 +184,24 @@ func unit(ctx context.Context, q *db.Queries, v *vault.Vault, serviceID int64) (
 			return nodeapi.Unit{}, false, fmt.Errorf("deployment %d: variables: %w", dep.ID, err)
 		}
 	}
+	domains, err := q.ListDomainsOfService(ctx, svc.ID)
+	if err != nil {
+		return nodeapi.Unit{}, false, err
+	}
+	// The first domain added is the service's public one.
+	names := service.Names{Service: svc.Name, Project: svc.ProjectName}
+	if len(domains) > 0 {
+		names.PublicDomain = domains[0]
+	}
 	u := nodeapi.Unit{
 		Key: Key(svc.ID), Service: svc.ID, Deployment: dep.ID, Image: dep.Image,
-		Env:  service.Env(s, vars, service.Names{Service: svc.Name, Project: svc.ProjectName, PublicDomain: svc.Domain.String}),
-		Port: s.Port, Domains: []string{}, HealthPath: s.HealthPath,
+		Env:  service.Env(s, vars, names),
+		Port: s.Port, Domains: append([]string{}, domains...), HealthPath: s.HealthPath,
 		Restart: nodeapi.Restart{Policy: s.Restart.Policy, MaxRetries: s.Restart.MaxRetries},
 	}
 	if s.StartCommand != "" {
 		u.Command = []string{"sh", "-c", s.StartCommand}
 	}
-	if svc.Domain.Valid && svc.Domain.String != "" {
-		u.Domains = append(u.Domains, svc.Domain.String)
-	}
-	own, err := q.ListDomainsOfService(ctx, svc.ID)
-	if err != nil {
-		return nodeapi.Unit{}, false, err
-	}
-	u.Domains = append(u.Domains, own...)
 	u.Fingerprint = nodeapi.Fingerprint(u)
 	return u, true, nil
 }

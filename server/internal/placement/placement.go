@@ -7,7 +7,6 @@ import (
 	"errors"
 	"time"
 
-	"github.com/bigint/meridian/server/internal/cloudflare"
 	"github.com/bigint/meridian/server/internal/store"
 	"github.com/bigint/meridian/server/internal/store/db"
 )
@@ -19,8 +18,7 @@ var ErrNoNode = errors.New("placement: there is no node to run the service on; a
 // it is while that server is live, not deleted and still a node. Otherwise
 // it picks the live node with the most free memory at its last snapshot (a
 // node that never said counts as none free; ties go to the lowest id)
-// and stores it. A service without a domain gets one in the Cloudflare zone,
-// when Cloudflare is connected.
+// and stores it.
 func Place(ctx context.Context, st *store.Store, serviceID int64) (int64, error) {
 	var placed int64
 	err := st.WriteTx(ctx, func(tx *sql.Tx) error {
@@ -36,7 +34,7 @@ func Place(ctx context.Context, st *store.Store, serviceID int64) (int64, error)
 			}
 			if err == nil && !srv.DeletedAt.Valid && srv.NodeIndex.Valid {
 				placed = srv.ID
-				return domain(ctx, q, svc)
+				return nil
 			}
 		}
 		nodes, err := q.ListLiveNodes(ctx)
@@ -54,24 +52,10 @@ func Place(ctx context.Context, st *store.Store, serviceID int64) (int64, error)
 			return ErrNoNode
 		}
 		placed = best.ID
-		if err := q.PlaceService(ctx, db.PlaceServiceParams{
-			ServerID: sql.NullInt64{Int64: best.ID, Valid: true}, Domain: svc.Domain,
+		return q.PlaceService(ctx, db.PlaceServiceParams{
+			ServerID:  sql.NullInt64{Int64: best.ID, Valid: true},
 			UpdatedAt: store.Time{Time: time.Now().UTC()}, ID: svc.ID,
-		}); err != nil {
-			return err
-		}
-		return domain(ctx, q, svc)
+		})
 	})
 	return placed, err
-}
-
-// domain gives svc a domain in the Cloudflare zone, unless it has one there
-// or Cloudflare isn't connected.
-func domain(ctx context.Context, q *db.Queries, svc db.GetServiceRow) error {
-	zone, ok, err := cloudflare.ZoneName(ctx, q)
-	if err != nil || !ok || (svc.Domain.Valid && cloudflare.InZone(svc.Domain.String, zone)) {
-		return err
-	}
-	_, err = cloudflare.AssignDomain(ctx, q, svc.ID, svc.Name, svc.ProjectName, zone, time.Now().UTC())
-	return err
 }

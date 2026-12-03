@@ -25,7 +25,15 @@ function DomainLink({ name }: { name: string }) {
   );
 }
 
-function OwnDomain({ serviceId, name }: { serviceId: number; name: string }) {
+function DomainRow({
+  serviceId,
+  name,
+  isPublic
+}: {
+  serviceId: number;
+  name: string;
+  isPublic: boolean;
+}) {
   const remove = useAction({
     run: () => removeDomain(serviceId, name),
     alert: true,
@@ -33,7 +41,17 @@ function OwnDomain({ serviceId, name }: { serviceId: number; name: string }) {
   });
   return (
     <li className="flex items-center justify-between gap-2">
-      <DomainLink name={name} />
+      <span className="flex items-center gap-2">
+        <DomainLink name={name} />
+        {isPublic && (
+          <span
+            className="text-xs text-ink-muted"
+            title="MERIDIAN_PUBLIC_DOMAIN is set to it"
+          >
+            Public
+          </span>
+        )}
+      </span>
       <ConfirmButton
         message={`Stop serving the service on ${name}? Meridian deletes its DNS record.`}
         variant="plain-danger"
@@ -47,8 +65,8 @@ function OwnDomain({ serviceId, name }: { serviceId: number; name: string }) {
   );
 }
 
-// Domains: the one Meridian made in the Cloudflare zone, and the service's
-// own, such as a client's. They take effect at once, without a deploy.
+// Domains: where the service is served, in any zone the Cloudflare token
+// sees. The first added is its public one. They take effect without a deploy.
 export function Domains({ service }: { service: Service }) {
   const add = useAction({
     run: (form: FormData) => addDomain(service.id, form),
@@ -65,28 +83,22 @@ export function Domains({ service }: { service: Service }) {
         </h2>
       </CardHeader>
       <CardBody>
-        <ul className="flex flex-col gap-2">
-          <li className="flex items-center justify-between gap-2">
-            {service.domain ? (
-              <DomainLink name={service.domain} />
-            ) : (
-              <span className="text-xs text-ink-faint">
-                Made at the first deploy, once{" "}
-                <Link
-                  className="text-accent hover:underline"
-                  href="/integrations"
-                >
-                  CLOUDFLARE_API_TOKEN
-                </Link>{" "}
-                is set
-              </span>
-            )}
-            <span className="text-xs text-ink-muted">Made by Meridian</span>
-          </li>
-          {service.domains.map((name) => (
-            <OwnDomain key={name} serviceId={service.id} name={name} />
-          ))}
-        </ul>
+        {service.domains.length === 0 ? (
+          <p className="text-xs text-ink-faint">
+            Not on the web yet: add a domain to serve it.
+          </p>
+        ) : (
+          <ul className="flex flex-col gap-2">
+            {service.domains.map((name, i) => (
+              <DomainRow
+                key={name}
+                serviceId={service.id}
+                name={name}
+                isPublic={i === 0}
+              />
+            ))}
+          </ul>
+        )}
         <form
           onSubmit={onSubmit((fields, form) =>
             add.mutate(fields, { onSuccess: () => clear(form, "name") })
@@ -114,7 +126,10 @@ export function Domains({ service }: { service: Service }) {
           {state.error && <p className="text-xs text-bad">{state.error}</p>}
           <FieldErrors errors={state.errors} name="name" />
           <Hint>
-            Its zone must be in the Cloudflare account CLOUDFLARE_API_TOKEN
+            In any zone the{" "}
+            <Link className="text-accent hover:underline" href="/integrations">
+              CLOUDFLARE_API_TOKEN
+            </Link>{" "}
             sees. Every node serves it through the shared tunnel.
           </Hint>
         </form>

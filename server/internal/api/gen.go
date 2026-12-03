@@ -826,10 +826,10 @@ type ServiceDetail struct {
 	Active           *Deployment `json:"active"`
 	AutoDeployPaused bool        `json:"auto_deploy_paused"`
 
-	// Domain The domain Meridian made for it.
+	// Domain Its public domain: the first of domains.
 	Domain *string `json:"domain"`
 
-	// Domains Its own domains, besides the one Meridian made.
+	// Domains The domains it is served on, in the order they were added.
 	Domains []string         `json:"domains"`
 	Draft   *ServiceSettings `json:"draft"`
 	Id      int64            `json:"id"`
@@ -882,6 +882,7 @@ type ServiceSourceKind string
 
 // ServiceSummary defines model for ServiceSummary.
 type ServiceSummary struct {
+	// Domain Its public domain: the first one added.
 	Domain *string       `json:"domain"`
 	Id     int64         `json:"id"`
 	Name   string        `json:"name"`
@@ -1134,7 +1135,7 @@ type ServerInterface interface {
 	// ListServiceDeployments The service's last 50 deployments, newest first
 	// (GET /api/services/{id}/deployments)
 	ListServiceDeployments(w http.ResponseWriter, r *http.Request, id ID)
-	// AddServiceDomain Serve the service on a domain of its own too, in a zone the Cloudflare token can see
+	// AddServiceDomain Serve the service on a domain, in a zone the Cloudflare token can see
 	// (POST /api/services/{id}/domains)
 	AddServiceDomain(w http.ResponseWriter, r *http.Request, id ID)
 	// RemoveServiceDomain Stop serving the service on one of its own domains
@@ -4929,7 +4930,7 @@ type StrictServerInterface interface {
 	// ListServiceDeployments The service's last 50 deployments, newest first
 	// (GET /api/services/{id}/deployments)
 	ListServiceDeployments(ctx context.Context, request ListServiceDeploymentsRequestObject) (ListServiceDeploymentsResponseObject, error)
-	// AddServiceDomain Serve the service on a domain of its own too, in a zone the Cloudflare token can see
+	// AddServiceDomain Serve the service on a domain, in a zone the Cloudflare token can see
 	// (POST /api/services/{id}/domains)
 	AddServiceDomain(ctx context.Context, request AddServiceDomainRequestObject) (AddServiceDomainResponseObject, error)
 	// RemoveServiceDomain Stop serving the service on one of its own domains

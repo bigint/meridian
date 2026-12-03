@@ -148,21 +148,6 @@ func (c *Client) ListZones(ctx context.Context) ([]Zone, error) {
 	return all, nil
 }
 
-// FindZone is the zone named name, such as example.com.
-func (c *Client) FindZone(ctx context.Context, name string) (Zone, error) {
-	var zones []Zone
-	if err := c.do(ctx, http.MethodGet, "/zones?name="+url.QueryEscape(name), nil, &zones); err != nil {
-		return Zone{}, err
-	}
-	for _, z := range zones {
-		if strings.EqualFold(z.Name, name) {
-			return z, nil
-		}
-	}
-	return Zone{}, &Error{Status: http.StatusNotFound, Messages: []string{
-		fmt.Sprintf("%s isn't a zone the token can see; give the token Zone · Zone · Read on it", name)}}
-}
-
 // Tunnel is a Cloudflare Tunnel, as its status reads.
 type Tunnel struct {
 	ID          string       `json:"id"`

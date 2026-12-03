@@ -38,7 +38,7 @@ func domainError(message string) AddServiceDomain422JSONResponse {
 	return AddServiceDomain422JSONResponse{Errors: map[string][]string{"name": {message}}}
 }
 
-// AddServiceDomain serves a service on a domain of its own too. With
+// AddServiceDomain serves a service on one more domain. With
 // Cloudflare connected, the token must see a zone it is in.
 func (s *server) AddServiceDomain(ctx context.Context, req AddServiceDomainRequestObject) (AddServiceDomainResponseObject, error) {
 	user, err := s.actor(ctx)
@@ -63,7 +63,7 @@ func (s *server) AddServiceDomain(ctx context.Context, req AddServiceDomainReque
 	} else if err != nil {
 		return nil, err
 	}
-	taken, err := q.DomainTaken(ctx, db.DomainTakenParams{Domain: sql.NullString{String: name, Valid: true}, Name: name})
+	taken, err := q.DomainTaken(ctx, name)
 	if err != nil {
 		return nil, err
 	}

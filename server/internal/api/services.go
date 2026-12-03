@@ -228,13 +228,16 @@ func (s *server) GetService(ctx context.Context, req GetServiceRequestObject) (G
 	}
 	out := GetService200JSONResponse{
 		Id: svc.ID, Name: svc.Name, Project: NamedRef{Id: svc.ProjectID, Name: svc.ProjectName},
-		Settings: settings, AutoDeployPaused: svc.AutoDeployPausedAt.Valid, Domain: nullString(svc.Domain),
+		Settings: settings, AutoDeployPaused: svc.AutoDeployPausedAt.Valid,
 	}
 	if out.Domains, err = q.ListDomainsOfService(ctx, svc.ID); err != nil {
 		return nil, err
 	}
 	if out.Domains == nil {
 		out.Domains = []string{}
+	}
+	if len(out.Domains) > 0 {
+		out.Domain = &out.Domains[0]
 	}
 	if svc.Draft != nil {
 		draft, err := apiSettings(svc.Draft)

@@ -27,21 +27,6 @@ func (q *Queries) AddServiceDomain(ctx context.Context, arg AddServiceDomainPara
 	return err
 }
 
-const clearDomainsIn = `-- name: ClearDomainsIn :exec
-UPDATE services SET domain = NULL, updated_at = ? WHERE domain LIKE ?2
-`
-
-type ClearDomainsInParams struct {
-	UpdatedAt store.Time
-	Suffix    sql.NullString
-}
-
-// Forgets every domain in a zone: sqlc.arg(suffix) is "%.<zone>".
-func (q *Queries) ClearDomainsIn(ctx context.Context, arg ClearDomainsInParams) error {
-	_, err := q.db.ExecContext(ctx, clearDomainsIn, arg.UpdatedAt, arg.Suffix)
-	return err
-}
-
 const createTunnel = `-- name: CreateTunnel :one
 INSERT INTO tunnel (id, account_id, name, created_at, updated_at) VALUES (1, ?, ?, ?, ?)
 RETURNING id, account_id, name, tunnel_id, token_nonce, token_ciphertext, status, connections, error, checked_at, created_at, updated_at
@@ -133,41 +118,25 @@ func (q *Queries) DeleteTunnel(ctx context.Context) error {
 }
 
 const domainTaken = `-- name: DomainTaken :one
-SELECT EXISTS (
-  SELECT 1 FROM services WHERE services.domain = ?1 AND services.id != ?2
-  UNION ALL SELECT 1 FROM service_domains WHERE service_domains.name = ?3
-)
+SELECT EXISTS (SELECT 1 FROM service_domains WHERE name = ?)
 `
 
-type DomainTakenParams struct {
-	Domain sql.NullString
-	ID     int64
-	Name   string
-}
-
-// Whether another service has domain, as the one Meridian made or one of
-// its own.
-func (q *Queries) DomainTaken(ctx context.Context, arg DomainTakenParams) (bool, error) {
-	row := q.db.QueryRowContext(ctx, domainTaken, arg.Domain, arg.ID, arg.Name)
+// Whether a service is served on name already.
+func (q *Queries) DomainTaken(ctx context.Context, name string) (bool, error) {
+	row := q.db.QueryRowContext(ctx, domainTaken, name)
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
 }
 
 const getCloudflare = `-- name: GetCloudflare :one
-SELECT id, account_id, zone_id, zone_name, updated_at FROM cloudflare WHERE id = 1
+SELECT id, account_id, updated_at FROM cloudflare WHERE id = 1
 `
 
 func (q *Queries) GetCloudflare(ctx context.Context) (Cloudflare, error) {
 	row := q.db.QueryRowContext(ctx, getCloudflare)
 	var i Cloudflare
-	err := row.Scan(
-		&i.ID,
-		&i.AccountID,
-		&i.ZoneID,
-		&i.ZoneName,
-		&i.UpdatedAt,
-	)
+	err := row.Scan(&i.ID, &i.AccountID, &i.UpdatedAt)
 	return i, err
 }
 
@@ -197,7 +166,7 @@ func (q *Queries) GetTunnel(ctx context.Context) (Tunnel, error) {
 
 const listCustomDomains = `-- name: ListCustomDomains :many
 SELECT service_domains.service_id, service_domains.name
-FROM service_domains ORDER BY service_domains.name
+FROM service_domains ORDER BY service_domains.service_id, service_domains.id
 `
 
 type ListCustomDomainsRow struct {
@@ -205,7 +174,7 @@ type ListCustomDomainsRow struct {
 	Name      string
 }
 
-// Every service's own domains.
+// Every service's domains, each service's in the order they were added.
 func (q *Queries) ListCustomDomains(ctx context.Context) ([]ListCustomDomainsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listCustomDomains)
 	if err != nil {
@@ -283,9 +252,11 @@ func (q *Queries) ListDNSRecords(ctx context.Context) ([]ListDNSRecordsRow, erro
 }
 
 const listDomainsOfService = `-- name: ListDomainsOfService :many
-SELECT name FROM service_domains WHERE service_id = ? ORDER BY name
+SELECT name FROM service_domains WHERE service_id = ? ORDER BY id
 `
 
+// A service's domains in the order they were added: the first is its
+// public one.
 func (q *Queries) ListDomainsOfService(ctx context.Context, serviceID int64) ([]string, error) {
 	rows, err := q.db.QueryContext(ctx, listDomainsOfService, serviceID)
 	if err != nil {
@@ -309,70 +280,18 @@ func (q *Queries) ListDomainsOfService(ctx context.Context, serviceID int64) ([]
 	return items, nil
 }
 
-const listServiceDomains = `-- name: ListServiceDomains :many
-SELECT services.id, services.name, projects.name AS project_name, services.domain, services.server_id
-FROM services JOIN projects ON projects.id = services.project_id
-ORDER BY services.id
-`
-
-type ListServiceDomainsRow struct {
-	ID          int64
-	Name        string
-	ProjectName string
-	Domain      sql.NullString
-	ServerID    sql.NullInt64
-}
-
-// Every service, with its domain and the node it is placed on.
-func (q *Queries) ListServiceDomains(ctx context.Context) ([]ListServiceDomainsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listServiceDomains)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListServiceDomainsRow
-	for rows.Next() {
-		var i ListServiceDomainsRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.Name,
-			&i.ProjectName,
-			&i.Domain,
-			&i.ServerID,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const putCloudflare = `-- name: PutCloudflare :exec
-INSERT INTO cloudflare (id, account_id, zone_id, zone_name, updated_at) VALUES (1, ?, ?, ?, ?)
-ON CONFLICT (id) DO UPDATE SET account_id = excluded.account_id, zone_id = excluded.zone_id,
-  zone_name = excluded.zone_name, updated_at = excluded.updated_at
+INSERT INTO cloudflare (id, account_id, updated_at) VALUES (1, ?, ?)
+ON CONFLICT (id) DO UPDATE SET account_id = excluded.account_id, updated_at = excluded.updated_at
 `
 
 type PutCloudflareParams struct {
 	AccountID string
-	ZoneID    string
-	ZoneName  string
 	UpdatedAt store.Time
 }
 
 func (q *Queries) PutCloudflare(ctx context.Context, arg PutCloudflareParams) error {
-	_, err := q.db.ExecContext(ctx, putCloudflare,
-		arg.AccountID,
-		arg.ZoneID,
-		arg.ZoneName,
-		arg.UpdatedAt,
-	)
+	_, err := q.db.ExecContext(ctx, putCloudflare, arg.AccountID, arg.UpdatedAt)
 	return err
 }
 
@@ -400,21 +319,6 @@ func (q *Queries) PutDNSRecord(ctx context.Context, arg PutDNSRecordParams) erro
 		arg.ServiceID,
 		arg.UpdatedAt,
 	)
-	return err
-}
-
-const setServiceDomain = `-- name: SetServiceDomain :exec
-UPDATE services SET domain = ?, updated_at = ? WHERE id = ?
-`
-
-type SetServiceDomainParams struct {
-	Domain    sql.NullString
-	UpdatedAt store.Time
-	ID        int64
-}
-
-func (q *Queries) SetServiceDomain(ctx context.Context, arg SetServiceDomainParams) error {
-	_, err := q.db.ExecContext(ctx, setServiceDomain, arg.Domain, arg.UpdatedAt, arg.ID)
 	return err
 }
 

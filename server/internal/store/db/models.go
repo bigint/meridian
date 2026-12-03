@@ -34,8 +34,6 @@ type AgentToken struct {
 type Cloudflare struct {
 	ID        int64
 	AccountID string
-	ZoneID    string
-	ZoneName  string
 	UpdatedAt store.Time
 }
 
@@ -150,7 +148,6 @@ type Service struct {
 	Settings           store.RawJSON
 	Draft              store.RawJSON
 	ServerID           sql.NullInt64
-	Domain             sql.NullString
 	AutoDeployPausedAt store.NullTime
 	VariablesChangedAt store.NullTime
 	LastHead           sql.NullString

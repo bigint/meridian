@@ -80,7 +80,7 @@ function NameField({
       hint={
         launching
           ? "Names the project and its service. Lower case letters, digits and dashes."
-          : "Lower case letters, digits and dashes. It names the service's domain."
+          : "Lower case letters, digits and dashes."
       }
       name="name"
       errors={errors}

@@ -104,13 +104,26 @@ func (s *server) GetProject(ctx context.Context, req GetProjectRequestObject) (G
 	for _, d := range newest {
 		status[d.ServiceID] = d.Status
 	}
+	domains, err := q.ListCustomDomains(ctx)
+	if err != nil {
+		return nil, err
+	}
+	public := map[int64]string{} // the first domain each service had added
+	for _, d := range domains {
+		if _, ok := public[d.ServiceID]; !ok {
+			public[d.ServiceID] = d.Name
+		}
+	}
 	out := GetProject200JSONResponse{Id: p.ID, Name: p.Name, CreatedAt: p.CreatedAt.Time.UTC(), Services: make([]ServiceSummary, 0, len(services))}
 	for _, svc := range services {
 		settings, err := apiSettings(svc.Settings)
 		if err != nil {
 			return nil, err
 		}
-		sum := ServiceSummary{Id: svc.ID, Name: svc.Name, Source: settings.Source, Domain: nullString(svc.Domain)}
+		sum := ServiceSummary{Id: svc.ID, Name: svc.Name, Source: settings.Source}
+		if d, ok := public[svc.ID]; ok {
+			sum.Domain = &d
+		}
 		if st, ok := status[svc.ID]; ok {
 			sum.Status = &st
 		}

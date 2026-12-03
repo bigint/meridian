@@ -600,7 +600,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Serve the service on a domain of its own too, in a zone the Cloudflare token can see */
+        /** Serve the service on a domain, in a zone the Cloudflare token can see */
         post: operations["addServiceDomain"];
         delete?: never;
         options?: never;
@@ -1090,6 +1090,7 @@ export interface components {
             source: components["schemas"]["ServiceSource"];
             /** @description The newest deployment's status */
             status: string | null;
+            /** @description Its public domain: the first one added. */
             domain: string | null;
         };
         ServiceSource: {
@@ -1135,9 +1136,9 @@ export interface components {
             pending_changes: number;
             active: components["schemas"]["Deployment"] | null;
             auto_deploy_paused: boolean;
-            /** @description The domain Meridian made for it. */
+            /** @description Its public domain: the first of domains. */
             domain: string | null;
-            /** @description Its own domains, besides the one Meridian made. */
+            /** @description The domains it is served on, in the order they were added. */
             domains: string[];
             server: components["schemas"]["NamedRef"] | null;
         };

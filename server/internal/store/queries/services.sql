@@ -23,7 +23,7 @@ UPDATE services SET settings = ?, draft = NULL, updated_at = ? WHERE id = ?;
 UPDATE services SET draft = ?, updated_at = ? WHERE id = ?;
 
 -- name: PlaceService :exec
-UPDATE services SET server_id = ?, domain = ?, updated_at = ? WHERE id = ?;
+UPDATE services SET server_id = ?, updated_at = ? WHERE id = ?;
 
 -- name: SetServiceHead :exec
 UPDATE services SET last_head = ?, updated_at = ? WHERE id = ?;

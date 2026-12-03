@@ -300,8 +300,8 @@ run_on_every_server() {
   if [ -n "$subnet" ] && ! docker network inspect meridian >/dev/null 2>&1; then
     docker network create --subnet "$subnet" meridian >/dev/null
   fi
-  unit agent meridian-agent "" -- --env-file "$ENV_FILE" \
-    -v /var/run/docker.sock:/var/run/docker.sock:ro \
+  unit agent meridian-agent "" -- --env-file "$ENV_FILE" -e MERIDIAN_LOGS=1 \
+    -v /var/run/docker.sock:/var/run/docker.sock:ro -v /proc:/host/proc:ro \
     -v /etc/machine-id:/host/etc/machine-id:ro -v /etc/hostname:/host/etc/hostname:ro \
     "$AGENT_IMAGE"
   mkdir -p /var/run/wireguard
@@ -342,9 +342,10 @@ if has_role control; then
   say "Meridian:   $(setting MERIDIAN_URL)"
   say "Setup code: $code"
   say "Pin:        $(setting MERIDIAN_PIN)"
+  say "Fingerprint: $(openssl x509 -in "$TLS_DIR/cert.pem" -noout -fingerprint -sha256 | sed 's/^[^=]*=//')"
   say ""
-  say "Your browser will warn about the self-signed certificate. Check that it"
-  say "shows the pin above, then sign in with the setup code."
+  say "Your browser will warn about the self-signed certificate. Check that its"
+  say "SHA-256 fingerprint matches the one above, then sign in with the setup code."
 else
   say "This server joined $(setting MERIDIAN_URL) as $roles."
 fi

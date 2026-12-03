@@ -47,6 +47,10 @@ func TestJoinTokenCommand(t *testing.T) {
 	if !strings.HasPrefix(got, want) {
 		t.Fatalf("command = %q\nwant prefix %q", got, want)
 	}
+	// A joining server runs the same release's images as this Meridian.
+	if !strings.Contains(got, " --version test-version") {
+		t.Fatalf("command = %q, want --version test-version", got)
+	}
 	if strings.Contains(got, "--pin") {
 		t.Fatalf("no MERIDIAN_PIN, yet the command pins: %q", got)
 	}

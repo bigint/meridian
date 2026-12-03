@@ -41,6 +41,9 @@ func (s *server) joinLine(roles []string, token string) string {
 	}
 	line := "curl -fsSL https://raw.githubusercontent.com/bigint/meridian/" + tag + "/install.sh | sh -s --" +
 		" --role " + strings.Join(roles, ",") + " --join " + meridianURL + " --token " + token
+	if tag != "main" {
+		line += " --version " + tag
+	}
 	if s.Config.Pin != "" {
 		line += " --pin " + s.Config.Pin
 	}

@@ -8,7 +8,7 @@ Meridian runs your code on your servers, so anyone who controls it can run anyth
 
 ## Who it is for
 
-One Meridian serves one team that trusts each other. Everyone signed in can do everything: deploy, read variables, add servers and invite people. There are no roles, no tenants and no sandbox around builds. Don't give an account to someone you wouldn't give root on your nodes.
+One Meridian serves one person. Its one account, made at first run, can do everything: deploy, read variables and add servers. There are no other accounts, no roles, no tenants and no sandbox around builds. Don't share its password with someone you wouldn't give root on your nodes.
 
 ## What Meridian can and can't do
 
@@ -31,7 +31,7 @@ Meridian **can't**:
 | `SECRET_KEY_BASE`, `MERIDIAN_SECRETS_KEY` | `/etc/meridian/meridian.env` on the control plane, mode `0600` | root, and the Meridian process |
 | Variables | SQLite, encrypted with `MERIDIAN_SECRETS_KEY`, per service. Each deployment keeps its own encrypted copy. | Anyone signed in, on the service's **Variables** tab. The node that runs the service. |
 | GitHub App key and webhook secret | SQLite, encrypted with `MERIDIAN_SECRETS_KEY` | The Meridian process |
-| Agent tokens, join tokens, invite links | SHA-256 digests in SQLite. Each is shown once. | Nobody |
+| Agent tokens, join tokens | SHA-256 digests in SQLite. Each is shown once. | Nobody |
 | Passwords | bcrypt digests in SQLite | Nobody |
 | Sessions | A signed `HttpOnly`, `SameSite=Lax` cookie, `Secure` over HTTPS. It ends after 14 days unused, and 90 days after sign-in at most. | The browser |
 | WireGuard private keys | `/var/lib/kaji-node/wg.key` on each server, mode `0600`. Never leaves it. | root on that server |
@@ -58,8 +58,8 @@ Variables, tokens and keys are never logged, never put in Activity and never wri
   <Step title="Install the App on what Meridian builds">
     Install the GitHub App only on the repositories you deploy. See [GitHub App](/reference/github-app).
   </Step>
-  <Step title="Invite only people you trust with your nodes">
-    Remove people who leave from **Settings → People**. Removing someone signs them out everywhere.
+  <Step title="Keep the password to yourself">
+    Anyone with it controls your nodes. If it may have leaked, change it under **Settings → Your account**: that signs out every other session.
   </Step>
   <Step title="Back up the database">
     It holds every service, setting, variable and deployment: there is no other record. See [Backups](/operate/backups).
@@ -89,12 +89,10 @@ Variables, tokens and keys are never logged, never put in Activity and never wri
   </Accordion>
   <Accordion title="Access ends at once">
     - Removing a server revokes its token.
-    - Removing a person signs them out everywhere.
     - A new password signs you out of every other session.
-    - An invite link works once, within 7 days, and can be withdrawn.
   </Accordion>
   <Accordion title="First run, browser rules and the audit trail">
-    - **First run.** Creating the first account needs the setup code the installer prints. So whoever reaches a fresh install first can't take it over.
+    - **First run.** Creating the account needs the setup code the installer prints. So whoever reaches a fresh install first can't take it over. Once it exists, nothing makes another.
     - **Content Security Policy.** Scripts and styles load only from Meridian's own origin, or inline with a nonce. No framing, no plugins, and forms post only to Meridian.
     - **Host check.** Meridian answers only to `MERIDIAN_URL`'s host, except on `/up`, the machine endpoints and GitHub's webhook.
     - **Audit trail.** Every change is an event, with who made it.
@@ -103,7 +101,7 @@ Variables, tokens and keys are never logged, never put in Activity and never wri
 
 ## Known limits
 
-- Everyone signed in can read every service's variables, and deploy anything.
+- The one account can read every service's variables, and deploy anything.
 - Builds aren't sandboxed. A repository you build can run any code on the builder during its build.
 - All your services can reach each other over the mesh. Projects aren't isolated from each other.
 - Meridian trusts snapshots as reported. A server someone has taken over can lie about what it runs.

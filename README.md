@@ -24,9 +24,9 @@ That one server runs everything. The installer prints Meridian's URL and a setup
 1. **The database is the record.** Every project, service, setting, variable and deployment lives in Meridian's database, set in the UI. There is no file to write and no repository to keep in step. A deployment is an immutable snapshot of its image, settings and variables, so a rollback is exact.
 2. **Builds happen on the builder.** A build never runs on the control plane or a node, so it can't slow Meridian or your services. A failed build leaves the previous deployment serving.
 3. **Nodes pull, Meridian never connects in.** Every server connects out to Meridian over HTTPS, pinned to Meridian's own certificate, and to each other over a WireGuard mesh. Meridian holds no SSH key.
-4. **Variables are encrypted at rest.** Signed-in people can read them. They never appear in logs, events or build output.
+4. **Variables are encrypted at rest.** Only you, signed in, can read them. They never appear in logs, events or build output.
 5. **Generic.** Any provider, any VM or LXC container. Generated domains need no DNS.
-6. **For one team.** Everyone signs in as themselves, with no roles. One install serves one team that trusts each other.
+6. **For one person.** One account, made at first run, does everything. There are no invites and no roles.
 7. **Small.** Meridian itself is one container: a Go server, a Next.js app and SQLite.
 
 ## How it works

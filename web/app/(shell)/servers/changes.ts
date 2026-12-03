@@ -5,15 +5,18 @@ import { api, data, done } from "@/lib/api/client";
 
 // coordinate reads a latitude or longitude field: null when blank, NaN when
 // it is not a number.
-function coordinate(value: string): number | null {
+const coordinate = (value: string): number | null => {
   const text = value.trim();
   if (text === "") return null;
   const number = Number(text);
   return Number.isFinite(number) ? number : NaN;
-}
+};
 
 // locateServer places server id on the map; blank fields take it off.
-export async function locateServer(id: number, form: FormData): Promise<void> {
+export const locateServer = async (
+  id: number,
+  form: FormData
+): Promise<void> => {
   const latitude = coordinate(field(form, "latitude"));
   const longitude = coordinate(field(form, "longitude"));
   const errors: Record<string, string[]> = {};
@@ -26,7 +29,7 @@ export async function locateServer(id: number, form: FormData): Promise<void> {
       body: { latitude, longitude }
     })
   );
-}
+};
 
 // The roles a server added here may have. The control server runs Meridian
 // itself and is set up on its host with install.sh, never from this page.
@@ -35,7 +38,7 @@ const roleNames: Role[] = ["builder", "node"];
 
 // createJoinLine makes a one-time join token for the ticked roles: the line
 // that installs and joins a server with it, which the API shows only once.
-export async function createJoinLine(form: FormData) {
+export const createJoinLine = async (form: FormData) => {
   const roles = form
     .getAll("role")
     .filter((r): r is Role => roleNames.includes(r as Role));
@@ -43,10 +46,10 @@ export async function createJoinLine(form: FormData) {
     throw new Invalid({ roles: ["pick at least one role"] });
   }
   return data(api.POST("/api/join-tokens", { body: { roles } }));
-}
+};
 
 // removeServer takes server id out: its tokens stop working and it leaves
 // the mesh.
-export function removeServer(id: number): Promise<void> {
+export const removeServer = (id: number): Promise<void> => {
   return done(api.DELETE("/api/servers/{id}", { params: { path: { id } } }));
-}
+};

@@ -11,7 +11,7 @@ type Read = { data: unknown; error: unknown; refetch: () => unknown };
 // while they load, the not-found page on a 404, and a way to try again on
 // any other failure. A 401 keeps the spinner: the query client is already
 // on its way to the sign-in page.
-export function Pending({ queries }: { queries: Read[] }) {
+export const Pending = ({ queries }: { queries: Read[] }) => {
   const failed = queries.find(
     (q) => q.data === undefined && q.error && !isStatus(q.error, 401)
   );
@@ -35,11 +35,11 @@ export function Pending({ queries }: { queries: Read[] }) {
     );
   }
   return <Spinner />;
-}
+};
 
 // Spinner stands where something is on its way: a turning circle in the
 // middle of the space it will take.
-export function Spinner() {
+export const Spinner = () => {
   return (
     <div
       className="flex justify-center py-12 text-ink-faint"
@@ -49,4 +49,4 @@ export function Spinner() {
       <Icon name="spinner" size={20} className="motion-safe:animate-spin" />
     </div>
   );
-}
+};

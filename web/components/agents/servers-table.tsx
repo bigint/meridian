@@ -21,7 +21,7 @@ const status: Record<
 
 // Each server's agent: its version, how often it reports, when it last did
 // and whether it is heard.
-export function AgentsByServer({ servers }: { servers: ServerSummary[] }) {
+export const AgentsByServer = ({ servers }: { servers: ServerSummary[] }) => {
   const latest = newest(servers.map((s) => s.agent_version));
   const never = servers.filter((s) => statusOf(s) === "never").length;
   return (
@@ -115,4 +115,4 @@ export function AgentsByServer({ servers }: { servers: ServerSummary[] }) {
       </CardFooter>
     </Card>
   );
-}
+};

@@ -9,7 +9,7 @@ const isOpen = (path: string) => open.has(path);
 // proxy gives every page request a fresh nonce and the policy that allows
 // it, and sends a GET with no session cookie to the sign-in page. It only
 // looks for the cookie; pages ask the API whether the session is real.
-export function proxy(request: NextRequest) {
+export const proxy = (request: NextRequest) => {
   const { pathname, search } = request.nextUrl;
 
   if (
@@ -42,7 +42,7 @@ export function proxy(request: NextRequest) {
   const response = NextResponse.next({ request: { headers: requestHeaders } });
   response.headers.set("Content-Security-Policy", policy);
   return response;
-}
+};
 
 export const config = {
   matcher: [

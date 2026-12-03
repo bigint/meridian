@@ -20,7 +20,7 @@ import { pluralize } from "@/lib/text";
 
 // A project's Observability tab: the explorer over its logs, build logs and
 // requests.
-export function ObservabilityView() {
+export const ObservabilityView = () => {
   const id = useIdParam();
   const read = useQuery(queries.project(id));
   const project = read.data;
@@ -99,4 +99,4 @@ export function ObservabilityView() {
       />
     </div>
   );
-}
+};

@@ -14,9 +14,9 @@ export const metadata: Metadata = {
 // The document is rendered per request: its scripts need that request's
 // nonce, and the theme comes from a cookie so the page never flashes. That
 // is all the server renders. Every page reads the API from the browser.
-export default async function RootLayout({
+const RootLayout = async ({
   children
-}: Readonly<{ children: React.ReactNode }>) {
+}: Readonly<{ children: React.ReactNode }>) => {
   await connection();
   const theme = themeFrom((await cookies()).get("theme")?.value);
   return (
@@ -30,4 +30,6 @@ export default async function RootLayout({
       </body>
     </html>
   );
-}
+};
+
+export default RootLayout;

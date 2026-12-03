@@ -58,7 +58,7 @@ type Stored = {
 };
 
 // The live stream, when the page has a grant for it. It draws nothing.
-function LiveFeed({
+const LiveFeed = ({
   view,
   onBatch,
   onStatus
@@ -66,27 +66,27 @@ function LiveFeed({
   view: LogView;
   onBatch: (batch: Batch) => void;
   onStatus: (status: LiveStatus) => void;
-}) {
+}) => {
   const status = useLive({ stream: view.stream, grant: view.grant }, (data) =>
     onBatch(data as Batch)
   );
   useEffect(() => onStatus(status), [status, onStatus]);
   return null;
-}
+};
 
 // A 422's own sentence, for a range nothing is kept for.
-function problemOf(error: unknown): string | null {
+const problemOf = (error: unknown): string | null => {
   if (!isStatus(error, 422) || !(error instanceof ApiError)) return null;
   const body = error.body as { message?: unknown } | undefined;
   return typeof body?.message === "string" ? body.message : error.message;
-}
+};
 
 // Requests: one list, newest first. Each request Torii proxies streams in
 // at the top as it happens; the requests ClickHouse keeps page in below,
 // back to the range's start. A request shows once, whichever way it came,
 // and a forwarded one shows as the node that served it. The parent keys
 // this on the range and the service, so either starts it over.
-export function RequestsView({
+export const RequestsView = ({
   view,
   names,
   serviceId,
@@ -98,7 +98,7 @@ export function RequestsView({
   names: ReadonlyMap<number, string>;
   serviceId: number | null;
   range: Range;
-}) {
+}) => {
   const client = useQueryClient();
   const [rows, setRows] = useState<Request[]>([]);
   const [dropped, setDropped] = useState(0);
@@ -510,11 +510,11 @@ export function RequestsView({
       </TableWrap>
     </Section>
   );
-}
+};
 
 // Where stored pages go on from once the oldest rows were let go: older
 // than the oldest stored row still held, else before the oldest row.
-function resumeFrom(rows: Request[]): Next {
+const resumeFrom = (rows: Request[]): Next => {
   for (let i = rows.length - 1; i >= 0; i--) {
     const cursor = rows[i]?.cursor;
     if (cursor)
@@ -522,4 +522,4 @@ function resumeFrom(rows: Request[]): Next {
   }
   const oldest = rows.at(-1);
   return oldest ? { to: Math.ceil(oldest.at / 1000) } : null;
-}
+};

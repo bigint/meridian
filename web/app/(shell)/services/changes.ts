@@ -23,17 +23,17 @@ const sections = {
 export type Section = keyof typeof sections;
 
 // whole reads a whole number field: NaN when it isn't one.
-function whole(value: string): number {
+const whole = (value: string): number => {
   const text = value.trim();
   return /^\d+$/.test(text) ? Number(text) : NaN;
-}
+};
 
 // edited is base with what a section's form says laid over it.
-function edited(
+const edited = (
   base: Settings,
   section: Section,
   form: FormData
-): Settings | Record<string, string[]> {
+): Settings | Record<string, string[]> => {
   const next: Settings = {
     ...base,
     source: { ...base.source },
@@ -75,12 +75,12 @@ function edited(
       return next;
     }
   }
-}
+};
 
 // saveDraft stages one Settings section of service id. It reads the service
 // first and lays the section over its draft (or its settings), so only what
 // the form edits changes. Nothing deploys until the changes are applied.
-export async function saveDraft(id: number, form: FormData): Promise<void> {
+export const saveDraft = async (id: number, form: FormData): Promise<void> => {
   const raw = field(form, "section");
   if (!(raw in sections)) throw new Error(`No settings section ${raw}`);
   const current = await data(api.GET("/api/services/{id}", at(id)));
@@ -96,48 +96,48 @@ export async function saveDraft(id: number, form: FormData): Promise<void> {
       body: { settings: settings as Settings }
     })
   );
-}
+};
 
 // discardDraft drops service id's staged settings.
-export function discardDraft(id: number): Promise<void> {
+export const discardDraft = (id: number): Promise<void> => {
   return done(api.DELETE("/api/services/{id}/draft", at(id)));
-}
+};
 
 // applyChanges deploys service id's staged changes, with a build when they
 // need one: the deployment it queued.
-export function applyChanges(id: number) {
+export const applyChanges = (id: number) => {
   return data(api.POST("/api/services/{id}/apply", at(id)));
-}
+};
 
 // redeploy deploys service id again as it is set.
-export function redeploy(id: number) {
+export const redeploy = (id: number) => {
   return data(api.POST("/api/services/{id}/redeploy", at(id)));
-}
+};
 
 // rollback deploys deployment id again, with its image, settings and
 // variables. Meridian pauses auto-deploy, so the next push can't undo it.
-export function rollback(id: number) {
+export const rollback = (id: number) => {
   return data(api.POST("/api/deployments/{id}/rollback", at(id)));
-}
+};
 
 // cancelDeployment stops a queued or building deployment.
-export function cancelDeployment(id: number): Promise<void> {
+export const cancelDeployment = (id: number): Promise<void> => {
   return done(api.POST("/api/deployments/{id}/cancel", at(id)));
-}
+};
 
 // resumeAutoDeploy turns deploying on push back on after a rollback.
-export function resumeAutoDeploy(id: number): Promise<void> {
+export const resumeAutoDeploy = (id: number): Promise<void> => {
   return done(
     api.POST("/api/services/{id}/auto-deploy", {
       ...at(id),
       body: { paused: false }
     })
   );
-}
+};
 
 // saveVariables replaces service id's variables with the table's rows. A
 // row with no name is dropped. They deploy with the next apply.
-export function saveVariables(id: number, form: FormData): Promise<void> {
+export const saveVariables = (id: number, form: FormData): Promise<void> => {
   const names = form.getAll("name");
   const values = form.getAll("value");
   const vars: Record<string, string> = {};
@@ -149,16 +149,16 @@ export function saveVariables(id: number, form: FormData): Promise<void> {
   return done(
     api.PUT("/api/services/{id}/variables", { ...at(id), body: { vars } })
   );
-}
+};
 
 // deleteService deletes service id; Meridian removes it from its node.
-export function deleteService(id: number): Promise<void> {
+export const deleteService = (id: number): Promise<void> => {
   return done(api.DELETE("/api/services/{id}", at(id)));
-}
+};
 
 // addDomain serves the service on one more domain. It takes effect
 // at once: domains aren't staged.
-export async function addDomain(id: number, form: FormData): Promise<void> {
+export const addDomain = async (id: number, form: FormData): Promise<void> => {
   const name = field(form, "name").trim();
   if (name === "") throw new Invalid({ name: ["can't be blank"] });
   await done(
@@ -167,13 +167,13 @@ export async function addDomain(id: number, form: FormData): Promise<void> {
       body: { name }
     })
   );
-}
+};
 
 // removeDomain stops serving the service on one of its own domains.
-export function removeDomain(id: number, name: string): Promise<void> {
+export const removeDomain = (id: number, name: string): Promise<void> => {
   return done(
     api.DELETE("/api/services/{id}/domains/{name}", {
       params: { path: { id, name } }
     })
   );
-}
+};

@@ -15,7 +15,7 @@ import { SourceStep } from "../../source-step";
 
 // Add a service to a project: where it comes from, then its details, with
 // what will be created beside them.
-export function NewServiceView() {
+export const NewServiceView = () => {
   const id = useIdParam();
   const raw = useSearchParams().get("source");
   const source = raw === "image" ? "image" : "repo";
@@ -76,4 +76,4 @@ export function NewServiceView() {
       />
     </div>
   );
-}
+};

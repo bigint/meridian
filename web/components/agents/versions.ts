@@ -1,13 +1,13 @@
 // The agent versions in play. A version is "0.9.2" or "v0.9.2", maybe with a
 // suffix; ones that don't read as numbers sort below every number.
 
-function parts(version: string): number[] | null {
+const parts = (version: string): number[] | null => {
   const m = /^v?(\d+(?:\.\d+)*)/.exec(version.trim());
   return m?.[1] ? m[1].split(".").map(Number) : null;
-}
+};
 
 // compareVersions orders two versions, newest last.
-export function compareVersions(a: string, b: string): number {
+export const compareVersions = (a: string, b: string): number => {
   const x = parts(a);
   const y = parts(b);
   if (!x || !y) return x ? 1 : y ? -1 : a.localeCompare(b);
@@ -16,13 +16,13 @@ export function compareVersions(a: string, b: string): number {
     if (d !== 0) return d;
   }
   return 0;
-}
+};
 
 // newest is the highest version reported, or null when none is.
-export function newest(versions: readonly (string | null)[]): string | null {
+export const newest = (versions: readonly (string | null)[]): string | null => {
   let best: string | null = null;
   for (const v of versions) {
     if (v && (best === null || compareVersions(v, best) > 0)) best = v;
   }
   return best;
-}
+};

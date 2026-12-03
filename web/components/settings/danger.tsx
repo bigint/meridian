@@ -21,10 +21,12 @@ const WORD = "meridian";
 
 // What a failed delete says: history's own states in its words, else the
 // API's.
-function failure(error: unknown): {
+const failure = (
+  error: unknown
+): {
   error?: string;
   errors?: Record<string, string[]>;
-} {
+} => {
   const code = historyCode(error);
   if (code === "off") {
     return {
@@ -37,9 +39,15 @@ function failure(error: unknown): {
     };
   }
   return problemsOf(error);
-}
+};
 
-function Confirm({ o, onCancel }: { o: Observability; onCancel: () => void }) {
+const Confirm = ({
+  o,
+  onCancel
+}: {
+  o: Observability;
+  onCancel: () => void;
+}) => {
   const [typed, setTyped] = useState("");
   const input = useRef<HTMLInputElement>(null);
   useEscape(onCancel);
@@ -108,11 +116,11 @@ function Confirm({ o, onCancel }: { o: Observability; onCancel: () => void }) {
       </form>
     </div>
   );
-}
+};
 
 // DangerCard empties Meridian's tables in ClickHouse, once meridian is
 // typed to confirm.
-export function DangerCard({ o }: { o: Observability }) {
+export const DangerCard = ({ o }: { o: Observability }) => {
   const [asking, setAsking] = useState(false);
   // The opener is gone while the confirm is open (as on the board), so
   // closing it hands focus back once the button is there again.
@@ -156,4 +164,4 @@ export function DangerCard({ o }: { o: Observability }) {
       </div>
     </SettingsCard>
   );
-}
+};

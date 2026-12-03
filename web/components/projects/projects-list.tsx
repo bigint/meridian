@@ -52,7 +52,7 @@ const deployTone = (status: string) =>
         : "info";
 
 // What a project's newest deployment says, for its card and table row.
-function lastDeploy(d: Last | undefined) {
+const lastDeploy = (d: Last | undefined) => {
   if (!d) return undefined;
   const tone = deployTone(d.status);
   const when =
@@ -68,11 +68,11 @@ function lastDeploy(d: Last | undefined) {
       <TimeAgo time={d.created_at} />
     );
   return { tone, when, label: `${d.service.name} #${d.id}`, id: d.id } as const;
-}
+};
 
 // Projects: every project with its services, health, and last day of
 // traffic, or the way to start the first one.
-export function ProjectsList() {
+export const ProjectsList = () => {
   useCrumbs([{ label: "Projects", href: "/projects" }]);
   const read = useQuery(queries.projects());
   const [filter, setFilter] = useState("");
@@ -412,10 +412,10 @@ export function ProjectsList() {
       )}
     </div>
   );
-}
+};
 
 // A tile that reads history: the tile with data, a spinner while it loads.
-function HistoryTile<T>({
+const HistoryTile = <T,>({
   label,
   read,
   render
@@ -423,7 +423,7 @@ function HistoryTile<T>({
   label: string;
   read: { isPending: boolean; error: unknown; data: T | undefined };
   render: () => React.ReactNode;
-}) {
+}) => {
   if (read.data !== undefined) return render();
   return (
     <StatTile label={label} value="—">
@@ -432,7 +432,7 @@ function HistoryTile<T>({
       </HistoryState>
     </StatTile>
   );
-}
+};
 
 type Row = {
   project: Project;
@@ -444,7 +444,7 @@ type Row = {
   error: unknown;
 };
 
-function ProjectCard({ row, off }: { row: Row; off: boolean }) {
+const ProjectCard = ({ row, off }: { row: Row; off: boolean }) => {
   const { project, services } = row;
   const deploy = lastDeploy(row.newest);
   const failed = !off && row.error !== null && row.error !== undefined;
@@ -538,9 +538,9 @@ function ProjectCard({ row, off }: { row: Row; off: boolean }) {
       </Link>
     </div>
   );
-}
+};
 
-function NoProjects() {
+const NoProjects = () => {
   return (
     <div className="mx-auto flex max-w-md flex-col items-center gap-4 pt-16 text-center">
       <span className="grid size-12 place-items-center rounded-lg border border-line text-ink-muted">
@@ -558,4 +558,4 @@ function NoProjects() {
       </ButtonLink>
     </div>
   );
-}
+};

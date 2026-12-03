@@ -4,7 +4,10 @@ type Settings = components["schemas"]["ServiceSettings"];
 
 // staged names the settings a draft changes, in the order of the Settings
 // tab.
-export function staged(settings: Settings, draft: Settings | null): string[] {
+export const staged = (
+  settings: Settings,
+  draft: Settings | null
+): string[] => {
   if (!draft) return [];
   const a = settings;
   const b = draft;
@@ -27,4 +30,4 @@ export function staged(settings: Settings, draft: Settings | null): string[] {
     ]
   ];
   return names.filter(([changed]) => changed).map(([, name]) => name);
-}
+};

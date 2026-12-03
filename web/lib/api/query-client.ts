@@ -21,35 +21,35 @@ let leaving = false;
 // startOver opens path as a fresh page load, not a router push: signing in
 // or out ends one session's page, so nothing the browser kept for it, in
 // the query cache or the router's, outlives it.
-export function startOver(path: string): void {
+export const startOver = (path: string): void => {
   window.location.assign(path);
-}
+};
 
 // signInPath is the sign-in page that comes back to here, a path and its
 // query, or to / when here would leave the site.
-function signInPath(here: string): string {
+const signInPath = (here: string): string => {
   return `/sign-in?return_to=${encodeURIComponent(safeReturnTo(here))}`;
-}
+};
 
 // signInAgain sends the person to sign in when the API says the session is
 // over, to come back to this page. The proxy only looks for the cookie; the
 // API alone says whether it still signs anyone in.
-function signInAgain(error: unknown): void {
+const signInAgain = (error: unknown): void => {
   if (!isStatus(error, 401) || leaving) return;
   const { pathname, search } = window.location;
   if (signInPages.has(pathname)) return;
   leaving = true;
   startOver(signInPath(pathname + search));
-}
+};
 
 // A 4xx says what is wrong with the request, so asking again can't help. A
 // dropped connection or a 5xx gets two more tries.
-function retry(failures: number, error: Error): boolean {
+const retry = (failures: number, error: Error): boolean => {
   if (error instanceof ApiError && error.status < 500) return false;
   return failures < 2;
-}
+};
 
-export function makeQueryClient(): QueryClient {
+export const makeQueryClient = (): QueryClient => {
   return new QueryClient({
     queryCache: new QueryCache({ onError: signInAgain }),
     mutationCache: new MutationCache({
@@ -62,4 +62,4 @@ export function makeQueryClient(): QueryClient {
       mutations: { retry: false }
     }
   });
-}
+};

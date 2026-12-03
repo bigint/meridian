@@ -139,35 +139,35 @@ export const attributesOf = (row: Row): Record<string, string> => {
 };
 
 // A row's group: its level, or its status class.
-export function groupOf(row: Row, source: Source): string {
+export const groupOf = (row: Row, source: Source): string => {
   if (source === "http") {
     const status = num(row, "status") ?? 0;
     return `${Math.floor(status / 100)}xx`;
   }
   return text(row, "level") || "info";
-}
+};
 
 // A request's duration: 38 ms, 1.85 s.
-export function duration(us: number | null): string {
+export const duration = (us: number | null): string => {
   if (us == null) return "";
   if (us >= 1_000_000) return `${(us / 1_000_000).toFixed(2)} s`;
   if (us >= 1000) return `${Math.round(us / 1000)} ms`;
   return `${us} µs`;
-}
+};
 
 // A duration as a term's value: 2s, 412ms, 250us.
-export function durationTerm(us: number): string {
+export const durationTerm = (us: number): string => {
   if (us % 1_000_000 === 0) return `${us / 1_000_000}s`;
   if (us % 1000 === 0) return `${us / 1000}ms`;
   return `${us}us`;
-}
+};
 
 // The line a row shows: its message, or the request.
-export function lineOf(row: Row, source: Source): string {
+export const lineOf = (row: Row, source: Source): string => {
   if (source !== "http") return text(row, "message");
   const query = text(row, "query");
   return `${text(row, "method")} ${text(row, "path")}${query ? `?${query}` : ""} · ${duration(num(row, "duration_us"))}`;
-}
+};
 
 const two = (n: number) => String(n).padStart(2, "0");
 const MONTHS = [
@@ -192,7 +192,7 @@ export const clock = (d: Date) =>
 const weekday = (d: Date) => DAYS[d.getUTCDay()];
 
 // A row's time to the millisecond: 3 Dec 14:29:58.412.
-export function stamp(iso: string): { day: string; clock: string } {
+export const stamp = (iso: string): { day: string; clock: string } => {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return { day: "", clock: iso };
   const ms = String(d.getUTCMilliseconds()).padStart(3, "0");
@@ -200,27 +200,27 @@ export function stamp(iso: string): { day: string; clock: string } {
     day: day(d),
     clock: `${clock(d)}:${two(d.getUTCSeconds())}.${ms}`
   };
-}
+};
 
 const sameDay = (a: Date, b: Date) => day(a) === day(b);
 
 // A range in words: 3 Dec, 14:15 – 14:30, or 2 Dec, 14:30 – 3 Dec, 14:30.
-export function span(fromS: number, toS: number): string {
+export const span = (fromS: number, toS: number): string => {
   const a = new Date(fromS * 1000);
   const b = new Date(toS * 1000);
   return sameDay(a, b)
     ? `${day(a)}, ${clock(a)} – ${clock(b)}`
     : `${day(a)}, ${clock(a)} – ${day(b)}, ${clock(b)}`;
-}
+};
 
 // A time as Oldest in range says it: 3 Dec, 14:15:00.
-export function moment(s: number): string {
+export const moment = (s: number): string => {
   const d = new Date(s * 1000);
   return `${day(d)}, ${clock(d)}:${two(d.getUTCSeconds())}`;
-}
+};
 
 // A histogram step: 15 s, 1 min, 2 h 48 min.
-export function stepWords(seconds: number): string {
+export const stepWords = (seconds: number): string => {
   if (seconds < 60) return `${seconds} s`;
   const minutes = Math.round(seconds / 60);
   if (minutes < 60) return `${minutes} min`;
@@ -228,11 +228,11 @@ export function stepWords(seconds: number): string {
   const m = minutes % 60;
   if (h >= 24 && m === 0 && h % 24 === 0) return `${h / 24} d`;
   return m ? `${h} h ${m} min` : `${h} h`;
-}
+};
 
 // The labels under the histogram, five from its start to its end: clock
 // times, the weekday where the day changes, or dates past two days.
-export function ticks(fromS: number, toS: number): string[] {
+export const ticks = (fromS: number, toS: number): string[] => {
   const length = toS - fromS;
   const times = [0, 0.25, 0.5, 0.75, 1].map(
     (f) => new Date((fromS + f * length) * 1000)
@@ -244,23 +244,23 @@ export function ticks(fromS: number, toS: number): string[] {
       return `${weekday(d)} ${clock(d)}`;
     return clock(d);
   });
-}
+};
 
 // A datetime-local input's value in UTC, and back.
-export function toInput(s: number): string {
+export const toInput = (s: number): string => {
   const d = new Date(s * 1000);
   return `${d.getUTCFullYear()}-${two(d.getUTCMonth() + 1)}-${two(d.getUTCDate())}T${two(d.getUTCHours())}:${two(d.getUTCMinutes())}`;
-}
-export function fromInput(value: string): number | null {
+};
+export const fromInput = (value: string): number | null => {
   const t = Date.parse(`${value}:00Z`);
   return Number.isNaN(t) ? null : Math.floor(t / 1000);
-}
+};
 
 // A Unix time in the URL: 2026-12-03T14:00:00Z; and back.
 export const toParam = (s: number) =>
   new Date(s * 1000).toISOString().replace(".000Z", "Z");
-export function fromParam(value: string | null): number | null {
+export const fromParam = (value: string | null): number | null => {
   if (!value) return null;
   const t = Date.parse(value);
   return Number.isNaN(t) ? null : Math.floor(t / 1000);
-}
+};

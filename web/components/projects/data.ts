@@ -22,23 +22,23 @@ const UNITS = new Set([
 ]);
 
 // The API's unit names pass straight into the chart kit.
-function unitOf(unit: string): Unit {
+const unitOf = (unit: string): Unit => {
   return UNITS.has(unit) ? (unit as Unit) : "count";
-}
+};
 
-export function tileOf(
+export const tileOf = (
   summary: HistorySummary | undefined,
   key: Tile["key"]
-): Tile | undefined {
+): Tile | undefined => {
   return summary?.tiles.find((t) => t.key === key);
-}
+};
 
 // How far a figure moved against the range before. better says which way
 // is good: "up" (requests), "down" (errors, latency) or "none" (load).
-export function change(
+export const change = (
   tile: Tile | undefined,
   better: "up" | "down" | "none"
-): { text: string; tone: DeltaTone } | undefined {
+): { text: string; tone: DeltaTone } | undefined => {
   const value = tile?.value;
   const before = tile?.previous;
   if (!tile || value == null || before == null) return undefined;
@@ -62,7 +62,7 @@ export function change(
     text = `${sign}${Math.round((Math.abs(diff) / Math.abs(before)) * 100)}%`;
   }
   return { text, tone: tone(diff > 0) };
-}
+};
 
 const FAILED = new Set(["failed", "crashed"]);
 const BUSY = new Set(["queued", "building", "deploying"]);
@@ -70,9 +70,9 @@ const BUSY = new Set(["queued", "building", "deploying"]);
 export type Health = { tone: Tone; icon: IconName; label: string };
 
 // A project's health in one badge, from its services' newest deployments.
-export function healthOf(
+export const healthOf = (
   services: readonly Pick<ServiceSummary, "name" | "status">[]
-): Health {
+): Health => {
   if (services.length === 0) {
     return { tone: "mute", icon: "empty", label: "No services" };
   }
@@ -94,21 +94,23 @@ export function healthOf(
     icon: "copied",
     label: `${up} ${up === 1 ? "service" : "services"} up`
   };
-}
+};
 
 // A service's state for a dot and a word.
-export function serviceLook(status: string | null): {
+export const serviceLook = (
+  status: string | null
+): {
   tone: Tone;
   word: string;
-} {
+} => {
   if (status === "active") return { tone: "ok", word: "Up" };
   if (status && FAILED.has(status)) return { tone: "bad", word: "Failed" };
   if (status && BUSY.has(status)) return { tone: "info", word: "Deploying" };
   if (status === "cancelled") return { tone: "mute", word: "Cancelled" };
   return { tone: "mute", word: "No deploys" };
-}
+};
 
-export function shortDate(iso: string): string {
+export const shortDate = (iso: string): string => {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
   return d.toLocaleDateString("en-GB", {
@@ -116,4 +118,4 @@ export function shortDate(iso: string): string {
     month: "short",
     timeZone: "UTC"
   });
-}
+};

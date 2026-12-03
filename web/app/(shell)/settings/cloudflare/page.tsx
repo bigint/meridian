@@ -3,6 +3,8 @@ import { CloudflareTab } from "@/components/integrations/tabs";
 
 export const metadata: Metadata = { title: "Cloudflare · Settings · Meridian" };
 
-export default function SettingsCloudflarePage() {
+const SettingsCloudflarePage = () => {
   return <CloudflareTab />;
-}
+};
+
+export default SettingsCloudflarePage;

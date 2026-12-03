@@ -2,7 +2,7 @@ import { cx } from "@/lib/cx";
 
 // A row: something leading, a body and something trailing. It is a list
 // item, or with as="div" a block of its own.
-export function Row({
+export const Row = ({
   as: Root = "li",
   align = "center",
   className,
@@ -13,7 +13,7 @@ export function Row({
   align?: "center" | "start";
   // Layout only: margin.
   className?: string;
-} & React.HTMLAttributes<HTMLElement>) {
+} & React.HTMLAttributes<HTMLElement>) => {
   return (
     <Root
       className={cx(
@@ -26,4 +26,4 @@ export function Row({
       {children}
     </Root>
   );
-}
+};

@@ -7,16 +7,16 @@ import { pluralize } from "@/lib/text";
 export type WorldMap = components["schemas"]["WorldMap"];
 type MapSite = components["schemas"]["MapSite"];
 
-function siteTitle(site: MapSite): string {
+const siteTitle = (site: MapSite): string => {
   const state = site.deploying
     ? "deploying"
     : (LABELS[site.state] ?? site.state).toLowerCase();
   return `${site.name}: ${pluralize(site.servers_count, "server")}, ${state}`;
-}
+};
 
 // Several servers: how many. One: its state's icon, or an arrow while a
 // deploy goes out.
-function SiteMark({ site }: { site: MapSite }) {
+const SiteMark = ({ site }: { site: MapSite }) => {
   if (site.servers_count > 1) {
     return (
       <text dy="0.35em" fontSize={7}>
@@ -31,11 +31,11 @@ function SiteMark({ site }: { site: MapSite }) {
       <Icon name={state as IconName} size={7} />
     </g>
   );
-}
+};
 
 // The land, the mesh between places that run the same app, the hub's flows
 // and every place, drawn from the positions the API projected.
-export function World({ map }: { map: WorldMap }) {
+export const World = ({ map }: { map: WorldMap }) => {
   return (
     <svg
       className="h-auto w-full overflow-visible"
@@ -131,4 +131,4 @@ export function World({ map }: { map: WorldMap }) {
       </g>
     </svg>
   );
-}
+};

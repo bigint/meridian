@@ -5,10 +5,10 @@ import { useCallback } from "react";
 
 // The service the page is narrowed to, kept in the URL as ?service= (a
 // service id) the way the range is. null means every service.
-export function useServiceFilter(): [
+export const useServiceFilter = (): [
   number | null,
   (id: number | null) => void
-] {
+] => {
   const asked = Number(useSearchParams().get("service"));
   const id = Number.isInteger(asked) && asked > 0 ? asked : null;
   const set = useCallback((next: number | null) => {
@@ -23,4 +23,4 @@ export function useServiceFilter(): [
     );
   }, []);
   return [id, set];
-}
+};

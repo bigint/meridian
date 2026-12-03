@@ -11,11 +11,11 @@ type LiveStatus = "connecting" | "connected" | "disconnected" | "rejected";
 // to received and each change of status to changed. The stream reopens only
 // when params change, not when the handlers do, so they may be inline
 // functions.
-export function useLive(
+export const useLive = (
   params: Record<string, string | number>,
   received: (data: unknown, type: string) => void,
   changed?: (status: LiveStatus) => void
-): LiveStatus {
+): LiveStatus => {
   const [status, setStatus] = useState<LiveStatus>("connecting");
   const handlers = useRef({ received, changed });
   useEffect(() => {
@@ -41,4 +41,4 @@ export function useLive(
   }, [key]);
 
   return status;
-}
+};

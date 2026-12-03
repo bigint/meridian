@@ -39,7 +39,7 @@ type Words = { services: string; days: string };
 
 // The explorer while no ClickHouse is connected (409 E_HISTORY_OFF): what
 // connecting gives, and the query the link asked for, in place of a result.
-export function ExplorerOff({
+export const ExplorerOff = ({
   project,
   services,
   eventDays,
@@ -53,7 +53,7 @@ export function ExplorerOff({
   metricsDays: number | null;
   query: string;
   range: string;
-}) {
+}) => {
   const days =
     eventDays == null ? "" : `${eventDays} ${eventDays === 1 ? "day" : "days"}`;
   const words: Words = {
@@ -210,4 +210,4 @@ export function ExplorerOff({
       )}
     </div>
   );
-}
+};

@@ -8,7 +8,7 @@ import { currentFlash, flashArrived, subscribeFlash } from "@/lib/flash";
 // FlashMessages shows the notice a change left for this page, as text. It
 // goes once the person is on another page, and doesn't come back when they
 // return.
-export function FlashMessages() {
+export const FlashMessages = () => {
   const pathname = usePathname();
   const flash = useSyncExternalStore(subscribeFlash, currentFlash, () => null);
 
@@ -21,4 +21,4 @@ export function FlashMessages() {
       {flash.alert && <AlertBox tone="bad">{flash.alert}</AlertBox>}
     </div>
   );
-}
+};

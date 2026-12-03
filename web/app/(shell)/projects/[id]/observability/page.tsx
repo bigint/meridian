@@ -3,6 +3,8 @@ import { ObservabilityView } from "./view";
 
 export const metadata: Metadata = { title: "Observability · Meridian" };
 
-export default function ProjectObservabilityPage() {
+const ProjectObservabilityPage = () => {
   return <ObservabilityView />;
-}
+};
+
+export default ProjectObservabilityPage;

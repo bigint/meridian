@@ -6,13 +6,13 @@ import { compareVersions, newest } from "./versions";
 
 // What to do about the agents that stopped reporting: who they are, when
 // each last spoke, and which version it ran.
-export function SilentAlert({
+export const SilentAlert = ({
   silent,
   versions
 }: {
   silent: ServerSummary[];
   versions: (string | null)[];
-}) {
+}) => {
   if (silent.length === 0) return null;
   const latest = newest(versions);
   return (
@@ -47,4 +47,4 @@ export function SilentAlert({
       </p>
     </AlertBox>
   );
-}
+};

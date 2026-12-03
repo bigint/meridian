@@ -61,10 +61,10 @@ type Structured = {
 
 // A line as Structured, or null when it isn't one JSON object. targets names
 // the containers Torii sends requests to, by short id.
-export function parseStructured(
+export const parseStructured = (
   message: string,
   targets: Record<string, string>
-): Structured | null {
+): Structured | null => {
   const text = message.trim();
   if (!text.startsWith("{") || !text.endsWith("}")) return null;
   let parsed: unknown;
@@ -143,7 +143,7 @@ export function parseStructured(
   if (!segments.length) return null;
 
   return { segments, hidden: fields(rest), pretty: pretty() };
-}
+};
 
 // Any JSON value as text. A parsed object can hold its own "toString" key,
 // which String() and template strings would call, and throw on.
@@ -153,36 +153,36 @@ const asText = (value: unknown) =>
     : String(value);
 
 // A value as a key=value field shows it: strings bare unless they need quotes.
-function shown(value: unknown): string {
+const shown = (value: unknown): string => {
   if (typeof value === "string")
     return /[\s"=]/.test(value) ? JSON.stringify(value) : value;
   return JSON.stringify(value);
-}
+};
 
-function levelTone(level: string): string {
+const levelTone = (level: string): string => {
   const word = level.toLowerCase();
   if (/^(err|error|fatal|panic|crit|critical|alert|emerg|emergency)/.test(word))
     return "bad";
   if (/^warn/.test(word)) return "warn";
   if (/^(info|notice)/.test(word)) return "info";
   return "quiet";
-}
+};
 
-function statusTone(status: number): string {
+const statusTone = (status: number): string => {
   if (status >= 500) return "bad";
   if (status >= 400) return "warn";
   if (status >= 300) return "quiet";
   return "ok";
-}
+};
 
 // An error field, and a 5xx or 4xx status field, stand out.
-function valueTone(key: string, value: unknown): string | null {
+const valueTone = (key: string, value: unknown): string | null => {
   if (key === "error" || key === "err") return "json-value--bad";
   if (key !== "status") return null;
 
   const tone = statusTone(Number(asText(value)));
   return tone === "bad" || tone === "warn" ? `json-value--${tone}` : null;
-}
+};
 
 type Request = JSONObject & { status: number; method: string; path: string };
 
@@ -192,10 +192,10 @@ const isRequest = (object: JSONObject): object is Request =>
   typeof object.method === "string" &&
   typeof object.path === "string";
 
-function requestSegments(
+const requestSegments = (
   object: Request,
   targets: Record<string, string>
-): Segment[] {
+): Segment[] => {
   const segments: Segment[] = [];
   const add = (text: string, ...classes: string[]) => {
     if (text)
@@ -234,24 +234,24 @@ function requestSegments(
     add(from, "json-value");
   }
   return segments;
-}
+};
 
 // Torii logs nanoseconds.
-function took(nanoseconds: number): string {
+const took = (nanoseconds: number): string => {
   const milliseconds = nanoseconds / 1e6;
   if (milliseconds < 10) return `${milliseconds.toFixed(1)} ms`;
   if (milliseconds < 1000) return `${Math.round(milliseconds)} ms`;
   return `${(milliseconds / 1000).toFixed(milliseconds < 10_000 ? 2 : 1)} s`;
-}
+};
 
 // The container's name for a target, "<short id>:<port>", when Meridian knows it.
-function answeredBy(
+const answeredBy = (
   object: JSONObject,
   targets: Record<string, string>
-): string {
+): string => {
   const target = typeof object.target === "string" ? object.target : "";
   const id = target.split(":")[0] ?? "";
   // Only the map's own keys: a target named "toString" isn't a container.
   const name = Object.hasOwn(targets, id) ? targets[id] : undefined;
   return name ?? (target || asText(object.service || ""));
-}
+};

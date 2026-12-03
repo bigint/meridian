@@ -4,7 +4,7 @@ import { useQueries, useQuery } from "@tanstack/react-query";
 import { queries } from "@/lib/api/queries";
 
 // Which projects build from each repository, from every project's services.
-export function useRepoUsage(): Map<string, string[]> {
+export const useRepoUsage = (): Map<string, string[]> => {
   const projects = useQuery(queries.projects());
   const list = projects.data?.projects ?? [];
   const details = useQueries({
@@ -20,14 +20,16 @@ export function useRepoUsage(): Map<string, string[]> {
     }
   }
   return used;
-}
+};
 
 // The middle time a finished deploy took across the newest deployments, for
 // the kind of deploy asked about (a repo builds, an image doesn't).
-export function useTypicalDeploy(kind: "repo" | "image"): {
+export const useTypicalDeploy = (
+  kind: "repo" | "image"
+): {
   seconds: number;
   count: number;
-} | null {
+} | null => {
   const recent = useQuery(queries.recentDeployments({ limit: 20 }));
   const took = (recent.data?.deployments ?? [])
     .filter(
@@ -46,4 +48,4 @@ export function useTypicalDeploy(kind: "repo" | "image"): {
     .sort((a, b) => a - b);
   const mid = took[Math.floor(took.length / 2)];
   return mid === undefined ? null : { seconds: mid, count: took.length };
-}
+};

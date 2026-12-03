@@ -8,11 +8,11 @@ const tones = {
 };
 
 // A small round status mark; the words beside it say the same.
-export function Dot({ tone }: { tone: keyof typeof tones }) {
+export const Dot = ({ tone }: { tone: keyof typeof tones }) => {
   return (
     <span
       className={cx("inline-block size-2 shrink-0 rounded-full", tones[tone])}
       aria-hidden="true"
     />
   );
-}
+};

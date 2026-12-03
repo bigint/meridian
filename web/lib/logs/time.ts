@@ -3,7 +3,7 @@
 const TIMESTAMP =
   /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d+))?(Z|[+-]\d\d:\d\d)$/;
 
-export function parseTime(text: string): number | null {
+export const parseTime = (text: string): number | null => {
   const match = TIMESTAMP.exec(text);
   if (!match) return null;
 
@@ -14,4 +14,4 @@ export function parseTime(text: string): number | null {
   return Number.isNaN(milliseconds)
     ? null
     : milliseconds + Number(`0.${fraction.slice(3) || "0"}`);
-}
+};

@@ -3,6 +3,8 @@ import { HubView } from "./view";
 
 export const metadata: Metadata = { title: "Hub · Settings · Meridian" };
 
-export default function SettingsHubPage() {
+const SettingsHubPage = () => {
   return <HubView />;
-}
+};
+
+export default SettingsHubPage;

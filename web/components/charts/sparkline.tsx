@@ -8,19 +8,19 @@ export type SparkPoint = number | null | readonly (number | string | null)[];
 const W = 120;
 const H = 32;
 
-function pointValue(point: SparkPoint): number | null {
+const pointValue = (point: SparkPoint): number | null => {
   const v = Array.isArray(point) ? point[1] : point;
   return typeof v === "number" && Number.isFinite(v) ? v : null;
-}
+};
 
 // sparkPaths draws values on the 120 by 32 box: the line, and the area under
 // it. The scale runs from min (0) to max (the peak), the peak 2 units below
 // the top. slots is how many points the box holds: fewer points sit at the
 // right, so a filling window grows in from the edge.
-function sparkPaths(
+const sparkPaths = (
   points: readonly SparkPoint[],
   { max, min = 0, slots }: { max?: number; min?: number; slots?: number } = {}
-): { line: string; area: string } {
+): { line: string; area: string } => {
   const values = points.map(pointValue);
   const n = values.length;
   const room = Math.max(slots ?? n, n);
@@ -54,11 +54,11 @@ function sparkPaths(
   });
   close();
   return { line, area };
-}
+};
 
 // A small trend line in a 120 by 32 box, stretched to its element. Its size
 // comes from className (block w-full h-8 by default, a tile's).
-export function Sparkline({
+export const Sparkline = ({
   points,
   tone = "1",
   max,
@@ -84,7 +84,7 @@ export function Sparkline({
   label?: string;
   // Size and layout only.
   className?: string;
-}) {
+}) => {
   const paths = sparkPaths(points, { max, min, slots });
   return (
     <svg
@@ -102,4 +102,4 @@ export function Sparkline({
       {paths.line && <path data-chart="line" d={paths.line} />}
     </svg>
   );
-}
+};

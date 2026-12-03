@@ -5,7 +5,7 @@ import { JoinForm } from "./join-form";
 
 export const metadata: Metadata = { title: "Add server · Meridian" };
 
-export default function AddServerPage() {
+const AddServerPage = () => {
   return (
     <div data-wide="" className="flex flex-col gap-5">
       <PageHeader
@@ -17,4 +17,6 @@ export default function AddServerPage() {
       <JoinForm />
     </div>
   );
-}
+};
+
+export default AddServerPage;

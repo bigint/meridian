@@ -15,17 +15,17 @@ const dotTone: Record<Tone, string> = {
 };
 
 // A small round state marker; the word beside it carries the meaning.
-export function Dot({ tone }: { tone: Tone }) {
+export const Dot = ({ tone }: { tone: Tone }) => {
   return (
     <span
       aria-hidden="true"
       className={cx("inline-block size-2 shrink-0 rounded-full", dotTone[tone])}
     />
   );
-}
+};
 
 // The square tile a project, service or source wears for a picture.
-export function Tile({
+export const Tile = ({
   icon,
   size = "md",
   label
@@ -33,7 +33,7 @@ export function Tile({
   icon: IconName;
   size?: "md" | "lg";
   label?: string;
-}) {
+}) => {
   return (
     <span
       className={cx(
@@ -45,9 +45,9 @@ export function Tile({
       <Icon name={icon} size={size === "lg" ? 20 : 18} />
     </span>
   );
-}
+};
 
-export function HealthBadge({ health }: { health: Health }) {
+export const HealthBadge = ({ health }: { health: Health }) => {
   return (
     <Badge tone={health.tone}>
       <Icon
@@ -57,16 +57,16 @@ export function HealthBadge({ health }: { health: Health }) {
       {health.label}
     </Badge>
   );
-}
+};
 
 // A tab bar of links, the current one marked.
-function Tabs({
+const Tabs = ({
   label,
   tabs
 }: {
   label: string;
   tabs: { href: string; label: string; current: boolean; count?: number }[];
-}) {
+}) => {
   return (
     <nav
       aria-label={label}
@@ -89,11 +89,11 @@ function Tabs({
       ))}
     </nav>
   );
-}
+};
 
 // The tabs of a project's pages. Services is the project page; the
 // Observability tab's page is its own route.
-export function ProjectTabs({
+export const ProjectTabs = ({
   id,
   current,
   count
@@ -101,7 +101,7 @@ export function ProjectTabs({
   id: number;
   current: "services" | "observability";
   count?: number;
-}) {
+}) => {
   return (
     <Tabs
       label="Project"
@@ -120,11 +120,11 @@ export function ProjectTabs({
       ]}
     />
   );
-}
+};
 
 // A page's head: title (with a count or a picture), a line of facts, and
 // the actions at the far end.
-export function PageHead({
+export const PageHead = ({
   title,
   lead,
   badge,
@@ -136,7 +136,7 @@ export function PageHead({
   badge?: React.ReactNode;
   meta?: React.ReactNode;
   children?: React.ReactNode;
-}) {
+}) => {
   return (
     <header className="flex flex-wrap items-start gap-x-4 gap-y-3">
       <div className="flex min-w-0 flex-col gap-1.5">
@@ -158,14 +158,14 @@ export function PageHead({
       )}
     </header>
   );
-}
+};
 
 // A service's state as a dot and a word.
-export function StateWord({ tone, word }: { tone: Tone; word: string }) {
+export const StateWord = ({ tone, word }: { tone: Tone; word: string }) => {
   return (
     <span className="inline-flex items-center gap-1.5">
       <Dot tone={tone} />
       {word}
     </span>
   );
-}
+};

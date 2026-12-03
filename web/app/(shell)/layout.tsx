@@ -12,9 +12,9 @@ import { themeFrom } from "@/lib/theme";
 // browser asks the API. The grid's columns are the shell exception in
 // app.css. A page marked data-wide (the board, the map, logs) takes the
 // whole width.
-export default async function ShellLayout({
+const ShellLayout = async ({
   children
-}: Readonly<{ children: React.ReactNode }>) {
+}: Readonly<{ children: React.ReactNode }>) => {
   const store = await cookies();
   const collapsed = store.get("sidebar")?.value === "collapsed";
   const theme: Theme = themeFrom(store.get("theme")?.value);
@@ -40,4 +40,6 @@ export default async function ShellLayout({
       </div>
     </CrumbsProvider>
   );
-}
+};
+
+export default ShellLayout;

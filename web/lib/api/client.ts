@@ -36,37 +36,37 @@ export class ApiError extends Error {
 }
 
 // isStatus reports whether error is an API answer with that status.
-export function isStatus(error: unknown, status: number): boolean {
+export const isStatus = (error: unknown, status: number): boolean => {
   return error instanceof ApiError && error.status === status;
-}
+};
 
-function objectOf(value: unknown): Record<string, unknown> | null {
+const objectOf = (value: unknown): Record<string, unknown> | null => {
   return typeof value === "object" && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : null;
-}
+};
 
 // messageOf is the sentence an error body carries in "error", if any.
-function messageOf(body: unknown): string | undefined {
+const messageOf = (body: unknown): string | undefined => {
   const message = objectOf(body)?.error;
   return typeof message === "string" && message !== "" ? message : undefined;
-}
+};
 
 type Answer<T> = { data?: T; error?: unknown; response: Response };
 
 // data returns what a call answered, or throws an ApiError for anything but
 // success.
-export async function data<T>(call: Promise<Answer<T>>): Promise<T> {
+export const data = async <T>(call: Promise<Answer<T>>): Promise<T> => {
   const { data, error, response } = await call;
   if (!response.ok || data === undefined) {
     throw new ApiError(response.status, error);
   }
   return data;
-}
+};
 
 // done waits for a call that answers with no body, and throws an ApiError
 // for anything but success.
-export async function done(call: Promise<Answer<unknown>>): Promise<void> {
+export const done = async (call: Promise<Answer<unknown>>): Promise<void> => {
   const { error, response } = await call;
   if (!response.ok) throw new ApiError(response.status, error);
-}
+};

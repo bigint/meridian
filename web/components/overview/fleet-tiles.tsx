@@ -21,25 +21,25 @@ type Delta = { text: string; tone: "good" | "bad" | "flat" };
 
 // A change as a share of the previous figure: "+11%", or "flat" within 1%.
 // up says which way is good, or null when neither is.
-function relative(
+const relative = (
   value: number | null | undefined,
   previous: number | null | undefined,
   up: boolean | null
-): Delta | undefined {
+): Delta | undefined => {
   if (value == null || previous == null || previous === 0) return undefined;
   const change = (value - previous) / previous;
   if (Math.abs(change) < 0.01) return { text: "flat", tone: "flat" };
   const text = `${change > 0 ? "+" : "−"}${Math.round(Math.abs(change) * 100)}%`;
   if (up === null) return { text, tone: "flat" };
   return { text, tone: change > 0 === up ? "good" : "bad" };
-}
+};
 
 // A change in the figure's own unit: "+0.2 pt", "−18 ms". Lower is good.
-function absolute(
+const absolute = (
   value: number | null | undefined,
   previous: number | null | undefined,
   unit: "pt" | "ms"
-): Delta | undefined {
+): Delta | undefined => {
   if (value == null || previous == null) return undefined;
   const change = value - previous;
   const shown =
@@ -51,10 +51,10 @@ function absolute(
     text: `${change > 0 ? "+" : "−"}${shown} ${unit}`,
     tone: change > 0 ? "bad" : "good"
   };
-}
+};
 
 // The fleet's headline figures over the range, and the week's deploys.
-export function FleetTiles({
+export const FleetTiles = ({
   range,
   summary,
   series,
@@ -66,7 +66,7 @@ export function FleetTiles({
   series: HistorySeries | undefined;
   top: TopRow[] | undefined;
   deployments: RecentDeployment[] | undefined;
-}) {
+}) => {
   const now = Date.now();
   const minutes = (summary.to - summary.from) / 60 || RANGE_MS[range] / 60000;
   const requests = tile(summary, "requests");
@@ -160,4 +160,4 @@ export function FleetTiles({
       />
     </StatGrid>
   );
-}
+};

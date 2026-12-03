@@ -13,7 +13,7 @@ import { applyChanges, discardDraft, resumeAutoDeploy } from "../changes";
 type Service = components["schemas"]["ServiceDetail"];
 
 // A banner across the page: an icon, what it says, and its buttons.
-function Banner({
+const Banner = ({
   tone,
   children,
   actions
@@ -21,7 +21,7 @@ function Banner({
   tone: "info" | "warn";
   children: React.ReactNode;
   actions: React.ReactNode;
-}) {
+}) => {
   return (
     <div
       className={
@@ -41,17 +41,17 @@ function Banner({
       <div className="flex flex-wrap gap-2">{actions}</div>
     </div>
   );
-}
+};
 
 // What waits to deploy: the staged settings and changed variables, with
 // Deploy and Discard. And, after a rollback, that pushes don't deploy.
-export function PendingBanner({
+export const PendingBanner = ({
   service,
   deployments
 }: {
   service: Service;
   deployments: Deployment[];
-}) {
+}) => {
   const names = staged(service.settings, service.draft);
   const variables = service.pending_changes > names.length;
   const what = variables ? [...names, "variables"] : names;
@@ -140,4 +140,4 @@ export function PendingBanner({
       )}
     </>
   );
-}
+};

@@ -70,14 +70,14 @@ export type Row = {
 type StoredRow = Record<string, unknown>;
 
 // FNV-1a over the text: the repeat check keeps this, not the line.
-function hash(text: string): string {
+const hash = (text: string): string => {
   let h = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) {
     h ^= text.charCodeAt(i);
     h = Math.imul(h, 0x01000193);
   }
   return (h >>> 0).toString(36);
-}
+};
 
 // A line's identity past its source: exact time, length and hash.
 const body = (exact: string, message: string) =>
@@ -89,7 +89,7 @@ const TIMESTAMP =
 // stamp reads an RFC 3339 timestamp with up to nine fraction digits: the
 // sortable key (ms) and an exact text for the repeat check, the same for
 // "…:27.28Z" and "…:27.280000000Z".
-export function stamp(text: string): { key: number; exact: string } | null {
+export const stamp = (text: string): { key: number; exact: string } | null => {
   const match = TIMESTAMP.exec(text);
   if (!match) return null;
   const whole = Date.parse(`${match[1]}${match[3]}`);
@@ -99,19 +99,19 @@ export function stamp(text: string): { key: number; exact: string } | null {
     key: whole + Number(`0.${fraction}`) * 1000,
     exact: `${whole / 1000}.${fraction}`
   };
-}
+};
 
 const two = (n: number) => String(n).padStart(2, "0");
 
 // utcClock is HH:MM:SS.mmm in UTC, as the charts beside the lines are.
-export function utcClock(ms: number): string {
+export const utcClock = (ms: number): string => {
   const d = new Date(ms);
   return `${two(d.getUTCHours())}:${two(d.getUTCMinutes())}:${two(d.getUTCSeconds())}.${String(d.getUTCMilliseconds()).padStart(3, "0")}`;
-}
+};
 
 // fieldsOf is a JSON line's fields, nested keys joined with "." the way
 // stored attributes are, or undefined for any other line.
-function fieldsOf(message: string): [string, string][] | undefined {
+const fieldsOf = (message: string): [string, string][] | undefined => {
   const text = message.trim();
   if (!text.startsWith("{") || !text.endsWith("}")) return undefined;
   let parsed: unknown;
@@ -137,7 +137,7 @@ function fieldsOf(message: string): [string, string][] | undefined {
   };
   walk("", parsed as Record<string, unknown>);
   return out;
-}
+};
 
 const plural = (count: number, word: string) =>
   `${count.toLocaleString("en-US")} ${word}${count === 1 ? "" : "s"}`;
@@ -557,11 +557,11 @@ export type Filter = {
   hidden: ReadonlySet<string>; // origin keys switched off
 };
 
-export function matches(row: Row, filter: Filter): boolean {
+export const matches = (row: Row, filter: Filter): boolean => {
   if (!row.all && filter.hidden.has(row.origin.key)) return false;
   if (filter.level !== "all" && row.level !== filter.level && !row.notice)
     return false;
   if (filter.stream !== "both" && row.stream && row.stream !== filter.stream)
     return false;
   return !filter.query || row.lower.includes(filter.query);
-}
+};

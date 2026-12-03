@@ -36,12 +36,12 @@ const pressedLook =
 
 // buttonClass is a button's look, for an element that is not a <button> or a
 // next/link: a <label>, a <summary> or a plain <a>.
-export function buttonClass(
+export const buttonClass = (
   variant: ButtonVariant = "default",
   size: ButtonSize = "default",
   block = false,
   toggle = false
-): string {
+): string => {
   return cx(
     "inline-flex cursor-pointer items-center justify-center rounded-md border font-medium whitespace-nowrap transition-colors duration-100 disabled:pointer-events-none disabled:opacity-50 icons:size-4",
     variants[variant],
@@ -49,7 +49,7 @@ export function buttonClass(
     block && "w-full",
     toggle && pressedLook
   );
-}
+};
 
 type Look = {
   variant?: ButtonVariant;
@@ -64,14 +64,14 @@ export type ButtonProps = Look & {
   pressed?: boolean;
 } & Omit<React.ComponentProps<"button">, "aria-pressed">;
 
-export function Button({
+export const Button = ({
   variant,
   size,
   block,
   pressed,
   className,
   ...props
-}: ButtonProps) {
+}: ButtonProps) => {
   return (
     <button
       {...props}
@@ -82,21 +82,21 @@ export function Button({
       )}
     />
   );
-}
+};
 
 type ButtonLinkProps = Look & React.ComponentProps<typeof Link>;
 
-export function ButtonLink({
+export const ButtonLink = ({
   variant,
   size,
   block,
   className,
   ...props
-}: ButtonLinkProps) {
+}: ButtonLinkProps) => {
   return (
     <Link
       className={cx(buttonClass(variant, size, block), className)}
       {...props}
     />
   );
-}
+};

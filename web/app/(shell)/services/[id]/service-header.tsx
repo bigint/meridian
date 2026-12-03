@@ -20,11 +20,11 @@ type Service = components["schemas"]["ServiceDetail"];
 type Tab = "deployments" | "metrics" | "variables" | "settings" | "logs";
 
 // tabOf reads the ?tab= of the service page; Deployments is the default.
-export function tabOf(raw: string | undefined): Tab {
+export const tabOf = (raw: string | undefined): Tab => {
   return raw === "metrics" || raw === "variables" || raw === "settings"
     ? raw
     : "deployments";
-}
+};
 
 export const tabLabels: Record<Tab, string> = {
   deployments: "Deployments",
@@ -36,21 +36,21 @@ export const tabLabels: Record<Tab, string> = {
 
 const tabs: Tab[] = ["deployments", "metrics", "variables", "settings", "logs"];
 
-export function hrefOf(id: number, tab: Tab): string {
+export const hrefOf = (id: number, tab: Tab): string => {
   if (tab === "deployments") return `/services/${id}`;
   if (tab === "logs") return `/services/${id}/logs`;
   return `/services/${id}?tab=${tab}`;
-}
+};
 
 // Where the running code comes from: "acme/storefront · main · a41f9c2", or
 // the image.
-function Origin({
+const Origin = ({
   service,
   active
 }: {
   service: Service;
   active: Deployment | null;
-}) {
+}) => {
   const { source } = service.settings;
   if (source.kind === "repo") {
     const parts = [source.repo, source.branch];
@@ -62,10 +62,10 @@ function Origin({
   return (
     <span className="font-mono">{active?.image || source.image || "—"}</span>
   );
-}
+};
 
 // A service's title line, its actions, what waits to deploy, and its tabs.
-export function ServiceHeader({
+export const ServiceHeader = ({
   service,
   deployments,
   tab
@@ -73,7 +73,7 @@ export function ServiceHeader({
   service: Service;
   deployments: Deployment[];
   tab: Tab;
-}) {
+}) => {
   const activeId = service.active?.id ?? null;
   const newest = deployments[0];
   // The newest deployment while one runs or failed; else the active one.
@@ -180,4 +180,4 @@ export function ServiceHeader({
       <PendingBanner service={service} deployments={deployments} />
     </>
   );
-}
+};

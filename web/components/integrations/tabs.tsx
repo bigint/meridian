@@ -12,7 +12,7 @@ import { ServiceCard } from "./service-card";
 import { TunnelFacts } from "./tunnel";
 
 // Without MERIDIAN_SECRETS_KEY Meridian can't read the tokens it stored.
-function NoSecretsKey() {
+const NoSecretsKey = () => {
   return (
     <AlertBox
       tone="bad"
@@ -26,10 +26,10 @@ function NoSecretsKey() {
       </p>
     </AlertBox>
   );
-}
+};
 
 // Settings · GitHub: the token Meridian reads your repositories with.
-export function GitHubTab() {
+export const GitHubTab = () => {
   useCrumbs([
     { label: "Settings", href: "/settings" },
     { label: "GitHub", href: "/settings/github" }
@@ -58,11 +58,11 @@ export function GitHubTab() {
       )}
     </SettingsTab>
   );
-}
+};
 
 // Settings · Cloudflare: the token, the shared tunnel, and the DNS record
 // Meridian keeps for every service domain.
-export function CloudflareTab() {
+export const CloudflareTab = () => {
   useCrumbs([
     { label: "Settings", href: "/settings" },
     { label: "Cloudflare", href: "/settings/cloudflare" }
@@ -95,4 +95,4 @@ export function CloudflareTab() {
       )}
     </SettingsTab>
   );
-}
+};

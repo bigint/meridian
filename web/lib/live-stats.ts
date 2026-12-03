@@ -33,7 +33,7 @@ type Level = "warn" | "bad" | null;
 const UNITS = ["B", "KB", "MB", "GB", "TB"];
 
 // Bytes in binary units: 512 B, 3.4 MB.
-function formatBytes(bytes: number): string {
+const formatBytes = (bytes: number): string => {
   let value = bytes,
     unit = 0;
   while (value >= 1024 && unit < UNITS.length - 1) {
@@ -43,14 +43,14 @@ function formatBytes(bytes: number): string {
   return unit === 0
     ? `${Math.round(value)} B`
     : `${value.toFixed(1)} ${UNITS[unit]}`;
-}
+};
 
 // Bytes per second: 14.7 B/s, 1.2 KB/s, 3.0 MB/s.
-function formatRate(bytes: number): string {
+const formatRate = (bytes: number): string => {
   if (bytes === 0) return "0 B/s";
   if (bytes < 1024) return `${bytes.toFixed(1)} B/s`;
   return `${formatBytes(bytes)}/s`;
-}
+};
 
 const percent = (value: number) => `${value.toFixed(1)}%`;
 const share = (part: number | undefined, whole: number | undefined) =>
@@ -60,10 +60,10 @@ const plural = (count: number, word: string) =>
 const ofCores = (host: Host) =>
   host.cores ? `of ${plural(host.cores, "core")}` : "";
 
-function level(percentage: number | null): Level {
+const level = (percentage: number | null): Level => {
   if (percentage == null) return null;
   return percentage >= 90 ? "bad" : percentage >= 75 ? "warn" : null;
-}
+};
 
 type Metric = {
   value: (host: Host) => number | null;
@@ -130,11 +130,11 @@ const EMPTY_TILE: TileView = {
 
 // One host tile, from the latest host and the window of host frames before
 // it (latest included).
-export function tile(
+export const tile = (
   name: MetricName,
   host: Host | null | undefined,
   window: Host[]
-): TileView {
+): TileView => {
   const metric: Metric = METRICS[name];
   const current = host ? metric.value(host) : null;
   if (!host || current == null) return EMPTY_TILE;
@@ -155,15 +155,15 @@ export function tile(
     level: level(used),
     ...sparkline(series, metric.capacity(host))
   };
-}
+};
 
 // Newest on the right, so the line grows in from the edge. The scale tops
 // out at 20% above the window's peak, but never below a tenth of capacity:
 // an idle machine reads as idle, not as a mountain range.
-function sparkline(
+const sparkline = (
   series: number[],
   capacity: number | undefined
-): { trace: string; area: string } {
+): { trace: string; area: string } => {
   if (series.length < 2) return { trace: "", area: "" };
 
   const top = Math.max(
@@ -183,7 +183,7 @@ function sparkline(
     trace,
     area: `${trace} L${x(series.length - 1).toFixed(2)} ${HEIGHT} L${x(0).toFixed(2)} ${HEIGHT} Z`
   };
-}
+};
 
 type ContainerView = {
   cpu: string;
@@ -207,10 +207,10 @@ const EMPTY_CONTAINER: ContainerView = {
 
 // One running container's cells. Without the host's core count, CPU is
 // shown against one core.
-export function container(
+export const container = (
   stats: ContainerStats | undefined,
   host: Host | null | undefined
-): ContainerView {
+): ContainerView => {
   if (!stats) return EMPTY_CONTAINER;
   const {
     cpu_cores = 0,
@@ -230,7 +230,7 @@ export function container(
     rx: formatRate(net_rx),
     tx: formatRate(net_tx)
   };
-}
+};
 
 type Status = "connecting" | "live" | "paused";
 
@@ -240,7 +240,7 @@ export const STATUS: Record<Status, string> = {
   paused: "Paused: the agent stopped sending"
 };
 
-export function status(lastFrameAt: number | null, now: number): Status {
+export const status = (lastFrameAt: number | null, now: number): Status => {
   if (lastFrameAt == null) return "connecting";
   return now - lastFrameAt > PAUSED_AFTER ? "paused" : "live";
-}
+};

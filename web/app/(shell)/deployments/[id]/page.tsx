@@ -3,6 +3,8 @@ import { DeploymentView } from "./view";
 
 export const metadata: Metadata = { title: "Deployment · Meridian" };
 
-export default function DeploymentPage() {
+const DeploymentPage = () => {
   return <DeploymentView />;
-}
+};
+
+export default DeploymentPage;

@@ -41,17 +41,17 @@ const nav = [
 ] as const;
 
 // Two fields side by side where they fit, as the boards lay them out.
-function Pair({ children }: { children: React.ReactNode }) {
+const Pair = ({ children }: { children: React.ReactNode }) => {
   return (
     <div className="grid max-w-160 grid-cols-[repeat(auto-fit,minmax(min(220px,100%),1fr))] gap-4">
       {children}
     </div>
   );
-}
+};
 
 // One section of the Settings tab, its own form: saving it stages only its
 // fields.
-function SectionForm({
+const SectionForm = ({
   service,
   section,
   title,
@@ -63,7 +63,7 @@ function SectionForm({
   title: string;
   meta: string;
   children: (state: Problems) => React.ReactNode;
-}) {
+}) => {
   const save = useAction({
     run: (form: FormData) => saveDraft(service.id, form),
     done: () => ({ notice: "Staged. Deploy the changes to apply them." })
@@ -112,11 +112,11 @@ function SectionForm({
       </form>
     </SettingsCard>
   );
-}
+};
 
 // The branch: picked from the repository's branches when GitHub lists them,
 // typed otherwise.
-function Branch({ repo, value }: { repo: string; value: string }) {
+const Branch = ({ repo, value }: { repo: string; value: string }) => {
   const branches = useQuery(queries.branches(repo));
   const list = branches.data
     ? [...new Set([value, ...branches.data].filter(Boolean))]
@@ -142,18 +142,18 @@ function Branch({ repo, value }: { repo: string; value: string }) {
       )}
     </Field>
   );
-}
+};
 
 // The Settings tab, in Railway's order: Source, Build, Networking, Domains,
 // Deploy, Danger. It shows the staged settings when there are some; saving
 // a section stages it, and the banner deploys what is staged.
-export function ServiceSettings({
+export const ServiceSettings = ({
   service,
   deployments
 }: {
   service: Service;
   deployments: number;
-}) {
+}) => {
   const s: Settings = service.draft ?? service.settings;
   const repo = s.source.kind === "repo";
   // The section the address points at: a deep link to #domains marks
@@ -443,4 +443,4 @@ export function ServiceSettings({
       </div>
     </div>
   );
-}
+};

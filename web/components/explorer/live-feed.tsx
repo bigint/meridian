@@ -24,7 +24,7 @@ const serviceIdOf = (name: string): number | null => {
 // ones the query can keep) only says something happened; the explorer then
 // reads the rows newer than its newest from history, so every row on screen
 // is one the query keeps.
-export function LiveFeed({
+export const LiveFeed = ({
   projectId,
   source,
   services,
@@ -36,7 +36,7 @@ export function LiveFeed({
   services: ReadonlySet<number>;
   onLines: () => void;
   onStatus: (status: FeedStatus) => void;
-}) {
+}) => {
   const logs = useQuery({
     ...queries.projectLogs(projectId),
     enabled: source === "logs"
@@ -63,9 +63,9 @@ export function LiveFeed({
       onStatus={onStatus}
     />
   );
-}
+};
 
-function Stream({
+const Stream = ({
   view,
   services,
   onLines,
@@ -75,7 +75,7 @@ function Stream({
   services: ReadonlySet<number>;
   onLines: () => void;
   onStatus: (status: FeedStatus) => void;
-}) {
+}) => {
   // Each container's service, from its title ("svc-<id>-<role>-<version>
   // on <server>").
   const serviceOf = new Map(
@@ -117,4 +117,4 @@ function Stream({
       )
   );
   return null;
-}
+};

@@ -18,24 +18,28 @@ type Observability = components["schemas"]["Observability"];
 
 // days reads a whole number of days; anything else is left for the field
 // error to name.
-function days(form: FormData, name: string, errors: Record<string, string[]>) {
+const days = (
+  form: FormData,
+  name: string,
+  errors: Record<string, string[]>
+) => {
   const text = field(form, name).trim();
   const n = Number(text);
   if (text === "" || !Number.isInteger(n)) {
     errors[name] = ["must be a whole number of days"];
   }
   return n;
-}
+};
 
-function saveRetention(form: FormData): Promise<void> {
+const saveRetention = (form: FormData): Promise<void> => {
   const errors: Record<string, string[]> = {};
   const event_days = days(form, "event_days", errors);
   const metrics_days = days(form, "metrics_days", errors);
   if (Object.keys(errors).length > 0) throw new Invalid(errors);
   return putRetention({ event_days, metrics_days });
-}
+};
 
-function DaysInput({ name, value }: { name: string; value: number }) {
+const DaysInput = ({ name, value }: { name: string; value: number }) => {
   return (
     <div className="flex items-center gap-2">
       <input
@@ -52,11 +56,11 @@ function DaysInput({ name, value }: { name: string; value: number }) {
       <span className="text-xs text-ink-muted">days</span>
     </div>
   );
-}
+};
 
 // RetentionCard sets how long ClickHouse keeps events and metrics. Saving
 // applies it at once when ClickHouse answers, or when it answers again.
-export function RetentionCard({ o }: { o: Observability }) {
+export const RetentionCard = ({ o }: { o: Observability }) => {
   const save = useAction({
     run: saveRetention,
     done: () => ({
@@ -111,4 +115,4 @@ export function RetentionCard({ o }: { o: Observability }) {
       </form>
     </SettingsCard>
   );
-}
+};

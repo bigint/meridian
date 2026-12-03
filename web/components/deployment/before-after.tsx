@@ -25,10 +25,10 @@ const RANGES: Range[] = ["1h", "6h", "24h", "7d", "30d"];
 
 // The shortest range in which the marker sits past the first quarter, so
 // there is some of before to see; the longest when it went live earlier.
-function rangeAround(at: string): Range {
+const rangeAround = (at: string): Range => {
   const ago = Date.now() - Date.parse(at);
   return RANGES.find((r) => ago <= RANGE_MS[r] * 0.75) ?? "30d";
-}
+};
 
 type Metric = {
   key: string;
@@ -51,21 +51,21 @@ const METRICS: Metric[] = [
   { key: "memory", title: "Memory", unit: "bytes", tone: "3", lower: false }
 ];
 
-function mean(line: Series["series"][number] | undefined): number | null {
+const mean = (line: Series["series"][number] | undefined): number | null => {
   const values = (line?.points ?? [])
     .map((p) => p[1])
     .filter((v): v is number => v != null);
   return values.length
     ? values.reduce((a, b) => a + b, 0) / values.length
     : null;
-}
+};
 
 // The change from before to after, as words and a tone.
-function change(
+const change = (
   metric: Metric,
   now: number,
   was: number
-): { text: string; tone: Tone; up: boolean } {
+): { text: string; tone: Tone; up: boolean } => {
   const diff = now - was;
   const up = diff > 0;
   const sign = up ? "+" : "−";
@@ -82,11 +82,11 @@ function change(
   const tone: Tone =
     Math.abs(diff) < 1e-9 || !metric.lower ? "mute" : better ? "ok" : "bad";
   return { text, tone, up };
-}
+};
 
 // This deployment's p95, error rate and memory beside the deployment before
 // it, over a range around the time it went live.
-export function BeforeAfter({
+export const BeforeAfter = ({
   d,
   previous,
   wentLive
@@ -94,7 +94,7 @@ export function BeforeAfter({
   d: Deployment;
   previous: Deployment | null;
   wentLive: string;
-}) {
+}) => {
   const range = rangeAround(wentLive);
   const metrics = METRICS.map((m) => m.key).join(",");
   const now = useQuery(
@@ -193,4 +193,4 @@ export function BeforeAfter({
       </div>
     </section>
   );
-}
+};

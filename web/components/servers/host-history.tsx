@@ -14,14 +14,14 @@ import { change, hostNow, type Line, latest, lineOf } from "./stats";
 const HOST =
   "cpu_percent,cpu,memory_percent,memory,load1,disk_used,network_rx,network_tx,disk_read,disk_write,requests";
 
-function useHost(id: number, range: Range) {
+const useHost = (id: number, range: Range) => {
   return useQuery(
     queries.historySeries({ scope: "server", id, metrics: HOST, range })
   );
-}
+};
 
 // The host's key figures over the range, each with its sparkline.
-export function HostTiles({ id, range }: { id: number; range: Range }) {
+export const HostTiles = ({ id, range }: { id: number; range: Range }) => {
   const host = useHost(id, range);
   const summary = useQuery(
     queries.historySummary({ scope: "server", id, range })
@@ -98,10 +98,10 @@ export function HostTiles({ id, range }: { id: number; range: Range }) {
       }}
     </HistoryState>
   );
-}
+};
 
 // The host's charts, with the deploys to this server marked.
-export function HostCharts({ id, range }: { id: number; range: Range }) {
+export const HostCharts = ({ id, range }: { id: number; range: Range }) => {
   const host = useHost(id, range);
   return (
     <HistoryState query={host}>
@@ -207,10 +207,10 @@ export function HostCharts({ id, range }: { id: number; range: Range }) {
       }}
     </HistoryState>
   );
-}
+};
 
 // What the proxy on this server carried over the range.
-export function TrafficCard({ id, range }: { id: number; range: Range }) {
+export const TrafficCard = ({ id, range }: { id: number; range: Range }) => {
   const host = useHost(id, range);
   const summary = useQuery(
     queries.historySummary({ scope: "server", id, range })
@@ -262,13 +262,13 @@ export function TrafficCard({ id, range }: { id: number; range: Range }) {
       </CardBody>
     </Card>
   );
-}
+};
 
-function Figure({ label, value }: { label: string; value: string }) {
+const Figure = ({ label, value }: { label: string; value: string }) => {
   return (
     <div>
       <div className="text-xs text-ink-muted">{label}</div>
       <div className="text-lg font-semibold tracking-tight">{value}</div>
     </div>
   );
-}
+};

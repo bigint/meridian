@@ -17,13 +17,13 @@ const dots: Record<LiveTone, string> = {
   quiet: "bg-ink-faint"
 };
 
-export function LivePill({
+export const LivePill = ({
   tone,
   children
 }: {
   tone: LiveTone;
   children: React.ReactNode;
-}) {
+}) => {
   return (
     <span
       className={cx(
@@ -43,4 +43,4 @@ export function LivePill({
       <span>{children}</span>
     </span>
   );
-}
+};

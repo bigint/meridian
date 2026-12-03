@@ -15,10 +15,10 @@ import { averageRate, type Series, weightedMean, windowLabel } from "./series";
 type Read = UseQueryResult<Series>;
 
 // A listed service's id; null for the "other" line, which is many services.
-function serviceOf(group: string | null | undefined): number | null {
+const serviceOf = (group: string | null | undefined): number | null => {
   const id = Number(group);
   return Number.isInteger(id) && id > 0 ? id : null;
-}
+};
 
 // Each service's requests a minute averaged over the range (avg/min, as on
 // every page), server errors and p95, with its requests as a sparkline.
@@ -26,7 +26,7 @@ function serviceOf(group: string | null | undefined): number | null {
 // range's rate. A p95 can't be put together from each step's p95, so it is
 // read from each service's own summary: the figure its page shows. The
 // "other" line has none.
-export function ByService({
+export const ByService = ({
   requests,
   errors,
   range
@@ -34,7 +34,7 @@ export function ByService({
   requests: Read;
   errors: Read;
   range: Range;
-}) {
+}) => {
   const ids = (requests.data?.series ?? [])
     .map((line) => serviceOf(line.group))
     .filter((id): id is number => id !== null);
@@ -139,4 +139,4 @@ export function ByService({
       </HistoryState>
     </Panel>
   );
-}
+};

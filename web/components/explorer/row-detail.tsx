@@ -37,7 +37,7 @@ const SIGN: Record<string, string> = {
 
 // A row's fields, in the order the detail lists them. Only fields MQL can
 // filter on carry a value; the rest are shown.
-function fieldsOf(row: Row, source: Source): Field[] {
+const fieldsOf = (row: Row, source: Source): Field[] => {
   const at = stamp(text(row, "ts"));
   const year = text(row, "ts").slice(0, 4);
   const look = lookOf(groupOf(row, source));
@@ -142,14 +142,14 @@ function fieldsOf(row: Row, source: Source): Field[] {
         });
   }
   return out;
-}
+};
 
 // What Copy JSON copies: the row as the API answered it, without the ids
 // that only join it to other tables.
-function jsonOf(row: Row): string {
+const jsonOf = (row: Row): string => {
   const { id: _id, service_id: _s, server_id: _v, ...rest } = row;
   return JSON.stringify(rest, null, 2);
-}
+};
 
 export const DETAIL_ID = "row-detail";
 
@@ -161,7 +161,7 @@ const termable = (value: string | undefined): value is string =>
 
 // The picked row: every field, with = and ≠ to add it to the query, and its
 // JSON. Enter on a row moves focus here (DETAIL_ID).
-export function RowDetail({
+export const RowDetail = ({
   row,
   source,
   onTerm
@@ -169,7 +169,7 @@ export function RowDetail({
   row: Row | null;
   source: Source;
   onTerm: (name: string, op: string, value: string) => void;
-}) {
+}) => {
   const [copied, setCopied] = useState<string | null>(null);
   if (!row)
     return (
@@ -274,4 +274,4 @@ export function RowDetail({
       </div>
     </aside>
   );
-}
+};

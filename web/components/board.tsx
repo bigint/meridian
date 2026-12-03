@@ -18,12 +18,12 @@ type BoardCell = components["schemas"]["BoardCell"];
 type BoardGroup = components["schemas"]["BoardGroup"];
 type AttentionItem = components["schemas"]["AttentionItem"];
 
-export function StateIcon({ state }: { state: string }) {
+export const StateIcon = ({ state }: { state: string }) => {
   return <Icon name={state as IconName} />;
-}
+};
 
 // A drift state as an icon and a word: never colour alone.
-export function StateBadge({ state }: { state: string | null | undefined }) {
+export const StateBadge = ({ state }: { state: string | null | undefined }) => {
   if (!state) {
     return (
       <span className="text-ink-faint" data-tooltip="Nothing here">
@@ -37,7 +37,7 @@ export function StateBadge({ state }: { state: string | null | undefined }) {
       {LABELS[state]}
     </span>
   );
-}
+};
 
 // A state's dot: a small round tint beside a name or in a chip.
 const dotTone: Record<Tone, string> = {
@@ -49,17 +49,17 @@ const dotTone: Record<Tone, string> = {
   accent: "bg-accent"
 };
 
-function Dot({ tone }: { tone: Tone }) {
+const Dot = ({ tone }: { tone: Tone }) => {
   return (
     <span
       className={cx("inline-block size-2 shrink-0 rounded-full", dotTone[tone])}
       aria-hidden="true"
     />
   );
-}
+};
 
 // A chip's look. A link that is not the current filter lights up on hover.
-function chipClass(link: boolean, current?: boolean): string {
+const chipClass = (link: boolean, current?: boolean): string => {
   return cx(
     "inline-flex h-7 max-w-full items-center gap-1.5 rounded-full border px-2.5 text-control",
     current
@@ -67,10 +67,10 @@ function chipClass(link: boolean, current?: boolean): string {
       : "border-line bg-canvas text-ink-muted",
     link && !current && "hover:bg-surface hover:text-ink"
   );
-}
+};
 
 // A count with its meaning; with href, a filter you toggle.
-export function Chip({
+export const Chip = ({
   label,
   count,
   state,
@@ -82,7 +82,7 @@ export function Chip({
   state?: string;
   href?: string;
   current?: boolean;
-}) {
+}) => {
   const body = (
     <>
       {state && <Dot tone={stateTone[state] ?? "mute"} />}
@@ -100,7 +100,7 @@ export function Chip({
       {body}
     </Link>
   );
-}
+};
 
 // A version cell's look: the state's tint, and a border that differs per
 // state, so colour is never the only cue: solid in sync, thick drifted,
@@ -122,7 +122,7 @@ const cellClass = (state: string, fit = true) =>
   );
 
 // One app on one server: an icon and the version it runs, or what is wrong.
-export function VersionCell({
+export const VersionCell = ({
   cell,
   app,
   server
@@ -130,7 +130,7 @@ export function VersionCell({
   cell: BoardCell;
   app?: BoardApp;
   server?: BoardServer;
-}) {
+}) => {
   const running = cell.versions.join(", ");
   const text =
     cell.state === "in_sync"
@@ -146,11 +146,11 @@ export function VersionCell({
       <span className="overflow-hidden text-ellipsis">{text.slice(0, 12)}</span>
     </span>
   );
-}
+};
 
 // The key under the board: each state's cell look, with what it means on
 // hover.
-export function CellKey() {
+export const CellKey = () => {
   const shown = ["in_sync", "drifted", "missing", "stray", "stale"];
   const words: Record<string, string> = {
     in_sync: "solid · in sync",
@@ -176,9 +176,9 @@ export function CellKey() {
       ))}
     </div>
   );
-}
+};
 
-export function Disclosure({
+export const Disclosure = ({
   summary,
   open,
   children
@@ -186,7 +186,7 @@ export function Disclosure({
   summary: string;
   open?: boolean;
   children: React.ReactNode;
-}) {
+}) => {
   return (
     <details className="group" open={open}>
       <summary className="inline-flex items-center gap-1 text-xs font-medium text-ink-muted select-none hover:text-ink">
@@ -199,9 +199,9 @@ export function Disclosure({
       <div className="mt-3">{children}</div>
     </details>
   );
-}
+};
 
-export function Pagination({
+export const Pagination = ({
   label,
   previous,
   next,
@@ -213,7 +213,7 @@ export function Pagination({
   next?: string;
   previousLabel?: string;
   nextLabel?: string;
-}) {
+}) => {
   if (!previous && !next) return null;
   return (
     <nav className="flex items-center justify-between gap-3" aria-label="Pages">
@@ -236,19 +236,19 @@ export function Pagination({
       )}
     </nav>
   );
-}
+};
 
-function index<T extends { id: number }>(items: T[]): Map<number, T> {
+const index = <T extends { id: number }>(items: T[]): Map<number, T> => {
   return new Map(items.map((item) => [item.id, item]));
-}
+};
 
-function rolesIn(cell: BoardCell, state: string): string[] {
+const rolesIn = (cell: BoardCell, state: string): string[] => {
   return Object.entries(cell.role_states)
     .filter(([, s]) => s === state)
     .map(([role]) => role);
-}
+};
 
-function cellFor(board: Board, item: AttentionItem): BoardCell | undefined {
+const cellFor = (board: Board, item: AttentionItem): BoardCell | undefined => {
   for (const group of board.groups) {
     const cell = group.cells.find(
       (c) => c.app_id === item.app_id && c.server_id === item.server_id
@@ -256,19 +256,19 @@ function cellFor(board: Board, item: AttentionItem): BoardCell | undefined {
     if (cell) return cell;
   }
   return undefined;
-}
+};
 
 const two = (n: number) => String(n).padStart(2, "0");
 const clock = (t: Date) => `${two(t.getUTCHours())}:${two(t.getUTCMinutes())}`;
 
 // How long, roughly: "40 min", "3 h", "2 days".
-function silentFor(from: Date, now: Date): string {
+const silentFor = (from: Date, now: Date): string => {
   const s = Math.max(Math.round((now.getTime() - from.getTime()) / 1000), 0);
   if (s < 3600) return `${Math.max(Math.floor(s / 60), 1)} min`;
   if (s < 86400) return `${Math.floor(s / 3600)} h`;
   const d = Math.floor(s / 86400);
   return d === 1 ? "1 day" : `${d} days`;
-}
+};
 
 // A failed deployment that is still its service's newest, for the
 // attention list.
@@ -281,7 +281,7 @@ type FailedDeploy = {
 
 // One thing that needs attention: what kind, a plain sentence, what it
 // means, and where to go next.
-function AttentionRow({
+const AttentionRow = ({
   tone,
   icon,
   word,
@@ -295,7 +295,7 @@ function AttentionRow({
   sentence: React.ReactNode;
   detail: React.ReactNode;
   action: React.ReactNode;
-}) {
+}) => {
   return (
     <li className="flex min-w-0 items-center gap-3 border-b border-line px-4 py-3 last:border-b-0">
       <span className={cx(badgeClass(tone), "w-19 shrink-0")}>
@@ -309,11 +309,11 @@ function AttentionRow({
       <div className="shrink-0">{action}</div>
     </li>
   );
-}
+};
 
 const link = "text-accent hover:underline";
 
-function DriftRow({
+const DriftRow = ({
   item,
   board,
   now
@@ -321,7 +321,7 @@ function DriftRow({
   item: AttentionItem;
   board: Board;
   now: Date;
-}) {
+}) => {
   const app = item.app_id ? index(board.apps).get(item.app_id) : undefined;
   const server = item.server_id
     ? index(board.servers).get(item.server_id)
@@ -465,17 +465,17 @@ function DriftRow({
       );
     }
   }
-}
+};
 
 // What needs attention: the board's drift, then deploys that failed and are
 // still their service's newest.
-export function Attention({
+export const Attention = ({
   board,
   failed = []
 }: {
   board: Board;
   failed?: FailedDeploy[];
-}) {
+}) => {
   const total = board.attention.length + failed.length;
   if (total === 0) return null;
   const now = new Date();
@@ -535,9 +535,9 @@ export function Attention({
       </ul>
     </section>
   );
-}
+};
 
-function serverLabel(server: BoardServer, grouped: boolean): string {
+const serverLabel = (server: BoardServer, grouped: boolean): string => {
   const parts = server.short_name.split("-");
   return grouped && parts.length > 2
     ? parts
@@ -545,22 +545,22 @@ function serverLabel(server: BoardServer, grouped: boolean): string {
         .filter((p) => p !== "node")
         .join("-")
     : server.short_name;
-}
+};
 
-function groupTitle(board: Board, group: BoardGroup): string {
+const groupTitle = (board: Board, group: BoardGroup): string => {
   if (group.name) return group.name;
   return board.group_by ? `No ${board.group_by}` : "All servers";
-}
+};
 
 // The worst state among cells, as a dot's tone: missing, drifted, stray,
 // then stale; ok when every cell is in sync.
-function worst(cells: (BoardCell | undefined)[]): Tone | null {
+const worst = (cells: (BoardCell | undefined)[]): Tone | null => {
   const found = ["missing", "drifted", "stray", "stale"].find((s) =>
     cells.some((c) => c?.state === s)
   );
   if (found) return stateTone[found] ?? "mute";
   return cells.some((c) => c?.state === "in_sync") ? "ok" : null;
-}
+};
 
 // Each server's CPU share now (null: none in the last few steps), and
 // whether every reporting server is in the map.
@@ -592,18 +592,18 @@ const sticky = "sticky start-0 z-1 bg-canvas ps-4 pe-2 text-start";
 const row = "group hover:bg-surface";
 const name = cx(sticky, "py-1.5 font-normal group-hover:bg-surface");
 
-function Empty() {
+const Empty = () => {
   return (
     <span className="text-ink-faint" role="img" aria-label="Not placed here">
       ·
     </span>
   );
-}
+};
 
 // The board as one table. Apps × servers puts each group's servers under a
 // shared heading; servers × apps groups the rows, and its app columns sit
 // under their project. Cells that don't match the state filter fade.
-export function Matrix({
+export const Matrix = ({
   board,
   requests,
   cpu
@@ -613,7 +613,7 @@ export function Matrix({
   requests?: AppRequests | null;
   // Each server's CPU share now, or null to leave the column out.
   cpu?: ServerCpu | null;
-}) {
+}) => {
   const apps = index(board.apps);
   const servers = index(board.servers);
   const grouped = Boolean(board.group_by);
@@ -984,11 +984,11 @@ export function Matrix({
       </table>
     </div>
   );
-}
+};
 
 // The state chips: All, then every state, each a filter. Unknown shows only
 // when some cell is.
-export function StateChips({
+export const StateChips = ({
   board,
   href,
   note
@@ -997,7 +997,7 @@ export function StateChips({
   href: (state: string | undefined) => string;
   // What the grid shows, at the far end.
   note?: React.ReactNode;
-}) {
+}) => {
   const total = Object.values(board.summary).reduce((a, b) => a + b, 0);
   return (
     // biome-ignore lint/a11y/useSemanticElements: a group of links, not form controls, so not a fieldset
@@ -1031,4 +1031,4 @@ export function StateChips({
       {note && <span className="ms-auto text-xs text-ink-muted">{note}</span>}
     </div>
   );
-}
+};

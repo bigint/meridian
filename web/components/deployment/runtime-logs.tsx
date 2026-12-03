@@ -63,10 +63,10 @@ const chartRange: Record<Span, Range> = {
 };
 
 // The shortest span that reaches back to when the deployment was made.
-function spanFor(d: Deployment): Span {
+const spanFor = (d: Deployment): Span => {
   const ago = (Date.now() - Date.parse(d.created_at)) / 1000;
   return SPANS.find(([, , s]) => s >= ago)?.[0] ?? "30d";
-}
+};
 
 type Line = {
   id: string; // a stored row's cursor; "" when live
@@ -95,18 +95,18 @@ const messageTone: Record<Level, string> = {
 
 const two = (n: number) => String(n).padStart(2, "0");
 const months = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
-function when(ms: number, long: boolean): string {
+const when = (ms: number, long: boolean): string => {
   const d = new Date(ms);
   const time = `${two(d.getUTCHours())}:${two(d.getUTCMinutes())}:${two(d.getUTCSeconds())}.${String(d.getUTCMilliseconds()).padStart(3, "0")}`;
   return long ? `${months[d.getUTCMonth()]} ${d.getUTCDate()} ${time}` : time;
-}
+};
 
 const number = (n: number) => n.toLocaleString("en-US");
 
 // A deployment's runtime logs, newest first: its stored lines over a span
 // (logs{deployment=<id>}), and while it runs, its containers' lines live on
 // top. Without ClickHouse, the live lines only.
-export function RuntimeLogs({
+export const RuntimeLogs = ({
   d,
   service,
   live,
@@ -117,7 +117,7 @@ export function RuntimeLogs({
   // The service's live view, when this deployment is the one running.
   live: LogView | null;
   days: number | undefined;
-}) {
+}) => {
   const query = `logs{deployment=${d.id}}`;
   const [span, setSpan] = useState<Span>(() => spanFor(d));
   // The window opens with the page and stays until Refresh or another span,
@@ -714,7 +714,7 @@ export function RuntimeLogs({
       </p>
     </div>
   );
-}
+};
 
 const keyTone: Record<string, string> = {
   info: "bg-chart-1",
@@ -723,13 +723,13 @@ const keyTone: Record<string, string> = {
   error: "bg-bad"
 };
 
-function windowOf(span: Span): { from: number; to: number } {
+const windowOf = (span: Span): { from: number; to: number } => {
   const seconds = SPANS.find(([s]) => s === span)?.[2] ?? 3600;
   const to = Math.ceil(Date.now() / 1000) + 1;
   return { from: to - seconds, to };
-}
+};
 
-function lineOf(raw: Record<string, unknown>): Line | null {
+const lineOf = (raw: Record<string, unknown>): Line | null => {
   const id = typeof raw.id === "string" ? raw.id : "";
   const ts = typeof raw.ts === "string" ? raw.ts : "";
   const at = stamp(ts);
@@ -749,36 +749,36 @@ function lineOf(raw: Record<string, unknown>): Line | null {
     message,
     server
   };
-}
+};
 
 const isLine = (l: Line | null): l is Line => l != null;
 
 // FNV-1a over the text: what the repeat check keeps instead of the line.
-function identity(exact: string, message: string): string {
+const identity = (exact: string, message: string): string => {
   let h = 0x811c9dc5;
   for (let i = 0; i < message.length; i++) {
     h ^= message.charCodeAt(i);
     h = Math.imul(h, 0x01000193);
   }
   return `${exact}|${message.length}|${(h >>> 0).toString(36)}`;
-}
+};
 
 // A stored page is read once for the window shown: no refetch on focus or
 // on the page's refresh. Refresh reads it again under a new generation.
-function pinned<T extends { queryKey: readonly unknown[] }>(
+const pinned = <T extends { queryKey: readonly unknown[] }>(
   options: T,
   generation: number
-) {
+) => {
   return {
     ...options,
     queryKey: ["deployment-logs", generation, ...options.queryKey.slice(2)],
     staleTime: Number.POSITIVE_INFINITY,
     refetchOnWindowFocus: false
   };
-}
+};
 
 // Hands the live view's batches on; renders nothing.
-function LiveFeed({
+const LiveFeed = ({
   view,
   onBatch,
   onConnect
@@ -786,12 +786,12 @@ function LiveFeed({
   view: LogView;
   onBatch: (data: unknown) => void;
   onConnect: () => void;
-}) {
+}) => {
   useLive({ stream: view.stream, grant: view.grant }, onBatch, (status) => {
     if (status === "connected") onConnect();
   });
   return null;
-}
+};
 
 type Held = {
   fresh: Line[];

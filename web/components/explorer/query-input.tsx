@@ -17,7 +17,7 @@ export const PAINT: Record<Paint, string> = {
 // The query field: a plain input whose text is transparent, over a copy of
 // it drawn in colour. A character the server reported an error at is
 // underlined. Cmd/Ctrl+Enter (or Enter) runs it.
-export function QueryInput({
+export const QueryInput = ({
   value,
   onChange,
   onRun,
@@ -30,7 +30,7 @@ export function QueryInput({
   // The index the error is about, when the field still holds that query.
   errorAt: number | null;
   describedBy?: string;
-}) {
+}) => {
   const mirror = useRef<HTMLDivElement>(null);
   const sync = (input: HTMLInputElement) => {
     if (mirror.current) mirror.current.scrollLeft = input.scrollLeft;
@@ -117,4 +117,4 @@ export function QueryInput({
       />
     </div>
   );
-}
+};

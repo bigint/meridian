@@ -105,7 +105,7 @@ const number = (n: number) => n.toLocaleString("en-US");
 // reader scrolls up, then the lines /live streams. With history null (or
 // off) it is live only. chart sits under the toolbar while history can be
 // read; foot says what the lines are.
-export function LogStream(props: {
+export const LogStream = (props: {
   view: LogView;
   name: string;
   history: { projectId: number; query: string } | null;
@@ -113,7 +113,7 @@ export function LogStream(props: {
   explorer?: string;
   chart?: React.ReactNode;
   foot: (counts: Counts, mode: HistoryMode) => React.ReactNode;
-}) {
+}) => {
   // A different stream or grant starts over, and so does jumping back to
   // the newest after the window gave way at that end.
   const [generation, setGeneration] = useState(0);
@@ -124,9 +124,9 @@ export function LogStream(props: {
       restart={() => setGeneration((g) => g + 1)}
     />
   );
-}
+};
 
-function Stream({
+const Stream = ({
   view,
   name,
   history,
@@ -144,7 +144,7 @@ function Stream({
   chart?: React.ReactNode;
   foot: (counts: Counts, mode: HistoryMode) => React.ReactNode;
   restart: () => void;
-}) {
+}) => {
   const [ledger] = useState(() => new Ledger(view.sources, view.targets));
   const [, setVersion] = useState(0);
   const [range] = useState(() => {
@@ -1023,12 +1023,12 @@ function Stream({
       </div>
     </div>
   );
-}
+};
 
 // A stored row's time (ms), or 0 when it has none.
-function keyOf(row: Record<string, unknown>): number {
+const keyOf = (row: Record<string, unknown>): number => {
   return stamp(typeof row.ts === "string" ? row.ts : "")?.key ?? 0;
-}
+};
 
 // What a follow-up reads alone: a server's rows, or one container's
 // (replica) when the sources name theirs. name is how a note calls it.
@@ -1037,9 +1037,9 @@ type Track = { server: string; replica?: string; name: string };
 // The query narrowed to one track's rows: logs{service=x} becomes
 // logs{service=x, server="name"}, with replica="id" after it for a
 // container. A query without a selector stays whole.
-function narrow(query: string, only: Track): string {
+const narrow = (query: string, only: Track): string => {
   const at = query.lastIndexOf("}");
   if (at < 0) return query;
   const replica = only.replica ? `, replica=${quoted(only.replica)}` : "";
   return `${query.slice(0, at)}, server=${quoted(only.server)}${replica}${query.slice(at)}`;
-}
+};

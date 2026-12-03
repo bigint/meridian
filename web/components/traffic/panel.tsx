@@ -3,7 +3,7 @@ import { parameterize } from "@/lib/text";
 import { shortenedMessages } from "./series";
 
 // A titled block of the page with a quiet note at the far end.
-export function Panel({
+export const Panel = ({
   title,
   note,
   warnings,
@@ -14,7 +14,7 @@ export function Panel({
   // The answer's warnings; a range cut short is said under the title.
   warnings?: readonly string[];
   children: React.ReactNode;
-}) {
+}) => {
   const id = `traffic-${parameterize(title)}`;
   return (
     <Section aria-labelledby={id}>
@@ -30,4 +30,4 @@ export function Panel({
       {children}
     </Section>
   );
-}
+};

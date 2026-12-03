@@ -16,7 +16,7 @@ const NAMED = 3;
 
 // Agents says which agent versions the servers run, the most common first:
 // "5 on 0.9.2 · 1 on 0.8.7 (sgp-1)".
-function Agents({ servers }: { servers: Server[] }) {
+const Agents = ({ servers }: { servers: Server[] }) => {
   const byVersion = new Map<string, Server[]>();
   for (const s of servers) {
     const v = s.agent_version ?? "";
@@ -53,10 +53,10 @@ function Agents({ servers }: { servers: Server[] }) {
       ))}
     </>
   );
-}
+};
 
 // AboutCard says which Meridian this is and what its agents run.
-export function AboutCard({ version }: { version: string }) {
+export const AboutCard = ({ version }: { version: string }) => {
   const servers = useQuery(queries.servers({}));
   return (
     <SettingsCard id="about" title="About">
@@ -78,4 +78,4 @@ export function AboutCard({ version }: { version: string }) {
       </CardBody>
     </SettingsCard>
   );
-}
+};

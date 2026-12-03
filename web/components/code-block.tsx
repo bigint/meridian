@@ -5,7 +5,7 @@ import { cx } from "@/lib/cx";
 import { Icon } from "./icon";
 
 // Code to copy, with its label and a Copy button.
-export function CodeBlock({ code, label }: { code: string; label: string }) {
+export const CodeBlock = ({ code, label }: { code: string; label: string }) => {
   const [copied, setCopied] = useState(false);
   return (
     <div className="overflow-hidden rounded-lg border border-line">
@@ -32,4 +32,4 @@ export function CodeBlock({ code, label }: { code: string; label: string }) {
       </pre>
     </div>
   );
-}
+};

@@ -8,24 +8,24 @@ type ClickHouseConnection = components["schemas"]["ClickHouseConnectionInput"];
 // empty password keeps the saved one. It answers the new state. A refusal
 // is a 422 whose errors are under "connection" (ClickHouse's own message)
 // or "url": a form shows them with problemsOf, as for any field.
-export function connectObservability(body: ClickHouseConnection) {
+export const connectObservability = (body: ClickHouseConnection) => {
   return data(api.PUT("/api/observability/connection", { body }));
-}
+};
 
 // disconnectObservability forgets the connection. What ClickHouse holds
 // stays there.
-export function disconnectObservability(): Promise<void> {
+export const disconnectObservability = (): Promise<void> => {
   return done(api.DELETE("/api/observability/connection"));
-}
+};
 
 // putRetention saves how many days events and metrics are kept (1-365).
-export function putRetention(body: Retention): Promise<void> {
+export const putRetention = (body: Retention): Promise<void> => {
   return done(api.PUT("/api/observability", { body }));
-}
+};
 
 // deleteStoredData empties Meridian's tables in ClickHouse. confirm must be
 // "meridian". Answers 409 E_HISTORY_OFF or 503 E_HISTORY_UNAVAILABLE as the
 // history reads do.
-export function deleteStoredData(confirm: string): Promise<void> {
+export const deleteStoredData = (confirm: string): Promise<void> => {
   return done(api.DELETE("/api/observability/data", { body: { confirm } }));
-}
+};

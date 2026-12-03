@@ -3,6 +3,8 @@ import { AccountView } from "./view";
 
 export const metadata: Metadata = { title: "Account · Settings · Meridian" };
 
-export default function SettingsAccountPage() {
+const SettingsAccountPage = () => {
   return <AccountView />;
-}
+};
+
+export default SettingsAccountPage;

@@ -70,14 +70,14 @@ const METRICS = [
 ].join(",");
 
 // The figures a series' points hold, gaps left out.
-function values(points: readonly Point[] | undefined): number[] {
+const values = (points: readonly Point[] | undefined): number[] => {
   const out: number[] = [];
   for (const p of points ?? []) {
     const v = p[1];
     if (typeof v === "number" && Number.isFinite(v)) out.push(v);
   }
   return out;
-}
+};
 
 const latest = (points: readonly Point[] | undefined) => values(points).at(-1);
 const average = (points: readonly Point[] | undefined) => {
@@ -110,7 +110,7 @@ const marks = (data: Series): ChartDeploy[] =>
 
 // Requests a minute by class: what isn't a 4xx or a 5xx, the 4xx and the
 // 5xx, stacked.
-function requestSeries(data: Series): ChartSeries[] {
+const requestSeries = (data: Series): ChartSeries[] => {
   const all = lineOf(data, "requests");
   const e4 = lineOf(data, "errors_4xx");
   const e5 = lineOf(data, "errors_5xx");
@@ -137,20 +137,20 @@ function requestSeries(data: Series): ChartSeries[] {
     ...as(e4, "4xx", "warn"),
     ...as(e5, "5xx", "bad")
   ];
-}
+};
 
 const tileOf = (summary: Summary, key: Tile["key"]) =>
   summary.tiles.find((t) => t.key === key);
 
 // A tile's change from the range before: in points for a percentage, in
 // percent for totals, else in its own unit.
-function delta(
+const delta = (
   value: number | null | undefined,
   previous: number | null | undefined,
   unit: Unit,
   lowerIsBetter: boolean | null,
   relative = false
-): { text: string; tone: DeltaTone } | undefined {
+): { text: string; tone: DeltaTone } | undefined => {
   if (value == null || previous == null) return undefined;
   const diff = value - previous;
   const sign = diff > 0 ? "+" : "−";
@@ -177,10 +177,10 @@ function delta(
   return shown === formatValue(0, unit)
     ? { text: "flat", tone: "flat" }
     : { text: `${sign}${shown}`, tone };
-}
+};
 
 // The six tiles over the range, each against the range before.
-function Tiles({ summary, window }: { summary: Summary; window: Window }) {
+const Tiles = ({ summary, window }: { summary: Summary; window: Window }) => {
   const requests = tileOf(summary, "requests");
   const errors = tileOf(summary, "error_rate");
   const p95 = tileOf(summary, "p95");
@@ -266,11 +266,11 @@ function Tiles({ summary, window }: { summary: Summary; window: Window }) {
       <WindowNote window={window} />
     </div>
   );
-}
+};
 
 // The charts, each with the deploys of the range marked. The headlines
 // over the whole range come from the summary, as the tiles' do.
-function Charts({
+const Charts = ({
   data,
   summary,
   range
@@ -278,7 +278,7 @@ function Charts({
   data: Series;
   summary: Summary | undefined;
   range: Range;
-}) {
+}) => {
   const deploys = useMemo(() => marks(data), [data]);
   const requests = useMemo(() => requestSeries(data), [data]);
   const latency = useMemo(
@@ -375,10 +375,10 @@ function Charts({
       <WindowNote window={window} />
     </div>
   );
-}
+};
 
 // The disk, from the service's own series.
-function Disk({ data, range }: { data: Series; range: Range }) {
+const Disk = ({ data, range }: { data: Series; range: Range }) => {
   const deploys = useMemo(() => marks(data), [data]);
   const disk = useMemo(
     () => [
@@ -402,14 +402,14 @@ function Disk({ data, range }: { data: Series; range: Range }) {
       to={data.to}
     />
   );
-}
+};
 
 const TONES = ["1", "2", "3", "4"] as const;
 
 // CPU, memory and network replica by replica: which one runs hot. The same
 // four replicas (the busiest by CPU) are drawn in every chart, each in the
 // same colour.
-function Replicas({ data, range }: { data: Series; range: Range }) {
+const Replicas = ({ data, range }: { data: Series; range: Range }) => {
   const deploys = useMemo(() => marks(data), [data]);
   const groups = useMemo(() => {
     const order: string[] = [];
@@ -479,11 +479,11 @@ function Replicas({ data, range }: { data: Series; range: Range }) {
       />
     </>
   );
-}
+};
 
 // A card beside the charts: a title line, its content, and a faint note
 // when the answer covers less than the range.
-function Panel({
+const Panel = ({
   title,
   meta,
   window,
@@ -493,7 +493,7 @@ function Panel({
   meta?: React.ReactNode;
   window?: Window;
   children: React.ReactNode;
-}) {
+}) => {
   return (
     <section
       className="flex min-w-0 flex-col rounded-tile border border-line bg-canvas"
@@ -514,12 +514,12 @@ function Panel({
       )}
     </section>
   );
-}
+};
 
 const errorShare = (r: TopRow) =>
   r.requests > 0 ? (r.errors / r.requests) * 100 : 0;
 
-function Paths({ rows }: { rows: TopRow[] }) {
+const Paths = ({ rows }: { rows: TopRow[] }) => {
   return (
     <div className="relative overflow-x-auto">
       <Table className="w-full">
@@ -562,7 +562,7 @@ function Paths({ rows }: { rows: TopRow[] }) {
       </Table>
     </div>
   );
-}
+};
 
 const CLASSES: {
   label: string;
@@ -575,13 +575,13 @@ const CLASSES: {
   { label: "5xx", tone: "bad", test: (s) => s >= 500 }
 ];
 
-function StatusCodes({
+const StatusCodes = ({
   rows,
   paths
 }: {
   rows: TopRow[];
   paths: TopRow[] | undefined;
-}) {
+}) => {
   const total = rows.reduce((sum, r) => sum + r.requests, 0);
   const parts = CLASSES.map((c) => ({
     label: c.label,
@@ -629,12 +629,12 @@ function StatusCodes({
       </div>
     </>
   );
-}
+};
 
 // The Metrics tab: the service's traffic, latency and resources over a
 // range, with its deploys marked, from history. With history off it says
 // so, and the live views elsewhere keep working.
-export function ServiceMetrics({ serviceId }: { serviceId: number }) {
+export const ServiceMetrics = ({ serviceId }: { serviceId: number }) => {
   const [range, setRange] = useRange("24h");
   const scope = { scope: "service" as const, id: serviceId, range };
   const summary = useQuery(queries.historySummary(scope));
@@ -739,4 +739,4 @@ export function ServiceMetrics({ serviceId }: { serviceId: number }) {
       </ChartGrid>
     </>
   );
-}
+};

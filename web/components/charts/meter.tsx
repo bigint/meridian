@@ -5,17 +5,17 @@ import { type ChartTone, toneBg } from "./format";
 import { percent, useVars } from "./vars";
 
 // level is how full a share reads: bad from 90%, warn from 75%.
-function level(share: number | null): "warn" | "bad" | null {
+const level = (share: number | null): "warn" | "bad" | null => {
   if (share == null) return null;
   return share >= 0.9 ? "bad" : share >= 0.75 ? "warn" : null;
-}
+};
 
 // A thin bar filled to value of max, beside the figure it draws: screen
 // readers read the figure, so the bar is hidden from them. tone="level"
 // fills it in the first chart hue, turning warn from 75% and bad from 90%.
 // Its width comes from className (min-w-12 by default, and as wide as its
 // box).
-export function Meter({
+export const Meter = ({
   value,
   max,
   tone = "1",
@@ -26,7 +26,7 @@ export function Meter({
   tone?: ChartTone | "level";
   // Size and layout only.
   className?: string;
-}) {
+}) => {
   const share = value != null && max > 0 ? value / max : null;
   const fill = useVars<HTMLSpanElement>({ "--share": percent(share ?? 0) });
   const shown = tone === "level" ? (level(share) ?? "1") : tone;
@@ -47,4 +47,4 @@ export function Meter({
       ></span>
     </span>
   );
-}
+};

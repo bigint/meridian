@@ -3,6 +3,8 @@ import { AboutView } from "./view";
 
 export const metadata: Metadata = { title: "About · Settings · Meridian" };
 
-export default function SettingsAboutPage() {
+const SettingsAboutPage = () => {
   return <AboutView />;
-}
+};
+
+export default SettingsAboutPage;

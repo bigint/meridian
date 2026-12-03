@@ -22,7 +22,7 @@ const step2 = {
   empty: "Name the project"
 } as const;
 
-function Steps({ source }: { source: keyof typeof step2 | undefined }) {
+const Steps = ({ source }: { source: keyof typeof step2 | undefined }) => {
   const dot = (on: boolean) =>
     cx(
       "grid size-6 place-items-center rounded-full text-xs font-medium",
@@ -46,10 +46,10 @@ function Steps({ source }: { source: keyof typeof step2 | undefined }) {
       </li>
     </ol>
   );
-}
+};
 
 // New project, in two steps: what to deploy, then its details.
-export function NewProjectView() {
+export const NewProjectView = () => {
   useCrumbs([
     { label: "Projects", href: "/projects" },
     { label: "New project", href: "/projects/new" }
@@ -95,4 +95,4 @@ export function NewProjectView() {
       )}
     </div>
   );
-}
+};

@@ -17,14 +17,14 @@ type TopRead = UseQueryResult<Top>;
 
 // The share of requests that were server errors, in the badge tone it
 // deserves: quiet below 1%, warning from 1%, bad from 2%.
-function Errors({ row }: { row: Row }) {
+const Errors = ({ row }: { row: Row }) => {
   if (row.requests === 0) return <>—</>;
   const share = (row.errors / row.requests) * 100;
   const text = formatValue(share, "percent");
   if (share >= 2) return <Badge tone="bad">{text}</Badge>;
   if (share >= 1) return <Badge tone="warn">{text}</Badge>;
   return <>{text}</>;
-}
+};
 
 const regions = (() => {
   try {
@@ -34,16 +34,16 @@ const regions = (() => {
   }
 })();
 
-function regionName(code: string): string {
+const regionName = (code: string): string => {
   if (!/^[A-Za-z]{2}$/.test(code)) return code === "" ? "Unknown" : code;
   try {
     return regions?.of(code) ?? code;
   } catch {
     return code;
   }
-}
+};
 
-export function TopPaths({ read, range }: { read: TopRead; range: string }) {
+export const TopPaths = ({ read, range }: { read: TopRead; range: string }) => {
   return (
     <Panel
       title="Top paths"
@@ -85,10 +85,10 @@ export function TopPaths({ read, range }: { read: TopRead; range: string }) {
       </HistoryState>
     </Panel>
   );
-}
+};
 
 // The share column: a meter and the percentage.
-function Share({ value, total }: { value: number; total: number }) {
+const Share = ({ value, total }: { value: number; total: number }) => {
   const share = total > 0 ? value / total : 0;
   return (
     <div className="flex items-center gap-2">
@@ -98,10 +98,10 @@ function Share({ value, total }: { value: number; total: number }) {
       </span>
     </div>
   );
-}
+};
 
 // Countries by requests, the rest of the range's total as "others".
-export function TopCountries({
+export const TopCountries = ({
   read,
   total,
   range
@@ -110,7 +110,7 @@ export function TopCountries({
   // Every request in the range, from the summary.
   total: number | null;
   range: string;
-}) {
+}) => {
   return (
     <Panel
       title="Top countries"
@@ -173,9 +173,9 @@ export function TopCountries({
       </HistoryState>
     </Panel>
   );
-}
+};
 
-export function TopStatuses({
+export const TopStatuses = ({
   read,
   total,
   range
@@ -183,7 +183,7 @@ export function TopStatuses({
   read: TopRead;
   total: number | null;
   range: string;
-}) {
+}) => {
   return (
     <Panel
       title="Top statuses"
@@ -233,4 +233,4 @@ export function TopStatuses({
       </HistoryState>
     </Panel>
   );
-}
+};

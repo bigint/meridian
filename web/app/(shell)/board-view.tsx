@@ -57,7 +57,7 @@ const FLEET_METRICS =
 
 // The overview: the fleet's figures and charts over a range, what needs
 // attention and what is deploying, then every app on every server.
-export function BoardView({ path }: { path: string }) {
+export const BoardView = ({ path }: { path: string }) => {
   useCrumbs([{ label: "Overview" }]);
   const search = useSearchParams();
   const query: Record<string, string | undefined> = {};
@@ -512,4 +512,4 @@ export function BoardView({ path }: { path: string }) {
       </section>
     </div>
   );
-}
+};

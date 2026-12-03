@@ -55,7 +55,11 @@ const steps = {
 const colors = ["bg-chart-1", "bg-chart-2", "bg-chart-3", "bg-ok"];
 
 // "What happens next": the path from the button to a running service.
-export function NextSteps({ source }: { source: "repo" | "image" | "empty" }) {
+export const NextSteps = ({
+  source
+}: {
+  source: "repo" | "image" | "empty";
+}) => {
   const typical = useTypicalDeploy(source === "image" ? "image" : "repo");
   return (
     <aside
@@ -103,4 +107,4 @@ export function NextSteps({ source }: { source: "repo" | "image" | "empty" }) {
       )}
     </aside>
   );
-}
+};

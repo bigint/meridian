@@ -27,7 +27,7 @@ const LATENCY_TONE: Record<
 
 // The four charts: requests by status, response time, requests by service
 // and bandwidth. Each reads its own history query.
-export function TrafficCharts({
+export const TrafficCharts = ({
   range,
   status,
   latency,
@@ -43,7 +43,7 @@ export function TrafficCharts({
   egress: Read;
   // The range's p95 from the summary, so it matches the tile.
   p95: number | null;
-}) {
+}) => {
   return (
     <ChartGrid label="Traffic charts">
       <HistoryState query={status}>
@@ -154,4 +154,4 @@ export function TrafficCharts({
       </HistoryState>
     </ChartGrid>
   );
-}
+};

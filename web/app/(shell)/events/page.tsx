@@ -3,6 +3,8 @@ import { EventsView } from "./view";
 
 export const metadata: Metadata = { title: "Activity · Meridian" };
 
-export default function EventsPage() {
+const EventsPage = () => {
   return <EventsView />;
-}
+};
+
+export default EventsPage;

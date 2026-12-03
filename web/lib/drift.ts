@@ -31,12 +31,12 @@ export const MEANINGS: Record<string, string> = {
 
 // pathWith is a path with its query changed: undefined or "" drops a key.
 // Built as a string, so a query can never pick the link's host.
-export function pathWith(
+export const pathWith = (
   path: string,
   query: Record<string, string | undefined>,
   changes: Record<string, string | number | undefined>,
   anchor?: string
-): string {
+): string => {
   const params = new URLSearchParams();
   const merged: Record<string, string | number | undefined> = {
     ...query,
@@ -47,4 +47,4 @@ export function pathWith(
   }
   const search = params.toString();
   return `${path}${search ? `?${search}` : ""}${anchor ? `#${anchor}` : ""}`;
-}
+};

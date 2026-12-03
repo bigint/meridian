@@ -40,7 +40,7 @@ import { LocationForm } from "./location-form";
 
 // One server: its host's history, what runs on it live, and its place,
 // labels and removal.
-export function ServerView() {
+export const ServerView = () => {
   const id = useIdParam();
   const [range, setRange] = useRange();
   const read = useQuery(queries.server(id));
@@ -502,4 +502,4 @@ export function ServerView() {
       </div>
     </div>
   );
-}
+};

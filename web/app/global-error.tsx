@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 
 // The root layout threw, so this replaces it, document and all. Next.js' own
 // error page styles itself inline, which the Content Security Policy blocks.
-export default function GlobalError({ retry }: { retry: () => void }) {
+const GlobalError = ({ retry }: { retry: () => void }) => {
   return (
     <html lang="en">
       <head>
@@ -33,4 +33,6 @@ export default function GlobalError({ retry }: { retry: () => void }) {
       </body>
     </html>
   );
-}
+};
+
+export default GlobalError;

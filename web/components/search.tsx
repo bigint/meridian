@@ -21,7 +21,7 @@ const href = (r: Result) => `${KINDS[r.kind].path}/${r.id}`;
 // The top bar's search: results appear as you type; Enter opens the first
 // match. Each answer says what it answers, so one to an older query is never
 // drawn, and Enter waits for the answer to what the box says now.
-export function Search() {
+export const Search = () => {
   const router = useRouter();
   const [query, setQuery] = useState("");
   const [answer, setAnswer] = useState<{ q: string; results: Result[] } | null>(
@@ -33,7 +33,7 @@ export function Search() {
 
   useEffect(() => () => clearTimeout(timer.current), []);
 
-  async function ask(q: string) {
+  const ask = async (q: string) => {
     if (!q.trim()) {
       setAnswer(null);
       return;
@@ -55,17 +55,17 @@ export function Search() {
     } catch {
       // Search is a convenience: a failed answer leaves the box as it was.
     }
-  }
+  };
 
-  function change(q: string) {
+  const change = (q: string) => {
     setQuery(q);
     current.current = q;
     opening.current = false;
     clearTimeout(timer.current);
     timer.current = setTimeout(() => ask(q), 120);
-  }
+  };
 
-  function key(event: React.KeyboardEvent<HTMLInputElement>) {
+  const key = (event: React.KeyboardEvent<HTMLInputElement>) => {
     if (event.key === "Escape") {
       clearTimeout(timer.current);
       opening.current = false;
@@ -83,7 +83,7 @@ export function Search() {
       opening.current = true;
       ask(query);
     }
-  }
+  };
 
   const shown = answer && answer.q === query && query.trim() ? answer : null;
 
@@ -137,4 +137,4 @@ export function Search() {
       </div>
     </search>
   );
-}
+};

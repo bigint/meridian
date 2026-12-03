@@ -36,9 +36,9 @@ export const RANGE_WORDS: Record<Range, string> = {
   "30d": "last 30 days"
 };
 
-export function isRange(value: unknown): value is Range {
+export const isRange = (value: unknown): value is Range => {
   return typeof value === "string" && (RANGES as string[]).includes(value);
-}
+};
 
 // The unit a series is in. The history endpoints name them cores, percent,
 // bytes, bytes/s, req/min, load, ms and count, and those pass straight in;
@@ -103,21 +103,21 @@ export const toneBg: Record<ChartTone, string> = {
 };
 
 // Drops trailing zeros: "2.10" → "2.1", "1.0" → "1".
-function trim(text: string): string {
+const trim = (text: string): string => {
   return text.includes(".") ? text.replace(/\.?0+$/, "") : text;
-}
+};
 
 // Two decimals under 10, one under 100, none above: 1.24, 16.8, 412.
-function fixed(n: number): string {
+const fixed = (n: number): string => {
   const a = Math.abs(n);
   return trim(n.toFixed(a < 10 ? 2 : a < 100 ? 1 : 0));
-}
+};
 
 const SUFFIXES = ["", "k", "M", "B"];
 
 // Counts: 640, 9.4k, 1.24k, 412k, 1.06M. A value that rounds up to 1000
 // moves to the next suffix: 999,999 is 1M, not 1000k.
-function compact(v: number): string {
+const compact = (v: number): string => {
   let n = v;
   let i = 0;
   while (i < SUFFIXES.length - 1 && Math.abs(n) >= 1000) {
@@ -135,13 +135,13 @@ function compact(v: number): string {
     text = fixed(n / 1000);
   }
   return `${text}${SUFFIXES[i]}`;
-}
+};
 
 const BYTE_UNITS = ["B", "KB", "MB", "GB", "TB", "PB"];
 
 // The binary step a byte count reads in: 0 for B, 1 for KB, and so on. The
 // same units as the live numbers (lib/live-stats.ts).
-function byteStep(v: number): number {
+const byteStep = (v: number): number => {
   let step = 0;
   let a = Math.abs(v);
   while (a >= 1024 && step < BYTE_UNITS.length - 1) {
@@ -149,10 +149,10 @@ function byteStep(v: number): number {
     step++;
   }
   return step;
-}
+};
 
 // 412 MB, 18.4 GB, 3.1 MB.
-function bytes(v: number, whole: boolean): string {
+const bytes = (v: number, whole: boolean): string => {
   const step = byteStep(v);
   const n = v / 1024 ** step;
   const text =
@@ -160,28 +160,31 @@ function bytes(v: number, whole: boolean): string {
       ? String(Math.round(n))
       : trim(n.toFixed(1));
   return `${text} ${BYTE_UNITS[step]}`;
-}
+};
 
 // 0.42%, 4.2%, 19%, 99.98%.
-function percent(v: number): string {
+const percent = (v: number): string => {
   const a = Math.abs(v);
   if (a === 0) return "0%";
   if (a < 1) return `${trim(v.toFixed(2))}%`;
   if (a < 10) return `${trim(v.toFixed(1))}%`;
   if (a >= 99 && a < 100) return `${trim(v.toFixed(2))}%`;
   return `${Math.round(v)}%`;
-}
+};
 
 // 41 ms, 1.8 s.
-function ms(v: number): string {
+const ms = (v: number): string => {
   return Math.abs(v) >= 1000
     ? `${trim((v / 1000).toFixed(1))} s`
     : `${Math.round(v)} ms`;
-}
+};
 
 // formatValue is a figure as a tile, readout or chart heading shows it, or a
 // dash when there is none.
-export function formatValue(v: number | null | undefined, unit: Unit): string {
+export const formatValue = (
+  v: number | null | undefined,
+  unit: Unit
+): string => {
   if (v == null || !Number.isFinite(v)) return "—";
   switch (unit) {
     case "cores":
@@ -203,20 +206,20 @@ export function formatValue(v: number | null | undefined, unit: Unit): string {
     case "count":
       return compact(v);
   }
-}
+};
 
 // A tick's number: three significant figures, whole from 100 up. The ticks
 // are a round top (niceMax) and its half, so a small scale still reads
 // apart: 0.012 and 0.006, not 0.01 twice.
-function tickNumber(v: number): string {
+const tickNumber = (v: number): string => {
   return Math.abs(v) >= 100
     ? String(Math.round(v))
     : String(Number(v.toPrecision(3)));
-}
+};
 
 // formatAxis is a y-axis tick: shorter than formatValue, whole numbers where
 // it can, and as many decimals as a small scale needs.
-export function formatAxis(v: number, unit: Unit): string {
+export const formatAxis = (v: number, unit: Unit): string => {
   if (v === 0) return "0";
   switch (unit) {
     case "cores":
@@ -236,7 +239,7 @@ export function formatAxis(v: number, unit: Unit): string {
     case "count":
       return Math.abs(v) < 1000 ? tickNumber(v) : compact(v);
   }
-}
+};
 
 const NICE = [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10];
 
@@ -251,7 +254,7 @@ const FLOOR: Partial<Record<Unit, number>> = {
   ms: 10
 };
 
-export function niceMax(raw: number, unit: Unit): number {
+export const niceMax = (raw: number, unit: Unit): number => {
   if (!Number.isFinite(raw)) return unit === "percent" ? 100 : 1;
   const peak = Math.max(raw, FLOOR[unit] ?? 0);
   if (!(peak > 0)) return unit === "percent" ? 100 : 1;
@@ -264,11 +267,11 @@ export function niceMax(raw: number, unit: Unit): number {
   const pow = 10 ** Math.floor(Math.log10(v));
   const step = NICE.find((m) => m * pow >= v) ?? 10;
   return step * pow * base;
-}
+};
 
 // toMs reads a time as the history endpoints may send it: Unix seconds, Unix
 // milliseconds or an ISO string.
-export function toMs(t: number | string | null | undefined): number | null {
+export const toMs = (t: number | string | null | undefined): number | null => {
   if (t == null) return null;
   if (typeof t === "string") {
     const parsed = Date.parse(t);
@@ -278,7 +281,7 @@ export function toMs(t: number | string | null | undefined): number | null {
   }
   if (!Number.isFinite(t)) return null;
   return Math.abs(t) < 1e11 ? t * 1000 : t;
-}
+};
 
 const two = (n: number) => String(n).padStart(2, "0");
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -312,12 +315,12 @@ const long = (range: Range) => range === "7d" || range === "30d";
 // clock time for the short ranges (with the weekday where the day changes,
 // past 6 hours), a date for the long ones, and "now" or "today" at the end
 // when the chart ends now.
-export function xLabels(
+export const xLabels = (
   from: number,
   to: number,
   range: Range,
   now: number
-): string[] {
+): string[] => {
   const span = to - from;
   const times = [0, 0.25, 0.5, 0.75, 1].map((f) => new Date(from + f * span));
   const live = Math.abs(now - to) <= Math.max(span * 0.05, MINUTE);
@@ -330,13 +333,13 @@ export function xLabels(
       ? `${DAYS[d.getUTCDay()]} ${clock(d)}`
       : clock(d);
   });
-}
+};
 
 // readoutTime is a hovered point's time: "Tue 14:32 UTC", or "Nov 26 14:00
 // UTC" on the long ranges.
-export function readoutTime(t: number, range: Range): string {
+export const readoutTime = (t: number, range: Range): string => {
   const d = new Date(t);
   return long(range)
     ? `${date(d)} ${clock(d)} UTC`
     : `${DAYS[d.getUTCDay()]} ${clock(d)} UTC`;
-}
+};

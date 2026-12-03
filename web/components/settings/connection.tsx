@@ -22,7 +22,7 @@ type Observability = components["schemas"]["Observability"];
 
 // ConnectionBadge says how history stands: off, connected, or connected
 // but not answering.
-function ConnectionBadge({ o }: { o: Observability }) {
+const ConnectionBadge = ({ o }: { o: Observability }) => {
   if (!o.connected) {
     return (
       <Badge>
@@ -45,40 +45,40 @@ function ConnectionBadge({ o }: { o: Observability }) {
       Connected
     </Badge>
   );
-}
+};
 
 // The API's answer when Change keeps the saved password but the URL points
 // at another host (server/internal/api/observability.go).
 const NEW_PASSWORD = "Enter the password for the new URL.";
 
 // hostOf is a URL's host and port, as the status card shows it.
-function hostOf(url: string | null): string {
+const hostOf = (url: string | null): string => {
   if (!url) return "—";
   try {
     return new URL(url).host;
   } catch {
     return url;
   }
-}
+};
 
 // ClickHouse's own refusal arrives as "clickhouse: status 403: Code: 516.
 // DB::Exception: … (version 25.8.33.6 (official build))". The form shows
 // what ClickHouse said, without Meridian's prefix or the version.
-function clickhouseSaid(message: string): string | null {
+const clickhouseSaid = (message: string): string | null => {
   const match = message.match(/^clickhouse: (?:status \d+: )?([\s\S]*)$/);
   if (!match?.[1]) return null;
   return match[1].replace(/\s*\(version [^()]*(?:\([^()]*\))?\)\s*$/, "");
-}
+};
 
 // A failed connect names the password when ClickHouse refused the login.
-function aboutPassword(message: string): boolean {
+const aboutPassword = (message: string): boolean => {
   return (
     message === NEW_PASSWORD ||
     /AUTHENTICATION_FAILED|Authentication failed/.test(message)
   );
-}
+};
 
-function ConnectError({ messages }: { messages: string[] }) {
+const ConnectError = ({ messages }: { messages: string[] }) => {
   return (
     <AlertBox tone="bad" title="Couldn't connect. Nothing was saved.">
       {messages.map((message) => {
@@ -96,7 +96,7 @@ function ConnectError({ messages }: { messages: string[] }) {
       })}
     </AlertBox>
   );
-}
+};
 
 const formFields = new Set([
   "url",
@@ -123,7 +123,7 @@ const noManager = {
 // is never shown. It never rides in the mutation's variables (React Query
 // keeps those after the submit): run reads it from the input and empties
 // the input once the answer is in, success or not.
-export function ConnectForm({
+export const ConnectForm = ({
   o,
   changing,
   onCancel,
@@ -133,7 +133,7 @@ export function ConnectForm({
   changing: boolean;
   onCancel: () => void;
   onDone: () => void;
-}) {
+}) => {
   const password = useRef<HTMLInputElement>(null);
   const connect = useAction({
     run: async (login: Login) => {
@@ -327,11 +327,11 @@ export function ConnectForm({
       </form>
     </SettingsCard>
   );
-}
+};
 
 // DisconnectConfirm asks before Disconnect forgets the login. Escape or
 // Cancel closes it.
-function DisconnectConfirm({ onCancel }: { onCancel: () => void }) {
+const DisconnectConfirm = ({ onCancel }: { onCancel: () => void }) => {
   const confirm = useRef<HTMLButtonElement>(null);
   useEscape(onCancel);
   useEffect(() => confirm.current?.focus(), []);
@@ -379,12 +379,12 @@ function DisconnectConfirm({ onCancel }: { onCancel: () => void }) {
       </div>
     </div>
   );
-}
+};
 
 // ConnectionCard is the connected ClickHouse: whether it answers, its
 // version, where it is and who Meridian signs in as, with Change and
 // Disconnect.
-export function ConnectionCard({
+export const ConnectionCard = ({
   o,
   changing,
   onChange
@@ -392,7 +392,7 @@ export function ConnectionCard({
   o: Observability;
   changing: boolean;
   onChange: () => void;
-}) {
+}) => {
   const [asking, setAsking] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
   const since = dateOf(o.connected_at);
@@ -473,4 +473,4 @@ export function ConnectionCard({
       </CardFoot>
     </SettingsCard>
   );
-}
+};

@@ -8,7 +8,7 @@ import { SettingsTab } from "@/components/settings/layout";
 import { queries } from "@/lib/api/queries";
 
 // Settings · About: which Meridian this is and what its agents run.
-export function AboutView() {
+export const AboutView = () => {
   useCrumbs([
     { label: "Settings", href: "/settings" },
     { label: "About", href: "/settings/about" }
@@ -23,4 +23,4 @@ export function AboutView() {
       )}
     </SettingsTab>
   );
-}
+};

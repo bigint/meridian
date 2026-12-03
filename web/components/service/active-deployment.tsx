@@ -23,7 +23,7 @@ type Service = components["schemas"]["ServiceDetail"];
 
 // The deployment that runs now: what it is, where it runs, how long it took
 // from being asked for to being live, and a way back to the one before.
-export function ActiveDeployment({
+export const ActiveDeployment = ({
   service,
   active,
   previous,
@@ -35,7 +35,7 @@ export function ActiveDeployment({
   previous: Deployment | null;
   onRollback: (id: number) => void;
   rollingBack: boolean;
-}) {
+}) => {
   const queued = seconds(active.created_at, active.started_at);
   const rest = seconds(active.started_at, active.finished_at);
   const total = seconds(active.created_at, active.finished_at);
@@ -197,4 +197,4 @@ export function ActiveDeployment({
       </div>
     </section>
   );
-}
+};

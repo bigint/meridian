@@ -13,7 +13,7 @@ import { hrefOf, ServiceHeader } from "../service-header";
 
 // The Logs tab: the service's newest stored lines from ClickHouse, then its
 // containers' lines live. Without ClickHouse, live lines only.
-export function ServiceLogsView() {
+export const ServiceLogsView = () => {
   const id = useIdParam();
   const service = useQuery(queries.service(id));
   const list = useQuery(queries.deployments(id));
@@ -85,4 +85,4 @@ export function ServiceLogsView() {
       )}
     </div>
   );
-}
+};

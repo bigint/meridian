@@ -23,7 +23,9 @@ const REFRESH = { refetchInterval: 30_000 };
 
 // The figures beside the places, each from its own read. Until a read has
 // answered, its figure is left out.
-function useCounts(): Partial<Record<Count, { text: string; warn?: boolean }>> {
+const useCounts = (): Partial<
+  Record<Count, { text: string; warn?: boolean }>
+> => {
   const projects = useQuery({ ...queries.projects(), ...REFRESH });
   const servers = useQuery({ ...queries.servers({}), ...REFRESH });
   const agents = useQuery({ ...queries.agentTokens(), ...REFRESH });
@@ -33,9 +35,9 @@ function useCounts(): Partial<Record<Count, { text: string; warn?: boolean }>> {
     servers: servers.data && { text: String(servers.data.servers.length) },
     silent: silent ? { text: `${silent} silent`, warn: true } : undefined
   };
-}
+};
 
-function PlaceLink({
+const PlaceLink = ({
   place,
   pathname,
   count
@@ -43,7 +45,7 @@ function PlaceLink({
   place: Place;
   pathname: string;
   count?: { text: string; warn?: boolean };
-}) {
+}) => {
   return (
     <Link
       href={place.href}
@@ -68,17 +70,17 @@ function PlaceLink({
       )}
     </Link>
   );
-}
+};
 
 // "18.4 / 48 GB": the used figure drops its unit when the total's is the same.
-function usedOf(used: number, total: number): string {
+const usedOf = (used: number, total: number): string => {
   const a = formatValue(used, "bytes");
   const b = formatValue(total, "bytes");
   const unit = b.split(" ")[1];
   return a.endsWith(` ${unit}`) ? `${a.split(" ")[0]} / ${b}` : `${a} / ${b}`;
-}
+};
 
-function FootMeter({
+const FootMeter = ({
   label,
   value,
   share
@@ -86,7 +88,7 @@ function FootMeter({
   label: string;
   value: string;
   share: number;
-}) {
+}) => {
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex justify-between text-xs text-ink-muted">
@@ -96,12 +98,12 @@ function FootMeter({
       <Meter value={share} max={1} className="w-full" />
     </div>
   );
-}
+};
 
 // The fleet at a glance: whether every server reports and how many do, from
 // the servers list, then its CPU and memory from history. Collapsed to the
 // rail, only the dot stays.
-function FleetFoot() {
+const FleetFoot = () => {
   const { data } = useQuery({ ...queries.servers({}), ...REFRESH });
   const now = useFleetNow();
   if (!data) return null;
@@ -155,20 +157,20 @@ function FleetFoot() {
       )}
     </div>
   );
-}
+};
 
 // saveCollapsed shows the sidebar collapsed or expanded, and remembers it.
-function saveCollapsed(from: HTMLElement | null, collapsed: boolean) {
+const saveCollapsed = (from: HTMLElement | null, collapsed: boolean) => {
   from?.closest("[data-shell]")?.toggleAttribute("data-collapsed", collapsed);
   // biome-ignore lint/suspicious/noDocumentCookie: the Cookie Store API isn't in every browser Meridian supports
   document.cookie = `sidebar=${collapsed ? "collapsed" : "expanded"}; path=/; max-age=31536000; SameSite=Lax`;
-}
+};
 
 // The navigation. A drawer on phones (a popover); from 64rem up a sidebar that
 // the toggle collapses to a rail of icons. The drawer's backdrop and the rail's
 // width are the shell exception in app.css. The choice is a cookie, so the server renders
 // the same width on the next page with no flicker.
-export function Sidebar({ collapsed: initial }: { collapsed: boolean }) {
+export const Sidebar = ({ collapsed: initial }: { collapsed: boolean }) => {
   const pathname = usePathname();
   const counts = useCounts();
   const { data: session } = useQuery(queries.session());
@@ -184,11 +186,11 @@ export function Sidebar({ collapsed: initial }: { collapsed: boolean }) {
     if (el?.matches(":popover-open")) el.hidePopover();
   }, [pathname]);
 
-  function flip() {
+  const flip = () => {
     const next = !collapsed;
     saveCollapsed(toggle.current, next);
     setCollapsed(next);
-  }
+  };
 
   const toggleLabel = collapsed ? "Expand sidebar" : "Collapse sidebar";
   const inGroup = (group: Place["group"]) =>
@@ -266,4 +268,4 @@ export function Sidebar({ collapsed: initial }: { collapsed: boolean }) {
       </div>
     </aside>
   );
-}
+};

@@ -27,18 +27,18 @@ const labels = { name: "Name", repo: "Repository", source: "Source:" };
 
 // nameFor turns a repository's name into a service name: lower case
 // letters, digits and dashes, starting with a letter, at most 31.
-function nameFor(repo: string): string {
+const nameFor = (repo: string): string => {
   return (repo.split("/").pop() ?? "")
     .toLowerCase()
     .replace(/[^a-z0-9-]+/g, "-")
     .replace(/^[^a-z]+/, "")
     .slice(0, 31)
     .replace(/-+$/, "");
-}
+};
 
 // useCreate is the form's change: add to projectId, or, with none, start a
 // new project holding the service. Either way the service opens.
-function useCreate(projectId: number | undefined) {
+const useCreate = (projectId: number | undefined) => {
   return useAction({
     run: (form: FormData) =>
       projectId === undefined
@@ -52,9 +52,9 @@ function useCreate(projectId: number | undefined) {
       to: `/services/${service.id}`
     })
   });
-}
+};
 
-function ProblemsOf({ problems }: { problems: Problems }) {
+const ProblemsOf = ({ problems }: { problems: Problems }) => {
   return (
     <>
       {problems.error && (
@@ -65,10 +65,10 @@ function ProblemsOf({ problems }: { problems: Problems }) {
       <ErrorSummary errors={problems.errors} labels={labels} />
     </>
   );
-}
+};
 
 // The form's card, and the aside beside it.
-function Layout({
+const Layout = ({
   heading,
   note,
   icon,
@@ -82,7 +82,7 @@ function Layout({
   footer: React.ReactNode;
   aside: React.ReactNode;
   children: React.ReactNode;
-}) {
+}) => {
   return (
     <div className="flex flex-wrap items-start gap-6">
       <section className="min-w-0 flex-[2_1_520px] rounded-tile border border-line bg-canvas">
@@ -101,9 +101,9 @@ function Layout({
       {aside}
     </div>
   );
-}
+};
 
-function Submit({
+const Submit = ({
   pending,
   launching,
   cancel
@@ -111,7 +111,7 @@ function Submit({
   pending: boolean;
   launching: boolean;
   cancel?: string;
-}) {
+}) => {
   return (
     <span className="ms-auto inline-flex gap-2">
       {cancel && (
@@ -125,24 +125,24 @@ function Submit({
       </Button>
     </span>
   );
-}
+};
 
-function Foot({
+const Foot = ({
   children,
   action
 }: {
   children: React.ReactNode;
   action: React.ReactNode;
-}) {
+}) => {
   return (
     <div className="flex flex-wrap items-center gap-3">
       <span>{children}</span>
       {action}
     </div>
   );
-}
+};
 
-function NameField({
+const NameField = ({
   errors,
   value,
   onChange,
@@ -154,7 +154,7 @@ function NameField({
   onChange: (name: string) => void;
   launching: boolean;
   placeholder?: string;
-}) {
+}) => {
   return (
     <Field
       label={launching ? "Name" : "Service name"}
@@ -177,11 +177,11 @@ function NameField({
       />
     </Field>
   );
-}
+};
 
 // The repositories to pick from, with a search box and a mark on the ones
 // a project already builds.
-function RepoList({
+const RepoList = ({
   repos,
   value,
   onPick,
@@ -191,7 +191,7 @@ function RepoList({
   value: string;
   onPick: (repo: Repo) => void;
   usedBy: Map<string, string[]>;
-}) {
+}) => {
   const [q, setQ] = useState("");
   const needle = q.trim().toLowerCase();
   const shown = repos.filter((r) => r.full_name.toLowerCase().includes(needle));
@@ -251,11 +251,11 @@ function RepoList({
       </ul>
     </div>
   );
-}
+};
 
 // RepoForm adds a service that Meridian builds from a GitHub repository's
 // branch. Picking a repository loads its branches. summary draws the aside.
-export function RepoForm({
+export const RepoForm = ({
   projectId,
   repos,
   usedBy,
@@ -265,7 +265,7 @@ export function RepoForm({
   repos: [Repo, ...Repo[]];
   usedBy: Map<string, string[]>;
   summary: (draft: Draft) => React.ReactNode;
-}) {
+}) => {
   const create = useCreate(projectId);
   const problems = problemsOf(create.error);
   const launching = projectId === undefined;
@@ -392,16 +392,16 @@ export function RepoForm({
       </Layout>
     </form>
   );
-}
+};
 
 // ImageForm adds a service that runs an image as it is.
-export function ImageForm({
+export const ImageForm = ({
   projectId,
   summary
 }: {
   projectId?: number;
   summary: (draft: Draft) => React.ReactNode;
-}) {
+}) => {
   const create = useCreate(projectId);
   const problems = problemsOf(create.error);
   const launching = projectId === undefined;
@@ -455,4 +455,4 @@ export function ImageForm({
       </Layout>
     </form>
   );
-}
+};

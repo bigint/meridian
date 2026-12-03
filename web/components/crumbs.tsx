@@ -21,19 +21,19 @@ const Setter = createContext<(crumbs: Crumb[] | null) => void>(() => undefined);
 
 // Holds the breadcrumbs the page on screen set, for the top bar to show.
 // Without any, the top bar names the place the path belongs to.
-export function CrumbsProvider({ children }: { children: React.ReactNode }) {
+export const CrumbsProvider = ({ children }: { children: React.ReactNode }) => {
   const [crumbs, setCrumbs] = useState<Crumb[] | null>(null);
   return (
     <Setter.Provider value={setCrumbs}>
       <Current.Provider value={crumbs}>{children}</Current.Provider>
     </Setter.Provider>
   );
-}
+};
 
 // A page sets its breadcrumbs, first to last; every one but the last may link.
 // They go when the page does. The array may be built inline: only what it
 // says matters, not which array it is.
-export function useCrumbs(crumbs: Crumb[]): void {
+export const useCrumbs = (crumbs: Crumb[]): void => {
   const set = useContext(Setter);
   const key = JSON.stringify(crumbs);
   const stable = useMemo(() => JSON.parse(key) as Crumb[], [key]);
@@ -41,9 +41,9 @@ export function useCrumbs(crumbs: Crumb[]): void {
     set(stable);
     return () => set(null);
   }, [set, stable]);
-}
+};
 
 // The breadcrumbs a page set, or null.
-export function useCurrentCrumbs(): Crumb[] | null {
+export const useCurrentCrumbs = (): Crumb[] | null => {
   return useContext(Current);
-}
+};

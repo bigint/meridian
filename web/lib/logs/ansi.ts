@@ -35,7 +35,7 @@ const RESET: Readonly<Style> = Object.freeze({
 const isColor = (code: number) =>
   (code >= 30 && code <= 37) || (code >= 90 && code <= 97);
 
-function applySgr(style: Style, params: string): Style {
+const applySgr = (style: Style, params: string): Style => {
   const codes =
     params === ""
       ? [0]
@@ -58,9 +58,9 @@ function applySgr(style: Style, params: string): Style {
       index += codes[index + 1] === 5 ? 2 : codes[index + 1] === 2 ? 4 : 0; // 256 and truecolour: skip their arguments
   }
   return next;
-}
+};
 
-function classesFor(style: Style): readonly string[] {
+const classesFor = (style: Style): readonly string[] => {
   const classes: string[] = [];
   if (style.color) classes.push(`ansi-${style.color}`);
   if (style.bold) classes.push("ansi-bold");
@@ -68,9 +68,9 @@ function classesFor(style: Style): readonly string[] {
   if (style.italic) classes.push("ansi-italic");
   if (style.underline) classes.push("ansi-underline");
   return classes.length ? classes : PLAIN;
-}
+};
 
-export function parseAnsi(message: string): Segment[] {
+export const parseAnsi = (message: string): Segment[] => {
   if (!message.includes("\x1b"))
     return [{ text: message.replace(CONTROLS, ""), classes: PLAIN }];
 
@@ -91,4 +91,4 @@ export function parseAnsi(message: string): Segment[] {
   }
   push(message.slice(last));
   return segments;
-}
+};

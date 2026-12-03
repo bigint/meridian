@@ -2,7 +2,7 @@
 // this origin or with the request's nonce. In development, React's error
 // overlay needs eval and inline styles, so dev adds both; production never
 // does.
-export function contentSecurityPolicy(nonce: string, dev: boolean): string {
+export const contentSecurityPolicy = (nonce: string, dev: boolean): string => {
   const directives = [
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${dev ? " 'unsafe-eval'" : ""}`,
@@ -16,4 +16,4 @@ export function contentSecurityPolicy(nonce: string, dev: boolean): string {
     "frame-ancestors 'none'"
   ];
   return directives.join("; ");
-}
+};

@@ -45,12 +45,12 @@ export const CLASSES: Class[] = ["all", "2xx", "3xx", "4xx", "5xx"];
 export const classOf = (status: number): Class =>
   status >= 500 ? "5xx" : status >= 400 ? "4xx" : status >= 300 ? "3xx" : "2xx";
 
-export function statusTone(status: number): Tone {
+export const statusTone = (status: number): Tone => {
   if (status >= 500) return "bad";
   if (status >= 400) return "warn";
   if (status >= 300) return "mute";
   return "ok";
-}
+};
 
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 const num = (v: unknown) => (typeof v === "number" ? v : 0);
@@ -63,17 +63,17 @@ const serviceId = (name: string) => {
 
 // keyOf is what makes two rows one request: Cloudflare's ray, else the node,
 // the millisecond and the request and answer.
-function keyOf(r: Incoming): string {
+const keyOf = (r: Incoming): string => {
   if (r.ray) return `ray:${r.ray}`;
   return `${r.server}|${Math.floor(r.at)}|${r.method}|${r.host}|${r.path}|${r.status}`;
-}
+};
 
 // A Torii access-log line as a request; null for anything else. server is
 // the node whose Torii logged it.
-export function parseRequest(
+export const parseRequest = (
   line: { t: string; m: string },
   server: string
-): Incoming | null {
+): Incoming | null => {
   let o: Record<string, unknown>;
   try {
     o = JSON.parse(line.m);
@@ -96,10 +96,10 @@ export function parseRequest(
     ray: str(o.cf_ray),
     forwarded: service === "remote"
   };
-}
+};
 
 // A stored http row as a request.
-export function storedRequest(row: QueryResult["rows"][number]): Incoming {
+export const storedRequest = (row: QueryResult["rows"][number]): Incoming => {
   const id = str(row.id);
   const sid = num(row.service_id);
   return {
@@ -117,12 +117,12 @@ export function storedRequest(row: QueryResult["rows"][number]): Incoming {
     forwarded: false,
     cursor: id || undefined
   };
-}
+};
 
 // The same request, logged by the node that forwarded it and the one that
 // served it: the same Cloudflare ray, else the same request and answer
 // logged close together on two nodes.
-function same(a: Incoming, b: Request): boolean {
+const same = (a: Incoming, b: Request): boolean => {
   if (a.ray || b.ray) return a.ray === b.ray;
   return (
     a.server !== b.server &&
@@ -132,7 +132,7 @@ function same(a: Incoming, b: Request): boolean {
     a.status === b.status &&
     Math.abs(a.at - b.at) < PAIR_MS
   );
-}
+};
 
 // HH:MM:SS in UTC, as the rest of the page.
 export const clock = (ms: number) => new Date(ms).toISOString().slice(11, 19);
@@ -149,11 +149,11 @@ type Merged = { rows: Request[]; dropped: number };
 //   the forwarding node as via; a forward whose other half hasn't come
 //   shows on its own, marked forwarded.
 // ids numbers new rows. Past KEEP, the oldest rows go.
-export function mergeRequests(
+export const mergeRequests = (
   list: Request[],
   incoming: Incoming[],
   ids: { next: number }
-): Merged {
+): Merged => {
   let out = list;
   let keys: Map<string, number> | null = null;
   const index = () => {
@@ -205,4 +205,4 @@ export function mergeRequests(
   }
   const dropped = Math.max(out.length - KEEP, 0);
   return { rows: dropped ? out.slice(0, KEEP) : out, dropped };
-}
+};

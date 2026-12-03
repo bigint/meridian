@@ -2,7 +2,7 @@ import { EmptyState, PageHeader } from "@/components/page";
 import { placeFor } from "@/components/places";
 
 // A place that has no page yet: its header and a note.
-export function Place({ pathname }: { pathname: string }) {
+export const Place = ({ pathname }: { pathname: string }) => {
   const place = placeFor(pathname);
   return (
     <>
@@ -13,4 +13,4 @@ export function Place({ pathname }: { pathname: string }) {
       />
     </>
   );
-}
+};

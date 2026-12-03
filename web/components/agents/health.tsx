@@ -11,13 +11,13 @@ const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
 
 // The four figures over the agents: how many report, which versions they
 // run, how often they report and when a token was last used.
-export function AgentHealth({
+export const AgentHealth = ({
   servers,
   tokens
 }: {
   servers: ServerSummary[];
   tokens: Token[];
-}) {
+}) => {
   const reporting = servers.filter((s) => statusOf(s) === "reporting");
   const silent = servers.filter((s) => statusOf(s) === "silent");
   const versions = servers.flatMap((s) =>
@@ -118,4 +118,4 @@ export function AgentHealth({
       />
     </StatGrid>
   );
-}
+};

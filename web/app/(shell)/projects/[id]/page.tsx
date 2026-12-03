@@ -3,6 +3,8 @@ import { ProjectView } from "./view";
 
 export const metadata: Metadata = { title: "Project · Meridian" };
 
-export default function ProjectPage() {
+const ProjectPage = () => {
   return <ProjectView />;
-}
+};
+
+export default ProjectPage;

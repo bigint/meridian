@@ -25,13 +25,13 @@ type Account = {
 
 // OtherProblems shows what a form's fields don't: the API's sentence, and any
 // error under a name the form has no field for.
-function OtherProblems({
+const OtherProblems = ({
   state,
   fields
 }: {
   state: Problems;
   fields: Record<string, string>;
-}) {
+}) => {
   const others = Object.entries(state.errors ?? {}).filter(
     ([name]) => !(name in fields)
   );
@@ -47,18 +47,18 @@ function OtherProblems({
       ))}
     </AlertBox>
   );
-}
+};
 
 // degrees reads a typed coordinate for the map: null when blank or not a
 // number.
-function degrees(text: string): number | null {
+const degrees = (text: string): number | null => {
   if (text.trim() === "") return null;
   const n = Number(text);
   return Number.isFinite(n) ? n : null;
-}
+};
 
 // GeneralCard is where Meridian runs: the place the map draws as the hub.
-export function GeneralCard({ account }: { account: Account }) {
+export const GeneralCard = ({ account }: { account: Account }) => {
   const save = useAction({
     run: saveAccount,
     done: () => ({ notice: "Settings saved." })
@@ -144,14 +144,14 @@ export function GeneralCard({ account }: { account: Account }) {
       </form>
     </SettingsCard>
   );
-}
+};
 
 // AccountCard is the signed-in person's name, email address and password.
-export function AccountCard({
+export const AccountCard = ({
   user
 }: {
   user: { name: string; email_address: string; display_name: string };
-}) {
+}) => {
   // Saving refreshes every read, the top bar's name with them.
   // The new password never rides in the mutation's variables (React Query
   // keeps those): run reads it from the input and empties the input once
@@ -255,4 +255,4 @@ export function AccountCard({
       </form>
     </SettingsCard>
   );
-}
+};

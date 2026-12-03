@@ -39,24 +39,24 @@ export const removing: Record<string, string> = {
 };
 
 // The tone and icon a key's state wears. A key that isn't set is quiet.
-export function look(it: Integration): { tone: Tone; icon: IconName } {
+export const look = (it: Integration): { tone: Tone; icon: IconName } => {
   if (it.tone === "ok") return { tone: "ok", icon: "in_sync" };
   if (it.tone === "warn") return { tone: "warn", icon: "warn" };
   if (it.tone === "bad") return { tone: "bad", icon: "bad" };
   return { tone: "mute", icon: "unknown" };
-}
+};
 
-export function sourceName(from: Integration["from"]): string {
+export const sourceName = (from: Integration["from"]): string => {
   return from === "environment" ? "env" : "database";
-}
+};
 
 // useSaveKey saves the key typed into input. The value never rides in the
 // mutation's variables (React Query keeps those): run reads it from the
 // input and empties the input once the answer is in, success or not.
-export function useSaveKey(
+export const useSaveKey = (
   it: Integration,
   input: RefObject<HTMLInputElement | null>
-) {
+) => {
   return useAction({
     run: async () => {
       const field = input.current;
@@ -68,9 +68,9 @@ export function useSaveKey(
     },
     done: () => ({ notice: `${it.key} saved.` })
   });
-}
+};
 
-export function useRemoveKey(it: Integration) {
+export const useRemoveKey = (it: Integration) => {
   return useAction({
     run: () => deleteIntegration(it.key),
     alert: true,
@@ -81,4 +81,4 @@ export function useRemoveKey(it: Integration) {
           : `${it.key} removed. Delete these in Cloudflare yourself: ${left.join("; ")}.`
     })
   });
-}
+};

@@ -42,12 +42,12 @@ export const PLACES: (Place & { count?: Count })[] = [
 
 // isCurrent says whether the link to href is the page at pathname: Overview
 // owns / and /board, any other place owns its path and what is under it.
-export function isCurrent(href: string, pathname: string): boolean {
+export const isCurrent = (href: string, pathname: string): boolean => {
   if (href === "/") return pathname === "/" || pathname === "/board";
   return pathname === href || pathname.startsWith(`${href}/`);
-}
+};
 
 // placeFor returns the place a path belongs to, if any.
-export function placeFor(pathname: string): Place | undefined {
+export const placeFor = (pathname: string): Place | undefined => {
   return PLACES.find((place) => isCurrent(place.href, pathname));
-}
+};

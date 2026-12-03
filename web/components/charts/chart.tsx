@@ -99,7 +99,7 @@ const TAG_INSET = 6; // px a start or end tag reaches past its line
 // room in either row joins the tag before it, which then reads "2 deploys"
 // (and joins the one before it in turn if it has grown into it). No two tags
 // overlap.
-function layTags(marks: readonly Mark[], px: number): Tag[] {
+const layTags = (marks: readonly Mark[], px: number): Tag[] => {
   const groups = marks.map((m) => [m]);
   for (;;) {
     const tags: Tag[] = [];
@@ -137,13 +137,13 @@ function layTags(marks: readonly Mark[], px: number): Tag[] {
     const [moved] = groups.splice(clash, 1);
     groups[clash - 1]?.push(...(moved ?? []));
   }
-}
+};
 
 const f1 = (n: number) => n.toFixed(1);
 
 // The x of each time, the y of each value, and every path, worked out once
 // per answer.
-function draw({
+const draw = ({
   kind,
   series,
   deploys,
@@ -167,7 +167,7 @@ function draw({
   from?: number | string;
   to?: number | string;
   now: number;
-}) {
+}) => {
   const shown = series.slice(0, 4);
   const read = shown.map((s) => {
     const values = new Map<number, number | null>();
@@ -321,13 +321,13 @@ function draw({
     xs: xLabels(start, end, range, now),
     latest: latest.length ? `Latest: ${latest.join(", ")}.` : "No data."
   };
-}
+};
 
 // A history chart: a title, its figure and a line under it, a legend when
 // there's more than one series, then the plot with its y ticks (max, half,
 // 0), times along the bottom and deploys marked. Hovering reads out every
 // series at that time. bare drops the card around it.
-export function Chart({
+export const Chart = ({
   title,
   value,
   sub,
@@ -364,7 +364,7 @@ export function Chart({
   // The range the answer covers ({from, to} of a history answer).
   from?: number | string;
   to?: number | string;
-}) {
+}) => {
   const shownUnit: Unit =
     unit ?? (isUnit(series[0]?.unit) ? series[0].unit : "count");
   const H = height;
@@ -516,7 +516,7 @@ export function Chart({
       </div>
     </div>
   );
-}
+};
 
 type Plot = ReturnType<typeof draw>;
 const KEYS = ["ArrowLeft", "ArrowRight", "Home", "End", "Escape"];
@@ -525,7 +525,7 @@ const KEYS = ["ArrowLeft", "ArrowRight", "Home", "End", "Escape"];
 // pointer, or from the arrow keys once the plot has focus (Home and End jump
 // to the ends, Escape lets go), read out to screen readers too. Its own
 // component, so moving the pointer redraws only the cursor.
-function HoverLayer({
+const HoverLayer = ({
   plot,
   height: H,
   range,
@@ -537,7 +537,7 @@ function HoverLayer({
   range: Range;
   unit: Unit;
   title: string;
-}) {
+}) => {
   const [hover, setHover] = useState<{ t: number; keys: boolean } | null>(null);
   const layer = useRef<HTMLDivElement>(null);
   const { x, times } = plot;
@@ -633,11 +633,11 @@ function HoverLayer({
       </p>
     </>
   );
-}
+};
 
 // useWidth is an element's width in px, kept up to date as it resizes: 600
 // (the viewBox's) until it has been measured.
-function useWidth<T extends HTMLElement>() {
+const useWidth = <T extends HTMLElement>() => {
   const ref = useRef<T>(null);
   const [width, setWidth] = useState(W);
   useLayoutEffect(() => {
@@ -652,7 +652,7 @@ function useWidth<T extends HTMLElement>() {
     return () => observer.disconnect();
   }, []);
   return [ref, width] as const;
-}
+};
 
 const tagAlign = {
   start: "-translate-x-1.5",
@@ -669,7 +669,7 @@ const tagClass =
   "inline-flex items-center rounded-sm bg-accent-soft px-1.25 text-2xs font-medium whitespace-nowrap text-accent-strong";
 
 // One deploy's tag: a link to the deployment when there is one.
-function TagLabel({ mark, className }: { mark: Mark; className?: string }) {
+const TagLabel = ({ mark, className }: { mark: Mark; className?: string }) => {
   return mark.href ? (
     <Link href={mark.href} className={cx(tagClass, className)}>
       {mark.label}
@@ -677,13 +677,13 @@ function TagLabel({ mark, className }: { mark: Mark; className?: string }) {
   ) : (
     <span className={cx(tagClass, className)}>{mark.label}</span>
   );
-}
+};
 
 // A deploy's tag above the plot (or a row lower, inside it, when it would
 // crowd the one before), centred on its line, or kept inside the plot's
 // edges. Deploys too close to tag apart share one, "2 deploys", that lists
 // each on hover or focus.
-function DeployTag({ tag }: { tag: Tag }) {
+const DeployTag = ({ tag }: { tag: Tag }) => {
   const ref = useVars<HTMLDivElement>({ "--at": percent(tag.at) });
   const [one] = tag.marks;
   const names = tag.marks.map((m) => m.label).join(", ");
@@ -723,11 +723,11 @@ function DeployTag({ tag }: { tag: Tag }) {
       )}
     </div>
   );
-}
+};
 
 // The hovered time's values, beside the cursor: to its right on the left
 // half of the plot, to its left on the right half.
-function Readout({
+const Readout = ({
   at,
   time,
   rows
@@ -741,7 +741,7 @@ function Readout({
     dash: boolean;
     value: string;
   }[];
-}) {
+}) => {
   const ref = useVars<HTMLDivElement>({ "--at": percent(at) });
   return (
     <div
@@ -764,4 +764,4 @@ function Readout({
       ))}
     </div>
   );
-}
+};

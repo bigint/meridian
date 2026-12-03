@@ -8,7 +8,7 @@ import { type FleetNow, fleetNow } from "./figures";
 // the one read the sidebar and the Overview share, so they show the same
 // figures. Null while it loads, and while history is off or ClickHouse
 // isn't answering.
-export function useFleetNow(): FleetNow | null {
+export const useFleetNow = (): FleetNow | null => {
   const { data } = useQuery(
     queries.historySeries({
       scope: "fleet",
@@ -17,4 +17,4 @@ export function useFleetNow(): FleetNow | null {
     })
   );
   return fleetNow(data);
-}
+};

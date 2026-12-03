@@ -27,22 +27,22 @@ const tables: Record<
 
 const RAW_DAYS = 7;
 
-function keptFor(o: Observability, table: string): string {
+const keptFor = (o: Observability, table: string): string => {
   const kept = tables[table]?.kept;
   if (kept === "raw") return `${RAW_DAYS} d`;
   if (kept === "metrics") return `${o.metrics_days} d`;
   if (kept === "events") return `${o.event_days} d`;
   return "—";
-}
+};
 
 // totalOf is what Meridian keeps in ClickHouse, on disk: "3.4 GB".
-export function totalOf(o: Observability): number {
+export const totalOf = (o: Observability): number => {
   return o.tables.reduce((sum, t) => sum + t.bytes, 0);
-}
+};
 
 // StorageCard lists Meridian's tables in ClickHouse: rows, size on disk and
 // how long each is kept.
-export function StorageCard({ o }: { o: Observability }) {
+export const StorageCard = ({ o }: { o: Observability }) => {
   const rows = o.tables.reduce((sum, t) => sum + t.rows, 0);
   // The boards' order: each family's raw table, then its per-minute one.
   // A table this page doesn't know goes last.
@@ -109,4 +109,4 @@ export function StorageCard({ o }: { o: Observability }) {
       </CardFoot>
     </SettingsCard>
   );
-}
+};

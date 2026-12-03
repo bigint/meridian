@@ -15,7 +15,7 @@ import { queries } from "@/lib/api/queries";
 import { pathWith } from "@/lib/drift";
 
 // Activity: what happened, newest first, a day at a time.
-export function EventsView() {
+export const EventsView = () => {
   useCrumbs([{ label: "Activity", href: "/events" }]);
   const search = useSearchParams();
   const router = useRouter();
@@ -117,4 +117,4 @@ export function EventsView() {
       </section>
     </div>
   );
-}
+};

@@ -16,23 +16,23 @@ export const tagClass =
 
 // The explorer's address for a query: the project's Observability page with
 // the query and range in the URL. Only the query text goes in it.
-export function explorerHref(
+export const explorerHref = (
   projectId: number,
   query: string,
   range: string
-): string {
+): string => {
   const params = new URLSearchParams({ q: query, range });
   return `/projects/${projectId}/observability?${params.toString()}`;
-}
+};
 
 // MQL's quoted value: only " and \ are escaped.
-export function quoted(value: string): string {
+export const quoted = (value: string): string => {
   return `"${value.replace(/[\\"]/g, (c) => `\\${c}`)}"`;
-}
+};
 
 // The line a logs view shows while no ClickHouse is connected: it keeps
 // only live lines.
-export function LiveOnlyNote() {
+export const LiveOnlyNote = () => {
   return (
     <p className="flex items-center gap-2 text-xs text-ink-muted">
       <Icon name="info" className="shrink-0 text-info" />
@@ -43,14 +43,14 @@ export function LiveOnlyNote() {
       </span>
     </p>
   );
-}
+};
 
 // The explorer link, as the logs views show it.
-export function ExplorerLink({ href }: { href: string }) {
+export const ExplorerLink = ({ href }: { href: string }) => {
   return (
     <ButtonLink href={href} size="small">
       <Icon name="search" />
       Open in explorer
     </ButtonLink>
   );
-}
+};

@@ -1,13 +1,13 @@
 // HubMap draws where Meridian runs on a flat world: a 360 by 180 grid, one
 // unit a degree, with the hub's dot at its longitude and latitude. Nothing
 // is drawn without both.
-export function HubMap({
+export const HubMap = ({
   latitude,
   longitude
 }: {
   latitude: number | null;
   longitude: number | null;
-}) {
+}) => {
   const placed =
     latitude !== null &&
     longitude !== null &&
@@ -46,4 +46,4 @@ export function HubMap({
       )}
     </svg>
   );
-}
+};

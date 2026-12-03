@@ -2,7 +2,7 @@ import { field } from "@/lib/api/action";
 import { api, done } from "@/lib/api/client";
 
 // signIn starts a session: the API answers with its cookie.
-export function signIn(form: FormData): Promise<void> {
+export const signIn = (form: FormData): Promise<void> => {
   return done(
     api.POST("/api/session", {
       body: {
@@ -11,11 +11,11 @@ export function signIn(form: FormData): Promise<void> {
       }
     })
   );
-}
+};
 
 // firstRun makes the one account, with the setup code the installer
 // printed, and signs it in.
-export function firstRun(form: FormData): Promise<void> {
+export const firstRun = (form: FormData): Promise<void> => {
   return done(
     api.POST("/api/setup", {
       body: {
@@ -26,4 +26,4 @@ export function firstRun(form: FormData): Promise<void> {
       }
     })
   );
-}
+};

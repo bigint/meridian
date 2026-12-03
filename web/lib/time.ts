@@ -2,13 +2,13 @@ const minutesInDay = 1440;
 const minutesInMonth = 43200;
 const minutesInYear = 525600;
 
-function plural(count: number, unit: string): string {
+const plural = (count: number, unit: string): string => {
   return `${count} ${unit}${count === 1 ? "" : "s"}`;
-}
+};
 
 // timeAgoInWords says how far apart two times are, in words: "less than a minute",
 // "5 minutes", "about 2 hours", "3 days", "about 1 month", "over 1 year".
-export function timeAgoInWords(from: Date, to: Date): string {
+export const timeAgoInWords = (from: Date, to: Date): string => {
   const seconds = Math.round(Math.abs(to.getTime() - from.getTime()) / 1000);
   const minutes = Math.round(seconds / 60);
 
@@ -35,7 +35,7 @@ export function timeAgoInWords(from: Date, to: Date): string {
   if (remainder < (minutesInYear * 3) / 4)
     return `over ${plural(years, "year")}`;
   return `almost ${plural(years + 1, "year")}`;
-}
+};
 
 const months = [
   "January",
@@ -55,14 +55,14 @@ const months = [
 const two = (n: number) => String(n).padStart(2, "0");
 
 // longTime is a time in full, in UTC: "December 01, 2026 08:37".
-export function longTime(time: Date): string {
+export const longTime = (time: Date): string => {
   return (
     `${months[time.getUTCMonth()]} ${two(time.getUTCDate())}, ` +
     `${time.getUTCFullYear()} ${two(time.getUTCHours())}:${two(time.getUTCMinutes())}`
   );
-}
+};
 
 // longDate is a day in full, in UTC: "December 1, 2026".
-export function longDate(time: Date): string {
+export const longDate = (time: Date): string => {
   return `${months[time.getUTCMonth()]} ${time.getUTCDate()}, ${time.getUTCFullYear()}`;
-}
+};

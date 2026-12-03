@@ -17,18 +17,18 @@ import { type Theme, ThemeSwitch } from "./theme-switch";
 
 // signOut ends the session and starts over at the sign-in page. It goes
 // there even when the API can't be reached.
-async function signOut() {
+const signOut = async () => {
   try {
     await done(api.DELETE("/api/session"));
   } catch {
     // The session itself stays valid on the API's side until it idles out.
   }
   startOver("/sign-in");
-}
+};
 
 // Where the page is: the crumbs it set, else the place the path belongs to.
 // The last one is the page itself.
-function Crumbs() {
+const Crumbs = () => {
   const pathname = usePathname();
   const set = useCurrentCrumbs();
   const place = placeFor(pathname);
@@ -80,10 +80,10 @@ function Crumbs() {
       </ol>
     </nav>
   );
-}
+};
 
 // ⌘K (Ctrl+K elsewhere) jumps to the search box.
-function useSearchShortcut() {
+const useSearchShortcut = () => {
   useEffect(() => {
     const down = (event: KeyboardEvent) => {
       if (event.key.toLowerCase() !== "k" || !(event.metaKey || event.ctrlKey))
@@ -103,13 +103,13 @@ function useSearchShortcut() {
     document.addEventListener("keydown", down);
     return () => document.removeEventListener("keydown", down);
   }, []);
-}
+};
 
 // The person on the right, and on phones the button that opens the
 // navigation drawer, with search on the left. The account button stays lit
 // while its menu is open; the menu's narrow-screen cap is the shell exception
 // in app.css.
-export function Topbar({ theme }: { theme: Theme }) {
+export const Topbar = ({ theme }: { theme: Theme }) => {
   const { data: session } = useQuery(queries.session());
   useSearchShortcut();
   return (
@@ -208,4 +208,4 @@ export function Topbar({ theme }: { theme: Theme }) {
       </div>
     </div>
   );
-}
+};

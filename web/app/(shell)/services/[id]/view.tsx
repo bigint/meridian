@@ -16,7 +16,7 @@ import { Variables, VariablesNeedKey } from "./variables";
 
 // A service: its deployments, metrics, variables and settings, one tab at
 // a time. Logs are a page of their own, /services/<id>/logs.
-export function ServiceView() {
+export const ServiceView = () => {
   const id = useIdParam();
   const tab = tabOf(useSearchParams().get("tab") ?? undefined);
   const service = useQuery(queries.service(id));
@@ -65,4 +65,4 @@ export function ServiceView() {
       )}
     </div>
   );
-}
+};

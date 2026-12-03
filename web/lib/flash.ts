@@ -17,17 +17,17 @@ type Flash = {
 let current: Flash | null = null;
 const listeners = new Set<() => void>();
 
-function change(next: Flash | null) {
+const change = (next: Flash | null) => {
   current = next;
   for (const listener of listeners) listener();
-}
+};
 
 // setFlash leaves a notice or an alert for the page at path, or for this one.
 // Call it before router.push to show it on the page the push opens.
-export function setFlash(
+export const setFlash = (
   message: { notice?: string; alert?: string },
   path?: string
-): void {
+): void => {
   const notice = message.notice && truncate(message.notice, flashLength);
   const alert = message.alert && truncate(message.alert, flashLength);
   if (!notice && !alert) return;
@@ -40,24 +40,24 @@ export function setFlash(
     path: target,
     seen: target === here
   });
-}
+};
 
-export function subscribeFlash(listener: () => void): () => void {
+export const subscribeFlash = (listener: () => void): (() => void) => {
   listeners.add(listener);
   return () => listeners.delete(listener);
-}
+};
 
-export function currentFlash(): Flash | null {
+export const currentFlash = (): Flash | null => {
   return current;
-}
+};
 
 // flashArrived is called each time a page is on screen at pathname. A notice
 // for it is now seen; one already seen elsewhere is dropped.
-export function flashArrived(pathname: string): void {
+export const flashArrived = (pathname: string): void => {
   if (!current) return;
   if (current.path === pathname) {
     if (!current.seen) change({ ...current, seen: true });
   } else if (current.seen) {
     change(null);
   }
-}
+};

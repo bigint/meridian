@@ -3,6 +3,8 @@ import { GitHubTab } from "@/components/integrations/tabs";
 
 export const metadata: Metadata = { title: "GitHub · Settings · Meridian" };
 
-export default function SettingsGitHubPage() {
+const SettingsGitHubPage = () => {
   return <GitHubTab />;
-}
+};
+
+export default SettingsGitHubPage;

@@ -3,6 +3,8 @@ import { MapView } from "./view";
 
 export const metadata: Metadata = { title: "Map · Meridian" };
 
-export default function MapPage() {
+const MapPage = () => {
   return <MapView />;
-}
+};
+
+export default MapPage;

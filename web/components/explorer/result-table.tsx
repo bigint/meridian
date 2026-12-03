@@ -17,7 +17,7 @@ import {
 import type { Source } from "./mql";
 
 // The line with every search word marked.
-function Marked({ line, words }: { line: string; words: string[] }) {
+const Marked = ({ line, words }: { line: string; words: string[] }) => {
   const wanted = words.map((w) => w.toLowerCase()).filter(Boolean);
   if (!wanted.length) return <>{line}</>;
   const lower = line.toLowerCase();
@@ -57,10 +57,10 @@ function Marked({ line, words }: { line: string; words: string[] }) {
       )}
     </>
   );
-}
+};
 
 // Rows with their keys: identical rows share an id, so repeats count up.
-function keyed(rows: Row[]): [string, Row][] {
+const keyed = (rows: Row[]): [string, Row][] => {
   const seen = new Map<string, number>();
   return rows.map((row) => {
     const id = String(row.id);
@@ -68,7 +68,7 @@ function keyed(rows: Row[]): [string, Row][] {
     seen.set(id, n + 1);
     return [`${id}:${n}`, row];
   });
-}
+};
 
 const short = (s: string, n: number) =>
   s.length > n ? `${s.slice(0, n)}…` : s;
@@ -77,7 +77,7 @@ const short = (s: string, n: number) =>
 // as the end scrolls into view, and Oldest in range once the start is
 // reached. The picked row is the table's one stop for Tab; up and down
 // (Home, End) move the pick, and Enter opens its detail.
-export function ResultTable({
+export const ResultTable = ({
   rows,
   source,
   words,
@@ -115,7 +115,7 @@ export function ResultTable({
   };
   oldest: string | null;
   empty: string;
-}) {
+}) => {
   const end = useRef<HTMLTableRowElement>(null);
   const { more, dropped, state, load } = older;
 
@@ -378,4 +378,4 @@ export function ResultTable({
       </section>
     </div>
   );
-}
+};

@@ -17,7 +17,7 @@ const alertIcon = {
 };
 
 // A page's title, a line of context, and its actions (the children).
-export function PageHeader({
+export const PageHeader = ({
   title,
   meta,
   children
@@ -25,7 +25,7 @@ export function PageHeader({
   title: string;
   meta?: React.ReactNode;
   children?: React.ReactNode;
-}) {
+}) => {
   return (
     <header className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -39,35 +39,35 @@ export function PageHeader({
       </div>
     </header>
   );
-}
+};
 
 // A page's h1, as PageHeader and the pages outside the shell show it.
-export function PageTitle({ children }: { children: React.ReactNode }) {
+export const PageTitle = ({ children }: { children: React.ReactNode }) => {
   return <h1 className="text-lg font-bold tracking-tight">{children}</h1>;
-}
+};
 
 // A block of a page: a SectionHeader, then its content.
-export function Section({
+export const Section = ({
   className,
   ...props
 }: {
   // Layout only: margin, alignment.
   className?: string;
-} & React.ComponentProps<"section">) {
+} & React.ComponentProps<"section">) => {
   return (
     <section {...props} className={cx("flex flex-col gap-2.5", className)} />
   );
-}
+};
 
 // A section's title line. Anything after the SectionTitle sits at the far
 // end, or with align="start" just after the title.
-export function SectionHeader({
+export const SectionHeader = ({
   align = "between",
   children
 }: {
   align?: "between" | "start";
   children: React.ReactNode;
-}) {
+}) => {
   return (
     <div
       className={cx(
@@ -78,10 +78,10 @@ export function SectionHeader({
       {children}
     </div>
   );
-}
+};
 
 // A section's h2, with how many things it lists.
-export function SectionTitle({
+export const SectionTitle = ({
   id,
   count,
   children
@@ -89,7 +89,7 @@ export function SectionTitle({
   id: string;
   count?: number;
   children: React.ReactNode;
-}) {
+}) => {
   return (
     <h2 id={id} className="text-sm font-semibold">
       {children}
@@ -100,10 +100,10 @@ export function SectionTitle({
       )}
     </h2>
   );
-}
+};
 
 // A titled block of a page, labelled for screen readers by its heading.
-export function TitledSection({
+export const TitledSection = ({
   title,
   count,
   children
@@ -111,7 +111,7 @@ export function TitledSection({
   title: string;
   count?: number;
   children: React.ReactNode;
-}) {
+}) => {
   const id = `section-${parameterize(title)}`;
   return (
     <Section aria-labelledby={id}>
@@ -123,10 +123,10 @@ export function TitledSection({
       {children}
     </Section>
   );
-}
+};
 
 // A notice (no tone), a warning, or an error, with its icon.
-export function AlertBox({
+export const AlertBox = ({
   tone,
   title,
   children
@@ -134,7 +134,7 @@ export function AlertBox({
   tone?: "warn" | "bad";
   title?: string;
   children: React.ReactNode;
-}) {
+}) => {
   return (
     <div
       className={cx(
@@ -157,9 +157,9 @@ export function AlertBox({
       </div>
     </div>
   );
-}
+};
 
-export function Badge({
+export const Badge = ({
   tone,
   mono,
   tooltip,
@@ -169,7 +169,7 @@ export function Badge({
   mono?: boolean;
   tooltip?: string;
   children: React.ReactNode;
-}) {
+}) => {
   return (
     <span
       className={badgeClass(tone, mono)}
@@ -179,10 +179,10 @@ export function Badge({
       {children}
     </span>
   );
-}
+};
 
 // What a list shows when it has nothing to list.
-export function EmptyState({
+export const EmptyState = ({
   title,
   icon,
   children
@@ -190,7 +190,7 @@ export function EmptyState({
   title: string;
   icon?: IconName;
   children?: React.ReactNode;
-}) {
+}) => {
   return (
     <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed border-line px-6 py-10 text-center text-ink-muted">
       {icon && <Icon name={icon} className="size-6 text-ink-faint" />}
@@ -198,11 +198,11 @@ export function EmptyState({
       {children && <div className="max-w-md">{children}</div>}
     </div>
   );
-}
+};
 
 // How long ago a time was, measured from the server's clock, with the time in
 // full as a tooltip. "never" when there is no time.
-export function TimeAgo({ time }: { time: string | null | undefined }) {
+export const TimeAgo = ({ time }: { time: string | null | undefined }) => {
   const date = time ? new Date(time) : null;
   if (!date || Number.isNaN(date.getTime())) {
     return <span className="text-ink-faint">never</span>;
@@ -215,4 +215,4 @@ export function TimeAgo({ time }: { time: string | null | undefined }) {
       {timeAgoInWords(date, new Date())} ago
     </time>
   );
-}
+};

@@ -34,16 +34,16 @@ const months = [
 ];
 
 // seconds of the day in UTC: "14:12:04".
-function utcTime(time: string): string {
+const utcTime = (time: string): string => {
   const d = new Date(time);
   return `${two(d.getUTCHours())}:${two(d.getUTCMinutes())}:${two(d.getUTCSeconds())}`;
-}
+};
 
 // The day and time in UTC: "Wed 3 Dec, 14:12:04".
-function utcDay(time: string): string {
+const utcDay = (time: string): string => {
   const d = new Date(time);
   return `${days[d.getUTCDay()]} ${d.getUTCDate()} ${months[d.getUTCMonth()]}, ${utcTime(time)}`;
-}
+};
 
 const via: Record<Deployment["kind"], string> = {
   push: "via GitHub push",
@@ -63,14 +63,14 @@ const ending: Record<Deployment["status"], string> = {
   cancelled: "cancelled"
 };
 
-function median(values: number[]): number | null {
+const median = (values: number[]): number | null => {
   if (!values.length) return null;
   const sorted = [...values].sort((a, b) => a - b);
   const mid = Math.floor(sorted.length / 2);
   return sorted.length % 2
     ? (sorted[mid] ?? null)
     : ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2;
-}
+};
 
 export const card = "rounded-tile border border-line bg-canvas";
 export const cardHead =
@@ -78,7 +78,7 @@ export const cardHead =
 
 // What a deployment is: its commit, who asked for it, its image, where it
 // runs, and its times.
-export function FactsCard({
+export const FactsCard = ({
   d,
   service,
   deployments,
@@ -89,7 +89,7 @@ export function FactsCard({
   deployments: Deployment[];
   // The containers it runs as, when it is the service's live deployment.
   containers: LogSource[];
-}) {
+}) => {
   const source = service.settings.source;
   const took = seconds(d.created_at, d.finished_at);
   const typical = median(
@@ -206,12 +206,12 @@ export function FactsCard({
       </dl>
     </section>
   );
-}
+};
 
 // The deployment's phases, from its times: queued until a builder took it,
 // then built and started until it went live, failed or was cancelled. Only
 // the phases it has a time for.
-export function TimelineCard({ d }: { d: Deployment }) {
+export const TimelineCard = ({ d }: { d: Deployment }) => {
   const queued = seconds(d.created_at, d.started_at);
   const rest = seconds(d.started_at, d.finished_at);
   const phases = [
@@ -297,10 +297,10 @@ export function TimelineCard({ d }: { d: Deployment }) {
       </div>
     </section>
   );
-}
+};
 
 // How it ended, in a line.
-function Outcome({ d }: { d: Deployment }) {
+const Outcome = ({ d }: { d: Deployment }) => {
   const live = d.status === "active" || d.status === "removed";
   if (live && d.finished_at) {
     return (
@@ -348,4 +348,4 @@ function Outcome({ d }: { d: Deployment }) {
           : "Starting its containers."}
     </p>
   );
-}
+};

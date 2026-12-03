@@ -5,7 +5,7 @@ import { Field, Filters } from "@/components/ui/field";
 import { onSubmit, problemsOf, useAction } from "@/lib/api/action";
 import { locateServer } from "../changes";
 
-export function LocationForm({
+export const LocationForm = ({
   id,
   latitude,
   longitude
@@ -13,7 +13,7 @@ export function LocationForm({
   id: number;
   latitude: number | null;
   longitude: number | null;
-}) {
+}) => {
   const save = useAction({
     run: (form: FormData) => locateServer(id, form),
     done: () => ({ notice: "Location saved." })
@@ -50,4 +50,4 @@ export function LocationForm({
       {error && <p className="text-xs text-bad">{error}</p>}
     </Filters>
   );
-}
+};

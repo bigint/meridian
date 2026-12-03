@@ -34,7 +34,7 @@ const DAY = 86_400_000;
 // The deploys of the last 30 days, a bar a day: those that went live
 // (still active or since replaced) and those that failed. Read from the
 // deployment list, so it counts at most the newest 50.
-function DeploysChart({ deployments }: { deployments: Deployment[] }) {
+const DeploysChart = ({ deployments }: { deployments: Deployment[] }) => {
   const { series, total, ok, failed, cancelled, from, to } = useMemo(() => {
     const now = Date.now();
     const today = Math.floor(now / DAY) * DAY;
@@ -98,17 +98,17 @@ function DeploysChart({ deployments }: { deployments: Deployment[] }) {
       to={to}
     />
   );
-}
+};
 
 // How long each deploy of the last 30 days took, from being asked for to
 // being live, and how much of that it waited in the queue.
-function DurationChart({
+const DurationChart = ({
   deployments,
   active
 }: {
   deployments: Deployment[];
   active: Deployment | null;
-}) {
+}) => {
   const { series, median, from } = useMemo(() => {
     const start = Date.now() - RANGE_MS["30d"];
     const live = deployments
@@ -168,13 +168,13 @@ function DurationChart({
       from={from}
     />
   );
-}
+};
 
 // The shortest range that reaches back to a time.
-function rangeSince(time: string): Range {
+const rangeSince = (time: string): Range => {
   const age = Date.now() - Date.parse(time);
   return RANGES.find((r) => RANGE_MS[r] >= age) ?? "30d";
-}
+};
 
 const tileOf = (summary: Summary | undefined, key: Tile["key"]) =>
   summary?.tiles.find((t) => t.key === key);
@@ -191,7 +191,7 @@ type Figure = {
 };
 
 // The change from then to now, said in the figure's unit.
-function change(f: Figure): { text: string; tone: DeltaTone } | null {
+const change = (f: Figure): { text: string; tone: DeltaTone } | null => {
   if (f.now == null || f.before == null) return null;
   const diff = f.now - f.before;
   const tone: DeltaTone =
@@ -210,28 +210,28 @@ function change(f: Figure): { text: string; tone: DeltaTone } | null {
     return { text: `${sign}${Math.round((size / f.before) * 100)}%`, tone };
   }
   return { text: `${sign}${formatValue(size, f.unit)}`, tone };
-}
+};
 
 // The minutes a deployment's rows cover within a range: from when it went
 // live (or the range's start) to when it was replaced (or now).
-function minutesLive(
+const minutesLive = (
   since: string,
   until: string | null,
   // The answer's start, Unix seconds: the range's, or later when the
   // table keeps less.
   from: number
-): number {
+): number => {
   const now = Date.now();
   const start = Math.max(Date.parse(since), from * 1000);
   const end = until ? Date.parse(until) : now;
   return Math.max((end - start) / 60_000, 1);
-}
+};
 
 // Since this deploy: the active deployment's error rate, latency, traffic
 // and memory so far, beside the deployment before it over its own run.
 // Requests are its average a minute over that time: its requests divided
 // by the minutes it has been live.
-function SinceDeploy({
+const SinceDeploy = ({
   active,
   previous,
   previousLive
@@ -240,7 +240,7 @@ function SinceDeploy({
   previous: Deployment | null;
   // When previous went live, or was asked for when that isn't known.
   previousLive: string | null;
-}) {
+}) => {
   const activeLive = active.finished_at ?? active.created_at;
   const activeRange = rangeSince(activeLive);
   const previousRange = previousLive ? rangeSince(previousLive) : activeRange;
@@ -386,11 +386,11 @@ function SinceDeploy({
       </div>
     </section>
   );
-}
+};
 
 // The Deployments tab's trends: deploys a day, how long they take, and how
 // the active deployment compares with the one before.
-export function DeployTrends({
+export const DeployTrends = ({
   deployments,
   active,
   previous
@@ -398,7 +398,7 @@ export function DeployTrends({
   deployments: Deployment[];
   active: Deployment | null;
   previous: Deployment | null;
-}) {
+}) => {
   return (
     <section
       className="grid grid-cols-[repeat(auto-fit,minmax(min(320px,100%),1fr))] gap-4"
@@ -419,4 +419,4 @@ export function DeployTrends({
       )}
     </section>
   );
-}
+};

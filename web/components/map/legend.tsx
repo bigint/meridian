@@ -6,7 +6,7 @@ const swatch = "h-2 w-6 overflow-visible";
 const STATES = ["in_sync", "drifted", "missing", "stale"];
 
 // What the lines and marks on the map mean.
-export function MapLegend({ hub }: { hub: boolean }) {
+export const MapLegend = ({ hub }: { hub: boolean }) => {
   return (
     <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs font-normal text-ink-muted">
       <span className={item}>
@@ -39,4 +39,4 @@ export function MapLegend({ hub }: { hub: boolean }) {
       </span>
     </div>
   );
-}
+};

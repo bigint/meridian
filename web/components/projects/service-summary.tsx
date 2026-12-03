@@ -7,7 +7,7 @@ export type Draft =
   | { kind: "image"; name: string; image: string };
 
 // "What will be created": the service as the form stands, beside the form.
-export function ServiceSummary({
+export const ServiceSummary = ({
   draft,
   position,
   sharing
@@ -17,7 +17,7 @@ export function ServiceSummary({
   position: number;
   // The project's other services built from the same repository.
   sharing: string[];
-}) {
+}) => {
   const ordinal = `${position}${["th", "st", "nd", "rd"][position % 100 > 10 && position % 100 < 14 ? 0 : position % 10 < 4 ? position % 10 : 0]}`;
   return (
     <aside
@@ -78,4 +78,4 @@ export function ServiceSummary({
       )}
     </aside>
   );
-}
+};

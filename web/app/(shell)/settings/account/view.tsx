@@ -8,7 +8,7 @@ import { queries } from "@/lib/api/queries";
 import { AccountCard } from "../forms";
 
 // Settings · Account: your name, email address and password.
-export function AccountView() {
+export const AccountView = () => {
   useCrumbs([
     { label: "Settings", href: "/settings" },
     { label: "Account", href: "/settings/account" }
@@ -23,4 +23,4 @@ export function AccountView() {
       )}
     </SettingsTab>
   );
-}
+};

@@ -46,7 +46,7 @@ const TOP_SERVERS = 10;
 const CAPPED = "Only the 10 busiest servers have figures";
 
 // Servers: every one that joined or reports, with what each is doing now.
-export function ServersView() {
+export const ServersView = () => {
   useCrumbs([{ label: "Servers", href: "/servers" }]);
   const router = useRouter();
   const search = useSearchParams();
@@ -136,13 +136,13 @@ export function ServersView() {
     );
   });
 
-  function setParam(key: string, value: string) {
+  const setParam = (key: string, value: string) => {
     const next = new URLSearchParams(search.toString());
     if (value) next.set(key, value);
     else next.delete(key);
     const text = next.toString();
     router.replace(text ? `/servers?${text}` : "/servers", { scroll: false });
-  }
+  };
 
   // The fleet as the last hour says it.
   const fleet = hostNow(fleetNow.data);
@@ -791,10 +791,10 @@ export function ServersView() {
       </ChartGrid>
     </div>
   );
-}
+};
 
 // A select that narrows the list, with its label for screen readers.
-function Pick({
+const Pick = ({
   label,
   all,
   value,
@@ -806,7 +806,7 @@ function Pick({
   value: string;
   options: string[];
   onChange: (value: string) => void;
-}) {
+}) => {
   const id = `pick-${label.toLowerCase()}`;
   return (
     <>
@@ -823,10 +823,10 @@ function Pick({
       </select>
     </>
   );
-}
+};
 
 // Agent versions order by their numbers, 0.8.7 before 0.9.2.
-function compareVersions(a: string, b: string): number {
+const compareVersions = (a: string, b: string): number => {
   const x = a.split(".").map((n) => Number.parseInt(n, 10) || 0);
   const y = b.split(".").map((n) => Number.parseInt(n, 10) || 0);
   for (let i = 0; i < Math.max(x.length, y.length); i++) {
@@ -834,10 +834,10 @@ function compareVersions(a: string, b: string): number {
     if (d !== 0) return d;
   }
   return 0;
-}
+};
 
 // A figure the history does not have: a dash, and with hint the reason.
-function Dash({ hint }: { hint: boolean }) {
+const Dash = ({ hint }: { hint: boolean }) => {
   return hint ? (
     <span className="text-ink-faint" data-tooltip={CAPPED}>
       —
@@ -845,4 +845,4 @@ function Dash({ hint }: { hint: boolean }) {
   ) : (
     <span className="text-ink-faint">no data</span>
   );
-}
+};

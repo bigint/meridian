@@ -30,7 +30,7 @@ const looks: Record<string, { tone: Tone; text: string; icon?: IconName }> = {
   removed: { tone: "mute", text: "Superseded" }
 };
 
-function Status({ status }: { status: string }) {
+const Status = ({ status }: { status: string }) => {
   const look = looks[status] ?? { tone: "mute" as Tone, text: status };
   return (
     <span className={badgeClass(look.tone)}>
@@ -38,12 +38,12 @@ function Status({ status }: { status: string }) {
       {look.text}
     </span>
   );
-}
+};
 
 // One stretch of a deployment's bar, as wide as its share of the whole.
 type Part = { grow: number; className: string };
 
-function Stretch({ grow, className }: Part) {
+const Stretch = ({ grow, className }: Part) => {
   const ref = useVars<HTMLElement>({ "--grow": String(Math.max(grow, 0)) });
   return (
     <i
@@ -51,9 +51,9 @@ function Stretch({ grow, className }: Part) {
       className={cx("block h-full min-w-0.5 grow-(--grow) basis-0", className)}
     />
   );
-}
+};
 
-function Phases({ parts, label }: { parts: Part[]; label: string }) {
+const Phases = ({ parts, label }: { parts: Part[]; label: string }) => {
   return (
     <div
       className="flex h-2 gap-0.5 overflow-hidden rounded-full"
@@ -66,12 +66,12 @@ function Phases({ parts, label }: { parts: Part[]; label: string }) {
       ))}
     </div>
   );
-}
+};
 
 const queueTone = toneBg.line;
 
 // The head of a deployment's row: its status, tag, commit and times.
-function Line({
+const Line = ({
   d,
   meta,
   className,
@@ -82,7 +82,7 @@ function Line({
   // The row's tint: the one under way is lit.
   className?: string;
   children?: React.ReactNode;
-}) {
+}) => {
   const commit = [d.commit_sha.slice(0, 7), d.commit_message]
     .filter(Boolean)
     .join(" ");
@@ -112,11 +112,11 @@ function Line({
       {children}
     </div>
   );
-}
+};
 
 // A deployment under way: queued for, then building or starting for so far,
 // then roughly what is left, from how long its service's last deploys took.
-function Running({
+const Running = ({
   d,
   typical,
   now
@@ -124,7 +124,7 @@ function Running({
   d: RecentDeployment;
   typical: number | null;
   now: number;
-}) {
+}) => {
   const created = ms(d.created_at) ?? now;
   // An image deploy skips the build and the queue: it starts as it is made.
   const started = ms(d.started_at) ?? (d.status === "queued" ? null : created);
@@ -161,10 +161,10 @@ function Running({
       <Phases parts={parts} label={label} />
     </Line>
   );
-}
+};
 
 // A finished deployment: queued, then the rest to healthy (or to failing).
-function Finished({ d, now }: { d: RecentDeployment; now: number }) {
+const Finished = ({ d, now }: { d: RecentDeployment; now: number }) => {
   const created = ms(d.created_at) ?? now;
   const started = ms(d.started_at);
   const ended = ms(d.finished_at);
@@ -195,16 +195,16 @@ function Finished({ d, now }: { d: RecentDeployment; now: number }) {
       )}
     </Line>
   );
-}
+};
 
 // What is deploying now, the last few deploys, and how the week went.
-export function DeploysCard({
+export const DeploysCard = ({
   running,
   recent
 }: {
   running: RecentDeployment[];
   recent: RecentDeployment[];
-}) {
+}) => {
   const now = Date.now();
   const typical = (serviceId: number) =>
     median(
@@ -281,4 +281,4 @@ export function DeploysCard({
       )}
     </section>
   );
-}
+};

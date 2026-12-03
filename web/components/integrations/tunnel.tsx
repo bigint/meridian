@@ -16,7 +16,7 @@ const states: Record<string, { tone: Tone; icon: IconName }> = {
 
 // The Cloudflare card's tunnel rows. No tunnel is a normal state: Meridian
 // makes it once a token is saved.
-export function TunnelFacts({ tunnels }: { tunnels: Tunnel[] }) {
+export const TunnelFacts = ({ tunnels }: { tunnels: Tunnel[] }) => {
   const tunnel = tunnels[0];
   if (!tunnel) {
     return (
@@ -59,4 +59,4 @@ export function TunnelFacts({ tunnels }: { tunnels: Tunnel[] }) {
       )}
     </>
   );
-}
+};

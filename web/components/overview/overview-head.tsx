@@ -6,7 +6,7 @@ import { clock } from "./figures";
 
 // The page's title, how many things need attention, the fleet in a line,
 // and what to add next.
-export function OverviewHead({
+export const OverviewHead = ({
   attention,
   services,
   projects,
@@ -20,7 +20,7 @@ export function OverviewHead({
   servers?: number;
   reporting?: number;
   updatedAt: number;
-}) {
+}) => {
   return (
     <header className="flex flex-wrap items-start gap-4">
       <div className="flex min-w-0 flex-[1_1_20rem] flex-col gap-1">
@@ -60,4 +60,4 @@ export function OverviewHead({
       </div>
     </header>
   );
-}
+};

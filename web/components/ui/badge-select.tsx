@@ -13,7 +13,7 @@ export type BadgeOption = { value: string; label: string };
 // returns to the button. id lets a <label htmlFor> point at it; label, the
 // same words, names it with the current choice ("Kind: All"), since a label
 // alone would hide the choice from a screen reader.
-export function BadgeSelect({
+export const BadgeSelect = ({
   id,
   label,
   value,
@@ -25,7 +25,7 @@ export function BadgeSelect({
   value: string;
   options: BadgeOption[];
   onChange: (value: string) => void;
-}) {
+}) => {
   const listId = useId();
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -47,23 +47,23 @@ export function BadgeSelect({
     return () => document.removeEventListener("pointerdown", away);
   }, [open]);
 
-  function show() {
+  const show = () => {
     setActive(selected);
     setOpen(true);
-  }
+  };
 
-  function close() {
+  const close = () => {
     setOpen(false);
     button.current?.focus();
-  }
+  };
 
-  function choose(index: number) {
+  const choose = (index: number) => {
     const option = options[index];
     close();
     if (option && option.value !== value) onChange(option.value);
-  }
+  };
 
-  function onListKey(event: React.KeyboardEvent) {
+  const onListKey = (event: React.KeyboardEvent) => {
     const last = options.length - 1;
     switch (event.key) {
       case "ArrowDown":
@@ -92,7 +92,7 @@ export function BadgeSelect({
         return;
     }
     event.preventDefault();
-  }
+  };
 
   return (
     <div ref={root} className="relative">
@@ -155,4 +155,4 @@ export function BadgeSelect({
       )}
     </div>
   );
-}
+};

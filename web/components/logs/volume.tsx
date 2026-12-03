@@ -24,10 +24,12 @@ const plural = (n: number, word: string) =>
 
 // The query's lines by level in each step of its histogram, the levels with
 // any lines in the range.
-export function levelSeries(result: QueryResult): {
+export const levelSeries = (
+  result: QueryResult
+): {
   series: ChartSeries[];
   totals: Record<string, number>;
-} {
+} => {
   const totals: Record<string, number> = {};
   for (const bucket of result.histogram.buckets)
     for (const [k, n] of Object.entries(bucket.counts))
@@ -43,10 +45,10 @@ export function levelSeries(result: QueryResult): {
     )
   }));
   return { series, totals };
-}
+};
 
 // The time now, to the minute: moves the hour's window along.
-function useMinute(): number {
+const useMinute = (): number => {
   const [minute, setMinute] = useState(() => Math.floor(Date.now() / 60_000));
   useEffect(() => {
     const timer = setInterval(
@@ -56,11 +58,11 @@ function useMinute(): number {
     return () => clearInterval(timer);
   }, []);
   return minute;
-}
+};
 
 // Log lines per minute over the last hour, by level, from the query's
 // histogram, with the service's deploys in that hour marked.
-export function LogVolume({
+export const LogVolume = ({
   projectId,
   query,
   deploys
@@ -68,7 +70,7 @@ export function LogVolume({
   projectId: number;
   query: string;
   deploys: readonly ChartDeploy[];
-}) {
+}) => {
   const minute = useMinute();
   const to = (minute + 1) * 60;
   const read = useQuery(
@@ -114,4 +116,4 @@ export function LogVolume({
       </HistoryState>
     </section>
   );
-}
+};

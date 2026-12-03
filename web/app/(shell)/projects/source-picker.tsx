@@ -40,10 +40,10 @@ export const emptyChoice: SourceChoice = {
 };
 
 // What each card says at its foot, from what Meridian knows.
-function useFoot(): Record<
+const useFoot = (): Record<
   SourceChoice["value"],
   { tone: Tone; text: string }
-> {
+> => {
   const github = useQuery(queries.github());
   const repos = useQuery(queries.githubRepos());
   const connected = github.data?.connected;
@@ -61,12 +61,12 @@ function useFoot(): Record<
     image: { tone: "ok", text: "Any registry the servers can reach" },
     empty: { tone: "mute", text: "Nothing runs yet" }
   };
-}
+};
 
 // SourcePicker is the first step of making something: a card for each
 // place it can come from. A repository needs GitHub connected first. With
 // current set, the cards are toggles and that one is chosen.
-export function SourcePicker({
+export const SourcePicker = ({
   base,
   choices,
   current
@@ -74,7 +74,7 @@ export function SourcePicker({
   base: string;
   choices: SourceChoice[];
   current?: string;
-}) {
+}) => {
   const foot = useFoot();
   const compact = current !== undefined;
   return (
@@ -130,10 +130,10 @@ export function SourcePicker({
       })}
     </section>
   );
-}
+};
 
 // BackToSources goes back to the first step.
-export function BackToSources({ base }: { base: string }) {
+export const BackToSources = ({ base }: { base: string }) => {
   return (
     <Link
       href={base}
@@ -143,4 +143,4 @@ export function BackToSources({ base }: { base: string }) {
       Choose another source
     </Link>
   );
-}
+};

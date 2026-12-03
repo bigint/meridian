@@ -13,7 +13,7 @@ import { ImageForm, RepoForm } from "./[id]/new/service-form";
 // SourceStep is the second step of making a service: the form for the
 // source picked, for project projectId or, with none, for a new project.
 // summary draws the aside beside the form from what is typed so far.
-export function SourceStep({
+export const SourceStep = ({
   source,
   projectId,
   summary
@@ -21,20 +21,20 @@ export function SourceStep({
   source: "repo" | "image";
   projectId?: number;
   summary: (draft: Draft) => React.ReactNode;
-}) {
+}) => {
   if (source === "image") {
     return <ImageForm projectId={projectId} summary={summary} />;
   }
   return <RepoStep projectId={projectId} summary={summary} />;
-}
+};
 
-function RepoStep({
+const RepoStep = ({
   projectId,
   summary
 }: {
   projectId?: number;
   summary: (draft: Draft) => React.ReactNode;
-}) {
+}) => {
   const github = useQuery(queries.github());
   const repos = useQuery(queries.githubRepos());
   const usedBy = useRepoUsage();
@@ -70,10 +70,10 @@ function RepoStep({
       summary={summary}
     />
   );
-}
+};
 
 // NoGithub is the warning that a repository needs GitHub connected first.
-function NoGithub() {
+const NoGithub = () => {
   return (
     <AlertBox tone="warn" title="Connect GitHub first">
       <p>
@@ -84,4 +84,4 @@ function NoGithub() {
       </p>
     </AlertBox>
   );
-}
+};

@@ -9,7 +9,7 @@ import { useEffect, useId, useRef } from "react";
 // to the element marked data-autofocus (else the browser's first pick);
 // closing, by Escape or by open turning false, hands focus back to what had
 // it before.
-export function Modal({
+export const Modal = ({
   open,
   onClose,
   title,
@@ -27,7 +27,7 @@ export function Modal({
   // its result needs somewhere to show).
   busy?: boolean;
   children: React.ReactNode;
-}) {
+}) => {
   const dialog = useRef<HTMLDialogElement>(null);
   const opener = useRef<HTMLElement | null>(null);
   const latest = useRef(onClose);
@@ -95,4 +95,4 @@ export function Modal({
       )}
     </dialog>
   );
-}
+};

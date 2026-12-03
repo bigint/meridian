@@ -42,7 +42,7 @@ const UNITS: Record<(typeof SHOWN)[number], Unit> = {
 
 // The change against the range before: points for a rate, a percentage for
 // the rest. Nothing when there is nothing to compare with.
-function delta(tile: Tile): { text: string; tone: DeltaTone } | undefined {
+const delta = (tile: Tile): { text: string; tone: DeltaTone } | undefined => {
   const { value, previous } = tile;
   if (value == null || previous == null) return undefined;
   const diff = value - previous;
@@ -66,11 +66,11 @@ function delta(tile: Tile): { text: string; tone: DeltaTone } | undefined {
     // More traffic is neither good nor bad; slower is bad.
     tone: tile.key === "p95" ? tone(diff > 0, pct) : "flat"
   };
-}
+};
 
 // How long the tiles' totals cover: the range asked, or the days the answer
 // says are kept when it was shortened. null when a warning can't be read.
-function windowMs(range: Range, warnings: readonly string[]): number | null {
+const windowMs = (range: Range, warnings: readonly string[]): number | null => {
   const messages = shortenedMessages(warnings);
   if (messages.length === 0) return RANGE_MS[range];
   const days = messages
@@ -79,15 +79,15 @@ function windowMs(range: Range, warnings: readonly string[]): number | null {
     .map(Number);
   if (days.length !== messages.length) return null;
   return Math.min(RANGE_MS[range], Math.min(...days) * 86_400_000);
-}
+};
 
-export function Tiles({
+export const Tiles = ({
   read,
   range
 }: {
   read: UseQueryResult<Summary>;
   range: Range;
-}) {
+}) => {
   return (
     <HistoryState query={read}>
       {(summary) => (
@@ -130,4 +130,4 @@ export function Tiles({
       )}
     </HistoryState>
   );
-}
+};

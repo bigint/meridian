@@ -19,7 +19,7 @@ import { queries } from "@/lib/api/queries";
 
 // Agents: whether each server's agent is heard, which version it runs, and
 // the tokens they sign in with.
-export function AgentsView() {
+export const AgentsView = () => {
   useCrumbs([{ label: "Agents", href: "/agents" }]);
   const tokens = useQuery(queries.agentTokens());
   const servers = useQuery(queries.servers({}));
@@ -74,4 +74,4 @@ export function AgentsView() {
       <Tokens tokens={list.tokens} />
     </>
   );
-}
+};

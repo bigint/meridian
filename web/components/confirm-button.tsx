@@ -3,14 +3,14 @@
 import { Button, type ButtonProps } from "@/components/ui/button";
 
 // A button that asks first, and does what it does only on yes.
-export function ConfirmButton({
+export const ConfirmButton = ({
   message,
   onConfirm,
   ...props
 }: { message: string; onConfirm: () => void } & Omit<
   ButtonProps,
   "type" | "onClick"
->) {
+>) => {
   return (
     <Button
       type="button"
@@ -20,4 +20,4 @@ export function ConfirmButton({
       {...props}
     />
   );
-}
+};

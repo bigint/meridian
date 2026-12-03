@@ -17,7 +17,7 @@ import { queries } from "@/lib/api/queries";
 // the page is the connect form. Connected, it shows the connection (with
 // Change and Disconnect), what is stored, how long it is kept, each
 // server's collection, and the delete.
-export function ObservabilityView() {
+export const ObservabilityView = () => {
   useCrumbs([
     { label: "Settings", href: "/settings" },
     { label: "Observability", href: "/settings/observability" }
@@ -78,4 +78,4 @@ export function ObservabilityView() {
       )}
     </SettingsTab>
   );
-}
+};

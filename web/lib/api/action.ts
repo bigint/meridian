@@ -27,7 +27,7 @@ export class Invalid extends Error {
 
 // problemsOf turns a failed change into what its form shows: a 422's field
 // errors, the sentence the API answered with, or else "try again".
-export function problemsOf(error: unknown): Problems {
+export const problemsOf = (error: unknown): Problems => {
   if (!error) return {};
   if (error instanceof Invalid) return { errors: error.fields };
   if (error instanceof ApiError) {
@@ -36,33 +36,33 @@ export function problemsOf(error: unknown): Problems {
     return { error: error.said ?? tryAgain };
   }
   return { error: tryAgain };
-}
+};
 
 // field reads a text field of the form, or "" when it is missing or a file.
-export function field(form: FormData, name: string): string {
+export const field = (form: FormData, name: string): string => {
   const value = form.get(name);
   return typeof value === "string" ? value : "";
-}
+};
 
 // onSubmit is a form's submit handler: it keeps the browser from sending the
 // form, and hands its fields and the form itself to run.
-export function onSubmit(
+export const onSubmit = (
   run: (fields: FormData, form: HTMLFormElement) => void
-) {
+) => {
   return (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     run(new FormData(event.currentTarget), event.currentTarget);
   };
-}
+};
 
 // clear empties the named inputs of a form: a secret is never left in a
 // form after it was sent.
-export function clear(form: HTMLFormElement, ...names: string[]): void {
+export const clear = (form: HTMLFormElement, ...names: string[]): void => {
   for (const name of names) {
     const input = form.elements.namedItem(name);
     if (input instanceof HTMLInputElement) input.value = "";
   }
-}
+};
 
 // Every read but a log view's: those keep their stream (see queries).
 const reads = {
@@ -73,10 +73,10 @@ const reads = {
 // on screen is marked stale but not asked for again, so the page being left
 // never shows a deleted thing's 404, and what isn't on screen is dropped, so
 // the next page opens with what the change made.
-function leave(client: QueryClient): void {
+const leave = (client: QueryClient): void => {
   void client.invalidateQueries({ ...reads, refetchType: "none" });
   client.removeQueries({ ...reads, type: "inactive" });
-}
+};
 
 // Where a change goes once it worked, and what it says there. With no to,
 // or a to that is this page, it stays.
@@ -86,12 +86,12 @@ type Outcome = { notice?: string; to?: string } | undefined;
 // and opens the page it names, or refreshes this one; on failure a button
 // (alert: true) shows why at the top of the page, while a form reads its
 // problems from the mutation's error.
-export function useAction<TData = void, TVariables = void>(options: {
+export const useAction = <TData = void, TVariables = void>(options: {
   run: (variables: TVariables) => Promise<TData>;
   done?: (data: TData, variables: TVariables) => Outcome;
   alert?: boolean;
   signingIn?: boolean;
-}) {
+}) => {
   const router = useRouter();
   const client = useQueryClient();
   return useMutation({
@@ -119,4 +119,4 @@ export function useAction<TData = void, TVariables = void>(options: {
       setFlash({ alert: sentence ?? Object.values(errors ?? {}).flat()[0] });
     }
   });
-}
+};

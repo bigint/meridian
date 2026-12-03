@@ -28,7 +28,7 @@ const number = (n: number) => n.toLocaleString("en-US");
 
 // A build's log: what Meridian kept, live while it builds. When Meridian's
 // copy was cut, the stored rows from ClickHouse stand in for it.
-export function BuildLog({
+export const BuildLog = ({
   d,
   log,
   truncated,
@@ -41,7 +41,7 @@ export function BuildLog({
   truncated: boolean;
   building: boolean;
   projectId: number;
-}) {
+}) => {
   const cut = !building && truncated;
   const [copied, setCopied] = useState(false);
   const [text, setText] = useState(log);
@@ -84,9 +84,9 @@ export function BuildLog({
       </div>
     </section>
   );
-}
+};
 
-function LiveLog({
+const LiveLog = ({
   deploymentId,
   log,
   onText
@@ -94,7 +94,7 @@ function LiveLog({
   deploymentId: number;
   log: string;
   onText: (text: string) => void;
-}) {
+}) => {
   // The text as it was when the stream opened; a refresh of the page
   // mustn't add it twice.
   const [start] = useState(log);
@@ -140,19 +140,19 @@ function LiveLog({
       <Log text={text} follow />
     </div>
   );
-}
+};
 
 const box =
   "max-h-[36rem] overflow-auto rounded-tile border border-line bg-surface py-2 font-mono text-xs/5";
 
 // A line's colour: a WARN or an ERROR in it.
-function lineTone(line: string): string | undefined {
+const lineTone = (line: string): string | undefined => {
   if (/\b(ERROR|error:|FAILED|failed:)/.test(line)) return "text-bad";
   if (/\b(WARN|WARNING|warn:)/.test(line)) return "text-warn";
   return undefined;
-}
+};
 
-function Log({ text, follow = false }: { text: string; follow?: boolean }) {
+const Log = ({ text, follow = false }: { text: string; follow?: boolean }) => {
   const end = useRef<HTMLDivElement>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: new text is what scrolls the log to its end
   useEffect(() => {
@@ -165,7 +165,7 @@ function Log({ text, follow = false }: { text: string; follow?: boolean }) {
       <pre className="px-3.5 wrap-anywhere whitespace-pre-wrap">{text}</pre>
     </div>
   );
-}
+};
 
 type Row = { key: string; ms: number; ts: string; message: string };
 
@@ -188,7 +188,7 @@ const toRows = (rows: Record<string, unknown>[]): Row[] =>
 
 // The stored rows of a log Meridian cut, oldest first, a page at a time
 // from the end; Meridian's own tail while they can't be read.
-function Stored({
+const Stored = ({
   d,
   log,
   projectId,
@@ -198,7 +198,7 @@ function Stored({
   log: string;
   projectId: number;
   onText: (text: string) => void;
-}) {
+}) => {
   const query = `build_logs{deployment=${d.id}}`;
   const [range] = useState(() => {
     const from = Math.floor(Date.parse(d.created_at) / 1000) - 60;
@@ -366,4 +366,4 @@ function Stored({
       </div>
     </div>
   );
-}
+};

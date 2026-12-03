@@ -12,7 +12,7 @@ type EventInfo = components["schemas"]["EventInfo"];
 const DAY = 24 * 60 * 60 * 1000;
 
 // A day's heading: Today, Yesterday, or the weekday and date, in UTC.
-function dayTitle(day: string, now: Date): string {
+const dayTitle = (day: string, now: Date): string => {
   const today = now.toISOString().slice(0, 10);
   const yesterday = new Date(now.getTime() - DAY).toISOString().slice(0, 10);
   if (day === today) return "Today";
@@ -23,11 +23,11 @@ function dayTitle(day: string, now: Date): string {
     day: "numeric",
     timeZone: "UTC"
   });
-}
+};
 
 // One event: what kind it is, who did it, what they did (a link to its
 // subject when it has a page), its action and its time.
-function EventRow({ event }: { event: EventInfo }) {
+const EventRow = ({ event }: { event: EventInfo }) => {
   const kind = kindOf(event.action);
   const href = subjectHref(event);
   return (
@@ -60,10 +60,10 @@ function EventRow({ event }: { event: EventInfo }) {
       </div>
     </Row>
   );
-}
+};
 
 // The page's events, a card for each day, newest first.
-export function Days({ events }: { events: EventInfo[] }) {
+export const Days = ({ events }: { events: EventInfo[] }) => {
   const days = new Map<string, EventInfo[]>();
   for (const event of events) {
     const day = event.created_at.slice(0, 10);
@@ -90,4 +90,4 @@ export function Days({ events }: { events: EventInfo[] }) {
       ))}
     </>
   );
-}
+};

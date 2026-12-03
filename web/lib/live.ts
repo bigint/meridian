@@ -13,10 +13,10 @@ type LiveHandlers = {
   rejected?: () => void;
 };
 
-export function openLive(
+export const openLive = (
   params: Record<string, string>,
   { received, connected, disconnected, rejected }: LiveHandlers
-): { close(): void } {
+): { close(): void } => {
   const query = new URLSearchParams(params).toString();
   const scheme = location.protocol === "https:" ? "wss:" : "ws:";
   const url = `${scheme}//${location.host}/live?${query}`;
@@ -26,7 +26,7 @@ export function openLive(
   let timer: ReturnType<typeof setTimeout> | undefined;
   let renewer: ReturnType<typeof setInterval> | undefined;
 
-  function open() {
+  const open = () => {
     if (closed) return;
     const current = new WebSocket(url);
     socket = current;
@@ -60,12 +60,12 @@ export function openLive(
     renewer = setInterval(() => {
       if (current.readyState === WebSocket.OPEN) current.send("renew");
     }, RENEW_EVERY);
-  }
+  };
 
   // A plain request to the same address says why an upgrade failed: the
   // server answers 401, 403 or 404 before it would upgrade. One that hasn't
   // answered in 5 s is given up on, and the stream tries again.
-  async function refused(): Promise<boolean> {
+  const refused = async (): Promise<boolean> => {
     try {
       const response = await fetch(`/live?${query}`, {
         credentials: "same-origin",
@@ -75,7 +75,7 @@ export function openLive(
     } catch {
       return false;
     }
-  }
+  };
 
   open();
   return {
@@ -86,4 +86,4 @@ export function openLive(
       socket?.close();
     }
   };
-}
+};

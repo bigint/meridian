@@ -77,11 +77,11 @@ const idOf = (row: Row) => String(row.id);
 
 // A row's time as text that sorts: RFC 3339 in UTC with nine digits of
 // fraction (the API trims trailing zeros).
-function tsKey(row: Row): string {
+const tsKey = (row: Row): string => {
   const ts = typeof row.ts === "string" ? row.ts : "";
   const [whole = "", fraction = ""] = ts.replace(/Z$/, "").split(".");
   return `${whole}.${fraction.padEnd(9, "0")}`;
-}
+};
 
 const secondsOf = (row: Row) =>
   Math.floor(Date.parse(typeof row.ts === "string" ? row.ts : "") / 1000);
@@ -95,7 +95,7 @@ const newestFirst = (rows: Row[]) =>
 
 // The rows of page not already in known. Identical rows share an id, so
 // each id counts: a page with two of a row adds one when one is known.
-function surplus(known: Row[], page: Row[]): Row[] {
+const surplus = (known: Row[], page: Row[]): Row[] => {
   const have = new Map<string, number>();
   for (const row of known) have.set(idOf(row), (have.get(idOf(row)) ?? 0) + 1);
   return page.filter((row) => {
@@ -103,7 +103,7 @@ function surplus(known: Row[], page: Row[]): Row[] {
     if (n > 0) have.set(idOf(row), n - 1);
     return n === 0;
   });
-}
+};
 
 // Which rows a histogram already counts. A read of it also reads the
 // newest rows ClickHouse holds then: ids are those rows (and every row live
@@ -113,13 +113,13 @@ function surplus(known: Row[], page: Row[]): Row[] {
 // twice or not at all.
 type Counted = { ids: Map<string, string>; floor: string | null };
 
-function countedOf(rows: Row[], more: boolean): Counted {
+const countedOf = (rows: Row[], more: boolean): Counted => {
   const last = rows.at(-1);
   return {
     ids: new Map(rows.map((row) => [idOf(row), tsKey(row)])),
     floor: more && last ? tsKey(last) : null
   };
-}
+};
 
 const keyOfSeconds = (s: number) =>
   `${new Date(s * 1000).toISOString().slice(0, 19)}.000000000`;
@@ -127,12 +127,12 @@ const keyOfSeconds = (s: number) =>
 // The answer slid to window and with rows counted into its histogram, the
 // ones counted not already: steps past the end are added, steps before the
 // start dropped, and so are the ids before it.
-function advance(
+const advance = (
   base: QueryResult,
   window: { from: number; to: number } | null,
   rows: Row[],
   was: Counted
-): { answer: QueryResult; counted: Counted } {
+): { answer: QueryResult; counted: Counted } => {
   const step = base.histogram.step;
   let buckets = base.histogram.buckets.map((b) => ({
     t: b.t,
@@ -171,11 +171,11 @@ function advance(
     },
     counted: { ids, floor: was.floor }
   };
-}
+};
 
 // Lets go of the rows before from, once the window has slid past them; the
 // start of the range is then reached.
-function slide(e: Extra, from: number): Extra {
+const slide = (e: Extra, from: number): Extra => {
   const rows = e.rows;
   if (!rows?.length) return e;
   const kept = rows.filter((row) => secondsOf(row) >= from);
@@ -186,11 +186,11 @@ function slide(e: Extra, from: number): Extra {
     dropped: 0,
     older: { cursor: undefined, done: true, oldest: from }
   };
-}
+};
 
 // Keeps the newest MAX_ROWS; the cursor for older rows becomes the oldest
 // kept row's id, and the count of rows let go grows.
-function trim(e: Extra): Extra {
+const trim = (e: Extra): Extra => {
   const rows = e.rows;
   if (!rows || rows.length <= MAX_ROWS) return e;
   const kept = rows.slice(0, MAX_ROWS);
@@ -201,13 +201,13 @@ function trim(e: Extra): Extra {
     dropped: e.dropped + rows.length - MAX_ROWS,
     older: { cursor: last ? idOf(last) : undefined, done: false }
   };
-}
+};
 
 // useResults reads a run's first page, then older pages as the table
 // scrolls and newer ones when asked (Load newer, or live). Pages past the
 // first skip the histogram: live counts its new rows into it, and reads it
 // again only when asked (refreshHistogram).
-export function useResults(projectId: number, run: Run | null) {
+export const useResults = (projectId: number, run: Run | null) => {
   const body = run
     ? { query: run.query, from: run.from, to: run.to, limit: PAGE }
     : { query: "", from: 0, to: 0, limit: PAGE };
@@ -489,4 +489,4 @@ export function useResults(projectId: number, run: Run | null) {
     refreshHistogram,
     showPending
   };
-}
+};

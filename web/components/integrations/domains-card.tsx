@@ -19,14 +19,14 @@ const dnsLook: Record<
 
 // The CNAME's content, cut in the middle so a long tunnel id fits; the whole
 // is its tooltip.
-function shortTarget(target: string): string {
+const shortTarget = (target: string): string => {
   const [id, ...rest] = target.split(".");
   return id && id.length > 12 ? `${id.slice(0, 8)}…${rest.join(".")}` : target;
-}
+};
 
 // Every domain on every service, with the CNAME Meridian keeps for it. A DNS
 // state Meridian can't tell (no Cloudflare token) is a dash, never a guess.
-export function DomainsCard({ domains }: { domains: Domain[] }) {
+export const DomainsCard = ({ domains }: { domains: Domain[] }) => {
   return (
     <Card as="section" aria-label="DNS records">
       <CardHeader>
@@ -104,4 +104,4 @@ export function DomainsCard({ domains }: { domains: Domain[] }) {
       </CardFooter>
     </Card>
   );
-}
+};

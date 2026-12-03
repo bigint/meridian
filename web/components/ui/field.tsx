@@ -15,7 +15,7 @@ const layouts = {
 
 // Fields is a form's controls, one under another (or in a row, or in columns).
 // The inputs inside need no classes: the base layer styles them.
-export function Fields({
+export const Fields = ({
   layout = "stack",
   className,
   children
@@ -24,7 +24,7 @@ export function Fields({
   // Layout only: margin, alignment.
   className?: string;
   children: React.ReactNode;
-}) {
+}) => {
   const group = (
     <div
       className={cx(
@@ -44,13 +44,13 @@ export function Fields({
   ) : (
     group
   );
-}
+};
 
 // Filters is a form that sits in one dense line: a filter bar, whose action
 // it opens with the fields as the query, in the browser with no page load;
 // or a form that sets a single value, which handles its own submit. Its
 // inputs are smaller (the base layer reads data-dense).
-export function Filters({
+export const Filters = ({
   align = "end",
   className,
   action,
@@ -63,7 +63,7 @@ export function Filters({
   action?: string;
   onSubmit?: React.FormEventHandler<HTMLFormElement>;
   children: React.ReactNode;
-}) {
+}) => {
   const look = cx(
     "flex flex-wrap gap-3",
     align === "center" ? "items-center" : "items-end",
@@ -81,17 +81,17 @@ export function Filters({
       {children}
     </form>
   );
-}
+};
 
 // Hint is quiet help text under a control, or under a group of them.
-export function Hint({ children }: { children: React.ReactNode }) {
+export const Hint = ({ children }: { children: React.ReactNode }) => {
   return <p className="text-xs text-ink-muted">{children}</p>;
-}
+};
 
 // Field is a label, a control, a hint and its errors. name is the key in
 // errors and, unless htmlFor says otherwise, the id of the control. A group of
 // controls (radios) is a fieldset: the label becomes its legend.
-export function Field({
+export const Field = ({
   label: text,
   hint,
   name,
@@ -110,7 +110,7 @@ export function Field({
   // Layout only: margin, alignment.
   className?: string;
   children: React.ReactNode;
-}) {
+}) => {
   const Root = as;
   const errorId = `${htmlFor ?? name}-error`;
   const failing = Boolean(errors?.[name]?.length);
@@ -142,10 +142,10 @@ export function Field({
       <FieldErrors errors={errors} name={name} id={errorId} />
     </Root>
   );
-}
+};
 
 // Check is a checkbox or radio with its text, which may run to several lines.
-export function Check({
+export const Check = ({
   align = "start",
   className,
   children
@@ -154,7 +154,7 @@ export function Check({
   // Layout only: margin.
   className?: string;
   children: React.ReactNode;
-}) {
+}) => {
   return (
     // biome-ignore lint/a11y/noLabelWithoutControl: children carry the checkbox or radio this label wraps
     <label
@@ -167,4 +167,4 @@ export function Check({
       {children}
     </label>
   );
-}
+};

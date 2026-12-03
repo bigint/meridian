@@ -7,22 +7,22 @@
 import { readFileSync, writeFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 
+// Rounds half away from zero to one decimal, as the server does.
+const round1 = (value) => {
+  return Math.sign(value) * Math.round(Math.abs(value) * 10) / 10
+}
+
 const WIDTH = 1000
 const NORTH = 84
 const SOUTH = -58
 const HEIGHT = round1((WIDTH * (NORTH - SOUTH)) / 360)
 
-// Rounds half away from zero to one decimal, as the server does.
-function round1(value) {
-  return Math.sign(value) * Math.round(Math.abs(value) * 10) / 10
-}
-
 // A number as the SVG has always written it: 12.0, never 12.
-function num(value) {
+const num = (value) => {
   return Number.isInteger(value) ? value.toFixed(1) : String(value)
 }
 
-function project(lat, lng) {
+const project = (lat, lng) => {
   const x = ((lng + 180) / 360) * WIDTH
   const y = ((NORTH - Math.min(Math.max(lat, SOUTH), NORTH)) / (NORTH - SOUTH)) * HEIGHT
   return [round1(x), round1(y)]

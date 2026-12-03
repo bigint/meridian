@@ -3,6 +3,8 @@ import { AgentsView } from "./view";
 
 export const metadata: Metadata = { title: "Agents · Meridian" };
 
-export default function AgentsPage() {
+const AgentsPage = () => {
   return <AgentsView />;
-}
+};
+
+export default AgentsPage;

@@ -135,7 +135,7 @@ export type IconName = keyof typeof ICONS | "logo";
 
 // Lucide's own defaults: 24px viewBox, currentColor, round caps and joins.
 // 16px unless the surrounding CSS sizes it or a size is given.
-export function Icon({
+export const Icon = ({
   name,
   className,
   size = 16
@@ -143,7 +143,7 @@ export function Icon({
   name: IconName;
   className?: string;
   size?: number;
-}) {
+}) => {
   if (name === "logo") return <Logo className={className} size={size} />;
   const Glyph = ICONS[name];
   return (
@@ -155,10 +155,10 @@ export function Icon({
       aria-hidden="true"
     />
   );
-}
+};
 
 // Meridian's own mark: a globe with one meridian drawn on it.
-function Logo({ className, size }: { className?: string; size: number }) {
+const Logo = ({ className, size }: { className?: string; size: number }) => {
   return (
     <svg
       className={className}
@@ -176,4 +176,4 @@ function Logo({ className, size }: { className?: string; size: number }) {
       <ellipse cx="12" cy="12" rx="3.6" ry="8.5" />
     </svg>
   );
-}
+};

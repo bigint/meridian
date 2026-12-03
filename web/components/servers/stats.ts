@@ -6,27 +6,27 @@ type Series = components["schemas"]["HistorySeries"];
 type Server = components["schemas"]["ServerSummary"];
 
 // The newest value a line holds.
-export function latest(line: Line | undefined): number | null {
+export const latest = (line: Line | undefined): number | null => {
   if (!line) return null;
   for (let i = line.points.length - 1; i >= 0; i--) {
     const v = line.points[i]?.[1];
     if (v != null) return v;
   }
   return null;
-}
+};
 
 // The line of a metric: the one without a group, or one server's.
-export function lineOf(
+export const lineOf = (
   series: Series | undefined,
   metric: string,
   group?: number
-): Line | undefined {
+): Line | undefined => {
   return series?.series.find(
     (l) =>
       l.metric === metric &&
       (group === undefined ? l.group === null : l.group === String(group))
   );
-}
+};
 
 // A host's figures as its newest points say. Cores and memory capacity are
 // not kept on their own: a percent line and the line it is a share of give
@@ -43,7 +43,7 @@ export type Host = {
   cpuLine: Line | undefined;
 };
 
-export function hostNow(series: Series | undefined, id?: number): Host {
+export const hostNow = (series: Series | undefined, id?: number): Host => {
   const at = (metric: string) => latest(lineOf(series, metric, id));
   const cpuPercent = at("cpu_percent");
   const coresUsed = at("cpu");
@@ -66,21 +66,21 @@ export function hostNow(series: Series | undefined, id?: number): Host {
     load: at("load1"),
     cpuLine: lineOf(series, "cpu_percent", id)
   };
-}
+};
 
 // The change from the previous range as a signed figure.
-export function change(
+export const change = (
   value: number | null,
   previous: number | null,
   unit: Unit
-): { text: string; tone: "flat" } | undefined {
+): { text: string; tone: "flat" } | undefined => {
   if (value == null || previous == null) return undefined;
   const diff = value - previous;
   const sign = diff < 0 ? "−" : "+";
   return { text: `${sign}${formatValue(Math.abs(diff), unit)}`, tone: "flat" };
-}
+};
 
 // The name a server goes by in a chart's legend.
-export function shortNames(servers: Server[]): Map<string, string> {
+export const shortNames = (servers: Server[]): Map<string, string> => {
   return new Map(servers.map((s) => [String(s.id), s.short_name]));
-}
+};

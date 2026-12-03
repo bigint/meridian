@@ -52,7 +52,7 @@ const eventTone = (action: string) =>
       : "mute";
 
 // A project: its services with what each is doing, and its charts.
-export function ProjectDetail() {
+export const ProjectDetail = () => {
   const id = useIdParam();
   const read = useQuery(queries.project(id));
   const project = read.data;
@@ -412,9 +412,9 @@ export function ProjectDetail() {
       </div>
     </div>
   );
-}
+};
 
-function ServiceCard({
+const ServiceCard = ({
   service,
   latest,
   cells,
@@ -436,7 +436,7 @@ function ServiceCard({
   // The page says once that history is off; a card stays quiet.
   quiet: boolean;
   range: string;
-}) {
+}) => {
   const src = service.source;
   const drift = cells.filter((c) => c.state === "drifted");
   const name = (id: number) => servers.find((s) => s.id === id)?.short_name;
@@ -612,4 +612,4 @@ function ServiceCard({
       </div>
     </article>
   );
-}
+};

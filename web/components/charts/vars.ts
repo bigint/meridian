@@ -6,9 +6,9 @@ import { useLayoutEffect, useRef } from "react";
 // positions and widths utilities read with w-(--share) or left-(--at): the
 // CSP allows no style attribute, and a style prop would render one on the
 // server. The layout effect sets them before the browser paints.
-export function useVars<T extends HTMLElement | SVGElement>(
+export const useVars = <T extends HTMLElement | SVGElement>(
   vars: Record<`--${string}`, string>
-) {
+) => {
   const ref = useRef<T>(null);
   const key = Object.entries(vars)
     .map(([name, value]) => `${name}\n${value}`)
@@ -22,10 +22,10 @@ export function useVars<T extends HTMLElement | SVGElement>(
     }
   }, [key]);
   return ref;
-}
+};
 
 // percent is a fraction as a CSS percentage, clamped to 0–100%.
-export function percent(fraction: number): string {
+export const percent = (fraction: number): string => {
   const f = Number.isFinite(fraction) ? Math.min(Math.max(fraction, 0), 1) : 0;
   return `${(f * 100).toFixed(2)}%`;
-}
+};

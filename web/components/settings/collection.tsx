@@ -28,21 +28,21 @@ const looks = { ok: "text-ink", warn: "text-warn", mute: "text-ink-muted" };
 // are fine when quiet, since they come only when something prints or calls.
 // What counts is an error or rows dropped in the last hour. Host metrics also
 // count when their last batch is older than STALE (see sourceCell).
-export function sourceTrouble(source: Source | null | undefined): boolean {
+export const sourceTrouble = (source: Source | null | undefined): boolean => {
   return (
     source != null && (Boolean(source.last_error) || source.rows_dropped_1h > 0)
   );
-}
+};
 
 // sourceCell is one source's last batch: "4 s ago", or "—" for a source
 // that has shipped nothing (a builder has no logs, a node no requests). It
 // warns on the source's own error, and for host metrics when quiet. Drops
 // belong to the Dropped column, so a row with drops doesn't mark every cell.
-function sourceCell(
+const sourceCell = (
   source: Source | undefined,
   now: number,
   quietWarns: boolean
-): Cell {
+): Cell => {
   if (!source) return { text: "—", look: "mute" };
   const errored = Boolean(source.last_error);
   const last = dateOf(source.last_batch_at);
@@ -53,7 +53,7 @@ function sourceCell(
     title: `${longTime(last)} UTC`,
     look: errored || (quietWarns && gone > STALE) ? "warn" : "ok"
   };
-}
+};
 
 type Row = {
   server: Server;
@@ -64,7 +64,7 @@ type Row = {
   error: Cell;
 };
 
-function rowOf(server: Server, now: number): Row {
+const rowOf = (server: Server, now: number): Row => {
   const reported = dateOf(server.reported_at);
   if (!reported) {
     const none: Cell = { text: "—", look: "mute" };
@@ -115,7 +115,7 @@ function rowOf(server: Server, now: number): Row {
         ? { text: errors.join(" "), look: "warn" }
         : { text: "—", look: "mute" }
   };
-}
+};
 
 // A server needs a look when any cell warns: no report, a quiet host, an
 // error, or rows dropped in the last hour.
@@ -124,7 +124,7 @@ const needsLook = (r: Row) =>
     (c) => c.look === "warn"
   );
 
-function CellText({ cell, wrap = false }: { cell: Cell; wrap?: boolean }) {
+const CellText = ({ cell, wrap = false }: { cell: Cell; wrap?: boolean }) => {
   return (
     <span
       className={cx(
@@ -140,11 +140,11 @@ function CellText({ cell, wrap = false }: { cell: Cell; wrap?: boolean }) {
       {cell.text}
     </span>
   );
-}
+};
 
 // CollectionCard shows each server's collection health: when each source
 // last shipped a batch, what it dropped in the last hour, and its error.
-export function CollectionCard({ o }: { o: Observability }) {
+export const CollectionCard = ({ o }: { o: Observability }) => {
   const now = Date.now();
   const rows = o.servers.map((s) => rowOf(s, now));
   const troubled = rows.filter(needsLook).length;
@@ -213,4 +213,4 @@ export function CollectionCard({ o }: { o: Observability }) {
       </CardFoot>
     </SettingsCard>
   );
-}
+};

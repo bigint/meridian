@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 // A page or layout threw, as when the API answers with anything but 401.
 // Next.js' own error page styles itself inline, which the Content Security
 // Policy blocks.
-export default function ErrorPage({ retry }: { retry: () => void }) {
+const ErrorPage = ({ retry }: { retry: () => void }) => {
   return (
     <div className="grid min-h-svh place-items-center bg-surface px-4">
       <main className="flex w-full max-w-sm flex-col gap-6 py-12">
@@ -20,4 +20,6 @@ export default function ErrorPage({ retry }: { retry: () => void }) {
       </main>
     </div>
   );
-}
+};
+
+export default ErrorPage;

@@ -29,15 +29,15 @@ type Token = { kind: Kind; text: string; start: number; end: number };
 const OPS = ["!=", "=~", "!~", ">=", "<=", "=", ">", "<"];
 const SPACE = /\s/;
 
-function stops(c: string, inBraces: boolean): boolean {
+const stops = (c: string, inBraces: boolean): boolean => {
   if (SPACE.test(c) || '{}"|'.includes(c)) return true;
   return inBraces && "(),=!<>~".includes(c);
-}
+};
 
 // tokens splits a query the way the server's lexer does, spaces included and
 // never failing: an unclosed quote runs to the end, a stray character is
 // "other". The tokens cover the whole text, end to end.
-function tokens(src: string): Token[] {
+const tokens = (src: string): Token[] => {
   const out: Token[] = [];
   let depth = 0;
   let i = 0;
@@ -104,17 +104,17 @@ function tokens(src: string): Token[] {
     push("word", j);
   }
   return out;
-}
+};
 
 const solid = (list: Token[]) => list.filter((t) => t.kind !== "space");
 
 // unquote is a quoted token's text as the server reads it: \" and \\ are
 // escapes, any other backslash stays.
-function unquote(text: string): string {
+const unquote = (text: string): string => {
   const inner =
     text.endsWith('"') && text.length > 1 ? text.slice(1, -1) : text.slice(1);
   return inner.replace(/\\(["\\])/g, "$1");
-}
+};
 
 // The parts of a query: its source (logs when it names none), the source's
 // token, the braces' tokens when it has a filter, and the search words.
@@ -126,7 +126,7 @@ type Shape = {
   words: string[];
 };
 
-export function shape(src: string): Shape {
+export const shape = (src: string): Shape => {
   const all = solid(tokens(src));
   const first = all[0];
   const second = all[1];
@@ -154,7 +154,7 @@ export function shape(src: string): Shape {
       words.push(unquote(t.text));
   }
   return { source: named?.text ?? "logs", named, open, close, words };
-}
+};
 
 // A query's piece and how to draw it: the source, a brace or bracket, an
 // operator or keyword, a field name, a value, or plain text.
@@ -164,7 +164,7 @@ type Piece = { text: string; paint: Paint; start: number; end: number };
 const KEYWORDS = ["or", "and", "not"];
 
 // paint is a query split for colouring, every character in one piece.
-export function paint(src: string): Piece[] {
+export const paint = (src: string): Piece[] => {
   const list = tokens(src);
   const meaningful = list
     .map((t, index) => ({ t, index }))
@@ -198,11 +198,11 @@ export function paint(src: string): Piece[] {
       kind = "source";
     return { text: t.text, paint: kind, start: t.start, end: t.end };
   });
-}
+};
 
 // charIndex turns the server's byte offset into the query into an index in
 // the string.
-export function charIndex(src: string, bytes: number): number {
+export const charIndex = (src: string, bytes: number): number => {
   const encoder = new TextEncoder();
   let used = 0;
   let i = 0;
@@ -212,17 +212,17 @@ export function charIndex(src: string, bytes: number): number {
     i += ch.length;
   }
   return src.length;
-}
+};
 
 // A value as a term writes it: bare when the lexer reads it as one word,
 // quoted otherwise.
-function quote(value: string): string {
+const quote = (value: string): string => {
   const bare =
     value !== "" &&
     !KEYWORDS.includes(value) &&
     [...value].every((c) => !stops(c, true));
   return bare ? value : `"${value.replace(/[\\"]/g, (c) => `\\${c}`)}"`;
-}
+};
 
 // A field name a term can carry: an @attribute's key must be one word.
 export const nameable = (name: string) =>
@@ -240,7 +240,7 @@ type Term = {
 
 // The terms at the top of a filter's text (not inside parentheses, not
 // after not), and whether an or joins them.
-function topOf(inner: string): { terms: Term[]; or: boolean } {
+const topOf = (inner: string): { terms: Term[]; or: boolean } => {
   const list = solid(tokens(`{${inner}`)).slice(1);
   let depth = 0;
   let or = false;
@@ -272,14 +272,14 @@ function topOf(inner: string): { terms: Term[]; or: boolean } {
       });
   });
   return { terms, or };
-}
+};
 
 // The terms at the top of a query's filter, and whether an or joins them.
-export function filterOf(src: string): { terms: Term[]; or: boolean } {
+export const filterOf = (src: string): { terms: Term[]; or: boolean } => {
   const s = shape(src);
   if (!s.open) return { terms: [], or: false };
   return topOf(src.slice(s.open.end, s.close ? s.close.start : src.length));
-}
+};
 
 const OPPOSITE: Record<string, string> = { "=": "!=", "!=": "=" };
 
@@ -291,13 +291,13 @@ const OPPOSITE: Record<string, string> = { "=": "!=", "!=": "=" };
 // its place, and one already there leaves the query as it is. A filter with
 // an or at its top is wrapped in parentheses first, so the new term narrows
 // all of it. fallback is the source to name when the query names none.
-export function withTerm(
+export const withTerm = (
   src: string,
   fallback: string,
   name: string,
   op: string,
   value: string
-): string {
+): string => {
   const term = `${name}${op}${quote(value)}`;
   const s = shape(src);
   if (!s.open) {
@@ -323,4 +323,4 @@ export function withTerm(
   if (target)
     return `${head}${inner.slice(0, target.start)}${term}${inner.slice(target.end)}${after}`;
   return `${head}${inner.trimEnd()} ${term}${after}`;
-}
+};

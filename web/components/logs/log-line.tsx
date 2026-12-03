@@ -7,86 +7,88 @@ import { type Row, utcClock } from "./model";
 
 // One row: its time, its container, its stream and the line. A JSON line
 // opens to its fields. Memoized: new lines draw only themselves.
-export const LogLine = memo(function LogLine({
-  row,
-  query,
-  multi,
-  open,
-  onToggle
-}: {
-  row: Row;
-  query: string;
-  multi: boolean;
-  open: boolean;
-  onToggle: (id: number) => void;
-}) {
-  const tone =
-    row.notice != null
-      ? notices[row.notice]
-      : row.level === "error"
-        ? "text-bad"
-        : row.level === "warn"
-          ? "text-warn"
-          : "text-ink";
-  return (
-    <>
-      <div
-        className={cx(
-          "flex gap-3 px-3.5 hover:bg-raised",
-          row.level === "error" && !row.notice && "bg-bad-soft"
-        )}
-      >
-        <time
-          className="shrink-0 text-ink-faint tabular-nums select-none"
-          dateTime={row.ts || undefined}
-          data-tooltip={row.ts || undefined}
-        >
-          {utcClock(row.key)}
-        </time>
-        {multi && !row.all && (
-          <span
-            className="max-w-40 shrink-0 self-start truncate rounded-sm bg-(--tone)/14 px-1.5 text-(--tone) select-none"
-            data-tone={row.origin.tone}
-            data-tooltip={row.origin.title}
-          >
-            {row.origin.label}
-          </span>
-        )}
-        <span className="w-12 shrink-0 text-ink-faint select-none">
-          {row.stream === "err" ? "stderr" : row.stream ? "stdout" : ""}
-        </span>
-        <span
+export const LogLine = memo(
+  ({
+    row,
+    query,
+    multi,
+    open,
+    onToggle
+  }: {
+    row: Row;
+    query: string;
+    multi: boolean;
+    open: boolean;
+    onToggle: (id: number) => void;
+  }) => {
+    const tone =
+      row.notice != null
+        ? notices[row.notice]
+        : row.level === "error"
+          ? "text-bad"
+          : row.level === "warn"
+            ? "text-warn"
+            : "text-ink";
+    return (
+      <>
+        <div
           className={cx(
-            "min-w-0 flex-1 whitespace-pre group-data-wrap:wrap-anywhere group-data-wrap:whitespace-pre-wrap",
-            tone
+            "flex gap-3 px-3.5 hover:bg-raised",
+            row.level === "error" && !row.notice && "bg-bad-soft"
           )}
         >
-          <Text row={row} query={query} />
-        </span>
-        {row.fields && (
-          <button
-            type="button"
-            className="h-5 shrink-0 self-start rounded-sm px-1.5 font-sans text-2xs font-medium text-ink-muted hover:bg-surface hover:text-ink"
-            aria-expanded={open}
-            onClick={() => onToggle(row.id)}
+          <time
+            className="shrink-0 text-ink-faint tabular-nums select-none"
+            dateTime={row.ts || undefined}
+            data-tooltip={row.ts || undefined}
           >
-            {open ? "Collapse" : "Expand"}
-          </button>
+            {utcClock(row.key)}
+          </time>
+          {multi && !row.all && (
+            <span
+              className="max-w-40 shrink-0 self-start truncate rounded-sm bg-(--tone)/14 px-1.5 text-(--tone) select-none"
+              data-tone={row.origin.tone}
+              data-tooltip={row.origin.title}
+            >
+              {row.origin.label}
+            </span>
+          )}
+          <span className="w-12 shrink-0 text-ink-faint select-none">
+            {row.stream === "err" ? "stderr" : row.stream ? "stdout" : ""}
+          </span>
+          <span
+            className={cx(
+              "min-w-0 flex-1 whitespace-pre group-data-wrap:wrap-anywhere group-data-wrap:whitespace-pre-wrap",
+              tone
+            )}
+          >
+            <Text row={row} query={query} />
+          </span>
+          {row.fields && (
+            <button
+              type="button"
+              className="h-5 shrink-0 self-start rounded-sm px-1.5 font-sans text-2xs font-medium text-ink-muted hover:bg-surface hover:text-ink"
+              aria-expanded={open}
+              onClick={() => onToggle(row.id)}
+            >
+              {open ? "Collapse" : "Expand"}
+            </button>
+          )}
+        </div>
+        {row.fields && open && (
+          <dl className="mt-0.5 me-3.5 mb-1.5 ms-36 grid grid-cols-facts gap-x-4 gap-y-0.5 rounded-e-md border-s-2 border-line-strong bg-surface px-3 py-2 terms:text-ink-muted defs:min-w-0 defs:wrap-anywhere defs:text-ink">
+            {row.fields.map(([key, value]) => (
+              <Fragment key={key}>
+                <dt>{key}</dt>
+                <dd>{value}</dd>
+              </Fragment>
+            ))}
+          </dl>
         )}
-      </div>
-      {row.fields && open && (
-        <dl className="mt-0.5 me-3.5 mb-1.5 ms-36 grid grid-cols-facts gap-x-4 gap-y-0.5 rounded-e-md border-s-2 border-line-strong bg-surface px-3 py-2 terms:text-ink-muted defs:min-w-0 defs:wrap-anywhere defs:text-ink">
-          {row.fields.map(([key, value]) => (
-            <Fragment key={key}>
-              <dt>{key}</dt>
-              <dd>{value}</dd>
-            </Fragment>
-          ))}
-        </dl>
-      )}
-    </>
-  );
-});
+      </>
+    );
+  }
+);
 
 // What the viewer says itself is quieter than the container's own lines.
 const notices: Record<NonNullable<Row["notice"]>, string> = {
@@ -98,7 +100,7 @@ const notices: Record<NonNullable<Row["notice"]>, string> = {
 
 // The line's runs, the filter's matches marked. Text only ever reaches the
 // page as React text, never as markup.
-function Text({ row, query }: { row: Row; query: string }) {
+const Text = ({ row, query }: { row: Row; query: string }) => {
   const ranges = query ? matchRanges(row.lower, query) : [];
   const { segments } = row;
   const only = segments.length === 1 ? segments[0] : undefined;
@@ -128,7 +130,7 @@ function Text({ row, query }: { row: Row; query: string }) {
       </span>
     );
   });
-}
+};
 
 // A run's classes (lib/logs/ansi.ts and structured.ts name them) as
 // utilities, as the live viewer draws them.
@@ -152,9 +154,9 @@ const SEGMENT: Record<string, string> = {
   "ansi-underline": "underline"
 };
 
-function runClass(classes: readonly string[]): string {
+const runClass = (classes: readonly string[]): string => {
   const toned = classes.some((c) => c.startsWith("json-value--"));
   return cx(
     ...classes.map((c) => (toned && c === "json-value" ? null : SEGMENT[c]))
   );
-}
+};

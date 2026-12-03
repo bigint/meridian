@@ -15,11 +15,11 @@ const TABLES: Record<string, string> = {
 const SHORTENED = /^W_RANGE_SHORTENED: (\S+) is kept for (\d+) days?$/;
 
 // A span in words: "last 14 days", "last 6 hours".
-function spanWords(ms: number): string {
+const spanWords = (ms: number): string => {
   const hours = Math.round(ms / 3_600_000);
   if (hours < 48) return hours <= 1 ? "last hour" : `last ${hours} hours`;
   return `last ${Math.round(hours / 24)} days`;
-}
+};
 
 export type Window = {
   // What the panel covers: the range asked for ("24h"), or the shorter
@@ -35,10 +35,10 @@ export type Window = {
 // windowOf reads what a history answer really covers. An answer whose
 // table keeps less than the range says so in its warnings (and moves its
 // from); the panel is then labelled with the real window.
-export function windowOf(
+export const windowOf = (
   range: Range,
   answer: { warnings: string[]; from?: number; to?: number } | undefined | null
-): Window {
+): Window => {
   let span = RANGE_MS[range];
   const notes: string[] = [];
   for (const w of answer?.warnings ?? []) {
@@ -66,26 +66,26 @@ export function windowOf(
     ms: span,
     notes
   };
-}
+};
 
 // Requests a minute, as every page says it. "avg/min" is a range's total
 // divided by the minutes of the window it covers (the whole range, or what
 // is kept of it), so a quiet start counts as quiet. "now" is the newest
 // complete step's rate (see nowOf).
-export function averagePerMinute(
+export const averagePerMinute = (
   total: number | null | undefined,
   window: Pick<Window, "ms">
-): number | null {
+): number | null => {
   return total == null ? null : total / Math.max(window.ms / 60_000, 1);
-}
+};
 
 // avgNote is a requests tile's note: "avg/min · 523 in the 24h".
-export function avgNote(
+export const avgNote = (
   total: number | null | undefined,
   window: Pick<Window, "label">
-): string {
+): string => {
   return `avg/min · ${formatValue(total, "count")} in the ${window.label}`;
-}
+};
 
 type Point = components["schemas"]["HistoryPoint"];
 
@@ -94,11 +94,11 @@ type Point = components["schemas"]["HistoryPoint"];
 // allow for late reports). A line with nothing that recent has no "now",
 // so a stopped or deleted service adds nothing to a "now" total. step is
 // in seconds.
-export function nowOf(
+export const nowOf = (
   points: readonly Point[],
   step: number,
   now = Date.now() / 1000
-): number | null {
+): number | null => {
   const recent = now - Math.max(step, 90);
   for (let i = points.length - 1; i >= 0; i--) {
     const t = points[i]?.[0];
@@ -108,17 +108,17 @@ export function nowOf(
     if (typeof v === "number") return v;
   }
   return null;
-}
+};
 
 // A faint line per warning; nothing when there are none.
-export function WindowNote({
+export const WindowNote = ({
   window,
   className
 }: {
   window: Pick<Window, "notes">;
   // Layout only: padding, margin.
   className?: string;
-}) {
+}) => {
   if (window.notes.length === 0) return null;
   return (
     <div className={className}>
@@ -129,4 +129,4 @@ export function WindowNote({
       ))}
     </div>
   );
-}
+};

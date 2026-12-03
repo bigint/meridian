@@ -13,7 +13,7 @@ const deltaTone: Record<DeltaTone, string> = {
 
 // A key figure: its label and change on top, the number, a sparkline and a
 // note. children take the sparkline's place (a StackBar, say).
-export function StatTile({
+export const StatTile = ({
   label,
   value,
   delta,
@@ -32,7 +32,7 @@ export function StatTile({
   // The sparkline's colour.
   tone?: ChartTone;
   children?: React.ReactNode;
-}) {
+}) => {
   return (
     // biome-ignore lint/a11y/useSemanticElements: a tile of figures, not form controls, so not a fieldset
     <div
@@ -60,7 +60,7 @@ export function StatTile({
       {note && <span className="text-xs text-ink-muted">{note}</span>}
     </div>
   );
-}
+};
 
 // The columns for a count of tiles, by the width the grid has (each tile
 // 180px or more): rows of even length, so six read 3 + 3 or six across,
@@ -75,7 +75,7 @@ const statColumns: Record<number, string> = {
 
 // How many tiles there are, counting into fragments: a page may pass some
 // of its tiles in one.
-function countTiles(children: React.ReactNode): number {
+const countTiles = (children: React.ReactNode): number => {
   return Children.toArray(children).reduce<number>(
     (n, child) =>
       n +
@@ -85,17 +85,17 @@ function countTiles(children: React.ReactNode): number {
         : 1),
     0
   );
-}
+};
 
 // Stat tiles side by side.
-export function StatGrid({
+export const StatGrid = ({
   label,
   children
 }: {
   // What the tiles sum up, for screen readers.
   label: string;
   children: React.ReactNode;
-}) {
+}) => {
   const count = countTiles(children);
   return (
     <section className="@container" aria-label={label}>
@@ -106,19 +106,19 @@ export function StatGrid({
       </div>
     </section>
   );
-}
+};
 
 // Charts side by side, as many across as fit at 420px or more.
-export function ChartGrid({
+export const ChartGrid = ({
   label,
   children
 }: {
   label: string;
   children: React.ReactNode;
-}) {
+}) => {
   return (
     <section className="grid-cols-charts grid gap-4" aria-label={label}>
       {children}
     </section>
   );
-}
+};

@@ -19,7 +19,7 @@ import {
 // One service Meridian reaches with a key: what it is for, how the key is
 // doing, and the two things to do with it. A key from the environment is
 // changed there, so its card has no Set or Replace.
-export function ServiceCard({
+export const ServiceCard = ({
   it,
   name,
   purpose,
@@ -36,7 +36,7 @@ export function ServiceCard({
   canKeep: boolean;
   // More rows for the Facts: the tunnel's.
   extra?: React.ReactNode;
-}) {
+}) => {
   const remove = useRemoveKey(it);
   const [editing, setEditing] = useState(false);
   const fromEnv = it.from === "environment";
@@ -140,4 +140,4 @@ export function ServiceCard({
       )}
     </Card>
   );
-}
+};

@@ -3,6 +3,8 @@ import { BoardView } from "../board-view";
 
 export const metadata: Metadata = { title: "Board · Meridian" };
 
-export default function BoardPage() {
+const BoardPage = () => {
   return <BoardView path="/board" />;
-}
+};
+
+export default BoardPage;

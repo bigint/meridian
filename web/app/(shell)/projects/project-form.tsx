@@ -9,7 +9,7 @@ import { onSubmit, problemsOf, useAction } from "@/lib/api/action";
 import { createProject } from "./changes";
 
 // ProjectForm makes an empty project and opens it.
-export function ProjectForm() {
+export const ProjectForm = () => {
   const create = useAction({
     run: createProject,
     done: (project) => ({
@@ -63,4 +63,4 @@ export function ProjectForm() {
       </CardFooter>
     </form>
   );
-}
+};

@@ -35,7 +35,7 @@ const clock = (date: Date) =>
 // JoinForm makes a join line, shown once: it lives only in this page's
 // memory, never in the query cache. Once it is made, the page watches for
 // the new server and opens it when its agent checks in.
-export function JoinForm() {
+export const JoinForm = () => {
   useCrumbs([{ label: "Servers", href: "/servers" }, { label: "Add server" }]);
   const router = useRouter();
   const [made, setMade] = useState<{ at: Date; roles: string[] } | null>(null);
@@ -236,10 +236,10 @@ export function JoinForm() {
       </aside>
     </div>
   );
-}
+};
 
 // One numbered step of the card.
-function Step({
+const Step = ({
   n,
   title,
   last,
@@ -249,7 +249,7 @@ function Step({
   title: string;
   last: boolean;
   children: React.ReactNode;
-}) {
+}) => {
   return (
     <div
       className={`flex gap-4 px-5 pt-5 pb-6 ${last ? "" : "border-b border-line"}`}
@@ -266,9 +266,9 @@ function Step({
       </div>
     </div>
   );
-}
+};
 
-function FleetRow({
+const FleetRow = ({
   tone,
   label,
   children
@@ -276,7 +276,7 @@ function FleetRow({
   tone: "ok" | "warn";
   label: string;
   children: React.ReactNode;
-}) {
+}) => {
   return (
     <li className="flex items-center gap-3 border-b border-line px-4 py-3 last:border-b-0">
       <Dot tone={tone} />
@@ -286,4 +286,4 @@ function FleetRow({
       </span>
     </li>
   );
-}
+};

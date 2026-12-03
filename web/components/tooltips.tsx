@@ -16,7 +16,7 @@ type Point = { x: number; y: number };
 // and no scrolling container clips it. CSS can switch an element's tooltip off
 // with --tooltip: off, where its text is already on screen, and put it beside
 // the element with --tooltip-side: right.
-export function Tooltips() {
+export const Tooltips = () => {
   const tip = useRef<HTMLDivElement>(null);
   const pathname = usePathname();
 
@@ -199,4 +199,4 @@ export function Tooltips() {
       role="tooltip"
     />
   );
-}
+};

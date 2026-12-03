@@ -4,7 +4,7 @@ import { cx } from "@/lib/cx";
 
 // The page outside the shell: the mark, a title and a line of context, then
 // the page's content. Setup is a little wider than Sign in.
-export function AuthPage({
+export const AuthPage = ({
   title,
   intro,
   wide,
@@ -17,7 +17,7 @@ export function AuthPage({
   // The server's version, for the line at the foot.
   version: string;
   children: React.ReactNode;
-}) {
+}) => {
   return (
     <div
       className={cx(
@@ -38,28 +38,28 @@ export function AuthPage({
       </p>
     </div>
   );
-}
+};
 
 // The card a form sits in.
-export function AuthCard({
+export const AuthCard = ({
   label,
   children
 }: {
   label: string;
   children: React.ReactNode;
-}) {
+}) => {
   return (
     <Card as="section" aria-label={label} className="flex flex-col gap-4.5 p-6">
       {children}
     </Card>
   );
-}
+};
 
 // Where the steps of getting started stand: the first is the one this page
 // does.
 const steps = ["Create account", "Add a server", "Deploy something"];
 
-export function Steps({ current }: { current: number }) {
+export const Steps = ({ current }: { current: number }) => {
   return (
     <ol className="grid grid-cols-3 gap-2" aria-label="Getting started">
       {steps.map((label, i) => (
@@ -96,4 +96,4 @@ export function Steps({ current }: { current: number }) {
       ))}
     </ol>
   );
-}
+};

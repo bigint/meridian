@@ -11,9 +11,9 @@ export { RANGE_NOTE, RANGES, type Range } from "./format";
 // link or a reload shows the same one. The default leaves the URL bare.
 // Changing it replaces the history entry rather than adding one, and the
 // router follows (Next.js integrates replaceState with useSearchParams).
-export function useRange(
+export const useRange = (
   defaultRange: Range = "24h"
-): [Range, (range: Range) => void] {
+): [Range, (range: Range) => void] => {
   const asked = useSearchParams().get("range");
   const range = isRange(asked) ? asked : defaultRange;
   const setRange = useCallback(
@@ -31,10 +31,10 @@ export function useRange(
     [defaultRange]
   );
   return [range, setRange];
-}
+};
 
 // The 1h to 30d switch above a page's tiles and charts.
-export function RangePicker({
+export const RangePicker = ({
   value,
   onChange,
   className
@@ -43,7 +43,7 @@ export function RangePicker({
   onChange: (range: Range) => void;
   // Layout only: margin.
   className?: string;
-}) {
+}) => {
   return (
     // biome-ignore lint/a11y/useSemanticElements: a row of toggle buttons, not a form's fieldset
     <div
@@ -67,4 +67,4 @@ export function RangePicker({
       ))}
     </div>
   );
-}
+};

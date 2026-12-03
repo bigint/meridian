@@ -20,7 +20,7 @@ const noManager = {
 
 // KeyForm is the modal's form: one password field for the token, checked
 // with its service on Save. It exists only while the modal is open.
-function KeyForm({
+const KeyForm = ({
   it,
   onClose,
   onBusy
@@ -28,7 +28,7 @@ function KeyForm({
   it: Integration;
   onClose: () => void;
   onBusy: (busy: boolean) => void;
-}) {
+}) => {
   const input = useRef<HTMLInputElement>(null);
   const save = useSaveKey(it, input);
   const state = problemsOf(save.error);
@@ -110,11 +110,11 @@ function KeyForm({
       </div>
     </form>
   );
-}
+};
 
 // KeyModal sets or replaces a key stored in the database. Closing it, by
 // Cancel, Escape or a save, drops what was typed.
-export function KeyModal({
+export const KeyModal = ({
   it,
   name,
   open,
@@ -125,7 +125,7 @@ export function KeyModal({
   name: string;
   open: boolean;
   onClose: () => void;
-}) {
+}) => {
   // Cancel and Escape wait while a save runs, so a late refusal shows in the
   // form instead of vanishing with it.
   const [busy, setBusy] = useState(false);
@@ -140,4 +140,4 @@ export function KeyModal({
       <KeyForm it={it} onClose={onClose} onBusy={setBusy} />
     </Modal>
   );
-}
+};

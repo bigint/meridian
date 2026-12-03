@@ -21,7 +21,7 @@ const keyOf = (group: string) =>
 
 // Every row the query keeps in the range, one bar per step, stacked by
 // level or by status class. A legend entry adds its term to the query.
-export function Histogram({
+export const Histogram = ({
   histogram,
   source,
   from,
@@ -35,7 +35,7 @@ export function Histogram({
   to: number;
   rangeLabel: string;
   onTerm: (group: string) => void;
-}) {
+}) => {
   // The groups the board names, then any other the answer counts (1xx).
   const seen = new Set(histogram.buckets.flatMap((b) => Object.keys(b.counts)));
   const extra = [...seen].filter((g) => !GROUPS[source].includes(g)).sort();
@@ -161,4 +161,4 @@ export function Histogram({
       </div>
     </div>
   );
-}
+};

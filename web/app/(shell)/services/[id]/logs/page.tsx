@@ -3,6 +3,8 @@ import { ServiceLogsView } from "./view";
 
 export const metadata: Metadata = { title: "Logs · Meridian" };
 
-export default function ServiceLogsPage() {
+const ServiceLogsPage = () => {
   return <ServiceLogsView />;
-}
+};
+
+export default ServiceLogsPage;

@@ -23,7 +23,7 @@ const linkLook =
 
 // SettingsNav links the sections down the left, the one on screen marked
 // as the page. On a narrow screen it sits above the content.
-function SettingsNav() {
+const SettingsNav = () => {
   const pathname = usePathname();
   return (
     <nav
@@ -49,12 +49,12 @@ function SettingsNav() {
       </div>
     </nav>
   );
-}
+};
 
 // SettingsFrame is what every Settings page shares: the section nav on the
 // left, and the page's content beside it. The breadcrumbs name the page, so
 // there is no visible title.
-export function SettingsFrame({ children }: { children: React.ReactNode }) {
+export const SettingsFrame = ({ children }: { children: React.ReactNode }) => {
   return (
     <div className="flex flex-wrap items-start gap-8">
       <SettingsNav />
@@ -63,28 +63,28 @@ export function SettingsFrame({ children }: { children: React.ReactNode }) {
       </div>
     </div>
   );
-}
+};
 
 // SettingsTab is one section's content: its name as the page's heading,
 // for screen readers only (the breadcrumbs show it), then its cards.
-export function SettingsTab({
+export const SettingsTab = ({
   title,
   children
 }: {
   title: string;
   children: React.ReactNode;
-}) {
+}) => {
   return (
     <>
       <h1 className="sr-only">{title}</h1>
       {children}
     </>
   );
-}
+};
 
 // SettingsCard is one card of a Settings page: a title, what sits at the far
 // end of its title line, and its parts. The id only labels the section.
-export function SettingsCard({
+export const SettingsCard = ({
   id,
   title,
   end,
@@ -96,7 +96,7 @@ export function SettingsCard({
   end?: React.ReactNode;
   danger?: boolean;
   children: React.ReactNode;
-}) {
+}) => {
   return (
     <section
       id={id}
@@ -122,28 +122,28 @@ export function SettingsCard({
       {children}
     </section>
   );
-}
+};
 
 // CardBody is a card's content, its parts spaced evenly.
-export function CardBody({
+export const CardBody = ({
   className,
   children
 }: {
   // Layout only: gap, padding.
   className?: string;
   children: React.ReactNode;
-}) {
+}) => {
   return (
     <div className={cx("flex flex-col gap-4 p-4", className)}>{children}</div>
   );
-}
+};
 
 // CardFoot is a card's quiet last line: a button and a sentence, or just
 // the sentence.
-export function CardFoot({ children }: { children: React.ReactNode }) {
+export const CardFoot = ({ children }: { children: React.ReactNode }) => {
   return (
     <div className="flex flex-wrap items-center gap-3 border-t border-line px-4 py-2.5 text-xs text-ink-muted">
       {children}
     </div>
   );
-}
+};

@@ -5,6 +5,8 @@ export const metadata: Metadata = {
   title: "Observability · Settings · Meridian"
 };
 
-export default function SettingsObservabilityPage() {
+const SettingsObservabilityPage = () => {
   return <ObservabilityView />;
-}
+};
+
+export default SettingsObservabilityPage;

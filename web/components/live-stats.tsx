@@ -71,11 +71,11 @@ const SERIES: Record<
   disk: { value: (host) => host.disk_used, capacity: (host) => host.disk_total }
 };
 
-function spark(
+const spark = (
   metric: MetricName,
   host: Host | null | undefined,
   window: Host[]
-): { points: number[]; top: number } {
+): { points: number[]; top: number } => {
   const { value, capacity } = SERIES[metric];
   const points =
     host && value(host) != null
@@ -87,7 +87,7 @@ function spark(
     Number.EPSILON
   );
   return { points, top };
-}
+};
 
 type Stream = {
   latest: Frame | null;
@@ -100,13 +100,13 @@ const Latest = createContext<Frame | null>(null);
 
 // A server's host numbers, drawn from the frames its agent streams while this
 // page is open, and the latest frame for the LiveContainer cells in children.
-export function LiveServer({
+export const LiveServer = ({
   serverId,
   children
 }: {
   serverId: number;
   children: React.ReactNode;
-}) {
+}) => {
   const [stream, setStream] = useState<Stream>({
     latest: null,
     window: [],
@@ -238,11 +238,15 @@ export function LiveServer({
       <Latest value={latest}>{children}</Latest>
     </SplitMain>
   );
-}
+};
 
 // A container row's CPU, memory and network cells, from LiveServer's latest
 // frame. containerId is null for a container that isn't running.
-export function LiveContainer({ containerId }: { containerId: string | null }) {
+export const LiveContainer = ({
+  containerId
+}: {
+  containerId: string | null;
+}) => {
   const latest = useContext(Latest);
   const stats = containerId
     ? latest?.containers?.find((c) => c.id === containerId)
@@ -296,7 +300,7 @@ export function LiveContainer({ containerId }: { containerId: string | null }) {
       </td>
     </>
   );
-}
+};
 
 const statCell = "text-end whitespace-nowrap live-paused:opacity-50";
 const statValue =

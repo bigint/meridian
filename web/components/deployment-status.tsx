@@ -15,13 +15,13 @@ const looks: Record<string, { tone: Tone; text: string }> = {
 };
 
 // A deployment's status as a badge; "No deploys yet" when there is none.
-export function DeploymentStatus({ status }: { status: string | null }) {
+export const DeploymentStatus = ({ status }: { status: string | null }) => {
   if (!status) return <Badge>No deploys yet</Badge>;
   const look = looks[status] ?? { tone: "mute" as Tone, text: status };
   return <Badge tone={look.tone}>{look.text}</Badge>;
-}
+};
 
 // Whether a deployment of this status can still be cancelled.
-export function cancellable(status: string): boolean {
+export const cancellable = (status: string): boolean => {
   return status === "queued" || status === "building";
-}
+};

@@ -19,7 +19,7 @@ type Token = components["schemas"]["AgentTokenInfo"];
 
 // The tokens agents sign in with: make one (it is shown once, here) and
 // revoke any.
-export function Tokens({ tokens }: { tokens: Token[] }) {
+export const Tokens = ({ tokens }: { tokens: Token[] }) => {
   const create = useAction({ run: createToken });
   const revoke = useAction({
     run: (id: number) => revokeToken(id),
@@ -183,4 +183,4 @@ export function Tokens({ tokens }: { tokens: Token[] }) {
       </div>
     </Card>
   );
-}
+};

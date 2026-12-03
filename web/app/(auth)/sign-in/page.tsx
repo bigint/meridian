@@ -3,6 +3,8 @@ import { SignIn } from "../forms";
 
 export const metadata: Metadata = { title: "Sign in · Meridian" };
 
-export default function SignInPage() {
+const SignInPage = () => {
   return <SignIn />;
-}
+};
+
+export default SignInPage;

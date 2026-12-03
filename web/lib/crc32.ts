@@ -7,10 +7,10 @@ const table = Array.from({ length: 256 }, (_, n) => {
 
 // crc32 is zlib's CRC-32 of text as UTF-8, in plain JavaScript, so the
 // browser gets the same answer as node:zlib without its polyfills.
-export function crc32(text: string): number {
+export const crc32 = (text: string): number => {
   let crc = 0xffffffff;
   for (const byte of new TextEncoder().encode(text)) {
     crc = (table[(crc ^ byte) & 0xff] ?? 0) ^ (crc >>> 8);
   }
   return (crc ^ 0xffffffff) >>> 0;
-}
+};

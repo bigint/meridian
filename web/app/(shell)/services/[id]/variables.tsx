@@ -29,7 +29,7 @@ const MASK = "••••••••";
 // or a " #" that would read as a comment is put in double quotes, with \\,
 // \" and line breaks escaped, so the text reads back to the same value and
 // keeps one variable a line.
-function envValue(value: string): string {
+const envValue = (value: string): string => {
   if (
     !/[\n\r]/.test(value) &&
     value === value.trim() &&
@@ -44,33 +44,33 @@ function envValue(value: string): string {
     .replace(/\n/g, "\\n")
     .replace(/\r/g, "\\r");
   return `"${escaped}"`;
-}
+};
 
 // The rows as a .env file: one NAME=value a line.
-function toEnv(rows: Row[]): string {
+const toEnv = (rows: Row[]): string => {
   return rows
     .filter((r) => r.name.trim() !== "")
     .map((r) => `${r.name}=${envValue(r.value)}`)
     .join("\n");
-}
+};
 
 // What a double-quoted value means: \n, \r and \t are line breaks and a
 // tab, \\ and \" a backslash and a quote; any other backslash stays.
-function unquoted(text: string): string {
+const unquoted = (text: string): string => {
   return text.replace(/\\([nrt"\\])/g, (_, c: string) =>
     c === "n" ? "\n" : c === "r" ? "\r" : c === "t" ? "\t" : c
   );
-}
+};
 
 // Where the quote that opens text closes: the index of the closing quote
 // in text (which starts just after the opening one), or -1.
-function closing(text: string, quote: string): number {
+const closing = (text: string, quote: string): number => {
   for (let i = 0; i < text.length; i++) {
     if (quote === '"' && text[i] === "\\") i++;
     else if (text[i] === quote) return i;
   }
   return -1;
-}
+};
 
 type Parsed = {
   rows: Row[];
@@ -87,7 +87,7 @@ type Parsed = {
 // over several lines until its closing quote, so a pasted key reads as one
 // value. Windows line ends read as plain ones. A line with no = is not a
 // variable: it is refused rather than set an empty one.
-function fromEnv(text: string): Parsed {
+const fromEnv = (text: string): Parsed => {
   const lines = text.split(/\r?\n/);
   const out: Parsed = { rows: [], bare: [], problems: [] };
   for (let i = 0; i < lines.length; i++) {
@@ -138,11 +138,11 @@ function fromEnv(text: string): Parsed {
     out.rows.push({ key: out.rows.length, name, value });
   }
   return out;
-}
+};
 
 // What is wrong with the raw text, said in words. Lines with no = are
 // named by number only: a stray line may be a value pasted on its own.
-function problemsIn({ bare, problems }: Parsed): string[] {
+const problemsIn = ({ bare, problems }: Parsed): string[] => {
   const said = [...problems];
   if (bare.length > 0) {
     const list =
@@ -154,26 +154,26 @@ function problemsIn({ bare, problems }: Parsed): string[] {
     );
   }
   return said;
-}
+};
 
 // What a save sends: the rows as name and value fields.
-function formOf(rows: Row[]): FormData {
+const formOf = (rows: Row[]): FormData => {
   const form = new FormData();
   for (const r of rows) {
     form.append("name", r.name);
     form.append("value", r.value);
   }
   return form;
-}
+};
 
 // The steps a value takes, and where this service's stand.
-function HowTheyReach({
+const HowTheyReach = ({
   service,
   changed
 }: {
   service: Service;
   changed: boolean;
-}) {
+}) => {
   const steps = [
     <>
       Saved encrypted in Meridian&apos;s database with{" "}
@@ -250,17 +250,17 @@ function HowTheyReach({
       )}
     </section>
   );
-}
+};
 
 // The Variables tab: an editable table (or the raw .env), values hidden
 // until shown. Saving stages them; they deploy with the next Deploy.
-export function Variables({
+export const Variables = ({
   service,
   vars
 }: {
   service: Service;
   vars: Record<string, string>;
-}) {
+}) => {
   const save = useAction({
     run: (form: FormData) => saveVariables(service.id, form),
     done: () => ({
@@ -670,11 +670,11 @@ export function Variables({
       </aside>
     </div>
   );
-}
+};
 
 // What the Variables tab shows without MERIDIAN_SECRETS_KEY: values can't
 // be kept, so there is nothing to edit.
-export function VariablesNeedKey() {
+export const VariablesNeedKey = () => {
   return (
     <div
       className="flex gap-2.5 rounded-tile border border-bad-line bg-bad-soft px-3.5 py-3"
@@ -697,4 +697,4 @@ export function VariablesNeedKey() {
       </div>
     </div>
   );
-}
+};

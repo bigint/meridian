@@ -15,7 +15,7 @@ type Service = components["schemas"]["ServiceDetail"];
 
 // A card of the Settings tab: its title (an anchor the section nav links
 // to), a line beside it, and its content.
-export function SettingsCard({
+export const SettingsCard = ({
   id,
   title,
   meta,
@@ -27,7 +27,7 @@ export function SettingsCard({
   meta?: React.ReactNode;
   danger?: boolean;
   children: React.ReactNode;
-}) {
+}) => {
   return (
     <section
       id={id}
@@ -50,9 +50,9 @@ export function SettingsCard({
       {children}
     </section>
   );
-}
+};
 
-function DomainRow({
+const DomainRow = ({
   serviceId,
   name,
   isPublic
@@ -60,7 +60,7 @@ function DomainRow({
   serviceId: number;
   name: string;
   isPublic: boolean;
-}) {
+}) => {
   const remove = useAction({
     run: () => removeDomain(serviceId, name),
     alert: true,
@@ -95,11 +95,11 @@ function DomainRow({
       </ConfirmButton>
     </li>
   );
-}
+};
 
 // Domains: where the service is served, in any zone the Cloudflare token
 // sees. The first added is its public one. They take effect without a deploy.
-export function Domains({ service }: { service: Service }) {
+export const Domains = ({ service }: { service: Service }) => {
   const add = useAction({
     run: (form: FormData) => addDomain(service.id, form),
     done: () => ({
@@ -175,4 +175,4 @@ export function Domains({ service }: { service: Service }) {
       </form>
     </SettingsCard>
   );
-}
+};

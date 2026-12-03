@@ -26,13 +26,13 @@ const percent = (part: number | undefined, whole: number | undefined) =>
 
 // A container's CPU, memory and network, live: each tile's number is the
 // latest frame, its sparkline the frames since the page opened.
-export function ContainerStats({
+export const ContainerStats = ({
   serverId,
   containerId
 }: {
   serverId: number;
   containerId: string;
-}) {
+}) => {
   const [frames, setFrames] = useState<{ stats: Stats; cores?: number }[]>([]);
   useLive({ stream: "stats", server_id: serverId }, (data) => {
     const frame = data as Frame;
@@ -82,4 +82,4 @@ export function ContainerStats({
       />
     </StatGrid>
   );
-}
+};

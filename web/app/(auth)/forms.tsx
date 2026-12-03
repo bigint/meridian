@@ -25,7 +25,7 @@ const labels: Record<string, string> = {
 
 // The sign-in page. While first run is open there is no one to sign in, so
 // it goes there instead.
-export function SignIn() {
+export const SignIn = () => {
   const opening = useQuery(queries.firstRun());
   const returnTo = safeReturnTo(useSearchParams().get("return_to"));
   if (opening.data?.open) redirect("/setup");
@@ -39,9 +39,9 @@ export function SignIn() {
       <SignInForm returnTo={returnTo} />
     </AuthPage>
   );
-}
+};
 
-function SignInForm({ returnTo }: { returnTo: string }) {
+const SignInForm = ({ returnTo }: { returnTo: string }) => {
   const session = useMutation({
     mutationFn: signIn,
     meta: { signingIn: true },
@@ -104,11 +104,11 @@ function SignInForm({ returnTo }: { returnTo: string }) {
       </AuthCard>
     </>
   );
-}
+};
 
 // The first-run page: it makes the one account, once. When there is one
 // already, it goes to the Board.
-export function FirstRun() {
+export const FirstRun = () => {
   const opening = useQuery(queries.firstRun());
   if (opening.data && !opening.data.open) redirect("/");
   if (!opening.data) return <Pending queries={[opening]} />;
@@ -123,9 +123,9 @@ export function FirstRun() {
       <FirstRunForm />
     </AuthPage>
   );
-}
+};
 
-function FirstRunForm() {
+const FirstRunForm = () => {
   const create = useMutation({
     mutationFn: firstRun,
     meta: { signingIn: true },
@@ -216,4 +216,4 @@ function FirstRunForm() {
       </AuthCard>
     </>
   );
-}
+};

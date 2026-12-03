@@ -66,7 +66,7 @@ const TITLE: Record<Source, string> = {
 
 // The URL keeps the view: ?q= the query, ?range= a preset (15 min when
 // absent), or ?from= and ?to= a custom range.
-function useView() {
+const useView = () => {
   const params = useSearchParams();
   const q = params.get("q") ?? "";
   const from = fromParam(params.get("from"));
@@ -79,12 +79,12 @@ function useView() {
       ? asked
       : DEFAULT_RANGE;
   return { q, range, from: custom ? from : null, to: custom ? to : null };
-}
+};
 
-function writeView(
+const writeView = (
   next: { q?: string; range?: RangeKey; from?: number; to?: number },
   push: boolean
-) {
+) => {
   const params = new URLSearchParams(window.location.search);
   if (next.q !== undefined) {
     if (next.q.trim() === "") params.delete("q");
@@ -108,7 +108,7 @@ function writeView(
   const url = `${window.location.pathname}${search ? `?${search}` : ""}${window.location.hash}`;
   if (push) window.history.pushState(null, "", url);
   else window.history.replaceState(null, "", url);
-}
+};
 
 // Whether the tab is hidden: live waits while it is.
 const onVisibility = (changed: () => void) => {
@@ -133,10 +133,10 @@ const useMac = () =>
 
 // The services a query can keep: its top service terms (=, !=) narrow the
 // project's; with an or at the top, any.
-function watchedOf(
+const watchedOf = (
   query: string,
   services: { id: number; name: string }[]
-): Set<number> {
+): Set<number> => {
   const { terms, or } = filterOf(query);
   let kept = services;
   if (!or)
@@ -148,9 +148,9 @@ function watchedOf(
       else if (t.op === "!=") kept = kept.filter((s) => !is(s));
     }
   return new Set(kept.map((s) => s.id));
-}
+};
 
-function queryErrorOf(error: unknown): QueryError | null {
+const queryErrorOf = (error: unknown): QueryError | null => {
   if (!(error instanceof ApiError) || error.status !== 422) return null;
   const body = error.body as Partial<QueryError> | null;
   return body &&
@@ -158,12 +158,12 @@ function queryErrorOf(error: unknown): QueryError | null {
     typeof body.message === "string"
     ? (body as QueryError)
     : null;
-}
+};
 
 // The explorer: a query bar, the range, the sources and suggestions, then
 // the result's histogram, rows and the picked row's detail. Live reads the
 // rows newer than the newest shown whenever the agents stream a line.
-export function Explorer({
+export const Explorer = ({
   projectId,
   projectName,
   services
@@ -171,7 +171,7 @@ export function Explorer({
   projectId: number;
   projectName: string;
   services: { id: number; name: string }[];
-}) {
+}) => {
   const view = useView();
   const { q, range } = view;
   const viewKey = `${q}\n${range}\n${view.from}\n${view.to}`;
@@ -718,23 +718,23 @@ export function Explorer({
       )}
     </div>
   );
-}
+};
 
 // Hands the answer to its children, named for what it is.
-function Result({
+const Result = ({
   data,
   children
 }: {
   data: QueryResult;
   children: (data: QueryResult) => React.ReactNode;
-}) {
+}) => {
   return children(data);
-}
+};
 
 // From and to for a custom range, in UTC. A complete, ordered pair moves
 // the URL when a field is left or Enter is pressed; Back or another range
 // puts the fields back.
-function CustomRange({ from, to }: { from: number; to: number }) {
+const CustomRange = ({ from, to }: { from: number; to: number }) => {
   const shown = { from: toInput(from), to: toInput(to) };
   const [fields, setFields] = useState(shown);
   const [fieldsFor, setFieldsFor] = useState(shown);
@@ -779,4 +779,4 @@ function CustomRange({ from, to }: { from: number; to: number }) {
       />
     </div>
   );
-}
+};

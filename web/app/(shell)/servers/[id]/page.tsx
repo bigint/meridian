@@ -3,6 +3,8 @@ import { ServerView } from "./view";
 
 export const metadata: Metadata = { title: "Server · Meridian" };
 
-export default function ServerPage() {
+const ServerPage = () => {
   return <ServerView />;
-}
+};
+
+export default ServerPage;

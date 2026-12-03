@@ -27,10 +27,10 @@ import { BuildLog } from "./build-log";
 
 // The deployment that ran before this one: the newest older one that went
 // live with an image.
-function before(
+const before = (
   deployments: readonly Deployment[],
   d: Deployment
-): Deployment | null {
+): Deployment | null => {
   return (
     deployments.find(
       (x) =>
@@ -39,11 +39,11 @@ function before(
         (x.status === "active" || x.status === "removed")
     ) ?? null
   );
-}
+};
 
 // One deployment: what it is, its phases, how the service did before and
 // after it went live, its build log, and its runtime logs.
-export function DeploymentView() {
+export const DeploymentView = () => {
   const id = useIdParam();
   const read = useQuery(queries.buildLog(id));
   const serviceId = read.data?.deployment.service_id;
@@ -217,4 +217,4 @@ export function DeploymentView() {
       />
     </div>
   );
-}
+};

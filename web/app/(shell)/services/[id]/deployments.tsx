@@ -45,7 +45,7 @@ const keep: Record<Filter, (d: Deployment) => boolean> = {
 
 // What a deployment ran: its commit, or for an image service its image. One
 // line, cut to the column; the whole text is its title.
-function What({ deployment }: { deployment: Deployment }) {
+const What = ({ deployment }: { deployment: Deployment }) => {
   if (deployment.commit_sha) {
     const message = deployment.commit_message.split("\n")[0] ?? "";
     return (
@@ -70,17 +70,17 @@ function What({ deployment }: { deployment: Deployment }) {
     );
   }
   return <span className="text-ink-faint">–</span>;
-}
+};
 
 // The Deployments tab: the active deployment, deploy trends, and the last
 // 50 deployments, newest first, with Rollback and Cancel.
-export function Deployments({
+export const Deployments = ({
   service,
   deployments
 }: {
   service: Service;
   deployments: Deployment[];
-}) {
+}) => {
   const [filter, setFilter] = useState<Filter>("all");
   const back = useAction({
     run: (id: number) => rollback(id),
@@ -276,4 +276,4 @@ export function Deployments({
       </section>
     </>
   );
-}
+};

@@ -3,6 +3,8 @@ import { TrafficView } from "./view";
 
 export const metadata: Metadata = { title: "Traffic · Meridian" };
 
-export default function TrafficPage() {
+const TrafficPage = () => {
   return <TrafficView />;
-}
+};
+
+export default TrafficPage;

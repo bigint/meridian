@@ -4,10 +4,10 @@ import type { components } from "@/lib/api/schema";
 type EventInfo = components["schemas"]["EventInfo"];
 
 // An action is "kind.what": the kind is what comes before the dot.
-export function kindOf(action: string): string {
+export const kindOf = (action: string): string => {
   const dot = action.indexOf(".");
   return dot < 0 ? action : action.slice(0, dot);
-}
+};
 
 const LABELS: Record<string, string> = {
   deployment: "Deploys",
@@ -25,11 +25,11 @@ const LABELS: Record<string, string> = {
 // The kinds the filter offers, in the order it lists them.
 export const KINDS = Object.keys(LABELS);
 
-export function kindLabel(kind: string): string {
+export const kindLabel = (kind: string): string => {
   if (LABELS[kind]) return LABELS[kind];
   const words = kind.replaceAll("_", " ");
   return words.charAt(0).toUpperCase() + words.slice(1);
-}
+};
 
 const ICONS: Record<string, IconName> = {
   deployment: "deploying",
@@ -44,12 +44,12 @@ const ICONS: Record<string, IconName> = {
   user: "user"
 };
 
-export function kindIcon(kind: string): IconName {
+export const kindIcon = (kind: string): IconName => {
   return ICONS[kind] ?? "activity";
-}
+};
 
 // Where an event's subject lives, when it has a page.
-export function subjectHref(event: EventInfo): string | null {
+export const subjectHref = (event: EventInfo): string | null => {
   const id = event.subject_id;
   switch (event.subject_type) {
     case "Project":
@@ -65,4 +65,4 @@ export function subjectHref(event: EventInfo): string | null {
     default:
       return null;
   }
-}
+};

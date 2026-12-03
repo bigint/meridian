@@ -8,20 +8,20 @@ type Source = components["schemas"]["ServiceSource"];
 type Input = { name: string; source: Source };
 
 // createProject makes an empty project.
-export function createProject(form: FormData) {
+export const createProject = (form: FormData) => {
   return data(
     api.POST("/api/projects", { body: { name: field(form, "name").trim() } })
   );
-}
+};
 
 // deleteProject deletes project id and its services; Meridian removes them
 // from their nodes.
-export function deleteProject(id: number): Promise<void> {
+export const deleteProject = (id: number): Promise<void> => {
   return done(api.DELETE("/api/projects/{id}", { params: { path: { id } } }));
-}
+};
 
 // inputOf reads the new-service form: a GitHub repo or an image.
-function inputOf(form: FormData): Input {
+const inputOf = (form: FormData): Input => {
   const name = field(form, "name").trim();
   if (field(form, "kind") === "image") {
     return {
@@ -38,29 +38,29 @@ function inputOf(form: FormData): Input {
       root_dir: field(form, "root_dir").trim()
     }
   };
-}
+};
 
 // addService makes the service in project projectId, which queues its
 // first deployment.
-function addService(projectId: number, { name, source }: Input) {
+const addService = (projectId: number, { name, source }: Input) => {
   return data(
     api.POST("/api/projects/{id}/services", {
       params: { path: { id: projectId } },
       body: { name, source }
     })
   );
-}
+};
 
 // createService makes a service in project projectId from the new-service
 // form, a GitHub repo or an image, which queues its first deployment.
-export function createService(projectId: number, form: FormData) {
+export const createService = (projectId: number, form: FormData) => {
   return addService(projectId, inputOf(form));
-}
+};
 
 // launchService starts a new project from a GitHub repo or an image: a
 // project named after the service, holding it. If the service can't be
 // made, the empty project is taken back so a retry can use the name.
-export async function launchService(form: FormData) {
+export const launchService = async (form: FormData) => {
   const input = inputOf(form);
   const project = await data(
     api.POST("/api/projects", { body: { name: input.name } })
@@ -75,4 +75,4 @@ export async function launchService(form: FormData) {
     ).catch(() => {});
     throw error;
   }
-}
+};

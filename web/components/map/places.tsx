@@ -17,12 +17,12 @@ import type { WorldMap } from "./world";
 
 // The servers of a place: those with containers there and, for a place of one
 // server, the server its link points at (the API names no others).
-function serverIds(site: WorldMap["sites"][number]): number[] {
+const serverIds = (site: WorldMap["sites"][number]): number[] => {
   const ids = new Set(site.cells.map((c) => c.server_id));
   const m = /^\/servers\/(\d+)$/.exec(site.href);
   if (m?.[1]) ids.add(Number(m[1]));
   return [...ids];
-}
+};
 
 const north = (v: number) => `${Math.abs(v).toFixed(2)} ${v < 0 ? "S" : "N"}`;
 const east = (v: number) => `${Math.abs(v).toFixed(2)} ${v < 0 ? "W" : "E"}`;
@@ -40,7 +40,7 @@ const WINDOW = 10;
 // The mean of each server's metric over the last WINDOW completed steps, the
 // step still running left out and blanks skipped, so a row never mixes
 // windows. Keyed "metric:server id".
-function recent(
+const recent = (
   series: {
     metric: string;
     group: string | null;
@@ -48,7 +48,7 @@ function recent(
   }[],
   step: number,
   now: number
-): Map<string, number> {
+): Map<string, number> => {
   const out = new Map<string, number>();
   for (const line of series) {
     if (line.group == null || line.group === "other") continue;
@@ -64,11 +64,11 @@ function recent(
     }
   }
   return out;
-}
+};
 
 // A place's figures from its servers' means: requests add up, the slowest
 // p95 stands for the place (percentiles don't add) and CPU is the mean.
-function figures(ids: number[], last: Map<string, number>): Figures {
+const figures = (ids: number[], last: Map<string, number>): Figures => {
   const pick = (metric: string) =>
     ids.flatMap((id) => {
       const v = last.get(`${metric}:${id}`);
@@ -82,11 +82,11 @@ function figures(ids: number[], last: Map<string, number>): Figures {
     p95: p95.length ? Math.max(...p95) : null,
     cpu: cpu.length ? cpu.reduce((a, b) => a + b, 0) / cpu.length : null
   };
-}
+};
 
 // Every place: which servers are there, what runs on them and whether their
 // agents are heard.
-export function Places({ map }: { map: WorldMap }) {
+export const Places = ({ map }: { map: WorldMap }) => {
   const apps = new Map(map.apps.map((a) => [a.id, a]));
   const servers = new Map(map.servers.map((s) => [s.id, s]));
   const all = useQuery(queries.servers({}));
@@ -276,4 +276,4 @@ export function Places({ map }: { map: WorldMap }) {
       </CardFooter>
     </Card>
   );
-}
+};

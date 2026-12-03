@@ -7,7 +7,7 @@ export type Level = "debug" | "info" | "warn" | "error";
 
 const LEADING = /^[[\s]*(debug|info|warn|warning|error|fatal|panic)\b/i;
 
-function normalize(raw: unknown): Level | null {
+const normalize = (raw: unknown): Level | null => {
   if (typeof raw !== "string") return null;
   switch (raw.trim().toLowerCase()) {
     case "debug":
@@ -26,10 +26,10 @@ function normalize(raw: unknown): Level | null {
       return "error";
   }
   return null;
-}
+};
 
 // levelOf is a line's level. stream is "out" or "err".
-export function levelOf(message: string, stream: string | undefined): Level {
+export const levelOf = (message: string, stream: string | undefined): Level => {
   const trimmed = message.trim();
   if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
     try {
@@ -48,14 +48,14 @@ export function levelOf(message: string, stream: string | undefined): Level {
   const word = LEADING.exec(trimmed);
   if (word) return normalize(word[1]) ?? "info";
   return stream === "err" ? "error" : "info";
-}
+};
 
 // isLevel narrows a stored row's level.
-export function isLevel(value: unknown): value is Level {
+export const isLevel = (value: unknown): value is Level => {
   return (
     value === "debug" ||
     value === "info" ||
     value === "warn" ||
     value === "error"
   );
-}
+};

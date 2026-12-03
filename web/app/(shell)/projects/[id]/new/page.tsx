@@ -3,6 +3,8 @@ import { NewServiceView } from "./view";
 
 export const metadata: Metadata = { title: "Add service · Meridian" };
 
-export default function NewServicePage() {
+const NewServicePage = () => {
   return <NewServiceView />;
-}
+};
+
+export default NewServicePage;

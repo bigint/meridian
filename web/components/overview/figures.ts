@@ -11,7 +11,7 @@ export const ms = (time: string | null | undefined): number | null =>
   time ? new Date(time).getTime() : null;
 
 // span says how long, short: "47 s", "2 m 31 s", "1 h 4 m".
-export function span(millis: number): string {
+export const span = (millis: number): string => {
   const s = Math.max(Math.round(millis / 1000), 0);
   if (s < 60) return `${s} s`;
   if (s < 3600) {
@@ -20,24 +20,24 @@ export function span(millis: number): string {
   }
   const m = Math.floor(s / 60);
   return m % 60 ? `${Math.floor(m / 60)} h ${m % 60} m` : `${m / 60} h`;
-}
+};
 
 // ago says how long ago, short: "40 s ago", "18 min ago", "3 h ago",
 // "yesterday", "4 days ago".
-export function ago(at: number, now: number): string {
+export const ago = (at: number, now: number): string => {
   const s = Math.max(Math.round((now - at) / 1000), 0);
   if (s < 60) return `${s} s ago`;
   if (s < 3600) return `${Math.floor(s / 60)} min ago`;
   if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
   if (s < 2 * 86400) return "yesterday";
   return `${Math.floor(s / 86400)} days ago`;
-}
+};
 
 // clock is a time of day in UTC, as the rest of the app shows times: "14:30".
-export function clock(at: number): string {
+export const clock = (at: number): string => {
   const t = new Date(at);
   return `${String(t.getUTCHours()).padStart(2, "0")}:${String(t.getUTCMinutes()).padStart(2, "0")}`;
-}
+};
 
 // The deployment's tag, as the deploy markers write it: "api #42".
 export const tag = (d: RecentDeployment) => `${d.service.name} #${d.id}`;
@@ -45,21 +45,21 @@ export const tag = (d: RecentDeployment) => `${d.service.name} #${d.id}`;
 // How long a finished deployment took from push to its end, when that is
 // known. A superseded one ("removed") ended when the next one went out, so
 // its own length isn't.
-export function took(d: RecentDeployment): number | null {
+export const took = (d: RecentDeployment): number | null => {
   const start = ms(d.created_at);
   const end = ms(d.finished_at);
   if (start == null || end == null || d.status === "removed") return null;
   return end - start;
-}
+};
 
-export function median(values: number[]): number | null {
+export const median = (values: number[]): number | null => {
   if (values.length === 0) return null;
   const sorted = [...values].sort((a, b) => a - b);
   const mid = Math.floor(sorted.length / 2);
   return sorted.length % 2
     ? (sorted[mid] ?? null)
     : ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2;
-}
+};
 
 const succeeded = (d: RecentDeployment) =>
   d.status === "active" || d.status === "removed";
@@ -68,7 +68,7 @@ const finished = (d: RecentDeployment) => succeeded(d) || d.status === "failed";
 // The week's deployments: how many finished, how many of those went live,
 // which failed, the median from push to healthy, and how many started each
 // day (oldest first).
-export function week(list: RecentDeployment[], now: number) {
+export const week = (list: RecentDeployment[], now: number) => {
   const recent = list.filter((d) => (ms(d.created_at) ?? 0) > now - WEEK);
   const done = recent.filter(finished);
   const failed = done.filter((d) => d.status === "failed");
@@ -90,13 +90,13 @@ export function week(list: RecentDeployment[], now: number) {
     median: median(healthy),
     perDay
   };
-}
+};
 
 // The failed deployments that are still their service's newest: what the
 // attention list shows, with the deployment still serving, if any.
-export function stillFailed(
+export const stillFailed = (
   list: RecentDeployment[]
-): { failed: RecentDeployment; serving?: RecentDeployment }[] {
+): { failed: RecentDeployment; serving?: RecentDeployment }[] => {
   const newest = new Map<number, RecentDeployment>();
   for (const d of list) {
     if (d.status === "cancelled") continue;
@@ -112,23 +112,23 @@ export function stillFailed(
         (d) => d.service_id === failed.service_id && d.status === "active"
       )
     }));
-}
+};
 
 // The history answer's line for a metric (and group), if it has one.
-export function line(
+export const line = (
   data: HistorySeries | undefined,
   key: string
-): HistoryLine | undefined {
+): HistoryLine | undefined => {
   return data?.series.find((s) => s.key === key);
-}
+};
 
 // The values of a line that were kept, oldest first.
-export function values(l: HistoryLine | undefined): number[] {
+export const values = (l: HistoryLine | undefined): number[] => {
   if (!l) return [];
   return l.points
     .map((p) => p[1])
     .filter((v): v is number => typeof v === "number" && Number.isFinite(v));
-}
+};
 
 export const mean = (vs: number[]) =>
   vs.length ? vs.reduce((a, b) => a + b, 0) / vs.length : null;
@@ -149,7 +149,7 @@ export type FleetNow = {
 // some servers' rows holds only theirs, so its total (and its used memory
 // and CPU) would read low; the servers' total memory says which steps are
 // whole. Without memory, CPU is the newest step that has it.
-export function fleetNow(data: HistorySeries | undefined): FleetNow | null {
+export const fleetNow = (data: HistorySeries | undefined): FleetNow | null => {
   if (!data) return null;
   const used = line(data, "memory")?.points ?? [];
   const share = line(data, "memory_percent")?.points ?? [];
@@ -180,7 +180,7 @@ export function fleetNow(data: HistorySeries | undefined): FleetNow | null {
     cpu: at(cpu, whole.t),
     memory: { used: whole.used, total: whole.total }
   };
-}
+};
 
 export const tile = (summary: HistorySummary | undefined, key: string) =>
   summary?.tiles.find((t) => t.key === key);

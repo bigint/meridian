@@ -25,7 +25,7 @@ import { pluralize } from "@/lib/text";
 
 // Every app's requests at once: the stored history (charts and tops) and
 // one list of requests, live from Torii at the top and stored below.
-export function TrafficView() {
+export const TrafficView = () => {
   useCrumbs([{ label: "Traffic" }]);
   const [range, setRange] = useRange();
   const [serviceId, setServiceId] = useServiceFilter();
@@ -184,4 +184,4 @@ export function TrafficView() {
       />
     </>
   );
-}
+};

@@ -3,7 +3,7 @@ import { PageTitle } from "@/components/page";
 
 // Next.js' own 404 page styles itself inline, which the Content Security
 // Policy blocks.
-export default function NotFound() {
+const NotFound = () => {
   return (
     <div className="grid min-h-svh place-items-center bg-surface px-4">
       <main className="flex w-full max-w-sm flex-col gap-6 py-12">
@@ -16,4 +16,6 @@ export default function NotFound() {
       </main>
     </div>
   );
-}
+};
+
+export default NotFound;

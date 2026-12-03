@@ -34,10 +34,10 @@ type Deployment = components["schemas"]["Deployment"];
 // none (one from before Meridian recorded it): the only one with its image,
 // or of several, the newest made before the container started. "unclear"
 // when that still leaves none.
-function guessBuilder(
+const guessBuilder = (
   deployments: Deployment[] | undefined,
   info: { image: string | null; started_at: string | null } | undefined
-): Deployment | "unclear" | null {
+): Deployment | "unclear" | null => {
   if (!deployments || !info?.image) return null;
   const same = deployments.filter((d) => d.image === info.image);
   if (same.length <= 1) return same[0] ?? null;
@@ -47,11 +47,11 @@ function guessBuilder(
     .filter((d) => Date.parse(d.created_at) <= started)
     .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
   return before[0] ?? "unclear";
-}
+};
 
 // One container: what it is and where, its numbers live, and its lines as
 // they come.
-export function PlacementLogsView() {
+export const PlacementLogsView = () => {
   const id = useIdParam();
   const read = useQuery(queries.placementLogs(id));
   const p = read.data?.placement;
@@ -183,4 +183,4 @@ export function PlacementLogsView() {
       />
     </div>
   );
-}
+};

@@ -20,10 +20,10 @@ const NONE: ChartSeries[] = [];
 
 // The 2xx and 3xx a step: every request less the 4xx and 5xx. The rollup
 // keeps only those two classes, so the rest can't be split further.
-function rest(
+const rest = (
   all: HistoryLine | undefined,
   minus: (HistoryLine | undefined)[]
-): ChartSeries | null {
+): ChartSeries | null => {
   if (!all) return null;
   return {
     key: "rest",
@@ -38,11 +38,11 @@ function rest(
       return [t ?? null, Math.max(v - off, 0)];
     })
   };
-}
+};
 
 // The fleet's four charts: requests by status, CPU of the busiest servers,
 // memory against what the servers have, and response time.
-export function FleetCharts({
+export const FleetCharts = ({
   range,
   series,
   byServer,
@@ -52,7 +52,7 @@ export function FleetCharts({
   series: HistorySeries;
   byServer: HistorySeries | undefined;
   summary: HistorySummary | undefined;
-}) {
+}) => {
   const at = { range, from: series.from, to: series.to };
   const deploys = series.deploys;
 
@@ -170,4 +170,4 @@ export function FleetCharts({
       />
     </ChartGrid>
   );
-}
+};

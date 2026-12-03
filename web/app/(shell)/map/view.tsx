@@ -30,7 +30,7 @@ const KEYS = [
 const LABEL_KEYS = ["region", "provider", "role"] as const;
 
 // The map: where every server is, what it runs, and whether that matches.
-export function MapView() {
+export const MapView = () => {
   useCrumbs([{ label: "Map", href: "/map" }]);
   const search = useSearchParams();
   const query: Record<string, string | undefined> = {};
@@ -232,4 +232,4 @@ export function MapView() {
       <Places map={map} />
     </div>
   );
-}
+};

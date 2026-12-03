@@ -14,7 +14,7 @@ const FALLBACK = 30_000;
 // out, and never a log view's or a history read's (see queries). What is
 // typed in forms stays.
 // A hidden tab waits until it is shown again.
-export function AutoRefresh() {
+export const AutoRefresh = () => {
   const client = useQueryClient();
   useEffect(() => {
     let last = Date.now();
@@ -58,4 +58,4 @@ export function AutoRefresh() {
     };
   }, [client]);
   return null;
-}
+};

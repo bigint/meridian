@@ -30,6 +30,8 @@ type Source struct {
 	Branch  string `json:"branch,omitempty"`   //
 	RootDir string `json:"root_dir,omitempty"` // "" is the repository's root
 	Image   string `json:"image,omitempty"`    // a full reference with a tag or digest
+	// InstallationID is the GitHub App installation that can read Repo.
+	InstallationID int64 `json:"installation_id,omitempty"`
 }
 
 // Restart is what Docker does when the service's container exits.

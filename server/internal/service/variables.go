@@ -59,3 +59,18 @@ func Open(v *vault.Vault, serviceID int64, nonce, ct []byte) (map[string]string,
 	}
 	return vars, nil
 }
+
+func variableAAD(serviceID int64, name string) string {
+	return fmt.Sprintf("service/%d/variable/%s", serviceID, name)
+}
+
+// SealVariable encrypts one of a service's variables as it is stored, bound
+// to the service and the name.
+func SealVariable(v *vault.Vault, serviceID int64, name, value string) (nonce, ct []byte, err error) {
+	return v.SealFor(variableAAD(serviceID, name), value)
+}
+
+// OpenVariable decrypts a variable SealVariable sealed.
+func OpenVariable(v *vault.Vault, serviceID int64, name string, nonce, ct []byte) (string, error) {
+	return v.OpenFor(variableAAD(serviceID, name), nonce, ct)
+}

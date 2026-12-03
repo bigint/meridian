@@ -69,6 +69,8 @@ func NewGitHub(c Config, now func() time.Time) *GitHub {
 
 // client is the go-github client for repo's installation, or for the token.
 func (g *GitHub) client(repo Repo) (*github.Client, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
 	mode := g.cfg.Mode()
 	if mode == ModeNone {
 		return nil, &Error{Message: msgNotConnected}
@@ -82,8 +84,6 @@ func (g *GitHub) client(repo Repo) (*github.Client, error) {
 		base += "/"
 	}
 
-	g.mu.Lock()
-	defer g.mu.Unlock()
 	if mode == ModeApp {
 		if err := g.parseApp(); err != nil {
 			return nil, err
@@ -92,7 +92,7 @@ func (g *GitHub) client(repo Repo) (*github.Client, error) {
 			return nil, &Error{Message: msgNoInstallation}
 		}
 	}
-	key := g.holdKey(repo)
+	key := holdKey(mode, repo)
 	if c, ok := g.clients[key]; ok {
 		return c, nil
 	}
@@ -117,8 +117,8 @@ func (g *GitHub) client(repo Repo) (*github.Client, error) {
 
 // holdKey is whose rate limit, and whose access, a call to repo uses: its
 // installation's, or the token's.
-func (g *GitHub) holdKey(repo Repo) string {
-	if g.cfg.Mode() == ModeApp {
+func holdKey(mode Mode, repo Repo) string {
+	if mode == ModeApp {
 		return "installation " + strconv.FormatInt(repo.InstallationID, 10)
 	}
 	return "token"
@@ -388,7 +388,7 @@ func (g *GitHub) Tree(ctx context.Context, repo Repo, sha string) ([]Entry, erro
 // Blob is a file's content by its SHA. A blob read once costs no request, to
 // the same installation or token: another may not be allowed to read it.
 func (g *GitHub) Blob(ctx context.Context, repo Repo, sha string) (string, error) {
-	cacheKey := g.holdKey(repo) + " " + strings.ToLower(repo.FullName) + " " + sha
+	cacheKey := holdKey(g.config().Mode(), repo) + " " + strings.ToLower(repo.FullName) + " " + sha
 	if content, ok := g.blobs.get(cacheKey); ok {
 		return content, nil
 	}
@@ -515,9 +515,9 @@ func (g *GitHub) filesBatch(ctx, cctx context.Context, c *github.Client, owner, 
 	query := "query(" + strings.Join(declarations, ", ") + ") " +
 		"{ repository(owner: $owner, name: $name) { " + strings.Join(fields, " ") + " } }"
 
-	req, err := c.NewRequest(cctx, http.MethodPost, g.cfg.GraphQLURL(), map[string]any{"query": query, "variables": variables})
+	req, err := c.NewRequest(cctx, http.MethodPost, g.config().GraphQLURL(), map[string]any{"query": query, "variables": variables})
 	if err != nil {
-		return nil, &Error{Message: "POST " + g.cfg.GraphQLURL() + ": " + err.Error()}
+		return nil, &Error{Message: "POST " + g.config().GraphQLURL() + ": " + err.Error()}
 	}
 	var answer struct {
 		Data *struct {
@@ -546,7 +546,22 @@ func (g *GitHub) filesBatch(ctx, cctx context.Context, c *github.Client, owner, 
 
 // RepoURL is where people browse a repository on the same host, such as an
 // app's source.
-func (g *GitHub) RepoURL(fullName string) string { return g.cfg.WebURL() + "/" + fullName }
+func (g *GitHub) RepoURL(fullName string) string { return g.config().WebURL() + "/" + fullName }
+
+// config is the settings in use.
+func (g *GitHub) config() Config {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.cfg
+}
+
+// SetConfig switches to c, such as the App Meridian just made for itself:
+// later calls use it.
+func (g *GitHub) SetConfig(c Config) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.cfg, g.clients, g.appID, g.key = c, map[string]*github.Client{}, 0, nil
+}
 
 func (g *GitHub) CommitURL(fullName, sha string) string {
 	return g.RepoURL(fullName) + "/commit/" + sha

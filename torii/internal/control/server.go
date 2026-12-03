@@ -40,9 +40,11 @@ func Restore(t *router.Table, svcs []router.Service) {
 }
 
 type server struct {
-	table     *router.Table
-	statePath string
-	client    *http.Client
+	table      *router.Table
+	statePath  string
+	remote     *router.Remote
+	remotePath string
+	client     *http.Client
 
 	// sem is a one-slot semaphore serialising deploys, removes and the saves
 	// after them. Unlike a mutex, waiting for it can be abandoned when the
@@ -79,15 +81,42 @@ func (s *server) promote(ctx context.Context, svc router.Service, opts router.De
 }
 
 // NewServer returns the control API handler. It saves state to statePath
-// after every successful change.
-func NewServer(t *router.Table, statePath string) http.Handler {
-	s := &server{table: t, statePath: statePath, client: &http.Client{Timeout: 5 * time.Second},
-		sem: make(chan struct{}, 1)}
+// after every successful change, and remote's routes to remotePath.
+func NewServer(t *router.Table, statePath string, remote *router.Remote, remotePath string) http.Handler {
+	s := &server{table: t, statePath: statePath, remote: remote, remotePath: remotePath,
+		client: &http.Client{Timeout: 5 * time.Second}, sem: make(chan struct{}, 1)}
 	mux := http.NewServeMux()
 	mux.HandleFunc("PUT /services/{name}", s.deploy)
 	mux.HandleFunc("DELETE /services/{name}", s.remove)
 	mux.HandleFunc("GET /services", s.list)
+	mux.HandleFunc("PUT /remote", s.setRemote)
+	mux.HandleFunc("GET /remote", s.listRemote)
 	return mux
+}
+
+// setRemote replaces the remote routes: host to the other nodes' Torii
+// addresses that serve it.
+func (s *server) setRemote(w http.ResponseWriter, r *http.Request) {
+	var routes map[string][]string
+	if err := json.NewDecoder(r.Body).Decode(&routes); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid routes: %v", err)
+		return
+	}
+	if err := s.lock(r.Context()); err != nil {
+		writeErr(w, http.StatusServiceUnavailable, "gave up waiting for another change: %v", err)
+		return
+	}
+	defer s.unlock()
+	s.remote.Set(routes)
+	if err := state.SaveRemote(s.remotePath, s.remote.Routes()); err != nil {
+		writeErr(w, http.StatusInternalServerError, "routes set but not persisted: %v", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *server) listRemote(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.remote.Routes())
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {

@@ -29,16 +29,25 @@ const MaxErrorBytes = 4 << 10
 
 // Desired is what a server should be running, as served by GET /agent/desired.
 type Desired struct {
-	Revision string   `json:"revision"` // sha256 of the mesh, tunnel, units and remove; also the ETag
-	Mesh     Mesh     `json:"mesh"`
-	Tunnel   *Tunnel  `json:"tunnel,omitempty"` // nil: no tunnel connector on this server
-	Units    []Unit   `json:"units"`
-	Remove   []string `json:"remove"` // unit keys
+	Revision string  `json:"revision"` // sha256 of the mesh, tunnel, routes, units and remove; also the ETag
+	Mesh     Mesh    `json:"mesh"`
+	Tunnel   *Tunnel `json:"tunnel,omitempty"` // nil: no tunnel connector on this server
+	// Routes is where each domain served on another node goes: that node's
+	// Torii, at its mesh listener. A request for one can reach this node
+	// through the shared tunnel.
+	Routes map[string][]string `json:"routes,omitempty"`
+	Units  []Unit              `json:"units"`
+	Remove []string            `json:"remove"` // unit keys
 }
 
-// Tunnel is this node's Cloudflare Tunnel. Its connector runs beside Torii
-// on the meridian network; Cloudflare holds its configuration, which sends
-// every request to Torii's tunnel listener.
+// ToriiMeshPort is Torii's mesh listener, where other nodes' Torii send the
+// requests for this node's services. It serves only this node's own.
+const ToriiMeshPort = 8081
+
+// Tunnel is the one Cloudflare Tunnel every node runs a connector of, beside
+// Torii on the meridian network. Cloudflare holds its configuration, which
+// sends every request to Torii's tunnel listener on whichever node it
+// reached.
 type Tunnel struct {
 	Token string `json:"token"`
 }
@@ -84,6 +93,9 @@ type Restart struct {
 // Report is what a node sends to POST /agent/reports.
 type Report struct {
 	Units []UnitReport `json:"units"`
+	// Torii is this node's Torii mesh listener, "<ip>:8081" on its container
+	// subnet; empty while it has no Torii.
+	Torii string `json:"torii,omitempty"`
 }
 
 // UnitReport is a node's status for one unit.
@@ -132,6 +144,14 @@ func Revision(d Desired) string {
 	if d.Tunnel != nil {
 		sum := sha256.Sum256([]byte(d.Tunnel.Token))
 		sb.WriteString("tunnel\x00" + hex.EncodeToString(sum[:]) + "\n")
+	}
+	hosts := make([]string, 0, len(d.Routes))
+	for h := range d.Routes {
+		hosts = append(hosts, h)
+	}
+	sort.Strings(hosts)
+	for _, h := range hosts {
+		sb.WriteString("route\x00" + h + "\x00" + strings.Join(d.Routes[h], ",") + "\n")
 	}
 	for _, u := range units {
 		fp := u.Fingerprint

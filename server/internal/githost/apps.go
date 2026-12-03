@@ -2,100 +2,44 @@ package githost
 
 import (
 	"context"
-	"net/http"
 	"sort"
 
-	"github.com/bradleyfalzon/ghinstallation/v2"
 	"github.com/google/go-github/v93/github"
 )
 
 // RepoInfo is a repository Meridian can read, for picking a service's source.
 type RepoInfo struct {
-	FullName       string `json:"full_name"`
-	DefaultBranch  string `json:"default_branch"`
-	Private        bool   `json:"private"`
-	InstallationID int64  `json:"installation_id,omitempty"` // 0 with a token
+	FullName      string `json:"full_name"`
+	DefaultBranch string `json:"default_branch"`
+	Private       bool   `json:"private"`
 }
 
 // maxRepoPages bounds the listing: 100 repositories a page.
 const maxRepoPages = 10
 
-// Repos lists the repositories Meridian can read: across the App's
-// installations, or the token's own.
+// Repos lists the repositories the token can read.
 func (g *GitHub) Repos(ctx context.Context) ([]RepoInfo, error) {
+	c, err := g.api()
+	if err != nil {
+		return nil, err
+	}
 	var out []RepoInfo
-	if g.config().Mode() != ModeApp {
-		c, err := g.client(Repo{})
+	opts := &github.RepositoryListByAuthenticatedUserOptions{ListOptions: github.ListOptions{PerPage: 100}}
+	for page := 0; page < maxRepoPages; page++ {
+		repos, resp, err := c.Repositories.ListByAuthenticatedUser(ctx, opts)
 		if err != nil {
-			return nil, err
+			return nil, fail(ctx, resp, err)
 		}
-		opts := &github.RepositoryListByAuthenticatedUserOptions{ListOptions: github.ListOptions{PerPage: 100}}
-		for page := 0; page < maxRepoPages; page++ {
-			repos, resp, err := c.Repositories.ListByAuthenticatedUser(ctx, opts)
-			if err != nil {
-				return nil, fail(ctx, resp, err)
-			}
-			for _, r := range repos {
-				out = append(out, RepoInfo{FullName: r.GetFullName(), DefaultBranch: r.GetDefaultBranch(), Private: r.GetPrivate()})
-			}
-			if resp.NextPage == 0 {
-				break
-			}
-			opts.Page = resp.NextPage
+		for _, r := range repos {
+			out = append(out, RepoInfo{FullName: r.GetFullName(), DefaultBranch: r.GetDefaultBranch(), Private: r.GetPrivate()})
 		}
-		return sorted(out), nil
-	}
-	apps, err := g.appClient()
-	if err != nil {
-		return nil, err
-	}
-	installs, resp, err := apps.Apps.ListInstallations(ctx, &github.ListOptions{PerPage: 100})
-	if err != nil {
-		return nil, fail(ctx, resp, err)
-	}
-	for _, in := range installs {
-		c, err := g.client(Repo{InstallationID: in.GetID()})
-		if err != nil {
-			return nil, err
+		if resp.NextPage == 0 {
+			break
 		}
-		opts := &github.ListOptions{PerPage: 100}
-		for page := 0; page < maxRepoPages; page++ {
-			list, resp, err := c.Apps.ListRepos(ctx, opts)
-			if err != nil {
-				return nil, fail(ctx, resp, err)
-			}
-			for _, r := range list.Repositories {
-				out = append(out, RepoInfo{FullName: r.GetFullName(), DefaultBranch: r.GetDefaultBranch(), Private: r.GetPrivate(), InstallationID: in.GetID()})
-			}
-			if resp.NextPage == 0 {
-				break
-			}
-			opts.Page = resp.NextPage
-		}
+		opts.Page = resp.NextPage
 	}
-	return sorted(out), nil
-}
-
-func sorted(r []RepoInfo) []RepoInfo {
-	sort.Slice(r, func(i, j int) bool { return r[i].FullName < r[j].FullName })
-	return r
-}
-
-// appClient is a client signed as the App itself, for its installations.
-func (g *GitHub) appClient() (*github.Client, error) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	if err := g.parseApp(); err != nil {
-		return nil, err
-	}
-	api, err := g.cfg.apiURL()
-	if err != nil {
-		return nil, &Error{Message: err.Error()}
-	}
-	base := api.String()
-	apps := ghinstallation.NewAppsTransportFromPrivateKey(g.base, g.appID, g.key)
-	apps.BaseURL = base
-	return github.NewClient(github.WithURLs(&base, nil), github.WithHTTPClient(&http.Client{Transport: apps, Timeout: g.timeout}))
+	sort.Slice(out, func(i, j int) bool { return out[i].FullName < out[j].FullName })
+	return out, nil
 }
 
 // Branches lists repo's branches, at most 1,000.

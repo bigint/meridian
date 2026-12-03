@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { ConfirmButton } from "@/components/confirm-button";
 import { AlertBox } from "@/components/page";
 import { Button } from "@/components/ui/button";
@@ -16,6 +15,7 @@ import {
 import type { components } from "@/lib/api/schema";
 import { parameterize } from "@/lib/text";
 import { deleteService, type Section, saveDraft } from "../changes";
+import { Domains } from "./domains";
 
 type Service = components["schemas"]["ServiceDetail"];
 type Settings = components["schemas"]["ServiceSettings"];
@@ -200,33 +200,9 @@ export function ServiceSettings({ service }: { service: Service }) {
       >
         {(state) => (
           <Fields>
-            <Facts>
-              <dt>Domain</dt>
-              <dd>
-                {service.domain ? (
-                  <a
-                    href={`https://${service.domain}`}
-                    className="font-mono text-xs"
-                  >
-                    {service.domain}
-                  </a>
-                ) : (
-                  <span className="text-ink-faint">
-                    Made at the first deploy, once{" "}
-                    <Link
-                      className="text-accent hover:underline"
-                      href="/integrations/cloudflare"
-                    >
-                      Cloudflare
-                    </Link>{" "}
-                    is connected
-                  </span>
-                )}
-              </dd>
-            </Facts>
             <Field
               label="Port"
-              hint="Meridian sets PORT to it and sends the domain's requests there."
+              hint="Meridian sets PORT to it and sends the domains' requests there."
               name="port"
               errors={state.errors}
             >
@@ -243,6 +219,8 @@ export function ServiceSettings({ service }: { service: Service }) {
           </Fields>
         )}
       </SectionForm>
+
+      <Domains service={service} />
 
       <SectionForm serviceId={service.id} section="deploy" title="Deploy">
         {(state) => (

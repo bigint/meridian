@@ -55,9 +55,8 @@ func (e *heldError) Error() string {
 	return "rate limited until " + e.retryAt.UTC().Format(time.RFC3339)
 }
 
-// holds remembers, per installation or token, until when nothing is sent.
-// GitHub counts requests per App installation, or per token's owner, and may
-// block an integration that keeps asking after it was told to stop.
+// holds remembers, per key, until when nothing is sent. GitHub counts
+// requests per token's owner, and may block an integration that keeps asking after it was told to stop.
 type holds struct {
 	mu    sync.Mutex
 	until map[string]time.Time
@@ -111,15 +110,14 @@ type etagAnswer struct {
 	body   []byte
 }
 
-// transport is the one HTTP transport under authentication for one
-// installation, or for the token. On every GET it sends the last answer's
-// ETag as If-None-Match and turns a 304 into the remembered 200; a 304 costs
-// no rate limit. Before every request it refuses, without sending, while a
+// transport is the one HTTP transport under the token's authentication. On
+// every GET it sends the last answer's ETag as If-None-Match and turns a 304
+// into the remembered 200; a 304 costs no rate limit. Before every request it refuses, without sending, while a
 // hold is in force for its key, and after every answer it starts one when
 // GitHub said to stop.
 type transport struct {
 	base  http.RoundTripper
-	key   string // whose limit: "token" or "installation <id>"
+	key   string // whose limit: tokenKey
 	holds *holds
 	etags *lru[etagAnswer]
 	now   func() time.Time

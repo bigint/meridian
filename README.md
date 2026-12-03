@@ -29,7 +29,7 @@ That one server runs everything. The installer prints Meridian's URL and a setup
 ```
                      ┌───────────────────────┐
   browser ─────────▶ │  control plane        │  Meridian: Go, Next.js, SQLite
-  GitHub ──webhook─▶ │                       │  holds every setting, schedules
+  GitHub ◀───poll─── │                       │  holds every setting, schedules
                      └──────────┬────────────┘
              WireGuard mesh     │   every server polls the control plane
         ┌───────────────────────┼─────────────────────────┐
@@ -46,7 +46,7 @@ That one server runs everything. The installer prints Meridian's URL and a setup
 - **Services:** a project groups services. A service is a GitHub repo and branch, or an image.
 - **Builds:** `kaji build` on the builder builds each push with BuildKit: the repo's `Dockerfile` if it has one, otherwise a Railpack plan. Logs stream live. A newer commit replaces a queued build, and `[skip ci]` skips one.
 - **Deploys:** Meridian places each service on a node, and `kaji node` starts the new container beside the old one. Torii switches traffic once it's healthy.
-- **Domains:** with Cloudflare connected under **Integrations**, every service gets `<service>-<project>.<your zone>`. Each node runs a Cloudflare Tunnel beside Torii, and Meridian keeps each domain's DNS record pointing at the tunnel of the node the service runs on. Cloudflare serves HTTPS.
+- **Domains:** with `CLOUDFLARE_API_TOKEN` set under **Integrations**, every service gets `<service>-<project>.<your zone>`, plus any domains of its own, such as a client's, in any zone the token sees. Every node runs a connector of one Cloudflare Tunnel beside Torii, and each domain's DNS record points at that tunnel. A request can reach any node; Torii sends it over the mesh to the node the service runs on. Cloudflare serves HTTPS.
 - **Changes:** saving a setting stages it. **Deploy** applies the staged changes, building only when the source or build changed. Rollback restores an earlier deployment exactly and pauses auto-deploy.
 - **Board:** what needs attention first, in plain sentences; then services × servers, with each cell's drift state.
 

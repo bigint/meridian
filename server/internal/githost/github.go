@@ -2,10 +2,6 @@ package githost
 
 import (
 	"context"
-	"crypto/rsa"
-	"crypto/x509"
-	"encoding/json"
-	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -16,21 +12,17 @@ import (
 	"sync"
 	"time"
 
-	"github.com/bradleyfalzon/ghinstallation/v2"
 	"github.com/google/go-github/v93/github"
 )
 
-const (
-	msgNotConnected   = "GitHub isn't connected: set GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY, or GITHUB_TOKEN"
-	msgBadKey         = "GITHUB_APP_PRIVATE_KEY isn't an RSA private key: use the .pem file GitHub gave for the App"
-	msgBadAppID       = "GITHUB_APP_ID isn't a number: use the App ID from the App's settings page"
-	msgNoInstallation = "This project has no GitHub App installation ID: edit the project and add it"
-	msgHalfApp        = "The GitHub App needs both GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY: only one is set"
-)
+const msgNotConnected = "GitHub isn't connected: set GITHUB_PAT under Integrations"
 
-// GitHub is the Host for GitHub, through a GitHub App installation, so
-// Meridian only ever has the access the App was granted, or through one
-// personal access token, as that token's owner. It is safe for concurrent use.
+// tokenKey is the hold key for the token: GitHub counts requests per
+// token's owner.
+const tokenKey = "token"
+
+// GitHub is the Host for GitHub, through one personal access token, as that
+// token's owner. It is safe for concurrent use.
 type GitHub struct {
 	cfg     Config
 	now     func() time.Time
@@ -39,10 +31,8 @@ type GitHub struct {
 	holds   *holds
 	etags   *lru[etagAnswer]
 
-	mu      sync.Mutex
-	clients map[string]*github.Client // by hold key: one per installation, or one for the token
-	appID   int64
-	key     *rsa.PrivateKey
+	mu     sync.Mutex
+	client *github.Client // made on first use, dropped by SetConfig
 }
 
 var _ Host = (*GitHub)(nil)
@@ -56,16 +46,17 @@ func NewGitHub(c Config, now func() time.Time) *GitHub {
 		timeout: requestTimeout,
 		holds:   &holds{until: map[string]time.Time{}},
 		etags:   newLRU(etagCacheLimit, etagEntryLimit, func(a etagAnswer) int { return len(a.etag) + len(a.body) }),
-		clients: map[string]*github.Client{},
 	}
 }
 
-// client is the go-github client for repo's installation, or for the token.
-func (g *GitHub) client(repo Repo) (*github.Client, error) {
+// api is the go-github client for the token.
+func (g *GitHub) api() (*github.Client, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	mode := g.cfg.Mode()
-	if mode == ModeNone {
+	if g.client != nil {
+		return g.client, nil
+	}
+	if g.cfg.Mode() == ModeNone {
 		return nil, &Error{Message: msgNotConnected}
 	}
 	api, err := g.cfg.apiURL()
@@ -76,50 +67,22 @@ func (g *GitHub) client(repo Repo) (*github.Client, error) {
 	if !strings.HasSuffix(base, "/") {
 		base += "/"
 	}
-
-	if mode == ModeApp {
-		if err := g.parseApp(); err != nil {
-			return nil, err
-		}
-		if repo.InstallationID == 0 {
-			return nil, &Error{Message: msgNoInstallation}
-		}
-	}
-	key := holdKey(mode, repo)
-	if c, ok := g.clients[key]; ok {
-		return c, nil
-	}
-
-	var rt http.RoundTripper = &transport{base: g.base, key: key, holds: g.holds, etags: g.etags, now: g.now}
-	opts := []github.ClientOptionsFunc{github.WithURLs(&base, nil)}
-	if mode == ModeApp {
-		apps := ghinstallation.NewAppsTransportFromPrivateKey(rt, g.appID, g.key)
-		apps.BaseURL = base
-		rt = ghinstallation.NewFromAppsTransport(apps, repo.InstallationID)
-	} else {
-		opts = append(opts, github.WithAuthToken(g.cfg.Token))
-	}
-	opts = append(opts, github.WithHTTPClient(&http.Client{Transport: rt, Timeout: g.timeout, CheckRedirect: sameOrigin}))
-	c, err := github.NewClient(opts...)
+	rt := &transport{base: g.base, key: tokenKey, holds: g.holds, etags: g.etags, now: g.now}
+	c, err := github.NewClient(
+		github.WithURLs(&base, nil),
+		github.WithAuthToken(g.cfg.Token),
+		github.WithHTTPClient(&http.Client{Transport: rt, Timeout: g.timeout, CheckRedirect: sameOrigin}),
+	)
 	if err != nil {
 		return nil, &Error{Message: "GitHub client: " + err.Error()}
 	}
-	g.clients[key] = c
+	g.client = c
 	return c, nil
 }
 
-// holdKey is whose rate limit, and whose access, a call to repo uses: its
-// installation's, or the token's.
-func holdKey(mode Mode, repo Repo) string {
-	if mode == ModeApp {
-		return "installation " + strconv.FormatInt(repo.InstallationID, 10)
-	}
-	return "token"
-}
-
 // sameOrigin follows a redirect only to the scheme and host it came from. The
-// installation token is added under the client, to every request it sends,
-// so a redirect elsewhere would carry it there.
+// token is added under the client, to every request it sends, so a redirect
+// elsewhere would carry it there.
 func sameOrigin(req *http.Request, via []*http.Request) error {
 	if len(via) >= 10 {
 		return errors.New("stopped after 10 redirects")
@@ -130,68 +93,6 @@ func sameOrigin(req *http.Request, via []*http.Request) error {
 	return nil
 }
 
-// parseApp reads the App's ID and private key, once. Callers hold g.mu.
-func (g *GitHub) parseApp() error {
-	if g.key != nil {
-		return nil
-	}
-	id, key, err := g.cfg.app()
-	if err != nil {
-		return err
-	}
-	g.appID, g.key = id, key
-	return nil
-}
-
-// app is the App's ID and private key, read from the settings.
-func (c Config) app() (int64, *rsa.PrivateKey, error) {
-	id, err := strconv.ParseInt(strings.TrimSpace(c.AppID), 10, 64)
-	if err != nil || id <= 0 {
-		return 0, nil, &Error{Message: msgBadAppID}
-	}
-	key, err := parseRSAKey(c.PrivateKey)
-	if err != nil {
-		return 0, nil, &Error{Message: msgBadKey}
-	}
-	return id, key, nil
-}
-
-// CheckApp says why the GitHub App settings can't be used when either is set:
-// one is set without the other, the ID isn't a number, or the key isn't an
-// RSA private key. nil when neither is set, or both work. Its message quotes
-// neither.
-func (c Config) CheckApp() error {
-	if c.AppID == "" && c.PrivateKey == "" {
-		return nil
-	}
-	if c.AppID == "" || c.PrivateKey == "" {
-		return &Error{Message: msgHalfApp}
-	}
-	_, _, err := c.app()
-	return err
-}
-
-// parseRSAKey reads a PEM RSA private key, PKCS#1 as GitHub gives it, or
-// PKCS#8. Its errors never quote the key.
-func parseRSAKey(text string) (*rsa.PrivateKey, error) {
-	block, _ := pem.Decode([]byte(text))
-	if block == nil {
-		return nil, errors.New("no PEM block")
-	}
-	if key, err := x509.ParsePKCS1PrivateKey(block.Bytes); err == nil {
-		return key, nil
-	}
-	parsed, err := x509.ParsePKCS8PrivateKey(block.Bytes)
-	if err != nil {
-		return nil, errors.New("not a private key")
-	}
-	key, ok := parsed.(*rsa.PrivateKey)
-	if !ok {
-		return nil, errors.New("not an RSA key")
-	}
-	return key, nil
-}
-
 // start is the client and the owner and name for one call, with a context
 // that leaves holds to the transport alone.
 func (g *GitHub) start(ctx context.Context, repo Repo) (context.Context, *github.Client, string, string, error) {
@@ -199,7 +100,7 @@ func (g *GitHub) start(ctx context.Context, repo Repo) (context.Context, *github
 	if !ok || owner == "" || name == "" || strings.Contains(name, "/") {
 		return nil, nil, "", "", &Error{Message: fmt.Sprintf("%q isn't a repository's owner/name", repo.FullName)}
 	}
-	c, err := g.client(repo)
+	c, err := g.api()
 	if err != nil {
 		return nil, nil, "", "", err
 	}
@@ -229,7 +130,7 @@ func (g *GitHub) HeadSHA(ctx context.Context, repo Repo) (string, error) {
 
 // Tarball streams the gzip tar of the repository at sha. GitHub answers the
 // API call with a redirect to a pre-signed codeload URL. The API call carries
-// the installation's credentials; the redirect is not followed by the
+// the token; the redirect is not followed by the
 // client, which would refuse another host, but fetched with a plain request
 // that carries none. A host that never answers is cut off after
 // downloadHeaderTimeout, but the body has no timeout of its own: a large
@@ -332,7 +233,7 @@ func (g *GitHub) Commits(ctx context.Context, repo Repo, limit int) ([]Commit, e
 }
 
 // unreadable makes a 403 an ErrNotFound too: GitHub answers 403 for a
-// repository the installation was not granted, and 404 for one it can't see.
+// repository the token was not granted, and 404 for one it can't see.
 // A 403 for the rate limit never gets here: the transport turned it into a hold.
 func unreadable(err error, resp *github.Response) error {
 	var e *Error
@@ -343,19 +244,12 @@ func unreadable(err error, resp *github.Response) error {
 	return err
 }
 
-// config is the settings in use.
-func (g *GitHub) config() Config {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	return g.cfg
-}
-
-// SetConfig switches to c, such as the App Meridian just made for itself:
-// later calls use it.
+// SetConfig switches to c, such as a token just saved in settings: later
+// calls use it.
 func (g *GitHub) SetConfig(c Config) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	g.cfg, g.clients, g.appID, g.key = c, map[string]*github.Client{}, 0, nil
+	g.cfg, g.client = c, nil
 }
 
 // fail turns what a call returned into an *Error, or the caller's context
@@ -395,19 +289,6 @@ func answered(err error) (*http.Response, string, bool) {
 	}
 	if e, ok := errors.AsType[*github.RedirectionError](err); ok && e.Response != nil {
 		return e.Response, "", true
-	}
-	// An installation token GitHub refused to issue: ghinstallation leaves the
-	// body unread.
-	if e, ok := errors.AsType[*ghinstallation.HTTPError](err); ok && e.Response != nil {
-		var body struct {
-			Message string `json:"message"`
-		}
-		if e.Response.Body != nil {
-			raw, _ := io.ReadAll(io.LimitReader(e.Response.Body, errorBodyLimit))
-			e.Response.Body.Close()
-			json.Unmarshal(raw, &body)
-		}
-		return e.Response, body.Message, true
 	}
 	return nil, "", false
 }

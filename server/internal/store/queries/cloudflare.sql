@@ -9,28 +9,22 @@ ON CONFLICT (id) DO UPDATE SET account_id = excluded.account_id, zone_id = exclu
 -- name: DeleteCloudflare :exec
 DELETE FROM cloudflare;
 
--- name: ListTunnels :many
-SELECT tunnels.*, servers.name AS server_name, servers.deleted_at AS server_deleted_at,
-  servers.node_index AS server_node_index
-FROM tunnels JOIN servers ON servers.id = tunnels.server_id
-ORDER BY servers.name, tunnels.id;
-
--- name: GetTunnelOfServer :one
-SELECT * FROM tunnels WHERE server_id = ?;
+-- name: GetTunnel :one
+SELECT * FROM tunnel WHERE id = 1;
 
 -- name: CreateTunnel :one
-INSERT INTO tunnels (server_id, account_id, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)
+INSERT INTO tunnel (id, account_id, name, created_at, updated_at) VALUES (1, ?, ?, ?, ?)
 RETURNING *;
 
 -- name: SetTunnelMade :exec
-UPDATE tunnels SET tunnel_id = ?, token_nonce = ?, token_ciphertext = ?, error = NULL, updated_at = ?
-WHERE id = ?;
+UPDATE tunnel SET tunnel_id = ?, token_nonce = ?, token_ciphertext = ?, error = NULL, updated_at = ?
+WHERE id = 1;
 
 -- name: SetTunnelStatus :exec
-UPDATE tunnels SET status = ?, connections = ?, error = ?, checked_at = ? WHERE id = ?;
+UPDATE tunnel SET status = ?, connections = ?, error = ?, checked_at = ? WHERE id = 1;
 
 -- name: DeleteTunnel :exec
-DELETE FROM tunnels WHERE id = ?;
+DELETE FROM tunnel;
 
 -- name: ListDNSRecords :many
 SELECT dns_records.*, services.name AS service_name, projects.name AS project_name
@@ -57,14 +51,30 @@ ORDER BY services.id;
 UPDATE services SET domain = ?, updated_at = ? WHERE id = ?;
 
 -- name: DomainTaken :one
-SELECT EXISTS (SELECT 1 FROM services WHERE domain = ? AND id != ?);
+-- Whether another service has domain, as the one Meridian made or one of
+-- its own.
+SELECT EXISTS (
+  SELECT 1 FROM services WHERE services.domain = sqlc.arg(domain) AND services.id != sqlc.arg(id)
+  UNION ALL SELECT 1 FROM service_domains WHERE service_domains.name = sqlc.arg(name)
+);
+
+-- name: ListCustomDomains :many
+-- Every service's own domains.
+SELECT service_domains.service_id, service_domains.name
+FROM service_domains ORDER BY service_domains.name;
+
+-- name: ListDomainsOfService :many
+SELECT name FROM service_domains WHERE service_id = ? ORDER BY name;
+
+-- name: AddServiceDomain :exec
+INSERT INTO service_domains (service_id, name, created_at) VALUES (?, ?, ?);
+
+-- name: DeleteServiceDomain :execrows
+DELETE FROM service_domains WHERE service_id = ? AND name = ?;
 
 -- name: ClearDomainsIn :exec
 -- Forgets every domain in a zone: sqlc.arg(suffix) is "%.<zone>".
 UPDATE services SET domain = NULL, updated_at = ? WHERE domain LIKE sqlc.arg(suffix);
-
--- name: DeleteAllTunnels :exec
-DELETE FROM tunnels;
 
 -- name: DeleteAllDNSRecords :exec
 DELETE FROM dns_records;

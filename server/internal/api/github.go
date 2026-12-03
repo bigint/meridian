@@ -2,136 +2,44 @@ package api
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
-	"net/http"
-	"net/url"
-	"strconv"
-	"strings"
-	"time"
 
 	"github.com/bigint/meridian/server/internal/githost"
 	"github.com/bigint/meridian/server/internal/github"
 )
 
-// GetGitHub says whether Meridian has made its GitHub App and, before it
-// has, what the Create GitHub App form posts to github.com.
+// GetGitHub says whether Meridian has a GitHub token, and where it comes
+// from.
 func (s *server) GetGitHub(ctx context.Context, _ GetGitHubRequestObject) (GetGitHubResponseObject, error) {
-	webURL := s.GitHub.WebURL()
-	base := ""
-	if s.Config.URL != nil {
-		base = s.Config.URL.String()
-	}
-	m := github.Manifest(base, appName())
-	manifest, err := json.Marshal(m)
+	from, err := s.gitHubFrom(ctx)
 	if err != nil {
 		return nil, err
 	}
-	state := github.NewState(github.StateKey(s.Config.SecretKey), s.clock())
-	out := GetGitHub200JSONResponse{
-		CreateUrl: strings.TrimSuffix(webURL, "/") + "/settings/apps/new?state=" + url.QueryEscape(state),
-		Manifest:  string(manifest),
-		CanCreate: s.Vault != nil,
+	out := GetGitHub200JSONResponse{Connected: from != nil, Mode: GitHubStatusMode("none")}
+	if from != nil {
+		out.Mode = GitHubStatusMode("token")
+		t := GitHubStatusTokenFrom(*from)
+		out.TokenFrom = &t
 	}
-	app, err := github.LoadApp(ctx, s.Store, s.Vault)
-	switch {
-	case errors.Is(err, github.ErrNoApp):
-	case err != nil:
-		return nil, err
-	default:
-		install := github.InstallURL(webURL, app.Slug)
-		out.Connected, out.Slug, out.InstallUrl = true, &app.Slug, &install
-	}
-	mode, _, from, err := s.gitHubMode(ctx)
-	if err != nil {
-		return nil, err
-	}
-	out.Mode, out.TokenFrom = GitHubStatusMode(mode), from
 	return out, nil
 }
 
-// gitHubMode is how Meridian reaches GitHub, as UseGitHub sets it up: the
-// App it made for itself, the environment's App, a token kept in settings,
-// or the environment's token, in that order. It returns the App's id, or
-// where the token comes from.
-func (s *server) gitHubMode(ctx context.Context) (GitHubConnectionMode, *string, *GitHubStatusTokenFrom, error) {
-	app, err := github.LoadApp(ctx, s.Store, s.Vault)
-	switch {
-	case err == nil:
-		id := strconv.FormatInt(app.ID, 10)
-		return GitHubConnectionModeApp, &id, nil, nil
-	case !errors.Is(err, github.ErrNoApp):
-		return "", nil, nil, err
-	}
-	if s.GitHub.Mode() == githost.ModeApp {
-		id := s.GitHub.AppID
-		return GitHubConnectionModeApp, &id, nil, nil
-	}
+// gitHubFrom is where the token Meridian reaches GitHub with comes from, as
+// UseGitHub sets it up: one kept in settings, else the environment's
+// GITHUB_PAT; nil with neither.
+func (s *server) gitHubFrom(ctx context.Context) (*IntegrationFrom, error) {
 	token, err := github.LoadToken(ctx, s.Store, s.Vault)
 	if err != nil {
-		return "", nil, nil, err
+		return nil, err
 	}
-	from := GitHubStatusTokenFromSettings
+	from := IntegrationFromSettings
 	if token == "" {
 		if s.GitHub.Token == "" {
-			return GitHubConnectionModeNone, nil, nil, nil
+			return nil, nil
 		}
-		from = GitHubStatusTokenFromEnvironment
+		from = IntegrationFromEnvironment
 	}
-	return GitHubConnectionModeToken, nil, &from, nil
-}
-
-// PutGitHubToken checks a personal access token with GitHub, then keeps it,
-// sealed. It is used while Meridian has no GitHub App.
-func (s *server) PutGitHubToken(ctx context.Context, req PutGitHubTokenRequestObject) (PutGitHubTokenResponseObject, error) {
-	user, _ := UserFrom(ctx)
-	token := ""
-	if req.Body != nil {
-		token = strings.TrimSpace(req.Body.Token)
-	}
-	switch {
-	case token == "":
-		return PutGitHubToken422JSONResponse{Errors: map[string][]string{"token": {"can't be blank"}}}, nil
-	case s.Vault == nil:
-		return PutGitHubToken422JSONResponse{Errors: map[string][]string{"token": {"can't be kept without MERIDIAN_SECRETS_KEY"}}}, nil
-	}
-	apiURL := s.GitHub.APIURL
-	if apiURL == "" {
-		apiURL = "https://api.github.com/"
-	}
-	login, err := github.CheckToken(ctx, &http.Client{Timeout: 15 * time.Second}, apiURL, token)
-	if err != nil {
-		return PutGitHubToken422JSONResponse{Errors: map[string][]string{"token": {err.Error()}}}, nil
-	}
-	if err := github.SaveToken(ctx, s.Store, s.Vault, token, s.clock()); err != nil {
-		return nil, err
-	}
-	if err := s.useGitHub(ctx); err != nil {
-		return nil, err
-	}
-	if err := s.record(ctx, user.ID, "github.token_saved", "Saved a GitHub token for "+login); err != nil {
-		return nil, err
-	}
-	s.changed()
-	return PutGitHubToken204Response{}, nil
-}
-
-// DeleteGitHubToken forgets the token kept in settings.
-func (s *server) DeleteGitHubToken(ctx context.Context, _ DeleteGitHubTokenRequestObject) (DeleteGitHubTokenResponseObject, error) {
-	user, _ := UserFrom(ctx)
-	if err := github.DeleteToken(ctx, s.Store); err != nil {
-		return nil, err
-	}
-	if err := s.useGitHub(ctx); err != nil {
-		return nil, err
-	}
-	if err := s.record(ctx, user.ID, "github.token_deleted", "Removed the GitHub token"); err != nil {
-		return nil, err
-	}
-	s.changed()
-	return DeleteGitHubToken204Response{}, nil
+	return &from, nil
 }
 
 func (s *server) useGitHub(ctx context.Context) error {
@@ -139,15 +47,6 @@ func (s *server) useGitHub(ctx context.Context) error {
 		return nil
 	}
 	return s.UseGitHub(ctx)
-}
-
-// appName is a name for a new App: GitHub wants it unique across GitHub.
-func appName() string {
-	b := make([]byte, 4)
-	if _, err := rand.Read(b); err != nil {
-		panic("api: no randomness: " + err.Error())
-	}
-	return "meridian-" + hex.EncodeToString(b)
 }
 
 // gitError is what a GitHub failure tells the browser: a githost.Error's
@@ -171,16 +70,13 @@ func (s *server) ListGitHubRepos(ctx context.Context, _ ListGitHubReposRequestOb
 	}
 	out := ListGitHubRepos200JSONResponse{Repos: make([]GitHubRepo, 0, len(repos))}
 	for _, r := range repos {
-		out.Repos = append(out.Repos, GitHubRepo{FullName: r.FullName, DefaultBranch: r.DefaultBranch, Private: r.Private, InstallationId: r.InstallationID})
+		out.Repos = append(out.Repos, GitHubRepo{FullName: r.FullName, DefaultBranch: r.DefaultBranch, Private: r.Private})
 	}
 	return out, nil
 }
 
 func (s *server) ListGitHubBranches(ctx context.Context, req ListGitHubBranchesRequestObject) (ListGitHubBranchesResponseObject, error) {
 	repo := githost.Repo{FullName: req.Owner + "/" + req.Repo}
-	if req.Params.InstallationId != nil {
-		repo.InstallationID = *req.Params.InstallationId
-	}
 	if s.Git == nil {
 		return ListGitHubBranches502JSONResponse{Error: "GitHub isn't connected."}, nil
 	}

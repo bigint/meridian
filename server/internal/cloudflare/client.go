@@ -1,7 +1,8 @@
-// Package cloudflare serves Meridian's services through Cloudflare: a tunnel
-// for each node, whose connector runs beside its Torii, and a DNS record for
-// each service's domain pointing at the tunnel of the node it runs on.
-// Cloudflare terminates TLS at its edge.
+// Package cloudflare serves Meridian's services through Cloudflare: one
+// tunnel, whose connector runs beside Torii on every node, and a DNS record
+// for each service's domains pointing at it. Torii sends a request that
+// reached a node its service doesn't run on to the node it runs on, over the
+// mesh. Cloudflare terminates TLS at its edge.
 package cloudflare
 
 import (
@@ -125,6 +126,26 @@ type Zone struct {
 		ID   string `json:"id"`
 		Name string `json:"name"`
 	} `json:"account"`
+}
+
+// zonesPage is how many zones one ListZones call asks for.
+const zonesPage = 50
+
+// ListZones is every zone the token can see, at most 1,000.
+func (c *Client) ListZones(ctx context.Context) ([]Zone, error) {
+	var all []Zone
+	for page := 1; page <= 20; page++ {
+		var zones []Zone
+		q := url.Values{"per_page": {fmt.Sprint(zonesPage)}, "page": {fmt.Sprint(page)}}
+		if err := c.do(ctx, http.MethodGet, "/zones?"+q.Encode(), nil, &zones); err != nil {
+			return nil, err
+		}
+		all = append(all, zones...)
+		if len(zones) < zonesPage {
+			break
+		}
+	}
+	return all, nil
 }
 
 // FindZone is the zone named name, such as example.com.

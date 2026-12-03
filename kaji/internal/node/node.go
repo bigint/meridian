@@ -57,6 +57,9 @@ type Node struct {
 	held     bool // a report failed this pass: send no more in it
 	// meshApplied is the mesh the last successful Mesh call set up.
 	meshApplied *nodeapi.Mesh
+	// routesApplied is the remote routes Torii last took; nil until it took
+	// any since this process started.
+	routesApplied map[string][]string
 }
 
 func (n *Node) holder() string { return "kaji-node@" + n.Hostname }
@@ -168,7 +171,8 @@ func (n *Node) Pass(ctx context.Context) error {
 		return err
 	}
 	// A connector that won't start holds back no unit: it's tried again
-	// next pass.
+	// next pass. Torii comes first, so the connector always has somewhere
+	// to send Cloudflare's requests.
 	if err := n.applyTunnel(ctx, cur.Tunnel); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -202,6 +206,15 @@ func (n *Node) Pass(ctx context.Context) error {
 		if err := n.remove(ctx, key, us); err != nil {
 			return err
 		}
+	}
+
+	// Routes and Torii's address come last: a first deploy may have just
+	// made Torii.
+	if err := n.applyRoutes(ctx, cur.Routes); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		n.logf("routes: %v", err)
 	}
 
 	// Every unit in the response is applied or failed: only now is its
@@ -360,7 +373,7 @@ const maxReportUnits = 40
 // report never holds back the others. It returns an error only when
 // state.json can't be saved.
 func (n *Node) flush(ctx context.Context) error {
-	if len(n.st.Unsent) == 0 {
+	if len(n.st.Unsent) == 0 && (n.st.ToriiSent || n.st.Torii == "") {
 		return nil
 	}
 	if n.held || n.now().Before(n.reportAt) {
@@ -373,10 +386,13 @@ func (n *Node) flush(ctx context.Context) error {
 		keys = keys[len(batch):]
 		batches = append(batches, batch)
 	}
+	if len(batches) == 0 {
+		batches = [][]string{{}} // Torii's address alone
+	}
 	for len(batches) > 0 {
 		batch := batches[0]
 		batches = batches[1:]
-		r := nodeapi.Report{Units: make([]nodeapi.UnitReport, 0, len(batch))}
+		r := nodeapi.Report{Units: make([]nodeapi.UnitReport, 0, len(batch)), Torii: n.st.Torii}
 		for _, k := range batch {
 			r.Units = append(r.Units, n.st.Unsent[k])
 		}
@@ -406,6 +422,9 @@ func (n *Node) flush(ctx context.Context) error {
 			if cur, ok := n.st.Unsent[sent.Key]; ok && cur == sent {
 				delete(n.st.Unsent, sent.Key)
 			}
+		}
+		if r.Torii == n.st.Torii {
+			n.st.ToriiSent = true
 		}
 	}
 	return saveState(n.StatePath, n.st)

@@ -362,10 +362,10 @@ paths:
   /api/github:
     get:
       operationId: getGitHub
-      summary: Whether Meridian has its GitHub App, and how to make or install it
+      summary: Whether Meridian has a GitHub token, and where it comes from
       responses:
         "200":
-          description: The GitHub App's state.
+          description: The GitHub connection.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/GitHubStatus" }
@@ -374,7 +374,7 @@ paths:
   /api/github/repos:
     get:
       operationId: listGitHubRepos
-      summary: The repositories Meridian can read, across the App's installations
+      summary: The repositories the token can read
       responses:
         "200":
           description: The repositories, by name.
@@ -392,7 +392,6 @@ paths:
     parameters:
       - { name: owner, in: path, required: true, schema: { type: string } }
       - { name: repo, in: path, required: true, schema: { type: string } }
-      - { name: installation_id, in: query, schema: { type: integer, format: int64 } }
     get:
       operationId: listGitHubBranches
       summary: A repository's branches, at most 1,000
@@ -409,74 +408,60 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
-  /api/github/token:
-    put:
-      operationId: putGitHubToken
-      summary: Keep a personal access token for GitHub, used while Meridian has no GitHub App
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/GitHubTokenRequest" }
-      responses:
-        "204":
-          description: Checked with GitHub and kept, sealed.
-        "401":
-          description: Not signed in.
-        "422":
-          description: The token is missing, or GitHub refused it.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/FormErrors" }
-    delete:
-      operationId: deleteGitHubToken
-      summary: Forget the personal access token kept in settings
-      responses:
-        "204":
-          description: Forgotten.
-        "401":
-          description: Not signed in.
-  /api/cloudflare:
+  /api/integrations:
     get:
-      operationId: getCloudflare
-      summary: Whether Cloudflare is connected, each node's tunnel and the DNS records Meridian made
+      operationId: listIntegrations
+      summary: The keys Meridian reaches other services with, and how each one is doing
       responses:
         "200":
-          description: Cloudflare's state.
+          description: The keys, in a fixed order.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/CloudflareStatus" }
+              schema: { $ref: "#/components/schemas/IntegrationList" }
         "401":
           description: Not signed in.
+  /api/integrations/{key}:
+    parameters:
+      - { name: key, in: path, required: true, schema: { type: string } }
     put:
-      operationId: connectCloudflare
-      summary: Check an API token against the zone services' domains go in, then keep both
+      operationId: setIntegration
+      summary: Check a key's value with the service it is for, then keep it, sealed when it is secret
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/CloudflareRequest" }
+            schema: { $ref: "#/components/schemas/IntegrationValue" }
       responses:
         "204":
-          description: Connected. Tunnels and records follow within a minute.
+          description: Checked and kept.
         "401":
           description: Not signed in.
+        "404":
+          description: No such key.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
         "422":
-          description: The form has problems, or Cloudflare refused the token or the zone.
+          description: The value is missing, or the service refused it.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/FormErrors" }
     delete:
-      operationId: disconnectCloudflare
-      summary: Delete the tunnels and records Meridian made, then forget the token and the zone
+      operationId: deleteIntegration
+      summary: Forget a key; for CLOUDFLARE_API_TOKEN, first delete the tunnel and records Meridian made
       responses:
         "200":
-          description: Disconnected; left lists what Cloudflare refused to delete.
+          description: Forgotten; left lists what Cloudflare refused to delete.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/CloudflareDisconnected" }
+              schema: { $ref: "#/components/schemas/IntegrationRemoved" }
         "401":
           description: Not signed in.
+        "404":
+          description: No such key, or it can't be removed.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
   /api/projects:
     get:
       operationId: listProjects
@@ -792,6 +777,49 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+  /api/services/{id}/domains:
+    parameters:
+      - $ref: "#/components/parameters/ID"
+    post:
+      operationId: addServiceDomain
+      summary: Serve the service on a domain of its own too, in a zone the Cloudflare token can see
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DomainInput" }
+      responses:
+        "204":
+          description: Added; its record follows within a minute.
+        "401":
+          description: Not signed in.
+        "404":
+          description: Not found.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "422":
+          description: The domain isn't one, is taken, or isn't in a zone the token can see.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FormErrors" }
+  /api/services/{id}/domains/{name}:
+    parameters:
+      - $ref: "#/components/parameters/ID"
+      - { name: name, in: path, required: true, schema: { type: string } }
+    delete:
+      operationId: removeServiceDomain
+      summary: Stop serving the service on one of its own domains
+      responses:
+        "204":
+          description: Removed; its record goes within a minute.
+        "401":
+          description: Not signed in.
+        "404":
+          description: Not found.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
   /api/deployments/{id}/rollback:
     parameters:
       - $ref: "#/components/parameters/ID"
@@ -985,11 +1013,10 @@ components:
             items: { type: string }
     Settings:
       type: object
-      required: [account, user, connections]
+      required: [account, user]
       properties:
         account: { $ref: "#/components/schemas/AccountSettings" }
         user: { $ref: "#/components/schemas/User" }
-        connections: { $ref: "#/components/schemas/Connections" }
     AccountSettings:
       type: object
       required: [location_name, latitude, longitude]
@@ -1017,18 +1044,6 @@ components:
         name: { type: string, x-go-type: "Field[string]" }
         email_address: { type: string, x-go-type: "Field[string]" }
         password: { type: string, x-go-type: "Field[string]" }
-    Connections:
-      type: object
-      required: [github, cloudflare]
-      properties:
-        github: { $ref: "#/components/schemas/GitHubConnection" }
-        cloudflare: { $ref: "#/components/schemas/CloudflareConnection" }
-    CloudflareConnection:
-      type: object
-      required: [connected, zone_name]
-      properties:
-        connected: { type: boolean }
-        zone_name: { type: string, nullable: true }
     StringMap:
       type: object
       additionalProperties: { type: string }
@@ -1448,7 +1463,6 @@ components:
         branch: { type: string }
         root_dir: { type: string }
         image: { type: string }
-        installation_id: { type: integer, format: int64 }
     ServiceRestart:
       type: object
       required: [policy, max_retries]
@@ -1480,7 +1494,7 @@ components:
         deployment_id: { type: integer, format: int64 }
     ServiceDetail:
       type: object
-      required: [id, name, project, settings, draft, pending_changes, active, auto_deploy_paused, domain, server]
+      required: [id, name, project, settings, draft, pending_changes, active, auto_deploy_paused, domain, domains, server]
       properties:
         id: { type: integer, format: int64 }
         name: { type: string }
@@ -1498,7 +1512,11 @@ components:
           allOf:
             - $ref: "#/components/schemas/Deployment"
         auto_deploy_paused: { type: boolean }
-        domain: { type: string, nullable: true }
+        domain: { type: string, nullable: true, description: "The domain Meridian made for it." }
+        domains:
+          type: array
+          items: { type: string }
+          description: Its own domains, besides the one Meridian made.
         server:
           nullable: true
           allOf:
@@ -1550,11 +1568,11 @@ components:
         deployment: { $ref: "#/components/schemas/Deployment" }
     GitHubStatus:
       type: object
-      required: [connected, slug, install_url, create_url, manifest, can_create, mode, token_from]
+      required: [connected, mode, token_from]
       properties:
         mode:
           type: string
-          enum: [app, token, none]
+          enum: [token, none]
           description: How Meridian reaches GitHub now.
         token_from:
           type: string
@@ -1562,25 +1580,13 @@ components:
           nullable: true
           description: Where the personal access token comes from, when there is one.
         connected: { type: boolean }
-        slug: { type: string, nullable: true }
-        install_url: { type: string, nullable: true }
-        create_url:
-          type: string
-          description: Where the Create GitHub App form posts, with a signed state that expires in an hour.
-        manifest:
-          type: string
-          description: The App manifest as JSON, the form's manifest field.
-        can_create:
-          type: boolean
-          description: False without MERIDIAN_SECRETS_KEY, which keeps the App's key.
     GitHubRepo:
       type: object
-      required: [full_name, default_branch, private, installation_id]
+      required: [full_name, default_branch, private]
       properties:
         full_name: { type: string }
         default_branch: { type: string }
         private: { type: boolean }
-        installation_id: { type: integer, format: int64 }
     GitHubRepoList:
       type: object
       required: [repos]
@@ -1595,80 +1601,57 @@ components:
         branches:
           type: array
           items: { type: string }
-    GitHubConnection:
+    Integration:
       type: object
-      required: [mode, app_id]
+      required: [key, secret, removable, set, value, from, status, tone, problems]
       properties:
-        mode: { type: string, enum: [app, token, none] }
-        app_id: { type: string, nullable: true }
-    GitHubTokenRequest:
-      type: object
-      required: [token]
-      properties:
-        token: { type: string }
-    CloudflareRequest:
-      type: object
-      required: [api_token, zone]
-      properties:
-        api_token:
-          type: string
-          description: Blank keeps the token Meridian has.
-        zone: { type: string, description: "The zone's name, such as example.com." }
-    CloudflareStatus:
-      type: object
-      required: [connected, can_connect, zone_name, account_id, checked_at, problems, tunnels, records]
-      properties:
-        connected: { type: boolean }
-        can_connect:
+        key: { type: string, description: "Such as GITHUB_PAT." }
+        secret:
           type: boolean
-          description: False without MERIDIAN_SECRETS_KEY, which keeps the token.
-        zone_name: { type: string, nullable: true }
-        account_id: { type: string, nullable: true }
-        checked_at:
+          description: A secret's value is sealed and never shown again.
+        removable: { type: boolean }
+        set: { type: boolean }
+        value:
           type: string
-          format: date-time
           nullable: true
-          description: When Meridian last brought Cloudflare in line.
+          description: The value, when it isn't secret.
+        from:
+          type: string
+          enum: [settings, environment]
+          nullable: true
+          description: Where the value in use comes from.
+        status: { type: string, nullable: true, description: "How it is doing, in a few words." }
+        tone: { type: string, enum: [ok, warn, bad], nullable: true }
         problems:
           type: array
           items: { type: string }
-        tunnels:
-          type: array
-          items: { $ref: "#/components/schemas/CloudflareTunnel" }
-        records:
-          type: array
-          items: { $ref: "#/components/schemas/CloudflareRecord" }
-    CloudflareTunnel:
+    IntegrationList:
       type: object
-      required: [server, name, tunnel_id, status, connections, error, checked_at]
+      required: [keys, can_keep]
       properties:
-        server: { $ref: "#/components/schemas/NamedRef" }
-        name: { type: string }
-        tunnel_id: { type: string, nullable: true }
-        status:
-          type: string
-          nullable: true
-          description: Cloudflare's word for it, inactive, healthy, degraded or down.
-        connections: { type: integer }
-        error: { type: string, nullable: true }
-        checked_at: { type: string, format: date-time, nullable: true }
-    CloudflareRecord:
+        keys:
+          type: array
+          items: { $ref: "#/components/schemas/Integration" }
+        can_keep:
+          type: boolean
+          description: False without MERIDIAN_SECRETS_KEY, which seals the secrets.
+    IntegrationValue:
       type: object
-      required: [name, service, project]
+      required: [value]
       properties:
-        name: { type: string }
-        service:
-          nullable: true
-          allOf:
-            - $ref: "#/components/schemas/NamedRef"
-        project: { type: string, nullable: true }
-    CloudflareDisconnected:
+        value: { type: string }
+    IntegrationRemoved:
       type: object
       required: [left]
       properties:
         left:
           type: array
           items: { type: string }
+    DomainInput:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, description: "Such as shop.example.com." }
     GettingStarted:
       type: object
       required: [projects, reports, deploys]

@@ -134,13 +134,13 @@ export const queries = {
       queryKey: ["github"],
       queryFn: () => data(api.GET("/api/github"))
     }),
-  cloudflare: () =>
+  integrations: () =>
     queryOptions({
-      queryKey: ["cloudflare"],
-      queryFn: () => data(api.GET("/api/cloudflare"))
+      queryKey: ["integrations"],
+      queryFn: () => data(api.GET("/api/integrations"))
     }),
-  // A GITHUB_TOKEN lists repositories without an App, so they are asked for
-  // even when no App is connected. GitHub's refusal is shown, not retried.
+  // The repositories GITHUB_PAT can read. GitHub's refusal is shown, not
+  // retried.
   githubRepos: () =>
     queryOptions({
       queryKey: ["github", "repos"],
@@ -149,17 +149,14 @@ export const queries = {
     }),
   // A repository's branches, for the branch picker. The default branch is
   // offered either way, so a failure only shortens the list.
-  branches: (repo: string, installation: number) =>
+  branches: (repo: string) =>
     queryOptions({
-      queryKey: ["github", "branches", repo, installation],
+      queryKey: ["github", "branches", repo],
       queryFn: async () => {
         const [owner = "", name = ""] = repo.split("/");
         const { branches } = await data(
           api.GET("/api/github/repos/{owner}/{repo}/branches", {
-            params: {
-              path: { owner, repo: name },
-              query: { installation_id: installation || undefined }
-            }
+            params: { path: { owner, repo: name } }
           })
         );
         return branches;

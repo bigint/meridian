@@ -20,6 +20,10 @@ type state struct {
 	// Unsent is each unit's newest status Meridian has not accepted yet, by
 	// key; it is sent again until it is.
 	Unsent map[string]nodeapi.UnitReport `json:"unsent,omitempty"`
+	// Torii is this node's Torii mesh listener, sent with every report;
+	// ToriiSent is whether Meridian has it.
+	Torii     string `json:"torii,omitempty"`
+	ToriiSent bool   `json:"torii_sent,omitempty"`
 }
 
 // unitState is the last apply of one unit.

@@ -20,16 +20,6 @@ export function deleteProject(id: number): Promise<void> {
   return done(api.DELETE("/api/projects/{id}", { params: { path: { id } } }));
 }
 
-// repoChoice reads the repository picker's value, "<installation>:<owner/name>".
-// Installation 0 is a repository read with GITHUB_TOKEN, not through the App.
-function repoChoice(value: string): { installation: number; repo: string } {
-  const at = value.indexOf(":");
-  const installation = at > 0 ? Number(value.slice(0, at)) : NaN;
-  return Number.isSafeInteger(installation) && installation >= 0
-    ? { installation, repo: value.slice(at + 1) }
-    : { installation: 0, repo: "" };
-}
-
 // inputOf reads the new-service form: a GitHub repo or an image.
 function inputOf(form: FormData): Input {
   const name = field(form, "name").trim();
@@ -39,15 +29,13 @@ function inputOf(form: FormData): Input {
       source: { kind: "image", image: field(form, "image").trim() }
     };
   }
-  const { installation, repo } = repoChoice(field(form, "repo"));
   return {
     name,
     source: {
       kind: "repo",
-      repo,
+      repo: field(form, "repo"),
       branch: field(form, "branch").trim(),
-      root_dir: field(form, "root_dir").trim(),
-      installation_id: installation
+      root_dir: field(form, "root_dir").trim()
     }
   };
 }

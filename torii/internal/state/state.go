@@ -18,7 +18,35 @@ func Save(path string, s []router.Service) error {
 	if s == nil {
 		s = []router.Service{}
 	}
-	data, err := json.MarshalIndent(s, "", "  ")
+	return save(path, s)
+}
+
+// SaveRemote writes the remote routes to path, as Save writes services.
+func SaveRemote(path string, routes map[string][]string) error {
+	if routes == nil {
+		routes = map[string][]string{}
+	}
+	return save(path, routes)
+}
+
+// LoadRemote reads the remote routes saved at path. A missing file is none.
+func LoadRemote(path string) (map[string][]string, error) {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return map[string][]string{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var routes map[string][]string
+	if err := json.Unmarshal(data, &routes); err != nil {
+		return nil, err
+	}
+	return routes, nil
+}
+
+func save(path string, v any) error {
+	data, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return err
 	}

@@ -12,6 +12,10 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/netip"
+	"slices"
+	"strconv"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -34,10 +38,11 @@ const maxReportBytes = 1 << 20
 // Key is a service's unit key: replica 0 is the only one in this milestone.
 func Key(serviceID int64) string { return fmt.Sprintf("svc-%d-0", serviceID) }
 
-// For is server id's desired state: its mesh, its tunnel, a unit for each
-// service placed on it with a deploying or active deployment, and the keys
-// of units it reported that are no longer placed there. A deleted server has no mesh,
-// but is still told what to remove.
+// For is server id's desired state: its mesh, the shared tunnel, the routes
+// to the services other nodes serve, a unit for each service placed on it
+// with a deploying or active deployment, and the keys of units it reported
+// that are no longer placed there. A deleted server has no mesh, tunnel or
+// routes, but is still told what to remove.
 func For(ctx context.Context, st *store.Store, v *vault.Vault, serverID int64) (nodeapi.Desired, error) {
 	d := nodeapi.Desired{Units: []nodeapi.Unit{}, Remove: []string{}}
 	m, err := join.Mesh(ctx, st, serverID)
@@ -46,8 +51,13 @@ func For(ctx context.Context, st *store.Store, v *vault.Vault, serverID int64) (
 	}
 	d.Mesh = m
 	q := db.New(st.ReadDB())
-	if d.Tunnel, err = tunnel(ctx, q, v, serverID); err != nil {
-		return d, err
+	if d.Mesh.Address != "" {
+		if d.Tunnel, err = tunnel(ctx, q, v); err != nil {
+			return d, err
+		}
+		if d.Routes, err = routes(ctx, q, serverID); err != nil {
+			return d, err
+		}
 	}
 	services, err := q.ListServicesOnServer(ctx, sql.NullInt64{Int64: serverID, Valid: true})
 	if err != nil {
@@ -76,24 +86,86 @@ func For(ctx context.Context, st *store.Store, v *vault.Vault, serverID int64) (
 	return d, nil
 }
 
-// tunnel is the server's Cloudflare Tunnel, or nil while it has none made.
-// A deleted server has none: its row goes with the next reconcile.
-func tunnel(ctx context.Context, q *db.Queries, v *vault.Vault, serverID int64) (*nodeapi.Tunnel, error) {
-	t, err := q.GetTunnelOfServer(ctx, serverID)
-	if errors.Is(err, sql.ErrNoRows) || (err == nil && (!t.TunnelID.Valid || t.TokenCiphertext == nil)) || v == nil {
-		return nil, nil
-	} else if err != nil {
+// tunnel is the shared Cloudflare Tunnel every node runs a connector of, or
+// nil while it isn't made.
+func tunnel(ctx context.Context, q *db.Queries, v *vault.Vault) (*nodeapi.Tunnel, error) {
+	token, ok, err := cloudflare.TunnelToken(ctx, q, v)
+	if err != nil || !ok {
 		return nil, err
-	}
-	srv, err := q.GetServer(ctx, serverID)
-	if err != nil || srv.DeletedAt.Valid {
-		return nil, err
-	}
-	token, err := v.OpenFor(cloudflare.TokenPurpose(t.ID), t.TokenNonce, t.TokenCiphertext)
-	if err != nil {
-		return nil, fmt.Errorf("tunnel %d: token: %w", t.ID, err)
 	}
 	return &nodeapi.Tunnel{Token: token}, nil
+}
+
+// routes is where each domain served on another node goes: the Torii of
+// every live node that reports its service's unit running. A service moving
+// between nodes is served by both until the old one removes it.
+func routes(ctx context.Context, q *db.Queries, serverID int64) (map[string][]string, error) {
+	served, err := q.ListServedUnits(ctx)
+	if err != nil {
+		return nil, err
+	}
+	at := map[int64][]string{} // service -> Torii addresses
+	for _, u := range served {
+		id, ok := serviceOf(u.UnitKey)
+		if !ok || u.ServerID == serverID || !u.ToriiAddress.Valid {
+			continue
+		}
+		if !slices.Contains(at[id], u.ToriiAddress.String) {
+			at[id] = append(at[id], u.ToriiAddress.String)
+		}
+	}
+	out := map[string][]string{}
+	if len(at) == 0 {
+		return out, nil
+	}
+	domains, err := allDomains(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	for id, addrs := range at {
+		slices.Sort(addrs)
+		for _, d := range domains[id] {
+			out[d] = addrs
+		}
+	}
+	return out, nil
+}
+
+// serviceOf is the service a unit key names: svc-<id>-0.
+func serviceOf(key string) (int64, bool) {
+	rest, ok := strings.CutPrefix(key, "svc-")
+	if !ok {
+		return 0, false
+	}
+	idText, _, ok := strings.Cut(rest, "-")
+	if !ok {
+		return 0, false
+	}
+	id, err := strconv.ParseInt(idText, 10, 64)
+	return id, err == nil
+}
+
+// allDomains is every service's domains, by service: the one Meridian made,
+// then its own.
+func allDomains(ctx context.Context, q *db.Queries) (map[int64][]string, error) {
+	made, err := q.ListServiceDomains(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := map[int64][]string{}
+	for _, s := range made {
+		if s.Domain.Valid && s.Domain.String != "" {
+			out[s.ID] = append(out[s.ID], s.Domain.String)
+		}
+	}
+	custom, err := q.ListCustomDomains(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, d := range custom {
+		out[d.ServiceID] = append(out[d.ServiceID], d.Name)
+	}
+	return out, nil
 }
 
 // unit is a service's unit from its current deployment; ok is false while
@@ -134,6 +206,11 @@ func unit(ctx context.Context, q *db.Queries, v *vault.Vault, serviceID int64) (
 	if svc.Domain.Valid && svc.Domain.String != "" {
 		u.Domains = append(u.Domains, svc.Domain.String)
 	}
+	own, err := q.ListDomainsOfService(ctx, svc.ID)
+	if err != nil {
+		return nodeapi.Unit{}, false, err
+	}
+	u.Domains = append(u.Domains, own...)
 	u.Fingerprint = nodeapi.Fingerprint(u)
 	return u, true, nil
 }
@@ -142,11 +219,29 @@ func unit(ctx context.Context, q *db.Queries, v *vault.Vault, serviceID int64) (
 // deployments on: succeeded makes a deploying deployment active and removes
 // the service's earlier ones, or is itself removed under a newer active
 // one; failed fails it, and the previous active
-// deployment keeps serving. It says whether a deployment moved.
+// deployment keeps serving. It also keeps where the node's Torii is, when
+// that is on the node's own container subnet. It says whether anything
+// moved.
 func Record(ctx context.Context, st *store.Store, serverID int64, rep nodeapi.Report, now time.Time) (bool, error) {
 	moved := false
-	err := st.WriteTx(ctx, func(tx *sql.Tx) error {
+	torii, err := toriiAddress(ctx, st, serverID, rep.Torii)
+	if err != nil {
+		return false, err
+	}
+	err = st.WriteTx(ctx, func(tx *sql.Tx) error {
 		q := db.New(tx)
+		if torii.Valid {
+			srv, err := q.GetServer(ctx, serverID)
+			if err != nil {
+				return err
+			}
+			if srv.ToriiAddress != torii {
+				if err := q.SetServerTorii(ctx, db.SetServerToriiParams{ToriiAddress: torii, ID: serverID}); err != nil {
+					return err
+				}
+				moved = true
+			}
+		}
 		at := store.NullTime{Time: store.Time{Time: now}, Valid: true}
 		for _, u := range rep.Units {
 			if u.Key == "" {
@@ -206,6 +301,26 @@ func Record(ctx context.Context, st *store.Store, serverID int64, rep nodeapi.Re
 		return nil
 	})
 	return moved, err
+}
+
+// toriiAddress is the reported Torii address when it is an address on the
+// node's own container subnet, at Torii's mesh port; else none.
+func toriiAddress(ctx context.Context, st *store.Store, serverID int64, reported string) (sql.NullString, error) {
+	if reported == "" {
+		return sql.NullString{}, nil
+	}
+	m, err := join.Mesh(ctx, st, serverID)
+	if errors.Is(err, join.ErrNotFound) {
+		return sql.NullString{}, nil
+	} else if err != nil {
+		return sql.NullString{}, err
+	}
+	addr, err := netip.ParseAddrPort(reported)
+	subnet, serr := netip.ParsePrefix(m.Subnet)
+	if err != nil || serr != nil || !subnet.Contains(addr.Addr()) || addr.Port() != nodeapi.ToriiMeshPort {
+		return sql.NullString{}, nil
+	}
+	return sql.NullString{String: addr.String(), Valid: true}, nil
 }
 
 func truncate(s string, max int) string {

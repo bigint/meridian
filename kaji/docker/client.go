@@ -579,7 +579,10 @@ func (c *Client) Inspect(ctx context.Context, idOrName string) (Container, error
 			Image  string
 			Labels map[string]string
 		}
-		HostConfig struct{ AutoRemove bool }
+		HostConfig      struct{ AutoRemove bool }
+		NetworkSettings struct {
+			Networks map[string]struct{ IPAddress string }
+		}
 	}
 	if err := c.callJSON(ctx, http.MethodGet, path, nil, nil, &in); err != nil {
 		return Container{}, notFound(http.MethodGet, path, err)
@@ -593,6 +596,12 @@ func (c *Client) Inspect(ctx context.Context, idOrName string) (Container, error
 		Labels:  in.Config.Labels,
 		// install.sh's systemd units run their containers with --rm.
 		AutoRemove: in.HostConfig.AutoRemove,
+		Addresses:  map[string]string{},
+	}
+	for name, n := range in.NetworkSettings.Networks {
+		if n.IPAddress != "" {
+			out.Addresses[name] = n.IPAddress
+		}
 	}
 	if in.State.Health != nil {
 		out.Health = in.State.Health.Status

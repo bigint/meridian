@@ -312,7 +312,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Whether Meridian has its GitHub App, and how to make or install it */
+        /** Whether Meridian has a GitHub token, and where it comes from */
         get: operations["getGitHub"];
         put?: never;
         post?: never;
@@ -329,7 +329,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The repositories Meridian can read, across the App's installations */
+        /** The repositories the token can read */
         get: operations["listGitHubRepos"];
         put?: never;
         post?: never;
@@ -341,9 +341,7 @@ export interface paths {
     };
     "/api/github/repos/{owner}/{repo}/branches": {
         parameters: {
-            query?: {
-                installation_id?: number;
-            };
+            query?: never;
             header?: never;
             path: {
                 owner: string;
@@ -361,38 +359,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/github/token": {
+    "/api/integrations": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get?: never;
-        /** Keep a personal access token for GitHub, used while Meridian has no GitHub App */
-        put: operations["putGitHubToken"];
+        /** The keys Meridian reaches other services with, and how each one is doing */
+        get: operations["listIntegrations"];
+        put?: never;
         post?: never;
-        /** Forget the personal access token kept in settings */
-        delete: operations["deleteGitHubToken"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/cloudflare": {
+    "/api/integrations/{key}": {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                key: string;
+            };
             cookie?: never;
         };
-        /** Whether Cloudflare is connected, each node's tunnel and the DNS records Meridian made */
-        get: operations["getCloudflare"];
-        /** Check an API token against the zone services' domains go in, then keep both */
-        put: operations["connectCloudflare"];
+        get?: never;
+        /** Check a key's value with the service it is for, then keep it, sealed when it is secret */
+        put: operations["setIntegration"];
         post?: never;
-        /** Delete the tunnels and records Meridian made, then forget the token and the zone */
-        delete: operations["disconnectCloudflare"];
+        /** Forget a key; for CLOUDFLARE_API_TOKEN, first delete the tunnel and records Meridian made */
+        delete: operations["deleteIntegration"];
         options?: never;
         head?: never;
         patch?: never;
@@ -591,6 +589,45 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/services/{id}/domains": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Serve the service on a domain of its own too, in a zone the Cloudflare token can see */
+        post: operations["addServiceDomain"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/services/{id}/domains/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+                name: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Stop serving the service on one of its own domains */
+        delete: operations["removeServiceDomain"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/deployments/{id}/rollback": {
         parameters: {
             query?: never;
@@ -732,7 +769,6 @@ export interface components {
         Settings: {
             account: components["schemas"]["AccountSettings"];
             user: components["schemas"]["User"];
-            connections: components["schemas"]["Connections"];
         };
         AccountSettings: {
             location_name: string | null;
@@ -754,14 +790,6 @@ export interface components {
             name: string;
             email_address: string;
             password: string;
-        };
-        Connections: {
-            github: components["schemas"]["GitHubConnection"];
-            cloudflare: components["schemas"]["CloudflareConnection"];
-        };
-        CloudflareConnection: {
-            connected: boolean;
-            zone_name: string | null;
         };
         StringMap: {
             [key: string]: string;
@@ -1071,8 +1099,6 @@ export interface components {
             branch?: string;
             root_dir?: string;
             image?: string;
-            /** Format: int64 */
-            installation_id?: number;
         };
         ServiceRestart: {
             /** @enum {string} */
@@ -1109,7 +1135,10 @@ export interface components {
             pending_changes: number;
             active: components["schemas"]["Deployment"] | null;
             auto_deploy_paused: boolean;
+            /** @description The domain Meridian made for it. */
             domain: string | null;
+            /** @description Its own domains, besides the one Meridian made. */
+            domains: string[];
             server: components["schemas"]["NamedRef"] | null;
         };
         DraftInput: {
@@ -1156,28 +1185,18 @@ export interface components {
              * @description How Meridian reaches GitHub now.
              * @enum {string}
              */
-            mode: "app" | "token" | "none";
+            mode: "token" | "none";
             /**
              * @description Where the personal access token comes from, when there is one.
              * @enum {string|null}
              */
             token_from: "settings" | "environment" | null;
             connected: boolean;
-            slug: string | null;
-            install_url: string | null;
-            /** @description Where the Create GitHub App form posts, with a signed state that expires in an hour. */
-            create_url: string;
-            /** @description The App manifest as JSON, the form's manifest field. */
-            manifest: string;
-            /** @description False without MERIDIAN_SECRETS_KEY, which keeps the App's key. */
-            can_create: boolean;
         };
         GitHubRepo: {
             full_name: string;
             default_branch: string;
             private: boolean;
-            /** Format: int64 */
-            installation_id: number;
         };
         GitHubRepoList: {
             repos: components["schemas"]["GitHubRepo"][];
@@ -1185,53 +1204,40 @@ export interface components {
         GitHubBranchList: {
             branches: string[];
         };
-        GitHubConnection: {
-            /** @enum {string} */
-            mode: "app" | "token" | "none";
-            app_id: string | null;
-        };
-        GitHubTokenRequest: {
-            token: string;
-        };
-        CloudflareRequest: {
-            /** @description Blank keeps the token Meridian has. */
-            api_token: string;
-            /** @description The zone's name, such as example.com. */
-            zone: string;
-        };
-        CloudflareStatus: {
-            connected: boolean;
-            /** @description False without MERIDIAN_SECRETS_KEY, which keeps the token. */
-            can_connect: boolean;
-            zone_name: string | null;
-            account_id: string | null;
+        Integration: {
+            /** @description Such as GITHUB_PAT. */
+            key: string;
+            /** @description A secret's value is sealed and never shown again. */
+            secret: boolean;
+            removable: boolean;
+            set: boolean;
+            /** @description The value, when it isn't secret. */
+            value: string | null;
             /**
-             * Format: date-time
-             * @description When Meridian last brought Cloudflare in line.
+             * @description Where the value in use comes from.
+             * @enum {string|null}
              */
-            checked_at: string | null;
-            problems: string[];
-            tunnels: components["schemas"]["CloudflareTunnel"][];
-            records: components["schemas"]["CloudflareRecord"][];
-        };
-        CloudflareTunnel: {
-            server: components["schemas"]["NamedRef"];
-            name: string;
-            tunnel_id: string | null;
-            /** @description Cloudflare's word for it, inactive, healthy, degraded or down. */
+            from: "settings" | "environment" | null;
+            /** @description How it is doing, in a few words. */
             status: string | null;
-            connections: number;
-            error: string | null;
-            /** Format: date-time */
-            checked_at: string | null;
+            /** @enum {string|null} */
+            tone: "ok" | "warn" | "bad" | null;
+            problems: string[];
         };
-        CloudflareRecord: {
-            name: string;
-            service: components["schemas"]["NamedRef"] | null;
-            project: string | null;
+        IntegrationList: {
+            keys: components["schemas"]["Integration"][];
+            /** @description False without MERIDIAN_SECRETS_KEY, which seals the secrets. */
+            can_keep: boolean;
         };
-        CloudflareDisconnected: {
+        IntegrationValue: {
+            value: string;
+        };
+        IntegrationRemoved: {
             left: string[];
+        };
+        DomainInput: {
+            /** @description Such as shop.example.com. */
+            name: string;
         };
         GettingStarted: {
             projects: boolean;
@@ -1975,7 +1981,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The GitHub App's state. */
+            /** @description The GitHub connection. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -2031,9 +2037,7 @@ export interface operations {
     };
     listGitHubBranches: {
         parameters: {
-            query?: {
-                installation_id?: number;
-            };
+            query?: never;
             header?: never;
             path: {
                 owner: string;
@@ -2070,20 +2074,49 @@ export interface operations {
             };
         };
     };
-    putGitHubToken: {
+    listIntegrations: {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
+        requestBody?: never;
+        responses: {
+            /** @description The keys, in a fixed order. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrationList"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    setIntegration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["GitHubTokenRequest"];
+                "application/json": components["schemas"]["IntegrationValue"];
             };
         };
         responses: {
-            /** @description Checked with GitHub and kept, sealed. */
+            /** @description Checked and kept. */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -2097,7 +2130,16 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The token is missing, or GitHub refused it. */
+            /** @description No such key. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The value is missing, or the service refused it. */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2108,47 +2150,24 @@ export interface operations {
             };
         };
     };
-    deleteGitHubToken: {
+    deleteIntegration: {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                key: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description Forgotten. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Not signed in. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    getCloudflare: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Cloudflare's state. */
+            /** @description Forgotten; left lists what Cloudflare refused to delete. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CloudflareStatus"];
+                    "application/json": components["schemas"]["IntegrationRemoved"];
                 };
             };
             /** @description Not signed in. */
@@ -2158,70 +2177,14 @@ export interface operations {
                 };
                 content?: never;
             };
-        };
-    };
-    connectCloudflare: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CloudflareRequest"];
-            };
-        };
-        responses: {
-            /** @description Connected. Tunnels and records follow within a minute. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Not signed in. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description The form has problems, or Cloudflare refused the token or the zone. */
-            422: {
+            /** @description No such key, or it can't be removed. */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["FormErrors"];
+                    "application/json": components["schemas"]["Error"];
                 };
-            };
-        };
-    };
-    disconnectCloudflare: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Disconnected; left lists what Cloudflare refused to delete. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CloudflareDisconnected"];
-                };
-            };
-            /** @description Not signed in. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
         };
     };
@@ -2847,6 +2810,92 @@ export interface operations {
         };
         responses: {
             /** @description Saved. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    addServiceDomain: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DomainInput"];
+            };
+        };
+        responses: {
+            /** @description Added; its record follows within a minute. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The domain isn't one, is taken, or isn't in a zone the token can see. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FormErrors"];
+                };
+            };
+        };
+    };
+    removeServiceDomain: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed; its record goes within a minute. */
             204: {
                 headers: {
                     [name: string]: unknown;

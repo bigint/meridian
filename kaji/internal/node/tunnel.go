@@ -6,11 +6,20 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
+	"net"
+	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/bigint/meridian/kaji/docker"
+	"github.com/bigint/meridian/kaji/internal/deploy"
 	"github.com/bigint/meridian/kaji/nodeapi"
 )
+
+// toriiName is Torii's container, as deploy makes it.
+const toriiName = "torii"
 
 // DefaultCloudflaredImage is the tunnel connector run without
 // KAJI_CLOUDFLARED_IMAGE.
@@ -38,10 +47,10 @@ func tunnelHash(image, token string) string {
 	return hex.EncodeToString(sum[:16])
 }
 
-// applyTunnel runs this node's Cloudflare Tunnel connector on the meridian
-// network, beside Torii, or removes it when Meridian gives no tunnel.
-// Cloudflare holds the tunnel's configuration, which sends every request
-// to Torii's tunnel listener.
+// applyTunnel runs a connector of the shared Cloudflare Tunnel on the
+// meridian network, beside Torii, or removes it when Meridian gives no
+// tunnel. Cloudflare holds the tunnel's configuration, which sends every
+// request to Torii's tunnel listener; Torii is made first when missing.
 func (n *Node) applyTunnel(ctx context.Context, t *nodeapi.Tunnel) error {
 	c, err := n.Docker.Inspect(ctx, tunnelName)
 	exists := err == nil
@@ -57,6 +66,11 @@ func (n *Node) applyTunnel(ctx context.Context, t *nodeapi.Tunnel) error {
 		}
 		n.logf("tunnel connector removed")
 		return nil
+	}
+	if n.ToriiImage != "" {
+		if err := deploy.EnsureTorii(ctx, n.Docker, n.ToriiImage, n.out()); err != nil {
+			return fmt.Errorf("torii: %w", err)
+		}
 	}
 	image := n.cloudflaredImage()
 	want := tunnelHash(image, t.Token)
@@ -108,4 +122,42 @@ func (n *Node) dropTunnel(ctx context.Context, c docker.Container) error {
 		}
 	}
 	return n.Docker.Remove(ctx, c.ID)
+}
+
+// applyRoutes gives Torii the remote routes when they changed, and notes
+// Torii's mesh listener for the next report. A node without Torii yet has
+// nothing to give them to: its first deploy makes one.
+func (n *Node) applyRoutes(ctx context.Context, routes map[string][]string) error {
+	c, err := n.Docker.Inspect(ctx, toriiName)
+	if errors.Is(err, docker.ErrNotFound) || (err == nil && c.State != "running") {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	if ip := c.Addresses[network]; ip != "" {
+		addr := net.JoinHostPort(ip, strconv.Itoa(nodeapi.ToriiMeshPort))
+		if addr != n.st.Torii {
+			n.st.Torii, n.st.ToriiSent = addr, false
+		}
+	}
+	if routes == nil {
+		routes = map[string][]string{}
+	}
+	if n.routesApplied != nil && maps.EqualFunc(n.routesApplied, routes, slices.Equal) {
+		return nil
+	}
+	cmd := []string{"torii", "remote"}
+	for _, host := range slices.Sorted(maps.Keys(routes)) {
+		cmd = append(cmd, host+"="+strings.Join(routes[host], ","))
+	}
+	code, out, err := n.Docker.Exec(ctx, toriiName, cmd)
+	if err != nil {
+		return err
+	}
+	if code != 0 {
+		return fmt.Errorf("torii remote: exit %d: %s", code, strings.TrimSpace(out))
+	}
+	n.routesApplied = routes
+	n.logf("torii routes %d domain(s) to other nodes", len(routes))
+	return nil
 }

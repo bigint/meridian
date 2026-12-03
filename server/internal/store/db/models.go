@@ -140,6 +140,7 @@ type Server struct {
 	DeletedAt       store.NullTime
 	CreatedAt       store.Time
 	UpdatedAt       store.Time
+	ToriiAddress    sql.NullString
 }
 
 type Service struct {
@@ -157,6 +158,13 @@ type Service struct {
 	UpdatedAt          store.Time
 }
 
+type ServiceDomain struct {
+	ID        int64
+	ServiceID int64
+	Name      string
+	CreatedAt store.Time
+}
+
 type Session struct {
 	ID        int64
 	UserID    int64
@@ -166,7 +174,6 @@ type Session struct {
 
 type Tunnel struct {
 	ID              int64
-	ServerID        int64
 	AccountID       string
 	Name            string
 	TunnelID        sql.NullString

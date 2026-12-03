@@ -15,9 +15,8 @@ import (
 
 // Repo is one repository as a project names it.
 type Repo struct {
-	FullName       string // owner/name
-	Branch         string
-	InstallationID int64 // 0: none
+	FullName string // owner/name
+	Branch   string
 }
 
 // Commit is one commit on a branch.
@@ -32,7 +31,7 @@ type Host interface {
 	HeadSHA(ctx context.Context, repo Repo) (string, error)
 	Commits(ctx context.Context, repo Repo, limit int) ([]Commit, error)       // the branch's, newest first
 	Tarball(ctx context.Context, repo Repo, sha string) (io.ReadCloser, error) // a gzip tar of the commit, streamed; the caller closes it
-	Repos(ctx context.Context) ([]RepoInfo, error)                             // across the App's installations, or the token's own
+	Repos(ctx context.Context) ([]RepoInfo, error)                             // the token's own
 	Branches(ctx context.Context, repo Repo) ([]string, error)
 }
 
@@ -56,7 +55,6 @@ func (e *Error) Unwrap() error { return e.Kind }
 type Mode string
 
 const (
-	ModeApp   Mode = "app"
 	ModeToken Mode = "token"
 	ModeNone  Mode = "none"
 )
@@ -64,19 +62,14 @@ const (
 // defaultAPIURL is GitHub's own API, used when Config.APIURL is empty.
 const defaultAPIURL = "https://api.github.com/"
 
-// Config is how to reach GitHub: as an App (an installation token per
-// project) or with one personal access token.
+// Config is how to reach GitHub: one personal access token.
 type Config struct {
-	AppID, PrivateKey, Token, APIURL string
+	Token, APIURL string
 }
 
-// Mode is app when AppID and PrivateKey are set, even with a token; else
-// token when Token is set; else none.
+// Mode is token when Token is set, else none.
 func (c Config) Mode() Mode {
-	switch {
-	case c.AppID != "" && c.PrivateKey != "":
-		return ModeApp
-	case c.Token != "":
+	if c.Token != "" {
 		return ModeToken
 	}
 	return ModeNone

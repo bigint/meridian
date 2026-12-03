@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/bigint/meridian/server/internal/auth"
-	"github.com/bigint/meridian/server/internal/cloudflare"
 	"github.com/bigint/meridian/server/internal/events"
 	"github.com/bigint/meridian/server/internal/store"
 	"github.com/bigint/meridian/server/internal/store/db"
@@ -60,19 +59,6 @@ func (s *server) GetSettings(ctx context.Context, _ GetSettingsRequestObject) (G
 	}
 	if acct.Longitude.Valid {
 		out.Account.Longitude = &acct.Longitude.Float64
-	}
-
-	mode, appID, _, err := s.gitHubMode(ctx)
-	if err != nil {
-		return nil, err
-	}
-	out.Connections.Github.Mode, out.Connections.Github.AppId = mode, appID
-	zone, ok, err := cloudflare.ZoneName(ctx, db.New(s.Store.ReadDB()))
-	if err != nil {
-		return nil, err
-	}
-	if ok {
-		out.Connections.Cloudflare.Connected, out.Connections.Cloudflare.ZoneName = true, &zone
 	}
 	return out, nil
 }

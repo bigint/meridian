@@ -44,8 +44,8 @@ type Deps struct {
 	Log         *slog.Logger
 
 	// Vault seals services' variables and Meridian's own secrets, such as
-	// the GitHub App's key; nil when MERIDIAN_SECRETS_KEY is unset, and then
-	// no service with variables deploys and no GitHub App can be made.
+	// the GitHub token; nil when MERIDIAN_SECRETS_KEY is unset, and then
+	// no service with variables deploys and no GitHub token can be kept.
 	Vault *vault.Vault
 
 	Git    githost.Host // the services' source: branch heads, commits, repositories and branches
@@ -72,11 +72,6 @@ type Deps struct {
 	// Join is POST /agent/join, where a new server trades its one-time join
 	// token for an agent token and its place on the mesh.
 	Join http.Handler
-
-	// GitHubWebhook is POST /github/webhook, signed with the App's webhook
-	// secret, and GitHubCallback is GET /github/callback, where GitHub
-	// sends the browser back after making the App. Neither uses a session.
-	GitHubWebhook, GitHubCallback http.Handler
 
 	// Builds is /agent/builds/..., where a builder claims build jobs, reads
 	// their source and sends their logs, with its agent token.
@@ -122,12 +117,6 @@ func NewHandler(d Deps) http.Handler {
 	}
 	if d.Builds != nil {
 		mux.Handle("/agent/builds/", d.Builds)
-	}
-	if d.GitHubWebhook != nil {
-		mux.Handle("POST /github/webhook", d.GitHubWebhook)
-	}
-	if d.GitHubCallback != nil {
-		mux.Handle("GET /github/callback", d.GitHubCallback)
 	}
 	if d.Live != nil {
 		mux.HandleFunc("GET /agent/live", d.Live.ServeAgent)

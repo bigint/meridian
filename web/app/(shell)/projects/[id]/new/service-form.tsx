@@ -32,8 +32,6 @@ function nameFor(repo: string): string {
     .replace(/-+$/, "");
 }
 
-const choiceOf = (repo: Repo) => `${repo.installation_id}:${repo.full_name}`;
-
 // useCreate is the form's change: add to projectId, or, with none, start a
 // new project holding the service. Either way the service opens.
 function useCreate(projectId: number | undefined) {
@@ -111,13 +109,11 @@ export function RepoForm({
 }) {
   const create = useCreate(projectId);
   const problems = problemsOf(create.error);
-  const [choice, setChoice] = useState(choiceOf(repos[0]));
-  const repo = repos.find((r) => choiceOf(r) === choice) ?? repos[0];
+  const [choice, setChoice] = useState(repos[0].full_name);
+  const repo = repos.find((r) => r.full_name === choice) ?? repos[0];
   const [name, setName] = useState(nameFor(repo.full_name));
   const [branch, setBranch] = useState(repo.default_branch);
-  const branches = useQuery(
-    queries.branches(repo.full_name, repo.installation_id)
-  );
+  const branches = useQuery(queries.branches(repo.full_name));
 
   // The default branch is always offered, even before GitHub answers.
   const offered = Array.from(
@@ -138,7 +134,7 @@ export function RepoForm({
             name="repo"
             value={choice}
             onChange={(e) => {
-              const next = repos.find((r) => choiceOf(r) === e.target.value);
+              const next = repos.find((r) => r.full_name === e.target.value);
               setChoice(e.target.value);
               if (next) {
                 setName(nameFor(next.full_name));
@@ -147,7 +143,7 @@ export function RepoForm({
             }}
           >
             {repos.map((r) => (
-              <option key={choiceOf(r)} value={choiceOf(r)}>
+              <option key={r.full_name} value={r.full_name}>
                 {r.full_name}
               </option>
             ))}

@@ -9,11 +9,13 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -45,7 +47,7 @@ func main() {
 
 func run(args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("usage: torii run|deploy|remove|list|version")
+		return errors.New("usage: torii run|deploy|remove|list|remote|version")
 	}
 	cmd, rest := args[0], args[1:]
 	switch cmd {
@@ -60,6 +62,8 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return runRemove(rest)
 	case "list":
 		return runList(rest, stdout)
+	case "remote":
+		return runRemote(rest, stdout)
 	default:
 		return fmt.Errorf("unknown command %q", cmd)
 	}
@@ -227,8 +231,11 @@ func runServer(args []string) error {
 	httpAddr := fs.String("http", ":80", "")
 	httpsAddr := fs.String("https", ":443", "")
 	// The tunnel listener is for the node's Cloudflare Tunnel connector, on
-	// the meridian network; it is never published on the host.
+	// the meridian network; it is never published on the host. A host it
+	// doesn't serve goes on to the node that does, at its mesh listener,
+	// which serves only this node's own services, so nothing goes round.
 	tunnelAddr := fs.String("tunnel", ":8080", "")
+	meshAddr := fs.String("mesh", ":8081", "")
 	socket := fs.String("socket", defaultSocket, "")
 	statePath := fs.String("state", defaultState, "")
 	certs := fs.String("certs", defaultCerts, "")
@@ -236,7 +243,7 @@ func runServer(args []string) error {
 	fallbackKey := fs.String("fallback-key", "", "")
 	pos, err := parseFlags(fs, args)
 	if err != nil || len(pos) != 0 {
-		return errors.New("usage: torii run [--http :80] [--https :443] [--tunnel :8080] [--socket path] [--state path] [--fallback-cert path --fallback-key path]")
+		return errors.New("usage: torii run [--http :80] [--https :443] [--tunnel :8080] [--mesh :8081] [--socket path] [--state path] [--fallback-cert path --fallback-key path]")
 	}
 	fallback, err := loadFallback(*fallbackCert, *fallbackKey)
 	if err != nil {
@@ -251,8 +258,16 @@ func runServer(args []string) error {
 		return fmt.Errorf("load state: %w", err)
 	}
 	control.Restore(table, svcs)
+	remotePath := filepath.Join(filepath.Dir(*statePath), "remote.json")
+	routes, err := state.LoadRemote(remotePath)
+	if err != nil {
+		return fmt.Errorf("load remote routes: %w", err)
+	}
+	remote := router.NewRemote()
+	remote.Set(routes)
 
-	proxy := router.NewProxy(table, accesslog.New(os.Stdout))
+	access := accesslog.New(os.Stdout)
+	proxy := router.NewProxy(table, nil, access)
 	manager := tlsconf.Manager(table, *certs)
 
 	ln, err := listenSocket(*socket)
@@ -265,22 +280,24 @@ func runServer(args []string) error {
 	}
 	httpSrv := timeouts(manager.HTTPHandler(tlsconf.Redirect(table, proxy)), *httpAddr)
 	httpsSrv := timeouts(proxy, *httpsAddr)
-	tunnelSrv := timeouts(router.Trusted(proxy), *tunnelAddr)
+	tunnelSrv := timeouts(router.Trusted(router.NewProxy(table, remote, access)), *tunnelAddr)
+	meshSrv := timeouts(router.Trusted(proxy), *meshAddr)
 	httpsSrv.TLSConfig = &tls.Config{
 		GetCertificate: tlsconf.Certificates(table, manager.GetCertificate, fallback),
 		NextProtos:     []string{"h2", "http/1.1", acme.ALPNProto},
 	}
-	ctlSrv := &http.Server{Handler: control.NewServer(table, *statePath), ReadHeaderTimeout: 10 * time.Second}
+	ctlSrv := &http.Server{Handler: control.NewServer(table, *statePath, remote, remotePath), ReadHeaderTimeout: 10 * time.Second}
 
 	ctx, stop := signalContext()
 	defer stop()
 
-	errc := make(chan error, 4)
+	errc := make(chan error, 5)
 	go func() { errc <- ctlSrv.Serve(ln) }()
 	go func() { errc <- httpSrv.ListenAndServe() }()
 	go func() { errc <- tunnelSrv.ListenAndServe() }()
+	go func() { errc <- meshSrv.ListenAndServe() }()
 	go func() { errc <- httpsSrv.ListenAndServeTLS("", "") }()
-	slog.Info("torii started", "version", version, "http", *httpAddr, "https", *httpsAddr, "tunnel", *tunnelAddr, "socket", *socket)
+	slog.Info("torii started", "version", version, "http", *httpAddr, "https", *httpsAddr, "tunnel", *tunnelAddr, "mesh", *meshAddr, "socket", *socket)
 
 	var serveErr error
 	select {
@@ -291,7 +308,7 @@ func runServer(args []string) error {
 	sctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	var wg sync.WaitGroup
-	for _, s := range []*http.Server{httpSrv, httpsSrv, tunnelSrv, ctlSrv} {
+	for _, s := range []*http.Server{httpSrv, httpsSrv, tunnelSrv, meshSrv, ctlSrv} {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -326,4 +343,38 @@ func listenSocket(path string) (net.Listener, error) {
 		return nil, err
 	}
 	return ln, nil
+}
+
+// runRemote sets the remote routes, host=addr[,addr]... replacing them all;
+// with --list it prints them instead.
+func runRemote(args []string, stdout io.Writer) error {
+	fs := newFlagSet("remote")
+	list := fs.Bool("list", false, "")
+	pos, err := parseFlags(fs, args)
+	usage := errors.New("usage: torii remote [<host>=<addr>[,<addr>]...] | torii remote --list")
+	if err != nil || (*list && len(pos) != 0) {
+		return usage
+	}
+	ctx, stop := signalContext()
+	defer stop()
+	c := control.Dial(socketFromEnv())
+	if *list {
+		routes, err := c.Remote(ctx)
+		if err != nil {
+			return err
+		}
+		for _, h := range slices.Sorted(maps.Keys(routes)) {
+			fmt.Fprintf(stdout, "%s\t%s\n", h, strings.Join(routes[h], ","))
+		}
+		return nil
+	}
+	routes := map[string][]string{}
+	for _, p := range pos {
+		host, addrs, ok := strings.Cut(p, "=")
+		if !ok || host == "" || addrs == "" {
+			return usage
+		}
+		routes[host] = strings.Split(addrs, ",")
+	}
+	return c.SetRemote(ctx, routes)
 }

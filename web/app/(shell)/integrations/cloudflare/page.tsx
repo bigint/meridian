@@ -1,8 +1,6 @@
-import type { Metadata } from "next";
-import { CloudflareView } from "./view";
+import { redirect } from "next/navigation";
 
-export const metadata: Metadata = { title: "Cloudflare · Meridian" };
-
-export default function CloudflarePage() {
-  return <CloudflareView />;
+// Every key is on Integrations now.
+export default function Page(): never {
+  redirect("/integrations");
 }

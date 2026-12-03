@@ -61,7 +61,6 @@ func changes(old, new service.Settings) int {
 	count(o.Branch != w.Branch)
 	count(o.RootDir != w.RootDir)
 	count(o.Image != w.Image)
-	count(o.InstallationID != w.InstallationID)
 	count(old.BuildCommand != new.BuildCommand)
 	count(old.StartCommand != new.StartCommand)
 	count(old.Port != new.Port)
@@ -119,7 +118,7 @@ func (s *server) head(ctx context.Context, src service.Source) (sha, message str
 	if s.Git == nil {
 		return "", "", &githost.Error{Message: "GitHub isn't connected."}
 	}
-	repo := githost.Repo{FullName: src.Repo, Branch: src.Branch, InstallationID: src.InstallationID}
+	repo := githost.Repo{FullName: src.Repo, Branch: src.Branch}
 	if sha, err = s.Git.HeadSHA(ctx, repo); err != nil {
 		return "", "", err
 	}
@@ -230,6 +229,12 @@ func (s *server) GetService(ctx context.Context, req GetServiceRequestObject) (G
 	out := GetService200JSONResponse{
 		Id: svc.ID, Name: svc.Name, Project: NamedRef{Id: svc.ProjectID, Name: svc.ProjectName},
 		Settings: settings, AutoDeployPaused: svc.AutoDeployPausedAt.Valid, Domain: nullString(svc.Domain),
+	}
+	if out.Domains, err = q.ListDomainsOfService(ctx, svc.ID); err != nil {
+		return nil, err
+	}
+	if out.Domains == nil {
+		out.Domains = []string{}
 	}
 	if svc.Draft != nil {
 		draft, err := apiSettings(svc.Draft)

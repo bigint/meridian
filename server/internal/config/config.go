@@ -24,10 +24,8 @@ type Config struct {
 	WebUser   string     // MERIDIAN_WEB_USER; empty means run it as this user
 	Pin       string     // MERIDIAN_PIN, sha256//<base64 SPKI> of this server's certificate; empty means system roots
 
-	GitHubAppID         string // GITHUB_APP_ID
-	GitHubAppPrivateKey string // GITHUB_APP_PRIVATE_KEY, every literal `\n` turned into a newline
-	GitHubToken         string // GITHUB_TOKEN
-	GitHubAPIURL        string // GITHUB_API_URL, default "https://api.github.com/"
+	GitHubToken  string // GITHUB_PAT, used when none is kept in settings
+	GitHubAPIURL string // GITHUB_API_URL, default "https://api.github.com/"
 
 	SecretsKey []byte // MERIDIAN_SECRETS_KEY, standard base64 of 32 bytes; nil when unset
 }
@@ -56,10 +54,7 @@ func Load(getenv func(string) string) (Config, error) {
 	c.WebUser = getenv("MERIDIAN_WEB_USER")
 	c.Pin = strings.TrimSpace(getenv("MERIDIAN_PIN"))
 
-	c.GitHubAppID = getenv("GITHUB_APP_ID")
-	// A key in one line of an environment file writes its newlines as \n.
-	c.GitHubAppPrivateKey = strings.ReplaceAll(getenv("GITHUB_APP_PRIVATE_KEY"), `\n`, "\n")
-	c.GitHubToken = getenv("GITHUB_TOKEN")
+	c.GitHubToken = getenv("GITHUB_PAT")
 	c.GitHubAPIURL = orDefault(getenv("GITHUB_API_URL"), "https://api.github.com/")
 
 	if c.LogLevel, err = parseLevel(getenv("MERIDIAN_LOG_LEVEL")); err != nil {

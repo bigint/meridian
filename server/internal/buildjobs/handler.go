@@ -222,7 +222,7 @@ func (h *Handler) source(w http.ResponseWriter, r *http.Request, _ db.Server, d 
 		writeError(w, http.StatusBadGateway, "GitHub isn't connected.")
 		return
 	}
-	body, err := h.Git.Tarball(r.Context(), githost.Repo{FullName: s.Source.Repo, Branch: s.Source.Branch, InstallationID: s.Source.InstallationID}, d.CommitSha)
+	body, err := h.Git.Tarball(r.Context(), githost.Repo{FullName: s.Source.Repo, Branch: s.Source.Branch}, d.CommitSha)
 	if err != nil {
 		if h.Log != nil {
 			h.Log.Warn("builds: source", "deployment", d.ID, "repo", s.Source.Repo, "error", err)

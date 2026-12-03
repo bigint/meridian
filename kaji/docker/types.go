@@ -24,6 +24,9 @@ type Container struct {
 	// AutoRemove is docker run --rm: Docker removes the container when it
 	// stops. Only Inspect fills it.
 	AutoRemove bool
+	// Addresses is the container's IP on each network it is on, by network
+	// name. Only Inspect fills it.
+	Addresses map[string]string
 }
 
 // ContainerSpec describes a container to create.

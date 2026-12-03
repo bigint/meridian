@@ -46,11 +46,9 @@ function RepoStep({ projectId }: { projectId?: number }) {
     ) : (
       <AlertBox tone="warn" title="Connect GitHub first">
         <p>
-          Meridian reads repositories through its GitHub App or a token.{" "}
-          <Link href="/integrations/github">
-            Set it up in Integrations → GitHub
-          </Link>
-          , then come back.
+          Meridian reads repositories with a personal access token.{" "}
+          <Link href="/integrations">Set GITHUB_PAT in Integrations</Link>, then
+          come back.
         </p>
       </AlertBox>
     );
@@ -61,9 +59,9 @@ function RepoStep({ projectId }: { projectId?: number }) {
       <CardBody>
         {first === undefined ? (
           <p className="text-ink-muted">
-            No repositories yet.{" "}
-            <Link href="/integrations/github">Install the GitHub App</Link> on
-            some, then come back.
+            GITHUB_PAT can&apos;t read any repositories yet.{" "}
+            <Link href="/integrations">Check it in Integrations</Link>, then
+            come back.
           </p>
         ) : (
           <RepoForm projectId={projectId} repos={[first, ...rest]} />

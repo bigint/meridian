@@ -15,10 +15,10 @@ type ctxKey struct{}
 type trustKey struct{}
 
 // Trusted marks the requests h serves as coming through a proxy Torii
-// trusts, a node's Cloudflare Tunnel connector: their X-Forwarded-For goes
-// on with the connector's address added, and their X-Forwarded-Proto is
-// kept, so a service sees the visitor and https rather than the connector
-// and http.
+// trusts, a node's Cloudflare Tunnel connector or another node's Torii:
+// their X-Forwarded-For goes on with the proxy's address added, and their
+// X-Forwarded-Proto is kept, so a service sees the visitor and https rather
+// than the proxy and http.
 func Trusted(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), trustKey{}, true)))
@@ -30,8 +30,9 @@ func Trusted(h http.Handler) http.Handler {
 const statusClientClosedRequest = 499
 
 // NewProxy returns a handler that routes by request host to the table's
-// current target and logs every proxied request.
-func NewProxy(t *Table, log *accesslog.Logger) http.Handler {
+// current target and logs every proxied request. A host the table hasn't
+// goes to remote, when there is one: another node's Torii, over the mesh.
+func NewProxy(t *Table, remote *Remote, log *accesslog.Logger) http.Handler {
 	transport := &http.Transport{
 		Proxy: nil,
 		DialContext: (&net.Dialer{
@@ -69,11 +70,20 @@ func NewProxy(t *Table, log *accesslog.Logger) http.Handler {
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		svc, target, release, ok := t.Acquire(r.Host)
+		addr := ""
+		switch {
+		case ok:
+			defer release()
+			addr = target.Addr
+		case remote != nil:
+			if addr, ok = remote.Pick(r.Host); ok {
+				svc = Service{Name: "remote", Target: addr}
+			}
+		}
 		if !ok {
 			http.NotFound(w, r)
 			return
 		}
-		defer release()
 		start := time.Now()
 		rw := &recorder{ResponseWriter: w}
 		// ReverseProxy panics with http.ErrAbortHandler when the response copy
@@ -85,7 +95,7 @@ func NewProxy(t *Table, log *accesslog.Logger) http.Handler {
 				panic(p)
 			}
 		}()
-		rp.ServeHTTP(rw, r.WithContext(contextWith(r, target.Addr)))
+		rp.ServeHTTP(rw, r.WithContext(contextWith(r, addr)))
 	})
 }
 

@@ -12,6 +12,21 @@ import (
 	"github.com/bigint/meridian/server/internal/store"
 )
 
+const addServiceDomain = `-- name: AddServiceDomain :exec
+INSERT INTO service_domains (service_id, name, created_at) VALUES (?, ?, ?)
+`
+
+type AddServiceDomainParams struct {
+	ServiceID int64
+	Name      string
+	CreatedAt store.Time
+}
+
+func (q *Queries) AddServiceDomain(ctx context.Context, arg AddServiceDomainParams) error {
+	_, err := q.db.ExecContext(ctx, addServiceDomain, arg.ServiceID, arg.Name, arg.CreatedAt)
+	return err
+}
+
 const clearDomainsIn = `-- name: ClearDomainsIn :exec
 UPDATE services SET domain = NULL, updated_at = ? WHERE domain LIKE ?2
 `
@@ -28,12 +43,11 @@ func (q *Queries) ClearDomainsIn(ctx context.Context, arg ClearDomainsInParams) 
 }
 
 const createTunnel = `-- name: CreateTunnel :one
-INSERT INTO tunnels (server_id, account_id, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)
-RETURNING id, server_id, account_id, name, tunnel_id, token_nonce, token_ciphertext, status, connections, error, checked_at, created_at, updated_at
+INSERT INTO tunnel (id, account_id, name, created_at, updated_at) VALUES (1, ?, ?, ?, ?)
+RETURNING id, account_id, name, tunnel_id, token_nonce, token_ciphertext, status, connections, error, checked_at, created_at, updated_at
 `
 
 type CreateTunnelParams struct {
-	ServerID  int64
 	AccountID string
 	Name      string
 	CreatedAt store.Time
@@ -42,7 +56,6 @@ type CreateTunnelParams struct {
 
 func (q *Queries) CreateTunnel(ctx context.Context, arg CreateTunnelParams) (Tunnel, error) {
 	row := q.db.QueryRowContext(ctx, createTunnel,
-		arg.ServerID,
 		arg.AccountID,
 		arg.Name,
 		arg.CreatedAt,
@@ -51,7 +64,6 @@ func (q *Queries) CreateTunnel(ctx context.Context, arg CreateTunnelParams) (Tun
 	var i Tunnel
 	err := row.Scan(
 		&i.ID,
-		&i.ServerID,
 		&i.AccountID,
 		&i.Name,
 		&i.TunnelID,
@@ -76,15 +88,6 @@ func (q *Queries) DeleteAllDNSRecords(ctx context.Context) error {
 	return err
 }
 
-const deleteAllTunnels = `-- name: DeleteAllTunnels :exec
-DELETE FROM tunnels
-`
-
-func (q *Queries) DeleteAllTunnels(ctx context.Context) error {
-	_, err := q.db.ExecContext(ctx, deleteAllTunnels)
-	return err
-}
-
 const deleteCloudflare = `-- name: DeleteCloudflare :exec
 DELETE FROM cloudflare
 `
@@ -103,26 +106,49 @@ func (q *Queries) DeleteDNSRecord(ctx context.Context, id int64) error {
 	return err
 }
 
-const deleteTunnel = `-- name: DeleteTunnel :exec
-DELETE FROM tunnels WHERE id = ?
+const deleteServiceDomain = `-- name: DeleteServiceDomain :execrows
+DELETE FROM service_domains WHERE service_id = ? AND name = ?
 `
 
-func (q *Queries) DeleteTunnel(ctx context.Context, id int64) error {
-	_, err := q.db.ExecContext(ctx, deleteTunnel, id)
+type DeleteServiceDomainParams struct {
+	ServiceID int64
+	Name      string
+}
+
+func (q *Queries) DeleteServiceDomain(ctx context.Context, arg DeleteServiceDomainParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteServiceDomain, arg.ServiceID, arg.Name)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const deleteTunnel = `-- name: DeleteTunnel :exec
+DELETE FROM tunnel
+`
+
+func (q *Queries) DeleteTunnel(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, deleteTunnel)
 	return err
 }
 
 const domainTaken = `-- name: DomainTaken :one
-SELECT EXISTS (SELECT 1 FROM services WHERE domain = ? AND id != ?)
+SELECT EXISTS (
+  SELECT 1 FROM services WHERE services.domain = ?1 AND services.id != ?2
+  UNION ALL SELECT 1 FROM service_domains WHERE service_domains.name = ?3
+)
 `
 
 type DomainTakenParams struct {
 	Domain sql.NullString
 	ID     int64
+	Name   string
 }
 
+// Whether another service has domain, as the one Meridian made or one of
+// its own.
 func (q *Queries) DomainTaken(ctx context.Context, arg DomainTakenParams) (bool, error) {
-	row := q.db.QueryRowContext(ctx, domainTaken, arg.Domain, arg.ID)
+	row := q.db.QueryRowContext(ctx, domainTaken, arg.Domain, arg.ID, arg.Name)
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
@@ -145,16 +171,15 @@ func (q *Queries) GetCloudflare(ctx context.Context) (Cloudflare, error) {
 	return i, err
 }
 
-const getTunnelOfServer = `-- name: GetTunnelOfServer :one
-SELECT id, server_id, account_id, name, tunnel_id, token_nonce, token_ciphertext, status, connections, error, checked_at, created_at, updated_at FROM tunnels WHERE server_id = ?
+const getTunnel = `-- name: GetTunnel :one
+SELECT id, account_id, name, tunnel_id, token_nonce, token_ciphertext, status, connections, error, checked_at, created_at, updated_at FROM tunnel WHERE id = 1
 `
 
-func (q *Queries) GetTunnelOfServer(ctx context.Context, serverID int64) (Tunnel, error) {
-	row := q.db.QueryRowContext(ctx, getTunnelOfServer, serverID)
+func (q *Queries) GetTunnel(ctx context.Context) (Tunnel, error) {
+	row := q.db.QueryRowContext(ctx, getTunnel)
 	var i Tunnel
 	err := row.Scan(
 		&i.ID,
-		&i.ServerID,
 		&i.AccountID,
 		&i.Name,
 		&i.TunnelID,
@@ -168,6 +193,40 @@ func (q *Queries) GetTunnelOfServer(ctx context.Context, serverID int64) (Tunnel
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const listCustomDomains = `-- name: ListCustomDomains :many
+SELECT service_domains.service_id, service_domains.name
+FROM service_domains ORDER BY service_domains.name
+`
+
+type ListCustomDomainsRow struct {
+	ServiceID int64
+	Name      string
+}
+
+// Every service's own domains.
+func (q *Queries) ListCustomDomains(ctx context.Context) ([]ListCustomDomainsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listCustomDomains)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListCustomDomainsRow
+	for rows.Next() {
+		var i ListCustomDomainsRow
+		if err := rows.Scan(&i.ServiceID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listDNSRecords = `-- name: ListDNSRecords :many
@@ -223,6 +282,33 @@ func (q *Queries) ListDNSRecords(ctx context.Context) ([]ListDNSRecordsRow, erro
 	return items, nil
 }
 
+const listDomainsOfService = `-- name: ListDomainsOfService :many
+SELECT name FROM service_domains WHERE service_id = ? ORDER BY name
+`
+
+func (q *Queries) ListDomainsOfService(ctx context.Context, serviceID int64) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listDomainsOfService, serviceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		items = append(items, name)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listServiceDomains = `-- name: ListServiceDomains :many
 SELECT services.id, services.name, projects.name AS project_name, services.domain, services.server_id
 FROM services JOIN projects ON projects.id = services.project_id
@@ -253,72 +339,6 @@ func (q *Queries) ListServiceDomains(ctx context.Context) ([]ListServiceDomainsR
 			&i.ProjectName,
 			&i.Domain,
 			&i.ServerID,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listTunnels = `-- name: ListTunnels :many
-SELECT tunnels.id, tunnels.server_id, tunnels.account_id, tunnels.name, tunnels.tunnel_id, tunnels.token_nonce, tunnels.token_ciphertext, tunnels.status, tunnels.connections, tunnels.error, tunnels.checked_at, tunnels.created_at, tunnels.updated_at, servers.name AS server_name, servers.deleted_at AS server_deleted_at,
-  servers.node_index AS server_node_index
-FROM tunnels JOIN servers ON servers.id = tunnels.server_id
-ORDER BY servers.name, tunnels.id
-`
-
-type ListTunnelsRow struct {
-	ID              int64
-	ServerID        int64
-	AccountID       string
-	Name            string
-	TunnelID        sql.NullString
-	TokenNonce      []byte
-	TokenCiphertext []byte
-	Status          sql.NullString
-	Connections     int64
-	Error           sql.NullString
-	CheckedAt       store.NullTime
-	CreatedAt       store.Time
-	UpdatedAt       store.Time
-	ServerName      string
-	ServerDeletedAt store.NullTime
-	ServerNodeIndex sql.NullInt64
-}
-
-func (q *Queries) ListTunnels(ctx context.Context) ([]ListTunnelsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listTunnels)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListTunnelsRow
-	for rows.Next() {
-		var i ListTunnelsRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.ServerID,
-			&i.AccountID,
-			&i.Name,
-			&i.TunnelID,
-			&i.TokenNonce,
-			&i.TokenCiphertext,
-			&i.Status,
-			&i.Connections,
-			&i.Error,
-			&i.CheckedAt,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.ServerName,
-			&i.ServerDeletedAt,
-			&i.ServerNodeIndex,
 		); err != nil {
 			return nil, err
 		}
@@ -399,8 +419,8 @@ func (q *Queries) SetServiceDomain(ctx context.Context, arg SetServiceDomainPara
 }
 
 const setTunnelMade = `-- name: SetTunnelMade :exec
-UPDATE tunnels SET tunnel_id = ?, token_nonce = ?, token_ciphertext = ?, error = NULL, updated_at = ?
-WHERE id = ?
+UPDATE tunnel SET tunnel_id = ?, token_nonce = ?, token_ciphertext = ?, error = NULL, updated_at = ?
+WHERE id = 1
 `
 
 type SetTunnelMadeParams struct {
@@ -408,7 +428,6 @@ type SetTunnelMadeParams struct {
 	TokenNonce      []byte
 	TokenCiphertext []byte
 	UpdatedAt       store.Time
-	ID              int64
 }
 
 func (q *Queries) SetTunnelMade(ctx context.Context, arg SetTunnelMadeParams) error {
@@ -417,13 +436,12 @@ func (q *Queries) SetTunnelMade(ctx context.Context, arg SetTunnelMadeParams) er
 		arg.TokenNonce,
 		arg.TokenCiphertext,
 		arg.UpdatedAt,
-		arg.ID,
 	)
 	return err
 }
 
 const setTunnelStatus = `-- name: SetTunnelStatus :exec
-UPDATE tunnels SET status = ?, connections = ?, error = ?, checked_at = ? WHERE id = ?
+UPDATE tunnel SET status = ?, connections = ?, error = ?, checked_at = ? WHERE id = 1
 `
 
 type SetTunnelStatusParams struct {
@@ -431,7 +449,6 @@ type SetTunnelStatusParams struct {
 	Connections int64
 	Error       sql.NullString
 	CheckedAt   store.NullTime
-	ID          int64
 }
 
 func (q *Queries) SetTunnelStatus(ctx context.Context, arg SetTunnelStatusParams) error {
@@ -440,7 +457,6 @@ func (q *Queries) SetTunnelStatus(ctx context.Context, arg SetTunnelStatusParams
 		arg.Connections,
 		arg.Error,
 		arg.CheckedAt,
-		arg.ID,
 	)
 	return err
 }

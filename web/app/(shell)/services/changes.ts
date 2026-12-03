@@ -155,3 +155,25 @@ export function saveVariables(id: number, form: FormData): Promise<void> {
 export function deleteService(id: number): Promise<void> {
   return done(api.DELETE("/api/services/{id}", at(id)));
 }
+
+// addDomain serves the service on a domain of its own too. It takes effect
+// at once: domains aren't staged.
+export async function addDomain(id: number, form: FormData): Promise<void> {
+  const name = field(form, "name").trim();
+  if (name === "") throw new Invalid({ name: ["can't be blank"] });
+  await done(
+    api.POST("/api/services/{id}/domains", {
+      params: { path: { id } },
+      body: { name }
+    })
+  );
+}
+
+// removeDomain stops serving the service on one of its own domains.
+export function removeDomain(id: number, name: string): Promise<void> {
+  return done(
+    api.DELETE("/api/services/{id}/domains/{name}", {
+      params: { path: { id, name } }
+    })
+  );
+}

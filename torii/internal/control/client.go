@@ -83,3 +83,18 @@ func (c *Client) List(ctx context.Context) ([]router.Service, error) {
 	}
 	return out, nil
 }
+
+// SetRemote replaces the remote routes: host to the other nodes' Torii
+// addresses that serve it.
+func (c *Client) SetRemote(ctx context.Context, routes map[string][]string) error {
+	return c.do(ctx, http.MethodPut, "/remote", routes, nil)
+}
+
+// Remote returns the remote routes.
+func (c *Client) Remote(ctx context.Context) (map[string][]string, error) {
+	var out map[string][]string
+	if err := c.do(ctx, http.MethodGet, "/remote", nil, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}

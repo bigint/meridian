@@ -19,7 +19,6 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -141,12 +140,7 @@ func joinToken(ctx context.Context, args []string, getenv func(string) string, s
 
 // githubConfig is the GitHub settings as the client takes them.
 func githubConfig(cfg config.Config) githost.Config {
-	return githost.Config{
-		AppID:      cfg.GitHubAppID,
-		PrivateKey: cfg.GitHubAppPrivateKey,
-		Token:      cfg.GitHubToken,
-		APIURL:     cfg.GitHubAPIURL,
-	}
+	return githost.Config{Token: cfg.GitHubToken, APIURL: cfg.GitHubAPIURL}
 }
 
 // serve runs until ctx ends, then stops the scheduler, stops accepting, lets
@@ -197,12 +191,8 @@ func serve(ctx context.Context, cfg config.Config, log, announce *slog.Logger) e
 	}()
 
 	ghCfg := githubConfig(cfg)
-	// The message names the setting, never its value.
-	if err := ghCfg.CheckApp(); err != nil {
-		log.Warn("the GitHub App settings can't be used", "error", err)
-	}
 	// Deployments' variables and Meridian's own secrets, such as the GitHub
-	// App's key, are sealed by the vault: none without MERIDIAN_SECRETS_KEY.
+	// token, are sealed by the vault: none without MERIDIAN_SECRETS_KEY.
 	var secrets *vault.Vault
 	if cfg.SecretsKey != nil {
 		v, err := vault.New(cfg.SecretsKey)
@@ -212,35 +202,19 @@ func serve(ctx context.Context, cfg config.Config, log, announce *slog.Logger) e
 		secrets = v
 	}
 	// One client for the process: a hold after GitHub says too many requests
-	// applies to every project on that installation or token. The App
-	// Meridian made for itself, kept in the database, wins over the
-	// environment's settings.
+	// applies to every project on that token.
 	git := githost.NewGitHub(ghCfg, time.Now)
-	useApp := func(app github.App) {
-		git.SetConfig(githost.Config{AppID: strconv.FormatInt(app.ID, 10), PrivateKey: app.PrivateKey, APIURL: cfg.GitHubAPIURL})
-		log.Info("Git host", "github", githost.ModeApp, "app", app.Slug)
-	}
-	// useGitHub picks the credentials: the App Meridian made, the
-	// environment's App, a token kept in settings, the environment's token.
+	// useGitHub picks the token: the one kept in settings, else the
+	// environment's GITHUB_PAT.
 	useGitHub := func(ctx context.Context) error {
-		app, err := github.LoadApp(ctx, st, secrets)
-		switch {
-		case err == nil:
-			useApp(app)
-			return nil
-		case !errors.Is(err, github.ErrNoApp):
-			return fmt.Errorf("read the GitHub App: %w", err)
+		token, err := github.LoadToken(ctx, st, secrets)
+		if err != nil {
+			return fmt.Errorf("read the GitHub token: %w", err)
 		}
-		if ghCfg.Mode() != githost.ModeApp {
-			token, err := github.LoadToken(ctx, st, secrets)
-			if err != nil {
-				return fmt.Errorf("read the GitHub token: %w", err)
-			}
-			if token != "" {
-				git.SetConfig(githost.Config{Token: token, APIURL: cfg.GitHubAPIURL})
-				log.Info("Git host", "github", githost.ModeToken, "token", "settings")
-				return nil
-			}
+		if token != "" {
+			git.SetConfig(githost.Config{Token: token, APIURL: cfg.GitHubAPIURL})
+			log.Info("Git host", "github", githost.ModeToken, "token", "settings")
+			return nil
 		}
 		git.SetConfig(ghCfg)
 		log.Info("Git host", "github", ghCfg.Mode())
@@ -251,19 +225,8 @@ func serve(ctx context.Context, cfg config.Config, log, announce *slog.Logger) e
 	}
 	// The live hub: agents' lines, browsers' streams, and pages' refreshes.
 	hub := live.NewHub(st, live.NewGrants(cfg.SecretKey, time.Now), log, time.Now)
-	// Pushes arrive by webhook, signed with the App's secret; the poll
-	// catches what GitHub couldn't deliver.
-	pushes := &github.Deps{Store: st, Vault: secrets, Git: git, Now: time.Now, Log: log, Changed: hub.Changed,
-		Secret: func(ctx context.Context) (string, error) {
-			app, err := github.LoadApp(ctx, st, secrets)
-			if errors.Is(err, github.ErrNoApp) {
-				return "", nil
-			}
-			return app.WebhookSecret, err
-		}}
-	callback := &github.Callback{Store: st, Vault: secrets, HTTP: &http.Client{Timeout: 30 * time.Second},
-		APIURL: cfg.GitHubAPIURL, WebURL: ghCfg.WebURL(), StateKey: github.StateKey(cfg.SecretKey), Now: time.Now, Log: log,
-		Apply: func(_ context.Context, app github.App) { useApp(app) }}
+	// Pushes are noticed by polling each branch's head.
+	pushes := &github.Deps{Store: st, Vault: secrets, Git: git, Now: time.Now, Changed: hub.Changed}
 	// A build claimed before a restart and never heard from goes back to
 	// the queue, before the sweep below can fail it. A build whose builder
 	// goes quiet while Meridian runs fails.
@@ -373,9 +336,7 @@ func serve(ctx context.Context, cfg config.Config, log, announce *slog.Logger) e
 			Desired:   http.HandlerFunc(joins.ServeDesired),
 			Reports:   reports,
 
-			GitHubWebhook:  http.HandlerFunc(pushes.ServeWebhook),
-			GitHubCallback: callback,
-			Builds:         builds,
+			Builds: builds,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}

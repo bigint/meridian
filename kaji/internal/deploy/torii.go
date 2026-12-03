@@ -64,3 +64,42 @@ func UpgradeTorii(ctx context.Context, d Docker, image string, out io.Writer) er
 	fmt.Fprintf(out, "started %s (%s)\n", toriiName, image)
 	return nil
 }
+
+// EnsureTorii makes the host's Torii run: it pulls image and creates the
+// proxy when there is none, and starts a stopped one. It never replaces a
+// running one. kaji node calls it before a tunnel connector starts, so
+// Cloudflare's requests always find Torii, even on a node with no units.
+func EnsureTorii(ctx context.Context, d Docker, image string, out io.Writer) error {
+	c, err := d.Inspect(ctx, toriiName)
+	if err == nil {
+		if c.State == "running" {
+			return nil
+		}
+		if err := d.Start(ctx, c.ID); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "started %s\n", toriiName)
+		return waitTorii(ctx, d)
+	}
+	if !errors.Is(err, docker.ErrNotFound) {
+		return err
+	}
+	pctx, cancel := context.WithTimeout(ctx, pullTimeout)
+	err = d.Pull(pctx, image, nil)
+	cancel()
+	if err != nil {
+		return fmt.Errorf("pull %s: %w", image, err)
+	}
+	if err := d.EnsureNetwork(ctx, network, ""); err != nil {
+		return err
+	}
+	id, err := d.Create(ctx, toriiName, toriiSpec(image))
+	if err != nil {
+		return err
+	}
+	if err := d.Start(ctx, id); err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "started %s (%s)\n", toriiName, image)
+	return waitTorii(ctx, d)
+}

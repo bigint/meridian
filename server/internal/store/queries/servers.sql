@@ -97,3 +97,13 @@ WHERE id = ?;
 -- name: SoftDeleteServer :exec
 -- A deleted server gives up its mesh and node indexes, so a new one can reuse them.
 UPDATE servers SET deleted_at = ?, mesh_index = NULL, node_index = NULL, updated_at = ? WHERE id = ?;
+
+-- name: SetServerTorii :exec
+UPDATE servers SET torii_address = ? WHERE id = ?;
+
+-- name: ListServedUnits :many
+-- Each unit a live server reports serving, with where its Torii is.
+SELECT unit_reports.unit_key, unit_reports.server_id, servers.torii_address
+FROM unit_reports JOIN servers ON servers.id = unit_reports.server_id
+WHERE unit_reports.status = 'succeeded' AND servers.deleted_at IS NULL AND servers.torii_address IS NOT NULL
+ORDER BY unit_reports.server_id;

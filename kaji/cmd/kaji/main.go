@@ -1,4 +1,5 @@
-// Command kaji runs on a Meridian node and keeps its containers as Meridian wants them.
+// Command kaji runs on Meridian's servers: kaji node keeps a server's containers as
+// Meridian wants them, and kaji build builds its deployments on a builder.
 package main
 
 import (
@@ -30,6 +31,7 @@ const usageText = `usage: kaji <command> [flags]
 
 commands:
   node [--interval 5s]   (env: MERIDIAN_URL, MERIDIAN_TOKEN, KAJI_TORII_IMAGE, DOCKER_HOST, KAJI_NODE_STATE, KAJI_MESH_KEY)
+  build [--interval 3s]  (env: MERIDIAN_URL, MERIDIAN_TOKEN, MERIDIAN_PIN, BUILDKIT_HOST, KAJI_BUILD_DIR) build Meridian's deployments on a builder
   mesh-key               (env: KAJI_MESH_KEY) print this server's WireGuard public key, making the key once
   version
 `
@@ -73,6 +75,8 @@ func dispatch(ctx context.Context, args []string, stdout, stderr io.Writer, gete
 		return nil
 	case "node":
 		return cmdNode(ctx, rest, stderr, getenv)
+	case "build":
+		return cmdBuild(ctx, rest, stderr, getenv)
 	case "mesh-key":
 		if len(rest) != 0 {
 			return usagef("mesh-key takes no arguments")

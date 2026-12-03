@@ -440,6 +440,23 @@ func parsePort(s string) (key string, b portBinding, err error) {
 	return parts[1] + "/" + proto, b, nil
 }
 
+// restartPolicy turns docker run's --restart form ("no", "always",
+// "on-failure:10") into the Engine API's RestartPolicy; "" is unless-stopped.
+func restartPolicy(s string) (map[string]any, error) {
+	if s == "" {
+		s = "unless-stopped"
+	}
+	name, count, ok := strings.Cut(s, ":")
+	if !ok {
+		return map[string]any{"Name": name}, nil
+	}
+	n, err := strconv.Atoi(count)
+	if err != nil || n < 0 || name != "on-failure" {
+		return nil, fmt.Errorf("restart policy %q: want on-failure:<retries>", s)
+	}
+	return map[string]any{"Name": name, "MaximumRetryCount": n}, nil
+}
+
 // Create creates a container named name and returns its ID. Every container
 // gets json-file logs rotated at 10 MB, keeping three files.
 func (c *Client) Create(ctx context.Context, name string, s ContainerSpec) (string, error) {
@@ -453,14 +470,14 @@ func (c *Client) Create(ctx context.Context, name string, s ContainerSpec) (stri
 		exposed[key] = struct{}{}
 		bindings[key] = append(bindings[key], b)
 	}
-	restart := s.Restart
-	if restart == "" {
-		restart = "unless-stopped"
+	restart, err := restartPolicy(s.Restart)
+	if err != nil {
+		return "", err
 	}
 	host := map[string]any{
 		"Binds":         s.Volumes,
 		"PortBindings":  bindings,
-		"RestartPolicy": map[string]string{"Name": restart},
+		"RestartPolicy": restart,
 		// Rotate logs: Docker's default json-file driver keeps them forever.
 		"LogConfig": map[string]any{
 			"Type":   "json-file",
@@ -484,7 +501,7 @@ func (c *Client) Create(ctx context.Context, name string, s ContainerSpec) (stri
 	var out struct {
 		ID string `json:"Id"`
 	}
-	err := c.callJSON(ctx, http.MethodPost, "/containers/create", url.Values{"name": {name}}, body, &out)
+	err = c.callJSON(ctx, http.MethodPost, "/containers/create", url.Values{"name": {name}}, body, &out)
 	if statusOf(err) == http.StatusConflict {
 		return "", fmt.Errorf("create %s: %w: %v", name, ErrNameTaken, err)
 	}

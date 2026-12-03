@@ -14,7 +14,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/bigint/meridian/kaji/appconfig"
 	"github.com/bigint/meridian/kaji/internal/deploy"
 	"github.com/bigint/meridian/kaji/nodeapi"
 )
@@ -159,33 +158,14 @@ func (n *Node) Pass(ctx context.Context) error {
 		return err
 	}
 
-	// Connector units go last: Cloudflare Tunnel sends traffic to any node
-	// whose connector is up, so it comes up only once every other unit
-	// here has succeeded.
 	units := slices.Clone(cur.Units)
-	slices.SortFunc(units, func(a, b nodeapi.Unit) int {
-		if a.Connector != b.Connector {
-			if b.Connector {
-				return -1
-			}
-			return 1
-		}
-		return strings.Compare(a.Key, b.Key)
-	})
+	slices.SortFunc(units, func(a, b nodeapi.Unit) int { return strings.Compare(a.Key, b.Key) })
 	wanted := map[string]bool{}
 	for _, u := range units {
 		wanted[u.Key] = true
 	}
-	held := false
 	for _, u := range units {
 		if !n.due(u) {
-			continue
-		}
-		if u.Connector && !n.appsUp(units) {
-			if !held {
-				n.logf("%s: connector held until every other unit succeeds", u.Key)
-			}
-			held = true
 			continue
 		}
 		if err := n.apply(ctx, u); err != nil {
@@ -193,40 +173,16 @@ func (n *Node) Pass(ctx context.Context) error {
 		}
 	}
 
-	// Connector units go first, so no traffic reaches what is being taken off.
 	removes := slices.Clone(cur.Remove)
 	slices.Sort(removes)
 	removes = slices.Compact(removes)
-	slices.SortStableFunc(removes, func(a, b string) int {
-		ca, cb := n.st.Units[a].Connector, n.st.Units[b].Connector
-		switch {
-		case ca == cb:
-			return 0
-		case ca:
-			return -1
-		default:
-			return 1
-		}
-	})
-	// While a connector listed for removal is still here (its removal failed
-	// or waits for a retry), the other units stay too: they are removed on a
-	// later pass, once it is gone.
-	connectorPending := false
 	for _, key := range removes {
 		us, ok := n.st.Units[key]
-		if !ok || wanted[key] {
+		if !ok || wanted[key] || !n.retryDue(us) {
 			continue
 		}
-		if !us.Connector && connectorPending {
-			continue
-		}
-		if n.retryDue(us) {
-			if err := n.remove(ctx, key, us); err != nil {
-				return err
-			}
-		}
-		if _, still := n.st.Units[key]; still && us.Connector {
-			connectorPending = true
+		if err := n.remove(ctx, key, us); err != nil {
+			return err
 		}
 	}
 
@@ -257,21 +213,6 @@ func fingerprint(u nodeapi.Unit) string {
 	return nodeapi.Fingerprint(u)
 }
 
-// appsUp reports whether every non-connector unit in units has succeeded at
-// its current fingerprint.
-func (n *Node) appsUp(units []nodeapi.Unit) bool {
-	for _, u := range units {
-		if u.Connector {
-			continue
-		}
-		us, ok := n.st.Units[u.Key]
-		if !ok || us.Status != nodeapi.StatusSucceeded || us.Fingerprint != fingerprint(u) {
-			return false
-		}
-	}
-	return true
-}
-
 // due reports whether u needs applying: its fingerprint is new, or it failed
 // and RetryAfter has passed since.
 func (n *Node) due(u nodeapi.Unit) bool {
@@ -299,44 +240,32 @@ func (n *Node) retryDue(us unitState) bool {
 func (n *Node) apply(ctx context.Context, u nodeapi.Unit) error {
 	fp := fingerprint(u)
 	// The last unit's outcome goes in the same post as this one's start.
-	n.report(u.Key, u.Project, u.Version, fp, nodeapi.StatusApplying, "")
+	n.report(u.Key, u.Deployment, fp, nodeapi.StatusApplying, "")
 	if err := n.flush(ctx); err != nil {
 		return err
 	}
-	n.logf("%s: applying %s", u.Key, describe(u))
+	cfg, version := configFor(u)
+	n.logf("%s: applying deployment %d (%s:%s)", u.Key, u.Deployment, cfg.Image, version)
 
-	app, accessories, err := n.deploy(ctx, u)
+	err := deploy.RunHost(ctx, cfg, unitHost, n.Docker, deploy.Options{
+		Version:    version,
+		ToriiImage: n.ToriiImage,
+		Holder:     n.holder(),
+		// Every value is in the unit's env: there are no secrets to read.
+		Getenv: func(string) string { return "" },
+		Out:    n.out(),
+		Settle: n.Settle,
+	})
 	if ctx.Err() != nil {
 		// Interrupted: leave state as it was so the next run applies it again.
 		return ctx.Err()
 	}
-	prev := n.st.Units[u.Key]
-	if app == "" {
-		app = prev.App
-	}
 	us := unitState{
-		Project:     u.Project,
-		App:         app,
-		Destination: u.Destination,
+		Service:     u.Service,
+		Deployment:  u.Deployment,
+		App:         cfg.App,
 		Fingerprint: fp,
 		Status:      nodeapi.StatusSucceeded,
-	}
-	if u.Connector {
-		// Remembered so the connector can be taken down after it leaves
-		// the desired state; a config that didn't load keeps the last list.
-		us.Connector = true
-		us.Accessories = prev.Accessories
-		if accessories != nil {
-			us.Accessories = accessories
-		}
-		if err == nil {
-			err = n.staleConnectorsDown(ctx, prev, &us)
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-		} else {
-			us.Accessories = keepStale(prev, us)
-		}
 	}
 	msg := ""
 	if err != nil {
@@ -348,80 +277,22 @@ func (n *Node) apply(ctx context.Context, u nodeapi.Unit) error {
 		n.logf("%s: succeeded", u.Key)
 	}
 	n.st.Units[u.Key] = us
-	n.report(u.Key, u.Project, u.Version, fp, us.Status, msg)
+	n.report(u.Key, u.Deployment, fp, us.Status, msg)
 	return saveState(n.StatePath, n.st)
-}
-
-func describe(u nodeapi.Unit) string {
-	if u.Version == "" {
-		return "accessories"
-	}
-	return "version " + u.Version
-}
-
-// deploy loads the unit's config, brings up its accessories on this host and,
-// when it has a version, deploys the app here. It returns the config's app
-// name and the names of the accessories that run on this host when the
-// config loaded; accessories is nil when it did not.
-func (n *Node) deploy(ctx context.Context, u nodeapi.Unit) (app string, accessories []string, err error) {
-	cfg, err := appconfig.Load(u.Files, u.ConfigPath, u.Destination)
-	if err != nil {
-		return "", nil, err
-	}
-	// "*" names this server only when Meridian marked it a node.
-	cfg.ResolveAllNodes(u.Host, u.Node)
-	accessories = []string{}
-	for _, a := range cfg.Accessories {
-		if a.RunsOn(u.Host) {
-			accessories = append(accessories, a.Name)
-		}
-	}
-	o := n.options(u)
-	for _, a := range cfg.Accessories {
-		if !a.RunsOn(u.Host) {
-			continue
-		}
-		// AccessoryUp runs on every host the accessory names; give it a
-		// config where that is only this one.
-		one := *cfg
-		a.Hosts = []string{u.Host}
-		one.Accessories = []appconfig.Accessory{a}
-		if err := deploy.AccessoryUp(ctx, &one, a.Name, o); err != nil {
-			return cfg.App, accessories, fmt.Errorf("accessory %s: %w", a.Name, err)
-		}
-	}
-	if u.Version == "" {
-		return cfg.App, accessories, nil
-	}
-	o.Version = u.Version
-	return cfg.App, accessories, deploy.RunHost(ctx, cfg, u.Host, n.Docker, o)
-}
-
-func (n *Node) options(u nodeapi.Unit) deploy.Options {
-	return deploy.Options{
-		ToriiImage: n.ToriiImage,
-		Holder:     n.holder(),
-		Getenv:     func(name string) string { return u.Secrets[name] },
-		Connect: func(context.Context, string) (deploy.Docker, func() error, error) {
-			return n.Docker, func() error { return nil }, nil
-		},
-		Out:    n.out(),
-		Settle: n.Settle,
-	}
 }
 
 // remove takes a unit Meridian listed for removal off this host and forgets
 // it. A failure is reported and recorded as failed in state.json, so it is
-// retried after RetryAfter, across restarts too. A connector unit's
-// accessories are taken down too: the only accessories a node removes.
+// retried after RetryAfter, across restarts too. A unit whose app isn't a
+// service's (svc-<id>) is only forgotten: its containers and Torii route
+// are someone else's, such as Meridian's own on a one-box install.
 func (n *Node) remove(ctx context.Context, key string, us unitState) error {
 	var err error
-	if us.Connector && us.App != "" {
-		err = n.connectorDown(ctx, us)
-	}
-	if err == nil && us.App != "" {
+	if strings.HasPrefix(us.App, appPrefix) {
 		o := deploy.Options{ToriiImage: n.ToriiImage, Holder: n.holder(), Out: n.out()}
-		err = deploy.RemoveHost(ctx, n.Docker, us.App, us.Destination, o)
+		err = deploy.RemoveHost(ctx, n.Docker, us.App, "", o)
+	} else {
+		n.logf("%s: not a service's (app %q); forgotten, left running", key, us.App)
 	}
 	if ctx.Err() != nil {
 		return ctx.Err()
@@ -432,11 +303,11 @@ func (n *Node) remove(ctx context.Context, key string, us unitState) error {
 		us.Status = nodeapi.StatusFailed
 		us.FailedAt = n.now()
 		n.st.Units[key] = us
-		n.report(key, us.Project, "", us.Fingerprint, nodeapi.StatusFailed, msg)
+		n.report(key, us.Deployment, us.Fingerprint, nodeapi.StatusFailed, msg)
 		return saveState(n.StatePath, n.st)
 	}
 	delete(n.st.Units, key)
-	n.report(key, us.Project, "", us.Fingerprint, nodeapi.StatusRemoved, "")
+	n.report(key, us.Deployment, us.Fingerprint, nodeapi.StatusRemoved, "")
 	if err := saveState(n.StatePath, n.st); err != nil {
 		return err
 	}
@@ -444,86 +315,13 @@ func (n *Node) remove(ctx context.Context, key string, us unitState) error {
 	return nil
 }
 
-// staleConnectorsDown takes down the accessories the connector unit ran
-// here before this apply (prev) that it no longer runs, as when a connector
-// is renamed: left up, an old connector would keep sending the tunnel's
-// traffic here after the unit is gone. Accessories of the app it ran under
-// another name are all stale. On a failure the stale names stay in
-// us.Accessories, so a retry or the unit's removal takes them down.
-func (n *Node) staleConnectorsDown(ctx context.Context, prev unitState, us *unitState) error {
-	if !prev.Connector || prev.App == "" {
-		return nil
-	}
-	var stale []string
-	for _, name := range prev.Accessories {
-		if prev.App != us.App || !slices.Contains(us.Accessories, name) {
-			stale = append(stale, name)
-		}
-	}
-	if len(stale) == 0 {
-		return nil
-	}
-	old := unitState{App: prev.App, Destination: prev.Destination}
-	for _, name := range stale {
-		old.Accessories = []string{name}
-		if err := n.connectorDown(ctx, old); err != nil {
-			us.Accessories = keepStale(prev, *us)
-			return fmt.Errorf("take down replaced connector: %w", err)
-		}
-		n.logf("%s: replaced connector %s taken down", prev.App, name)
-	}
-	return nil
-}
-
-// keepStale is us.Accessories plus those of prev it lacks, so a connector
-// replaced by an apply that failed is still taken down later. state.json
-// keeps one app per unit: names under another app are not kept.
-func keepStale(prev, us unitState) []string {
-	out := slices.Clone(us.Accessories)
-	if !prev.Connector || prev.App != us.App {
-		return out
-	}
-	for _, name := range prev.Accessories {
-		if !slices.Contains(out, name) {
-			out = append(out, name)
-		}
-	}
-	return out
-}
-
-// connectorDown stops and removes each accessory a connector unit ran here.
-// The unit has left the desired state, so its config is rebuilt from
-// state.json: enough for deploy.AccessoryDown, on this host only.
-func (n *Node) connectorDown(ctx context.Context, us unitState) error {
-	o := deploy.Options{
-		ToriiImage: n.ToriiImage,
-		Holder:     n.holder(),
-		Connect: func(context.Context, string) (deploy.Docker, func() error, error) {
-			return n.Docker, func() error { return nil }, nil
-		},
-		Out: n.out(),
-	}
-	for _, name := range us.Accessories {
-		cfg := &appconfig.Config{
-			App:         us.App,
-			Destination: us.Destination,
-			Accessories: []appconfig.Accessory{{Name: name, Hosts: []string{n.Hostname}}},
-		}
-		if err := deploy.AccessoryDown(ctx, cfg, name, o); err != nil {
-			return fmt.Errorf("accessory %s: %w", name, err)
-		}
-	}
-	return nil
-}
-
 // report records one unit's status as unsent, replacing an older one of the
 // same unit: Meridian keeps only the newest. flush sends it; the caller saves
 // state.
-func (n *Node) report(key string, project int64, version, fp, status, msg string) {
+func (n *Node) report(key string, deployment int64, fp, status, msg string) {
 	n.st.Unsent[key] = nodeapi.UnitReport{
 		Key:         key,
-		Project:     project,
-		Version:     version,
+		Deployment:  deployment,
 		Fingerprint: fp,
 		Status:      status,
 		Error:       msg,

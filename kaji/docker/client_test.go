@@ -290,6 +290,25 @@ func TestCreateRestartAndCmd(t *testing.T) {
 	if b.HostConfig.RestartPolicy.Name != "no" || len(b.Cmd) != 3 {
 		t.Fatalf("body = %s", f.last().Body)
 	}
+
+	if _, err := c.Create(context.Background(), "n", ContainerSpec{Image: "i", Restart: "on-failure:10"}); err != nil {
+		t.Fatal(err)
+	}
+	var p struct {
+		HostConfig struct {
+			RestartPolicy struct {
+				Name              string
+				MaximumRetryCount int
+			}
+		}
+	}
+	json.Unmarshal(f.last().Body, &p)
+	if rp := p.HostConfig.RestartPolicy; rp.Name != "on-failure" || rp.MaximumRetryCount != 10 {
+		t.Fatalf("restart policy = %+v", rp)
+	}
+	if _, err := c.Create(context.Background(), "n", ContainerSpec{Image: "i", Restart: "on-failure:ten"}); err == nil {
+		t.Fatal("a bad retry count was accepted")
+	}
 }
 
 func TestCreateBadPortSendsNothing(t *testing.T) {

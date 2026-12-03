@@ -20,8 +20,7 @@ const (
 	StatusRemoved   = "removed"
 )
 
-// MaxKeyBytes is the longest unit key Meridian takes in a report: an app's
-// name and destination together, joined by "-".
+// MaxKeyBytes is the longest unit key Meridian takes in a report.
 const MaxKeyBytes = 100
 
 // MaxErrorBytes is the most of a UnitReport's Error a node sends; longer
@@ -51,25 +50,27 @@ type Peer struct {
 	AllowedIPs []string `json:"allowed_ips"` // its /32 mesh address, plus its subnet if any
 }
 
-// Unit is one app's deploy on one destination.
+// Unit is one replica of a service, resolved by Meridian: everything kaji
+// node needs to run it.
 type Unit struct {
-	Key         string            `json:"key"` // Key(app, destination): "<app>" or "<app>-<destination>"
-	Project     int64             `json:"project"`
-	Host        string            `json:"host"` // the hosts: entry that names this server
-	ConfigPath  string            `json:"config_path"`
-	Destination string            `json:"destination"`
-	Files       map[string]string `json:"files"`   // config path and overlay path -> text
-	Version     string            `json:"version"` // "" = accessories only
-	Secrets     map[string]string `json:"secrets"` // only the names what runs on this host reads (appconfig HostSecrets)
-	Redeploys   int64             `json:"redeploys"`
-	// Connector marks a unit that runs only cloudflare/cloudflared
-	// accessories: the node applies it last and removes it first.
-	Connector bool `json:"connector,omitempty"`
-	// Node marks a unit for a server with Meridian's node role whose config
-	// lists hosts: ["*"]: "*" names this server. Unmarked, "*" names
-	// nothing; a config without "*" is never marked.
-	Node        bool   `json:"node,omitempty"`
-	Fingerprint string `json:"fingerprint"` // Fingerprint(u) with this field empty
+	Key         string            `json:"key"` // svc-<service>-0
+	Service     int64             `json:"service"`
+	Deployment  int64             `json:"deployment"`
+	Image       string            `json:"image"` // repo:tag, as built
+	Command     []string          `json:"command,omitempty"`
+	Env         map[string]string `json:"env"`
+	Port        int               `json:"port"`
+	Domains     []string          `json:"domains"`
+	HealthPath  string            `json:"health_path,omitempty"`
+	Restart     Restart           `json:"restart"`
+	Fingerprint string            `json:"fingerprint"` // Fingerprint(u) with this field empty
+}
+
+// Restart is a unit's restart policy. Policy is "no", "on-failure" or
+// "always"; MaxRetries counts only with "on-failure".
+type Restart struct {
+	Policy     string `json:"policy"`
+	MaxRetries int    `json:"max_retries"`
 }
 
 // Report is what a node sends to POST /agent/reports.
@@ -80,20 +81,11 @@ type Report struct {
 // UnitReport is a node's status for one unit.
 type UnitReport struct {
 	Key         string    `json:"key"`
-	Project     int64     `json:"project"`
-	Version     string    `json:"version"`
+	Deployment  int64     `json:"deployment"`
 	Fingerprint string    `json:"fingerprint"`
 	Status      string    `json:"status"`          // applying | succeeded | failed | removed
 	Error       string    `json:"error,omitempty"` // at most 4 KiB
 	At          time.Time `json:"at"`
-}
-
-// Key returns the unit key for an app and destination.
-func Key(app, destination string) string {
-	if destination == "" {
-		return app
-	}
-	return app + "-" + destination
 }
 
 // Fingerprint returns the sha256 hex of the unit's JSON with Fingerprint
@@ -102,8 +94,8 @@ func Fingerprint(u Unit) string {
 	u.Fingerprint = ""
 	b, err := json.Marshal(u)
 	if err != nil {
-		// Unit holds only strings, integers and maps of strings; Marshal
-		// cannot fail on it.
+		// Unit holds only strings, integers, slices and maps of strings;
+		// Marshal cannot fail on it.
 		panic("nodeapi: marshal unit: " + err.Error())
 	}
 	sum := sha256.Sum256(b)

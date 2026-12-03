@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -85,37 +86,18 @@ func statuses(rs []nodeapi.UnitReport) []string {
 	return out
 }
 
-func config(app string) string {
-	return "app: " + app + `
-image: registry.example.com/` + app + `
-servers:
-  web:
-    hosts: [n1]
-    port: 3000
-    http:
-      hosts: [` + app + `.example.com]
-env:
-  secret: [SECRET_KEY_BASE]
-accessories:
-  db:
-    image: postgres:17
-    hosts: [n1]
-    env: { secret: [POSTGRES_PASSWORD] }
-  cache:
-    image: redis:7
-    hosts: [n2]
-`
-}
-
-func unit(app, version string) nodeapi.Unit {
+// unit is service's replica 0 at deployment, routed at a generated domain.
+func unit(service, deployment int64) nodeapi.Unit {
 	u := nodeapi.Unit{
-		Key:        nodeapi.Key(app, ""),
-		Project:    7,
-		Host:       "n1",
-		ConfigPath: "config/" + app + ".yml",
-		Files:      map[string]string{"config/" + app + ".yml": config(app)},
-		Version:    version,
-		Secrets:    map[string]string{"SECRET_KEY_BASE": "skb", "POSTGRES_PASSWORD": "pg"},
+		Key:        fmt.Sprintf("svc-%d-0", service),
+		Service:    service,
+		Deployment: deployment,
+		Image:      fmt.Sprintf("10.210.0.2:5000/1-%d:d%d", service, deployment),
+		Env:        map[string]string{"PORT": "8080", "SECRET": "s3cret-value"},
+		Port:       8080,
+		Domains:    []string{fmt.Sprintf("svc%d-p-1a2b.203-0-113-7.sslip.io", service)},
+		HealthPath: "/up",
+		Restart:    nodeapi.Restart{Policy: "on-failure", MaxRetries: 10},
 	}
 	u.Fingerprint = nodeapi.Fingerprint(u)
 	return u
@@ -192,50 +174,94 @@ func readState(t *testing.T, path string) state {
 
 func contains(calls []string, call string) bool { return slices.Contains(calls, call) }
 
+func hasPrefix(calls []string, prefix string) bool {
+	return slices.ContainsFunc(calls, func(c string) bool { return strings.HasPrefix(c, prefix) })
+}
+
 func TestPassAppliesNewUnit(t *testing.T) {
 	r := newRig(t, "")
-	u := unit("shop", "v1")
+	u := unit(5, 1)
 	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{u}})
 	r.start(t)
 	r.pass(t)
 
 	calls := r.f.Calls()
 	for _, want := range []string{
-		"Create kaji-lock-shop", "Create shop-db",
-		"Pull registry.example.com/shop:v1", "Create shop-web-v1", "Start shop-web-v1",
-		"Remove kaji-lock-shop",
+		"Create kaji-lock-svc-5",
+		"Pull 10.210.0.2:5000/1-5:d1", "Create svc-5-web-d1", "Start svc-5-web-d1",
+		"Remove kaji-lock-svc-5",
 	} {
 		if !contains(calls, want) {
 			t.Errorf("missing %q in:\n%s", want, strings.Join(calls, "\n"))
 		}
 	}
-	if contains(calls, "Create shop-cache") {
-		t.Error("started an accessory for another host")
-	}
 	reps := r.src.takeReports()
-	if got := statuses(reps); !slices.Equal(got, []string{"shop:applying", "shop:succeeded"}) {
+	if got := statuses(reps); !slices.Equal(got, []string{"svc-5-0:applying", "svc-5-0:succeeded"}) {
 		t.Fatalf("reports = %v", got)
 	}
-	if reps[1].Version != "v1" || reps[1].Fingerprint != u.Fingerprint || reps[1].Project != 7 || !reps[1].At.Equal(r.clk.t) {
+	if reps[1].Deployment != 1 || reps[1].Fingerprint != u.Fingerprint || !reps[1].At.Equal(r.clk.t) {
 		t.Errorf("report = %+v", reps[1])
 	}
 	s := readState(t, r.node.StatePath)
-	us := s.Units["shop"]
-	if us.Fingerprint != u.Fingerprint || us.Status != nodeapi.StatusSucceeded || us.App != "shop" || us.Project != 7 {
+	us := s.Units["svc-5-0"]
+	if us.Fingerprint != u.Fingerprint || us.Status != nodeapi.StatusSucceeded || us.App != "svc-5" || us.Deployment != 1 {
 		t.Errorf("state = %+v", s)
 	}
 	if s.ETag != r.src.desired.Revision {
 		t.Errorf("etag = %q, want %q", s.ETag, r.src.desired.Revision)
 	}
 	b, _ := os.ReadFile(r.node.StatePath)
-	if strings.Contains(string(b), "skb") || strings.Contains(string(b), "pg\"") {
-		t.Errorf("state holds a secret: %s", b)
+	if strings.Contains(string(b), "s3cret-value") {
+		t.Errorf("state holds a variable's value: %s", b)
+	}
+}
+
+// A structured unit runs as one container with its command, env and restart
+// policy, on the meridian network, routed by Torii at its domains.
+func TestPassDeploysStructuredUnit(t *testing.T) {
+	r := newRig(t, "")
+	u := unit(5, 3)
+	u.Command = []string{"sh", "-c", "node server.js"}
+	u = refingerprint(u)
+	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{u}})
+	r.start(t)
+	r.pass(t)
+
+	s, ok := r.f.spec("svc-5-web-d3")
+	if !ok {
+		t.Fatalf("no container svc-5-web-d3:\n%s", strings.Join(r.f.Calls(), "\n"))
+	}
+	if s.Image != "10.210.0.2:5000/1-5:d3" || s.Restart != "on-failure:10" || s.Network != "meridian" {
+		t.Errorf("spec = %+v", s)
+	}
+	if !slices.Equal(s.Cmd, []string{"sh", "-c", "node server.js"}) {
+		t.Errorf("cmd = %v", s.Cmd)
+	}
+	if !slices.Contains(s.Env, "PORT=8080") || !slices.Contains(s.Env, "SECRET=s3cret-value") {
+		t.Errorf("env = %v", s.Env)
+	}
+	if s.Labels["service"] != "svc-5" || s.Labels["role"] != "web" {
+		t.Errorf("labels = %v", s.Labels)
+	}
+	var torii string
+	for _, c := range r.f.Calls() {
+		if strings.HasPrefix(c, "Exec torii torii deploy") {
+			torii = c
+		}
+	}
+	for _, want := range []string{"torii deploy svc-5-web ", ":8080", "--host svc5-p-1a2b.203-0-113-7.sslip.io", "--tls", "--health-path /up"} {
+		if !strings.Contains(torii, want) {
+			t.Errorf("torii deploy lacks %q: %q", want, torii)
+		}
+	}
+	if got := statuses(r.src.takeReports()); !slices.Equal(got, []string{"svc-5-0:applying", "svc-5-0:succeeded"}) {
+		t.Fatalf("reports = %v", got)
 	}
 }
 
 func TestPassSkipsUnchangedFingerprint(t *testing.T) {
 	r := newRig(t, "")
-	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{unit("shop", "v1")}})
+	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{unit(5, 1)}})
 	r.start(t)
 	r.pass(t)
 	r.f.reset()
@@ -255,7 +281,7 @@ func TestPassSkipsUnchangedFingerprint(t *testing.T) {
 
 func TestPassFetchErrorChangesNothing(t *testing.T) {
 	r := newRig(t, "")
-	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{unit("shop", "v1")}})
+	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{unit(5, 1)}})
 	r.start(t)
 	r.pass(t)
 	before, err := os.ReadFile(r.node.StatePath)
@@ -265,8 +291,8 @@ func TestPassFetchErrorChangesNothing(t *testing.T) {
 	r.f.reset()
 	r.src.takeReports()
 
-	// Meridian would now list shop for removal, but the fetch fails.
-	r.src.set(nodeapi.Desired{Remove: []string{"shop"}})
+	// Meridian would now list the unit for removal, but the fetch fails.
+	r.src.set(nodeapi.Desired{Remove: []string{"svc-5-0"}})
 	r.src.err = errors.New("meridian down")
 	r.clk.add(time.Hour)
 	err = r.node.Pass(context.Background())
@@ -288,42 +314,23 @@ func TestPassFetchErrorChangesNothing(t *testing.T) {
 	}
 }
 
-func TestPassEmptyVersionOnlyAccessories(t *testing.T) {
-	r := newRig(t, "")
-	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{unit("shop", "")}})
-	r.start(t)
-	r.pass(t)
-	calls := r.f.Calls()
-	if !contains(calls, "Create shop-db") || !contains(calls, "Pull postgres:17") {
-		t.Errorf("accessory not started:\n%s", strings.Join(calls, "\n"))
-	}
-	for _, c := range calls {
-		if strings.HasPrefix(c, "Pull registry.example.com/shop") || strings.HasPrefix(c, "Create shop-web") || c == "Create shop-cache" {
-			t.Errorf("unexpected %q", c)
-		}
-	}
-	if got := statuses(r.src.takeReports()); !slices.Equal(got, []string{"shop:applying", "shop:succeeded"}) {
-		t.Fatalf("reports = %v", got)
-	}
-}
-
 func TestPassFailureReportsAndRetries(t *testing.T) {
 	r := newRig(t, "")
-	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{unit("shop", "v1")}})
-	r.f.fail["Pull registry.example.com/shop:v1"] = errors.New("registry said no")
+	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{unit(5, 1)}})
+	r.f.fail["Pull 10.210.0.2:5000/1-5:d1"] = errors.New("registry said no")
 	r.start(t)
 	r.pass(t)
 
 	reps := r.src.takeReports()
-	if got := statuses(reps); !slices.Equal(got, []string{"shop:applying", "shop:failed"}) {
+	if got := statuses(reps); !slices.Equal(got, []string{"svc-5-0:applying", "svc-5-0:failed"}) {
 		t.Fatalf("reports = %v", got)
 	}
-	if !strings.Contains(reps[1].Error, "registry said no") {
-		t.Errorf("error = %q", reps[1].Error)
+	if !strings.Contains(reps[1].Error, "registry said no") || reps[1].Deployment != 1 {
+		t.Errorf("report = %+v", reps[1])
 	}
 	s := readState(t, r.node.StatePath)
-	if s.Units["shop"].Status != nodeapi.StatusFailed || !s.Units["shop"].FailedAt.Equal(r.clk.t) {
-		t.Errorf("state = %+v", s.Units["shop"])
+	if s.Units["svc-5-0"].Status != nodeapi.StatusFailed || !s.Units["svc-5-0"].FailedAt.Equal(r.clk.t) {
+		t.Errorf("state = %+v", s.Units["svc-5-0"])
 	}
 	if s.ETag != r.src.desired.Revision {
 		t.Errorf("etag not saved after a failed unit")
@@ -336,21 +343,21 @@ func TestPassFailureReportsAndRetries(t *testing.T) {
 		t.Errorf("retried before RetryAfter:\n%s", strings.Join(got, "\n"))
 	}
 
-	delete(r.f.fail, "Pull registry.example.com/shop:v1")
+	delete(r.f.fail, "Pull 10.210.0.2:5000/1-5:d1")
 	r.clk.add(31 * time.Second)
 	r.pass(t)
-	if !contains(r.f.Calls(), "Create shop-web-v1") {
+	if !contains(r.f.Calls(), "Create svc-5-web-d1") {
 		t.Errorf("not retried after RetryAfter:\n%s", strings.Join(r.f.Calls(), "\n"))
 	}
-	if got := statuses(r.src.takeReports()); !slices.Equal(got, []string{"shop:applying", "shop:succeeded"}) {
+	if got := statuses(r.src.takeReports()); !slices.Equal(got, []string{"svc-5-0:applying", "svc-5-0:succeeded"}) {
 		t.Fatalf("retry reports = %v", got)
 	}
 }
 
 func TestPassErrorTruncatedTo4KiB(t *testing.T) {
 	r := newRig(t, "")
-	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{unit("shop", "v1")}})
-	r.f.fail["Pull registry.example.com/shop:v1"] = errors.New(strings.Repeat("é", 5000))
+	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{unit(5, 1)}})
+	r.f.fail["Pull 10.210.0.2:5000/1-5:d1"] = errors.New(strings.Repeat("é", 5000))
 	r.start(t)
 	r.pass(t)
 	reps := r.src.takeReports()
@@ -363,63 +370,99 @@ func TestPassErrorTruncatedTo4KiB(t *testing.T) {
 	}
 }
 
-func TestPassSecretRotationRedeploys(t *testing.T) {
+func TestPassEnvChangeRedeploys(t *testing.T) {
 	r := newRig(t, "")
-	u := unit("shop", "v1")
+	u := unit(5, 1)
 	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{u}})
 	r.start(t)
 	r.pass(t)
 	r.f.reset()
 	r.src.takeReports()
 
-	u.Secrets = map[string]string{"SECRET_KEY_BASE": "rotated", "POSTGRES_PASSWORD": "pg"}
+	u.Env = map[string]string{"PORT": "8080", "SECRET": "rotated"}
 	u = refingerprint(u)
 	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{u}})
 	r.pass(t)
-	if !contains(r.f.Calls(), "Create shop-web-v1") {
-		t.Errorf("no new container after a secret change:\n%s", strings.Join(r.f.Calls(), "\n"))
+	if !contains(r.f.Calls(), "Create svc-5-web-d1") {
+		t.Errorf("no new container after an env change:\n%s", strings.Join(r.f.Calls(), "\n"))
 	}
-	if got := statuses(r.src.takeReports()); !slices.Equal(got, []string{"shop:applying", "shop:succeeded"}) {
+	if got := statuses(r.src.takeReports()); !slices.Equal(got, []string{"svc-5-0:applying", "svc-5-0:succeeded"}) {
 		t.Fatalf("reports = %v", got)
 	}
-	if got := readState(t, r.node.StatePath).Units["shop"].Fingerprint; got != u.Fingerprint {
+	if got := readState(t, r.node.StatePath).Units["svc-5-0"].Fingerprint; got != u.Fingerprint {
 		t.Errorf("fingerprint = %q", got)
 	}
 }
 
 func TestPassRemovesOnlyListedKnownKeys(t *testing.T) {
 	r := newRig(t, "")
-	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{unit("shop", "v1")}})
+	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{unit(5, 1)}})
 	r.start(t)
 	r.pass(t)
 	r.f.reset()
 	r.src.takeReports()
 
-	r.src.set(nodeapi.Desired{Remove: []string{"shop", "ghost"}})
+	r.src.set(nodeapi.Desired{Remove: []string{"svc-5-0", "svc-99-0"}})
 	r.pass(t)
 	calls := r.f.Calls()
-	if !contains(calls, "Remove shop-web-v1") {
-		t.Errorf("shop not removed:\n%s", strings.Join(calls, "\n"))
-	}
-	if contains(calls, "Remove shop-db") || contains(calls, "Stop shop-db") {
-		t.Error("an accessory was removed")
+	if !contains(calls, "Remove svc-5-web-d1") || !contains(calls, "Exec torii torii remove svc-5-web") {
+		t.Errorf("svc-5 not removed:\n%s", strings.Join(calls, "\n"))
 	}
 	for _, c := range calls {
-		if strings.Contains(c, "ghost") {
-			t.Errorf("touched ghost: %q", c)
+		if strings.Contains(c, "svc-99") {
+			t.Errorf("touched svc-99: %q", c)
 		}
 	}
-	if got := statuses(r.src.takeReports()); !slices.Equal(got, []string{"shop:removed"}) {
+	if got := statuses(r.src.takeReports()); !slices.Equal(got, []string{"svc-5-0:removed"}) {
 		t.Fatalf("reports = %v", got)
 	}
-	if _, ok := readState(t, r.node.StatePath).Units["shop"]; ok {
-		t.Error("shop not forgotten")
+	if _, ok := readState(t, r.node.StatePath).Units["svc-5-0"]; ok {
+		t.Error("svc-5-0 not forgotten")
+	}
+}
+
+// A unit kaji node remembers under a name Meridian's services never have,
+// as from before structured units, is forgotten on removal and its
+// containers and Torii route are left alone: on a one-box install that is
+// Meridian's own route.
+func TestRemoveLeavesForeignToriiRoutes(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.json")
+	old := `{"etag":"e","units":{"meridian":{"app":"meridian","fingerprint":"x","status":"succeeded"}}}`
+	if err := os.WriteFile(path, []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := newRig(t, path)
+	r.f.add(docker.Container{Name: "meridian-web-v1", State: "running",
+		Labels: deploy.Labels("meridian", "web", "", "v1")})
+	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{unit(5, 1)}})
+	r.start(t)
+	r.pass(t)
+	r.f.reset()
+	r.src.takeReports()
+
+	r.src.set(nodeapi.Desired{Remove: []string{"meridian", "svc-5-0"}})
+	r.pass(t)
+	calls := r.f.Calls()
+	if hasPrefix(calls, "Exec torii torii remove meridian") || contains(calls, "Stop meridian-web-v1") || contains(calls, "Remove meridian-web-v1") {
+		t.Fatalf("touched Meridian's own route or container:\n%s", strings.Join(calls, "\n"))
+	}
+	if !r.f.has("meridian-web-v1") {
+		t.Fatal("meridian-web-v1 is gone")
+	}
+	if !contains(calls, "Exec torii torii remove svc-5-web") {
+		t.Errorf("svc-5's route not removed:\n%s", strings.Join(calls, "\n"))
+	}
+	if got := statuses(r.src.takeReports()); !slices.Equal(got, []string{"meridian:removed", "svc-5-0:removed"}) {
+		t.Fatalf("reports = %v", got)
+	}
+	if units := readState(t, r.node.StatePath).Units; len(units) != 0 {
+		t.Errorf("state still holds %v", units)
 	}
 }
 
 func TestPassNeverRemovesUnlisted(t *testing.T) {
 	r := newRig(t, "")
-	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{unit("shop", "v1")}})
+	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{unit(5, 1)}})
 	r.start(t)
 	r.pass(t)
 	r.f.reset()
@@ -433,7 +476,7 @@ func TestPassNeverRemovesUnlisted(t *testing.T) {
 	if got := r.src.takeReports(); len(got) != 0 {
 		t.Errorf("reports: %v", statuses(got))
 	}
-	if _, ok := readState(t, r.node.StatePath).Units["shop"]; !ok {
+	if _, ok := readState(t, r.node.StatePath).Units["svc-5-0"]; !ok {
 		t.Error("state forgot an unlisted unit")
 	}
 }
@@ -441,40 +484,40 @@ func TestPassNeverRemovesUnlisted(t *testing.T) {
 func TestStartReleasesOwnLocks(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state.json")
 	old := state{ETag: "old", Units: map[string]unitState{
-		"shop": {Project: 7, App: "shop", Fingerprint: "x", Status: nodeapi.StatusSucceeded},
-		"blog": {Project: 8, App: "blog", Fingerprint: "y", Status: nodeapi.StatusSucceeded},
+		"svc-5-0": {Service: 5, App: "svc-5", Fingerprint: "x", Status: nodeapi.StatusSucceeded},
+		"svc-6-0": {Service: 6, App: "svc-6", Fingerprint: "y", Status: nodeapi.StatusSucceeded},
 	}}
 	b, _ := json.Marshal(old)
 	if err := os.WriteFile(path, b, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	r := newRig(t, path)
-	r.f.add(docker.Container{Name: deploy.LockName("shop", ""), State: "created",
-		Labels: map[string]string{"meridian.lock.holder": "kaji-node@n1"}})
-	r.f.add(docker.Container{Name: deploy.LockName("blog", ""), State: "created",
-		Labels: map[string]string{"meridian.lock.holder": "ci@x"}})
+	r.f.add(docker.Container{Name: deploy.LockName("svc-5", ""), State: "created",
+		Labels: map[string]string{deploy.LockHolderLabel: "kaji-node@n1"}})
+	r.f.add(docker.Container{Name: deploy.LockName("svc-6", ""), State: "created",
+		Labels: map[string]string{deploy.LockHolderLabel: "someone@x"}})
 	r.start(t)
-	if r.f.has(deploy.LockName("shop", "")) {
+	if r.f.has(deploy.LockName("svc-5", "")) {
 		t.Error("own lock kept")
 	}
-	if !r.f.has(deploy.LockName("blog", "")) {
+	if !r.f.has(deploy.LockName("svc-6", "")) {
 		t.Fatal("someone else's lock released")
 	}
 
-	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{unit("blog", "v1")}})
+	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{unit(6, 1)}})
 	r.pass(t)
 	reps := r.src.takeReports()
-	if got := statuses(reps); !slices.Equal(got, []string{"blog:applying", "blog:failed"}) {
+	if got := statuses(reps); !slices.Equal(got, []string{"svc-6-0:applying", "svc-6-0:failed"}) {
 		t.Fatalf("reports = %v", got)
 	}
-	if !strings.Contains(reps[1].Error, "ci@x") {
+	if !strings.Contains(reps[1].Error, "someone@x") {
 		t.Errorf("error = %q", reps[1].Error)
 	}
 }
 
 func TestStateSurvivesRestart(t *testing.T) {
 	r := newRig(t, "")
-	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{unit("shop", "v1")}})
+	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{unit(5, 1)}})
 	r.start(t)
 	r.pass(t)
 	r.f.reset()
@@ -495,32 +538,32 @@ func TestStateSurvivesRestart(t *testing.T) {
 
 func TestRestartRetriesFailedUnitOnNextFetch(t *testing.T) {
 	r := newRig(t, "")
-	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{unit("shop", "v1")}})
-	r.f.fail["Pull registry.example.com/shop:v1"] = errors.New("registry said no")
+	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{unit(5, 1)}})
+	r.f.fail["Pull 10.210.0.2:5000/1-5:d1"] = errors.New("registry said no")
 	r.start(t)
 	r.pass(t)
-	delete(r.f.fail, "Pull registry.example.com/shop:v1")
+	delete(r.f.fail, "Pull 10.210.0.2:5000/1-5:d1")
 	r.f.reset()
 
 	r.node = r.newNode(r.node.StatePath)
 	r.start(t)
 	r.clk.add(time.Minute)
 	r.pass(t)
-	if !contains(r.f.Calls(), "Create shop-web-v1") {
+	if !contains(r.f.Calls(), "Create svc-5-web-d1") {
 		t.Errorf("failed unit not retried after restart:\n%s", strings.Join(r.f.Calls(), "\n"))
 	}
 }
 
 func TestReportFailureDoesNotBlock(t *testing.T) {
 	r := newRig(t, "")
-	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{unit("shop", "v1")}})
+	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{unit(5, 1)}})
 	r.src.reportErr = errors.New("reports down")
 	r.start(t)
 	r.pass(t)
-	if !contains(r.f.Calls(), "Create shop-web-v1") {
+	if !contains(r.f.Calls(), "Create svc-5-web-d1") {
 		t.Error("not applied")
 	}
-	if readState(t, r.node.StatePath).Units["shop"].Status != nodeapi.StatusSucceeded {
+	if readState(t, r.node.StatePath).Units["svc-5-0"].Status != nodeapi.StatusSucceeded {
 		t.Error("not recorded")
 	}
 	if !strings.Contains(r.out.String(), "reports down") {
@@ -548,38 +591,38 @@ func TestRunStopsWhenContextEnds(t *testing.T) {
 
 func TestStartReleasesOwnLockForUnknownKey(t *testing.T) {
 	r := newRig(t, "")
-	// A first deploy of "fresh" crashed while holding the lock: the unit
+	// A first deploy of svc-9 crashed while holding the lock: the unit
 	// never reached state.json.
-	r.f.add(docker.Container{Name: deploy.LockName("fresh", "staging"), State: "created",
+	r.f.add(docker.Container{Name: deploy.LockName("svc-9", ""), State: "created",
 		Labels: map[string]string{deploy.LockHolderLabel: "kaji-node@n1"}})
-	r.f.add(docker.Container{Name: deploy.LockName("blog", ""), State: "created",
-		Labels: map[string]string{deploy.LockHolderLabel: "ci@x"}})
+	r.f.add(docker.Container{Name: deploy.LockName("svc-6", ""), State: "created",
+		Labels: map[string]string{deploy.LockHolderLabel: "someone@x"}})
 	r.start(t)
-	if r.f.has(deploy.LockName("fresh", "staging")) {
+	if r.f.has(deploy.LockName("svc-9", "")) {
 		t.Error("own lock for a key not in state kept")
 	}
-	if !r.f.has(deploy.LockName("blog", "")) {
+	if !r.f.has(deploy.LockName("svc-6", "")) {
 		t.Error("someone else's lock released")
 	}
 }
 
 func TestFailedRemovalRetriedAfterRestart(t *testing.T) {
 	r := newRig(t, "")
-	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{unit("shop", "v1")}})
+	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{unit(5, 1)}})
 	r.start(t)
 	r.pass(t)
 
-	r.src.set(nodeapi.Desired{Remove: []string{"shop"}})
-	r.f.fail["Stop shop-web-v1"] = errors.New("docker hiccup")
+	r.src.set(nodeapi.Desired{Remove: []string{"svc-5-0"}})
+	r.f.fail["Stop svc-5-web-d1"] = errors.New("docker hiccup")
 	r.pass(t)
-	if got := statuses(r.src.takeReports()); !slices.Equal(got[len(got)-1:], []string{"shop:failed"}) {
+	if got := statuses(r.src.takeReports()); !slices.Equal(got[len(got)-1:], []string{"svc-5-0:failed"}) {
 		t.Fatalf("reports = %v", got)
 	}
-	us := readState(t, r.node.StatePath).Units["shop"]
+	us := readState(t, r.node.StatePath).Units["svc-5-0"]
 	if us.Status != nodeapi.StatusFailed || !us.FailedAt.Equal(r.clk.t) {
 		t.Fatalf("state after failed removal = %+v", us)
 	}
-	delete(r.f.fail, "Stop shop-web-v1")
+	delete(r.f.fail, "Stop svc-5-web-d1")
 
 	// Restart: the stored ETag would get a 304 and hide the removal.
 	r.node = r.newNode(r.node.StatePath)
@@ -590,37 +633,37 @@ func TestFailedRemovalRetriedAfterRestart(t *testing.T) {
 	if last := r.src.etags[len(r.src.etags)-1]; last != "" {
 		t.Errorf("first fetch after restart sent etag %q, want empty", last)
 	}
-	if contains(r.f.Calls(), "Remove shop-web-v1") {
+	if contains(r.f.Calls(), "Remove svc-5-web-d1") {
 		t.Error("removal retried before RetryAfter")
 	}
 
 	r.clk.add(31 * time.Second)
 	r.pass(t)
-	if !contains(r.f.Calls(), "Remove shop-web-v1") {
+	if !contains(r.f.Calls(), "Remove svc-5-web-d1") {
 		t.Errorf("removal not retried:\n%s", strings.Join(r.f.Calls(), "\n"))
 	}
-	if got := statuses(r.src.takeReports()); !slices.Equal(got, []string{"shop:removed"}) {
+	if got := statuses(r.src.takeReports()); !slices.Equal(got, []string{"svc-5-0:removed"}) {
 		t.Fatalf("reports = %v", got)
 	}
-	if _, ok := readState(t, r.node.StatePath).Units["shop"]; ok {
-		t.Error("shop not forgotten")
+	if _, ok := readState(t, r.node.StatePath).Units["svc-5-0"]; ok {
+		t.Error("svc-5-0 not forgotten")
 	}
 }
 
 func TestDroppedReportIsResentNextPass(t *testing.T) {
 	r := newRig(t, "")
-	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{unit("shop", "v1")}})
+	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{unit(5, 1)}})
 	r.src.reportErr = errors.New("reports down")
 	r.start(t)
 	r.pass(t)
-	if us := readState(t, r.node.StatePath).Unsent["shop"]; us.Status != nodeapi.StatusSucceeded || us.Version != "v1" {
-		t.Fatalf("unsent = %+v, want shop succeeded at v1", us)
+	if us := readState(t, r.node.StatePath).Unsent["svc-5-0"]; us.Status != nodeapi.StatusSucceeded || us.Deployment != 1 {
+		t.Fatalf("unsent = %+v, want svc-5-0 succeeded at deployment 1", us)
 	}
 
 	r.src.reportErr = nil
 	r.f.reset()
 	r.pass(t)
-	if got := statuses(r.src.takeReports()); !slices.Equal(got, []string{"shop:succeeded"}) {
+	if got := statuses(r.src.takeReports()); !slices.Equal(got, []string{"svc-5-0:succeeded"}) {
 		t.Fatalf("reports = %v, want the dropped success sent again", got)
 	}
 	if len(r.f.Calls()) != 0 {
@@ -637,7 +680,7 @@ func TestDroppedReportIsResentNextPass(t *testing.T) {
 
 func TestUnsentReportSurvivesRestart(t *testing.T) {
 	r := newRig(t, "")
-	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{unit("shop", "v1")}, Remove: []string{}})
+	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{unit(5, 1)}, Remove: []string{}})
 	r.src.reportErr = errors.New("reports down")
 	r.start(t)
 	r.pass(t)
@@ -646,21 +689,21 @@ func TestUnsentReportSurvivesRestart(t *testing.T) {
 	r.start(t)
 	r.src.reportErr = nil
 	r.pass(t)
-	if got := statuses(r.src.takeReports()); !slices.Equal(got, []string{"shop:succeeded"}) {
+	if got := statuses(r.src.takeReports()); !slices.Equal(got, []string{"svc-5-0:succeeded"}) {
 		t.Fatalf("reports = %v", got)
 	}
 }
 
 func TestReportsOfAPassShareAPost(t *testing.T) {
 	r := newRig(t, "")
-	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{unit("blog", "v1"), unit("shop", "v1")}})
+	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{unit(5, 1), unit(6, 1)}})
 	r.start(t)
 	r.pass(t)
 	got := statuses(r.src.takeReports())
-	if want := []string{"blog:applying", "blog:succeeded", "shop:applying", "shop:succeeded"}; !slices.Equal(got, want) {
+	if want := []string{"svc-5-0:applying", "svc-5-0:succeeded", "svc-6-0:applying", "svc-6-0:succeeded"}; !slices.Equal(got, want) {
 		t.Fatalf("reports = %v, want %v", got, want)
 	}
-	// blog's success goes with shop's start.
+	// svc-5's success goes with svc-6's start.
 	if r.src.posts != 3 {
 		t.Errorf("%d posts, want 3", r.src.posts)
 	}
@@ -668,7 +711,7 @@ func TestReportsOfAPassShareAPost(t *testing.T) {
 
 func TestReportsWaitOutRetryAfter(t *testing.T) {
 	r := newRig(t, "")
-	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{unit("blog", "v1"), unit("shop", "v1")}})
+	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{unit(5, 1), unit(6, 1)}})
 	r.src.reportErr = &RetryAfterError{After: time.Minute}
 	r.start(t)
 	r.pass(t)
@@ -683,7 +726,7 @@ func TestReportsWaitOutRetryAfter(t *testing.T) {
 	}
 	r.clk.add(31 * time.Second)
 	r.pass(t)
-	if got := statuses(r.src.takeReports()); !slices.Equal(got, []string{"blog:succeeded", "shop:succeeded"}) {
+	if got := statuses(r.src.takeReports()); !slices.Equal(got, []string{"svc-5-0:succeeded", "svc-6-0:succeeded"}) {
 		t.Fatalf("reports = %v, want both, in one post", got)
 	}
 	if r.src.posts != 1 {
@@ -693,13 +736,13 @@ func TestReportsWaitOutRetryAfter(t *testing.T) {
 
 func TestRejectedReportDoesNotBlockOthers(t *testing.T) {
 	r := newRig(t, "")
-	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{unit("blog", "v1"), unit("cart", "v1"), unit("shop", "v1")}})
-	r.src.rejectKey = "cart"
+	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{unit(5, 1), unit(6, 1), unit(7, 1)}})
+	r.src.rejectKey = "svc-6-0"
 	r.start(t)
 	r.pass(t)
 	got := statuses(r.src.takeReports())
-	if want := []string{"blog:applying", "blog:succeeded", "shop:applying", "shop:succeeded"}; !slices.Equal(got, want) {
-		t.Fatalf("reports = %v, want %v: cart's refused report must not hold back the others", got, want)
+	if want := []string{"svc-5-0:applying", "svc-5-0:succeeded", "svc-7-0:applying", "svc-7-0:succeeded"}; !slices.Equal(got, want) {
+		t.Fatalf("reports = %v, want %v: svc-6's refused report must not hold back the others", got, want)
 	}
 	if u := readState(t, r.node.StatePath).Unsent; len(u) != 0 {
 		t.Errorf("unsent = %+v, want a refused report dropped, not kept", u)
@@ -707,289 +750,6 @@ func TestRejectedReportDoesNotBlockOthers(t *testing.T) {
 	r.pass(t)
 	if got := r.src.takeReports(); len(got) != 0 {
 		t.Errorf("a refused report was sent again: %v", statuses(got))
-	}
-}
-
-// connectorUnit is a unit that runs only the cloudflared tunnel connector,
-// on every node, sent to a node.
-func connectorUnit() nodeapi.Unit {
-	u := nodeapi.Unit{
-		Key:        "edge",
-		Project:    7,
-		Host:       "n1",
-		ConfigPath: "config/edge.yml",
-		Files: map[string]string{"config/edge.yml": `app: edge
-accessories:
-  cloudflared:
-    image: cloudflare/cloudflared:2026.11.0
-    hosts: ["*"]
-    cmd: [tunnel, run]
-    env: { secret: [TUNNEL_TOKEN] }
-`},
-		Secrets:   map[string]string{"TUNNEL_TOKEN": "tok"},
-		Connector: true,
-		Node:      true,
-	}
-	u.Fingerprint = nodeapi.Fingerprint(u)
-	return u
-}
-
-func indexOf(calls []string, call string) int { return slices.Index(calls, call) }
-
-func TestPassAppliesConnectorLast(t *testing.T) {
-	r := newRig(t, "")
-	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{connectorUnit(), unit("web", "v1")}})
-	r.start(t)
-	r.pass(t)
-	calls := r.f.Calls()
-	web, edge := indexOf(calls, "Start web-web-v1"), indexOf(calls, "Create edge-cloudflared")
-	if web < 0 || edge < 0 || edge < web {
-		t.Fatalf("want web started before the connector:\n%s", strings.Join(calls, "\n"))
-	}
-	// web's success shares a post with edge's start, so sort before comparing.
-	got := statuses(r.src.takeReports())
-	slices.Sort(got)
-	if want := []string{"edge:applying", "edge:succeeded", "web:applying", "web:succeeded"}; !slices.Equal(got, want) {
-		t.Fatalf("reports = %v, want %v", got, want)
-	}
-	us := readState(t, r.node.StatePath).Units["edge"]
-	if !us.Connector || !slices.Equal(us.Accessories, []string{"cloudflared"}) {
-		t.Errorf("state = %+v, want the connector and its accessory remembered", us)
-	}
-}
-
-func TestPassHoldsConnectorWhileAppFails(t *testing.T) {
-	r := newRig(t, "")
-	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{connectorUnit(), unit("web", "v1")}})
-	r.f.fail["Pull registry.example.com/web:v1"] = errors.New("registry said no")
-	r.start(t)
-	r.pass(t)
-	if calls := r.f.Calls(); contains(calls, "Create edge-cloudflared") {
-		t.Fatalf("connector started while web failed:\n%s", strings.Join(calls, "\n"))
-	}
-	if got := statuses(r.src.takeReports()); !slices.Equal(got, []string{"web:applying", "web:failed"}) {
-		t.Fatalf("reports = %v", got)
-	}
-
-	// Still failed, retry not due: still held.
-	r.f.reset()
-	r.clk.add(30 * time.Second)
-	r.pass(t)
-	if contains(r.f.Calls(), "Create edge-cloudflared") {
-		t.Fatal("connector started while web still failed")
-	}
-
-	delete(r.f.fail, "Pull registry.example.com/web:v1")
-	r.f.reset()
-	r.clk.add(31 * time.Second)
-	r.pass(t)
-	calls := r.f.Calls()
-	web, edge := indexOf(calls, "Start web-web-v1"), indexOf(calls, "Create edge-cloudflared")
-	if web < 0 || edge < 0 || edge < web {
-		t.Fatalf("want web then the connector once web succeeds:\n%s", strings.Join(calls, "\n"))
-	}
-}
-
-func TestPassRemovesConnectorFirst(t *testing.T) {
-	r := newRig(t, "")
-	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{connectorUnit(), unit("web", "v1")}})
-	r.start(t)
-	r.pass(t)
-	r.f.reset()
-	r.src.takeReports()
-
-	r.src.set(nodeapi.Desired{Remove: []string{"edge", "web"}})
-	r.pass(t)
-	calls := r.f.Calls()
-	stop, rm, web := indexOf(calls, "Stop edge-cloudflared"), indexOf(calls, "Remove edge-cloudflared"), indexOf(calls, "Stop web-web-v1")
-	if stop < 0 || rm < 0 || web < 0 || stop > web || rm > web {
-		t.Fatalf("want the connector stopped and removed before web:\n%s", strings.Join(calls, "\n"))
-	}
-	if contains(calls, "Stop web-db") || contains(calls, "Remove web-db") {
-		t.Error("a non-connector accessory was removed")
-	}
-	if got := statuses(r.src.takeReports()); !slices.Equal(got, []string{"edge:removed", "web:removed"}) {
-		t.Fatalf("reports = %v", got)
-	}
-}
-
-func TestOldStateWithoutConnectorLoads(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "state.json")
-	old := `{"etag":"e","units":{"shop":{"project":7,"app":"shop","destination":"","fingerprint":"x","status":"succeeded"}}}`
-	if err := os.WriteFile(path, []byte(old), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	st, err := loadState(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if us := st.Units["shop"]; us.Connector || len(us.Accessories) != 0 || us.App != "shop" {
-		t.Errorf("state = %+v", us)
-	}
-}
-
-func TestFailedConnectorRemovalKeepsApps(t *testing.T) {
-	r := newRig(t, "")
-	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{connectorUnit(), unit("web", "v1")}})
-	r.start(t)
-	r.pass(t)
-	r.f.reset()
-	r.src.takeReports()
-
-	r.src.set(nodeapi.Desired{Remove: []string{"edge", "web"}})
-	r.f.fail["Stop edge-cloudflared"] = errors.New("docker hiccup")
-	r.pass(t)
-	if calls := r.f.Calls(); contains(calls, "Stop web-web-v1") || contains(calls, "Remove web-web-v1") {
-		t.Fatalf("web removed while the connector is still up:\n%s", strings.Join(calls, "\n"))
-	}
-	if got := statuses(r.src.takeReports()); !slices.Equal(got, []string{"edge:failed"}) {
-		t.Fatalf("reports = %v", got)
-	}
-
-	// Connector retry not due yet: web still waits.
-	delete(r.f.fail, "Stop edge-cloudflared")
-	r.f.reset()
-	r.clk.add(30 * time.Second)
-	r.pass(t)
-	if calls := r.f.Calls(); contains(calls, "Stop web-web-v1") {
-		t.Fatalf("web removed while the connector's removal waits for a retry:\n%s", strings.Join(calls, "\n"))
-	}
-
-	r.f.reset()
-	r.clk.add(31 * time.Second)
-	r.pass(t)
-	calls := r.f.Calls()
-	edge, web := indexOf(calls, "Remove edge-cloudflared"), indexOf(calls, "Stop web-web-v1")
-	if edge < 0 || web < 0 || edge > web {
-		t.Fatalf("want the connector removed, then web:\n%s", strings.Join(calls, "\n"))
-	}
-	if got := statuses(r.src.takeReports()); !slices.Equal(got, []string{"edge:removed", "web:removed"}) {
-		t.Fatalf("reports = %v", got)
-	}
-	if units := readState(t, r.node.StatePath).Units; len(units) != 0 {
-		t.Errorf("state still holds %v", units)
-	}
-}
-
-// starUnit is an app whose web role runs on every node, with a db accessory
-// named for n1 and a cloudflared connector on every node.
-func starUnit(node bool) nodeapi.Unit {
-	u := nodeapi.Unit{
-		Key:        "edge",
-		Project:    7,
-		Host:       "n1",
-		ConfigPath: "config/edge.yml",
-		Files: map[string]string{"config/edge.yml": `app: edge
-image: registry.example.com/edge
-servers:
-  web:
-    hosts: ["*"]
-    port: 3000
-accessories:
-  db:
-    image: postgres:17
-    hosts: [n1]
-  cloudflared:
-    image: cloudflare/cloudflared:2026.11.0
-    hosts: ["*"]
-`},
-		Version: "v1",
-		Secrets: map[string]string{},
-		Node:    node,
-	}
-	u.Fingerprint = nodeapi.Fingerprint(u)
-	return u
-}
-
-func TestStarRunsOnlyOnANode(t *testing.T) {
-	r := newRig(t, "")
-	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{starUnit(false)}})
-	r.start(t)
-	r.pass(t)
-	calls := r.f.Calls()
-	if !contains(calls, "Create edge-db") {
-		t.Errorf("db, named for n1, did not start:\n%s", strings.Join(calls, "\n"))
-	}
-	if contains(calls, "Start edge-web-v1") || contains(calls, "Create edge-cloudflared") {
-		t.Fatalf("a \"*\" role or connector ran on a server that is no node:\n%s", strings.Join(calls, "\n"))
-	}
-	if got := statuses(r.src.takeReports()); !slices.Equal(got, []string{"edge:applying", "edge:succeeded"}) {
-		t.Fatalf("reports = %v", got)
-	}
-
-	r.f.reset()
-	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{starUnit(true)}})
-	r.pass(t)
-	calls = r.f.Calls()
-	if !contains(calls, "Start edge-web-v1") || !contains(calls, "Create edge-cloudflared") {
-		t.Fatalf("a node did not run the \"*\" role and connector:\n%s", strings.Join(calls, "\n"))
-	}
-}
-
-// renamedConnector is connectorUnit with its accessory renamed, as moving to
-// Meridian's proposed config renames cloudflared-<label> to cloudflared.
-func renamedConnector(from, to string) nodeapi.Unit {
-	u := connectorUnit()
-	u.Files = map[string]string{"config/edge.yml": strings.Replace(u.Files["config/edge.yml"], "  "+from+":", "  "+to+":", 1)}
-	u.Fingerprint = nodeapi.Fingerprint(u)
-	return u
-}
-
-func TestRenamedConnectorTakesTheOldOneDown(t *testing.T) {
-	r := newRig(t, "")
-	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{renamedConnector("cloudflared", "cloudflared-prod"), unit("web", "v1")}})
-	r.start(t)
-	r.pass(t)
-	if !r.f.has("edge-cloudflared-prod") {
-		t.Fatalf("old connector not started:\n%s", strings.Join(r.f.Calls(), "\n"))
-	}
-	r.f.reset()
-	r.src.takeReports()
-
-	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{connectorUnit(), unit("web", "v1")}})
-	r.pass(t)
-	calls := r.f.Calls()
-	create, stop := indexOf(calls, "Create edge-cloudflared"), indexOf(calls, "Stop edge-cloudflared-prod")
-	if create < 0 || stop < 0 || stop < create || !contains(calls, "Remove edge-cloudflared-prod") {
-		t.Fatalf("want the new connector up, then the old one stopped and removed:\n%s", strings.Join(calls, "\n"))
-	}
-	if r.f.has("edge-cloudflared-prod") || !r.f.has("edge-cloudflared") {
-		t.Fatal("want only the new connector left")
-	}
-	us := readState(t, r.node.StatePath).Units["edge"]
-	if us.Status != nodeapi.StatusSucceeded || !slices.Equal(us.Accessories, []string{"cloudflared"}) {
-		t.Errorf("state = %+v", us)
-	}
-}
-
-func TestRenamedConnectorFailedTakedownIsRetried(t *testing.T) {
-	r := newRig(t, "")
-	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{renamedConnector("cloudflared", "cloudflared-prod"), unit("web", "v1")}})
-	r.start(t)
-	r.pass(t)
-	r.f.reset()
-	r.src.takeReports()
-
-	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{connectorUnit(), unit("web", "v1")}})
-	r.f.fail["Stop edge-cloudflared-prod"] = errors.New("docker hiccup")
-	r.pass(t)
-	if got := statuses(r.src.takeReports()); !slices.Equal(got, []string{"edge:applying", "edge:failed"}) {
-		t.Fatalf("reports = %v", got)
-	}
-	us := readState(t, r.node.StatePath).Units["edge"]
-	if !slices.Equal(us.Accessories, []string{"cloudflared", "cloudflared-prod"}) {
-		t.Fatalf("state = %+v, want the old connector remembered", us)
-	}
-
-	delete(r.f.fail, "Stop edge-cloudflared-prod")
-	r.f.reset()
-	r.clk.add(61 * time.Second)
-	r.pass(t)
-	if r.f.has("edge-cloudflared-prod") {
-		t.Fatalf("old connector still up after the retry:\n%s", strings.Join(r.f.Calls(), "\n"))
-	}
-	if us := readState(t, r.node.StatePath).Units["edge"]; us.Status != nodeapi.StatusSucceeded || !slices.Equal(us.Accessories, []string{"cloudflared"}) {
-		t.Errorf("state = %+v", us)
 	}
 }
 
@@ -1009,7 +769,7 @@ func TestPassAppliesMeshFirst(t *testing.T) {
 		return meshErr
 	}
 	mesh := nodeapi.Mesh{Address: "10.210.0.5/16", Subnet: "10.211.3.0/24", ListenPort: 51820}
-	r.src.set(nodeapi.Desired{Mesh: mesh, Units: []nodeapi.Unit{unit("shop", "v1")}})
+	r.src.set(nodeapi.Desired{Mesh: mesh, Units: []nodeapi.Unit{unit(5, 1)}})
 	r.start(t)
 	r.f.reset()
 
@@ -1028,7 +788,7 @@ func TestPassAppliesMeshFirst(t *testing.T) {
 	if len(calls) < 3 || calls[0] != "Mesh 10.210.0.5/16" || calls[1] != "EnsureNetwork meridian 10.211.3.0/24" {
 		t.Fatalf("calls = %v", calls)
 	}
-	if !contains(calls, "Start shop-web-v1") {
+	if !contains(calls, "Start svc-5-web-d1") {
 		t.Fatalf("the unit didn't run after the mesh: %v", calls)
 	}
 

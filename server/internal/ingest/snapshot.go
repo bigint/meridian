@@ -31,7 +31,7 @@ var HostFormat = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,252}$`)
 
 var (
 	states = map[string]bool{"created": true, "running": true, "paused": true, "restarting": true, "removing": true, "exited": true, "dead": true}
-	kinds  = map[string]bool{"app": true, "accessory": true, "proxy": true}
+	kinds  = map[string]bool{"app": true, "proxy": true}
 )
 
 // NotJSON is what the agent is told when its body isn't JSON at all.
@@ -49,7 +49,7 @@ type Container struct {
 	Service   string
 	Role      string
 	Version   string
-	Kind      string // app, accessory or proxy
+	Kind      string // app or proxy
 	State     string // one of Docker's states, or ""
 	Health    string
 	StartedAt *time.Time // nil when the agent sent nothing RFC 3339
@@ -130,6 +130,9 @@ func Parse(body []byte) (*Snapshot, error) {
 				var c map[string]json.RawMessage
 				if json.Unmarshal(item, &c) != nil {
 					continue // only objects count
+				}
+				if k := text(c["kind"]); k != "" && !kinds[k] {
+					continue // a kind Meridian no longer keeps, from an older agent
 				}
 				s.Containers = append(s.Containers, container(c))
 			}

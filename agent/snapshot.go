@@ -11,9 +11,8 @@ import (
 )
 
 const (
-	kindApp       = "app"
-	kindAccessory = "accessory"
-	kindProxy     = "proxy"
+	kindApp   = "app"
+	kindProxy = "proxy"
 
 	proxyContainerName = "torii"
 )
@@ -50,8 +49,7 @@ type container struct {
 //
 // App containers carry service and role labels and are named
 // "<service>-<role>-<version>", the way Kaji names them.
-// Accessories carry only a service label ("<service>-<accessory>"). The proxy,
-// torii, is recognised by name.
+// The proxy, torii, is recognised by name. Nothing else is Meridian's.
 func classify(name string, labels map[string]string) (container, bool) {
 	service, role := labels["service"], labels["role"]
 	c := container{Name: name, Service: service, Role: role}
@@ -63,8 +61,6 @@ func classify(name string, labels map[string]string) (container, bool) {
 		}
 	case name == proxyContainerName:
 		c.Kind = kindProxy
-	case service != "":
-		c.Kind = kindAccessory
 	default:
 		return container{}, false
 	}

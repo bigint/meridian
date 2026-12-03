@@ -63,13 +63,16 @@ func (q *Queries) CreateInvite(ctx context.Context, arg CreateInviteParams) (Inv
 	return i, err
 }
 
-const deleteInvite = `-- name: DeleteInvite :exec
+const deleteInvite = `-- name: DeleteInvite :execrows
 DELETE FROM invites WHERE id = ?
 `
 
-func (q *Queries) DeleteInvite(ctx context.Context, id int64) error {
-	_, err := q.db.ExecContext(ctx, deleteInvite, id)
-	return err
+func (q *Queries) DeleteInvite(ctx context.Context, id int64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteInvite, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const getInviteByDigest = `-- name: GetInviteByDigest :one

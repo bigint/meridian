@@ -4,7 +4,7 @@ import { useActionState } from "react"
 import { ErrorSummary } from "@/components/form-errors"
 import { AlertBox } from "@/components/page"
 import type { FormState } from "@/lib/api/action"
-import { firstRun, signIn } from "./actions"
+import { acceptInvite, firstRun, signIn } from "./actions"
 import { Button } from "@/components/ui/button"
 import { Field, Fields } from "@/components/ui/field"
 
@@ -140,6 +140,55 @@ export function FirstRunForm() {
           </Field>
           <Button type="submit" variant="primary" block>
             Create account
+          </Button>
+        </Fields>
+      </form>
+    </>
+  )
+}
+
+export function InviteForm({ token }: { token: string }) {
+  const [state, action] = useActionState(acceptInvite, initial)
+  return (
+    <>
+      {state.error && (
+        <AlertBox tone="bad">
+          <p>{state.error}</p>
+        </AlertBox>
+      )}
+      <form action={action}>
+        <Fields>
+          <ErrorSummary errors={state.errors} labels={labels} />
+          <input type="hidden" name="token" value={token} />
+          <Field label="Name" name="name" errors={state.errors}>
+            <input
+              type="text"
+              name="name"
+              id="name"
+              required
+              autoFocus
+              autoComplete="name"
+              defaultValue={state.values?.name}
+            />
+          </Field>
+          <Field
+            label="Password"
+            hint="At least 12 characters."
+            name="password"
+            errors={state.errors}
+          >
+            <input
+              type="password"
+              name="password"
+              id="password"
+              required
+              autoComplete="new-password"
+              minLength={12}
+              maxLength={72}
+            />
+          </Field>
+          <Button type="submit" variant="primary" block>
+            Join
           </Button>
         </Fields>
       </form>

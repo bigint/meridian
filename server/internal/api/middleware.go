@@ -253,11 +253,12 @@ func SessionFrom(ctx context.Context) (auth.Session, bool) {
 // method and path. Every other path under /api needs one, whether or not a
 // handler serves it.
 var publicRoutes = map[string]bool{
-	"GET /api/session":    true,
-	"POST /api/session":   true,
-	"DELETE /api/session": true,
-	"GET /api/first_run":  true,
-	"POST /api/first_run": true,
+	"GET /api/session":         true,
+	"POST /api/session":        true,
+	"DELETE /api/session":      true,
+	"GET /api/first_run":       true,
+	"POST /api/first_run":      true,
+	"POST /api/invites/accept": true,
 }
 
 // authenticate is the API's gate, and it fails closed. For every path under

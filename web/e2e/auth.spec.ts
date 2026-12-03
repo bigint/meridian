@@ -74,7 +74,7 @@ test("first run creates the one user, then closes", async ({ page }) => {
 
   // First run lands on the projects page, with its welcome in a status box.
   await expect(page).toHaveURL("/projects")
-  const welcome = "Welcome. Add your infra repository to begin."
+  const welcome = "Welcome. Create a project to begin."
   await expect(
     page.getByRole("status").filter({ hasText: welcome }),
   ).toBeVisible()

@@ -11,5 +11,5 @@ UPDATE invites SET accepted_at = ? WHERE id = ? AND accepted_at IS NULL;
 -- name: ListOpenInvites :many
 SELECT * FROM invites WHERE accepted_at IS NULL AND expires_at > ? ORDER BY created_at DESC;
 
--- name: DeleteInvite :exec
+-- name: DeleteInvite :execrows
 DELETE FROM invites WHERE id = ?;

@@ -224,7 +224,7 @@ Meridian learns of pushes and workflow runs only by polling: every 30 seconds it
 
 ## 45. Meridian is single-user
 
-The one account made at first run can do everything, and every button shows. The viewer, deployer and admin roles, **Settings → People** and the `user.created` and `user.removed` events are gone. Meridian runs one person's fleet, so roles only hid buttons from the person who set it up. Git still names whoever acted, in each commit's `Meridian-Actor:` trailer.
+*Superseded by [decision 72](#72-a-team-signs-in-as-themselves).* The one account made at first run can do everything, and every button shows. The viewer, deployer and admin roles, **Settings → People** and the `user.created` and `user.removed` events are gone. Meridian runs one person's fleet, so roles only hid buttons from the person who set it up. Git still names whoever acted, in each commit's `Meridian-Actor:` trailer.
 
 ## 46. The board and the map have no side panel
 
@@ -341,3 +341,7 @@ In a `nodes` project, `hosts: ["*"]` places an app on every server with the `nod
 ## 71. The tunnel connector starts last and stops first
 
 A Cloudflare Tunnel's connector in a `nodes` project is one `cloudflared` accessory with `hosts: ["*"]`. Cloudflare sends a request to the nearest connector, so a connector that starts before the apps would answer `404`. Each node starts it only after all its app units succeeded, and removes it before any app. If removing it fails, the apps stay up, because a connector left running is a smaller harm than apps taken down. A connector already running stays up when a new app unit fails, because taking it down would turn one bad app into a fleet-wide outage. A node removes only what Meridian lists ([decision 65](#65-a-node-removes-only-what-meridian-lists)), with one exception: when a connector unit is applied again without an accessory it ran before, as a renamed connector, the node takes that old connector down. This replaces the tunnel guide's manual `kaji accessory up` step, for `nodes` projects only.
+
+## 72. A team signs in as themselves
+
+Anyone signed in can invite someone by email from **Settings → People**. The invite is a link, shown once, that works for 7 days and only once; Meridian stores only its SHA-256 digest and sends no email. Accepting it makes a user with the invited address and signs them in. Anyone signed in can withdraw an invite or remove another person, which signs them out everywhere; nobody can remove themselves, so a Meridian always has someone who can sign in. There are no roles: everyone can do everything, as in [decision 45](#45-meridian-is-single-user), which this supersedes, because Meridian is now a team's platform rather than one person's fleet. The events are `user.invited`, `user.joined` and `user.removed`.

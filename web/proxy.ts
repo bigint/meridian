@@ -3,8 +3,10 @@ import { flashCookie } from "@/lib/flash-cookie"
 import { sessionCookie } from "@/lib/api/set-cookie"
 import { contentSecurityPolicy } from "@/lib/csp"
 
-// Paths a visitor with no session may open.
+// Paths a visitor with no session may open, and the invite links under
+// /invite/.
 const open = new Set(["/session/new", "/first_run", "/healthz"])
+const isOpen = (path: string) => open.has(path) || path.startsWith("/invite/")
 
 // proxy gives every page request a fresh nonce and the policy that allows
 // it, and sends a GET with no session cookie to the sign-in page. It only
@@ -14,7 +16,7 @@ export function proxy(request: NextRequest) {
 
   if (
     request.method === "GET" &&
-    !open.has(pathname) &&
+    !isOpen(pathname) &&
     !request.cookies.has(sessionCookie)
   ) {
     // web/AGENTS.md forbids building an absolute URL from request.url, which

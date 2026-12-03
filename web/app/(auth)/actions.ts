@@ -50,7 +50,7 @@ export async function signIn(
   redirect(safeReturnTo(field(form, "return_to")))
 }
 
-// firstRun creates the one user and signs them in.
+// firstRun creates the first user and signs them in.
 export async function firstRun(
   _prev: FormState,
   form: FormData,
@@ -72,6 +72,36 @@ export async function firstRun(
   }
   const { response } = result
   await relaySessionCookie(response)
-  await setFlash({ notice: "Welcome. Add your infra repository to begin." })
+  await setFlash({ notice: "Welcome. Create a project to begin." })
   redirect("/projects")
+}
+
+// acceptInvite makes the invited person's account and signs them in. A used,
+// withdrawn or expired invite says so; nothing else in the form is wrong.
+export async function acceptInvite(
+  _prev: FormState,
+  form: FormData,
+): Promise<FormState> {
+  const result = await attempt(async () =>
+    (await api()).POST("/api/invites/accept", {
+      body: {
+        token: field(form, "token"),
+        name: field(form, "name"),
+        password: field(form, "password"),
+      },
+    }),
+  )
+  if (result?.response.status === 410) {
+    const message = bodyOf(result.error)?.error
+    return {
+      error: typeof message === "string" ? message : tryAgain,
+      values: keptValues(form),
+    }
+  }
+  if (!result || result.response.status !== 201) {
+    return formFailure(result, keptValues(form), "/")
+  }
+  await relaySessionCookie(result.response)
+  await setFlash({ notice: "Welcome to Meridian." })
+  redirect("/")
 }

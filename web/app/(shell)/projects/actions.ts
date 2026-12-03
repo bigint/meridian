@@ -68,37 +68,47 @@ function repoChoice(value: string): { installation: number; repo: string } {
     : { installation: 0, repo: "" }
 }
 
-// createService makes a service in project projectId from a GitHub repo or
-// an image, which queues its first deployment, and opens it.
-export async function createService(
-  projectId: number,
-  _prev: FormState,
-  form: FormData,
-): Promise<FormState> {
-  checked(projectId)
+// serviceInput reads the new-service form: a GitHub repo or an image.
+function serviceInput(form: FormData): {
+  kind: "repo" | "image"
+  values: Record<string, string>
+  source: Source
+} {
   const kind = field(form, "kind") === "image" ? "image" : "repo"
   const values: Record<string, string> = {
     kind,
     name: field(form, "name").trim(),
   }
-  let source: Source
   if (kind === "image") {
     values.image = field(form, "image").trim()
-    source = { kind, image: values.image }
-  } else {
-    values.repo = field(form, "repo")
-    values.branch = field(form, "branch").trim()
-    values.root_dir = field(form, "root_dir").trim()
-    const { installation, repo } = repoChoice(values.repo)
-    source = {
+    return { kind, values, source: { kind, image: values.image } }
+  }
+  values.repo = field(form, "repo")
+  values.branch = field(form, "branch").trim()
+  values.root_dir = field(form, "root_dir").trim()
+  const { installation, repo } = repoChoice(values.repo)
+  return {
+    kind,
+    values,
+    source: {
       kind,
       repo,
       branch: values.branch,
       root_dir: values.root_dir,
       installation_id: installation,
-    }
+    },
   }
-  const path = `/projects/${projectId}/new?source=${kind}`
+}
+
+// addService makes the service in project projectId and opens it, or
+// returns what went wrong.
+async function addService(
+  projectId: number,
+  input: ReturnType<typeof serviceInput>,
+  path: string,
+  undo?: () => Promise<void>,
+): Promise<FormState> {
+  const { kind, values, source } = input
   const result = await attempt(async () =>
     (await api()).POST("/api/projects/{id}/services", {
       params: { path: { id: projectId } },
@@ -107,6 +117,7 @@ export async function createService(
   )
   const status = result?.response.status
   if (status !== 201 || !result?.data) {
+    await undo?.()
     const message = bodyOf(result?.error)?.error
     if (status === 502 && typeof message === "string") {
       return { error: message, values }
@@ -120,6 +131,45 @@ export async function createService(
         : "Service made. Meridian is building it.",
   })
   redirect(`/services/${result.data.id}`)
+}
+
+// createService makes a service in project projectId from a GitHub repo or
+// an image, which queues its first deployment, and opens it.
+export async function createService(
+  projectId: number,
+  _prev: FormState,
+  form: FormData,
+): Promise<FormState> {
+  checked(projectId)
+  const input = serviceInput(form)
+  return addService(
+    projectId,
+    input,
+    `/projects/${projectId}/new?source=${input.kind}`,
+  )
+}
+
+// launchService starts a new project from a GitHub repo or an image: a
+// project named after the service, holding it. If the service can't be
+// made, the empty project is taken back so a retry can use the name.
+export async function launchService(
+  _prev: FormState,
+  form: FormData,
+): Promise<FormState> {
+  const input = serviceInput(form)
+  const path = `/projects/new?source=${input.kind}`
+  const made = await attempt(async () =>
+    (await api()).POST("/api/projects", { body: { name: input.values.name } }),
+  )
+  if (made?.response.status !== 201 || !made.data) {
+    return formFailure(made, input.values, path)
+  }
+  const id = made.data.id
+  return addService(id, input, path, async () => {
+    await attempt(async () =>
+      (await api()).DELETE("/api/projects/{id}", { params: { path: { id } } }),
+    )
+  })
 }
 
 // branchesOf lists a repository's branches for the branch picker, or null

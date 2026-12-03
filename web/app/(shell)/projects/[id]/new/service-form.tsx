@@ -7,7 +7,7 @@ import type { FormState } from "@/lib/api/action"
 import type { components } from "@/lib/api/schema"
 import { Button } from "@/components/ui/button"
 import { Field, Fields } from "@/components/ui/field"
-import { branchesOf, createService } from "../../actions"
+import { branchesOf, createService, launchService } from "../../actions"
 
 type Repo = components["schemas"]["GitHubRepo"]
 
@@ -41,19 +41,33 @@ function Problems({ state }: { state: FormState }) {
   )
 }
 
+// actionFor is the form's action: add to projectId, or, with none, start a
+// new project holding the service.
+function actionFor(projectId: number | undefined) {
+  return projectId === undefined
+    ? launchService
+    : createService.bind(null, projectId)
+}
+
 function NameField({
   state,
   value,
   onChange,
+  launching,
 }: {
   state: FormState
   value?: string
   onChange?: (name: string) => void
+  launching: boolean
 }) {
   return (
     <Field
       label="Name"
-      hint="Lower case letters, digits and dashes. It names the service's domain."
+      hint={
+        launching
+          ? "Names the project and its service. Lower case letters, digits and dashes."
+          : "Lower case letters, digits and dashes. It names the service's domain."
+      }
       name="name"
       errors={state.errors}
     >
@@ -76,13 +90,10 @@ export function RepoForm({
   projectId,
   repos,
 }: {
-  projectId: number
+  projectId?: number
   repos: Repo[]
 }) {
-  const [state, action, pending] = useActionState(
-    createService.bind(null, projectId),
-    initial,
-  )
+  const [state, action, pending] = useActionState(actionFor(projectId), initial)
   const [choice, setChoice] = useState(
     state.values?.repo ?? choiceOf(repos[0]!),
   )
@@ -164,11 +175,16 @@ export function RepoForm({
             defaultValue={state.values?.root_dir}
           />
         </Field>
-        <NameField state={state} value={name} onChange={setName} />
+        <NameField
+          state={state}
+          value={name}
+          onChange={setName}
+          launching={projectId === undefined}
+        />
       </Fields>
       <div>
         <Button type="submit" variant="primary" disabled={pending}>
-          Create service
+          {projectId === undefined ? "Deploy" : "Create service"}
         </Button>
       </div>
     </form>
@@ -176,11 +192,8 @@ export function RepoForm({
 }
 
 // ImageForm adds a service that runs an image as it is.
-export function ImageForm({ projectId }: { projectId: number }) {
-  const [state, action, pending] = useActionState(
-    createService.bind(null, projectId),
-    initial,
-  )
+export function ImageForm({ projectId }: { projectId?: number }) {
+  const [state, action, pending] = useActionState(actionFor(projectId), initial)
   return (
     <form action={action} className="flex flex-col gap-4">
       <input type="hidden" name="kind" value="image" />
@@ -200,11 +213,11 @@ export function ImageForm({ projectId }: { projectId: number }) {
             defaultValue={state.values?.image}
           />
         </Field>
-        <NameField state={state} />
+        <NameField state={state} launching={projectId === undefined} />
       </Fields>
       <div>
         <Button type="submit" variant="primary" disabled={pending}>
-          Create service
+          {projectId === undefined ? "Deploy" : "Create service"}
         </Button>
       </div>
     </form>

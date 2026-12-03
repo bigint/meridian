@@ -6,6 +6,7 @@ import {
   ArrowUpRight,
   Box,
   Check,
+  Container,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -13,6 +14,8 @@ import {
   Copy,
   Cpu,
   FolderGit2,
+  FolderPlus,
+  GitBranch,
   Gauge,
   GitCompareArrows,
   HardDrive,
@@ -91,6 +94,10 @@ const ICONS = {
   stale: RadioOff,
   unknown: Minus,
   deploying: ArrowUpRight,
+  // Where a new service comes from.
+  repo: GitBranch,
+  image: Container,
+  empty: FolderPlus,
   // A project Meridian can't read from its Git host.
   unsynced: FolderGit2,
 } satisfies Record<string, LucideIcon>

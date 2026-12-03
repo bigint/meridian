@@ -92,23 +92,22 @@ export async function BoardView({
   )
   const steps = [
     {
-      title: "Connect your infra repository",
-      detail: "Meridian reads your Kaji configs from it.",
-      href: "/projects",
-      done: board.getting_started.projects,
+      title: "Add a server",
+      detail: "Run the join line on a box. Your services run on its nodes.",
+      href: "/servers/add",
+      done: board.getting_started.reports,
     },
     {
-      title: "Put the agent on your servers",
-      detail:
-        "Then the board compares what each server runs with what Git says.",
-      href: "/agents",
-      done: board.getting_started.reports,
+      title: "Create a project",
+      detail: "From a GitHub repo, a Docker image, or empty.",
+      href: "/projects/new",
+      done: board.getting_started.projects,
     },
     {
       title: "Deploy something",
       detail:
-        "Pick an app, type a version and press Deploy. Meridian commits it, and CI runs kaji deploy.",
-      href: "/projects",
+        "Meridian builds the repo and puts it live on a generated domain.",
+      href: "/projects/new",
       done: board.getting_started.deploys,
     },
   ]
@@ -120,8 +119,8 @@ export async function BoardView({
         title="Board"
         meta={`${pluralize(board.apps.length, "app")} on ${pluralize(board.servers.length, "server")}, ${verdict}`}
       >
-        <ButtonLink href="/projects" variant="primary">
-          <Icon name="plus" /> New app
+        <ButtonLink href="/projects/new" variant="primary">
+          <Icon name="plus" /> New project
         </ButtonLink>
       </PageHeader>
 

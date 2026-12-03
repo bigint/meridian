@@ -54,15 +54,13 @@ test("a repo service: queued, a staged change, a rollback", async ({
 }) => {
   const name = `shop-${Date.now().toString(36)}`
   await page.goto("/projects")
-  await page.getByLabel("Name").fill(name)
-  await page.getByRole("button", { name: "New project" }).click()
-  await expect(page.getByRole("heading", { name })).toBeVisible()
-
-  await page.getByRole("link", { name: "Add service" }).click()
-  await page.getByRole("link", { name: "GitHub repo" }).click()
+  await page.getByRole("link", { name: "New project" }).first().click()
+  await expect(page).toHaveURL("/projects/new")
+  await page.getByRole("link", { name: /GitHub repo/ }).click()
   await expect(page.getByLabel("Repository")).toHaveValue(/acme\/hello$/)
   await expect(page.getByLabel("Name")).toHaveValue("hello")
-  await page.getByRole("button", { name: "Create service" }).click()
+  await page.getByLabel("Name").fill(name)
+  await page.getByRole("button", { name: "Deploy" }).click()
 
   await expect(page).toHaveURL(/\/services\/\d+$/)
   const serviceURL = page.url()

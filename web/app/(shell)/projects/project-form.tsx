@@ -35,7 +35,7 @@ export function ProjectForm() {
       )}
       <div>
         <Button type="submit" variant="primary" disabled={pending}>
-          New project
+          Create project
         </Button>
       </div>
     </form>

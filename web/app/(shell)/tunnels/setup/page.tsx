@@ -46,7 +46,8 @@ export default async function TunnelSetupPage({
   )
   const served = setup.coverage.filter((c) => c.full)
   const gaps = setup.coverage.filter((c) => c.partial)
-  // A nodes project runs every app and one connector on every node.
+  // A nodes project runs one connector on every node, beside the apps whose
+  // roles list "*".
   const nodes = setup.project?.deploy_mode === "nodes"
   return (
     <>
@@ -289,7 +290,8 @@ export default async function TunnelSetupPage({
               )}
               {nodes ? (
                 <p className="text-sm text-ink-muted">
-                  Every node runs every app and a connector.
+                  Every node runs a connector, beside each app whose roles list{" "}
+                  <code>{'"*"'}</code>.
                 </p>
               ) : (
                 <Field

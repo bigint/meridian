@@ -6,7 +6,8 @@
 # starts its connector once its apps are running.
 #
 # The tunnel routes each app's hostname to http://torii:80, which routes by
-# Host. Every node runs every app, so any node can answer any request.
+# Host. Every node runs each app whose roles list "*", so any node can
+# answer a request for those apps.
 #
 # Variables (Meridian fills these in):
 #   app, tunnel, secret

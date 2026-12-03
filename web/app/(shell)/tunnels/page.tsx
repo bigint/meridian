@@ -118,7 +118,8 @@ export default async function TunnelsPage() {
                 <div className="mb-6 flex flex-col gap-3">
                   <AlertBox tone="warn" title="Commit the new connector config">
                     <p>
-                      Every node runs every app, so one connector on every node
+                      Every node runs each app whose roles list{" "}
+                      <code>{'"*"'}</code>, so one connector on every node
                       replaces the connectors on named servers in{" "}
                       <code>{tunnel.new_config.path}</code>. Each node starts
                       its connector once its apps are running.

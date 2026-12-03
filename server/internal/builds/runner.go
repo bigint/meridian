@@ -47,7 +47,9 @@ const (
 	noVault       = "Meridian has no MERIDIAN_SECRETS_KEY, so it has no key to reach the build server."
 )
 
-const hostKeyChanged = "The build server's SSH host key changed. Accept the new key on its page to build again."
+// HostKeyChanged is why queued builds wait when the build server presents a
+// host key other than the pinned one; its page offers to accept the new key.
+const HostKeyChanged = "The build server's SSH host key changed. Accept the new key on its page to build again."
 
 // ErrNotCancellable is Cancel's error for a build that is neither queued nor
 // running.
@@ -412,7 +414,7 @@ func (r *Runner) prepare(ctx context.Context, b db.Build, server db.Server) (*pr
 	}
 	client, closeClient, err := dial(ctx, addr, port, user, signer, pin)
 	if errors.Is(err, remote.ErrHostKeyChanged) {
-		return nil, waiting(hostKeyChanged)
+		return nil, waiting(HostKeyChanged)
 	}
 	if err != nil {
 		return nil, waiting("Meridian can't reach the build server: " + firstLine(err.Error()))

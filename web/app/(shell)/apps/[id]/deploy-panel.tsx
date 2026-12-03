@@ -9,7 +9,7 @@ import {
 } from "@/components/page"
 import type { components } from "@/lib/api/schema"
 import { deployApp, redeploy } from "../actions"
-import { deployer } from "@/lib/nodes"
+import { deployer, versionChoices } from "@/lib/nodes"
 import { Field, Fields } from "@/components/ui/field"
 import { Card, CardHeader, CardBody, CardMeta } from "@/components/ui/card"
 import { Row, RowTrail } from "@/components/ui/row"
@@ -101,7 +101,10 @@ function Progress({ deploy }: { deploy: DeployInfo }) {
 
 // Deploy, redeploy and the current deploy.
 export function DeployPanel({ app }: { app: AppDetail }) {
-  const versions = [...new Set(app.releases.map((r) => r.version))]
+  const versions = versionChoices(
+    app.builds,
+    app.releases.map((r) => r.version),
+  )
   const who = deployer(app.deploy_mode)
   return (
     <>

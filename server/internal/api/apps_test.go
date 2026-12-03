@@ -262,6 +262,7 @@ func TestBuildSettingsNeedASourceRepo(t *testing.T) {
 type buildJSON struct {
 	ID         int64   `json:"id"`
 	CommitSha  string  `json:"commit_sha"`
+	URL        string  `json:"url"`
 	Tag        string  `json:"tag"`
 	Status     string  `json:"status"`
 	Error      *string `json:"error"`
@@ -302,7 +303,7 @@ func TestAppDetailBuilds(t *testing.T) {
 	}
 	first := got.Builds[0]
 	str := func(v string) *string { return &v }
-	want := buildJSON{ID: first.ID, CommitSha: strings.Repeat("f", 40), Tag: "fffffff", Status: "failed", Error: str("docker: no Dockerfile"),
+	want := buildJSON{ID: first.ID, CommitSha: strings.Repeat("f", 40), URL: "https://github.com/example/web/commit/" + strings.Repeat("f", 40), Tag: "fffffff", Status: "failed", Error: str("docker: no Dockerfile"),
 		CreatedAt: "2026-12-01T11:00:00Z", StartedAt: str("2026-12-01T11:00:01Z"), FinishedAt: str("2026-12-01T11:00:09Z")}
 	if !reflect.DeepEqual(first, want) {
 		t.Errorf("newest build:\n got %s\nwant %s", jsonOf(t, first), jsonOf(t, want))

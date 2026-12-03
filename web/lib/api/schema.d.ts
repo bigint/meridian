@@ -1052,6 +1052,8 @@ export interface components {
             /** Format: int64 */
             id: number;
             commit_sha: string;
+            /** @description The built commit on the Git host, in the source repo. */
+            url: string;
             tag: string;
             /** @enum {string} */
             status: "queued" | "building" | "pushed" | "failed" | "cancelled";
@@ -1130,6 +1132,8 @@ export interface components {
             ssh_port: number | null;
             /** @description Whether a build has pinned the server's SSH host key. */
             ssh_host_key_pinned: boolean;
+            /** @description Whether the build server presented a host key other than the pinned one, so queued builds wait until someone accepts the new key. */
+            ssh_host_key_changed: boolean;
         };
         /** @description role is "" (none), node or build. The SSH settings are kept only for build, which needs ssh_address. */
         RoleRequest: {

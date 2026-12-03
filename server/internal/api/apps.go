@@ -138,7 +138,7 @@ func (s *server) GetApp(ctx context.Context, req GetAppRequestObject) (GetAppRes
 		// A roll back turned Deploy on push off, not a person.
 		DeployPausedByRollback: a.DeployPausedAt.Valid && !a.DeployOnPush,
 	}
-	if out.Builds, err = buildsOf(ctx, q, a); err != nil {
+	if out.Builds, err = s.buildsOf(ctx, q, a); err != nil {
 		return nil, err
 	}
 	out.Roles = make([]AppRole, 0, len(a.Roles))
@@ -473,7 +473,7 @@ func (s *server) SetBuildSettings(ctx context.Context, req SetBuildSettingsReque
 }
 
 // buildsOf is the newest builds of the app's image in its project.
-func buildsOf(ctx context.Context, q *db.Queries, app db.GetAppWithProjectRow) ([]BuildInfo, error) {
+func (s *server) buildsOf(ctx context.Context, q *db.Queries, app db.GetAppWithProjectRow) ([]BuildInfo, error) {
 	out := []BuildInfo{}
 	if !app.Image.Valid {
 		return out, nil
@@ -484,7 +484,7 @@ func buildsOf(ctx context.Context, q *db.Queries, app db.GetAppWithProjectRow) (
 	}
 	for _, b := range rows {
 		out = append(out, BuildInfo{
-			Id: b.ID, CommitSha: b.CommitSha, Tag: b.Tag, Status: BuildInfoStatus(b.Status), Error: nullString(b.Error),
+			Id: b.ID, CommitSha: b.CommitSha, Url: s.Git.CommitURL(b.SourceRepo, b.CommitSha), Tag: b.Tag, Status: BuildInfoStatus(b.Status), Error: nullString(b.Error),
 			CreatedAt: b.CreatedAt.Time.UTC(), StartedAt: nullTime(b.StartedAt), FinishedAt: nullTime(b.FinishedAt),
 		})
 	}

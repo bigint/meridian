@@ -163,7 +163,7 @@ func (q *Queries) InsertGlobalSecret(ctx context.Context, arg InsertGlobalSecret
 }
 
 const listBuildsForApp = `-- name: ListBuildsForApp :many
-SELECT id, commit_sha, tag, status, error, created_at, started_at, finished_at FROM builds
+SELECT id, source_repo, commit_sha, tag, status, error, created_at, started_at, finished_at FROM builds
 WHERE project_id = ? AND image = ? ORDER BY created_at DESC, id DESC LIMIT ?
 `
 
@@ -175,6 +175,7 @@ type ListBuildsForAppParams struct {
 
 type ListBuildsForAppRow struct {
 	ID         int64
+	SourceRepo string
 	CommitSha  string
 	Tag        string
 	Status     string
@@ -197,6 +198,7 @@ func (q *Queries) ListBuildsForApp(ctx context.Context, arg ListBuildsForAppPara
 		var i ListBuildsForAppRow
 		if err := rows.Scan(
 			&i.ID,
+			&i.SourceRepo,
 			&i.CommitSha,
 			&i.Tag,
 			&i.Status,
@@ -333,6 +335,18 @@ func (q *Queries) QueueBuild(ctx context.Context, arg QueueBuildParams) (int64, 
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const queuedBuildsWaitWith = `-- name: QueuedBuildsWaitWith :one
+SELECT EXISTS (SELECT 1 FROM builds WHERE status = 'queued' AND error = ?1) AS waiting
+`
+
+// Whether some queued build waits for reason.
+func (q *Queries) QueuedBuildsWaitWith(ctx context.Context, reason sql.NullString) (bool, error) {
+	row := q.db.QueryRowContext(ctx, queuedBuildsWaitWith, reason)
+	var waiting bool
+	err := row.Scan(&waiting)
+	return waiting, err
 }
 
 const requeueBuilding = `-- name: RequeueBuilding :exec

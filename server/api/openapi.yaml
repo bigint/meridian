@@ -1491,10 +1491,13 @@ components:
             board: { $ref: "#/components/schemas/Board" }
     BuildInfo:
       type: object
-      required: [id, commit_sha, tag, status, error, created_at, started_at, finished_at]
+      required: [id, commit_sha, url, tag, status, error, created_at, started_at, finished_at]
       properties:
         id: { type: integer, format: int64 }
         commit_sha: { type: string }
+        url:
+          description: The built commit on the Git host, in the source repo.
+          type: string
         tag: { type: string }
         status:
           type: string
@@ -1571,7 +1574,7 @@ components:
       allOf:
         - $ref: "#/components/schemas/ServerSummary"
         - type: object
-          required: [placements, board, role, ssh_address, ssh_user, ssh_port, ssh_host_key_pinned]
+          required: [placements, board, role, ssh_address, ssh_user, ssh_port, ssh_host_key_pinned, ssh_host_key_changed]
           properties:
             placements:
               type: array
@@ -1585,6 +1588,9 @@ components:
             ssh_port: { type: integer, nullable: true }
             ssh_host_key_pinned:
               description: Whether a build has pinned the server's SSH host key.
+              type: boolean
+            ssh_host_key_changed:
+              description: Whether the build server presented a host key other than the pinned one, so queued builds wait until someone accepts the new key.
               type: boolean
     RoleRequest:
       description: >-

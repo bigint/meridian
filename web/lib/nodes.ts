@@ -4,6 +4,8 @@ import type { Tone } from "@/components/ui/tone"
 type UnitState = components["schemas"]["UnitStatus"]["status"]
 type DeployMode = components["schemas"]["DeployMode"]
 type StoredIn = components["schemas"]["SecretInfo"]["stored_in"]
+type Build = components["schemas"]["BuildInfo"]
+type BuildStatus = Build["status"]
 
 // What an app's page says a server last reported for the app, and the tone
 // of its badge.
@@ -59,4 +61,56 @@ export function deployer(mode: DeployMode) {
         : `Run the deploy workflow again for the version in ${file}? Use this after rotating a secret.`,
     result: nodes ? "The servers deploy the result." : "CI deploys the result.",
   }
+}
+
+// What an app's Builds section says of a build's status, and its badge's tone.
+const buildStates: Record<BuildStatus, { label: string; tone?: Tone }> = {
+  queued: { label: "Queued", tone: undefined },
+  building: { label: "Building", tone: "info" },
+  pushed: { label: "Built", tone: "ok" },
+  failed: { label: "Failed", tone: "bad" },
+  cancelled: { label: "Cancelled", tone: undefined },
+}
+
+export function buildStatusWord(status: BuildStatus) {
+  return buildStates[status]
+}
+
+// The roles a server can have: "" is none.
+export const SERVER_ROLES: { role: string; label: string }[] = [
+  { role: "node", label: "Runs apps (node)" },
+  { role: "build", label: "Builds images (build)" },
+  { role: "", label: "None" },
+]
+
+// How a server's page names its role; anything else reads as none.
+export function roleLabel(role: string): string {
+  return SERVER_ROLES.find((r) => r.role === role)?.label ?? "None"
+}
+
+// How long a build ran, or has run so far: null before it starts.
+export function buildDuration(
+  build: Pick<Build, "started_at" | "finished_at">,
+  now: Date,
+): string | null {
+  if (!build.started_at) return null
+  const end = build.finished_at ? new Date(build.finished_at) : now
+  const seconds = Math.max(
+    0,
+    Math.round((end.getTime() - new Date(build.started_at).getTime()) / 1000),
+  )
+  if (seconds < 60) return `${seconds}s`
+  const minutes = Math.floor(seconds / 60)
+  if (minutes < 60) return `${minutes}m ${seconds % 60}s`
+  return `${Math.floor(minutes / 60)}h ${minutes % 60}m`
+}
+
+// The versions the deploy panel offers: built tags first, newest first, then
+// the release history's versions, each once.
+export function versionChoices(
+  builds: Pick<Build, "tag" | "status">[],
+  releases: string[],
+): string[] {
+  const built = builds.filter((b) => b.status === "pushed").map((b) => b.tag)
+  return [...new Set([...built, ...releases])]
 }

@@ -69,7 +69,7 @@ SELECT * FROM builds WHERE id = ?;
 -- name: ListBuildsForApp :many
 -- An app's builds, newest first, without their logs: an image is the
 -- app's only within its project.
-SELECT id, commit_sha, tag, status, error, created_at, started_at, finished_at FROM builds
+SELECT id, source_repo, commit_sha, tag, status, error, created_at, started_at, finished_at FROM builds
 WHERE project_id = ? AND image = ? ORDER BY created_at DESC, id DESC LIMIT ?;
 
 -- name: SetAppSwitches :exec
@@ -87,3 +87,7 @@ UPDATE apps SET deploy_on_push = 0, deploy_paused_at = ? WHERE id = ?;
 -- name: SetConfigBuildOnPush :exec
 -- Build on push of every destination of a config: they share a source.
 UPDATE apps SET build_on_push = ? WHERE project_id = ? AND config_path = ?;
+
+-- name: QueuedBuildsWaitWith :one
+-- Whether some queued build waits for reason.
+SELECT EXISTS (SELECT 1 FROM builds WHERE status = 'queued' AND error = sqlc.arg(reason)) AS waiting;

@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/bigint/meridian/server/internal/builds"
 	"github.com/bigint/meridian/server/internal/store/storetest"
 	"github.com/bigint/meridian/server/internal/vault"
 )
@@ -129,16 +130,29 @@ func TestNodeRoleChangeSyncsNodesProjects(t *testing.T) {
 func TestAcceptHostKeyClearsThePin(t *testing.T) {
 	s := rolesServer(t, nil)
 	s.exec(t, `UPDATE servers SET role = 'build', ssh_address = '10.0.0.5', ssh_host_key = 'ssh-ed25519 AAAA' WHERE id = 1`)
-	if pinned := decode[struct {
-		KeyPinned bool `json:"ssh_host_key_pinned"`
-	}](t, s.call("GET", "/api/servers/1", "")); !pinned.KeyPinned {
-		t.Fatal("pinned key not reported")
+	type keyState struct {
+		KeyPinned  bool `json:"ssh_host_key_pinned"`
+		KeyChanged bool `json:"ssh_host_key_changed"`
+	}
+	if got := decode[keyState](t, s.call("GET", "/api/servers/1", "")); !got.KeyPinned || got.KeyChanged {
+		t.Fatalf("pinned key = %+v, want pinned and unchanged", got)
+	}
+	// The runner leaves queued builds saying the key changed.
+	s.exec(t, `INSERT INTO builds (project_id, source_repo, commit_sha, image, tag, status, error, created_at) VALUES (2, 'example/n1', 'abc', 'example/n1', 'abc', 'queued', ?, '2026-12-01 12:00:00')`, builds.HostKeyChanged)
+	if got := decode[keyState](t, s.call("GET", "/api/servers/1", "")); !got.KeyChanged {
+		t.Fatalf("changed key = %+v, want changed", got)
+	}
+	if got := decode[keyState](t, s.call("GET", "/api/servers/2", "")); got.KeyChanged {
+		t.Fatal("a server that doesn't build reports a changed key")
 	}
 	if w := s.call("POST", "/api/servers/1/host-key/accept", ""); w.Code != 204 {
 		t.Fatalf("accept: %d %s", w.Code, w.Body)
 	}
 	if n := s.count(t, `SELECT count(*) FROM servers WHERE ssh_host_key IS NOT NULL`); n != 0 {
 		t.Fatal("host key still pinned")
+	}
+	if got := decode[keyState](t, s.call("GET", "/api/servers/1", "")); got.KeyChanged {
+		t.Fatal("an accepted key still reads changed")
 	}
 	if e := s.newestEvent(t); e.action != "server.host_key_accepted" {
 		t.Fatalf("event = %+v", e)

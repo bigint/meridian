@@ -27,6 +27,7 @@ import { ConfirmButton } from "@/components/confirm-button"
 import { rollBack } from "../actions"
 import { DeployPanel } from "./deploy-panel"
 import { Units } from "./units"
+import { Builds } from "./builds"
 import { deployer } from "@/lib/nodes"
 import { ButtonLink } from "@/components/ui/button"
 import { EmptyRow, Table, TableWrap } from "@/components/ui/table"
@@ -180,6 +181,8 @@ export default async function AppPage({
       <Split>
         <SplitMain>
           <Units app={app} />
+
+          <Builds app={app} />
 
           <TitledSection title="Servers" count={cells.length}>
             <TableWrap>

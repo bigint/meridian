@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/bigint/meridian/server/internal/buildkey"
+	"github.com/bigint/meridian/server/internal/builds"
 	"github.com/bigint/meridian/server/internal/events"
 	"github.com/bigint/meridian/server/internal/fleet"
 	"github.com/bigint/meridian/server/internal/ingest"
@@ -97,6 +98,15 @@ func (s *server) GetServer(ctx context.Context, req GetServerRequestObject) (Get
 		}
 		placements = append(placements, info)
 	}
+	// The runner says on every queued build that the key changed; only the
+	// build server, with a pinned key, can be the one whose key it means.
+	keyChanged := false
+	if srv.Role == roleBuild && srv.SshHostKey.Valid {
+		keyChanged, err = q.QueuedBuildsWaitWith(ctx, sql.NullString{String: builds.HostKeyChanged, Valid: true})
+		if err != nil {
+			return nil, fmt.Errorf("read waiting builds: %w", err)
+		}
+	}
 	sum := serverSummary(srv, now)
 	return GetServer200JSONResponse(ServerDetail{
 		Id: sum.Id, Name: sum.Name, ShortName: sum.ShortName, Hostname: sum.Hostname, Labels: sum.Labels,
@@ -104,7 +114,7 @@ func (s *server) GetServer(ctx context.Context, req GetServerRequestObject) (Get
 		IntervalSeconds: sum.IntervalSeconds, LastSeenAt: sum.LastSeenAt, Reporting: sum.Reporting, Stale: sum.Stale,
 		Placements: placements, Board: s.board(b),
 		Role: srv.Role, SshAddress: nullString(srv.SshAddress), SshUser: nullString(srv.SshUser),
-		SshPort: sshPort(srv.SshPort), SshHostKeyPinned: srv.SshHostKey.Valid,
+		SshPort: sshPort(srv.SshPort), SshHostKeyPinned: srv.SshHostKey.Valid, SshHostKeyChanged: keyChanged,
 	}), nil
 }
 

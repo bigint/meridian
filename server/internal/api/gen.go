@@ -532,6 +532,9 @@ type BuildInfo struct {
 	StartedAt  *time.Time      `json:"started_at"`
 	Status     BuildInfoStatus `json:"status"`
 	Tag        string          `json:"tag"`
+
+	// Url The built commit on the Git host, in the source repo.
+	Url string `json:"url"`
 }
 
 // BuildInfoStatus defines model for BuildInfo.Status.
@@ -1058,6 +1061,9 @@ type ServerDetail struct {
 	Role       string  `json:"role"`
 	ShortName  string  `json:"short_name"`
 	SshAddress *string `json:"ssh_address"`
+
+	// SshHostKeyChanged Whether the build server presented a host key other than the pinned one, so queued builds wait until someone accepts the new key.
+	SshHostKeyChanged bool `json:"ssh_host_key_changed"`
 
 	// SshHostKeyPinned Whether a build has pinned the server's SSH host key.
 	SshHostKeyPinned bool    `json:"ssh_host_key_pinned"`

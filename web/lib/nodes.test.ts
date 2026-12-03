@@ -1,6 +1,11 @@
 import { expect, test } from "vitest"
 import {
   DEPLOY_MODES,
+  SERVER_ROLES,
+  buildDuration,
+  buildStatusWord,
+  roleLabel,
+  versionChoices,
   deployer,
   rotateWarning,
   storedIn,
@@ -57,4 +62,55 @@ test("a nodes app says the servers deploy it, a ci app says CI does", () => {
     "Ask the servers to deploy the version in deploy/web.version again? A rotated secret already applies without this.",
   )
   expect(nodes.result).toBe("The servers deploy the result.")
+})
+
+test("each build status has its word and tone", () => {
+  expect(buildStatusWord("queued")).toEqual({
+    label: "Queued",
+    tone: undefined,
+  })
+  expect(buildStatusWord("building")).toEqual({
+    label: "Building",
+    tone: "info",
+  })
+  expect(buildStatusWord("pushed")).toEqual({ label: "Built", tone: "ok" })
+  expect(buildStatusWord("failed")).toEqual({ label: "Failed", tone: "bad" })
+  expect(buildStatusWord("cancelled")).toEqual({
+    label: "Cancelled",
+    tone: undefined,
+  })
+})
+
+test("a server's role reads as what it does", () => {
+  expect(roleLabel("node")).toBe("Runs apps (node)")
+  expect(roleLabel("build")).toBe("Builds images (build)")
+  expect(roleLabel("")).toBe("None")
+  expect(roleLabel("boss")).toBe("None")
+  expect(SERVER_ROLES.map((r) => r.role)).toEqual(["node", "build", ""])
+})
+
+test("a build's duration runs from its start to its end, or to now", () => {
+  const now = new Date("2026-12-01T12:00:00Z")
+  const build = {
+    started_at: "2026-12-01T11:58:55Z",
+    finished_at: "2026-12-01T11:59:40Z",
+  }
+  expect(buildDuration(build, now)).toBe("45s")
+  expect(buildDuration({ ...build, finished_at: null }, now)).toBe("1m 5s")
+  expect(
+    buildDuration(
+      { started_at: "2026-12-01T10:00:00Z", finished_at: null },
+      now,
+    ),
+  ).toBe("2h 0m")
+  expect(buildDuration({ started_at: null, finished_at: null }, now)).toBe(null)
+})
+
+test("the deploy panel offers built tags first, then releases, once each", () => {
+  const builds = [
+    { tag: "c3", status: "pushed" as const },
+    { tag: "b2", status: "failed" as const },
+    { tag: "a1", status: "pushed" as const },
+  ]
+  expect(versionChoices(builds, ["v9", "a1"])).toEqual(["c3", "a1", "v9"])
 })

@@ -192,13 +192,5 @@ export function fleetNow(data: HistorySeries | undefined): FleetNow | null {
   };
 }
 
-// The fleet's memory now: what is used and the servers' total, from the
-// newest whole step (fleetNow).
-export function memoryNow(
-  data: HistorySeries | undefined
-): { used: number; total: number } | null {
-  return fleetNow(data)?.memory ?? null;
-}
-
 export const tile = (summary: HistorySummary | undefined, key: string) =>
   summary?.tiles.find((t) => t.key === key);

@@ -1,8 +1,6 @@
-import type { Metadata } from "next";
-import { IntegrationsView } from "./view";
+import { redirect } from "next/navigation";
 
-export const metadata: Metadata = { title: "Integrations · Meridian" };
-
-export default function IntegrationsPage() {
-  return <IntegrationsView />;
+// Integrations moved into Settings: GitHub and Cloudflare are tabs there.
+export default function IntegrationsPage(): never {
+  redirect("/settings/github");
 }

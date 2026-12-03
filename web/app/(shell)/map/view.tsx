@@ -91,7 +91,7 @@ export function MapView() {
           </span>
         }
       >
-        <ButtonLink href="/settings/account">
+        <ButtonLink href="/settings/hub">
           <Icon name="map" />
           {map.hub ? "Move hub" : "Set hub"}
         </ButtonLink>

@@ -233,11 +233,6 @@ export const queries = {
       meta: { history: true },
       refetchInterval: 15_000
     }),
-  sessions: () =>
-    queryOptions({
-      queryKey: ["sessions"],
-      queryFn: () => data(api.GET("/api/sessions"))
-    }),
   recentDeployments: (query: RecentDeploymentsQuery) =>
     queryOptions({
       queryKey: ["deployments", query],

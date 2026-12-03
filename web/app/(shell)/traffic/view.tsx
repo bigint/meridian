@@ -8,20 +8,12 @@ import {
   useRange
 } from "@/components/charts/range-picker";
 import { useCrumbs } from "@/components/crumbs";
-import {
-  EmptyState,
-  PageHeader,
-  Section,
-  SectionHeader,
-  SectionTitle
-} from "@/components/page";
-import { Pending } from "@/components/pending";
+import { PageHeader } from "@/components/page";
 import { ByService } from "@/components/traffic/by-service";
 import { TrafficCharts } from "@/components/traffic/charts";
 import { useServiceFilter } from "@/components/traffic/filter";
-import { LiveTail } from "@/components/traffic/live-tail";
+import { RequestsView } from "@/components/traffic/requests-view";
 import { shortenedMessages } from "@/components/traffic/series";
-import { StoredRequests } from "@/components/traffic/stored-requests";
 import { Tiles } from "@/components/traffic/summary";
 import {
   TopCountries,
@@ -31,8 +23,8 @@ import {
 import { queries } from "@/lib/api/queries";
 import { pluralize } from "@/lib/text";
 
-// Every app's requests at once: the stored history (charts, tops, stored
-// requests) and Torii's live tail across the fleet.
+// Every app's requests at once: the stored history (charts and tops) and
+// one list of requests, live from Torii at the top and stored below.
 export function TrafficView() {
   useCrumbs([{ label: "Traffic" }]);
   const [range, setRange] = useRange();
@@ -98,7 +90,7 @@ export function TrafficView() {
   const services = (byService.data?.series ?? []).filter(
     (l) => l.group && l.group !== "other"
   );
-  // Service names by id, for the live tail.
+  // Service names by id, for the requests list.
   const names = new Map(
     services.map((l) => [Number(l.group), l.label] as const)
   );
@@ -190,32 +182,16 @@ export function TrafficView() {
             />
             <TopStatuses read={statuses} total={total ?? null} range={range} />
           </div>
-          {summary.data && (
-            <StoredRequests
-              key={`${serviceId}:${range}`}
-              serviceId={serviceId}
-              range={range}
-            />
-          )}
         </>
       )}
 
-      <Section aria-labelledby="traffic-live-tail">
-        <SectionHeader>
-          <SectionTitle id="traffic-live-tail">Live tail</SectionTitle>
-        </SectionHeader>
-        {view ? (
-          n > 0 ? (
-            <LiveTail view={view} names={names} />
-          ) : (
-            <EmptyState title="No Torii reported" icon="traffic">
-              Traffic appears here once an agent reports Torii on a server.
-            </EmptyState>
-          )
-        ) : (
-          <Pending queries={[live]} />
-        )}
-      </Section>
+      <RequestsView
+        key={`${serviceId}:${range}`}
+        view={view}
+        names={names}
+        serviceId={serviceId}
+        range={range}
+      />
     </>
   );
 }

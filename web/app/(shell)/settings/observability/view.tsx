@@ -8,7 +8,7 @@ import { Pending } from "@/components/pending";
 import { CollectionCard } from "@/components/settings/collection";
 import { ConnectForm, ConnectionCard } from "@/components/settings/connection";
 import { DangerCard } from "@/components/settings/danger";
-import { SettingsPage } from "@/components/settings/layout";
+import { SettingsTab } from "@/components/settings/layout";
 import { RetentionCard } from "@/components/settings/retention";
 import { StorageCard } from "@/components/settings/storage";
 import { queries } from "@/lib/api/queries";
@@ -27,16 +27,18 @@ export function ObservabilityView() {
   // disconnect, a reconnect or a finished change makes a new connected_at,
   // so the form never reopens on its own.
   const [changeFor, setChangeFor] = useState<string | null>(null);
-  if (!read.data) return <Pending queries={[read]} />;
+  if (!read.data) {
+    return (
+      <SettingsTab title="Observability">
+        <Pending queries={[read]} />
+      </SettingsTab>
+    );
+  }
   const o = read.data;
   const changing = o.connected && changeFor === (o.connected_at ?? "");
 
   return (
-    <SettingsPage
-      page="observability"
-      title="Observability"
-      meta="Keep history in your own ClickHouse: the charts across Meridian, and each project's Observability tab, read from it."
-    >
+    <SettingsTab title="Observability">
       {o.connected && (
         <ConnectionCard
           o={o}
@@ -74,6 +76,6 @@ export function ObservabilityView() {
           <DangerCard o={o} />
         </>
       )}
-    </SettingsPage>
+    </SettingsTab>
   );
 }

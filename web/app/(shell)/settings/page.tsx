@@ -1,8 +1,6 @@
-import type { Metadata } from "next";
-import { SettingsView } from "./view";
+import { redirect } from "next/navigation";
 
-export const metadata: Metadata = { title: "Settings · Meridian" };
-
-export default function SettingsPage() {
-  return <SettingsView />;
+// Settings opens on its first tab.
+export default function SettingsPage(): never {
+  redirect("/settings/account");
 }

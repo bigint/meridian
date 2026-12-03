@@ -237,7 +237,7 @@ func (s *server) SignIn(ctx context.Context, req SignInRequestObject) (SignInRes
 	if err != nil {
 		return nil, err
 	}
-	sess, err := s.Auth.StartSession(ctx, user.ID, signInClient(requestFrom(ctx)))
+	sess, err := s.Auth.StartSession(ctx, user.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -285,16 +285,11 @@ func (s *server) CreateFirstUser(ctx context.Context, req CreateFirstUserRequest
 	case err != nil:
 		return nil, err
 	}
-	sess, err := s.Auth.StartSession(ctx, user.ID, signInClient(requestFrom(ctx)))
+	sess, err := s.Auth.StartSession(ctx, user.ID)
 	if err != nil {
 		return nil, err
 	}
 	return CreateFirstUser201Response{Headers: CreateFirstUser201ResponseHeaders{SetCookie: s.sessionCookie(sess)}}, nil
-}
-
-// signInClient is where a sign-in came from, for the sessions list.
-func signInClient(r *http.Request) auth.Client {
-	return auth.Client{UserAgent: r.UserAgent(), IP: clientIP(r)}
 }
 
 func deref(s *string) string {

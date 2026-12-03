@@ -234,7 +234,7 @@ export function formatAxis(v: number, unit: Unit): string {
     case "req/min":
     case "per_min":
     case "count":
-      return Math.abs(v) < 10 ? tickNumber(v) : compact(v);
+      return Math.abs(v) < 1000 ? tickNumber(v) : compact(v);
   }
 }
 

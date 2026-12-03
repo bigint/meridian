@@ -1,6 +1,8 @@
-import { redirect } from "next/navigation";
+import type { Metadata } from "next";
+import { AccountView } from "./view";
 
-// The address of the same page before v0.2.0.
-export default function SettingsAccountPage(): never {
-  redirect("/settings");
+export const metadata: Metadata = { title: "Account · Settings · Meridian" };
+
+export default function SettingsAccountPage() {
+  return <AccountView />;
 }

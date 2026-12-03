@@ -1,14 +1,15 @@
 "use client";
 
+import { useState } from "react";
 import { ConfirmButton } from "@/components/confirm-button";
 import { Icon, type IconName } from "@/components/icon";
 import { Badge } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardFooter, CardHeader } from "@/components/ui/card";
 import { Facts } from "@/components/ui/facts";
+import { KeyModal } from "./key-modal";
 import {
   type Integration,
-  inputId,
   look,
   removing,
   sourceName,
@@ -16,7 +17,8 @@ import {
 } from "./keys";
 
 // One service Meridian reaches with a key: what it is for, how the key is
-// doing, and the two things to do with it.
+// doing, and the two things to do with it. A key from the environment is
+// changed there, so its card has no Set or Replace.
 export function ServiceCard({
   it,
   name,
@@ -36,6 +38,8 @@ export function ServiceCard({
   extra?: React.ReactNode;
 }) {
   const remove = useRemoveKey(it);
+  const [editing, setEditing] = useState(false);
+  const fromEnv = it.from === "environment";
   const { tone, icon: stateIcon } = look(it);
   return (
     <Card className="flex flex-col">
@@ -94,14 +98,18 @@ export function ServiceCard({
       </div>
       <CardFooter>
         <div className="flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            size="small"
-            disabled={!canKeep || it.from === "environment"}
-            onClick={() => document.getElementById(inputId(it.key))?.focus()}
-          >
-            {it.set ? "Replace token" : "Add token"}
-          </Button>
+          {!fromEnv && (
+            <Button
+              type="button"
+              size="small"
+              variant={it.set ? "default" : "primary"}
+              disabled={!canKeep}
+              aria-haspopup="dialog"
+              onClick={() => setEditing(true)}
+            >
+              {it.set ? "Replace token" : "Set token"}
+            </Button>
+          )}
           {it.removable && (
             <ConfirmButton
               message={removing[it.key] ?? `Remove ${it.key}?`}
@@ -113,9 +121,23 @@ export function ServiceCard({
               Remove
             </ConfirmButton>
           )}
-          {it.removable && <span className="ms-auto">{removeNote}</span>}
+          {fromEnv ? (
+            <span>
+              Set in the environment, which wins here: change it there.
+            </span>
+          ) : (
+            it.removable && <span className="ms-auto">{removeNote}</span>
+          )}
         </div>
       </CardFooter>
+      {!fromEnv && (
+        <KeyModal
+          it={it}
+          name={name}
+          open={editing}
+          onClose={() => setEditing(false)}
+        />
+      )}
     </Card>
   );
 }

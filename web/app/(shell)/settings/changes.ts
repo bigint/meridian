@@ -1,5 +1,5 @@
 import { field, Invalid } from "@/lib/api/action";
-import { api, done } from "@/lib/api/client";
+import { api, data, done } from "@/lib/api/client";
 
 // coordinate reads a number field: null when blank, NaN when not a number.
 function coordinate(value: string): number | null {
@@ -39,4 +39,29 @@ export function saveUser(user: {
   password: string;
 }): Promise<void> {
   return done(api.PUT("/api/settings/user", { body: user }));
+}
+
+// setIntegration checks key's value with the service it is for and keeps it.
+// The value goes to the API and nowhere else, and the API never sends it
+// back: the caller reads it from its input, never from mutation variables.
+export async function setIntegration(
+  key: string,
+  value: string
+): Promise<void> {
+  if (value.trim() === "") throw new Invalid({ value: ["can't be blank"] });
+  await done(
+    api.PUT("/api/integrations/{key}", {
+      params: { path: { key } },
+      body: { value: value.trim() }
+    })
+  );
+}
+
+// deleteIntegration forgets key, and returns what Cloudflare refused to
+// delete.
+export async function deleteIntegration(key: string): Promise<string[]> {
+  const { left } = await data(
+    api.DELETE("/api/integrations/{key}", { params: { path: { key } } })
+  );
+  return left;
 }

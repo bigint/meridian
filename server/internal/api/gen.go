@@ -296,7 +296,6 @@ func (e IntegrationDomainDns) Valid() bool {
 // Defines values for JoinTokenInputRoles.
 const (
 	Builder JoinTokenInputRoles = "builder"
-	Control JoinTokenInputRoles = "control"
 	Node    JoinTokenInputRoles = "node"
 )
 
@@ -304,8 +303,6 @@ const (
 func (e JoinTokenInputRoles) Valid() bool {
 	switch e {
 	case Builder:
-		return true
-	case Control:
 		return true
 	case Node:
 		return true
@@ -1330,7 +1327,7 @@ type JoinTokenCreated struct {
 	ExpiresAt time.Time `json:"expires_at"`
 }
 
-// JoinTokenInput defines model for JoinTokenInput.
+// JoinTokenInput A server added from Meridian is a builder, a node or both. The control server runs Meridian itself and is set up with install.sh --role control.
 type JoinTokenInput struct {
 	Roles []JoinTokenInputRoles `json:"roles"`
 }
@@ -1809,11 +1806,6 @@ type SessionInfo struct {
 	Version string `json:"version"`
 }
 
-// SessionList defines model for SessionList.
-type SessionList struct {
-	Sessions []SignedInSession `json:"sessions"`
-}
-
 // Settings defines model for Settings.
 type Settings struct {
 	Account AccountSettings `json:"account"`
@@ -1824,16 +1816,6 @@ type Settings struct {
 type SignInRequest struct {
 	EmailAddress *string `json:"email_address,omitempty"`
 	Password     *string `json:"password,omitempty"`
-}
-
-// SignedInSession defines model for SignedInSession.
-type SignedInSession struct {
-	CreatedAt  time.Time `json:"created_at"`
-	Current    bool      `json:"current"`
-	Id         int64     `json:"id"`
-	Ip         *string   `json:"ip"`
-	LastSeenAt time.Time `json:"last_seen_at"`
-	UserAgent  *string   `json:"user_agent"`
 }
 
 // StringMap defines model for StringMap.
@@ -2241,12 +2223,6 @@ type ServerInterface interface {
 	// SignIn Sign in
 	// (POST /api/session)
 	SignIn(w http.ResponseWriter, r *http.Request)
-	// ListSessions The signed-in user's sessions, most recently used first
-	// (GET /api/sessions)
-	ListSessions(w http.ResponseWriter, r *http.Request)
-	// DeleteSession Sign one of the user's other sessions out
-	// (DELETE /api/sessions/{id})
-	DeleteSession(w http.ResponseWriter, r *http.Request, id ID)
 	// GetSettings The install's place, the signed-in user and what Meridian is connected to
 	// (GET /api/settings)
 	GetSettings(w http.ResponseWriter, r *http.Request)
@@ -3970,46 +3946,6 @@ func (siw *ServerInterfaceWrapper) SignIn(w http.ResponseWriter, r *http.Request
 	handler.ServeHTTP(w, r)
 }
 
-// ListSessions operation middleware
-func (siw *ServerInterfaceWrapper) ListSessions(w http.ResponseWriter, r *http.Request) {
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListSessions(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// DeleteSession operation middleware
-func (siw *ServerInterfaceWrapper) DeleteSession(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "id" -------------
-	var id ID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.DeleteSession(w, r, id)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
 // GetSettings operation middleware
 func (siw *ServerInterfaceWrapper) GetSettings(w http.ResponseWriter, r *http.Request) {
 
@@ -4288,8 +4224,6 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/observability/connection", wrapper.DisconnectObservability)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/observability/connection", wrapper.ConnectObservability)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/observability/data", wrapper.DeleteObservabilityData)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/sessions", wrapper.ListSessions)
-	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/sessions/{id}", wrapper.DeleteSession)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/deployments", wrapper.ListRecentDeployments)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/events/summary", wrapper.EventSummary)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/projects/{id}/logs", wrapper.ProjectLogs)
@@ -6914,87 +6848,6 @@ func (response SignIn429JSONResponse) VisitSignInResponse(w http.ResponseWriter)
 	return err
 }
 
-type ListSessionsRequestObject struct {
-}
-
-type ListSessionsResponseObject interface {
-	VisitListSessionsResponse(w http.ResponseWriter) error
-}
-
-type ListSessions200JSONResponse SessionList
-
-func (response ListSessions200JSONResponse) VisitListSessionsResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ListSessions401Response struct {
-}
-
-func (response ListSessions401Response) VisitListSessionsResponse(w http.ResponseWriter) error {
-	w.WriteHeader(401)
-	return nil
-}
-
-type DeleteSessionRequestObject struct {
-	Id ID `json:"id"`
-}
-
-type DeleteSessionResponseObject interface {
-	VisitDeleteSessionResponse(w http.ResponseWriter) error
-}
-
-type DeleteSession204Response struct {
-}
-
-func (response DeleteSession204Response) VisitDeleteSessionResponse(w http.ResponseWriter) error {
-	w.WriteHeader(204)
-	return nil
-}
-
-type DeleteSession401Response struct {
-}
-
-func (response DeleteSession401Response) VisitDeleteSessionResponse(w http.ResponseWriter) error {
-	w.WriteHeader(401)
-	return nil
-}
-
-type DeleteSession404JSONResponse Error
-
-func (response DeleteSession404JSONResponse) VisitDeleteSessionResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type DeleteSession409JSONResponse Error
-
-func (response DeleteSession409JSONResponse) VisitDeleteSessionResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(409)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type GetSettingsRequestObject struct {
 }
 
@@ -7389,12 +7242,6 @@ type StrictServerInterface interface {
 	// SignIn Sign in
 	// (POST /api/session)
 	SignIn(ctx context.Context, request SignInRequestObject) (SignInResponseObject, error)
-	// ListSessions The signed-in user's sessions, most recently used first
-	// (GET /api/sessions)
-	ListSessions(ctx context.Context, request ListSessionsRequestObject) (ListSessionsResponseObject, error)
-	// DeleteSession Sign one of the user's other sessions out
-	// (DELETE /api/sessions/{id})
-	DeleteSession(ctx context.Context, request DeleteSessionRequestObject) (DeleteSessionResponseObject, error)
 	// GetSettings The install's place, the signed-in user and what Meridian is connected to
 	// (GET /api/settings)
 	GetSettings(ctx context.Context, request GetSettingsRequestObject) (GetSettingsResponseObject, error)
@@ -8989,56 +8836,6 @@ func (sh *strictHandler) SignIn(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(SignInResponseObject); ok {
 		if err := validResponse.VisitSignInResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// ListSessions operation middleware
-func (sh *strictHandler) ListSessions(w http.ResponseWriter, r *http.Request) {
-	var request ListSessionsRequestObject
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.ListSessions(ctx, request.(ListSessionsRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ListSessions")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ListSessionsResponseObject); ok {
-		if err := validResponse.VisitListSessionsResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// DeleteSession operation middleware
-func (sh *strictHandler) DeleteSession(w http.ResponseWriter, r *http.Request, id ID) {
-	var request DeleteSessionRequestObject
-
-	request.Id = id
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.DeleteSession(ctx, request.(DeleteSessionRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "DeleteSession")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(DeleteSessionResponseObject); ok {
-		if err := validResponse.VisitDeleteSessionResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

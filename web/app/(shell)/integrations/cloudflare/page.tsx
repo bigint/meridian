@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 
-// Every key is on Integrations now.
+// Cloudflare is a Settings tab now.
 export default function Page(): never {
-  redirect("/integrations");
+  redirect("/settings/cloudflare");
 }

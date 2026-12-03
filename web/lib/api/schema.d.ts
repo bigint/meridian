@@ -862,42 +862,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/sessions": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** The signed-in user's sessions, most recently used first */
-        get: operations["listSessions"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/sessions/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: components["parameters"]["ID"];
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** Sign one of the user's other sessions out */
-        delete: operations["deleteSession"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/deployments": {
         parameters: {
             query?: never;
@@ -970,8 +934,9 @@ export interface components {
             email_address?: string;
             password?: string;
         };
+        /** @description A server added from Meridian is a builder, a node or both. The control server runs Meridian itself and is set up with install.sh --role control. */
         JoinTokenInput: {
-            roles: ("control" | "builder" | "node")[];
+            roles: ("builder" | "node")[];
         };
         JoinTokenCreated: {
             command: string;
@@ -1789,20 +1754,6 @@ export interface components {
         };
         DeleteDataInput: {
             confirm?: string;
-        };
-        SignedInSession: {
-            /** Format: int64 */
-            id: number;
-            current: boolean;
-            user_agent: string | null;
-            ip: string | null;
-            /** Format: date-time */
-            created_at: string;
-            /** Format: date-time */
-            last_seen_at: string;
-        };
-        SessionList: {
-            sessions: components["schemas"]["SignedInSession"][];
         };
         RecentDeployment: components["schemas"]["Deployment"] & {
             service: components["schemas"]["NamedRef"];
@@ -4132,78 +4083,6 @@ export interface operations {
                 };
             };
             503: components["responses"]["HistoryUnavailable"];
-        };
-    };
-    listSessions: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The sessions. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SessionList"];
-                };
-            };
-            /** @description Not signed in. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    deleteSession: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: components["parameters"]["ID"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Signed out. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Not signed in. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description No such session. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            /** @description It is this session; sign out instead. */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
         };
     };
     listRecentDeployments: {

@@ -1,74 +1,47 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import { PageTitle } from "@/components/page";
+import { usePathname } from "next/navigation";
+import { Icon, type IconName } from "@/components/icon";
 import { cx } from "@/lib/cx";
 
-// The Settings sections, in the boards' order. Observability is a page of
-// its own; the rest are cards on /settings.
-const sections = [
-  ["general", "General"],
-  ["account", "Account"],
-  ["sessions", "Sessions"],
-  ["observability", "Observability"],
-  ["about", "About"]
-] as const;
+// The Settings sections, in order, each a page of its own under /settings.
+// /settings opens the first.
+// The icons are the ones the sidebar and the cards use for the same things.
+export const sections: [string, string, IconName][] = [
+  ["account", "Account", "user"],
+  ["hub", "Hub location", "pin"],
+  ["about", "About", "info"],
+  ["github", "GitHub", "git_host"],
+  ["cloudflare", "Cloudflare", "traffic"],
+  ["observability", "Observability", "database"]
+];
 
-const ownPage = new Set<string>(["observability"]);
-
+// The main sidebar's link look: size, gap, colours and the current one.
 const linkLook =
-  "flex items-center rounded-lg px-2.5 py-1.75 text-ink-muted hover:bg-raised hover:text-ink aria-[current=location]:bg-accent-soft aria-[current=location]:font-medium aria-[current=location]:text-accent-strong aria-[current=page]:bg-accent-soft aria-[current=page]:font-medium aria-[current=page]:text-accent-strong";
+  "flex items-center gap-3 rounded-lg px-2.5 py-2 text-sm text-ink-muted icons:size-4.5 hover:bg-raised hover:text-ink aria-[current=page]:bg-accent-soft aria-[current=page]:font-medium aria-[current=page]:text-accent";
 
-// SettingsNav links the sections. On /settings a card is marked as the
-// address's hash moves; on Observability its own page is.
-function SettingsNav({ page }: { page: "settings" | "observability" }) {
-  const [current, setCurrent] = useState<string>("general");
-  useEffect(() => {
-    if (page !== "settings") return;
-    const follow = () => {
-      const id = window.location.hash.slice(1);
-      if (sections.some(([key]) => key === id)) setCurrent(id);
-    };
-    follow();
-    window.addEventListener("hashchange", follow);
-    return () => window.removeEventListener("hashchange", follow);
-  }, [page]);
+// SettingsNav links the sections down the left, the one on screen marked
+// as the page. On a narrow screen it sits above the content.
+function SettingsNav() {
+  const pathname = usePathname();
   return (
     <nav
       aria-label="Settings sections"
-      className="top-20 max-w-50 flex-[1_1_160px] lg:sticky"
+      className="top-17 max-w-50 flex-[1_1_160px] lg:sticky"
     >
-      <div className="flex flex-col gap-0.5">
-        {sections.map(([id, label]) => {
-          if (ownPage.has(id)) {
-            const here = page === id;
-            return (
-              <Link
-                key={id}
-                href={`/settings/${id}`}
-                aria-current={here ? "page" : undefined}
-                className={linkLook}
-              >
-                {label}
-              </Link>
-            );
-          }
-          if (page === "settings") {
-            return (
-              <a
-                key={id}
-                href={`#${id}`}
-                onClick={() => setCurrent(id)}
-                aria-current={current === id ? "location" : undefined}
-                className={linkLook}
-              >
-                {label}
-              </a>
-            );
-          }
+      <div className="flex flex-col gap-1">
+        {sections.map(([id, label, icon]) => {
+          const href = `/settings/${id}`;
+          const here = pathname === href || pathname.startsWith(`${href}/`);
           return (
-            <Link key={id} href={`/settings#${id}`} className={linkLook}>
+            <Link
+              key={id}
+              href={href}
+              aria-current={here ? "page" : undefined}
+              className={linkLook}
+            >
+              <Icon name={icon} />
               {label}
             </Link>
           );
@@ -78,31 +51,33 @@ function SettingsNav({ page }: { page: "settings" | "observability" }) {
   );
 }
 
-// SettingsPage is a Settings page: its title and line, the section nav, and
-// its cards in a column beside it.
-export function SettingsPage({
-  page,
+// SettingsFrame is what every Settings page shares: the section nav on the
+// left, and the page's content beside it. The breadcrumbs name the page, so
+// there is no visible title.
+export function SettingsFrame({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-start gap-8">
+      <SettingsNav />
+      <div className="flex min-w-0 flex-[999_1_560px] flex-col gap-4">
+        {children}
+      </div>
+    </div>
+  );
+}
+
+// SettingsTab is one section's content: its name as the page's heading,
+// for screen readers only (the breadcrumbs show it), then its cards.
+export function SettingsTab({
   title,
-  meta,
   children
 }: {
-  page: "settings" | "observability";
   title: string;
-  meta: string;
   children: React.ReactNode;
 }) {
   return (
     <>
-      <header className="flex flex-col gap-1">
-        <PageTitle>{title}</PageTitle>
-        <p className="max-w-3xl text-xs text-ink-muted">{meta}</p>
-      </header>
-      <div className="flex flex-wrap items-start gap-8">
-        <SettingsNav page={page} />
-        <div className="flex min-w-0 flex-[999_1_560px] flex-col gap-4">
-          {children}
-        </div>
-      </div>
+      <h1 className="sr-only">{title}</h1>
+      {children}
     </>
   );
 }

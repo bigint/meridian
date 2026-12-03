@@ -77,7 +77,11 @@ export function FleetCharts({
   const memory = line(series, "memory");
   // Used and total now, from the same read as the sidebar's.
   const now = useFleetNow()?.memory;
-  const memPeak = values(memory).length ? Math.max(...values(memory)) : null;
+  // The peak takes in now: the range's steps are averages, and now may be
+  // higher than any of them.
+  const memPeak = values(memory).length
+    ? Math.max(...values(memory), now?.used ?? 0)
+    : null;
 
   const p95 = tile(summary, "p95")?.value;
   const p50 = last(values(line(series, "p50")));

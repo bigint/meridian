@@ -37,12 +37,6 @@ export const PLACES: (Place & { count?: Count })[] = [
     group: "system",
     count: "silent"
   },
-  {
-    label: "Integrations",
-    href: "/integrations",
-    icon: "secrets",
-    group: "system"
-  },
   { label: "Settings", href: "/settings", icon: "settings", group: "system" }
 ];
 

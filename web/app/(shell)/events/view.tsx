@@ -1,13 +1,14 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { KINDS, kindLabel, kindOf } from "@/components/activity/kinds";
 import { Days } from "@/components/activity/rows";
-import { Chip, Pagination } from "@/components/board";
+import { Pagination } from "@/components/board";
 import { useCrumbs } from "@/components/crumbs";
 import { EmptyState, PageHeader } from "@/components/page";
 import { Pending } from "@/components/pending";
+import { type BadgeOption, BadgeSelect } from "@/components/ui/badge-select";
 import { Button } from "@/components/ui/button";
 import { Field, Filters } from "@/components/ui/field";
 import { queries } from "@/lib/api/queries";
@@ -17,6 +18,7 @@ import { pathWith } from "@/lib/drift";
 export function EventsView() {
   useCrumbs([{ label: "Activity", href: "/events" }]);
   const search = useSearchParams();
+  const router = useRouter();
   const actionName = search.get("action_name")?.trim() || undefined;
   const asked = Number.parseInt(search.get("page") ?? "", 10);
   const read = useQuery(
@@ -29,6 +31,15 @@ export function EventsView() {
   const data = read.data;
   const query = { action_name: actionName };
   const picked = actionName ? kindOf(actionName) : undefined;
+  // The dropdown shows a kind only while the filter is exactly that kind.
+  const kindValue =
+    picked && actionName === `${picked}.` && KINDS.includes(picked)
+      ? `${picked}.`
+      : "";
+  const options: BadgeOption[] = [
+    { value: "", label: "All" },
+    ...KINDS.map((kind) => ({ value: `${kind}.`, label: kindLabel(kind) }))
+  ];
 
   return (
     <div className="flex flex-col gap-5">
@@ -38,23 +49,19 @@ export function EventsView() {
       />
 
       <div className="flex flex-col gap-3">
-        {/* biome-ignore lint/a11y/useSemanticElements: a group of links, not form controls, so not a fieldset */}
-        <div
-          className="flex flex-wrap items-center gap-1.5"
-          role="group"
-          aria-label="Filter by kind"
-        >
-          <Chip label="All" current={!actionName} href="/events" />
-          {KINDS.map((kind) => (
-            <Chip
-              key={kind}
-              label={kindLabel(kind)}
-              current={actionName === `${kind}.`}
-              href={pathWith("/events", {}, { action_name: `${kind}.` })}
-            />
-          ))}
-        </div>
         <Filters action="/events" key={search.toString()}>
+          <Field label="Kind" name="kind" htmlFor="kind">
+            <BadgeSelect
+              id="kind"
+              value={kindValue}
+              options={options}
+              onChange={(value) =>
+                router.push(
+                  pathWith("/events", {}, { action_name: value || undefined })
+                )
+              }
+            />
+          </Field>
           <Field
             label="Action starts with"
             name="action_name"

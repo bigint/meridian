@@ -7,41 +7,30 @@ package db
 
 import (
 	"context"
-	"database/sql"
 
 	"github.com/bigint/meridian/server/internal/store"
 )
 
 const createSession = `-- name: CreateSession :one
-INSERT INTO sessions (user_id, created_at, updated_at, user_agent, ip)
-VALUES (?, ?, ?, ?, ?)
-RETURNING id, user_id, created_at, updated_at, user_agent, ip
+INSERT INTO sessions (user_id, created_at, updated_at)
+VALUES (?, ?, ?)
+RETURNING id, user_id, created_at, updated_at
 `
 
 type CreateSessionParams struct {
 	UserID    int64
 	CreatedAt store.Time
 	UpdatedAt store.Time
-	UserAgent sql.NullString
-	Ip        sql.NullString
 }
 
 func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) (Session, error) {
-	row := q.db.QueryRowContext(ctx, createSession,
-		arg.UserID,
-		arg.CreatedAt,
-		arg.UpdatedAt,
-		arg.UserAgent,
-		arg.Ip,
-	)
+	row := q.db.QueryRowContext(ctx, createSession, arg.UserID, arg.CreatedAt, arg.UpdatedAt)
 	var i Session
 	err := row.Scan(
 		&i.ID,
 		&i.UserID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-		&i.UserAgent,
-		&i.Ip,
 	)
 	return i, err
 }
@@ -86,25 +75,8 @@ func (q *Queries) DeleteSession(ctx context.Context, id int64) error {
 	return err
 }
 
-const deleteSessionOfUser = `-- name: DeleteSessionOfUser :execrows
-DELETE FROM sessions WHERE id = ? AND user_id = ?
-`
-
-type DeleteSessionOfUserParams struct {
-	ID     int64
-	UserID int64
-}
-
-func (q *Queries) DeleteSessionOfUser(ctx context.Context, arg DeleteSessionOfUserParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, deleteSessionOfUser, arg.ID, arg.UserID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
 const getSession = `-- name: GetSession :one
-SELECT id, user_id, created_at, updated_at, user_agent, ip FROM sessions WHERE id = ?
+SELECT id, user_id, created_at, updated_at FROM sessions WHERE id = ?
 `
 
 func (q *Queries) GetSession(ctx context.Context, id int64) (Session, error) {
@@ -115,44 +87,8 @@ func (q *Queries) GetSession(ctx context.Context, id int64) (Session, error) {
 		&i.UserID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-		&i.UserAgent,
-		&i.Ip,
 	)
 	return i, err
-}
-
-const listSessionsOfUser = `-- name: ListSessionsOfUser :many
-SELECT id, user_id, created_at, updated_at, user_agent, ip FROM sessions WHERE user_id = ? ORDER BY updated_at DESC, id DESC
-`
-
-func (q *Queries) ListSessionsOfUser(ctx context.Context, userID int64) ([]Session, error) {
-	rows, err := q.db.QueryContext(ctx, listSessionsOfUser, userID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []Session
-	for rows.Next() {
-		var i Session
-		if err := rows.Scan(
-			&i.ID,
-			&i.UserID,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.UserAgent,
-			&i.Ip,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const touchSession = `-- name: TouchSession :exec

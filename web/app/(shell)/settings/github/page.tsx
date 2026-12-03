@@ -1,6 +1,8 @@
-import { redirect } from "next/navigation";
+import type { Metadata } from "next";
+import { GitHubTab } from "@/components/integrations/tabs";
 
-// GitHub moved to Integrations.
-export default function SettingsGitHubPage(): never {
-  redirect("/integrations");
+export const metadata: Metadata = { title: "GitHub · Settings · Meridian" };
+
+export default function SettingsGitHubPage() {
+  return <GitHubTab />;
 }

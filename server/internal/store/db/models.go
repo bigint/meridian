@@ -182,8 +182,6 @@ type Session struct {
 	UserID    int64
 	CreatedAt store.Time
 	UpdatedAt store.Time
-	UserAgent sql.NullString
-	Ip        sql.NullString
 }
 
 type Tunnel struct {

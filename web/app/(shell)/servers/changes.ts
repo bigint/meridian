@@ -28,8 +28,10 @@ export async function locateServer(id: number, form: FormData): Promise<void> {
   );
 }
 
-type Role = "control" | "builder" | "node";
-const roleNames: Role[] = ["control", "builder", "node"];
+// The roles a server added here may have. The control server runs Meridian
+// itself and is set up on its host with install.sh, never from this page.
+type Role = "builder" | "node";
+const roleNames: Role[] = ["builder", "node"];
 
 // createJoinLine makes a one-time join token for the ticked roles: the line
 // that installs and joins a server with it, which the API shows only once.

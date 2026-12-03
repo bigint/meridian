@@ -475,8 +475,8 @@ export function ServerView() {
             {isControl && (
               <AlertBox tone="warn">
                 <p>
-                  {server.short_name} runs Meridian itself (control role). Add
-                  another control server before you remove this one.
+                  {server.short_name} runs Meridian itself (control role).
+                  Removing it takes Meridian&apos;s own server off the mesh.
                 </p>
               </AlertBox>
             )}

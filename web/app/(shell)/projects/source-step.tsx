@@ -57,7 +57,7 @@ function RepoStep({
     return (
       <p className="text-ink-muted">
         GITHUB_PAT can&apos;t read any repositories yet.{" "}
-        <Link href="/integrations">Check it in Integrations</Link>, then come
+        <Link href="/settings/github">Check it in Settings</Link>, then come
         back.
       </p>
     );
@@ -79,7 +79,7 @@ export function NoGithub() {
       <p>
         Meridian reads your repositories with a GitHub personal access token,
         and there isn&apos;t one yet.{" "}
-        <Link href="/integrations">Set GITHUB_PAT in Integrations</Link>, then
+        <Link href="/settings/github">Set GITHUB_PAT in Settings</Link>, then
         come back. Docker images and empty projects work without it.
       </p>
     </AlertBox>

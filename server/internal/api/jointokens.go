@@ -9,8 +9,9 @@ import (
 )
 
 // CreateJoinToken makes a one-time join token and the line that installs and
-// joins a server with it. The line names this release's install.sh, and pins
-// Meridian's certificate when MERIDIAN_PIN is set.
+// joins a server with it, as a builder, a node or both. The line names this
+// release's install.sh, and pins Meridian's certificate when MERIDIAN_PIN is
+// set.
 func (s *server) CreateJoinToken(ctx context.Context, req CreateJoinTokenRequestObject) (CreateJoinTokenResponseObject, error) {
 	var roles []string
 	if req.Body != nil {
@@ -18,7 +19,7 @@ func (s *server) CreateJoinToken(ctx context.Context, req CreateJoinTokenRequest
 			roles = append(roles, string(r))
 		}
 	}
-	if err := join.ValidRoles(roles); err != nil {
+	if err := join.ValidAddedRoles(roles); err != nil {
 		return CreateJoinToken422JSONResponse{Errors: map[string][]string{"roles": {err.Error()}}}, nil
 	}
 	now := s.clock()

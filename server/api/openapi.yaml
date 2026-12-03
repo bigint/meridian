@@ -1136,39 +1136,6 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/FormErrors" }
         "503": { $ref: "#/components/responses/HistoryUnavailable" }
-  /api/sessions:
-    get:
-      operationId: listSessions
-      summary: The signed-in user's sessions, most recently used first
-      responses:
-        "200":
-          description: The sessions.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/SessionList" }
-        "401":
-          description: Not signed in.
-  /api/sessions/{id}:
-    parameters:
-      - $ref: "#/components/parameters/ID"
-    delete:
-      operationId: deleteSession
-      summary: Sign one of the user's other sessions out
-      responses:
-        "204":
-          description: Signed out.
-        "401":
-          description: Not signed in.
-        "404":
-          description: No such session.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Error" }
-        "409":
-          description: It is this session; sign out instead.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Error" }
   /api/deployments:
     get:
       operationId: listRecentDeployments
@@ -1294,12 +1261,13 @@ components:
         email_address: { type: string }
         password: { type: string }
     JoinTokenInput:
+      description: A server added from Meridian is a builder, a node or both. The control server runs Meridian itself and is set up with install.sh --role control.
       type: object
       required: [roles]
       properties:
         roles:
           type: array
-          items: { type: string, enum: [control, builder, node] }
+          items: { type: string, enum: [builder, node] }
     JoinTokenCreated:
       type: object
       required: [command, expires_at]
@@ -2315,23 +2283,6 @@ components:
       type: object
       properties:
         confirm: { type: string }
-    SignedInSession:
-      type: object
-      required: [id, current, user_agent, ip, created_at, last_seen_at]
-      properties:
-        id: { type: integer, format: int64 }
-        current: { type: boolean }
-        user_agent: { type: string, nullable: true }
-        ip: { type: string, nullable: true }
-        created_at: { type: string, format: date-time }
-        last_seen_at: { type: string, format: date-time }
-    SessionList:
-      type: object
-      required: [sessions]
-      properties:
-        sessions:
-          type: array
-          items: { $ref: "#/components/schemas/SignedInSession" }
     RecentDeployment:
       allOf:
         - $ref: "#/components/schemas/Deployment"

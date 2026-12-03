@@ -163,7 +163,10 @@ export function Domains({ service }: { service: Service }) {
         <FieldErrors errors={state.errors} name="name" />
         <Hint>
           In any zone the{" "}
-          <Link className="text-accent hover:underline" href="/integrations">
+          <Link
+            className="text-accent hover:underline"
+            href="/settings/cloudflare"
+          >
             CLOUDFLARE_API_TOKEN
           </Link>{" "}
           sees. Every node serves it through the shared tunnel; nothing to open

@@ -8,8 +8,8 @@ import { Badge } from "@/components/page";
 import { EmptyRow, Table, TableWrap } from "@/components/ui/table";
 import type { components } from "@/lib/api/schema";
 import { Panel } from "./panel";
+import { statusTone } from "./requests";
 import { windowLabel } from "./series";
-import { statusTone } from "./stored-requests";
 
 type Top = components["schemas"]["HistoryTop"];
 type Row = Top["rows"][number];

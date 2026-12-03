@@ -30,8 +30,3 @@ export function putRetention(body: Retention): Promise<void> {
 export function deleteStoredData(confirm: string): Promise<void> {
   return done(api.DELETE("/api/observability/data", { body: { confirm } }));
 }
-
-// deleteSession signs out one of the user's other sessions.
-export function deleteSession(id: number): Promise<void> {
-  return done(api.DELETE("/api/sessions/{id}", { params: { path: { id } } }));
-}

@@ -6,12 +6,12 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { CodeBlock } from "@/components/code-block";
 import { useCrumbs } from "@/components/crumbs";
+import { FieldErrors } from "@/components/form-errors";
 import { Icon } from "@/components/icon";
 import { AlertBox, Badge } from "@/components/page";
 import { Dot } from "@/components/servers/dot";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
-import { Field } from "@/components/ui/field";
 import { onSubmit, problemsOf } from "@/lib/api/action";
 import { queries } from "@/lib/api/queries";
 import { createJoinLine } from "../changes";
@@ -26,11 +26,6 @@ const roles = [
     value: "builder",
     name: "Builder",
     detail: "Builds your repositories into images with Railpack."
-  },
-  {
-    value: "control",
-    name: "Control",
-    detail: "Runs Meridian itself. Only the first server needs it."
   }
 ] as const;
 
@@ -95,7 +90,8 @@ export function JoinForm() {
         >
           <Step n={1} title="Choose roles" last={false}>
             <p className="text-xs text-ink-muted">What this server is for.</p>
-            <Field label="Roles" name="roles" as="fieldset" errors={errors}>
+            <fieldset className="flex flex-col gap-1">
+              <legend className="sr-only">Roles</legend>
               <div className="grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-2.5">
                 {roles.map((role) => (
                   <label
@@ -118,7 +114,8 @@ export function JoinForm() {
                   </label>
                 ))}
               </div>
-            </Field>
+              <FieldErrors errors={errors} name="roles" />
+            </fieldset>
           </Step>
 
           <Step n={2} title="Make the join command" last={false}>

@@ -76,6 +76,18 @@ func ValidRoles(roles []string) error {
 	return nil
 }
 
+// ValidAddedRoles is ValidRoles for a server added from Meridian's pages: it
+// is a builder, a node or both. The control server runs Meridian itself, so
+// it is set up on its host with install.sh --role control, never added here.
+func ValidAddedRoles(roles []string) error {
+	for _, r := range roles {
+		if r != RoleBuilder && r != RoleNode {
+			return fmt.Errorf("%q isn't a role here: use builder or node", r)
+		}
+	}
+	return ValidRoles(roles)
+}
+
 // CreateToken makes a one-use join token for a server with roles. Only its
 // digest is stored.
 func CreateToken(ctx context.Context, st *store.Store, roles []string, now time.Time) (string, error) {

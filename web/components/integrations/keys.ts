@@ -1,7 +1,8 @@
+import type { RefObject } from "react";
 import {
   deleteIntegration,
   setIntegration
-} from "@/app/(shell)/integrations/changes";
+} from "@/app/(shell)/settings/changes";
 import type { IconName } from "@/components/icon";
 import type { Tone } from "@/components/ui/tone";
 import { useAction } from "@/lib/api/action";
@@ -13,6 +14,14 @@ export type Integration = components["schemas"]["Integration"];
 export const what: Record<string, string> = {
   GITHUB_PAT: "GitHub personal access token",
   CLOUDFLARE_API_TOKEN: "Cloudflare API token"
+};
+
+// What a key unlocks, by key: the modal's description.
+export const unlocks: Record<string, string> = {
+  GITHUB_PAT:
+    "Lets Meridian list your repositories, build them, and deploy on a push.",
+  CLOUDFLARE_API_TOKEN:
+    "Lets Meridian make the shared tunnel and keep a DNS record for every domain you add to a service."
 };
 
 // What an empty value looks like, by key.
@@ -41,14 +50,22 @@ export function sourceName(from: Integration["from"]): string {
   return from === "environment" ? "env" : "database";
 }
 
-// The id of a key's input, which Replace token moves to.
-export function inputId(key: string): string {
-  return `value-${key}`;
-}
-
-export function useSaveKey(it: Integration) {
+// useSaveKey saves the key typed into input. The value never rides in the
+// mutation's variables (React Query keeps those): run reads it from the
+// input and empties the input once the answer is in, success or not.
+export function useSaveKey(
+  it: Integration,
+  input: RefObject<HTMLInputElement | null>
+) {
   return useAction({
-    run: (form: FormData) => setIntegration(it.key, form),
+    run: async () => {
+      const field = input.current;
+      try {
+        await setIntegration(it.key, field?.value ?? "");
+      } finally {
+        if (field) field.value = "";
+      }
+    },
     done: () => ({ notice: `${it.key} saved.` })
   });
 }

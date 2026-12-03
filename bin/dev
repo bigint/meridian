@@ -2,9 +2,9 @@
 # Runs the Go server and the Next.js dev server together: open
 # http://localhost:3000. Ctrl-C stops both. Run bin/setup once first.
 #
-# To sync real repositories, set GITHUB_TOKEN (a personal access token), or the
+# To build real repositories, set GITHUB_TOKEN (a personal access token), or the
 # App's two variables, GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY, before running
-# this: the server reads each project's Kaji configs.
+# this: the server reads branches and commits from GitHub.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -12,7 +12,7 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export MERIDIAN_URL=http://localhost:3000
 export SECRET_KEY_BASE=development-secret-key-base-not-for-production
 export MERIDIAN_INTERNAL_TOKEN=development-internal-token
-# Seals secret values for projects that deploy with nodes. Development only.
+# Seals variable values. Development only.
 export MERIDIAN_SECRETS_KEY="${MERIDIAN_SECRETS_KEY:-ZGV2ZWxvcG1lbnQtc2VjcmV0cy1rZXktMzItYnl0ZXM=}"
 export MERIDIAN_DATA_DIR="$root/storage/dev"
 

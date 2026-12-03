@@ -1,37 +1,8 @@
 import type { Metadata } from "next"
-import { LogsViewer } from "@/components/logs-viewer"
-import { EmptyState, PageHeader } from "@/components/page"
-import { pageData } from "@/lib/api/page"
-import { api } from "@/lib/api/server"
-import { pluralize } from "@/lib/text"
+import { TrafficView } from "./view"
 
 export const metadata: Metadata = { title: "Traffic · Meridian" }
 
-// Every app's requests at once, as Torii logs them across the fleet.
-export default async function TrafficPage() {
-  const view = pageData(await (await api()).GET("/api/traffic"), "/traffic")
-  const n = view.sources.length
-  const where =
-    n < view.proxy_servers
-      ? `the first ${n} of ${view.proxy_servers} servers`
-      : pluralize(n, "server")
-  return (
-    <>
-      <PageHeader
-        title="Traffic"
-        meta={`Every app, through Torii on ${where}`}
-      />
-      {n > 0 ? (
-        <LogsViewer
-          view={view}
-          streams={false}
-          empty="No requests yet. Each one any app serves shows up here, with the server and container that answered."
-        />
-      ) : (
-        <EmptyState title="No Torii reported" icon="traffic">
-          Traffic appears here once an agent reports Torii on a server.
-        </EmptyState>
-      )}
-    </>
-  )
+export default function TrafficPage() {
+  return <TrafficView />
 }

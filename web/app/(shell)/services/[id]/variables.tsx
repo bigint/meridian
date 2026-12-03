@@ -1,14 +1,12 @@
 "use client"
 
-import { useActionState, useState } from "react"
+import { useState } from "react"
 import { AlertBox } from "@/components/page"
-import type { FormState } from "@/lib/api/action"
+import { onSubmit, problemsOf, useAction } from "@/lib/api/action"
 import { Button } from "@/components/ui/button"
 import { Hint } from "@/components/ui/field"
 import { Table, TableWrap } from "@/components/ui/table"
-import { saveVariables } from "../actions"
-
-const initial: FormState = {}
+import { saveVariables } from "../changes"
 
 type Row = { key: number; name: string; value: string }
 
@@ -21,10 +19,13 @@ export function Variables({
   serviceId: number
   vars: Record<string, string>
 }) {
-  const [state, action, pending] = useActionState(
-    saveVariables.bind(null, serviceId),
-    initial,
-  )
+  const save = useAction({
+    run: (form: FormData) => saveVariables(serviceId, form),
+    then: () => ({
+      notice: "Variables saved. Deploy the changes to apply them.",
+    }),
+  })
+  const state = problemsOf(save.error)
   const [shown, setShown] = useState(false)
   const [rows, setRows] = useState<Row[]>(() => {
     const list = Object.entries(vars)
@@ -37,7 +38,10 @@ export function Variables({
     setRows(rows.map((r) => (r.key === key ? { ...r, ...change } : r)))
 
   return (
-    <form action={action} className="flex flex-col gap-4">
+    <form
+      onSubmit={onSubmit((fields) => save.mutate(fields))}
+      className="flex flex-col gap-4"
+    >
       {state.error && (
         <AlertBox tone="bad">
           <p>{state.error}</p>
@@ -141,7 +145,7 @@ export function Variables({
         </Button>
       </div>
       <div>
-        <Button type="submit" variant="primary" disabled={pending}>
+        <Button type="submit" variant="primary" disabled={save.isPending}>
           Save variables
         </Button>
       </div>

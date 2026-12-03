@@ -81,34 +81,37 @@ test("first run creates the one user, then closes", async ({ page }) => {
   await expect(page).toHaveURL("/")
 })
 
-test("without JavaScript a notice shows once, as text, and is cleared", async ({
+test("a notice shows once, on the page it was left for", async ({
   browser,
 }) => {
   const context = await browser.newContext({
     baseURL: "http://127.0.0.1:3100",
-    javaScriptEnabled: false,
     storageState: userState,
   })
-  const markup = "<b>Done</b>"
-  await context.addCookies([
-    {
-      name: "flash",
-      value: encodeURIComponent(JSON.stringify({ id: "a", notice: markup })),
-      url: "http://127.0.0.1:3100",
-    },
-  ])
   const page = await context.newPage()
+  const sidebar = page.locator("#sidebar")
 
-  await page.goto("/projects")
-  const notice = page.getByRole("status").filter({ hasText: markup })
-  await expect(notice).toBeVisible()
-  await expect(notice.locator("b")).toHaveCount(0)
-  await expect
-    .poll(async () => (await context.cookies()).map((cookie) => cookie.name))
-    .not.toContain("flash")
+  await page.goto("/settings")
+  await Promise.all([
+    page.waitForResponse(
+      (r) =>
+        r.request().method() === "PUT" &&
+        r.url().includes("/api/settings/account"),
+    ),
+    page.getByRole("button", { name: "Save", exact: true }).click(),
+  ])
+  await expect(page.getByText("Settings saved.")).toBeVisible()
 
-  await page.reload()
-  await expect(page.getByText(markup)).toHaveCount(0)
+  await sidebar.getByRole("link", { name: "Projects" }).click()
+  await expect(page).toHaveURL("/projects")
+  await expect(page.getByText("Settings saved.")).toHaveCount(0)
+
+  await sidebar.getByRole("link", { name: "Settings" }).click()
+  await expect(page).toHaveURL("/settings")
+  await expect(
+    page.getByRole("button", { name: "Save", exact: true }),
+  ).toBeVisible()
+  await expect(page.getByText("Settings saved.")).toHaveCount(0)
   await context.close()
 })
 
@@ -151,7 +154,7 @@ async function signInFrom(browser: Browser, address: string) {
   const submit = async () => {
     const answered = page.waitForResponse(
       (r) =>
-        r.request().method() === "POST" && r.url().includes("/session/new"),
+        r.request().method() === "POST" && r.url().includes("/api/session"),
     )
     await signIn(page, email, "not the password")
     await answered

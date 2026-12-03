@@ -1,3 +1,5 @@
+"use client"
+
 import Link from "next/link"
 import { ConfirmButton } from "@/components/confirm-button"
 import { DeploymentStatus, cancellable } from "@/components/deployment-status"
@@ -8,11 +10,12 @@ import {
   ShortSha,
   TimeAgo,
 } from "@/components/page"
+import { useAction } from "@/lib/api/action"
 import type { components } from "@/lib/api/schema"
 import { truncate } from "@/lib/text"
 import { Button } from "@/components/ui/button"
 import { EmptyRow, Table, TableWrap } from "@/components/ui/table"
-import { cancelDeployment, redeploy, rollback } from "../actions"
+import { cancelDeployment, redeploy, rollback } from "../changes"
 
 type Service = components["schemas"]["ServiceDetail"]
 type Deployment = components["schemas"]["Deployment"]
@@ -49,17 +52,35 @@ export function Deployments({
   service: Service
   deployments: Deployment[]
 }) {
+  const again = useAction({
+    run: () => redeploy(service.id),
+    then: (deployment) => ({ to: `/deployments/${deployment.id}` }),
+    alert: true,
+  })
+  const back = useAction({
+    run: (id: number) => rollback(id),
+    then: (deployment) => ({ to: `/deployments/${deployment.id}` }),
+    alert: true,
+  })
+  const cancel = useAction({
+    run: (id: number) => cancelDeployment(id),
+    then: (_, id) => ({ notice: `Deployment ${id} cancelled.` }),
+    alert: true,
+  })
   return (
     <Section aria-labelledby="section-deployments">
       <SectionHeader>
         <SectionTitle id="section-deployments" count={deployments.length}>
           Deployments
         </SectionTitle>
-        <form action={redeploy.bind(null, service.id)}>
-          <Button type="submit" size="small">
-            Redeploy
-          </Button>
-        </form>
+        <Button
+          type="button"
+          size="small"
+          disabled={again.isPending || again.isSuccess}
+          onClick={() => again.mutate()}
+        >
+          Redeploy
+        </Button>
       </SectionHeader>
       <TableWrap>
         <Table>
@@ -95,26 +116,28 @@ export function Deployments({
                 </td>
                 <td className="text-end whitespace-nowrap">
                   {cancellable(d.status) && (
-                    <form
-                      action={cancelDeployment.bind(null, d.id, service.id)}
+                    <Button
+                      type="button"
+                      variant="plain-danger"
+                      size="small"
+                      disabled={cancel.isPending}
+                      onClick={() => cancel.mutate(d.id)}
                     >
-                      <Button type="submit" variant="plain-danger" size="small">
-                        Cancel
-                      </Button>
-                    </form>
+                      Cancel
+                    </Button>
                   )}
                   {d.image &&
                     d.status !== "active" &&
                     !cancellable(d.status) && (
-                      <form action={rollback.bind(null, service.id, d.id)}>
-                        <ConfirmButton
-                          message={`Roll ${service.name} back to deployment ${d.id}? Its image, settings and variables come back, and auto-deploy turns off so the next push can't undo it.`}
-                          variant="plain"
-                          size="small"
-                        >
-                          Rollback
-                        </ConfirmButton>
-                      </form>
+                      <ConfirmButton
+                        message={`Roll ${service.name} back to deployment ${d.id}? Its image, settings and variables come back, and auto-deploy turns off so the next push can't undo it.`}
+                        variant="plain"
+                        size="small"
+                        disabled={back.isPending || back.isSuccess}
+                        onConfirm={() => back.mutate(d.id)}
+                      >
+                        Rollback
+                      </ConfirmButton>
                     )}
                 </td>
               </tr>

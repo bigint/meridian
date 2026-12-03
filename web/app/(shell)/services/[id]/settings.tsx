@@ -1,21 +1,23 @@
 "use client"
 
-import { useActionState } from "react"
 import { ConfirmButton } from "@/components/confirm-button"
 import { AlertBox } from "@/components/page"
-import type { FormState } from "@/lib/api/action"
+import {
+  onSubmit,
+  problemsOf,
+  useAction,
+  type Problems,
+} from "@/lib/api/action"
 import type { components } from "@/lib/api/schema"
 import { parameterize } from "@/lib/text"
 import { Button } from "@/components/ui/button"
 import { Card, CardBody, CardHeader } from "@/components/ui/card"
 import { Facts } from "@/components/ui/facts"
 import { Check, Field, Fields, Hint } from "@/components/ui/field"
-import { deleteService, saveDraft } from "../actions"
+import { deleteService, saveDraft, type Section } from "../changes"
 
 type Service = components["schemas"]["ServiceDetail"]
 type Settings = components["schemas"]["ServiceSettings"]
-
-const initial: FormState = {}
 
 // One section of the Settings tab, its own form: saving it stages only its
 // fields.
@@ -26,14 +28,15 @@ function SectionForm({
   children,
 }: {
   serviceId: number
-  section: "source" | "build" | "networking" | "deploy"
+  section: Section
   title: string
-  children: (state: FormState) => React.ReactNode
+  children: (state: Problems) => React.ReactNode
 }) {
-  const [state, action, pending] = useActionState(
-    saveDraft.bind(null, serviceId),
-    initial,
-  )
+  const save = useAction({
+    run: (form: FormData) => saveDraft(serviceId, form),
+    then: () => ({ notice: "Staged. Deploy the changes to apply them." }),
+  })
+  const state = problemsOf(save.error)
   const id = `settings-${parameterize(title)}`
   return (
     <Card as="section" aria-labelledby={id}>
@@ -43,7 +46,10 @@ function SectionForm({
         </h2>
       </CardHeader>
       <CardBody>
-        <form action={action} className="flex flex-col gap-4">
+        <form
+          onSubmit={onSubmit((fields) => save.mutate(fields))}
+          className="flex flex-col gap-4"
+        >
           <input type="hidden" name="section" value={section} />
           {state.error && (
             <AlertBox tone="bad">
@@ -61,7 +67,7 @@ function SectionForm({
           )}
           {children(state)}
           <div>
-            <Button type="submit" disabled={pending}>
+            <Button type="submit" disabled={save.isPending}>
               Save {title.toLowerCase()}
             </Button>
           </div>
@@ -77,10 +83,18 @@ function SectionForm({
 export function ServiceSettings({ service }: { service: Service }) {
   const s: Settings = service.draft ?? service.settings
   const repo = s.source.kind === "repo"
+  const remove = useAction({
+    run: () => deleteService(service.id),
+    then: () => ({
+      notice: "Service deleted. Meridian removes it from its node.",
+      to: `/projects/${service.project.id}`,
+    }),
+    alert: true,
+  })
   return (
     <div className="flex max-w-3xl flex-col gap-5">
       <SectionForm serviceId={service.id} section="source" title="Source">
-        {(state) =>
+        {() =>
           repo ? (
             <Fields>
               <Facts>
@@ -93,7 +107,7 @@ export function ServiceSettings({ service }: { service: Service }) {
                   id="branch"
                   name="branch"
                   required
-                  defaultValue={state.values?.branch ?? s.source.branch}
+                  defaultValue={s.source.branch}
                 />
               </Field>
               <Field
@@ -106,7 +120,7 @@ export function ServiceSettings({ service }: { service: Service }) {
                   id="root_dir"
                   name="root_dir"
                   placeholder="apps/web"
-                  defaultValue={state.values?.root_dir ?? s.source.root_dir}
+                  defaultValue={s.source.root_dir}
                 />
               </Field>
               <Check align="center">
@@ -130,7 +144,7 @@ export function ServiceSettings({ service }: { service: Service }) {
                 id="image"
                 name="image"
                 required
-                defaultValue={state.values?.image ?? s.source.image}
+                defaultValue={s.source.image}
               />
             </Field>
           )
@@ -138,7 +152,7 @@ export function ServiceSettings({ service }: { service: Service }) {
       </SectionForm>
 
       <SectionForm serviceId={service.id} section="build" title="Build">
-        {(state) => (
+        {() => (
           <Fields>
             {repo && (
               <>
@@ -156,9 +170,7 @@ export function ServiceSettings({ service }: { service: Service }) {
                     id="build_command"
                     name="build_command"
                     className="font-mono"
-                    defaultValue={
-                      state.values?.build_command ?? s.build_command
-                    }
+                    defaultValue={s.build_command}
                   />
                 </Field>
               </>
@@ -173,7 +185,7 @@ export function ServiceSettings({ service }: { service: Service }) {
                 id="start_command"
                 name="start_command"
                 className="font-mono"
-                defaultValue={state.values?.start_command ?? s.start_command}
+                defaultValue={s.start_command}
               />
             </Field>
           </Fields>
@@ -217,7 +229,7 @@ export function ServiceSettings({ service }: { service: Service }) {
                 min={1}
                 max={65535}
                 required
-                defaultValue={state.values?.port ?? s.port}
+                defaultValue={s.port}
               />
             </Field>
           </Fields>
@@ -237,14 +249,14 @@ export function ServiceSettings({ service }: { service: Service }) {
                 id="health_path"
                 name="health_path"
                 placeholder="/up"
-                defaultValue={state.values?.health_path ?? s.health_path}
+                defaultValue={s.health_path}
               />
             </Field>
             <Field label="Restart policy" name="restart_policy">
               <select
                 id="restart_policy"
                 name="restart_policy"
-                defaultValue={state.values?.restart_policy ?? s.restart.policy}
+                defaultValue={s.restart.policy}
               >
                 <option value="on-failure">On failure</option>
                 <option value="always">Always</option>
@@ -263,9 +275,7 @@ export function ServiceSettings({ service }: { service: Service }) {
                 name="max_retries"
                 min={0}
                 required
-                defaultValue={
-                  state.values?.max_retries ?? s.restart.max_retries
-                }
+                defaultValue={s.restart.max_retries}
               />
             </Field>
           </Fields>
@@ -279,16 +289,14 @@ export function ServiceSettings({ service }: { service: Service }) {
           </h2>
         </CardHeader>
         <CardBody>
-          <form
-            action={deleteService.bind(null, service.id, service.project.id)}
+          <ConfirmButton
+            message={`Delete ${service.name}? Meridian removes it from its node, and its deployments and variables are gone.`}
+            variant="danger"
+            disabled={remove.isPending || remove.isSuccess}
+            onConfirm={() => remove.mutate()}
           >
-            <ConfirmButton
-              message={`Delete ${service.name}? Meridian removes it from its node, and its deployments and variables are gone.`}
-              variant="danger"
-            >
-              Delete service
-            </ConfirmButton>
-          </form>
+            Delete service
+          </ConfirmButton>
         </CardBody>
       </Card>
     </div>

@@ -2,17 +2,20 @@
 
 import { Button, type ButtonProps } from "@/components/ui/button"
 
-// A submit button that asks first and cancels the submit on no. Without
-// JavaScript it submits without asking.
+// A button that asks first, and does what it does only on yes.
 export function ConfirmButton({
   message,
+  onConfirm,
   ...props
-}: { message: string } & Omit<ButtonProps, "type" | "onClick">) {
+}: { message: string; onConfirm: () => void } & Omit<
+  ButtonProps,
+  "type" | "onClick"
+>) {
   return (
     <Button
-      type="submit"
-      onClick={(event) => {
-        if (!window.confirm(message)) event.preventDefault()
+      type="button"
+      onClick={() => {
+        if (window.confirm(message)) onConfirm()
       }}
       {...props}
     />

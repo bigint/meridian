@@ -1,12 +1,9 @@
 "use client"
 
-import { useActionState } from "react"
-import type { FormState } from "@/lib/api/action"
-import { locateServer } from "../actions"
+import { onSubmit, problemsOf, useAction } from "@/lib/api/action"
+import { locateServer } from "../changes"
 import { Button } from "@/components/ui/button"
 import { Field, Filters } from "@/components/ui/field"
-
-const initial: FormState = {}
 
 export function LocationForm({
   id,
@@ -17,15 +14,15 @@ export function LocationForm({
   latitude: number | null
   longitude: number | null
 }) {
-  const [state, action, pending] = useActionState(
-    locateServer.bind(null, id),
-    initial,
-  )
-  const value = (name: "latitude" | "longitude", saved: number | null) =>
-    state.values?.[name] ?? (saved === null ? "" : String(saved))
+  const save = useAction({
+    run: (form: FormData) => locateServer(id, form),
+    then: () => ({ notice: "Location saved." }),
+  })
+  const { error, errors } = problemsOf(save.error)
+  const value = (saved: number | null) => (saved === null ? "" : String(saved))
   return (
-    <Filters action={action}>
-      <Field label="Latitude" name="latitude" errors={state.errors}>
+    <Filters onSubmit={onSubmit((fields) => save.mutate(fields))}>
+      <Field label="Latitude" name="latitude" errors={errors}>
         <input
           type="number"
           id="latitude"
@@ -33,10 +30,10 @@ export function LocationForm({
           step="any"
           min={-90}
           max={90}
-          defaultValue={value("latitude", latitude)}
+          defaultValue={value(latitude)}
         />
       </Field>
-      <Field label="Longitude" name="longitude" errors={state.errors}>
+      <Field label="Longitude" name="longitude" errors={errors}>
         <input
           type="number"
           id="longitude"
@@ -44,13 +41,13 @@ export function LocationForm({
           step="any"
           min={-180}
           max={180}
-          defaultValue={value("longitude", longitude)}
+          defaultValue={value(longitude)}
         />
       </Field>
-      <Button type="submit" disabled={pending}>
+      <Button type="submit" disabled={save.isPending}>
         Save location
       </Button>
-      {state.error && <p className="text-xs text-bad">{state.error}</p>}
+      {error && <p className="text-xs text-bad">{error}</p>}
     </Filters>
   )
 }

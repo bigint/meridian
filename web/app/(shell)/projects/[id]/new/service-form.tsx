@@ -1,17 +1,23 @@
 "use client"
 
-import { useActionState, useEffect, useState } from "react"
+import { useQuery } from "@tanstack/react-query"
+import { useState } from "react"
 import { ErrorSummary } from "@/components/form-errors"
 import { AlertBox } from "@/components/page"
-import type { FormState } from "@/lib/api/action"
+import {
+  field,
+  onSubmit,
+  problemsOf,
+  useAction,
+  type Problems,
+} from "@/lib/api/action"
+import { queries } from "@/lib/api/queries"
 import type { components } from "@/lib/api/schema"
+import { createService, launchService } from "../../changes"
 import { Button } from "@/components/ui/button"
 import { Field, Fields } from "@/components/ui/field"
-import { branchesOf, createService, launchService } from "../../actions"
 
 type Repo = components["schemas"]["GitHubRepo"]
-
-const initial: FormState = {}
 
 const labels = { name: "Name", source: "Source:" }
 
@@ -28,34 +34,44 @@ function nameFor(repo: string): string {
 
 const choiceOf = (repo: Repo) => `${repo.installation_id}:${repo.full_name}`
 
-function Problems({ state }: { state: FormState }) {
+// useCreate is the form's change: add to projectId, or, with none, start a
+// new project holding the service. Either way the service opens.
+function useCreate(projectId: number | undefined) {
+  return useAction({
+    run: (form: FormData) =>
+      projectId === undefined
+        ? launchService(form)
+        : createService(projectId, form),
+    then: (service, form) => ({
+      notice:
+        field(form, "kind") === "image"
+          ? "Service made. Meridian is deploying it."
+          : "Service made. Meridian is building it.",
+      to: `/services/${service.id}`,
+    }),
+  })
+}
+
+function ProblemsOf({ problems }: { problems: Problems }) {
   return (
     <>
-      {state.error && (
+      {problems.error && (
         <AlertBox tone="bad">
-          <p>{state.error}</p>
+          <p>{problems.error}</p>
         </AlertBox>
       )}
-      <ErrorSummary errors={state.errors} labels={labels} />
+      <ErrorSummary errors={problems.errors} labels={labels} />
     </>
   )
 }
 
-// actionFor is the form's action: add to projectId, or, with none, start a
-// new project holding the service.
-function actionFor(projectId: number | undefined) {
-  return projectId === undefined
-    ? launchService
-    : createService.bind(null, projectId)
-}
-
 function NameField({
-  state,
+  errors,
   value,
   onChange,
   launching,
 }: {
-  state: FormState
+  errors?: Problems["errors"]
   value?: string
   onChange?: (name: string) => void
   launching: boolean
@@ -69,7 +85,7 @@ function NameField({
           : "Lower case letters, digits and dashes. It names the service's domain."
       }
       name="name"
-      errors={state.errors}
+      errors={errors}
     >
       <input
         type="text"
@@ -78,7 +94,7 @@ function NameField({
         required
         {...(onChange
           ? { value, onChange: (e) => onChange(e.target.value) }
-          : { defaultValue: state.values?.name })}
+          : {})}
       />
     </Field>
   )
@@ -93,38 +109,28 @@ export function RepoForm({
   projectId?: number
   repos: Repo[]
 }) {
-  const [state, action, pending] = useActionState(actionFor(projectId), initial)
-  const [choice, setChoice] = useState(
-    state.values?.repo ?? choiceOf(repos[0]!),
-  )
+  const create = useCreate(projectId)
+  const problems = problemsOf(create.error)
+  const [choice, setChoice] = useState(choiceOf(repos[0]!))
   const repo = repos.find((r) => choiceOf(r) === choice) ?? repos[0]!
-  const [name, setName] = useState(
-    state.values?.name ?? nameFor(repo.full_name),
+  const [name, setName] = useState(nameFor(repo.full_name))
+  const [branch, setBranch] = useState(repo.default_branch)
+  const branches = useQuery(
+    queries.branches(repo.full_name, repo.installation_id),
   )
-  const [branches, setBranches] = useState<string[] | null>(null)
-  const [branch, setBranch] = useState(
-    state.values?.branch ?? repo.default_branch,
-  )
-
-  useEffect(() => {
-    let stale = false
-    branchesOf(repo.full_name, repo.installation_id).then((list) => {
-      if (!stale) setBranches(list)
-    })
-    return () => {
-      stale = true
-    }
-  }, [repo.full_name, repo.installation_id])
 
   // The default branch is always offered, even before GitHub answers.
   const offered = Array.from(
-    new Set([repo.default_branch, ...(branches ?? [])]),
+    new Set([repo.default_branch, ...(branches.data ?? [])]),
   )
 
   return (
-    <form action={action} className="flex flex-col gap-4">
+    <form
+      onSubmit={onSubmit((fields) => create.mutate(fields))}
+      className="flex flex-col gap-4"
+    >
       <input type="hidden" name="kind" value="repo" />
-      <Problems state={state} />
+      <ProblemsOf problems={problems} />
       <Fields>
         <Field label="Repository" name="repo">
           <select
@@ -137,7 +143,6 @@ export function RepoForm({
               if (next) {
                 setName(nameFor(next.full_name))
                 setBranch(next.default_branch)
-                setBranches(null)
               }
             }}
           >
@@ -172,18 +177,21 @@ export function RepoForm({
             id="root_dir"
             name="root_dir"
             placeholder="apps/web"
-            defaultValue={state.values?.root_dir}
           />
         </Field>
         <NameField
-          state={state}
+          errors={problems.errors}
           value={name}
           onChange={setName}
           launching={projectId === undefined}
         />
       </Fields>
       <div>
-        <Button type="submit" variant="primary" disabled={pending}>
+        <Button
+          type="submit"
+          variant="primary"
+          disabled={create.isPending || create.isSuccess}
+        >
           {projectId === undefined ? "Deploy" : "Create service"}
         </Button>
       </div>
@@ -193,11 +201,15 @@ export function RepoForm({
 
 // ImageForm adds a service that runs an image as it is.
 export function ImageForm({ projectId }: { projectId?: number }) {
-  const [state, action, pending] = useActionState(actionFor(projectId), initial)
+  const create = useCreate(projectId)
+  const problems = problemsOf(create.error)
   return (
-    <form action={action} className="flex flex-col gap-4">
+    <form
+      onSubmit={onSubmit((fields) => create.mutate(fields))}
+      className="flex flex-col gap-4"
+    >
       <input type="hidden" name="kind" value="image" />
-      <Problems state={state} />
+      <ProblemsOf problems={problems} />
       <Fields>
         <Field
           label="Image"
@@ -210,13 +222,19 @@ export function ImageForm({ projectId }: { projectId?: number }) {
             name="image"
             required
             placeholder="nginx:1.27"
-            defaultValue={state.values?.image}
           />
         </Field>
-        <NameField state={state} launching={projectId === undefined} />
+        <NameField
+          errors={problems.errors}
+          launching={projectId === undefined}
+        />
       </Fields>
       <div>
-        <Button type="submit" variant="primary" disabled={pending}>
+        <Button
+          type="submit"
+          variant="primary"
+          disabled={create.isPending || create.isSuccess}
+        >
           {projectId === undefined ? "Deploy" : "Create service"}
         </Button>
       </div>

@@ -1,5 +1,4 @@
 import { NextResponse, type NextRequest } from "next/server"
-import { flashCookie } from "@/lib/flash-cookie"
 import { sessionCookie } from "@/lib/api/set-cookie"
 import { contentSecurityPolicy } from "@/lib/csp"
 
@@ -42,17 +41,6 @@ export function proxy(request: NextRequest) {
 
   const response = NextResponse.next({ request: { headers: requestHeaders } })
   response.headers.set("Content-Security-Policy", policy)
-
-  // A notice is shown by the page this GET opens, so it is spent. (With
-  // JavaScript the page it was left for clears it itself: see FlashMessages.)
-  // The header is written by hand: response.cookies would also delete the
-  // cookie from the request the page renders with, and the page needs it.
-  if (request.method === "GET" && request.cookies.has(flashCookie)) {
-    response.headers.append(
-      "Set-Cookie",
-      `${flashCookie}=; Max-Age=0; Path=/; SameSite=Lax`,
-    )
-  }
   return response
 }
 

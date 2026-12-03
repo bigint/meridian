@@ -1,6 +1,7 @@
 import type { Metadata } from "next"
 import { cookies } from "next/headers"
 import { connection } from "next/server"
+import { Providers } from "@/components/providers"
 import { Tooltips } from "@/components/tooltips"
 import { themeFrom } from "@/lib/theme"
 import "./styles/app.css"
@@ -10,7 +11,9 @@ export const metadata: Metadata = {
   icons: { icon: { url: "/icon.svg", type: "image/svg+xml" } },
 }
 
-// Every page renders per request: its scripts need that request's nonce.
+// The document is rendered per request: its scripts need that request's
+// nonce, and the theme comes from a cookie so the page never flashes. That
+// is all the server renders. Every page reads the API from the browser.
 export default async function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
@@ -22,7 +25,7 @@ export default async function RootLayout({
         <meta name="color-scheme" content="light dark" />
       </head>
       <body>
-        {children}
+        <Providers>{children}</Providers>
         <Tooltips />
       </body>
     </html>

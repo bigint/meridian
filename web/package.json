@@ -17,12 +17,12 @@
     "generate": "openapi-typescript ../server/api/openapi.yaml -o lib/api/schema.d.ts"
   },
   "dependencies": {
+    "@tanstack/react-query": "^5.108.4",
     "lucide-react": "^1.84.0",
     "next": "16.4.6",
     "openapi-fetch": "^0.17.0",
     "react": "19.3.0",
-    "react-dom": "19.3.0",
-    "server-only": "^0.0.1"
+    "react-dom": "19.3.0"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.1",

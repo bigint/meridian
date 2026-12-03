@@ -1,20 +1,22 @@
+"use client"
+
+import { useQuery } from "@tanstack/react-query"
 import Link from "next/link"
 import { AlertBox } from "@/components/page"
-import { pageData } from "@/lib/api/page"
-import { api } from "@/lib/api/server"
+import { Pending, Skeleton } from "@/components/pending"
+import { ApiError } from "@/lib/api/client"
+import { queries } from "@/lib/api/queries"
 import { Card, CardBody } from "@/components/ui/card"
 import { ImageForm, RepoForm } from "./[id]/new/service-form"
 
 // SourceStep is the second step of making a service: the form for the
 // source picked, for project projectId or, with none, for a new project.
-export async function SourceStep({
+export function SourceStep({
   source,
   projectId,
-  path,
 }: {
   source: "repo" | "image"
   projectId?: number
-  path: string
 }) {
   if (source === "image") {
     return (
@@ -25,16 +27,19 @@ export async function SourceStep({
       </Card>
     )
   }
-  const client = await api()
-  const github = pageData(await client.GET("/api/github"), path)
-  // A GITHUB_TOKEN lists repositories without an App, so they are asked
-  // for either way.
-  const repos = await client.GET("/api/github/repos")
+  return <RepoStep projectId={projectId} />
+}
+
+function RepoStep({ projectId }: { projectId?: number }) {
+  const github = useQuery(queries.github())
+  const repos = useQuery(queries.githubRepos())
+  if (!github.data) return <Pending queries={[github]} />
+  if (repos.isPending) return <Skeleton />
   if (!repos.data) {
-    return github.connected ? (
+    return github.data.connected ? (
       <AlertBox tone="bad" title="GitHub didn't list the repositories">
         <p>
-          {(repos.error as { error?: string } | undefined)?.error ??
+          {(repos.error instanceof ApiError && repos.error.said) ||
             "Try again in a minute."}
         </p>
       </AlertBox>

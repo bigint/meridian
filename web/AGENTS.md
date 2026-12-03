@@ -10,6 +10,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 ## Meridian rules
 
-- `proxy.ts` and layouts are not authentication boundaries; the Go API is. Every page that shows data calls the API and handles `401` (see `pageData` in `lib/api/page.ts`).
+- The browser reads the data, not the Next.js server. A `page.tsx` exports its metadata and renders a client view; the view reads the API with React Query (`lib/api/queries.ts`) and changes it with `useAction` (`lib/api/action.ts`). The server renders only the document and the shell, from cookies. No server actions, and no API calls from server components.
+- `proxy.ts` and layouts are not authentication boundaries; the Go API is. The query client sends any `401` to sign in (`lib/api/query-client.ts`).
 - The internal token authorizes nothing. It only stands in for the `Host` and `Origin` checks.
-- Never build an absolute URL from `request.url` (behind the Go proxy it is `127.0.0.1:3001`), and never close a server action over a secret.
+- Never build an absolute URL from `request.url` (behind the Go proxy it is `127.0.0.1:3001`).

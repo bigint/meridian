@@ -7,11 +7,14 @@ import { userState } from "./state"
 test.use({ storageState: userState })
 test.describe.configure({ mode: "serial" })
 
-// save clicks a form's submit button and waits for the Server Action's answer,
-// so a test never ends with a save still in flight.
+// save clicks a form's submit button and waits for the API's answer, so a
+// test never ends with a save still in flight.
 async function save(page: Page, name: string, exact = false) {
   await Promise.all([
-    page.waitForResponse((r) => r.request().method() === "POST"),
+    page.waitForResponse(
+      (r) =>
+        r.request().method() === "PUT" && r.url().includes("/api/settings/"),
+    ),
     page.getByRole("button", { name, exact }).click(),
   ])
 }

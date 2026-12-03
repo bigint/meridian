@@ -1,39 +1,63 @@
-import "server-only"
-import { cookies, headers } from "next/headers"
-import {
-  flashCookie,
-  flashLength,
-  parseFlash,
-  type Flash,
-} from "@/lib/flash-cookie"
 import { truncate } from "@/lib/text"
 
-// setFlash leaves a notice or an alert for the next page the person sees.
-// Call it in a Server Action before redirect(). The cookie lives a minute and
-// holds only the sentences, as text.
-export async function setFlash(message: {
+// The longest a notice or an alert is kept, in characters.
+export const flashLength = 500
+
+// A notice or an alert for one page: path is the pathname that shows it.
+// seen turns true once that page is on screen, so leaving it drops the
+// notice and coming back doesn't show it again.
+export type Flash = {
+  id: string
   notice?: string
   alert?: string
-}): Promise<void> {
-  const flash: Flash = { id: crypto.randomUUID() }
-  if (message.notice) flash.notice = truncate(message.notice, flashLength)
-  if (message.alert) flash.alert = truncate(message.alert, flashLength)
-  if (!flash.notice && !flash.alert) return
+  path: string
+  seen: boolean
+}
 
-  const secure = (await headers()).get("x-forwarded-proto") === "https"
-  ;(await cookies()).set({
-    name: flashCookie,
-    value: JSON.stringify(flash),
-    path: "/",
-    sameSite: "lax",
-    maxAge: 60,
-    secure,
-    // Not HttpOnly: the page clears it once it has shown it.
-    httpOnly: false,
+let current: Flash | null = null
+const listeners = new Set<() => void>()
+
+function change(next: Flash | null) {
+  current = next
+  for (const listener of listeners) listener()
+}
+
+// setFlash leaves a notice or an alert for the page at path, or for this one.
+// Call it before router.push to show it on the page the push opens.
+export function setFlash(
+  message: { notice?: string; alert?: string },
+  path?: string,
+): void {
+  const notice = message.notice && truncate(message.notice, flashLength)
+  const alert = message.alert && truncate(message.alert, flashLength)
+  if (!notice && !alert) return
+  const here = location.pathname
+  const target = path ?? here
+  change({
+    id: crypto.randomUUID(),
+    notice: notice || undefined,
+    alert: alert || undefined,
+    path: target,
+    seen: target === here,
   })
 }
 
-// readFlash returns the notice a redirect left, or null.
-export async function readFlash(): Promise<Flash | null> {
-  return parseFlash((await cookies()).get(flashCookie)?.value)
+export function subscribeFlash(listener: () => void): () => void {
+  listeners.add(listener)
+  return () => listeners.delete(listener)
+}
+
+export function currentFlash(): Flash | null {
+  return current
+}
+
+// flashArrived is called each time a page is on screen at pathname. A notice
+// for it is now seen; one already seen elsewhere is dropped.
+export function flashArrived(pathname: string): void {
+  if (!current) return
+  if (current.path === pathname) {
+    if (!current.seen) change({ ...current, seen: true })
+  } else if (current.seen) {
+    change(null)
+  }
 }

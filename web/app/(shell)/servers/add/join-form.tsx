@@ -1,13 +1,12 @@
 "use client"
 
-import { useActionState } from "react"
+import { useMutation } from "@tanstack/react-query"
 import { CodeBlock } from "@/components/code-block"
 import { AlertBox } from "@/components/page"
-import { createJoinLine, type JoinLineState } from "../actions"
+import { onSubmit, problemsOf } from "@/lib/api/action"
+import { createJoinLine } from "../changes"
 import { Button } from "@/components/ui/button"
 import { Check, Field } from "@/components/ui/field"
-
-const initial: JoinLineState = {}
 
 const roles = [
   {
@@ -27,18 +26,24 @@ const roles = [
   },
 ] as const
 
+// JoinForm makes a join line, shown once: it lives only in this page's
+// memory, never in the query cache.
 export function JoinForm() {
-  const [state, action, pending] = useActionState(createJoinLine, initial)
+  const create = useMutation({ mutationFn: createJoinLine })
+  const { error, errors } = problemsOf(create.error)
   return (
     <>
-      {state.command && (
+      {create.data && (
         <AlertBox tone="warn" title="Run this on the new server, as root">
           <p>It works once, for an hour. Meridian can&apos;t show it again.</p>
-          <CodeBlock code={state.command} label="Join command" />
+          <CodeBlock code={create.data.command} label="Join command" />
         </AlertBox>
       )}
-      <form action={action} className="flex flex-col gap-4">
-        <Field label="Roles" name="roles" as="fieldset" errors={state.errors}>
+      <form
+        onSubmit={onSubmit((fields) => create.mutate(fields))}
+        className="flex flex-col gap-4"
+      >
+        <Field label="Roles" name="roles" as="fieldset" errors={errors}>
           <div className="flex flex-col gap-2">
             {roles.map((role) => (
               <Check key={role.value}>
@@ -56,13 +61,13 @@ export function JoinForm() {
             ))}
           </div>
         </Field>
-        {state.error && (
+        {error && (
           <AlertBox tone="bad">
-            <p>{state.error}</p>
+            <p>{error}</p>
           </AlertBox>
         )}
         <div>
-          <Button type="submit" variant="primary" disabled={pending}>
+          <Button type="submit" variant="primary" disabled={create.isPending}>
             Make join command
           </Button>
         </div>

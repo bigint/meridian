@@ -1,3 +1,4 @@
+import Form from "next/form"
 import { FieldErrors } from "@/components/form-errors"
 import { cx } from "@/lib/cx"
 
@@ -44,23 +45,40 @@ export function Fields({
   )
 }
 
-// Filters is a form that sits in one dense line: a filter bar, or a form that
-// sets a single value. Its inputs are smaller (the base layer reads data-dense).
+// Filters is a form that sits in one dense line: a filter bar, whose action
+// it opens with the fields as the query, in the browser with no page load;
+// or a form that sets a single value, which handles its own submit. Its
+// inputs are smaller (the base layer reads data-dense).
 export function Filters({
   align = "end",
   className,
-  ...props
-}: { align?: "end" | "center" } & React.ComponentProps<"form">) {
+  action,
+  onSubmit,
+  children,
+}: {
+  align?: "end" | "center"
+  // Layout only: margin, alignment.
+  className?: string
+  action?: string
+  onSubmit?: React.FormEventHandler<HTMLFormElement>
+  children: React.ReactNode
+}) {
+  const look = cx(
+    "flex flex-wrap gap-3",
+    align === "center" ? "items-center" : "items-end",
+    className,
+  )
+  if (action !== undefined) {
+    return (
+      <Form action={action} data-dense="" className={look}>
+        {children}
+      </Form>
+    )
+  }
   return (
-    <form
-      data-dense=""
-      className={cx(
-        "flex flex-wrap gap-3",
-        align === "center" ? "items-center" : "items-end",
-        className,
-      )}
-      {...props}
-    />
+    <form onSubmit={onSubmit} data-dense="" className={look}>
+      {children}
+    </form>
   )
 }
 

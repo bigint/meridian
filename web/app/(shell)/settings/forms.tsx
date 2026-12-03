@@ -1,15 +1,12 @@
 "use client"
 
-import { useActionState } from "react"
 import { ErrorSummary } from "@/components/form-errors"
 import { AlertBox } from "@/components/page"
-import type { FormState } from "@/lib/api/action"
-import { saveAccount, saveUser } from "./actions"
+import { clear, onSubmit, problemsOf, useAction } from "@/lib/api/action"
+import { saveAccount, saveUser } from "./changes"
 import { Button } from "@/components/ui/button"
 import { Field, Fields } from "@/components/ui/field"
 import { Card, CardHeader, CardBody } from "@/components/ui/card"
-
-const initial: FormState = {}
 
 const accountLabels: Record<string, string> = {
   location_name: "Location name",
@@ -39,14 +36,21 @@ function ErrorBox({ error }: { error?: string }) {
 }
 
 export function AccountForm({ account }: { account: Account }) {
-  const [state, action] = useActionState(saveAccount, initial)
-  const values = state.values ?? {
+  const save = useAction({
+    run: saveAccount,
+    then: () => ({ notice: "Settings saved." }),
+  })
+  const state = problemsOf(save.error)
+  const values = {
     location_name: account.location_name ?? "",
     latitude: account.latitude?.toString() ?? "",
     longitude: account.longitude?.toString() ?? "",
   }
   return (
-    <form action={action} className="flex flex-col gap-5">
+    <form
+      onSubmit={onSubmit((fields) => save.mutate(fields))}
+      className="flex flex-col gap-5"
+    >
       <ErrorBox error={state.error} />
       <ErrorSummary errors={state.errors} labels={accountLabels} />
       <Card>
@@ -94,7 +98,7 @@ export function AccountForm({ account }: { account: Account }) {
         </CardBody>
       </Card>
       <div>
-        <Button type="submit" variant="primary">
+        <Button type="submit" variant="primary" disabled={save.isPending}>
           Save
         </Button>
       </div>
@@ -107,10 +111,21 @@ export function UserForm({
 }: {
   user: { name: string; email_address: string }
 }) {
-  const [state, action] = useActionState(saveUser, initial)
-  const values = state.values ?? user
+  // Saving refreshes every read, the top bar's name with them.
+  const save = useAction({
+    run: saveUser,
+    then: () => ({ notice: "Account saved." }),
+  })
+  const state = problemsOf(save.error)
+  const values = user
   return (
-    <form action={action} className="flex flex-col gap-5">
+    <form
+      onSubmit={onSubmit((fields, form) =>
+        // The password is never left in the form.
+        save.mutate(fields, { onSettled: () => clear(form, "password") }),
+      )}
+      className="flex flex-col gap-5"
+    >
       <ErrorBox error={state.error} />
       <ErrorSummary errors={state.errors} labels={userLabels} />
       <Card>
@@ -154,7 +169,7 @@ export function UserForm({
         </CardBody>
       </Card>
       <div>
-        <Button type="submit" variant="primary">
+        <Button type="submit" variant="primary" disabled={save.isPending}>
           Save account
         </Button>
       </div>

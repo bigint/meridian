@@ -1,4 +1,4 @@
-import { crc32 } from "node:zlib"
+import { crc32 } from "@/lib/crc32"
 import { cx } from "@/lib/cx"
 import { avatarTone, soft, type Tone } from "@/components/ui/tone"
 

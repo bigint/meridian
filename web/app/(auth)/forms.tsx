@@ -1,14 +1,18 @@
 "use client"
 
-import { useActionState } from "react"
+import { useMutation, useQuery } from "@tanstack/react-query"
+import { redirect, useSearchParams } from "next/navigation"
 import { ErrorSummary } from "@/components/form-errors"
-import { AlertBox } from "@/components/page"
-import type { FormState } from "@/lib/api/action"
-import { firstRun, signIn } from "./actions"
+import { AlertBox, PageTitle } from "@/components/page"
+import { Pending } from "@/components/pending"
+import { clear, onSubmit, problemsOf } from "@/lib/api/action"
+import { isStatus } from "@/lib/api/client"
+import { queries } from "@/lib/api/queries"
+import { startOver } from "@/lib/api/query-client"
+import { safeReturnTo } from "@/lib/return-to"
 import { Button } from "@/components/ui/button"
 import { Field, Fields } from "@/components/ui/field"
-
-const initial: FormState = {}
+import { firstRun, signIn } from "./changes"
 
 // The labels that start a field's error message: "Password is too short".
 const labels: Record<string, string> = {
@@ -18,18 +22,41 @@ const labels: Record<string, string> = {
   password: "Password",
 }
 
-export function SignInForm({ returnTo }: { returnTo: string }) {
-  const [state, action] = useActionState(signIn, initial)
+// The sign-in page. While first run is open there is no one to sign in, so
+// it goes there instead.
+export function SignIn() {
+  const opening = useQuery(queries.firstRun())
+  const returnTo = safeReturnTo(useSearchParams().get("return_to"))
+  if (opening.data?.open) redirect("/first_run")
+  if (!opening.data) return <Pending queries={[opening]} />
   return (
     <>
-      {state.error && (
+      <PageTitle>Sign in</PageTitle>
+      <SignInForm returnTo={returnTo} />
+    </>
+  )
+}
+
+function SignInForm({ returnTo }: { returnTo: string }) {
+  const session = useMutation({
+    mutationFn: signIn,
+    meta: { signingIn: true },
+    onSuccess: () => startOver(returnTo),
+  })
+  const { error } = problemsOf(session.error)
+  return (
+    <>
+      {error && (
         <AlertBox tone="bad">
-          <p>{state.error}</p>
+          <p>{error}</p>
         </AlertBox>
       )}
-      <form action={action}>
+      <form
+        onSubmit={onSubmit((fields, form) =>
+          session.mutate(fields, { onError: () => clear(form, "password") }),
+        )}
+      >
         <Fields>
-          <input type="hidden" name="return_to" value={returnTo} />
           <Field label="Email" name="email_address">
             <input
               type="email"
@@ -38,7 +65,6 @@ export function SignInForm({ returnTo }: { returnTo: string }) {
               required
               autoFocus
               autoComplete="username"
-              defaultValue={state.values?.email_address}
             />
           </Field>
           <Field label="Password" name="password">
@@ -51,7 +77,12 @@ export function SignInForm({ returnTo }: { returnTo: string }) {
               maxLength={72}
             />
           </Field>
-          <Button type="submit" variant="primary" block>
+          <Button
+            type="submit"
+            variant="primary"
+            block
+            disabled={session.isPending || session.isSuccess}
+          >
             Sign in
           </Button>
         </Fields>
@@ -60,19 +91,51 @@ export function SignInForm({ returnTo }: { returnTo: string }) {
   )
 }
 
-export function FirstRunForm() {
-  const [state, action] = useActionState(firstRun, initial)
-  const values = state.values
+// The first-run page: it makes the one account, once. When there is one
+// already, it goes to the Board.
+export function FirstRun() {
+  const opening = useQuery(queries.firstRun())
+  if (opening.data && !opening.data.open) redirect("/")
+  if (!opening.data) return <Pending queries={[opening]} />
   return (
     <>
-      {state.error && (
+      <div className="flex flex-col gap-1">
+        <PageTitle>Welcome to Meridian</PageTitle>
+        <p className="text-ink-muted">Create your account.</p>
+      </div>
+      <FirstRunForm />
+    </>
+  )
+}
+
+function FirstRunForm() {
+  const create = useMutation({
+    mutationFn: firstRun,
+    meta: { signingIn: true },
+    onSuccess: () => startOver("/projects"),
+    // 409: someone else got there first, and first run is closed.
+    onError: (error) => {
+      if (isStatus(error, 409)) startOver("/")
+    },
+  })
+  const { error, errors } = problemsOf(create.error)
+  return (
+    <>
+      {error && (
         <AlertBox tone="bad">
-          <p>{state.error}</p>
+          <p>{error}</p>
         </AlertBox>
       )}
-      <form action={action}>
+      <form
+        onSubmit={onSubmit((fields, form) =>
+          // The setup code and the password are never left in the form.
+          create.mutate(fields, {
+            onError: () => clear(form, "setup_code", "password"),
+          }),
+        )}
+      >
         <Fields>
-          <ErrorSummary errors={state.errors} labels={labels} />
+          <ErrorSummary errors={errors} labels={labels} />
           <Field
             label="Setup code"
             hint={
@@ -84,7 +147,7 @@ export function FirstRunForm() {
               </>
             }
             name="setup_code"
-            errors={state.errors}
+            errors={errors}
           >
             <input
               type="text"
@@ -96,30 +159,23 @@ export function FirstRunForm() {
               className="font-mono"
             />
           </Field>
-          <Field label="Name" name="name" errors={state.errors}>
-            <input
-              type="text"
-              name="name"
-              id="name"
-              autoFocus
-              defaultValue={values?.name}
-            />
+          <Field label="Name" name="name" errors={errors}>
+            <input type="text" name="name" id="name" autoFocus />
           </Field>
-          <Field label="Email" name="email_address" errors={state.errors}>
+          <Field label="Email" name="email_address" errors={errors}>
             <input
               type="email"
               name="email_address"
               id="email_address"
               required
               autoComplete="username"
-              defaultValue={values?.email_address}
             />
           </Field>
           <Field
             label="Password"
             hint="At least 12 characters."
             name="password"
-            errors={state.errors}
+            errors={errors}
           >
             <input
               type="password"
@@ -131,7 +187,12 @@ export function FirstRunForm() {
               maxLength={72}
             />
           </Field>
-          <Button type="submit" variant="primary" block>
+          <Button
+            type="submit"
+            variant="primary"
+            block
+            disabled={create.isPending || create.isSuccess}
+          >
             Create account
           </Button>
         </Fields>

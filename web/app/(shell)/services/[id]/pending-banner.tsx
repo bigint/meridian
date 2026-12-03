@@ -1,10 +1,13 @@
+"use client"
+
 import { AlertBox } from "@/components/page"
+import { useAction } from "@/lib/api/action"
 import type { components } from "@/lib/api/schema"
 import { pluralize, toSentence } from "@/lib/text"
 import { staged } from "@/lib/staged"
 import { longDate } from "@/lib/time"
 import { Button } from "@/components/ui/button"
-import { applyChanges, discardDraft, resumeAutoDeploy } from "../actions"
+import { applyChanges, discardDraft, resumeAutoDeploy } from "../changes"
 
 type Service = components["schemas"]["ServiceDetail"]
 type Deployment = components["schemas"]["Deployment"]
@@ -22,6 +25,21 @@ export function PendingBanner({
   const variables = service.pending_changes > names.length
   const what = variables ? [...names, "variables"] : names
   const rollback = deployments.find((d) => d.kind === "rollback")
+  const apply = useAction({
+    run: () => applyChanges(service.id),
+    then: (deployment) => ({ to: `/deployments/${deployment.id}` }),
+    alert: true,
+  })
+  const discard = useAction({
+    run: () => discardDraft(service.id),
+    then: () => ({ notice: "Discarded the staged settings." }),
+    alert: true,
+  })
+  const resume = useAction({
+    run: () => resumeAutoDeploy(service.id),
+    then: () => ({ notice: "Auto-deploy is on. The next push deploys." }),
+    alert: true,
+  })
   return (
     <>
       {service.pending_changes > 0 && (
@@ -33,17 +51,24 @@ export function PendingBanner({
             Staged: {toSentence(what)}. Nothing changes until you deploy them.
           </p>
           <div className="mt-1 flex gap-2">
-            <form action={applyChanges.bind(null, service.id)}>
-              <Button type="submit" variant="primary" size="small">
-                Deploy
-              </Button>
-            </form>
+            <Button
+              type="button"
+              variant="primary"
+              size="small"
+              disabled={apply.isPending || apply.isSuccess}
+              onClick={() => apply.mutate()}
+            >
+              Deploy
+            </Button>
             {service.draft && (
-              <form action={discardDraft.bind(null, service.id)}>
-                <Button type="submit" size="small">
-                  Discard
-                </Button>
-              </form>
+              <Button
+                type="button"
+                size="small"
+                disabled={discard.isPending}
+                onClick={() => discard.mutate()}
+              >
+                Discard
+              </Button>
             )}
           </div>
         </AlertBox>
@@ -56,11 +81,16 @@ export function PendingBanner({
               : "Auto-deploy is off since a rollback."}{" "}
             Pushes to the branch don&apos;t deploy until you turn it back on.
           </p>
-          <form action={resumeAutoDeploy.bind(null, service.id)}>
-            <Button type="submit" size="small">
+          <div>
+            <Button
+              type="button"
+              size="small"
+              disabled={resume.isPending}
+              onClick={() => resume.mutate()}
+            >
               Turn back on
             </Button>
-          </form>
+          </div>
         </AlertBox>
       )}
     </>

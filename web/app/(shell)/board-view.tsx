@@ -1,4 +1,8 @@
+"use client"
+
+import { useQuery } from "@tanstack/react-query"
 import Link from "next/link"
+import { useSearchParams } from "next/navigation"
 import { cx } from "@/lib/cx"
 import { AutoRefresh } from "@/components/auto-refresh"
 import { Fragment } from "react"
@@ -18,18 +22,14 @@ import {
   SectionHeader,
   SectionTitle,
 } from "@/components/page"
-import type { components } from "@/lib/api/schema"
-import { pageData } from "@/lib/api/page"
-import { api } from "@/lib/api/server"
-import { MEANINGS, STATES, param, pathWith } from "@/lib/drift"
+import { Pending } from "@/components/pending"
+import { queries } from "@/lib/api/queries"
+import { MEANINGS, STATES, pathWith } from "@/lib/drift"
 import { pluralize } from "@/lib/text"
 import { Button, ButtonLink } from "@/components/ui/button"
 import { Field, Filters } from "@/components/ui/field"
 import { Segmented, segmentClass } from "@/components/ui/segmented"
 import { Facts } from "@/components/ui/facts"
-
-type BoardPage = components["schemas"]["BoardPage"]
-type Search = Record<string, string | string[] | undefined>
 
 const KEYS = [
   "project",
@@ -45,40 +45,35 @@ const KEYS = [
 const LABEL_KEYS = ["region", "provider", "role"] as const
 
 // The board: what needs attention, then every app on every server.
-export async function BoardView({
-  path,
-  searchParams,
-}: {
-  path: string
-  searchParams: Promise<Search>
-}) {
-  const raw = await searchParams
+export function BoardView({ path }: { path: string }) {
+  const search = useSearchParams()
   const query: Record<string, string | undefined> = {}
-  for (const key of KEYS) query[key] = param(raw[key])
+  for (const key of KEYS) query[key] = search.get(key) ?? undefined
   const page = Number.parseInt(query.page ?? "", 10)
   const project = Number.parseInt(query.project ?? "", 10)
 
-  const board: BoardPage = pageData(
-    await (
-      await api()
-    ).GET("/api/board", {
-      params: {
-        query: {
-          project:
-            Number.isSafeInteger(project) && project > 0 ? project : undefined,
-          app: query.app,
-          state: query.state,
-          group: query.group,
-          view: query.view,
-          page: Number.isSafeInteger(page) ? page : undefined,
-          region: query.region,
-          provider: query.provider,
-          role: query.role,
-        },
-      },
+  const read = useQuery(
+    queries.board({
+      project:
+        Number.isSafeInteger(project) && project > 0 ? project : undefined,
+      app: query.app,
+      state: query.state,
+      group: query.group,
+      view: query.view,
+      page: Number.isSafeInteger(page) ? page : undefined,
+      region: query.region,
+      provider: query.provider,
+      role: query.role,
     }),
-    path,
   )
+  const board = read.data
+  if (!board) {
+    return (
+      <div data-wide="" className="flex flex-col gap-5">
+        <Pending queries={[read]} />
+      </div>
+    )
+  }
 
   const at = (changes: Record<string, string | number | undefined>) =>
     pathWith(path, query, changes, "everything")
@@ -198,7 +193,7 @@ export async function BoardView({
 
         <div className="flex flex-wrap gap-5">
           <Disclosure summary="Filters" open={filtered.length > 0}>
-            <Filters action={path} method="get">
+            <Filters key={search.toString()} action={path}>
               <input type="hidden" name="view" value={board.view} />
               {board.state && (
                 <input type="hidden" name="state" value={board.state} />

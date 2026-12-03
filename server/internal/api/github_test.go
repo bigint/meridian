@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bigint/meridian/server/internal/githost"
 	"github.com/bigint/meridian/server/internal/github"
@@ -27,9 +28,9 @@ func (f *fakeRepos) Branches(_ context.Context, r githost.Repo) ([]string, error
 	return []string{"main", "next"}, nil
 }
 
-func githubServer(t *testing.T) (*testServer, string) {
+func githubServer(t *testing.T) (*testServer, string, *time.Time) {
 	t.Helper()
-	s, cookie, _ := peopleServer(t)
+	s, cookie, now := peopleServer(t)
 	v, err := vault.New(make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)
@@ -37,11 +38,11 @@ func githubServer(t *testing.T) (*testServer, string) {
 	s.deps.Vault = v
 	s.deps.Git = &fakeRepos{}
 	s.handler = NewHandler(s.deps)
-	return s, cookie
+	return s, cookie, now
 }
 
 func TestGitHubStatusBeforeTheApp(t *testing.T) {
-	s, cookie := githubServer(t)
+	s, cookie, _ := githubServer(t)
 	w := s.do("GET", "/api/github", "", cookie)
 	if w.Code != 200 {
 		t.Fatalf("%d %s", w.Code, w.Body)
@@ -70,7 +71,7 @@ func TestGitHubStatusBeforeTheApp(t *testing.T) {
 }
 
 func TestGitHubStatusWithTheApp(t *testing.T) {
-	s, cookie := githubServer(t)
+	s, cookie, _ := githubServer(t)
 	if err := github.SaveApp(context.Background(), s.deps.Store, s.deps.Vault, github.App{ID: 42, Slug: "meridian-x", PrivateKey: "KEY", WebhookSecret: "ws"}, s.deps.Now()); err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +94,7 @@ func TestGitHubStatusWithTheApp(t *testing.T) {
 }
 
 func TestGitHubReposAndBranches(t *testing.T) {
-	s, cookie := githubServer(t)
+	s, cookie, _ := githubServer(t)
 	w := s.do("GET", "/api/github/repos", "", cookie)
 	if w.Code != 200 || !strings.Contains(w.Body.String(), `"full_name":"bigint/site"`) {
 		t.Fatalf("repos: %d %s", w.Code, w.Body)

@@ -523,6 +523,419 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+  /api/projects:
+    get:
+      operationId: listProjects
+      summary: Every project, by name
+      responses:
+        "200":
+          description: The projects.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProjectList" }
+        "401":
+          description: Not signed in.
+    post:
+      operationId: createProject
+      summary: Make a project
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProjectInput" }
+      responses:
+        "201":
+          description: Made.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Project" }
+        "401":
+          description: Not signed in.
+        "422":
+          description: The form has problems.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FormErrors" }
+  /api/projects/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ID"
+    get:
+      operationId: getProject
+      summary: A project and its services
+      responses:
+        "200":
+          description: The project.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProjectDetail" }
+        "401":
+          description: Not signed in.
+        "404":
+          description: Not found.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+    patch:
+      operationId: updateProject
+      summary: Rename a project
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProjectInput" }
+      responses:
+        "200":
+          description: Renamed.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Project" }
+        "401":
+          description: Not signed in.
+        "404":
+          description: Not found.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "422":
+          description: The form has problems.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FormErrors" }
+    delete:
+      operationId: deleteProject
+      summary: Delete a project and its services; their units are removed from the nodes
+      responses:
+        "204":
+          description: Deleted.
+        "401":
+          description: Not signed in.
+        "404":
+          description: Not found.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /api/projects/{id}/services:
+    parameters:
+      - $ref: "#/components/parameters/ID"
+    post:
+      operationId: createService
+      summary: Make a service and queue its first deployment
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ServiceInput" }
+      responses:
+        "201":
+          description: Made.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ServiceCreated" }
+        "401":
+          description: Not signed in.
+        "404":
+          description: Not found.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "422":
+          description: The form has problems.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FormErrors" }
+        "502":
+          description: GitHub didn't answer.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /api/services/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ID"
+    get:
+      operationId: getService
+      summary: A service's settings, its draft, and what runs
+      responses:
+        "200":
+          description: The service.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ServiceDetail" }
+        "401":
+          description: Not signed in.
+        "404":
+          description: Not found.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+    delete:
+      operationId: deleteService
+      summary: Delete a service; its unit is removed from its node
+      responses:
+        "204":
+          description: Deleted.
+        "401":
+          description: Not signed in.
+        "404":
+          description: Not found.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /api/services/{id}/draft:
+    parameters:
+      - $ref: "#/components/parameters/ID"
+    patch:
+      operationId: updateServiceDraft
+      summary: Stage settings; nothing deploys until they are applied
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DraftInput" }
+      responses:
+        "204":
+          description: Staged.
+        "401":
+          description: Not signed in.
+        "404":
+          description: Not found.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "422":
+          description: The form has problems.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FormErrors" }
+    delete:
+      operationId: discardServiceDraft
+      summary: Drop the staged settings
+      responses:
+        "204":
+          description: Dropped.
+        "401":
+          description: Not signed in.
+        "404":
+          description: Not found.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /api/services/{id}/apply:
+    parameters:
+      - $ref: "#/components/parameters/ID"
+    post:
+      operationId: applyService
+      summary: Deploy the staged changes; a build when they need one
+      responses:
+        "201":
+          description: Deploying.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Deployment" }
+        "401":
+          description: Not signed in.
+        "404":
+          description: Not found.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "409":
+          description: Not now; the error says why.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "429":
+          description: Too many deploys; try again in a minute.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /api/services/{id}/redeploy:
+    parameters:
+      - $ref: "#/components/parameters/ID"
+    post:
+      operationId: redeployService
+      summary: Deploy the service again as it is set
+      responses:
+        "201":
+          description: Deploying.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Deployment" }
+        "401":
+          description: Not signed in.
+        "404":
+          description: Not found.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "409":
+          description: Not now; the error says why.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "429":
+          description: Too many deploys; try again in a minute.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /api/services/{id}/variables:
+    parameters:
+      - $ref: "#/components/parameters/ID"
+    get:
+      operationId: getServiceVariables
+      summary: The service's variables, with their values
+      responses:
+        "200":
+          description: The variables.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Variables" }
+        "401":
+          description: Not signed in.
+        "404":
+          description: Not found.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "409":
+          description: Not now; the error says why.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+    put:
+      operationId: putServiceVariables
+      summary: Replace the service's variables; they deploy with the next apply
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Variables" }
+      responses:
+        "204":
+          description: Saved.
+        "401":
+          description: Not signed in.
+        "404":
+          description: Not found.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "422":
+          description: The form has problems.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FormErrors" }
+  /api/services/{id}/deployments:
+    parameters:
+      - $ref: "#/components/parameters/ID"
+    get:
+      operationId: listServiceDeployments
+      summary: The service's last 50 deployments, newest first
+      responses:
+        "200":
+          description: The deployments.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DeploymentList" }
+        "401":
+          description: Not signed in.
+        "404":
+          description: Not found.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /api/services/{id}/auto-deploy:
+    parameters:
+      - $ref: "#/components/parameters/ID"
+    post:
+      operationId: setServiceAutoDeploy
+      summary: Pause or resume deploying on push
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AutoDeployInput" }
+      responses:
+        "204":
+          description: Saved.
+        "401":
+          description: Not signed in.
+        "404":
+          description: Not found.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /api/deployments/{id}/rollback:
+    parameters:
+      - $ref: "#/components/parameters/ID"
+    post:
+      operationId: rollbackDeployment
+      summary: Deploy this deployment's image, settings and variables again, and pause auto-deploy
+      responses:
+        "201":
+          description: Deploying.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Deployment" }
+        "401":
+          description: Not signed in.
+        "404":
+          description: Not found.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "409":
+          description: Not now; the error says why.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "429":
+          description: Too many deploys; try again in a minute.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /api/deployments/{id}/cancel:
+    parameters:
+      - $ref: "#/components/parameters/ID"
+    post:
+      operationId: cancelDeployment
+      summary: Cancel a queued or building deployment
+      responses:
+        "200":
+          description: Cancelled.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Deployment" }
+        "401":
+          description: Not signed in.
+        "404":
+          description: Not found.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "409":
+          description: Not now; the error says why.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /api/deployments/{id}/build-log:
+    parameters:
+      - $ref: "#/components/parameters/ID"
+    get:
+      operationId: getBuildLog
+      summary: A deployment's build log, its last 1 MiB
+      responses:
+        "200":
+          description: The log.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BuildLog" }
+        "401":
+          description: Not signed in.
+        "404":
+          description: Not found.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
   /api/agent_tokens:
     get:
       operationId: listAgentTokens
@@ -1103,6 +1516,152 @@ components:
             - $ref: "#/components/schemas/LogPlacement"
         servers_count: { type: integer }
         proxy_servers: { type: integer }
+    Project:
+      type: object
+      required: [id, name, services_count, created_at]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        services_count: { type: integer }
+        created_at: { type: string, format: date-time }
+    ProjectList:
+      type: object
+      required: [projects]
+      properties:
+        projects:
+          type: array
+          items: { $ref: "#/components/schemas/Project" }
+    ProjectInput:
+      type: object
+      properties:
+        name: { type: string }
+    ProjectDetail:
+      type: object
+      required: [id, name, created_at, services]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        created_at: { type: string, format: date-time }
+        services:
+          type: array
+          items: { $ref: "#/components/schemas/ServiceSummary" }
+    ServiceSummary:
+      type: object
+      required: [id, name, source, status, domain]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        source: { $ref: "#/components/schemas/ServiceSource" }
+        status: { type: string, nullable: true, description: "The newest deployment's status" }
+        domain: { type: string, nullable: true }
+    ServiceSource:
+      type: object
+      required: [kind]
+      properties:
+        kind: { type: string, enum: [repo, image] }
+        repo: { type: string }
+        branch: { type: string }
+        root_dir: { type: string }
+        image: { type: string }
+        installation_id: { type: integer, format: int64 }
+    ServiceRestart:
+      type: object
+      required: [policy, max_retries]
+      properties:
+        policy: { type: string, enum: ["no", on-failure, always] }
+        max_retries: { type: integer }
+    ServiceSettings:
+      type: object
+      required: [source, port, restart, auto_deploy]
+      properties:
+        source: { $ref: "#/components/schemas/ServiceSource" }
+        build_command: { type: string }
+        start_command: { type: string }
+        port: { type: integer }
+        health_path: { type: string }
+        restart: { $ref: "#/components/schemas/ServiceRestart" }
+        auto_deploy: { type: boolean }
+    ServiceInput:
+      type: object
+      required: [source]
+      properties:
+        name: { type: string }
+        source: { $ref: "#/components/schemas/ServiceSource" }
+    ServiceCreated:
+      type: object
+      required: [id, deployment_id]
+      properties:
+        id: { type: integer, format: int64 }
+        deployment_id: { type: integer, format: int64 }
+    ServiceDetail:
+      type: object
+      required: [id, name, project, settings, draft, pending_changes, active, auto_deploy_paused, domain, server]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        project: { $ref: "#/components/schemas/NamedRef" }
+        settings: { $ref: "#/components/schemas/ServiceSettings" }
+        draft:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/ServiceSettings"
+        pending_changes:
+          type: integer
+          description: How many settings the draft changes, plus one when the variables changed since the newest deployment.
+        active:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/Deployment"
+        auto_deploy_paused: { type: boolean }
+        domain: { type: string, nullable: true }
+        server:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/NamedRef"
+    DraftInput:
+      type: object
+      required: [settings]
+      properties:
+        settings: { $ref: "#/components/schemas/ServiceSettings" }
+    Variables:
+      type: object
+      required: [vars]
+      properties:
+        vars: { $ref: "#/components/schemas/StringMap" }
+    AutoDeployInput:
+      type: object
+      required: [paused]
+      properties:
+        paused: { type: boolean }
+    Deployment:
+      type: object
+      required: [id, service_id, kind, commit_sha, commit_message, image, status, error, actor, created_at, started_at, finished_at]
+      properties:
+        id: { type: integer, format: int64 }
+        service_id: { type: integer, format: int64 }
+        kind: { type: string, enum: [push, manual, rollback, redeploy] }
+        commit_sha: { type: string }
+        commit_message: { type: string }
+        image: { type: string }
+        status: { type: string, enum: [queued, building, deploying, active, failed, cancelled, removed] }
+        error: { type: string, nullable: true }
+        actor: { type: string, nullable: true, description: "Who asked for it; null for Meridian itself" }
+        created_at: { type: string, format: date-time }
+        started_at: { type: string, format: date-time, nullable: true }
+        finished_at: { type: string, format: date-time, nullable: true }
+    DeploymentList:
+      type: object
+      required: [deployments]
+      properties:
+        deployments:
+          type: array
+          items: { $ref: "#/components/schemas/Deployment" }
+    BuildLog:
+      type: object
+      required: [log, status]
+      properties:
+        log: { type: string }
+        status: { type: string }
     GitHubStatus:
       type: object
       required: [connected, slug, install_url, create_url, manifest, can_create]

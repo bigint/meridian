@@ -1,0 +1,131 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/bigint/meridian/server/internal/githost"
+)
+
+// headGit answers one head for every branch.
+type headGit struct {
+	fakeRepos
+	sha string
+}
+
+func (h *headGit) HeadSHA(context.Context, githost.Repo) (string, error) { return h.sha, nil }
+func (h *headGit) Commits(context.Context, githost.Repo, string, int) ([]githost.Commit, error) {
+	return []githost.Commit{{SHA: h.sha, Message: "first\n\nbody"}}, nil
+}
+
+func servicesServer(t *testing.T) (*testServer, string, *time.Time) {
+	t.Helper()
+	s, cookie, now := githubServer(t)
+	s.deps.Git = &headGit{sha: "abc1234"}
+	s.handler = NewHandler(s.deps)
+	return s, cookie, now
+}
+
+func decode[T any](t *testing.T, body []byte) T {
+	t.Helper()
+	var v T
+	if err := json.Unmarshal(body, &v); err != nil {
+		t.Fatalf("%v: %s", err, body)
+	}
+	return v
+}
+
+// newService makes a project and a repo service in it, and returns the
+// service's id.
+func newService(t *testing.T, s *testServer, cookie string) int64 {
+	t.Helper()
+	w := s.do("POST", "/api/projects", `{"name":"shop"}`, cookie)
+	if w.Code != 201 {
+		t.Fatalf("project: %d %s", w.Code, w.Body)
+	}
+	p := decode[Project](t, w.Body.Bytes())
+	w = s.do("POST", "/api/projects/"+strconv.FormatInt(p.Id, 10)+"/services",
+		`{"name":"web","source":{"kind":"repo","repo":"bigint/shop","branch":"main","installation_id":7}}`, cookie)
+	if w.Code != 201 {
+		t.Fatalf("service: %d %s", w.Code, w.Body)
+	}
+	return decode[ServiceCreated](t, w.Body.Bytes()).Id
+}
+
+func TestCreateServiceQueuesTheHead(t *testing.T) {
+	s, cookie, _ := servicesServer(t)
+	id := newService(t, s, cookie)
+	w := s.do("GET", "/api/services/"+strconv.FormatInt(id, 10)+"/deployments", "", cookie)
+	ds := decode[DeploymentList](t, w.Body.Bytes()).Deployments
+	if len(ds) != 1 || ds[0].CommitSha != "abc1234" || ds[0].CommitMessage != "first" || ds[0].Status != "queued" || ds[0].Actor == nil {
+		t.Fatalf("deployments = %s", w.Body)
+	}
+	w = s.do("POST", "/api/projects/1/services", `{"name":"Bad Name","source":{"kind":"repo"}}`, cookie)
+	if w.Code != 422 || !strings.Contains(w.Body.String(), "repository is required") {
+		t.Fatalf("bad service: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestDraftAndPendingChanges(t *testing.T) {
+	s, cookie, _ := servicesServer(t)
+	id := strconv.FormatInt(newService(t, s, cookie), 10)
+	svc := decode[ServiceDetail](t, s.do("GET", "/api/services/"+id, "", cookie).Body.Bytes())
+	svc.Settings.Port = 3000
+	health := "/up"
+	svc.Settings.HealthPath = &health
+	draft, _ := json.Marshal(DraftInput{Settings: svc.Settings})
+	if w := s.do("PATCH", "/api/services/"+id+"/draft", string(draft), cookie); w.Code != 204 {
+		t.Fatalf("draft: %d %s", w.Code, w.Body)
+	}
+	svc = decode[ServiceDetail](t, s.do("GET", "/api/services/"+id, "", cookie).Body.Bytes())
+	if svc.Draft == nil || svc.Draft.Port != 3000 || svc.PendingChanges != 2 || svc.Settings.Port != 8080 {
+		t.Fatalf("service = %+v", svc)
+	}
+	svc.Settings.Port = 0
+	draft, _ = json.Marshal(DraftInput{Settings: svc.Settings})
+	if w := s.do("PATCH", "/api/services/"+id+"/draft", string(draft), cookie); w.Code != 422 {
+		t.Fatalf("a bad draft: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestVariablesNeverInEvents(t *testing.T) {
+	s, cookie, now := servicesServer(t)
+	id := strconv.FormatInt(newService(t, s, cookie), 10)
+	*now = now.Add(time.Minute)
+	const secret = "hunter2-very-secret"
+	if w := s.do("PUT", "/api/services/"+id+"/variables", `{"vars":{"DATABASE_PASSWORD":"`+secret+`"}}`, cookie); w.Code != 204 {
+		t.Fatalf("put: %d %s", w.Code, w.Body)
+	}
+	w := s.do("GET", "/api/services/"+id+"/variables", "", cookie)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), secret) {
+		t.Fatalf("get: %d %s", w.Code, w.Body)
+	}
+	if w := s.do("POST", "/api/services/"+id+"/apply", "", cookie); w.Code != 201 {
+		t.Fatalf("apply: %d %s", w.Code, w.Body)
+	}
+	rows, err := s.deps.Store.ReadDB().Query(`SELECT action, details FROM events`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var sawChange bool
+	for rows.Next() {
+		var action, raw string
+		if err := rows.Scan(&action, &raw); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(raw, secret) {
+			t.Fatalf("event %s holds the value: %s", action, raw)
+		}
+		if action == "variables.changed" && strings.Contains(raw, "DATABASE_PASSWORD") {
+			sawChange = true
+		}
+	}
+	if !sawChange {
+		t.Fatal("no variables.changed event naming the variable")
+	}
+}

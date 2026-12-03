@@ -52,6 +52,63 @@ func (e BoardPageView) Valid() bool {
 	}
 }
 
+// Defines values for DeploymentKind.
+const (
+	Manual   DeploymentKind = "manual"
+	Push     DeploymentKind = "push"
+	Redeploy DeploymentKind = "redeploy"
+	Rollback DeploymentKind = "rollback"
+)
+
+// Valid indicates whether the value is a known member of the DeploymentKind enum.
+func (e DeploymentKind) Valid() bool {
+	switch e {
+	case Manual:
+		return true
+	case Push:
+		return true
+	case Redeploy:
+		return true
+	case Rollback:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for DeploymentStatus.
+const (
+	Active    DeploymentStatus = "active"
+	Building  DeploymentStatus = "building"
+	Cancelled DeploymentStatus = "cancelled"
+	Deploying DeploymentStatus = "deploying"
+	Failed    DeploymentStatus = "failed"
+	Queued    DeploymentStatus = "queued"
+	Removed   DeploymentStatus = "removed"
+)
+
+// Valid indicates whether the value is a known member of the DeploymentStatus enum.
+func (e DeploymentStatus) Valid() bool {
+	switch e {
+	case Active:
+		return true
+	case Building:
+		return true
+	case Cancelled:
+		return true
+	case Deploying:
+		return true
+	case Failed:
+		return true
+	case Queued:
+		return true
+	case Removed:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GitHubConnectionMode.
 const (
 	GitHubConnectionModeApp   GitHubConnectionMode = "app"
@@ -133,6 +190,45 @@ func (e LogViewStream) Valid() bool {
 	}
 }
 
+// Defines values for ServiceRestartPolicy.
+const (
+	Always    ServiceRestartPolicy = "always"
+	No        ServiceRestartPolicy = "no"
+	OnFailure ServiceRestartPolicy = "on-failure"
+)
+
+// Valid indicates whether the value is a known member of the ServiceRestartPolicy enum.
+func (e ServiceRestartPolicy) Valid() bool {
+	switch e {
+	case Always:
+		return true
+	case No:
+		return true
+	case OnFailure:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ServiceSourceKind.
+const (
+	Image ServiceSourceKind = "image"
+	Repo  ServiceSourceKind = "repo"
+)
+
+// Valid indicates whether the value is a known member of the ServiceSourceKind enum.
+func (e ServiceSourceKind) Valid() bool {
+	switch e {
+	case Image:
+		return true
+	case Repo:
+		return true
+	default:
+		return false
+	}
+}
+
 // AccountSettings defines model for AccountSettings.
 type AccountSettings struct {
 	Latitude     *float64 `json:"latitude"`
@@ -186,6 +282,11 @@ type AttentionItem struct {
 	ProjectId *int64 `json:"project_id"`
 	ServerId  *int64 `json:"server_id"`
 	State     string `json:"state"`
+}
+
+// AutoDeployInput defines model for AutoDeployInput.
+type AutoDeployInput struct {
+	Paused bool `json:"paused"`
 }
 
 // Board defines model for Board.
@@ -279,9 +380,48 @@ type BoardServer struct {
 	Stale      bool       `json:"stale"`
 }
 
+// BuildLog defines model for BuildLog.
+type BuildLog struct {
+	Log    string `json:"log"`
+	Status string `json:"status"`
+}
+
 // Connections defines model for Connections.
 type Connections struct {
 	Github GitHubConnection `json:"github"`
+}
+
+// Deployment defines model for Deployment.
+type Deployment struct {
+	// Actor Who asked for it; null for Meridian itself
+	Actor         *string          `json:"actor"`
+	CommitMessage string           `json:"commit_message"`
+	CommitSha     string           `json:"commit_sha"`
+	CreatedAt     time.Time        `json:"created_at"`
+	Error         *string          `json:"error"`
+	FinishedAt    *time.Time       `json:"finished_at"`
+	Id            int64            `json:"id"`
+	Image         string           `json:"image"`
+	Kind          DeploymentKind   `json:"kind"`
+	ServiceId     int64            `json:"service_id"`
+	StartedAt     *time.Time       `json:"started_at"`
+	Status        DeploymentStatus `json:"status"`
+}
+
+// DeploymentKind defines model for Deployment.Kind.
+type DeploymentKind string
+
+// DeploymentStatus defines model for Deployment.Status.
+type DeploymentStatus string
+
+// DeploymentList defines model for DeploymentList.
+type DeploymentList struct {
+	Deployments []Deployment `json:"deployments"`
+}
+
+// DraftInput defines model for DraftInput.
+type DraftInput struct {
+	Settings ServiceSettings `json:"settings"`
 }
 
 // Error defines model for Error.
@@ -554,6 +694,32 @@ type PlacementInfo struct {
 	Version     *string    `json:"version"`
 }
 
+// Project defines model for Project.
+type Project struct {
+	CreatedAt     time.Time `json:"created_at"`
+	Id            int64     `json:"id"`
+	Name          string    `json:"name"`
+	ServicesCount int       `json:"services_count"`
+}
+
+// ProjectDetail defines model for ProjectDetail.
+type ProjectDetail struct {
+	CreatedAt time.Time        `json:"created_at"`
+	Id        int64            `json:"id"`
+	Name      string           `json:"name"`
+	Services  []ServiceSummary `json:"services"`
+}
+
+// ProjectInput defines model for ProjectInput.
+type ProjectInput struct {
+	Name *string `json:"name,omitempty"`
+}
+
+// ProjectList defines model for ProjectList.
+type ProjectList struct {
+	Projects []Project `json:"projects"`
+}
+
 // ServerDetail defines model for ServerDetail.
 type ServerDetail struct {
 	AgentVersion    *string         `json:"agent_version"`
@@ -604,6 +770,78 @@ type ServiceCount struct {
 	Service string `json:"service"`
 }
 
+// ServiceCreated defines model for ServiceCreated.
+type ServiceCreated struct {
+	DeploymentId int64 `json:"deployment_id"`
+	Id           int64 `json:"id"`
+}
+
+// ServiceDetail defines model for ServiceDetail.
+type ServiceDetail struct {
+	Active           *Deployment      `json:"active"`
+	AutoDeployPaused bool             `json:"auto_deploy_paused"`
+	Domain           *string          `json:"domain"`
+	Draft            *ServiceSettings `json:"draft"`
+	Id               int64            `json:"id"`
+	Name             string           `json:"name"`
+
+	// PendingChanges How many settings the draft changes, plus one when the variables changed since the newest deployment.
+	PendingChanges int             `json:"pending_changes"`
+	Project        NamedRef        `json:"project"`
+	Server         *NamedRef       `json:"server"`
+	Settings       ServiceSettings `json:"settings"`
+}
+
+// ServiceInput defines model for ServiceInput.
+type ServiceInput struct {
+	Name   *string       `json:"name,omitempty"`
+	Source ServiceSource `json:"source"`
+}
+
+// ServiceRestart defines model for ServiceRestart.
+type ServiceRestart struct {
+	MaxRetries int                  `json:"max_retries"`
+	Policy     ServiceRestartPolicy `json:"policy"`
+}
+
+// ServiceRestartPolicy defines model for ServiceRestart.Policy.
+type ServiceRestartPolicy string
+
+// ServiceSettings defines model for ServiceSettings.
+type ServiceSettings struct {
+	AutoDeploy   bool           `json:"auto_deploy"`
+	BuildCommand *string        `json:"build_command,omitempty"`
+	HealthPath   *string        `json:"health_path,omitempty"`
+	Port         int            `json:"port"`
+	Restart      ServiceRestart `json:"restart"`
+	Source       ServiceSource  `json:"source"`
+	StartCommand *string        `json:"start_command,omitempty"`
+}
+
+// ServiceSource defines model for ServiceSource.
+type ServiceSource struct {
+	Branch         *string           `json:"branch,omitempty"`
+	Image          *string           `json:"image,omitempty"`
+	InstallationId *int64            `json:"installation_id,omitempty"`
+	Kind           ServiceSourceKind `json:"kind"`
+	Repo           *string           `json:"repo,omitempty"`
+	RootDir        *string           `json:"root_dir,omitempty"`
+}
+
+// ServiceSourceKind defines model for ServiceSource.Kind.
+type ServiceSourceKind string
+
+// ServiceSummary defines model for ServiceSummary.
+type ServiceSummary struct {
+	Domain *string       `json:"domain"`
+	Id     int64         `json:"id"`
+	Name   string        `json:"name"`
+	Source ServiceSource `json:"source"`
+
+	// Status The newest deployment's status
+	Status *string `json:"status"`
+}
+
 // SessionInfo defines model for SessionInfo.
 type SessionInfo struct {
 	User    User   `json:"user"`
@@ -639,6 +877,11 @@ type UserSettingsRequest struct {
 	EmailAddress Field[string] `json:"email_address"`
 	Name         Field[string] `json:"name"`
 	Password     Field[string] `json:"password"`
+}
+
+// Variables defines model for Variables.
+type Variables struct {
+	Vars StringMap `json:"vars"`
 }
 
 // WorldMap defines model for WorldMap.
@@ -721,8 +964,26 @@ type AcceptInviteJSONRequestBody = InviteAcceptance
 // CreateJoinTokenJSONRequestBody defines body for CreateJoinToken for application/json ContentType.
 type CreateJoinTokenJSONRequestBody = JoinTokenInput
 
+// CreateProjectJSONRequestBody defines body for CreateProject for application/json ContentType.
+type CreateProjectJSONRequestBody = ProjectInput
+
+// UpdateProjectJSONRequestBody defines body for UpdateProject for application/json ContentType.
+type UpdateProjectJSONRequestBody = ProjectInput
+
+// CreateServiceJSONRequestBody defines body for CreateService for application/json ContentType.
+type CreateServiceJSONRequestBody = ServiceInput
+
 // UpdateServerLocationJSONRequestBody defines body for UpdateServerLocation for application/json ContentType.
 type UpdateServerLocationJSONRequestBody = LocationRequest
+
+// SetServiceAutoDeployJSONRequestBody defines body for SetServiceAutoDeploy for application/json ContentType.
+type SetServiceAutoDeployJSONRequestBody = AutoDeployInput
+
+// UpdateServiceDraftJSONRequestBody defines body for UpdateServiceDraft for application/json ContentType.
+type UpdateServiceDraftJSONRequestBody = DraftInput
+
+// PutServiceVariablesJSONRequestBody defines body for PutServiceVariables for application/json ContentType.
+type PutServiceVariablesJSONRequestBody = Variables
 
 // SignInJSONRequestBody defines body for SignIn for application/json ContentType.
 type SignInJSONRequestBody = SignInRequest
@@ -747,6 +1008,15 @@ type ServerInterface interface {
 	// GetBoard The apps by servers grid, what needs attention, and the filters
 	// (GET /api/board)
 	GetBoard(w http.ResponseWriter, r *http.Request, params GetBoardParams)
+	// GetBuildLog A deployment's build log, its last 1 MiB
+	// (GET /api/deployments/{id}/build-log)
+	GetBuildLog(w http.ResponseWriter, r *http.Request, id ID)
+	// CancelDeployment Cancel a queued or building deployment
+	// (POST /api/deployments/{id}/cancel)
+	CancelDeployment(w http.ResponseWriter, r *http.Request, id ID)
+	// RollbackDeployment Deploy this deployment's image, settings and variables again, and pause auto-deploy
+	// (POST /api/deployments/{id}/rollback)
+	RollbackDeployment(w http.ResponseWriter, r *http.Request, id ID)
 	// ListEvents The audit trail, newest first, fifty a page
 	// (GET /api/events)
 	ListEvents(w http.ResponseWriter, r *http.Request, params ListEventsParams)
@@ -789,6 +1059,24 @@ type ServerInterface interface {
 	// PlacementLogs One container's logs
 	// (GET /api/placements/{id}/logs)
 	PlacementLogs(w http.ResponseWriter, r *http.Request, id ID)
+	// ListProjects Every project, by name
+	// (GET /api/projects)
+	ListProjects(w http.ResponseWriter, r *http.Request)
+	// CreateProject Make a project
+	// (POST /api/projects)
+	CreateProject(w http.ResponseWriter, r *http.Request)
+	// DeleteProject Delete a project and its services; their units are removed from the nodes
+	// (DELETE /api/projects/{id})
+	DeleteProject(w http.ResponseWriter, r *http.Request, id ID)
+	// GetProject A project and its services
+	// (GET /api/projects/{id})
+	GetProject(w http.ResponseWriter, r *http.Request, id ID)
+	// UpdateProject Rename a project
+	// (PATCH /api/projects/{id})
+	UpdateProject(w http.ResponseWriter, r *http.Request, id ID)
+	// CreateService Make a service and queue its first deployment
+	// (POST /api/projects/{id}/services)
+	CreateService(w http.ResponseWriter, r *http.Request, id ID)
 	// ListServers Every server, by name
 	// (GET /api/servers)
 	ListServers(w http.ResponseWriter, r *http.Request, params ListServersParams)
@@ -801,12 +1089,42 @@ type ServerInterface interface {
 	// UpdateServerLocation Place a server on the map; null latitude and longitude take it off
 	// (PUT /api/servers/{id}/location)
 	UpdateServerLocation(w http.ResponseWriter, r *http.Request, id ID)
+	// DeleteService Delete a service; its unit is removed from its node
+	// (DELETE /api/services/{id})
+	DeleteService(w http.ResponseWriter, r *http.Request, id ID)
+	// GetService A service's settings, its draft, and what runs
+	// (GET /api/services/{id})
+	GetService(w http.ResponseWriter, r *http.Request, id ID)
+	// ApplyService Deploy the staged changes; a build when they need one
+	// (POST /api/services/{id}/apply)
+	ApplyService(w http.ResponseWriter, r *http.Request, id ID)
+	// SetServiceAutoDeploy Pause or resume deploying on push
+	// (POST /api/services/{id}/auto-deploy)
+	SetServiceAutoDeploy(w http.ResponseWriter, r *http.Request, id ID)
+	// ListServiceDeployments The service's last 50 deployments, newest first
+	// (GET /api/services/{id}/deployments)
+	ListServiceDeployments(w http.ResponseWriter, r *http.Request, id ID)
+	// DiscardServiceDraft Drop the staged settings
+	// (DELETE /api/services/{id}/draft)
+	DiscardServiceDraft(w http.ResponseWriter, r *http.Request, id ID)
+	// UpdateServiceDraft Stage settings; nothing deploys until they are applied
+	// (PATCH /api/services/{id}/draft)
+	UpdateServiceDraft(w http.ResponseWriter, r *http.Request, id ID)
 	// ServiceLogs An app's logs, merged across every server it runs on
 	// (GET /api/services/{id}/logs)
 	ServiceLogs(w http.ResponseWriter, r *http.Request, id ID)
+	// RedeployService Deploy the service again as it is set
+	// (POST /api/services/{id}/redeploy)
+	RedeployService(w http.ResponseWriter, r *http.Request, id ID)
 	// ServiceTraffic An app's requests, as Torii logs them
 	// (GET /api/services/{id}/traffic)
 	ServiceTraffic(w http.ResponseWriter, r *http.Request, id ID)
+	// GetServiceVariables The service's variables, with their values
+	// (GET /api/services/{id}/variables)
+	GetServiceVariables(w http.ResponseWriter, r *http.Request, id ID)
+	// PutServiceVariables Replace the service's variables; they deploy with the next apply
+	// (PUT /api/services/{id}/variables)
+	PutServiceVariables(w http.ResponseWriter, r *http.Request, id ID)
 	// SignOut Sign out
 	// (DELETE /api/session)
 	SignOut(w http.ResponseWriter, r *http.Request)
@@ -1027,6 +1345,84 @@ func (siw *ServerInterfaceWrapper) GetBoard(w http.ResponseWriter, r *http.Reque
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetBoard(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetBuildLog operation middleware
+func (siw *ServerInterfaceWrapper) GetBuildLog(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetBuildLog(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CancelDeployment operation middleware
+func (siw *ServerInterfaceWrapper) CancelDeployment(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CancelDeployment(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RollbackDeployment operation middleware
+func (siw *ServerInterfaceWrapper) RollbackDeployment(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RollbackDeployment(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1428,6 +1824,138 @@ func (siw *ServerInterfaceWrapper) PlacementLogs(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
+// ListProjects operation middleware
+func (siw *ServerInterfaceWrapper) ListProjects(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListProjects(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateProject operation middleware
+func (siw *ServerInterfaceWrapper) CreateProject(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateProject(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteProject operation middleware
+func (siw *ServerInterfaceWrapper) DeleteProject(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteProject(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetProject operation middleware
+func (siw *ServerInterfaceWrapper) GetProject(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetProject(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateProject operation middleware
+func (siw *ServerInterfaceWrapper) UpdateProject(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateProject(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateService operation middleware
+func (siw *ServerInterfaceWrapper) CreateService(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateService(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListServers operation middleware
 func (siw *ServerInterfaceWrapper) ListServers(w http.ResponseWriter, r *http.Request) {
 
@@ -1552,6 +2080,188 @@ func (siw *ServerInterfaceWrapper) UpdateServerLocation(w http.ResponseWriter, r
 	handler.ServeHTTP(w, r)
 }
 
+// DeleteService operation middleware
+func (siw *ServerInterfaceWrapper) DeleteService(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteService(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetService operation middleware
+func (siw *ServerInterfaceWrapper) GetService(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetService(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ApplyService operation middleware
+func (siw *ServerInterfaceWrapper) ApplyService(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ApplyService(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetServiceAutoDeploy operation middleware
+func (siw *ServerInterfaceWrapper) SetServiceAutoDeploy(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetServiceAutoDeploy(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListServiceDeployments operation middleware
+func (siw *ServerInterfaceWrapper) ListServiceDeployments(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListServiceDeployments(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DiscardServiceDraft operation middleware
+func (siw *ServerInterfaceWrapper) DiscardServiceDraft(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DiscardServiceDraft(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateServiceDraft operation middleware
+func (siw *ServerInterfaceWrapper) UpdateServiceDraft(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateServiceDraft(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ServiceLogs operation middleware
 func (siw *ServerInterfaceWrapper) ServiceLogs(w http.ResponseWriter, r *http.Request) {
 
@@ -1578,6 +2288,32 @@ func (siw *ServerInterfaceWrapper) ServiceLogs(w http.ResponseWriter, r *http.Re
 	handler.ServeHTTP(w, r)
 }
 
+// RedeployService operation middleware
+func (siw *ServerInterfaceWrapper) RedeployService(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RedeployService(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ServiceTraffic operation middleware
 func (siw *ServerInterfaceWrapper) ServiceTraffic(w http.ResponseWriter, r *http.Request) {
 
@@ -1595,6 +2331,58 @@ func (siw *ServerInterfaceWrapper) ServiceTraffic(w http.ResponseWriter, r *http
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ServiceTraffic(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetServiceVariables operation middleware
+func (siw *ServerInterfaceWrapper) GetServiceVariables(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetServiceVariables(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PutServiceVariables operation middleware
+func (siw *ServerInterfaceWrapper) PutServiceVariables(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PutServiceVariables(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1892,6 +2680,25 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/github", wrapper.GetGitHub)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/github/repos", wrapper.ListGitHubRepos)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/github/repos/{owner}/{repo}/branches", wrapper.ListGitHubBranches)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/projects", wrapper.ListProjects)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/projects", wrapper.CreateProject)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/projects/{id}", wrapper.DeleteProject)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/projects/{id}", wrapper.GetProject)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/projects/{id}", wrapper.UpdateProject)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/projects/{id}/services", wrapper.CreateService)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/services/{id}", wrapper.DeleteService)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/services/{id}", wrapper.GetService)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/services/{id}/draft", wrapper.DiscardServiceDraft)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/services/{id}/draft", wrapper.UpdateServiceDraft)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/services/{id}/apply", wrapper.ApplyService)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/services/{id}/redeploy", wrapper.RedeployService)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/services/{id}/variables", wrapper.GetServiceVariables)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/services/{id}/variables", wrapper.PutServiceVariables)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/services/{id}/deployments", wrapper.ListServiceDeployments)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/services/{id}/auto-deploy", wrapper.SetServiceAutoDeploy)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/deployments/{id}/rollback", wrapper.RollbackDeployment)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/deployments/{id}/cancel", wrapper.CancelDeployment)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/deployments/{id}/build-log", wrapper.GetBuildLog)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/agent_tokens", wrapper.ListAgentTokens)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/agent_tokens", wrapper.CreateAgentToken)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/agent_tokens/{id}", wrapper.RevokeAgentToken)
@@ -2038,6 +2845,180 @@ type GetBoard401Response struct {
 func (response GetBoard401Response) VisitGetBoardResponse(w http.ResponseWriter) error {
 	w.WriteHeader(401)
 	return nil
+}
+
+type GetBuildLogRequestObject struct {
+	Id ID `json:"id"`
+}
+
+type GetBuildLogResponseObject interface {
+	VisitGetBuildLogResponse(w http.ResponseWriter) error
+}
+
+type GetBuildLog200JSONResponse BuildLog
+
+func (response GetBuildLog200JSONResponse) VisitGetBuildLogResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBuildLog401Response struct {
+}
+
+func (response GetBuildLog401Response) VisitGetBuildLogResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetBuildLog404JSONResponse Error
+
+func (response GetBuildLog404JSONResponse) VisitGetBuildLogResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CancelDeploymentRequestObject struct {
+	Id ID `json:"id"`
+}
+
+type CancelDeploymentResponseObject interface {
+	VisitCancelDeploymentResponse(w http.ResponseWriter) error
+}
+
+type CancelDeployment200JSONResponse Deployment
+
+func (response CancelDeployment200JSONResponse) VisitCancelDeploymentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CancelDeployment401Response struct {
+}
+
+func (response CancelDeployment401Response) VisitCancelDeploymentResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type CancelDeployment404JSONResponse Error
+
+func (response CancelDeployment404JSONResponse) VisitCancelDeploymentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CancelDeployment409JSONResponse Error
+
+func (response CancelDeployment409JSONResponse) VisitCancelDeploymentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RollbackDeploymentRequestObject struct {
+	Id ID `json:"id"`
+}
+
+type RollbackDeploymentResponseObject interface {
+	VisitRollbackDeploymentResponse(w http.ResponseWriter) error
+}
+
+type RollbackDeployment201JSONResponse Deployment
+
+func (response RollbackDeployment201JSONResponse) VisitRollbackDeploymentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RollbackDeployment401Response struct {
+}
+
+func (response RollbackDeployment401Response) VisitRollbackDeploymentResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type RollbackDeployment404JSONResponse Error
+
+func (response RollbackDeployment404JSONResponse) VisitRollbackDeploymentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RollbackDeployment409JSONResponse Error
+
+func (response RollbackDeployment409JSONResponse) VisitRollbackDeploymentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RollbackDeployment429JSONResponse Error
+
+func (response RollbackDeployment429JSONResponse) VisitRollbackDeploymentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type ListEventsRequestObject struct {
@@ -2574,6 +3555,293 @@ func (response PlacementLogs404JSONResponse) VisitPlacementLogsResponse(w http.R
 	return err
 }
 
+type ListProjectsRequestObject struct {
+}
+
+type ListProjectsResponseObject interface {
+	VisitListProjectsResponse(w http.ResponseWriter) error
+}
+
+type ListProjects200JSONResponse ProjectList
+
+func (response ListProjects200JSONResponse) VisitListProjectsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListProjects401Response struct {
+}
+
+func (response ListProjects401Response) VisitListProjectsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type CreateProjectRequestObject struct {
+	Body *CreateProjectJSONRequestBody
+}
+
+type CreateProjectResponseObject interface {
+	VisitCreateProjectResponse(w http.ResponseWriter) error
+}
+
+type CreateProject201JSONResponse Project
+
+func (response CreateProject201JSONResponse) VisitCreateProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateProject401Response struct {
+}
+
+func (response CreateProject401Response) VisitCreateProjectResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type CreateProject422JSONResponse FormErrors
+
+func (response CreateProject422JSONResponse) VisitCreateProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteProjectRequestObject struct {
+	Id ID `json:"id"`
+}
+
+type DeleteProjectResponseObject interface {
+	VisitDeleteProjectResponse(w http.ResponseWriter) error
+}
+
+type DeleteProject204Response struct {
+}
+
+func (response DeleteProject204Response) VisitDeleteProjectResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteProject401Response struct {
+}
+
+func (response DeleteProject401Response) VisitDeleteProjectResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type DeleteProject404JSONResponse Error
+
+func (response DeleteProject404JSONResponse) VisitDeleteProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectRequestObject struct {
+	Id ID `json:"id"`
+}
+
+type GetProjectResponseObject interface {
+	VisitGetProjectResponse(w http.ResponseWriter) error
+}
+
+type GetProject200JSONResponse ProjectDetail
+
+func (response GetProject200JSONResponse) VisitGetProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProject401Response struct {
+}
+
+func (response GetProject401Response) VisitGetProjectResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetProject404JSONResponse Error
+
+func (response GetProject404JSONResponse) VisitGetProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateProjectRequestObject struct {
+	Id   ID `json:"id"`
+	Body *UpdateProjectJSONRequestBody
+}
+
+type UpdateProjectResponseObject interface {
+	VisitUpdateProjectResponse(w http.ResponseWriter) error
+}
+
+type UpdateProject200JSONResponse Project
+
+func (response UpdateProject200JSONResponse) VisitUpdateProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateProject401Response struct {
+}
+
+func (response UpdateProject401Response) VisitUpdateProjectResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type UpdateProject404JSONResponse Error
+
+func (response UpdateProject404JSONResponse) VisitUpdateProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateProject422JSONResponse FormErrors
+
+func (response UpdateProject422JSONResponse) VisitUpdateProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateServiceRequestObject struct {
+	Id   ID `json:"id"`
+	Body *CreateServiceJSONRequestBody
+}
+
+type CreateServiceResponseObject interface {
+	VisitCreateServiceResponse(w http.ResponseWriter) error
+}
+
+type CreateService201JSONResponse ServiceCreated
+
+func (response CreateService201JSONResponse) VisitCreateServiceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateService401Response struct {
+}
+
+func (response CreateService401Response) VisitCreateServiceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type CreateService404JSONResponse Error
+
+func (response CreateService404JSONResponse) VisitCreateServiceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateService422JSONResponse FormErrors
+
+func (response CreateService422JSONResponse) VisitCreateServiceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateService502JSONResponse Error
+
+func (response CreateService502JSONResponse) VisitCreateServiceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(502)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListServersRequestObject struct {
 	Params ListServersParams
 }
@@ -2739,6 +4007,334 @@ func (response UpdateServerLocation422JSONResponse) VisitUpdateServerLocationRes
 	return err
 }
 
+type DeleteServiceRequestObject struct {
+	Id ID `json:"id"`
+}
+
+type DeleteServiceResponseObject interface {
+	VisitDeleteServiceResponse(w http.ResponseWriter) error
+}
+
+type DeleteService204Response struct {
+}
+
+func (response DeleteService204Response) VisitDeleteServiceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteService401Response struct {
+}
+
+func (response DeleteService401Response) VisitDeleteServiceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type DeleteService404JSONResponse Error
+
+func (response DeleteService404JSONResponse) VisitDeleteServiceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetServiceRequestObject struct {
+	Id ID `json:"id"`
+}
+
+type GetServiceResponseObject interface {
+	VisitGetServiceResponse(w http.ResponseWriter) error
+}
+
+type GetService200JSONResponse ServiceDetail
+
+func (response GetService200JSONResponse) VisitGetServiceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetService401Response struct {
+}
+
+func (response GetService401Response) VisitGetServiceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetService404JSONResponse Error
+
+func (response GetService404JSONResponse) VisitGetServiceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ApplyServiceRequestObject struct {
+	Id ID `json:"id"`
+}
+
+type ApplyServiceResponseObject interface {
+	VisitApplyServiceResponse(w http.ResponseWriter) error
+}
+
+type ApplyService201JSONResponse Deployment
+
+func (response ApplyService201JSONResponse) VisitApplyServiceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ApplyService401Response struct {
+}
+
+func (response ApplyService401Response) VisitApplyServiceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ApplyService404JSONResponse Error
+
+func (response ApplyService404JSONResponse) VisitApplyServiceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ApplyService409JSONResponse Error
+
+func (response ApplyService409JSONResponse) VisitApplyServiceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ApplyService429JSONResponse Error
+
+func (response ApplyService429JSONResponse) VisitApplyServiceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetServiceAutoDeployRequestObject struct {
+	Id   ID `json:"id"`
+	Body *SetServiceAutoDeployJSONRequestBody
+}
+
+type SetServiceAutoDeployResponseObject interface {
+	VisitSetServiceAutoDeployResponse(w http.ResponseWriter) error
+}
+
+type SetServiceAutoDeploy204Response struct {
+}
+
+func (response SetServiceAutoDeploy204Response) VisitSetServiceAutoDeployResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type SetServiceAutoDeploy401Response struct {
+}
+
+func (response SetServiceAutoDeploy401Response) VisitSetServiceAutoDeployResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type SetServiceAutoDeploy404JSONResponse Error
+
+func (response SetServiceAutoDeploy404JSONResponse) VisitSetServiceAutoDeployResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListServiceDeploymentsRequestObject struct {
+	Id ID `json:"id"`
+}
+
+type ListServiceDeploymentsResponseObject interface {
+	VisitListServiceDeploymentsResponse(w http.ResponseWriter) error
+}
+
+type ListServiceDeployments200JSONResponse DeploymentList
+
+func (response ListServiceDeployments200JSONResponse) VisitListServiceDeploymentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListServiceDeployments401Response struct {
+}
+
+func (response ListServiceDeployments401Response) VisitListServiceDeploymentsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ListServiceDeployments404JSONResponse Error
+
+func (response ListServiceDeployments404JSONResponse) VisitListServiceDeploymentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DiscardServiceDraftRequestObject struct {
+	Id ID `json:"id"`
+}
+
+type DiscardServiceDraftResponseObject interface {
+	VisitDiscardServiceDraftResponse(w http.ResponseWriter) error
+}
+
+type DiscardServiceDraft204Response struct {
+}
+
+func (response DiscardServiceDraft204Response) VisitDiscardServiceDraftResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DiscardServiceDraft401Response struct {
+}
+
+func (response DiscardServiceDraft401Response) VisitDiscardServiceDraftResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type DiscardServiceDraft404JSONResponse Error
+
+func (response DiscardServiceDraft404JSONResponse) VisitDiscardServiceDraftResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateServiceDraftRequestObject struct {
+	Id   ID `json:"id"`
+	Body *UpdateServiceDraftJSONRequestBody
+}
+
+type UpdateServiceDraftResponseObject interface {
+	VisitUpdateServiceDraftResponse(w http.ResponseWriter) error
+}
+
+type UpdateServiceDraft204Response struct {
+}
+
+func (response UpdateServiceDraft204Response) VisitUpdateServiceDraftResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type UpdateServiceDraft401Response struct {
+}
+
+func (response UpdateServiceDraft401Response) VisitUpdateServiceDraftResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type UpdateServiceDraft404JSONResponse Error
+
+func (response UpdateServiceDraft404JSONResponse) VisitUpdateServiceDraftResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateServiceDraft422JSONResponse FormErrors
+
+func (response UpdateServiceDraft422JSONResponse) VisitUpdateServiceDraftResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ServiceLogsRequestObject struct {
 	Id ID `json:"id"`
 }
@@ -2783,6 +4379,78 @@ func (response ServiceLogs404JSONResponse) VisitServiceLogsResponse(w http.Respo
 	return err
 }
 
+type RedeployServiceRequestObject struct {
+	Id ID `json:"id"`
+}
+
+type RedeployServiceResponseObject interface {
+	VisitRedeployServiceResponse(w http.ResponseWriter) error
+}
+
+type RedeployService201JSONResponse Deployment
+
+func (response RedeployService201JSONResponse) VisitRedeployServiceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RedeployService401Response struct {
+}
+
+func (response RedeployService401Response) VisitRedeployServiceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type RedeployService404JSONResponse Error
+
+func (response RedeployService404JSONResponse) VisitRedeployServiceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RedeployService409JSONResponse Error
+
+func (response RedeployService409JSONResponse) VisitRedeployServiceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RedeployService429JSONResponse Error
+
+func (response RedeployService429JSONResponse) VisitRedeployServiceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ServiceTrafficRequestObject struct {
 	Id ID `json:"id"`
 }
@@ -2823,6 +4491,117 @@ func (response ServiceTraffic404JSONResponse) VisitServiceTrafficResponse(w http
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetServiceVariablesRequestObject struct {
+	Id ID `json:"id"`
+}
+
+type GetServiceVariablesResponseObject interface {
+	VisitGetServiceVariablesResponse(w http.ResponseWriter) error
+}
+
+type GetServiceVariables200JSONResponse Variables
+
+func (response GetServiceVariables200JSONResponse) VisitGetServiceVariablesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetServiceVariables401Response struct {
+}
+
+func (response GetServiceVariables401Response) VisitGetServiceVariablesResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetServiceVariables404JSONResponse Error
+
+func (response GetServiceVariables404JSONResponse) VisitGetServiceVariablesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetServiceVariables409JSONResponse Error
+
+func (response GetServiceVariables409JSONResponse) VisitGetServiceVariablesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutServiceVariablesRequestObject struct {
+	Id   ID `json:"id"`
+	Body *PutServiceVariablesJSONRequestBody
+}
+
+type PutServiceVariablesResponseObject interface {
+	VisitPutServiceVariablesResponse(w http.ResponseWriter) error
+}
+
+type PutServiceVariables204Response struct {
+}
+
+func (response PutServiceVariables204Response) VisitPutServiceVariablesResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type PutServiceVariables401Response struct {
+}
+
+func (response PutServiceVariables401Response) VisitPutServiceVariablesResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type PutServiceVariables404JSONResponse Error
+
+func (response PutServiceVariables404JSONResponse) VisitPutServiceVariablesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutServiceVariables422JSONResponse FormErrors
+
+func (response PutServiceVariables422JSONResponse) VisitPutServiceVariablesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -3172,6 +4951,15 @@ type StrictServerInterface interface {
 	// GetBoard The apps by servers grid, what needs attention, and the filters
 	// (GET /api/board)
 	GetBoard(ctx context.Context, request GetBoardRequestObject) (GetBoardResponseObject, error)
+	// GetBuildLog A deployment's build log, its last 1 MiB
+	// (GET /api/deployments/{id}/build-log)
+	GetBuildLog(ctx context.Context, request GetBuildLogRequestObject) (GetBuildLogResponseObject, error)
+	// CancelDeployment Cancel a queued or building deployment
+	// (POST /api/deployments/{id}/cancel)
+	CancelDeployment(ctx context.Context, request CancelDeploymentRequestObject) (CancelDeploymentResponseObject, error)
+	// RollbackDeployment Deploy this deployment's image, settings and variables again, and pause auto-deploy
+	// (POST /api/deployments/{id}/rollback)
+	RollbackDeployment(ctx context.Context, request RollbackDeploymentRequestObject) (RollbackDeploymentResponseObject, error)
 	// ListEvents The audit trail, newest first, fifty a page
 	// (GET /api/events)
 	ListEvents(ctx context.Context, request ListEventsRequestObject) (ListEventsResponseObject, error)
@@ -3214,6 +5002,24 @@ type StrictServerInterface interface {
 	// PlacementLogs One container's logs
 	// (GET /api/placements/{id}/logs)
 	PlacementLogs(ctx context.Context, request PlacementLogsRequestObject) (PlacementLogsResponseObject, error)
+	// ListProjects Every project, by name
+	// (GET /api/projects)
+	ListProjects(ctx context.Context, request ListProjectsRequestObject) (ListProjectsResponseObject, error)
+	// CreateProject Make a project
+	// (POST /api/projects)
+	CreateProject(ctx context.Context, request CreateProjectRequestObject) (CreateProjectResponseObject, error)
+	// DeleteProject Delete a project and its services; their units are removed from the nodes
+	// (DELETE /api/projects/{id})
+	DeleteProject(ctx context.Context, request DeleteProjectRequestObject) (DeleteProjectResponseObject, error)
+	// GetProject A project and its services
+	// (GET /api/projects/{id})
+	GetProject(ctx context.Context, request GetProjectRequestObject) (GetProjectResponseObject, error)
+	// UpdateProject Rename a project
+	// (PATCH /api/projects/{id})
+	UpdateProject(ctx context.Context, request UpdateProjectRequestObject) (UpdateProjectResponseObject, error)
+	// CreateService Make a service and queue its first deployment
+	// (POST /api/projects/{id}/services)
+	CreateService(ctx context.Context, request CreateServiceRequestObject) (CreateServiceResponseObject, error)
 	// ListServers Every server, by name
 	// (GET /api/servers)
 	ListServers(ctx context.Context, request ListServersRequestObject) (ListServersResponseObject, error)
@@ -3226,12 +5032,42 @@ type StrictServerInterface interface {
 	// UpdateServerLocation Place a server on the map; null latitude and longitude take it off
 	// (PUT /api/servers/{id}/location)
 	UpdateServerLocation(ctx context.Context, request UpdateServerLocationRequestObject) (UpdateServerLocationResponseObject, error)
+	// DeleteService Delete a service; its unit is removed from its node
+	// (DELETE /api/services/{id})
+	DeleteService(ctx context.Context, request DeleteServiceRequestObject) (DeleteServiceResponseObject, error)
+	// GetService A service's settings, its draft, and what runs
+	// (GET /api/services/{id})
+	GetService(ctx context.Context, request GetServiceRequestObject) (GetServiceResponseObject, error)
+	// ApplyService Deploy the staged changes; a build when they need one
+	// (POST /api/services/{id}/apply)
+	ApplyService(ctx context.Context, request ApplyServiceRequestObject) (ApplyServiceResponseObject, error)
+	// SetServiceAutoDeploy Pause or resume deploying on push
+	// (POST /api/services/{id}/auto-deploy)
+	SetServiceAutoDeploy(ctx context.Context, request SetServiceAutoDeployRequestObject) (SetServiceAutoDeployResponseObject, error)
+	// ListServiceDeployments The service's last 50 deployments, newest first
+	// (GET /api/services/{id}/deployments)
+	ListServiceDeployments(ctx context.Context, request ListServiceDeploymentsRequestObject) (ListServiceDeploymentsResponseObject, error)
+	// DiscardServiceDraft Drop the staged settings
+	// (DELETE /api/services/{id}/draft)
+	DiscardServiceDraft(ctx context.Context, request DiscardServiceDraftRequestObject) (DiscardServiceDraftResponseObject, error)
+	// UpdateServiceDraft Stage settings; nothing deploys until they are applied
+	// (PATCH /api/services/{id}/draft)
+	UpdateServiceDraft(ctx context.Context, request UpdateServiceDraftRequestObject) (UpdateServiceDraftResponseObject, error)
 	// ServiceLogs An app's logs, merged across every server it runs on
 	// (GET /api/services/{id}/logs)
 	ServiceLogs(ctx context.Context, request ServiceLogsRequestObject) (ServiceLogsResponseObject, error)
+	// RedeployService Deploy the service again as it is set
+	// (POST /api/services/{id}/redeploy)
+	RedeployService(ctx context.Context, request RedeployServiceRequestObject) (RedeployServiceResponseObject, error)
 	// ServiceTraffic An app's requests, as Torii logs them
 	// (GET /api/services/{id}/traffic)
 	ServiceTraffic(ctx context.Context, request ServiceTrafficRequestObject) (ServiceTrafficResponseObject, error)
+	// GetServiceVariables The service's variables, with their values
+	// (GET /api/services/{id}/variables)
+	GetServiceVariables(ctx context.Context, request GetServiceVariablesRequestObject) (GetServiceVariablesResponseObject, error)
+	// PutServiceVariables Replace the service's variables; they deploy with the next apply
+	// (PUT /api/services/{id}/variables)
+	PutServiceVariables(ctx context.Context, request PutServiceVariablesRequestObject) (PutServiceVariablesResponseObject, error)
 	// SignOut Sign out
 	// (DELETE /api/session)
 	SignOut(ctx context.Context, request SignOutRequestObject) (SignOutResponseObject, error)
@@ -3403,6 +5239,84 @@ func (sh *strictHandler) GetBoard(w http.ResponseWriter, r *http.Request, params
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetBoardResponseObject); ok {
 		if err := validResponse.VisitGetBoardResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetBuildLog operation middleware
+func (sh *strictHandler) GetBuildLog(w http.ResponseWriter, r *http.Request, id ID) {
+	var request GetBuildLogRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetBuildLog(ctx, request.(GetBuildLogRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetBuildLog")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetBuildLogResponseObject); ok {
+		if err := validResponse.VisitGetBuildLogResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CancelDeployment operation middleware
+func (sh *strictHandler) CancelDeployment(w http.ResponseWriter, r *http.Request, id ID) {
+	var request CancelDeploymentRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CancelDeployment(ctx, request.(CancelDeploymentRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CancelDeployment")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CancelDeploymentResponseObject); ok {
+		if err := validResponse.VisitCancelDeploymentResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RollbackDeployment operation middleware
+func (sh *strictHandler) RollbackDeployment(w http.ResponseWriter, r *http.Request, id ID) {
+	var request RollbackDeploymentRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RollbackDeployment(ctx, request.(RollbackDeploymentRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RollbackDeployment")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RollbackDeploymentResponseObject); ok {
+		if err := validResponse.VisitRollbackDeploymentResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -3788,6 +5702,179 @@ func (sh *strictHandler) PlacementLogs(w http.ResponseWriter, r *http.Request, i
 	}
 }
 
+// ListProjects operation middleware
+func (sh *strictHandler) ListProjects(w http.ResponseWriter, r *http.Request) {
+	var request ListProjectsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListProjects(ctx, request.(ListProjectsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListProjects")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListProjectsResponseObject); ok {
+		if err := validResponse.VisitListProjectsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateProject operation middleware
+func (sh *strictHandler) CreateProject(w http.ResponseWriter, r *http.Request) {
+	var request CreateProjectRequestObject
+
+	var body CreateProjectJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateProject(ctx, request.(CreateProjectRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateProject")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateProjectResponseObject); ok {
+		if err := validResponse.VisitCreateProjectResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteProject operation middleware
+func (sh *strictHandler) DeleteProject(w http.ResponseWriter, r *http.Request, id ID) {
+	var request DeleteProjectRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteProject(ctx, request.(DeleteProjectRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteProject")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteProjectResponseObject); ok {
+		if err := validResponse.VisitDeleteProjectResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetProject operation middleware
+func (sh *strictHandler) GetProject(w http.ResponseWriter, r *http.Request, id ID) {
+	var request GetProjectRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetProject(ctx, request.(GetProjectRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetProject")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetProjectResponseObject); ok {
+		if err := validResponse.VisitGetProjectResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateProject operation middleware
+func (sh *strictHandler) UpdateProject(w http.ResponseWriter, r *http.Request, id ID) {
+	var request UpdateProjectRequestObject
+
+	request.Id = id
+
+	var body UpdateProjectJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateProject(ctx, request.(UpdateProjectRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateProject")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateProjectResponseObject); ok {
+		if err := validResponse.VisitUpdateProjectResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateService operation middleware
+func (sh *strictHandler) CreateService(w http.ResponseWriter, r *http.Request, id ID) {
+	var request CreateServiceRequestObject
+
+	request.Id = id
+
+	var body CreateServiceJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateService(ctx, request.(CreateServiceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateService")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateServiceResponseObject); ok {
+		if err := validResponse.VisitCreateServiceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ListServers operation middleware
 func (sh *strictHandler) ListServers(w http.ResponseWriter, r *http.Request, params ListServersParams) {
 	var request ListServersRequestObject
@@ -3899,6 +5986,202 @@ func (sh *strictHandler) UpdateServerLocation(w http.ResponseWriter, r *http.Req
 	}
 }
 
+// DeleteService operation middleware
+func (sh *strictHandler) DeleteService(w http.ResponseWriter, r *http.Request, id ID) {
+	var request DeleteServiceRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteService(ctx, request.(DeleteServiceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteService")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteServiceResponseObject); ok {
+		if err := validResponse.VisitDeleteServiceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetService operation middleware
+func (sh *strictHandler) GetService(w http.ResponseWriter, r *http.Request, id ID) {
+	var request GetServiceRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetService(ctx, request.(GetServiceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetService")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetServiceResponseObject); ok {
+		if err := validResponse.VisitGetServiceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ApplyService operation middleware
+func (sh *strictHandler) ApplyService(w http.ResponseWriter, r *http.Request, id ID) {
+	var request ApplyServiceRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ApplyService(ctx, request.(ApplyServiceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ApplyService")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ApplyServiceResponseObject); ok {
+		if err := validResponse.VisitApplyServiceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetServiceAutoDeploy operation middleware
+func (sh *strictHandler) SetServiceAutoDeploy(w http.ResponseWriter, r *http.Request, id ID) {
+	var request SetServiceAutoDeployRequestObject
+
+	request.Id = id
+
+	var body SetServiceAutoDeployJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SetServiceAutoDeploy(ctx, request.(SetServiceAutoDeployRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetServiceAutoDeploy")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetServiceAutoDeployResponseObject); ok {
+		if err := validResponse.VisitSetServiceAutoDeployResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListServiceDeployments operation middleware
+func (sh *strictHandler) ListServiceDeployments(w http.ResponseWriter, r *http.Request, id ID) {
+	var request ListServiceDeploymentsRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListServiceDeployments(ctx, request.(ListServiceDeploymentsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListServiceDeployments")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListServiceDeploymentsResponseObject); ok {
+		if err := validResponse.VisitListServiceDeploymentsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DiscardServiceDraft operation middleware
+func (sh *strictHandler) DiscardServiceDraft(w http.ResponseWriter, r *http.Request, id ID) {
+	var request DiscardServiceDraftRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DiscardServiceDraft(ctx, request.(DiscardServiceDraftRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DiscardServiceDraft")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DiscardServiceDraftResponseObject); ok {
+		if err := validResponse.VisitDiscardServiceDraftResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateServiceDraft operation middleware
+func (sh *strictHandler) UpdateServiceDraft(w http.ResponseWriter, r *http.Request, id ID) {
+	var request UpdateServiceDraftRequestObject
+
+	request.Id = id
+
+	var body UpdateServiceDraftJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateServiceDraft(ctx, request.(UpdateServiceDraftRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateServiceDraft")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateServiceDraftResponseObject); ok {
+		if err := validResponse.VisitUpdateServiceDraftResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ServiceLogs operation middleware
 func (sh *strictHandler) ServiceLogs(w http.ResponseWriter, r *http.Request, id ID) {
 	var request ServiceLogsRequestObject
@@ -3925,6 +6208,32 @@ func (sh *strictHandler) ServiceLogs(w http.ResponseWriter, r *http.Request, id 
 	}
 }
 
+// RedeployService operation middleware
+func (sh *strictHandler) RedeployService(w http.ResponseWriter, r *http.Request, id ID) {
+	var request RedeployServiceRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RedeployService(ctx, request.(RedeployServiceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RedeployService")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RedeployServiceResponseObject); ok {
+		if err := validResponse.VisitRedeployServiceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ServiceTraffic operation middleware
 func (sh *strictHandler) ServiceTraffic(w http.ResponseWriter, r *http.Request, id ID) {
 	var request ServiceTrafficRequestObject
@@ -3944,6 +6253,65 @@ func (sh *strictHandler) ServiceTraffic(w http.ResponseWriter, r *http.Request, 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ServiceTrafficResponseObject); ok {
 		if err := validResponse.VisitServiceTrafficResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetServiceVariables operation middleware
+func (sh *strictHandler) GetServiceVariables(w http.ResponseWriter, r *http.Request, id ID) {
+	var request GetServiceVariablesRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetServiceVariables(ctx, request.(GetServiceVariablesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetServiceVariables")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetServiceVariablesResponseObject); ok {
+		if err := validResponse.VisitGetServiceVariablesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PutServiceVariables operation middleware
+func (sh *strictHandler) PutServiceVariables(w http.ResponseWriter, r *http.Request, id ID) {
+	var request PutServiceVariablesRequestObject
+
+	request.Id = id
+
+	var body PutServiceVariablesJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PutServiceVariables(ctx, request.(PutServiceVariablesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PutServiceVariables")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PutServiceVariablesResponseObject); ok {
+		if err := validResponse.VisitPutServiceVariablesResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

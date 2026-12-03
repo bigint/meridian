@@ -53,7 +53,8 @@ type Problems []Problem
 // For returns the desired state of the server, and the apps it leaves out
 // and why. An app of a nodes project is the server's when a role of it is
 // assigned here, or when one of its accessories lists the server in hosts:,
-// or, on a server with role node, lists "*". Units for a node are marked
+// or, on a server with role node, when a role or an accessory lists "*"
+// (whether or not sync has written that role's assignment yet). Units for a node are marked
 // Node, so kaji node runs what "*" names there and nowhere else.
 // It only reads; pass Queries over the store's ReadDB. A nil vault serves
 // only units that read no secrets. Only a database error, or a server that
@@ -168,6 +169,10 @@ func build(ctx context.Context, q *db.Queries, v *vault.Vault, server db.Server,
 		return nil, problem, nil
 	}
 
+	// On a node, a role listing "*" is the server's whether or not sync has
+	// written its assignment yet, as an accessory listing "*" is: so the
+	// apps arrive together with a connector, never after it.
+	roles = withAllNodesRoles(cfg, roles, server)
 	host, ok := hostFor(cfg, roles, server)
 	if !ok {
 		if len(roles) == 0 {
@@ -212,7 +217,8 @@ func build(ctx context.Context, q *db.Queries, v *vault.Vault, server db.Server,
 // hostFor is the hosts: entry that names the server, as sync matches it: by
 // the server's name, else by its hostname, else, for a server with role
 // node, appconfig.AllNodes, which stands for the server's name. It looks in
-// the roles assigned here and in every accessory.
+// roles (those assigned here, and on a node those listing "*") and in every
+// accessory.
 func hostFor(cfg *appconfig.Config, roles map[string]bool, server db.Server) (string, bool) {
 	var hosts []string
 	for _, role := range cfg.Roles {
@@ -232,6 +238,29 @@ func hostFor(cfg *appconfig.Config, roles map[string]bool, server db.Server) (st
 		return server.Name, true
 	}
 	return "", false
+}
+
+// withAllNodesRoles is roles plus, on a server with role node, every role of
+// cfg that lists appconfig.AllNodes in its hosts. roles is not changed.
+func withAllNodesRoles(cfg *appconfig.Config, roles map[string]bool, server db.Server) map[string]bool {
+	if !isNode(server) {
+		return roles
+	}
+	var out map[string]bool
+	for _, r := range cfg.Roles {
+		if roles[r.Name] || !slices.Contains(r.Hosts, appconfig.AllNodes) {
+			continue
+		}
+		if out == nil {
+			out = map[string]bool{}
+			maps.Copy(out, roles)
+		}
+		out[r.Name] = true
+	}
+	if out == nil {
+		return roles
+	}
+	return out
 }
 
 // isNode reports whether the server has the node role, which hosts: ["*"]

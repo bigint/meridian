@@ -981,3 +981,44 @@ func TestDesiredNodeFlagOnlyWithStar(t *testing.T) {
 		t.Errorf("unit = %+v\nwant fingerprint %s, Node false", u, want.Fingerprint)
 	}
 }
+
+// A server just given role node has no assignments until the sync that
+// follows writes them. Its desired state must never be a connector alone,
+// which would route the tunnel's traffic to a node with no apps: the apps
+// listing "*" are its units already, beside the connector.
+func TestDesiredNewNodeGetsStarAppsWithConnector(t *testing.T) {
+	f := newFixture(t)
+	p := f.project("infra", "nodes")
+	old := f.server("node-1", "node-1")
+	f.setRole(old, "node")
+	app := f.app(appSpec{project: p, service: "shop", files: files("shop", `"*"`), versionPath: "VERSION", roles: []string{"web", "jobs"}, server: old})
+	f.release(app, "v1", f.now)
+	tunnel := "app: tunnel\naccessories:\n  cf:\n    image: cloudflare/cloudflared:2025.1.0\n    hosts: [\"*\"]\n"
+	f.app(appSpec{project: p, service: "tunnel", files: map[string]string{"deploy/tunnel.yml": tunnel}})
+
+	fresh := f.server("node-2", "node-2")
+	f.setRole(fresh, "node") // no assignment on node-2 yet
+
+	d, problems := f.For(fresh)
+	if len(problems) != 0 || !reflect.DeepEqual(keys(d.Units), []string{"shop", "tunnel"}) {
+		t.Fatalf("units = %+v problems = %+v", d.Units, problems)
+	}
+	for _, u := range d.Units {
+		switch u.Key {
+		case "shop":
+			if u.Connector || !u.Node || u.Version != "v1" || u.Host != "node-2" {
+				t.Errorf("shop = %+v", u)
+			}
+		case "tunnel":
+			if !u.Connector || u.Host != "node-2" {
+				t.Errorf("tunnel = %+v", u)
+			}
+		}
+	}
+
+	// A server that is no node gets neither.
+	plain := f.server("plain-1", "plain-1")
+	if d, problems := f.For(plain); len(d.Units) != 0 || len(problems) != 0 {
+		t.Errorf("plain-1: units = %+v problems = %+v", d.Units, problems)
+	}
+}

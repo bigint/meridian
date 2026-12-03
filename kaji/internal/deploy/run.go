@@ -243,8 +243,8 @@ func (r *runner) host(ctx context.Context, host string, d Docker) (err error) {
 }
 
 // ensureTorii boots the proxy if it is missing and starts it if it is stopped.
-// It never replaces a running one, so a new Torii image reaches a server only
-// when its proxy is recreated.
+// It never replaces a running one: UpgradeTorii does that, when kaji node
+// starts.
 func (r *runner) ensureTorii(ctx context.Context, d Docker, host string) error {
 	c, err := d.Inspect(ctx, toriiName)
 	if errors.Is(err, docker.ErrNotFound) {
@@ -296,7 +296,7 @@ func waitTorii(ctx context.Context, d Docker) error {
 	}
 }
 
-// toriiSpec is how the proxy container is created, on deploy and on upgrade.
+// toriiSpec is how Kaji creates the proxy container, on deploy and on upgrade.
 func toriiSpec(image string) docker.ContainerSpec {
 	return docker.ContainerSpec{
 		Image:   image,

@@ -83,8 +83,10 @@ func (n *Node) logf(format string, args ...any) {
 	fmt.Fprintf(n.out(), "kaji node: "+format+"\n", args...)
 }
 
-// Start loads state.json and releases every deploy lock this node holds on
-// the host: such a lock was left by a pass that crashed.
+// Start loads state.json, releases every deploy lock this node holds on the
+// host (such a lock was left by a pass that crashed) and brings Kaji's Torii
+// to ToriiImage. A failed upgrade is only logged: before the old proxy stops
+// it changes nothing, and after, the next deploy creates the proxy.
 func (n *Node) Start(ctx context.Context) error {
 	st, err := loadState(n.StatePath)
 	if err != nil {
@@ -100,6 +102,11 @@ func (n *Node) Start(ctx context.Context) error {
 	}
 	if released > 0 {
 		n.logf("released %d lock(s) left by an earlier run", released)
+	}
+	if n.ToriiImage != "" {
+		if err := deploy.UpgradeTorii(ctx, n.Docker, n.ToriiImage, n.out()); err != nil {
+			n.logf("torii upgrade: %v", err)
+		}
 	}
 	n.started = true
 	return nil

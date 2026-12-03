@@ -579,6 +579,7 @@ func (c *Client) Inspect(ctx context.Context, idOrName string) (Container, error
 			Image  string
 			Labels map[string]string
 		}
+		HostConfig struct{ AutoRemove bool }
 	}
 	if err := c.callJSON(ctx, http.MethodGet, path, nil, nil, &in); err != nil {
 		return Container{}, notFound(http.MethodGet, path, err)
@@ -590,6 +591,8 @@ func (c *Client) Inspect(ctx context.Context, idOrName string) (Container, error
 		ImageID: in.Image,
 		State:   in.State.Status,
 		Labels:  in.Config.Labels,
+		// install.sh's systemd units run their containers with --rm.
+		AutoRemove: in.HostConfig.AutoRemove,
 	}
 	if in.State.Health != nil {
 		out.Health = in.State.Health.Status

@@ -21,6 +21,9 @@ type Container struct {
 	Health  string
 	Labels  map[string]string
 	Created time.Time
+	// AutoRemove is docker run --rm: Docker removes the container when it
+	// stops. Only Inspect fills it.
+	AutoRemove bool
 }
 
 // ContainerSpec describes a container to create.

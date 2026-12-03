@@ -300,7 +300,10 @@ run_on_every_server() {
   if [ -n "$subnet" ] && ! docker network inspect meridian >/dev/null 2>&1; then
     docker network create --subnet "$subnet" meridian >/dev/null
   fi
-  unit agent meridian-agent "" -- --env-file "$ENV_FILE" -e MERIDIAN_LOGS=1 \
+  # The agent runs as a non-root user: it reads Docker through the socket's
+  # group.
+  docker_gid="$(stat -c %g /var/run/docker.sock)"
+  unit agent meridian-agent "" -- --env-file "$ENV_FILE" -e MERIDIAN_LOGS=1 --group-add "$docker_gid" \
     -v /var/run/docker.sock:/var/run/docker.sock:ro -v /proc:/host/proc:ro \
     -v /etc/machine-id:/host/etc/machine-id:ro -v /etc/hostname:/host/etc/hostname:ro \
     "$AGENT_IMAGE"

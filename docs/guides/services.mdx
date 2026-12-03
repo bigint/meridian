@@ -161,7 +161,7 @@ A rollback also turns auto-deploy off, so the next push can't undo it. The servi
 Auto-deploy is off since the rollback on <date>.
 ```
 
-Press **Turn back on** when you're ready for pushes to deploy again. Until then, a push builds nothing.
+Press **Turn back on** when you're ready for pushes to deploy again. Until then, a push builds nothing, but Meridian keeps track of the branch's newest commit. Turning auto-deploy back on builds that commit, if it isn't the one running.
 
 ## Delete a service
 

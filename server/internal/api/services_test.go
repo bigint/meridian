@@ -220,3 +220,43 @@ func TestApplyUnreadableBranch409(t *testing.T) {
 		t.Fatalf("service = %+v, last head %q", svc, lastHead(t, s, n))
 	}
 }
+
+// autoDeploy pauses or resumes the service's auto-deploy.
+func autoDeploy(t *testing.T, s *testServer, cookie, id string, paused bool) {
+	t.Helper()
+	if w := s.do("POST", "/api/services/"+id+"/auto-deploy", `{"paused":`+strconv.FormatBool(paused)+`}`, cookie); w.Code != 204 {
+		t.Fatalf("auto-deploy: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestTurnBackOnBuildsANewHead(t *testing.T) {
+	s, cookie, now := servicesServer(t)
+	n := newService(t, s, cookie)
+	id := strconv.FormatInt(n, 10)
+	activate(t, s, cookie, n, "reg/1-1:d1@sha256:a")
+	autoDeploy(t, s, cookie, id, true)
+	s.deps.Git.(*headGit).sha = "def5678"
+	*now = now.Add(time.Minute)
+	autoDeploy(t, s, cookie, id, false)
+	ds := decode[DeploymentList](t, s.do("GET", "/api/services/"+id+"/deployments", "", cookie).Body.Bytes()).Deployments
+	if len(ds) != 2 || ds[0].CommitSha != "def5678" || ds[0].Status != "queued" || ds[0].Actor == nil {
+		t.Fatalf("deployments = %+v", ds)
+	}
+	svc := decode[ServiceDetail](t, s.do("GET", "/api/services/"+id, "", cookie).Body.Bytes())
+	if svc.AutoDeployPaused || lastHead(t, s, n) != "def5678" {
+		t.Fatalf("service = %+v, last head %q", svc, lastHead(t, s, n))
+	}
+}
+
+func TestTurnBackOnAtTheActiveHeadBuildsNothing(t *testing.T) {
+	s, cookie, now := servicesServer(t)
+	n := newService(t, s, cookie)
+	id := strconv.FormatInt(n, 10)
+	activate(t, s, cookie, n, "reg/1-1:d1@sha256:a")
+	autoDeploy(t, s, cookie, id, true)
+	*now = now.Add(time.Minute)
+	autoDeploy(t, s, cookie, id, false)
+	if ds := decode[DeploymentList](t, s.do("GET", "/api/services/"+id+"/deployments", "", cookie).Body.Bytes()).Deployments; len(ds) != 1 {
+		t.Fatalf("deployments = %+v", ds)
+	}
+}

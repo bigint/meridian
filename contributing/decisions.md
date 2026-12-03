@@ -345,3 +345,7 @@ A Cloudflare Tunnel's connector in a `nodes` project is one `cloudflared` access
 ## 72. A team signs in as themselves
 
 Anyone signed in can invite someone by email from **Settings → People**. The invite is a link, shown once, that works for 7 days and only once; Meridian stores only its SHA-256 digest and sends no email. Accepting it makes a user with the invited address and signs them in. Anyone signed in can withdraw an invite or remove another person, which signs them out everywhere; nobody can remove themselves, so a Meridian always has someone who can sign in. There are no roles: everyone can do everything, as in [decision 45](#45-meridian-is-single-user), which this supersedes, because Meridian is now a team's platform rather than one person's fleet. The events are `user.invited`, `user.joined` and `user.removed`.
+
+## 73. Placement reads free memory from the snapshot, when the agent sends it
+
+A snapshot may carry an optional `host` object with `memory_used` and `memory_total`, and Meridian keeps the difference as the server's free memory. Placement picks the live node with the most, and a node that never said counts as none free, so ties and silence go to the lowest id. Agents in the field send no `host` yet and keep working. A service stays on its node while that node is live and still a node; a deleted node's services move at their next deploy, and the old node is told to remove their units. A node with only an IPv6 public address gives its services no generated domain in this milestone.

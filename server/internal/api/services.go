@@ -13,6 +13,7 @@ import (
 	"github.com/bigint/meridian/server/internal/deployments"
 	"github.com/bigint/meridian/server/internal/events"
 	"github.com/bigint/meridian/server/internal/githost"
+	"github.com/bigint/meridian/server/internal/placement"
 	"github.com/bigint/meridian/server/internal/service"
 	"github.com/bigint/meridian/server/internal/store"
 	"github.com/bigint/meridian/server/internal/store/db"
@@ -198,9 +199,19 @@ func (s *server) CreateService(ctx context.Context, req CreateServiceRequestObje
 	return CreateService201JSONResponse(out), nil
 }
 
-// deployed is called after a deployment was made: pages refresh.
-func (s *server) deployed(_ context.Context, _ db.Deployment) error {
-	s.changed()
+// deployed is called after a deployment was made. One that is deploying is
+// placed on a node, then pages refresh. With no node, it waits: the next
+// deployment places it.
+func (s *server) deployed(ctx context.Context, d db.Deployment) error {
+	defer s.changed()
+	if d.Status != deployments.StatusDeploying {
+		return nil
+	}
+	if _, err := placement.Place(ctx, s.Store, d.ServiceID); errors.Is(err, placement.ErrNoNode) {
+		s.Log.Warn("place a service", "service", d.ServiceID, "error", err)
+	} else if err != nil {
+		return err
+	}
 	return nil
 }
 

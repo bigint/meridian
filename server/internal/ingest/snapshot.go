@@ -70,6 +70,7 @@ type Snapshot struct {
 	Truncated    bool
 	Labels       []Label
 	Containers   []Container
+	MemoryFree   *int64 // bytes, from the optional host object; nil when not sent
 
 	containersIsList bool
 	containersCount  int
@@ -105,6 +106,18 @@ func Parse(body []byte) (*Snapshot, error) {
 			}
 			s.Labels = append(s.Labels, Label{Key: first(kv.key, 64), Value: first(text(kv.value), 128)})
 		}
+	}
+
+	// "host" is optional: agents that send it say how much memory is free,
+	// which placement reads.
+	var host struct {
+		MemoryUsed  *int64 `json:"memory_used"`
+		MemoryTotal *int64 `json:"memory_total"`
+	}
+	if raw, ok := top["host"]; ok && json.Unmarshal(raw, &host) == nil && host.MemoryUsed != nil && host.MemoryTotal != nil &&
+		*host.MemoryTotal > 0 && *host.MemoryUsed >= 0 && *host.MemoryUsed <= *host.MemoryTotal {
+		free := *host.MemoryTotal - *host.MemoryUsed
+		s.MemoryFree = &free
 	}
 
 	if raw, ok := top["containers"]; ok {

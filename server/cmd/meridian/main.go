@@ -27,14 +27,17 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/bigint/meridian/kaji/nodeapi"
 	"github.com/bigint/meridian/server/internal/api"
 	"github.com/bigint/meridian/server/internal/auth"
 	"github.com/bigint/meridian/server/internal/buildjobs"
 	"github.com/bigint/meridian/server/internal/config"
+	"github.com/bigint/meridian/server/internal/desired"
 	"github.com/bigint/meridian/server/internal/githost"
 	"github.com/bigint/meridian/server/internal/github"
 	"github.com/bigint/meridian/server/internal/ingest"
 	"github.com/bigint/meridian/server/internal/join"
+	"github.com/bigint/meridian/server/internal/placement"
 	"github.com/bigint/meridian/server/internal/scheduler"
 	"github.com/bigint/meridian/server/internal/store"
 	"github.com/bigint/meridian/server/internal/vault"
@@ -317,16 +320,29 @@ func serve(ctx context.Context, cfg config.Config, log, announce *slog.Logger) e
 		<-ingestDone
 	}()
 
-	// Servers join with a one-time token and read their desired state:
-	// the mesh now, their units once placement lands.
-	joins := &join.Handler{Store: st, Now: time.Now, Log: log}
+	// Servers join with a one-time token and read their desired state: the
+	// mesh, and a unit for each service placed on them, with its variables
+	// opened by the vault. Nodes report how their units went.
+	joins := &join.Handler{Store: st, Now: time.Now, Log: log,
+		Units: func(r *http.Request, serverID int64, d *nodeapi.Desired) error {
+			got, err := desired.For(r.Context(), st, secrets, serverID)
+			d.Units, d.Remove = got.Units, got.Remove
+			return err
+		}}
+	reports := &desired.Reports{Store: st, Now: time.Now, Log: log, Changed: hub.Changed}
 
 	// Builders claim queued deployments. A build claimed before a restart
-	// and never heard from again goes back to the queue.
+	// and never heard from again goes back to the queue. A finished build
+	// is placed on a node.
 	if err := buildjobs.RequeueStale(ctx, st, time.Now()); err != nil {
 		return fmt.Errorf("requeue stale builds: %w", err)
 	}
-	builds := &buildjobs.Handler{Store: st, Git: git, Now: time.Now, Log: log, Lines: hub.BuildLog, Changed: hub.Changed}
+	builds := &buildjobs.Handler{Store: st, Git: git, Now: time.Now, Log: log, Lines: hub.BuildLog, Changed: hub.Changed,
+		Deploying: func(ctx context.Context, d db.Deployment) {
+			if _, err := placement.Place(ctx, st, d.ServiceID); err != nil {
+				log.Warn("place a service", "service", d.ServiceID, "error", err)
+			}
+		}}
 
 	srv := &http.Server{
 		Addr: net.JoinHostPort("", cfg.Port),
@@ -349,6 +365,7 @@ func serve(ctx context.Context, cfg config.Config, log, announce *slog.Logger) e
 			Snapshots: snapshots,
 			Join:      http.HandlerFunc(joins.ServeJoin),
 			Desired:   http.HandlerFunc(joins.ServeDesired),
+			Reports:   reports,
 
 			GitHubWebhook:  http.HandlerFunc(pushes.ServeWebhook),
 			GitHubCallback: callback,

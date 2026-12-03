@@ -77,17 +77,10 @@ export function FirstRunForm() {
             label="Setup code"
             hint={
               <>
-                Proves you have access to the server. Find it in Meridian&apos;s
-                log (
-                <code>
-                  docker logs meridian-web-VERSION 2&gt;&amp;1 | grep
-                  &quot;setup code&quot;
-                </code>
-                ), or run{" "}
-                <code>
-                  docker exec meridian-web-VERSION meridian setup-code
-                </code>{" "}
-                on the server.
+                Proves you have access to the server. The installer printed it;
+                to see it again, run{" "}
+                <code>docker exec meridian meridian setup-code</code> on the
+                server.
               </>
             }
             name="setup_code"

@@ -283,7 +283,6 @@ var allowlist = map[string]bool{
 	"GET /up": true, "HEAD /up": true,
 	"GET /api/session": true, "POST /api/session": true, "DELETE /api/session": true,
 	"GET /api/first_run": true, "POST /api/first_run": true,
-	"POST /api/invites/accept": true,
 }
 
 // Every route in the OpenAPI document is closed to a signed-out caller unless

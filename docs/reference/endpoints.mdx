@@ -78,12 +78,11 @@ The JSON API every page is built on, described by [`server/api/openapi.yaml`](ht
 | `/api/services/{id}/deployments`, `/api/services/{id}/redeploy`, `/api/services/{id}/auto-deploy` | Deployments, Redeploy and **Turn back on**. |
 | `/api/deployments/{id}/rollback`, `/api/deployments/{id}/cancel`, `/api/deployments/{id}/build-log` | Roll back, cancel, read a build log. |
 | `/api/servers`, `/api/join-tokens` | Servers, removing one, and join lines. |
-| `/api/people`, `/api/invites` | Your team and its invites. |
 | `/api/github/manifest`, `/api/github/repos` | Create the GitHub App, and list repositories and branches. |
 
 ## Pages
 
-Every page except sign-in, first run and an invite needs you signed in. A request from someone not signed in goes to `/session/new`.
+Every page except sign-in and first run needs you signed in. A request from someone not signed in goes to `/session/new`.
 
 | Path | What it is |
 | --- | --- |
@@ -95,11 +94,10 @@ Every page except sign-in, first run and an invite needs you signed in. A reques
 | `/servers`, `/servers/:id`, `/servers/add` | Servers, a server, and Add server |
 | `/traffic` | Requests through Torii |
 | `/events` | Activity |
-| `/settings`, `/settings/people`, `/settings/github` | Settings, people and GitHub |
+| `/settings`, `/settings/github` | Settings and GitHub |
 | `/session/new` | Sign in. |
-| `/first_run` | Create the first account, with the setup code. |
-| `/invite/:token` | Accept an invite. |
+| `/first_run` | Create the account, with the setup code. |
 
 ## No API tokens
 
-The API is for Meridian's own pages, and there are no API tokens for people. Server tokens work only on the machine endpoints, and can't read or change anything else.
+The API is for Meridian's own pages, and there are no API tokens for you. Server tokens work only on the machine endpoints, and can't read or change anything else.

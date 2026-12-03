@@ -10,7 +10,6 @@ import {
   type FormState,
 } from "@/lib/api/action"
 import { api, relaySessionCookie } from "@/lib/api/server"
-import { setFlash } from "@/lib/flash"
 import { safeReturnTo } from "@/lib/return-to"
 
 // The fields a failed submit hands back to the form. A secret stays out: the
@@ -73,34 +72,4 @@ export async function firstRun(
   const { response } = result
   await relaySessionCookie(response)
   redirect("/projects")
-}
-
-// acceptInvite makes the invited person's account and signs them in. A used,
-// withdrawn or expired invite says so; nothing else in the form is wrong.
-export async function acceptInvite(
-  _prev: FormState,
-  form: FormData,
-): Promise<FormState> {
-  const result = await attempt(async () =>
-    (await api()).POST("/api/invites/accept", {
-      body: {
-        token: field(form, "token"),
-        name: field(form, "name"),
-        password: field(form, "password"),
-      },
-    }),
-  )
-  if (result?.response.status === 410) {
-    const message = bodyOf(result.error)?.error
-    return {
-      error: typeof message === "string" ? message : tryAgain,
-      values: keptValues(form),
-    }
-  }
-  if (!result || result.response.status !== 201) {
-    return formFailure(result, keptValues(form), "/")
-  }
-  await relaySessionCookie(result.response)
-  await setFlash({ notice: "Welcome to Meridian." })
-  redirect("/")
 }

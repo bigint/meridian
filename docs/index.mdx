@@ -91,13 +91,13 @@ flowchart LR
         Every server connects out to Meridian over pinned HTTPS. Meridian holds no SSH key and opens no connection to a server.
       </Card>
       <Card title="4. Variables are encrypted at rest" icon="lock">
-        Signed-in people can read them. Logs, Activity and build output never see them.
+        Only you, signed in, can read them. Logs, Activity and build output never see them.
       </Card>
       <Card title="5. Generic" icon="globe">
         Any provider, any VM or LXC container. Generated domains need no DNS.
       </Card>
-      <Card title="6. For one team" icon="users">
-        Everyone signs in as themselves, and Activity shows who did what. One install serves one team that trusts each other.
+      <Card title="6. For one person" icon="user">
+        One account, made at first run, does everything. There are no invites and no roles.
       </Card>
       <Card title="The decisions behind them" icon="book-open" href="https://github.com/bigint/meridian/blob/main/contributing/decisions.md">
         Each choice made where the spec left room, and the reason for it.

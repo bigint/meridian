@@ -64,7 +64,7 @@ A rollback also writes the old settings and variables back to the service, clear
 
 ## Servers, joining and the mesh
 
-`install.sh` sets up each server. The control role generates the keys and a self-signed certificate for the public IP, and its SHA-256 public-key pin becomes `MERIDIAN_PIN`. Every role then joins: `POST /agent/join` (`server/internal/join`) takes a single-use join token (1 hour), allocates the lowest free mesh index (`10.210.<n/256>.<n%256>`) and, for a node, a node index (`10.211.<k>.0/24`), stores the server's WireGuard public key, and returns a per-server agent token. Join tokens, agent tokens and invites are stored as SHA-256 digests.
+`install.sh` sets up each server. The control role generates the keys and a self-signed certificate for the public IP, and its SHA-256 public-key pin becomes `MERIDIAN_PIN`. Every role then joins: `POST /agent/join` (`server/internal/join`) takes a single-use join token (1 hour), allocates the lowest free mesh index (`10.210.<n/256>.<n%256>`) and, for a node, a node index (`10.211.<k>.0/24`), stores the server's WireGuard public key, and returns a per-server agent token. Join tokens and agent tokens are stored as SHA-256 digests.
 
 Desired state carries `Mesh`: the server's address, its subnet and every other live server as a peer. `kaji/mesh` applies it to `wg0`, kernel WireGuard when it can create the link and `wireguard-go` on `/dev/net/tun` otherwise, with routes and `DOCKER-USER` accept rules for `10.211.0.0/16`. The registry binds to the builder's mesh address, plain HTTP; every node's Docker lists `10.210.0.0/16` as insecure registries.
 
@@ -104,8 +104,7 @@ The schema is `server/internal/store/migrations/0001_schema.sql`. Queries are SQ
 
 | Table | What it is |
 | --- | --- |
-| `users`, `sessions` | People, who sign in as themselves, and their signed-in browsers. |
-| `invites` | Invite links, by digest, for 7 days. |
+| `users`, `sessions` | The one account, made at first run, and its signed-in browsers. |
 | `accounts` | The single row of install-wide settings: where Meridian runs. |
 | `projects` | A name that groups services. |
 | `services` | A project's service: `settings`, `draft`, its server, its domain, `auto_deploy_paused_at`, `variables_changed_at` and `last_head`. |

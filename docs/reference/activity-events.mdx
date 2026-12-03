@@ -11,7 +11,7 @@ Meridian never edits or deletes an event. The page shows 50 at a time, newest fi
 Each event keeps:
 
 - **Action**, a dotted name such as `deployment.queued`.
-- **Who**, the person who acted. Events from Meridian's own work, such as a push it deployed, have no person, so they show as **Meridian**.
+- **Who**, you, when you acted. Events from Meridian's own work, such as a push it deployed, show as **Meridian**.
 - **Summary**, the sentence the page shows.
 - **Details**, such as the deployment, the commit or the variable names.
 
@@ -19,7 +19,7 @@ No event ever holds a variable's value, a token or a key.
 
 ## Filter
 
-**Action starts with** matches the start of the action name. `deployment.` shows every deployment queued and rolled back. `user.` shows your team's changes.
+**Action starts with** matches the start of the action name. `deployment.` shows every deployment queued and rolled back. `user.` shows changes to your account.
 
 It is a URL parameter, so you can bookmark a filtered view: `/events?action_name=deployment.`.
 
@@ -41,15 +41,14 @@ It is a URL parameter, so you can bookmark a filtered view: `/events?action_name
 | `server.joined` | A server joins with a join line. The summary gives its hostname and roles, such as `node-1 joined as node`. |
 | `server.located` | Someone sets a server's latitude and longitude. |
 
-## People and settings
+## Account and settings
 
 | Action | Recorded when |
 | --- | --- |
-| `user.invited` | Someone creates an invite link. |
-| `user.joined` | Someone accepts an invite and signs in for the first time. |
-| `user.removed` | Someone removes a person, which signs them out everywhere. |
-| `user.updated` | Someone changes their own name, email address or password. |
+| `user.updated` | You change your name, email address or password. |
 | `settings.updated` | Someone saves **Where Meridian runs** in **Settings**. |
+
+An older install may also show `user.invited`, `user.joined` and `user.removed`, from before Meridian had one account. They stay as they were.
 
 ## Not recorded
 

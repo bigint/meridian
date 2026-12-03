@@ -95,101 +95,6 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/FormErrors" }
-  /api/people:
-    get:
-      operationId: listPeople
-      summary: Everyone who can sign in, and the invites not yet accepted
-      responses:
-        "200":
-          description: The people.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/People" }
-        "401":
-          description: Not signed in.
-  /api/invites:
-    post:
-      operationId: createInvite
-      summary: Invite someone; the link is shown once
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/InviteInput" }
-      responses:
-        "201":
-          description: Created.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/InviteCreated" }
-        "401":
-          description: Not signed in.
-        "422":
-          description: The form has problems.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/FormErrors" }
-  /api/invites/{id}:
-    parameters:
-      - $ref: "#/components/parameters/ID"
-    delete:
-      operationId: deleteInvite
-      summary: Withdraw an invite; its link stops working
-      responses:
-        "204":
-          description: Withdrawn.
-        "401":
-          description: Not signed in.
-        "404":
-          description: No such invite.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Error" }
-  /api/invites/accept:
-    post:
-      operationId: acceptInvite
-      summary: Join with an invite and sign in
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/InviteAcceptance" }
-      responses:
-        "201":
-          description: User created; the session cookie is set.
-          headers:
-            Set-Cookie: { $ref: "#/components/headers/SetCookie" }
-        "410":
-          description: The invite is used, withdrawn or expired.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Error" }
-        "422":
-          description: The form has problems.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/FormErrors" }
-  /api/users/{id}:
-    parameters:
-      - $ref: "#/components/parameters/ID"
-    delete:
-      operationId: removeUser
-      summary: Remove someone; they are signed out everywhere
-      responses:
-        "204":
-          description: Removed.
-        "401":
-          description: Not signed in.
-        "404":
-          description: No such user.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Error" }
-        "422":
-          description: You can't remove yourself.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Error" }
   /api/settings:
     get:
       operationId: getSettings
@@ -1016,44 +921,6 @@ components:
       properties:
         email_address: { type: string }
         password: { type: string }
-    People:
-      type: object
-      required: [users, invites]
-      properties:
-        users:
-          type: array
-          items: { $ref: "#/components/schemas/Person" }
-        invites:
-          type: array
-          items: { $ref: "#/components/schemas/OpenInvite" }
-    Person:
-      type: object
-      required: [id, name, email_address, display_name, created_at, you]
-      properties:
-        id: { type: integer, format: int64 }
-        name: { type: string }
-        email_address: { type: string }
-        display_name: { type: string }
-        created_at: { type: string, format: date-time }
-        you: { type: boolean }
-    OpenInvite:
-      type: object
-      required: [id, email, created_at, expires_at]
-      properties:
-        id: { type: integer, format: int64 }
-        email: { type: string }
-        created_at: { type: string, format: date-time }
-        expires_at: { type: string, format: date-time }
-    InviteInput:
-      type: object
-      properties:
-        email: { type: string }
-    InviteCreated:
-      type: object
-      required: [id, url]
-      properties:
-        id: { type: integer, format: int64 }
-        url: { type: string }
     JoinTokenInput:
       type: object
       required: [roles]
@@ -1067,12 +934,6 @@ components:
       properties:
         command: { type: string }
         expires_at: { type: string, format: date-time }
-    InviteAcceptance:
-      type: object
-      properties:
-        token: { type: string }
-        name: { type: string }
-        password: { type: string }
     FirstRunRequest:
       type: object
       properties:

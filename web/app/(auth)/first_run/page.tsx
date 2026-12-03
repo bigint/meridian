@@ -19,9 +19,7 @@ export default async function FirstRunPage() {
     <>
       <div className="flex flex-col gap-1">
         <PageTitle>Welcome to Meridian</PageTitle>
-        <p className="text-ink-muted">
-          Create your account. You can invite your team once you&apos;re in.
-        </p>
+        <p className="text-ink-muted">Create your account.</p>
       </div>
       <FirstRunForm />
     </>

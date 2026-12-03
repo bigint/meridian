@@ -55,6 +55,7 @@ Meridian is rewritten as a Go server and a Next.js app, in one container with SQ
 ### Removed
 
 - The **Jobs** page at `/jobs`: there is no job queue any more.
+- Invites and **Settings → People**: Meridian is for one person, and the account made at first run is the only one. The `invites` table is dropped.
 - Ruby leaves the image, with the Kamal config parser (`parser/`), `meridian parse-check`, `MERIDIAN_PARSE_USER`, `MERIDIAN_PARSER_DIR` and the `meridian-parse` user.
 - The `kamal logs` and `kamal setup-code` aliases. Use `docker logs meridian-web-<version>` and `docker exec meridian-web-<version> meridian setup-code` on Meridian's host.
 - `SOLID_QUEUE_IN_PUMA`, `JOB_CONCURRENCY`, `RAILS_MAX_THREADS`, `WEB_CONCURRENCY`, `PORT` and `PIDFILE`, and the GitHub settings in Rails credentials. Set GitHub's variables in the environment.

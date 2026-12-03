@@ -1,5 +1,7 @@
 # Lab
 
+> **The installer lab is the current one.** `script/lab-install-e2e.sh` boots three systemd containers (`lab/install/`) and runs `install.sh` on them: a control plane and builder, and two nodes on the WireGuard mesh. `script/lab-platform-e2e.sh` deploys an app on top of them. The rest of this page describes the v0.x lab, which deployed through an infra repository and a CI runner, models Meridian no longer has.
+
 The lab is a local fleet for trying Meridian against real Kaji deploys. It runs inside Docker (kiri, Docker Desktop, OrbStack or any other), and `bin/lab` drives it. Nothing in `lab/` is used in production.
 
 ```mermaid
@@ -52,7 +54,7 @@ curl -H 'Host: yoginth.com' http://localhost/
 
 ### Umami
 
-The lab also runs Umami, a web analytics app, with its database split across regions. Postgres writes go to the primary in Bangalore (`aps2-az1-node-01`). A streaming replica in Singapore (`apse1-az1-node-01`) serves the Singapore server's reads through Umami's `DATABASE_REPLICA_URL`. Umami runs on the three tunnel servers, at `https://umami.yoginth.net`, through the Cloudflare Tunnel `meridian-lab`. See [Cloudflare Tunnel](../docs/guides/cloudflare-tunnel.mdx) for how such a tunnel is set up.
+The lab also runs Umami, a web analytics app, with its database split across regions. Postgres writes go to the primary in Bangalore (`aps2-az1-node-01`). A streaming replica in Singapore (`apse1-az1-node-01`) serves the Singapore server's reads through Umami's `DATABASE_REPLICA_URL`. Umami runs on the three tunnel servers, at `https://umami.yoginth.net`, through the Cloudflare Tunnel `meridian-lab`.
 
 `bin/lab push umami VERSION` takes a release tag from `ghcr.io/umami-software/umami`, labels it (`lab/umami/`) and pushes it to the lab registry. It also pushes the database image, `lab/umami-db:17`: Postgres with the primary's replication setup and the replicas' start script built in (`lab/umami-db/`), since Kaji mounts no files from the infra repository. Each region is a role of its own in `deploy/umami.yml`, so it can have its own database URLs.
 
@@ -108,7 +110,7 @@ bin/lab push occasions 6c45ebf
 
 ### 6. Add the project in Meridian
 
-Add `owner/infra-repo` on **Projects**, then press **Add CI workflow** on its page if the repository has no `.github/workflows/meridian-deploy.yml` yet. See [Projects](../docs/guides/projects.mdx).
+Add `owner/infra-repo` on **Projects**, then press **Add CI workflow** on its page if the repository has no `.github/workflows/meridian-deploy.yml` yet. 
 
 ### 7. Start the agents
 
@@ -122,7 +124,7 @@ The board fills in within a few seconds.
 
 ### 8. Deploy
 
-Open an app's page, pick a version and press **Deploy**. Meridian commits the version file, the runner picks up the workflow, and Kaji deploys to the lab servers. See [Deploy and roll back](../docs/guides/deploy.mdx).
+Open an app's page, pick a version and press **Deploy**. Meridian commits the version file, the runner picks up the workflow, and Kaji deploys to the lab servers. 
 
 ### Boot the Umami databases
 
@@ -262,7 +264,7 @@ Each file is made only if it is missing, so running a command again keeps the se
 
 ## How the lab differs from production
 
-- The lab agent mounts the Docker socket directly, read-only, and runs as root. In production the agent reads Docker through a socket proxy on its own network. See [Agent](../docs/guides/agent.mdx).
+- The lab agent mounts the Docker socket directly, read-only, and runs as root. In production the agent reads Docker through a socket proxy on its own network. See [Servers](../docs/guides/servers.mdx).
 - The lab agent reports every 5 seconds instead of 15.
 - The servers trust the registries over plain HTTP (`--insecure-registry registry:5000` and `open-registry:5000`).
 - Meridian reaches the build server through `build-ssh`, a forwarder on your machine's `127.0.0.1:2222`, not at an address of its own.

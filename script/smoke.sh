@@ -34,8 +34,7 @@ docker run -d --name "$name" -p 127.0.0.1:3900:80 -v "$name":/meridian/storage \
 for _ in $(seq 1 60); do curl -fsS http://localhost:3900/up >/dev/null 2>&1 && break; sleep 1; done
 curl -fsS http://localhost:3900/up >/dev/null
 ok "/up answers"
-# The page asks the API over loopback, with a Host that isn't MERIDIAN_URL's:
-# only the internal token, read from the web server's stdin, lets it through.
+# The web server renders the page; the browser asks the API for its data.
 test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:3900/first_run)" = 200 || fail "/first_run is not 200"
 ok "/first_run is 200"
 # Not piped straight into grep: with pipefail, docker logs dying of SIGPIPE
@@ -74,16 +73,6 @@ if docker exec -u meridian-web "$name" touch /meridian/web/smoke >/dev/null 2>&1
   fail "meridian-web can create a file under /meridian/web"
 fi
 ok "meridian-web cannot change the code it runs"
-
-# The internal token reaches the web server on its stdin, never on a command
-# line, which every user can read. sudo's own line must be among those read,
-# or the check proves nothing.
-cmdlines="$(docker exec "$name" sh -c 'for f in /proc/[0-9]*/cmdline; do tr "\0" " " <"$f" 2>/dev/null; echo; done')"
-grep -q -- "--user=meridian-web" <<<"$cmdlines" || fail "sudo's command line was not among those read"
-if grep -q "MERIDIAN_INTERNAL_TOKEN=" <<<"$cmdlines"; then
-  fail "a command line carries the internal token"
-fi
-ok "no command line carries the internal token"
 
 # PID 1 is tini, so a process nobody waits for is reaped.
 test "$(docker exec "$name" cat /proc/1/comm)" = tini || fail "PID 1 is not tini"

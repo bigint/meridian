@@ -3,7 +3,6 @@ package api
 import (
 	"context"
 	"crypto/rand"
-	"crypto/subtle"
 	"encoding/hex"
 	"errors"
 	"net"
@@ -31,18 +30,6 @@ func chain(h http.Handler, mws ...middleware) http.Handler {
 		h = mws[i](h)
 	}
 	return h
-}
-
-// isInternal reports whether the request carries the internal token: it is
-// the Next.js server calling over loopback.
-//
-// The token authorizes nothing. It only stands in for the Host and Origin
-// checks, which a server-side call can't pass. Who is asking always comes
-// from the session cookie, so a call with the token and no cookie is as
-// signed out as any other.
-func (d Deps) isInternal(r *http.Request) bool {
-	got := r.Header.Get(InternalHeader)
-	return got != "" && subtle.ConstantTimeCompare([]byte(got), []byte(d.Config.InternalToken)) == 1
 }
 
 // statusRecorder remembers the status a handler wrote.
@@ -149,11 +136,11 @@ func isAgent(r *http.Request) bool {
 }
 
 // checkHost refuses requests for any host but MERIDIAN_URL's, except the
-// health check, the agents' endpoints and the Next.js server's own calls.
+// health check and the agents' endpoints.
 func (d Deps) checkHost(next http.Handler) http.Handler {
 	want := d.Config.URL.Hostname()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if isHealthCheck(r) || isAgent(r) || d.isInternal(r) || strings.EqualFold(hostName(r.Host), want) {
+		if isHealthCheck(r) || isAgent(r) || strings.EqualFold(hostName(r.Host), want) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -189,15 +176,16 @@ func (d Deps) requireHTTPS(next http.Handler) http.Handler {
 	})
 }
 
-// requireOrigin refuses changes to /api from any origin but MERIDIAN_URL's,
-// unless the request carries the internal token.
+// requireOrigin refuses changes to /api from any origin but MERIDIAN_URL's.
+// Every change comes from a browser on this origin: the Next.js server never
+// calls the API.
 func (d Deps) requireOrigin(next http.Handler) http.Handler {
 	origin := d.Config.URL.Scheme + "://" + d.Config.URL.Host
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet, http.MethodHead, http.MethodOptions:
 		default:
-			if strings.HasPrefix(r.URL.Path, "/api/") && !d.isInternal(r) && !strings.EqualFold(r.Header.Get("Origin"), origin) {
+			if strings.HasPrefix(r.URL.Path, "/api/") && !strings.EqualFold(r.Header.Get("Origin"), origin) {
 				http.Error(w, "Forbidden", http.StatusForbidden)
 				return
 			}
@@ -271,8 +259,6 @@ var publicRoutes = map[string]bool{
 // in the context; a request with no session gets 401 before routing unless
 // its method and path are in publicRoutes. Everything else, the health check
 // and the web server's pages included, passes untouched.
-//
-// The internal token is not looked at: it never signs anyone in.
 func (d Deps) authenticate(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasPrefix(r.URL.Path, "/api/") {

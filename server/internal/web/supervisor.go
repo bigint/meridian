@@ -38,7 +38,6 @@ const (
 type Supervisor struct {
 	Command []string // argv of the child; nil means something else runs it
 	Env     []string // its whole environment
-	Token   string   // the internal token, the first line of the child's stdin
 	Dir     string
 	Probe   string        // URL polled every 250 ms until it answers 200
 	Reprobe time.Duration // how often a ready child is probed again; 0 means 5 s
@@ -98,9 +97,8 @@ func (s *Supervisor) runOnce(ctx context.Context) (bool, error) {
 	cmd.Dir = s.Dir
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
-	// The child reads the internal token from the first line of this pipe,
-	// so the token is in no command line or environment another user could
-	// read. Then it exits when the pipe closes: on Stop, or when we die.
+	// The child exits when this pipe closes: on Stop, or when we die. We
+	// can't signal a child that runs as another user.
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return false, fmt.Errorf("web server stdin: %w", err)
@@ -109,11 +107,6 @@ func (s *Supervisor) runOnce(ctx context.Context) (bool, error) {
 		return false, fmt.Errorf("start web server: %w", err)
 	}
 	s.childPID.Store(int64(cmd.Process.Pid))
-	// One short line fits the pipe's buffer, so this doesn't wait on the
-	// child. If the child has already died, its exit says why.
-	if _, err := io.WriteString(stdin, s.Token+"\n"); err != nil {
-		s.log().Warn("write the web server's token", "error", err)
-	}
 
 	exited := make(chan error, 1)
 	go func() { exited <- cmd.Wait() }()
@@ -244,9 +237,8 @@ func (s *Supervisor) probe(ctx context.Context) bool {
 // Command is the argv and the whole environment of the Next.js server for
 // cfg. argv is nil when cfg.WebDir is empty: in development something else
 // runs Next.js on Addr. The environment carries nothing from ours, so the
-// child never sees SECRET_KEY_BASE or any other secret. Neither carries the
-// internal token: the Supervisor writes it to the child's stdin, because
-// sudo's argv is readable by every user in /proc.
+// child never sees SECRET_KEY_BASE or any other secret. It has no address for
+// the API either: the Next.js server never calls it.
 func Command(cfg config.Config) (argv, env []string) {
 	if cfg.WebDir == "" {
 		return nil, nil
@@ -256,7 +248,6 @@ func Command(cfg config.Config) (argv, env []string) {
 		"NODE_ENV=production",
 		"PORT=" + port,
 		"HOSTNAME=" + host,
-		"MERIDIAN_API_URL=http://127.0.0.1:" + cfg.Port,
 		"MERIDIAN_VERSION=" + cfg.Version,
 		"PATH=" + childPath,
 	}

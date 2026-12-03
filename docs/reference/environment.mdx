@@ -71,10 +71,6 @@ The image sets these, and you shouldn't need to change them.
   The user the web server runs as, through `sudo`, so it can't read Meridian's database or environment.
 </ResponseField>
 
-<ResponseField name="MERIDIAN_INTERNAL_TOKEN" type="string">
-  A secret the Go server and its web server share, so the web server's calls to the API pass the `Host` and `Origin` checks. It grants nothing else. Unset, Meridian makes a new one at each start.
-</ResponseField>
-
 <ResponseField name="MERIDIAN_VERSION" type="string" default="dev">
   The release, which the account menu shows. Join lines fetch `install.sh` at this tag, or at `main` for `dev`. Releases bake it into the image.
 </ResponseField>

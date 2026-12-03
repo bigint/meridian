@@ -17,7 +17,6 @@ import (
 
 const (
 	testSecret   = "test-secret-key-base-for-the-api-tests"
-	testToken    = "test-internal-token"
 	testPassword = "correct horse battery"
 	testEmail    = "ada@example.com"
 )
@@ -32,10 +31,9 @@ type testServer struct {
 func newServerAt(t *testing.T, meridianURL string) *testServer {
 	t.Helper()
 	env := map[string]string{
-		"MERIDIAN_URL":            meridianURL,
-		"SECRET_KEY_BASE":         testSecret,
-		"MERIDIAN_INTERNAL_TOKEN": testToken,
-		"MERIDIAN_VERSION":        "test-version",
+		"MERIDIAN_URL":     meridianURL,
+		"SECRET_KEY_BASE":  testSecret,
+		"MERIDIAN_VERSION": "test-version",
 	}
 	cfg, err := config.Load(func(k string) string { return env[k] })
 	if err != nil {

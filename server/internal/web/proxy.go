@@ -10,8 +10,6 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"time"
-
-	"github.com/bigint/meridian/server/internal/api"
 )
 
 const (
@@ -59,9 +57,6 @@ func Proxy(target *url.URL, ready func() bool, publicHTTPS bool, log *slog.Logge
 				}
 			}
 			pr.Out.Header.Set("X-Forwarded-Proto", proto)
-			// The token marks a call from the Next.js server to the API. A
-			// browser never gets to send it on.
-			pr.Out.Header.Del(api.InternalHeader)
 		},
 		Transport:     transport,
 		FlushInterval: -1,

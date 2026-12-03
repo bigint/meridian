@@ -84,18 +84,6 @@ func TestPathTricksNeverReachTheAPI(t *testing.T) {
 	}
 }
 
-// The internal token stands in for the Host and Origin checks; it signs no
-// one in.
-func TestInternalTokenAuthorizesNothing(t *testing.T) {
-	s := signedUp(t)
-	r := httptest.NewRequest("GET", "/api/session", nil)
-	r.Host = "127.0.0.1:3000"
-	r.Header.Set(InternalHeader, testToken)
-	if w := s.serve(r); w.Code != 401 {
-		t.Errorf("token and no cookie: %d %q, want 401", w.Code, w.Body)
-	}
-}
-
 func TestNoSniffOnEveryResponse(t *testing.T) {
 	s := newServer(t)
 	for _, tc := range []struct{ method, path, host string }{
@@ -148,16 +136,18 @@ func TestBodyCapIsOnlyForTheAPI(t *testing.T) {
 	}
 }
 
-func TestInternalCallsSkipHostCheck(t *testing.T) {
+// The web server used to call the API over loopback with a token that
+// passed the Host check. Nothing does now, so the header it sent is ignored.
+func TestNoHeaderSkipsHostCheck(t *testing.T) {
 	s := newServer(t)
-	for token, want := range map[string]int{testToken: 200, "wrong": 403, "": 403} {
+	for _, token := range []string{"", "anything"} {
 		r := httptest.NewRequest("GET", "/api/first_run", nil)
 		r.Host = "127.0.0.1:3000"
 		if token != "" {
-			r.Header.Set(InternalHeader, token)
+			r.Header.Set("X-Meridian-Internal", token)
 		}
-		if w := s.serve(r); w.Code != want {
-			t.Errorf("token %q: %d, want %d", token, w.Code, want)
+		if w := s.serve(r); w.Code != 403 {
+			t.Errorf("X-Meridian-Internal %q: %d, want 403", token, w.Code)
 		}
 	}
 }
@@ -198,7 +188,7 @@ func TestHTTPSRedirectAndHSTS(t *testing.T) {
 	}
 }
 
-func TestChangesNeedOriginOrInternalToken(t *testing.T) {
+func TestChangesNeedOrigin(t *testing.T) {
 	s := newServer(t)
 	post := func(origin, token string) int {
 		r := httptest.NewRequest("POST", "/api/session", strings.NewReader(`{}`))
@@ -207,7 +197,7 @@ func TestChangesNeedOriginOrInternalToken(t *testing.T) {
 			r.Header.Set("Origin", origin)
 		}
 		if token != "" {
-			r.Header.Set(InternalHeader, token)
+			r.Header.Set("X-Meridian-Internal", token)
 		}
 		return s.serve(r).Code
 	}
@@ -217,11 +207,9 @@ func TestChangesNeedOriginOrInternalToken(t *testing.T) {
 	if c := post("", ""); c != 403 {
 		t.Errorf("no origin: %d", c)
 	}
-	if c := post("", testToken); c != 401 {
-		t.Errorf("internal token: %d, want it let through (401 for empty credentials)", c)
-	}
-	if c := post("", "wrong"); c != 403 {
-		t.Errorf("wrong token: %d", c)
+	// The header the web server once sent stands in for nothing.
+	if c := post("", "anything"); c != 403 {
+		t.Errorf("X-Meridian-Internal and no origin: %d, want 403", c)
 	}
 	if c := post("http://meridian.test", ""); c != 401 {
 		t.Errorf("right origin: %d", c)
@@ -331,16 +319,6 @@ func TestUnknownAPIPathNeedsASession(t *testing.T) {
 	}
 	if w := s.do("GET", "/api/nope", "", cookieFor(t, s)); w.Code != 404 {
 		t.Errorf("signed in: %d, want 404", w.Code)
-	}
-}
-
-func TestInternalTokenIsNotAuthentication(t *testing.T) {
-	s := signedUp(t)
-	r := httptest.NewRequest("GET", "/api/nope", nil)
-	r.Host = "127.0.0.1:3000"
-	r.Header.Set(InternalHeader, testToken)
-	if w := s.serve(r); w.Code != 401 || w.Body.String() != notSignedIn {
-		t.Errorf("token and no cookie: %d %q, want 401 %s", w.Code, w.Body, notSignedIn)
 	}
 }
 

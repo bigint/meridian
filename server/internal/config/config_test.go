@@ -35,9 +35,6 @@ func TestLoadDefaults(t *testing.T) {
 	if c.Port != "3000" || c.DataDir != "storage" || c.Version != "dev" || c.LogLevel != slog.LevelInfo {
 		t.Fatalf("defaults: %+v", c)
 	}
-	if len(c.InternalToken) != 64 {
-		t.Fatalf("token length %d", len(c.InternalToken))
-	}
 	if c.DatabasePath() != "storage/production.sqlite3" {
 		t.Fatalf("db path %q", c.DatabasePath())
 	}

@@ -2,9 +2,7 @@
 package config
 
 import (
-	"crypto/rand"
 	"encoding/base64"
-	"encoding/hex"
 	"fmt"
 	"log/slog"
 	"net/url"
@@ -24,7 +22,6 @@ type Config struct {
 	Version       string     // MERIDIAN_VERSION, default "dev"
 	WebDir        string     // MERIDIAN_WEB_DIR; empty means don't start the child
 	WebUser       string     // MERIDIAN_WEB_USER; empty means run it as this user
-	InternalToken string     // MERIDIAN_INTERNAL_TOKEN, else 32 random bytes as hex
 	Pin           string     // MERIDIAN_PIN, sha256//<base64 SPKI> of this server's certificate; empty means system roots
 
 	GitHubAppID         string // GITHUB_APP_ID
@@ -81,14 +78,6 @@ func Load(getenv func(string) string) (Config, error) {
 		c.SecretsKey = key
 	}
 
-	c.InternalToken = getenv("MERIDIAN_INTERNAL_TOKEN")
-	if c.InternalToken == "" {
-		b := make([]byte, 32)
-		if _, err := rand.Read(b); err != nil {
-			return c, fmt.Errorf("generate internal token: %w", err)
-		}
-		c.InternalToken = hex.EncodeToString(b)
-	}
 	return c, nil
 }
 

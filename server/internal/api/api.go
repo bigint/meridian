@@ -23,8 +23,6 @@ import (
 const (
 	// SessionCookie is the name of the cookie that carries the signed session id.
 	SessionCookie = "session_id"
-	// InternalHeader carries the internal token on calls from the web server.
-	InternalHeader = "X-Meridian-Internal"
 
 	signInRetryAfter = 3 * time.Minute
 )
@@ -77,7 +75,7 @@ type Deps struct {
 }
 
 // NewHandler returns the whole HTTP surface. Middleware runs in this order:
-// logging, nosniff, host check, HTTPS, origin or internal token, the request,
+// logging, nosniff, host check, HTTPS, origin, the request,
 // authentication, then the routes.
 func NewHandler(d Deps) http.Handler {
 	if d.Log == nil {

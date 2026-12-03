@@ -93,17 +93,6 @@ func TestProxySetsForwardedHostAndProto(t *testing.T) {
 	}
 }
 
-func TestProxyStripsTheInternalToken(t *testing.T) {
-	target, seen := upstream(t)
-	r := httptest.NewRequest("GET", "http://meridian.example.com/", nil)
-	r.Header.Set("X-Meridian-Internal", "guessed")
-	Proxy(target, ready, false, nil).ServeHTTP(httptest.NewRecorder(), r)
-
-	if v, ok := seen.Header["X-Meridian-Internal"]; ok {
-		t.Fatalf("upstream saw X-Meridian-Internal %q", v)
-	}
-}
-
 func assertStarting(t *testing.T, w *httptest.ResponseRecorder) {
 	t.Helper()
 	if w.Code != http.StatusBadGateway {
@@ -204,9 +193,8 @@ func TestProxyDoesNotLogACanceledRequest(t *testing.T) {
 func TestForwardedAddressReachesTheWebServer(t *testing.T) {
 	target, seen := upstream(t)
 	env := map[string]string{
-		"MERIDIAN_URL":            "http://meridian.example.com",
-		"SECRET_KEY_BASE":         "test-secret",
-		"MERIDIAN_INTERNAL_TOKEN": "test-token",
+		"MERIDIAN_URL":    "http://meridian.example.com",
+		"SECRET_KEY_BASE": "test-secret",
 	}
 	cfg, err := config.Load(func(k string) string { return env[k] })
 	if err != nil {

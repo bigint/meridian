@@ -57,6 +57,8 @@ func (h *Handler) ServeJoin(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusGone, map[string]string{"error": ErrGone.Error()})
 	case errors.Is(err, ErrFull):
 		writeJSON(w, http.StatusConflict, map[string]string{"error": ErrFull.Error()})
+	case errors.Is(err, ErrTaken):
+		writeJSON(w, http.StatusConflict, map[string]string{"error": ErrTaken.Error()})
 	case err != nil:
 		h.fail(w, "join failed", err)
 	default:

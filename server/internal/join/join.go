@@ -40,6 +40,9 @@ const (
 var (
 	// ErrGone is a join token that is unknown, used or expired.
 	ErrGone = errors.New("join: this join line has been used or has expired; make a new one")
+	// ErrTaken is a join that names a machine already joined with a
+	// different WireGuard key: the same machine sends the key it kept.
+	ErrTaken = errors.New("join: a server with this machine-id already joined with another key; remove it first")
 	// ErrFull is a mesh or node range with no free index left.
 	ErrFull = errors.New("join: Meridian has no room for another server of this kind")
 	// ErrNotFound is a server that doesn't exist or was deleted.
@@ -124,7 +127,17 @@ func Join(ctx context.Context, st *store.Store, req nodeapi.JoinRequest, now tim
 			return err
 		}
 		meshIdx, nodeIdx := sql.NullInt64{}, sql.NullInt64{}
-		if found {
+		switch {
+		case found && existing.DeletedAt.Valid:
+			// A removed server joins again as new: its old indexes may
+			// belong to someone else by now.
+		case found:
+			// Only the machine itself may take its row back, and it proves
+			// that with the WireGuard key it kept on disk. A machine-id alone
+			// is the client's word.
+			if !existing.WgPublicKey.Valid || existing.WgPublicKey.String != req.WGPublicKey {
+				return ErrTaken
+			}
 			meshIdx, nodeIdx = existing.MeshIndex, existing.NodeIndex
 		}
 		if !meshIdx.Valid {

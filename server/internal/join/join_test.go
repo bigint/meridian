@@ -130,6 +130,42 @@ func TestJoinAgainKeepsTheRow(t *testing.T) {
 	}
 }
 
+func TestJoinRefusesAnotherMachinesID(t *testing.T) {
+	st := storetest.NewMigrated(t)
+	first := joinAs(t, st, "m1", "node")
+	// Someone holding a join line claims m1's machine-id with a key of
+	// their own: they must not get m1's row, its units or its tokens.
+	_, err := Join(context.Background(), st, nodeapi.JoinRequest{
+		Token: token(t, st, "builder"), Hostname: "evil", MachineID: "m1",
+		PublicIP: "198.51.100.9", WGPublicKey: fmt.Sprintf("key-of-evil-%040d", 0),
+	}, now)
+	if !errors.Is(err, ErrTaken) {
+		t.Fatalf("join with m1's id and another key: %v, want ErrTaken", err)
+	}
+	if again := joinAs(t, st, "m1", "node"); again.ServerID != first.ServerID {
+		t.Fatalf("m1 rejoining with its own key got server %d, want %d", again.ServerID, first.ServerID)
+	}
+}
+
+func TestJoinAfterRemoveTakesAnyKey(t *testing.T) {
+	st := storetest.NewMigrated(t)
+	first := joinAs(t, st, "m1", "node")
+	if err := Delete(context.Background(), st, first.ServerID, now); err != nil {
+		t.Fatal(err)
+	}
+	joinAs(t, st, "m2", "node") // takes the freed indexes
+	res, err := Join(context.Background(), st, nodeapi.JoinRequest{
+		Token: token(t, st, "node"), Hostname: "m1", MachineID: "m1",
+		PublicIP: "203.0.113.1", WGPublicKey: fmt.Sprintf("key-of-wiped-%040d", 0),
+	}, now)
+	if err != nil {
+		t.Fatalf("a removed, wiped server joining again: %v", err)
+	}
+	if res.MeshAddress == first.MeshAddress {
+		t.Fatalf("it got back %s, which m2 holds now", res.MeshAddress)
+	}
+}
+
 func TestMeshPeersExcludeSelfAndDeleted(t *testing.T) {
 	st := storetest.NewMigrated(t)
 	ctx := context.Background()

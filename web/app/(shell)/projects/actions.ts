@@ -59,10 +59,11 @@ export async function deleteProject(id: number): Promise<void> {
 }
 
 // repoChoice reads the repository picker's value, "<installation>:<owner/name>".
+// Installation 0 is a repository read with GITHUB_TOKEN, not through the App.
 function repoChoice(value: string): { installation: number; repo: string } {
   const at = value.indexOf(":")
-  const installation = Number(value.slice(0, at))
-  return Number.isSafeInteger(installation) && installation > 0
+  const installation = at > 0 ? Number(value.slice(0, at)) : NaN
+  return Number.isSafeInteger(installation) && installation >= 0
     ? { installation, repo: value.slice(at + 1) }
     : { installation: 0, repo: "" }
 }

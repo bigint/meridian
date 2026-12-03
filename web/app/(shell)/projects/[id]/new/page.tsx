@@ -30,9 +30,10 @@ export default async function NewServicePage({
     source === "repo"
       ? pageData(await client.GET("/api/github"), `/projects/${id}/new`)
       : null
-  const repos = github?.connected
-    ? await client.GET("/api/github/repos")
-    : undefined
+  // A GITHUB_TOKEN lists repositories without an App, so they are asked
+  // for either way.
+  const repos =
+    source === "repo" ? await client.GET("/api/github/repos") : undefined
 
   const choices = [
     ["repo", "GitHub repo"],
@@ -68,7 +69,7 @@ export default async function NewServicePage({
         ))}
       </Segmented>
 
-      {source === "repo" && github && !github.connected && (
+      {source === "repo" && github && !github.connected && !repos?.data && (
         <AlertBox tone="warn" title="Connect GitHub first">
           <p>
             Meridian reads repositories through its GitHub App.{" "}

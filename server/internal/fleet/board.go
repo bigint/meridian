@@ -1,4 +1,4 @@
-// Package fleet compares what Git says should run with what agents report:
+// Package fleet compares what Meridian deployed with what agents report:
 // drift, computed on read and never stored, and the board built from it. The
 // board loads every cell with the same fixed set of queries however large the
 // fleet, then filters, groups and pages in memory.
@@ -43,12 +43,10 @@ var (
 const (
 	PerPage        = 25
 	AutoGroupAbove = 30
-	// UnclaimedAfter is how long a deploy no CI run has claimed still counts as going out.
-	UnclaimedAfter = 15 * time.Minute
 )
 
 // State decides one role's cell state: the first rule that holds wins.
-// assigned: Git places the app here; versions: what runs; release: the newest
+// assigned: Meridian places the service here; versions: what runs; release: the newest
 // release version, "" when there is none to compare with.
 func State(assigned bool, versions []string, release string, reporting, stale bool) string {
 	switch {
@@ -164,12 +162,11 @@ func (c Cell) Version() string {
 
 // AttentionItem is something a person should look at.
 type AttentionItem struct {
-	State   string // missing, drifted, stray, stale, or unsynced
-	App     *App
-	Server  *Server
-	Count   int
-	Cell    *Cell
-	Project *Project
+	State  string // missing, drifted, stray or stale
+	App    *App
+	Server *Server
+	Count  int
+	Cell   *Cell
 }
 
 // Project is a project as the board needs it.
@@ -436,7 +433,7 @@ func (b *Board) GroupBy() string {
 
 // Attention lists what needs a person, in the order they should look at it.
 // A silent agent is one item for its server; more than three silent servers
-// are one item for all of them. Unsynced projects come first.
+// are one item for all of them.
 func (b *Board) Attention() []AttentionItem {
 	var items []AttentionItem
 	quiet := map[int64][]*Cell{}

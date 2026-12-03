@@ -255,12 +255,13 @@ function AttentionRow({
       const roles = cell ? rolesIn(cell, "missing") : [];
       sentence = roleStates.every((s) => s === "missing") ? (
         <>
-          {appName} isn&apos;t running on {serverName}, but Git says it should.
+          {appName} isn&apos;t running on {serverName}, but Meridian places it
+          there.
         </>
       ) : (
         <>
           {appName}&apos;s <code>{roles.join(", ")}</code> role isn&apos;t
-          running on {serverName}, but Git says it should.
+          running on {serverName}, but Meridian places it there.
         </>
       );
       detail = `${roles.length === 1 ? "Role" : "Roles"}: ${roles.join(", ")}. A deploy may have failed, or the container stopped.`;
@@ -271,7 +272,7 @@ function AttentionRow({
         <>
           {appName} on {serverName} runs{" "}
           <code>{cell?.versions.join(", ")}</code>, not{" "}
-          <code>{cell?.release}</code> from Git.
+          <code>{cell?.release}</code>, its active deployment.
         </>
       );
       detail = "A deploy may still be rolling out, or it stopped part-way.";
@@ -280,17 +281,17 @@ function AttentionRow({
       const roles = cell ? rolesIn(cell, "stray") : [];
       sentence = roleStates.every((s) => s === "stray") ? (
         <>
-          {appName} is running on {serverName}, but Git doesn&apos;t put it
-          there.
+          {appName} is running on {serverName}, but Meridian doesn&apos;t place
+          it there.
         </>
       ) : (
         <>
           {appName} runs its{" "}
           <code>{roles.filter(Boolean).join(", ") || "unnamed"}</code> role on{" "}
-          {serverName}, but Git doesn&apos;t put that role there.
+          {serverName}, but Meridian doesn&apos;t place that role there.
         </>
       );
-      detail = "Remove it, or add the server to the app's config.";
+      detail = "Left over from before a move, or started by hand.";
       break;
     }
     case "stale":
@@ -442,7 +443,7 @@ export function Matrix({ board }: { board: Board }) {
                 App
               </th>
               <th scope="col" className={head}>
-                Git
+                Deployed
               </th>
               {board.groups.map((group) =>
                 group.columns.map((id, i) => {

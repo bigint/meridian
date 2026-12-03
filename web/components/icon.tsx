@@ -97,9 +97,7 @@ const ICONS = {
   // Where a new service comes from.
   repo: GitBranch,
   image: Container,
-  empty: FolderPlus,
-  // A project Meridian can't read from its Git host.
-  unsynced: FolderGit2
+  empty: FolderPlus
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof ICONS | "logo";

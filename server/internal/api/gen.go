@@ -277,11 +277,10 @@ type AgentTokenList struct {
 
 // AttentionItem defines model for AttentionItem.
 type AttentionItem struct {
-	AppId     *int64 `json:"app_id"`
-	Count     int    `json:"count"`
-	ProjectId *int64 `json:"project_id"`
-	ServerId  *int64 `json:"server_id"`
-	State     string `json:"state"`
+	AppId    *int64 `json:"app_id"`
+	Count    int    `json:"count"`
+	ServerId *int64 `json:"server_id"`
+	State    string `json:"state"`
 }
 
 // AutoDeployInput defines model for AutoDeployInput.

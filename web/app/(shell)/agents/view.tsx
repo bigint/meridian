@@ -49,35 +49,25 @@ export function AgentsView() {
             <SectionTitle id="section-install">Install</SectionTitle>
           </SectionHeader>
           <p className="text-ink-muted">
-            Add the agent to your infra repository as a Kaji config of its own,
-            with two accessories. It only connects out to Meridian, and reads
-            Docker through a proxy that allows nothing but reading containers:
-            listing, inspecting, stats and logs.
+            A server added under{" "}
+            <Link href="/servers/add">Servers → Add server</Link> gets the
+            agent, and its token, from <code>install.sh</code>. To have another
+            Docker host report its containers without joining, run the agent
+            there by hand. It only connects out to Meridian, and reads Docker
+            through its socket, read-only.
           </p>
-          <p className="text-ink-muted">
-            Replace <code>SERVER</code> with every host that should report, and{" "}
-            <code>REGION</code> and <code>PROVIDER</code> with your labels.
-          </p>
-          <CodeBlock code={list.install} label="config/meridian-agent.yml" />
+          <CodeBlock code={list.install} label="shell" />
         </SplitMain>
 
         <SplitAside as="div">
           <Card>
-            <CardHeader>Connect a server</CardHeader>
+            <CardHeader>Report from another host</CardHeader>
             <CardBody>
               <ol className="list-decimal space-y-1 ps-5 text-ink-muted">
                 <li>Create a token.</li>
                 <li>
-                  Export it as <code>MERIDIAN_TOKEN</code> where you run Kaji:
-                  Kaji reads secrets from its environment.
-                </li>
-                <li>
-                  Run{" "}
-                  <code>
-                    kaji accessory up docker -c config/meridian-agent.yml
-                  </code>
-                  , then <code>agent</code>. Kaji creates the{" "}
-                  <code>meridian-agent</code> network the two share.
+                  Run the line on the host, with the token in place of{" "}
+                  <code>&lt;token&gt;</code>.
                 </li>
               </ol>
               <TokenForm />

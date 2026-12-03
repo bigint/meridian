@@ -23,8 +23,7 @@ export const ink: Record<Tone, string> = {
   accent: "text-accent-strong"
 };
 
-// The tone each drift state wears. "deploying" is the map's, "unsynced" an
-// attention item's.
+// The tone each drift state wears. "deploying" is the map's.
 export const stateTone: Record<string, Tone> = {
   in_sync: "ok",
   drifted: "warn",
@@ -32,8 +31,7 @@ export const stateTone: Record<string, Tone> = {
   stray: "info",
   stale: "mute",
   unknown: "mute",
-  deploying: "info",
-  unsynced: "bad"
+  deploying: "info"
 };
 
 // A version cell: a border that differs per state, so colour is never the

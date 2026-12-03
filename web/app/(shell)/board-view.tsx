@@ -81,7 +81,9 @@ export function BoardView({ path }: { path: string }) {
     Object.entries(board.summary).every(
       ([state, n]) => state === "in_sync" || n === 0
     ) && (board.summary.in_sync ?? 0) > 0;
-  const verdict = allMatch ? "all matching Git" : "compared with Git";
+  const verdict = allMatch
+    ? "all matching their deployments"
+    : "compared with their deployments";
   const filtered = Object.keys(board.filters).filter(
     (k) => k !== "view" && k !== "state"
   );
@@ -288,9 +290,7 @@ export function BoardView({ path }: { path: string }) {
             icon="board"
           >
             {board.projects.length === 0 ? (
-              <ButtonLink href="/projects">
-                Connect your infra repository
-              </ButtonLink>
+              <ButtonLink href="/projects">Create a project</ButtonLink>
             ) : (
               <ButtonLink href={pathWith(path, {}, { view: board.view })}>
                 Clear filters
@@ -301,9 +301,10 @@ export function BoardView({ path }: { path: string }) {
           <>
             <Matrix board={board} />
             <p className="text-xs text-ink-muted">
-              Each cell is the version a server runs. Green matches Git, a
-              different version is drifted, a cross is missing, and dashed means
-              the agent is silent or there is nothing to compare yet.
+              Each cell is the version a server runs. Green matches the active
+              deployment, a different version is drifted, a cross is missing,
+              and dashed means the agent is silent or there is nothing to
+              compare yet.
             </p>
           </>
         )}

@@ -37,7 +37,14 @@ func (s *server) ListAgentTokens(ctx context.Context, _ ListAgentTokensRequestOb
 		Tokens: []AgentTokenInfo{}, Silent: []ServerSummary{}, Never: []ServerSummary{},
 		// Servers join from Servers → Add server; a token here is for an
 		// agent run by hand.
-		Install: fmt.Sprintf("docker run -d --name meridian-agent -e MERIDIAN_URL=%s -e MERIDIAN_TOKEN=<token> -v /var/run/docker.sock:/var/run/docker.sock:ro ghcr.io/bigint/meridian-agent:%s", meridianURL, version),
+		// The mounts and the socket's group are install.sh's: the agent runs
+		// as a non-root user and reads the host through /host.
+		Install: fmt.Sprintf(`docker run -d --name meridian-agent --restart unless-stopped \
+  -e MERIDIAN_URL=%s -e MERIDIAN_TOKEN=<token> \
+  --group-add "$(stat -c %%g /var/run/docker.sock)" \
+  -v /var/run/docker.sock:/var/run/docker.sock:ro -v /proc:/host/proc:ro \
+  -v /etc/machine-id:/host/etc/machine-id:ro -v /etc/hostname:/host/etc/hostname:ro \
+  ghcr.io/bigint/meridian-agent:%s`, meridianURL, version),
 	}
 	for _, t := range tokens {
 		info := AgentTokenInfo{

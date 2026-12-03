@@ -10,8 +10,6 @@ import { Row, RowBody, RowMeta, RowTitle, RowTrail } from "@/components/ui/row";
 import { queries } from "@/lib/api/queries";
 import { AccountForm, UserForm } from "./forms";
 
-const docsUrl = "https://meridian.yoginth.com";
-
 type Connection = {
   icon: IconName;
   name: string;
@@ -122,14 +120,7 @@ export function SettingsView() {
           </div>
           <CardFooter>
             Secrets are sealed with <code>MERIDIAN_SECRETS_KEY</code> and never
-            shown. See{" "}
-            <a
-              className="text-accent hover:underline"
-              href={`${docsUrl}/reference/environment`}
-            >
-              Environment
-            </a>
-            .
+            shown.
           </CardFooter>
         </Card>
       </div>

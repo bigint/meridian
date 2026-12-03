@@ -154,7 +154,7 @@ export function MapView() {
           <Chip label="Deploying" count={deploying} state="deploying" />
         )}
         {problems.length === 0 && deploying === 0 && map.sites.length > 0 && (
-          <Chip label="Every place matches Git" state="in_sync" />
+          <Chip label="Every place matches its deployment" state="in_sync" />
         )}
       </div>
 

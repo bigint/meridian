@@ -107,9 +107,6 @@ func (s *server) board(b *fleet.Board) Board {
 			item.ServerId = &it.Server.ID
 			servers[it.Server.ID] = true
 		}
-		if it.Project != nil {
-			item.ProjectId = &it.Project.ID
-		}
 		out.Attention = append(out.Attention, item)
 	}
 	for _, g := range b.Groups() {

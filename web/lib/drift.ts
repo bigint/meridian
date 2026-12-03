@@ -18,15 +18,15 @@ export const LABELS: Record<string, string> = {
 };
 
 export const MEANINGS: Record<string, string> = {
-  in_sync: "Running exactly the version Git says.",
+  in_sync: "Running exactly the version of its active deployment.",
   drifted:
-    "Running, but not the version Git says. A deploy may be rolling out, or stopped part-way.",
-  missing: "Git says it should run here, but nothing is running.",
-  stray: "Running here, but Git doesn't put it here.",
+    "Running, but not the version of its active deployment. A deploy may be rolling out, or stopped part-way.",
+  missing: "Meridian places it here, but nothing is running.",
+  stray: "Running here, but Meridian doesn't place it here.",
   stale:
     "The server's agent stopped reporting, so its last report may be out of date.",
   unknown:
-    "Nothing to compare yet: no agent on the server, or no version file for the app."
+    "Nothing to compare yet: no agent on the server, or no active deployment."
 };
 
 // pathWith is a path with its query changed: undefined or "" drops a key.

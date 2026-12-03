@@ -773,8 +773,6 @@ export interface components {
             app_id: number | null;
             /** Format: int64 */
             server_id: number | null;
-            /** Format: int64 */
-            project_id: number | null;
             count: number;
         };
         Board: {

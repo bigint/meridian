@@ -1012,12 +1012,11 @@ components:
           items: { $ref: "#/components/schemas/BoardCell" }
     AttentionItem:
       type: object
-      required: [state, app_id, server_id, project_id, count]
+      required: [state, app_id, server_id, count]
       properties:
         state: { type: string }
         app_id: { type: integer, format: int64, nullable: true }
         server_id: { type: integer, format: int64, nullable: true }
-        project_id: { type: integer, format: int64, nullable: true }
         count: { type: integer }
     Board:
       type: object

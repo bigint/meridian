@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/bigint/meridian/server/internal/auth"
+	"github.com/bigint/meridian/server/internal/clickhouse"
 	"github.com/bigint/meridian/server/internal/cloudflare"
 	"github.com/bigint/meridian/server/internal/config"
 	"github.com/bigint/meridian/server/internal/githost"
@@ -43,6 +44,11 @@ type Deps struct {
 	WebReady    func() bool
 	Log         *slog.Logger
 
+	// History is ClickHouse, where telemetry is kept. It is never nil: its
+	// calls return clickhouse.ErrNotConnected while no connection is set and
+	// ErrUnavailable while the connection isn't ready.
+	History *clickhouse.Client
+
 	// Vault seals services' variables and Meridian's own secrets, such as
 	// the GitHub token; nil when MERIDIAN_SECRETS_KEY is unset, and then
 	// no service with variables deploys and no GitHub token can be kept.
@@ -63,6 +69,10 @@ type Deps struct {
 	// authenticates with an agent token, never a session, and lives outside
 	// /api, so the browser API's authentication doesn't apply to it.
 	Snapshots http.Handler
+
+	// Telemetry is POST /agent/telemetry, where agents send batches of
+	// metrics, logs and requests for history. It authenticates like Snapshots.
+	Telemetry http.Handler
 
 	// Desired is GET /agent/desired and Reports is POST /agent/reports, what
 	// Kaji nodes read and report to. Like Snapshots they authenticate with
@@ -105,6 +115,9 @@ func NewHandler(d Deps) http.Handler {
 	})
 	if d.Snapshots != nil {
 		mux.Handle("POST /agent/snapshots", d.Snapshots)
+	}
+	if d.Telemetry != nil {
+		mux.Handle("POST /agent/telemetry", d.Telemetry)
 	}
 	if d.Desired != nil {
 		mux.Handle("GET /agent/desired", d.Desired)
@@ -224,7 +237,7 @@ func (s *server) SignIn(ctx context.Context, req SignInRequestObject) (SignInRes
 	if err != nil {
 		return nil, err
 	}
-	sess, err := s.Auth.StartSession(ctx, user.ID)
+	sess, err := s.Auth.StartSession(ctx, user.ID, signInClient(requestFrom(ctx)))
 	if err != nil {
 		return nil, err
 	}
@@ -249,7 +262,7 @@ func (s *server) GetFirstRun(ctx context.Context, _ GetFirstRunRequestObject) (G
 	if err != nil {
 		return nil, err
 	}
-	return GetFirstRun200JSONResponse{Open: !has}, nil
+	return GetFirstRun200JSONResponse{Open: !has, Version: s.Config.Version}, nil
 }
 
 func (s *server) CreateFirstUser(ctx context.Context, req CreateFirstUserRequestObject) (CreateFirstUserResponseObject, error) {
@@ -272,11 +285,16 @@ func (s *server) CreateFirstUser(ctx context.Context, req CreateFirstUserRequest
 	case err != nil:
 		return nil, err
 	}
-	sess, err := s.Auth.StartSession(ctx, user.ID)
+	sess, err := s.Auth.StartSession(ctx, user.ID, signInClient(requestFrom(ctx)))
 	if err != nil {
 		return nil, err
 	}
 	return CreateFirstUser201Response{Headers: CreateFirstUser201ResponseHeaders{SetCookie: s.sessionCookie(sess)}}, nil
+}
+
+// signInClient is where a sign-in came from, for the sessions list.
+func signInClient(r *http.Request) auth.Client {
+	return auth.Client{UserAgent: r.UserAgent(), IP: clientIP(r)}
 }
 
 func deref(s *string) string {

@@ -48,11 +48,11 @@ type tailRequest struct {
 }
 
 // tailer follows containers' logs while somebody reads them. It owns the
-// followers: one per container, each with its own lease and context, kept in
-// a map only run touches. A tail message starts a follower or extends its
+// logTails: one per container, each with its own lease and context, kept in
+// a map only run touches. A tail message starts a logTail or extends its
 // lease; run's ticker cancels the ones whose lease has lapsed, and with them
 // their Docker streams. Everything slow (the inspect, the stream) happens in
-// the follower's goroutines, so run never waits on Docker.
+// the logTail's goroutines, so run never waits on Docker.
 type tailer struct {
 	docker  *dockerClient
 	send    func(frame []byte) bool
@@ -65,9 +65,9 @@ type tailer struct {
 	batchEvery  time.Duration
 	reopenAfter time.Duration
 
-	followers map[string]*follower // by full container id; owned by run
-	wg        sync.WaitGroup       // every follower and fetch goroutine
-	history   pacer                // spaces the batches of history fetches
+	active  map[string]*logTail // by full container id; owned by run
+	wg      sync.WaitGroup      // every logTail and fetch goroutine
+	history pacer               // spaces the batches of history fetches
 }
 
 func newTailer(docker *dockerClient, send func([]byte) bool, log *slog.Logger, now func() time.Time, enabled bool, self string) *tailer {
@@ -81,7 +81,7 @@ func newTailer(docker *dockerClient, send func([]byte) bool, log *slog.Logger, n
 		sweepEvery:  sweepInterval,
 		batchEvery:  batchEvery,
 		reopenAfter: reopenInterval,
-		followers:   map[string]*follower{},
+		active:      map[string]*logTail{},
 		history:     pacer{gap: time.Second / historyBatchesPerSecond},
 	}
 }
@@ -108,7 +108,7 @@ func (t *tailer) run(ctx context.Context, tails <-chan tailRequest) {
 }
 
 // handle is the lease rule per container, as the sampler has it for a whole
-// host: a follower's lease is max(until, now + min(seconds, 120 s)).
+// host: a logTail's lease is max(until, now + min(seconds, 120 s)).
 func (t *tailer) handle(ctx context.Context, req tailRequest) {
 	if !t.enabled {
 		t.reply(logReply{Container: req.container, Off: true})
@@ -117,11 +117,11 @@ func (t *tailer) handle(ctx context.Context, req tailRequest) {
 	if req.seconds <= 0 {
 		return
 	}
-	// A follower that ended or lapsed must not count against the cap, and a
+	// A logTail that ended or lapsed must not count against the cap, and a
 	// new tail starts it afresh.
 	t.sweep()
 
-	if f, ok := t.followers[req.container]; ok {
+	if f, ok := t.active[req.container]; ok {
 		f.lease.watch(req.seconds)
 		// Already following: the history is a separate, one-shot request. At
 		// most one runs per container; the follow itself is never touched.
@@ -130,12 +130,12 @@ func (t *tailer) handle(ctx context.Context, req tailRequest) {
 		}
 		return
 	}
-	if len(t.followers) >= maxTailed {
+	if len(t.active) >= maxTailed {
 		t.reply(logReply{Container: req.container, Refused: refusedCap})
 		return
 	}
 	fctx, cancel := context.WithCancel(ctx)
-	f := &follower{
+	f := &logTail{
 		t:       t,
 		id:      req.container,
 		backlog: req.backlog,
@@ -145,16 +145,16 @@ func (t *tailer) handle(ctx context.Context, req tailRequest) {
 		ready:   make(chan struct{}),
 	}
 	f.lease.watch(req.seconds)
-	t.followers[req.container] = f
+	t.active[req.container] = f
 	t.wg.Go(f.run)
 }
 
-// sweep cancels followers whose lease has lapsed or that have ended.
+// sweep cancels logTails whose lease has lapsed or that have ended.
 func (t *tailer) sweep() {
-	for id, f := range t.followers {
+	for id, f := range t.active {
 		if f.done.Load() || !f.lease.live() {
 			f.cancel()
-			delete(t.followers, id)
+			delete(t.active, id)
 		}
 	}
 }
@@ -184,9 +184,9 @@ func (t *tailer) newBatcher(id string, emit func(logBatch)) *batcher {
 	return b
 }
 
-// follower follows one container's logs from the first tail until its lease
+// logTail follows one container's logs from the first tail until its lease
 // lapses, Docker closes the stream, or the container is refused.
-type follower struct {
+type logTail struct {
 	t       *tailer
 	id      string
 	backlog int // history lines the first tail asked for
@@ -203,9 +203,9 @@ type follower struct {
 // run checks the container, then follows it until it ends. It tells Meridian
 // why it refused a container, and reports ended once Docker closes the stream
 // and the container is no longer running. A stream closed under a running
-// container is reopened from the last line it carried. A follower that was
+// container is reopened from the last line it carried. A logTail that was
 // cancelled says nothing.
-func (f *follower) run() {
+func (f *logTail) run() {
 	t := f.t
 	defer f.cancel() // wakes a history fetch still waiting for ready
 	defer f.done.Store(true)
@@ -263,8 +263,7 @@ func (f *follower) run() {
 		if sleepCtx(f.ctx, t.reopenAfter) != nil {
 			return
 		}
-		// Docker's since includes lines stamped exactly then: skip the last one.
-		if body, err = t.docker.logs(f.ctx, f.id, true, 0, from.Add(time.Nanosecond)); err != nil {
+		if body, err = t.docker.logsAfter(f.ctx, f.id, from); err != nil {
 			if f.ctx.Err() == nil {
 				t.log.Warn("container logs: cannot reopen the stream", "container", short(f.id), "error", err)
 				b.finish()
@@ -276,7 +275,7 @@ func (f *follower) run() {
 
 // stillRunning asks Docker again whether the container runs, after its
 // follow stream closed.
-func (f *follower) stillRunning() bool {
+func (f *logTail) stillRunning() bool {
 	ctx, cancel := context.WithTimeout(f.ctx, dockerTimeout)
 	defer cancel()
 	in, err := f.t.docker.inspectContainer(ctx, f.id)
@@ -285,7 +284,7 @@ func (f *follower) stillRunning() bool {
 
 // admit is the check Meridian's say-so never replaces: the container exists
 // and is Meridian's, and is not the agent itself. It returns what to refuse with.
-func (f *follower) admit() (inspectedContainer, string) {
+func (f *logTail) admit() (inspectedContainer, string) {
 	t := f.t
 	if t.self != "" && strings.HasPrefix(f.id, t.self) {
 		return inspectedContainer{}, refusedSelf
@@ -317,7 +316,7 @@ func (f *follower) admit() (inspectedContainer, string) {
 // dropped and counted, never waited for, so the reader keeps up with Docker.
 // It returns when ctx ends or Docker closes the stream, with the latest stamp
 // it read; what is left in b is the caller's.
-func (f *follower) pump(body io.Reader, since time.Time, b *batcher) (last time.Time) {
+func (f *logTail) pump(body io.Reader, since time.Time, b *batcher) (last time.Time) {
 	lines := make(chan logLine, linesAhead)
 	var readErr error
 	go func() {
@@ -373,7 +372,7 @@ func (f *follower) pump(body io.Reader, since time.Time, b *batcher) (last time.
 
 // waitTurn waits until the held batch b may go out, then sends it. It
 // returns false if ctx ended first.
-func (f *follower) waitTurn(b *batcher) bool {
+func (f *logTail) waitTurn(b *batcher) bool {
 	for b.held() {
 		if sleepCtx(f.ctx, b.wait()) != nil {
 			return false
@@ -385,7 +384,7 @@ func (f *follower) waitTurn(b *batcher) bool {
 
 // fetchBacklog sends the last n lines of an already followed container as
 // backlog batches, from a separate non-following request.
-func (f *follower) fetchBacklog(n int) {
+func (f *logTail) fetchBacklog(n int) {
 	defer f.fetching.Store(false)
 	defer recoverPanic(f.t.log, "log backlog")
 	select {

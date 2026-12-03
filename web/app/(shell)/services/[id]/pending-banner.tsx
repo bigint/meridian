@@ -1,6 +1,7 @@
 "use client";
 
-import { AlertBox } from "@/components/page";
+import { Icon } from "@/components/icon";
+import type { Deployment } from "@/components/service/deployment";
 import { Button } from "@/components/ui/button";
 import { useAction } from "@/lib/api/action";
 import type { components } from "@/lib/api/schema";
@@ -10,7 +11,37 @@ import { longDate } from "@/lib/time";
 import { applyChanges, discardDraft, resumeAutoDeploy } from "../changes";
 
 type Service = components["schemas"]["ServiceDetail"];
-type Deployment = components["schemas"]["Deployment"];
+
+// A banner across the page: an icon, what it says, and its buttons.
+function Banner({
+  tone,
+  children,
+  actions
+}: {
+  tone: "info" | "warn";
+  children: React.ReactNode;
+  actions: React.ReactNode;
+}) {
+  return (
+    <div
+      className={
+        tone === "info"
+          ? "flex flex-wrap items-start gap-2.5 rounded-tile border border-info-line bg-info-soft px-3.5 py-3"
+          : "flex flex-wrap items-start gap-2.5 rounded-tile border border-warn-line bg-warn-soft px-3.5 py-3"
+      }
+      role="status"
+    >
+      <Icon
+        name={tone === "info" ? "info" : "warn"}
+        className={tone === "info" ? "mt-0.5 text-info" : "mt-0.5 text-warn"}
+      />
+      <div className="flex min-w-0 flex-1 basis-72 flex-col gap-0.5">
+        {children}
+      </div>
+      <div className="flex flex-wrap gap-2">{actions}</div>
+    </div>
+  );
+}
 
 // What waits to deploy: the staged settings and changed variables, with
 // Deploy and Discard. And, after a rollback, that pushes don't deploy.
@@ -25,6 +56,7 @@ export function PendingBanner({
   const variables = service.pending_changes > names.length;
   const what = variables ? [...names, "variables"] : names;
   const rollback = deployments.find((d) => d.kind === "rollback");
+  const active = service.active;
   const apply = useAction({
     run: () => applyChanges(service.id),
     done: (deployment) => ({ to: `/deployments/${deployment.id}` }),
@@ -43,45 +75,50 @@ export function PendingBanner({
   return (
     <>
       {service.pending_changes > 0 && (
-        <AlertBox
-          tone="warn"
-          title={pluralize(service.pending_changes, "change")}
-        >
-          <p>
-            Staged: {toSentence(what)}. Nothing changes until you deploy them.
-          </p>
-          <div className="mt-1 flex gap-2">
-            <Button
-              type="button"
-              variant="primary"
-              size="small"
-              disabled={apply.isPending || apply.isSuccess}
-              onClick={() => apply.mutate()}
-            >
-              Deploy
-            </Button>
-            {service.draft && (
+        <Banner
+          tone="info"
+          actions={
+            <>
+              {service.draft && (
+                <Button
+                  type="button"
+                  size="small"
+                  disabled={discard.isPending}
+                  onClick={() => discard.mutate()}
+                >
+                  Discard
+                </Button>
+              )}
               <Button
                 type="button"
                 size="small"
-                disabled={discard.isPending}
-                onClick={() => discard.mutate()}
+                disabled={apply.isPending || apply.isSuccess}
+                onClick={() => apply.mutate()}
               >
-                Discard
+                <Icon name="upload" />
+                Deploy
               </Button>
-            )}
-          </div>
-        </AlertBox>
+            </>
+          }
+        >
+          <span className="font-medium">
+            {pluralize(service.pending_changes, "staged change")}:{" "}
+            {toSentence(what)}
+          </span>
+          <span className="text-xs text-ink-muted">
+            They are saved but not running. Nothing changes until you deploy
+            them.
+            {service.draft &&
+              (active
+                ? ` Discard puts the settings back as #${active.id} has them.`
+                : " Discard puts the settings back.")}
+          </span>
+        </Banner>
       )}
       {service.auto_deploy_paused && (
-        <AlertBox>
-          <p>
-            {rollback
-              ? `Auto-deploy is off since the rollback on ${longDate(new Date(rollback.created_at))}.`
-              : "Auto-deploy is off since a rollback."}{" "}
-            Pushes to the branch don&apos;t deploy until you turn it back on.
-          </p>
-          <div>
+        <Banner
+          tone="warn"
+          actions={
             <Button
               type="button"
               size="small"
@@ -90,8 +127,16 @@ export function PendingBanner({
             >
               Turn back on
             </Button>
-          </div>
-        </AlertBox>
+          }
+        >
+          <span className="font-medium">Auto-deploy is off</span>
+          <span className="text-xs text-ink-muted">
+            {rollback
+              ? `Off since the rollback on ${longDate(new Date(rollback.created_at))}.`
+              : "Off since a rollback."}{" "}
+            Pushes to the branch don&apos;t deploy until you turn it back on.
+          </span>
+        </Banner>
       )}
     </>
   );

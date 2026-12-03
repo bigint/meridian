@@ -337,6 +337,12 @@ paths:
       parameters:
         - { name: action, in: query, schema: { type: string } }
         - { name: page, in: query, schema: { type: integer } }
+        - name: project_id
+          in: query
+          description: >-
+            Only events about the project or one of its services that still
+            exists. 0 or absent is every event.
+          schema: { type: integer, format: int64 }
       responses:
         "200":
           description: A page of events.
@@ -941,6 +947,286 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+  /api/history/series:
+    get:
+      operationId: historySeries
+      summary: Stored metrics over a range, one line per metric (or per group with by)
+      parameters:
+        - $ref: "#/components/parameters/HistoryScope"
+        - $ref: "#/components/parameters/HistoryID"
+        - { name: metrics, in: query, required: true, schema: { type: string }, description: "Comma list: cpu, cpu_percent, memory, memory_percent, network_rx, network_tx, disk_read, disk_write, load1, disk_used, requests, errors_4xx, errors_5xx, error_rate, p50, p95, p99, egress" }
+        - $ref: "#/components/parameters/HistoryRange"
+        - { name: by, in: query, schema: { type: string, enum: [service, server, replica, status_class, country, path] } }
+      responses:
+        "200":
+          description: The series. Times are Unix seconds.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/HistorySeries" }
+        "401":
+          description: Not signed in.
+        "409": { $ref: "#/components/responses/HistoryOff" }
+        "422": { $ref: "#/components/responses/HistoryInvalid" }
+        "503": { $ref: "#/components/responses/HistoryUnavailable" }
+  /api/history/summary:
+    get:
+      operationId: historySummary
+      summary: Headline tiles over a range, each with the range before and a sparkline
+      parameters:
+        - $ref: "#/components/parameters/HistoryScope"
+        - $ref: "#/components/parameters/HistoryID"
+        - $ref: "#/components/parameters/HistoryRange"
+      responses:
+        "200":
+          description: The tiles. Times are Unix seconds.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/HistorySummary" }
+        "401":
+          description: Not signed in.
+        "409": { $ref: "#/components/responses/HistoryOff" }
+        "422": { $ref: "#/components/responses/HistoryInvalid" }
+        "503": { $ref: "#/components/responses/HistoryUnavailable" }
+  /api/history/top:
+    get:
+      operationId: historyTop
+      summary: The busiest paths, countries, statuses or clients over a range
+      parameters:
+        - $ref: "#/components/parameters/HistoryScope"
+        - $ref: "#/components/parameters/HistoryID"
+        - $ref: "#/components/parameters/HistoryRange"
+        - { name: by, in: query, required: true, schema: { type: string, enum: [path, country, status, client_ip] } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 50 } }
+      responses:
+        "200":
+          description: The rows, busiest first.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/HistoryTop" }
+        "401":
+          description: Not signed in.
+        "409": { $ref: "#/components/responses/HistoryOff" }
+        "422": { $ref: "#/components/responses/HistoryInvalid" }
+        "503": { $ref: "#/components/responses/HistoryUnavailable" }
+  /api/query:
+    post:
+      operationId: runFleetQuery
+      summary: "Run an MQL query across the fleet: a page of rows and a histogram"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/QueryRequest" }
+      responses:
+        "200":
+          description: A page of rows, newest first, and the histogram of every row the query keeps.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/QueryResult" }
+        "401":
+          description: Not signed in.
+        "409": { $ref: "#/components/responses/HistoryOff" }
+        "422": { $ref: "#/components/responses/QueryInvalid" }
+        "503": { $ref: "#/components/responses/HistoryUnavailable" }
+  /api/projects/{id}/query:
+    parameters:
+      - $ref: "#/components/parameters/ID"
+    post:
+      operationId: runProjectQuery
+      summary: "Run an MQL query in a project: a page of rows and a histogram"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/QueryRequest" }
+      responses:
+        "200":
+          description: A page of rows, newest first, and the histogram of every row the query keeps.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/QueryResult" }
+        "401":
+          description: Not signed in.
+        "404":
+          description: No such project.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "409": { $ref: "#/components/responses/HistoryOff" }
+        "422": { $ref: "#/components/responses/QueryInvalid" }
+        "503": { $ref: "#/components/responses/HistoryUnavailable" }
+  /api/observability:
+    get:
+      operationId: getObservability
+      summary: The ClickHouse connection, its health and tables, retention, and each server's collection
+      responses:
+        "200":
+          description: The state.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Observability" }
+        "401":
+          description: Not signed in.
+    put:
+      operationId: updateObservability
+      summary: Save retention; applied at once while connected
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ObservabilityRetention" }
+      responses:
+        "204":
+          description: Saved.
+        "401":
+          description: Not signed in.
+        "422":
+          description: The form has problems.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FormErrors" }
+  /api/observability/connection:
+    put:
+      operationId: connectObservability
+      summary: Connect ClickHouse (or change it); a blank password keeps the saved one for the same scheme, host and port
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ClickHouseConnectionInput" }
+      responses:
+        "200":
+          description: Connected and saved.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Observability" }
+        "401":
+          description: Not signed in.
+        "422":
+          description: The form has problems, or ClickHouse refused; its message is under "connection".
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FormErrors" }
+    delete:
+      operationId: disconnectObservability
+      summary: Stop keeping history and forget the login; the data stays in ClickHouse
+      responses:
+        "204":
+          description: Disconnected.
+        "401":
+          description: Not signed in.
+  /api/observability/data:
+    delete:
+      operationId: deleteObservabilityData
+      summary: Empty every history table, keeping the schema
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DeleteDataInput" }
+      responses:
+        "204":
+          description: Deleted.
+        "401":
+          description: Not signed in.
+        "409": { $ref: "#/components/responses/HistoryOff" }
+        "422":
+          description: The confirmation doesn't match.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FormErrors" }
+        "503": { $ref: "#/components/responses/HistoryUnavailable" }
+  /api/sessions:
+    get:
+      operationId: listSessions
+      summary: The signed-in user's sessions, most recently used first
+      responses:
+        "200":
+          description: The sessions.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SessionList" }
+        "401":
+          description: Not signed in.
+  /api/sessions/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ID"
+    delete:
+      operationId: deleteSession
+      summary: Sign one of the user's other sessions out
+      responses:
+        "204":
+          description: Signed out.
+        "401":
+          description: Not signed in.
+        "404":
+          description: No such session.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "409":
+          description: It is this session; sign out instead.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /api/deployments:
+    get:
+      operationId: listRecentDeployments
+      summary: The newest deployments fleet-wide, with their service and project
+      parameters:
+        - { name: status, in: query, schema: { type: string }, description: "Comma list of statuses" }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100 } }
+      responses:
+        "200":
+          description: The deployments, newest first.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RecentDeploymentList" }
+        "401":
+          description: Not signed in.
+        "422":
+          description: A parameter is wrong.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FormErrors" }
+  /api/events/summary:
+    get:
+      operationId: eventSummary
+      summary: Events per day, by kind and by actor over the last days
+      parameters:
+        - { name: days, in: query, schema: { type: integer, minimum: 1, maximum: 30 } }
+      responses:
+        "200":
+          description: The summary.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EventSummary" }
+        "401":
+          description: Not signed in.
+        "422":
+          description: A parameter is wrong.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FormErrors" }
+  /api/projects/{id}/logs:
+    parameters:
+      - $ref: "#/components/parameters/ID"
+    get:
+      operationId: projectLogs
+      summary: A project's logs, merged across every running container of its services
+      responses:
+        "200":
+          description: What the page streams, and the grant to stream it.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LogView" }
+        "401":
+          description: Not signed in.
+        "404":
+          description: Not found.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
 components:
   parameters:
     ID:
@@ -948,6 +1234,41 @@ components:
       in: path
       required: true
       schema: { type: integer, format: int64 }
+    HistoryScope:
+      name: scope
+      in: query
+      required: true
+      schema: { type: string, enum: [fleet, server, project, service, deployment] }
+    HistoryID:
+      name: id
+      in: query
+      description: The server, project, service or deployment; not for fleet.
+      schema: { type: integer, format: int64 }
+    HistoryRange:
+      name: range
+      in: query
+      schema: { type: string, enum: [1h, 6h, 24h, 7d, 30d], default: 1h }
+  responses:
+    HistoryOff:
+      description: History is off; ClickHouse isn't connected (E_HISTORY_OFF).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/HistoryError" }
+    HistoryUnavailable:
+      description: ClickHouse isn't answering (E_HISTORY_UNAVAILABLE).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/HistoryError" }
+    HistoryInvalid:
+      description: A parameter is wrong (E_PARAM).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/HistoryError" }
+    QueryInvalid:
+      description: The query can't be run as written (E_PARSE, E_UNKNOWN_SOURCE, E_UNKNOWN_FIELD, E_BAD_VALUE, E_NOT_SUPPORTED_YET), the range is wrong (E_RANGE), the cursor or limit is wrong (E_PAGE), or the query hit a limit (E_LIMIT).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/QueryError" }
   headers:
     SetCookie:
       required: true
@@ -994,9 +1315,10 @@ components:
         password: { type: string }
     FirstRunState:
       type: object
-      required: [open]
+      required: [open, version]
       properties:
         open: { type: boolean }
+        version: { type: string, description: "The server's version, such as 0.9.2, or dev." }
     Error:
       type: object
       required: [error]
@@ -1162,8 +1484,21 @@ components:
             filters: { $ref: "#/components/schemas/StringMap" }
     ServerSummary:
       type: object
-      required: [id, name, short_name, hostname, labels, latitude, longitude, agent_version, interval_seconds, last_seen_at, reporting, stale]
+      required: [id, name, short_name, hostname, labels, latitude, longitude, agent_version, interval_seconds, last_seen_at, reporting, stale, roles, running, stray]
       properties:
+        roles:
+          description: Any of control, builder and node.
+          type: array
+          items: { type: string }
+        running:
+          type: integer
+          description: How many containers run on it, as its agent last reported.
+        stray:
+          type: integer
+          description: >-
+            How many services run on it that Meridian didn't place there: its
+            board cells in the stray state. 0 while it isn't reporting or has
+            gone silent, as the board judges no cell stray there.
         id: { type: integer, format: int64 }
         name: { type: string }
         short_name: { type: string }
@@ -1185,9 +1520,16 @@ components:
           items: { $ref: "#/components/schemas/ServerSummary" }
     PlacementInfo:
       type: object
-      required: [id, app, name, kind, service, role, image, version, state, health, started_at, container_id]
+      required: [id, app, name, kind, service, role, image, version, state, health, started_at, container_id, deployment_id]
       properties:
         container_id: { type: string }
+        deployment_id:
+          type: integer
+          format: int64
+          nullable: true
+          description: >-
+            The deployment it runs, from the meridian.deployment label Kaji
+            sets; null when the container has none or its agent doesn't send it.
         id: { type: integer, format: int64 }
         app:
           nullable: true
@@ -1206,16 +1548,12 @@ components:
       allOf:
         - $ref: "#/components/schemas/ServerSummary"
         - type: object
-          required: [placements, board, roles, public_ip, mesh_address]
+          required: [placements, board, public_ip, mesh_address]
           properties:
             placements:
               type: array
               items: { $ref: "#/components/schemas/PlacementInfo" }
             board: { $ref: "#/components/schemas/Board" }
-            roles:
-              description: Any of control, builder and node.
-              type: array
-              items: { type: string }
             public_ip: { type: string, nullable: true }
             mesh_address: { type: string, nullable: true }
     LocationRequest:
@@ -1389,9 +1727,14 @@ components:
         filters: { $ref: "#/components/schemas/StringMap" }
     LogSource:
       type: object
-      required: [id, label, server, title, tone]
+      required: [id, label, server, title, tone, container_id]
       properties:
         id: { type: integer, format: int64 }
+        container_id:
+          type: string
+          description: >-
+            The container's full id, as its agent reported it. Stored log
+            rows keep its first 12 characters as replica.
         label: { type: string }
         server: { type: string }
         title: { type: string }
@@ -1423,6 +1766,20 @@ components:
         id: { type: integer, format: int64 }
         name: { type: string }
         services_count: { type: integer }
+        created_at: { type: string, format: date-time }
+        last_deploy:
+          description: >-
+            The project's newest deployment, of any service and status. Absent
+            when it has none, and on the made project's answer.
+          allOf:
+            - $ref: "#/components/schemas/LastDeploy"
+    LastDeploy:
+      type: object
+      required: [id, service, status, created_at]
+      properties:
+        id: { type: integer, format: int64 }
+        service: { $ref: "#/components/schemas/NamedRef" }
+        status: { type: string, enum: [queued, building, deploying, active, failed, cancelled, removed] }
         created_at: { type: string, format: date-time }
     ProjectList:
       type: object
@@ -1494,11 +1851,14 @@ components:
         deployment_id: { type: integer, format: int64 }
     ServiceDetail:
       type: object
-      required: [id, name, project, settings, draft, pending_changes, active, auto_deploy_paused, domain, domains, server]
+      required: [id, name, project, settings, draft, pending_changes, active, auto_deploy_paused, domain, domains, server, variables_count]
       properties:
         id: { type: integer, format: int64 }
         name: { type: string }
         project: { $ref: "#/components/schemas/NamedRef" }
+        variables_count:
+          type: integer
+          description: How many variables it has. Their values are never part of this answer.
         settings: { $ref: "#/components/schemas/ServiceSettings" }
         draft:
           nullable: true
@@ -1561,9 +1921,14 @@ components:
           items: { $ref: "#/components/schemas/Deployment" }
     BuildLog:
       type: object
-      required: [log, status, deployment]
+      required: [log, status, deployment, truncated]
       properties:
         log: { type: string }
+        truncated:
+          type: boolean
+          description: >-
+            True when the log lost its start to the 1 MiB a deployment keeps:
+            log is the end of it.
         status: { type: string }
         deployment: { $ref: "#/components/schemas/Deployment" }
     GitHubStatus:
@@ -1627,7 +1992,7 @@ components:
           items: { type: string }
     IntegrationList:
       type: object
-      required: [keys, can_keep]
+      required: [keys, can_keep, tunnels, domains]
       properties:
         keys:
           type: array
@@ -1635,6 +2000,49 @@ components:
         can_keep:
           type: boolean
           description: False without MERIDIAN_SECRETS_KEY, which seals the secrets.
+        tunnels:
+          type: array
+          description: The Cloudflare tunnel every node runs a connector of; empty while Cloudflare isn't connected.
+          items: { $ref: "#/components/schemas/IntegrationTunnel" }
+        domains:
+          type: array
+          description: Every service's domains, by name, with their DNS records as Meridian last made them.
+          items: { $ref: "#/components/schemas/IntegrationDomain" }
+    IntegrationTunnel:
+      type: object
+      required: [name, id, status, connections, error, checked_at]
+      properties:
+        name: { type: string, description: "The name Meridian gave it at Cloudflare." }
+        id: { type: string, nullable: true, description: "Cloudflare's id for it; null until Cloudflare made it." }
+        status:
+          type: string
+          nullable: true
+          description: What Cloudflare last said, such as inactive, healthy, degraded or down; null until checked.
+        connections: { type: integer, description: "How many connections the nodes' connectors hold open." }
+        error: { type: string, nullable: true, description: "Why the last check or make failed." }
+        checked_at: { type: string, format: date-time, nullable: true }
+    IntegrationDomain:
+      type: object
+      required: [name, service_id, service_name, project_id, project_name, target, dns, dns_error]
+      properties:
+        name: { type: string }
+        service_id: { type: integer, format: int64 }
+        service_name: { type: string }
+        project_id: { type: integer, format: int64 }
+        project_name: { type: string }
+        target:
+          type: string
+          nullable: true
+          description: The CNAME's content, the tunnel's <id>.cfargotunnel.com; null while there is no tunnel.
+        dns:
+          type: string
+          enum: [ok, pending, problem]
+          nullable: true
+          description: >-
+            ok: Meridian made the CNAME to the tunnel. pending: not made yet.
+            problem: the last pass couldn't make it (dns_error says why).
+            null while Cloudflare isn't connected.
+        dns_error: { type: string, nullable: true }
     IntegrationValue:
       type: object
       required: [value]
@@ -1661,9 +2069,16 @@ components:
         deploys: { type: boolean }
     LogPlacement:
       type: object
-      required: [id, name, state, running, server, app]
+      required: [id, name, state, running, server, app, deployment_id]
       properties:
         id: { type: integer, format: int64 }
+        deployment_id:
+          type: integer
+          format: int64
+          nullable: true
+          description: >-
+            The deployment it runs, from the meridian.deployment label Kaji
+            sets; null when the container has none or its agent doesn't send it.
         name: { type: string }
         state: { type: string, nullable: true }
         running: { type: boolean }
@@ -1689,3 +2104,278 @@ components:
       properties:
         service: { type: string }
         count: { type: integer }
+    QueryRequest:
+      type: object
+      required: [query, from, to]
+      properties:
+        query: { type: string, description: "An MQL query, such as logs{level=error} checkout. Words with no source search logs." }
+        from: { type: integer, format: int64, description: Unix seconds }
+        to: { type: integer, format: int64, description: Unix seconds; rows before it }
+        before: { type: string, description: "A cursor from an earlier page: the rows older than it" }
+        after: { type: string, description: "A cursor from an earlier page: the rows newer than it, the oldest first in the page" }
+        limit: { type: integer, minimum: 1, maximum: 1000, description: "Rows a page; 100 when left out" }
+        histogram:
+          type: boolean
+          description: >-
+            Whether to count the histogram; true when left out. False skips that
+            read, and the answer's histogram has its step and no buckets.
+    QueryResult:
+      type: object
+      required: [source, columns, rows, from, to, histogram, warnings]
+      properties:
+        source: { type: string, enum: [logs, build_logs, http] }
+        columns: { type: array, items: { type: string }, description: "The rows' fields, in order" }
+        rows:
+          type: array
+          description: >-
+            Newest first. Every row has id (also its cursor), ts (RFC 3339 with nanoseconds), service (its name now,
+            or "deleted service <id>"), service_id and deployment. logs rows add level, server, server_id, replica,
+            stream, message and attributes; build_logs rows add level and message; http rows add status, method,
+            host, path, query, duration_us, server, server_id, replica, client_ip, country, user_agent, proto,
+            rx_bytes, tx_bytes and cf_ray.
+          items: { type: object, additionalProperties: true }
+        before: { type: string, description: The cursor for older rows; absent when this page reaches the start of the range }
+        after: { type: string, description: The cursor for newer rows (the newest row's) }
+        oldest: { type: integer, format: int64, description: "Unix seconds: the range's start, when this page reaches it" }
+        from: { type: integer, format: int64, description: Unix seconds; later than asked when the range was shortened }
+        to: { type: integer, format: int64, description: Unix seconds }
+        histogram: { $ref: "#/components/schemas/QueryHistogram" }
+        warnings: { type: array, items: { type: string }, description: "Such as W_RANGE_SHORTENED: logs is kept for 14 days" }
+    QueryHistogram:
+      type: object
+      required: [step, buckets]
+      description: Every row the query keeps in the range, about 60 steps, by level (logs, build_logs) or status class (http).
+      properties:
+        step: { type: integer, format: int64, description: Seconds }
+        buckets: { type: array, items: { $ref: "#/components/schemas/QueryBucket" } }
+    QueryBucket:
+      type: object
+      required: [t, counts]
+      properties:
+        t: { type: integer, format: int64, description: "The step's start, Unix seconds" }
+        counts: { type: object, additionalProperties: { type: integer, format: int64 }, description: "Rows by level or by status class (2xx)" }
+    QueryError:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string, enum: [E_PARSE, E_UNKNOWN_SOURCE, E_UNKNOWN_FIELD, E_BAD_VALUE, E_NOT_SUPPORTED_YET, E_RANGE, E_PAGE, E_LIMIT] }
+        message: { type: string }
+        pos: { type: integer, description: "The byte offset in the query the error is about" }
+    HistoryError:
+      type: object
+      required: [code]
+      properties:
+        code: { type: string, enum: [E_HISTORY_OFF, E_HISTORY_UNAVAILABLE, E_PARAM] }
+        message: { type: string }
+    HistoryPoint:
+      type: array
+      description: "[t, v]: t is Unix seconds and never null; v is the value, null where nothing was kept."
+      minItems: 2
+      maxItems: 2
+      items: { type: number, format: double, nullable: true }
+    HistoryUnit:
+      type: string
+      enum: [cores, percent, bytes, bytes/s, load, req/min, ms, count]
+    HistoryLine:
+      type: object
+      required: [key, metric, group, label, unit, points]
+      properties:
+        key: { type: string, description: "The metric, or metric:group with by" }
+        metric: { type: string }
+        group: { type: string, nullable: true, description: "The group's key with by; \"other\" for the rest past the top 10" }
+        label: { type: string }
+        unit: { $ref: "#/components/schemas/HistoryUnit" }
+        points:
+          type: array
+          items: { $ref: "#/components/schemas/HistoryPoint" }
+    DeployMarker:
+      type: object
+      required: [at, deployment_id, service_id, label]
+      properties:
+        at: { type: integer, format: int64, description: Unix seconds }
+        deployment_id: { type: integer, format: int64 }
+        service_id: { type: integer, format: int64 }
+        label: { type: string }
+    HistorySeries:
+      type: object
+      required: [from, to, step, series, deploys, warnings]
+      properties:
+        from: { type: integer, format: int64, description: Unix seconds }
+        to: { type: integer, format: int64, description: Unix seconds }
+        step: { type: integer, description: Seconds }
+        series:
+          type: array
+          items: { $ref: "#/components/schemas/HistoryLine" }
+        deploys:
+          type: array
+          items: { $ref: "#/components/schemas/DeployMarker" }
+        warnings:
+          type: array
+          items: { type: string }
+    HistoryTile:
+      type: object
+      required: [key, value, previous, unit, spark]
+      properties:
+        key: { type: string, enum: [requests, error_rate, p95, cpu, memory, egress] }
+        value: { type: number, format: double, nullable: true }
+        previous: { type: number, format: double, nullable: true, description: "Null where the range before is older than retention keeps" }
+        unit: { $ref: "#/components/schemas/HistoryUnit" }
+        spark:
+          type: array
+          items: { $ref: "#/components/schemas/HistoryPoint" }
+    HistorySummary:
+      type: object
+      required: [from, to, tiles, warnings]
+      properties:
+        from: { type: integer, format: int64 }
+        to: { type: integer, format: int64 }
+        tiles:
+          type: array
+          items: { $ref: "#/components/schemas/HistoryTile" }
+        warnings:
+          type: array
+          items: { type: string }
+    HistoryTopRow:
+      type: object
+      required: [key, requests, errors, p95, bytes]
+      properties:
+        key: { type: string }
+        requests: { type: integer, format: int64 }
+        errors: { type: integer, format: int64, description: Responses with status 500 and up }
+        p95: { type: number, format: double, nullable: true, description: Milliseconds }
+        bytes: { type: integer, format: int64, description: Bytes sent to clients }
+    HistoryTop:
+      type: object
+      required: [rows, warnings]
+      properties:
+        rows:
+          type: array
+          items: { $ref: "#/components/schemas/HistoryTopRow" }
+        warnings:
+          type: array
+          items: { type: string }
+    ObservabilityTable:
+      type: object
+      required: [table, rows, bytes, oldest]
+      properties:
+        table: { type: string }
+        rows: { type: integer, format: int64 }
+        bytes: { type: integer, format: int64 }
+        oldest: { type: string, format: date-time, nullable: true }
+    CollectSource:
+      type: object
+      required: [last_batch_at, rows_dropped_1h, last_error]
+      properties:
+        last_batch_at: { type: string, format: date-time, nullable: true }
+        rows_dropped_1h: { type: integer, format: int64 }
+        last_error: { type: string, nullable: true }
+    CollectServer:
+      type: object
+      required: [server_id, name, reported_at, sources]
+      properties:
+        server_id: { type: integer, format: int64 }
+        name: { type: string }
+        reported_at: { type: string, format: date-time, nullable: true }
+        sources:
+          type: object
+          additionalProperties: { $ref: "#/components/schemas/CollectSource" }
+    Observability:
+      type: object
+      required: [connected, url, user, database, connected_at, ready, version, event_days, metrics_days, tables, servers]
+      properties:
+        connected: { type: boolean }
+        url: { type: string, nullable: true }
+        user: { type: string, nullable: true }
+        database: { type: string, nullable: true }
+        connected_at: { type: string, format: date-time, nullable: true }
+        ready: { type: boolean }
+        version: { type: string }
+        event_days: { type: integer }
+        metrics_days: { type: integer }
+        tables:
+          type: array
+          items: { $ref: "#/components/schemas/ObservabilityTable" }
+        servers:
+          type: array
+          items: { $ref: "#/components/schemas/CollectServer" }
+    ObservabilityRetention:
+      type: object
+      required: [event_days, metrics_days]
+      properties:
+        event_days: { type: integer }
+        metrics_days: { type: integer }
+    ClickHouseConnectionInput:
+      type: object
+      properties:
+        url: { type: string }
+        user: { type: string }
+        password: { type: string }
+        database: { type: string }
+    DeleteDataInput:
+      type: object
+      properties:
+        confirm: { type: string }
+    SignedInSession:
+      type: object
+      required: [id, current, user_agent, ip, created_at, last_seen_at]
+      properties:
+        id: { type: integer, format: int64 }
+        current: { type: boolean }
+        user_agent: { type: string, nullable: true }
+        ip: { type: string, nullable: true }
+        created_at: { type: string, format: date-time }
+        last_seen_at: { type: string, format: date-time }
+    SessionList:
+      type: object
+      required: [sessions]
+      properties:
+        sessions:
+          type: array
+          items: { $ref: "#/components/schemas/SignedInSession" }
+    RecentDeployment:
+      allOf:
+        - $ref: "#/components/schemas/Deployment"
+        - type: object
+          required: [service, project]
+          properties:
+            service: { $ref: "#/components/schemas/NamedRef" }
+            project: { $ref: "#/components/schemas/NamedRef" }
+    RecentDeploymentList:
+      type: object
+      required: [deployments]
+      properties:
+        deployments:
+          type: array
+          items: { $ref: "#/components/schemas/RecentDeployment" }
+    DayCount:
+      type: object
+      required: [day, count]
+      properties:
+        day: { type: string, format: date }
+        count: { type: integer, format: int64 }
+    KindCount:
+      type: object
+      required: [kind, count]
+      properties:
+        kind: { type: string }
+        count: { type: integer, format: int64 }
+    ActorCount:
+      type: object
+      required: [actor, count]
+      properties:
+        actor: { type: string }
+        count: { type: integer, format: int64 }
+    EventSummary:
+      type: object
+      required: [days, per_day, by_kind, top_actors]
+      properties:
+        days: { type: integer }
+        per_day:
+          type: array
+          items: { $ref: "#/components/schemas/DayCount" }
+        by_kind:
+          type: array
+          items: { $ref: "#/components/schemas/KindCount" }
+        top_actors:
+          type: array
+          items: { $ref: "#/components/schemas/ActorCount" }

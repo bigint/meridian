@@ -155,6 +155,16 @@ func (s *Service) Apply(ctx context.Context, snap *Snapshot, tokenID int64) (boo
 			}
 		}
 
+		if snap.Collect != "" {
+			if err := q.SetCollectHealth(ctx, db.SetCollectHealthParams{
+				CollectHealth:     sql.NullString{String: snap.Collect, Valid: true},
+				CollectReportedAt: store.NullTime{Time: store.Time{Time: now}, Valid: true},
+				ID:                server.ID,
+			}); err != nil {
+				return fmt.Errorf("apply snapshot: collect health: %w", err)
+			}
+		}
+
 		placementsChanged, err := s.recordPlacements(ctx, q, snap, server.ID, now)
 		if err != nil {
 			return err
@@ -390,7 +400,7 @@ func IsIP(host string) bool {
 // snapshot changes.
 type shown struct {
 	name, kind, service, role, image, version, state, health string
-	appID                                                    int64
+	appID, deployment                                        int64
 	startedAt                                                string
 }
 
@@ -408,7 +418,7 @@ func (s *Service) recordPlacements(ctx context.Context, q *db.Queries, snap *Sna
 		before[p.ContainerID] = shown{
 			name: p.Name, kind: p.Kind, service: p.Service.String, role: p.Role.String,
 			image: p.Image.String, version: p.Version.String, state: p.State.String, health: p.Health.String,
-			appID: p.ServiceID.Int64, startedAt: timeKey(p.StartedAt),
+			appID: p.ServiceID.Int64, deployment: p.DeploymentID.Int64, startedAt: timeKey(p.StartedAt),
 		}
 	}
 
@@ -425,6 +435,9 @@ func (s *Service) recordPlacements(ctx context.Context, q *db.Queries, snap *Sna
 			Image: sql.NullString{String: c.Image, Valid: true}, Version: presence(c.Version),
 			State: presence(c.State), Health: presence(c.Health),
 		}
+		if c.Deployment > 0 {
+			row.DeploymentID = sql.NullInt64{Int64: c.Deployment, Valid: true}
+		}
 		if c.Kind == "app" {
 			if id, ok := appIDs[c.Service]; ok {
 				row.ServiceID = sql.NullInt64{Int64: id, Valid: true}
@@ -436,7 +449,7 @@ func (s *Service) recordPlacements(ctx context.Context, q *db.Queries, snap *Sna
 		next := shown{
 			name: row.Name, kind: row.Kind, service: row.Service.String, role: row.Role.String,
 			image: row.Image.String, version: row.Version.String, state: row.State.String, health: row.Health.String,
-			appID: row.ServiceID.Int64, startedAt: timeKey(row.StartedAt),
+			appID: row.ServiceID.Int64, deployment: row.DeploymentID.Int64, startedAt: timeKey(row.StartedAt),
 		}
 		if was, ok := before[c.ID]; ok && was == next {
 			continue

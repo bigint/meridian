@@ -37,9 +37,22 @@ func (s *server) ListProjects(ctx context.Context, _ ListProjectsRequestObject) 
 	for _, c := range counts {
 		n[c.ProjectID] = c.Services
 	}
+	lasts, err := q.ListLastDeployOfProjects(ctx)
+	if err != nil {
+		return nil, err
+	}
+	last := map[int64]*LastDeploy{}
+	for _, d := range lasts {
+		last[d.ProjectID] = &LastDeploy{
+			Id: d.ID, Service: NamedRef{Id: d.ServiceID, Name: d.ServiceName},
+			Status: LastDeployStatus(d.Status), CreatedAt: d.CreatedAt.Time.UTC(),
+		}
+	}
 	out := ListProjects200JSONResponse{Projects: make([]Project, 0, len(projects))}
 	for _, p := range projects {
-		out.Projects = append(out.Projects, projectJSON(p, n[p.ID]))
+		pj := projectJSON(p, n[p.ID])
+		pj.LastDeploy = last[p.ID]
+		out.Projects = append(out.Projects, pj)
 	}
 	return out, nil
 }

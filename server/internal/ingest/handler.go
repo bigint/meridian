@@ -44,6 +44,9 @@ type Ingest struct {
 	Now     func() time.Time
 	// Changed, when set, is told that a snapshot changed what the pages show.
 	Changed func()
+	// Collect says whether agents should collect telemetry: whether history
+	// is connected. Nil means no.
+	Collect func() bool
 
 	queue   chan job
 	limiter *windows
@@ -168,7 +171,9 @@ func (in *Ingest) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	select {
 	case in.queue <- job{snap: snap, tokenID: token.ID}:
+		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusAccepted)
+		_ = json.NewEncoder(w).Encode(map[string]bool{"collect": in.Collect != nil && in.Collect()})
 	default:
 		in.Log.Warn("snapshot queue full", "pending", len(in.queue))
 		tooMany(w, queueRetryAfter)

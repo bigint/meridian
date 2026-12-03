@@ -11,6 +11,18 @@ import (
 	"github.com/bigint/meridian/server/internal/store"
 )
 
+const countVariables = `-- name: CountVariables :one
+SELECT COUNT(*) FROM variables WHERE service_id = ?
+`
+
+// How many variables a service has: their names and values stay sealed.
+func (q *Queries) CountVariables(ctx context.Context, serviceID int64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countVariables, serviceID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const deleteVariables = `-- name: DeleteVariables :exec
 DELETE FROM variables WHERE service_id = ?
 `

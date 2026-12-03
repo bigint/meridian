@@ -62,3 +62,12 @@ DELETE FROM service_domains WHERE service_id = ? AND name = ?;
 
 -- name: DeleteAllDNSRecords :exec
 DELETE FROM dns_records;
+
+-- name: ListDomainsWithOwners :many
+-- Every service's domains with the service and project they serve, by name.
+SELECT service_domains.name, services.id AS service_id, services.name AS service_name,
+  projects.id AS project_id, projects.name AS project_name
+FROM service_domains
+JOIN services ON services.id = service_domains.service_id
+JOIN projects ON projects.id = services.project_id
+ORDER BY service_domains.name;

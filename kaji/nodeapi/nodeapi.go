@@ -71,6 +71,7 @@ type Peer struct {
 // node needs to run it.
 type Unit struct {
 	Key         string            `json:"key"` // svc-<service>-0
+	Project     int64             `json:"project"`
 	Service     int64             `json:"service"`
 	Deployment  int64             `json:"deployment"`
 	Image       string            `json:"image"` // repo:tag, as built

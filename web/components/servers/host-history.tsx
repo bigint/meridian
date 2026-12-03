@@ -1,0 +1,274 @@
+"use client";
+
+import { useQuery } from "@tanstack/react-query";
+import { Chart, type ChartSeries } from "@/components/charts/chart";
+import { formatValue, type Range } from "@/components/charts/format";
+import { HistoryState, historyCode } from "@/components/charts/history-state";
+import { Sparkline } from "@/components/charts/sparkline";
+import { StatGrid, StatTile } from "@/components/charts/stat-tile";
+import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { queries } from "@/lib/api/queries";
+import { change, hostNow, type Line, latest, lineOf } from "./stats";
+
+// What one server's page asks the history for: its host's lines.
+const HOST =
+  "cpu_percent,cpu,memory_percent,memory,load1,disk_used,network_rx,network_tx,disk_read,disk_write,requests";
+
+function useHost(id: number, range: Range) {
+  return useQuery(
+    queries.historySeries({ scope: "server", id, metrics: HOST, range })
+  );
+}
+
+// The host's key figures over the range, each with its sparkline.
+export function HostTiles({ id, range }: { id: number; range: Range }) {
+  const host = useHost(id, range);
+  const summary = useQuery(
+    queries.historySummary({ scope: "server", id, range })
+  );
+  // The charts say when history is off; the tiles stay quiet then.
+  if (historyCode(host.error)) return null;
+  return (
+    <HistoryState query={host}>
+      {(series) => {
+        const h = hostNow(series);
+        const tile = (key: string) =>
+          summary.data?.tiles.find((t) => t.key === key);
+        const cpu = tile("cpu");
+        const memory = tile("memory");
+        const rx = latest(lineOf(series, "network_rx"));
+        const tx = latest(lineOf(series, "network_tx"));
+        return (
+          <StatGrid label="Host summary">
+            <StatTile
+              label="CPU"
+              value={formatValue(h.cpuPercent, "percent")}
+              delta={change(cpu?.value ?? null, cpu?.previous ?? null, "cores")}
+              spark={h.cpuLine?.points}
+              note={
+                h.cores != null && h.coresUsed != null
+                  ? `${h.coresUsed.toFixed(1)} of ≈${h.cores} cores · change: average vs. previous ${range}`
+                  : `change: average vs. previous ${range}`
+              }
+            />
+            <StatTile
+              label="Memory"
+              value={formatValue(h.memory, "bytes")}
+              delta={change(
+                memory?.value ?? null,
+                memory?.previous ?? null,
+                "bytes"
+              )}
+              spark={lineOf(series, "memory_percent")?.points}
+              tone="3"
+              note={
+                h.memoryPercent != null && h.memoryTotal != null
+                  ? `${Math.round(h.memoryPercent)}% of ≈${formatValue(h.memoryTotal, "bytes")}`
+                  : undefined
+              }
+            />
+            <StatTile
+              label="Load"
+              value={h.load != null ? h.load.toFixed(2) : "—"}
+              spark={lineOf(series, "load1")?.points}
+              tone="2"
+              note={h.cores != null ? `1m · ≈${h.cores} cores` : "1m"}
+            />
+            <StatTile
+              label="Disk"
+              value={formatValue(h.disk, "bytes")}
+              spark={
+                h.disk == null ? undefined : lineOf(series, "disk_used")?.points
+              }
+              tone="3"
+              note="Used"
+            />
+            <StatTile
+              label="Network"
+              value={
+                rx != null || tx != null
+                  ? formatValue((rx ?? 0) + (tx ?? 0), "bytes_per_s")
+                  : "—"
+              }
+              spark={lineOf(series, "network_tx")?.points}
+              note={`${formatValue(tx, "bytes_per_s")} out · ${formatValue(rx, "bytes_per_s")} in`}
+            />
+          </StatGrid>
+        );
+      }}
+    </HistoryState>
+  );
+}
+
+// The host's charts, with the deploys to this server marked.
+export function HostCharts({ id, range }: { id: number; range: Range }) {
+  const host = useHost(id, range);
+  return (
+    <HistoryState query={host}>
+      {(series) => {
+        const h = hostNow(series);
+        const pick = (...metrics: string[]): ChartSeries[] =>
+          metrics.flatMap((m) => {
+            const line = lineOf(series, m);
+            return line ? [line] : [];
+          });
+        const shared = {
+          deploys: series.deploys,
+          range,
+          from: series.from,
+          to: series.to
+        };
+        return (
+          <section
+            className="grid grid-cols-[repeat(auto-fit,minmax(min(340px,100%),1fr))] gap-4"
+            aria-label="Host charts"
+          >
+            <Chart
+              title="CPU"
+              value={formatValue(h.cpuPercent, "percent")}
+              sub={
+                h.cores != null && h.coresUsed != null
+                  ? `${h.coresUsed.toFixed(1)} of ≈${h.cores} cores`
+                  : undefined
+              }
+              kind="area"
+              unit="percent"
+              max={100}
+              series={pick("cpu_percent")}
+              {...shared}
+            />
+            <Chart
+              title="Memory"
+              value={formatValue(h.memory, "bytes")}
+              sub={
+                h.memoryTotal != null
+                  ? `of ≈${formatValue(h.memoryTotal, "bytes")}`
+                  : undefined
+              }
+              kind="area"
+              unit="bytes"
+              limit={
+                h.memoryTotal != null
+                  ? {
+                      value: h.memoryTotal,
+                      label: `≈${formatValue(h.memoryTotal, "bytes")} total`
+                    }
+                  : undefined
+              }
+              series={pick("memory").map((l) => ({ ...l, tone: "3" as const }))}
+              {...shared}
+            />
+            <Chart
+              title="Load"
+              value={h.load != null ? h.load.toFixed(2) : undefined}
+              sub={h.cores != null ? `1m · ≈${h.cores} cores` : "1m"}
+              kind="line"
+              unit="load"
+              series={pick("load1")}
+              {...shared}
+            />
+            <Chart
+              title="Container disk I/O"
+              value={`${formatValue(latest(lineOf(series, "disk_write")), "bytes_per_s")} write`}
+              sub={`${formatValue(latest(lineOf(series, "disk_read")), "bytes_per_s")} read`}
+              kind="line"
+              unit="bytes_per_s"
+              series={pick("disk_write", "disk_read")}
+              {...shared}
+            />
+            <Chart
+              title="Network"
+              value={`${formatValue(latest(lineOf(series, "network_tx")), "bytes_per_s")} out`}
+              sub={`${formatValue(latest(lineOf(series, "network_rx")), "bytes_per_s")} in`}
+              kind="line"
+              unit="bytes_per_s"
+              series={pick("network_tx", "network_rx")}
+              {...shared}
+            />
+            <Chart
+              title="Disk usage"
+              value={formatValue(h.disk, "bytes")}
+              kind="area"
+              unit="bytes"
+              series={
+                h.disk == null
+                  ? []
+                  : pick("disk_used").map((l) => ({
+                      ...l,
+                      tone: "2" as const
+                    }))
+              }
+              range={range}
+              from={series.from}
+              to={series.to}
+            />
+          </section>
+        );
+      }}
+    </HistoryState>
+  );
+}
+
+// What the proxy on this server carried over the range.
+export function TrafficCard({ id, range }: { id: number; range: Range }) {
+  const host = useHost(id, range);
+  const summary = useQuery(
+    queries.historySummary({ scope: "server", id, range })
+  );
+  return (
+    <Card>
+      <CardHeader>
+        <span>Traffic through this server</span>
+        <span className="text-xs font-normal text-ink-muted">{range}</span>
+      </CardHeader>
+      <CardBody>
+        <HistoryState query={summary}>
+          {(data) => {
+            const tile = (key: string) => data.tiles.find((t) => t.key === key);
+            const requests = lineOf(host.data, "requests");
+            return (
+              <>
+                <div className="grid grid-cols-[repeat(auto-fit,minmax(110px,1fr))] gap-4">
+                  <Figure
+                    label="Requests"
+                    value={formatValue(
+                      tile("requests")?.value ?? null,
+                      "count"
+                    )}
+                  />
+                  <Figure
+                    label="p95"
+                    value={formatValue(tile("p95")?.value ?? null, "ms")}
+                  />
+                  <Figure
+                    label="5xx"
+                    value={formatValue(
+                      tile("error_rate")?.value ?? null,
+                      "percent"
+                    )}
+                  />
+                </div>
+                {requests && (
+                  <Sparkline
+                    points={(requests as Line).points}
+                    className="block h-10 w-full"
+                    label="Requests per minute through this server over the selected range"
+                  />
+                )}
+              </>
+            );
+          }}
+        </HistoryState>
+      </CardBody>
+    </Card>
+  );
+}
+
+function Figure({ label, value }: { label: string; value: string }) {
+  return (
+    <div>
+      <div className="text-xs text-ink-muted">{label}</div>
+      <div className="text-lg font-semibold tracking-tight">{value}</div>
+    </div>
+  );
+}

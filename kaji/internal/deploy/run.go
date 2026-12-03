@@ -495,10 +495,17 @@ func (r *runner) spec(ref string, role appconfig.Role) docker.ContainerSpec {
 	return s
 }
 
-// specHash is the sha256 hex of s as JSON with Labels emptied, so it covers
-// the image, command, env (secret values included), volumes and network.
+// specHash is the sha256 hex of s as JSON with Labels reduced to the
+// meridian.project, .service and .deployment ones, so it covers the image, command, env (secret values
+// included), volumes, network and the labels telemetry joins on.
 func specHash(s docker.ContainerSpec) string {
-	s.Labels = nil
+	keep := map[string]string{}
+	for _, k := range []string{"meridian.project", "meridian.service", "meridian.deployment"} {
+		if v, ok := s.Labels[k]; ok {
+			keep[k] = v
+		}
+	}
+	s.Labels = keep
 	b, _ := json.Marshal(s)
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])

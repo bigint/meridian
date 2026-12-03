@@ -1,24 +1,21 @@
 "use client";
 
-import { ErrorSummary } from "@/components/form-errors";
+import { useRef, useState } from "react";
+import { Avatar } from "@/components/avatar";
 import { AlertBox } from "@/components/page";
+import { HubMap } from "@/components/settings/hub-map";
+import { CardBody, CardFoot, SettingsCard } from "@/components/settings/layout";
 import { Button } from "@/components/ui/button";
-import { Card, CardBody, CardHeader } from "@/components/ui/card";
-import { Field, Fields } from "@/components/ui/field";
-import { clear, onSubmit, problemsOf, useAction } from "@/lib/api/action";
+import { Field } from "@/components/ui/field";
+import {
+  field,
+  onSubmit,
+  type Problems,
+  problemsOf,
+  useAction
+} from "@/lib/api/action";
+import { toSentence } from "@/lib/text";
 import { saveAccount, saveUser } from "./changes";
-
-const accountLabels: Record<string, string> = {
-  location_name: "Location name",
-  latitude: "Latitude",
-  longitude: "Longitude"
-};
-
-const userLabels: Record<string, string> = {
-  name: "Name",
-  email_address: "Email address",
-  password: "Password"
-};
 
 type Account = {
   location_name: string | null;
@@ -26,153 +23,236 @@ type Account = {
   longitude: number | null;
 };
 
-function ErrorBox({ error }: { error?: string }) {
-  if (!error) return null;
+// OtherProblems shows what a form's fields don't: the API's sentence, and any
+// error under a name the form has no field for.
+function OtherProblems({
+  state,
+  fields
+}: {
+  state: Problems;
+  fields: Record<string, string>;
+}) {
+  const others = Object.entries(state.errors ?? {}).filter(
+    ([name]) => !(name in fields)
+  );
+  if (!state.error && others.length === 0) return null;
   return (
     <AlertBox tone="bad">
-      <p>{error}</p>
+      {state.error && <p>{state.error}</p>}
+      {others.map(([name, messages]) => (
+        <p key={name}>
+          {name === "base" ? "" : `${name} `}
+          {toSentence(messages)}
+        </p>
+      ))}
     </AlertBox>
   );
 }
 
-export function AccountForm({ account }: { account: Account }) {
+// degrees reads a typed coordinate for the map: null when blank or not a
+// number.
+function degrees(text: string): number | null {
+  if (text.trim() === "") return null;
+  const n = Number(text);
+  return Number.isFinite(n) ? n : null;
+}
+
+// GeneralCard is where Meridian runs: the place the map draws as the hub.
+export function GeneralCard({ account }: { account: Account }) {
   const save = useAction({
     run: saveAccount,
     done: () => ({ notice: "Settings saved." })
   });
   const state = problemsOf(save.error);
-  const values = {
-    location_name: account.location_name ?? "",
-    latitude: account.latitude?.toString() ?? "",
-    longitude: account.longitude?.toString() ?? ""
-  };
+  const [lat, setLat] = useState(account.latitude?.toString() ?? "");
+  const [long, setLong] = useState(account.longitude?.toString() ?? "");
   return (
-    <form
-      onSubmit={onSubmit((fields) => save.mutate(fields))}
-      className="flex flex-col gap-5"
+    <SettingsCard
+      id="general"
+      title="Where Meridian runs"
+      end="the hub on the map"
     >
-      <ErrorBox error={state.error} />
-      <ErrorSummary errors={state.errors} labels={accountLabels} />
-      <Card>
-        <CardHeader>Where Meridian runs</CardHeader>
+      <form onSubmit={onSubmit((fields) => save.mutate(fields))}>
         <CardBody>
-          <p className="text-xs text-ink-muted">
-            The map draws agent reports flowing into this place and deploys
-            flowing out of it.
-          </p>
-          <Fields layout="columns">
-            <Field label="Place" name="location_name" errors={state.errors}>
-              <input
-                type="text"
+          <OtherProblems
+            state={state}
+            fields={{ location_name: "", latitude: "", longitude: "" }}
+          />
+          <div className="flex flex-wrap items-start gap-5">
+            <div className="flex flex-[1_1_320px] flex-col gap-3">
+              <Field
+                label="Place"
+                hint="Shown as the hub on the map."
                 name="location_name"
-                id="location_name"
-                placeholder="Singapore"
-                defaultValue={values.location_name}
-              />
-            </Field>
-            <Field label="Latitude" name="latitude" errors={state.errors}>
-              <input
-                type="number"
-                name="latitude"
-                id="latitude"
-                step="any"
-                min={-90}
-                max={90}
-                placeholder="1.35"
-                defaultValue={values.latitude}
-              />
-            </Field>
-            <Field label="Longitude" name="longitude" errors={state.errors}>
-              <input
-                type="number"
-                name="longitude"
-                id="longitude"
-                step="any"
-                min={-180}
-                max={180}
-                placeholder="103.82"
-                defaultValue={values.longitude}
-              />
-            </Field>
-          </Fields>
+                errors={state.errors}
+              >
+                <input
+                  type="text"
+                  name="location_name"
+                  id="location_name"
+                  placeholder="Frankfurt"
+                  defaultValue={account.location_name ?? ""}
+                />
+              </Field>
+              <div className="grid max-w-112 grid-cols-[repeat(auto-fit,minmax(140px,1fr))] gap-3">
+                <Field label="Latitude" name="latitude" errors={state.errors}>
+                  <input
+                    type="number"
+                    name="latitude"
+                    id="latitude"
+                    className="font-mono"
+                    step="any"
+                    min={-90}
+                    max={90}
+                    inputMode="decimal"
+                    placeholder="50.11"
+                    defaultValue={lat}
+                    onChange={(e) => setLat(e.currentTarget.value)}
+                  />
+                </Field>
+                <Field label="Longitude" name="longitude" errors={state.errors}>
+                  <input
+                    type="number"
+                    name="longitude"
+                    id="longitude"
+                    className="font-mono"
+                    step="any"
+                    min={-180}
+                    max={180}
+                    inputMode="decimal"
+                    placeholder="8.68"
+                    defaultValue={long}
+                    onChange={(e) => setLong(e.currentTarget.value)}
+                  />
+                </Field>
+              </div>
+            </div>
+            <HubMap latitude={degrees(lat)} longitude={degrees(long)} />
+          </div>
         </CardBody>
-      </Card>
-      <div>
-        <Button type="submit" variant="primary" disabled={save.isPending}>
-          Save
-        </Button>
-      </div>
-    </form>
+        <CardFoot>
+          <Button
+            type="submit"
+            variant="primary"
+            size="small"
+            disabled={save.isPending}
+          >
+            Save
+          </Button>
+          <span>Servers set their own place on their pages.</span>
+        </CardFoot>
+      </form>
+    </SettingsCard>
   );
 }
 
-export function UserForm({
+// AccountCard is the signed-in person's name, email address and password.
+export function AccountCard({
   user
 }: {
-  user: { name: string; email_address: string };
+  user: { name: string; email_address: string; display_name: string };
 }) {
   // Saving refreshes every read, the top bar's name with them.
+  // The new password never rides in the mutation's variables (React Query
+  // keeps those): run reads it from the input and empties the input once
+  // the answer is in, success or not.
+  const password = useRef<HTMLInputElement>(null);
   const save = useAction({
-    run: saveUser,
+    run: async (user: { name: string; email_address: string }) => {
+      const input = password.current;
+      try {
+        await saveUser({ ...user, password: input?.value ?? "" });
+      } finally {
+        if (input) input.value = "";
+      }
+    },
     done: () => ({ notice: "Account saved." })
   });
   const state = problemsOf(save.error);
-  const values = user;
   return (
-    <form
-      onSubmit={onSubmit((fields, form) =>
-        // The password is never left in the form.
-        save.mutate(fields, { onSettled: () => clear(form, "password") })
-      )}
-      className="flex flex-col gap-5"
+    <SettingsCard
+      id="account"
+      title="Your account"
+      end="the only account on this Meridian"
     >
-      <ErrorBox error={state.error} />
-      <ErrorSummary errors={state.errors} labels={userLabels} />
-      <Card>
-        <CardHeader>Your account</CardHeader>
+      {/* POST, so a submit before the page is ready never puts the
+          password in the address. */}
+      <form
+        method="post"
+        onSubmit={onSubmit((fields) =>
+          save.mutate({
+            name: field(fields, "name"),
+            email_address: field(fields, "email_address")
+          })
+        )}
+      >
         <CardBody>
-          <Fields>
-            <Field label="Name" name="name" errors={state.errors}>
-              <input
-                type="text"
-                name="name"
-                id="name"
-                defaultValue={values.name}
-              />
-            </Field>
-            <Field label="Email" name="email_address" errors={state.errors}>
-              <input
-                type="email"
-                name="email_address"
-                id="email_address"
-                required
-                autoComplete="email"
-                defaultValue={values.email_address}
-              />
-            </Field>
-            <Field
-              label="New password"
-              hint="Leave blank to keep the current one. A new password signs you out everywhere else."
+          <OtherProblems
+            state={state}
+            fields={{ name: "", email_address: "", password: "" }}
+          />
+          <div className="flex items-center gap-3">
+            <Avatar name={user.display_name || user.name} />
+            <div>
+              <div className="font-medium">
+                {user.display_name || user.name}
+              </div>
+              <div className="text-xs text-ink-muted">{user.email_address}</div>
+            </div>
+          </div>
+          <Field label="Name" name="name" errors={state.errors}>
+            <input
+              type="text"
+              name="name"
+              id="name"
+              autoComplete="name"
+              defaultValue={user.name}
+            />
+          </Field>
+          <Field
+            label="Email"
+            hint="You sign in with it."
+            name="email_address"
+            errors={state.errors}
+          >
+            <input
+              type="email"
+              name="email_address"
+              id="email_address"
+              required
+              autoComplete="username"
+              defaultValue={user.email_address}
+            />
+          </Field>
+          <Field
+            label="New password"
+            hint="12–72 characters. Changing it signs you out everywhere else."
+            name="password"
+            errors={state.errors}
+          >
+            <input
+              ref={password}
+              type="password"
               name="password"
-              errors={state.errors}
-            >
-              <input
-                type="password"
-                name="password"
-                id="password"
-                autoComplete="new-password"
-                minLength={12}
-                maxLength={72}
-              />
-            </Field>
-          </Fields>
+              id="password"
+              autoComplete="new-password"
+              placeholder="Leave empty to keep the current one"
+              minLength={12}
+              maxLength={72}
+            />
+          </Field>
         </CardBody>
-      </Card>
-      <div>
-        <Button type="submit" variant="primary" disabled={save.isPending}>
-          Save account
-        </Button>
-      </div>
-    </form>
+        <CardFoot>
+          <Button
+            type="submit"
+            variant="primary"
+            size="small"
+            disabled={save.isPending}
+          >
+            Save account
+          </Button>
+        </CardFoot>
+      </form>
+    </SettingsCard>
   );
 }

@@ -64,6 +64,12 @@ func (s *server) ListAgentTokens(ctx context.Context, _ ListAgentTokensRequestOb
 			out.Silent = append(out.Silent, serverSummary(srv, now))
 		}
 	}
+	if err := counted(ctx, q, now, out.Never); err != nil {
+		return nil, err
+	}
+	if err := counted(ctx, q, now, out.Silent); err != nil {
+		return nil, err
+	}
 	return ListAgentTokens200JSONResponse(out), nil
 }
 

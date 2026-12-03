@@ -3,7 +3,9 @@
 // snapshot of them to Meridian on a jittered interval. While someone has the
 // server's page open in Meridian it also streams live CPU, memory and network
 // stats over an outbound WebSocket, and with MERIDIAN_LOGS on, the logs of the
-// Meridian containers someone is reading.
+// Meridian containers someone is reading. With MERIDIAN_LOGS on, and while
+// Meridian asks for it, it also collects metrics every 10 seconds (and logs
+// and requests) and ships them to Meridian for its history.
 package main
 
 import (
@@ -33,6 +35,7 @@ func main() {
 	flag.Parse()
 
 	logger := slog.New(slog.NewJSONHandler(os.Stderr, nil))
+	slog.SetDefault(logger)
 
 	cfg, err := loadConfig(os.Getenv, os.ReadFile, !*printOnly)
 	if err != nil {
@@ -51,6 +54,7 @@ func main() {
 	a := &agent{
 		cfg:    cfg,
 		docker: docker,
+		hub:    newStatsHub(docker, logger, time.Now),
 		http:   newSnapshotClient(cfg.pin),
 		log:    logger,
 		rand:   rand.Float64,
@@ -74,10 +78,12 @@ func main() {
 			"url", cfg.url)
 	}
 	liveDone := a.startLive(ctx)
+	collectDone := a.startCollection(ctx)
 	a.run(ctx)
 	select { // let the live line say goodbye, but never hold up shutdown
 	case <-liveDone:
 	case <-time.After(2 * time.Second):
 	}
+	<-collectDone // saves the shipped positions
 	logger.Info("meridian agent stopped")
 }

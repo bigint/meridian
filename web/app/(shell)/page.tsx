@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import { BoardView } from "./board-view";
 
-export const metadata: Metadata = { title: "Board · Meridian" };
+export const metadata: Metadata = { title: "Overview · Meridian" };
 
-export default function BoardPage() {
+export default function OverviewPage() {
   return <BoardView path="/" />;
 }

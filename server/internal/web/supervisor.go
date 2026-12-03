@@ -19,8 +19,16 @@ import (
 	"github.com/bigint/meridian/server/internal/config"
 )
 
-// Addr is where the Next.js server listens.
-const Addr = "127.0.0.1:3001"
+// Addr is where the Next.js server listens. MERIDIAN_WEB_ADDR moves it, for
+// running more than one dev stack on a machine.
+var Addr = addr()
+
+func addr() string {
+	if a := os.Getenv("MERIDIAN_WEB_ADDR"); a != "" {
+		return a
+	}
+	return "127.0.0.1:3001"
+}
 
 const (
 	probeInterval = 250 * time.Millisecond

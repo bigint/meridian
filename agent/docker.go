@@ -118,10 +118,18 @@ type inspectedContainer struct {
 		Labels map[string]string `json:"Labels"`
 		Tty    bool              `json:"Tty"` // the log stream is raw, not multiplexed
 	} `json:"Config"`
+	// The CPU limit, for container_metrics' cpu_limit: --cpus sets NanoCpus,
+	// --cpu-quota and --cpu-period the other two.
+	HostConfig struct {
+		NanoCPUs  int64 `json:"NanoCpus"`
+		CPUQuota  int64 `json:"CpuQuota"`
+		CPUPeriod int64 `json:"CpuPeriod"`
+	} `json:"HostConfig"`
 	State struct {
-		Status    string `json:"Status"`
-		StartedAt string `json:"StartedAt"`
-		Health    *struct {
+		Status     string `json:"Status"`
+		StartedAt  string `json:"StartedAt"`
+		FinishedAt string `json:"FinishedAt"` // the previous run's end, while running
+		Health     *struct {
 			Status string `json:"Status"`
 		} `json:"Health"`
 	} `json:"State"`

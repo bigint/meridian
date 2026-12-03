@@ -86,15 +86,12 @@
     color-mix(in oklab, var(--color-red-400) 10%, transparent)
   );
   --color-bad-line: light-dark(var(--color-red-400), var(--color-red-600));
-  --color-info: light-dark(var(--color-violet-700), var(--color-violet-400));
+  --color-info: light-dark(var(--color-sky-700), var(--color-sky-400));
   --color-info-soft: light-dark(
-    var(--color-violet-50),
-    color-mix(in oklab, var(--color-violet-400) 10%, transparent)
+    var(--color-sky-50),
+    color-mix(in oklab, var(--color-sky-400) 10%, transparent)
   );
-  --color-info-line: light-dark(
-    var(--color-violet-400),
-    var(--color-violet-600)
-  );
+  --color-info-line: light-dark(var(--color-sky-300), var(--color-sky-600));
   --color-mute: light-dark(var(--color-zinc-600), var(--color-zinc-400));
   --color-mute-soft: light-dark(var(--color-zinc-100), var(--color-zinc-800));
   --color-backdrop: color-mix(in oklab, var(--color-black) 40%, transparent);
@@ -524,9 +521,9 @@
     }
   }
 
-  /* Exception: live — the pulse on a live dot and the sparklines'
-     strokes (components/ui/live-pill.tsx, components/live-stats.tsx). A
-     keyframe animation and vector-effect have no utilities. */
+  /* Exception: live — the pulse on a live dot (components/ui/live-pill.tsx).
+     A keyframe animation has no utilities. The live sparklines are the
+     chart kit's (see "Chart kit" at the end). */
   [data-pulse]::after {
     @variant motion-safe {
       animation: live-pulse 2s ease-out infinite;
@@ -541,27 +538,6 @@
       opacity: 0;
       scale: 2.75;
     }
-  }
-
-  [data-spark] {
-    vector-effect: non-scaling-stroke;
-  }
-  [data-spark="trace"] {
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.5;
-    stroke-linejoin: round;
-  }
-  [data-spark="area"] {
-    fill: currentColor;
-    fill-opacity: 0.12;
-    stroke: none;
-  }
-  /* The whole window, before it fills: a dotted floor the line grows along. */
-  [data-spark="floor"] {
-    stroke: var(--color-line);
-    stroke-width: 1;
-    stroke-dasharray: 2 3;
   }
 
   /* Exception: logs — the log viewer (components/logs-viewer.tsx). Utilities
@@ -665,5 +641,104 @@
         color-mix(in oklab, var(--color-amber-400) 35%, transparent)
       );
     }
+  }
+}
+
+/* ── Chart kit (components/charts/) ──────────────────────────────────────
+   Owned by the chart kit; other blocks go above or below, not in it. */
+
+/* The chart hues: the accent first, then three borrowed from the log tones.
+   Charts, sparklines, meters and stacked bars only. A tile and a chart card
+   round at 10px; axis ticks and deploy tags are 11px, the range picker's
+   buttons 13px. */
+@theme {
+  --color-chart-1: light-dark(var(--color-indigo-600), var(--color-indigo-400));
+  --color-chart-2: light-dark(var(--color-teal-600), var(--color-teal-400));
+  --color-chart-3: light-dark(var(--color-amber-600), var(--color-amber-400));
+  --color-chart-4: light-dark(var(--color-rose-600), var(--color-rose-400));
+  --radius-tile: 0.625rem;
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: 1rem;
+  --text-control: 0.8125rem;
+  --text-control--line-height: 1.25rem;
+}
+
+/* Stat tiles as many across as fit at 180px; charts at 420px. */
+@utility grid-cols-stats {
+  grid-template-columns: repeat(auto-fit, minmax(--spacing(45), 1fr));
+}
+@utility grid-cols-charts {
+  grid-template-columns: repeat(
+      auto-fit,
+      minmax(min(--spacing(105), 100%), 1fr)
+    );
+}
+
+@layer components {
+  /* Exception: charts — the SVG paint of charts and sparklines
+     (components/charts/chart.tsx, sparkline.tsx). Strokes that keep their
+     width however the plot stretches (vector-effect), dashes, and fill
+     opacity have no utilities. A series' colour is its text colour
+     (text-chart-1, text-ok …), drawn with currentColor. */
+  [data-chart] {
+    vector-effect: non-scaling-stroke;
+  }
+  [data-chart="grid"] {
+    fill: none;
+    stroke: var(--color-line);
+    stroke-width: 1;
+  }
+  [data-chart="base"] {
+    fill: none;
+    stroke: var(--color-line-strong);
+    stroke-width: 1;
+  }
+  [data-chart="line"] {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.75;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+  }
+  [data-chart="line"][data-dash] {
+    stroke-dasharray: 4 3;
+  }
+  [data-chart="area"] {
+    fill: currentColor;
+    fill-opacity: 0.14;
+    stroke: none;
+  }
+  [data-chart="area"][data-tone="1"] {
+    fill-opacity: 0.16;
+  }
+  [data-chart="bars"] {
+    fill: currentColor;
+    stroke: none;
+  }
+  /* A limit (memory, say) and the deploys. */
+  [data-chart="limit"] {
+    fill: none;
+    stroke: var(--color-ink-faint);
+    stroke-width: 1;
+    stroke-dasharray: 2 3;
+  }
+  [data-chart="deploy"] {
+    fill: none;
+    stroke: var(--color-accent);
+    stroke-width: 1;
+    stroke-dasharray: 3 3;
+  }
+  /* The hovered time. */
+  [data-chart="cursor"] {
+    fill: none;
+    stroke: var(--color-ink-faint);
+    stroke-width: 1;
+  }
+  /* A live sparkline's whole window, before it fills: a dotted floor the
+     line grows along. */
+  [data-chart="floor"] {
+    stroke: var(--color-line);
+    stroke-width: 1;
+    stroke-dasharray: 2 3;
   }
 }

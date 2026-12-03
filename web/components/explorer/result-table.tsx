@@ -1,0 +1,381 @@
+"use client";
+
+import { useEffect, useRef } from "react";
+import { Icon } from "@/components/icon";
+import { Button } from "@/components/ui/button";
+import { cx } from "@/lib/cx";
+import {
+  groupOf,
+  lineOf,
+  lookOf,
+  num,
+  type Row,
+  serviceTone,
+  stamp,
+  text
+} from "./model";
+import type { Source } from "./mql";
+
+// The line with every search word marked.
+function Marked({ line, words }: { line: string; words: string[] }) {
+  const wanted = words.map((w) => w.toLowerCase()).filter(Boolean);
+  if (!wanted.length) return <>{line}</>;
+  const lower = line.toLowerCase();
+  const parts: { text: string; hit: boolean; at: number }[] = [];
+  let i = 0;
+  while (i < line.length) {
+    let next = -1;
+    let length = 0;
+    for (const w of wanted) {
+      const at = lower.indexOf(w, i);
+      if (at >= 0 && (next < 0 || at < next)) {
+        next = at;
+        length = w.length;
+      }
+    }
+    if (next < 0) {
+      parts.push({ text: line.slice(i), hit: false, at: i });
+      break;
+    }
+    if (next > i) parts.push({ text: line.slice(i, next), hit: false, at: i });
+    parts.push({ text: line.slice(next, next + length), hit: true, at: next });
+    i = next + length;
+  }
+  return (
+    <>
+      {parts.map((p) =>
+        p.hit ? (
+          <mark
+            key={p.at}
+            className="rounded-xs bg-accent-soft text-accent-strong"
+          >
+            {p.text}
+          </mark>
+        ) : (
+          <span key={p.at}>{p.text}</span>
+        )
+      )}
+    </>
+  );
+}
+
+// Rows with their keys: identical rows share an id, so repeats count up.
+function keyed(rows: Row[]): [string, Row][] {
+  const seen = new Map<string, number>();
+  return rows.map((row) => {
+    const id = String(row.id);
+    const n = seen.get(id) ?? 0;
+    seen.set(id, n + 1);
+    return [`${id}:${n}`, row];
+  });
+}
+
+const short = (s: string, n: number) =>
+  s.length > n ? `${s.slice(0, n)}…` : s;
+
+// The rows, newest first: Load newer at the top, the next older page read
+// as the end scrolls into view, and Oldest in range once the start is
+// reached. The picked row is the table's one stop for Tab; up and down
+// (Home, End) move the pick, and Enter opens its detail.
+export function ResultTable({
+  rows,
+  source,
+  words,
+  picked,
+  onPick,
+  onOpen,
+  scroller,
+  newer,
+  pending,
+  older,
+  oldest,
+  empty
+}: {
+  rows: Row[];
+  source: Source;
+  words: string[];
+  picked: string | null;
+  onPick: (id: string) => void;
+  onOpen: () => void;
+  scroller: React.RefObject<HTMLElement | null>;
+  // cut: the newest rows were let go, and load reads them again.
+  newer: {
+    state: "idle" | "loading" | "failed";
+    cut: boolean;
+    load: () => void;
+  };
+  // overflow: more came than are held, and show runs the query again.
+  pending: { count: number; overflow: boolean; show: () => void } | null;
+  // dropped: older rows let go at the end, read again with load.
+  older: {
+    more: boolean;
+    dropped: number;
+    state: "idle" | "loading" | "failed";
+    load: () => void;
+  };
+  oldest: string | null;
+  empty: string;
+}) {
+  const end = useRef<HTMLTableRowElement>(null);
+  const { more, dropped, state, load } = older;
+
+  // The next older page, as the end of the table comes into view; once
+  // rows were let go there, only when asked.
+  useEffect(() => {
+    const target = end.current;
+    const root = scroller.current;
+    if (!target || !root || !more || dropped > 0 || state !== "idle") return;
+    const watch = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) load();
+      },
+      { root, rootMargin: "200px" }
+    );
+    watch.observe(target);
+    return () => watch.disconnect();
+  }, [scroller, more, dropped, state, load]);
+
+  const ids = rows.map((r) => String(r.id));
+  const stop = picked !== null && ids.includes(picked) ? picked : ids[0];
+
+  const keyDown = (e: React.KeyboardEvent, id: string) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      onPick(id);
+      onOpen();
+      return;
+    }
+    const at = ids.indexOf(id);
+    const next =
+      e.key === "ArrowDown"
+        ? Math.min(at + 1, ids.length - 1)
+        : e.key === "ArrowUp"
+          ? Math.max(at - 1, 0)
+          : e.key === "Home"
+            ? 0
+            : e.key === "End"
+              ? ids.length - 1
+              : null;
+    if (next === null) return;
+    e.preventDefault();
+    const to = ids[next];
+    if (to === undefined) return;
+    onPick(to);
+    scroller.current
+      ?.querySelector<HTMLButtonElement>(`[data-row="${CSS.escape(to)}"]`)
+      ?.focus();
+  };
+
+  const build = source === "build_logs";
+  return (
+    <div className="relative min-w-0 flex-[2_1_560px] border-line lg:border-r">
+      {pending && pending.count > 0 && (
+        <Button
+          type="button"
+          size="small"
+          onClick={pending.show}
+          className="absolute top-21 left-1/2 z-20 -translate-x-1/2 shadow-lg"
+        >
+          <Icon name="upload" size={14} />
+          {pending.count.toLocaleString("en-US")}
+          {pending.overflow ? "+" : ""} new{" "}
+          {pending.count === 1 && !pending.overflow ? "row" : "rows"}
+        </Button>
+      )}
+      <section
+        ref={scroller}
+        className="max-h-240 overflow-auto"
+        aria-label="Result rows"
+      >
+        <table className="w-full table-fixed border-collapse text-sm">
+          <thead>
+            <tr className="cells:sticky cells:top-0 cells:z-10 cells:border-b cells:border-line cells:bg-surface cells:px-3 cells:py-2 cells:text-start cells:text-2xs cells:font-medium cells:tracking-wider cells:text-ink-muted cells:uppercase">
+              <th className="w-44 ps-4!">Timestamp</th>
+              <th className="w-26">{build ? "Deployment" : "Service"}</th>
+              <th className="pe-4!">
+                {source === "http" ? "Request" : "Message"}
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td
+                colSpan={3}
+                className="border-b border-line bg-surface px-4 py-2 text-center"
+              >
+                {newer.cut && (
+                  <span className="me-2 text-xs text-ink-muted">
+                    Newer rows not kept ·
+                  </span>
+                )}
+                <Button
+                  type="button"
+                  variant="plain"
+                  size="small"
+                  onClick={newer.load}
+                  disabled={newer.state === "loading"}
+                >
+                  {newer.state === "loading" ? (
+                    <Icon
+                      name="spinner"
+                      size={14}
+                      className="motion-safe:animate-spin"
+                    />
+                  ) : (
+                    <Icon name="upload" size={14} />
+                  )}
+                  {newer.cut ? "Back to the newest rows" : "Load newer"}
+                </Button>
+                {newer.state === "failed" && (
+                  <span className="ms-2 text-xs text-bad" role="alert">
+                    Couldn&apos;t load newer rows.
+                  </span>
+                )}
+              </td>
+            </tr>
+            {keyed(rows).map(([key, row]) => {
+              const id = String(row.id);
+              const group = groupOf(row, source);
+              const look = lookOf(group);
+              const at = stamp(text(row, "ts"));
+              const on = id === picked && key.endsWith(":0");
+              const tabbable = id === stop && key.endsWith(":0");
+              const said = source === "http" ? text(row, "status") : group;
+              const service = build
+                ? `deployment ${num(row, "deployment") ?? ""} of ${text(row, "service")}`
+                : text(row, "service");
+              return (
+                <tr
+                  key={key}
+                  onClick={() => onPick(id)}
+                  className={cx(
+                    "cursor-pointer cells:border-b cells:border-line cells:py-1.5",
+                    on ? "cells:bg-accent-soft" : "hover:cells:bg-raised/50"
+                  )}
+                >
+                  <td
+                    className={cx(
+                      "ps-4 pe-3",
+                      on && "shadow-[inset_2px_0_0_var(--color-accent)]"
+                    )}
+                  >
+                    <button
+                      type="button"
+                      data-row={key.endsWith(":0") ? id : undefined}
+                      tabIndex={tabbable ? 0 : -1}
+                      aria-current={on || undefined}
+                      aria-label={`${at.day} ${at.clock}, ${said}, ${service}: ${short(lineOf(row, source), 120)}`}
+                      onKeyDown={(e) => keyDown(e, id)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onPick(id);
+                      }}
+                      className="cursor-pointer border-0 bg-transparent p-0 font-mono text-xs whitespace-nowrap text-ink-muted"
+                    >
+                      {at.day} {at.clock}
+                    </button>
+                  </td>
+                  <td className="overflow-hidden px-3 whitespace-nowrap">
+                    <span
+                      className={cx(
+                        "rounded-sm px-1.25 py-0.5 font-mono text-xs",
+                        serviceTone(row.service_id)
+                      )}
+                    >
+                      {build
+                        ? `#${num(row, "deployment") ?? ""}`
+                        : text(row, "service")}
+                    </span>
+                    {build && (
+                      <span className="ms-1.5 text-xs text-ink-muted">
+                        {text(row, "service")}
+                      </span>
+                    )}
+                  </td>
+                  <td className="overflow-hidden pe-4 ps-3">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span
+                        className={cx("size-2 shrink-0 rounded-full", look.dot)}
+                        aria-hidden="true"
+                      />
+                      <span
+                        className={cx(
+                          "w-10 shrink-0 font-mono text-xs",
+                          look.word
+                        )}
+                      >
+                        {source === "http" ? text(row, "status") : group}
+                      </span>
+                      <span
+                        className={cx(
+                          "min-w-0 truncate font-mono text-xs",
+                          look.text
+                        )}
+                      >
+                        <Marked line={lineOf(row, source)} words={words} />
+                      </span>
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+            {rows.length === 0 && (
+              <tr>
+                <td colSpan={3}>
+                  <div className="flex flex-col items-center gap-2 px-4 py-10 text-center text-ink-muted">
+                    <Icon name="search" size={20} />
+                    <span>{empty}</span>
+                  </div>
+                </td>
+              </tr>
+            )}
+            {oldest && rows.length > 0 && (
+              <tr>
+                <td
+                  colSpan={3}
+                  className="bg-surface p-3 text-center text-xs text-ink-muted"
+                >
+                  Oldest in range {oldest}
+                </td>
+              </tr>
+            )}
+            {more && (
+              <tr ref={end}>
+                <td
+                  colSpan={3}
+                  className="bg-surface p-3 text-center text-xs text-ink-muted"
+                >
+                  {dropped > 0 && state === "idle" ? (
+                    <span className="inline-flex items-center gap-2">
+                      {dropped.toLocaleString("en-US")} older{" "}
+                      {dropped === 1 ? "row" : "rows"} not kept ·
+                      <Button type="button" size="small" onClick={load}>
+                        Load again
+                      </Button>
+                    </span>
+                  ) : state === "failed" ? (
+                    <span className="inline-flex items-center gap-2">
+                      Couldn&apos;t load older rows.
+                      <Button type="button" size="small" onClick={load}>
+                        Try again
+                      </Button>
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-2">
+                      <Icon
+                        name="spinner"
+                        size={14}
+                        className="motion-safe:animate-spin"
+                      />
+                      Loading older rows
+                    </span>
+                  )}
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </section>
+    </div>
+  );
+}

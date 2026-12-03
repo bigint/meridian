@@ -1,6 +1,9 @@
 "use client";
 
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
+import type { ChartTone } from "@/components/charts/format";
+import { Meter } from "@/components/charts/meter";
+import { Sparkline } from "@/components/charts/sparkline";
 import { Icon, type IconName } from "@/components/icon";
 import { Section, SectionHeader, SectionTitle } from "@/components/page";
 import { LivePill, type LiveTone } from "@/components/ui/live-pill";
@@ -11,7 +14,6 @@ import {
   type Frame,
   HINT_AFTER,
   type Host,
-  level,
   type MetricName,
   STATUS,
   status,
@@ -39,11 +41,53 @@ const LEVEL: Record<string, string> = {
   warn: "text-warn",
   bad: "text-bad"
 };
-const SPARK: Record<string, string> = {
-  none: "text-accent",
-  warn: "text-warn",
-  bad: "text-bad"
+const SPARK: Record<string, ChartTone> = {
+  none: "1",
+  warn: "warn",
+  bad: "bad"
 };
+
+// A tile's sparkline: each frame's value, newest on the right, against a
+// scale that tops out at 20% above the window's peak but never below a
+// tenth of capacity, so an idle machine reads as idle, not as a mountain
+// range. The same values as lib/live-stats.ts's tile figures.
+const SERIES: Record<
+  MetricName,
+  {
+    value: (host: Host) => number | null | undefined;
+    capacity: (host: Host) => number | undefined;
+  }
+> = {
+  cpu: {
+    value: (host) =>
+      host.cores ? ((host.cpu_cores ?? 0) / host.cores) * 100 : null,
+    capacity: () => 100
+  },
+  memory: {
+    value: (host) => host.memory_used,
+    capacity: (host) => host.memory_total
+  },
+  load: { value: (host) => host.load1, capacity: (host) => host.cores },
+  disk: { value: (host) => host.disk_used, capacity: (host) => host.disk_total }
+};
+
+function spark(
+  metric: MetricName,
+  host: Host | null | undefined,
+  window: Host[]
+): { points: number[]; top: number } {
+  const { value, capacity } = SERIES[metric];
+  const points =
+    host && value(host) != null
+      ? window.map(value).filter((v): v is number => v != null)
+      : [];
+  const top = Math.max(
+    Math.max(0, ...points) * 1.2,
+    ((host && capacity(host)) || 0) * 0.1,
+    Number.EPSILON
+  );
+  return { points, top };
+}
 
 type Stream = {
   latest: Frame | null;
@@ -122,6 +166,7 @@ export function LiveServer({
         <div className="grid grid-cols-2 gap-3 @2xl:grid-cols-4">
           {TILES.map(([metric, label, icon]) => {
             const view = tile(metric, latest?.host, window);
+            const line = spark(metric, latest?.host, window);
             return (
               // biome-ignore lint/a11y/useSemanticElements: a tile of figures, not form controls, so not a fieldset
               <div
@@ -166,25 +211,15 @@ export function LiveServer({
                 >
                   {view.range}
                 </div>
-                <svg
-                  className={cx(
-                    "mt-2 block h-9 w-full live-paused:opacity-50",
-                    SPARK[view.level ?? "none"]
-                  )}
-                  viewBox="0 0 120 32"
-                  preserveAspectRatio="none"
-                  aria-hidden="true"
-                >
-                  <line
-                    data-spark="floor"
-                    x1="0"
-                    y1="31.5"
-                    x2="120"
-                    y2="31.5"
-                  />
-                  <path data-spark="area" d={view.area} />
-                  <path data-spark="trace" d={view.trace} />
-                </svg>
+                <Sparkline
+                  points={line.points}
+                  max={line.top}
+                  slots={WINDOW}
+                  area
+                  floor
+                  tone={SPARK[view.level ?? "none"]}
+                  className="mt-2 block h-9 w-full live-paused:opacity-50"
+                />
               </div>
             );
           })}
@@ -226,7 +261,7 @@ export function LiveContainer({ containerId }: { containerId: string | null }) {
         <span className={statValue} data-tooltip={view.cpuTooltip}>
           {view.cpu}
         </span>
-        <Meter share={view.cpuShare} />
+        <Meter value={view.cpuShare} max={100} tone="level" className="mt-1" />
       </td>
       <td
         className={cx(statCell, "w-22 min-w-22")}
@@ -236,7 +271,12 @@ export function LiveContainer({ containerId }: { containerId: string | null }) {
         <span className={statValue} data-tooltip={view.memoryTooltip}>
           {view.memory}
         </span>
-        <Meter share={view.memoryShare} />
+        <Meter
+          value={view.memoryShare}
+          max={100}
+          tone="level"
+          className="mt-1"
+        />
       </td>
       <td
         className={cx(statCell, "w-26 min-w-26")}
@@ -261,27 +301,3 @@ export function LiveContainer({ containerId }: { containerId: string | null }) {
 const statCell = "text-end whitespace-nowrap live-paused:opacity-50";
 const statValue =
   "flex items-center justify-end gap-0.75 font-mono text-xs text-ink icons:text-ink-faint";
-
-// The fill's width is a custom property set through the DOM: the CSP allows
-// no style attribute, and a style prop would render one on the server.
-function Meter({ share }: { share: number | null }) {
-  const fill = useRef<HTMLSpanElement>(null);
-  useEffect(() => {
-    fill.current?.style.setProperty(
-      "--share",
-      share == null ? "0%" : `${Math.min(share, 100).toFixed(1)}%`
-    );
-  }, [share]);
-  return (
-    <span
-      className="mt-1 block h-1 overflow-hidden rounded-full bg-raised"
-      aria-hidden="true"
-    >
-      <span
-        ref={fill}
-        className="block h-full w-(--share,0%) max-w-full rounded-full bg-accent data-[level=bad]:bg-bad data-[level=warn]:bg-warn motion-safe:transition-all motion-safe:duration-400 motion-safe:ease-out"
-        data-level={level(share) ?? undefined}
-      ></span>
-    </span>
-  );
-}

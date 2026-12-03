@@ -28,6 +28,8 @@ type snapshot struct {
 	Labels          map[string]string `json:"labels"`
 	Containers      []container       `json:"containers"`
 	Truncated       bool              `json:"truncated,omitempty"`
+	// Collect is each telemetry table's health, while collection is on.
+	Collect map[string]sourceHealth `json:"collect,omitempty"`
 }
 
 // container is one entry of a snapshot's containers.
@@ -42,6 +44,8 @@ type container struct {
 	State     string `json:"state"`
 	Health    string `json:"health"`
 	StartedAt string `json:"started_at"`
+	// Deployment is the meridian.deployment label Kaji sets; 0 without it.
+	Deployment int64 `json:"deployment,omitempty"`
 }
 
 // classify decides whether a container is Meridian's and fills in the fields
@@ -100,6 +104,7 @@ func collectContainers(ctx context.Context, docker *dockerClient) ([]container, 
 			continue
 		}
 		c.ID = in.ID
+		c.Deployment = labelIDs(in.Config.Labels).Deployment
 		c.Image = in.Config.Image
 		c.State = in.State.Status
 		if in.State.Health != nil {

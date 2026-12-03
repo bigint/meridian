@@ -41,7 +41,7 @@ UPDATE deployments SET status = 'deploying', image = ? WHERE id = ? AND status =
 -- name: ReplaceBuild :exec
 -- A build that finished after a newer deployment went out is removed, with
 -- its image kept to roll back to.
-UPDATE deployments SET status = 'removed', image = ?, build_log = ?, finished_at = ? WHERE id = ? AND status = 'building';
+UPDATE deployments SET status = 'removed', image = ?, build_log = ?, build_log_cut = ?, finished_at = ? WHERE id = ? AND status = 'building';
 
 -- name: CountNewerLive :one
 -- Deployments of the service newer than id that are deploying or active.
@@ -51,7 +51,7 @@ SELECT COUNT(*) FROM deployments WHERE service_id = sqlc.arg(service_id) AND id 
 SELECT COUNT(*) FROM deployments WHERE service_id = sqlc.arg(service_id) AND id > sqlc.arg(id) AND status = 'active';
 
 -- name: AppendBuildLog :exec
-UPDATE deployments SET build_log = ?, heard_at = ? WHERE id = ?;
+UPDATE deployments SET build_log = ?, build_log_cut = ?, heard_at = ? WHERE id = ?;
 
 -- name: HearBuild :exec
 -- The builder's heartbeat: an empty log write.
@@ -94,7 +94,7 @@ UPDATE deployments SET status = 'removed', finished_at = sqlc.arg(now)
 WHERE service_id = sqlc.arg(service_id) AND status = 'deploying' AND id < sqlc.arg(keep);
 
 -- name: RequeueDeployment :exec
-UPDATE deployments SET status = 'queued', started_at = NULL, server_id = NULL, build_log = '', heard_at = NULL WHERE id = ?;
+UPDATE deployments SET status = 'queued', started_at = NULL, server_id = NULL, build_log = '', build_log_cut = 0, heard_at = NULL WHERE id = ?;
 
 -- name: ListActiveDeployments :many
 -- The active deployment of every service: the board compares it with what runs.
@@ -112,3 +112,23 @@ SELECT * FROM deployments WHERE service_id = ? ORDER BY id DESC LIMIT 1;
 -- The newest deployment of every service: a project's page shows its status.
 SELECT d.service_id, d.id, d.status FROM deployments d
 WHERE d.id = (SELECT MAX(x.id) FROM deployments x WHERE x.service_id = d.service_id);
+
+-- name: ListRecentDeployments :many
+-- The newest deployments fleet-wide with one of the statuses, with their
+-- service and project.
+SELECT deployments.id, deployments.service_id, deployments.actor_id, deployments.kind, deployments.commit_sha,
+  deployments.commit_message, deployments.image, deployments.status, deployments.error, deployments.created_at,
+  deployments.started_at, deployments.finished_at, services.name AS service_name, projects.id AS project_id,
+  projects.name AS project_name, users.name AS actor_name, users.email_address AS actor_email
+FROM deployments JOIN services ON services.id = deployments.service_id JOIN projects ON projects.id = services.project_id
+LEFT JOIN users ON users.id = deployments.actor_id
+WHERE deployments.status IN (sqlc.slice('statuses'))
+ORDER BY deployments.id DESC LIMIT ?;
+
+-- name: ListLastDeployOfProjects :many
+-- The newest deployment of every project that has one, with its service.
+SELECT deployments.id, deployments.service_id, deployments.status, deployments.created_at,
+  services.name AS service_name, services.project_id
+FROM deployments JOIN services ON services.id = deployments.service_id
+WHERE deployments.id IN (
+  SELECT MAX(x.id) FROM deployments x JOIN services sx ON sx.id = x.service_id GROUP BY sx.project_id);

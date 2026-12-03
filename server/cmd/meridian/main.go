@@ -7,6 +7,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"github.com/bigint/meridian/server/internal/live"
@@ -20,6 +21,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -27,6 +29,7 @@ import (
 	"github.com/bigint/meridian/server/internal/api"
 	"github.com/bigint/meridian/server/internal/auth"
 	"github.com/bigint/meridian/server/internal/buildjobs"
+	"github.com/bigint/meridian/server/internal/clickhouse"
 	"github.com/bigint/meridian/server/internal/cloudflare"
 	"github.com/bigint/meridian/server/internal/config"
 	"github.com/bigint/meridian/server/internal/desired"
@@ -34,9 +37,11 @@ import (
 	"github.com/bigint/meridian/server/internal/github"
 	"github.com/bigint/meridian/server/internal/ingest"
 	"github.com/bigint/meridian/server/internal/join"
+	"github.com/bigint/meridian/server/internal/observability"
 	"github.com/bigint/meridian/server/internal/placement"
 	"github.com/bigint/meridian/server/internal/scheduler"
 	"github.com/bigint/meridian/server/internal/store"
+	"github.com/bigint/meridian/server/internal/telemetry"
 	"github.com/bigint/meridian/server/internal/vault"
 	"github.com/bigint/meridian/server/internal/web"
 )
@@ -311,6 +316,83 @@ func serve(ctx context.Context, cfg config.Config, log, announce *slog.Logger) e
 			tunnels.Kick()
 		}}
 
+	// History: the ClickHouse Meridian was given, which Meridian serves
+	// without. A saved connection is used at once and the client retries it in
+	// the background until it answers. With none saved, a dev seed from the
+	// environment is connected and saved, as if submitted in Settings.
+	history := clickhouse.New(log)
+	retention := func(ctx context.Context) (clickhouse.Retention, error) {
+		row, err := db.New(st.ReadDB()).GetObservability(ctx)
+		if errors.Is(err, sql.ErrNoRows) {
+			return clickhouse.Retention{EventDays: 14, MetricsDays: 90}, nil
+		}
+		return clickhouse.Retention{EventDays: int(row.EventDays), MetricsDays: int(row.MetricsDays)}, err
+	}
+	saved, hasSaved, err := observability.Load(ctx, st, secrets)
+	if err != nil {
+		log.Warn("read the saved ClickHouse connection; history is off", "error", err)
+	}
+	if hasSaved {
+		history.Use(saved)
+	}
+	historyCtx, stopHistory := context.WithCancel(context.Background())
+	var historyWG sync.WaitGroup
+	historyWG.Add(1)
+	go func() { defer historyWG.Done(); history.Start(historyCtx, retention) }()
+	if !hasSaved && err == nil && cfg.ClickHouseURL != "" {
+		historyWG.Add(1)
+		go func() {
+			defer historyWG.Done()
+			seed := clickhouse.Conn{URL: cfg.ClickHouseURL, User: cfg.ClickHouseUser, Password: cfg.ClickHousePassword, Database: cfg.ClickHouseDB}
+			if seed.Database == "" {
+				seed.Database = "meridian"
+			}
+			// bin/dev starts ClickHouse just before Meridian, so it may not
+			// accept connections yet: try every 5 s for up to a minute, and
+			// log only the last failure.
+			var err error
+			for attempt := 0; ; attempt++ {
+				var r clickhouse.Retention
+				if r, err = retention(historyCtx); err == nil {
+					_, err = history.Connect(historyCtx, seed, r)
+				}
+				if err == nil {
+					err = observability.Save(historyCtx, st, secrets, seed)
+					break
+				}
+				if attempt >= 12 {
+					break
+				}
+				select {
+				case <-historyCtx.Done():
+					return
+				case <-time.After(5 * time.Second):
+				}
+			}
+			if err != nil && historyCtx.Err() == nil {
+				log.Warn("connect the ClickHouse given in the environment", "error", err)
+			}
+		}()
+	}
+	defer func() {
+		stopHistory()
+		historyWG.Wait()
+	}()
+
+	// Telemetry: agents collect while history is connected, post batches
+	// here, and builds' log lines go to history too.
+	snapshots.Collect = history.Connected
+	buildLogs := telemetry.NewBuildLogs(st, history)
+	buildLogs.SetLogger(log)
+	builds.Logs = buildLogs
+	buildLogsCtx, stopBuildLogs := context.WithCancel(context.Background())
+	buildLogsDone := make(chan struct{})
+	go func() { buildLogs.Run(buildLogsCtx); close(buildLogsDone) }()
+	defer func() {
+		stopBuildLogs()
+		<-buildLogsDone
+	}()
+
 	srv := &http.Server{
 		Addr: net.JoinHostPort("", cfg.Port),
 		Handler: api.NewHandler(api.Deps{
@@ -332,11 +414,14 @@ func serve(ctx context.Context, cfg config.Config, log, announce *slog.Logger) e
 			Tunnels:   tunnels,
 			Now:       time.Now,
 			Snapshots: snapshots,
+			Telemetry: telemetry.NewHandler(st, history, log),
 			Join:      http.HandlerFunc(joins.ServeJoin),
 			Desired:   http.HandlerFunc(joins.ServeDesired),
 			Reports:   reports,
 
 			Builds: builds,
+
+			History: history,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}

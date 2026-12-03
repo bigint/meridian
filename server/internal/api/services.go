@@ -233,6 +233,11 @@ func (s *server) GetService(ctx context.Context, req GetServiceRequestObject) (G
 	if out.Domains, err = q.ListDomainsOfService(ctx, svc.ID); err != nil {
 		return nil, err
 	}
+	vars, err := q.CountVariables(ctx, svc.ID)
+	if err != nil {
+		return nil, err
+	}
+	out.VariablesCount = int(vars)
 	if out.Domains == nil {
 		out.Domains = []string{}
 	}
@@ -530,7 +535,7 @@ func (s *server) GetBuildLog(ctx context.Context, req GetBuildLogRequestObject) 
 	if err != nil {
 		return nil, err
 	}
-	return GetBuildLog200JSONResponse{Log: d.BuildLog, Status: d.Status, Deployment: out}, nil
+	return GetBuildLog200JSONResponse{Log: d.BuildLog, Status: d.Status, Deployment: out, Truncated: d.BuildLogCut}, nil
 }
 
 func (s *server) ListServiceDeployments(ctx context.Context, req ListServiceDeploymentsRequestObject) (ListServiceDeploymentsResponseObject, error) {

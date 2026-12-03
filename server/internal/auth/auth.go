@@ -322,8 +322,15 @@ func sessionFromRow(s db.Session) Session {
 	return Session{ID: s.ID, UserID: s.UserID, CreatedAt: s.CreatedAt.Time, UpdatedAt: s.UpdatedAt.Time}
 }
 
-// StartSession records a sign-in for the user.
-func (a *Service) StartSession(ctx context.Context, userID int64) (Session, error) {
+// maxUserAgent is the most of a User-Agent a session keeps, in bytes.
+const maxUserAgent = 512
+
+// Client is where a sign-in came from: the browser's User-Agent and the
+// client's address. Either may be empty.
+type Client struct{ UserAgent, IP string }
+
+// StartSession records a sign-in for the user, from client.
+func (a *Service) StartSession(ctx context.Context, userID int64, client Client) (Session, error) {
 	now := a.stamp()
 	var sess Session
 	err := a.store.WriteTx(ctx, func(tx *sql.Tx) error {
@@ -331,6 +338,8 @@ func (a *Service) StartSession(ctx context.Context, userID int64) (Session, erro
 			UserID:    userID,
 			CreatedAt: now,
 			UpdatedAt: now,
+			UserAgent: nullText(cutUTF8(strings.TrimSpace(client.UserAgent), maxUserAgent)),
+			Ip:        nullText(strings.TrimSpace(client.IP)),
 		})
 		if err != nil {
 			return fmt.Errorf("create session: %w", err)
@@ -404,4 +413,22 @@ func (a *Service) DeleteExpiredSessions(ctx context.Context) (int64, error) {
 		return 0, fmt.Errorf("delete expired sessions: %w", err)
 	}
 	return n, nil
+}
+
+// cutUTF8 is s cut to at most n bytes, not splitting a character.
+func cutUTF8(s string, n int) string {
+	s = strings.ToValidUTF8(s, "")
+	if len(s) <= n {
+		return s
+	}
+	s = s[:n]
+	for len(s) > 0 && !utf8.ValidString(s) {
+		s = s[:len(s)-1]
+	}
+	return s
+}
+
+// nullText is s, or NULL when it is empty.
+func nullText(s string) sql.NullString {
+	return sql.NullString{String: s, Valid: s != ""}
 }

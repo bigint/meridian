@@ -54,6 +54,9 @@ func TunnelToken(ctx context.Context, q *db.Queries, v *vault.Vault) (string, bo
 type Status struct {
 	At       time.Time
 	Problems []string
+	// Domains are the problems of the pass that name one domain, by name:
+	// the record it wanted for that domain and couldn't make.
+	Domains map[string]string
 }
 
 // Reconciler makes Cloudflare match Meridian's record: one tunnel, and a
@@ -144,7 +147,6 @@ func (r *Reconciler) SaveToken(ctx context.Context, token string) (string, error
 	return account, err
 }
 
-
 // Pass brings Cloudflare in line once. Each record that fails is a problem
 // of the pass; the rest go on. It returns an error only when the record
 // itself can't be read or written.
@@ -160,7 +162,7 @@ func (r *Reconciler) Pass(ctx context.Context) error {
 	}
 	p := &pass{r: r, s: s, c: r.Client(s.Token)}
 	err = p.run(ctx)
-	r.set(Status{At: r.now(), Problems: p.problems})
+	r.set(Status{At: r.now(), Problems: p.problems, Domains: p.domains})
 	if p.moved && r.Changed != nil {
 		r.Changed()
 	}
@@ -178,11 +180,21 @@ type pass struct {
 	s        Settings
 	c        *Client
 	problems []string
+	domains  map[string]string
 	moved    bool
 }
 
 func (p *pass) problem(format string, args ...any) {
 	p.problems = append(p.problems, fmt.Sprintf(format, args...))
+}
+
+// domainProblem is a problem with the record of the domain name.
+func (p *pass) domainProblem(name, format string, args ...any) {
+	p.problem(format, args...)
+	if p.domains == nil {
+		p.domains = map[string]string{}
+	}
+	p.domains[name] = p.problems[len(p.problems)-1]
 }
 
 func (p *pass) run(ctx context.Context) error {
@@ -360,10 +372,10 @@ func (p *pass) records(ctx context.Context, zones []Zone, target string) error {
 		z, ok := ZoneFor(zones, d.Name)
 		switch {
 		case !ok:
-			p.problem("%s isn't in a zone the token can see: add its domain to the Cloudflare account", d.Name)
+			p.domainProblem(d.Name, "%s isn't in a zone the token can see: add its domain to the Cloudflare account", d.Name)
 			continue
 		case z.Account.ID != p.s.AccountID:
-			p.problem("%s is in another Cloudflare account than the tunnel; save CLOUDFLARE_API_TOKEN again", d.Name)
+			p.domainProblem(d.Name, "%s is in another Cloudflare account than the tunnel; save CLOUDFLARE_API_TOKEN again", d.Name)
 			continue
 		}
 		wanted[d.Name] = want{zone: z.ID, service: d.ServiceID}
@@ -379,7 +391,7 @@ func (p *pass) records(ctx context.Context, zones []Zone, target string) error {
 			continue
 		}
 		if err := p.c.DeleteRecord(ctx, row.ZoneID, row.RecordID); err != nil {
-			p.problem("%s wasn't deleted: %v", row.Name, err)
+			p.domainProblem(row.Name, "%s wasn't deleted: %v", row.Name, err)
 			continue
 		}
 		if err := p.r.Store.WriteTx(ctx, func(tx *sql.Tx) error { return db.New(tx).DeleteDNSRecord(ctx, row.ID) }); err != nil {
@@ -402,18 +414,18 @@ func (p *pass) records(ctx context.Context, zones []Zone, target string) error {
 		if !ok {
 			found, exists, err := p.c.FindRecord(ctx, w.zone, name)
 			if err != nil {
-				p.problem("%s: %v", name, err)
+				p.domainProblem(name, "%s: %v", name, err)
 				continue
 			}
 			if exists && (found.Type != "CNAME" || found.Comment != recordComment) {
-				p.problem("%s already has a %s record Meridian didn't make; delete it in Cloudflare to serve the service there", name, found.Type)
+				p.domainProblem(name, "%s already has a %s record Meridian didn't make; delete it in Cloudflare to serve the service there", name, found.Type)
 				continue
 			}
 			id = found.ID
 		}
 		rec, err := p.c.PutCNAME(ctx, w.zone, id, name, target)
 		if err != nil {
-			p.problem("%s: %v", name, err)
+			p.domainProblem(name, "%s: %v", name, err)
 			continue
 		}
 		err = p.r.Store.WriteTx(ctx, func(tx *sql.Tx) error {

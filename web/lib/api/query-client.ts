@@ -5,8 +5,9 @@ import { ApiError, isStatus } from "./client";
 declare module "@tanstack/react-query" {
   interface Register {
     defaultError: Error;
-    // stream: a log view, whose grant opens a /live stream (see queries).
-    queryMeta: { stream?: boolean };
+    // stream: a log view, whose grant opens a /live stream; history: a
+    // ClickHouse read, which keeps its own pace (see queries).
+    queryMeta: { stream?: boolean; history?: boolean };
     // signingIn: the sign-in and first-run forms, where a 401 is the answer
     // they show, not a session that ended.
     mutationMeta: { signingIn?: boolean };

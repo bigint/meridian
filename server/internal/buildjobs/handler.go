@@ -62,6 +62,10 @@ type Handler struct {
 	Log   *slog.Logger
 	// Lines gets each log write, for the pages showing the build; may be nil.
 	Lines func(deploymentID int64, text string)
+	// Logs keeps build log lines in history; may be nil.
+	Logs interface {
+		Append(deploymentID int64, chunk []byte)
+	}
 	// Deploying is called after a build finished and its deployment went to
 	// deploying; may be nil.
 	Deploying func(ctx context.Context, d db.Deployment)
@@ -274,7 +278,10 @@ func (h *Handler) log(w http.ResponseWriter, r *http.Request, _ db.Server, d db.
 			}
 			return q.HearBuild(ctx, db.HearBuildParams{HeardAt: heard, ID: d.ID})
 		}
-		return q.AppendBuildLog(ctx, db.AppendBuildLogParams{BuildLog: Tail(cur.BuildLog+string(text), MaxBuildLogBytes), HeardAt: heard, ID: d.ID})
+		full := cur.BuildLog + string(text)
+		return q.AppendBuildLog(ctx, db.AppendBuildLogParams{
+			BuildLog: Tail(full, MaxBuildLogBytes), BuildLogCut: cur.BuildLogCut || len(full) > MaxBuildLogBytes, HeardAt: heard, ID: d.ID,
+		})
 	})
 	if err != nil {
 		h.fail(w, "builds: log", err)
@@ -286,6 +293,9 @@ func (h *Handler) log(w http.ResponseWriter, r *http.Request, _ db.Server, d db.
 	}
 	if len(text) > 0 && h.Lines != nil {
 		h.Lines(d.ID, string(text))
+	}
+	if len(text) > 0 && h.Logs != nil {
+		h.Logs.Append(d.ID, text)
 	}
 	w.WriteHeader(http.StatusOK)
 }
@@ -354,8 +364,10 @@ func (h *Handler) finish(w http.ResponseWriter, r *http.Request, srv db.Server, 
 		}
 		if newer > 0 {
 			status = "replaced"
+			full := cur.BuildLog + ReplacedLine
 			return q.ReplaceBuild(ctx, db.ReplaceBuildParams{
-				Image: image, BuildLog: Tail(cur.BuildLog+ReplacedLine, MaxBuildLogBytes), FinishedAt: at, ID: cur.ID,
+				Image: image, BuildLog: Tail(full, MaxBuildLogBytes), BuildLogCut: cur.BuildLogCut || len(full) > MaxBuildLogBytes,
+				FinishedAt: at, ID: cur.ID,
 			})
 		}
 		if err := q.FinishBuild(ctx, db.FinishBuildParams{Image: image, ID: cur.ID}); err != nil {
@@ -376,6 +388,9 @@ func (h *Handler) finish(w http.ResponseWriter, r *http.Request, srv db.Server, 
 	case "replaced":
 		if h.Lines != nil {
 			h.Lines(d.ID, ReplacedLine)
+		}
+		if h.Logs != nil {
+			h.Logs.Append(d.ID, []byte(ReplacedLine))
 		}
 		h.changed()
 		w.WriteHeader(http.StatusOK)

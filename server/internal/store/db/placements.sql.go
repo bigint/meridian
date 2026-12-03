@@ -36,23 +36,24 @@ func (q *Queries) DeletePlacementsOfServer(ctx context.Context, serverID int64) 
 }
 
 const listPlacementsShown = `-- name: ListPlacementsShown :many
-SELECT id, container_id, name, kind, service_id, service, role, image, version, state, health, started_at
+SELECT id, container_id, name, kind, service_id, service, role, image, version, state, health, started_at, deployment_id
 FROM placements WHERE server_id = ?
 `
 
 type ListPlacementsShownRow struct {
-	ID          int64
-	ContainerID string
-	Name        string
-	Kind        string
-	ServiceID   sql.NullInt64
-	Service     sql.NullString
-	Role        sql.NullString
-	Image       sql.NullString
-	Version     sql.NullString
-	State       sql.NullString
-	Health      sql.NullString
-	StartedAt   store.NullTime
+	ID           int64
+	ContainerID  string
+	Name         string
+	Kind         string
+	ServiceID    sql.NullInt64
+	Service      sql.NullString
+	Role         sql.NullString
+	Image        sql.NullString
+	Version      sql.NullString
+	State        sql.NullString
+	Health       sql.NullString
+	StartedAt    store.NullTime
+	DeploymentID sql.NullInt64
 }
 
 // The columns pages show, for deciding which rows a snapshot changes.
@@ -78,6 +79,7 @@ func (q *Queries) ListPlacementsShown(ctx context.Context, serverID int64) ([]Li
 			&i.State,
 			&i.Health,
 			&i.StartedAt,
+			&i.DeploymentID,
 		); err != nil {
 			return nil, err
 		}
@@ -104,27 +106,29 @@ func (q *Queries) ServiceExists(ctx context.Context, id int64) (bool, error) {
 }
 
 const upsertPlacement = `-- name: UpsertPlacement :exec
-INSERT INTO placements (server_id, container_id, name, kind, service_id, service, role, image, version, state, health, started_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO placements (server_id, container_id, name, kind, service_id, service, role, image, version, state, health, started_at, deployment_id)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (server_id, container_id) DO UPDATE SET
   name = excluded.name, kind = excluded.kind, service_id = excluded.service_id, service = excluded.service,
   role = excluded.role, image = excluded.image, version = excluded.version,
-  state = excluded.state, health = excluded.health, started_at = excluded.started_at
+  state = excluded.state, health = excluded.health, started_at = excluded.started_at,
+  deployment_id = excluded.deployment_id
 `
 
 type UpsertPlacementParams struct {
-	ServerID    int64
-	ContainerID string
-	Name        string
-	Kind        string
-	ServiceID   sql.NullInt64
-	Service     sql.NullString
-	Role        sql.NullString
-	Image       sql.NullString
-	Version     sql.NullString
-	State       sql.NullString
-	Health      sql.NullString
-	StartedAt   store.NullTime
+	ServerID     int64
+	ContainerID  string
+	Name         string
+	Kind         string
+	ServiceID    sql.NullInt64
+	Service      sql.NullString
+	Role         sql.NullString
+	Image        sql.NullString
+	Version      sql.NullString
+	State        sql.NullString
+	Health       sql.NullString
+	StartedAt    store.NullTime
+	DeploymentID sql.NullInt64
 }
 
 func (q *Queries) UpsertPlacement(ctx context.Context, arg UpsertPlacementParams) error {
@@ -141,6 +145,7 @@ func (q *Queries) UpsertPlacement(ctx context.Context, arg UpsertPlacementParams
 		arg.State,
 		arg.Health,
 		arg.StartedAt,
+		arg.DeploymentID,
 	)
 	return err
 }

@@ -200,7 +200,7 @@ func unit(ctx context.Context, q *db.Queries, v *vault.Vault, serviceID int64) (
 		names.PublicDomain = domains[0]
 	}
 	u := nodeapi.Unit{
-		Key: Key(svc.ID), Service: svc.ID, Deployment: dep.ID, Image: dep.Image,
+		Key: Key(svc.ID), Project: svc.ProjectID, Service: svc.ID, Deployment: dep.ID, Image: dep.Image,
 		Env:  service.Env(s, vars, names),
 		Port: s.Port, Domains: append([]string{}, domains...), HealthPath: s.HealthPath,
 		Restart: nodeapi.Restart{Policy: s.Restart.Policy, MaxRetries: s.Restart.MaxRetries},

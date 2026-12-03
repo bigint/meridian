@@ -50,7 +50,7 @@ func logSources(ps []logPlacement) []LogSource {
 			}
 			label += " · " + extra
 		}
-		out = append(out, LogSource{Id: p.ID, Label: label, Server: p.ServerName, Title: p.Name + " on " + p.ServerName, Tone: tones[p.ID]})
+		out = append(out, LogSource{Id: p.ID, Label: label, Server: p.ServerName, Title: p.Name + " on " + p.ServerName, Tone: tones[p.ID], ContainerId: p.ContainerID})
 	}
 	return out
 }
@@ -153,7 +153,7 @@ func (s *server) PlacementLogs(ctx context.Context, req PlacementLogsRequestObje
 	if err != nil {
 		return nil, err
 	}
-	out.Placement = &LogPlacement{Id: p.ID, Name: p.Name, Running: p.State.String == "running", Server: NamedRef{Id: p.ServerID, Name: p.ServerName}, State: nullString(p.State)}
+	out.Placement = &LogPlacement{Id: p.ID, Name: p.Name, Running: p.State.String == "running", Server: NamedRef{Id: p.ServerID, Name: p.ServerName}, State: nullString(p.State), DeploymentId: nullInt(p.DeploymentID)}
 	if p.ServiceID.Valid {
 		if sv, err := q.GetService(ctx, p.ServiceID.Int64); err == nil {
 			out.Placement.App = &NamedRef{Id: sv.ID, Name: sv.Name}

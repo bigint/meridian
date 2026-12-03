@@ -722,6 +722,235 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/history/series": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Stored metrics over a range, one line per metric (or per group with by) */
+        get: operations["historySeries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/history/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Headline tiles over a range, each with the range before and a sparkline */
+        get: operations["historySummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/history/top": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The busiest paths, countries, statuses or clients over a range */
+        get: operations["historyTop"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/query": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run an MQL query across the fleet: a page of rows and a histogram */
+        post: operations["runFleetQuery"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{id}/query": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Run an MQL query in a project: a page of rows and a histogram */
+        post: operations["runProjectQuery"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/observability": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The ClickHouse connection, its health and tables, retention, and each server's collection */
+        get: operations["getObservability"];
+        /** Save retention; applied at once while connected */
+        put: operations["updateObservability"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/observability/connection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Connect ClickHouse (or change it); a blank password keeps the saved one for the same scheme, host and port */
+        put: operations["connectObservability"];
+        post?: never;
+        /** Stop keeping history and forget the login; the data stays in ClickHouse */
+        delete: operations["disconnectObservability"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/observability/data": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Empty every history table, keeping the schema */
+        delete: operations["deleteObservabilityData"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The signed-in user's sessions, most recently used first */
+        get: operations["listSessions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/sessions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Sign one of the user's other sessions out */
+        delete: operations["deleteSession"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/deployments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The newest deployments fleet-wide, with their service and project */
+        get: operations["listRecentDeployments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/events/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Events per day, by kind and by actor over the last days */
+        get: operations["eventSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{id}/logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        /** A project's logs, merged across every running container of its services */
+        get: operations["projectLogs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -757,6 +986,8 @@ export interface components {
         };
         FirstRunState: {
             open: boolean;
+            /** @description The server's version, such as 0.9.2, or dev. */
+            version: string;
         };
         Error: {
             error: string;
@@ -879,6 +1110,12 @@ export interface components {
             filters: components["schemas"]["StringMap"];
         };
         ServerSummary: {
+            /** @description Any of control, builder and node. */
+            roles: string[];
+            /** @description How many containers run on it, as its agent last reported. */
+            running: number;
+            /** @description How many services run on it that Meridian didn't place there: its board cells in the stray state. 0 while it isn't reporting or has gone silent, as the board judges no cell stray there. */
+            stray: number;
             /** Format: int64 */
             id: number;
             name: string;
@@ -901,6 +1138,11 @@ export interface components {
         };
         PlacementInfo: {
             container_id: string;
+            /**
+             * Format: int64
+             * @description The deployment it runs, from the meridian.deployment label Kaji sets; null when the container has none or its agent doesn't send it.
+             */
+            deployment_id: number | null;
             /** Format: int64 */
             id: number;
             app: components["schemas"]["NamedRef"] | null;
@@ -918,8 +1160,6 @@ export interface components {
         ServerDetail: components["schemas"]["ServerSummary"] & {
             placements: components["schemas"]["PlacementInfo"][];
             board: components["schemas"]["Board"];
-            /** @description Any of control, builder and node. */
-            roles: string[];
             public_ip: string | null;
             mesh_address: string | null;
         };
@@ -1045,6 +1285,8 @@ export interface components {
         LogSource: {
             /** Format: int64 */
             id: number;
+            /** @description The container's full id, as its agent reported it. Stored log rows keep its first 12 characters as replica. */
+            container_id: string;
             label: string;
             server: string;
             title: string;
@@ -1066,6 +1308,17 @@ export interface components {
             id: number;
             name: string;
             services_count: number;
+            /** Format: date-time */
+            created_at: string;
+            /** @description The project's newest deployment, of any service and status. Absent when it has none, and on the made project's answer. */
+            last_deploy?: components["schemas"]["LastDeploy"];
+        };
+        LastDeploy: {
+            /** Format: int64 */
+            id: number;
+            service: components["schemas"]["NamedRef"];
+            /** @enum {string} */
+            status: "queued" | "building" | "deploying" | "active" | "failed" | "cancelled" | "removed";
             /** Format: date-time */
             created_at: string;
         };
@@ -1130,6 +1383,8 @@ export interface components {
             id: number;
             name: string;
             project: components["schemas"]["NamedRef"];
+            /** @description How many variables it has. Their values are never part of this answer. */
+            variables_count: number;
             settings: components["schemas"]["ServiceSettings"];
             draft: components["schemas"]["ServiceSettings"] | null;
             /** @description How many settings the draft changes, plus one when the variables changed since the newest deployment. */
@@ -1178,6 +1433,8 @@ export interface components {
         };
         BuildLog: {
             log: string;
+            /** @description True when the log lost its start to the 1 MiB a deployment keeps: log is the end of it. */
+            truncated: boolean;
             status: string;
             deployment: components["schemas"]["Deployment"];
         };
@@ -1229,6 +1486,41 @@ export interface components {
             keys: components["schemas"]["Integration"][];
             /** @description False without MERIDIAN_SECRETS_KEY, which seals the secrets. */
             can_keep: boolean;
+            /** @description The Cloudflare tunnel every node runs a connector of; empty while Cloudflare isn't connected. */
+            tunnels: components["schemas"]["IntegrationTunnel"][];
+            /** @description Every service's domains, by name, with their DNS records as Meridian last made them. */
+            domains: components["schemas"]["IntegrationDomain"][];
+        };
+        IntegrationTunnel: {
+            /** @description The name Meridian gave it at Cloudflare. */
+            name: string;
+            /** @description Cloudflare's id for it; null until Cloudflare made it. */
+            id: string | null;
+            /** @description What Cloudflare last said, such as inactive, healthy, degraded or down; null until checked. */
+            status: string | null;
+            /** @description How many connections the nodes' connectors hold open. */
+            connections: number;
+            /** @description Why the last check or make failed. */
+            error: string | null;
+            /** Format: date-time */
+            checked_at: string | null;
+        };
+        IntegrationDomain: {
+            name: string;
+            /** Format: int64 */
+            service_id: number;
+            service_name: string;
+            /** Format: int64 */
+            project_id: number;
+            project_name: string;
+            /** @description The CNAME's content, the tunnel's <id>.cfargotunnel.com; null while there is no tunnel. */
+            target: string | null;
+            /**
+             * @description ok: Meridian made the CNAME to the tunnel. pending: not made yet. problem: the last pass couldn't make it (dns_error says why). null while Cloudflare isn't connected.
+             * @enum {string|null}
+             */
+            dns: "ok" | "pending" | "problem" | null;
+            dns_error: string | null;
         };
         IntegrationValue: {
             value: string;
@@ -1248,6 +1540,11 @@ export interface components {
         LogPlacement: {
             /** Format: int64 */
             id: number;
+            /**
+             * Format: int64
+             * @description The deployment it runs, from the meridian.deployment label Kaji sets; null when the container has none or its agent doesn't send it.
+             */
+            deployment_id: number | null;
             name: string;
             state: string | null;
             running: boolean;
@@ -1266,10 +1563,321 @@ export interface components {
             service: string;
             count: number;
         };
+        QueryRequest: {
+            /** @description An MQL query, such as logs{level=error} checkout. Words with no source search logs. */
+            query: string;
+            /**
+             * Format: int64
+             * @description Unix seconds
+             */
+            from: number;
+            /**
+             * Format: int64
+             * @description Unix seconds; rows before it
+             */
+            to: number;
+            /** @description A cursor from an earlier page: the rows older than it */
+            before?: string;
+            /** @description A cursor from an earlier page: the rows newer than it, the oldest first in the page */
+            after?: string;
+            /** @description Rows a page; 100 when left out */
+            limit?: number;
+            /** @description Whether to count the histogram; true when left out. False skips that read, and the answer's histogram has its step and no buckets. */
+            histogram?: boolean;
+        };
+        QueryResult: {
+            /** @enum {string} */
+            source: "logs" | "build_logs" | "http";
+            /** @description The rows' fields, in order */
+            columns: string[];
+            /** @description Newest first. Every row has id (also its cursor), ts (RFC 3339 with nanoseconds), service (its name now, or "deleted service <id>"), service_id and deployment. logs rows add level, server, server_id, replica, stream, message and attributes; build_logs rows add level and message; http rows add status, method, host, path, query, duration_us, server, server_id, replica, client_ip, country, user_agent, proto, rx_bytes, tx_bytes and cf_ray. */
+            rows: {
+                [key: string]: unknown;
+            }[];
+            /** @description The cursor for older rows; absent when this page reaches the start of the range */
+            before?: string;
+            /** @description The cursor for newer rows (the newest row's) */
+            after?: string;
+            /**
+             * Format: int64
+             * @description Unix seconds: the range's start, when this page reaches it
+             */
+            oldest?: number;
+            /**
+             * Format: int64
+             * @description Unix seconds; later than asked when the range was shortened
+             */
+            from: number;
+            /**
+             * Format: int64
+             * @description Unix seconds
+             */
+            to: number;
+            histogram: components["schemas"]["QueryHistogram"];
+            /** @description Such as W_RANGE_SHORTENED: logs is kept for 14 days */
+            warnings: string[];
+        };
+        /** @description Every row the query keeps in the range, about 60 steps, by level (logs, build_logs) or status class (http). */
+        QueryHistogram: {
+            /**
+             * Format: int64
+             * @description Seconds
+             */
+            step: number;
+            buckets: components["schemas"]["QueryBucket"][];
+        };
+        QueryBucket: {
+            /**
+             * Format: int64
+             * @description The step's start, Unix seconds
+             */
+            t: number;
+            /** @description Rows by level or by status class (2xx) */
+            counts: {
+                [key: string]: number;
+            };
+        };
+        QueryError: {
+            /** @enum {string} */
+            code: "E_PARSE" | "E_UNKNOWN_SOURCE" | "E_UNKNOWN_FIELD" | "E_BAD_VALUE" | "E_NOT_SUPPORTED_YET" | "E_RANGE" | "E_PAGE" | "E_LIMIT";
+            message: string;
+            /** @description The byte offset in the query the error is about */
+            pos?: number;
+        };
+        HistoryError: {
+            /** @enum {string} */
+            code: "E_HISTORY_OFF" | "E_HISTORY_UNAVAILABLE" | "E_PARAM";
+            message?: string;
+        };
+        /** @description [t, v]: t is Unix seconds and never null; v is the value, null where nothing was kept. */
+        HistoryPoint: (number | null)[];
+        /** @enum {string} */
+        HistoryUnit: "cores" | "percent" | "bytes" | "bytes/s" | "load" | "req/min" | "ms" | "count";
+        HistoryLine: {
+            /** @description The metric, or metric:group with by */
+            key: string;
+            metric: string;
+            /** @description The group's key with by; "other" for the rest past the top 10 */
+            group: string | null;
+            label: string;
+            unit: components["schemas"]["HistoryUnit"];
+            points: components["schemas"]["HistoryPoint"][];
+        };
+        DeployMarker: {
+            /**
+             * Format: int64
+             * @description Unix seconds
+             */
+            at: number;
+            /** Format: int64 */
+            deployment_id: number;
+            /** Format: int64 */
+            service_id: number;
+            label: string;
+        };
+        HistorySeries: {
+            /**
+             * Format: int64
+             * @description Unix seconds
+             */
+            from: number;
+            /**
+             * Format: int64
+             * @description Unix seconds
+             */
+            to: number;
+            /** @description Seconds */
+            step: number;
+            series: components["schemas"]["HistoryLine"][];
+            deploys: components["schemas"]["DeployMarker"][];
+            warnings: string[];
+        };
+        HistoryTile: {
+            /** @enum {string} */
+            key: "requests" | "error_rate" | "p95" | "cpu" | "memory" | "egress";
+            /** Format: double */
+            value: number | null;
+            /**
+             * Format: double
+             * @description Null where the range before is older than retention keeps
+             */
+            previous: number | null;
+            unit: components["schemas"]["HistoryUnit"];
+            spark: components["schemas"]["HistoryPoint"][];
+        };
+        HistorySummary: {
+            /** Format: int64 */
+            from: number;
+            /** Format: int64 */
+            to: number;
+            tiles: components["schemas"]["HistoryTile"][];
+            warnings: string[];
+        };
+        HistoryTopRow: {
+            key: string;
+            /** Format: int64 */
+            requests: number;
+            /**
+             * Format: int64
+             * @description Responses with status 500 and up
+             */
+            errors: number;
+            /**
+             * Format: double
+             * @description Milliseconds
+             */
+            p95: number | null;
+            /**
+             * Format: int64
+             * @description Bytes sent to clients
+             */
+            bytes: number;
+        };
+        HistoryTop: {
+            rows: components["schemas"]["HistoryTopRow"][];
+            warnings: string[];
+        };
+        ObservabilityTable: {
+            table: string;
+            /** Format: int64 */
+            rows: number;
+            /** Format: int64 */
+            bytes: number;
+            /** Format: date-time */
+            oldest: string | null;
+        };
+        CollectSource: {
+            /** Format: date-time */
+            last_batch_at: string | null;
+            /** Format: int64 */
+            rows_dropped_1h: number;
+            last_error: string | null;
+        };
+        CollectServer: {
+            /** Format: int64 */
+            server_id: number;
+            name: string;
+            /** Format: date-time */
+            reported_at: string | null;
+            sources: {
+                [key: string]: components["schemas"]["CollectSource"];
+            };
+        };
+        Observability: {
+            connected: boolean;
+            url: string | null;
+            user: string | null;
+            database: string | null;
+            /** Format: date-time */
+            connected_at: string | null;
+            ready: boolean;
+            version: string;
+            event_days: number;
+            metrics_days: number;
+            tables: components["schemas"]["ObservabilityTable"][];
+            servers: components["schemas"]["CollectServer"][];
+        };
+        ObservabilityRetention: {
+            event_days: number;
+            metrics_days: number;
+        };
+        ClickHouseConnectionInput: {
+            url?: string;
+            user?: string;
+            password?: string;
+            database?: string;
+        };
+        DeleteDataInput: {
+            confirm?: string;
+        };
+        SignedInSession: {
+            /** Format: int64 */
+            id: number;
+            current: boolean;
+            user_agent: string | null;
+            ip: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            last_seen_at: string;
+        };
+        SessionList: {
+            sessions: components["schemas"]["SignedInSession"][];
+        };
+        RecentDeployment: components["schemas"]["Deployment"] & {
+            service: components["schemas"]["NamedRef"];
+            project: components["schemas"]["NamedRef"];
+        };
+        RecentDeploymentList: {
+            deployments: components["schemas"]["RecentDeployment"][];
+        };
+        DayCount: {
+            /** Format: date */
+            day: string;
+            /** Format: int64 */
+            count: number;
+        };
+        KindCount: {
+            kind: string;
+            /** Format: int64 */
+            count: number;
+        };
+        ActorCount: {
+            actor: string;
+            /** Format: int64 */
+            count: number;
+        };
+        EventSummary: {
+            days: number;
+            per_day: components["schemas"]["DayCount"][];
+            by_kind: components["schemas"]["KindCount"][];
+            top_actors: components["schemas"]["ActorCount"][];
+        };
     };
-    responses: never;
+    responses: {
+        /** @description History is off; ClickHouse isn't connected (E_HISTORY_OFF). */
+        HistoryOff: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["HistoryError"];
+            };
+        };
+        /** @description ClickHouse isn't answering (E_HISTORY_UNAVAILABLE). */
+        HistoryUnavailable: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["HistoryError"];
+            };
+        };
+        /** @description A parameter is wrong (E_PARAM). */
+        HistoryInvalid: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["HistoryError"];
+            };
+        };
+        /** @description The query can't be run as written (E_PARSE, E_UNKNOWN_SOURCE, E_UNKNOWN_FIELD, E_BAD_VALUE, E_NOT_SUPPORTED_YET), the range is wrong (E_RANGE), the cursor or limit is wrong (E_PAGE), or the query hit a limit (E_LIMIT). */
+        QueryInvalid: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["QueryError"];
+            };
+        };
+    };
     parameters: {
         ID: number;
+        HistoryScope: "fleet" | "server" | "project" | "service" | "deployment";
+        /** @description The server, project, service or deployment; not for fleet. */
+        HistoryID: number;
+        HistoryRange: "1h" | "6h" | "24h" | "7d" | "30d";
     };
     requestBodies: never;
     headers: {
@@ -1919,6 +2527,8 @@ export interface operations {
             query?: {
                 action?: string;
                 page?: number;
+                /** @description Only events about the project or one of its services that still exists. 0 or absent is every event. */
+                project_id?: number;
             };
             header?: never;
             path?: never;
@@ -3155,6 +3765,553 @@ export interface operations {
                 content?: never;
             };
             /** @description No such token. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    historySeries: {
+        parameters: {
+            query: {
+                scope: components["parameters"]["HistoryScope"];
+                /** @description The server, project, service or deployment; not for fleet. */
+                id?: components["parameters"]["HistoryID"];
+                /** @description Comma list: cpu, cpu_percent, memory, memory_percent, network_rx, network_tx, disk_read, disk_write, load1, disk_used, requests, errors_4xx, errors_5xx, error_rate, p50, p95, p99, egress */
+                metrics: string;
+                range?: components["parameters"]["HistoryRange"];
+                by?: "service" | "server" | "replica" | "status_class" | "country" | "path";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The series. Times are Unix seconds. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistorySeries"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            409: components["responses"]["HistoryOff"];
+            422: components["responses"]["HistoryInvalid"];
+            503: components["responses"]["HistoryUnavailable"];
+        };
+    };
+    historySummary: {
+        parameters: {
+            query: {
+                scope: components["parameters"]["HistoryScope"];
+                /** @description The server, project, service or deployment; not for fleet. */
+                id?: components["parameters"]["HistoryID"];
+                range?: components["parameters"]["HistoryRange"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The tiles. Times are Unix seconds. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistorySummary"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            409: components["responses"]["HistoryOff"];
+            422: components["responses"]["HistoryInvalid"];
+            503: components["responses"]["HistoryUnavailable"];
+        };
+    };
+    historyTop: {
+        parameters: {
+            query: {
+                scope: components["parameters"]["HistoryScope"];
+                /** @description The server, project, service or deployment; not for fleet. */
+                id?: components["parameters"]["HistoryID"];
+                range?: components["parameters"]["HistoryRange"];
+                by: "path" | "country" | "status" | "client_ip";
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The rows, busiest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryTop"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            409: components["responses"]["HistoryOff"];
+            422: components["responses"]["HistoryInvalid"];
+            503: components["responses"]["HistoryUnavailable"];
+        };
+    };
+    runFleetQuery: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QueryRequest"];
+            };
+        };
+        responses: {
+            /** @description A page of rows, newest first, and the histogram of every row the query keeps. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QueryResult"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            409: components["responses"]["HistoryOff"];
+            422: components["responses"]["QueryInvalid"];
+            503: components["responses"]["HistoryUnavailable"];
+        };
+    };
+    runProjectQuery: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QueryRequest"];
+            };
+        };
+        responses: {
+            /** @description A page of rows, newest first, and the histogram of every row the query keeps. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QueryResult"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such project. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            409: components["responses"]["HistoryOff"];
+            422: components["responses"]["QueryInvalid"];
+            503: components["responses"]["HistoryUnavailable"];
+        };
+    };
+    getObservability: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The state. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Observability"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    updateObservability: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ObservabilityRetention"];
+            };
+        };
+        responses: {
+            /** @description Saved. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The form has problems. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FormErrors"];
+                };
+            };
+        };
+    };
+    connectObservability: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClickHouseConnectionInput"];
+            };
+        };
+        responses: {
+            /** @description Connected and saved. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Observability"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The form has problems, or ClickHouse refused; its message is under "connection". */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FormErrors"];
+                };
+            };
+        };
+    };
+    disconnectObservability: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Disconnected. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    deleteObservabilityData: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeleteDataInput"];
+            };
+        };
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            409: components["responses"]["HistoryOff"];
+            /** @description The confirmation doesn't match. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FormErrors"];
+                };
+            };
+            503: components["responses"]["HistoryUnavailable"];
+        };
+    };
+    listSessions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The sessions. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionList"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    deleteSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Signed out. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such session. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description It is this session; sign out instead. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listRecentDeployments: {
+        parameters: {
+            query?: {
+                /** @description Comma list of statuses */
+                status?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The deployments, newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecentDeploymentList"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description A parameter is wrong. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FormErrors"];
+                };
+            };
+        };
+    };
+    eventSummary: {
+        parameters: {
+            query?: {
+                days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The summary. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventSummary"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description A parameter is wrong. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FormErrors"];
+                };
+            };
+        };
+    };
+    projectLogs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the page streams, and the grant to stream it. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LogView"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found. */
             404: {
                 headers: {
                     [name: string]: unknown;

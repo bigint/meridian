@@ -280,6 +280,53 @@ func (q *Queries) ListDomainsOfService(ctx context.Context, serviceID int64) ([]
 	return items, nil
 }
 
+const listDomainsWithOwners = `-- name: ListDomainsWithOwners :many
+SELECT service_domains.name, services.id AS service_id, services.name AS service_name,
+  projects.id AS project_id, projects.name AS project_name
+FROM service_domains
+JOIN services ON services.id = service_domains.service_id
+JOIN projects ON projects.id = services.project_id
+ORDER BY service_domains.name
+`
+
+type ListDomainsWithOwnersRow struct {
+	Name        string
+	ServiceID   int64
+	ServiceName string
+	ProjectID   int64
+	ProjectName string
+}
+
+// Every service's domains with the service and project they serve, by name.
+func (q *Queries) ListDomainsWithOwners(ctx context.Context) ([]ListDomainsWithOwnersRow, error) {
+	rows, err := q.db.QueryContext(ctx, listDomainsWithOwners)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListDomainsWithOwnersRow
+	for rows.Next() {
+		var i ListDomainsWithOwnersRow
+		if err := rows.Scan(
+			&i.Name,
+			&i.ServiceID,
+			&i.ServiceName,
+			&i.ProjectID,
+			&i.ProjectName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const putCloudflare = `-- name: PutCloudflare :exec
 INSERT INTO cloudflare (id, account_id, updated_at) VALUES (1, ?, ?)
 ON CONFLICT (id) DO UPDATE SET account_id = excluded.account_id, updated_at = excluded.updated_at

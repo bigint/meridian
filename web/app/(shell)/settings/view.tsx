@@ -1,25 +1,39 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { PageHeader } from "@/components/page";
+import { useCrumbs } from "@/components/crumbs";
 import { Pending } from "@/components/pending";
+import { AboutCard } from "@/components/settings/about";
+import { AppearanceCard } from "@/components/settings/appearance";
+import { SettingsPage } from "@/components/settings/layout";
+import { ObservabilityCard } from "@/components/settings/observability-card";
+import { SessionsCard } from "@/components/settings/sessions";
 import { queries } from "@/lib/api/queries";
-import { AccountForm, UserForm } from "./forms";
+import { AccountCard, GeneralCard } from "./forms";
 
-// Settings: where Meridian runs and your account. Keys for GitHub and
+// Settings: where Meridian runs, your account and its sessions, where
+// history is kept, the theme and the version. Keys for GitHub and
 // Cloudflare are under Integrations.
 export function SettingsView() {
-  const read = useQuery(queries.settings());
-  if (!read.data) return <Pending queries={[read]} />;
-  const settings = read.data;
+  useCrumbs([{ label: "Settings", href: "/settings" }]);
+  const settings = useQuery(queries.settings());
+  const session = useQuery(queries.session());
+  if (!settings.data || !session.data) {
+    return <Pending queries={[settings, session]} />;
+  }
 
   return (
-    <>
-      <PageHeader title="Settings" />
-      <div className="grid gap-6 lg:grid-cols-2">
-        <AccountForm account={settings.account} />
-        <UserForm user={settings.user} />
-      </div>
-    </>
+    <SettingsPage
+      page="settings"
+      title="Settings"
+      meta="This Meridian, your account and where it stores logs."
+    >
+      <GeneralCard account={settings.data.account} />
+      <AccountCard user={settings.data.user} />
+      <SessionsCard />
+      <ObservabilityCard />
+      <AppearanceCard />
+      <AboutCard version={session.data.version} />
+    </SettingsPage>
   );
 }

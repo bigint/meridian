@@ -17,7 +17,8 @@ import (
 )
 
 func (s *server) ListServers(ctx context.Context, req ListServersRequestObject) (ListServersResponseObject, error) {
-	servers, err := db.New(s.Store.ReadDB()).ListServersOrdered(ctx)
+	q := db.New(s.Store.ReadDB())
+	servers, err := q.ListServersOrdered(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list servers: %w", err)
 	}
@@ -34,7 +35,36 @@ func (s *server) ListServers(ctx context.Context, req ListServersRequestObject) 
 		}
 		out.Servers = append(out.Servers, serverSummary(srv, now))
 	}
+	if err := counted(ctx, q, now, out.Servers); err != nil {
+		return nil, err
+	}
 	return ListServers200JSONResponse(out), nil
+}
+
+// counted fills in each summary's running and stray counts. The stray
+// counts come from one board of the whole fleet, built only when there is
+// a summary to fill.
+func counted(ctx context.Context, q *db.Queries, now time.Time, sums []ServerSummary) error {
+	if len(sums) == 0 {
+		return nil
+	}
+	counts, err := q.CountRunningPerServer(ctx)
+	if err != nil {
+		return fmt.Errorf("count running: %w", err)
+	}
+	running := map[int64]int{}
+	for _, c := range counts {
+		running[c.ServerID] = int(c.Running)
+	}
+	b, err := fleet.Load(ctx, q, fleet.Filters{Group: "none"}, now)
+	if err != nil {
+		return err
+	}
+	stray := strayCounts(b)
+	for i := range sums {
+		sums[i].Running, sums[i].Stray = running[sums[i].Id], stray[sums[i].Id]
+	}
+	return nil
 }
 
 func serverSummary(srv db.Server, now time.Time) ServerSummary {
@@ -42,7 +72,7 @@ func serverSummary(srv db.Server, now time.Time) ServerSummary {
 	out := ServerSummary{
 		Id: srv.ID, Name: srv.Name, ShortName: fs.ShortName(), Hostname: srv.Hostname, Labels: labels(srv.Labels),
 		AgentVersion: nullString(srv.AgentVersion), LastSeenAt: nullTime(srv.LastSeenAt),
-		Reporting: srv.LastSeenAt.Valid, Stale: ingest.Stale(srv, now),
+		Reporting: srv.LastSeenAt.Valid, Stale: ingest.Stale(srv, now), Roles: rolesOf(srv),
 	}
 	if srv.Latitude.Valid {
 		out.Latitude = &srv.Latitude.Float64
@@ -84,9 +114,13 @@ func (s *server) GetServer(ctx context.Context, req GetServerRequestObject) (Get
 		names[sv.ID] = sv.Name
 	}
 	placements := make([]PlacementInfo, 0, len(rows))
+	running := 0
 	for _, p := range rows {
+		if p.State.String == "running" {
+			running++
+		}
 		info := PlacementInfo{
-			Id: p.ID, Name: p.Name, Kind: p.Kind, ContainerId: p.ContainerID,
+			Id: p.ID, Name: p.Name, Kind: p.Kind, ContainerId: p.ContainerID, DeploymentId: nullInt(p.DeploymentID),
 			Service: nullString(p.Service), Role: nullString(p.Role), Image: nullString(p.Image),
 			Version: nullString(p.Version), State: nullString(p.State), Health: nullString(p.Health),
 			StartedAt: nullTime(p.StartedAt),
@@ -101,8 +135,8 @@ func (s *server) GetServer(ctx context.Context, req GetServerRequestObject) (Get
 		Id: sum.Id, Name: sum.Name, ShortName: sum.ShortName, Hostname: sum.Hostname, Labels: sum.Labels,
 		Latitude: sum.Latitude, Longitude: sum.Longitude, AgentVersion: sum.AgentVersion,
 		IntervalSeconds: sum.IntervalSeconds, LastSeenAt: sum.LastSeenAt, Reporting: sum.Reporting, Stale: sum.Stale,
-		Placements: placements, Board: s.board(b),
-		Roles: rolesOf(srv), PublicIp: nullString(srv.PublicIp), MeshAddress: meshAddress(srv),
+		Placements: placements, Board: s.board(b), Running: running, Stray: strayCounts(b)[srv.ID],
+		Roles: sum.Roles, PublicIp: nullString(srv.PublicIp), MeshAddress: meshAddress(srv),
 	}), nil
 }
 
@@ -157,6 +191,17 @@ func (s *server) UpdateServerLocation(ctx context.Context, req UpdateServerLocat
 	}
 	s.changed()
 	return UpdateServerLocation204Response{}, nil
+}
+
+// strayCounts is how many stray cells each server has on b.
+func strayCounts(b *fleet.Board) map[int64]int {
+	out := map[int64]int{}
+	for _, c := range b.Cells() {
+		if c.State == fleet.Stray {
+			out[c.Server.ID]++
+		}
+	}
+	return out
 }
 
 // rolesOf is a server's roles, never nil.

@@ -27,6 +27,13 @@ type Config struct {
 	GitHubToken  string // GITHUB_PAT, used when none is kept in settings
 	GitHubAPIURL string // GITHUB_API_URL, default "https://api.github.com/"
 
+	// A dev seed: when nothing is connected, Meridian saves these on first
+	// start. Empty means no seed.
+	ClickHouseURL      string // MERIDIAN_CLICKHOUSE_URL
+	ClickHouseUser     string // MERIDIAN_CLICKHOUSE_USER
+	ClickHousePassword string // MERIDIAN_CLICKHOUSE_PASSWORD
+	ClickHouseDB       string // MERIDIAN_CLICKHOUSE_DB
+
 	SecretsKey []byte // MERIDIAN_SECRETS_KEY, standard base64 of 32 bytes; nil when unset
 }
 
@@ -56,6 +63,11 @@ func Load(getenv func(string) string) (Config, error) {
 
 	c.GitHubToken = getenv("GITHUB_PAT")
 	c.GitHubAPIURL = orDefault(getenv("GITHUB_API_URL"), "https://api.github.com/")
+
+	c.ClickHouseURL = strings.TrimSpace(getenv("MERIDIAN_CLICKHOUSE_URL"))
+	c.ClickHouseUser = strings.TrimSpace(getenv("MERIDIAN_CLICKHOUSE_USER"))
+	c.ClickHousePassword = strings.TrimSpace(getenv("MERIDIAN_CLICKHOUSE_PASSWORD"))
+	c.ClickHouseDB = strings.TrimSpace(getenv("MERIDIAN_CLICKHOUSE_DB"))
 
 	if c.LogLevel, err = parseLevel(getenv("MERIDIAN_LOG_LEVEL")); err != nil {
 		return c, err

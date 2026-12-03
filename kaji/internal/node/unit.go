@@ -61,6 +61,11 @@ func configFor(u nodeapi.Unit) (*appconfig.Config, string, string) {
 	return &appconfig.Config{
 		App:   appName(u.Service),
 		Image: repo,
+		Labels: map[string]string{
+			"meridian.project":    strconv.FormatInt(u.Project, 10),
+			"meridian.service":    strconv.FormatInt(u.Service, 10),
+			"meridian.deployment": strconv.FormatInt(u.Deployment, 10),
+		},
 		Roles: []appconfig.Role{role},
 	}, version, digest
 }

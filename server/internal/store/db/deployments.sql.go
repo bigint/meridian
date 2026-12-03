@@ -8,6 +8,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"strings"
 
 	"github.com/bigint/meridian/server/internal/store"
 )
@@ -27,7 +28,7 @@ func (q *Queries) ActivateDeployment(ctx context.Context, arg ActivateDeployment
 }
 
 const activeDeployment = `-- name: ActiveDeployment :one
-SELECT id, service_id, actor_id, kind, commit_sha, commit_message, image, settings, variables_nonce, variables_ciphertext, status, error, build_log, server_id, created_at, started_at, finished_at, heard_at FROM deployments WHERE service_id = ? AND status = 'active' ORDER BY id DESC LIMIT 1
+SELECT id, service_id, actor_id, kind, commit_sha, commit_message, image, settings, variables_nonce, variables_ciphertext, status, error, build_log, server_id, created_at, started_at, finished_at, heard_at, build_log_cut FROM deployments WHERE service_id = ? AND status = 'active' ORDER BY id DESC LIMIT 1
 `
 
 func (q *Queries) ActiveDeployment(ctx context.Context, serviceID int64) (Deployment, error) {
@@ -52,22 +53,29 @@ func (q *Queries) ActiveDeployment(ctx context.Context, serviceID int64) (Deploy
 		&i.StartedAt,
 		&i.FinishedAt,
 		&i.HeardAt,
+		&i.BuildLogCut,
 	)
 	return i, err
 }
 
 const appendBuildLog = `-- name: AppendBuildLog :exec
-UPDATE deployments SET build_log = ?, heard_at = ? WHERE id = ?
+UPDATE deployments SET build_log = ?, build_log_cut = ?, heard_at = ? WHERE id = ?
 `
 
 type AppendBuildLogParams struct {
-	BuildLog string
-	HeardAt  store.NullTime
-	ID       int64
+	BuildLog    string
+	BuildLogCut bool
+	HeardAt     store.NullTime
+	ID          int64
 }
 
 func (q *Queries) AppendBuildLog(ctx context.Context, arg AppendBuildLogParams) error {
-	_, err := q.db.ExecContext(ctx, appendBuildLog, arg.BuildLog, arg.HeardAt, arg.ID)
+	_, err := q.db.ExecContext(ctx, appendBuildLog,
+		arg.BuildLog,
+		arg.BuildLogCut,
+		arg.HeardAt,
+		arg.ID,
+	)
 	return err
 }
 
@@ -180,7 +188,7 @@ const createDeployment = `-- name: CreateDeployment :one
 INSERT INTO deployments (service_id, actor_id, kind, commit_sha, commit_message, image, settings,
   variables_nonce, variables_ciphertext, status, created_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, service_id, actor_id, kind, commit_sha, commit_message, image, settings, variables_nonce, variables_ciphertext, status, error, build_log, server_id, created_at, started_at, finished_at, heard_at
+RETURNING id, service_id, actor_id, kind, commit_sha, commit_message, image, settings, variables_nonce, variables_ciphertext, status, error, build_log, server_id, created_at, started_at, finished_at, heard_at, build_log_cut
 `
 
 type CreateDeploymentParams struct {
@@ -231,12 +239,13 @@ func (q *Queries) CreateDeployment(ctx context.Context, arg CreateDeploymentPara
 		&i.StartedAt,
 		&i.FinishedAt,
 		&i.HeardAt,
+		&i.BuildLogCut,
 	)
 	return i, err
 }
 
 const currentDeployment = `-- name: CurrentDeployment :one
-SELECT id, service_id, actor_id, kind, commit_sha, commit_message, image, settings, variables_nonce, variables_ciphertext, status, error, build_log, server_id, created_at, started_at, finished_at, heard_at FROM deployments WHERE service_id = ? AND status IN ('deploying', 'active')
+SELECT id, service_id, actor_id, kind, commit_sha, commit_message, image, settings, variables_nonce, variables_ciphertext, status, error, build_log, server_id, created_at, started_at, finished_at, heard_at, build_log_cut FROM deployments WHERE service_id = ? AND status IN ('deploying', 'active')
 ORDER BY CASE status WHEN 'deploying' THEN 0 ELSE 1 END, id DESC LIMIT 1
 `
 
@@ -263,6 +272,7 @@ func (q *Queries) CurrentDeployment(ctx context.Context, serviceID int64) (Deplo
 		&i.StartedAt,
 		&i.FinishedAt,
 		&i.HeardAt,
+		&i.BuildLogCut,
 	)
 	return i, err
 }
@@ -366,7 +376,7 @@ func (q *Queries) FinishBuild(ctx context.Context, arg FinishBuildParams) error 
 }
 
 const getDeployment = `-- name: GetDeployment :one
-SELECT id, service_id, actor_id, kind, commit_sha, commit_message, image, settings, variables_nonce, variables_ciphertext, status, error, build_log, server_id, created_at, started_at, finished_at, heard_at FROM deployments WHERE id = ?
+SELECT id, service_id, actor_id, kind, commit_sha, commit_message, image, settings, variables_nonce, variables_ciphertext, status, error, build_log, server_id, created_at, started_at, finished_at, heard_at, build_log_cut FROM deployments WHERE id = ?
 `
 
 func (q *Queries) GetDeployment(ctx context.Context, id int64) (Deployment, error) {
@@ -391,6 +401,7 @@ func (q *Queries) GetDeployment(ctx context.Context, id int64) (Deployment, erro
 		&i.StartedAt,
 		&i.FinishedAt,
 		&i.HeardAt,
+		&i.BuildLogCut,
 	)
 	return i, err
 }
@@ -542,6 +553,54 @@ func (q *Queries) ListDeploymentsOfService(ctx context.Context, arg ListDeployme
 	return items, nil
 }
 
+const listLastDeployOfProjects = `-- name: ListLastDeployOfProjects :many
+SELECT deployments.id, deployments.service_id, deployments.status, deployments.created_at,
+  services.name AS service_name, services.project_id
+FROM deployments JOIN services ON services.id = deployments.service_id
+WHERE deployments.id IN (
+  SELECT MAX(x.id) FROM deployments x JOIN services sx ON sx.id = x.service_id GROUP BY sx.project_id)
+`
+
+type ListLastDeployOfProjectsRow struct {
+	ID          int64
+	ServiceID   int64
+	Status      string
+	CreatedAt   store.Time
+	ServiceName string
+	ProjectID   int64
+}
+
+// The newest deployment of every project that has one, with its service.
+func (q *Queries) ListLastDeployOfProjects(ctx context.Context) ([]ListLastDeployOfProjectsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listLastDeployOfProjects)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListLastDeployOfProjectsRow
+	for rows.Next() {
+		var i ListLastDeployOfProjectsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ServiceID,
+			&i.Status,
+			&i.CreatedAt,
+			&i.ServiceName,
+			&i.ProjectID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listNewestDeployments = `-- name: ListNewestDeployments :many
 SELECT d.service_id, d.id, d.status FROM deployments d
 WHERE d.id = (SELECT MAX(x.id) FROM deployments x WHERE x.service_id = d.service_id)
@@ -577,8 +636,98 @@ func (q *Queries) ListNewestDeployments(ctx context.Context) ([]ListNewestDeploy
 	return items, nil
 }
 
+const listRecentDeployments = `-- name: ListRecentDeployments :many
+SELECT deployments.id, deployments.service_id, deployments.actor_id, deployments.kind, deployments.commit_sha,
+  deployments.commit_message, deployments.image, deployments.status, deployments.error, deployments.created_at,
+  deployments.started_at, deployments.finished_at, services.name AS service_name, projects.id AS project_id,
+  projects.name AS project_name, users.name AS actor_name, users.email_address AS actor_email
+FROM deployments JOIN services ON services.id = deployments.service_id JOIN projects ON projects.id = services.project_id
+LEFT JOIN users ON users.id = deployments.actor_id
+WHERE deployments.status IN (/*SLICE:statuses*/?)
+ORDER BY deployments.id DESC LIMIT ?
+`
+
+type ListRecentDeploymentsParams struct {
+	Statuses []string
+	Limit    int64
+}
+
+type ListRecentDeploymentsRow struct {
+	ID            int64
+	ServiceID     int64
+	ActorID       sql.NullInt64
+	Kind          string
+	CommitSha     string
+	CommitMessage string
+	Image         string
+	Status        string
+	Error         sql.NullString
+	CreatedAt     store.Time
+	StartedAt     store.NullTime
+	FinishedAt    store.NullTime
+	ServiceName   string
+	ProjectID     int64
+	ProjectName   string
+	ActorName     sql.NullString
+	ActorEmail    sql.NullString
+}
+
+// The newest deployments fleet-wide with one of the statuses, with their
+// service and project.
+func (q *Queries) ListRecentDeployments(ctx context.Context, arg ListRecentDeploymentsParams) ([]ListRecentDeploymentsRow, error) {
+	query := listRecentDeployments
+	var queryParams []interface{}
+	if len(arg.Statuses) > 0 {
+		for _, v := range arg.Statuses {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:statuses*/?", strings.Repeat(",?", len(arg.Statuses))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:statuses*/?", "NULL", 1)
+	}
+	queryParams = append(queryParams, arg.Limit)
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListRecentDeploymentsRow
+	for rows.Next() {
+		var i ListRecentDeploymentsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ServiceID,
+			&i.ActorID,
+			&i.Kind,
+			&i.CommitSha,
+			&i.CommitMessage,
+			&i.Image,
+			&i.Status,
+			&i.Error,
+			&i.CreatedAt,
+			&i.StartedAt,
+			&i.FinishedAt,
+			&i.ServiceName,
+			&i.ProjectID,
+			&i.ProjectName,
+			&i.ActorName,
+			&i.ActorEmail,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const newestDeployment = `-- name: NewestDeployment :one
-SELECT id, service_id, actor_id, kind, commit_sha, commit_message, image, settings, variables_nonce, variables_ciphertext, status, error, build_log, server_id, created_at, started_at, finished_at, heard_at FROM deployments WHERE service_id = ? ORDER BY id DESC LIMIT 1
+SELECT id, service_id, actor_id, kind, commit_sha, commit_message, image, settings, variables_nonce, variables_ciphertext, status, error, build_log, server_id, created_at, started_at, finished_at, heard_at, build_log_cut FROM deployments WHERE service_id = ? ORDER BY id DESC LIMIT 1
 `
 
 func (q *Queries) NewestDeployment(ctx context.Context, serviceID int64) (Deployment, error) {
@@ -603,12 +752,13 @@ func (q *Queries) NewestDeployment(ctx context.Context, serviceID int64) (Deploy
 		&i.StartedAt,
 		&i.FinishedAt,
 		&i.HeardAt,
+		&i.BuildLogCut,
 	)
 	return i, err
 }
 
 const oldestQueuedDeployment = `-- name: OldestQueuedDeployment :one
-SELECT id, service_id, actor_id, kind, commit_sha, commit_message, image, settings, variables_nonce, variables_ciphertext, status, error, build_log, server_id, created_at, started_at, finished_at, heard_at FROM deployments WHERE status = 'queued' ORDER BY created_at, id LIMIT 1
+SELECT id, service_id, actor_id, kind, commit_sha, commit_message, image, settings, variables_nonce, variables_ciphertext, status, error, build_log, server_id, created_at, started_at, finished_at, heard_at, build_log_cut FROM deployments WHERE status = 'queued' ORDER BY created_at, id LIMIT 1
 `
 
 func (q *Queries) OldestQueuedDeployment(ctx context.Context) (Deployment, error) {
@@ -633,6 +783,7 @@ func (q *Queries) OldestQueuedDeployment(ctx context.Context) (Deployment, error
 		&i.StartedAt,
 		&i.FinishedAt,
 		&i.HeardAt,
+		&i.BuildLogCut,
 	)
 	return i, err
 }
@@ -671,14 +822,15 @@ func (q *Queries) RemoveOtherActive(ctx context.Context, arg RemoveOtherActivePa
 }
 
 const replaceBuild = `-- name: ReplaceBuild :exec
-UPDATE deployments SET status = 'removed', image = ?, build_log = ?, finished_at = ? WHERE id = ? AND status = 'building'
+UPDATE deployments SET status = 'removed', image = ?, build_log = ?, build_log_cut = ?, finished_at = ? WHERE id = ? AND status = 'building'
 `
 
 type ReplaceBuildParams struct {
-	Image      string
-	BuildLog   string
-	FinishedAt store.NullTime
-	ID         int64
+	Image       string
+	BuildLog    string
+	BuildLogCut bool
+	FinishedAt  store.NullTime
+	ID          int64
 }
 
 // A build that finished after a newer deployment went out is removed, with
@@ -687,6 +839,7 @@ func (q *Queries) ReplaceBuild(ctx context.Context, arg ReplaceBuildParams) erro
 	_, err := q.db.ExecContext(ctx, replaceBuild,
 		arg.Image,
 		arg.BuildLog,
+		arg.BuildLogCut,
 		arg.FinishedAt,
 		arg.ID,
 	)
@@ -694,7 +847,7 @@ func (q *Queries) ReplaceBuild(ctx context.Context, arg ReplaceBuildParams) erro
 }
 
 const requeueDeployment = `-- name: RequeueDeployment :exec
-UPDATE deployments SET status = 'queued', started_at = NULL, server_id = NULL, build_log = '', heard_at = NULL WHERE id = ?
+UPDATE deployments SET status = 'queued', started_at = NULL, server_id = NULL, build_log = '', build_log_cut = 0, heard_at = NULL WHERE id = ?
 `
 
 func (q *Queries) RequeueDeployment(ctx context.Context, id int64) error {

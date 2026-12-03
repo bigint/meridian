@@ -2,8 +2,9 @@
 
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { redirect, useSearchParams } from "next/navigation";
+import { AuthCard, AuthPage, Steps } from "@/components/auth/auth-page";
 import { ErrorSummary } from "@/components/form-errors";
-import { AlertBox, PageTitle } from "@/components/page";
+import { AlertBox } from "@/components/page";
 import { Pending } from "@/components/pending";
 import { Button } from "@/components/ui/button";
 import { Field, Fields } from "@/components/ui/field";
@@ -30,10 +31,13 @@ export function SignIn() {
   if (opening.data?.open) redirect("/setup");
   if (!opening.data) return <Pending queries={[opening]} />;
   return (
-    <>
-      <PageTitle>Sign in</PageTitle>
+    <AuthPage
+      version={opening.data.version}
+      title="Sign in to Meridian"
+      intro="Deploys, servers and traffic for this fleet."
+    >
       <SignInForm returnTo={returnTo} />
-    </>
+    </AuthPage>
   );
 }
 
@@ -47,45 +51,57 @@ function SignInForm({ returnTo }: { returnTo: string }) {
   return (
     <>
       {error && (
-        <AlertBox tone="bad">
-          <p>{error}</p>
-        </AlertBox>
+        <div id="sign-in-error">
+          <AlertBox tone="bad">
+            <p>{error}</p>
+          </AlertBox>
+        </div>
       )}
-      <form
-        onSubmit={onSubmit((fields, form) =>
-          session.mutate(fields, { onError: () => clear(form, "password") })
-        )}
-      >
-        <Fields>
-          <Field label="Email" name="email_address">
-            <input
-              type="email"
-              name="email_address"
-              id="email_address"
-              required
-              autoComplete="username"
-            />
-          </Field>
-          <Field label="Password" name="password">
-            <input
-              type="password"
-              name="password"
-              id="password"
-              required
-              autoComplete="current-password"
-              maxLength={72}
-            />
-          </Field>
-          <Button
-            type="submit"
-            variant="primary"
-            block
-            disabled={session.isPending || session.isSuccess}
-          >
-            Sign in
-          </Button>
-        </Fields>
-      </form>
+      <AuthCard label="Sign in">
+        <form
+          onSubmit={onSubmit((fields, form) =>
+            session.mutate(fields, {
+              onError: () => {
+                clear(form, "password");
+                const password = form.elements.namedItem("password");
+                if (password instanceof HTMLInputElement) password.focus();
+              }
+            })
+          )}
+        >
+          <Fields>
+            <Field label="Email" name="email_address">
+              <input
+                type="email"
+                name="email_address"
+                id="email_address"
+                required
+                autoComplete="username"
+              />
+            </Field>
+            <Field label="Password" name="password">
+              <input
+                type="password"
+                name="password"
+                id="password"
+                required
+                autoComplete="current-password"
+                aria-invalid={error ? true : undefined}
+                aria-describedby={error ? "sign-in-error" : undefined}
+                maxLength={72}
+              />
+            </Field>
+            <Button
+              type="submit"
+              variant="primary"
+              block
+              disabled={session.isPending || session.isSuccess}
+            >
+              Sign in
+            </Button>
+          </Fields>
+        </form>
+      </AuthCard>
     </>
   );
 }
@@ -97,13 +113,15 @@ export function FirstRun() {
   if (opening.data && !opening.data.open) redirect("/");
   if (!opening.data) return <Pending queries={[opening]} />;
   return (
-    <>
-      <div className="flex flex-col gap-1">
-        <PageTitle>Welcome to Meridian</PageTitle>
-        <p className="text-ink-muted">Create your account.</p>
-      </div>
+    <AuthPage
+      wide
+      version={opening.data.version}
+      title="Welcome to Meridian"
+      intro="This is the one account that runs this fleet. It can add servers, deploy services and change every setting, so keep its password somewhere safe."
+    >
+      <Steps current={0} />
       <FirstRunForm />
-    </>
+    </AuthPage>
   );
 }
 
@@ -125,77 +143,77 @@ function FirstRunForm() {
           <p>{error}</p>
         </AlertBox>
       )}
-      <form
-        onSubmit={onSubmit((fields, form) =>
-          // The setup code and the password are never left in the form.
-          create.mutate(fields, {
-            onError: () => clear(form, "setup_code", "password")
-          })
-        )}
-      >
-        <Fields>
-          <ErrorSummary errors={errors} labels={labels} />
-          <Field
-            label="Setup code"
-            hint={
-              <>
-                Proves you have access to the server. The installer printed it;
-                to see it again, run{" "}
-                <code>docker exec meridian meridian setup-code</code> on the
-                server.
-              </>
-            }
-            name="setup_code"
-            errors={errors}
-          >
-            <input
-              type="text"
+      <AuthCard label="Create account">
+        <form
+          onSubmit={onSubmit((fields, form) =>
+            // The setup code and the password are never left in the form.
+            create.mutate(fields, {
+              onError: () => clear(form, "setup_code", "password")
+            })
+          )}
+        >
+          <Fields>
+            <ErrorSummary errors={errors} labels={labels} />
+            <Field
+              label="Setup code"
+              hint={
+                <>
+                  It proves you run this server. Print it on the host with{" "}
+                  <code>docker exec meridian meridian setup-code</code>
+                </>
+              }
               name="setup_code"
-              id="setup_code"
-              required
-              autoComplete="off"
-              spellCheck={false}
-              className="font-mono"
-            />
-          </Field>
-          <Field label="Name" name="name" errors={errors}>
-            <input type="text" name="name" id="name" />
-          </Field>
-          <Field label="Email" name="email_address" errors={errors}>
-            <input
-              type="email"
-              name="email_address"
-              id="email_address"
-              required
-              autoComplete="username"
-            />
-          </Field>
-          <Field
-            label="Password"
-            hint="At least 12 characters."
-            name="password"
-            errors={errors}
-          >
-            <input
-              type="password"
+              errors={errors}
+            >
+              <input
+                type="text"
+                name="setup_code"
+                id="setup_code"
+                required
+                autoComplete="off"
+                spellCheck={false}
+                className="font-mono"
+              />
+            </Field>
+            <Field label="Name" name="name" errors={errors}>
+              <input type="text" name="name" id="name" />
+            </Field>
+            <Field label="Email" name="email_address" errors={errors}>
+              <input
+                type="email"
+                name="email_address"
+                id="email_address"
+                required
+                autoComplete="username"
+              />
+            </Field>
+            <Field
+              label="Password"
+              hint="12–72 characters. A passphrase works well."
               name="password"
-              id="password"
-              required
-              autoComplete="new-password"
-              minLength={12}
-              maxLength={72}
-            />
-          </Field>
-          <Button
-            type="submit"
-            variant="primary"
-            block
-            disabled={create.isPending || create.isSuccess}
-          >
-            Create account
-          </Button>
-        </Fields>
-      </form>
+              errors={errors}
+            >
+              <input
+                type="password"
+                name="password"
+                id="password"
+                required
+                autoComplete="new-password"
+                minLength={12}
+                maxLength={72}
+              />
+            </Field>
+            <Button
+              type="submit"
+              variant="primary"
+              block
+              disabled={create.isPending || create.isSuccess}
+            >
+              Create account
+            </Button>
+          </Fields>
+        </form>
+      </AuthCard>
     </>
   );
 }

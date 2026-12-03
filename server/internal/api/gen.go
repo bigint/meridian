@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/oapi-codegen/runtime"
+	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
 // Defines values for BoardView.
@@ -54,22 +55,22 @@ func (e BoardPageView) Valid() bool {
 
 // Defines values for DeploymentKind.
 const (
-	Manual   DeploymentKind = "manual"
-	Push     DeploymentKind = "push"
-	Redeploy DeploymentKind = "redeploy"
-	Rollback DeploymentKind = "rollback"
+	DeploymentKindManual   DeploymentKind = "manual"
+	DeploymentKindPush     DeploymentKind = "push"
+	DeploymentKindRedeploy DeploymentKind = "redeploy"
+	DeploymentKindRollback DeploymentKind = "rollback"
 )
 
 // Valid indicates whether the value is a known member of the DeploymentKind enum.
 func (e DeploymentKind) Valid() bool {
 	switch e {
-	case Manual:
+	case DeploymentKindManual:
 		return true
-	case Push:
+	case DeploymentKindPush:
 		return true
-	case Redeploy:
+	case DeploymentKindRedeploy:
 		return true
-	case Rollback:
+	case DeploymentKindRollback:
 		return true
 	default:
 		return false
@@ -78,31 +79,31 @@ func (e DeploymentKind) Valid() bool {
 
 // Defines values for DeploymentStatus.
 const (
-	Active    DeploymentStatus = "active"
-	Building  DeploymentStatus = "building"
-	Cancelled DeploymentStatus = "cancelled"
-	Deploying DeploymentStatus = "deploying"
-	Failed    DeploymentStatus = "failed"
-	Queued    DeploymentStatus = "queued"
-	Removed   DeploymentStatus = "removed"
+	DeploymentStatusActive    DeploymentStatus = "active"
+	DeploymentStatusBuilding  DeploymentStatus = "building"
+	DeploymentStatusCancelled DeploymentStatus = "cancelled"
+	DeploymentStatusDeploying DeploymentStatus = "deploying"
+	DeploymentStatusFailed    DeploymentStatus = "failed"
+	DeploymentStatusQueued    DeploymentStatus = "queued"
+	DeploymentStatusRemoved   DeploymentStatus = "removed"
 )
 
 // Valid indicates whether the value is a known member of the DeploymentStatus enum.
 func (e DeploymentStatus) Valid() bool {
 	switch e {
-	case Active:
+	case DeploymentStatusActive:
 		return true
-	case Building:
+	case DeploymentStatusBuilding:
 		return true
-	case Cancelled:
+	case DeploymentStatusCancelled:
 		return true
-	case Deploying:
+	case DeploymentStatusDeploying:
 		return true
-	case Failed:
+	case DeploymentStatusFailed:
 		return true
-	case Queued:
+	case DeploymentStatusQueued:
 		return true
-	case Removed:
+	case DeploymentStatusRemoved:
 		return true
 	default:
 		return false
@@ -145,6 +146,93 @@ func (e GitHubStatusTokenFrom) Valid() bool {
 	}
 }
 
+// Defines values for HistoryErrorCode.
+const (
+	EHISTORYOFF         HistoryErrorCode = "E_HISTORY_OFF"
+	EHISTORYUNAVAILABLE HistoryErrorCode = "E_HISTORY_UNAVAILABLE"
+	EPARAM              HistoryErrorCode = "E_PARAM"
+)
+
+// Valid indicates whether the value is a known member of the HistoryErrorCode enum.
+func (e HistoryErrorCode) Valid() bool {
+	switch e {
+	case EHISTORYOFF:
+		return true
+	case EHISTORYUNAVAILABLE:
+		return true
+	case EPARAM:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for HistoryTileKey.
+const (
+	Cpu       HistoryTileKey = "cpu"
+	Egress    HistoryTileKey = "egress"
+	ErrorRate HistoryTileKey = "error_rate"
+	Memory    HistoryTileKey = "memory"
+	P95       HistoryTileKey = "p95"
+	Requests  HistoryTileKey = "requests"
+)
+
+// Valid indicates whether the value is a known member of the HistoryTileKey enum.
+func (e HistoryTileKey) Valid() bool {
+	switch e {
+	case Cpu:
+		return true
+	case Egress:
+		return true
+	case ErrorRate:
+		return true
+	case Memory:
+		return true
+	case P95:
+		return true
+	case Requests:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for HistoryUnit.
+const (
+	Bytes   HistoryUnit = "bytes"
+	Bytess  HistoryUnit = "bytes/s"
+	Cores   HistoryUnit = "cores"
+	Count   HistoryUnit = "count"
+	Load    HistoryUnit = "load"
+	Ms      HistoryUnit = "ms"
+	Percent HistoryUnit = "percent"
+	Reqmin  HistoryUnit = "req/min"
+)
+
+// Valid indicates whether the value is a known member of the HistoryUnit enum.
+func (e HistoryUnit) Valid() bool {
+	switch e {
+	case Bytes:
+		return true
+	case Bytess:
+		return true
+	case Cores:
+		return true
+	case Count:
+		return true
+	case Load:
+		return true
+	case Ms:
+		return true
+	case Percent:
+		return true
+	case Reqmin:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for IntegrationFrom.
 const (
 	IntegrationFromEnvironment IntegrationFrom = "environment"
@@ -165,19 +253,40 @@ func (e IntegrationFrom) Valid() bool {
 
 // Defines values for IntegrationTone.
 const (
-	Bad  IntegrationTone = "bad"
-	Ok   IntegrationTone = "ok"
-	Warn IntegrationTone = "warn"
+	IntegrationToneBad  IntegrationTone = "bad"
+	IntegrationToneOk   IntegrationTone = "ok"
+	IntegrationToneWarn IntegrationTone = "warn"
 )
 
 // Valid indicates whether the value is a known member of the IntegrationTone enum.
 func (e IntegrationTone) Valid() bool {
 	switch e {
-	case Bad:
+	case IntegrationToneBad:
 		return true
-	case Ok:
+	case IntegrationToneOk:
 		return true
-	case Warn:
+	case IntegrationToneWarn:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for IntegrationDomainDns.
+const (
+	IntegrationDomainDnsOk      IntegrationDomainDns = "ok"
+	IntegrationDomainDnsPending IntegrationDomainDns = "pending"
+	IntegrationDomainDnsProblem IntegrationDomainDns = "problem"
+)
+
+// Valid indicates whether the value is a known member of the IntegrationDomainDns enum.
+func (e IntegrationDomainDns) Valid() bool {
+	switch e {
+	case IntegrationDomainDnsOk:
+		return true
+	case IntegrationDomainDnsPending:
+		return true
+	case IntegrationDomainDnsProblem:
 		return true
 	default:
 		return false
@@ -226,18 +335,165 @@ func (e JumpResultKind) Valid() bool {
 	}
 }
 
+// Defines values for LastDeployStatus.
+const (
+	LastDeployStatusActive    LastDeployStatus = "active"
+	LastDeployStatusBuilding  LastDeployStatus = "building"
+	LastDeployStatusCancelled LastDeployStatus = "cancelled"
+	LastDeployStatusDeploying LastDeployStatus = "deploying"
+	LastDeployStatusFailed    LastDeployStatus = "failed"
+	LastDeployStatusQueued    LastDeployStatus = "queued"
+	LastDeployStatusRemoved   LastDeployStatus = "removed"
+)
+
+// Valid indicates whether the value is a known member of the LastDeployStatus enum.
+func (e LastDeployStatus) Valid() bool {
+	switch e {
+	case LastDeployStatusActive:
+		return true
+	case LastDeployStatusBuilding:
+		return true
+	case LastDeployStatusCancelled:
+		return true
+	case LastDeployStatusDeploying:
+		return true
+	case LastDeployStatusFailed:
+		return true
+	case LastDeployStatusQueued:
+		return true
+	case LastDeployStatusRemoved:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for LogViewStream.
 const (
-	Logs    LogViewStream = "logs"
-	Traffic LogViewStream = "traffic"
+	LogViewStreamLogs    LogViewStream = "logs"
+	LogViewStreamTraffic LogViewStream = "traffic"
 )
 
 // Valid indicates whether the value is a known member of the LogViewStream enum.
 func (e LogViewStream) Valid() bool {
 	switch e {
-	case Logs:
+	case LogViewStreamLogs:
 		return true
-	case Traffic:
+	case LogViewStreamTraffic:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for QueryErrorCode.
+const (
+	EBADVALUE        QueryErrorCode = "E_BAD_VALUE"
+	ELIMIT           QueryErrorCode = "E_LIMIT"
+	ENOTSUPPORTEDYET QueryErrorCode = "E_NOT_SUPPORTED_YET"
+	EPAGE            QueryErrorCode = "E_PAGE"
+	EPARSE           QueryErrorCode = "E_PARSE"
+	ERANGE           QueryErrorCode = "E_RANGE"
+	EUNKNOWNFIELD    QueryErrorCode = "E_UNKNOWN_FIELD"
+	EUNKNOWNSOURCE   QueryErrorCode = "E_UNKNOWN_SOURCE"
+)
+
+// Valid indicates whether the value is a known member of the QueryErrorCode enum.
+func (e QueryErrorCode) Valid() bool {
+	switch e {
+	case EBADVALUE:
+		return true
+	case ELIMIT:
+		return true
+	case ENOTSUPPORTEDYET:
+		return true
+	case EPAGE:
+		return true
+	case EPARSE:
+		return true
+	case ERANGE:
+		return true
+	case EUNKNOWNFIELD:
+		return true
+	case EUNKNOWNSOURCE:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for QueryResultSource.
+const (
+	QueryResultSourceBuildLogs QueryResultSource = "build_logs"
+	QueryResultSourceHttp      QueryResultSource = "http"
+	QueryResultSourceLogs      QueryResultSource = "logs"
+)
+
+// Valid indicates whether the value is a known member of the QueryResultSource enum.
+func (e QueryResultSource) Valid() bool {
+	switch e {
+	case QueryResultSourceBuildLogs:
+		return true
+	case QueryResultSourceHttp:
+		return true
+	case QueryResultSourceLogs:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RecentDeploymentKind.
+const (
+	RecentDeploymentKindManual   RecentDeploymentKind = "manual"
+	RecentDeploymentKindPush     RecentDeploymentKind = "push"
+	RecentDeploymentKindRedeploy RecentDeploymentKind = "redeploy"
+	RecentDeploymentKindRollback RecentDeploymentKind = "rollback"
+)
+
+// Valid indicates whether the value is a known member of the RecentDeploymentKind enum.
+func (e RecentDeploymentKind) Valid() bool {
+	switch e {
+	case RecentDeploymentKindManual:
+		return true
+	case RecentDeploymentKindPush:
+		return true
+	case RecentDeploymentKindRedeploy:
+		return true
+	case RecentDeploymentKindRollback:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RecentDeploymentStatus.
+const (
+	RecentDeploymentStatusActive    RecentDeploymentStatus = "active"
+	RecentDeploymentStatusBuilding  RecentDeploymentStatus = "building"
+	RecentDeploymentStatusCancelled RecentDeploymentStatus = "cancelled"
+	RecentDeploymentStatusDeploying RecentDeploymentStatus = "deploying"
+	RecentDeploymentStatusFailed    RecentDeploymentStatus = "failed"
+	RecentDeploymentStatusQueued    RecentDeploymentStatus = "queued"
+	RecentDeploymentStatusRemoved   RecentDeploymentStatus = "removed"
+)
+
+// Valid indicates whether the value is a known member of the RecentDeploymentStatus enum.
+func (e RecentDeploymentStatus) Valid() bool {
+	switch e {
+	case RecentDeploymentStatusActive:
+		return true
+	case RecentDeploymentStatusBuilding:
+		return true
+	case RecentDeploymentStatusCancelled:
+		return true
+	case RecentDeploymentStatusDeploying:
+		return true
+	case RecentDeploymentStatusFailed:
+		return true
+	case RecentDeploymentStatusQueued:
+		return true
+	case RecentDeploymentStatusRemoved:
 		return true
 	default:
 		return false
@@ -283,6 +539,276 @@ func (e ServiceSourceKind) Valid() bool {
 	}
 }
 
+// Defines values for HistoryRange.
+const (
+	HistoryRangeN1h  HistoryRange = "1h"
+	HistoryRangeN24h HistoryRange = "24h"
+	HistoryRangeN30d HistoryRange = "30d"
+	HistoryRangeN6h  HistoryRange = "6h"
+	HistoryRangeN7d  HistoryRange = "7d"
+)
+
+// Valid indicates whether the value is a known member of the HistoryRange enum.
+func (e HistoryRange) Valid() bool {
+	switch e {
+	case HistoryRangeN1h:
+		return true
+	case HistoryRangeN24h:
+		return true
+	case HistoryRangeN30d:
+		return true
+	case HistoryRangeN6h:
+		return true
+	case HistoryRangeN7d:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for HistoryScope.
+const (
+	HistoryScopeDeployment HistoryScope = "deployment"
+	HistoryScopeFleet      HistoryScope = "fleet"
+	HistoryScopeProject    HistoryScope = "project"
+	HistoryScopeServer     HistoryScope = "server"
+	HistoryScopeService    HistoryScope = "service"
+)
+
+// Valid indicates whether the value is a known member of the HistoryScope enum.
+func (e HistoryScope) Valid() bool {
+	switch e {
+	case HistoryScopeDeployment:
+		return true
+	case HistoryScopeFleet:
+		return true
+	case HistoryScopeProject:
+		return true
+	case HistoryScopeServer:
+		return true
+	case HistoryScopeService:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for HistorySeriesParamsScope.
+const (
+	HistorySeriesParamsScopeDeployment HistorySeriesParamsScope = "deployment"
+	HistorySeriesParamsScopeFleet      HistorySeriesParamsScope = "fleet"
+	HistorySeriesParamsScopeProject    HistorySeriesParamsScope = "project"
+	HistorySeriesParamsScopeServer     HistorySeriesParamsScope = "server"
+	HistorySeriesParamsScopeService    HistorySeriesParamsScope = "service"
+)
+
+// Valid indicates whether the value is a known member of the HistorySeriesParamsScope enum.
+func (e HistorySeriesParamsScope) Valid() bool {
+	switch e {
+	case HistorySeriesParamsScopeDeployment:
+		return true
+	case HistorySeriesParamsScopeFleet:
+		return true
+	case HistorySeriesParamsScopeProject:
+		return true
+	case HistorySeriesParamsScopeServer:
+		return true
+	case HistorySeriesParamsScopeService:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for HistorySeriesParamsRange.
+const (
+	HistorySeriesParamsRangeN1h  HistorySeriesParamsRange = "1h"
+	HistorySeriesParamsRangeN24h HistorySeriesParamsRange = "24h"
+	HistorySeriesParamsRangeN30d HistorySeriesParamsRange = "30d"
+	HistorySeriesParamsRangeN6h  HistorySeriesParamsRange = "6h"
+	HistorySeriesParamsRangeN7d  HistorySeriesParamsRange = "7d"
+)
+
+// Valid indicates whether the value is a known member of the HistorySeriesParamsRange enum.
+func (e HistorySeriesParamsRange) Valid() bool {
+	switch e {
+	case HistorySeriesParamsRangeN1h:
+		return true
+	case HistorySeriesParamsRangeN24h:
+		return true
+	case HistorySeriesParamsRangeN30d:
+		return true
+	case HistorySeriesParamsRangeN6h:
+		return true
+	case HistorySeriesParamsRangeN7d:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for HistorySeriesParamsBy.
+const (
+	HistorySeriesParamsByCountry     HistorySeriesParamsBy = "country"
+	HistorySeriesParamsByPath        HistorySeriesParamsBy = "path"
+	HistorySeriesParamsByReplica     HistorySeriesParamsBy = "replica"
+	HistorySeriesParamsByServer      HistorySeriesParamsBy = "server"
+	HistorySeriesParamsByService     HistorySeriesParamsBy = "service"
+	HistorySeriesParamsByStatusClass HistorySeriesParamsBy = "status_class"
+)
+
+// Valid indicates whether the value is a known member of the HistorySeriesParamsBy enum.
+func (e HistorySeriesParamsBy) Valid() bool {
+	switch e {
+	case HistorySeriesParamsByCountry:
+		return true
+	case HistorySeriesParamsByPath:
+		return true
+	case HistorySeriesParamsByReplica:
+		return true
+	case HistorySeriesParamsByServer:
+		return true
+	case HistorySeriesParamsByService:
+		return true
+	case HistorySeriesParamsByStatusClass:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for HistorySummaryParamsScope.
+const (
+	HistorySummaryParamsScopeDeployment HistorySummaryParamsScope = "deployment"
+	HistorySummaryParamsScopeFleet      HistorySummaryParamsScope = "fleet"
+	HistorySummaryParamsScopeProject    HistorySummaryParamsScope = "project"
+	HistorySummaryParamsScopeServer     HistorySummaryParamsScope = "server"
+	HistorySummaryParamsScopeService    HistorySummaryParamsScope = "service"
+)
+
+// Valid indicates whether the value is a known member of the HistorySummaryParamsScope enum.
+func (e HistorySummaryParamsScope) Valid() bool {
+	switch e {
+	case HistorySummaryParamsScopeDeployment:
+		return true
+	case HistorySummaryParamsScopeFleet:
+		return true
+	case HistorySummaryParamsScopeProject:
+		return true
+	case HistorySummaryParamsScopeServer:
+		return true
+	case HistorySummaryParamsScopeService:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for HistorySummaryParamsRange.
+const (
+	HistorySummaryParamsRangeN1h  HistorySummaryParamsRange = "1h"
+	HistorySummaryParamsRangeN24h HistorySummaryParamsRange = "24h"
+	HistorySummaryParamsRangeN30d HistorySummaryParamsRange = "30d"
+	HistorySummaryParamsRangeN6h  HistorySummaryParamsRange = "6h"
+	HistorySummaryParamsRangeN7d  HistorySummaryParamsRange = "7d"
+)
+
+// Valid indicates whether the value is a known member of the HistorySummaryParamsRange enum.
+func (e HistorySummaryParamsRange) Valid() bool {
+	switch e {
+	case HistorySummaryParamsRangeN1h:
+		return true
+	case HistorySummaryParamsRangeN24h:
+		return true
+	case HistorySummaryParamsRangeN30d:
+		return true
+	case HistorySummaryParamsRangeN6h:
+		return true
+	case HistorySummaryParamsRangeN7d:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for HistoryTopParamsScope.
+const (
+	HistoryTopParamsScopeDeployment HistoryTopParamsScope = "deployment"
+	HistoryTopParamsScopeFleet      HistoryTopParamsScope = "fleet"
+	HistoryTopParamsScopeProject    HistoryTopParamsScope = "project"
+	HistoryTopParamsScopeServer     HistoryTopParamsScope = "server"
+	HistoryTopParamsScopeService    HistoryTopParamsScope = "service"
+)
+
+// Valid indicates whether the value is a known member of the HistoryTopParamsScope enum.
+func (e HistoryTopParamsScope) Valid() bool {
+	switch e {
+	case HistoryTopParamsScopeDeployment:
+		return true
+	case HistoryTopParamsScopeFleet:
+		return true
+	case HistoryTopParamsScopeProject:
+		return true
+	case HistoryTopParamsScopeServer:
+		return true
+	case HistoryTopParamsScopeService:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for HistoryTopParamsRange.
+const (
+	HistoryTopParamsRangeN1h  HistoryTopParamsRange = "1h"
+	HistoryTopParamsRangeN24h HistoryTopParamsRange = "24h"
+	HistoryTopParamsRangeN30d HistoryTopParamsRange = "30d"
+	HistoryTopParamsRangeN6h  HistoryTopParamsRange = "6h"
+	HistoryTopParamsRangeN7d  HistoryTopParamsRange = "7d"
+)
+
+// Valid indicates whether the value is a known member of the HistoryTopParamsRange enum.
+func (e HistoryTopParamsRange) Valid() bool {
+	switch e {
+	case HistoryTopParamsRangeN1h:
+		return true
+	case HistoryTopParamsRangeN24h:
+		return true
+	case HistoryTopParamsRangeN30d:
+		return true
+	case HistoryTopParamsRangeN6h:
+		return true
+	case HistoryTopParamsRangeN7d:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for HistoryTopParamsBy.
+const (
+	HistoryTopParamsByClientIp HistoryTopParamsBy = "client_ip"
+	HistoryTopParamsByCountry  HistoryTopParamsBy = "country"
+	HistoryTopParamsByPath     HistoryTopParamsBy = "path"
+	HistoryTopParamsByStatus   HistoryTopParamsBy = "status"
+)
+
+// Valid indicates whether the value is a known member of the HistoryTopParamsBy enum.
+func (e HistoryTopParamsBy) Valid() bool {
+	switch e {
+	case HistoryTopParamsByClientIp:
+		return true
+	case HistoryTopParamsByCountry:
+		return true
+	case HistoryTopParamsByPath:
+		return true
+	case HistoryTopParamsByStatus:
+		return true
+	default:
+		return false
+	}
+}
+
 // AccountSettings defines model for AccountSettings.
 type AccountSettings struct {
 	Latitude     *float64 `json:"latitude"`
@@ -295,6 +821,12 @@ type AccountSettingsRequest struct {
 	Latitude     Field[float64] `json:"latitude"`
 	LocationName Field[string]  `json:"location_name"`
 	Longitude    Field[float64] `json:"longitude"`
+}
+
+// ActorCount defines model for ActorCount.
+type ActorCount struct {
+	Actor string `json:"actor"`
+	Count int64  `json:"count"`
 }
 
 // AgentTokenCreated defines model for AgentTokenCreated.
@@ -437,6 +969,52 @@ type BuildLog struct {
 	Deployment Deployment `json:"deployment"`
 	Log        string     `json:"log"`
 	Status     string     `json:"status"`
+
+	// Truncated True when the log lost its start to the 1 MiB a deployment keeps: log is the end of it.
+	Truncated bool `json:"truncated"`
+}
+
+// ClickHouseConnectionInput defines model for ClickHouseConnectionInput.
+type ClickHouseConnectionInput struct {
+	Database *string `json:"database,omitempty"`
+	Password *string `json:"password,omitempty"`
+	Url      *string `json:"url,omitempty"`
+	User     *string `json:"user,omitempty"`
+}
+
+// CollectServer defines model for CollectServer.
+type CollectServer struct {
+	Name       string                   `json:"name"`
+	ReportedAt *time.Time               `json:"reported_at"`
+	ServerId   int64                    `json:"server_id"`
+	Sources    map[string]CollectSource `json:"sources"`
+}
+
+// CollectSource defines model for CollectSource.
+type CollectSource struct {
+	LastBatchAt   *time.Time `json:"last_batch_at"`
+	LastError     *string    `json:"last_error"`
+	RowsDropped1h int64      `json:"rows_dropped_1h"`
+}
+
+// DayCount defines model for DayCount.
+type DayCount struct {
+	Count int64              `json:"count"`
+	Day   openapi_types.Date `json:"day"`
+}
+
+// DeleteDataInput defines model for DeleteDataInput.
+type DeleteDataInput struct {
+	Confirm *string `json:"confirm,omitempty"`
+}
+
+// DeployMarker defines model for DeployMarker.
+type DeployMarker struct {
+	// At Unix seconds
+	At           int64  `json:"at"`
+	DeploymentId int64  `json:"deployment_id"`
+	Label        string `json:"label"`
+	ServiceId    int64  `json:"service_id"`
 }
 
 // Deployment defines model for Deployment.
@@ -501,6 +1079,14 @@ type EventPage struct {
 	Page   int         `json:"page"`
 }
 
+// EventSummary defines model for EventSummary.
+type EventSummary struct {
+	ByKind    []KindCount  `json:"by_kind"`
+	Days      int          `json:"days"`
+	PerDay    []DayCount   `json:"per_day"`
+	TopActors []ActorCount `json:"top_actors"`
+}
+
 // FirstRunRequest defines model for FirstRunRequest.
 type FirstRunRequest struct {
 	EmailAddress *string `json:"email_address,omitempty"`
@@ -512,6 +1098,9 @@ type FirstRunRequest struct {
 // FirstRunState defines model for FirstRunState.
 type FirstRunState struct {
 	Open bool `json:"open"`
+
+	// Version The server's version, such as 0.9.2, or dev.
+	Version string `json:"version"`
 }
 
 // FormErrors defines model for FormErrors.
@@ -560,6 +1149,92 @@ type GitHubStatusMode string
 // GitHubStatusTokenFrom Where the personal access token comes from, when there is one.
 type GitHubStatusTokenFrom string
 
+// HistoryError defines model for HistoryError.
+type HistoryError struct {
+	Code    HistoryErrorCode `json:"code"`
+	Message *string          `json:"message,omitempty"`
+}
+
+// HistoryErrorCode defines model for HistoryError.Code.
+type HistoryErrorCode string
+
+// HistoryLine defines model for HistoryLine.
+type HistoryLine struct {
+	// Group The group's key with by; "other" for the rest past the top 10
+	Group *string `json:"group"`
+
+	// Key The metric, or metric:group with by
+	Key    string         `json:"key"`
+	Label  string         `json:"label"`
+	Metric string         `json:"metric"`
+	Points []HistoryPoint `json:"points"`
+	Unit   HistoryUnit    `json:"unit"`
+}
+
+// HistoryPoint [t, v]: t is Unix seconds and never null; v is the value, null where nothing was kept.
+type HistoryPoint = []*float64
+
+// HistorySeries defines model for HistorySeries.
+type HistorySeries struct {
+	Deploys []DeployMarker `json:"deploys"`
+
+	// From Unix seconds
+	From   int64         `json:"from"`
+	Series []HistoryLine `json:"series"`
+
+	// Step Seconds
+	Step int `json:"step"`
+
+	// To Unix seconds
+	To       int64    `json:"to"`
+	Warnings []string `json:"warnings"`
+}
+
+// HistorySummary defines model for HistorySummary.
+type HistorySummary struct {
+	From     int64         `json:"from"`
+	Tiles    []HistoryTile `json:"tiles"`
+	To       int64         `json:"to"`
+	Warnings []string      `json:"warnings"`
+}
+
+// HistoryTile defines model for HistoryTile.
+type HistoryTile struct {
+	Key HistoryTileKey `json:"key"`
+
+	// Previous Null where the range before is older than retention keeps
+	Previous *float64       `json:"previous"`
+	Spark    []HistoryPoint `json:"spark"`
+	Unit     HistoryUnit    `json:"unit"`
+	Value    *float64       `json:"value"`
+}
+
+// HistoryTileKey defines model for HistoryTile.Key.
+type HistoryTileKey string
+
+// HistoryTop defines model for HistoryTop.
+type HistoryTop struct {
+	Rows     []HistoryTopRow `json:"rows"`
+	Warnings []string        `json:"warnings"`
+}
+
+// HistoryTopRow defines model for HistoryTopRow.
+type HistoryTopRow struct {
+	// Bytes Bytes sent to clients
+	Bytes int64 `json:"bytes"`
+
+	// Errors Responses with status 500 and up
+	Errors int64  `json:"errors"`
+	Key    string `json:"key"`
+
+	// P95 Milliseconds
+	P95      *float64 `json:"p95"`
+	Requests int64    `json:"requests"`
+}
+
+// HistoryUnit defines model for HistoryUnit.
+type HistoryUnit string
+
 // Integration defines model for Integration.
 type Integration struct {
 	// From Where the value in use comes from.
@@ -588,16 +1263,60 @@ type IntegrationFrom string
 // IntegrationTone defines model for Integration.Tone.
 type IntegrationTone string
 
+// IntegrationDomain defines model for IntegrationDomain.
+type IntegrationDomain struct {
+	// Dns ok: Meridian made the CNAME to the tunnel. pending: not made yet. problem: the last pass couldn't make it (dns_error says why). null while Cloudflare isn't connected.
+	Dns         *IntegrationDomainDns `json:"dns"`
+	DnsError    *string               `json:"dns_error"`
+	Name        string                `json:"name"`
+	ProjectId   int64                 `json:"project_id"`
+	ProjectName string                `json:"project_name"`
+	ServiceId   int64                 `json:"service_id"`
+	ServiceName string                `json:"service_name"`
+
+	// Target The CNAME's content, the tunnel's <id>.cfargotunnel.com; null while there is no tunnel.
+	Target *string `json:"target"`
+}
+
+// IntegrationDomainDns ok: Meridian made the CNAME to the tunnel. pending: not made yet. problem: the last pass couldn't make it (dns_error says why). null while Cloudflare isn't connected.
+type IntegrationDomainDns string
+
 // IntegrationList defines model for IntegrationList.
 type IntegrationList struct {
 	// CanKeep False without MERIDIAN_SECRETS_KEY, which seals the secrets.
-	CanKeep bool          `json:"can_keep"`
-	Keys    []Integration `json:"keys"`
+	CanKeep bool `json:"can_keep"`
+
+	// Domains Every service's domains, by name, with their DNS records as Meridian last made them.
+	Domains []IntegrationDomain `json:"domains"`
+	Keys    []Integration       `json:"keys"`
+
+	// Tunnels The Cloudflare tunnel every node runs a connector of; empty while Cloudflare isn't connected.
+	Tunnels []IntegrationTunnel `json:"tunnels"`
 }
 
 // IntegrationRemoved defines model for IntegrationRemoved.
 type IntegrationRemoved struct {
 	Left []string `json:"left"`
+}
+
+// IntegrationTunnel defines model for IntegrationTunnel.
+type IntegrationTunnel struct {
+	CheckedAt *time.Time `json:"checked_at"`
+
+	// Connections How many connections the nodes' connectors hold open.
+	Connections int `json:"connections"`
+
+	// Error Why the last check or make failed.
+	Error *string `json:"error"`
+
+	// Id Cloudflare's id for it; null until Cloudflare made it.
+	Id *string `json:"id"`
+
+	// Name The name Meridian gave it at Cloudflare.
+	Name string `json:"name"`
+
+	// Status What Cloudflare last said, such as inactive, healthy, degraded or down; null until checked.
+	Status *string `json:"status"`
 }
 
 // IntegrationValue defines model for IntegrationValue.
@@ -634,6 +1353,23 @@ type JumpResults struct {
 	Results []JumpResult `json:"results"`
 }
 
+// KindCount defines model for KindCount.
+type KindCount struct {
+	Count int64  `json:"count"`
+	Kind  string `json:"kind"`
+}
+
+// LastDeploy defines model for LastDeploy.
+type LastDeploy struct {
+	CreatedAt time.Time        `json:"created_at"`
+	Id        int64            `json:"id"`
+	Service   NamedRef         `json:"service"`
+	Status    LastDeployStatus `json:"status"`
+}
+
+// LastDeployStatus defines model for LastDeploy.Status.
+type LastDeployStatus string
+
 // LocationRequest Both keys are required, so a missing key is a 422 and never a clear. Null latitude and longitude take the server off the map.
 type LocationRequest struct {
 	Latitude  Field[float64] `json:"latitude"`
@@ -642,21 +1378,26 @@ type LocationRequest struct {
 
 // LogPlacement defines model for LogPlacement.
 type LogPlacement struct {
-	App     *NamedRef `json:"app"`
-	Id      int64     `json:"id"`
-	Name    string    `json:"name"`
-	Running bool      `json:"running"`
-	Server  NamedRef  `json:"server"`
-	State   *string   `json:"state"`
+	App *NamedRef `json:"app"`
+
+	// DeploymentId The deployment it runs, from the meridian.deployment label Kaji sets; null when the container has none or its agent doesn't send it.
+	DeploymentId *int64   `json:"deployment_id"`
+	Id           int64    `json:"id"`
+	Name         string   `json:"name"`
+	Running      bool     `json:"running"`
+	Server       NamedRef `json:"server"`
+	State        *string  `json:"state"`
 }
 
 // LogSource defines model for LogSource.
 type LogSource struct {
-	Id     int64  `json:"id"`
-	Label  string `json:"label"`
-	Server string `json:"server"`
-	Title  string `json:"title"`
-	Tone   int    `json:"tone"`
+	// ContainerId The container's full id, as its agent reported it. Stored log rows keep its first 12 characters as replica.
+	ContainerId string `json:"container_id"`
+	Id          int64  `json:"id"`
+	Label       string `json:"label"`
+	Server      string `json:"server"`
+	Title       string `json:"title"`
+	Tone        int    `json:"tone"`
 }
 
 // LogView defines model for LogView.
@@ -723,28 +1464,63 @@ type NamedRef struct {
 	Name string `json:"name"`
 }
 
+// Observability defines model for Observability.
+type Observability struct {
+	Connected   bool                 `json:"connected"`
+	ConnectedAt *time.Time           `json:"connected_at"`
+	Database    *string              `json:"database"`
+	EventDays   int                  `json:"event_days"`
+	MetricsDays int                  `json:"metrics_days"`
+	Ready       bool                 `json:"ready"`
+	Servers     []CollectServer      `json:"servers"`
+	Tables      []ObservabilityTable `json:"tables"`
+	Url         *string              `json:"url"`
+	User        *string              `json:"user"`
+	Version     string               `json:"version"`
+}
+
+// ObservabilityRetention defines model for ObservabilityRetention.
+type ObservabilityRetention struct {
+	EventDays   int `json:"event_days"`
+	MetricsDays int `json:"metrics_days"`
+}
+
+// ObservabilityTable defines model for ObservabilityTable.
+type ObservabilityTable struct {
+	Bytes  int64      `json:"bytes"`
+	Oldest *time.Time `json:"oldest"`
+	Rows   int64      `json:"rows"`
+	Table  string     `json:"table"`
+}
+
 // PlacementInfo defines model for PlacementInfo.
 type PlacementInfo struct {
-	App         *NamedRef  `json:"app"`
-	ContainerId string     `json:"container_id"`
-	Health      *string    `json:"health"`
-	Id          int64      `json:"id"`
-	Image       *string    `json:"image"`
-	Kind        string     `json:"kind"`
-	Name        string     `json:"name"`
-	Role        *string    `json:"role"`
-	Service     *string    `json:"service"`
-	StartedAt   *time.Time `json:"started_at"`
-	State       *string    `json:"state"`
-	Version     *string    `json:"version"`
+	App         *NamedRef `json:"app"`
+	ContainerId string    `json:"container_id"`
+
+	// DeploymentId The deployment it runs, from the meridian.deployment label Kaji sets; null when the container has none or its agent doesn't send it.
+	DeploymentId *int64     `json:"deployment_id"`
+	Health       *string    `json:"health"`
+	Id           int64      `json:"id"`
+	Image        *string    `json:"image"`
+	Kind         string     `json:"kind"`
+	Name         string     `json:"name"`
+	Role         *string    `json:"role"`
+	Service      *string    `json:"service"`
+	StartedAt    *time.Time `json:"started_at"`
+	State        *string    `json:"state"`
+	Version      *string    `json:"version"`
 }
 
 // Project defines model for Project.
 type Project struct {
-	CreatedAt     time.Time `json:"created_at"`
-	Id            int64     `json:"id"`
-	Name          string    `json:"name"`
-	ServicesCount int       `json:"services_count"`
+	CreatedAt time.Time `json:"created_at"`
+	Id        int64     `json:"id"`
+
+	// LastDeploy The project's newest deployment, of any service and status. Absent when it has none, and on the made project's answer.
+	LastDeploy    *LastDeploy `json:"last_deploy,omitempty"`
+	Name          string      `json:"name"`
+	ServicesCount int         `json:"services_count"`
 }
 
 // ProjectDetail defines model for ProjectDetail.
@@ -765,6 +1541,123 @@ type ProjectList struct {
 	Projects []Project `json:"projects"`
 }
 
+// QueryBucket defines model for QueryBucket.
+type QueryBucket struct {
+	// Counts Rows by level or by status class (2xx)
+	Counts map[string]int64 `json:"counts"`
+
+	// T The step's start, Unix seconds
+	T int64 `json:"t"`
+}
+
+// QueryError defines model for QueryError.
+type QueryError struct {
+	Code    QueryErrorCode `json:"code"`
+	Message string         `json:"message"`
+
+	// Pos The byte offset in the query the error is about
+	Pos *int `json:"pos,omitempty"`
+}
+
+// QueryErrorCode defines model for QueryError.Code.
+type QueryErrorCode string
+
+// QueryHistogram Every row the query keeps in the range, about 60 steps, by level (logs, build_logs) or status class (http).
+type QueryHistogram struct {
+	Buckets []QueryBucket `json:"buckets"`
+
+	// Step Seconds
+	Step int64 `json:"step"`
+}
+
+// QueryRequest defines model for QueryRequest.
+type QueryRequest struct {
+	// After A cursor from an earlier page: the rows newer than it, the oldest first in the page
+	After *string `json:"after,omitempty"`
+
+	// Before A cursor from an earlier page: the rows older than it
+	Before *string `json:"before,omitempty"`
+
+	// From Unix seconds
+	From int64 `json:"from"`
+
+	// Histogram Whether to count the histogram; true when left out. False skips that read, and the answer's histogram has its step and no buckets.
+	Histogram *bool `json:"histogram,omitempty"`
+
+	// Limit Rows a page; 100 when left out
+	Limit *int `json:"limit,omitempty"`
+
+	// Query An MQL query, such as logs{level=error} checkout. Words with no source search logs.
+	Query string `json:"query"`
+
+	// To Unix seconds; rows before it
+	To int64 `json:"to"`
+}
+
+// QueryResult defines model for QueryResult.
+type QueryResult struct {
+	// After The cursor for newer rows (the newest row's)
+	After *string `json:"after,omitempty"`
+
+	// Before The cursor for older rows; absent when this page reaches the start of the range
+	Before *string `json:"before,omitempty"`
+
+	// Columns The rows' fields, in order
+	Columns []string `json:"columns"`
+
+	// From Unix seconds; later than asked when the range was shortened
+	From int64 `json:"from"`
+
+	// Histogram Every row the query keeps in the range, about 60 steps, by level (logs, build_logs) or status class (http).
+	Histogram QueryHistogram `json:"histogram"`
+
+	// Oldest Unix seconds: the range's start, when this page reaches it
+	Oldest *int64 `json:"oldest,omitempty"`
+
+	// Rows Newest first. Every row has id (also its cursor), ts (RFC 3339 with nanoseconds), service (its name now, or "deleted service <id>"), service_id and deployment. logs rows add level, server, server_id, replica, stream, message and attributes; build_logs rows add level and message; http rows add status, method, host, path, query, duration_us, server, server_id, replica, client_ip, country, user_agent, proto, rx_bytes, tx_bytes and cf_ray.
+	Rows   []map[string]any  `json:"rows"`
+	Source QueryResultSource `json:"source"`
+
+	// To Unix seconds
+	To int64 `json:"to"`
+
+	// Warnings Such as W_RANGE_SHORTENED: logs is kept for 14 days
+	Warnings []string `json:"warnings"`
+}
+
+// QueryResultSource defines model for QueryResult.Source.
+type QueryResultSource string
+
+// RecentDeployment defines model for RecentDeployment.
+type RecentDeployment struct {
+	// Actor Who asked for it; null for Meridian itself
+	Actor         *string                `json:"actor"`
+	CommitMessage string                 `json:"commit_message"`
+	CommitSha     string                 `json:"commit_sha"`
+	CreatedAt     time.Time              `json:"created_at"`
+	Error         *string                `json:"error"`
+	FinishedAt    *time.Time             `json:"finished_at"`
+	Id            int64                  `json:"id"`
+	Image         string                 `json:"image"`
+	Kind          RecentDeploymentKind   `json:"kind"`
+	Project       NamedRef               `json:"project"`
+	Service       NamedRef               `json:"service"`
+	ServiceId     int64                  `json:"service_id"`
+	StartedAt     *time.Time             `json:"started_at"`
+	Status        RecentDeploymentStatus `json:"status"`
+}
+
+// RecentDeploymentKind defines model for RecentDeployment.Kind.
+type RecentDeploymentKind string
+
+// RecentDeploymentStatus defines model for RecentDeployment.Status.
+type RecentDeploymentStatus string
+
+// RecentDeploymentList defines model for RecentDeploymentList.
+type RecentDeploymentList struct {
+	Deployments []RecentDeployment `json:"deployments"`
+}
+
 // ServerDetail defines model for ServerDetail.
 type ServerDetail struct {
 	AgentVersion    *string         `json:"agent_version"`
@@ -783,9 +1676,15 @@ type ServerDetail struct {
 	Reporting       bool            `json:"reporting"`
 
 	// Roles Any of control, builder and node.
-	Roles     []string `json:"roles"`
-	ShortName string   `json:"short_name"`
-	Stale     bool     `json:"stale"`
+	Roles []string `json:"roles"`
+
+	// Running How many containers run on it, as its agent last reported.
+	Running   int    `json:"running"`
+	ShortName string `json:"short_name"`
+	Stale     bool   `json:"stale"`
+
+	// Stray How many services run on it that Meridian didn't place there: its board cells in the stray state. 0 while it isn't reporting or has gone silent, as the board judges no cell stray there.
+	Stray int `json:"stray"`
 }
 
 // ServerList defines model for ServerList.
@@ -805,8 +1704,17 @@ type ServerSummary struct {
 	Longitude       *float64   `json:"longitude"`
 	Name            string     `json:"name"`
 	Reporting       bool       `json:"reporting"`
-	ShortName       string     `json:"short_name"`
-	Stale           bool       `json:"stale"`
+
+	// Roles Any of control, builder and node.
+	Roles []string `json:"roles"`
+
+	// Running How many containers run on it, as its agent last reported.
+	Running   int    `json:"running"`
+	ShortName string `json:"short_name"`
+	Stale     bool   `json:"stale"`
+
+	// Stray How many services run on it that Meridian didn't place there: its board cells in the stray state. 0 while it isn't reporting or has gone silent, as the board judges no cell stray there.
+	Stray int `json:"stray"`
 }
 
 // ServiceCount defines model for ServiceCount.
@@ -840,6 +1748,9 @@ type ServiceDetail struct {
 	Project        NamedRef        `json:"project"`
 	Server         *NamedRef       `json:"server"`
 	Settings       ServiceSettings `json:"settings"`
+
+	// VariablesCount How many variables it has. Their values are never part of this answer.
+	VariablesCount int `json:"variables_count"`
 }
 
 // ServiceInput defines model for ServiceInput.
@@ -898,6 +1809,11 @@ type SessionInfo struct {
 	Version string `json:"version"`
 }
 
+// SessionList defines model for SessionList.
+type SessionList struct {
+	Sessions []SignedInSession `json:"sessions"`
+}
+
 // Settings defines model for Settings.
 type Settings struct {
 	Account AccountSettings `json:"account"`
@@ -908,6 +1824,16 @@ type Settings struct {
 type SignInRequest struct {
 	EmailAddress *string `json:"email_address,omitempty"`
 	Password     *string `json:"password,omitempty"`
+}
+
+// SignedInSession defines model for SignedInSession.
+type SignedInSession struct {
+	CreatedAt  time.Time `json:"created_at"`
+	Current    bool      `json:"current"`
+	Id         int64     `json:"id"`
+	Ip         *string   `json:"ip"`
+	LastSeenAt time.Time `json:"last_seen_at"`
+	UserAgent  *string   `json:"user_agent"`
 }
 
 // StringMap defines model for StringMap.
@@ -950,8 +1876,29 @@ type WorldMap struct {
 	Width       float64             `json:"width"`
 }
 
+// HistoryID defines model for HistoryID.
+type HistoryID = int64
+
+// HistoryRange defines model for HistoryRange.
+type HistoryRange string
+
+// HistoryScope defines model for HistoryScope.
+type HistoryScope string
+
 // ID defines model for ID.
 type ID = int64
+
+// HistoryInvalid defines model for HistoryInvalid.
+type HistoryInvalid = HistoryError
+
+// HistoryOff defines model for HistoryOff.
+type HistoryOff = HistoryError
+
+// HistoryUnavailable defines model for HistoryUnavailable.
+type HistoryUnavailable = HistoryError
+
+// QueryInvalid defines model for QueryInvalid.
+type QueryInvalid = QueryError
 
 // GetBoardParams defines parameters for GetBoard.
 type GetBoardParams struct {
@@ -966,11 +1913,83 @@ type GetBoardParams struct {
 	Role     *string `form:"role,omitempty" json:"role,omitempty"`
 }
 
+// ListRecentDeploymentsParams defines parameters for ListRecentDeployments.
+type ListRecentDeploymentsParams struct {
+	// Status Comma list of statuses
+	Status *string `form:"status,omitempty" json:"status,omitempty"`
+	Limit  *int    `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
 // ListEventsParams defines parameters for ListEvents.
 type ListEventsParams struct {
 	Action *string `form:"action,omitempty" json:"action,omitempty"`
 	Page   *int    `form:"page,omitempty" json:"page,omitempty"`
+
+	// ProjectId Only events about the project or one of its services that still exists. 0 or absent is every event.
+	ProjectId *int64 `form:"project_id,omitempty" json:"project_id,omitempty"`
 }
+
+// EventSummaryParams defines parameters for EventSummary.
+type EventSummaryParams struct {
+	Days *int `form:"days,omitempty" json:"days,omitempty"`
+}
+
+// HistorySeriesParams defines parameters for HistorySeries.
+type HistorySeriesParams struct {
+	Scope HistorySeriesParamsScope `form:"scope" json:"scope"`
+
+	// Id The server, project, service or deployment; not for fleet.
+	Id *HistoryID `form:"id,omitempty" json:"id,omitempty"`
+
+	// Metrics Comma list: cpu, cpu_percent, memory, memory_percent, network_rx, network_tx, disk_read, disk_write, load1, disk_used, requests, errors_4xx, errors_5xx, error_rate, p50, p95, p99, egress
+	Metrics string                    `form:"metrics" json:"metrics"`
+	Range   *HistorySeriesParamsRange `form:"range,omitempty" json:"range,omitempty"`
+	By      *HistorySeriesParamsBy    `form:"by,omitempty" json:"by,omitempty"`
+}
+
+// HistorySeriesParamsScope defines parameters for HistorySeries.
+type HistorySeriesParamsScope string
+
+// HistorySeriesParamsRange defines parameters for HistorySeries.
+type HistorySeriesParamsRange string
+
+// HistorySeriesParamsBy defines parameters for HistorySeries.
+type HistorySeriesParamsBy string
+
+// HistorySummaryParams defines parameters for HistorySummary.
+type HistorySummaryParams struct {
+	Scope HistorySummaryParamsScope `form:"scope" json:"scope"`
+
+	// Id The server, project, service or deployment; not for fleet.
+	Id    *HistoryID                 `form:"id,omitempty" json:"id,omitempty"`
+	Range *HistorySummaryParamsRange `form:"range,omitempty" json:"range,omitempty"`
+}
+
+// HistorySummaryParamsScope defines parameters for HistorySummary.
+type HistorySummaryParamsScope string
+
+// HistorySummaryParamsRange defines parameters for HistorySummary.
+type HistorySummaryParamsRange string
+
+// HistoryTopParams defines parameters for HistoryTop.
+type HistoryTopParams struct {
+	Scope HistoryTopParamsScope `form:"scope" json:"scope"`
+
+	// Id The server, project, service or deployment; not for fleet.
+	Id    *HistoryID             `form:"id,omitempty" json:"id,omitempty"`
+	Range *HistoryTopParamsRange `form:"range,omitempty" json:"range,omitempty"`
+	By    HistoryTopParamsBy     `form:"by" json:"by"`
+	Limit *int                   `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// HistoryTopParamsScope defines parameters for HistoryTop.
+type HistoryTopParamsScope string
+
+// HistoryTopParamsRange defines parameters for HistoryTop.
+type HistoryTopParamsRange string
+
+// HistoryTopParamsBy defines parameters for HistoryTop.
+type HistoryTopParamsBy string
 
 // JumpParams defines parameters for Jump.
 type JumpParams struct {
@@ -1004,11 +2023,26 @@ type SetIntegrationJSONRequestBody = IntegrationValue
 // CreateJoinTokenJSONRequestBody defines body for CreateJoinToken for application/json ContentType.
 type CreateJoinTokenJSONRequestBody = JoinTokenInput
 
+// UpdateObservabilityJSONRequestBody defines body for UpdateObservability for application/json ContentType.
+type UpdateObservabilityJSONRequestBody = ObservabilityRetention
+
+// ConnectObservabilityJSONRequestBody defines body for ConnectObservability for application/json ContentType.
+type ConnectObservabilityJSONRequestBody = ClickHouseConnectionInput
+
+// DeleteObservabilityDataJSONRequestBody defines body for DeleteObservabilityData for application/json ContentType.
+type DeleteObservabilityDataJSONRequestBody = DeleteDataInput
+
 // CreateProjectJSONRequestBody defines body for CreateProject for application/json ContentType.
 type CreateProjectJSONRequestBody = ProjectInput
 
+// RunProjectQueryJSONRequestBody defines body for RunProjectQuery for application/json ContentType.
+type RunProjectQueryJSONRequestBody = QueryRequest
+
 // CreateServiceJSONRequestBody defines body for CreateService for application/json ContentType.
 type CreateServiceJSONRequestBody = ServiceInput
+
+// RunFleetQueryJSONRequestBody defines body for RunFleetQuery for application/json ContentType.
+type RunFleetQueryJSONRequestBody = QueryRequest
 
 // UpdateServerLocationJSONRequestBody defines body for UpdateServerLocation for application/json ContentType.
 type UpdateServerLocationJSONRequestBody = LocationRequest
@@ -1051,6 +2085,9 @@ type ServerInterface interface {
 	// GetBoard The apps by servers grid, what needs attention, and the filters
 	// (GET /api/board)
 	GetBoard(w http.ResponseWriter, r *http.Request, params GetBoardParams)
+	// ListRecentDeployments The newest deployments fleet-wide, with their service and project
+	// (GET /api/deployments)
+	ListRecentDeployments(w http.ResponseWriter, r *http.Request, params ListRecentDeploymentsParams)
 	// GetBuildLog A deployment and its build log, the log's last 1 MiB
 	// (GET /api/deployments/{id}/build-log)
 	GetBuildLog(w http.ResponseWriter, r *http.Request, id ID)
@@ -1063,6 +2100,9 @@ type ServerInterface interface {
 	// ListEvents The audit trail, newest first, fifty a page
 	// (GET /api/events)
 	ListEvents(w http.ResponseWriter, r *http.Request, params ListEventsParams)
+	// EventSummary Events per day, by kind and by actor over the last days
+	// (GET /api/events/summary)
+	EventSummary(w http.ResponseWriter, r *http.Request, params EventSummaryParams)
 	// GetGitHub Whether Meridian has a GitHub token, and where it comes from
 	// (GET /api/github)
 	GetGitHub(w http.ResponseWriter, r *http.Request)
@@ -1072,6 +2112,15 @@ type ServerInterface interface {
 	// ListGitHubBranches A repository's branches, at most 1,000
 	// (GET /api/github/repos/{owner}/{repo}/branches)
 	ListGitHubBranches(w http.ResponseWriter, r *http.Request, owner string, repo string)
+	// HistorySeries Stored metrics over a range, one line per metric (or per group with by)
+	// (GET /api/history/series)
+	HistorySeries(w http.ResponseWriter, r *http.Request, params HistorySeriesParams)
+	// HistorySummary Headline tiles over a range, each with the range before and a sparkline
+	// (GET /api/history/summary)
+	HistorySummary(w http.ResponseWriter, r *http.Request, params HistorySummaryParams)
+	// HistoryTop The busiest paths, countries, statuses or clients over a range
+	// (GET /api/history/top)
+	HistoryTop(w http.ResponseWriter, r *http.Request, params HistoryTopParams)
 	// ListIntegrations The keys Meridian reaches other services with, and how each one is doing
 	// (GET /api/integrations)
 	ListIntegrations(w http.ResponseWriter, r *http.Request)
@@ -1090,6 +2139,21 @@ type ServerInterface interface {
 	// GetMap Servers on a world map, from what Meridian already knows
 	// (GET /api/map)
 	GetMap(w http.ResponseWriter, r *http.Request, params GetMapParams)
+	// GetObservability The ClickHouse connection, its health and tables, retention, and each server's collection
+	// (GET /api/observability)
+	GetObservability(w http.ResponseWriter, r *http.Request)
+	// UpdateObservability Save retention; applied at once while connected
+	// (PUT /api/observability)
+	UpdateObservability(w http.ResponseWriter, r *http.Request)
+	// DisconnectObservability Stop keeping history and forget the login; the data stays in ClickHouse
+	// (DELETE /api/observability/connection)
+	DisconnectObservability(w http.ResponseWriter, r *http.Request)
+	// ConnectObservability Connect ClickHouse (or change it); a blank password keeps the saved one for the same scheme, host and port
+	// (PUT /api/observability/connection)
+	ConnectObservability(w http.ResponseWriter, r *http.Request)
+	// DeleteObservabilityData Empty every history table, keeping the schema
+	// (DELETE /api/observability/data)
+	DeleteObservabilityData(w http.ResponseWriter, r *http.Request)
 	// PlacementLogs One container's logs
 	// (GET /api/placements/{id}/logs)
 	PlacementLogs(w http.ResponseWriter, r *http.Request, id ID)
@@ -1105,9 +2169,18 @@ type ServerInterface interface {
 	// GetProject A project and its services
 	// (GET /api/projects/{id})
 	GetProject(w http.ResponseWriter, r *http.Request, id ID)
+	// ProjectLogs A project's logs, merged across every running container of its services
+	// (GET /api/projects/{id}/logs)
+	ProjectLogs(w http.ResponseWriter, r *http.Request, id ID)
+	// RunProjectQuery Run an MQL query in a project: a page of rows and a histogram
+	// (POST /api/projects/{id}/query)
+	RunProjectQuery(w http.ResponseWriter, r *http.Request, id ID)
 	// CreateService Make a service and queue its first deployment
 	// (POST /api/projects/{id}/services)
 	CreateService(w http.ResponseWriter, r *http.Request, id ID)
+	// RunFleetQuery Run an MQL query across the fleet: a page of rows and a histogram
+	// (POST /api/query)
+	RunFleetQuery(w http.ResponseWriter, r *http.Request)
 	// ListServers Every server, by name
 	// (GET /api/servers)
 	ListServers(w http.ResponseWriter, r *http.Request, params ListServersParams)
@@ -1168,6 +2241,12 @@ type ServerInterface interface {
 	// SignIn Sign in
 	// (POST /api/session)
 	SignIn(w http.ResponseWriter, r *http.Request)
+	// ListSessions The signed-in user's sessions, most recently used first
+	// (GET /api/sessions)
+	ListSessions(w http.ResponseWriter, r *http.Request)
+	// DeleteSession Sign one of the user's other sessions out
+	// (DELETE /api/sessions/{id})
+	DeleteSession(w http.ResponseWriter, r *http.Request, id ID)
 	// GetSettings The install's place, the signed-in user and what Meridian is connected to
 	// (GET /api/settings)
 	GetSettings(w http.ResponseWriter, r *http.Request)
@@ -1391,6 +2470,52 @@ func (siw *ServerInterfaceWrapper) GetBoard(w http.ResponseWriter, r *http.Reque
 	handler.ServeHTTP(w, r)
 }
 
+// ListRecentDeployments operation middleware
+func (siw *ServerInterfaceWrapper) ListRecentDeployments(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListRecentDeploymentsParams
+
+	// ------------- Optional query parameter "status" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "status", r.URL.Query(), &params.Status, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "status"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "status", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListRecentDeployments(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetBuildLog operation middleware
 func (siw *ServerInterfaceWrapper) GetBuildLog(w http.ResponseWriter, r *http.Request) {
 
@@ -1504,8 +2629,54 @@ func (siw *ServerInterfaceWrapper) ListEvents(w http.ResponseWriter, r *http.Req
 		return
 	}
 
+	// ------------- Optional query parameter "project_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "project_id", r.URL.Query(), &params.ProjectId, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "project_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "project_id", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListEvents(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// EventSummary operation middleware
+func (siw *ServerInterfaceWrapper) EventSummary(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params EventSummaryParams
+
+	// ------------- Optional query parameter "days" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "days", r.URL.Query(), &params.Days, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "days"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "days", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.EventSummary(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1569,6 +2740,235 @@ func (siw *ServerInterfaceWrapper) ListGitHubBranches(w http.ResponseWriter, r *
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListGitHubBranches(w, r, owner, repo)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// HistorySeries operation middleware
+func (siw *ServerInterfaceWrapper) HistorySeries(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params HistorySeriesParams
+
+	// ------------- Required query parameter "scope" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "scope", r.URL.Query(), &params.Scope, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "scope"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "scope", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "id", r.URL.Query(), &params.Id, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Required query parameter "metrics" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "metrics", r.URL.Query(), &params.Metrics, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "metrics"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "metrics", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "range" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "range", r.URL.Query(), &params.Range, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "range"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "range", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "by" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "by", r.URL.Query(), &params.By, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "by"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "by", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.HistorySeries(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// HistorySummary operation middleware
+func (siw *ServerInterfaceWrapper) HistorySummary(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params HistorySummaryParams
+
+	// ------------- Required query parameter "scope" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "scope", r.URL.Query(), &params.Scope, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "scope"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "scope", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "id", r.URL.Query(), &params.Id, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "range" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "range", r.URL.Query(), &params.Range, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "range"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "range", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.HistorySummary(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// HistoryTop operation middleware
+func (siw *ServerInterfaceWrapper) HistoryTop(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params HistoryTopParams
+
+	// ------------- Required query parameter "scope" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "scope", r.URL.Query(), &params.Scope, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "scope"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "scope", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "id", r.URL.Query(), &params.Id, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "range" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "range", r.URL.Query(), &params.Range, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "range"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "range", Err: err})
+		}
+		return
+	}
+
+	// ------------- Required query parameter "by" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "by", r.URL.Query(), &params.By, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "by"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "by", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.HistoryTop(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1789,6 +3189,76 @@ func (siw *ServerInterfaceWrapper) GetMap(w http.ResponseWriter, r *http.Request
 	handler.ServeHTTP(w, r)
 }
 
+// GetObservability operation middleware
+func (siw *ServerInterfaceWrapper) GetObservability(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetObservability(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateObservability operation middleware
+func (siw *ServerInterfaceWrapper) UpdateObservability(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateObservability(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DisconnectObservability operation middleware
+func (siw *ServerInterfaceWrapper) DisconnectObservability(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DisconnectObservability(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ConnectObservability operation middleware
+func (siw *ServerInterfaceWrapper) ConnectObservability(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ConnectObservability(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteObservabilityData operation middleware
+func (siw *ServerInterfaceWrapper) DeleteObservabilityData(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteObservabilityData(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // PlacementLogs operation middleware
 func (siw *ServerInterfaceWrapper) PlacementLogs(w http.ResponseWriter, r *http.Request) {
 
@@ -1895,6 +3365,58 @@ func (siw *ServerInterfaceWrapper) GetProject(w http.ResponseWriter, r *http.Req
 	handler.ServeHTTP(w, r)
 }
 
+// ProjectLogs operation middleware
+func (siw *ServerInterfaceWrapper) ProjectLogs(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ProjectLogs(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RunProjectQuery operation middleware
+func (siw *ServerInterfaceWrapper) RunProjectQuery(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RunProjectQuery(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // CreateService operation middleware
 func (siw *ServerInterfaceWrapper) CreateService(w http.ResponseWriter, r *http.Request) {
 
@@ -1912,6 +3434,20 @@ func (siw *ServerInterfaceWrapper) CreateService(w http.ResponseWriter, r *http.
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CreateService(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RunFleetQuery operation middleware
+func (siw *ServerInterfaceWrapper) RunFleetQuery(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RunFleetQuery(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2434,6 +3970,46 @@ func (siw *ServerInterfaceWrapper) SignIn(w http.ResponseWriter, r *http.Request
 	handler.ServeHTTP(w, r)
 }
 
+// ListSessions operation middleware
+func (siw *ServerInterfaceWrapper) ListSessions(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListSessions(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteSession operation middleware
+func (siw *ServerInterfaceWrapper) DeleteSession(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteSession(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetSettings operation middleware
 func (siw *ServerInterfaceWrapper) GetSettings(w http.ResponseWriter, r *http.Request) {
 
@@ -2702,9 +4278,32 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/agent-tokens", wrapper.ListAgentTokens)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/agent-tokens", wrapper.CreateAgentToken)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/agent-tokens/{id}", wrapper.RevokeAgentToken)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/history/series", wrapper.HistorySeries)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/history/summary", wrapper.HistorySummary)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/history/top", wrapper.HistoryTop)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/query", wrapper.RunFleetQuery)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/projects/{id}/query", wrapper.RunProjectQuery)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/observability", wrapper.GetObservability)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/observability", wrapper.UpdateObservability)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/observability/connection", wrapper.DisconnectObservability)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/observability/connection", wrapper.ConnectObservability)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/observability/data", wrapper.DeleteObservabilityData)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/sessions", wrapper.ListSessions)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/sessions/{id}", wrapper.DeleteSession)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/deployments", wrapper.ListRecentDeployments)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/events/summary", wrapper.EventSummary)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/projects/{id}/logs", wrapper.ProjectLogs)
 
 	return m
 }
+
+type HistoryInvalidJSONResponse HistoryError
+
+type HistoryOffJSONResponse HistoryError
+
+type HistoryUnavailableJSONResponse HistoryError
+
+type QueryInvalidJSONResponse QueryError
 
 type ListAgentTokensRequestObject struct {
 }
@@ -2845,6 +4444,50 @@ type GetBoard401Response struct {
 func (response GetBoard401Response) VisitGetBoardResponse(w http.ResponseWriter) error {
 	w.WriteHeader(401)
 	return nil
+}
+
+type ListRecentDeploymentsRequestObject struct {
+	Params ListRecentDeploymentsParams
+}
+
+type ListRecentDeploymentsResponseObject interface {
+	VisitListRecentDeploymentsResponse(w http.ResponseWriter) error
+}
+
+type ListRecentDeployments200JSONResponse RecentDeploymentList
+
+func (response ListRecentDeployments200JSONResponse) VisitListRecentDeploymentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListRecentDeployments401Response struct {
+}
+
+func (response ListRecentDeployments401Response) VisitListRecentDeploymentsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ListRecentDeployments422JSONResponse FormErrors
+
+func (response ListRecentDeployments422JSONResponse) VisitListRecentDeploymentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type GetBuildLogRequestObject struct {
@@ -3051,6 +4694,50 @@ func (response ListEvents401Response) VisitListEventsResponse(w http.ResponseWri
 	return nil
 }
 
+type EventSummaryRequestObject struct {
+	Params EventSummaryParams
+}
+
+type EventSummaryResponseObject interface {
+	VisitEventSummaryResponse(w http.ResponseWriter) error
+}
+
+type EventSummary200JSONResponse EventSummary
+
+func (response EventSummary200JSONResponse) VisitEventSummaryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EventSummary401Response struct {
+}
+
+func (response EventSummary401Response) VisitEventSummaryResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type EventSummary422JSONResponse FormErrors
+
+func (response EventSummary422JSONResponse) VisitEventSummaryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetGitHubRequestObject struct {
 }
 
@@ -3164,6 +4851,222 @@ func (response ListGitHubBranches502JSONResponse) VisitListGitHubBranchesRespons
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(502)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type HistorySeriesRequestObject struct {
+	Params HistorySeriesParams
+}
+
+type HistorySeriesResponseObject interface {
+	VisitHistorySeriesResponse(w http.ResponseWriter) error
+}
+
+type HistorySeries200JSONResponse HistorySeries
+
+func (response HistorySeries200JSONResponse) VisitHistorySeriesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type HistorySeries401Response struct {
+}
+
+func (response HistorySeries401Response) VisitHistorySeriesResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type HistorySeries409JSONResponse struct{ HistoryOffJSONResponse }
+
+func (response HistorySeries409JSONResponse) VisitHistorySeriesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.HistoryOffJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type HistorySeries422JSONResponse struct{ HistoryInvalidJSONResponse }
+
+func (response HistorySeries422JSONResponse) VisitHistorySeriesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.HistoryInvalidJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type HistorySeries503JSONResponse struct{ HistoryUnavailableJSONResponse }
+
+func (response HistorySeries503JSONResponse) VisitHistorySeriesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.HistoryUnavailableJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type HistorySummaryRequestObject struct {
+	Params HistorySummaryParams
+}
+
+type HistorySummaryResponseObject interface {
+	VisitHistorySummaryResponse(w http.ResponseWriter) error
+}
+
+type HistorySummary200JSONResponse HistorySummary
+
+func (response HistorySummary200JSONResponse) VisitHistorySummaryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type HistorySummary401Response struct {
+}
+
+func (response HistorySummary401Response) VisitHistorySummaryResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type HistorySummary409JSONResponse struct{ HistoryOffJSONResponse }
+
+func (response HistorySummary409JSONResponse) VisitHistorySummaryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.HistoryOffJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type HistorySummary422JSONResponse struct{ HistoryInvalidJSONResponse }
+
+func (response HistorySummary422JSONResponse) VisitHistorySummaryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.HistoryInvalidJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type HistorySummary503JSONResponse struct{ HistoryUnavailableJSONResponse }
+
+func (response HistorySummary503JSONResponse) VisitHistorySummaryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.HistoryUnavailableJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type HistoryTopRequestObject struct {
+	Params HistoryTopParams
+}
+
+type HistoryTopResponseObject interface {
+	VisitHistoryTopResponse(w http.ResponseWriter) error
+}
+
+type HistoryTop200JSONResponse HistoryTop
+
+func (response HistoryTop200JSONResponse) VisitHistoryTopResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type HistoryTop401Response struct {
+}
+
+func (response HistoryTop401Response) VisitHistoryTopResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type HistoryTop409JSONResponse struct{ HistoryOffJSONResponse }
+
+func (response HistoryTop409JSONResponse) VisitHistoryTopResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.HistoryOffJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type HistoryTop422JSONResponse struct{ HistoryInvalidJSONResponse }
+
+func (response HistoryTop422JSONResponse) VisitHistoryTopResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.HistoryInvalidJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type HistoryTop503JSONResponse struct{ HistoryUnavailableJSONResponse }
+
+func (response HistoryTop503JSONResponse) VisitHistoryTopResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.HistoryUnavailableJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -3398,6 +5301,206 @@ func (response GetMap401Response) VisitGetMapResponse(w http.ResponseWriter) err
 	return nil
 }
 
+type GetObservabilityRequestObject struct {
+}
+
+type GetObservabilityResponseObject interface {
+	VisitGetObservabilityResponse(w http.ResponseWriter) error
+}
+
+type GetObservability200JSONResponse Observability
+
+func (response GetObservability200JSONResponse) VisitGetObservabilityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetObservability401Response struct {
+}
+
+func (response GetObservability401Response) VisitGetObservabilityResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type UpdateObservabilityRequestObject struct {
+	Body *UpdateObservabilityJSONRequestBody
+}
+
+type UpdateObservabilityResponseObject interface {
+	VisitUpdateObservabilityResponse(w http.ResponseWriter) error
+}
+
+type UpdateObservability204Response struct {
+}
+
+func (response UpdateObservability204Response) VisitUpdateObservabilityResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type UpdateObservability401Response struct {
+}
+
+func (response UpdateObservability401Response) VisitUpdateObservabilityResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type UpdateObservability422JSONResponse FormErrors
+
+func (response UpdateObservability422JSONResponse) VisitUpdateObservabilityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DisconnectObservabilityRequestObject struct {
+}
+
+type DisconnectObservabilityResponseObject interface {
+	VisitDisconnectObservabilityResponse(w http.ResponseWriter) error
+}
+
+type DisconnectObservability204Response struct {
+}
+
+func (response DisconnectObservability204Response) VisitDisconnectObservabilityResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DisconnectObservability401Response struct {
+}
+
+func (response DisconnectObservability401Response) VisitDisconnectObservabilityResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ConnectObservabilityRequestObject struct {
+	Body *ConnectObservabilityJSONRequestBody
+}
+
+type ConnectObservabilityResponseObject interface {
+	VisitConnectObservabilityResponse(w http.ResponseWriter) error
+}
+
+type ConnectObservability200JSONResponse Observability
+
+func (response ConnectObservability200JSONResponse) VisitConnectObservabilityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ConnectObservability401Response struct {
+}
+
+func (response ConnectObservability401Response) VisitConnectObservabilityResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ConnectObservability422JSONResponse FormErrors
+
+func (response ConnectObservability422JSONResponse) VisitConnectObservabilityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteObservabilityDataRequestObject struct {
+	Body *DeleteObservabilityDataJSONRequestBody
+}
+
+type DeleteObservabilityDataResponseObject interface {
+	VisitDeleteObservabilityDataResponse(w http.ResponseWriter) error
+}
+
+type DeleteObservabilityData204Response struct {
+}
+
+func (response DeleteObservabilityData204Response) VisitDeleteObservabilityDataResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteObservabilityData401Response struct {
+}
+
+func (response DeleteObservabilityData401Response) VisitDeleteObservabilityDataResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type DeleteObservabilityData409JSONResponse struct{ HistoryOffJSONResponse }
+
+func (response DeleteObservabilityData409JSONResponse) VisitDeleteObservabilityDataResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.HistoryOffJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteObservabilityData422JSONResponse FormErrors
+
+func (response DeleteObservabilityData422JSONResponse) VisitDeleteObservabilityDataResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteObservabilityData503JSONResponse struct{ HistoryUnavailableJSONResponse }
+
+func (response DeleteObservabilityData503JSONResponse) VisitDeleteObservabilityDataResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.HistoryUnavailableJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type PlacementLogsRequestObject struct {
 	Id ID `json:"id"`
 }
@@ -3597,6 +5700,137 @@ func (response GetProject404JSONResponse) VisitGetProjectResponse(w http.Respons
 	return err
 }
 
+type ProjectLogsRequestObject struct {
+	Id ID `json:"id"`
+}
+
+type ProjectLogsResponseObject interface {
+	VisitProjectLogsResponse(w http.ResponseWriter) error
+}
+
+type ProjectLogs200JSONResponse LogView
+
+func (response ProjectLogs200JSONResponse) VisitProjectLogsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ProjectLogs401Response struct {
+}
+
+func (response ProjectLogs401Response) VisitProjectLogsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ProjectLogs404JSONResponse Error
+
+func (response ProjectLogs404JSONResponse) VisitProjectLogsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RunProjectQueryRequestObject struct {
+	Id   ID `json:"id"`
+	Body *RunProjectQueryJSONRequestBody
+}
+
+type RunProjectQueryResponseObject interface {
+	VisitRunProjectQueryResponse(w http.ResponseWriter) error
+}
+
+type RunProjectQuery200JSONResponse QueryResult
+
+func (response RunProjectQuery200JSONResponse) VisitRunProjectQueryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RunProjectQuery401Response struct {
+}
+
+func (response RunProjectQuery401Response) VisitRunProjectQueryResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type RunProjectQuery404JSONResponse Error
+
+func (response RunProjectQuery404JSONResponse) VisitRunProjectQueryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RunProjectQuery409JSONResponse struct{ HistoryOffJSONResponse }
+
+func (response RunProjectQuery409JSONResponse) VisitRunProjectQueryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.HistoryOffJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RunProjectQuery422JSONResponse struct{ QueryInvalidJSONResponse }
+
+func (response RunProjectQuery422JSONResponse) VisitRunProjectQueryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.QueryInvalidJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RunProjectQuery503JSONResponse struct{ HistoryUnavailableJSONResponse }
+
+func (response RunProjectQuery503JSONResponse) VisitRunProjectQueryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.HistoryUnavailableJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type CreateServiceRequestObject struct {
 	Id   ID `json:"id"`
 	Body *CreateServiceJSONRequestBody
@@ -3666,6 +5900,78 @@ func (response CreateService502JSONResponse) VisitCreateServiceResponse(w http.R
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(502)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RunFleetQueryRequestObject struct {
+	Body *RunFleetQueryJSONRequestBody
+}
+
+type RunFleetQueryResponseObject interface {
+	VisitRunFleetQueryResponse(w http.ResponseWriter) error
+}
+
+type RunFleetQuery200JSONResponse QueryResult
+
+func (response RunFleetQuery200JSONResponse) VisitRunFleetQueryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RunFleetQuery401Response struct {
+}
+
+func (response RunFleetQuery401Response) VisitRunFleetQueryResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type RunFleetQuery409JSONResponse struct{ HistoryOffJSONResponse }
+
+func (response RunFleetQuery409JSONResponse) VisitRunFleetQueryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.HistoryOffJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RunFleetQuery422JSONResponse struct{ QueryInvalidJSONResponse }
+
+func (response RunFleetQuery422JSONResponse) VisitRunFleetQueryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.QueryInvalidJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RunFleetQuery503JSONResponse struct{ HistoryUnavailableJSONResponse }
+
+func (response RunFleetQuery503JSONResponse) VisitRunFleetQueryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.HistoryUnavailableJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -4608,6 +6914,87 @@ func (response SignIn429JSONResponse) VisitSignInResponse(w http.ResponseWriter)
 	return err
 }
 
+type ListSessionsRequestObject struct {
+}
+
+type ListSessionsResponseObject interface {
+	VisitListSessionsResponse(w http.ResponseWriter) error
+}
+
+type ListSessions200JSONResponse SessionList
+
+func (response ListSessions200JSONResponse) VisitListSessionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSessions401Response struct {
+}
+
+func (response ListSessions401Response) VisitListSessionsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type DeleteSessionRequestObject struct {
+	Id ID `json:"id"`
+}
+
+type DeleteSessionResponseObject interface {
+	VisitDeleteSessionResponse(w http.ResponseWriter) error
+}
+
+type DeleteSession204Response struct {
+}
+
+func (response DeleteSession204Response) VisitDeleteSessionResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteSession401Response struct {
+}
+
+func (response DeleteSession401Response) VisitDeleteSessionResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type DeleteSession404JSONResponse Error
+
+func (response DeleteSession404JSONResponse) VisitDeleteSessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteSession409JSONResponse Error
+
+func (response DeleteSession409JSONResponse) VisitDeleteSessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetSettingsRequestObject struct {
 }
 
@@ -4846,6 +7233,9 @@ type StrictServerInterface interface {
 	// GetBoard The apps by servers grid, what needs attention, and the filters
 	// (GET /api/board)
 	GetBoard(ctx context.Context, request GetBoardRequestObject) (GetBoardResponseObject, error)
+	// ListRecentDeployments The newest deployments fleet-wide, with their service and project
+	// (GET /api/deployments)
+	ListRecentDeployments(ctx context.Context, request ListRecentDeploymentsRequestObject) (ListRecentDeploymentsResponseObject, error)
 	// GetBuildLog A deployment and its build log, the log's last 1 MiB
 	// (GET /api/deployments/{id}/build-log)
 	GetBuildLog(ctx context.Context, request GetBuildLogRequestObject) (GetBuildLogResponseObject, error)
@@ -4858,6 +7248,9 @@ type StrictServerInterface interface {
 	// ListEvents The audit trail, newest first, fifty a page
 	// (GET /api/events)
 	ListEvents(ctx context.Context, request ListEventsRequestObject) (ListEventsResponseObject, error)
+	// EventSummary Events per day, by kind and by actor over the last days
+	// (GET /api/events/summary)
+	EventSummary(ctx context.Context, request EventSummaryRequestObject) (EventSummaryResponseObject, error)
 	// GetGitHub Whether Meridian has a GitHub token, and where it comes from
 	// (GET /api/github)
 	GetGitHub(ctx context.Context, request GetGitHubRequestObject) (GetGitHubResponseObject, error)
@@ -4867,6 +7260,15 @@ type StrictServerInterface interface {
 	// ListGitHubBranches A repository's branches, at most 1,000
 	// (GET /api/github/repos/{owner}/{repo}/branches)
 	ListGitHubBranches(ctx context.Context, request ListGitHubBranchesRequestObject) (ListGitHubBranchesResponseObject, error)
+	// HistorySeries Stored metrics over a range, one line per metric (or per group with by)
+	// (GET /api/history/series)
+	HistorySeries(ctx context.Context, request HistorySeriesRequestObject) (HistorySeriesResponseObject, error)
+	// HistorySummary Headline tiles over a range, each with the range before and a sparkline
+	// (GET /api/history/summary)
+	HistorySummary(ctx context.Context, request HistorySummaryRequestObject) (HistorySummaryResponseObject, error)
+	// HistoryTop The busiest paths, countries, statuses or clients over a range
+	// (GET /api/history/top)
+	HistoryTop(ctx context.Context, request HistoryTopRequestObject) (HistoryTopResponseObject, error)
 	// ListIntegrations The keys Meridian reaches other services with, and how each one is doing
 	// (GET /api/integrations)
 	ListIntegrations(ctx context.Context, request ListIntegrationsRequestObject) (ListIntegrationsResponseObject, error)
@@ -4885,6 +7287,21 @@ type StrictServerInterface interface {
 	// GetMap Servers on a world map, from what Meridian already knows
 	// (GET /api/map)
 	GetMap(ctx context.Context, request GetMapRequestObject) (GetMapResponseObject, error)
+	// GetObservability The ClickHouse connection, its health and tables, retention, and each server's collection
+	// (GET /api/observability)
+	GetObservability(ctx context.Context, request GetObservabilityRequestObject) (GetObservabilityResponseObject, error)
+	// UpdateObservability Save retention; applied at once while connected
+	// (PUT /api/observability)
+	UpdateObservability(ctx context.Context, request UpdateObservabilityRequestObject) (UpdateObservabilityResponseObject, error)
+	// DisconnectObservability Stop keeping history and forget the login; the data stays in ClickHouse
+	// (DELETE /api/observability/connection)
+	DisconnectObservability(ctx context.Context, request DisconnectObservabilityRequestObject) (DisconnectObservabilityResponseObject, error)
+	// ConnectObservability Connect ClickHouse (or change it); a blank password keeps the saved one for the same scheme, host and port
+	// (PUT /api/observability/connection)
+	ConnectObservability(ctx context.Context, request ConnectObservabilityRequestObject) (ConnectObservabilityResponseObject, error)
+	// DeleteObservabilityData Empty every history table, keeping the schema
+	// (DELETE /api/observability/data)
+	DeleteObservabilityData(ctx context.Context, request DeleteObservabilityDataRequestObject) (DeleteObservabilityDataResponseObject, error)
 	// PlacementLogs One container's logs
 	// (GET /api/placements/{id}/logs)
 	PlacementLogs(ctx context.Context, request PlacementLogsRequestObject) (PlacementLogsResponseObject, error)
@@ -4900,9 +7317,18 @@ type StrictServerInterface interface {
 	// GetProject A project and its services
 	// (GET /api/projects/{id})
 	GetProject(ctx context.Context, request GetProjectRequestObject) (GetProjectResponseObject, error)
+	// ProjectLogs A project's logs, merged across every running container of its services
+	// (GET /api/projects/{id}/logs)
+	ProjectLogs(ctx context.Context, request ProjectLogsRequestObject) (ProjectLogsResponseObject, error)
+	// RunProjectQuery Run an MQL query in a project: a page of rows and a histogram
+	// (POST /api/projects/{id}/query)
+	RunProjectQuery(ctx context.Context, request RunProjectQueryRequestObject) (RunProjectQueryResponseObject, error)
 	// CreateService Make a service and queue its first deployment
 	// (POST /api/projects/{id}/services)
 	CreateService(ctx context.Context, request CreateServiceRequestObject) (CreateServiceResponseObject, error)
+	// RunFleetQuery Run an MQL query across the fleet: a page of rows and a histogram
+	// (POST /api/query)
+	RunFleetQuery(ctx context.Context, request RunFleetQueryRequestObject) (RunFleetQueryResponseObject, error)
 	// ListServers Every server, by name
 	// (GET /api/servers)
 	ListServers(ctx context.Context, request ListServersRequestObject) (ListServersResponseObject, error)
@@ -4963,6 +7389,12 @@ type StrictServerInterface interface {
 	// SignIn Sign in
 	// (POST /api/session)
 	SignIn(ctx context.Context, request SignInRequestObject) (SignInResponseObject, error)
+	// ListSessions The signed-in user's sessions, most recently used first
+	// (GET /api/sessions)
+	ListSessions(ctx context.Context, request ListSessionsRequestObject) (ListSessionsResponseObject, error)
+	// DeleteSession Sign one of the user's other sessions out
+	// (DELETE /api/sessions/{id})
+	DeleteSession(ctx context.Context, request DeleteSessionRequestObject) (DeleteSessionResponseObject, error)
 	// GetSettings The install's place, the signed-in user and what Meridian is connected to
 	// (GET /api/settings)
 	GetSettings(ctx context.Context, request GetSettingsRequestObject) (GetSettingsResponseObject, error)
@@ -5135,6 +7567,32 @@ func (sh *strictHandler) GetBoard(w http.ResponseWriter, r *http.Request, params
 	}
 }
 
+// ListRecentDeployments operation middleware
+func (sh *strictHandler) ListRecentDeployments(w http.ResponseWriter, r *http.Request, params ListRecentDeploymentsParams) {
+	var request ListRecentDeploymentsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListRecentDeployments(ctx, request.(ListRecentDeploymentsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListRecentDeployments")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListRecentDeploymentsResponseObject); ok {
+		if err := validResponse.VisitListRecentDeploymentsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetBuildLog operation middleware
 func (sh *strictHandler) GetBuildLog(w http.ResponseWriter, r *http.Request, id ID) {
 	var request GetBuildLogRequestObject
@@ -5239,6 +7697,32 @@ func (sh *strictHandler) ListEvents(w http.ResponseWriter, r *http.Request, para
 	}
 }
 
+// EventSummary operation middleware
+func (sh *strictHandler) EventSummary(w http.ResponseWriter, r *http.Request, params EventSummaryParams) {
+	var request EventSummaryRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.EventSummary(ctx, request.(EventSummaryRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "EventSummary")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(EventSummaryResponseObject); ok {
+		if err := validResponse.VisitEventSummaryResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetGitHub operation middleware
 func (sh *strictHandler) GetGitHub(w http.ResponseWriter, r *http.Request) {
 	var request GetGitHubRequestObject
@@ -5307,6 +7791,84 @@ func (sh *strictHandler) ListGitHubBranches(w http.ResponseWriter, r *http.Reque
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListGitHubBranchesResponseObject); ok {
 		if err := validResponse.VisitListGitHubBranchesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// HistorySeries operation middleware
+func (sh *strictHandler) HistorySeries(w http.ResponseWriter, r *http.Request, params HistorySeriesParams) {
+	var request HistorySeriesRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.HistorySeries(ctx, request.(HistorySeriesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "HistorySeries")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(HistorySeriesResponseObject); ok {
+		if err := validResponse.VisitHistorySeriesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// HistorySummary operation middleware
+func (sh *strictHandler) HistorySummary(w http.ResponseWriter, r *http.Request, params HistorySummaryParams) {
+	var request HistorySummaryRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.HistorySummary(ctx, request.(HistorySummaryRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "HistorySummary")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(HistorySummaryResponseObject); ok {
+		if err := validResponse.VisitHistorySummaryResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// HistoryTop operation middleware
+func (sh *strictHandler) HistoryTop(w http.ResponseWriter, r *http.Request, params HistoryTopParams) {
+	var request HistoryTopRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.HistoryTop(ctx, request.(HistoryTopRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "HistoryTop")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(HistoryTopResponseObject); ok {
+		if err := validResponse.VisitHistoryTopResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -5480,6 +8042,147 @@ func (sh *strictHandler) GetMap(w http.ResponseWriter, r *http.Request, params G
 	}
 }
 
+// GetObservability operation middleware
+func (sh *strictHandler) GetObservability(w http.ResponseWriter, r *http.Request) {
+	var request GetObservabilityRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetObservability(ctx, request.(GetObservabilityRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetObservability")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetObservabilityResponseObject); ok {
+		if err := validResponse.VisitGetObservabilityResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateObservability operation middleware
+func (sh *strictHandler) UpdateObservability(w http.ResponseWriter, r *http.Request) {
+	var request UpdateObservabilityRequestObject
+
+	var body UpdateObservabilityJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateObservability(ctx, request.(UpdateObservabilityRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateObservability")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateObservabilityResponseObject); ok {
+		if err := validResponse.VisitUpdateObservabilityResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DisconnectObservability operation middleware
+func (sh *strictHandler) DisconnectObservability(w http.ResponseWriter, r *http.Request) {
+	var request DisconnectObservabilityRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DisconnectObservability(ctx, request.(DisconnectObservabilityRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DisconnectObservability")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DisconnectObservabilityResponseObject); ok {
+		if err := validResponse.VisitDisconnectObservabilityResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ConnectObservability operation middleware
+func (sh *strictHandler) ConnectObservability(w http.ResponseWriter, r *http.Request) {
+	var request ConnectObservabilityRequestObject
+
+	var body ConnectObservabilityJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ConnectObservability(ctx, request.(ConnectObservabilityRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ConnectObservability")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ConnectObservabilityResponseObject); ok {
+		if err := validResponse.VisitConnectObservabilityResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteObservabilityData operation middleware
+func (sh *strictHandler) DeleteObservabilityData(w http.ResponseWriter, r *http.Request) {
+	var request DeleteObservabilityDataRequestObject
+
+	var body DeleteObservabilityDataJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteObservabilityData(ctx, request.(DeleteObservabilityDataRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteObservabilityData")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteObservabilityDataResponseObject); ok {
+		if err := validResponse.VisitDeleteObservabilityDataResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // PlacementLogs operation middleware
 func (sh *strictHandler) PlacementLogs(w http.ResponseWriter, r *http.Request, id ID) {
 	var request PlacementLogsRequestObject
@@ -5613,6 +8316,65 @@ func (sh *strictHandler) GetProject(w http.ResponseWriter, r *http.Request, id I
 	}
 }
 
+// ProjectLogs operation middleware
+func (sh *strictHandler) ProjectLogs(w http.ResponseWriter, r *http.Request, id ID) {
+	var request ProjectLogsRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ProjectLogs(ctx, request.(ProjectLogsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ProjectLogs")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ProjectLogsResponseObject); ok {
+		if err := validResponse.VisitProjectLogsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RunProjectQuery operation middleware
+func (sh *strictHandler) RunProjectQuery(w http.ResponseWriter, r *http.Request, id ID) {
+	var request RunProjectQueryRequestObject
+
+	request.Id = id
+
+	var body RunProjectQueryJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RunProjectQuery(ctx, request.(RunProjectQueryRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RunProjectQuery")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RunProjectQueryResponseObject); ok {
+		if err := validResponse.VisitRunProjectQueryResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // CreateService operation middleware
 func (sh *strictHandler) CreateService(w http.ResponseWriter, r *http.Request, id ID) {
 	var request CreateServiceRequestObject
@@ -5639,6 +8401,37 @@ func (sh *strictHandler) CreateService(w http.ResponseWriter, r *http.Request, i
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(CreateServiceResponseObject); ok {
 		if err := validResponse.VisitCreateServiceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RunFleetQuery operation middleware
+func (sh *strictHandler) RunFleetQuery(w http.ResponseWriter, r *http.Request) {
+	var request RunFleetQueryRequestObject
+
+	var body RunFleetQueryJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RunFleetQuery(ctx, request.(RunFleetQueryRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RunFleetQuery")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RunFleetQueryResponseObject); ok {
+		if err := validResponse.VisitRunFleetQueryResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -6196,6 +8989,56 @@ func (sh *strictHandler) SignIn(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(SignInResponseObject); ok {
 		if err := validResponse.VisitSignInResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListSessions operation middleware
+func (sh *strictHandler) ListSessions(w http.ResponseWriter, r *http.Request) {
+	var request ListSessionsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListSessions(ctx, request.(ListSessionsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListSessions")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListSessionsResponseObject); ok {
+		if err := validResponse.VisitListSessionsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteSession operation middleware
+func (sh *strictHandler) DeleteSession(w http.ResponseWriter, r *http.Request, id ID) {
+	var request DeleteSessionRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteSession(ctx, request.(DeleteSessionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteSession")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteSessionResponseObject); ok {
+		if err := validResponse.VisitDeleteSessionResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

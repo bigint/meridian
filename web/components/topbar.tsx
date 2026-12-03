@@ -1,12 +1,17 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { api, done } from "@/lib/api/client";
 import { queries } from "@/lib/api/queries";
 import { startOver } from "@/lib/api/query-client";
 import { Avatar } from "./avatar";
+import { useCurrentCrumbs } from "./crumbs";
 import { Icon } from "./icon";
+import { placeFor } from "./places";
 import { Search } from "./search";
 import { type Theme, ThemeSwitch } from "./theme-switch";
 
@@ -21,16 +26,96 @@ async function signOut() {
   startOver("/sign-in");
 }
 
+// Where the page is: the crumbs it set, else the place the path belongs to.
+// The last one is the page itself.
+function Crumbs() {
+  const pathname = usePathname();
+  const set = useCurrentCrumbs();
+  const place = placeFor(pathname);
+  const seen = new Map<string, number>();
+  const crumbs = (set ?? (place ? [{ label: place.label }] : [])).map(
+    (crumb: { label: string; href?: string }) => {
+      const id = `${crumb.href ?? ""}|${crumb.label}`;
+      const n = seen.get(id) ?? 0;
+      seen.set(id, n + 1);
+      return { ...crumb, key: `${id}|${n}` };
+    }
+  );
+  if (crumbs.length === 0) return null;
+  return (
+    <nav aria-label="Breadcrumb" className="min-w-0 max-md:hidden">
+      <ol className="flex items-center gap-1.5 text-sm text-ink-muted">
+        {crumbs.map((crumb, i) => {
+          const last = i === crumbs.length - 1;
+          return (
+            <li
+              key={crumb.key}
+              className={
+                last ? "flex min-w-0 items-center" : "flex items-center gap-1.5"
+              }
+            >
+              {crumb.href && !last ? (
+                <Link
+                  href={crumb.href}
+                  className="whitespace-nowrap hover:text-ink"
+                >
+                  {crumb.label}
+                </Link>
+              ) : (
+                <span
+                  className={last ? "truncate font-medium text-ink" : undefined}
+                  aria-current={last ? "page" : undefined}
+                >
+                  {crumb.label}
+                </span>
+              )}
+              {!last && (
+                <span aria-hidden="true" className="text-ink-faint">
+                  /
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+    </nav>
+  );
+}
+
+// ⌘K (Ctrl+K elsewhere) jumps to the search box.
+function useSearchShortcut() {
+  useEffect(() => {
+    const down = (event: KeyboardEvent) => {
+      if (event.key.toLowerCase() !== "k" || !(event.metaKey || event.ctrlKey))
+        return;
+      const box = document.getElementById("jump-q");
+      if (!box || document.querySelector("dialog[open]")) return;
+      const target = event.target;
+      if (
+        target instanceof HTMLElement &&
+        target !== box &&
+        target.closest("input, textarea, select, [contenteditable]")
+      )
+        return;
+      event.preventDefault();
+      box.focus();
+    };
+    document.addEventListener("keydown", down);
+    return () => document.removeEventListener("keydown", down);
+  }, []);
+}
+
 // The person on the right, and on phones the button that opens the
 // navigation drawer, with search on the left. The account button stays lit
 // while its menu is open; the menu's narrow-screen cap is the shell exception
 // in app.css.
 export function Topbar({ theme }: { theme: Theme }) {
   const { data: session } = useQuery(queries.session());
+  useSearchShortcut();
   return (
     <div
       id="topbar"
-      className="sticky top-0 z-30 flex h-12 items-center gap-3 border-b border-line bg-canvas/95 px-4 backdrop-blur-sm lg:px-6"
+      className="sticky top-0 z-30 flex h-12 items-center gap-3 border-b border-line bg-canvas/95 px-4 backdrop-blur-sm lg:px-8"
     >
       <Button
         type="button"
@@ -44,9 +129,19 @@ export function Topbar({ theme }: { theme: Theme }) {
         <Icon name="menu" />
       </Button>
 
-      <Search />
+      <Crumbs />
 
-      <div className="group/account ms-auto">
+      <div className="group/search relative ms-auto flex min-w-0 flex-1 justify-end">
+        <Search />
+        <span
+          className="pointer-events-none absolute end-2 top-1/2 -translate-y-1/2 rounded border border-line bg-surface px-1.5 font-mono text-[0.6875rem] text-ink-faint max-md:hidden group-has-[:focus]/search:hidden group-has-[:not(:placeholder-shown)]/search:hidden"
+          aria-hidden="true"
+        >
+          ⌘K
+        </span>
+      </div>
+
+      <div className="group/account">
         {session ? (
           <button
             type="button"

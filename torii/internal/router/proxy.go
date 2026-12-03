@@ -88,9 +88,10 @@ func NewProxy(t *Table, remote *Remote, log *accesslog.Logger) http.Handler {
 		rw := &recorder{ResponseWriter: w}
 		// ReverseProxy panics with http.ErrAbortHandler when the response copy
 		// fails (client went away); log first, then let the panic continue.
+		trusted, _ := r.Context().Value(trustKey{}).(bool)
 		defer func() {
 			p := recover()
-			log.Request(r, svc, rw.statusCode(), rw.bytes, time.Since(start))
+			log.Request(r, svc, rw.statusCode(), rw.bytes, time.Since(start), trusted)
 			if p != nil {
 				panic(p)
 			}

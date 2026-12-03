@@ -30,16 +30,13 @@ export async function saveAccount(form: FormData): Promise<void> {
   );
 }
 
-// saveUser saves the signed-in person's name, email address and password.
-// The password goes to the API and nowhere else.
-export function saveUser(form: FormData): Promise<void> {
-  return done(
-    api.PUT("/api/settings/user", {
-      body: {
-        name: field(form, "name"),
-        email_address: field(form, "email_address"),
-        password: field(form, "password")
-      }
-    })
-  );
+// saveUser saves the signed-in person's name, email address and password
+// (blank keeps the current one). The password goes to the API and nowhere
+// else: the caller reads it from its input, never from mutation variables.
+export function saveUser(user: {
+  name: string;
+  email_address: string;
+  password: string;
+}): Promise<void> {
+  return done(api.PUT("/api/settings/user", { body: user }));
 }

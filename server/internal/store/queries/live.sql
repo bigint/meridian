@@ -33,3 +33,11 @@ ORDER BY CASE WHEN placements.state = 'running' THEN 0 ELSE 1 END, placements.id
 
 -- name: ListAppContainersOnServers :many
 SELECT container_id, name, version FROM placements WHERE kind = 'app' AND server_id IN (sqlc.slice('servers'));
+
+-- name: ListRunningPlacementsOfProject :many
+-- The running containers of the project's services, the first 20.
+SELECT placements.*, servers.name AS server_name FROM placements
+JOIN servers ON servers.id = placements.server_id
+JOIN services ON services.id = placements.service_id
+WHERE services.project_id = ? AND placements.state = 'running'
+ORDER BY placements.service_id, placements.id LIMIT 20;

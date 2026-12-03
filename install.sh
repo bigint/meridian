@@ -32,6 +32,7 @@ KAJI_STATE=/var/lib/kaji-node
 REGISTRY_DIR=/var/lib/meridian/registry
 BUILDKIT_IMAGE=moby/buildkit:v0.35.1
 REGISTRY_IMAGE=registry:3
+AGENT_STATE=/var/lib/meridian-agent
 IMAGES="${MERIDIAN_IMAGES:-ghcr.io/bigint}"
 
 roles="" join_url="" token="" pin="" version=latest public_ip=""
@@ -244,6 +245,7 @@ control() {
   # A control node's apps live on the meridian network too.
   if has_role node; then torii_extra="ExecStartPost=-/bin/sh -c 'sleep 2; docker network connect meridian torii'"; fi
   unit torii torii "$torii_extra" -- --network meridian-control -p 80:80 -p 443:443 \
+    --log-opt max-size=10m --log-opt max-file=3 \
     -v torii_state:/var/lib/torii -v torii_run:/run/torii -v "$TLS_DIR:/etc/meridian/tls:ro" \
     "$TORII_IMAGE" run --fallback-cert /etc/meridian/tls/cert.pem --fallback-key /etc/meridian/tls/key.pem
 
@@ -306,9 +308,12 @@ run_on_every_server() {
   # The agent runs as a non-root user: it reads Docker through the socket's
   # group.
   docker_gid="$(stat -c %g /var/run/docker.sock)"
+  mkdir -p "$AGENT_STATE"
+  chown 65532:65532 "$AGENT_STATE"
   unit agent meridian-agent "" -- --env-file "$ENV_FILE" -e MERIDIAN_LOGS=1 --group-add "$docker_gid" \
     -v /var/run/docker.sock:/var/run/docker.sock:ro -v /proc:/host/proc:ro \
     -v /etc/machine-id:/host/etc/machine-id:ro -v /etc/hostname:/host/etc/hostname:ro \
+    -v "$AGENT_STATE:$AGENT_STATE" \
     "$AGENT_IMAGE"
   mkdir -p /var/run/wireguard
   unit kaji-node kaji-node "" -- --network host --cap-add NET_ADMIN --device /dev/net/tun \

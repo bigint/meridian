@@ -37,3 +37,112 @@ func (q *Queries) CreateEvent(ctx context.Context, arg CreateEventParams) error 
 	)
 	return err
 }
+
+const eventsByKind = `-- name: EventsByKind :many
+SELECT CAST(CASE WHEN instr(action, '.') > 0 THEN substr(action, 1, instr(action, '.') - 1) ELSE action END AS TEXT) AS kind,
+  COUNT(*) AS n
+FROM events WHERE created_at >= ?1 GROUP BY kind ORDER BY n DESC, kind LIMIT 20
+`
+
+type EventsByKindRow struct {
+	Kind string
+	N    int64
+}
+
+// The kind is the action's prefix: "deployment" for "deployment.queued".
+func (q *Queries) EventsByKind(ctx context.Context, since store.Time) ([]EventsByKindRow, error) {
+	rows, err := q.db.QueryContext(ctx, eventsByKind, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []EventsByKindRow
+	for rows.Next() {
+		var i EventsByKindRow
+		if err := rows.Scan(&i.Kind, &i.N); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const eventsPerDay = `-- name: EventsPerDay :many
+SELECT CAST(substr(created_at, 1, 10) AS TEXT) AS day, COUNT(*) AS n FROM events
+WHERE created_at >= ?1 GROUP BY day ORDER BY day
+`
+
+type EventsPerDayRow struct {
+	Day string
+	N   int64
+}
+
+func (q *Queries) EventsPerDay(ctx context.Context, since store.Time) ([]EventsPerDayRow, error) {
+	rows, err := q.db.QueryContext(ctx, eventsPerDay, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []EventsPerDayRow
+	for rows.Next() {
+		var i EventsPerDayRow
+		if err := rows.Scan(&i.Day, &i.N); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const eventsTopActors = `-- name: EventsTopActors :many
+SELECT events.actor_id, users.name AS actor_name, users.email_address AS actor_email, COUNT(*) AS n
+FROM events LEFT JOIN users ON users.id = events.actor_id
+WHERE events.created_at >= ?1 GROUP BY events.actor_id ORDER BY n DESC LIMIT 10
+`
+
+type EventsTopActorsRow struct {
+	ActorID    sql.NullInt64
+	ActorName  sql.NullString
+	ActorEmail sql.NullString
+	N          int64
+}
+
+func (q *Queries) EventsTopActors(ctx context.Context, since store.Time) ([]EventsTopActorsRow, error) {
+	rows, err := q.db.QueryContext(ctx, eventsTopActors, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []EventsTopActorsRow
+	for rows.Next() {
+		var i EventsTopActorsRow
+		if err := rows.Scan(
+			&i.ActorID,
+			&i.ActorName,
+			&i.ActorEmail,
+			&i.N,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

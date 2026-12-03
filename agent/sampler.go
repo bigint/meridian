@@ -28,44 +28,32 @@ type liveFrame struct {
 	Containers []containerFrame `json:"containers"`
 }
 
-// sampler streams stats while somebody is watching. Each lease that turns the
-// sampler live opens a liveWindow: one stats stream per running Meridian
-// container, reconciled every few seconds. Once a second a frame goes to
-// send. When the lease lapses the window is cancelled and every stream with it.
+// sampler sends a frame a second while somebody is watching. Each lease that
+// turns the sampler live acquires the stats hub's streams, one per running
+// Meridian container; when the lease lapses it releases them.
 type sampler struct {
-	docker *dockerClient
-	host   *hostMetrics
-	send   func(frame []byte) bool
-	log    *slog.Logger
-	now    func() time.Time
+	hub  *statsHub
+	host *hostMetrics
+	send func(frame []byte) bool
+	log  *slog.Logger
+	now  func() time.Time
 
-	frameEvery     time.Duration
-	reconcileEvery time.Duration
+	frameEvery time.Duration
 
-	lease lease       // owned by run
-	win   *liveWindow // owned by run; nil while nobody watches
+	lease   lease  // owned by run
+	release func() // owned by run; nil while nobody watches
 }
 
-func newSampler(docker *dockerClient, host *hostMetrics, send func([]byte) bool, log *slog.Logger, now func() time.Time) *sampler {
+func newSampler(hub *statsHub, host *hostMetrics, send func([]byte) bool, log *slog.Logger, now func() time.Time) *sampler {
 	return &sampler{
-		docker:         docker,
-		host:           host,
-		send:           send,
-		log:            log,
-		now:            now,
-		frameEvery:     frameInterval,
-		reconcileEvery: reconcileInterval,
-		lease:          lease{now: now},
+		hub:        hub,
+		host:       host,
+		send:       send,
+		log:        log,
+		now:        now,
+		frameEvery: frameInterval,
+		lease:      lease{now: now},
 	}
-}
-
-// liveWindow is the streams of one live period. The reconcile goroutine
-// writes streams and the frame loop reads them, both under mu.
-type liveWindow struct {
-	ctx     context.Context
-	cancel  context.CancelFunc
-	mu      sync.Mutex
-	streams map[string]*stream // by full container id
 }
 
 // run is the live loop. It owns the lease: watch seconds arrive on watches,
@@ -81,57 +69,122 @@ func (s *sampler) run(ctx context.Context, watches <-chan int) {
 			return
 		case seconds := <-watches:
 			s.lease.watch(seconds)
-			if s.win == nil && s.lease.live() {
-				guard(s.log, "start", func() { s.startLive(ctx) })
+			if s.release == nil && s.lease.live() {
+				guard(s.log, "start", s.startLive)
 			}
 		case <-ticker.C:
-			if s.win != nil && !s.lease.live() {
+			if s.release != nil && !s.lease.live() {
 				s.stopLive()
 			}
-			if s.win != nil {
+			if s.release != nil {
 				guard(s.log, "frame", s.sendFrame)
 			}
 		}
 	}
 }
 
-func (s *sampler) startLive(ctx context.Context) {
-	wctx, cancel := context.WithCancel(ctx)
-	w := &liveWindow{ctx: wctx, cancel: cancel, streams: map[string]*stream{}}
-	s.win = w
+func (s *sampler) startLive() {
 	s.host.reset()
-	go func() {
-		defer recoverPanic(s.log, "reconcile loop")
-		t := time.NewTicker(s.reconcileEvery)
-		defer t.Stop()
-		for {
-			guard(s.log, "reconcile", func() { s.reconcile(w) })
-			select {
-			case <-w.ctx.Done():
-				return
-			case <-t.C:
-			}
-		}
-	}()
+	s.release = s.hub.acquire()
 }
 
-// stopLive cancels the window, and with it every stats stream.
+// stopLive releases the hub's streams; they close unless collection holds them.
 func (s *sampler) stopLive() {
-	if s.win != nil {
-		s.win.cancel()
-		s.win = nil
+	if s.release != nil {
+		s.release()
+		s.release = nil
+	}
+}
+
+// statsHub keeps one Docker stats stream open for each running Meridian
+// container while anyone uses it: the live sampler while someone watches,
+// and the collector while collection is on. Both read the same streams.
+type statsHub struct {
+	docker         *dockerClient
+	log            *slog.Logger
+	now            func() time.Time
+	reconcileEvery time.Duration
+
+	mu    sync.Mutex
+	users int
+	win   *statsWindow // nil while nobody uses the hub
+}
+
+func newStatsHub(docker *dockerClient, log *slog.Logger, now func() time.Time) *statsHub {
+	return &statsHub{docker: docker, log: log, now: now, reconcileEvery: reconcileInterval}
+}
+
+// statsWindow is the streams of one period of use. The reconcile goroutine
+// writes streams and the readers read them, both under mu.
+type statsWindow struct {
+	ctx     context.Context
+	cancel  context.CancelFunc
+	mu      sync.Mutex
+	streams map[string]*stream // by full container id
+}
+
+// acquire opens the streams for one more user. The returned release (safe to
+// call more than once) closes them once the last user is done.
+func (h *statsHub) acquire() (release func()) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.users++
+	if h.win == nil {
+		ctx, cancel := context.WithCancel(context.Background())
+		w := &statsWindow{ctx: ctx, cancel: cancel, streams: map[string]*stream{}}
+		h.win = w
+		go func() {
+			defer recoverPanic(h.log, "reconcile loop")
+			t := time.NewTicker(h.reconcileEvery)
+			defer t.Stop()
+			for {
+				guard(h.log, "reconcile", func() { h.reconcile(w) })
+				select {
+				case <-w.ctx.Done():
+					return
+				case <-t.C:
+				}
+			}
+		}()
+	}
+	var once sync.Once
+	return func() { once.Do(h.release) }
+}
+
+func (h *statsHub) release() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.users--
+	if h.users <= 0 && h.win != nil {
+		h.win.cancel() // and every stats stream with it
+		h.win, h.users = nil, 0
+	}
+}
+
+// each calls fn for every open stream.
+func (h *statsHub) each(fn func(id string, st *stream)) {
+	h.mu.Lock()
+	w := h.win
+	h.mu.Unlock()
+	if w == nil {
+		return
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for id, st := range w.streams {
+		fn(id, st)
 	}
 }
 
 // reconcile starts a stream for each running Meridian container that has none,
 // and cancels the streams of containers that are gone or whose stream ended.
-func (s *sampler) reconcile(w *liveWindow) {
+func (h *statsHub) reconcile(w *statsWindow) {
 	ctx, cancel := context.WithTimeout(w.ctx, dockerTimeout)
 	defer cancel()
-	listed, err := s.docker.listContainers(ctx)
+	listed, err := h.docker.listContainers(ctx)
 	if err != nil {
 		if w.ctx.Err() == nil {
-			s.log.Warn("live stats: cannot list containers", "error", err)
+			h.log.Warn("stats: cannot list containers", "error", err)
 		}
 		return
 	}
@@ -157,11 +210,11 @@ func (s *sampler) reconcile(w *liveWindow) {
 	}
 	for id := range want {
 		if _, ok := w.streams[id]; !ok {
-			w.streams[id] = s.startStream(w.ctx, id)
+			w.streams[id] = h.startStream(w.ctx, id)
 		}
 	}
 	if failed > 0 {
-		s.log.Warn("live stats: streams ended early and are being restarted", "streams", failed, "first_error", firstErr)
+		h.log.Warn("stats: streams ended early and are being restarted", "streams", failed, "first_error", firstErr)
 	}
 }
 
@@ -186,13 +239,13 @@ func liveContainerIDs(listed []listedContainer) map[string]struct{} {
 	return set
 }
 
-func (s *sampler) startStream(parent context.Context, id string) *stream {
+func (h *statsHub) startStream(parent context.Context, id string) *stream {
 	ctx, cancel := context.WithCancel(parent)
 	st := &stream{cancel: cancel}
 	go func() {
 		defer st.done.Store(true)
-		defer recoverPanic(s.log, "stats stream")
-		err := s.docker.streamStats(ctx, id, func(c counters) { st.add(c, s.now()) })
+		defer recoverPanic(h.log, "stats stream")
+		err := h.docker.streamStats(ctx, id, func(c counters) { st.add(c, h.now()) })
 		if ctx.Err() == nil && err != nil && !errors.Is(err, errNotFound) {
 			st.fail(err)
 		}
@@ -208,13 +261,11 @@ func (s *sampler) sendFrame() {
 		frame.Host = &h
 	}
 	now := s.now()
-	s.win.mu.Lock()
-	for id, st := range s.win.streams {
+	s.hub.each(func(id string, st *stream) {
 		if c, ok := st.frame(id, now); ok {
 			frame.Containers = append(frame.Containers, c)
 		}
-	}
-	s.win.mu.Unlock()
+	})
 	slices.SortFunc(frame.Containers, func(a, b containerFrame) int { return strings.Compare(a.ID, b.ID) })
 
 	body, err := json.Marshal(frame)
@@ -226,7 +277,7 @@ func (s *sampler) sendFrame() {
 }
 
 // stream holds the latest two samples of one container's stats stream. The
-// stream goroutine writes it and the frame loop reads it.
+// stream goroutine writes it; the frame loop and the collector read it.
 type stream struct {
 	cancel context.CancelFunc
 	done   atomic.Bool // the goroutine has returned
@@ -267,4 +318,14 @@ func (st *stream) frame(id string, now time.Time) (containerFrame, bool) {
 		return containerFrame{}, false
 	}
 	return frameBetween(id, st.prev, st.cur)
+}
+
+// latest is the newest sample, unless the stream has none or has stalled.
+func (st *stream) latest(now time.Time) (counters, bool) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if st.samples < 1 || now.Sub(st.arrived) > staleAfter {
+		return counters{}, false
+	}
+	return st.cur, true
 }

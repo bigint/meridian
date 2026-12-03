@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -15,9 +16,12 @@ import (
 type agent struct {
 	cfg    config
 	docker *dockerClient
+	hub    *statsHub // stats streams, shared by the live sampler and collection
 	http   *http.Client
 	log    *slog.Logger
 	rand   func() float64 // in [0, 1)
+	// collect is nil with MERIDIAN_LOGS off: then the agent never collects.
+	collect *collection
 }
 
 // run sends a snapshot immediately, then once per jittered interval, backing
@@ -71,7 +75,11 @@ func (a *agent) tick(parent context.Context) (err error) {
 	if err != nil {
 		return err
 	}
-	return postSnapshot(ctx, a.http, a.cfg.url+postPath, a.cfg.token, body)
+	collect, err := postSnapshot(ctx, a.http, a.cfg.url+postPath, a.cfg.token, body)
+	if err == nil && a.collect != nil {
+		a.collect.set(collect)
+	}
+	return err
 }
 
 func (a *agent) snapshotBody(ctx context.Context) ([]byte, error) {
@@ -86,6 +94,9 @@ func (a *agent) snapshotBody(ctx context.Context) ([]byte, error) {
 		IntervalSeconds: intervalSeconds(a.cfg.interval),
 		Labels:          a.cfg.labels,
 		Containers:      containers,
+	}
+	if a.collect != nil && a.collect.collecting() {
+		snap.Collect = a.collect.sh.health()
 	}
 	body, truncated, err := encodeCapped(snap, maxPayload)
 	if err != nil {
@@ -111,27 +122,47 @@ func newSnapshotClient(pin string) *http.Client {
 	}
 }
 
-func postSnapshot(ctx context.Context, client *http.Client, endpoint, token string, body []byte) error {
+// postSnapshot sends one snapshot and reports whether Meridian's answer asks
+// the agent to collect: a 2xx whose body is {"collect": true}. An empty body,
+// as older Meridians send, means no.
+func postSnapshot(ctx context.Context, client *http.Client, endpoint, token string, body []byte) (collect bool, err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
-		return err
+		return false, err
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "meridian-agent/"+version)
 	resp, err := client.Do(req)
 	if err != nil {
-		return fmt.Errorf("post snapshot: %w", err)
+		return false, fmt.Errorf("post snapshot: %w", err)
 	}
 	defer resp.Body.Close()
+	answer, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 	io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
 	if resp.StatusCode == http.StatusTooManyRequests {
-		return &retryAfterError{status: resp.Status, after: parseRetryAfter(resp.Header.Get("Retry-After"), time.Now())}
+		return false, &retryAfterError{status: resp.Status, after: parseRetryAfter(resp.Header.Get("Retry-After"), time.Now())}
 	}
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return fmt.Errorf("post snapshot: unexpected status %s", resp.Status)
+		return false, fmt.Errorf("post snapshot: unexpected status %s", resp.Status)
 	}
-	return nil
+	return collectAnswer(answer), nil
+}
+
+// collectAnswer reads {"collect": bool} from a snapshot's answer. No body, or
+// one that is not that object, is false.
+func collectAnswer(body []byte) bool {
+	body = bytes.TrimSpace(body)
+	if len(body) == 0 {
+		return false
+	}
+	var a struct {
+		Collect bool `json:"collect"`
+	}
+	if json.Unmarshal(body, &a) != nil {
+		return false
+	}
+	return a.Collect
 }
 
 // retryAfterError is a 429, with how long Meridian asked the agent to wait

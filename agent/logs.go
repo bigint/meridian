@@ -78,6 +78,34 @@ func (c *dockerClient) logs(ctx context.Context, id string, follow bool, tail in
 	return resp.Body, nil
 }
 
+// logsAfter follows every line stamped after after: Docker's since includes
+// lines stamped exactly then, so it asks from one nanosecond later. Both the
+// live tail's reopen and collection's followers resume this way.
+func (c *dockerClient) logsAfter(ctx context.Context, id string, after time.Time) (io.ReadCloser, error) {
+	return c.logs(ctx, id, true, 0, after.Add(time.Nanosecond))
+}
+
+// streamName is the logs table's name for a line's stream: stdout or stderr.
+func streamName(s string) string {
+	if s == streamErr {
+		return "stderr"
+	}
+	return "stdout"
+}
+
+// fitMessage cuts a cleaned message to at most maxLineBytes bytes, ellipsis
+// included, between runes: what the logs table keeps of a line.
+func fitMessage(s string) string {
+	if len(s) <= maxLineBytes {
+		return s
+	}
+	cut := maxLineBytes - len("…")
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut] + "…"
+}
+
 // readLogs turns a Docker log stream into lines, calling emit for each until
 // the stream ends or emit reports false. Without a TTY the stream is
 // multiplexed: 8-byte frame headers (byte 0 the stream, 1 stdout and 2

@@ -14,14 +14,56 @@ import (
 
 const countEvents = `-- name: CountEvents :one
 SELECT COUNT(*) FROM events
-WHERE ?1 = '' OR (events.action LIKE ?1 ESCAPE '!')
+WHERE (?1 = '' OR (events.action LIKE ?1 ESCAPE '!'))
+  AND (CAST(?2 AS INTEGER) = 0
+    OR (events.subject_type = 'Project' AND events.subject_id = ?2)
+    OR (events.subject_type = 'Service' AND events.subject_id IN (
+      SELECT services.id FROM services WHERE services.project_id = ?2)))
 `
 
-func (q *Queries) CountEvents(ctx context.Context, pattern interface{}) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countEvents, pattern)
+type CountEventsParams struct {
+	Pattern   interface{}
+	ProjectID int64
+}
+
+func (q *Queries) CountEvents(ctx context.Context, arg CountEventsParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countEvents, arg.Pattern, arg.ProjectID)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
+}
+
+const countRunningPerServer = `-- name: CountRunningPerServer :many
+SELECT server_id, COUNT(*) AS running FROM placements WHERE state = 'running' GROUP BY server_id
+`
+
+type CountRunningPerServerRow struct {
+	ServerID int64
+	Running  int64
+}
+
+// How many containers run on each server, as its agent last reported.
+func (q *Queries) CountRunningPerServer(ctx context.Context) ([]CountRunningPerServerRow, error) {
+	rows, err := q.db.QueryContext(ctx, countRunningPerServer)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CountRunningPerServerRow
+	for rows.Next() {
+		var i CountRunningPerServerRow
+		if err := rows.Scan(&i.ServerID, &i.Running); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const gettingStarted = `-- name: GettingStarted :one
@@ -169,7 +211,7 @@ func (q *Queries) JumpServices(ctx context.Context, arg JumpServicesParams) ([]J
 const listCurrentPlacementsByServer = `-- name: ListCurrentPlacementsByServer :many
 SELECT placements.id, placements.service_id, placements.container_id, placements.name, placements.kind,
   placements.service, placements.role, placements.image, placements.version,
-  placements.state, placements.health, placements.started_at
+  placements.state, placements.health, placements.started_at, placements.deployment_id
 FROM placements
 WHERE placements.server_id = ?1 AND (placements.state = 'running' OR NOT EXISTS (
   SELECT 1 FROM placements newer
@@ -182,18 +224,19 @@ ORDER BY placements.service, placements.role, placements.name
 `
 
 type ListCurrentPlacementsByServerRow struct {
-	ID          int64
-	ServiceID   sql.NullInt64
-	ContainerID string
-	Name        string
-	Kind        string
-	Service     sql.NullString
-	Role        sql.NullString
-	Image       sql.NullString
-	Version     sql.NullString
-	State       sql.NullString
-	Health      sql.NullString
-	StartedAt   store.NullTime
+	ID           int64
+	ServiceID    sql.NullInt64
+	ContainerID  string
+	Name         string
+	Kind         string
+	Service      sql.NullString
+	Role         sql.NullString
+	Image        sql.NullString
+	Version      sql.NullString
+	State        sql.NullString
+	Health       sql.NullString
+	StartedAt    store.NullTime
+	DeploymentID sql.NullInt64
 }
 
 // What runs now, as Placement.current: every running container, else the
@@ -220,6 +263,7 @@ func (q *Queries) ListCurrentPlacementsByServer(ctx context.Context, serverID in
 			&i.State,
 			&i.Health,
 			&i.StartedAt,
+			&i.DeploymentID,
 		); err != nil {
 			return nil, err
 		}
@@ -238,15 +282,20 @@ const listEventsPage = `-- name: ListEventsPage :many
 SELECT events.id, events.action, events.subject_type, events.subject_id, events.details, events.created_at,
   users.name AS actor_name, users.email_address AS actor_email
 FROM events LEFT JOIN users ON users.id = events.actor_id
-WHERE ?1 = '' OR (events.action LIKE ?1 ESCAPE '!')
+WHERE (?1 = '' OR (events.action LIKE ?1 ESCAPE '!'))
+  AND (CAST(?2 AS INTEGER) = 0
+    OR (events.subject_type = 'Project' AND events.subject_id = ?2)
+    OR (events.subject_type = 'Service' AND events.subject_id IN (
+      SELECT services.id FROM services WHERE services.project_id = ?2)))
 ORDER BY events.created_at DESC, events.id DESC
-LIMIT ?3 OFFSET ?2
+LIMIT ?4 OFFSET ?3
 `
 
 type ListEventsPageParams struct {
-	Pattern interface{}
-	Off     int64
-	Lim     int64
+	Pattern   interface{}
+	ProjectID int64
+	Off       int64
+	Lim       int64
 }
 
 type ListEventsPageRow struct {
@@ -261,7 +310,12 @@ type ListEventsPageRow struct {
 }
 
 func (q *Queries) ListEventsPage(ctx context.Context, arg ListEventsPageParams) ([]ListEventsPageRow, error) {
-	rows, err := q.db.QueryContext(ctx, listEventsPage, arg.Pattern, arg.Off, arg.Lim)
+	rows, err := q.db.QueryContext(ctx, listEventsPage,
+		arg.Pattern,
+		arg.ProjectID,
+		arg.Off,
+		arg.Lim,
+	)
 	if err != nil {
 		return nil, err
 	}

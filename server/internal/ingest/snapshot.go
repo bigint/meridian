@@ -22,6 +22,8 @@ const (
 	MaxContainers = 2000
 	maxLabels     = 32
 	maxInterval   = 86400
+	// maxCollectBytes is the most of an agent's collect report that is kept.
+	maxCollectBytes = 8 << 10
 )
 
 // HostFormat is a hostname a snapshot may report: a DNS name or an IP. No
@@ -53,6 +55,9 @@ type Container struct {
 	State     string // one of Docker's states, or ""
 	Health    string
 	StartedAt *time.Time // nil when the agent sent nothing RFC 3339
+	// Deployment is the meridian.deployment label of an app container; 0
+	// when the agent sent none.
+	Deployment int64
 }
 
 // Label is one of the server's labels, in the order the agent sent them.
@@ -69,6 +74,9 @@ type Snapshot struct {
 	Labels       []Label
 	Containers   []Container
 	MemoryFree   *int64 // bytes, from the optional host object; nil when not sent
+	// Collect is the agent's report on what it ships, a JSON object as sent;
+	// "" when it sent none.
+	Collect string
 
 	containersIsList bool
 	containersCount  int
@@ -103,6 +111,13 @@ func Parse(body []byte) (*Snapshot, error) {
 				break
 			}
 			s.Labels = append(s.Labels, Label{Key: first(kv.key, 64), Value: first(text(kv.value), 128)})
+		}
+	}
+
+	if raw, ok := top["collect"]; ok && len(raw) <= maxCollectBytes {
+		var obj map[string]json.RawMessage
+		if json.Unmarshal(raw, &obj) == nil && obj != nil {
+			s.Collect = string(raw)
 		}
 	}
 
@@ -217,6 +232,9 @@ func container(c map[string]json.RawMessage) Container {
 	if t, err := time.Parse(time.RFC3339Nano, text(c["started_at"])); err == nil {
 		t = t.UTC().Truncate(time.Microsecond)
 		out.StartedAt = &t
+	}
+	if n, err := strconv.ParseInt(text(c["deployment"]), 10, 64); err == nil && n > 0 && kind == "app" {
+		out.Deployment = n
 	}
 	return out
 }

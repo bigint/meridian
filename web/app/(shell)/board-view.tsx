@@ -3,32 +3,39 @@
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Fragment } from "react";
 import { AutoRefresh } from "@/components/auto-refresh";
 import {
+  type AppRequests,
   Attention,
+  CellKey,
   Disclosure,
   Matrix,
   Pagination,
-  StateBadge,
+  type ServerCpu,
   StateChips
 } from "@/components/board";
-import { Icon } from "@/components/icon";
+import { RANGE_NOTE } from "@/components/charts/format";
+import { HistoryState, historyCode } from "@/components/charts/history-state";
+import { RangePicker, useRange } from "@/components/charts/range-picker";
+import { useCrumbs } from "@/components/crumbs";
+import { DeploysCard } from "@/components/overview/deploys-card";
+import { last, mean, stillFailed, values } from "@/components/overview/figures";
+import { FleetCharts } from "@/components/overview/fleet-charts";
+import { FleetTiles } from "@/components/overview/fleet-tiles";
+import { OverviewHead } from "@/components/overview/overview-head";
 import {
   EmptyState,
-  PageHeader,
   Section,
   SectionHeader,
   SectionTitle
 } from "@/components/page";
 import { Pending } from "@/components/pending";
 import { Button, ButtonLink } from "@/components/ui/button";
-import { Facts } from "@/components/ui/facts";
 import { Field, Filters } from "@/components/ui/field";
 import { Segmented, segmentClass } from "@/components/ui/segmented";
 import { queries } from "@/lib/api/queries";
 import { cx } from "@/lib/cx";
-import { MEANINGS, pathWith, STATES } from "@/lib/drift";
+import { LABELS, pathWith } from "@/lib/drift";
 import { pluralize } from "@/lib/text";
 
 const KEYS = [
@@ -40,17 +47,23 @@ const KEYS = [
   "page",
   "region",
   "provider",
-  "role"
+  "role",
+  "range"
 ] as const;
 const LABEL_KEYS = ["region", "provider", "role"] as const;
+const FLEET_METRICS =
+  "requests,errors_4xx,errors_5xx,p50,p95,p99,cpu_percent,memory,memory_percent";
 
-// The board: what needs attention, then every app on every server.
+// The overview: the fleet's figures and charts over a range, what needs
+// attention and what is deploying, then every app on every server.
 export function BoardView({ path }: { path: string }) {
+  useCrumbs([{ label: "Overview" }]);
   const search = useSearchParams();
   const query: Record<string, string | undefined> = {};
   for (const key of KEYS) query[key] = search.get(key) ?? undefined;
   const page = Number.parseInt(query.page ?? "", 10);
   const project = Number.parseInt(query.project ?? "", 10);
+  const [range, setRange] = useRange("24h");
 
   const read = useQuery(
     queries.board({
@@ -66,10 +79,58 @@ export function BoardView({ path }: { path: string }) {
       role: query.role
     })
   );
+  const projects = useQuery(queries.projects());
+  const servers = useQuery(queries.servers({}));
+  const recent = useQuery(queries.recentDeployments({ limit: 100 }));
+  const running = useQuery(
+    queries.recentDeployments({ status: "queued,building,deploying" })
+  );
+  const summary = useQuery(queries.historySummary({ scope: "fleet", range }));
+  // With history off, the other history reads wait for it to come on
+  // rather than each asking and being refused.
+  const on = { enabled: historyCode(summary.error) === null };
+  const series = useQuery({
+    ...queries.historySeries({ scope: "fleet", metrics: FLEET_METRICS, range }),
+    ...on
+  });
+  const byServer = useQuery({
+    ...queries.historySeries({
+      scope: "fleet",
+      metrics: "cpu_percent",
+      by: "server",
+      range
+    }),
+    ...on
+  });
+  // The servers grid's CPU column: the last hour, whatever the range, so
+  // its figure is now. Asked only while that grid shows.
+  const cpuNow = useQuery({
+    ...queries.historySeries({
+      scope: "fleet",
+      metrics: "cpu_percent",
+      by: "server",
+      range: "1h"
+    }),
+    enabled: on.enabled && read.data?.view === "servers"
+  });
+  const top = useQuery({
+    ...queries.historyTop({ scope: "fleet", by: "path", range, limit: 50 }),
+    ...on
+  });
+  const byService = useQuery({
+    ...queries.historySeries({
+      scope: "fleet",
+      metrics: "requests",
+      by: "service",
+      range: "24h"
+    }),
+    ...on
+  });
+
   const board = read.data;
   if (!board) {
     return (
-      <div data-wide="" className="flex flex-col gap-5">
+      <div data-wide="" className="flex flex-col gap-6">
         <Pending queries={[read]} />
       </div>
     );
@@ -77,13 +138,6 @@ export function BoardView({ path }: { path: string }) {
 
   const at = (changes: Record<string, string | number | undefined>) =>
     pathWith(path, query, changes, "everything");
-  const allMatch =
-    Object.entries(board.summary).every(
-      ([state, n]) => state === "in_sync" || n === 0
-    ) && (board.summary.in_sync ?? 0) > 0;
-  const verdict = allMatch
-    ? "all matching their deployments"
-    : "compared with their deployments";
   const filtered = Object.keys(board.filters).filter(
     (k) => k !== "view" && k !== "state"
   );
@@ -109,17 +163,84 @@ export function BoardView({ path }: { path: string }) {
     }
   ];
 
+  const failed = stillFailed(recent.data?.deployments ?? []).map(
+    ({ failed: d, serving }) => ({
+      id: d.id,
+      service: d.service,
+      error: d.error,
+      serving: serving?.id
+    })
+  );
+  const fleet = servers.data?.servers;
+  const off = historyCode(summary.error);
+
+  // The board's Req, 24h column, from each service's requests; left out
+  // while history is off or the read failed.
+  let requests: AppRequests | null = null;
+  if (byService.data) {
+    const lines = byService.data.series;
+    requests = {
+      byApp: new Map(
+        lines
+          .filter((l) => l.group && l.group !== "other")
+          .map((l) => [
+            Number(l.group),
+            {
+              points: l.points.map(([t, v]) => [t ?? null, v ?? null]),
+              rate: mean(values(l))
+            }
+          ])
+      ),
+      complete: !lines.some((l) => l.group === "other")
+    };
+  } else if (byService.isFetching) {
+    requests = { byApp: new Map(), complete: false };
+  }
+  // Each server's CPU now: its newest figure from the last few steps, so a
+  // silent server has none. Past the top ten the API folds servers into
+  // "other", so the list is then incomplete.
+  let cpu: ServerCpu | null = null;
+  if (cpuNow.data) {
+    const lines = cpuNow.data.series;
+    cpu = {
+      byServer: new Map(
+        lines
+          .filter((l) => l.group && l.group !== "other")
+          .map((l) => [
+            Number(l.group),
+            last(values({ ...l, points: l.points.slice(-3) }))
+          ])
+      ),
+      complete: !lines.some((l) => l.group === "other")
+    };
+  } else if (cpuNow.isFetching) {
+    cpu = { byServer: new Map(), complete: false };
+  }
+
+  const total = Object.values(board.summary).reduce((a, b) => a + b, 0);
+  const inSync = board.summary.in_sync ?? 0;
+  const look = total - inSync - (board.summary.unknown ?? 0);
+  const noun = board.view === "apps" ? "app" : "server";
+  const note = board.state
+    ? `Showing ${pluralize(board.rows, noun)} with ${/^[aeiou]/i.test(LABELS[board.state] ?? "") ? "an" : "a"} ${(LABELS[board.state] ?? board.state).toLowerCase()} cell`
+    : filtered.length
+      ? `Showing ${pluralize(board.rows, noun)}`
+      : `Showing every ${noun}`;
+
   return (
-    <div data-wide="" className="flex flex-col gap-5">
+    <div data-wide="" className="flex flex-col gap-6">
       <AutoRefresh />
-      <PageHeader
-        title="Board"
-        meta={`${pluralize(board.apps.length, "app")} on ${pluralize(board.servers.length, "server")}, ${verdict}`}
-      >
-        <ButtonLink href="/projects/new" variant="primary">
-          <Icon name="plus" /> New project
-        </ButtonLink>
-      </PageHeader>
+      <OverviewHead
+        attention={board.attention.length + failed.length}
+        services={projects.data?.projects.reduce(
+          (sum, p) => sum + p.services_count,
+          0
+        )}
+        projects={projects.data?.projects.length}
+        servers={fleet?.length}
+        reporting={fleet?.filter((s) => s.reporting && !s.stale).length}
+        updatedAt={read.dataUpdatedAt}
+      />
 
       {!steps.every((s) => s.done) && (
         <Section aria-labelledby="section-getting-started">
@@ -165,12 +286,72 @@ export function BoardView({ path }: { path: string }) {
         </Section>
       )}
 
-      <Attention board={board} />
+      {off ? (
+        <HistoryState query={summary}>{null}</HistoryState>
+      ) : (
+        <>
+          <div className="flex flex-wrap items-center gap-3">
+            <RangePicker value={range} onChange={setRange} />
+            <span className="text-xs text-ink-muted">{RANGE_NOTE[range]}</span>
+            <span className="ms-auto inline-flex items-center gap-2 text-xs text-ink-muted">
+              <span
+                className="size-2 rounded-full bg-accent"
+                aria-hidden="true"
+              />
+              Deploys marked on every chart
+            </span>
+          </div>
+          <HistoryState query={summary}>
+            {(data) => (
+              <FleetTiles
+                range={range}
+                summary={data}
+                series={series.data}
+                top={top.data?.rows}
+                deployments={recent.data?.deployments}
+              />
+            )}
+          </HistoryState>
+          <HistoryState query={series}>
+            {(data) => (
+              <FleetCharts
+                range={range}
+                series={data}
+                byServer={byServer.data}
+                summary={summary.data}
+              />
+            )}
+          </HistoryState>
+        </>
+      )}
 
-      <Section aria-labelledby="everything">
-        <SectionHeader>
-          <SectionTitle id="everything">Every app on every server</SectionTitle>
-          <Segmented as="nav" aria-label="Arrange the grid">
+      <section className="grid grid-cols-[repeat(auto-fit,minmax(min(28.75rem,100%),1fr))] items-start gap-4">
+        <Attention board={board} failed={failed} />
+        {recent.data && running.data ? (
+          <DeploysCard
+            running={running.data.deployments}
+            recent={recent.data.deployments}
+          />
+        ) : (
+          <Pending queries={[recent, running]} />
+        )}
+      </section>
+
+      <section
+        className="min-w-0 rounded-tile border border-line bg-canvas"
+        aria-labelledby="everything"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
+          <div className="flex flex-col gap-0.5">
+            <h2 id="everything" className="text-sm font-medium">
+              Every app on every server
+            </h2>
+            <span className="text-xs text-ink-muted">
+              {pluralize(total, "placement")} · {inSync} in sync · {look} need
+              {look === 1 ? "s" : ""} a look
+            </span>
+          </div>
+          <Segmented as="nav" aria-label="Rows">
             <Link
               className={segmentClass()}
               href={at({ view: "apps", page: undefined })}
@@ -186,19 +367,23 @@ export function BoardView({ path }: { path: string }) {
               Servers × apps
             </Link>
           </Segmented>
-        </SectionHeader>
+        </div>
 
         <StateChips
           board={board}
           href={(state) => at({ state, page: undefined })}
+          note={note}
         />
 
-        <div className="flex flex-wrap gap-5">
+        <div className="border-b border-line px-4 py-2.5">
           <Disclosure summary="Filters" open={filtered.length > 0}>
             <Filters key={search.toString()} action={path}>
               <input type="hidden" name="view" value={board.view} />
               {board.state && (
                 <input type="hidden" name="state" value={board.state} />
+              )}
+              {query.range && (
+                <input type="hidden" name="range" value={query.range} />
               )}
               <Field label="App" name="app">
                 <input
@@ -258,7 +443,12 @@ export function BoardView({ path }: { path: string }) {
               <Button type="submit">Apply</Button>
               {Object.keys(board.filters).some((k) => k !== "view") && (
                 <ButtonLink
-                  href={pathWith(path, {}, { view: board.view }, "everything")}
+                  href={pathWith(
+                    path,
+                    {},
+                    { view: board.view, range: query.range },
+                    "everything"
+                  )}
                   variant="plain"
                 >
                   Clear
@@ -266,57 +456,59 @@ export function BoardView({ path }: { path: string }) {
               )}
             </Filters>
           </Disclosure>
-          <Disclosure summary="What do these mean?">
-            <Facts>
-              {STATES.map((state) => (
-                <Fragment key={state}>
-                  <dt>
-                    <StateBadge state={state} />
-                  </dt>
-                  <dd>{MEANINGS[state]}</dd>
-                </Fragment>
-              ))}
-            </Facts>
-          </Disclosure>
         </div>
 
         {board.groups.length === 0 ? (
-          <EmptyState
-            title={
-              board.projects.length === 0
-                ? "Nothing to show yet"
-                : "Nothing matches these filters"
-            }
-            icon="board"
-          >
-            {board.projects.length === 0 ? (
-              <ButtonLink href="/projects">Create a project</ButtonLink>
-            ) : (
-              <ButtonLink href={pathWith(path, {}, { view: board.view })}>
-                Clear filters
-              </ButtonLink>
-            )}
-          </EmptyState>
+          <div className="p-4">
+            <EmptyState
+              title={
+                board.projects.length === 0
+                  ? "Nothing to show yet"
+                  : "Nothing matches these filters"
+              }
+              icon="board"
+            >
+              {board.projects.length === 0 ? (
+                <ButtonLink href="/projects">Create a project</ButtonLink>
+              ) : (
+                <ButtonLink
+                  href={pathWith(
+                    path,
+                    {},
+                    { view: board.view, range: query.range }
+                  )}
+                >
+                  Clear filters
+                </ButtonLink>
+              )}
+            </EmptyState>
+          </div>
         ) : (
-          <>
-            <Matrix board={board} />
-            <p className="text-xs text-ink-muted">
-              Each cell is the version a server runs. Green matches the active
-              deployment, a different version is drifted, a cross is missing,
-              and dashed means the agent is silent or there is nothing to
-              compare yet.
-            </p>
-          </>
+          <Matrix
+            board={board}
+            requests={requests}
+            cpu={board.view === "servers" ? cpu : null}
+          />
         )}
 
-        <Pagination
-          label={`Page ${board.page} of ${board.pages}`}
-          previous={board.page > 1 ? at({ page: board.page - 1 }) : undefined}
-          next={
-            board.page < board.pages ? at({ page: board.page + 1 }) : undefined
-          }
-        />
-      </Section>
+        {board.pages > 1 && (
+          <div className="border-t border-line px-4 py-3">
+            <Pagination
+              label={`Page ${board.page} of ${board.pages}`}
+              previous={
+                board.page > 1 ? at({ page: board.page - 1 }) : undefined
+              }
+              next={
+                board.page < board.pages
+                  ? at({ page: board.page + 1 })
+                  : undefined
+              }
+            />
+          </div>
+        )}
+
+        <CellKey />
+      </section>
     </div>
   );
 }

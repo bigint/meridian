@@ -56,6 +56,7 @@ type Deployment struct {
 	StartedAt           store.NullTime
 	FinishedAt          store.NullTime
 	HeardAt             store.NullTime
+	BuildLogCut         bool
 }
 
 type DnsRecord struct {
@@ -95,20 +96,32 @@ type JoinToken struct {
 	CreatedAt store.Time
 }
 
+type Observability struct {
+	ID                 int64
+	EventDays          int64
+	MetricsDays        int64
+	ClickhouseUrl      sql.NullString
+	ClickhouseUser     sql.NullString
+	ClickhouseDatabase sql.NullString
+	ConnectedAt        store.NullTime
+	UpdatedAt          store.NullTime
+}
+
 type Placement struct {
-	ID          int64
-	ServerID    int64
-	ServiceID   sql.NullInt64
-	ContainerID string
-	Name        string
-	Kind        string
-	Service     sql.NullString
-	Role        sql.NullString
-	Image       sql.NullString
-	Version     sql.NullString
-	State       sql.NullString
-	Health      sql.NullString
-	StartedAt   store.NullTime
+	ID           int64
+	ServerID     int64
+	ServiceID    sql.NullInt64
+	ContainerID  string
+	Name         string
+	Kind         string
+	Service      sql.NullString
+	Role         sql.NullString
+	Image        sql.NullString
+	Version      sql.NullString
+	State        sql.NullString
+	Health       sql.NullString
+	StartedAt    store.NullTime
+	DeploymentID sql.NullInt64
 }
 
 type Project struct {
@@ -119,26 +132,28 @@ type Project struct {
 }
 
 type Server struct {
-	ID              int64
-	MachineID       sql.NullString
-	Name            string
-	Hostname        string
-	Labels          store.StringMap
-	Latitude        sql.NullFloat64
-	Longitude       sql.NullFloat64
-	AgentVersion    sql.NullString
-	IntervalSeconds sql.NullInt64
-	LastSeenAt      store.NullTime
-	Roles           store.Strings
-	PublicIp        sql.NullString
-	MeshIndex       sql.NullInt64
-	NodeIndex       sql.NullInt64
-	WgPublicKey     sql.NullString
-	MemoryFree      sql.NullInt64
-	DeletedAt       store.NullTime
-	CreatedAt       store.Time
-	UpdatedAt       store.Time
-	ToriiAddress    sql.NullString
+	ID                int64
+	MachineID         sql.NullString
+	Name              string
+	Hostname          string
+	Labels            store.StringMap
+	Latitude          sql.NullFloat64
+	Longitude         sql.NullFloat64
+	AgentVersion      sql.NullString
+	IntervalSeconds   sql.NullInt64
+	LastSeenAt        store.NullTime
+	Roles             store.Strings
+	PublicIp          sql.NullString
+	MeshIndex         sql.NullInt64
+	NodeIndex         sql.NullInt64
+	WgPublicKey       sql.NullString
+	MemoryFree        sql.NullInt64
+	DeletedAt         store.NullTime
+	CreatedAt         store.Time
+	UpdatedAt         store.Time
+	ToriiAddress      sql.NullString
+	CollectHealth     sql.NullString
+	CollectReportedAt store.NullTime
 }
 
 type Service struct {
@@ -167,6 +182,8 @@ type Session struct {
 	UserID    int64
 	CreatedAt store.Time
 	UpdatedAt store.Time
+	UserAgent sql.NullString
+	Ip        sql.NullString
 }
 
 type Tunnel struct {

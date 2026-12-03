@@ -1,6 +1,6 @@
 import { keepPreviousData, queryOptions } from "@tanstack/react-query";
 import { api, data } from "./client";
-import type { paths } from "./schema";
+import type { components, paths } from "./schema";
 
 type QueryOf<P extends keyof paths> = paths[P] extends {
   get: { parameters: { query?: infer Q } };
@@ -10,6 +10,12 @@ type QueryOf<P extends keyof paths> = paths[P] extends {
 
 export type BoardQuery = QueryOf<"/api/board">;
 export type MapQuery = QueryOf<"/api/map">;
+export type HistorySeriesQuery = QueryOf<"/api/history/series">;
+export type HistorySummaryQuery = QueryOf<"/api/history/summary">;
+export type HistoryTopQuery = QueryOf<"/api/history/top">;
+export type RecentDeploymentsQuery = QueryOf<"/api/deployments">;
+export type QueryRequest = components["schemas"]["QueryRequest"];
+export type QueryResult = components["schemas"]["QueryResult"];
 
 const path = (id: number) => ({ params: { path: { id } } });
 
@@ -23,6 +29,16 @@ const stream = {
   refetchOnReconnect: false,
   meta: { stream: true }
 } as const;
+
+// A history read is never retried, so the 409 E_HISTORY_OFF and 503
+// E_HISTORY_UNAVAILABLE answers show at once. Their code is in the
+// ApiError's body, which historyCode (components/charts/history-state.tsx)
+// reads. Each one costs ClickHouse queries, so the page's live refresh
+// leaves it alone (meta.history, see AutoRefresh): the charts, tiles and
+// tops ask again once a minute while shown, and a query's rows only when
+// asked.
+const history = { retry: false, meta: { history: true } } as const;
+const polled = { ...history, refetchInterval: 60_000 } as const;
 
 // Every read the pages make, each under its cache key. A key starts with
 // what it is about, so a change can drop or refresh everything under it. A
@@ -90,6 +106,12 @@ export const queries = {
       queryFn: () => data(api.GET("/api/placements/{id}/logs", path(id))),
       ...stream
     }),
+  projectLogs: (id: number) =>
+    queryOptions({
+      queryKey: ["projects", id, "logs"],
+      queryFn: () => data(api.GET("/api/projects/{id}/logs", path(id))),
+      ...stream
+    }),
   traffic: () =>
     queryOptions({
       queryKey: ["traffic"],
@@ -123,6 +145,17 @@ export const queries = {
       queryKey: ["events", query],
       placeholderData: keepPreviousData,
       queryFn: () => data(api.GET("/api/events", { params: { query } }))
+    }),
+  // A project's own events, a page of them.
+  projectEvents: (projectId: number) =>
+    queryOptions({
+      queryKey: ["events", { project_id: projectId }],
+      queryFn: () =>
+        data(
+          api.GET("/api/events", {
+            params: { query: { project_id: projectId } }
+          })
+        )
     }),
   settings: () =>
     queryOptions({
@@ -163,5 +196,76 @@ export const queries = {
       },
       enabled: /^[^/]+\/[^/]+$/.test(repo),
       retry: false
+    }),
+  // History. The range is part of every key, so each range keeps its own
+  // answer and a new range keeps showing the last one while it loads.
+  historySeries: (query: HistorySeriesQuery) =>
+    queryOptions({
+      queryKey: ["history", "series", query],
+      placeholderData: keepPreviousData,
+      queryFn: () =>
+        data(api.GET("/api/history/series", { params: { query } })),
+      ...polled
+    }),
+  historySummary: (query: HistorySummaryQuery) =>
+    queryOptions({
+      queryKey: ["history", "summary", query],
+      placeholderData: keepPreviousData,
+      queryFn: () =>
+        data(api.GET("/api/history/summary", { params: { query } })),
+      ...polled
+    }),
+  historyTop: (query: HistoryTopQuery) =>
+    queryOptions({
+      queryKey: ["history", "top", query],
+      placeholderData: keepPreviousData,
+      queryFn: () => data(api.GET("/api/history/top", { params: { query } })),
+      ...polled
+    }),
+  // The ClickHouse connection, its retention and what each node collects.
+  // Never an error for "off": it answers connected: false. Its table stats
+  // cost ClickHouse queries, so the live refresh leaves it alone and it asks
+  // again every 15 s instead.
+  observability: () =>
+    queryOptions({
+      queryKey: ["observability"],
+      queryFn: () => data(api.GET("/api/observability")),
+      meta: { history: true },
+      refetchInterval: 15_000
+    }),
+  sessions: () =>
+    queryOptions({
+      queryKey: ["sessions"],
+      queryFn: () => data(api.GET("/api/sessions"))
+    }),
+  recentDeployments: (query: RecentDeploymentsQuery) =>
+    queryOptions({
+      queryKey: ["deployments", query],
+      placeholderData: keepPreviousData,
+      queryFn: () => data(api.GET("/api/deployments", { params: { query } }))
+    }),
+  eventSummary: (days: number) =>
+    queryOptions({
+      queryKey: ["events", "summary", days],
+      placeholderData: keepPreviousData,
+      queryFn: () =>
+        data(api.GET("/api/events/summary", { params: { query: { days } } }))
+    }),
+  // An MQL query's page of rows and its histogram, in a project or, with a
+  // null projectId, across the fleet. Like the history reads it is never
+  // retried; a 422's {code, message, pos} (E_PARSE, E_UNKNOWN_SOURCE, ...)
+  // stays in the ApiError's body, as do 409 E_HISTORY_OFF and 503
+  // E_HISTORY_UNAVAILABLE.
+  runQuery: (projectId: number | null, body: QueryRequest) =>
+    queryOptions({
+      queryKey: ["history", "query", projectId, body],
+      placeholderData: keepPreviousData,
+      queryFn: () =>
+        data(
+          projectId === null
+            ? api.POST("/api/query", { body })
+            : api.POST("/api/projects/{id}/query", { ...path(projectId), body })
+        ),
+      ...history
     })
 };

@@ -13,6 +13,10 @@ import (
 const (
 	hostProc     = "/host/proc"
 	hostDiskPath = "/host/etc/hostname"
+	// rootDiskPath is the fallback when hostDiskPath sits on a tmpfs (a
+	// Docker-in-Docker box): the container's own root is an overlay whose
+	// statfs reports the filesystem under Docker's data root.
+	rootDiskPath = "/"
 	maxProcFile  = 1 << 20
 )
 
@@ -78,8 +82,11 @@ func (h *hostMetrics) sample() (hostFrame, bool) {
 		busyShare := float64(cur.busy-prev.busy) / float64(cur.total-prev.total)
 		f.CPUCores = roundTo(busyShare*float64(cores), 3)
 	}
-	if total, used, err := h.statfs(hostDiskPath); err == nil {
-		f.DiskTotal, f.DiskUsed = &total, &used
+	for _, path := range []string{hostDiskPath, rootDiskPath} {
+		if total, used, err := h.statfs(path); err == nil {
+			f.DiskTotal, f.DiskUsed = &total, &used
+			break
+		}
 	}
 	return f, true
 }

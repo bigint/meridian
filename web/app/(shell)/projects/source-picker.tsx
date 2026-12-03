@@ -1,8 +1,15 @@
+"use client";
+
+import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { Icon, type IconName } from "@/components/icon";
+import { Dot, Tile } from "@/components/projects/parts";
+import type { Tone } from "@/components/ui/tone";
+import { queries } from "@/lib/api/queries";
+import { cx } from "@/lib/cx";
 
 export type SourceChoice = {
-  value: string;
+  value: "repo" | "image" | "empty";
   icon: IconName;
   title: string;
   description: string;
@@ -11,53 +18,117 @@ export type SourceChoice = {
 export const repoChoice: SourceChoice = {
   value: "repo",
   icon: "repo",
-  title: "GitHub repo",
-  description: "Meridian builds it, and deploys every push to its branch."
+  title: "GitHub repository",
+  description:
+    "Build from a branch with its Dockerfile or Nixpacks, then redeploy on every push."
 };
 
 export const imageChoice: SourceChoice = {
   value: "image",
   icon: "image",
   title: "Docker image",
-  description: "Runs an image from a public registry, as it is."
+  description:
+    "Run a prebuilt image from Docker Hub, GHCR or another registry. No build step."
 };
 
 export const emptyChoice: SourceChoice = {
   value: "empty",
   icon: "empty",
   title: "Empty project",
-  description: "Start with nothing, and add services later."
+  description:
+    "Make the project now and add services, variables and domains when you are ready."
 };
 
-// SourcePicker is the first step of making something: one large link per
-// place it can come from.
+// What each card says at its foot, from what Meridian knows.
+function useFoot(): Record<
+  SourceChoice["value"],
+  { tone: Tone; text: string }
+> {
+  const github = useQuery(queries.github());
+  const repos = useQuery(queries.githubRepos());
+  const connected = github.data?.connected;
+  return {
+    repo: connected
+      ? {
+          tone: "ok",
+          text: repos.data
+            ? `Connected · ${repos.data.repos.length} repositories`
+            : "Connected"
+        }
+      : github.data
+        ? { tone: "warn", text: "Connect GitHub first" }
+        : { tone: "mute", text: "Checking GitHub" },
+    image: { tone: "ok", text: "Any registry the servers can reach" },
+    empty: { tone: "mute", text: "Nothing runs yet" }
+  };
+}
+
+// SourcePicker is the first step of making something: a card for each
+// place it can come from. A repository needs GitHub connected first. With
+// current set, the cards are toggles and that one is chosen.
 export function SourcePicker({
   base,
-  choices
+  choices,
+  current
 }: {
   base: string;
   choices: SourceChoice[];
+  current?: string;
 }) {
+  const foot = useFoot();
+  const compact = current !== undefined;
   return (
-    <ul className="flex flex-col gap-2" aria-label="What to deploy">
-      {choices.map((c) => (
-        <li key={c.value}>
-          <Link
-            href={`${base}?source=${c.value}`}
-            className="group flex items-center gap-4 rounded-lg border border-line bg-canvas px-4 py-3.5 hover:border-accent focus-visible:border-accent"
+    <section
+      className="grid grid-cols-[repeat(auto-fit,minmax(min(220px,100%),1fr))] gap-3"
+      aria-label="Source"
+    >
+      {choices.map((c) => {
+        const note = foot[c.value];
+        const blocked = c.value === "repo" && note.tone === "warn";
+        const on = current === c.value;
+        const body = (
+          <>
+            <Tile icon={c.icon} size={compact ? "md" : "lg"} />
+            <span className="flex flex-1 flex-col gap-1.5">
+              <span className="text-sm font-semibold">{c.title}</span>
+              <span className="text-xs text-ink-muted">{c.description}</span>
+              {!compact && (
+                <span className="mt-auto inline-flex items-center gap-1.5 pt-3 text-xs text-ink-muted">
+                  <Dot tone={note.tone} />
+                  {note.text}
+                </span>
+              )}
+            </span>
+            {on && <Icon name="copied" className="text-accent" />}
+          </>
+        );
+        const look = cx(
+          "flex gap-3 rounded-tile border p-4 text-start",
+          compact ? "items-start" : "min-h-44 flex-col p-5",
+          on
+            ? "border-accent bg-accent-soft"
+            : "border-line bg-canvas hover:border-line-strong"
+        );
+        return blocked && !compact ? (
+          <div
+            key={c.value}
+            aria-disabled="true"
+            className={cx(look, "opacity-60")}
           >
-            <span className="grid size-9 shrink-0 place-items-center rounded-md border border-line text-ink-muted group-hover:text-accent">
-              <Icon name={c.icon} size={18} />
-            </span>
-            <span className="flex flex-col">
-              <span className="font-medium text-ink">{c.title}</span>
-              <span className="text-ink-muted">{c.description}</span>
-            </span>
-            <Icon name="next" className="ms-auto text-ink-muted" />
+            {body}
+          </div>
+        ) : (
+          <Link
+            key={c.value}
+            href={`${base}?source=${c.value}`}
+            aria-current={on ? "true" : undefined}
+            className={look}
+          >
+            {body}
           </Link>
-        </li>
-      ))}
-    </ul>
+        );
+      })}
+    </section>
   );
 }
 

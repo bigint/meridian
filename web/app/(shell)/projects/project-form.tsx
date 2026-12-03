@@ -1,7 +1,9 @@
 "use client";
 
+import { Icon } from "@/components/icon";
 import { AlertBox } from "@/components/page";
 import { Button } from "@/components/ui/button";
+import { CardFooter } from "@/components/ui/card";
 import { Field } from "@/components/ui/field";
 import { onSubmit, problemsOf, useAction } from "@/lib/api/action";
 import { createProject } from "./changes";
@@ -19,30 +21,46 @@ export function ProjectForm() {
   return (
     <form
       onSubmit={onSubmit((fields) => create.mutate(fields))}
-      className="flex flex-col gap-3"
+      className="min-w-0 flex-[2_1_520px] rounded-tile border border-line bg-canvas"
     >
-      <Field
-        label="Name"
-        hint="Lower case letters, digits and dashes, such as shop."
-        name="name"
-        errors={errors}
-      >
-        <input type="text" id="name" name="name" required placeholder="shop" />
-      </Field>
-      {error && (
-        <AlertBox tone="bad">
-          <p>{error}</p>
-        </AlertBox>
-      )}
-      <div>
-        <Button
-          type="submit"
-          variant="primary"
-          disabled={create.isPending || create.isSuccess}
-        >
-          Create project
-        </Button>
+      <div className="flex items-center gap-2 border-b border-line px-4 py-2.5 font-medium">
+        <Icon name="empty" />
+        Create an empty project
       </div>
+      <div className="flex flex-col gap-4 p-4">
+        <Field
+          label="Name"
+          hint="Lower case letters, digits and dashes, such as payments."
+          name="name"
+          errors={errors}
+        >
+          <input
+            type="text"
+            id="name"
+            name="name"
+            required
+            placeholder="payments"
+          />
+        </Field>
+        {error && (
+          <AlertBox tone="bad">
+            <p>{error}</p>
+          </AlertBox>
+        )}
+      </div>
+      <CardFooter>
+        <div className="flex flex-wrap items-center gap-3">
+          <span>Nothing runs until you add a service.</span>
+          <Button
+            type="submit"
+            variant="primary"
+            className="ms-auto"
+            disabled={create.isPending || create.isSuccess}
+          >
+            Create project
+          </Button>
+        </div>
+      </CardFooter>
     </form>
   );
 }

@@ -11,7 +11,10 @@ import (
 	"time"
 )
 
-const defaultInterval = 15 * time.Second
+const (
+	defaultInterval = 15 * time.Second
+	defaultStateDir = "/var/lib/meridian-agent"
+)
 
 type config struct {
 	url        string // Meridian base URL, no trailing slash
@@ -23,7 +26,11 @@ type config struct {
 	machineID  string
 	hostname   string
 	live       bool // hold the live stats line (MERIDIAN_LIVE)
-	logs       bool // tail container logs over the live line (MERIDIAN_LOGS)
+	// MERIDIAN_LOGS: tail container logs over the live line, and collect
+	// metrics, logs and requests for Meridian's history while Meridian asks.
+	logs bool
+	// MERIDIAN_STATE_DIR: where ship.json, the shipped log positions, lives.
+	stateDir string
 }
 
 // Host files are preferred over the container's own: inside the agent
@@ -38,6 +45,10 @@ func loadConfig(getenv func(string) string, readFile func(string) ([]byte, error
 		token:      strings.TrimSpace(getenv("MERIDIAN_TOKEN")),
 		dockerHost: getenv("DOCKER_HOST"),
 		interval:   defaultInterval,
+		stateDir:   defaultStateDir,
+	}
+	if dir := strings.TrimSpace(getenv("MERIDIAN_STATE_DIR")); dir != "" {
+		cfg.stateDir = dir
 	}
 
 	if raw := strings.TrimSpace(getenv("MERIDIAN_URL")); raw != "" {

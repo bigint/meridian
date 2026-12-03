@@ -63,11 +63,13 @@ export function openLive(
   }
 
   // A plain request to the same address says why an upgrade failed: the
-  // server answers 401, 403 or 404 before it would upgrade.
+  // server answers 401, 403 or 404 before it would upgrade. One that hasn't
+  // answered in 5 s is given up on, and the stream tries again.
   async function refused(): Promise<boolean> {
     try {
       const response = await fetch(`/live?${query}`, {
-        credentials: "same-origin"
+        credentials: "same-origin",
+        signal: AbortSignal.timeout(5_000)
       });
       return [401, 403, 404].includes(response.status);
     } catch {

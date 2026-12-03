@@ -36,7 +36,75 @@ func (s *server) ListIntegrations(ctx context.Context, _ ListIntegrationsRequest
 		return nil, err
 	}
 	out.Keys = append(out.Keys, gh, token)
+	if out.Tunnels, out.Domains, err = s.tunnelAndDomains(ctx); err != nil {
+		return nil, err
+	}
 	return out, nil
+}
+
+// tunnelAndDomains is the Cloudflare tunnel, when there is one, and every
+// service's domain with its DNS record as Meridian last made it.
+func (s *server) tunnelAndDomains(ctx context.Context) ([]IntegrationTunnel, []IntegrationDomain, error) {
+	q := db.New(s.Store.ReadDB())
+	tunnels := []IntegrationTunnel{}
+	target := ""
+	t, err := q.GetTunnel(ctx)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+	case err != nil:
+		return nil, nil, err
+	default:
+		tunnels = append(tunnels, IntegrationTunnel{
+			Name: t.Name, Id: nullString(t.TunnelID), Status: nullString(t.Status), Connections: int(t.Connections),
+			Error: nullString(t.Error), CheckedAt: nullTime(t.CheckedAt),
+		})
+		if t.TunnelID.Valid {
+			target = cloudflare.TunnelTarget(t.TunnelID.String)
+		}
+	}
+	connected, err := cloudflare.HasToken(ctx, q)
+	if err != nil {
+		return nil, nil, err
+	}
+	rows, err := q.ListDomainsWithOwners(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	records, err := q.ListDNSRecords(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	made := map[string]string{}
+	for _, r := range records {
+		made[r.Name] = r.Content
+	}
+	var problems map[string]string
+	if s.Tunnels != nil {
+		problems = s.Tunnels.Last().Domains
+	}
+	domains := make([]IntegrationDomain, 0, len(rows))
+	for _, r := range rows {
+		d := IntegrationDomain{
+			Name: r.Name, ServiceId: r.ServiceID, ServiceName: r.ServiceName, ProjectId: r.ProjectID, ProjectName: r.ProjectName,
+		}
+		if target != "" {
+			d.Target = ptr(target)
+		}
+		if connected {
+			content, ok := made[r.Name]
+			msg, failed := problems[r.Name]
+			switch {
+			case failed:
+				d.Dns, d.DnsError = ptr(IntegrationDomainDns("problem")), ptr(msg)
+			case ok && content == target && target != "":
+				d.Dns = ptr(IntegrationDomainDns("ok"))
+			default:
+				d.Dns = ptr(IntegrationDomainDns("pending"))
+			}
+		}
+		domains = append(domains, d)
+	}
+	return tunnels, domains, nil
 }
 
 func (s *server) gitHubIntegration(ctx context.Context) (Integration, error) {

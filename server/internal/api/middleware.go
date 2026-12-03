@@ -125,7 +125,7 @@ func isAgent(r *http.Request) bool {
 	case strings.HasPrefix(r.URL.Path, "/agent/builds/"):
 		return r.Method == http.MethodPost || r.Method == http.MethodGet
 	case r.Method == http.MethodPost:
-		return r.URL.Path == "/agent/snapshots" || r.URL.Path == "/agent/reports" || r.URL.Path == "/agent/join"
+		return r.URL.Path == "/agent/snapshots" || r.URL.Path == "/agent/telemetry" || r.URL.Path == "/agent/reports" || r.URL.Path == "/agent/join"
 	case r.Method == http.MethodGet:
 		return r.URL.Path == "/agent/live" || r.URL.Path == "/agent/desired"
 	}

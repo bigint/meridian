@@ -96,6 +96,9 @@ export function useAction<TData = void, TVariables = void>(options: {
   const client = useQueryClient();
   return useMutation({
     mutationFn: options.run,
+    // Variables can hold secrets: drop a finished mutation from the cache at
+    // once.
+    gcTime: 0,
     meta: options.signingIn ? { signingIn: true } : undefined,
     onSuccess: async (data, variables) => {
       const { notice, to } = options.done?.(data, variables) ?? {};

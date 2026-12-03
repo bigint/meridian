@@ -925,3 +925,70 @@ func TestStarRunsOnlyOnANode(t *testing.T) {
 		t.Fatalf("a node did not run the \"*\" role and connector:\n%s", strings.Join(calls, "\n"))
 	}
 }
+
+// renamedConnector is connectorUnit with its accessory renamed, as moving to
+// Meridian's proposed config renames cloudflared-<label> to cloudflared.
+func renamedConnector(from, to string) nodeapi.Unit {
+	u := connectorUnit()
+	u.Files = map[string]string{"config/edge.yml": strings.Replace(u.Files["config/edge.yml"], "  "+from+":", "  "+to+":", 1)}
+	u.Fingerprint = nodeapi.Fingerprint(u)
+	return u
+}
+
+func TestRenamedConnectorTakesTheOldOneDown(t *testing.T) {
+	r := newRig(t, "")
+	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{renamedConnector("cloudflared", "cloudflared-prod"), unit("web", "v1")}})
+	r.start(t)
+	r.pass(t)
+	if !r.f.has("edge-cloudflared-prod") {
+		t.Fatalf("old connector not started:\n%s", strings.Join(r.f.Calls(), "\n"))
+	}
+	r.f.reset()
+	r.src.takeReports()
+
+	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{connectorUnit(), unit("web", "v1")}})
+	r.pass(t)
+	calls := r.f.Calls()
+	create, stop := indexOf(calls, "Create edge-cloudflared"), indexOf(calls, "Stop edge-cloudflared-prod")
+	if create < 0 || stop < 0 || stop < create || !contains(calls, "Remove edge-cloudflared-prod") {
+		t.Fatalf("want the new connector up, then the old one stopped and removed:\n%s", strings.Join(calls, "\n"))
+	}
+	if r.f.has("edge-cloudflared-prod") || !r.f.has("edge-cloudflared") {
+		t.Fatal("want only the new connector left")
+	}
+	us := readState(t, r.node.StatePath).Units["edge"]
+	if us.Status != nodeapi.StatusSucceeded || !slices.Equal(us.Accessories, []string{"cloudflared"}) {
+		t.Errorf("state = %+v", us)
+	}
+}
+
+func TestRenamedConnectorFailedTakedownIsRetried(t *testing.T) {
+	r := newRig(t, "")
+	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{renamedConnector("cloudflared", "cloudflared-prod"), unit("web", "v1")}})
+	r.start(t)
+	r.pass(t)
+	r.f.reset()
+	r.src.takeReports()
+
+	r.src.set(nodeapi.Desired{Units: []nodeapi.Unit{connectorUnit(), unit("web", "v1")}})
+	r.f.fail["Stop edge-cloudflared-prod"] = errors.New("docker hiccup")
+	r.pass(t)
+	if got := statuses(r.src.takeReports()); !slices.Equal(got, []string{"edge:applying", "edge:failed"}) {
+		t.Fatalf("reports = %v", got)
+	}
+	us := readState(t, r.node.StatePath).Units["edge"]
+	if !slices.Equal(us.Accessories, []string{"cloudflared", "cloudflared-prod"}) {
+		t.Fatalf("state = %+v, want the old connector remembered", us)
+	}
+
+	delete(r.f.fail, "Stop edge-cloudflared-prod")
+	r.f.reset()
+	r.clk.add(61 * time.Second)
+	r.pass(t)
+	if r.f.has("edge-cloudflared-prod") {
+		t.Fatalf("old connector still up after the retry:\n%s", strings.Join(r.f.Calls(), "\n"))
+	}
+	if us := readState(t, r.node.StatePath).Units["edge"]; us.Status != nodeapi.StatusSucceeded || !slices.Equal(us.Accessories, []string{"cloudflared"}) {
+		t.Errorf("state = %+v", us)
+	}
+}

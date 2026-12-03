@@ -321,6 +321,14 @@ func (n *Node) apply(ctx context.Context, u nodeapi.Unit) error {
 		if accessories != nil {
 			us.Accessories = accessories
 		}
+		if err == nil {
+			err = n.staleConnectorsDown(ctx, prev, &us)
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+		} else {
+			us.Accessories = keepStale(prev, us)
+		}
 	}
 	msg := ""
 	if err != nil {
@@ -426,6 +434,53 @@ func (n *Node) remove(ctx context.Context, key string, us unitState) error {
 	}
 	n.logf("%s: removed", key)
 	return nil
+}
+
+// staleConnectorsDown takes down the accessories the connector unit ran
+// here before this apply (prev) that it no longer runs, as when a connector
+// is renamed: left up, an old connector would keep sending the tunnel's
+// traffic here after the unit is gone. Accessories of the app it ran under
+// another name are all stale. On a failure the stale names stay in
+// us.Accessories, so a retry or the unit's removal takes them down.
+func (n *Node) staleConnectorsDown(ctx context.Context, prev unitState, us *unitState) error {
+	if !prev.Connector || prev.App == "" {
+		return nil
+	}
+	var stale []string
+	for _, name := range prev.Accessories {
+		if prev.App != us.App || !slices.Contains(us.Accessories, name) {
+			stale = append(stale, name)
+		}
+	}
+	if len(stale) == 0 {
+		return nil
+	}
+	old := unitState{App: prev.App, Destination: prev.Destination}
+	for _, name := range stale {
+		old.Accessories = []string{name}
+		if err := n.connectorDown(ctx, old); err != nil {
+			us.Accessories = keepStale(prev, *us)
+			return fmt.Errorf("take down replaced connector: %w", err)
+		}
+		n.logf("%s: replaced connector %s taken down", prev.App, name)
+	}
+	return nil
+}
+
+// keepStale is us.Accessories plus those of prev it lacks, so a connector
+// replaced by an apply that failed is still taken down later. state.json
+// keeps one app per unit: names under another app are not kept.
+func keepStale(prev, us unitState) []string {
+	out := slices.Clone(us.Accessories)
+	if !prev.Connector || prev.App != us.App {
+		return out
+	}
+	for _, name := range prev.Accessories {
+		if !slices.Contains(out, name) {
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 // connectorDown stops and removes each accessory a connector unit ran here.

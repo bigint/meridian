@@ -20,6 +20,8 @@
 // was made the push is delivered to the App's webhook URL, signed with its
 // secret. It answers {"head":…,"moved":…,"delivered":<status or 0>}.
 //
+// -state is a file that keeps the App across restarts.
+//
 // -token is a personal access token to accept besides the installation token
 // the fake issues, for a Meridian run with GITHUB_TOKEN. It serves until it
 // is signalled.
@@ -79,12 +81,13 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	flags.SetOutput(stderr)
 	addr := flags.String("addr", "127.0.0.1:3190", "address to listen on")
 	token := flags.String("token", "", "personal access token to accept besides the installation token the fake issues")
+	state := flags.String("state", "", "file that keeps the App the manifest flow made, across restarts")
 	var list repos
 	flags.Var(&list, "repo", "owner/name=path to serve as a repository (repeatable)")
 	if err := flags.Parse(args); err != nil {
 		return 2
 	}
-	f, err := newFake(list, *token)
+	f, err := newFake(list, *token, *state)
 	if err != nil {
 		fmt.Fprintf(stderr, "fake-github: %v\n", err)
 		return 1
@@ -122,7 +125,7 @@ type app struct {
 	Name          string `json:"name"`
 	PEM           string `json:"pem"`
 	WebhookSecret string `json:"webhook_secret"`
-	hookURL       string
+	HookURL       string `json:"hook_url"`
 }
 
 // manifest is the part of a GitHub App manifest the fake reads.
@@ -138,9 +141,12 @@ type manifest struct {
 // fake is GitHub: the reads githubtest answers, plus the manifest flow and
 // pushes.
 type fake struct {
-	gh      *githubtest.Server
-	paths   map[string]string // full name to path
-	webhook *http.Client
+	gh    *githubtest.Server
+	paths map[string]string // full name to path
+	// statePath keeps the App, so a restarted fake still signs pushes for
+	// the Meridian that made it; "" keeps it in memory.
+	statePath string
+	webhook   *http.Client
 
 	mu        sync.Mutex
 	manifests map[string]manifest // code to manifest
@@ -148,7 +154,7 @@ type fake struct {
 	nextID    int64
 }
 
-func newFake(specs []string, token string) (*fake, error) {
+func newFake(specs []string, token, statePath string) (*fake, error) {
 	f := &fake{
 		gh: githubtest.New(), paths: map[string]string{}, manifests: map[string]manifest{}, nextID: 1000,
 		// The webhook goes to Meridian, whose certificate is self-signed in
@@ -156,6 +162,21 @@ func newFake(specs []string, token string) (*fake, error) {
 		webhook: &http.Client{Timeout: 30 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}},
 	}
 	f.gh.PersonalToken = token
+	f.statePath = statePath
+	if statePath != "" {
+		raw, err := os.ReadFile(statePath)
+		switch {
+		case errors.Is(err, os.ErrNotExist):
+		case err != nil:
+			return nil, err
+		default:
+			var a app
+			if err := json.Unmarshal(raw, &a); err != nil {
+				return nil, fmt.Errorf("%s: %w", statePath, err)
+			}
+			f.app, f.nextID = &a, a.ID
+		}
+	}
 	for _, spec := range specs {
 		name, path, ok := strings.Cut(spec, "=")
 		if owner, repo, _ := strings.Cut(name, "/"); !ok || owner == "" || repo == "" || path == "" {
@@ -229,9 +250,16 @@ func (f *fake) convert(w http.ResponseWriter, code string) {
 	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})
 	f.mu.Lock()
 	f.nextID++
-	a := &app{ID: f.nextID, Slug: m.Name, Name: m.Name, PEM: string(keyPEM), WebhookSecret: randomHex(20), hookURL: m.HookAttributes.URL}
+	a := &app{ID: f.nextID, Slug: m.Name, Name: m.Name, PEM: string(keyPEM), WebhookSecret: randomHex(20), HookURL: m.HookAttributes.URL}
 	f.app = a
 	f.mu.Unlock()
+	if f.statePath != "" {
+		raw, _ := json.Marshal(a)
+		if err := os.WriteFile(f.statePath, raw, 0o600); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+	}
 	writeJSON(w, http.StatusCreated, a)
 }
 
@@ -271,7 +299,7 @@ func (f *fake) deliver(ctx context.Context, name string, before, after githubtes
 	f.mu.Lock()
 	a := f.app
 	f.mu.Unlock()
-	if a == nil || a.hookURL == "" {
+	if a == nil || a.HookURL == "" {
 		return 0, nil
 	}
 	message := after.History[""][0].Message
@@ -283,7 +311,7 @@ func (f *fake) deliver(ctx context.Context, name string, before, after githubtes
 	if err != nil {
 		return 0, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.hookURL, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.HookURL, bytes.NewReader(body))
 	if err != nil {
 		return 0, err
 	}

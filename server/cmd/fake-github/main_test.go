@@ -43,7 +43,7 @@ func helloDir(t *testing.T, body string) string {
 
 func start(t *testing.T, token string, specs ...string) (*fake, *httptest.Server) {
 	t.Helper()
-	f, err := newFake(specs, token)
+	f, err := newFake(specs, token, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -254,5 +254,29 @@ func TestGitRepoAtHead(t *testing.T) {
 	repo, _ = f.gh.Repo("acme/hello")
 	if repo.Head != git("rev-parse", "HEAD") || repo.Files["server.js"] != "two" || repo.History[""][0].Message != "Second" {
 		t.Fatalf("after the push: head %s files %v", repo.Head, repo.Files)
+	}
+}
+
+func TestStateKeepsTheApp(t *testing.T) {
+	state := filepath.Join(t.TempDir(), "app.json")
+	specs := []string{"acme/hello=" + helloDir(t, "one")}
+	f, err := newFake(specs, "", state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := manifest{Name: "meridian-x", RedirectURL: "http://m/github/callback"}
+	m.HookAttributes.URL = "http://m/github/webhook"
+	f.manifests["c1"] = m
+	rec := httptest.NewRecorder()
+	f.convert(rec, "c1")
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("convert: %d %s", rec.Code, rec.Body)
+	}
+	again, err := newFake(specs, "", state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.app == nil || again.app.WebhookSecret != f.app.WebhookSecret || again.app.HookURL != m.HookAttributes.URL {
+		t.Fatalf("after a restart the App is %+v", again.app)
 	}
 }

@@ -28,6 +28,7 @@ BOXES=(box-control box-node-1 box-node-2)
 fail() { echo "install e2e: FAIL: $*" >&2; exit 1; }
 step() { echo "== $*"; }
 command -v docker >/dev/null || fail "docker is not installed"
+command -v jq >/dev/null || fail "jq is not installed"
 
 in_box() { local b="$1"; shift; docker exec "$b" "$@"; }
 
@@ -76,6 +77,8 @@ box() { # NAME IMAGE
 box box-control meridian-install-box:debian12
 box box-node-1 meridian-install-box:ubuntu2404
 box box-node-2 meridian-install-box:debian12
+gateway="$(docker network inspect -f '{{(index .IPAM.Config 0).Gateway}}' "$NET")"
+[ -n "$gateway" ] || fail "$NET has no gateway"
 for b in "${BOXES[@]}"; do
   deadline=$((SECONDS + 60))
   until in_box "$b" systemctl is-system-running 2>/dev/null | grep -qE 'running|degraded'; do
@@ -83,6 +86,12 @@ for b in "${BOXES[@]}"; do
     sleep 1
   done
   docker cp "$ROOT/install.sh" "$b:/root/install.sh"
+  # A box's resolver is Docker's 127.0.0.11, which its own containers can't
+  # use, and Docker's fallback to 8.8.8.8 may be blocked: they resolve
+  # through the lab network's gateway instead, as builds pulling base
+  # images need.
+  jq --arg dns "$gateway" '.dns = [$dns]' "$ROOT/lab/install/daemon.json" >"/tmp/daemon-$b.json"
+  docker cp "/tmp/daemon-$b.json" "$b:/etc/docker/daemon.json"
 done
 ip_of() { docker inspect -f "{{(index .NetworkSettings.Networks \"$NET\").IPAddress}}" "$1"; }
 control_ip="$(ip_of box-control)"

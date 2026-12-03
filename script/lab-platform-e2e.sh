@@ -29,6 +29,9 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 NET=meridian-install
 GITHUB=meridian-install-github
 GITHUB_PORT=3190
+# The fake GitHub keeps the App it made here, so a rerun with REUSE=1 still
+# signs pushes for the Meridian that has it.
+GITHUB_STATE=meridian-install-github-state
 BOXES=(box-control box-node-1 box-node-2)
 CLIENT=box-node-1
 BUILD_TIMEOUT="${BUILD_TIMEOUT:-1200}"
@@ -62,6 +65,7 @@ cleanup() {
   fi
   if [ "${KEEP:-}" != 1 ] && [ "$rc" -eq 0 ]; then
     docker rm -f -v "$GITHUB" "${BOXES[@]}" >/dev/null 2>&1 || true
+    docker volume rm "$GITHUB_STATE" >/dev/null 2>&1 || true
   fi
   exit "$rc"
 }
@@ -75,6 +79,9 @@ if [ "${REUSE:-}" = 1 ]; then
 else
   step "Install the three boxes (lab-install-e2e.sh)"
   KEEP=1 "$ROOT/script/lab-install-e2e.sh" || fail "lab-install-e2e.sh"
+  # A new Meridian makes a new App.
+  docker rm -f "$GITHUB" >/dev/null 2>&1 || true
+  docker volume rm "$GITHUB_STATE" >/dev/null 2>&1 || true
 fi
 
 ip_of() { docker inspect -f "{{(index .NetworkSettings.Networks \"$NET\").IPAddress}}" "$1"; }
@@ -114,7 +121,7 @@ EOF
 docker build -q -t meridian-install-github "$build_dir" >/dev/null || fail "build the fake GitHub's image"
 rm -rf "$build_dir"
 docker rm -f "$GITHUB" >/dev/null 2>&1 || true
-docker run -d --name "$GITHUB" --network "$NET" --entrypoint sh meridian-install-github -c '
+docker run -d --name "$GITHUB" --network "$NET" -v "$GITHUB_STATE:/state" --entrypoint sh meridian-install-github -c '
   set -e
   mkdir -p /repo && cd /repo
   git init -q -b main
@@ -122,7 +129,7 @@ docker run -d --name "$GITHUB" --network "$NET" --entrypoint sh meridian-install
   printf "%s\n" "{ \"name\": \"hello\", \"private\": true, \"scripts\": { \"start\": \"node server.js\" } }" >package.json
   printf "%s\n" "require(\"node:http\").createServer((_, res) => res.end(\"one\\n\")).listen(process.env.PORT || 8080)" >server.js
   git add . && git commit -qm "Say one"
-  exec fake-github -addr 0.0.0.0:'"$GITHUB_PORT"' -repo acme/hello=/repo' >/dev/null
+  exec fake-github -addr 0.0.0.0:'"$GITHUB_PORT"' -repo acme/hello=/repo -state /state/app.json' >/dev/null
 github_ip="$(ip_of "$GITHUB")"
 deadline=$((SECONDS + 30))
 until docker logs "$GITHUB" 2>&1 | grep -q 'fake-github listening'; do
@@ -170,7 +177,7 @@ installation="$(printf '%s' "$repos" | jq -r '.repos[] | select(.full_name == "a
 echo "   acme/hello in installation $installation"
 
 step "A project and a service from acme/hello"
-project="$(api POST /api/projects '{"name":"lab"}' | jq -r .id)" || fail "create the project"
+project="$(api POST /api/projects "{\"name\":\"lab-$$\"}" | jq -r .id)" || fail "create the project"
 created="$(api POST "/api/projects/$project/services" "$(jq -nc --argjson i "$installation" \
   '{name: "hello", source: {kind: "repo", repo: "acme/hello", branch: "main", installation_id: $i}}')")" || fail "create the service"
 service_id="$(printf '%s' "$created" | jq -r .id)"

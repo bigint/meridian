@@ -221,7 +221,7 @@ check_body() {
     [ $SECONDS -lt $deadline ] || fail "http://$domain/ on $node_ip answered $got, not a 308 to https"
     sleep 2
   done
-  until target="$(in_box "$node" docker exec torii torii list | awk -v s="svc-$service_id" '$1 == s && $3 == "'"$domain"'" && $4 == "tls" {print $2}')" &&
+  until target="$(in_box "$node" docker exec torii torii list | awk -v s="svc-$service_id-web" -v d="$domain" '$1 == s && $3 == d && $4 == "tls" {print $2}')" &&
     [ -n "$target" ] && host="${target%:*}" && port="${target##*:}" &&
     ip="$(in_box "$node" docker inspect -f '{{(index .NetworkSettings.Networks "meridian").IPAddress}}' "$host" 2>/dev/null)" &&
     got="$(in_box "$node" curl -fsS --max-time 5 "http://$ip:$port/")" && [ "$got" = "$want" ]; do

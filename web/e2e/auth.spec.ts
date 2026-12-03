@@ -72,28 +72,9 @@ test("first run creates the one user, then closes", async ({ page }) => {
   await page.getByLabel("Password").fill(password)
   await page.getByRole("button", { name: "Create account" }).click()
 
-  // First run lands on the projects page, with its welcome in a status box.
+  // First run lands on the projects page, with no banner.
   await expect(page).toHaveURL("/projects")
-  const welcome = "Welcome. Create a project to begin."
-  await expect(
-    page.getByRole("status").filter({ hasText: welcome }),
-  ).toBeVisible()
-  // The notice is spent: the cookie that carried it is gone.
-  await expect
-    .poll(async () =>
-      (await page.context().cookies()).map((cookie) => cookie.name),
-    )
-    .not.toContain("flash")
-
-  // Leaving the page takes the notice with it, and coming back brings none.
-  await page.locator("#sidebar").getByRole("link", { name: "Board" }).click()
-  await expect(page).toHaveURL("/")
-  await expect(page.getByText(welcome)).toHaveCount(0)
-  await page.locator("#sidebar").getByRole("link", { name: "Projects" }).click()
-  await expect(page).toHaveURL("/projects")
-  await expect(page.getByText(welcome)).toHaveCount(0)
-  await page.reload()
-  await expect(page.getByText(welcome)).toHaveCount(0)
+  await expect(page.getByText(/Welcome/)).toHaveCount(0)
   await page.context().storageState({ path: userState })
 
   await page.goto("/first_run")

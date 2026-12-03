@@ -133,14 +133,12 @@ test.each([
   })
 })
 
-test("firstRun sets a welcome notice and lands on /projects on 201", async () => {
+test("firstRun lands on /projects on 201, with no notice", async () => {
   post.mockResolvedValue({ response: new Response(null, { status: 201 }) })
   await expect(firstRun({}, firstRunForm())).rejects.toThrow(
     "redirect:/projects",
   )
-  expect(setFlash).toHaveBeenCalledWith({
-    notice: "Welcome. Create a project to begin.",
-  })
+  expect(setFlash).not.toHaveBeenCalled()
 })
 
 test("firstRun goes to / when first run is already closed (409)", async () => {

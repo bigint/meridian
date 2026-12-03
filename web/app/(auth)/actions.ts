@@ -72,7 +72,6 @@ export async function firstRun(
   }
   const { response } = result
   await relaySessionCookie(response)
-  await setFlash({ notice: "Welcome. Create a project to begin." })
   redirect("/projects")
 }
 

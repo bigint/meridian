@@ -5,8 +5,7 @@ import { Badge, PageHeader } from "@/components/page"
 import { pageData } from "@/lib/api/page"
 import { api } from "@/lib/api/server"
 import { AccountForm, UserForm } from "./forms"
-import { ButtonLink } from "@/components/ui/button"
-import { Card, CardBody, CardHeader, CardFooter } from "@/components/ui/card"
+import { Card, CardHeader, CardFooter } from "@/components/ui/card"
 import { Row, RowBody, RowMeta, RowTitle, RowTrail } from "@/components/ui/row"
 
 export const metadata: Metadata = { title: "Settings · Meridian" }
@@ -94,19 +93,6 @@ export default async function SettingsPage() {
         <div className="flex flex-col gap-5">
           <AccountForm account={settings.account} />
           <UserForm user={settings.user} />
-          <Card>
-            <CardHeader>People</CardHeader>
-            <CardBody>
-              <div className="flex flex-col items-start gap-3">
-                <p className="text-ink-muted">
-                  Invite your team. Everyone signs in as themselves.
-                </p>
-                <ButtonLink href="/settings/people" size="small">
-                  Manage people
-                </ButtonLink>
-              </div>
-            </CardBody>
-          </Card>
         </div>
 
         <Card className="self-start">

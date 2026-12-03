@@ -25,7 +25,7 @@ vi.mock("@/lib/flash", () => ({
   setFlash: (...args: unknown[]) => setFlash(...args),
 }))
 
-import { acceptInvite, firstRun, signIn } from "./actions"
+import { firstRun, signIn } from "./actions"
 
 const tryAgain = "Something went wrong. Try again."
 
@@ -165,26 +165,4 @@ test("signIn hands back no password", async () => {
   post.mockResolvedValue({ response: { status: 401 }, error: { error: "x" } })
   const state = await signIn({}, signInForm())
   expect(state.values).toEqual({ email_address: "ada@example.com" })
-})
-
-const inviteForm = () =>
-  form({ token: "tok", name: "Grace", password: "another long password" })
-
-test("acceptInvite signs the new person in and opens the board", async () => {
-  post.mockResolvedValue({ response: new Response(null, { status: 201 }) })
-  await expect(acceptInvite({}, inviteForm())).rejects.toThrow("redirect:/")
-  expect(post).toHaveBeenCalledWith("/api/invites/accept", {
-    body: { token: "tok", name: "Grace", password: "another long password" },
-  })
-})
-
-test("acceptInvite says why a used or expired invite no longer works", async () => {
-  post.mockResolvedValue({
-    response: { status: 410 },
-    error: { error: "This invite has been used, withdrawn or has expired." },
-  })
-  expect(await acceptInvite({}, inviteForm())).toEqual({
-    error: "This invite has been used, withdrawn or has expired.",
-    values: { name: "Grace" },
-  })
 })

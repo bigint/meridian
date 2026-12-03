@@ -3,10 +3,9 @@ import { flashCookie } from "@/lib/flash-cookie"
 import { sessionCookie } from "@/lib/api/set-cookie"
 import { contentSecurityPolicy } from "@/lib/csp"
 
-// Paths a visitor with no session may open, and the invite links under
-// /invite/.
+// Paths a visitor with no session may open.
 const open = new Set(["/session/new", "/first_run", "/healthz"])
-const isOpen = (path: string) => open.has(path) || path.startsWith("/invite/")
+const isOpen = (path: string) => open.has(path)
 
 // proxy gives every page request a fresh nonce and the policy that allows
 // it, and sends a GET with no session cookie to the sign-in page. It only

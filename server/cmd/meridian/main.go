@@ -63,9 +63,9 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 	if len(args) > 0 {
 		switch args[0] {
 		case "setup-code":
-			secret := getenv("SECRET_KEY_BASE")
+			secret := getenv("MERIDIAN_SECRET_KEY")
 			if secret == "" {
-				fmt.Fprintln(stderr, "meridian: SECRET_KEY_BASE is required")
+				fmt.Fprintln(stderr, "meridian: MERIDIAN_SECRET_KEY is required")
 				return 1
 			}
 			fmt.Fprintln(stdout, auth.SetupCode(secret))
@@ -168,13 +168,13 @@ func serve(ctx context.Context, cfg config.Config, log, announce *slog.Logger) e
 		return fmt.Errorf("migrate: %w", err)
 	}
 
-	authSvc := auth.NewService(st, cfg.SecretKeyBase, time.Now)
+	authSvc := auth.NewService(st, cfg.SecretKey, time.Now)
 	has, err := authSvc.HasUser(ctx)
 	if err != nil {
 		return fmt.Errorf("look for a user: %w", err)
 	}
 	if !has {
-		announce.Info("Meridian setup code: " + auth.SetupCode(cfg.SecretKeyBase))
+		announce.Info("Meridian setup code: " + auth.SetupCode(cfg.SecretKey))
 	}
 
 	argv, env := web.Command(cfg)
@@ -227,7 +227,7 @@ func serve(ctx context.Context, cfg config.Config, log, announce *slog.Logger) e
 		return fmt.Errorf("read the GitHub App: %w", err)
 	}
 	// The live hub: agents' lines, browsers' streams, and pages' refreshes.
-	hub := live.NewHub(st, live.NewGrants(cfg.SecretKeyBase, time.Now), log, time.Now)
+	hub := live.NewHub(st, live.NewGrants(cfg.SecretKey, time.Now), log, time.Now)
 	// Pushes arrive by webhook, signed with the App's secret; the poll
 	// catches what GitHub couldn't deliver.
 	pushes := &github.Deps{Store: st, Vault: secrets, Git: git, Now: time.Now, Log: log, Changed: hub.Changed,
@@ -239,7 +239,7 @@ func serve(ctx context.Context, cfg config.Config, log, announce *slog.Logger) e
 			return app.WebhookSecret, err
 		}}
 	callback := &github.Callback{Store: st, Vault: secrets, HTTP: &http.Client{Timeout: 30 * time.Second},
-		APIURL: cfg.GitHubAPIURL, WebURL: ghCfg.WebURL(), StateKey: github.StateKey(cfg.SecretKeyBase), Now: time.Now, Log: log,
+		APIURL: cfg.GitHubAPIURL, WebURL: ghCfg.WebURL(), StateKey: github.StateKey(cfg.SecretKey), Now: time.Now, Log: log,
 		Apply: func(_ context.Context, app github.App) { useApp(app) }}
 	// A build claimed before a restart and never heard from goes back to
 	// the queue, before the sweep below can fail it. A build whose builder
@@ -318,7 +318,7 @@ func serve(ctx context.Context, cfg config.Config, log, announce *slog.Logger) e
 			Config:      cfg,
 			Store:       st,
 			Auth:        authSvc,
-			Signer:      auth.NewSigner(cfg.SecretKeyBase),
+			Signer:      auth.NewSigner(cfg.SecretKey),
 			SignIns:     auth.NewLimiter(10, 3*time.Minute, time.Now),
 			DeployLimit: auth.NewLimiter(10, time.Minute, time.Now),
 			Live:        hub,

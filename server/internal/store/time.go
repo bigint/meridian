@@ -6,8 +6,8 @@ import (
 	"time"
 )
 
-// Layout is how every datetime is stored: UTC text, to the microsecond, as
-// v0.1 wrote them.
+// Layout is how every datetime is stored: UTC text, to the microsecond, so
+// it sorts as text.
 const Layout = "2006-01-02 15:04:05.000000"
 
 // layouts accepted when reading; the first is what we write.

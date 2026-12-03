@@ -71,8 +71,8 @@ func Reclaimable(server db.Server, now time.Time) bool {
 	return server.LastSeenAt.Valid && server.LastSeenAt.Time.Before(now.Add(-max(ReclaimAfter, StaleAfterFor(server.IntervalSeconds))))
 }
 
-// Check returns the token errors the request should refuse with, as the
-// v0.1 did, so the agent hears them.
+// Check returns the token errors the request should refuse with, so the
+// agent hears them.
 func (s *Service) Check(ctx context.Context, snap *Snapshot, token db.AgentToken) ([]string, error) {
 	if snap.MachineID == "" {
 		return nil, nil

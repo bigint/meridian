@@ -31,7 +31,7 @@ const (
 	// MaxPassword is the longest password, in bytes: bcrypt's limit.
 	MaxPassword = 72
 
-	// bcryptCost is the cost v0.1 hashed passwords with, so its digests verify.
+	// bcryptCost is the work factor of password digests.
 	bcryptCost = 12
 )
 
@@ -48,8 +48,8 @@ var (
 // costs as much as a wrong password.
 const dummyDigest = "$2a$12$XkbaMyrNRg0cp6ZpCvFe7.TRvFP4CdiKz2K7qdJ5E0wEO1ZmMaD6G"
 
-// emailPattern is Ruby's URI::MailTo::EMAIL_REGEXP, which v0.1 validated with,
-// so every address it took is still valid.
+// emailPattern is the HTML standard's valid email address, the check an
+// <input type=email> makes in the browser.
 var emailPattern = regexp.MustCompile("^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$")
 
 // User is a person who can sign in.
@@ -114,7 +114,7 @@ type Service struct {
 	firstRun sync.Mutex
 }
 
-// NewService returns a Service. now is the clock; secret is SECRET_KEY_BASE.
+// NewService returns a Service. now is the clock; secret is MERIDIAN_SECRET_KEY.
 func NewService(s *store.Store, secret string, now func() time.Time) *Service {
 	return &Service{store: s, secret: secret, now: now}
 }

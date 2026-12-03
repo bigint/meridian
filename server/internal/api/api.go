@@ -22,7 +22,7 @@ import (
 
 const (
 	// SessionCookie is the name of the cookie that carries the signed session id.
-	SessionCookie = "session_id"
+	SessionCookie = "meridian_session"
 
 	signInRetryAfter = 3 * time.Minute
 )

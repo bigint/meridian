@@ -26,7 +26,7 @@ func (s *server) GetGitHub(ctx context.Context, _ GetGitHubRequestObject) (GetGi
 	if err != nil {
 		return nil, err
 	}
-	state := github.NewState(github.StateKey(s.Config.SecretKeyBase), s.clock())
+	state := github.NewState(github.StateKey(s.Config.SecretKey), s.clock())
 	out := GetGitHub200JSONResponse{
 		CreateUrl: strings.TrimSuffix(webURL, "/") + "/settings/apps/new?state=" + url.QueryEscape(state),
 		Manifest:  string(manifest),

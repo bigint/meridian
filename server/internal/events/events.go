@@ -1,4 +1,4 @@
-// Package events writes the audit trail, in the rows v0.1 wrote too.
+// Package events writes the audit trail: one row per change.
 package events
 
 import (

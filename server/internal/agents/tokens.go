@@ -23,7 +23,7 @@ const (
 	// TouchEvery is how often last_used_at may move: every snapshot authenticates.
 	TouchEvery = time.Minute
 
-	alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz" // base58, as v0.1's tokens
+	alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz" // base58: no 0, O, I or l to misread
 	length   = 40
 )
 

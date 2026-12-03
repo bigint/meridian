@@ -177,12 +177,10 @@ func (in *Ingest) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func (in *Ingest) authenticate(r *http.Request) (db.AgentToken, bool, error) {
 	scheme, value, ok := strings.Cut(r.Header.Get("Authorization"), " ")
-	if !ok || !strings.EqualFold(scheme, "Bearer") && !strings.EqualFold(scheme, "Token") {
+	if !ok || !strings.EqualFold(scheme, "Bearer") {
 		return db.AgentToken{}, false, nil
 	}
 	value = strings.TrimSpace(value)
-	// v0.1 also took `Token token="…"`, which agents may still send.
-	value = strings.TrimSuffix(strings.TrimPrefix(value, `token="`), `"`)
 	return agents.Find(r.Context(), db.New(in.Service.Store.ReadDB()), value)
 }
 
@@ -197,8 +195,8 @@ func writeErrors(w http.ResponseWriter, status int, errs []string) {
 	_ = json.NewEncoder(w).Encode(map[string][]string{"errors": errs})
 }
 
-// windows counts requests per key in fixed windows, as v0.1's rate limit
-// did with its cache: the first request starts a window of RateWindow.
+// windows counts requests per key in fixed windows: the first request
+// starts a window of RateWindow.
 type windows struct {
 	mu     sync.Mutex
 	counts map[string]*window

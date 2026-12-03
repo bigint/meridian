@@ -16,7 +16,7 @@ import (
 	"github.com/bigint/meridian/server/internal/vault"
 )
 
-// StateKey is the key NewState signs with, derived from SECRET_KEY_BASE.
+// StateKey is the key NewState signs with, derived from MERIDIAN_SECRET_KEY.
 func StateKey(secretKeyBase string) []byte {
 	return auth.DeriveKey(secretKeyBase, "github manifest state", 32)
 }

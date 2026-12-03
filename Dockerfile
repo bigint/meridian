@@ -3,7 +3,7 @@
 
 # Meridian: the Go server and the Next.js server it runs. Production only:
 # docker build -t meridian .
-# docker run -d -p 127.0.0.1:3000:80 -v meridian:/meridian/storage -e SECRET_KEY_BASE=$(openssl rand -hex 64) -e MERIDIAN_URL=http://localhost:3000 meridian
+# docker run -d -p 127.0.0.1:3000:80 -v meridian:/meridian/storage -e MERIDIAN_SECRET_KEY=$(openssl rand -hex 64) -e MERIDIAN_URL=http://localhost:3000 meridian
 
 # The Go server, as one static binary.
 FROM docker.io/library/golang:1.27 AS server

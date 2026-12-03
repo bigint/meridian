@@ -60,7 +60,7 @@ type Container struct {
 type Label struct{ Key, Value string }
 
 // Snapshot is what one agent saw on one server at one moment, read from the
-// agent's JSON as v0.1 read it.
+// agent's JSON.
 type Snapshot struct {
 	MachineID    string
 	Hostname     string
@@ -139,8 +139,8 @@ func Parse(body []byte) (*Snapshot, error) {
 	return s, nil
 }
 
-// Errors returns the reasons the snapshot is refused, in the words v0.1
-// used, or nil. It does not check the token: Service does that with the store.
+// Errors returns the reasons the snapshot is refused, or nil. It does not
+// check the token: Service does that with the store.
 func (s *Snapshot) Errors() []string {
 	var errs []string
 	if s.MachineID == "" {

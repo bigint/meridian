@@ -15,7 +15,7 @@ const GrantLasts = 12 * time.Hour
 // Grants sign what a page may stream: a grant names its reader and exactly
 // the subjects the page shows, so it can't be passed on or widened.
 type Grants struct {
-	Key []byte // derived from SECRET_KEY_BASE
+	Key []byte // derived from MERIDIAN_SECRET_KEY
 	Now func() time.Time
 }
 

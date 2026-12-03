@@ -10,19 +10,19 @@ import (
 	"strings"
 )
 
-// Config is the process configuration. Only SECRET_KEY_BASE and MERIDIAN_URL
+// Config is the process configuration. Only MERIDIAN_SECRET_KEY and MERIDIAN_URL
 // are required.
 type Config struct {
-	URL           *url.URL   // MERIDIAN_URL
-	HTTPS         bool       // URL.Scheme == "https"
-	SecretKeyBase string     // SECRET_KEY_BASE
-	DataDir       string     // MERIDIAN_DATA_DIR, default "storage"
-	Port          string     // PORT, default "3000"
-	LogLevel      slog.Level // MERIDIAN_LOG_LEVEL, default info
-	Version       string     // MERIDIAN_VERSION, default "dev"
-	WebDir        string     // MERIDIAN_WEB_DIR; empty means don't start the child
-	WebUser       string     // MERIDIAN_WEB_USER; empty means run it as this user
-	Pin           string     // MERIDIAN_PIN, sha256//<base64 SPKI> of this server's certificate; empty means system roots
+	URL       *url.URL   // MERIDIAN_URL
+	HTTPS     bool       // URL.Scheme == "https"
+	SecretKey string     // MERIDIAN_SECRET_KEY
+	DataDir   string     // MERIDIAN_DATA_DIR, default "storage"
+	Port      string     // PORT, default "3000"
+	LogLevel  slog.Level // MERIDIAN_LOG_LEVEL, default info
+	Version   string     // MERIDIAN_VERSION, default "dev"
+	WebDir    string     // MERIDIAN_WEB_DIR; empty means don't start the child
+	WebUser   string     // MERIDIAN_WEB_USER; empty means run it as this user
+	Pin       string     // MERIDIAN_PIN, sha256//<base64 SPKI> of this server's certificate; empty means system roots
 
 	GitHubAppID         string // GITHUB_APP_ID
 	GitHubAppPrivateKey string // GITHUB_APP_PRIVATE_KEY, every literal `\n` turned into a newline
@@ -44,9 +44,9 @@ func Load(getenv func(string) string) (Config, error) {
 	c.URL = u
 	c.HTTPS = u.Scheme == "https"
 
-	c.SecretKeyBase = getenv("SECRET_KEY_BASE")
-	if c.SecretKeyBase == "" {
-		return c, fmt.Errorf("SECRET_KEY_BASE is required")
+	c.SecretKey = getenv("MERIDIAN_SECRET_KEY")
+	if c.SecretKey == "" {
+		return c, fmt.Errorf("MERIDIAN_SECRET_KEY is required")
 	}
 
 	c.DataDir = orDefault(getenv("MERIDIAN_DATA_DIR"), "storage")

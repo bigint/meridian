@@ -233,7 +233,7 @@ func (s *Supervisor) probe(ctx context.Context) bool {
 // Command is the argv and the whole environment of the Next.js server for
 // cfg. argv is nil when cfg.WebDir is empty: in development something else
 // runs Next.js on Addr. The environment carries nothing from ours, so the
-// child never sees SECRET_KEY_BASE or any other secret. It has no address for
+// child never sees MERIDIAN_SECRET_KEY or any other secret. It has no address for
 // the API either: the Next.js server never calls it.
 func Command(cfg config.Config) (argv, env []string) {
 	if cfg.WebDir == "" {

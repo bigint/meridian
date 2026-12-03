@@ -219,7 +219,10 @@ pull() {
 control() {
   step "Meridian"
   detect_ip
-  [ -n "$(setting SECRET_KEY_BASE)" ] || save SECRET_KEY_BASE "$(openssl rand -hex 64)"
+  # Servers installed before the rename keep their key, so sessions and the
+  # setup code survive the upgrade.
+  [ -n "$(setting MERIDIAN_SECRET_KEY)" ] || save MERIDIAN_SECRET_KEY "$(setting SECRET_KEY_BASE)"
+  [ -n "$(setting MERIDIAN_SECRET_KEY)" ] || save MERIDIAN_SECRET_KEY "$(openssl rand -hex 64)"
   [ -n "$(setting MERIDIAN_SECRETS_KEY)" ] || save MERIDIAN_SECRETS_KEY "$(openssl rand -base64 32)"
   mkdir -p "$TLS_DIR"
   if [ ! -s "$TLS_DIR/cert.pem" ]; then

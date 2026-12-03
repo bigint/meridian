@@ -354,6 +354,57 @@ func TestBuildLogAndCancel(t *testing.T) {
 	}
 }
 
+func TestRebuildBuild(t *testing.T) {
+	s, _ := actionsServer(t, testVault(t))
+	sha := func(c string) string { return strings.Repeat(c, 40) }
+	s.exec(t, `INSERT INTO projects (id, name, repo_full_name, created_at, updated_at) VALUES (2, 'Other', 'example/other', '2026-12-01 00:00:00', '2026-12-01 00:00:00')`)
+	s.exec(t, `INSERT INTO builds (id, project_id, source_repo, commit_sha, image, tag, status, error, log, created_at, started_at, finished_at) VALUES
+		(1, 1, 'example/web', ?, 'example/web', 'aaaaaaa', 'queued', NULL, '', '2026-12-01 10:00:00', NULL, NULL),
+		(2, 1, 'example/web', ?, 'example/web', 'bbbbbbb', 'failed', 'no Dockerfile', 'Step 1/2', '2026-12-01 10:01:00', '2026-12-01 10:01:01', '2026-12-01 10:01:09'),
+		(3, 1, 'example/web', ?, 'example/web', 'ccccccc', 'pushed', NULL, 'done', '2026-12-01 10:02:00', '2026-12-01 10:02:01', '2026-12-01 10:02:09'),
+		(4, 1, 'example/web', ?, 'example/web', 'ddddddd', 'cancelled', 'superseded by eeeeeee', '', '2026-12-01 10:03:00', NULL, '2026-12-01 10:04:00'),
+		(5, 2, 'example/web', ?, 'example/web', 'eeeeeee', 'queued', NULL, '', '2026-12-01 10:04:00', NULL, NULL)`,
+		sha("a"), sha("b"), sha("c"), sha("d"), sha("e"))
+
+	if w := s.call("POST", "/api/builds/9/rebuild", ""); w.Code != 404 {
+		t.Errorf("missing: %d %s", w.Code, w.Body)
+	}
+	for _, id := range []string{"1", "3"} {
+		if w := s.call("POST", "/api/builds/"+id+"/rebuild", ""); w.Code != 409 {
+			t.Errorf("build %s: %d %s, want 409", id, w.Code, w.Body)
+		}
+	}
+	// A newer build of the image in the project is pushed: 2 would undo it.
+	w := s.call("POST", "/api/builds/2/rebuild", "")
+	if w.Code != 409 || !strings.Contains(decode[Error](t, w).Error, "ccccccc, is pushed") {
+		t.Errorf("older than a pushed build: %d %s", w.Code, w.Body)
+	}
+
+	// 4 is the newest of project 1 (project 2's queued build is its own).
+	if w := s.call("POST", "/api/builds/4/rebuild", ""); w.Code != 204 {
+		t.Fatalf("rebuild: %d %s", w.Code, w.Body)
+	}
+	if n := s.count(t, `SELECT count(*) FROM builds WHERE id = 4 AND status = 'queued' AND error IS NULL AND log = ''
+		AND started_at IS NULL AND finished_at IS NULL`); n != 1 {
+		t.Error("build 4 isn't queued afresh")
+	}
+	if n := s.count(t, `SELECT count(*) FROM builds WHERE id = 1 AND status = 'cancelled' AND error = 'superseded by ddddddd'`); n != 1 {
+		t.Error("the older queued build isn't superseded")
+	}
+	if n := s.count(t, `SELECT count(*) FROM builds WHERE id = 5 AND status = 'queued'`); n != 1 {
+		t.Error("another project's build was touched")
+	}
+	e := s.newestEvent(t)
+	if e.action != "build.rebuild" || e.subjectType.String != "Project" || e.subjectID.Int64 != 1 || e.actorID.Int64 == 0 ||
+		e.summary != "Queued example/web:ddddddd to build again" {
+		t.Errorf("event = %+v", e)
+	}
+	// Queued now: a second rebuild is refused.
+	if w := s.call("POST", "/api/builds/4/rebuild", ""); w.Code != 409 {
+		t.Errorf("rebuild queued: %d %s", w.Code, w.Body)
+	}
+}
+
 func TestDeployPausedByRollback(t *testing.T) {
 	s, _ := actionsServer(t, testVault(t))
 	paused := func() bool {

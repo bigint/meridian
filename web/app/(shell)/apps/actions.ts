@@ -127,3 +127,16 @@ export async function cancelBuild(id: number, buildId: number): Promise<void> {
   )
   return whenDone(result, id, "Build cancelled.")
 }
+
+// rebuildBuild queues one of the app's failed or cancelled builds again, at
+// its commit.
+export async function rebuildBuild(id: number, buildId: number): Promise<void> {
+  checkedId(id)
+  checkedId(buildId)
+  const result = await attempt(async () =>
+    (await api()).POST("/api/builds/{id}/rebuild", {
+      params: { path: { id: buildId } },
+    }),
+  )
+  return whenDone(result, id, "Build queued again.")
+}

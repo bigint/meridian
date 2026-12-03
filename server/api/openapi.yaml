@@ -637,6 +637,28 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+  /api/builds/{id}/rebuild:
+    parameters:
+      - $ref: "#/components/parameters/ID"
+    post:
+      operationId: rebuildBuild
+      summary: Queue a failed or cancelled build again
+      description: The build starts over at the same commit, its error and log cleared. The project's older queued builds of the image are cancelled, as a new commit's build cancels them.
+      responses:
+        "204":
+          description: Queued.
+        "401":
+          description: Not signed in.
+        "404":
+          description: No such build.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "409":
+          description: The build is queued, building or pushed, or a newer build of the image in the project is, which this one would undo.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
   /api/builds/{id}/log:
     parameters:
       - $ref: "#/components/parameters/ID"

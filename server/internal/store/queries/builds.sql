@@ -65,6 +65,18 @@ UPDATE builds SET status = ?, error = ?, log = ?, finished_at = ? WHERE id = ?;
 -- name: CancelQueuedBuild :execrows
 UPDATE builds SET status = 'cancelled', finished_at = ? WHERE id = ? AND status = 'queued';
 
+-- name: RequeueBuild :execrows
+-- Queues a failed or cancelled build again, at its commit, as if new.
+UPDATE builds SET status = 'queued', error = NULL, log = '', started_at = NULL, finished_at = NULL
+WHERE id = ? AND status IN ('failed', 'cancelled');
+
+-- name: NewerLiveBuild :one
+-- The project's newest build of the image queued after id that is queued,
+-- building or pushed: a rebuild of id would undo it.
+SELECT id, tag, status FROM builds
+WHERE project_id = ? AND image = ? AND id > ? AND status IN ('queued', 'building', 'pushed')
+ORDER BY id DESC LIMIT 1;
+
 -- name: GetBuild :one
 SELECT * FROM builds WHERE id = ?;
 

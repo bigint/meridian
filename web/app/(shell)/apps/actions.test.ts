@@ -18,7 +18,7 @@ vi.mock("@/lib/flash", () => ({
   setFlash: (...args: unknown[]) => setFlash(...args),
 }))
 
-import { cancelBuild, setBuildSettings } from "./actions"
+import { cancelBuild, rebuildBuild, setBuildSettings } from "./actions"
 
 const answer = (status: number, error?: unknown) => ({
   error,
@@ -78,4 +78,21 @@ test("cancelBuild says when the build already ended", async () => {
   post.mockResolvedValue(answer(409, { error: "The build already ended." }))
   await expect(cancelBuild(3, 9)).rejects.toThrow("redirect:/apps/3")
   expect(setFlash).toHaveBeenCalledWith({ alert: "The build already ended." })
+})
+
+test("rebuildBuild queues the build again and goes back to the app", async () => {
+  post.mockResolvedValue(answer(204))
+  await expect(rebuildBuild(3, 9)).rejects.toThrow("redirect:/apps/3")
+  expect(post).toHaveBeenCalledWith("/api/builds/{id}/rebuild", {
+    params: { path: { id: 9 } },
+  })
+  expect(setFlash).toHaveBeenCalledWith({ notice: "Build queued again." })
+})
+
+test("rebuildBuild says why it was refused", async () => {
+  const refused =
+    "A newer build of example/web, ccccccc, is pushed: rebuilding bbbbbbb would replace it with an older commit."
+  post.mockResolvedValue(answer(409, { error: refused }))
+  await expect(rebuildBuild(3, 9)).rejects.toThrow("redirect:/apps/3")
+  expect(setFlash).toHaveBeenCalledWith({ alert: refused })
 })

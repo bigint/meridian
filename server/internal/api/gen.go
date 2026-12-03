@@ -1391,6 +1391,9 @@ type ServerInterface interface {
 	// BuildLog A build's log, its last MiB
 	// (GET /api/builds/{id}/log)
 	BuildLog(w http.ResponseWriter, r *http.Request, id ID)
+	// RebuildBuild Queue a failed or cancelled build again
+	// (POST /api/builds/{id}/rebuild)
+	RebuildBuild(w http.ResponseWriter, r *http.Request, id ID)
 	// ListEvents The audit trail, newest first, fifty a page
 	// (GET /api/events)
 	ListEvents(w http.ResponseWriter, r *http.Request, params ListEventsParams)
@@ -1992,6 +1995,32 @@ func (siw *ServerInterfaceWrapper) BuildLog(w http.ResponseWriter, r *http.Reque
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.BuildLog(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RebuildBuild operation middleware
+func (siw *ServerInterfaceWrapper) RebuildBuild(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RebuildBuild(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3001,6 +3030,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/apps/{id}/redeploy", wrapper.RedeployApp)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/apps/{id}/build-settings", wrapper.SetBuildSettings)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/builds/{id}/cancel", wrapper.CancelBuild)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/builds/{id}/rebuild", wrapper.RebuildBuild)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/builds/{id}/log", wrapper.BuildLog)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/projects/{id}/workflow", wrapper.ProposeWorkflow)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/secrets", wrapper.ListSecrets)
@@ -3930,6 +3960,58 @@ func (response BuildLog404JSONResponse) VisitBuildLogResponse(w http.ResponseWri
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RebuildBuildRequestObject struct {
+	Id ID `json:"id"`
+}
+
+type RebuildBuildResponseObject interface {
+	VisitRebuildBuildResponse(w http.ResponseWriter) error
+}
+
+type RebuildBuild204Response struct {
+}
+
+func (response RebuildBuild204Response) VisitRebuildBuildResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type RebuildBuild401Response struct {
+}
+
+func (response RebuildBuild401Response) VisitRebuildBuildResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type RebuildBuild404JSONResponse Error
+
+func (response RebuildBuild404JSONResponse) VisitRebuildBuildResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RebuildBuild409JSONResponse Error
+
+func (response RebuildBuild409JSONResponse) VisitRebuildBuildResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -5453,6 +5535,9 @@ type StrictServerInterface interface {
 	// BuildLog A build's log, its last MiB
 	// (GET /api/builds/{id}/log)
 	BuildLog(ctx context.Context, request BuildLogRequestObject) (BuildLogResponseObject, error)
+	// RebuildBuild Queue a failed or cancelled build again
+	// (POST /api/builds/{id}/rebuild)
+	RebuildBuild(ctx context.Context, request RebuildBuildRequestObject) (RebuildBuildResponseObject, error)
 	// ListEvents The audit trail, newest first, fifty a page
 	// (GET /api/events)
 	ListEvents(ctx context.Context, request ListEventsRequestObject) (ListEventsResponseObject, error)
@@ -6056,6 +6141,32 @@ func (sh *strictHandler) BuildLog(w http.ResponseWriter, r *http.Request, id ID)
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(BuildLogResponseObject); ok {
 		if err := validResponse.VisitBuildLogResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RebuildBuild operation middleware
+func (sh *strictHandler) RebuildBuild(w http.ResponseWriter, r *http.Request, id ID) {
+	var request RebuildBuildRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RebuildBuild(ctx, request.(RebuildBuildRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RebuildBuild")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RebuildBuildResponseObject); ok {
+		if err := validResponse.VisitRebuildBuildResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

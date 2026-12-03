@@ -4,7 +4,7 @@ import { Badge, TimeAgo, TitledSection } from "@/components/page"
 import { EmptyRow, Table, TableWrap } from "@/components/ui/table"
 import type { components } from "@/lib/api/schema"
 import { buildDuration, buildStatusWord } from "@/lib/nodes"
-import { cancelBuild, setBuildSettings } from "../actions"
+import { cancelBuild, rebuildBuild, setBuildSettings } from "../actions"
 import { BuildSwitch } from "./build-switch"
 
 type AppDetail = components["schemas"]["AppDetail"]
@@ -115,6 +115,20 @@ export function Builds({ app }: { app: AppDetail }) {
                         message={`Cancel the build of ${build.commit_sha.slice(0, 7)}?`}
                       >
                         Cancel
+                      </ConfirmButton>
+                    </form>
+                  )}
+                  {(build.status === "failed" ||
+                    build.status === "cancelled") && (
+                    <form
+                      action={rebuildBuild.bind(null, app.id, build.id)}
+                      className="ml-2 inline"
+                    >
+                      <ConfirmButton
+                        size="small"
+                        message={`Build ${build.commit_sha.slice(0, 7)} again?`}
+                      >
+                        Rebuild
                       </ConfirmButton>
                     </form>
                   )}

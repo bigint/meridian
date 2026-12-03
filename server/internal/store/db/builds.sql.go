@@ -247,6 +247,33 @@ func (q *Queries) ListNodesProjectIDs(ctx context.Context) ([]int64, error) {
 	return items, nil
 }
 
+const newerLiveBuild = `-- name: NewerLiveBuild :one
+SELECT id, tag, status FROM builds
+WHERE project_id = ? AND image = ? AND id > ? AND status IN ('queued', 'building', 'pushed')
+ORDER BY id DESC LIMIT 1
+`
+
+type NewerLiveBuildParams struct {
+	ProjectID int64
+	Image     string
+	ID        int64
+}
+
+type NewerLiveBuildRow struct {
+	ID     int64
+	Tag    string
+	Status string
+}
+
+// The project's newest build of the image queued after id that is queued,
+// building or pushed: a rebuild of id would undo it.
+func (q *Queries) NewerLiveBuild(ctx context.Context, arg NewerLiveBuildParams) (NewerLiveBuildRow, error) {
+	row := q.db.QueryRowContext(ctx, newerLiveBuild, arg.ProjectID, arg.Image, arg.ID)
+	var i NewerLiveBuildRow
+	err := row.Scan(&i.ID, &i.Tag, &i.Status)
+	return i, err
+}
+
 const oldestQueuedBuild = `-- name: OldestQueuedBuild :one
 SELECT id, project_id, source_repo, commit_sha, image, tag, status, error, log, created_at, started_at, finished_at FROM builds WHERE status = 'queued' ORDER BY created_at, id LIMIT 1
 `
@@ -348,6 +375,20 @@ func (q *Queries) QueuedBuildsWaitWith(ctx context.Context, reason sql.NullStrin
 	var waiting bool
 	err := row.Scan(&waiting)
 	return waiting, err
+}
+
+const requeueBuild = `-- name: RequeueBuild :execrows
+UPDATE builds SET status = 'queued', error = NULL, log = '', started_at = NULL, finished_at = NULL
+WHERE id = ? AND status IN ('failed', 'cancelled')
+`
+
+// Queues a failed or cancelled build again, at its commit, as if new.
+func (q *Queries) RequeueBuild(ctx context.Context, id int64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, requeueBuild, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const requeueBuilding = `-- name: RequeueBuilding :exec

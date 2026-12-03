@@ -382,8 +382,9 @@ type BoardServer struct {
 
 // BuildLog defines model for BuildLog.
 type BuildLog struct {
-	Log    string `json:"log"`
-	Status string `json:"status"`
+	Deployment Deployment `json:"deployment"`
+	Log        string     `json:"log"`
+	Status     string     `json:"status"`
 }
 
 // Connections defines model for Connections.
@@ -1008,7 +1009,7 @@ type ServerInterface interface {
 	// GetBoard The apps by servers grid, what needs attention, and the filters
 	// (GET /api/board)
 	GetBoard(w http.ResponseWriter, r *http.Request, params GetBoardParams)
-	// GetBuildLog A deployment's build log, its last 1 MiB
+	// GetBuildLog A deployment and its build log, the log's last 1 MiB
 	// (GET /api/deployments/{id}/build-log)
 	GetBuildLog(w http.ResponseWriter, r *http.Request, id ID)
 	// CancelDeployment Cancel a queued or building deployment
@@ -4951,7 +4952,7 @@ type StrictServerInterface interface {
 	// GetBoard The apps by servers grid, what needs attention, and the filters
 	// (GET /api/board)
 	GetBoard(ctx context.Context, request GetBoardRequestObject) (GetBoardResponseObject, error)
-	// GetBuildLog A deployment's build log, its last 1 MiB
+	// GetBuildLog A deployment and its build log, the log's last 1 MiB
 	// (GET /api/deployments/{id}/build-log)
 	GetBuildLog(ctx context.Context, request GetBuildLogRequestObject) (GetBuildLogResponseObject, error)
 	// CancelDeployment Cancel a queued or building deployment

@@ -25,7 +25,8 @@ jobs:
           # without registry credentials. Making it public is a one-time manual
           # step in the package settings.
           - name: meridian-torii
-            context: torii
+            context: .
+            file: torii/Dockerfile
             build-args: VERSION=${{ github.ref_name }}
           - name: meridian-kaji
             context: kaji

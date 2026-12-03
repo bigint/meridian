@@ -6,3 +6,6 @@
 /.claude
 /.superpowers
 .DS_Store
+
+# Rust build output.
+/target

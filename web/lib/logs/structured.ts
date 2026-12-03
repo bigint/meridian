@@ -27,7 +27,7 @@ const NUMERIC_LEVELS: Record<number, string> = {
   60: "fatal"
 }; // pino and bunyan
 
-// Torii's request lines (torii/internal/accesslog) read as what happened: the
+// Torii's request lines (proto/src/access.rs) read as what happened: the
 // status, the request, how long it took, the container that answered and who
 // asked. Behind Cloudflare, "who" is the visitor, their country and the
 // Cloudflare location, when the app's config logs those headers. A query

@@ -1,0 +1,15 @@
+[package]
+name = "meridian-proto"
+description = "Wire types shared by two or more Meridian components"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true

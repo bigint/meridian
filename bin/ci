@@ -4,6 +4,11 @@ set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 gobin="$(go env GOPATH)/bin"
+# Homebrew's rustup is keg-only: put it, and what cargo installs, on PATH.
+if command -v brew >/dev/null 2>&1; then
+  PATH="$(brew --prefix rustup)/bin:$HOME/.cargo/bin:$PATH"
+  export PATH
+fi
 failed=()
 
 step() {
@@ -29,10 +34,9 @@ step "Kaji: vet" "cd kaji && go vet ./..."
 step "Kaji: staticcheck" "cd kaji && $gobin/staticcheck ./..."
 step "Kaji: govulncheck" "cd kaji && $gobin/govulncheck ./..."
 
-step "Torii: format" 'test -z "$(cd torii && gofmt -l .)"'
-step "Torii: vet" "cd torii && go vet ./..."
-step "Torii: staticcheck" "cd torii && $gobin/staticcheck ./..."
-step "Torii: govulncheck" "cd torii && $gobin/govulncheck ./..."
+step "Rust: format" "cargo fmt --all --check"
+step "Rust: clippy" "cargo clippy --workspace --all-targets --locked -- -D warnings"
+step "Rust: deny" "cargo deny check"
 
 step "Server: format" 'test -z "$(cd server && gofmt -l .)"'
 step "Server: vet" "cd server && go vet ./..."

@@ -12,7 +12,7 @@ import (
 const maxTargetCache = 1024
 
 // toriiRequest is what the http table keeps of one of Torii's access lines:
-// a JSON object with msg "Request" (torii/internal/accesslog).
+// a JSON object with msg "Request" (proto/src/access.rs).
 type toriiRequest struct {
 	Msg       string `json:"msg"`
 	Service   string `json:"service"`

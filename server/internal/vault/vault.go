@@ -67,6 +67,18 @@ func (v *Vault) Open(projectID int64, name string, nonce, ciphertext []byte) (st
 	return v.open(aad(projectID, name), nonce, ciphertext)
 }
 
+// SealFor encrypts value bound to purpose, such as "service/7/deployment".
+// Its AAD has a prefix of its own, so it never opens as a project or global
+// secret, nor they as it.
+func (v *Vault) SealFor(purpose, value string) (nonce, ciphertext []byte, err error) {
+	return v.seal(purposeAAD(purpose), value)
+}
+
+// OpenFor decrypts a value SealFor sealed for the same purpose.
+func (v *Vault) OpenFor(purpose string, nonce, ciphertext []byte) (string, error) {
+	return v.open(purposeAAD(purpose), nonce, ciphertext)
+}
+
 func (v *Vault) seal(ad []byte, value string) (nonce, ciphertext []byte, err error) {
 	nonce = make([]byte, v.aead.NonceSize())
 	if _, err := rand.Read(nonce); err != nil {
@@ -92,4 +104,8 @@ func aad(projectID int64, name string) []byte {
 
 func globalAAD(name string) []byte {
 	return []byte("global/" + name)
+}
+
+func purposeAAD(purpose string) []byte {
+	return []byte("for/" + purpose)
 }

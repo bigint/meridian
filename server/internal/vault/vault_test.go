@@ -106,3 +106,23 @@ func TestSealGlobalNotOpenableAsProject(t *testing.T) {
 		t.Fatal("a project's value opened as a global secret")
 	}
 }
+
+// SealFor binds a value to a purpose string: it opens for that purpose only,
+// and never as a project secret whose AAD happens to look alike.
+func TestSealForBindsThePurpose(t *testing.T) {
+	v := newTestVault(t)
+	nonce, ct, err := v.SealFor("service/7/deployment", "x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := v.OpenFor("service/7/deployment", nonce, ct); err != nil || got != "x" {
+		t.Fatalf("OpenFor = %q, %v", got, err)
+	}
+	if _, err := v.OpenFor("service/8/deployment", nonce, ct); err == nil {
+		t.Fatal("another purpose opened the value")
+	}
+	nonce, ct, _ = v.Seal(7, "deployment", "x")
+	if _, err := v.OpenFor("7/deployment", nonce, ct); err == nil {
+		t.Fatal("a project secret opened as a purpose")
+	}
+}

@@ -1,12 +1,11 @@
 import Link from "next/link"
 import { ConfirmButton } from "@/components/confirm-button"
 import { Badge, TimeAgo, TitledSection } from "@/components/page"
-import { Button } from "@/components/ui/button"
-import { Check, Fields } from "@/components/ui/field"
 import { EmptyRow, Table, TableWrap } from "@/components/ui/table"
 import type { components } from "@/lib/api/schema"
 import { buildDuration, buildStatusWord } from "@/lib/nodes"
 import { cancelBuild, setBuildSettings } from "../actions"
+import { BuildSwitch } from "./build-switch"
 
 type AppDetail = components["schemas"]["AppDetail"]
 type Build = components["schemas"]["BuildInfo"]
@@ -40,36 +39,24 @@ export function Builds({ app }: { app: AppDetail }) {
   const now = new Date()
   return (
     <TitledSection title="Builds" count={app.builds.length}>
-      <form action={setBuildSettings.bind(null, app.id)}>
-        <Fields layout="row">
-          <Check align="center">
-            <input
-              type="checkbox"
-              role="switch"
-              name="build_on_push"
-              value="1"
-              defaultChecked={app.build_on_push}
-            />
-            <span>Build on push</span>
-          </Check>
-          <Check align="center">
-            <input
-              type="checkbox"
-              role="switch"
-              name="deploy_on_push"
-              value="1"
-              defaultChecked={app.deploy_on_push}
-            />
-            <span>Deploy on push</span>
-            {app.deploy_paused_by_rollback && (
-              <Badge tone="warn">Paused by a roll back</Badge>
-            )}
-          </Check>
-          <Button type="submit" size="small">
-            Save
-          </Button>
-        </Fields>
-      </form>
+      <div className="flex flex-wrap items-center gap-4">
+        <BuildSwitch
+          action={setBuildSettings.bind(null, app.id, "build_on_push")}
+          name="build_on_push"
+          label="Build on push"
+          on={app.build_on_push}
+        />
+        <BuildSwitch
+          action={setBuildSettings.bind(null, app.id, "deploy_on_push")}
+          name="deploy_on_push"
+          label="Deploy on push"
+          on={app.deploy_on_push}
+        >
+          {app.deploy_paused_by_rollback && (
+            <Badge tone="warn">Paused by a roll back</Badge>
+          )}
+        </BuildSwitch>
+      </div>
       <TableWrap>
         <Table>
           <thead>
@@ -109,7 +96,7 @@ export function Builds({ app }: { app: AppDetail }) {
                 <td className="whitespace-nowrap">
                   {build.started_at && (
                     <Link
-                      href={`/builds/${build.id}/log`}
+                      href={`/builds/${build.id}/log?app=${app.id}`}
                       prefetch={false}
                       className="text-xs text-accent hover:underline"
                     >

@@ -52,12 +52,15 @@ export default async function ServerPage({
 }) {
   const id = idParam((await params).id)
   const client = await api()
-  const [serverResult, keyResult] = await Promise.all([
-    client.GET("/api/servers/{id}", { params: { path: { id } } }),
-    client.GET("/api/build-key"),
-  ])
-  const server = pageData(serverResult, `/servers/${id}`)
-  const buildKey = readBuildKey(keyResult)
+  const server = pageData(
+    await client.GET("/api/servers/{id}", { params: { path: { id } } }),
+    `/servers/${id}`,
+  )
+  // Only the build server asks for the key: the first ask creates it.
+  const buildKey =
+    server.role === "build"
+      ? readBuildKey(await client.GET("/api/build-key"))
+      : null
   const apps = new Map(server.board.apps.map((a) => [a.id, a]))
   const boardServer = server.board.servers.find((s) => s.id === server.id)
   // Every app here, not one board page of them.

@@ -31,24 +31,37 @@ beforeEach(() => {
   setFlash.mockReset()
 })
 
-test("setBuildSettings sends a checked box as on and a missing one as off", async () => {
+test("changing Build on push sends no deploy_on_push", async () => {
   put.mockResolvedValue(answer(204))
   const data = new FormData()
   data.set("build_on_push", "1")
-  await expect(setBuildSettings(3, data)).rejects.toThrow("redirect:/apps/3")
+  await expect(setBuildSettings(3, "build_on_push", data)).rejects.toThrow(
+    "redirect:/apps/3",
+  )
   expect(put).toHaveBeenCalledWith("/api/apps/{id}/build-settings", {
     params: { path: { id: 3 } },
-    body: { build_on_push: true, deploy_on_push: false },
+    body: { build_on_push: true },
   })
-  expect(setFlash).toHaveBeenCalledWith({ notice: "Switches saved." })
+  expect(setFlash).toHaveBeenCalledWith({ notice: "Switch saved." })
+})
+
+test("changing Deploy on push sends no build_on_push", async () => {
+  put.mockResolvedValue(answer(204))
+  await expect(
+    setBuildSettings(3, "deploy_on_push", new FormData()),
+  ).rejects.toThrow("redirect:/apps/3")
+  expect(put).toHaveBeenCalledWith("/api/apps/{id}/build-settings", {
+    params: { path: { id: 3 } },
+    body: { deploy_on_push: false },
+  })
 })
 
 test("setBuildSettings shows why the API refused", async () => {
   const refused = "Set meridian.source before turning Build on push on."
   put.mockResolvedValue(answer(422, { error: refused }))
-  await expect(setBuildSettings(3, new FormData())).rejects.toThrow(
-    "redirect:/apps/3",
-  )
+  await expect(
+    setBuildSettings(3, "build_on_push", new FormData()),
+  ).rejects.toThrow("redirect:/apps/3")
   expect(setFlash).toHaveBeenCalledWith({ alert: refused })
 })
 

@@ -29,7 +29,8 @@ export function RoleForm({
   sshAddress: string | null
   sshUser: string | null
   sshPort: number | null
-  buildKey: BuildKey
+  // Null until the server's saved role is build.
+  buildKey: BuildKey | null
 }) {
   const [state, action, pending] = useActionState(
     setServerRole.bind(null, id),
@@ -89,7 +90,11 @@ export function RoleForm({
                 />
               </Field>
             </Fields>
-            {"publicKey" in buildKey ? (
+            {buildKey === null ? (
+              <p className="text-xs text-ink-muted">
+                Save the role to see Meridian&apos;s key.
+              </p>
+            ) : "publicKey" in buildKey ? (
               <div className="flex flex-col gap-2" data-build-key="">
                 <p className="text-xs text-ink-muted">
                   Add this to the build server&apos;s{" "}

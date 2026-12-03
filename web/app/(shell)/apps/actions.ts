@@ -90,23 +90,30 @@ async function whenDone(
   redirect(`/apps/${id}`)
 }
 
-// setBuildSettings saves the app's Build on push and Deploy on push
-// switches: a checked box is on.
+// The switches of an app's builds, each saved on its own.
+export type BuildSwitch = "build_on_push" | "deploy_on_push"
+
+// setBuildSettings turns one of the app's switches on or off: a checked box
+// is on. It sends only that switch, so the other stays as it is (and Deploy
+// on push stays paused by a roll back when only Build on push changes).
 export async function setBuildSettings(
   id: number,
+  name: BuildSwitch,
   form: FormData,
 ): Promise<void> {
   checkedId(id)
+  if (name !== "build_on_push" && name !== "deploy_on_push") notFound()
+  const on = form.get(name) !== null
   const result = await attempt(async () =>
     (await api()).PUT("/api/apps/{id}/build-settings", {
       params: { path: { id } },
-      body: {
-        build_on_push: form.get("build_on_push") !== null,
-        deploy_on_push: form.get("deploy_on_push") !== null,
-      },
+      body:
+        name === "build_on_push"
+          ? { build_on_push: on }
+          : { deploy_on_push: on },
     }),
   )
-  return whenDone(result, id, "Switches saved.")
+  return whenDone(result, id, "Switch saved.")
 }
 
 // cancelBuild stops one of the app's queued or running builds.

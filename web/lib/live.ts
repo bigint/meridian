@@ -2,64 +2,64 @@
 // backoff, saying "renew" every RENEW_EVERY so the agents keep streaming
 // while the page is open. A stream the server turns down (signed out, or a
 // grant that lapsed) is "rejected": only a reload can tell, so it stops.
-const RENEW_EVERY = 10_000
-const RETRY_FIRST = 1_000
-const RETRY_MAX = 30_000
+const RENEW_EVERY = 10_000;
+const RETRY_FIRST = 1_000;
+const RETRY_MAX = 30_000;
 
 export type LiveHandlers = {
-  received: (data: unknown, type: string) => void
-  connected?: () => void
-  disconnected?: () => void
-  rejected?: () => void
-}
+  received: (data: unknown, type: string) => void;
+  connected?: () => void;
+  disconnected?: () => void;
+  rejected?: () => void;
+};
 
 export function openLive(
   params: Record<string, string>,
-  { received, connected, disconnected, rejected }: LiveHandlers,
+  { received, connected, disconnected, rejected }: LiveHandlers
 ): { close(): void } {
-  const query = new URLSearchParams(params).toString()
-  const scheme = location.protocol === "https:" ? "wss:" : "ws:"
-  const url = `${scheme}//${location.host}/live?${query}`
-  let socket: WebSocket | null = null
-  let closed = false
-  let retry = RETRY_FIRST
-  let timer: ReturnType<typeof setTimeout> | undefined
-  let renewer: ReturnType<typeof setInterval> | undefined
+  const query = new URLSearchParams(params).toString();
+  const scheme = location.protocol === "https:" ? "wss:" : "ws:";
+  const url = `${scheme}//${location.host}/live?${query}`;
+  let socket: WebSocket | null = null;
+  let closed = false;
+  let retry = RETRY_FIRST;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let renewer: ReturnType<typeof setInterval> | undefined;
 
   function open() {
-    if (closed) return
-    const current = new WebSocket(url)
-    socket = current
-    let confirmed = false
+    if (closed) return;
+    const current = new WebSocket(url);
+    socket = current;
+    let confirmed = false;
     current.onmessage = (event: MessageEvent<string>) => {
-      let message: { type?: string; data?: unknown }
+      let message: { type?: string; data?: unknown };
       try {
-        message = JSON.parse(event.data)
+        message = JSON.parse(event.data);
       } catch {
-        return
+        return;
       }
       if (message.type === "confirm") {
-        confirmed = true
-        retry = RETRY_FIRST
-        connected?.()
+        confirmed = true;
+        retry = RETRY_FIRST;
+        connected?.();
       } else if (message.data) {
-        received(message.data, message.type ?? "")
+        received(message.data, message.type ?? "");
       }
-    }
+    };
     current.onclose = async () => {
-      clearInterval(renewer)
-      if (closed) return
-      disconnected?.()
+      clearInterval(renewer);
+      if (closed) return;
+      disconnected?.();
       if (!confirmed && (await refused())) {
-        rejected?.()
-        return
+        rejected?.();
+        return;
       }
-      timer = setTimeout(open, retry)
-      retry = Math.min(retry * 2, RETRY_MAX)
-    }
+      timer = setTimeout(open, retry);
+      retry = Math.min(retry * 2, RETRY_MAX);
+    };
     renewer = setInterval(() => {
-      if (current.readyState === WebSocket.OPEN) current.send("renew")
-    }, RENEW_EVERY)
+      if (current.readyState === WebSocket.OPEN) current.send("renew");
+    }, RENEW_EVERY);
   }
 
   // A plain request to the same address says why an upgrade failed: the
@@ -67,21 +67,21 @@ export function openLive(
   async function refused(): Promise<boolean> {
     try {
       const response = await fetch(`/live?${query}`, {
-        credentials: "same-origin",
-      })
-      return [401, 403, 404].includes(response.status)
+        credentials: "same-origin"
+      });
+      return [401, 403, 404].includes(response.status);
     } catch {
-      return false
+      return false;
     }
   }
 
-  open()
+  open();
   return {
     close() {
-      closed = true
-      clearTimeout(timer)
-      clearInterval(renewer)
-      socket?.close()
-    },
-  }
+      closed = true;
+      clearTimeout(timer);
+      clearInterval(renewer);
+      socket?.close();
+    }
+  };
 }

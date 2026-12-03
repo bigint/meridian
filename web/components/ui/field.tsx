@@ -1,28 +1,28 @@
-import Form from "next/form"
-import { FieldErrors } from "@/components/form-errors"
-import { cx } from "@/lib/cx"
+import Form from "next/form";
+import { FieldErrors } from "@/components/form-errors";
+import { cx } from "@/lib/cx";
 
-type Errors = Record<string, string[]>
+type Errors = Record<string, string[]>;
 
-const label = "text-xs font-medium text-ink-muted"
+const label = "text-xs font-medium text-ink-muted";
 
 const layouts = {
   stack: "flex-col",
   row: "flex-row flex-wrap items-end",
-  columns: "grid grid-cols-1 @2xs:grid-cols-2 @md:grid-cols-3",
-}
+  columns: "grid grid-cols-1 @2xs:grid-cols-2 @md:grid-cols-3"
+};
 
 // Fields is a form's controls, one under another (or in a row, or in columns).
 // The inputs inside need no classes: the base layer styles them.
 export function Fields({
   layout = "stack",
   className,
-  children,
+  children
 }: {
-  layout?: keyof typeof layouts
+  layout?: keyof typeof layouts;
   // Layout only: margin, alignment.
-  className?: string
-  children: React.ReactNode
+  className?: string;
+  children: React.ReactNode;
 }) {
   const group = (
     <div
@@ -30,19 +30,19 @@ export function Fields({
         layout !== "columns" && "flex",
         layouts[layout],
         "gap-4",
-        className,
+        className
       )}
     >
       {children}
     </div>
-  )
+  );
   // Columns follow the width of their container, not the window: about 9rem
   // a column, as the old auto-fit grid did.
   return layout === "columns" ? (
     <div className="@container">{group}</div>
   ) : (
     group
-  )
+  );
 }
 
 // Filters is a form that sits in one dense line: a filter bar, whose action
@@ -54,37 +54,37 @@ export function Filters({
   className,
   action,
   onSubmit,
-  children,
+  children
 }: {
-  align?: "end" | "center"
+  align?: "end" | "center";
   // Layout only: margin, alignment.
-  className?: string
-  action?: string
-  onSubmit?: React.FormEventHandler<HTMLFormElement>
-  children: React.ReactNode
+  className?: string;
+  action?: string;
+  onSubmit?: React.FormEventHandler<HTMLFormElement>;
+  children: React.ReactNode;
 }) {
   const look = cx(
     "flex flex-wrap gap-3",
     align === "center" ? "items-center" : "items-end",
-    className,
-  )
+    className
+  );
   if (action !== undefined) {
     return (
       <Form action={action} data-dense="" className={look}>
         {children}
       </Form>
-    )
+    );
   }
   return (
     <form onSubmit={onSubmit} data-dense="" className={look}>
       {children}
     </form>
-  )
+  );
 }
 
 // Hint is quiet help text under a control, or under a group of them.
 export function Hint({ children }: { children: React.ReactNode }) {
-  return <p className="text-xs text-ink-muted">{children}</p>
+  return <p className="text-xs text-ink-muted">{children}</p>;
 }
 
 // Field is a label, a control, a hint and its errors. name is the key in
@@ -98,19 +98,19 @@ export function Field({
   errors,
   as = "div",
   className,
-  children,
+  children
 }: {
-  label: React.ReactNode
-  hint?: React.ReactNode
-  name: string
-  htmlFor?: string
-  errors?: Errors
-  as?: "div" | "fieldset"
+  label: React.ReactNode;
+  hint?: React.ReactNode;
+  name: string;
+  htmlFor?: string;
+  errors?: Errors;
+  as?: "div" | "fieldset";
   // Layout only: margin, alignment.
-  className?: string
-  children: React.ReactNode
+  className?: string;
+  children: React.ReactNode;
 }) {
-  const Root = as
+  const Root = as;
   return (
     <Root className={cx("flex flex-col gap-1", className)}>
       {as === "fieldset" ? (
@@ -124,29 +124,30 @@ export function Field({
       {hint && <Hint>{hint}</Hint>}
       <FieldErrors errors={errors} name={name} />
     </Root>
-  )
+  );
 }
 
 // Check is a checkbox or radio with its text, which may run to several lines.
 export function Check({
   align = "start",
   className,
-  children,
+  children
 }: {
-  align?: "start" | "center"
+  align?: "start" | "center";
   // Layout only: margin.
-  className?: string
-  children: React.ReactNode
+  className?: string;
+  children: React.ReactNode;
 }) {
   return (
+    // biome-ignore lint/a11y/noLabelWithoutControl: children carry the checkbox or radio this label wraps
     <label
       className={cx(
         "flex gap-2 text-sm",
         align === "center" ? "items-center" : "items-start",
-        className,
+        className
       )}
     >
       {children}
     </label>
-  )
+  );
 }

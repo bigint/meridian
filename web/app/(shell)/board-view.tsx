@@ -1,35 +1,35 @@
-"use client"
+"use client";
 
-import { useQuery } from "@tanstack/react-query"
-import Link from "next/link"
-import { useSearchParams } from "next/navigation"
-import { cx } from "@/lib/cx"
-import { AutoRefresh } from "@/components/auto-refresh"
-import { Fragment } from "react"
+import { useQuery } from "@tanstack/react-query";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { Fragment } from "react";
+import { AutoRefresh } from "@/components/auto-refresh";
 import {
   Attention,
   Disclosure,
   Matrix,
   Pagination,
   StateBadge,
-  StateChips,
-} from "@/components/board"
-import { Icon } from "@/components/icon"
+  StateChips
+} from "@/components/board";
+import { Icon } from "@/components/icon";
 import {
   EmptyState,
   PageHeader,
   Section,
   SectionHeader,
-  SectionTitle,
-} from "@/components/page"
-import { Pending } from "@/components/pending"
-import { queries } from "@/lib/api/queries"
-import { MEANINGS, STATES, pathWith } from "@/lib/drift"
-import { pluralize } from "@/lib/text"
-import { Button, ButtonLink } from "@/components/ui/button"
-import { Field, Filters } from "@/components/ui/field"
-import { Segmented, segmentClass } from "@/components/ui/segmented"
-import { Facts } from "@/components/ui/facts"
+  SectionTitle
+} from "@/components/page";
+import { Pending } from "@/components/pending";
+import { Button, ButtonLink } from "@/components/ui/button";
+import { Facts } from "@/components/ui/facts";
+import { Field, Filters } from "@/components/ui/field";
+import { Segmented, segmentClass } from "@/components/ui/segmented";
+import { queries } from "@/lib/api/queries";
+import { cx } from "@/lib/cx";
+import { MEANINGS, pathWith, STATES } from "@/lib/drift";
+import { pluralize } from "@/lib/text";
 
 const KEYS = [
   "project",
@@ -40,17 +40,17 @@ const KEYS = [
   "page",
   "region",
   "provider",
-  "role",
-] as const
-const LABEL_KEYS = ["region", "provider", "role"] as const
+  "role"
+] as const;
+const LABEL_KEYS = ["region", "provider", "role"] as const;
 
 // The board: what needs attention, then every app on every server.
 export function BoardView({ path }: { path: string }) {
-  const search = useSearchParams()
-  const query: Record<string, string | undefined> = {}
-  for (const key of KEYS) query[key] = search.get(key) ?? undefined
-  const page = Number.parseInt(query.page ?? "", 10)
-  const project = Number.parseInt(query.project ?? "", 10)
+  const search = useSearchParams();
+  const query: Record<string, string | undefined> = {};
+  for (const key of KEYS) query[key] = search.get(key) ?? undefined;
+  const page = Number.parseInt(query.page ?? "", 10);
+  const project = Number.parseInt(query.project ?? "", 10);
 
   const read = useQuery(
     queries.board({
@@ -63,49 +63,49 @@ export function BoardView({ path }: { path: string }) {
       page: Number.isSafeInteger(page) ? page : undefined,
       region: query.region,
       provider: query.provider,
-      role: query.role,
-    }),
-  )
-  const board = read.data
+      role: query.role
+    })
+  );
+  const board = read.data;
   if (!board) {
     return (
       <div data-wide="" className="flex flex-col gap-5">
         <Pending queries={[read]} />
       </div>
-    )
+    );
   }
 
   const at = (changes: Record<string, string | number | undefined>) =>
-    pathWith(path, query, changes, "everything")
+    pathWith(path, query, changes, "everything");
   const allMatch =
     Object.entries(board.summary).every(
-      ([state, n]) => state === "in_sync" || n === 0,
-    ) && (board.summary.in_sync ?? 0) > 0
-  const verdict = allMatch ? "all matching Git" : "compared with Git"
+      ([state, n]) => state === "in_sync" || n === 0
+    ) && (board.summary.in_sync ?? 0) > 0;
+  const verdict = allMatch ? "all matching Git" : "compared with Git";
   const filtered = Object.keys(board.filters).filter(
-    (k) => k !== "view" && k !== "state",
-  )
+    (k) => k !== "view" && k !== "state"
+  );
   const steps = [
     {
       title: "Add a server",
       detail: "Run the join line on a box. Your services run on its nodes.",
       href: "/servers/add",
-      done: board.getting_started.reports,
+      done: board.getting_started.reports
     },
     {
       title: "Create a project",
       detail: "From a GitHub repo, a Docker image, or empty.",
       href: "/projects/new",
-      done: board.getting_started.projects,
+      done: board.getting_started.projects
     },
     {
       title: "Deploy something",
       detail:
         "Meridian builds the repo and puts it live on a generated domain.",
       href: "/projects/new",
-      done: board.getting_started.deploys,
-    },
-  ]
+      done: board.getting_started.deploys
+    }
+  ];
 
   return (
     <div data-wide="" className="flex flex-col gap-5">
@@ -132,7 +132,7 @@ export function BoardView({ path }: { path: string }) {
                 key={step.title}
                 className={cx(
                   "flex gap-3 rounded-lg border p-3",
-                  step.done ? "border-line bg-surface" : "border-accent/40",
+                  step.done ? "border-line bg-surface" : "border-accent/40"
                 )}
               >
                 <span
@@ -140,7 +140,7 @@ export function BoardView({ path }: { path: string }) {
                     "grid size-6 shrink-0 place-items-center rounded-full text-xs font-semibold",
                     step.done
                       ? "bg-ok-soft text-ok"
-                      : "bg-accent text-accent-ink",
+                      : "bg-accent text-accent-ink"
                   )}
                 >
                   {step.done ? "✓" : i + 1}
@@ -317,5 +317,5 @@ export function BoardView({ path }: { path: string }) {
         />
       </Section>
     </div>
-  )
+  );
 }

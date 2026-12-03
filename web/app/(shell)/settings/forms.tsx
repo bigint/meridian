@@ -1,51 +1,51 @@
-"use client"
+"use client";
 
-import { ErrorSummary } from "@/components/form-errors"
-import { AlertBox } from "@/components/page"
-import { clear, onSubmit, problemsOf, useAction } from "@/lib/api/action"
-import { saveAccount, saveUser } from "./changes"
-import { Button } from "@/components/ui/button"
-import { Field, Fields } from "@/components/ui/field"
-import { Card, CardHeader, CardBody } from "@/components/ui/card"
+import { ErrorSummary } from "@/components/form-errors";
+import { AlertBox } from "@/components/page";
+import { Button } from "@/components/ui/button";
+import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { Field, Fields } from "@/components/ui/field";
+import { clear, onSubmit, problemsOf, useAction } from "@/lib/api/action";
+import { saveAccount, saveUser } from "./changes";
 
 const accountLabels: Record<string, string> = {
   location_name: "Location name",
   latitude: "Latitude",
-  longitude: "Longitude",
-}
+  longitude: "Longitude"
+};
 
 const userLabels: Record<string, string> = {
   name: "Name",
   email_address: "Email address",
-  password: "Password",
-}
+  password: "Password"
+};
 
 type Account = {
-  location_name: string | null
-  latitude: number | null
-  longitude: number | null
-}
+  location_name: string | null;
+  latitude: number | null;
+  longitude: number | null;
+};
 
 function ErrorBox({ error }: { error?: string }) {
-  if (!error) return null
+  if (!error) return null;
   return (
     <AlertBox tone="bad">
       <p>{error}</p>
     </AlertBox>
-  )
+  );
 }
 
 export function AccountForm({ account }: { account: Account }) {
   const save = useAction({
     run: saveAccount,
-    then: () => ({ notice: "Settings saved." }),
-  })
-  const state = problemsOf(save.error)
+    done: () => ({ notice: "Settings saved." })
+  });
+  const state = problemsOf(save.error);
   const values = {
     location_name: account.location_name ?? "",
     latitude: account.latitude?.toString() ?? "",
-    longitude: account.longitude?.toString() ?? "",
-  }
+    longitude: account.longitude?.toString() ?? ""
+  };
   return (
     <form
       onSubmit={onSubmit((fields) => save.mutate(fields))}
@@ -103,26 +103,26 @@ export function AccountForm({ account }: { account: Account }) {
         </Button>
       </div>
     </form>
-  )
+  );
 }
 
 export function UserForm({
-  user,
+  user
 }: {
-  user: { name: string; email_address: string }
+  user: { name: string; email_address: string };
 }) {
   // Saving refreshes every read, the top bar's name with them.
   const save = useAction({
     run: saveUser,
-    then: () => ({ notice: "Account saved." }),
-  })
-  const state = problemsOf(save.error)
-  const values = user
+    done: () => ({ notice: "Account saved." })
+  });
+  const state = problemsOf(save.error);
+  const values = user;
   return (
     <form
       onSubmit={onSubmit((fields, form) =>
         // The password is never left in the form.
-        save.mutate(fields, { onSettled: () => clear(form, "password") }),
+        save.mutate(fields, { onSettled: () => clear(form, "password") })
       )}
       className="flex flex-col gap-5"
     >
@@ -174,5 +174,5 @@ export function UserForm({
         </Button>
       </div>
     </form>
-  )
+  );
 }

@@ -5,8 +5,8 @@ export const STATES = [
   "missing",
   "stray",
   "stale",
-  "unknown",
-] as const
+  "unknown"
+] as const;
 
 export const LABELS: Record<string, string> = {
   in_sync: "In sync",
@@ -14,8 +14,8 @@ export const LABELS: Record<string, string> = {
   missing: "Missing",
   stray: "Stray",
   stale: "Stale",
-  unknown: "Unknown",
-}
+  unknown: "Unknown"
+};
 
 export const MEANINGS: Record<string, string> = {
   in_sync: "Running exactly the version Git says.",
@@ -26,8 +26,8 @@ export const MEANINGS: Record<string, string> = {
   stale:
     "The server's agent stopped reporting, so its last report may be out of date.",
   unknown:
-    "Nothing to compare yet: no agent on the server, or no version file for the app.",
-}
+    "Nothing to compare yet: no agent on the server, or no version file for the app."
+};
 
 // pathWith is a path with its query changed: undefined or "" drops a key.
 // Built as a string, so a query can never pick the link's host.
@@ -35,23 +35,23 @@ export function pathWith(
   path: string,
   query: Record<string, string | undefined>,
   changes: Record<string, string | number | undefined>,
-  anchor?: string,
+  anchor?: string
 ): string {
-  const params = new URLSearchParams()
+  const params = new URLSearchParams();
   const merged: Record<string, string | number | undefined> = {
     ...query,
-    ...changes,
-  }
+    ...changes
+  };
   for (const [key, value] of Object.entries(merged)) {
-    if (value !== undefined && value !== "") params.set(key, String(value))
+    if (value !== undefined && value !== "") params.set(key, String(value));
   }
-  const search = params.toString()
-  return `${path}${search ? `?${search}` : ""}${anchor ? `#${anchor}` : ""}`
+  const search = params.toString();
+  return `${path}${search ? `?${search}` : ""}${anchor ? `#${anchor}` : ""}`;
 }
 
 // One query value from Next's searchParams: the first when repeated.
 export function param(
-  value: string | string[] | undefined,
+  value: string | string[] | undefined
 ): string | undefined {
-  return Array.isArray(value) ? value[0] : value
+  return Array.isArray(value) ? value[0] : value;
 }

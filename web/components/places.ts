@@ -1,11 +1,11 @@
-import type { IconName } from "./icon"
+import type { IconName } from "./icon";
 
 export type Place = {
-  label: string
-  href: string
-  icon: IconName
-  group: "main" | "system"
-}
+  label: string;
+  href: string;
+  icon: IconName;
+  group: "main" | "system";
+};
 
 // The places the sidebar links to, in order. There is no Jobs link.
 export const PLACES: Place[] = [
@@ -14,17 +14,17 @@ export const PLACES: Place[] = [
   { label: "Map", href: "/map", icon: "map", group: "main" },
   { label: "Servers", href: "/servers", icon: "servers", group: "main" },
   { label: "Activity", href: "/events", icon: "activity", group: "main" },
-  { label: "Settings", href: "/settings", icon: "settings", group: "system" },
-]
+  { label: "Settings", href: "/settings", icon: "settings", group: "system" }
+];
 
 // isCurrent says whether the link to href is the page at pathname: the Board
 // owns / and /board, any other place owns its path and what is under it.
 export function isCurrent(href: string, pathname: string): boolean {
-  if (href === "/") return pathname === "/" || pathname === "/board"
-  return pathname === href || pathname.startsWith(`${href}/`)
+  if (href === "/") return pathname === "/" || pathname === "/board";
+  return pathname === href || pathname.startsWith(`${href}/`);
 }
 
 // placeFor returns the place a path belongs to, if any.
 export function placeFor(pathname: string): Place | undefined {
-  return PLACES.find((place) => isCurrent(place.href, pathname))
+  return PLACES.find((place) => isCurrent(place.href, pathname));
 }

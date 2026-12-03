@@ -1,40 +1,40 @@
-"use client"
+"use client";
 
-import { useQuery } from "@tanstack/react-query"
-import Link from "next/link"
-import { AutoRefresh } from "@/components/auto-refresh"
-import { CodeBlock } from "@/components/code-block"
-import { ConfirmButton } from "@/components/confirm-button"
+import { useQuery } from "@tanstack/react-query";
+import Link from "next/link";
+import { AutoRefresh } from "@/components/auto-refresh";
+import { CodeBlock } from "@/components/code-block";
+import { ConfirmButton } from "@/components/confirm-button";
 import {
   Badge,
   PageHeader,
   SectionHeader,
   SectionTitle,
   TimeAgo,
-  TitledSection,
-} from "@/components/page"
-import { Pending } from "@/components/pending"
-import { useAction } from "@/lib/api/action"
-import { queries } from "@/lib/api/queries"
-import { pluralize } from "@/lib/text"
-import { revokeToken } from "./changes"
-import { TokenForm } from "./token-form"
-import { EmptyRow, Table, TableWrap } from "@/components/ui/table"
-import { Card, CardHeader, CardBody } from "@/components/ui/card"
-import { Split, SplitAside, SplitMain } from "@/components/ui/split"
+  TitledSection
+} from "@/components/page";
+import { Pending } from "@/components/pending";
+import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { Split, SplitAside, SplitMain } from "@/components/ui/split";
+import { EmptyRow, Table, TableWrap } from "@/components/ui/table";
+import { useAction } from "@/lib/api/action";
+import { queries } from "@/lib/api/queries";
+import { pluralize } from "@/lib/text";
+import { revokeToken } from "./changes";
+import { TokenForm } from "./token-form";
 
 export function AgentsView() {
-  const read = useQuery(queries.agentTokens())
+  const read = useQuery(queries.agentTokens());
   const revoke = useAction({
     run: (id: number) => revokeToken(id),
-    then: () => ({
-      notice: "Revoked. Agents using it are refused from now on.",
+    done: () => ({
+      notice: "Revoked. Agents using it are refused from now on."
     }),
-    alert: true,
-  })
-  if (!read.data) return <Pending queries={[read]} />
-  const list = read.data
-  const { tokens, silent, never } = list
+    alert: true
+  });
+  if (!read.data) return <Pending queries={[read]} />;
+  const list = read.data;
+  const { tokens, silent, never } = list;
   return (
     <>
       <AutoRefresh />
@@ -208,5 +208,5 @@ export function AgentsView() {
         )}
       </TitledSection>
     </>
-  )
+  );
 }

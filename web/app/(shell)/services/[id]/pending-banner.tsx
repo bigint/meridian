@@ -1,45 +1,45 @@
-"use client"
+"use client";
 
-import { AlertBox } from "@/components/page"
-import { useAction } from "@/lib/api/action"
-import type { components } from "@/lib/api/schema"
-import { pluralize, toSentence } from "@/lib/text"
-import { staged } from "@/lib/staged"
-import { longDate } from "@/lib/time"
-import { Button } from "@/components/ui/button"
-import { applyChanges, discardDraft, resumeAutoDeploy } from "../changes"
+import { AlertBox } from "@/components/page";
+import { Button } from "@/components/ui/button";
+import { useAction } from "@/lib/api/action";
+import type { components } from "@/lib/api/schema";
+import { staged } from "@/lib/staged";
+import { pluralize, toSentence } from "@/lib/text";
+import { longDate } from "@/lib/time";
+import { applyChanges, discardDraft, resumeAutoDeploy } from "../changes";
 
-type Service = components["schemas"]["ServiceDetail"]
-type Deployment = components["schemas"]["Deployment"]
+type Service = components["schemas"]["ServiceDetail"];
+type Deployment = components["schemas"]["Deployment"];
 
 // What waits to deploy: the staged settings and changed variables, with
 // Deploy and Discard. And, after a rollback, that pushes don't deploy.
 export function PendingBanner({
   service,
-  deployments,
+  deployments
 }: {
-  service: Service
-  deployments: Deployment[]
+  service: Service;
+  deployments: Deployment[];
 }) {
-  const names = staged(service.settings, service.draft)
-  const variables = service.pending_changes > names.length
-  const what = variables ? [...names, "variables"] : names
-  const rollback = deployments.find((d) => d.kind === "rollback")
+  const names = staged(service.settings, service.draft);
+  const variables = service.pending_changes > names.length;
+  const what = variables ? [...names, "variables"] : names;
+  const rollback = deployments.find((d) => d.kind === "rollback");
   const apply = useAction({
     run: () => applyChanges(service.id),
-    then: (deployment) => ({ to: `/deployments/${deployment.id}` }),
-    alert: true,
-  })
+    done: (deployment) => ({ to: `/deployments/${deployment.id}` }),
+    alert: true
+  });
   const discard = useAction({
     run: () => discardDraft(service.id),
-    then: () => ({ notice: "Discarded the staged settings." }),
-    alert: true,
-  })
+    done: () => ({ notice: "Discarded the staged settings." }),
+    alert: true
+  });
   const resume = useAction({
     run: () => resumeAutoDeploy(service.id),
-    then: () => ({ notice: "Auto-deploy is on. The next push deploys." }),
-    alert: true,
-  })
+    done: () => ({ notice: "Auto-deploy is on. The next push deploys." }),
+    alert: true
+  });
   return (
     <>
       {service.pending_changes > 0 && (
@@ -94,5 +94,5 @@ export function PendingBanner({
         </AlertBox>
       )}
     </>
-  )
+  );
 }

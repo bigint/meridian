@@ -1,29 +1,29 @@
-"use client"
+"use client";
 
-import { useQuery } from "@tanstack/react-query"
-import Link from "next/link"
-import { Icon, type IconName } from "@/components/icon"
-import { Badge, PageHeader } from "@/components/page"
-import { Pending } from "@/components/pending"
-import { queries } from "@/lib/api/queries"
-import { AccountForm, UserForm } from "./forms"
-import { Card, CardHeader, CardFooter } from "@/components/ui/card"
-import { Row, RowBody, RowMeta, RowTitle, RowTrail } from "@/components/ui/row"
+import { useQuery } from "@tanstack/react-query";
+import Link from "next/link";
+import { Icon, type IconName } from "@/components/icon";
+import { Badge, PageHeader } from "@/components/page";
+import { Pending } from "@/components/pending";
+import { Card, CardFooter, CardHeader } from "@/components/ui/card";
+import { Row, RowBody, RowMeta, RowTitle, RowTrail } from "@/components/ui/row";
+import { queries } from "@/lib/api/queries";
+import { AccountForm, UserForm } from "./forms";
 
-const docsUrl = "https://meridian.yoginth.com"
+const docsUrl = "https://meridian.yoginth.com";
 
 type Connection = {
-  icon: IconName
-  name: string
-  status: string
-  tone?: "ok" | "bad"
-  mono?: boolean
-  detail: React.ReactNode
-}
+  icon: IconName;
+  name: string;
+  status: string;
+  tone?: "ok" | "bad";
+  mono?: boolean;
+  detail: React.ReactNode;
+};
 
 function githubConnection(github: {
-  mode: "app" | "token" | "none"
-  app_id: string | null
+  mode: "app" | "token" | "none";
+  app_id: string | null;
 }): Connection {
   switch (github.mode) {
     case "token":
@@ -36,8 +36,8 @@ function githubConnection(github: {
             A personal access token from <code>GITHUB_TOKEN</code>. A GitHub App
             limits access to the repositories you pick.
           </>
-        ),
-      }
+        )
+      };
     case "app":
       return {
         icon: "git_host",
@@ -54,8 +54,8 @@ function githubConnection(github: {
               Repositories
             </Link>
           </>
-        ),
-      }
+        )
+      };
     case "none":
       return {
         icon: "git_host",
@@ -72,19 +72,19 @@ function githubConnection(github: {
             </Link>{" "}
             in one click.
           </>
-        ),
-      }
+        )
+      };
   }
 }
 
 // Settings: where Meridian runs, your account, and its connections.
 export function SettingsView() {
-  const read = useQuery(queries.settings())
-  if (!read.data) return <Pending queries={[read]} />
-  const settings = read.data
+  const read = useQuery(queries.settings());
+  if (!read.data) return <Pending queries={[read]} />;
+  const settings = read.data;
   const connections: Connection[] = [
-    githubConnection(settings.connections.github),
-  ]
+    githubConnection(settings.connections.github)
+  ];
 
   return (
     <>
@@ -134,5 +134,5 @@ export function SettingsView() {
         </Card>
       </div>
     </>
-  )
+  );
 }

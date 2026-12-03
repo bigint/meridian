@@ -1,41 +1,41 @@
-"use client"
+"use client";
 
-import { useState } from "react"
-import { AlertBox } from "@/components/page"
-import { onSubmit, problemsOf, useAction } from "@/lib/api/action"
-import { Button } from "@/components/ui/button"
-import { Hint } from "@/components/ui/field"
-import { Table, TableWrap } from "@/components/ui/table"
-import { saveVariables } from "../changes"
+import { useState } from "react";
+import { AlertBox } from "@/components/page";
+import { Button } from "@/components/ui/button";
+import { Hint } from "@/components/ui/field";
+import { Table, TableWrap } from "@/components/ui/table";
+import { onSubmit, problemsOf, useAction } from "@/lib/api/action";
+import { saveVariables } from "../changes";
 
-type Row = { key: number; name: string; value: string }
+type Row = { key: number; name: string; value: string };
 
 // The Variables tab: an editable table, values hidden until Show. Saving
 // stages them; they deploy with the next Deploy.
 export function Variables({
   serviceId,
-  vars,
+  vars
 }: {
-  serviceId: number
-  vars: Record<string, string>
+  serviceId: number;
+  vars: Record<string, string>;
 }) {
   const save = useAction({
     run: (form: FormData) => saveVariables(serviceId, form),
-    then: () => ({
-      notice: "Variables saved. Deploy the changes to apply them.",
-    }),
-  })
-  const state = problemsOf(save.error)
-  const [shown, setShown] = useState(false)
+    done: () => ({
+      notice: "Variables saved. Deploy the changes to apply them."
+    })
+  });
+  const state = problemsOf(save.error);
+  const [shown, setShown] = useState(false);
   const [rows, setRows] = useState<Row[]>(() => {
     const list = Object.entries(vars)
       .sort(([a], [b]) => a.localeCompare(b))
-      .map(([name, value], key) => ({ key, name, value }))
-    return [...list, { key: list.length, name: "", value: "" }]
-  })
-  const nextKey = () => Math.max(-1, ...rows.map((r) => r.key)) + 1
+      .map(([name, value], key) => ({ key, name, value }));
+    return [...list, { key: list.length, name: "", value: "" }];
+  });
+  const nextKey = () => Math.max(-1, ...rows.map((r) => r.key)) + 1;
   const update = (key: number, change: Partial<Row>) =>
-    setRows(rows.map((r) => (r.key === key ? { ...r, ...change } : r)))
+    setRows(rows.map((r) => (r.key === key ? { ...r, ...change } : r)));
 
   return (
     <form
@@ -150,5 +150,5 @@ export function Variables({
         </Button>
       </div>
     </form>
-  )
+  );
 }

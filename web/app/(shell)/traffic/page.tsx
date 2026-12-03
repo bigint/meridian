@@ -1,8 +1,8 @@
-import type { Metadata } from "next"
-import { TrafficView } from "./view"
+import type { Metadata } from "next";
+import { TrafficView } from "./view";
 
-export const metadata: Metadata = { title: "Traffic · Meridian" }
+export const metadata: Metadata = { title: "Traffic · Meridian" };
 
 export default function TrafficPage() {
-  return <TrafficView />
+  return <TrafficView />;
 }

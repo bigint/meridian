@@ -1,16 +1,16 @@
-import { NextResponse, type NextRequest } from "next/server"
-import { sessionCookie } from "@/lib/api/set-cookie"
-import { contentSecurityPolicy } from "@/lib/csp"
+import { type NextRequest, NextResponse } from "next/server";
+import { sessionCookie } from "@/lib/api/set-cookie";
+import { contentSecurityPolicy } from "@/lib/csp";
 
 // Paths a visitor with no session may open.
-const open = new Set(["/session/new", "/first_run", "/healthz"])
-const isOpen = (path: string) => open.has(path)
+const open = new Set(["/session/new", "/first_run", "/healthz"]);
+const isOpen = (path: string) => open.has(path);
 
 // proxy gives every page request a fresh nonce and the policy that allows
 // it, and sends a GET with no session cookie to the sign-in page. It only
 // looks for the cookie; pages ask the API whether the session is real.
 export function proxy(request: NextRequest) {
-  const { pathname, search } = request.nextUrl
+  const { pathname, search } = request.nextUrl;
 
   if (
     request.method === "GET" &&
@@ -21,27 +21,27 @@ export function proxy(request: NextRequest) {
     // behind the Go proxy is 127.0.0.1:3001. Here it is safe: Next.js sends a
     // redirect made in the proxy file as a path relative to the request, so
     // the browser never sees that host.
-    const returnTo = encodeURIComponent(pathname + search)
+    const returnTo = encodeURIComponent(pathname + search);
     return NextResponse.redirect(
-      new URL(`/session/new?return_to=${returnTo}`, request.url),
-    )
+      new URL(`/session/new?return_to=${returnTo}`, request.url)
+    );
   }
 
-  const nonce = Buffer.from(crypto.randomUUID()).toString("base64")
+  const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
   const policy = contentSecurityPolicy(
     nonce,
-    process.env.NODE_ENV === "development",
-  )
+    process.env.NODE_ENV === "development"
+  );
 
   // Next.js reads the nonce from the request's policy and puts it on the
   // scripts it renders; x-nonce is for our own components.
-  const requestHeaders = new Headers(request.headers)
-  requestHeaders.set("x-nonce", nonce)
-  requestHeaders.set("Content-Security-Policy", policy)
+  const requestHeaders = new Headers(request.headers);
+  requestHeaders.set("x-nonce", nonce);
+  requestHeaders.set("Content-Security-Policy", policy);
 
-  const response = NextResponse.next({ request: { headers: requestHeaders } })
-  response.headers.set("Content-Security-Policy", policy)
-  return response
+  const response = NextResponse.next({ request: { headers: requestHeaders } });
+  response.headers.set("Content-Security-Policy", policy);
+  return response;
 }
 
 export const config = {
@@ -52,8 +52,8 @@ export const config = {
       source: "/((?!_next/static|_next/image|favicon.ico|icon.svg).*)",
       missing: [
         { type: "header", key: "next-router-prefetch" },
-        { type: "header", key: "purpose", value: "prefetch" },
-      ],
-    },
-  ],
-}
+        { type: "header", key: "purpose", value: "prefetch" }
+      ]
+    }
+  ]
+};

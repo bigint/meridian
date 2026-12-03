@@ -1,9 +1,9 @@
-import type { Metadata } from "next"
-import { PageHeader } from "@/components/page"
-import { JoinForm } from "./join-form"
-import { Card, CardBody } from "@/components/ui/card"
+import type { Metadata } from "next";
+import { PageHeader } from "@/components/page";
+import { Card, CardBody } from "@/components/ui/card";
+import { JoinForm } from "./join-form";
 
-export const metadata: Metadata = { title: "Add server · Meridian" }
+export const metadata: Metadata = { title: "Add server · Meridian" };
 
 export default function AddServerPage() {
   return (
@@ -20,5 +20,5 @@ export default function AddServerPage() {
         </Card>
       </div>
     </>
-  )
+  );
 }

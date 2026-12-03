@@ -1,44 +1,44 @@
-"use client"
+"use client";
 
-import { useQuery } from "@tanstack/react-query"
-import Link from "next/link"
-import { AutoRefresh } from "@/components/auto-refresh"
-import { DeploymentStatus, cancellable } from "@/components/deployment-status"
+import { useQuery } from "@tanstack/react-query";
+import Link from "next/link";
+import { AutoRefresh } from "@/components/auto-refresh";
+import { cancellable, DeploymentStatus } from "@/components/deployment-status";
 import {
   AlertBox,
   PageHeader,
   ShortSha,
   TimeAgo,
-  TitledSection,
-} from "@/components/page"
-import { Pending } from "@/components/pending"
-import { useAction } from "@/lib/api/action"
-import { useIdParam } from "@/lib/api/page"
-import { queries } from "@/lib/api/queries"
-import { Button } from "@/components/ui/button"
-import { Facts } from "@/components/ui/facts"
-import { cancelDeployment } from "../../services/changes"
-import { BuildLog } from "./build-log"
+  TitledSection
+} from "@/components/page";
+import { Pending } from "@/components/pending";
+import { Button } from "@/components/ui/button";
+import { Facts } from "@/components/ui/facts";
+import { useAction } from "@/lib/api/action";
+import { useIdParam } from "@/lib/api/page";
+import { queries } from "@/lib/api/queries";
+import { cancelDeployment } from "../../services/changes";
+import { BuildLog } from "./build-log";
 
 // One deployment: what it runs, its status, and its build log, live while it
 // builds.
 export function DeploymentView() {
-  const id = useIdParam()
-  const read = useQuery(queries.buildLog(id))
-  const serviceId = read.data?.deployment.service_id
+  const id = useIdParam();
+  const read = useQuery(queries.buildLog(id));
+  const serviceId = read.data?.deployment.service_id;
   const owner = useQuery({
     ...queries.service(serviceId ?? 0),
-    enabled: serviceId !== undefined,
-  })
+    enabled: serviceId !== undefined
+  });
   const cancel = useAction({
     run: () => cancelDeployment(id),
-    then: () => ({ notice: `Deployment ${id} cancelled.` }),
-    alert: true,
-  })
-  if (!read.data || !owner.data) return <Pending queries={[read, owner]} />
-  const build = read.data
-  const d = build.deployment
-  const service = owner.data
+    done: () => ({ notice: `Deployment ${id} cancelled.` }),
+    alert: true
+  });
+  if (!read.data || !owner.data) return <Pending queries={[read, owner]} />;
+  const build = read.data;
+  const d = build.deployment;
+  const service = owner.data;
   return (
     <div className="flex flex-col gap-5">
       <AutoRefresh />
@@ -112,5 +112,5 @@ export function DeploymentView() {
         />
       </TitledSection>
     </div>
-  )
+  );
 }

@@ -1,15 +1,15 @@
-import { Badge } from "@/components/page"
+import { Badge } from "@/components/page";
 
-type Labelled = { labels: Record<string, string> }
+type Labelled = { labels: Record<string, string> };
 
 // Labels that say where a server is, shown in a column of their own.
-export const PLACE_LABELS = ["city", "region", "lat", "lng"]
+export const PLACE_LABELS = ["city", "region", "lat", "lng"];
 
 // Where a server is: its city, then its region.
 export function Place({ server }: { server: Labelled }) {
-  const city = server.labels.city
-  const region = server.labels.region
-  if (!city && !region) return <span className="text-ink-faint">–</span>
+  const city = server.labels.city;
+  const region = server.labels.region;
+  if (!city && !region) return <span className="text-ink-faint">–</span>;
   return (
     <>
       {city}
@@ -18,20 +18,20 @@ export function Place({ server }: { server: Labelled }) {
         <span className="font-mono text-xs text-ink-muted">{region}</span>
       )}
     </>
-  )
+  );
 }
 
 // A server's labels as badges, but for the ones that say where it is.
 export function Labels({ labels }: { labels: Record<string, string> }) {
   const entries = Object.entries(labels)
     .filter(([key]) => !PLACE_LABELS.includes(key))
-    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   return entries.flatMap(([key, value], i) => {
     const badge = (
       <Badge key={key} mono>
         {key}={value}
       </Badge>
-    )
-    return i === 0 ? [badge] : [" ", badge]
-  })
+    );
+    return i === 0 ? [badge] : [" ", badge];
+  });
 }

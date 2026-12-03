@@ -1,119 +1,119 @@
 import {
-  useMutation,
-  useQueryClient,
   type QueryClient,
-} from "@tanstack/react-query"
-import { useRouter } from "next/navigation"
-import { setFlash } from "@/lib/flash"
-import { ApiError } from "./client"
+  useMutation,
+  useQueryClient
+} from "@tanstack/react-query";
+import { useRouter } from "next/navigation";
+import { setFlash } from "@/lib/flash";
+import { ApiError } from "./client";
 
-export const tryAgain = "Something went wrong. Try again."
+export const tryAgain = "Something went wrong. Try again.";
 
 // What a form shows after a failed submit: a sentence, or field errors by
 // field name.
 export type Problems = {
-  error?: string
-  errors?: Record<string, string[]>
-}
+  error?: string;
+  errors?: Record<string, string[]>;
+};
 
 // Invalid is a form the browser refuses before asking the API, with its
 // field errors in the API's shape.
 export class Invalid extends Error {
   constructor(readonly fields: Record<string, string[]>) {
-    super("Invalid form")
-    this.name = "Invalid"
+    super("Invalid form");
+    this.name = "Invalid";
   }
 }
 
 // problemsOf turns a failed change into what its form shows: a 422's field
 // errors, the sentence the API answered with, or else "try again".
 export function problemsOf(error: unknown): Problems {
-  if (!error) return {}
-  if (error instanceof Invalid) return { errors: error.fields }
+  if (!error) return {};
+  if (error instanceof Invalid) return { errors: error.fields };
   if (error instanceof ApiError) {
-    const fields = error.fields
-    if (fields) return { errors: fields }
-    return { error: error.said ?? tryAgain }
+    const fields = error.fields;
+    if (fields) return { errors: fields };
+    return { error: error.said ?? tryAgain };
   }
-  return { error: tryAgain }
+  return { error: tryAgain };
 }
 
 // field reads a text field of the form, or "" when it is missing or a file.
 export function field(form: FormData, name: string): string {
-  const value = form.get(name)
-  return typeof value === "string" ? value : ""
+  const value = form.get(name);
+  return typeof value === "string" ? value : "";
 }
 
 // onSubmit is a form's submit handler: it keeps the browser from sending the
 // form, and hands its fields and the form itself to run.
 export function onSubmit(
-  run: (fields: FormData, form: HTMLFormElement) => void,
+  run: (fields: FormData, form: HTMLFormElement) => void
 ) {
   return (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    run(new FormData(event.currentTarget), event.currentTarget)
-  }
+    event.preventDefault();
+    run(new FormData(event.currentTarget), event.currentTarget);
+  };
 }
 
 // clear empties the named inputs of a form: a secret is never left in a
 // form after it was sent.
 export function clear(form: HTMLFormElement, ...names: string[]): void {
   for (const name of names) {
-    const input = form.elements.namedItem(name)
-    if (input instanceof HTMLInputElement) input.value = ""
+    const input = form.elements.namedItem(name);
+    if (input instanceof HTMLInputElement) input.value = "";
   }
 }
 
 // Every read but a log view's: those keep their stream (see queries).
 const reads = {
-  predicate: (query: { meta?: { stream?: boolean } }) => !query.meta?.stream,
-}
+  predicate: (query: { meta?: { stream?: boolean } }) => !query.meta?.stream
+};
 
 // leave readies the cache for a change that moves to another page: what is
 // on screen is marked stale but not asked for again, so the page being left
 // never shows a deleted thing's 404, and what isn't on screen is dropped, so
 // the next page opens with what the change made.
 function leave(client: QueryClient): void {
-  void client.invalidateQueries({ ...reads, refetchType: "none" })
-  client.removeQueries({ ...reads, type: "inactive" })
+  void client.invalidateQueries({ ...reads, refetchType: "none" });
+  client.removeQueries({ ...reads, type: "inactive" });
 }
 
 // Where a change goes once it worked, and what it says there. With no to,
 // or a to that is this page, it stays.
-export type Outcome = { notice?: string; to?: string } | void
+export type Outcome = { notice?: string; to?: string } | undefined;
 
 // useAction runs a change through the API: on success it leaves its notice
 // and opens the page it names, or refreshes this one; on failure a button
 // (alert: true) shows why at the top of the page, while a form reads its
 // problems from the mutation's error.
 export function useAction<TData = void, TVariables = void>(options: {
-  run: (variables: TVariables) => Promise<TData>
-  then?: (data: TData, variables: TVariables) => Outcome
-  alert?: boolean
-  signingIn?: boolean
+  run: (variables: TVariables) => Promise<TData>;
+  done?: (data: TData, variables: TVariables) => Outcome;
+  alert?: boolean;
+  signingIn?: boolean;
 }) {
-  const router = useRouter()
-  const client = useQueryClient()
+  const router = useRouter();
+  const client = useQueryClient();
   return useMutation({
     mutationFn: options.run,
     meta: options.signingIn ? { signingIn: true } : undefined,
     onSuccess: async (data, variables) => {
-      const { notice, to } = options.then?.(data, variables) ?? {}
-      const here = window.location.pathname + window.location.search
+      const { notice, to } = options.done?.(data, variables) ?? {};
+      const here = window.location.pathname + window.location.search;
       if (to && to !== here) {
-        leave(client)
-        setFlash({ notice }, new URL(to, window.location.href).pathname)
-        router.push(to)
-        return
+        leave(client);
+        setFlash({ notice }, new URL(to, window.location.href).pathname);
+        router.push(to);
+        return;
       }
-      await client.invalidateQueries(reads)
-      setFlash({ notice })
+      await client.invalidateQueries(reads);
+      setFlash({ notice });
     },
     onError: (error) => {
-      if (!options.alert) return
-      if (error instanceof ApiError && error.status === 401) return
-      const { error: sentence, errors } = problemsOf(error)
-      setFlash({ alert: sentence ?? Object.values(errors ?? {}).flat()[0] })
-    },
-  })
+      if (!options.alert) return;
+      if (error instanceof ApiError && error.status === 401) return;
+      const { error: sentence, errors } = problemsOf(error);
+      setFlash({ alert: sentence ?? Object.values(errors ?? {}).flat()[0] });
+    }
+  });
 }

@@ -1,50 +1,50 @@
-import { field, Invalid } from "@/lib/api/action"
-import { api, data, done } from "@/lib/api/client"
+import { field, Invalid } from "@/lib/api/action";
+import { api, data, done } from "@/lib/api/client";
 
 // The changes the Servers pages make through the API.
 
 // coordinate reads a latitude or longitude field: null when blank, NaN when
 // it is not a number.
 function coordinate(value: string): number | null {
-  const text = value.trim()
-  if (text === "") return null
-  const number = Number(text)
-  return Number.isFinite(number) ? number : NaN
+  const text = value.trim();
+  if (text === "") return null;
+  const number = Number(text);
+  return Number.isFinite(number) ? number : NaN;
 }
 
 // locateServer places server id on the map; blank fields take it off.
 export async function locateServer(id: number, form: FormData): Promise<void> {
-  const latitude = coordinate(field(form, "latitude"))
-  const longitude = coordinate(field(form, "longitude"))
-  const errors: Record<string, string[]> = {}
-  if (Number.isNaN(latitude)) errors.latitude = ["is not a number"]
-  if (Number.isNaN(longitude)) errors.longitude = ["is not a number"]
-  if (Object.keys(errors).length > 0) throw new Invalid(errors)
+  const latitude = coordinate(field(form, "latitude"));
+  const longitude = coordinate(field(form, "longitude"));
+  const errors: Record<string, string[]> = {};
+  if (Number.isNaN(latitude)) errors.latitude = ["is not a number"];
+  if (Number.isNaN(longitude)) errors.longitude = ["is not a number"];
+  if (Object.keys(errors).length > 0) throw new Invalid(errors);
   await done(
     api.PUT("/api/servers/{id}/location", {
       params: { path: { id } },
-      body: { latitude, longitude },
-    }),
-  )
+      body: { latitude, longitude }
+    })
+  );
 }
 
-type Role = "control" | "builder" | "node"
-const roleNames: Role[] = ["control", "builder", "node"]
+type Role = "control" | "builder" | "node";
+const roleNames: Role[] = ["control", "builder", "node"];
 
 // createJoinLine makes a one-time join token for the ticked roles: the line
 // that installs and joins a server with it, which the API shows only once.
 export async function createJoinLine(form: FormData) {
   const roles = form
     .getAll("role")
-    .filter((r): r is Role => roleNames.includes(r as Role))
+    .filter((r): r is Role => roleNames.includes(r as Role));
   if (roles.length === 0) {
-    throw new Invalid({ roles: ["pick at least one role"] })
+    throw new Invalid({ roles: ["pick at least one role"] });
   }
-  return data(api.POST("/api/join-tokens", { body: { roles } }))
+  return data(api.POST("/api/join-tokens", { body: { roles } }));
 }
 
 // removeServer takes server id out: its tokens stop working and it leaves
 // the mesh.
 export function removeServer(id: number): Promise<void> {
-  return done(api.DELETE("/api/servers/{id}", { params: { path: { id } } }))
+  return done(api.DELETE("/api/servers/{id}", { params: { path: { id } } }));
 }

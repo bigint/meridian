@@ -1,60 +1,60 @@
-"use client"
+"use client";
 
-import { useQuery } from "@tanstack/react-query"
-import Link from "next/link"
-import { AutoRefresh } from "@/components/auto-refresh"
-import { StateBadge, StateIcon, VersionCell } from "@/components/board"
-import { Labels, PLACE_LABELS, Place } from "@/components/fleet"
-import { Badge, PageHeader, TimeAgo, TitledSection } from "@/components/page"
-import { Pending } from "@/components/pending"
-import { useAction } from "@/lib/api/action"
-import { useIdParam } from "@/lib/api/page"
-import { queries } from "@/lib/api/queries"
-import { LiveContainer, LiveServer } from "@/components/live-stats"
-import { Icon } from "@/components/icon"
-import { LocationForm } from "./location-form"
-import { removeServer } from "../changes"
-import { ConfirmButton } from "@/components/confirm-button"
-import { ButtonLink } from "@/components/ui/button"
-import { EmptyRow, Table, TableWrap } from "@/components/ui/table"
-import { Facts } from "@/components/ui/facts"
-import { Card, CardBody } from "@/components/ui/card"
-import { Panel, Split, SplitAside } from "@/components/ui/split"
+import { useQuery } from "@tanstack/react-query";
+import Link from "next/link";
+import { AutoRefresh } from "@/components/auto-refresh";
+import { StateBadge, StateIcon, VersionCell } from "@/components/board";
+import { ConfirmButton } from "@/components/confirm-button";
+import { Labels, PLACE_LABELS, Place } from "@/components/fleet";
+import { Icon } from "@/components/icon";
+import { LiveContainer, LiveServer } from "@/components/live-stats";
+import { Badge, PageHeader, TimeAgo, TitledSection } from "@/components/page";
+import { Pending } from "@/components/pending";
+import { ButtonLink } from "@/components/ui/button";
+import { Card, CardBody } from "@/components/ui/card";
+import { Facts } from "@/components/ui/facts";
+import { Panel, Split, SplitAside } from "@/components/ui/split";
+import { EmptyRow, Table, TableWrap } from "@/components/ui/table";
+import { useAction } from "@/lib/api/action";
+import { useIdParam } from "@/lib/api/page";
+import { queries } from "@/lib/api/queries";
+import { removeServer } from "../changes";
+import { LocationForm } from "./location-form";
 
 // One server: what runs on it, live, and its place, labels and removal.
 export function ServerView() {
-  const id = useIdParam()
-  const read = useQuery(queries.server(id))
+  const id = useIdParam();
+  const read = useQuery(queries.server(id));
   const remove = useAction({
     run: () => removeServer(id),
-    then: () => ({
+    done: () => ({
       notice: "Server removed. Its tokens no longer work.",
-      to: "/servers",
+      to: "/servers"
     }),
-    alert: true,
-  })
-  const server = read.data
+    alert: true
+  });
+  const server = read.data;
   if (!server) {
     return (
       <div data-wide="">
         <Pending queries={[read]} />
       </div>
-    )
+    );
   }
-  const apps = new Map(server.board.apps.map((a) => [a.id, a]))
-  const boardServer = server.board.servers.find((s) => s.id === server.id)
+  const apps = new Map(server.board.apps.map((a) => [a.id, a]));
+  const boardServer = server.board.servers.find((s) => s.id === server.id);
   // Every app here, not one board page of them.
   const cells = server.board.groups
     .flatMap((g) => g.cells)
     .sort((a, b) =>
       (apps.get(a.app_id)?.name ?? "").localeCompare(
-        apps.get(b.app_id)?.name ?? "",
-      ),
-    )
-  const located = server.latitude !== null && server.longitude !== null
+        apps.get(b.app_id)?.name ?? ""
+      )
+    );
+  const located = server.latitude !== null && server.longitude !== null;
   const hasLabels = Object.keys(server.labels).some(
-    (k) => !PLACE_LABELS.includes(k),
-  )
+    (k) => !PLACE_LABELS.includes(k)
+  );
 
   return (
     <div data-wide="" className="flex flex-col gap-5">
@@ -294,5 +294,5 @@ export function ServerView() {
         </SplitAside>
       </Split>
     </div>
-  )
+  );
 }

@@ -1,8 +1,8 @@
-import Link from "next/link"
-import { Icon } from "@/components/icon"
+import Link from "next/link";
+import { Icon } from "@/components/icon";
 
 export default function AuthLayout({
-  children,
+  children
 }: Readonly<{ children: React.ReactNode }>) {
   return (
     <div className="grid min-h-svh place-items-center bg-surface px-4">
@@ -18,5 +18,5 @@ export default function AuthLayout({
         </div>
       </main>
     </div>
-  )
+  );
 }

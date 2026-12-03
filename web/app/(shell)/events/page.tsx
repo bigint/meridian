@@ -1,8 +1,8 @@
-import type { Metadata } from "next"
-import { EventsView } from "./view"
+import type { Metadata } from "next";
+import { EventsView } from "./view";
 
-export const metadata: Metadata = { title: "Activity · Meridian" }
+export const metadata: Metadata = { title: "Activity · Meridian" };
 
 export default function EventsPage() {
-  return <EventsView />
+  return <EventsView />;
 }

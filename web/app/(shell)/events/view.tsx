@@ -1,63 +1,63 @@
-"use client"
+"use client";
 
-import { useQuery } from "@tanstack/react-query"
-import { useSearchParams } from "next/navigation"
-import { Avatar } from "@/components/avatar"
-import { Disclosure, Pagination } from "@/components/board"
-import { EmptyState, PageHeader } from "@/components/page"
-import type { components } from "@/lib/api/schema"
-import { Pending } from "@/components/pending"
-import { queries } from "@/lib/api/queries"
-import { pathWith } from "@/lib/drift"
-import { Button } from "@/components/ui/button"
-import { Field, Filters } from "@/components/ui/field"
+import { useQuery } from "@tanstack/react-query";
+import { useSearchParams } from "next/navigation";
+import { Avatar } from "@/components/avatar";
+import { Disclosure, Pagination } from "@/components/board";
+import { EmptyState, PageHeader } from "@/components/page";
+import { Pending } from "@/components/pending";
+import { Button } from "@/components/ui/button";
+import { Field, Filters } from "@/components/ui/field";
 import {
   Row,
   RowBody,
   RowMeta,
   Rows,
   RowTitle,
-  RowTrail,
-} from "@/components/ui/row"
+  RowTrail
+} from "@/components/ui/row";
+import { queries } from "@/lib/api/queries";
+import type { components } from "@/lib/api/schema";
+import { pathWith } from "@/lib/drift";
 
-type EventInfo = components["schemas"]["EventInfo"]
+type EventInfo = components["schemas"]["EventInfo"];
 
-const DAY = 24 * 60 * 60 * 1000
+const DAY = 24 * 60 * 60 * 1000;
 
 // A day's heading: Today, Yesterday, or the weekday and date, in UTC.
 function dayTitle(day: string, now: Date): string {
-  const today = now.toISOString().slice(0, 10)
-  const yesterday = new Date(now.getTime() - DAY).toISOString().slice(0, 10)
-  if (day === today) return "Today"
-  if (day === yesterday) return "Yesterday"
+  const today = now.toISOString().slice(0, 10);
+  const yesterday = new Date(now.getTime() - DAY).toISOString().slice(0, 10);
+  if (day === today) return "Today";
+  if (day === yesterday) return "Yesterday";
   return new Date(`${day}T00:00:00Z`).toLocaleDateString("en-US", {
     weekday: "long",
     month: "long",
     day: "numeric",
-    timeZone: "UTC",
-  })
+    timeZone: "UTC"
+  });
 }
 
 // Activity: what happened, newest first, a day at a time.
 export function EventsView() {
-  const search = useSearchParams()
-  const actionName = search.get("action_name")?.trim() || undefined
-  const asked = Number.parseInt(search.get("page") ?? "", 10)
+  const search = useSearchParams();
+  const actionName = search.get("action_name")?.trim() || undefined;
+  const asked = Number.parseInt(search.get("page") ?? "", 10);
   const read = useQuery(
     queries.events({
       action: actionName,
-      page: Number.isSafeInteger(asked) ? asked : undefined,
-    }),
-  )
-  if (!read.data) return <Pending queries={[read]} />
-  const data = read.data
-  const days = new Map<string, EventInfo[]>()
+      page: Number.isSafeInteger(asked) ? asked : undefined
+    })
+  );
+  if (!read.data) return <Pending queries={[read]} />;
+  const data = read.data;
+  const days = new Map<string, EventInfo[]>();
   for (const event of data.events) {
-    const day = event.created_at.slice(0, 10)
-    days.set(day, [...(days.get(day) ?? []), event])
+    const day = event.created_at.slice(0, 10);
+    days.set(day, [...(days.get(day) ?? []), event]);
   }
-  const now = new Date()
-  const query = { action_name: actionName }
+  const now = new Date();
+  const query = { action_name: actionName };
 
   return (
     <>
@@ -171,5 +171,5 @@ export function EventsView() {
         }
       />
     </>
-  )
+  );
 }

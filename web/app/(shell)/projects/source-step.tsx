@@ -1,22 +1,22 @@
-"use client"
+"use client";
 
-import { useQuery } from "@tanstack/react-query"
-import Link from "next/link"
-import { AlertBox } from "@/components/page"
-import { Pending, Skeleton } from "@/components/pending"
-import { ApiError } from "@/lib/api/client"
-import { queries } from "@/lib/api/queries"
-import { Card, CardBody } from "@/components/ui/card"
-import { ImageForm, RepoForm } from "./[id]/new/service-form"
+import { useQuery } from "@tanstack/react-query";
+import Link from "next/link";
+import { AlertBox } from "@/components/page";
+import { Pending, Skeleton } from "@/components/pending";
+import { Card, CardBody } from "@/components/ui/card";
+import { ApiError } from "@/lib/api/client";
+import { queries } from "@/lib/api/queries";
+import { ImageForm, RepoForm } from "./[id]/new/service-form";
 
 // SourceStep is the second step of making a service: the form for the
 // source picked, for project projectId or, with none, for a new project.
 export function SourceStep({
   source,
-  projectId,
+  projectId
 }: {
-  source: "repo" | "image"
-  projectId?: number
+  source: "repo" | "image";
+  projectId?: number;
 }) {
   if (source === "image") {
     return (
@@ -25,16 +25,16 @@ export function SourceStep({
           <ImageForm projectId={projectId} />
         </CardBody>
       </Card>
-    )
+    );
   }
-  return <RepoStep projectId={projectId} />
+  return <RepoStep projectId={projectId} />;
 }
 
 function RepoStep({ projectId }: { projectId?: number }) {
-  const github = useQuery(queries.github())
-  const repos = useQuery(queries.githubRepos())
-  if (!github.data) return <Pending queries={[github]} />
-  if (repos.isPending) return <Skeleton />
+  const github = useQuery(queries.github());
+  const repos = useQuery(queries.githubRepos());
+  if (!github.data) return <Pending queries={[github]} />;
+  if (repos.isPending) return <Skeleton />;
   if (!repos.data) {
     return github.data.connected ? (
       <AlertBox tone="bad" title="GitHub didn't list the repositories">
@@ -51,21 +51,22 @@ function RepoStep({ projectId }: { projectId?: number }) {
           then come back.
         </p>
       </AlertBox>
-    )
+    );
   }
+  const [first, ...rest] = repos.data.repos;
   return (
     <Card>
       <CardBody>
-        {repos.data.repos.length === 0 ? (
+        {first === undefined ? (
           <p className="text-ink-muted">
             No repositories yet.{" "}
             <Link href="/settings/github">Install the GitHub App</Link> on some,
             then come back.
           </p>
         ) : (
-          <RepoForm projectId={projectId} repos={repos.data.repos} />
+          <RepoForm projectId={projectId} repos={[first, ...rest]} />
         )}
       </CardBody>
     </Card>
-  )
+  );
 }

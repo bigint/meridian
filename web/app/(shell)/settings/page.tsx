@@ -1,8 +1,8 @@
-import type { Metadata } from "next"
-import { SettingsView } from "./view"
+import type { Metadata } from "next";
+import { SettingsView } from "./view";
 
-export const metadata: Metadata = { title: "Settings · Meridian" }
+export const metadata: Metadata = { title: "Settings · Meridian" };
 
 export default function SettingsPage() {
-  return <SettingsView />
+  return <SettingsView />;
 }

@@ -1,18 +1,18 @@
-"use client"
+"use client";
 
-import { CodeBlock } from "@/components/code-block"
-import { FieldErrors } from "@/components/form-errors"
-import { AlertBox } from "@/components/page"
-import { clear, onSubmit, problemsOf, useAction } from "@/lib/api/action"
-import { createToken } from "./changes"
-import { Button } from "@/components/ui/button"
-import { Check, Field } from "@/components/ui/field"
+import { CodeBlock } from "@/components/code-block";
+import { FieldErrors } from "@/components/form-errors";
+import { AlertBox } from "@/components/page";
+import { Button } from "@/components/ui/button";
+import { Check, Field } from "@/components/ui/field";
+import { clear, onSubmit, problemsOf, useAction } from "@/lib/api/action";
+import { createToken } from "./changes";
 
 // TokenForm makes an agent token and shows it once, above the form: it
 // lives only in this page's memory, never in the query cache.
 export function TokenForm() {
-  const create = useAction({ run: createToken })
-  const { error, errors } = problemsOf(create.error)
+  const create = useAction({ run: createToken });
+  const { error, errors } = problemsOf(create.error);
   return (
     <>
       {create.data && (
@@ -23,7 +23,7 @@ export function TokenForm() {
       )}
       <form
         onSubmit={onSubmit((fields, form) =>
-          create.mutate(fields, { onSuccess: () => clear(form, "label") }),
+          create.mutate(fields, { onSuccess: () => clear(form, "label") })
         )}
         className="flex flex-col gap-3"
       >
@@ -54,5 +54,5 @@ export function TokenForm() {
         </div>
       </form>
     </>
-  )
+  );
 }

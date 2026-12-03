@@ -1,25 +1,25 @@
-"use client"
+"use client";
 
-import { useQuery } from "@tanstack/react-query"
-import Link from "next/link"
-import { useSearchParams } from "next/navigation"
-import { AutoRefresh } from "@/components/auto-refresh"
-import { Labels, Place } from "@/components/fleet"
-import { Badge, PageHeader, TimeAgo } from "@/components/page"
-import { Pending } from "@/components/pending"
-import { queries } from "@/lib/api/queries"
-import { Button, ButtonLink } from "@/components/ui/button"
-import { Check, Filters } from "@/components/ui/field"
-import { EmptyRow, Table, TableWrap } from "@/components/ui/table"
+import { useQuery } from "@tanstack/react-query";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { AutoRefresh } from "@/components/auto-refresh";
+import { Labels, Place } from "@/components/fleet";
+import { Badge, PageHeader, TimeAgo } from "@/components/page";
+import { Pending } from "@/components/pending";
+import { Button, ButtonLink } from "@/components/ui/button";
+import { Check, Filters } from "@/components/ui/field";
+import { EmptyRow, Table, TableWrap } from "@/components/ui/table";
+import { queries } from "@/lib/api/queries";
 
 // Servers: every one that joined or reports, searchable.
 export function ServersView() {
-  const search = useSearchParams()
-  const q = search.get("q") ?? undefined
-  const silent = Boolean(search.get("silent"))
-  const read = useQuery(queries.servers({ q, silent: silent || undefined }))
-  if (!read.data) return <Pending queries={[read]} />
-  const { servers } = read.data
+  const search = useSearchParams();
+  const q = search.get("q") ?? undefined;
+  const silent = Boolean(search.get("silent"));
+  const read = useQuery(queries.servers({ q, silent: silent || undefined }));
+  if (!read.data) return <Pending queries={[read]} />;
+  const { servers } = read.data;
   return (
     <>
       <AutoRefresh />
@@ -109,5 +109,5 @@ export function ServersView() {
         </Table>
       </TableWrap>
     </>
-  )
+  );
 }

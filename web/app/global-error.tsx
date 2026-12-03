@@ -1,8 +1,8 @@
-"use client"
+"use client";
 
-import "./styles/app.css"
-import { Button } from "@/components/ui/button"
-import { PageTitle } from "@/components/page"
+import "./styles/app.css";
+import { PageTitle } from "@/components/page";
+import { Button } from "@/components/ui/button";
 
 // The root layout threw, so this replaces it, document and all. Next.js' own
 // error page styles itself inline, which the Content Security Policy blocks.
@@ -32,5 +32,5 @@ export default function GlobalError({ retry }: { retry: () => void }) {
         </div>
       </body>
     </html>
-  )
+  );
 }

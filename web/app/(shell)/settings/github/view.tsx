@@ -1,23 +1,23 @@
-"use client"
+"use client";
 
-import { useQuery } from "@tanstack/react-query"
-import { AlertBox, Badge, PageHeader, TitledSection } from "@/components/page"
-import { Pending, Skeleton } from "@/components/pending"
-import { ApiError } from "@/lib/api/client"
-import { queries } from "@/lib/api/queries"
-import { Button, buttonClass } from "@/components/ui/button"
-import { Card, CardBody, CardHeader } from "@/components/ui/card"
-import { EmptyRow, Table, TableWrap } from "@/components/ui/table"
+import { useQuery } from "@tanstack/react-query";
+import { AlertBox, Badge, PageHeader, TitledSection } from "@/components/page";
+import { Pending, Skeleton } from "@/components/pending";
+import { Button, buttonClass } from "@/components/ui/button";
+import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { EmptyRow, Table, TableWrap } from "@/components/ui/table";
+import { ApiError } from "@/lib/api/client";
+import { queries } from "@/lib/api/queries";
 
 // GitHub: make Meridian's App, install it, and the repositories it reads.
 export function GitHubView() {
-  const read = useQuery(queries.github())
+  const read = useQuery(queries.github());
   const repos = useQuery({
     ...queries.githubRepos(),
-    enabled: read.data?.connected === true,
-  })
-  if (!read.data) return <Pending queries={[read]} />
-  const github = read.data
+    enabled: read.data?.connected === true
+  });
+  if (!read.data) return <Pending queries={[read]} />;
+  const github = read.data;
 
   return (
     <>
@@ -129,5 +129,5 @@ export function GitHubView() {
         )}
       </div>
     </>
-  )
+  );
 }

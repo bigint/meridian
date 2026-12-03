@@ -1,28 +1,28 @@
-"use client"
+"use client";
 
-import { useQuery } from "@tanstack/react-query"
-import { LogsViewer } from "@/components/logs-viewer"
-import { EmptyState, PageHeader } from "@/components/page"
-import { Pending } from "@/components/pending"
-import { queries } from "@/lib/api/queries"
-import { pluralize } from "@/lib/text"
+import { useQuery } from "@tanstack/react-query";
+import { LogsViewer } from "@/components/logs-viewer";
+import { EmptyState, PageHeader } from "@/components/page";
+import { Pending } from "@/components/pending";
+import { queries } from "@/lib/api/queries";
+import { pluralize } from "@/lib/text";
 
 // Every app's requests at once, as Torii logs them across the fleet.
 export function TrafficView() {
-  const read = useQuery(queries.traffic())
-  const view = read.data
+  const read = useQuery(queries.traffic());
+  const view = read.data;
   if (!view) {
     return (
       <div data-wide="">
         <Pending queries={[read]} />
       </div>
-    )
+    );
   }
-  const n = view.sources.length
+  const n = view.sources.length;
   const where =
     n < view.proxy_servers
       ? `the first ${n} of ${view.proxy_servers} servers`
-      : pluralize(n, "server")
+      : pluralize(n, "server");
   return (
     <>
       <PageHeader
@@ -41,5 +41,5 @@ export function TrafficView() {
         </EmptyState>
       )}
     </>
-  )
+  );
 }

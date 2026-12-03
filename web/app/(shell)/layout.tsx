@@ -1,9 +1,9 @@
-import { cookies } from "next/headers"
-import { FlashMessages } from "@/components/flash"
-import { Sidebar } from "@/components/sidebar"
-import type { Theme } from "@/components/theme-switch"
-import { Topbar } from "@/components/topbar"
-import { themeFrom } from "@/lib/theme"
+import { cookies } from "next/headers";
+import { FlashMessages } from "@/components/flash";
+import { Sidebar } from "@/components/sidebar";
+import type { Theme } from "@/components/theme-switch";
+import { Topbar } from "@/components/topbar";
+import { themeFrom } from "@/lib/theme";
 
 // The shell around every signed-in page: the sidebar, the top bar and the
 // page itself. The collapsed sidebar and the theme come from cookies, so a
@@ -12,11 +12,11 @@ import { themeFrom } from "@/lib/theme"
 // app.css. A page marked data-wide (the board, the map, logs) takes the
 // whole width.
 export default async function ShellLayout({
-  children,
+  children
 }: Readonly<{ children: React.ReactNode }>) {
-  const store = await cookies()
-  const collapsed = store.get("sidebar")?.value === "collapsed"
-  const theme: Theme = themeFrom(store.get("theme")?.value)
+  const store = await cookies();
+  const collapsed = store.get("sidebar")?.value === "collapsed";
+  const theme: Theme = themeFrom(store.get("theme")?.value);
 
   return (
     <div
@@ -36,5 +36,5 @@ export default async function ShellLayout({
         </main>
       </div>
     </div>
-  )
+  );
 }

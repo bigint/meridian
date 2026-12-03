@@ -14,7 +14,7 @@ export function contentSecurityPolicy(nonce: string, dev: boolean): string {
     "base-uri 'self'",
     // The Create GitHub App form posts its manifest to github.com.
     "form-action 'self' https://github.com",
-    "frame-ancestors 'none'",
-  ]
-  return directives.join("; ")
+    "frame-ancestors 'none'"
+  ];
+  return directives.join("; ");
 }

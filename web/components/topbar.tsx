@@ -1,24 +1,24 @@
-"use client"
+"use client";
 
-import { useQuery } from "@tanstack/react-query"
-import { api, done } from "@/lib/api/client"
-import { queries } from "@/lib/api/queries"
-import { startOver } from "@/lib/api/query-client"
-import { Avatar } from "./avatar"
-import { Icon } from "./icon"
-import { Search } from "./search"
-import { ThemeSwitch, type Theme } from "./theme-switch"
-import { Button } from "@/components/ui/button"
+import { useQuery } from "@tanstack/react-query";
+import { Button } from "@/components/ui/button";
+import { api, done } from "@/lib/api/client";
+import { queries } from "@/lib/api/queries";
+import { startOver } from "@/lib/api/query-client";
+import { Avatar } from "./avatar";
+import { Icon } from "./icon";
+import { Search } from "./search";
+import { type Theme, ThemeSwitch } from "./theme-switch";
 
 // signOut ends the session and starts over at the sign-in page. It goes
 // there even when the API can't be reached.
 async function signOut() {
   try {
-    await done(api.DELETE("/api/session"))
+    await done(api.DELETE("/api/session"));
   } catch {
     // The session itself stays valid on the API's side until it idles out.
   }
-  startOver("/session/new")
+  startOver("/session/new");
 }
 
 // The person on the right, and on phones the button that opens the
@@ -26,7 +26,7 @@ async function signOut() {
 // while its menu is open; the menu's narrow-screen cap is the shell exception
 // in app.css.
 export function Topbar({ theme }: { theme: Theme }) {
-  const { data: session } = useQuery(queries.session())
+  const { data: session } = useQuery(queries.session());
   return (
     <div
       id="topbar"
@@ -84,6 +84,7 @@ export function Topbar({ theme }: { theme: Theme }) {
               </div>
             </div>
           )}
+          {/* biome-ignore lint/a11y/useSemanticElements: a menu section of buttons, not a form, so not a fieldset */}
           <div
             className="border-line p-3 not-first:border-t"
             role="group"
@@ -115,5 +116,5 @@ export function Topbar({ theme }: { theme: Theme }) {
         </div>
       </div>
     </div>
-  )
+  );
 }

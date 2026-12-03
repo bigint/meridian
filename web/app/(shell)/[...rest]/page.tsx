@@ -1,10 +1,10 @@
-import { Place } from "../place"
+import { Place } from "../place";
 
 export default async function RestPage({
-  params,
+  params
 }: {
-  params: Promise<{ rest: string[] }>
+  params: Promise<{ rest: string[] }>;
 }) {
-  const { rest } = await params
-  return <Place pathname={`/${rest.map(decodeURIComponent).join("/")}`} />
+  const { rest } = await params;
+  return <Place pathname={`/${rest.map(decodeURIComponent).join("/")}`} />;
 }

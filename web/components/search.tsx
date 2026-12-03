@@ -1,11 +1,11 @@
-"use client"
+"use client";
 
-import Link from "next/link"
-import { useRouter } from "next/navigation"
-import { useEffect, useRef, useState } from "react"
-import { Icon, type IconName } from "./icon"
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import { Icon, type IconName } from "./icon";
 
-type Result = { kind: "app" | "server" | "project"; id: number; name: string }
+type Result = { kind: "app" | "server" | "project"; id: number; name: string };
 
 const KINDS: Record<
   Result["kind"],
@@ -13,44 +13,44 @@ const KINDS: Record<
 > = {
   app: { path: "/services", icon: "apps", label: "Service" },
   server: { path: "/servers", icon: "servers", label: "Server" },
-  project: { path: "/projects", icon: "projects", label: "Project" },
-}
+  project: { path: "/projects", icon: "projects", label: "Project" }
+};
 
-const href = (r: Result) => `${KINDS[r.kind].path}/${r.id}`
+const href = (r: Result) => `${KINDS[r.kind].path}/${r.id}`;
 
 // The top bar's search: results appear as you type; Enter opens the first
 // match. Each answer says what it answers, so one to an older query is never
 // drawn, and Enter waits for the answer to what the box says now.
 export function Search() {
-  const router = useRouter()
-  const [query, setQuery] = useState("")
+  const router = useRouter();
+  const [query, setQuery] = useState("");
   const [answer, setAnswer] = useState<{ q: string; results: Result[] } | null>(
-    null,
-  )
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
-  const opening = useRef(false)
-  const current = useRef("")
+    null
+  );
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const opening = useRef(false);
+  const current = useRef("");
 
-  useEffect(() => () => clearTimeout(timer.current), [])
+  useEffect(() => () => clearTimeout(timer.current), []);
 
   async function ask(q: string) {
     if (!q.trim()) {
-      setAnswer(null)
-      return
+      setAnswer(null);
+      return;
     }
     try {
       const response = await fetch(`/api/jump?q=${encodeURIComponent(q)}`, {
         headers: { accept: "application/json" },
-        credentials: "same-origin",
-      })
-      if (!response.ok) return
-      const body = (await response.json()) as { results: Result[] }
-      if (current.current !== q) return
-      setAnswer({ q, results: body.results })
-      const first = body.results[0]
+        credentials: "same-origin"
+      });
+      if (!response.ok) return;
+      const body = (await response.json()) as { results: Result[] };
+      if (current.current !== q) return;
+      setAnswer({ q, results: body.results });
+      const first = body.results[0];
       if (opening.current && first) {
-        opening.current = false
-        router.push(href(first))
+        opening.current = false;
+        router.push(href(first));
       }
     } catch {
       // Search is a convenience: a failed answer leaves the box as it was.
@@ -58,38 +58,38 @@ export function Search() {
   }
 
   function change(q: string) {
-    setQuery(q)
-    current.current = q
-    opening.current = false
-    clearTimeout(timer.current)
-    timer.current = setTimeout(() => ask(q), 120)
+    setQuery(q);
+    current.current = q;
+    opening.current = false;
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => ask(q), 120);
   }
 
   function key(event: React.KeyboardEvent<HTMLInputElement>) {
     if (event.key === "Escape") {
-      clearTimeout(timer.current)
-      opening.current = false
-      change("")
-      setAnswer(null)
-      return
+      clearTimeout(timer.current);
+      opening.current = false;
+      change("");
+      setAnswer(null);
+      return;
     }
-    if (event.key !== "Enter" || event.nativeEvent.isComposing) return
-    event.preventDefault()
-    const first = answer?.q === query ? answer.results[0] : undefined
+    if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+    event.preventDefault();
+    const first = answer?.q === query ? answer.results[0] : undefined;
     if (first) {
-      router.push(href(first))
+      router.push(href(first));
     } else if (query.trim() && answer?.q !== query) {
-      clearTimeout(timer.current)
-      opening.current = true
-      ask(query)
+      clearTimeout(timer.current);
+      opening.current = true;
+      ask(query);
     }
   }
 
-  const shown = answer && answer.q === query && query.trim() ? answer : null
+  const shown = answer && answer.q === query && query.trim() ? answer : null;
 
   return (
-    <div className="relative w-full max-w-96">
-      <form role="search" onSubmit={(e) => e.preventDefault()}>
+    <search className="relative block w-full max-w-96">
+      <form onSubmit={(e) => e.preventDefault()}>
         <label htmlFor="jump-q" className="sr-only">
           Search apps, servers and projects
         </label>
@@ -135,6 +135,6 @@ export function Search() {
             </p>
           ))}
       </div>
-    </div>
-  )
+    </search>
+  );
 }

@@ -1,6 +1,6 @@
-"use client"
+"use client";
 
-import { Button, type ButtonProps } from "@/components/ui/button"
+import { Button, type ButtonProps } from "@/components/ui/button";
 
 // A button that asks first, and does what it does only on yes.
 export function ConfirmButton({
@@ -15,9 +15,9 @@ export function ConfirmButton({
     <Button
       type="button"
       onClick={() => {
-        if (window.confirm(message)) onConfirm()
+        if (window.confirm(message)) onConfirm();
       }}
       {...props}
     />
-  )
+  );
 }

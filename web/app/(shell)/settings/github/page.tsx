@@ -1,8 +1,8 @@
-import type { Metadata } from "next"
-import { GitHubView } from "./view"
+import type { Metadata } from "next";
+import { GitHubView } from "./view";
 
-export const metadata: Metadata = { title: "GitHub · Meridian" }
+export const metadata: Metadata = { title: "GitHub · Meridian" };
 
 export default function GitHubPage() {
-  return <GitHubView />
+  return <GitHubView />;
 }

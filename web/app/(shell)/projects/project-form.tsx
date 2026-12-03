@@ -1,21 +1,21 @@
-"use client"
+"use client";
 
-import { AlertBox } from "@/components/page"
-import { onSubmit, problemsOf, useAction } from "@/lib/api/action"
-import { createProject } from "./changes"
-import { Button } from "@/components/ui/button"
-import { Field } from "@/components/ui/field"
+import { AlertBox } from "@/components/page";
+import { Button } from "@/components/ui/button";
+import { Field } from "@/components/ui/field";
+import { onSubmit, problemsOf, useAction } from "@/lib/api/action";
+import { createProject } from "./changes";
 
 // ProjectForm makes an empty project and opens it.
 export function ProjectForm() {
   const create = useAction({
     run: createProject,
-    then: (project) => ({
+    done: (project) => ({
       notice: "Project made. Add its first service.",
-      to: `/projects/${project.id}`,
-    }),
-  })
-  const { error, errors } = problemsOf(create.error)
+      to: `/projects/${project.id}`
+    })
+  });
+  const { error, errors } = problemsOf(create.error);
   return (
     <form
       onSubmit={onSubmit((fields) => create.mutate(fields))}
@@ -44,5 +44,5 @@ export function ProjectForm() {
         </Button>
       </div>
     </form>
-  )
+  );
 }

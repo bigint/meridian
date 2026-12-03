@@ -1,36 +1,36 @@
-"use client"
+"use client";
 
-import { useMutation } from "@tanstack/react-query"
-import { CodeBlock } from "@/components/code-block"
-import { AlertBox } from "@/components/page"
-import { onSubmit, problemsOf } from "@/lib/api/action"
-import { createJoinLine } from "../changes"
-import { Button } from "@/components/ui/button"
-import { Check, Field } from "@/components/ui/field"
+import { useMutation } from "@tanstack/react-query";
+import { CodeBlock } from "@/components/code-block";
+import { AlertBox } from "@/components/page";
+import { Button } from "@/components/ui/button";
+import { Check, Field } from "@/components/ui/field";
+import { onSubmit, problemsOf } from "@/lib/api/action";
+import { createJoinLine } from "../changes";
 
 const roles = [
   {
     value: "node",
     name: "Node",
-    detail: "Runs your services' containers.",
+    detail: "Runs your services' containers."
   },
   {
     value: "builder",
     name: "Builder",
-    detail: "Builds your repositories into images with Railpack.",
+    detail: "Builds your repositories into images with Railpack."
   },
   {
     value: "control",
     name: "Control",
-    detail: "Runs Meridian itself. Only the first server needs it.",
-  },
-] as const
+    detail: "Runs Meridian itself. Only the first server needs it."
+  }
+] as const;
 
 // JoinForm makes a join line, shown once: it lives only in this page's
 // memory, never in the query cache.
 export function JoinForm() {
-  const create = useMutation({ mutationFn: createJoinLine })
-  const { error, errors } = problemsOf(create.error)
+  const create = useMutation({ mutationFn: createJoinLine });
+  const { error, errors } = problemsOf(create.error);
   return (
     <>
       {create.data && (
@@ -73,5 +73,5 @@ export function JoinForm() {
         </div>
       </form>
     </>
-  )
+  );
 }

@@ -1,48 +1,48 @@
-"use client"
+"use client";
 
-import { useQuery } from "@tanstack/react-query"
-import Link from "next/link"
-import { useSearchParams } from "next/navigation"
-import { AutoRefresh } from "@/components/auto-refresh"
-import { Fragment } from "react"
+import { useQuery } from "@tanstack/react-query";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { Fragment } from "react";
+import { AutoRefresh } from "@/components/auto-refresh";
 import {
   Chip,
   Disclosure,
   StateBadge,
   StateIcon,
-  VersionCell,
-} from "@/components/board"
-import { Icon, type IconName } from "@/components/icon"
-import { AlertBox, Badge, PageHeader, TitledSection } from "@/components/page"
-import type { components } from "@/lib/api/schema"
-import { Pending } from "@/components/pending"
-import { queries } from "@/lib/api/queries"
-import { LABELS, pathWith } from "@/lib/drift"
-import { pluralize } from "@/lib/text"
-import { Button, ButtonLink } from "@/components/ui/button"
-import { Field, Filters } from "@/components/ui/field"
-import { EmptyRow, Table, TableWrap } from "@/components/ui/table"
+  VersionCell
+} from "@/components/board";
+import { Icon, type IconName } from "@/components/icon";
+import { AlertBox, Badge, PageHeader, TitledSection } from "@/components/page";
+import { Pending } from "@/components/pending";
+import { Button, ButtonLink } from "@/components/ui/button";
+import { Field, Filters } from "@/components/ui/field";
+import { EmptyRow, Table, TableWrap } from "@/components/ui/table";
+import { queries } from "@/lib/api/queries";
+import type { components } from "@/lib/api/schema";
+import { LABELS, pathWith } from "@/lib/drift";
+import { pluralize } from "@/lib/text";
 
-type MapSite = components["schemas"]["MapSite"]
+type MapSite = components["schemas"]["MapSite"];
 
-const ATTENTION = ["missing", "drifted", "stray", "stale"]
-const LEGEND_STATES = ["in_sync", "drifted", "missing", "stale"]
+const ATTENTION = ["missing", "drifted", "stray", "stale"];
+const LEGEND_STATES = ["in_sync", "drifted", "missing", "stale"];
 const KEYS = [
   "project",
   "app",
   "service",
   "region",
   "provider",
-  "role",
-] as const
-const LABEL_KEYS = ["region", "provider", "role"] as const
-const legendItem = "inline-flex flex-wrap items-center justify-center gap-2"
+  "role"
+] as const;
+const LABEL_KEYS = ["region", "provider", "role"] as const;
+const legendItem = "inline-flex flex-wrap items-center justify-center gap-2";
 
 function siteTitle(site: MapSite): string {
   const state = site.deploying
     ? "deploying"
-    : (LABELS[site.state] ?? site.state).toLowerCase()
-  return `${site.name}: ${pluralize(site.servers_count, "server")}, ${state}`
+    : (LABELS[site.state] ?? site.state).toLowerCase();
+  return `${site.name}: ${pluralize(site.servers_count, "server")}, ${state}`;
 }
 
 // Several servers: how many. One: its state's icon, or an arrow while a
@@ -53,23 +53,23 @@ function SiteMark({ site }: { site: MapSite }) {
       <text dy="0.35em" fontSize={7}>
         {site.servers_count}
       </text>
-    )
+    );
   }
   const state =
-    site.deploying && site.state === "in_sync" ? "deploying" : site.state
+    site.deploying && site.state === "in_sync" ? "deploying" : site.state;
   return (
     <g transform="translate(-3.5 -3.5)">
       <Icon name={state as IconName} size={7} />
     </g>
-  )
+  );
 }
 
 // The map: where every server is, what it runs, and whether that matches.
 export function MapView() {
-  const search = useSearchParams()
-  const query: Record<string, string | undefined> = {}
-  for (const key of KEYS) query[key] = search.get(key) ?? undefined
-  const project = Number.parseInt(query.project ?? "", 10)
+  const search = useSearchParams();
+  const query: Record<string, string | undefined> = {};
+  for (const key of KEYS) query[key] = search.get(key) ?? undefined;
+  const project = Number.parseInt(query.project ?? "", 10);
   const read = useQuery(
     queries.map({
       project:
@@ -78,29 +78,29 @@ export function MapView() {
       service: query.service,
       region: query.region,
       provider: query.provider,
-      role: query.role,
-    }),
-  )
-  const map = read.data
+      role: query.role
+    })
+  );
+  const map = read.data;
   if (!map) {
     return (
       <div data-wide="" className="flex flex-col gap-5">
         <Pending queries={[read]} />
       </div>
-    )
+    );
   }
   const at = (changes: Record<string, string | undefined>) =>
-    pathWith("/map", query, changes)
-  const apps = new Map(map.apps.map((a) => [a.id, a]))
-  const servers = new Map(map.servers.map((s) => [s.id, s]))
-  const servicesFilter = map.filters.service
+    pathWith("/map", query, changes);
+  const apps = new Map(map.apps.map((a) => [a.id, a]));
+  const servers = new Map(map.servers.map((s) => [s.id, s]));
+  const servicesFilter = map.filters.service;
   const problems = ATTENTION.map(
     (state) =>
-      [state, map.sites.filter((s) => s.state === state).length] as const,
-  ).filter(([, n]) => n > 0)
-  const deploying = map.sites.filter((s) => s.deploying).length
-  const serverCount = map.sites.reduce((n, s) => n + s.servers_count, 0)
-  const filtered = Object.keys(map.filters).filter((k) => k !== "service")
+      [state, map.sites.filter((s) => s.state === state).length] as const
+  ).filter(([, n]) => n > 0);
+  const deploying = map.sites.filter((s) => s.deploying).length;
+  const serverCount = map.sites.reduce((n, s) => n + s.servers_count, 0);
+  const filtered = Object.keys(map.filters).filter((k) => k !== "service");
 
   return (
     <div data-wide="" className="flex flex-col gap-5">
@@ -110,6 +110,7 @@ export function MapView() {
         meta={`${pluralize(serverCount, "server")} in ${pluralize(map.sites.length, "place")}${map.hub ? ` · Meridian runs in ${map.hub.name}` : ""}`}
       />
 
+      {/* biome-ignore lint/a11y/useSemanticElements: a group of links, not form controls, so not a fieldset */}
       <div
         className="flex flex-wrap items-center gap-1.5"
         role="group"
@@ -131,7 +132,7 @@ export function MapView() {
                 count={count}
                 current={servicesFilter === service}
                 href={at({
-                  service: servicesFilter === service ? undefined : service,
+                  service: servicesFilter === service ? undefined : service
                 })}
               />
             ))}
@@ -229,6 +230,7 @@ export function MapView() {
             <g data-map-links="">
               {map.links.map((link, i) => (
                 <path
+                  // biome-ignore lint/suspicious/noArrayIndexKey: the links are redrawn whole on each read, never reordered
                   key={i}
                   d={link.d}
                   strokeWidth={link.weight}
@@ -241,6 +243,7 @@ export function MapView() {
                 <g>
                   {map.flows.map((flow, i) => (
                     <path
+                      // biome-ignore lint/suspicious/noArrayIndexKey: the flows are redrawn whole on each read, never reordered
                       key={i}
                       d={flow.d}
                       data-flow={flow.kind}
@@ -275,10 +278,12 @@ export function MapView() {
                 </a>
               ))}
             </g>
+            {/* biome-ignore lint/a11y/noAriaHiddenOnFocusable: the labels repeat the site links' names and hold nothing focusable */}
             <g data-map-labels="" aria-hidden="true">
               {[map.hub?.label, ...map.sites.map((s) => s.label)].map(
                 (label, i) =>
                   label ? (
+                    // biome-ignore lint/suspicious/noArrayIndexKey: the labels are redrawn whole on each read, never reordered
                     <Fragment key={i}>
                       {label.leader && (
                         <line
@@ -299,7 +304,7 @@ export function MapView() {
                         {label.text}
                       </text>
                     </Fragment>
-                  ) : null,
+                  ) : null
               )}
             </g>
           </svg>
@@ -422,5 +427,5 @@ export function MapView() {
         )}
       </TitledSection>
     </div>
-  )
+  );
 }

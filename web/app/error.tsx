@@ -1,7 +1,7 @@
-"use client"
+"use client";
 
-import { Button } from "@/components/ui/button"
-import { PageTitle } from "@/components/page"
+import { PageTitle } from "@/components/page";
+import { Button } from "@/components/ui/button";
 
 // A page or layout threw, as when the API answers with anything but 401.
 // Next.js' own error page styles itself inline, which the Content Security
@@ -19,5 +19,5 @@ export default function ErrorPage({ retry }: { retry: () => void }) {
         </div>
       </main>
     </div>
-  )
+  );
 }

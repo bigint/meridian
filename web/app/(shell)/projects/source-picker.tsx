@@ -1,42 +1,42 @@
-import Link from "next/link"
-import { Icon, type IconName } from "@/components/icon"
+import Link from "next/link";
+import { Icon, type IconName } from "@/components/icon";
 
 export type SourceChoice = {
-  value: string
-  icon: IconName
-  title: string
-  description: string
-}
+  value: string;
+  icon: IconName;
+  title: string;
+  description: string;
+};
 
 export const repoChoice: SourceChoice = {
   value: "repo",
   icon: "repo",
   title: "GitHub repo",
-  description: "Meridian builds it, and deploys every push to its branch.",
-}
+  description: "Meridian builds it, and deploys every push to its branch."
+};
 
 export const imageChoice: SourceChoice = {
   value: "image",
   icon: "image",
   title: "Docker image",
-  description: "Runs an image from a public registry, as it is.",
-}
+  description: "Runs an image from a public registry, as it is."
+};
 
 export const emptyChoice: SourceChoice = {
   value: "empty",
   icon: "empty",
   title: "Empty project",
-  description: "Start with nothing, and add services later.",
-}
+  description: "Start with nothing, and add services later."
+};
 
 // SourcePicker is the first step of making something: one large link per
 // place it can come from.
 export function SourcePicker({
   base,
-  choices,
+  choices
 }: {
-  base: string
-  choices: SourceChoice[]
+  base: string;
+  choices: SourceChoice[];
 }) {
   return (
     <ul className="flex flex-col gap-2" aria-label="What to deploy">
@@ -58,7 +58,7 @@ export function SourcePicker({
         </li>
       ))}
     </ul>
-  )
+  );
 }
 
 // BackToSources goes back to the first step.
@@ -71,5 +71,5 @@ export function BackToSources({ base }: { base: string }) {
       <Icon name="previous" />
       Choose another source
     </Link>
-  )
+  );
 }

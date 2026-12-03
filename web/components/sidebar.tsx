@@ -1,20 +1,20 @@
-"use client"
+"use client";
 
-import Link from "next/link"
-import { usePathname } from "next/navigation"
-import { useEffect, useRef, useState } from "react"
-import { Icon } from "./icon"
-import { PLACES, isCurrent, type Place } from "./places"
-import { cx } from "@/lib/cx"
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import { cx } from "@/lib/cx";
+import { Icon } from "./icon";
+import { isCurrent, PLACES, type Place } from "./places";
 
-export { PLACES, isCurrent }
+export { isCurrent, PLACES };
 
 // A link or the toggle. Collapsed to the rail (lg:collapsed:), each is a
 // square icon; its name stays for screen readers and shows as a tooltip (the
 // shell exception in app.css switches the tooltips on).
 const item =
-  "items-center gap-3 rounded-lg px-2.5 py-2 text-sm text-ink-muted icons:size-4.5 hover:bg-raised hover:text-ink lg:collapsed:size-10 lg:collapsed:justify-center lg:collapsed:p-0"
-const label = "min-w-0 flex-1 truncate lg:collapsed:sr-only"
+  "items-center gap-3 rounded-lg px-2.5 py-2 text-sm text-ink-muted icons:size-4.5 hover:bg-raised hover:text-ink lg:collapsed:size-10 lg:collapsed:justify-center lg:collapsed:p-0";
+const label = "min-w-0 flex-1 truncate lg:collapsed:sr-only";
 
 function PlaceLink({ place, pathname }: { place: Place; pathname: string }) {
   return (
@@ -22,7 +22,7 @@ function PlaceLink({ place, pathname }: { place: Place; pathname: string }) {
       href={place.href}
       className={cx(
         item,
-        "relative flex aria-[current=page]:bg-accent-soft aria-[current=page]:font-medium aria-[current=page]:text-accent",
+        "relative flex aria-[current=page]:bg-accent-soft aria-[current=page]:font-medium aria-[current=page]:text-accent"
       )}
       data-tooltip={place.label}
       aria-current={isCurrent(place.href, pathname) ? "page" : undefined}
@@ -30,13 +30,14 @@ function PlaceLink({ place, pathname }: { place: Place; pathname: string }) {
       <Icon name={place.icon} />
       <span className={label}>{place.label}</span>
     </Link>
-  )
+  );
 }
 
 // saveCollapsed shows the sidebar collapsed or expanded, and remembers it.
 function saveCollapsed(from: HTMLElement | null, collapsed: boolean) {
-  from?.closest("[data-shell]")?.toggleAttribute("data-collapsed", collapsed)
-  document.cookie = `sidebar=${collapsed ? "collapsed" : "expanded"}; path=/; max-age=31536000; SameSite=Lax`
+  from?.closest("[data-shell]")?.toggleAttribute("data-collapsed", collapsed);
+  // biome-ignore lint/suspicious/noDocumentCookie: the Cookie Store API isn't in every browser Meridian supports
+  document.cookie = `sidebar=${collapsed ? "collapsed" : "expanded"}; path=/; max-age=31536000; SameSite=Lax`;
 }
 
 // The navigation. A drawer on phones (a popover); from 64rem up a sidebar that
@@ -44,27 +45,28 @@ function saveCollapsed(from: HTMLElement | null, collapsed: boolean) {
 // width are the shell exception in app.css. The choice is a cookie, so the server renders
 // the same width on the next page with no flicker.
 export function Sidebar({ collapsed: initial }: { collapsed: boolean }) {
-  const pathname = usePathname()
-  const [collapsed, setCollapsed] = useState(initial)
-  const toggle = useRef<HTMLButtonElement>(null)
-  const drawer = useRef<HTMLElement>(null)
+  const pathname = usePathname();
+  const [collapsed, setCollapsed] = useState(initial);
+  const toggle = useRef<HTMLButtonElement>(null);
+  const drawer = useRef<HTMLElement>(null);
 
   // The sidebar outlives navigation, so the phone drawer has to be closed
   // by hand once a place has been picked.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new pathname is what closes the drawer
   useEffect(() => {
-    const el = drawer.current
-    if (el?.matches(":popover-open")) el.hidePopover()
-  }, [pathname])
+    const el = drawer.current;
+    if (el?.matches(":popover-open")) el.hidePopover();
+  }, [pathname]);
 
   function flip() {
-    const next = !collapsed
-    saveCollapsed(toggle.current, next)
-    setCollapsed(next)
+    const next = !collapsed;
+    saveCollapsed(toggle.current, next);
+    setCollapsed(next);
   }
 
-  const toggleLabel = collapsed ? "Expand sidebar" : "Collapse sidebar"
+  const toggleLabel = collapsed ? "Expand sidebar" : "Collapse sidebar";
   const inGroup = (group: Place["group"]) =>
-    PLACES.filter((place) => place.group === group)
+    PLACES.filter((place) => place.group === group);
 
   return (
     <aside
@@ -101,7 +103,7 @@ export function Sidebar({ collapsed: initial }: { collapsed: boolean }) {
             type="button"
             className={cx(
               item,
-              "hidden cursor-pointer border-0 bg-transparent text-start lg:flex",
+              "hidden cursor-pointer border-0 bg-transparent text-start lg:flex"
             )}
             onClick={flip}
             aria-label={toggleLabel}
@@ -115,5 +117,5 @@ export function Sidebar({ collapsed: initial }: { collapsed: boolean }) {
         </div>
       </div>
     </aside>
-  )
+  );
 }

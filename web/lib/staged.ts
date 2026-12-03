@@ -1,15 +1,15 @@
-import type { components } from "@/lib/api/schema"
+import type { components } from "@/lib/api/schema";
 
-type Settings = components["schemas"]["ServiceSettings"]
+type Settings = components["schemas"]["ServiceSettings"];
 
 // staged names the settings a draft changes, in the order of the Settings
 // tab.
 export function staged(settings: Settings, draft: Settings | null): string[] {
-  if (!draft) return []
-  const a = settings
-  const b = draft
+  if (!draft) return [];
+  const a = settings;
+  const b = draft;
   // A blank setting and a missing one are the same, as the API counts them.
-  const differ = (x?: string, y?: string) => (x ?? "") !== (y ?? "")
+  const differ = (x?: string, y?: string) => (x ?? "") !== (y ?? "");
   const names: [boolean, string][] = [
     [differ(a.source.repo, b.source.repo), "repository"],
     [differ(a.source.branch, b.source.branch), "branch"],
@@ -23,8 +23,8 @@ export function staged(settings: Settings, draft: Settings | null): string[] {
     [
       a.restart.policy !== b.restart.policy ||
         a.restart.max_retries !== b.restart.max_retries,
-      "restart policy",
-    ],
-  ]
-  return names.filter(([changed]) => changed).map(([, name]) => name)
+      "restart policy"
+    ]
+  ];
+  return names.filter(([changed]) => changed).map(([, name]) => name);
 }

@@ -1,8 +1,8 @@
-import type { Metadata } from "next"
-import { ServersView } from "./view"
+import type { Metadata } from "next";
+import { ServersView } from "./view";
 
-export const metadata: Metadata = { title: "Servers · Meridian" }
+export const metadata: Metadata = { title: "Servers · Meridian" };
 
 export default function ServersPage() {
-  return <ServersView />
+  return <ServersView />;
 }

@@ -1,5 +1,5 @@
-import Link from "next/link"
-import { PageTitle } from "@/components/page"
+import Link from "next/link";
+import { PageTitle } from "@/components/page";
 
 // Next.js' own 404 page styles itself inline, which the Content Security
 // Policy blocks.
@@ -15,5 +15,5 @@ export default function NotFound() {
         </div>
       </main>
     </div>
-  )
+  );
 }

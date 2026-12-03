@@ -1,107 +1,109 @@
-"use client"
+"use client";
 
-import { createContext, useContext, useEffect, useRef, useState } from "react"
-import { Icon, type IconName } from "@/components/icon"
+import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { Icon, type IconName } from "@/components/icon";
+import { Section, SectionHeader, SectionTitle } from "@/components/page";
+import { LivePill, type LiveTone } from "@/components/ui/live-pill";
+import { SplitMain } from "@/components/ui/split";
+import { cx } from "@/lib/cx";
 import {
   container,
-  HINT_AFTER,
-  level,
-  status,
-  STATUS,
-  tile,
-  WINDOW,
   type Frame,
+  HINT_AFTER,
   type Host,
+  level,
   type MetricName,
-} from "@/lib/live-stats"
-import { useLive } from "@/lib/use-live"
-import { cx } from "@/lib/cx"
-import { LivePill, type LiveTone } from "@/components/ui/live-pill"
-import { Section, SectionHeader, SectionTitle } from "@/components/page"
-import { SplitMain } from "@/components/ui/split"
+  STATUS,
+  status,
+  tile,
+  WINDOW
+} from "@/lib/live-stats";
+import { useLive } from "@/lib/use-live";
 
 const TILES: [MetricName, string, IconName][] = [
   ["cpu", "CPU", "cpu"],
   ["memory", "Memory", "memory"],
   ["load", "Load", "load"],
-  ["disk", "Disk", "disk"],
-]
+  ["disk", "Disk", "disk"]
+];
 
 const TONE: Record<ReturnType<typeof status>, LiveTone> = {
   connecting: "quiet",
   live: "live",
-  paused: "stopped",
-}
+  paused: "stopped"
+};
 
 // A tile's number and sparkline take its level's colour.
 const LEVEL: Record<string, string> = {
   none: "text-ink",
   warn: "text-warn",
-  bad: "text-bad",
-}
+  bad: "text-bad"
+};
 const SPARK: Record<string, string> = {
   none: "text-accent",
   warn: "text-warn",
-  bad: "text-bad",
-}
+  bad: "text-bad"
+};
 
 type Stream = {
-  latest: Frame | null
-  window: Host[] // the last WINDOW host frames, oldest first
-  lastFrameAt: number | null
-}
+  latest: Frame | null;
+  window: Host[]; // the last WINDOW host frames, oldest first
+  lastFrameAt: number | null;
+};
 
 // The latest frame, for the container cells in LiveServer's children.
-const Latest = createContext<Frame | null>(null)
+const Latest = createContext<Frame | null>(null);
 
 // A server's host numbers, drawn from the frames its agent streams while this
 // page is open, and the latest frame for the LiveContainer cells in children.
 export function LiveServer({
   serverId,
-  children,
+  children
 }: {
-  serverId: number
-  children: React.ReactNode
+  serverId: number;
+  children: React.ReactNode;
 }) {
   const [stream, setStream] = useState<Stream>({
     latest: null,
     window: [],
-    lastFrameAt: null,
-  })
+    lastFrameAt: null
+  });
   // Ticks each second so "live" turns "paused" when frames stop. Null until
   // mounted, so the server's render and the first client render agree.
   const [clock, setClock] = useState<{ start: number; now: number } | null>(
-    null,
-  )
+    null
+  );
 
   useLive({ stream: "stats", server_id: serverId }, (data) => {
-    const frame = data as Frame
+    const frame = data as Frame;
     setStream((s) => ({
       latest: frame,
       window: frame.host ? [...s.window, frame.host].slice(-WINDOW) : s.window,
-      lastFrameAt: Date.now(),
-    }))
-  })
+      lastFrameAt: Date.now()
+    }));
+  });
 
   useEffect(() => {
-    const start = Date.now()
-    const tick = () => setClock({ start, now: Date.now() })
-    tick()
-    const timer = setInterval(tick, 1000)
-    return () => clearInterval(timer)
-  }, [])
+    const start = Date.now();
+    const tick = () => setClock({ start, now: Date.now() });
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, []);
 
   // A new server starts over.
-  const [shown, setShown] = useState(serverId)
+  const [shown, setShown] = useState(serverId);
   if (shown !== serverId) {
-    setShown(serverId)
-    setStream({ latest: null, window: [], lastFrameAt: null })
+    setShown(serverId);
+    setStream({ latest: null, window: [], lastFrameAt: null });
   }
 
-  const { latest, window, lastFrameAt } = stream
-  const state = clock ? status(lastFrameAt, clock.now) : "connecting"
+  const { latest, window, lastFrameAt } = stream;
+  const state = clock ? status(lastFrameAt, clock.now) : "connecting";
   const waiting =
-    clock != null && lastFrameAt == null && clock.now - clock.start > HINT_AFTER
+    clock != null &&
+    lastFrameAt == null &&
+    clock.now - clock.start > HINT_AFTER;
 
   // Without frames the numbers are the last ones, not the current ones:
   // data-live="paused" dims them (the live-paused variant), here and in the
@@ -119,8 +121,9 @@ export function LiveServer({
         {/* Four across, or two by two: never three and a straggler. */}
         <div className="grid grid-cols-2 gap-3 @2xl:grid-cols-4">
           {TILES.map(([metric, label, icon]) => {
-            const view = tile(metric, latest?.host, window)
+            const view = tile(metric, latest?.host, window);
             return (
+              // biome-ignore lint/a11y/useSemanticElements: a tile of figures, not form controls, so not a fieldset
               <div
                 key={metric}
                 className="flex min-w-0 flex-col overflow-hidden rounded-lg border border-line bg-canvas pt-3"
@@ -148,7 +151,7 @@ export function LiveServer({
                 <div
                   className={cx(
                     "mt-1 px-3 text-2xl/7 font-semibold tracking-tight whitespace-nowrap live-paused:opacity-50",
-                    LEVEL[view.level ?? "none"],
+                    LEVEL[view.level ?? "none"]
                   )}
                   aria-live="off"
                 >
@@ -166,7 +169,7 @@ export function LiveServer({
                 <svg
                   className={cx(
                     "mt-2 block h-9 w-full live-paused:opacity-50",
-                    SPARK[view.level ?? "none"],
+                    SPARK[view.level ?? "none"]
                   )}
                   viewBox="0 0 120 32"
                   preserveAspectRatio="none"
@@ -183,7 +186,7 @@ export function LiveServer({
                   <path data-spark="trace" d={view.trace} />
                 </svg>
               </div>
-            )
+            );
           })}
         </div>
         <p
@@ -198,17 +201,17 @@ export function LiveServer({
       </Section>
       <Latest value={latest}>{children}</Latest>
     </SplitMain>
-  )
+  );
 }
 
 // A container row's CPU, memory and network cells, from LiveServer's latest
 // frame. containerId is null for a container that isn't running.
 export function LiveContainer({ containerId }: { containerId: string | null }) {
-  const latest = useContext(Latest)
+  const latest = useContext(Latest);
   const stats = containerId
     ? latest?.containers?.find((c) => c.id === containerId)
-    : undefined
-  const view = container(stats, latest?.host)
+    : undefined;
+  const view = container(stats, latest?.host);
 
   // Fixed widths (data-tight: the table's tighter padding) and tabular
   // numerals keep rows from shifting as the numbers change.
@@ -251,23 +254,23 @@ export function LiveContainer({ containerId }: { containerId: string | null }) {
         </span>
       </td>
     </>
-  )
+  );
 }
 
-const statCell = "text-end whitespace-nowrap live-paused:opacity-50"
+const statCell = "text-end whitespace-nowrap live-paused:opacity-50";
 const statValue =
-  "flex items-center justify-end gap-0.75 font-mono text-xs text-ink icons:text-ink-faint"
+  "flex items-center justify-end gap-0.75 font-mono text-xs text-ink icons:text-ink-faint";
 
 // The fill's width is a custom property set through the DOM: the CSP allows
 // no style attribute, and a style prop would render one on the server.
 function Meter({ share }: { share: number | null }) {
-  const fill = useRef<HTMLSpanElement>(null)
+  const fill = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     fill.current?.style.setProperty(
       "--share",
-      share == null ? "0%" : `${Math.min(share, 100).toFixed(1)}%`,
-    )
-  }, [share])
+      share == null ? "0%" : `${Math.min(share, 100).toFixed(1)}%`
+    );
+  }, [share]);
   return (
     <span
       className="mt-1 block h-1 overflow-hidden rounded-full bg-raised"
@@ -279,5 +282,5 @@ function Meter({ share }: { share: number | null }) {
         data-level={level(share) ?? undefined}
       ></span>
     </span>
-  )
+  );
 }

@@ -1,19 +1,19 @@
-"use client"
+"use client";
 
-import { useQuery } from "@tanstack/react-query"
-import Link from "next/link"
-import { Icon } from "@/components/icon"
-import { PageHeader, TimeAgo } from "@/components/page"
-import { Pending } from "@/components/pending"
-import { queries } from "@/lib/api/queries"
-import { ButtonLink } from "@/components/ui/button"
-import { Table, TableWrap } from "@/components/ui/table"
+import { useQuery } from "@tanstack/react-query";
+import Link from "next/link";
+import { Icon } from "@/components/icon";
+import { PageHeader, TimeAgo } from "@/components/page";
+import { Pending } from "@/components/pending";
+import { ButtonLink } from "@/components/ui/button";
+import { Table, TableWrap } from "@/components/ui/table";
+import { queries } from "@/lib/api/queries";
 
 // Projects: every project, or the way to start the first one.
 export function ProjectsView() {
-  const read = useQuery(queries.projects())
-  if (!read.data) return <Pending queries={[read]} />
-  const { projects } = read.data
+  const read = useQuery(queries.projects());
+  if (!read.data) return <Pending queries={[read]} />;
+  const { projects } = read.data;
   if (projects.length === 0) {
     return (
       <div className="mx-auto flex max-w-md flex-col items-center gap-4 pt-16 text-center">
@@ -31,7 +31,7 @@ export function ProjectsView() {
           <Icon name="plus" /> New project
         </ButtonLink>
       </div>
-    )
+    );
   }
   return (
     <>
@@ -70,5 +70,5 @@ export function ProjectsView() {
         </Table>
       </TableWrap>
     </>
-  )
+  );
 }

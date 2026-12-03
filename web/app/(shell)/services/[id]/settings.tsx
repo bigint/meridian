@@ -1,23 +1,23 @@
-"use client"
+"use client";
 
-import { ConfirmButton } from "@/components/confirm-button"
-import { AlertBox } from "@/components/page"
+import { ConfirmButton } from "@/components/confirm-button";
+import { AlertBox } from "@/components/page";
+import { Button } from "@/components/ui/button";
+import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { Facts } from "@/components/ui/facts";
+import { Check, Field, Fields, Hint } from "@/components/ui/field";
 import {
   onSubmit,
-  problemsOf,
-  useAction,
   type Problems,
-} from "@/lib/api/action"
-import type { components } from "@/lib/api/schema"
-import { parameterize } from "@/lib/text"
-import { Button } from "@/components/ui/button"
-import { Card, CardBody, CardHeader } from "@/components/ui/card"
-import { Facts } from "@/components/ui/facts"
-import { Check, Field, Fields, Hint } from "@/components/ui/field"
-import { deleteService, saveDraft, type Section } from "../changes"
+  problemsOf,
+  useAction
+} from "@/lib/api/action";
+import type { components } from "@/lib/api/schema";
+import { parameterize } from "@/lib/text";
+import { deleteService, type Section, saveDraft } from "../changes";
 
-type Service = components["schemas"]["ServiceDetail"]
-type Settings = components["schemas"]["ServiceSettings"]
+type Service = components["schemas"]["ServiceDetail"];
+type Settings = components["schemas"]["ServiceSettings"];
 
 // One section of the Settings tab, its own form: saving it stages only its
 // fields.
@@ -25,19 +25,19 @@ function SectionForm({
   serviceId,
   section,
   title,
-  children,
+  children
 }: {
-  serviceId: number
-  section: Section
-  title: string
-  children: (state: Problems) => React.ReactNode
+  serviceId: number;
+  section: Section;
+  title: string;
+  children: (state: Problems) => React.ReactNode;
 }) {
   const save = useAction({
     run: (form: FormData) => saveDraft(serviceId, form),
-    then: () => ({ notice: "Staged. Deploy the changes to apply them." }),
-  })
-  const state = problemsOf(save.error)
-  const id = `settings-${parameterize(title)}`
+    done: () => ({ notice: "Staged. Deploy the changes to apply them." })
+  });
+  const state = problemsOf(save.error);
+  const id = `settings-${parameterize(title)}`;
   return (
     <Card as="section" aria-labelledby={id}>
       <CardHeader>
@@ -74,23 +74,23 @@ function SectionForm({
         </form>
       </CardBody>
     </Card>
-  )
+  );
 }
 
 // The Settings tab, in Railway's order: Source, Build, Networking, Deploy,
 // Danger. It shows the staged settings when there are some; saving a section
 // stages it, and the banner deploys what is staged.
 export function ServiceSettings({ service }: { service: Service }) {
-  const s: Settings = service.draft ?? service.settings
-  const repo = s.source.kind === "repo"
+  const s: Settings = service.draft ?? service.settings;
+  const repo = s.source.kind === "repo";
   const remove = useAction({
     run: () => deleteService(service.id),
-    then: () => ({
+    done: () => ({
       notice: "Service deleted. Meridian removes it from its node.",
-      to: `/projects/${service.project.id}`,
+      to: `/projects/${service.project.id}`
     }),
-    alert: true,
-  })
+    alert: true
+  });
   return (
     <div className="flex max-w-3xl flex-col gap-5">
       <SectionForm serviceId={service.id} section="source" title="Source">
@@ -300,5 +300,5 @@ export function ServiceSettings({ service }: { service: Service }) {
         </CardBody>
       </Card>
     </div>
-  )
+  );
 }

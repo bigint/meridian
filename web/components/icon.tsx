@@ -6,23 +6,24 @@ import {
   ArrowUpRight,
   Box,
   Check,
-  Container,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   CircleX,
+  Container,
   Copy,
   Cpu,
   FolderGit2,
   FolderPlus,
-  GitBranch,
   Gauge,
+  GitBranch,
   GitCompareArrows,
   HardDrive,
   Info,
   KeyRound,
   LayoutGrid,
   LogOut,
+  type LucideIcon,
   Map as MapIcon,
   MemoryStick,
   Menu,
@@ -43,9 +44,8 @@ import {
   Sun,
   TriangleAlert,
   Waypoints,
-  X,
-  type LucideIcon,
-} from "lucide-react"
+  X
+} from "lucide-react";
 
 // Icons are Lucide's. Pages name them by meaning; this maps meaning to Lucide.
 const ICONS = {
@@ -99,24 +99,24 @@ const ICONS = {
   image: Container,
   empty: FolderPlus,
   // A project Meridian can't read from its Git host.
-  unsynced: FolderGit2,
-} satisfies Record<string, LucideIcon>
+  unsynced: FolderGit2
+} satisfies Record<string, LucideIcon>;
 
-export type IconName = keyof typeof ICONS | "logo"
+export type IconName = keyof typeof ICONS | "logo";
 
 // Lucide's own defaults: 24px viewBox, currentColor, round caps and joins.
 // 16px unless the surrounding CSS sizes it or a size is given.
 export function Icon({
   name,
   className,
-  size = 16,
+  size = 16
 }: {
-  name: IconName
-  className?: string
-  size?: number
+  name: IconName;
+  className?: string;
+  size?: number;
 }) {
-  if (name === "logo") return <Logo className={className} size={size} />
-  const Glyph = ICONS[name]
+  if (name === "logo") return <Logo className={className} size={size} />;
+  const Glyph = ICONS[name];
   return (
     <Glyph
       className={className}
@@ -125,7 +125,7 @@ export function Icon({
       strokeWidth={1.75}
       aria-hidden="true"
     />
-  )
+  );
 }
 
 // Meridian's own mark: a globe with one meridian drawn on it.
@@ -146,5 +146,5 @@ function Logo({ className, size }: { className?: string; size: number }) {
       <circle cx="12" cy="12" r="8.5" />
       <ellipse cx="12" cy="12" rx="3.6" ry="8.5" />
     </svg>
-  )
+  );
 }

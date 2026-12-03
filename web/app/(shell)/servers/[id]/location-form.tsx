@@ -1,25 +1,25 @@
-"use client"
+"use client";
 
-import { onSubmit, problemsOf, useAction } from "@/lib/api/action"
-import { locateServer } from "../changes"
-import { Button } from "@/components/ui/button"
-import { Field, Filters } from "@/components/ui/field"
+import { Button } from "@/components/ui/button";
+import { Field, Filters } from "@/components/ui/field";
+import { onSubmit, problemsOf, useAction } from "@/lib/api/action";
+import { locateServer } from "../changes";
 
 export function LocationForm({
   id,
   latitude,
-  longitude,
+  longitude
 }: {
-  id: number
-  latitude: number | null
-  longitude: number | null
+  id: number;
+  latitude: number | null;
+  longitude: number | null;
 }) {
   const save = useAction({
     run: (form: FormData) => locateServer(id, form),
-    then: () => ({ notice: "Location saved." }),
-  })
-  const { error, errors } = problemsOf(save.error)
-  const value = (saved: number | null) => (saved === null ? "" : String(saved))
+    done: () => ({ notice: "Location saved." })
+  });
+  const { error, errors } = problemsOf(save.error);
+  const value = (saved: number | null) => (saved === null ? "" : String(saved));
   return (
     <Filters onSubmit={onSubmit((fields) => save.mutate(fields))}>
       <Field label="Latitude" name="latitude" errors={errors}>
@@ -49,5 +49,5 @@ export function LocationForm({
       </Button>
       {error && <p className="text-xs text-bad">{error}</p>}
     </Filters>
-  )
+  );
 }

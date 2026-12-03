@@ -1,7 +1,0 @@
-.next/
-node_modules/
-pnpm-lock.yaml
-app/styles/
-lib/api/schema.d.ts
-next-env.d.ts
-AGENTS.md

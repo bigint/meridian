@@ -1,37 +1,37 @@
-"use client"
+"use client";
 
-import { useQuery } from "@tanstack/react-query"
-import Link from "next/link"
-import { AutoRefresh } from "@/components/auto-refresh"
-import { ConfirmButton } from "@/components/confirm-button"
-import { DeploymentStatus } from "@/components/deployment-status"
-import { Icon } from "@/components/icon"
-import { EmptyState, PageHeader, TitledSection } from "@/components/page"
-import { Pending } from "@/components/pending"
-import { useAction } from "@/lib/api/action"
-import { useIdParam } from "@/lib/api/page"
-import { queries } from "@/lib/api/queries"
-import { pluralize } from "@/lib/text"
-import { ButtonLink } from "@/components/ui/button"
-import { Card, CardBody, CardHeader } from "@/components/ui/card"
-import { Facts } from "@/components/ui/facts"
-import { deleteProject } from "../changes"
+import { useQuery } from "@tanstack/react-query";
+import Link from "next/link";
+import { AutoRefresh } from "@/components/auto-refresh";
+import { ConfirmButton } from "@/components/confirm-button";
+import { DeploymentStatus } from "@/components/deployment-status";
+import { Icon } from "@/components/icon";
+import { EmptyState, PageHeader, TitledSection } from "@/components/page";
+import { Pending } from "@/components/pending";
+import { ButtonLink } from "@/components/ui/button";
+import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { Facts } from "@/components/ui/facts";
+import { useAction } from "@/lib/api/action";
+import { useIdParam } from "@/lib/api/page";
+import { queries } from "@/lib/api/queries";
+import { pluralize } from "@/lib/text";
+import { deleteProject } from "../changes";
 
 // A project: its services, and the way to delete it with them.
 export function ProjectView() {
-  const id = useIdParam()
-  const read = useQuery(queries.project(id))
+  const id = useIdParam();
+  const read = useQuery(queries.project(id));
   // Meridian removes the services from their nodes.
   const remove = useAction({
     run: () => deleteProject(id),
-    then: () => ({
+    done: () => ({
       notice: "Project deleted, with its services.",
-      to: "/projects",
+      to: "/projects"
     }),
-    alert: true,
-  })
-  const project = read.data
-  if (!project) return <Pending queries={[read]} />
+    alert: true
+  });
+  const project = read.data;
+  if (!project) return <Pending queries={[read]} />;
   return (
     <div className="flex flex-col gap-5">
       <AutoRefresh />
@@ -97,5 +97,5 @@ export function ProjectView() {
         </ConfirmButton>
       </TitledSection>
     </div>
-  )
+  );
 }

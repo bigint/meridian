@@ -1,28 +1,28 @@
-"use client"
+"use client";
 
-import { useQuery } from "@tanstack/react-query"
-import { LogsViewer } from "@/components/logs-viewer"
-import { EmptyState } from "@/components/page"
-import { Pending } from "@/components/pending"
-import { useIdParam } from "@/lib/api/page"
-import { queries } from "@/lib/api/queries"
-import { ServiceHeader } from "../service-header"
+import { useQuery } from "@tanstack/react-query";
+import { LogsViewer } from "@/components/logs-viewer";
+import { EmptyState } from "@/components/page";
+import { Pending } from "@/components/pending";
+import { useIdParam } from "@/lib/api/page";
+import { queries } from "@/lib/api/queries";
+import { ServiceHeader } from "../service-header";
 
 // The Logs tab: the service's container, live.
 export function ServiceLogsView() {
-  const id = useIdParam()
-  const service = useQuery(queries.service(id))
-  const list = useQuery(queries.deployments(id))
-  const logs = useQuery(queries.serviceLogs(id))
+  const id = useIdParam();
+  const service = useQuery(queries.service(id));
+  const list = useQuery(queries.deployments(id));
+  const logs = useQuery(queries.serviceLogs(id));
   if (!service.data || !list.data || !logs.data) {
     return (
       <div data-wide="">
         <Pending queries={[service, list, logs]} />
       </div>
-    )
+    );
   }
-  const detail = service.data
-  const view = logs.data
+  const detail = service.data;
+  const view = logs.data;
   return (
     // A fragment: the viewer fills the page only as a child of main.
     <>
@@ -42,5 +42,5 @@ export function ServiceLogsView() {
         </EmptyState>
       )}
     </>
-  )
+  );
 }

@@ -91,7 +91,10 @@
     var(--color-violet-50),
     color-mix(in oklab, var(--color-violet-400) 10%, transparent)
   );
-  --color-info-line: light-dark(var(--color-violet-400), var(--color-violet-600));
+  --color-info-line: light-dark(
+    var(--color-violet-400),
+    var(--color-violet-600)
+  );
   --color-mute: light-dark(var(--color-zinc-600), var(--color-zinc-400));
   --color-mute-soft: light-dark(var(--color-zinc-100), var(--color-zinc-800));
   --color-backdrop: color-mix(in oklab, var(--color-black) 40%, transparent);
@@ -149,11 +152,11 @@
     color: inherit;
     text-decoration: none;
   }
-  a:hover {
-    color: var(--color-accent);
-  }
   p a,
   dd a {
+    color: var(--color-accent);
+  }
+  a:hover {
     color: var(--color-accent);
   }
   p a:hover,
@@ -176,15 +179,15 @@
 
   /* Forms: every input looks right without a class. */
   input:where(
-      :not(
-        [type="checkbox"],
-        [type="radio"],
-        [type="submit"],
-        [type="button"],
-        [type="hidden"],
-        [type="range"]
-      )
-    ),
+    :not(
+      [type="checkbox"],
+      [type="radio"],
+      [type="submit"],
+      [type="button"],
+      [type="hidden"],
+      [type="range"]
+    )
+  ),
   select {
     display: block;
     inline-size: 100%;
@@ -247,11 +250,11 @@
     background-size: --spacing(4);
     cursor: pointer;
 
-    &:hover:not(:focus, :disabled) {
-      border-color: var(--color-line-strong);
-    }
     &:disabled {
       cursor: default;
+    }
+    &:hover:not(:focus, :disabled) {
+      border-color: var(--color-line-strong);
     }
   }
 

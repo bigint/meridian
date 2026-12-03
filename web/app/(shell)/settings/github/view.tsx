@@ -2,7 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { AlertBox, Badge, PageHeader, TitledSection } from "@/components/page";
-import { Pending, Skeleton } from "@/components/pending";
+import { Pending, Spinner } from "@/components/pending";
 import { Button, buttonClass } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { EmptyRow, Table, TableWrap } from "@/components/ui/table";
@@ -84,7 +84,7 @@ export function GitHubView() {
             count={repos.data?.repos.length ?? 0}
           >
             {repos.isPending ? (
-              <Skeleton />
+              <Spinner />
             ) : repos.data ? (
               <TableWrap>
                 <Table>

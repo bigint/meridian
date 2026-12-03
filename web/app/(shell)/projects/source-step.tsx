@@ -3,7 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { AlertBox } from "@/components/page";
-import { Pending, Skeleton } from "@/components/pending";
+import { Pending, Spinner } from "@/components/pending";
 import { Card, CardBody } from "@/components/ui/card";
 import { ApiError } from "@/lib/api/client";
 import { queries } from "@/lib/api/queries";
@@ -34,7 +34,7 @@ function RepoStep({ projectId }: { projectId?: number }) {
   const github = useQuery(queries.github());
   const repos = useQuery(queries.githubRepos());
   if (!github.data) return <Pending queries={[github]} />;
-  if (repos.isPending) return <Skeleton />;
+  if (repos.isPending) return <Spinner />;
   if (!repos.data) {
     return github.data.connected ? (
       <AlertBox tone="bad" title="GitHub didn't list the repositories">

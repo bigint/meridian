@@ -44,11 +44,11 @@ var (
 	// has no MERIDIAN_SECRETS_KEY to open them.
 	ErrNoVault = errors.New("deployments: variables need MERIDIAN_SECRETS_KEY")
 	// ErrNoImage is Rollback's answer for a deployment that never built.
-	ErrNoImage = errors.New("This deployment has no image to roll back to.")
+	ErrNoImage = errors.New("deployments: no image to roll back to")
 	// ErrNothingToApply is Apply's answer when nothing is staged.
-	ErrNothingToApply = errors.New("There are no changes to deploy.")
+	ErrNothingToApply = errors.New("deployments: nothing to apply")
 	// ErrNotCancellable is Cancel's answer once a deployment is past building.
-	ErrNotCancellable = errors.New("Only a queued or building deployment can be cancelled.")
+	ErrNotCancellable = errors.New("deployments: not cancellable")
 	// ErrNotFound: no such deployment or service.
 	ErrNotFound = errors.New("not found")
 )

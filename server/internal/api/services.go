@@ -384,12 +384,14 @@ func (s *server) knowHead(ctx context.Context, id int64) error {
 // deployError is the message for a deployment that couldn't be made, or ""
 // when err isn't one of those.
 func deployError(err error) string {
-	for _, known := range []error{deployments.ErrNothingToApply, deployments.ErrNoImage, deployments.ErrNotCancellable} {
-		if errors.Is(err, known) {
-			return known.Error()
-		}
-	}
-	if errors.Is(err, deployments.ErrNoVault) {
+	switch {
+	case errors.Is(err, deployments.ErrNothingToApply):
+		return "There are no changes to deploy."
+	case errors.Is(err, deployments.ErrNoImage):
+		return "This deployment has no image to roll back to."
+	case errors.Is(err, deployments.ErrNotCancellable):
+		return "Only a queued or building deployment can be cancelled."
+	case errors.Is(err, deployments.ErrNoVault):
 		return "The variables need MERIDIAN_SECRETS_KEY."
 	}
 	return ""

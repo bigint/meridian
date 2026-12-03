@@ -58,19 +58,6 @@ type Registry struct {
 // RunsOn reports whether the role runs on host.
 func (r Role) RunsOn(host string) bool { return slices.Contains(r.Hosts, host) }
 
-// Hosts is every server a role runs on, unique, in role order.
-func (c *Config) Hosts() []string {
-	var out []string
-	for _, r := range c.Roles {
-		for _, h := range r.Hosts {
-			if !slices.Contains(out, h) {
-				out = append(out, h)
-			}
-		}
-	}
-	return out
-}
-
 // SecretRef splits an env.secret entry: NAME is the variable the container
 // gets, and its value is read from Kaji's environment variable SOURCE. A
 // plain NAME reads the variable of the same name.

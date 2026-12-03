@@ -38,7 +38,7 @@ type Docker interface {
 
 var _ Docker = (*docker.Client)(nil)
 
-// Options configures RunHost, RemoveHost and ToriiUpgrade.
+// Options configures RunHost and RemoveHost.
 type Options struct {
 	Version string
 	// Digest, when set, pins the pull: the image is pulled as
@@ -47,13 +47,8 @@ type Options struct {
 	ToriiImage string
 	// Holder names who holds the deploy lock, shown to anyone who finds it.
 	Holder string
-	// Parallel is how many hosts ToriiUpgrade works on at once; zero means 10.
-	Parallel int
 	// Getenv reads secrets; nil means os.Getenv.
 	Getenv func(string) string
-	// Connect opens a host's Docker for ToriiUpgrade; the returned func
-	// closes it.
-	Connect func(ctx context.Context, host string) (Docker, func() error, error)
 	// Out receives progress lines; nil discards them.
 	Out io.Writer
 	// Settle is how long a role without HTTP must stay running after start;
@@ -62,12 +57,11 @@ type Options struct {
 }
 
 const (
-	network         = "meridian"
-	toriiName       = "torii"
-	defaultParallel = 10
-	defaultSettle   = 5 * time.Second
-	pullTimeout     = 10 * time.Minute
-	stopTimeout     = 30 * time.Second
+	network       = "meridian"
+	toriiName     = "torii"
+	defaultSettle = 5 * time.Second
+	pullTimeout   = 10 * time.Minute
+	stopTimeout   = 30 * time.Second
 	// execSlack is added to a role's health timeout to bound torii deploy.
 	execSlack = 60 * time.Second
 	// waitMargin is how much sooner than the exec bound torii deploy --wait
@@ -109,16 +103,6 @@ func newRunner(cfg *appconfig.Config, o Options, names []string) (*runner, error
 	return &runner{cfg: cfg, o: o, secrets: secrets, out: &syncWriter{w: o.Out}}, nil
 }
 
-// normalize fills Options defaults and checks that ToriiUpgrade, which
-// connects to hosts itself, can.
-func (o Options) normalize() (Options, error) {
-	o = o.withDefaults()
-	if o.Connect == nil {
-		return o, errors.New("deploy: no Connect")
-	}
-	return o, nil
-}
-
 // withDefaults fills Options defaults.
 func (o Options) withDefaults() Options {
 	if o.Getenv == nil {
@@ -126,9 +110,6 @@ func (o Options) withDefaults() Options {
 	}
 	if o.Out == nil {
 		o.Out = io.Discard
-	}
-	if o.Parallel <= 0 {
-		o.Parallel = defaultParallel
 	}
 	if o.Settle <= 0 {
 		o.Settle = defaultSettle
@@ -156,50 +137,6 @@ func readSecrets(o Options, names []string) (map[string]string, error) {
 		return nil, fmt.Errorf("missing secrets: %s", strings.Join(missing, ", "))
 	}
 	return secrets, nil
-}
-
-// eachHost runs fn on every host, at most o.Parallel at a time, each on its
-// own Docker connection. Hosts that succeed stay done when another fails; the
-// error lists every failed host as "<host>: <reason>", one per line, sorted
-// by host.
-func eachHost(ctx context.Context, hosts []string, o Options, fn func(ctx context.Context, host string, d Docker) error) error {
-	var (
-		mu     sync.Mutex
-		failed = map[string]error{}
-		wg     sync.WaitGroup
-		sem    = make(chan struct{}, o.Parallel)
-	)
-	for _, host := range hosts {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			sem <- struct{}{}
-			defer func() { <-sem }()
-			err := func() error {
-				d, closeFn, err := o.Connect(ctx, host)
-				if err != nil {
-					return err
-				}
-				defer func() { _ = closeFn() }()
-				return fn(ctx, host, d)
-			}()
-			if err != nil {
-				mu.Lock()
-				failed[host] = err
-				mu.Unlock()
-			}
-		}()
-	}
-	wg.Wait()
-
-	if len(failed) == 0 {
-		return nil
-	}
-	var lines []string
-	for _, h := range slices.Sorted(maps.Keys(failed)) {
-		lines = append(lines, h+": "+failed[h].Error())
-	}
-	return errors.New(strings.Join(lines, "\n"))
 }
 
 type syncWriter struct {
@@ -307,7 +244,8 @@ func (r *runner) host(ctx context.Context, host string, d Docker) (err error) {
 }
 
 // ensureTorii boots the proxy if it is missing and starts it if it is stopped.
-// It never replaces a running one: upgrading Torii is ToriiUpgrade's job.
+// It never replaces a running one, so a new Torii image reaches a server only
+// when its proxy is recreated.
 func (r *runner) ensureTorii(ctx context.Context, d Docker, host string) error {
 	c, err := d.Inspect(ctx, toriiName)
 	if errors.Is(err, docker.ErrNotFound) {

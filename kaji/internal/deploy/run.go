@@ -564,6 +564,7 @@ func (r *runner) spec(ref string, role appconfig.Role) docker.ContainerSpec {
 		Labels:  labels,
 		Volumes: r.cfg.Volumes,
 		Network: network,
+		Restart: role.Restart,
 	}
 	s.Labels[SpecHashLabel] = specHash(s)
 	return s

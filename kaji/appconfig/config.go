@@ -21,10 +21,9 @@ type Config struct {
 	Accessories []Accessory // in file order
 }
 
-// AllNodes as a host means every server with Meridian's node role. Meridian
-// marks the units it sends to such servers (nodeapi.Unit.Node), and kaji
-// node resolves "*" per unit before it deploys: to the unit's host on a
-// node, to nothing elsewhere.
+// AllNodes as a host means every server with Meridian's node role.
+// ResolveAllNodes turns it into a host list before a deploy: the server's
+// own name on a node, nothing elsewhere.
 const AllNodes = "*"
 
 // Role is a group of containers of one app that run on the same hosts.
@@ -35,6 +34,10 @@ type Role struct {
 	Cmd   []string
 	HTTP  *HTTP // nil: Torii does not route to this role
 	Env   Env
+	// Restart is Docker's restart policy for the role's containers, as
+	// docker run --restart takes it: "no", "always" or "on-failure:10".
+	// Empty means unless-stopped.
+	Restart string
 }
 
 // HTTP says how Torii routes to a role.

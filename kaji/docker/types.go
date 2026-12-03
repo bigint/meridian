@@ -36,7 +36,8 @@ type ContainerSpec struct {
 	// Ports are "[host_ip:]host_port:container_port[/tcp|/udp]".
 	Ports   []string
 	Network string
-	// Restart is a Docker restart policy name; empty means "unless-stopped".
+	// Restart is a restart policy as docker run --restart takes it ("no",
+	// "always", "on-failure:10"); empty means "unless-stopped".
 	Restart string
 }
 

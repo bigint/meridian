@@ -155,9 +155,6 @@ var sources = map[string]source{
 	},
 }
 
-// Sources is the sources a query can read now.
-func Sources() []string { return []string{SourceLogs, SourceBuildLogs, SourceHTTP} }
-
 // Columns is a source's row fields, in order.
 func Columns(src string) []string { return slices.Clone(sources[src].columns) }
 

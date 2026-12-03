@@ -25,7 +25,7 @@ const RANGES: Range[] = ["1h", "6h", "24h", "7d", "30d"];
 
 // The shortest range in which the marker sits past the first quarter, so
 // there is some of before to see; the longest when it went live earlier.
-export function rangeAround(at: string): Range {
+function rangeAround(at: string): Range {
   const ago = Date.now() - Date.parse(at);
   return RANGES.find((r) => ago <= RANGE_MS[r] * 0.75) ?? "30d";
 }

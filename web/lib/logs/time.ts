@@ -15,11 +15,3 @@ export function parseTime(text: string): number | null {
     ? null
     : milliseconds + Number(`0.${fraction.slice(3) || "0"}`);
 }
-
-const pad = (number: number, width = 2) => String(number).padStart(width, "0");
-
-// HH:MM:SS.mmm in the reader's time zone.
-export function clock(milliseconds: number): string {
-  const time = new Date(milliseconds);
-  return `${pad(time.getHours())}:${pad(time.getMinutes())}:${pad(time.getSeconds())}.${pad(time.getMilliseconds(), 3)}`;
-}

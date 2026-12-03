@@ -11,12 +11,12 @@ import { cx } from "@/lib/cx";
 import { LABELS, MEANINGS, STATES } from "@/lib/drift";
 import { pluralize } from "@/lib/text";
 
-export type Board = components["schemas"]["Board"];
-export type BoardApp = components["schemas"]["BoardApp"];
-export type BoardServer = components["schemas"]["BoardServer"];
-export type BoardCell = components["schemas"]["BoardCell"];
-export type BoardGroup = components["schemas"]["BoardGroup"];
-export type AttentionItem = components["schemas"]["AttentionItem"];
+type Board = components["schemas"]["Board"];
+type BoardApp = components["schemas"]["BoardApp"];
+type BoardServer = components["schemas"]["BoardServer"];
+type BoardCell = components["schemas"]["BoardCell"];
+type BoardGroup = components["schemas"]["BoardGroup"];
+type AttentionItem = components["schemas"]["AttentionItem"];
 
 export function StateIcon({ state }: { state: string }) {
   return <Icon name={state as IconName} />;
@@ -49,7 +49,7 @@ const dotTone: Record<Tone, string> = {
   accent: "bg-accent"
 };
 
-export function Dot({ tone }: { tone: Tone }) {
+function Dot({ tone }: { tone: Tone }) {
   return (
     <span
       className={cx("inline-block size-2 shrink-0 rounded-full", dotTone[tone])}
@@ -272,7 +272,7 @@ function silentFor(from: Date, now: Date): string {
 
 // A failed deployment that is still its service's newest, for the
 // attention list.
-export type FailedDeploy = {
+type FailedDeploy = {
   id: number;
   service: { id: number; name: string };
   error: string | null;

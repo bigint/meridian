@@ -25,7 +25,7 @@ function tone(name: string): number {
 
 // avatarClass is a round tint: a person's, or a drift state's when the avatar
 // stands for a problem. A number picks a person's tint, a tone a state's.
-export function avatarClass(tint: number | Tone, small = false): string {
+function avatarClass(tint: number | Tone, small = false): string {
   return cx(
     "inline-grid shrink-0 place-items-center rounded-full text-xs font-semibold",
     typeof tint === "number" ? avatarTone[tint] : soft[tint],

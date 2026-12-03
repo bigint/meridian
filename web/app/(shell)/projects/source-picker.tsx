@@ -8,7 +8,7 @@ import type { Tone } from "@/components/ui/tone";
 import { queries } from "@/lib/api/queries";
 import { cx } from "@/lib/cx";
 
-export type SourceChoice = {
+type SourceChoice = {
   value: "repo" | "image" | "empty";
   icon: IconName;
   title: string;

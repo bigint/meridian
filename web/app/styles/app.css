@@ -382,7 +382,7 @@
      - --tooltip and --tooltip-side, which components/tooltips.tsx reads from
        the computed style: the expanded sidebar's names are on screen, so its
        tooltips are off, and the collapsed rail turns them on, to the right;
-     - the caps that keep the account menu and a split's panel on screen. */
+     - the cap that keeps the account menu on screen. */
   [data-shell] {
     @variant lg {
       grid-template-columns: --spacing(60) minmax(0, 1fr);
@@ -417,12 +417,6 @@
 
   #account {
     max-inline-size: calc(100vw - --spacing(8));
-  }
-
-  [data-panel] {
-    @variant lg {
-      max-block-size: calc(100svh - --spacing(20));
-    }
   }
 }
 

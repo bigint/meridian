@@ -3,7 +3,7 @@ import { Badge, TimeAgo } from "@/components/page";
 import type { Tone } from "@/components/ui/tone";
 import type { components } from "@/lib/api/schema";
 
-export type Tunnel = components["schemas"]["IntegrationTunnel"];
+type Tunnel = components["schemas"]["IntegrationTunnel"];
 
 // How Cloudflare's word for a tunnel looks. A word we don't know, or none yet,
 // is quiet.

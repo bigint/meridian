@@ -60,7 +60,7 @@ const plural = (count: number, word: string) =>
 const ofCores = (host: Host) =>
   host.cores ? `of ${plural(host.cores, "core")}` : "";
 
-export function level(percentage: number | null): Level {
+function level(percentage: number | null): Level {
   if (percentage == null) return null;
   return percentage >= 90 ? "bad" : percentage >= 75 ? "warn" : null;
 }

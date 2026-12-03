@@ -7,7 +7,7 @@ import { pluralize } from "@/lib/text";
 export type WorldMap = components["schemas"]["WorldMap"];
 type MapSite = components["schemas"]["MapSite"];
 
-export function siteTitle(site: MapSite): string {
+function siteTitle(site: MapSite): string {
   const state = site.deploying
     ? "deploying"
     : (LABELS[site.state] ?? site.state).toLowerCase();

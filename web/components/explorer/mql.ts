@@ -23,7 +23,7 @@ type Kind =
   | "op"
   | "other";
 
-export type Token = { kind: Kind; text: string; start: number; end: number };
+type Token = { kind: Kind; text: string; start: number; end: number };
 
 // Longest first, as the server reads them.
 const OPS = ["!=", "=~", "!~", ">=", "<=", "=", ">", "<"];
@@ -37,7 +37,7 @@ function stops(c: string, inBraces: boolean): boolean {
 // tokens splits a query the way the server's lexer does, spaces included and
 // never failing: an unclosed quote runs to the end, a stray character is
 // "other". The tokens cover the whole text, end to end.
-export function tokens(src: string): Token[] {
+function tokens(src: string): Token[] {
   const out: Token[] = [];
   let depth = 0;
   let i = 0;
@@ -216,7 +216,7 @@ export function charIndex(src: string, bytes: number): number {
 
 // A value as a term writes it: bare when the lexer reads it as one word,
 // quoted otherwise.
-export function quote(value: string): string {
+function quote(value: string): string {
   const bare =
     value !== "" &&
     !KEYWORDS.includes(value) &&

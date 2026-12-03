@@ -14,7 +14,7 @@ type HistorySeriesQuery = QueryOf<"/api/history/series">;
 type HistorySummaryQuery = QueryOf<"/api/history/summary">;
 type HistoryTopQuery = QueryOf<"/api/history/top">;
 type RecentDeploymentsQuery = QueryOf<"/api/deployments">;
-export type QueryRequest = components["schemas"]["QueryRequest"];
+type QueryRequest = components["schemas"]["QueryRequest"];
 export type QueryResult = components["schemas"]["QueryResult"];
 
 const path = (id: number) => ({ params: { path: { id } } });

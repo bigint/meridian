@@ -60,7 +60,7 @@ export function HealthBadge({ health }: { health: Health }) {
 }
 
 // A tab bar of links, the current one marked.
-export function Tabs({
+function Tabs({
   label,
   tabs
 }: {

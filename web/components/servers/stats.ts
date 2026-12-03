@@ -2,8 +2,7 @@ import { formatValue, type Unit } from "@/components/charts/format";
 import type { components } from "@/lib/api/schema";
 
 export type Line = components["schemas"]["HistoryLine"];
-export type Series = components["schemas"]["HistorySeries"];
-export type Tile = components["schemas"]["HistoryTile"];
+type Series = components["schemas"]["HistorySeries"];
 type Server = components["schemas"]["ServerSummary"];
 
 // The newest value a line holds.

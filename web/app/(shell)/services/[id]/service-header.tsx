@@ -17,7 +17,7 @@ import { PendingBanner } from "./pending-banner";
 
 type Service = components["schemas"]["ServiceDetail"];
 
-export type Tab = "deployments" | "metrics" | "variables" | "settings" | "logs";
+type Tab = "deployments" | "metrics" | "variables" | "settings" | "logs";
 
 // tabOf reads the ?tab= of the service page; Deployments is the default.
 export function tabOf(raw: string | undefined): Tab {

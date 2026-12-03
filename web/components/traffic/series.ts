@@ -1,7 +1,7 @@
 import type { components } from "@/lib/api/schema";
 
 export type Series = components["schemas"]["HistorySeries"];
-export type Line = Series["series"][number];
+type Line = Series["series"][number];
 
 type Points = Line["points"];
 

@@ -1,7 +1,7 @@
 import { api, data, done } from "./client";
 import type { components } from "./schema";
 
-export type Retention = components["schemas"]["ObservabilityRetention"];
+type Retention = components["schemas"]["ObservabilityRetention"];
 type ClickHouseConnection = components["schemas"]["ClickHouseConnectionInput"];
 
 // connectObservability connects ClickHouse, or changes the connection; an

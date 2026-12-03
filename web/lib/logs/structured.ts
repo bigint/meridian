@@ -53,7 +53,7 @@ type JSONObject = Record<string, unknown>;
 // A JSON line as drawn: segments are the runs on the line, hidden is the
 // fields left off it (they still answer the filter), and pretty is the whole
 // object, indented.
-export type Structured = {
+type Structured = {
   segments: Segment[];
   hidden: string;
   pretty: string;

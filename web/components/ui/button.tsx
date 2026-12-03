@@ -1,13 +1,13 @@
 import Link from "next/link";
 import { cx } from "@/lib/cx";
 
-export type ButtonVariant =
+type ButtonVariant =
   | "default"
   | "primary"
   | "danger"
   | "plain"
   | "plain-danger";
-export type ButtonSize = "default" | "small" | "icon";
+type ButtonSize = "default" | "small" | "icon";
 
 // Every utility lives in exactly one map, so two classes never fight over a
 // property. Hover and disabled sit with the variant that owns the colour.
@@ -84,7 +84,7 @@ export function Button({
   );
 }
 
-export type ButtonLinkProps = Look & React.ComponentProps<typeof Link>;
+type ButtonLinkProps = Look & React.ComponentProps<typeof Link>;
 
 export function ButtonLink({
   variant,

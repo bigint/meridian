@@ -34,7 +34,7 @@ const months = [
 ];
 
 // seconds of the day in UTC: "14:12:04".
-export function utcTime(time: string): string {
+function utcTime(time: string): string {
   const d = new Date(time);
   return `${two(d.getUTCHours())}:${two(d.getUTCMinutes())}:${two(d.getUTCSeconds())}`;
 }

@@ -1,7 +1,7 @@
 import { cx } from "@/lib/cx";
 
-// Content on the left (SplitMain), what you act on in a panel on the right
-// (SplitAside); the aside drops below on narrow screens.
+// Columns that sit side by side and wrap on narrow screens; SplitMain is
+// the main one.
 export function Split({ children }: { children: React.ReactNode }) {
   return <div className="flex flex-wrap gap-5">{children}</div>;
 }
@@ -26,37 +26,4 @@ export function SplitMain({
       )}
     />
   );
-}
-
-// The split's side column, at most 24rem wide beside the main one.
-export function SplitAside({
-  as: Root = "aside",
-  className,
-  ...props
-}: {
-  as?: "aside" | "div";
-  // Layout only: margin, alignment.
-  className?: string;
-} & React.HTMLAttributes<HTMLElement>) {
-  return (
-    <Root
-      {...props}
-      className={cx("min-w-0 grow basis-80 lg:max-w-96", className)}
-    />
-  );
-}
-
-// A panel in the aside: a box that stays in view while the page scrolls, from
-// 64rem up. Its height cap is the shell exception in app.css (data-panel).
-const panel =
-  "flex flex-col gap-5 rounded-lg border border-line bg-surface p-4 lg:sticky lg:top-16 lg:overflow-y-auto";
-
-export function Panel({
-  className,
-  ...props
-}: {
-  // Layout only: margin, alignment.
-  className?: string;
-} & React.ComponentProps<"div">) {
-  return <div {...props} data-panel="" className={cx(panel, className)} />;
 }

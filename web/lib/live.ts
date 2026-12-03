@@ -6,7 +6,7 @@ const RENEW_EVERY = 10_000;
 const RETRY_FIRST = 1_000;
 const RETRY_MAX = 30_000;
 
-export type LiveHandlers = {
+type LiveHandlers = {
   received: (data: unknown, type: string) => void;
   connected?: () => void;
   disconnected?: () => void;

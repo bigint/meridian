@@ -56,7 +56,7 @@ const str = (v: unknown) => (typeof v === "string" ? v : "");
 const num = (v: unknown) => (typeof v === "number" ? v : 0);
 
 // Torii names a service "svc-<id>-…": its id.
-export const serviceId = (name: string) => {
+const serviceId = (name: string) => {
   const m = /^svc-(\d+)-/.exec(name);
   return m ? Number(m[1]) : null;
 };
@@ -139,7 +139,7 @@ export const clock = (ms: number) => new Date(ms).toISOString().slice(11, 19);
 
 // What merging new rows did: the list, and how many of the oldest were let
 // go to keep it at KEEP.
-export type Merged = { rows: Request[]; dropped: number };
+type Merged = { rows: Request[]; dropped: number };
 
 // mergeRequests puts new requests, live or stored, into a list kept newest
 // first, each request once:

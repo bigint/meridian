@@ -41,7 +41,7 @@ type LogView = components["schemas"]["LogView"];
 
 // Where the stored rows stand: none asked for, on their way, read, or not
 // to be had (history off, ClickHouse not answering, another failure).
-export type HistoryMode =
+type HistoryMode =
   | "none"
   | "loading"
   | "stored"
@@ -49,7 +49,7 @@ export type HistoryMode =
   | "unavailable"
   | "error";
 
-export type Counts = {
+type Counts = {
   shown: number;
   total: number;
   stored: number;

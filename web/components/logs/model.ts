@@ -28,7 +28,7 @@ type SourceInfo = {
 
 // Where a row comes from: a container the live view streams, or a server
 // only stored rows name (a container that is gone).
-export type Origin = {
+type Origin = {
   key: string;
   label: string;
   title: string;

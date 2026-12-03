@@ -4,7 +4,6 @@ export type RecentDeployment = components["schemas"]["RecentDeployment"];
 export type HistorySeries = components["schemas"]["HistorySeries"];
 export type HistoryLine = components["schemas"]["HistoryLine"];
 export type HistorySummary = components["schemas"]["HistorySummary"];
-export type HistoryTile = components["schemas"]["HistoryTile"];
 
 const WEEK = 7 * 24 * 3600 * 1000;
 
@@ -32,15 +31,6 @@ export function ago(at: number, now: number): string {
   if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
   if (s < 2 * 86400) return "yesterday";
   return `${Math.floor(s / 86400)} days ago`;
-}
-
-// silentFor is how long, roughly: "3 h", "40 min", "2 days".
-export function silentFor(at: number, now: number): string {
-  const s = Math.max(Math.round((now - at) / 1000), 0);
-  if (s < 3600) return `${Math.max(Math.floor(s / 60), 1)} min`;
-  if (s < 86400) return `${Math.floor(s / 3600)} h`;
-  const d = Math.floor(s / 86400);
-  return d === 1 ? "1 day" : `${d} days`;
 }
 
 // clock is a time of day in UTC, as the rest of the app shows times: "14:30".

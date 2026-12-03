@@ -6,10 +6,9 @@ import type { Tone } from "@/components/ui/tone";
 import type { components } from "@/lib/api/schema";
 
 export type ServiceSummary = components["schemas"]["ServiceSummary"];
-export type HistorySummary = components["schemas"]["HistorySummary"];
-export type HistorySeries = components["schemas"]["HistorySeries"];
+type HistorySummary = components["schemas"]["HistorySummary"];
 export type HistoryLine = components["schemas"]["HistoryLine"];
-export type Tile = components["schemas"]["HistoryTile"];
+type Tile = components["schemas"]["HistoryTile"];
 
 const UNITS = new Set([
   "cores",
@@ -23,7 +22,7 @@ const UNITS = new Set([
 ]);
 
 // The API's unit names pass straight into the chart kit.
-export function unitOf(unit: string): Unit {
+function unitOf(unit: string): Unit {
   return UNITS.has(unit) ? (unit as Unit) : "count";
 }
 

@@ -2,10 +2,10 @@
 import type { Segment } from "./ansi";
 
 // [from, to) offsets into a line's text.
-export type Range = [number, number];
+type Range = [number, number];
 
 // A run of text split where the filter matched.
-export type MarkedRun = {
+type MarkedRun = {
   classes: readonly string[];
   parts: { text: string; mark: boolean }[];
 };

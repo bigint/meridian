@@ -5,7 +5,7 @@ import { type ChartTone, toneBg } from "./format";
 import { percent, useVars } from "./vars";
 
 // level is how full a share reads: bad from 90%, warn from 75%.
-export function level(share: number | null): "warn" | "bad" | null {
+function level(share: number | null): "warn" | "bad" | null {
   if (share == null) return null;
   return share >= 0.9 ? "bad" : share >= 0.75 ? "warn" : null;
 }

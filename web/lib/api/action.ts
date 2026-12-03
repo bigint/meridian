@@ -80,7 +80,7 @@ function leave(client: QueryClient): void {
 
 // Where a change goes once it worked, and what it says there. With no to,
 // or a to that is this page, it stays.
-export type Outcome = { notice?: string; to?: string } | undefined;
+type Outcome = { notice?: string; to?: string } | undefined;
 
 // useAction runs a change through the API: on success it leaves its notice
 // and opens the page it names, or refreshes this one; on failure a button

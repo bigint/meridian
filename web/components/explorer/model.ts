@@ -68,7 +68,7 @@ export const STACK: Record<Source, string[]> = {
 
 // A group's colours: its bar and key, its dot, the level word, and the
 // message.
-export type Look = { bar: string; dot: string; word: string; text: string };
+type Look = { bar: string; dot: string; word: string; text: string };
 const INFO: Look = {
   bar: "text-chart-1",
   dot: "bg-chart-1",
@@ -189,7 +189,7 @@ const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 export const day = (d: Date) => `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`;
 export const clock = (d: Date) =>
   `${two(d.getUTCHours())}:${two(d.getUTCMinutes())}`;
-export const weekday = (d: Date) => DAYS[d.getUTCDay()];
+const weekday = (d: Date) => DAYS[d.getUTCDay()];
 
 // A row's time to the millisecond: 3 Dec 14:29:58.412.
 export function stamp(iso: string): { day: string; clock: string } {

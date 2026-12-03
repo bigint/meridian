@@ -6,7 +6,7 @@ const flashLength = 500;
 // A notice or an alert for one page: path is the pathname that shows it.
 // seen turns true once that page is on screen, so leaving it drops the
 // notice and coming back doesn't show it again.
-export type Flash = {
+type Flash = {
   id: string;
   notice?: string;
   alert?: string;

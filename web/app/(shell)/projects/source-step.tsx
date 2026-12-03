@@ -73,7 +73,7 @@ function RepoStep({
 }
 
 // NoGithub is the warning that a repository needs GitHub connected first.
-export function NoGithub() {
+function NoGithub() {
   return (
     <AlertBox tone="warn" title="Connect GitHub first">
       <p>

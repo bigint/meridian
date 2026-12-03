@@ -219,28 +219,6 @@ func (p *Plan) HistogramSQL(step time.Duration) (string, map[string]any) {
 	return sql, b.params
 }
 
-// Compile is the query that reads a page of q's rows from..to in scope, as
-// Prepare and RowsSQL make it.
-func Compile(q *Query, scope Scope, from, to time.Time, page Page) (string, map[string]any, error) {
-	p, err := Prepare(q, scope, from, to, page)
-	if err != nil {
-		return "", nil, err
-	}
-	sql, params := p.RowsSQL(nil)
-	return sql, params, nil
-}
-
-// CompileHistogram is the query that counts q's rows from..to in scope, as
-// Prepare and HistogramSQL make it.
-func CompileHistogram(q *Query, scope Scope, from, to time.Time, step time.Duration) (string, map[string]any, error) {
-	p, err := Prepare(q, scope, from, to, Page{})
-	if err != nil {
-		return "", nil, err
-	}
-	sql, params := p.HistogramSQL(step)
-	return sql, params, nil
-}
-
 // where is the condition that keeps q's rows from..to in scope.
 func (b *builder) where(q *Query, scope Scope, from, to time.Time) (string, error) {
 	s, ok := sources[q.Source]

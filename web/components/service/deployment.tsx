@@ -7,7 +7,7 @@ export type Deployment = components["schemas"]["Deployment"];
 // What a deployment is now, as the service page shows it. Should an older
 // deployment still read "active" after a newer one takes over, it is
 // superseded: only the service's own active one is Active.
-export type Shown = Deployment["status"] | "superseded";
+type Shown = Deployment["status"] | "superseded";
 
 export function shownStatus(d: Deployment, activeId: number | null): Shown {
   return d.status === "active" && d.id !== activeId ? "superseded" : d.status;

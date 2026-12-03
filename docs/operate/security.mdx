@@ -1,127 +1,112 @@
 ---
 title: "Security"
-description: "What Meridian can and can't do to your systems, what it stores, and how to run it safely."
+description: "What Meridian can reach and change, what it keeps and how, and how to run it safely."
 icon: "shield"
 ---
 
-Meridian changes your servers only through Git and your CI. This page says what it can reach, what it stores, and the steps that keep it safe.
+Meridian runs your code on your servers, so anyone who controls it can run anything there. This page says what it can reach, what it keeps, and the steps that keep it safe.
+
+## Who it is for
+
+One Meridian serves one team that trusts each other. Everyone signed in can do everything: deploy, read variables, add servers and invite people. There are no roles, no tenants and no sandbox around builds. Don't give an account to someone you wouldn't give root on your nodes.
 
 ## What Meridian can and can't do
 
 Meridian **can**:
 
-- Commit to your [infra repository](/reference/glossary#infra-repository) and open pull requests there, through its GitHub App.
-- Set the repository's GitHub Actions secrets.
-- Start the [CI workflow](/reference/glossary#ci-workflow), which runs [Kaji](/reference/glossary#kaji) against your servers.
-- Read what the [agents](/reference/glossary#agent) report about the containers Kaji runs on each server.
+- Run any image, with any variables, on any node, through `kaji node`.
+- Build any commit of the repositories its GitHub App is installed on.
+- Read those repositories. Its App has read access to contents and metadata only.
 
 Meridian **can't**:
 
-- Connect to a server. It has no SSH keys, and agents connect out to it.
-- Run Kaji itself.
-- Read a secret's value back from GitHub.
+- Connect to a server. Every connection starts on the server: the agent, `kaji node` and `kaji build` all poll Meridian over HTTPS.
+- Write to GitHub. It never commits, opens pull requests or changes settings there.
 - Start, stop or change a container through an agent. Agents only read.
-
-Your CI runs whatever the infra repository says. So anyone who controls Meridian can deploy anything to your servers. Treat Meridian like your CI system.
-
-Meridian adds a second way to change the infra repository, but no new power. Anyone with write access to that repository can already deploy, with or without Meridian.
 
 ## What Meridian keeps
 
 | Asset | Where it lives | Who can read it |
 | --- | --- | --- |
-| GitHub App private key | `GITHUB_APP_PRIVATE_KEY`, in the container's environment | The Meridian process |
-| GitHub installation tokens | Process memory, for up to one hour | The Meridian process |
-| Agent tokens | SHA-256 digests in SQLite. The token is shown once, when it is created. | Nobody |
-| Secret values | GitHub only, sealed with the repository's public key | Nobody. Meridian can't read them back. |
+| `SECRET_KEY_BASE`, `MERIDIAN_SECRETS_KEY` | `/etc/meridian/meridian.env` on the control plane, mode `0600` | root, and the Meridian process |
+| Variables | SQLite, encrypted with `MERIDIAN_SECRETS_KEY`, per service. Each deployment keeps its own encrypted copy. | Anyone signed in, on the service's **Variables** tab. The node that runs the service. |
+| GitHub App key and webhook secret | SQLite, encrypted with `MERIDIAN_SECRETS_KEY` | The Meridian process |
+| Agent tokens, join tokens, invite links | SHA-256 digests in SQLite. Each is shown once. | Nobody |
 | Passwords | bcrypt digests in SQLite | Nobody |
 | Sessions | A signed `HttpOnly`, `SameSite=Lax` cookie, `Secure` over HTTPS. It ends after 14 days unused, and 90 days after sign-in at most. | The browser |
-| Live stats, logs and traffic | Nowhere. Relayed to the open page. | You, while the page is open |
+| WireGuard private keys | `/var/lib/kaji-node/wg.key` on each server, mode `0600`. Never leaves it. | root on that server |
+| Live stats, logs and traffic | Nowhere. Relayed to the open page. | Whoever has the page open |
 
-Git holds your configs and their history. Meridian's database holds your account, agent tokens, the activity trail and what agents last reported.
+Variables, tokens and keys are never logged, never put in Activity and never written to a build log. Activity records the names of variables that changed, not their values. Builds don't get variables at all.
+
+## How servers talk to Meridian
+
+- **Over HTTPS, pinned.** Meridian has no domain after a fresh install, so it uses a self-signed certificate. Every join line carries the pin of its public key, and the installer, the agent, `kaji node` and `kaji build` refuse any other certificate. So a join token, an agent token or a variable never goes to anyone but your Meridian.
+- **Join tokens work once, for an hour.** A used or expired one gets `410`.
+- **Each server has its own token.** It sees only what is placed on it. Only a server with the `builder` role can claim builds or fetch source. Removing a server revokes its token at once.
+- **Between servers, over WireGuard.** The registry listens only on the builder's mesh address. Images, and the traffic between your services, travel encrypted.
 
 ## Run it safely
 
 <Steps>
-  <Step title="Keep it on a private network">
-    Run Meridian on a VPN, a tailnet or behind an internal load balancer. Agents need to reach it. GitHub doesn't: Meridian polls it. You don't need to reach it from the public internet.
+  <Step title="Keep the keys">
+    Copy `SECRET_KEY_BASE` and `MERIDIAN_SECRETS_KEY` from `/etc/meridian/meridian.env` to a password manager. Without `MERIDIAN_SECRETS_KEY`, a restored database's variables can't be read.
   </Step>
-  <Step title="If it must be public, use HTTPS">
-    Keep `MERIDIAN_URL` on `https://`. Meridian then forces HTTPS, sends HSTS, marks cookies `Secure`, and answers only to that URL's host. It refuses to start without `MERIDIAN_URL`. Set a long random `SECRET_KEY_BASE`. To try Meridian on your own machine, publish its port on `127.0.0.1` only, as the [Quickstart](/quickstart) does.
+  <Step title="Check the certificate the first time">
+    Your browser can't check a self-signed certificate. Compare its fingerprint with the server's once, as [Install](/install) shows, before you type a password.
   </Step>
-  <Step title="Give GitHub the least access">
-    Install the App only on the infra repository. Use the App, not a personal access token, which reaches every repository its owner can. See [GitHub App](/reference/github-app).
+  <Step title="Install the App on what Meridian builds">
+    Install the GitHub App only on the repositories you deploy. See [GitHub App](/reference/github-app).
   </Step>
-  <Step title="Give servers the least access">
-    Run the agent behind the Docker socket proxy, both on their own `meridian-agent` network, as the template does. Never put the proxy on the `meridian` network, where apps run, and never publish its port. Anything that reaches port 2375 can read every container's environment variables, files and logs. See [Install the agent](/guides/agent).
+  <Step title="Invite only people you trust with your nodes">
+    Remove people who leave from **Settings → People**. Removing someone signs them out everywhere.
   </Step>
   <Step title="Back up the database">
-    Losing it loses the activity trail, your account and agent tokens. Git keeps everything else. See [Backups](/operate/backups).
+    It holds every service, setting, variable and deployment: there is no other record. See [Backups](/operate/backups).
   </Step>
 </Steps>
 
 ## How each protection works
 
 <AccordionGroup>
-  <Accordion title="It never connects to servers">
-    Agents connect out to Meridian. Meridian has no SSH keys and opens no connection to a server. Live stats, logs and traffic travel over a WebSocket that the agent opens to `/cable`. Meridian uses it only to say "someone is watching, send for 30 seconds".
+  <Accordion title="Builds stay on the builder">
+    Builds run only on the builder, never on the control plane or a node. The builder gets each commit's source from Meridian, which fetches it from GitHub with a short-lived installation token, so the builder never holds a GitHub credential. Source archives are unpacked with every path checked: nothing can write outside the build's directory.
   </Accordion>
-  <Accordion title="It never runs Kaji">
-    CI runs Kaji, from the repository, where every change is a commit or a reviewed pull request. Meridian commits version files and starts the workflow.
+  <Accordion title="A bad deploy never takes traffic">
+    A deployment reaches a node only after its image is built and pushed. On the node, Torii switches traffic to the new container only once it passes its health check. A failed build or start leaves the previous deployment serving.
   </Accordion>
-  <Accordion title="Secret values are write-only">
-    Meridian seals a value in the request that receives it, sends it to GitHub, and drops it. The value is never stored, never logged, never queued and never sent to other pages.
-  </Accordion>
-  <Accordion title="Configs are plain data">
-    A Kaji config is plain YAML, with no templating and no code, so reading one runs nothing from your infra repository. Meridian reads configs in its own process, with the same Go package `kaji deploy` uses. A key it doesn't know is an error. A config that names too many hosts, roles, accessories or secrets is refused as that config's error, so one repository can't hold Meridian's database for minutes.
-
-    Meridian also checks everything it writes into a config against a strict format first. That covers hosts from a URL, form fields, and host names that agents report. A host name can hold only letters, digits, `.`, `_`, `:` and `-`, so it can't carry YAML.
+  <Accordion title="Meridian's own route is safe">
+    On a one-server install, Meridian and your services share one Torii. `kaji node` never removes a route that isn't one of your services', so no deploy can take Meridian down.
   </Accordion>
   <Accordion title="The web server is apart from the data">
-    Meridian's pages are rendered by a Next.js server that the Go server starts as its own user, `meridian-web`, through `sudo`, listening only on `127.0.0.1`. It can't read Meridian's database or environment, and it holds no keys: it calls Meridian's API with your session, like your browser does, and the API decides what you may see and do. Its own files are owned by root, so it can't change the code it runs.
+    Meridian's pages are rendered by a Next.js server that the Go server starts as its own user, `meridian-web`, through `sudo`, listening only on `127.0.0.1`. It can't read Meridian's database or environment, and it holds no keys: it calls Meridian's API with your session, like your browser does.
   </Accordion>
   <Accordion title="Agents are read-only and narrow">
-    The agent calls only list, inspect, stats and, with logs on, logs. It never sends environment variables, commands, entrypoints or mounts. It never sends Docker calls through an HTTP proxy. Live stats are numbers only.
-
-    The socket proxy allows every read under `/containers`, so only the agent shares its network. See [Agent protocol](/reference/agent-protocol#what-the-agent-never-sends).
+    The agent calls only list, inspect, stats and, with logs on, logs. It never sends environment variables, commands, entrypoints or mounts. Live stats are numbers only. See [Agent protocol](/reference/agent-protocol#what-the-agent-never-sends).
   </Accordion>
   <Accordion title="Logs are opt-in and never stored">
-    An agent sends no logs unless it runs with `MERIDIAN_LOGS=1`, and then only for Kaji's containers, checked on the server.
-
-    The page you open gets a signed grant, bound to you, for exactly the containers it shows, and its stream carries nothing else. Lines pass through Meridian's memory on their way to your browser, and are written nowhere.
+    An agent sends no logs unless it runs with `MERIDIAN_LOGS=1`, and then only for Kaji's containers, checked on the server. The page you open gets a signed grant, bound to you, for exactly the containers it shows.
   </Accordion>
   <Accordion title="Access ends at once">
-    - Revoking an agent token closes its open connections. Meridian also checks each agent connection's token again every 60 seconds.
-    - Signing out closes your open streams.
-    - A session ends after 14 days unused, and 90 days after sign-in at most, however often it is used.
-    - A new password signs you out of every other session, and closes the streams those sessions had open.
-  </Accordion>
-  <Accordion title="Everything has a limit">
-    | Action | Limit |
-    | --- | --- |
-    | Sign in | 10 tries in 3 minutes |
-    | Snapshots | 120 a minute per token, or per token and server for a fleet token, with 12,000 a minute for the whole fleet token |
-    | Deploy, Roll back | 10 a minute each |
-    | Redeploy | 5 a minute |
-    | Add or set a secret | 20 a minute |
-
-    Meridian refuses a snapshot over 1 MiB before it parses it.
+    - Removing a server revokes its token.
+    - Removing a person signs them out everywhere.
+    - A new password signs you out of every other session.
+    - An invite link works once, within 7 days, and can be withdrawn.
   </Accordion>
   <Accordion title="First run, browser rules and the audit trail">
-    - **First run.** Creating the account needs the setup code from Meridian's log. So whoever reaches a fresh install first can't take it over.
+    - **First run.** Creating the first account needs the setup code the installer prints. So whoever reaches a fresh install first can't take it over.
     - **Content Security Policy.** Scripts and styles load only from Meridian's own origin, or inline with a nonce. No framing, no plugins, and forms post only to Meridian.
-    - **Host check.** In production, Meridian answers only to `MERIDIAN_URL`'s host. That blocks DNS rebinding and forged `Host` headers. The agents' two endpoints, `POST /agent/snapshots` and `GET /cable`, answer on any host: they take an agent token and no session cookie, so an agent can reach Meridian by an internal name.
-    - **One user.** Meridian has one account, made at first run. It can do everything Meridian can, so give it a long, unique password.
-    - **Audit trail.** Every change Meridian makes is an event. Every commit it makes for you carries a `Meridian-Actor:` trailer.
+    - **Host check.** Meridian answers only to `MERIDIAN_URL`'s host, except on `/up`, the machine endpoints and GitHub's webhook.
+    - **Audit trail.** Every change is an event, with who made it.
   </Accordion>
 </AccordionGroup>
 
 ## Known limits
 
-- Meridian trusts snapshots as reported. A server someone has taken over can lie about what it runs. It can't change Git.
-- A fleet token is one secret on many machines. Any machine that holds it can report as any other server that uses it. It can't report for a server that has a token of its own. Give servers you trust less their own tokens.
-- An agent with a plain `http://` `MERIDIAN_URL` sends its token unencrypted, and logs a warning at start unless Meridian is on the same machine.
-- A personal access token in `GITHUB_TOKEN` acts as its owner everywhere. Use it for a homelab, not production.
+- Everyone signed in can read every service's variables, and deploy anything.
+- Builds aren't sandboxed. A repository you build can run any code on the builder during its build.
+- All your services can reach each other over the mesh. Projects aren't isolated from each other.
+- Meridian trusts snapshots as reported. A server someone has taken over can lie about what it runs.
 
 ## Report a vulnerability
 

@@ -1,7 +1,7 @@
 ---
-title: "A control room for deploys"
+title: "Your own Railway, on your own servers"
 sidebarTitle: "Introduction"
-description: "Meridian is an open-source control room for deploys: Kaji deploys, Torii routes, Git records everything. See every app on every server, deploy and roll back, and add apps. Git keeps the record of every change."
+description: "Meridian is an open-source platform you run on your own servers. Connect a GitHub repo, and Meridian builds it and runs it on a generated domain, with variables, logs, staged changes and rollback."
 icon: "house"
 mode: "custom"
 ---
@@ -9,100 +9,95 @@ mode: "custom"
 <div className="px-6 lg:px-10 pt-20 pb-24 max-w-6xl mx-auto">
 
   <div className="max-w-3xl">
-    <p className="text-sm font-semibold tracking-wide text-primary dark:text-primary-light">Open source · MIT licence · v0.1.8</p>
+    <p className="text-sm font-semibold tracking-wide text-primary dark:text-primary-light">Open source · MIT licence</p>
     <h1 className="mt-4 text-5xl lg:text-6xl font-bold tracking-tight text-gray-900 dark:text-gray-50">Meridian</h1>
-    <p className="mt-6 text-2xl leading-snug text-gray-700 dark:text-gray-200">An open-source control room for deploys: Kaji deploys, Torii routes, Git records everything. See every app on every server. Deploy, roll back and add apps.</p>
-    <p className="mt-6 text-lg text-gray-500 dark:text-gray-400">Navigators measure every position from a line called a meridian. Meridian measures every server against Git.</p>
+    <p className="mt-6 text-2xl leading-snug text-gray-700 dark:text-gray-200">A platform you run on your own servers. Connect a GitHub repo, and Meridian builds it and runs it on a domain of its own.</p>
+    <p className="mt-6 text-lg text-gray-500 dark:text-gray-400">One command per server. Everything else happens in the browser.</p>
     <div className="mt-10 flex flex-wrap gap-3">
       <a href="/quickstart" className="inline-flex items-center rounded-full bg-primary dark:bg-primary-light px-5 py-2.5 text-sm font-semibold text-white dark:text-gray-950 no-underline">Get started</a>
     </div>
   </div>
 
   <div className="mt-16">
-    <Frame caption="The board. At the top, what needs attention, in plain sentences. Below, every app on every server.">
-      <img className="block dark:hidden" src="/screenshots/board.png" alt="Meridian's board: Getting started, Needs attention, and a grid of apps against servers coloured by drift state" />
-      <img className="hidden dark:block" src="/screenshots/board-dark.png" alt="Meridian's board: Getting started, Needs attention, and a grid of apps against servers coloured by drift state" />
+    <Frame caption="The board. At the top, what needs attention, in plain sentences. Below, every service on every server.">
+      <img className="block dark:hidden" src="/screenshots/board.png" alt="Meridian's board: Needs attention, and a grid of services against servers coloured by drift state" />
+      <img className="hidden dark:block" src="/screenshots/board-dark.png" alt="Meridian's board: Needs attention, and a grid of services against servers coloured by drift state" />
     </Frame>
   </div>
 
   <div className="mt-24 max-w-3xl">
     <h2 className="text-3xl font-bold tracking-tight text-gray-900 dark:text-gray-50">What it does</h2>
-    <p className="mt-4 text-lg text-gray-600 dark:text-gray-300">Meridian reads your Kaji configs from Git to learn what should run. A small agent on each server reports what does run. The board shows where the two differ. To change anything, Meridian commits to Git, and GitHub Actions runs Kaji.</p>
+    <p className="mt-4 text-lg text-gray-600 dark:text-gray-300">Install a control plane with one command, and add a builder and nodes with one line each. Connect GitHub with one click. Pick a repo and a branch, and Meridian builds it with its Dockerfile or with Railpack, and runs it on a domain with HTTPS. Every push deploys.</p>
   </div>
 
   <div className="mt-10">
     <Columns cols={3}>
-      <Card title="See the fleet" icon="table" href="/guides/board-and-map">
-        Every app on every server, marked in sync, drifted, missing, stray, stale or unknown. A map shows where each one runs.
+      <Card title="Install in one line" icon="download" href="/install">
+        Ubuntu, Debian or a Proxmox LXC container. The installer sets up Docker, the mesh and Meridian.
       </Card>
-      <Card title="Deploy and roll back" icon="rocket" href="/guides/deploy">
-        Type a version and press **Deploy**. Meridian commits it to a one-line version file, and GitHub Actions runs `kaji deploy`.
+      <Card title="Deploy a repo" icon="rocket" href="/guides/services">
+        A Dockerfile if there is one, Railpack if not. Live build logs, and a domain with no DNS to set up.
       </Card>
-      <Card title="Add apps" icon="box" href="/guides/new-app">
-        Fill in a form for a static, Node or Rails app. Meridian writes the Kaji config, checks it and opens a pull request.
+      <Card title="Change it safely" icon="history" href="/guides/services#change-settings-and-variables">
+        Changes are staged until you press Deploy. A rollback brings back the image, settings and variables exactly.
       </Card>
-      <Card title="Set secrets" icon="key" href="/guides/secrets">
-        Meridian reads secret names from your configs. You type a value, and it goes straight to GitHub Actions secrets. Meridian never keeps it.
+      <Card title="Keep variables" icon="key" href="/guides/services#variables">
+        Encrypted at rest, never in logs, Activity or build output.
+      </Card>
+      <Card title="Add servers" icon="server" href="/guides/servers">
+        Nodes join with one line and a WireGuard mesh, and take services from their next deploy.
       </Card>
       <Card title="Watch it live" icon="gauge" href="/guides/live-stats-and-logs">
-        See CPU, memory, logs and requests from each server, live, while the page is open.
+        CPU, memory, logs and requests from each server, live, while the page is open.
       </Card>
     </Columns>
   </div>
 
   <div className="mt-24 max-w-3xl">
     <h2 className="text-3xl font-bold tracking-tight text-gray-900 dark:text-gray-50">How it works</h2>
-    <p className="mt-4 text-lg text-gray-600 dark:text-gray-300">Meridian writes only to GitHub. GitHub Actions runs Kaji, and Kaji reaches your servers over SSH. The agent on each server only connects out to Meridian, so Meridian needs no way in to your servers.</p>
+    <p className="mt-4 text-lg text-gray-600 dark:text-gray-300">The control plane holds the record. The builder turns commits into images. Nodes run them. Every server connects out to the control plane, and they all talk to each other over WireGuard.</p>
   </div>
 
   <div className="mt-8">
 
 ```mermaid
 flowchart LR
-  op([Operator]) -->|HTTPS| m[Meridian]
-  m -->|"commits, pull requests"| gh[(GitHub)]
-  m -->|polls every 30 s| gh
-  gh -->|Actions| k["kaji deploy"]
-  k -->|SSH| apps
-  subgraph servers ["Your servers"]
-    apps["apps and Torii"]
-    agent["meridian-agent"]
-  end
-  agent -.->|"outbound only"| m
-  style servers fill:none,stroke-dasharray:4 4
+  you([You]) -->|HTTPS| c[Control plane]
+  gh[(GitHub)] -->|"push"| c
+  b[Builder] -->|"asks for builds"| c
+  n[Nodes] -->|"ask what to run"| c
+  b -->|"images, over the mesh"| n
+  v([Visitors]) -->|HTTPS| n
 ```
 
   </div>
 
-  <p className="mt-4 text-base text-gray-600 dark:text-gray-300"><a href="/concepts/how-it-works" className="font-semibold text-primary dark:text-primary-light">Read how Meridian works</a>, with one deploy from start to finish.</p>
+  <p className="mt-4 text-base text-gray-600 dark:text-gray-300"><a href="/concepts/how-it-works" className="font-semibold text-primary dark:text-primary-light">Read how Meridian works</a>, with one push from start to finish.</p>
 
   <div className="mt-24 max-w-3xl">
     <h2 className="text-3xl font-bold tracking-tight text-gray-900 dark:text-gray-50">Principles</h2>
-    <p className="mt-4 text-lg text-gray-600 dark:text-gray-300">Seven rules decide what Meridian does, and what it refuses to do.</p>
+    <p className="mt-4 text-lg text-gray-600 dark:text-gray-300">These rules decide what Meridian does, and what it refuses to do.</p>
   </div>
 
   <div className="mt-10">
     <Columns cols={2}>
-      <Card title="1. Git is the record" icon="history">
-        Every change Meridian makes is a commit or a pull request to your infra repository. If you uninstall Meridian, Git still holds every config, version and deploy.
+      <Card title="1. The database is the record" icon="database">
+        Every project, service, setting, variable and deployment lives in Meridian's database. There is no file to write and no repository to keep in step.
       </Card>
-      <Card title="2. One deploy path" icon="route">
-        Meridian commits, and GitHub Actions runs `kaji deploy`. The deploy status comes from that run.
+      <Card title="2. Builds happen on the builder" icon="hammer">
+        Never on the control plane, never on a node. A build can't slow Meridian or your services.
       </Card>
-      <Card title="3. Observe servers, never change them" icon="eye">
-        A read-only agent on each server connects out to Meridian. Meridian never connects in.
+      <Card title="3. Nodes pull, Meridian never connects in" icon="arrow-down-to-line">
+        Every server connects out to Meridian over pinned HTTPS. Meridian holds no SSH key and opens no connection to a server.
       </Card>
-      <Card title="4. Secrets are write-only" icon="lock">
-        Meridian stores secret names only. Values go straight to GitHub, and Meridian never keeps them.
+      <Card title="4. Variables are encrypted at rest" icon="lock">
+        Signed-in people can read them. Logs, Activity and build output never see them.
       </Card>
       <Card title="5. Generic" icon="globe">
-        Meridian assumes nothing about your providers, networks or hostnames.
+        Any provider, any VM or LXC container. Generated domains need no DNS.
       </Card>
-      <Card title="6. Scale is a feature" icon="server">
-        Meridian is built for 500 servers and 200 apps.
-      </Card>
-      <Card title="7. One container" icon="box">
-        A Go server, a Next.js app and SQLite, with no other service to run.
+      <Card title="6. For one team" icon="users">
+        Everyone signs in as themselves, and Activity shows who did what. One install serves one team that trusts each other.
       </Card>
       <Card title="The decisions behind them" icon="book-open" href="https://github.com/bigint/meridian/blob/main/contributing/decisions.md">
         Each choice made where the spec left room, and the reason for it.
@@ -117,22 +112,22 @@ flowchart LR
   <div className="mt-8">
     <Columns cols={3}>
       <Card title="Quickstart" icon="rocket" href="/quickstart">
-        Run Meridian in Docker and see your own infra repository on the board.
+        One server, one command, and a repo live in about ten minutes.
       </Card>
       <Card title="Install" icon="download" href="/install">
-        Connect GitHub, deploy Meridian with Kaji and add your infra repository.
+        A control plane, a builder and nodes.
       </Card>
       <Card title="Tour" icon="compass" href="/tour">
         Each screen, what it shows and what you can do there.
       </Card>
-      <Card title="Drift" icon="split" href="/concepts/drift">
-        The six states, and the exact rule behind each one.
+      <Card title="Services" icon="box" href="/guides/services">
+        Settings, variables, deploys and rollback.
       </Card>
-      <Card title="Install the agent" icon="radio" href="/guides/agent">
-        Add a Kaji config with two accessories, and a token.
+      <Card title="Servers" icon="server" href="/guides/servers">
+        Roles, the mesh and Proxmox LXC.
       </Card>
-      <Card title="Reference" icon="list" href="/reference/environment">
-        Every setting, endpoint, file format and command.
+      <Card title="Reference" icon="list" href="/reference/install-script">
+        The installer, every setting, endpoint and command.
       </Card>
     </Columns>
   </div>

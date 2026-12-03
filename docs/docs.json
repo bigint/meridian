@@ -2,7 +2,7 @@
   "$schema": "https://mintlify.com/docs.json",
   "theme": "aspen",
   "name": "Meridian",
-  "description": "An open-source control room for deploys: Kaji deploys, Torii routes, Git records everything. Every app on every server, deploys, rollbacks and new apps.",
+  "description": "An open-source platform you run on your own servers: connect a GitHub repo, and Meridian builds it and runs it on a generated domain. The database is the record.",
   "colors": {
     "primary": "#4338ca",
     "light": "#818cf8",
@@ -64,10 +64,8 @@
             "group": "Concepts",
             "pages": [
               "concepts/how-it-works",
-              "concepts/apps-and-destinations",
-              "concepts/versions-and-releases",
-              "concepts/drift",
-              "concepts/servers-and-agents"
+              "concepts/servers-and-agents",
+              "concepts/drift"
             ]
           },
           {
@@ -89,7 +87,7 @@
           {
             "group": "Ship",
             "pages": [
-              "guides/builds"
+              "guides/services"
             ]
           },
           {
@@ -104,8 +102,7 @@
           {
             "group": "Fleet",
             "pages": [
-              "guides/agent",
-              "guides/projects"
+              "guides/servers"
             ]
           }
         ]
@@ -116,12 +113,13 @@
           {
             "group": "Configuration",
             "pages": [
+              "reference/install-script",
               "reference/environment",
               "reference/github-app"
             ]
           },
           {
-            "group": "Agent and server",
+            "group": "Machines and the API",
             "pages": [
               "reference/agent-protocol",
               "reference/endpoints",

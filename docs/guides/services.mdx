@@ -1,0 +1,190 @@
+---
+title: "Projects and services"
+sidebarTitle: "Services"
+description: "Add a service from a GitHub repo or an image, change its settings and variables, deploy the changes, follow a build, and roll back."
+icon: "box"
+---
+
+A [project](/reference/glossary#project) groups services. A [service](/reference/glossary#service) is one thing that runs: a GitHub repo and branch that Meridian builds, or an image it pulls. Everything about a service is in its page, and the database is the record: there is no file to write.
+
+## Before you start
+
+- At least one node and a builder. A server installed with `--role control,builder,node` is all three. See [Install](/install).
+- For a repo, Meridian connected to GitHub, under **Settings → GitHub**. See [GitHub App](/reference/github-app).
+
+## Add a project
+
+Open **Projects** and create one with a name. Project and service names start with a lowercase letter, then lowercase letters, digits and `-`, 31 characters at most, such as `shop` or `api-v2`.
+
+A project's page shows a card for each of its services, with its status, its domain and its last deploy.
+
+## Add a service
+
+On the project's page, add a service and pick its source:
+
+<Tabs>
+  <Tab title="GitHub repo">
+    Pick a repository from the ones the GitHub App is installed on, then a branch. Meridian builds the branch's newest commit, and every push to it after that.
+
+    The **root directory** is where the app is in the repository, such as `apps/web`. Leave it empty for the repository's root. It can't leave the repository.
+  </Tab>
+  <Tab title="Image">
+    Type a full image reference with a tag, such as `ghcr.io/acme/worker:1.4.2`. Meridian pulls it on the node and runs it, with no build. Nodes pull it without a registry login, so the image must be public.
+  </Tab>
+</Tabs>
+
+Meridian creates the service and queues its first deployment at once.
+
+## How Meridian builds a repo
+
+The builder builds one deployment at a time, from a copy of the commit that Meridian fetches from GitHub. The builder itself never holds a GitHub token.
+
+<Steps>
+  <Step title="It picks how to build">
+    With a `Dockerfile` in the root directory, BuildKit builds that Dockerfile. Without one, [Railpack](https://railpack.com) looks at the code, works out the language and how to build it, and BuildKit builds Railpack's plan.
+
+    A root directory that isn't in the commit fails the build with `root directory "apps/web" isn't in the repository`.
+  </Step>
+  <Step title="It builds and pushes">
+    The build log streams to the deployment's page as it is written. The image goes to the builder's registry as `<builder>:5000/<project id>-<service id>:d<deployment id>`, and nodes pull it by its digest.
+  </Step>
+  <Step title="It deploys">
+    The deployment moves from `building` to `deploying`, and Meridian places the service on a node. See [Deploy and switch traffic](#deploy-and-switch-traffic).
+  </Step>
+</Steps>
+
+**Custom build command** and **Custom start command**, in the service's settings, replace what Railpack works out. A start command also overrides a Dockerfile's command when the container runs, as `sh -c "<command>"`.
+
+### Pushes
+
+With **auto-deploy** on, as it is for a new service, a push to the branch queues a deployment. GitHub tells Meridian by webhook, and Meridian also reads each branch's head every 60 seconds, in case the webhook never arrives. Either way, one push makes one deployment.
+
+- **A newer commit replaces a queued one.** If a build for the service is still waiting, the newer commit's deployment cancels it.
+- **`[skip ci]` skips a build.** A head commit whose message contains `[skip ci]` builds nothing.
+
+### Cancel a build
+
+Press **Cancel** on a deployment that is queued or building. The builder stops the build within seconds, the deployment ends `cancelled`, and the service's active deployment keeps serving.
+
+A build that fails ends `failed`, with its log. Nothing reaches a node, and the previous deployment keeps serving. A deployment keeps the last 1 MiB of its build log.
+
+## Deploy and switch traffic
+
+On the node, `kaji node` starts the new container beside the old one. [Torii](/reference/glossary#torii) sends it traffic only once it passes its health check, then the old container stops. A new deployment that fails to start ends `failed` with the reason, and the old one keeps serving.
+
+### Deployment statuses
+
+| Status | Means |
+| --- | --- |
+| `queued` | Waiting for the builder. |
+| `building` | The builder is building it. |
+| `deploying` | Built, or an image service's image, and going out to its node. |
+| `active` | Running and serving. A service has one active deployment. |
+| `failed` | The build or the start failed. The deployment page says why. |
+| `cancelled` | Cancelled, or replaced by a newer commit before it built. |
+| `removed` | Was active, and a newer deployment took its place. |
+
+### The generated domain
+
+Every service gets a domain with no DNS to set up:
+
+```text
+<service>-<project>-<4 hex>.<node IP with dashes>.sslip.io
+```
+
+For example `web-shop-3f2a.203-0-113-7.sslip.io`. [sslip.io](https://sslip.io) answers with the IP inside the name, so it points at the service's node. Torii on that node serves it, with a Let's Encrypt certificate it gets on its own. That needs the node's ports 80 and 443 open to the internet.
+
+The domain shows under **Networking** in the service's settings, and on the project's cards. It changes if the service moves to another node.
+
+## The service page
+
+A service's page has four tabs.
+
+### Deployments
+
+The last 50 deployments, newest first, with their status, kind, commit and who started it. Kinds are `push`, `manual`, `rollback` and `redeploy`. Open one to read its build log, live while it builds.
+
+- **Redeploy** deploys the active image again, with the service's current settings and variables.
+- **Rollback**, on an older deployment, goes back to it. See [Roll back](#roll-back).
+- **Cancel** stops a queued or building deployment.
+
+### Variables
+
+Your service's environment variables, as an editable table. Values stay hidden until you press **Show**. To add many at once, paste a `.env` file into the box under the table.
+
+Names start with a letter or `_`, then letters, digits and `_`, such as `DATABASE_URL`. Meridian sets four of its own on every service, and they win over yours:
+
+| Variable | Value |
+| --- | --- |
+| `PORT` | The service's port, `8080` unless you change it. |
+| `MERIDIAN_SERVICE_NAME` | The service's name. |
+| `MERIDIAN_PROJECT_NAME` | The project's name. |
+| `MERIDIAN_PUBLIC_DOMAIN` | The generated domain. |
+
+Variables are encrypted at rest with `MERIDIAN_SECRETS_KEY`. Anyone signed in can read them on this tab. They never appear in logs, Activity or build output: Activity records only which names changed. Build steps don't see them either.
+
+### Settings
+
+| Section | Settings |
+| --- | --- |
+| **Source** | The repository, branch and root directory, or the image. Auto-deploy on push. |
+| **Build** | Custom build command and custom start command. |
+| **Networking** | The generated domain, read-only. The port your app listens on, `8080` by default. |
+| **Deploy** | The health check path, and the restart policy: never, on failure with a number of retries (10 by default), or always. |
+| **Danger** | Delete the service. |
+
+### Logs
+
+The service's container logs, live. They need logs turned on in the node's agent. See [Turn logs on](/guides/servers#turn-logs-on) and [Live stats and logs](/guides/live-stats-and-logs).
+
+## Change settings and variables
+
+A change to a setting or to variables doesn't deploy at once. It's staged, and a banner at the top of the page counts what's waiting, such as `2 changes`, counting each changed setting and variables as one.
+
+- **Deploy** deploys the changes.
+- **Discard** drops them.
+
+What deploying does depends on what changed:
+
+| Changed | Meridian |
+| --- | --- |
+| Source, root directory, build command or start command | Builds the branch's current head again. |
+| Variables, on a repo service | Builds the branch's current head again. |
+| Anything else: port, health check path, restart policy, variables on an image service | Redeploys the active image with the new settings. No build. |
+
+## Roll back
+
+Press **Rollback** on an older deployment. Meridian makes a new deployment of kind `rollback` with that deployment's image, settings and variables, exactly as they were. Those settings and variables become the service's own again, and any staged change is dropped.
+
+A rollback also turns auto-deploy off, so the next push can't undo it. The service page says so:
+
+```text
+Auto-deploy is off since the rollback on <date>.
+```
+
+Press **Turn back on** when you're ready for pushes to deploy again. Until then, a push builds nothing.
+
+## Delete a service
+
+Under **Danger** in its settings. Meridian removes its container from its node, its deployments and its variables. Activity records `service.deleted`.
+
+## Coming next
+
+These aren't in this version:
+
+- A wildcard base domain, such as `*.apps.example.com`, in place of `sslip.io`.
+- Custom domains per service.
+- Replicas: a service runs one container on one node.
+- Databases: one-click Postgres and Redis.
+- Private DNS between services, such as `api.shop.internal`.
+
+## Related
+
+<Columns cols={2}>
+  <Card title="How Meridian works" icon="route" href="/concepts/how-it-works">
+    One push, from GitHub to a running container.
+  </Card>
+  <Card title="Servers" icon="server" href="/guides/servers">
+    Nodes, the builder and the mesh.
+  </Card>
+</Columns>

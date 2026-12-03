@@ -1,6 +1,6 @@
 # Decisions
 
-Each entry records one choice made where the spec was ambiguous. Meridian takes the simplest option that keeps Git as the record. Entries are newest last and keep their numbers for good, so code and commits can cite them. A later entry that reverses an earlier one says so, and the earlier one stays.
+Each entry records one choice made where the spec was ambiguous. Meridian takes the simplest option that keeps the database as the record ([decision 73](#73-the-database-is-the-record); before it, Git was). Entries are newest last and keep their numbers for good, so code and commits can cite them. A later entry that reverses an earlier one says so, and the earlier one stays.
 
 To add one, follow the [contributing rules](development.md#contributing): one short entry at the end, with the next number.
 
@@ -220,6 +220,8 @@ Pull request previews were removed to keep the first release small. Meridian has
 
 ## 44. Meridian polls GitHub instead of taking webhooks
 
+> **Note:** Superseded by [73](#73-the-database-is-the-record): pushes arrive by webhook, with a 60-second poll as the fallback.
+
 Meridian learns of pushes and workflow runs only by polling: every 30 seconds it reads each project's branch head and its deploy workflow's recent runs. ETags make an unchanged repository cost no rate limit. Webhooks only made updates arrive up to 30 seconds sooner, and in exchange Meridian needed an address GitHub could reach, a webhook secret, a signed endpoint and a second code path into the same sync. Meridian on a private network or behind a tunnel now needs nothing from GitHub's side.
 
 ## 45. Meridian is single-user
@@ -304,6 +306,8 @@ It is a clean break. A Kamal config in an infra repository is that config's pars
 
 ## 62. Deploy mode is a project setting
 
+> **Note:** Superseded by [73](#73-the-database-is-the-record).
+
 A project deploys either with CI (`ci`, the default) or with Meridian's servers (`nodes`), set per project, because a repository is one project and one team's choice. Existing projects stay `ci` and behave exactly as before. Switching to `nodes` needs `MERIDIAN_SECRETS_KEY`, and switching back is always allowed. Git is the record in both: configs and version files stay in the infra repository, and Deploy and Roll back still commit. Meridian's own version commits on a `nodes` project carry `[skip ci]`, and the guide tells users to delete `.github/workflows/meridian-deploy.yml` when they switch, since a push of their own would otherwise start it. Placement stays `hosts:` in the config. The design is [the spec](specs/2026-12-02-platform-phase-1-design.md).
 
 ## 63. A kaji node reconciles, and Meridian never connects in
@@ -311,6 +315,8 @@ A project deploys either with CI (`ci`, the default) or with Meridian's servers 
 `kaji node`, a long-running Kaji command in a container on each server with the Docker socket, asks Meridian for the units Git places on its server and makes it so, reusing Kaji's per-host deploy against the local socket. This extends [decision 59](#59-kaji-and-torii-replace-kamal): Kaji no longer runs only in CI over SSH. Nodes pull, about every 5 seconds, so Meridian needs no SSH key and still never connects in, and a node that can't reach Meridian keeps what runs. Only a per-server token that an agent's snapshot has bound to a server may read desired state, so a node sees only its own server's units. The agent stays read-only and unchanged. The types are in `kaji/nodeapi`, shared by both sides. Meridian connects to no server, except to build, in [decision 68](#68-builds-run-over-ssh-on-one-build-server).
 
 ## 64. Meridian keeps encrypted secret values for nodes
+
+> **Note:** Superseded by [73](#73-the-database-is-the-record): every service's variables are sealed in Meridian, per service.
 
 A node can't read GitHub's secrets, so for a `nodes` project Meridian holds the values, sealed with AES-256-GCM under `MERIDIAN_SECRETS_KEY`, bound to `<project id>/<name>` so a value can't be moved to another name. They are never logged, never returned by the API, and never in an event or a report's error. A node gets only the secrets its server's units need. A unit missing a value is left out, not run with an empty one. This changes the first half of README principle 4, "values go straight to GitHub": for `ci` projects that still holds, and for `nodes` projects the values live encrypted in Meridian. If the key is lost, each secret is set again.
 
@@ -324,24 +330,50 @@ A node reports each unit as applying, succeeded, failed or removed. A deploy is 
 
 ## 67. Servers have roles
 
+> **Note:** Superseded by [74](#74-one-installer-three-roles-joined-with-one-line).
+
 A server has one role, `node` or `build`, or none, set on its page. `node` marks a server that runs apps for every `hosts: ["*"]`, and `build` marks the one server that builds images. A server can't be both, and only one server is the build server. A role is Meridian's own data and not Git's, so it isn't in a config, and a server with no role changes nothing for anything that names it in `hosts:`. The design is [the spec](specs/2026-12-03-platform-phase-2-design.md).
 
 ## 68. Builds run over SSH on one build server
+
+> **Note:** Superseded by [74](#74-one-installer-three-roles-joined-with-one-line): `kaji build` on the builder polls Meridian, and Meridian never connects in.
 
 Meridian builds an app's image on its build server, over SSH, with an ed25519 key of its own that is sealed under `MERIDIAN_SECRETS_KEY`. This is the one place Meridian connects to a server, which [decision 63](#63-a-kaji-node-reconciles-and-meridian-never-connects-in) said it never does for nodes. The connection reaches only the build server's Docker, and the operator adds the key to its `authorized_keys` by hand. Host keys are pinned on first use, and a changed key leaves builds queued until the operator accepts it. The GitHub installation token never leaves Meridian: the source goes to the build server as a tarball Meridian fetched. A builder in Meridian's own container was rejected because it would need the Docker socket. A node doing the building was rejected because every node would then need the source token and a registry login that can push.
 
 ## 69. Build and deploy on push, with roll back pausing it
 
+> **Note:** Superseded by [73](#73-the-database-is-the-record): one auto-deploy switch per service, which a rollback still pauses.
+
 Two switches decide how far a push goes. **Build on push** is per app, and **Deploy on push** is per destination. With Build on push on, Meridian builds the newest commit of the source repo's default branch that lacks `[skip ci]`. With Deploy on push on, it commits the built tag to the version file, as a person's Deploy would. With Deploy on push off, the tag waits in the Deploy panel. Meridian's own version commits carry `[skip ci]`, so a source repo that is the infra repo doesn't build in a loop. Roll back turns Deploy on push off, because the next build would otherwise undo it. Turning it on again is a person's choice.
 
 ## 70. `"*"` means every node
 
+> **Note:** Superseded by [73](#73-the-database-is-the-record): Meridian places each service on a node.
+
 In a `nodes` project, `hosts: ["*"]` places an app on every server with the `node` role, so a new node runs every app with nothing to edit. This changes [decision 62](#62-deploy-mode-is-a-project-setting)'s "Placement stays `hosts:` in the config" only by one word: placement is still `hosts:`, and `"*"` is a name for a set Meridian knows. It is refused in a `ci` project, which deploys to the hosts it names. An accessory can't use it, except `cloudflare/cloudflared`, since a database on every node is never what anyone meant. An accessory on a named server that has no role stays there.
 
 ## 71. The tunnel connector starts last and stops first
+
+> **Note:** Superseded by [73](#73-the-database-is-the-record): Cloudflare Tunnel is out of milestone 1.
 
 A Cloudflare Tunnel's connector in a `nodes` project is one `cloudflared` accessory with `hosts: ["*"]`. Cloudflare sends a request to the nearest connector, so a connector that starts before the apps would answer `404`. Each node starts it only after all its app units succeeded, and removes it before any app. If removing it fails, the apps stay up, because a connector left running is a smaller harm than apps taken down. A connector already running stays up when a new app unit fails, because taking it down would turn one bad app into a fleet-wide outage. A node removes only what Meridian lists ([decision 65](#65-a-node-removes-only-what-meridian-lists)), with one exception: when a connector unit is applied again without an accessory it ran before, as a renamed connector, the node takes that old connector down. This replaces the tunnel guide's manual `kaji accessory up` step, for `nodes` projects only.
 
 ## 72. A team signs in as themselves
 
 Anyone signed in can invite someone by email from **Settings → People**. The invite is a link, shown once, that works for 7 days and only once; Meridian stores only its SHA-256 digest and sends no email. Accepting it makes a user with the invited address and signs them in. Anyone signed in can withdraw an invite or remove another person, which signs them out everywhere; nobody can remove themselves, so a Meridian always has someone who can sign in. There are no roles: everyone can do everything, as in [decision 45](#45-meridian-is-single-user), which this supersedes, because Meridian is now a team's platform rather than one person's fleet. The events are `user.invited`, `user.joined` and `user.removed`.
+
+## 73. The database is the record
+
+Meridian is a self-hosted platform, not a view of an infra repository: projects, services, settings, variables and deployments live in its database and are changed in the UI. This supersedes Git as the record, `ci` and `nodes` modes, version files, Kaji configs for apps, and the CI workflow; there is no upgrade path from v0.x, and installs start fresh. A service's settings are one JSON document with a staged draft beside it, and a deployment snapshots the image, the settings and the sealed variables, so it never changes and a rollback is exact. A rollback also pauses auto-deploy, as [decision 69](#69-build-and-deploy-on-push-with-roll-back-pausing-it) did, so the next push can't undo it. Variables are sealed per service under `MERIDIAN_SECRETS_KEY` and readable by anyone signed in, which relaxes README principle 4 from "write-only" to "encrypted at rest, never in logs, events or builds". Pushes arrive by webhook, with a 60-second poll of each auto-deploy service's head as the fallback, so a Meridian GitHub can't reach still deploys. The design is [the spec](specs/2026-12-03-self-hosted-railway-design.md).
+
+## 74. One installer, three roles, joined with one line
+
+`install.sh` sets up every server with any mix of `control`, `builder` and `node`, as systemd units that each `docker run` one container, and running it again upgrades without new keys or a new identity. A server joins with a single-use token that expires in an hour, from **Servers → Add server**, and gets a per-server agent token. The control plane has no domain at first, so it serves a self-signed certificate and every join line carries the SHA-256 pin of its public key, which the installer, the agent, `kaji node` and `kaji build` all enforce, so tokens and variables never go to anyone else. Builds run only on the builder, whose `kaji build` polls for jobs as `kaji node` polls for units, so Meridian still never connects in. This replaces the SSH build server of [decision 68](#68-builds-run-over-ssh-on-one-build-server) and the roles of [decision 67](#67-servers-have-roles).
+
+## 75. Meridian keeps its servers on a WireGuard mesh
+
+Every server is a WireGuard peer of every other, on UDP 51820. Addresses come from `10.210.0.0/16` in join order, and each node's containers get `10.211.<k>.0/24`, so a node's services are routable from every server and two nodes never clash. Keys are made on the server and only public keys pass through Meridian, in desired state. `kaji node` applies the mesh before any unit, with kernel WireGuard when it can create the link and `wireguard-go` otherwise, because a Proxmox LXC container usually has no kernel module. The builder's registry listens only on its mesh address, over plain HTTP, since the mesh already encrypts; nodes list `10.210.0.0/16` as insecure registries. Docker Swarm and k3s were set aside: they would hand the deploy path to another orchestrator and are heavy in LXC.
+
+## 76. A generated domain is sslip.io on the service's node
+
+In milestone 1 a service's domain is `<service>-<project>-<4 hex>.<node public IP with dashes>.sslip.io`, served by Torii on the node it runs on, with Torii's own Let's Encrypt certificate. It needs no DNS and no setting. The spec's wildcard base domain moves to milestone 2, because a wildcard pointing at several nodes needs every node to route every service and share certificates, which arrive with cross-node proxying and central ACME. The cost is a domain that changes when a service moves to another node.

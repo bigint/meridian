@@ -1,93 +1,74 @@
 ---
 title: "Environment variables"
 sidebarTitle: "Environment"
-description: "Every environment variable that Meridian, its agent and the CI workflow read, with its default and what it changes."
+description: "Every environment variable that Meridian, the agent, kaji node and kaji build read, and the ones Meridian sets on your services."
 icon: "key"
 ---
 
-This page lists every environment variable Meridian reads, with its default. Meridian keeps everything specific to your site here, so it stays out of the database and out of Git.
+This page lists every environment variable Meridian's programs read, with its default. On a server set up by [the install script](/reference/install-script), they live in `/etc/meridian/meridian.env`, which every container reads. After you change the file, restart the unit that reads it, such as `systemctl restart meridian-agent`.
 
-Settings you change inside the app are on [Settings](/operate/settings). The **Connections** card on that page shows what Meridian read from the environment: GitHub and the Kaji release its CI workflow downloads.
-
-In Meridian's own `config/meridian.yml`, put plain values under `env.clear` and secret names under `env.secret`. [Kaji](/reference/glossary#kaji) reads the secrets' values from its environment:
-
-```yaml config/meridian.yml
-env:
-  clear:
-    MERIDIAN_URL: https://meridian.example.com
-  secret:
-    - SECRET_KEY_BASE
-    - GITHUB_APP_ID
-    - GITHUB_APP_PRIVATE_KEY
-```
+Settings you change in the app, such as GitHub and your team, are in the database. See [Settings](/operate/settings).
 
 ## Meridian
 
 <ResponseField name="SECRET_KEY_BASE" type="string" required>
-  The key that signs session cookies, and the grants that open live logs and traffic. Make one with `openssl rand -hex 64`. Unset, Meridian refuses to start.
+  The key that signs session cookies, and the grants that open live logs and traffic. The installer makes one with `openssl rand -hex 64`. Unset, Meridian refuses to start.
 
-  Meridian also derives the first-run setup code from it, and `meridian setup-code` prints that code. If you change this key, every session is signed out and the setup code changes.
+  Meridian also derives the first-run setup code from it, and `meridian setup-code` prints that code. If you change this key, everyone is signed out and the setup code changes.
 </ResponseField>
 
 <ResponseField name="MERIDIAN_URL" type="string" required>
-  The address you and the agents use, for example `https://meridian.example.com`.
+  The address you and the servers reach Meridian at. The installer sets `https://<public IP>`.
 
-  - An `https://` URL turns on forced HTTPS, HSTS (a header that tells browsers to use HTTPS only) and secure cookies. It also trusts the proxy in front that handles TLS, which is [Torii](/reference/glossary#torii).
-  - A plain `http://` URL turns all of that off. Use it to try Meridian on a local network.
-  - Meridian answers only requests for this URL's host, in the `Host` header. It refuses every other host, except `/up`, which monitors and load balancers call by IP address, and the agents' endpoints, which take an agent token and no cookie.
+  - An `https://` URL turns on forced HTTPS, HSTS and secure cookies, and trusts the proxy in front, [Torii](/reference/glossary#torii), with TLS.
+  - A plain `http://` URL turns all of that off. Use it only on your own machine.
+  - Meridian answers only requests for this URL's host. It refuses every other host, except on `/up` and the machine endpoints under `/agent/` and `/cable`, which take a server's token and no cookie.
+  - The GitHub App's webhook and callback addresses are made from it.
   - Unset, or without a host, Meridian refuses to start.
 
-  The agent reads a variable with the same name. See [Agent](#agent).
-</ResponseField>
-
-<ResponseField name="MERIDIAN_LOG_LEVEL" type="string" default="info">
-  How much Meridian logs: `debug`, `info`, `warn` or `error`. Meridian logs to standard output, which `docker logs` reads. `debug` can log personal data.
-</ResponseField>
-
-<ResponseField name="PORT" type="integer" default="3000">
-  The port Meridian listens on. The image sets `80`, the `port` in `config/meridian.yml`.
-</ResponseField>
-
-<ResponseField name="MERIDIAN_DATA_DIR" type="string" default="storage">
-  Where the SQLite database lives, as `production.sqlite3`. The image sets `/meridian/storage`, the volume in `config/meridian.yml`.
+  The agent, `kaji node` and `kaji build` read a variable of the same name: where to reach Meridian.
 </ResponseField>
 
 <ResponseField name="MERIDIAN_SECRETS_KEY" type="string">
-  The key that encrypts secret values for projects that deploy with Meridian's servers, so Meridian can hand each server the values it needs. Meridian stores those values encrypted, and needs this key to read them. Make one with `openssl rand -base64 32`. It must decode to 32 bytes, and Meridian refuses to start if it doesn't.
+  The key that encrypts your services' variables, the variables each deployment keeps, and the GitHub App's credentials. The installer makes one with `openssl rand -base64 32`. It must decode to 32 bytes, or Meridian refuses to start. Meridian starts without it, but then can't keep variables or connect GitHub.
 
-  If you lose this key, or change it, the stored values can't be read. You must set each secret again after you restore or change the key.
+  If you lose this key, or change it, nothing Meridian encrypted can be read again: you must set every variable again and connect GitHub again. Back it up with the database.
+</ResponseField>
+
+<ResponseField name="MERIDIAN_PIN" type="string">
+  The pin of Meridian's own certificate, as `sha256//` and the base64 SHA-256 of its public key. The installer sets it from the self-signed certificate it makes. Meridian puts it in every join line, as `--pin`. Unset, join lines have no `--pin`, and servers check Meridian's certificate against the system's roots.
+</ResponseField>
+
+<ResponseField name="MERIDIAN_LOG_LEVEL" type="string" default="info">
+  How much Meridian logs: `debug`, `info`, `warn` or `error`, to standard output. `debug` can log personal data.
+</ResponseField>
+
+<ResponseField name="PORT" type="integer" default="3000">
+  The port Meridian listens on. The image sets `80`, which Torii routes to.
+</ResponseField>
+
+<ResponseField name="MERIDIAN_DATA_DIR" type="string" default="storage">
+  Where the SQLite database lives, as `production.sqlite3`. The image sets `/meridian/storage`, which the installer mounts from the `meridian_data` volume.
 </ResponseField>
 
 ## GitHub
 
-Meridian talks to GitHub as a GitHub App, or with a personal access token. When `GITHUB_APP_ID` and `GITHUB_APP_PRIVATE_KEY` are both set, Meridian uses the App, even if `GITHUB_TOKEN` is set too. See [GitHub App](/reference/github-app).
-
-<ResponseField name="GITHUB_APP_ID" type="string">
-  The GitHub App's ID, from the App's settings page. You need it to use the App.
-</ResponseField>
-
-<ResponseField name="GITHUB_APP_PRIVATE_KEY" type="string">
-  The App's private key: the whole PEM file that GitHub gives you. Meridian turns each literal `\n` into a new line, so the key can sit on one line. You need it to use the App.
-</ResponseField>
-
-<ResponseField name="GITHUB_TOKEN" type="string">
-  A personal access token to use in place of a GitHub App. Meridian makes every call as the token's owner. In this mode, projects need no installation ID. For the scopes it needs, see [Using a token instead](/reference/github-app#using-a-token-instead).
-</ResponseField>
+GitHub's credentials aren't environment variables: Meridian makes its own App from **Settings → GitHub** and keeps its key in the database. See [GitHub App](/reference/github-app).
 
 <ResponseField name="GITHUB_API_URL" type="string" default="https://api.github.com/">
-  The address of the GitHub API. Set it for GitHub Enterprise Server, for example `https://github.example.com/api/v3/`. Links to repositories, commits and files go to the same host, without `/api/v3`.
+  The address of GitHub's API. Meridian's tests point it at a fake GitHub.
 </ResponseField>
 
 ## Set by the image
 
-The image sets these, and you shouldn't need to change them. They are here so nothing Meridian reads is a secret.
+The image sets these, and you shouldn't need to change them.
 
 <ResponseField name="MERIDIAN_WEB_DIR" type="string">
   Where the Next.js server is. Meridian starts it as a child on `127.0.0.1:3001` and passes it every request that isn't its own. Unset, Meridian starts no web server, as in development, where `bin/dev` runs it.
 </ResponseField>
 
 <ResponseField name="MERIDIAN_WEB_USER" type="string" default="meridian-web">
-  The user the web server runs as, through `sudo`, so it can't read Meridian's database or environment. Unset, it runs as Meridian's own user.
+  The user the web server runs as, through `sudo`, so it can't read Meridian's database or environment.
 </ResponseField>
 
 <ResponseField name="MERIDIAN_INTERNAL_TOKEN" type="string">
@@ -95,75 +76,96 @@ The image sets these, and you shouldn't need to change them. They are here so no
 </ResponseField>
 
 <ResponseField name="MERIDIAN_VERSION" type="string" default="dev">
-  The release, which the account menu shows and the **Agents** page uses as the agent's image tag. Releases bake it into the image.
+  The release, which the account menu shows. Join lines fetch `install.sh` at this tag, or at `main` for `dev`. Releases bake it into the image.
+</ResponseField>
+
+## Every server
+
+The installer writes these on every server, from what Meridian answered when the server joined. The agent, `kaji node` and `kaji build` read them.
+
+<ResponseField name="MERIDIAN_TOKEN" type="string" required>
+  The server's own agent token, sent as `Authorization: Bearer`. Removing the server revokes it.
+</ResponseField>
+
+<ResponseField name="MERIDIAN_PIN" type="string">
+  As above. With it, each program accepts only a certificate whose public key matches, and refuses every other, naming the mismatch.
+</ResponseField>
+
+<ResponseField name="MERIDIAN_SERVER_ID, MERIDIAN_MESH_ADDRESS, MERIDIAN_SUBNET, MERIDIAN_PUBLIC_IP" type="string">
+  The installer's own record of the server's ID, mesh address, container subnet and public address, so running it again keeps the same identity.
 </ResponseField>
 
 ## Agent
 
-The [agent](/reference/glossary#agent) reads these in `agent/config.go`. If a value is bad, the agent stops at start with exit code 2, and logs a line that names the variable. See [Install the agent](/guides/agent).
-
-<ResponseField name="MERIDIAN_URL" type="string" required>
-  Meridian's base URL, `http://` or `https://`, for example `https://meridian.example.com`. The agent drops a trailing `/`.
-
-  The agent sends snapshots to `$MERIDIAN_URL/agent/snapshots` and opens the live line at `$MERIDIAN_URL/cable`. You don't need it with `-print`.
-
-  With `http://`, the token and every report cross the network unencrypted, so the agent logs a warning at start, unless the host is `localhost` or a loopback address.
-</ResponseField>
-
-<ResponseField name="MERIDIAN_TOKEN" type="string" required>
-  The agent token, which you create on the **Agents** page. The agent sends it as `Authorization: Bearer` on snapshots and on the live line. You don't need it with `-print`.
-</ResponseField>
+The [agent](/reference/glossary#agent) reads these in `agent/config.go`. If a value is bad, it stops at start with exit code 2, and logs a line that names the variable.
 
 <ResponseField name="DOCKER_HOST" type="string" default="unix:///var/run/docker.sock">
-  Where to reach the Docker API: `unix://…` or `tcp://host:port`. Point it at the read-only socket proxy, for example `tcp://meridian-agent-docker:2375`.
+  Where to reach the Docker API: `unix://…` or `tcp://host:port`. The installer mounts the host's socket.
 </ResponseField>
 
 <ResponseField name="MERIDIAN_INTERVAL" type="duration" default="15s">
-  How often the agent sends a snapshot. Use a Go duration (`30s`, `1m`) or plain seconds (`30`), at least `1s`.
-
-  The agent moves each wait by a random ±20%, so a fleet of agents doesn't report all at once. A server turns stale after three intervals, and never sooner than 45 seconds.
+  How often the agent sends a snapshot. Use a Go duration (`30s`, `1m`) or plain seconds (`30`), at least `1s`. The agent moves each wait by a random ±20%. A server turns stale after three intervals, and never sooner than 45 seconds.
 </ResponseField>
 
 <ResponseField name="MERIDIAN_LABELS" type="string">
-  Labels for the server, as `key=value` pairs separated by commas: `region=sgp,provider=ovh`. The board groups and filters by them.
-
-  `lat` and `lng` place the server on the map. Meridian keeps up to 32 labels.
-</ResponseField>
-
-<ResponseField name="MERIDIAN_MACHINE_ID" type="string">
-  An ID for the host that never changes. Unset, the agent reads `/host/etc/machine-id`, then `/etc/machine-id`. The agent needs an ID from one of these, or it does not start.
-</ResponseField>
-
-<ResponseField name="MERIDIAN_HOSTNAME" type="string">
-  The host name to report. Unset, the agent reads `/host/etc/hostname`, then falls back to the container's own host name. It must be a plain host name, because **New app** writes it into Kaji configs.
-</ResponseField>
-
-<ResponseField name="MERIDIAN_LIVE" type="boolean" default="true">
-  Keeps the live line to `/cable` open, for live stats, logs and traffic. `0` or `false` turns it off: no WebSocket, no stats streams, no `/proc` reads and no logs.
+  Labels for the server, as `key=value` pairs separated by commas: `region=sgp,provider=ovh`. The board groups and filters by them. `lat` and `lng` place the server on the map. Meridian keeps up to 32 labels.
 </ResponseField>
 
 <ResponseField name="MERIDIAN_LOGS" type="boolean" default="false">
-  `1` or `true` lets Meridian follow the logs of Kaji's containers while you read them. It needs the live line, so `MERIDIAN_LIVE=0` turns it off too. The agent's config on the **Agents** page sets it to `"1"`.
+  `1` or `true` lets Meridian follow your services' container logs, and Torii's request lines, while someone reads them. It needs the live line. The installer leaves it off. See [Turn logs on](/guides/servers#turn-logs-on).
+</ResponseField>
+
+<ResponseField name="MERIDIAN_LIVE" type="boolean" default="true">
+  Keeps the live line to `/cable` open, for live stats, logs and traffic. `0` or `false` turns it off.
+</ResponseField>
+
+<ResponseField name="MERIDIAN_MACHINE_ID" type="string">
+  An ID for the host that never changes. Unset, the agent reads `/host/etc/machine-id`, then `/etc/machine-id`.
+</ResponseField>
+
+<ResponseField name="MERIDIAN_HOSTNAME" type="string">
+  The host name to report. Unset, the agent reads `/host/etc/hostname`, then the container's own host name.
 </ResponseField>
 
 <ResponseField name="-print" type="flag">
-  A command-line flag, not a variable. `meridian-agent -print` collects one snapshot, prints it as JSON to standard output, and exits. It needs no URL or token.
+  A command-line flag, not a variable. `meridian-agent -print` collects one snapshot, prints it as JSON and exits. It needs no URL or token.
 </ResponseField>
 
-## CI
+## kaji node
 
-The [CI workflow](/reference/glossary#ci-workflow), `.github/workflows/meridian-deploy.yml`, reads one repository variable and two required repository secrets. See [CI workflow](/reference/ci-workflow).
-
-<ResponseField name="MERIDIAN_RUNS_ON" type="repository variable" default="ubuntu-latest">
-  The runner that both jobs use. Set it to `self-hosted`, or to one of your runner labels, when GitHub's hosted runners can't reach your servers. Set it in the infra repository under **Settings → Secrets and variables → Actions → Variables**.
+<ResponseField name="KAJI_MESH_KEY" type="string" default="/var/lib/kaji-node/wg.key">
+  The server's WireGuard private key. `kaji mesh-key` makes it once, mode `0600`, and prints the public key.
 </ResponseField>
 
-<ResponseField name="KAJI_SSH_KEY" type="repository secret" required>
-  The private key, in PEM form, Kaji uses to connect to your servers over SSH.
+<ResponseField name="KAJI_NODE_STATE" type="string" default="/var/lib/kaji-node/state.json">
+  Where the node keeps what it last applied, so a restart doesn't redeploy.
 </ResponseField>
 
-<ResponseField name="REGISTRY_PASSWORD" type="repository secret" required>
-  The password Kaji uses to log in to your image registry, as `registry.password` names it in your configs.
+<ResponseField name="KAJI_TORII_IMAGE" type="string">
+  The Torii image the node starts. The installer sets the release's `ghcr.io/bigint/meridian-torii`.
 </ResponseField>
 
-The workflow passes every other repository secret to the Kaji step as an environment variable with the same name, and Kaji reads each secret a config names from there.
+<ResponseField name="DOCKER_HOST" type="string" default="unix:///var/run/docker.sock">
+  The Docker the node runs containers with.
+</ResponseField>
+
+## kaji build
+
+<ResponseField name="BUILDKIT_HOST" type="string" default="tcp://buildkitd:1234">
+  Where `buildctl` reaches BuildKit.
+</ResponseField>
+
+`kaji build` also reads `MERIDIAN_URL`, `MERIDIAN_TOKEN` and `MERIDIAN_PIN`, and asks Meridian for a build every 3 seconds.
+
+## On your services
+
+Meridian sets these on every service's container, on top of the service's own variables. A variable of yours with the same name is replaced.
+
+| Variable | Value |
+| --- | --- |
+| `PORT` | The port in the service's settings, `8080` by default. Torii sends traffic to it. |
+| `MERIDIAN_SERVICE_NAME` | The service's name, such as `web`. |
+| `MERIDIAN_PROJECT_NAME` | The project's name, such as `shop`. |
+| `MERIDIAN_PUBLIC_DOMAIN` | The service's generated domain. |
+
+See [Variables](/guides/services#variables).

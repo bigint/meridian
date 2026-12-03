@@ -1,274 +1,125 @@
 ---
 title: "Install Meridian"
 sidebarTitle: "Install"
-description: "Connect Meridian to GitHub, deploy it with Kaji, add your infra repository and put the agent on your servers. It takes about 15 minutes."
+description: "Install a control plane, a builder and nodes, each with one command, connect GitHub, and invite your team."
 icon: "download"
 ---
 
-import GitHubAppPermissions from "/snippets/github-app-permissions.mdx";
+Meridian runs on servers you bring. One command on each server sets it up: the first becomes the control plane, and every other one joins with a line Meridian gives you. To try everything on one server first, follow the [quickstart](/quickstart).
 
-This guide takes you from nothing to a board that shows every app on every server. To look around first without connecting anything, follow the [quickstart](/quickstart).
+## Plan your servers
 
-Meridian is one container with SQLite inside it. You deploy it with [Kaji](/reference/glossary#kaji), Meridian's deployer, which runs apps as Docker containers on your own servers over SSH.
+| Role | Runs |
+| --- | --- |
+| `control` | Meridian: the pages, the API and the database. |
+| `builder` | BuildKit, Railpack and the registry. Builds take its CPU, and images its disk. |
+| `node` | Your services, and Torii for their traffic. |
+
+You can start with all three roles on one server and add servers later. Or put `control,builder` on one server and run your services on nodes of their own. This version has one control plane and one builder, and any number of nodes.
 
 ## Before you start
 
-You need:
+On every server:
 
-- A server for Meridian with Docker installed, that you can reach over SSH, and that can reach `api.github.com` over HTTPS.
-- A DNS name for Meridian, such as `meridian.example.com`, pointing at that server. [Torii](/reference/glossary#torii), Meridian's web proxy, gets a Let's Encrypt certificate for it. So ports 80 and 443 must be open.
-- A GitHub account or organisation where you can create a GitHub App, or a personal access token.
-- An [infra repository](/reference/glossary#infra-repository), the Git repository that holds your Kaji configs.
+- Ubuntu 22.04 or 24.04, or Debian 12 or 13, on a VM, bare metal or a Proxmox LXC container. See [Proxmox LXC](/guides/servers#proxmox-lxc).
+- Root access, and systemd.
+- An IP address every other server can reach, with UDP port `51820` open between all servers, for the [mesh](/guides/servers#the-mesh).
+
+On the control plane and every node: TCP ports 80 and 443 open to the internet. Torii serves Meridian on the control plane, and your services on the nodes, with Let's Encrypt certificates.
 
 <Steps>
-  <Step title="Connect Meridian to GitHub">
-    Meridian uses GitHub's API to read your configs, commit deploys and set secrets. Pick how it signs in to GitHub.
-
-    <Tabs>
-      <Tab title="GitHub App">
-        A GitHub App reaches only the repositories you install it on. Use it for production.
-
-        1. Open **Settings**, **Developer settings**, **GitHub Apps**, **New GitHub App**. For an organisation, open the organisation's **Settings**, then **Developer settings**, **GitHub Apps**.
-        2. Set **Homepage URL** to your Meridian URL, such as `https://meridian.example.com`.
-        3. Under **Webhook**, untick **Active**. Meridian polls GitHub instead.
-        4. Give the App these repository permissions:
-
-        <GitHubAppPermissions />
-
-        5. Create the App and note its **App ID**.
-        6. Under **Private keys**, press **Generate a private key**. GitHub downloads a `.pem` file.
-        7. Press **Install App**. Pick the infra repository.
-        8. Note the installation ID. After you install, it is the number at the end of the page's URL, such as `12345678` in `https://github.com/settings/installations/12345678`.
-
-        You now have three values: the App ID, the private key and the installation ID.
-      </Tab>
-      <Tab title="Personal access token">
-        A token acts as the person who made it, on every repository they can reach. Use it for a homelab or a trial. If you set both, Meridian uses the App.
-
-        1. In GitHub, open **Settings**, **Developer settings**, **Personal access tokens**.
-        2. Create a fine-grained token for the infra repository. Give it the same repository permissions as the App:
-           - **Contents**, **Pull requests**, **Actions**, **Secrets** and **Workflows**: read and write.
-           - **Metadata**: read.
-
-           A classic token with the `repo` and `workflow` scopes also works.
-
-        You now have the token. Leave the installation ID blank in step 6.
-      </Tab>
-    </Tabs>
-  </Step>
-
-  <Step title="Get Kaji">
-    Each Meridian [release](https://github.com/bigint/meridian/releases) carries Kaji as one binary: `kaji-linux-amd64`, `kaji-linux-arm64` and `kaji-darwin-arm64`, with a `checksums.txt` beside them. Download the one for your machine, check it and put it on your `PATH`:
+  <Step title="Install the control plane">
+    On the first server, as root:
 
     ```bash
-    base=https://github.com/bigint/meridian/releases/download/v0.1.8
-    curl -fsSLO "$base/kaji-linux-amd64"
-    curl -fsSLO "$base/checksums.txt"
-    grep " kaji-linux-amd64$" checksums.txt | sha256sum -c -
-    install -m 0755 kaji-linux-amd64 /usr/local/bin/kaji
-    kaji version
+    curl -fsSL https://raw.githubusercontent.com/bigint/meridian/main/install.sh | sh -s -- --role control
     ```
 
-    On a Mac, use `kaji-darwin-arm64` and `shasum -a 256 -c -` instead of `sha256sum -c -`.
-  </Step>
+    Add `,builder` or `,builder,node` to give this server those roles too. Add `--version v0.3.0` to run a given release rather than the latest.
 
-  <Step title="Fill in config/meridian.yml">
-    Clone Meridian at the release you want to run:
+    The installer checks the OS, installs Docker, generates Meridian's keys and a self-signed certificate for the server's IP address, and starts Meridian behind Torii. It writes everything it generated to `/etc/meridian/meridian.env`, readable by root only. Then it prints Meridian's URL, the setup code and the certificate's pin:
 
-    ```bash
-    git clone --branch v0.1.8 https://github.com/bigint/meridian
-    cd meridian
+    ```text Output
+    == Done
+    Meridian:   https://203.0.113.5
+    Setup code: 3e1f0c9a8b7d6e5f4a3b
+    Pin:        sha256//q7l0…
     ```
 
-    `config/meridian.yml` has five numbered placeholders to fill in. Here they are, highlighted:
-
-    ```yaml config/meridian.yml {2,6,9,15,23}
-    app: meridian
-    image: ghcr.io/bigint/meridian             # 5. your registry, if you build the image yourself
-
-    servers:
-      web:
-        hosts: [meridian.internal.example.com] # 1. the host to run on
-        port: 80
-        http:
-          hosts: [meridian.example.com]        # 2. where you'll reach it
-          tls: true
-          health_path: /up
-
-    env:
-      clear:
-        MERIDIAN_URL: https://meridian.example.com   # 3. same as http.hosts
-      secret:
-        - SECRET_KEY_BASE
-        - GITHUB_APP_ID
-        - GITHUB_APP_PRIVATE_KEY
-
-    registry:
-      server: ghcr.io
-      username: your-github-user              # 4. a registry you can pull from
-      password: REGISTRY_PASSWORD
-    ```
-
-    | # | Key | Set it to |
-    | --- | --- | --- |
-    | 1 | `servers.web.hosts` | The host Kaji connects to over SSH. |
-    | 2 | `servers.web.http.hosts` | The DNS name you use to reach Meridian. |
-    | 3 | `env.clear.MERIDIAN_URL` | `https://` followed by that DNS name. Meridian answers only to this host. |
-    | 4 | `registry.username` | A user that can pull from the registry. For the published image, any GitHub user with a token that can read packages. |
-    | 5 | `image` | Leave it to run the published image. Set your own registry and repository only if you build the image yourself. |
-
-    If you use a personal access token instead of an App, change the secret list:
-
-    ```yaml config/meridian.yml
-      secret:
-        - SECRET_KEY_BASE
-        - GITHUB_TOKEN
-    ```
-
-    The rest of the file keeps Meridian's SQLite database on the `meridian_storage` volume.
-  </Step>
-
-  <Step title="Provide the secrets">
-    Kaji reads every secret a config names from its own environment. Set them in your shell, or read them from a password manager. Never write a real value into the config.
-
-    <Tabs>
-      <Tab title="GitHub App">
-        ```bash
-        export REGISTRY_PASSWORD=...              # a token that can pull from the registry
-        export SECRET_KEY_BASE=$(openssl rand -hex 64)
-        export GITHUB_APP_ID=123456
-        export GITHUB_APP_PRIVATE_KEY="$(cat meridian.private-key.pem)"
-        ```
-      </Tab>
-      <Tab title="Personal access token">
-        ```bash
-        export REGISTRY_PASSWORD=...
-        export SECRET_KEY_BASE=$(openssl rand -hex 64)
-        export GITHUB_TOKEN=github_pat_...
-        ```
-      </Tab>
-    </Tabs>
-
-    Kaji connects over SSH with your SSH agent, `~/.ssh/id_ed25519` or `~/.ssh/id_rsa`. To use another key, put the key itself, not its path, in `KAJI_SSH_KEY`.
+    [The install script](/reference/install-script) lists every step, file and unit.
 
     <Warning>
-    Keep `SECRET_KEY_BASE` safe, and never change it. Meridian signs session cookies with it and makes the setup code from it. A new value signs everyone out.
+    Copy `SECRET_KEY_BASE` and `MERIDIAN_SECRETS_KEY` from `/etc/meridian/meridian.env` somewhere safe. Meridian encrypts your variables and its GitHub App key with `MERIDIAN_SECRETS_KEY`, and nothing can read them without it.
     </Warning>
   </Step>
 
-  <Step title="Deploy Meridian">
-    <Tabs>
-      <Tab title="Published image">
-        Deploy the published image of a release:
-
-        ```bash
-        kaji deploy -c config/meridian.yml --version v0.1.8
-        ```
-      </Tab>
-      <Tab title="Your own build">
-        With your registry in placeholders 4 and 5, build and push your checkout, then deploy that tag:
-
-        ```bash
-        docker build -t ghcr.io/you/meridian:my-build .
-        docker push ghcr.io/you/meridian:my-build
-        kaji deploy -c config/meridian.yml --version my-build
-        ```
-      </Tab>
-    </Tabs>
-
-    The first `kaji deploy` to a host starts [Torii](/reference/glossary#torii), Meridian's web proxy, which gets a Let's Encrypt certificate for your DNS name. Then Kaji starts Meridian as the container `meridian-web-v0.1.8`. On first start, Meridian creates its database. Check that it answers:
-
-    ```bash
-    curl https://meridian.example.com/up
-    ```
-
-    A `200` response means Meridian is up.
-  </Step>
-
   <Step title="Create your account">
-    Open `https://meridian.example.com`. Meridian shows **Welcome to Meridian** and asks for a **Setup code**. The code proves that you run the server. Opening the page writes it to Meridian's log. Read it with either command, where the container's name ends in the version you deployed:
+    Open the URL. Your browser warns that the certificate is self-signed. To check you've reached your own server, compare the certificate's SHA-256 fingerprint in the browser with the server's:
 
     ```bash
-    ssh meridian.internal.example.com 'docker logs meridian-web-v0.1.8 2>&1 | grep "setup code"'
-    ssh meridian.internal.example.com docker exec meridian-web-v0.1.8 meridian setup-code
+    openssl x509 -in /etc/meridian/tls/cert.pem -noout -fingerprint -sha256
     ```
 
-    Enter the code, your name, your email and a password of at least 12 characters. Press **Create account**. Meridian signs you in and opens **Projects**. This is the only account. You can change your name, email and password later under [Settings](/operate/settings).
+    Accept the warning. On **Welcome to Meridian**, enter the **Setup code**, your name, your email and a password of at least 12 characters, and press **Create account**. The setup code proves you run the server. `docker exec meridian meridian setup-code` prints it again.
   </Step>
 
-  <Step title="Add your infra repository">
-    Each infra repository you add is a [project](/reference/glossary#project). On **Projects**, press **Add project** and fill in the form:
+  <Step title="Add a builder and nodes">
+    Skip this step for a server that already has every role.
 
-    | Field | Value |
-    | --- | --- |
-    | **Name** | Any name, such as `Production`. |
-    | **Repository** | The infra repository as `owner/name`, such as `acme/infra`. |
-    | **Branch** | The branch that holds what should run. The default is `main`. |
-    | **GitHub App installation ID** | The number from step 1. Leave it blank with a token. |
-    | **Config paths** | File patterns for your Kaji configs, comma-separated. The default is `config/*.yml`. Use `deploy/*.yml` for configs in a `deploy/` folder. |
+    In Meridian, open **Servers** and press **Add server**. Tick the roles of the next server and press **Make join command**. Run the line it shows on that server, as root:
 
-    Leave **Commit changes directly instead of opening pull requests** off. Turn it on only if you want new apps and the CI workflow committed straight to the branch.
+    ```bash
+    curl -fsSL https://raw.githubusercontent.com/bigint/meridian/<release>/install.sh | sh -s -- --role builder --join https://203.0.113.5 --token meridian_join_… --pin sha256//…
+    ```
 
-    Save, and Meridian reads the repository. Each config and [destination](/reference/glossary#destination) becomes an [app](/reference/glossary#app) on the board. A config that fails to parse shows under **Parse errors**, with its file and line. See [apps and destinations](/concepts/apps-and-destinations).
+    Each line works once, for an hour. Make one for each server. The `--pin` makes the server refuse any certificate but your Meridian's. See [Servers](/guides/servers).
   </Step>
 
-  <Step title="Add the CI workflow">
-    On the project's page, press **Add CI workflow**. Meridian opens a pull request that adds the [CI workflow](/reference/glossary#ci-workflow), `.github/workflows/meridian-deploy.yml`. It runs `kaji deploy` each time a [version file](/reference/glossary#version-file) changes.
+  <Step title="Connect GitHub">
+    Open **Settings → GitHub** and press **Create GitHub App**. Meridian sends GitHub a description of the App it needs, and GitHub asks you to confirm its name. When GitHub sends you back, Meridian keeps the App's key and webhook secret, encrypted.
 
-    Before you merge it, add these repository secrets to the infra repository, on Meridian's [Secrets](/guides/secrets) page or in GitHub:
-
-    - `KAJI_SSH_KEY`, a private key in PEM form that can SSH to your app servers.
-    - `REGISTRY_PASSWORD`, a token that can pull your app images.
-    - Every secret your configs list under `env.secret`.
-
-    The workflow turns every repository secret into an environment variable, and Kaji reads each secret a config names from there.
-
-    The workflow runs on `ubuntu-latest`. If GitHub's machines can't reach your servers over SSH, set the repository variable `MERIDIAN_RUNS_ON` to the label of your own runner. See [CI workflow](/reference/ci-workflow).
+    Then press **Install** and pick the repositories Meridian may build. See [GitHub App](/reference/github-app).
   </Step>
 
-  <Step title="Put the agent on your servers">
-    The [agent](/reference/glossary#agent) is a small read-only program on each server that tells Meridian what runs there. Until an agent reports, every cell on the board shows as **unknown**.
+  <Step title="Deploy something">
+    Open **Projects**, create a project, and add a service from a repository. See [Services](/guides/services).
+  </Step>
 
-    Open **Agents** in Meridian. It shows a Kaji config with two accessories, with your Meridian URL filled in. Commit it to your infra repository as `config/meridian-agent.yml`.
+  <Step title="Invite your team">
+    Open **Settings** and press **Manage people**. Under **Invite someone**, type an email and press **Create invite link**. Meridian shows a link to send them. It works once, within 7 days, and Meridian sends no email itself.
 
-    1. Give the token a **Label**, such as `web-1`, press **Create token** and copy it. Meridian shows it once.
-    2. Export the token as `MERIDIAN_TOKEN` in the shell you run Kaji from.
-    3. In the config, replace `SERVER` with your hosts. Replace `REGION` and `PROVIDER` with your own labels.
-    4. Start the accessories:
-
-       ```bash
-       kaji accessory up docker -c config/meridian-agent.yml
-       kaji accessory up agent -c config/meridian-agent.yml
-       ```
-
-    Within 15 seconds, the server's cells change from **unknown** to their real state. [Install the agent](/guides/agent) covers tokens, labels and every setting.
+    Everyone signs in as themselves, and Activity shows who did what. There are no roles: everyone can do everything.
   </Step>
 </Steps>
 
+<Note>
+In this version, you reach Meridian at its IP address, with its self-signed certificate. The pin keeps the servers' connections to it safe. A domain and a Let's Encrypt certificate for Meridian itself are not in this version.
+</Note>
+
 ## Check the install
 
-Open **Settings**. The **Connections** card shows how Meridian reaches GitHub:
-
-| Connection | Expect |
+| Check | Expect |
 | --- | --- |
-| GitHub | **App 123456**, or **Token** with a personal access token |
-| Kaji | The Kaji release the CI workflow downloads: Meridian's own version, such as `v0.1.8` |
+| `curl -k https://203.0.113.5/up` on any server | `200` |
+| **Servers** in Meridian | Every server, reporting. |
+| `wg show` on any server | A peer for each other server, with a recent handshake. |
+| `systemctl status 'meridian-*'` | Every unit `active (running)`. |
 
-The board's **Getting started** list ticks off three steps as you go. They are a project connected, an agent reporting and a first deploy. The list goes away when all three are done.
+[Troubleshooting](/operate/troubleshooting) covers what to do when one of these fails.
 
 ## Next
 
 <Columns cols={2}>
-  <Card title="Deploy and roll back" icon="rocket" href="/guides/deploy">
-    Ship a version from the board or the app's page.
-  </Card>
-  <Card title="Settings" icon="map-pin" href="/operate/settings">
-    Where Meridian runs on the map.
-  </Card>
-  <Card title="Backups" icon="database" href="/operate/backups">
-    Stream the SQLite databases off the server with Litestream.
+  <Card title="Services" icon="box" href="/guides/services">
+    Add a service, change it, deploy and roll back.
   </Card>
   <Card title="Security" icon="lock" href="/operate/security">
-    What Meridian can reach, and what it never holds.
+    What Meridian can reach, and what it keeps.
+  </Card>
+  <Card title="Backups" icon="database" href="/operate/backups">
+    Copy the database and the keys off the server.
+  </Card>
+  <Card title="Upgrading" icon="circle-arrow-up" href="/operate/upgrading">
+    Run the installer again.
   </Card>
 </Columns>

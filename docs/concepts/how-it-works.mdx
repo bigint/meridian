@@ -1,174 +1,121 @@
 ---
 title: "How Meridian works"
 sidebarTitle: "How it works"
-description: "Git says what should run. An agent on each server says what does run. Meridian shows the difference, and every change it makes is a commit, deployed by GitHub Actions or by a node on each server."
+description: "A control plane that holds the record, a builder that turns commits into images, and nodes that run them, joined by a WireGuard mesh. One push, followed from GitHub to a running container."
 icon: "route"
 ---
 
-Meridian shows what runs on your servers and lets you change it. This page explains the whole model, then follows one deploy from start to finish.
+Meridian is a platform you run on your own servers. You connect a GitHub repo, and Meridian builds it and runs it on a domain of its own. This page explains the parts, then follows one push from start to finish.
 
-## The idea
-
-Meridian compares two lists. Git says what should run on each server. A small program on each server, the [agent](/reference/glossary#agent), says what does run. The difference between the two lists is [drift](/reference/glossary#drift), and the board is built from it.
-
-Meridian never touches a server. To change what runs, it writes to Git. Then one of two things acts on the change, and each [project](/reference/glossary#project) picks which, as its deploy mode. In `ci` mode, the default, GitHub Actions sees the change and runs [Kaji](/reference/glossary#kaji), Meridian's deployer, which runs apps as Docker containers on your own servers over SSH. In `nodes` mode, a `kaji node` on each server pulls the change from Meridian and applies it. See [The other path](#the-other-path-meridians-servers).
-
-The rest of this page follows the `ci` path.
+## The parts
 
 ```mermaid
 flowchart LR
-  op([Operator]) -- HTTPS --> m[Meridian]
-  m -- "commits, pull requests,<br/>secret values" --> gh[(GitHub)]
-  m -- "polls pushes and<br/>CI runs every 30 s" --> gh
-  gh -- Actions --> k["kaji deploy"]
-  k -- SSH --> s[Servers]
-  a["meridian-agent<br/>on each server"] -- "snapshots and live line,<br/>outbound only" --> m
-  s --- a
+  you([You]) -- HTTPS --> c["Control plane<br/>Meridian and SQLite"]
+  gh[(GitHub)] -- "webhook, or a poll every 60 s" --> c
+  subgraph mesh ["WireGuard mesh"]
+    c
+    b["Builder<br/>kaji build, BuildKit,<br/>Railpack, registry"]
+    n1["Node<br/>kaji node, Torii,<br/>your services"]
+    n2["Node"]
+  end
+  b -- "asks for builds,<br/>streams logs" --> c
+  n1 -- "asks what to run,<br/>reports" --> c
+  n2 --> c
+  b -- "images" --> n1
+  b -- "images" --> n2
+  users([Visitors]) -- "HTTPS, generated domain" --> n1
+  style mesh fill:none,stroke-dasharray:4 4
 ```
 
-## Words this page uses
-
-| Word | What it means |
+| Part | What it does |
 | --- | --- |
-| [Infra repository](/reference/glossary#infra-repository) | The Git repository that holds your Kaji configs. Meridian reads it and writes to it. Each one you add is a [project](/reference/glossary#project). |
-| [Config](/reference/glossary#config) | A Kaji file, such as `config/shop.yml`, that says what an app is and which servers run it. |
-| [App](/reference/glossary#app) | One config plus one [destination](/reference/glossary#destination), such as `production`. |
-| [Version file](/reference/glossary#version-file) | A one-line file next to a config that holds the [version](/reference/glossary#version) to run, such as `v42`. Meridian deploys by changing it. |
-| [Release](/reference/glossary#release) | A commit that changed an app's version file. The newest release is what Git says should run. |
+| **Control plane** | Meridian: one Go server with its Next.js pages and SQLite. It holds every project, service, setting, variable and deployment. It decides what builds and where each service runs. It never opens a connection to another server. |
+| **Builder** | `kaji build` asks Meridian for work every 3 seconds. It builds with BuildKit, using Railpack when the code has no `Dockerfile`, and pushes the image to its own registry. |
+| **Nodes** | `kaji node` asks Meridian what should run on its server every few seconds, runs it with Docker, and reports back. Torii takes each service's public traffic. |
+| **The mesh** | A WireGuard tunnel between every two servers. The registry listens only on it, so images never cross the internet in clear. |
 
-## One deploy, start to finish
+Every server also runs `meridian-agent`, which reports the containers on it and streams stats and logs while someone watches. See [Servers and agents](/concepts/servers-and-agents).
 
-Take one app, `shop · production`, in the infra repository `acme/infra`. It has a config, a destination file and a version file:
+## The database is the record
 
-<Tree>
-  <Tree.Folder name="config" defaultOpen>
-    <Tree.File name="shop.yml" />
-    <Tree.File name="shop.production.yml" />
-    <Tree.File name="shop.production.version" />
-  </Tree.Folder>
-</Tree>
+Everything about a service is a row in Meridian's database: its source, settings, variables and every deployment. Nothing lives in a file you edit or in Git. A change you make in the page is staged as a draft, and becomes a deployment when you press **Deploy**.
 
-The version file holds `v41`, and the server `web-1` runs `v41`, so the board shows **in sync**. You want to ship `v42`, an image your app's CI has already built.
+A deployment is a snapshot. It keeps the commit, the image, the service's settings and its variables, encrypted, as they were at that moment. That is what makes a rollback exact.
+
+## One push, start to finish
+
+Take a service `web` in the project `shop`, built from `acme/shop` on `main`. Its active deployment is `d41`, serving on node `node-1`. You push a commit.
 
 <Steps>
-  <Step title="You press Deploy">
-    On the app's page, you type `v42` in **Ship a version** and press **Deploy**.
+  <Step title="Meridian hears of the push">
+    GitHub posts the push to Meridian's webhook. If the webhook can't reach Meridian, the 60-second poll sees the new head instead. Meridian queues deployment `d42`, of kind `push`, with a snapshot of `web`'s settings and variables. A build of `web` still waiting in the queue is cancelled: the newer commit wins.
   </Step>
-  <Step title="Meridian commits the version">
-    Meridian writes `v42` into `config/shop.production.version`, in one commit on the default branch:
-
-    ```text
-    deploy(shop-production): v42
-
-    Meridian-Actor: Ada Lovelace <ada@example.com>
-    ```
+  <Step title="The builder claims it">
+    `kaji build` on the builder asks for work and gets `d42`, which moves to `building`. It fetches the commit's source through Meridian, which streams it from GitHub, so the builder never holds a GitHub token.
   </Step>
-  <Step title="Git now says v42">
-    Within 30 seconds, Meridian's poll sees that the branch moved. Meridian records release `v42`. The server still runs `v41`, so the cell turns **drifted**.
+  <Step title="It builds">
+    `acme/shop` has no `Dockerfile`, so Railpack works out how to build it, and BuildKit builds Railpack's plan. Each line of output streams to Meridian, and on to the deployment's page, live.
   </Step>
-  <Step title="GitHub Actions runs Kaji">
-    The [CI workflow](/reference/glossary#ci-workflow), `.github/workflows/meridian-deploy.yml`, sees that a version file changed. It runs `kaji deploy -c config/shop.yml -d production --version v42`. Kaji connects to `web-1` over SSH, as it would from your laptop.
+  <Step title="It pushes the image">
+    The image goes to the builder's registry as `10.210.0.2:5000/1-7:d42`, for project `1` and service `7`. Meridian records its digest, and `d42` moves to `deploying`.
   </Step>
-  <Step title="Meridian follows the run">
-    Meridian shows the run's status under **Current deploy** on the app's page: queued, in progress, then completed.
+  <Step title="Meridian places it">
+    `web` already runs on `node-1`, which is still a node, so it stays there. Meridian adds `d42` to `node-1`'s desired state: the image, the command, the variables, the port, the health check path and the restart policy.
   </Step>
-  <Step title="The agent sees v42">
-    The agent on `web-1` reports that `shop` runs `v42`. Git and the server agree, so the cell turns **in sync**.
+  <Step title="The node deploys it">
+    `kaji node` on `node-1` sees the change. It pulls the image over the mesh and starts the new container beside the old one. When the container passes its health check, Torii switches the domain's traffic to it, and the old container stops.
+  </Step>
+  <Step title="The node reports">
+    `kaji node` reports `succeeded`. Meridian makes `d42` active and marks `d41` `removed`.
   </Step>
 </Steps>
 
 ```mermaid
 sequenceDiagram
   autonumber
-  actor You
-  participant M as Meridian
   participant G as GitHub
-  participant CI as GitHub Actions
-  participant S as Server
-  participant A as Agent
-  You->>M: Deploy v42
-  M->>G: Commit config/shop.production.version = v42
-  M->>G: Poll: the branch moved
-  M->>G: Read the tree, record release v42
-  G->>CI: Push changed *.version
-  CI->>S: kaji deploy --version v42 (SSH)
-  M->>G: Poll the run: queued, in progress, completed
-  A->>M: Snapshot: v42 running
-  M-->>You: Cells turn in sync
+  participant M as Meridian
+  participant B as Builder
+  participant N as node-1
+  G->>M: push to main
+  M->>M: queue d42
+  B->>M: claim a build
+  M-->>B: d42
+  B->>M: fetch the source
+  M->>G: tarball of the commit
+  B->>B: Railpack plan, BuildKit build
+  B->>M: build log, then the digest
+  N->>M: what should run here?
+  M-->>N: web at d42
+  N->>B: pull the image over the mesh
+  N->>N: start, health check, switch Torii
+  N->>M: d42 succeeded
 ```
 
-A rollback works the same way. Meridian commits the previous version, and CI deploys it. See [Versions and releases](/concepts/versions-and-releases).
+If the build fails, `d42` ends `failed` with its log, and `d41` keeps serving. If the new container fails its health check, the same: the old one never stopped taking traffic.
 
-## The other path: Meridian's servers
+## Who connects to whom
 
-A project in `nodes` mode needs no CI and no SSH. Git is still the record, and Deploy and Roll back still commit a version file. What changes is who acts on the commit.
+Every connection between servers starts from the server that isn't the control plane:
 
-```mermaid
-flowchart LR
-  m[Meridian] -- "commits" --> gh[(GitHub)]
-  m -- "polls every 30 s" --> gh
-  n["kaji node<br/>on each server"] -- "asks what should run,<br/>reports what it did" --> m
-  n -- "local Docker socket" --> d[Containers]
-```
+- The builder and nodes poll Meridian over HTTPS. When Meridian's certificate is self-signed, as it is after a fresh install, they accept only that certificate, by its pin.
+- Nodes pull images from the builder's registry, over the mesh.
+- Meridian never opens a connection to a server.
 
-Each node asks Meridian, about every 5 seconds, for the units Git places on its own server, and applies the ones that changed. It reports each as applying, succeeded or failed. Meridian takes a deploy's status from those reports, not from workflow runs. If Meridian is down, a node keeps running its last state.
+If Meridian is down, nodes keep running what they last ran, and Torii keeps serving it. Nothing builds or deploys until Meridian is back.
 
-Meridian keeps secret values for these projects, encrypted, and sends a node only the ones its own units name. A node removes an app only when Meridian lists it for removal. The guide, [Deploy with Meridian's servers](/guides/deploy-with-nodes), switches a project.
+## What drift adds
 
-## Where "should run" comes from
-
-Meridian reads each infra repository through the GitHub API. This read is a sync. It runs every 30 seconds, and when you press **Sync now**.
-
-Meridian reads each config with Kaji's own code, so it sees what `kaji deploy` would see. A config that fails to parse shows its file and line on the project's page. Its app keeps the last good parse. See [Apps and destinations](/concepts/apps-and-destinations).
-
-## Where "does run" comes from
-
-By default, each agent sends Meridian a snapshot every 15 seconds. A snapshot lists the containers that Kaji started, with their state, health and version. The agent only reads, and it only connects out. Meridian holds no SSH key. See [Servers and agents](/concepts/servers-and-agents).
-
-## Drift is the difference
-
-For every app on every server, Meridian compares the agent's report with the newest release in Git. Each cell gets one of six states: in sync, drifted, missing, stray, stale or unknown. Open pages update themselves. [Drift](/concepts/drift) has the exact rules.
-
-## Every change goes to Git
-
-| You do | Meridian writes |
-| --- | --- |
-| Deploy | A commit that puts the version in the app's version file, on the default branch. |
-| Roll back | A commit that puts back the version file's previous value. |
-| Redeploy | A request to run the deploy workflow again, for the version already in the file. |
-| New app, CI workflow, tunnel connectors | A pull request on a `meridian/…` branch, or a direct commit when the project allows it. |
-| Secret value | An encrypted GitHub Actions secret on the repository. Meridian keeps the name only. In `nodes` mode, Meridian keeps the value, encrypted. |
-
-A commit that you asked for names you in a `Meridian-Actor:` line. Every action shows in [Activity](/guides/activity).
-
-GitHub never calls Meridian. Meridian polls it, and finds each change within 30 seconds.
-
-## What Meridian never does
-
-- It never opens an SSH connection, and it never runs Kaji itself.
-- It never logs or shows a secret value. In `ci` mode it never stores one either. In `nodes` mode it keeps each one encrypted.
-- It never reads a secret value from Git. Configs name secrets, and Kaji reads their values from its environment: in CI, or from what Meridian sends a node.
-- It never changes a server. In `nodes` mode, the node on the server does.
-
-If you uninstall Meridian, Git still holds every config, version and deploy. You lose only the activity log, your account, agent tokens and settings.
-
-<Accordion title="How this works under the hood">
-  A sync never clones the repository. It lists the files at the head of the default branch and keeps the ones that match the project's config paths. It downloads each file once and caches it by its Git SHA, the ID Git gives each file's contents. It also asks GitHub whether the branch changed since the last answer, so an unchanged repository costs no API quota.
-
-  Configs are plain YAML, with no templating and no code. So Meridian reads them in its own process, with the same Go package that `kaji deploy` uses.
-
-  An agent's snapshot goes to `/agent/snapshots`. Meridian answers `202` and records it in a background job. The agent spaces its snapshots 15 seconds apart, give or take 20%. It reads Docker through a proxy that allows only `GET` requests under `/containers`. Live stats, logs and requests travel over a WebSocket to `/cable`, only while someone has the page open.
-
-  In `ci` mode, a deploy's status comes from the deploy workflow's runs. Meridian matches a run to an app by its commit SHA. It checks the branch's runs every 30 seconds. When a snapshot changes what a page shows, Meridian refreshes open boards for that server's region, at most about once a second.
-</Accordion>
+Meridian also compares what should run with what agents see running. A service whose container runs an older deployment than the active one, or isn't running at all, shows on the board. See [Drift](/concepts/drift).
 
 ## Related
 
 <Columns cols={2}>
-  <Card title="Drift" icon="split" href="/concepts/drift">
-    The six states, and the exact rule behind each one.
+  <Card title="Services" icon="box" href="/guides/services">
+    Settings, variables, staged changes and rollback.
   </Card>
   <Card title="Architecture" icon="book-open" href="https://github.com/bigint/meridian/blob/main/contributing/architecture.md">
-    The data flow, the domain model and the decisions behind them.
+    The data flow, the tables and the code map.
   </Card>
 </Columns>

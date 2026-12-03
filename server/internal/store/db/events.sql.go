@@ -37,3 +37,25 @@ func (q *Queries) CreateEvent(ctx context.Context, arg CreateEventParams) error 
 	)
 	return err
 }
+
+const deployedByMeridian = `-- name: DeployedByMeridian :one
+SELECT EXISTS (
+  SELECT 1 FROM events
+  WHERE subject_type = 'App' AND subject_id = CAST(?1 AS INTEGER) AND action = 'app.deploy' AND actor_id IS NULL
+    AND json_extract(details, '$.by') = 'Meridian' AND json_extract(details, '$.commit') = CAST(?2 AS TEXT)
+) AS by_meridian
+`
+
+type DeployedByMeridianParams struct {
+	AppID     int64
+	CommitSha string
+}
+
+// Whether Meridian itself deployed the commit to the app, as DeployBuilt
+// records it: no actor, by Meridian.
+func (q *Queries) DeployedByMeridian(ctx context.Context, arg DeployedByMeridianParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, deployedByMeridian, arg.AppID, arg.CommitSha)
+	var by_meridian bool
+	err := row.Scan(&by_meridian)
+	return by_meridian, err
+}

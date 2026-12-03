@@ -134,8 +134,11 @@ func Trailer(u auth.User) string {
 	return fmt.Sprintf("Meridian-Actor: %s <%s>", u.DisplayName(), u.EmailAddress)
 }
 
-// skipCI keeps GitHub's push workflows from running for a commit.
-const skipCI = "[skip ci]"
+// SkipCI in a commit's message keeps GitHub's push workflows from running
+// for it, and Meridian's builds from building it: Meridian's own commits to
+// a version file carry it, so a deploy is never built as a new commit when
+// the source repo is the infra repo. A person can opt a commit out too.
+const SkipCI = "[skip ci]"
 
 // commitMessage is a version-file commit's message. trailer names the
 // person who asked; "" when Meridian commits on its own.
@@ -151,7 +154,7 @@ func commitMessage(t target, verb, version, trailer, body string) string {
 	if t.nodes() {
 		// The project's nodes deploy it: GitHub runs no push workflow for
 		// a commit that says so, so the CI deploy workflow stays out of it.
-		parts = append(parts, skipCI)
+		parts = append(parts, SkipCI)
 	}
 	if trailer != "" {
 		parts = append(parts, trailer)

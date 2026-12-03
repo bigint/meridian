@@ -272,6 +272,16 @@ func (s *server) currentDeploy(ctx context.Context, q *db.Queries, appID int64, 
 		if by == "" {
 			by = d.ActorEmail.String
 		}
+	} else if nodes {
+		// A build's deploy has no actor either: Activity says Meridian
+		// made it, and so does the app's page.
+		meridian, err := q.DeployedByMeridian(ctx, db.DeployedByMeridianParams{AppID: appID, CommitSha: d.CommitSha})
+		if err != nil {
+			return nil, fmt.Errorf("find who deployed: %w", err)
+		}
+		if meridian {
+			by = "Meridian"
+		}
 	}
 	out := &DeployInfo{
 		Id: d.ID, Kind: d.Kind, Version: d.Version, CommitSha: d.CommitSha, CommitUrl: s.Git.CommitURL(repo, d.CommitSha),

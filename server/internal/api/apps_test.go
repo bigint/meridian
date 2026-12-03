@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -175,6 +176,34 @@ func TestNodesDeployIsNotWaitingForCI(t *testing.T) {
 		if d.Version != "v43" || d.StateLabel != tc.label || d.CiURL != nil {
 			t.Errorf("%s: current deploy = %+v, want %s and no CI link", tc.mode, d, tc.label)
 		}
+	}
+}
+
+// A build's deploy has no actor, like one Git made, but Meridian made it:
+// the app's page says so, as Activity does.
+func TestBuildDeployRequestedByMeridian(t *testing.T) {
+	s, _ := actionsServer(t, testVault(t))
+	requestedBy := func() string {
+		t.Helper()
+		return decode[struct {
+			CurrentDeploy struct {
+				RequestedBy string `json:"requested_by"`
+			} `json:"current_deploy"`
+		}](t, s.call("GET", "/api/apps/3", "")).CurrentDeploy.RequestedBy
+	}
+	s.exec(t, `INSERT INTO deploys (app_id, kind, version, commit_sha, status, created_at, updated_at)
+		VALUES (3, 'deploy', 'v43', 'dddddddddddddddddddddddddddddddddddddddd', 'pending', '2026-12-01 14:30:00', '2026-12-01 14:30:00')`)
+	if got := requestedBy(); got != "Git" {
+		t.Errorf("a commit Git made: requested by %q, want Git", got)
+	}
+
+	s.exec(t, `UPDATE apps SET deploy_on_push = 1 WHERE id = 3`)
+	*s.now = clock.Add(time.Hour) // after the deploy above
+	if _, err := s.deps.Actions.DeployBuilt(context.Background(), 3, "abc1234"); err != nil {
+		t.Fatal(err)
+	}
+	if got := requestedBy(); got != "Meridian" {
+		t.Errorf("a build's deploy: requested by %q, want Meridian", got)
 	}
 }
 

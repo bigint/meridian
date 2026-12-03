@@ -201,3 +201,22 @@ func TestPlacementSkipsDeletedNode(t *testing.T) {
 		t.Fatalf("old node: units %+v, remove %v", got.Units, got.Remove)
 	}
 }
+
+// An older deployment that succeeds under a newer active one never becomes
+// a second active deployment.
+func TestReportSucceededUnderNewerActive(t *testing.T) {
+	e := newEnv(t)
+	n := e.node("node1", "203.0.113.5")
+	id := e.imageService()
+	first := e.deploy(id, now)
+	second := e.deploy(id, now.Add(time.Minute))
+	e.report(n, second, "succeeded", "")
+	// Say first was left deploying, as a late build once was.
+	e.write(func(q *db.Queries) error {
+		return q.SetDeploymentStatus(context.Background(), db.SetDeploymentStatusParams{Status: "deploying", ID: first.ID})
+	})
+	e.report(n, first, "succeeded", "")
+	if e.status(first.ID) != "removed" || e.status(second.ID) != "active" {
+		t.Fatalf("first %s, second %s", e.status(first.ID), e.status(second.ID))
+	}
+}

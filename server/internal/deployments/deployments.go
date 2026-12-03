@@ -180,8 +180,9 @@ func SetVariables(ctx context.Context, q *db.Queries, v *vault.Vault, serviceID 
 }
 
 // Rollback deploys an earlier deployment's image, settings and variables
-// again. They become the service's own, its draft is dropped, and
-// auto-deploy is paused so the next push doesn't undo it.
+// again. They become the service's own, its draft is dropped, its queued
+// and building deployments are cancelled, and auto-deploy is paused so the
+// next push doesn't undo it.
 func Rollback(ctx context.Context, st *store.Store, v *vault.Vault, deploymentID, actorID int64, now time.Time) (db.Deployment, error) {
 	var out db.Deployment
 	err := st.WriteTx(ctx, func(tx *sql.Tx) error {
@@ -218,7 +219,8 @@ func Rollback(ctx context.Context, st *store.Store, v *vault.Vault, deploymentID
 		if err := q.PauseAutoDeploy(ctx, db.PauseAutoDeployParams{AutoDeployPausedAt: store.NullTime{Time: ts, Valid: true}, UpdatedAt: ts, ID: svc.ID}); err != nil {
 			return err
 		}
-		if _, err := q.CancelQueuedDeployments(ctx, db.CancelQueuedDeploymentsParams{Now: store.NullTime{Time: ts, Valid: true}, ServiceID: svc.ID, Keep: 0}); err != nil {
+		// A build in progress is code being rolled back from: it stops.
+		if _, err := q.CancelPendingDeployments(ctx, db.CancelPendingDeploymentsParams{Now: store.NullTime{Time: ts, Valid: true}, ServiceID: svc.ID}); err != nil {
 			return err
 		}
 		out, err = q.CreateDeployment(ctx, db.CreateDeploymentParams{

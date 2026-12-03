@@ -19,6 +19,13 @@ UPDATE deployments SET status = 'cancelled', finished_at = sqlc.arg(now)
 WHERE service_id = sqlc.arg(service_id) AND status = 'queued' AND id != sqlc.arg(keep)
 RETURNING id;
 
+-- name: CancelPendingDeployments :many
+-- Queued and building deployments of the service are cancelled: a builder
+-- hears it at its next log write.
+UPDATE deployments SET status = 'cancelled', finished_at = sqlc.arg(now)
+WHERE service_id = sqlc.arg(service_id) AND status IN ('queued', 'building')
+RETURNING id;
+
 -- name: SetDeploymentStatus :exec
 UPDATE deployments SET status = ?, error = ?, finished_at = ? WHERE id = ?;
 
@@ -30,6 +37,18 @@ SELECT * FROM deployments WHERE status = 'queued' ORDER BY created_at, id LIMIT 
 
 -- name: FinishBuild :exec
 UPDATE deployments SET status = 'deploying', image = ? WHERE id = ? AND status = 'building';
+
+-- name: ReplaceBuild :exec
+-- A build that finished after a newer deployment went out is removed, with
+-- its image kept to roll back to.
+UPDATE deployments SET status = 'removed', image = ?, build_log = ?, finished_at = ? WHERE id = ? AND status = 'building';
+
+-- name: CountNewerLive :one
+-- Deployments of the service newer than id that are deploying or active.
+SELECT COUNT(*) FROM deployments WHERE service_id = sqlc.arg(service_id) AND id > sqlc.arg(id) AND status IN ('deploying', 'active');
+
+-- name: CountNewerActive :one
+SELECT COUNT(*) FROM deployments WHERE service_id = sqlc.arg(service_id) AND id > sqlc.arg(id) AND status = 'active';
 
 -- name: AppendBuildLog :exec
 UPDATE deployments SET build_log = ? WHERE id = ?;

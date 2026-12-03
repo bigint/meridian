@@ -264,3 +264,123 @@ func TestRequeueStale(t *testing.T) {
 		t.Fatalf("status = %s", got)
 	}
 }
+
+func (e *env) activate(id int64) {
+	e.t.Helper()
+	e.write(func(q *db.Queries) error {
+		return q.ActivateDeployment(context.Background(), db.ActivateDeploymentParams{FinishedAt: store.NullTime{Time: store.Time{Time: now}, Valid: true}, ID: id})
+	})
+}
+
+// built queues, claims and finishes a build of sha, and makes it active.
+func (e *env) built(builder string, serviceID int64, sha string) db.Deployment {
+	e.t.Helper()
+	d := e.queue(serviceID, sha, now)
+	e.claim(builder)
+	if w := e.do("POST", path(d.ID, "finish"), builder, `{"digest":"sha256:`+sha+`"}`); w.Code != 200 {
+		e.t.Fatalf("finish: %d %s", w.Code, w.Body)
+	}
+	e.activate(d.ID)
+	return e.deployment(d.ID)
+}
+
+func (e *env) countActive(serviceID int64) int {
+	e.t.Helper()
+	var n int
+	if err := e.st.ReadDB().QueryRow("SELECT COUNT(*) FROM deployments WHERE service_id = ? AND status = 'active'", serviceID).Scan(&n); err != nil {
+		e.t.Fatal(err)
+	}
+	return n
+}
+
+// A build that finishes after a newer deployment went out doesn't deploy
+// over it: the newer one keeps running, alone.
+func TestFinishAfterNewerActiveIsReplaced(t *testing.T) {
+	e := newEnv(t)
+	builder := e.server("builder1", "builder")
+	web := e.service("web")
+	first := e.built(builder, web, "aaa")
+
+	late := e.queue(web, "bbb", now.Add(time.Minute))
+	e.claim(builder)
+	newer, err := deployments.Redeploy(context.Background(), e.st, nil, web, 0, now.Add(2*time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if newer.Status != "deploying" || newer.Image != first.Image {
+		t.Fatalf("redeploy = %+v", newer)
+	}
+	e.activate(newer.ID)
+	e.write(func(q *db.Queries) error {
+		return q.RemoveOtherActive(context.Background(), db.RemoveOtherActiveParams{Now: store.NullTime{Time: store.Time{Time: now}, Valid: true}, ServiceID: web, Keep: newer.ID})
+	})
+
+	if w := e.do("POST", path(late.ID, "finish"), builder, `{"digest":"sha256:bbb"}`); w.Code != 200 {
+		t.Fatalf("finish: %d %s", w.Code, w.Body)
+	}
+	got := e.deployment(late.ID)
+	if got.Status != "removed" || !strings.Contains(got.BuildLog, "A newer deployment replaced this one.") {
+		t.Fatalf("late build = %s, log %q", got.Status, got.BuildLog)
+	}
+	cur, err := db.New(e.st.ReadDB()).CurrentDeployment(context.Background(), web)
+	if err != nil || cur.ID != newer.ID {
+		t.Fatalf("current = %d %v, want %d", cur.ID, err, newer.ID)
+	}
+	if n := e.countActive(web); n != 1 {
+		t.Fatalf("%d active deployments", n)
+	}
+}
+
+// The same holds while the newer deployment is still deploying.
+func TestFinishAfterNewerDeployingIsReplaced(t *testing.T) {
+	e := newEnv(t)
+	builder := e.server("builder1", "builder")
+	web := e.service("web")
+	e.built(builder, web, "aaa")
+
+	late := e.queue(web, "bbb", now.Add(time.Minute))
+	e.claim(builder)
+	newer, err := deployments.Redeploy(context.Background(), e.st, nil, web, 0, now.Add(2*time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w := e.do("POST", path(late.ID, "finish"), builder, `{"digest":"sha256:bbb"}`); w.Code != 200 {
+		t.Fatalf("finish: %d %s", w.Code, w.Body)
+	}
+	if got := e.deployment(late.ID).Status; got != "removed" {
+		t.Fatalf("late build = %s", got)
+	}
+	if got := e.deployment(newer.ID).Status; got != "deploying" {
+		t.Fatalf("newer = %s", got)
+	}
+	cur, err := db.New(e.st.ReadDB()).CurrentDeployment(context.Background(), web)
+	if err != nil || cur.ID != newer.ID {
+		t.Fatalf("current = %d %v, want %d", cur.ID, err, newer.ID)
+	}
+}
+
+// A rollback cancels the service's build in progress: its builder hears 409.
+func TestRollbackCancelsBuilding(t *testing.T) {
+	e := newEnv(t)
+	builder := e.server("builder1", "builder")
+	web := e.service("web")
+	first := e.built(builder, web, "aaa")
+
+	late := e.queue(web, "bbb", now.Add(time.Minute))
+	e.claim(builder)
+	if _, err := deployments.Rollback(context.Background(), e.st, nil, first.ID, 0, now.Add(2*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.deployment(late.ID).Status; got != "cancelled" {
+		t.Fatalf("the build in progress is %s", got)
+	}
+	if w := e.do("POST", path(late.ID, "log"), builder, ""); w.Code != 409 {
+		t.Fatalf("log after rollback: %d", w.Code)
+	}
+	if w := e.do("POST", path(late.ID, "finish"), builder, `{"digest":"sha256:bbb"}`); w.Code != 409 {
+		t.Fatalf("finish after rollback: %d", w.Code)
+	}
+	if n := e.countActive(web); n != 1 {
+		t.Fatalf("%d active deployments", n)
+	}
+}

@@ -38,6 +38,8 @@ const (
 	StaleAfter = 2 * time.Minute
 	// RegistryPort is where the builder's registry listens on the mesh.
 	RegistryPort = "5000"
+	// ReplacedLine ends the log of a build a newer deployment replaced.
+	ReplacedLine = "A newer deployment replaced this one.\n"
 )
 
 // Handler serves /agent/builds/... to builders.
@@ -283,7 +285,8 @@ func Tail(s string, max int) string {
 	return s
 }
 
-// finish ends a build: its image deploys, or it failed. Only a building
+// finish ends a build: its image deploys, or it failed, or a newer
+// deployment already went out and it is removed. Only a building
 // deployment finishes, so a retried finish, or one after a cancel, changes
 // nothing and answers 409.
 func (h *Handler) finish(w http.ResponseWriter, r *http.Request, srv db.Server, d db.Deployment) {
@@ -322,6 +325,18 @@ func (h *Handler) finish(w http.ResponseWriter, r *http.Request, srv db.Server, 
 			return err
 		}
 		image := ImageRef(srv.MeshIndex.Int64, svc.ProjectID, svc.ID, cur.ID) + "@" + digest
+		// A rollback, a redeploy or another build went out while this one
+		// built: it is older, so it never deploys over them.
+		newer, err := q.CountNewerLive(ctx, db.CountNewerLiveParams{ServiceID: svc.ID, ID: cur.ID})
+		if err != nil {
+			return err
+		}
+		if newer > 0 {
+			status = "replaced"
+			return q.ReplaceBuild(ctx, db.ReplaceBuildParams{
+				Image: image, BuildLog: Tail(cur.BuildLog+ReplacedLine, MaxBuildLogBytes), FinishedAt: at, ID: cur.ID,
+			})
+		}
 		if err := q.FinishBuild(ctx, db.FinishBuildParams{Image: image, ID: cur.ID}); err != nil {
 			return err
 		}
@@ -337,6 +352,12 @@ func (h *Handler) finish(w http.ResponseWriter, r *http.Request, srv db.Server, 
 		return
 	}
 	switch status {
+	case "replaced":
+		if h.Lines != nil {
+			h.Lines(d.ID, ReplacedLine)
+		}
+		h.changed()
+		w.WriteHeader(http.StatusOK)
 	case "failed":
 		h.changed()
 		w.WriteHeader(http.StatusOK)

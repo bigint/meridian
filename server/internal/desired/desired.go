@@ -115,7 +115,8 @@ func unit(ctx context.Context, q *db.Queries, v *vault.Vault, serviceID int64) (
 
 // Record keeps what server id reported about its units, and moves their
 // deployments on: succeeded makes a deploying deployment active and removes
-// the service's earlier ones; failed fails it, and the previous active
+// the service's earlier ones, or is itself removed under a newer active
+// one; failed fails it, and the previous active
 // deployment keeps serving. It says whether a deployment moved.
 func Record(ctx context.Context, st *store.Store, serverID int64, rep nodeapi.Report, now time.Time) (bool, error) {
 	moved := false
@@ -156,7 +157,18 @@ func Record(ctx context.Context, st *store.Store, serverID int64, rep nodeapi.Re
 			if dep.Status != "deploying" || svc.ServerID.Int64 != serverID || u.Key != Key(svc.ID) {
 				continue
 			}
+			newer := int64(0)
 			if u.Status == "succeeded" {
+				// A newer active deployment wins: one service, one active.
+				if newer, err = q.CountNewerActive(ctx, db.CountNewerActiveParams{ServiceID: svc.ID, ID: dep.ID}); err != nil {
+					return err
+				}
+			}
+			if newer > 0 {
+				if err := q.SetDeploymentStatus(ctx, db.SetDeploymentStatusParams{Status: "removed", FinishedAt: at, ID: dep.ID}); err != nil {
+					return err
+				}
+			} else if u.Status == "succeeded" {
 				if err := q.ActivateDeployment(ctx, db.ActivateDeploymentParams{FinishedAt: at, ID: dep.ID}); err != nil {
 					return err
 				}

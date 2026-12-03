@@ -69,6 +69,42 @@ func (q *Queries) AppendBuildLog(ctx context.Context, arg AppendBuildLogParams) 
 	return err
 }
 
+const cancelPendingDeployments = `-- name: CancelPendingDeployments :many
+UPDATE deployments SET status = 'cancelled', finished_at = ?1
+WHERE service_id = ?2 AND status IN ('queued', 'building')
+RETURNING id
+`
+
+type CancelPendingDeploymentsParams struct {
+	Now       store.NullTime
+	ServiceID int64
+}
+
+// Queued and building deployments of the service are cancelled: a builder
+// hears it at its next log write.
+func (q *Queries) CancelPendingDeployments(ctx context.Context, arg CancelPendingDeploymentsParams) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, cancelPendingDeployments, arg.Now, arg.ServiceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const cancelQueuedDeployments = `-- name: CancelQueuedDeployments :many
 UPDATE deployments SET status = 'cancelled', finished_at = ?1
 WHERE service_id = ?2 AND status = 'queued' AND id != ?3
@@ -103,6 +139,39 @@ func (q *Queries) CancelQueuedDeployments(ctx context.Context, arg CancelQueuedD
 		return nil, err
 	}
 	return items, nil
+}
+
+const countNewerActive = `-- name: CountNewerActive :one
+SELECT COUNT(*) FROM deployments WHERE service_id = ?1 AND id > ?2 AND status = 'active'
+`
+
+type CountNewerActiveParams struct {
+	ServiceID int64
+	ID        int64
+}
+
+func (q *Queries) CountNewerActive(ctx context.Context, arg CountNewerActiveParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countNewerActive, arg.ServiceID, arg.ID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countNewerLive = `-- name: CountNewerLive :one
+SELECT COUNT(*) FROM deployments WHERE service_id = ?1 AND id > ?2 AND status IN ('deploying', 'active')
+`
+
+type CountNewerLiveParams struct {
+	ServiceID int64
+	ID        int64
+}
+
+// Deployments of the service newer than id that are deploying or active.
+func (q *Queries) CountNewerLive(ctx context.Context, arg CountNewerLiveParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countNewerLive, arg.ServiceID, arg.ID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }
 
 const createDeployment = `-- name: CreateDeployment :one
@@ -492,6 +561,29 @@ type RemoveOtherActiveParams struct {
 
 func (q *Queries) RemoveOtherActive(ctx context.Context, arg RemoveOtherActiveParams) error {
 	_, err := q.db.ExecContext(ctx, removeOtherActive, arg.Now, arg.ServiceID, arg.Keep)
+	return err
+}
+
+const replaceBuild = `-- name: ReplaceBuild :exec
+UPDATE deployments SET status = 'removed', image = ?, build_log = ?, finished_at = ? WHERE id = ? AND status = 'building'
+`
+
+type ReplaceBuildParams struct {
+	Image      string
+	BuildLog   string
+	FinishedAt store.NullTime
+	ID         int64
+}
+
+// A build that finished after a newer deployment went out is removed, with
+// its image kept to roll back to.
+func (q *Queries) ReplaceBuild(ctx context.Context, arg ReplaceBuildParams) error {
+	_, err := q.db.ExecContext(ctx, replaceBuild,
+		arg.Image,
+		arg.BuildLog,
+		arg.FinishedAt,
+		arg.ID,
+	)
 	return err
 }
 

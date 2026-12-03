@@ -119,47 +119,6 @@ func (s *server) GetProject(ctx context.Context, req GetProjectRequestObject) (G
 	return out, nil
 }
 
-func (s *server) UpdateProject(ctx context.Context, req UpdateProjectRequestObject) (UpdateProjectResponseObject, error) {
-	user, err := s.actor(ctx)
-	if err != nil {
-		return nil, err
-	}
-	name, invalid := projectName(req.Body)
-	if invalid != nil {
-		return UpdateProject422JSONResponse{Errors: invalid}, nil
-	}
-	now := s.clock()
-	var p db.Project
-	err = s.Store.WriteTx(ctx, func(tx *sql.Tx) error {
-		q := db.New(tx)
-		old, err := q.GetProject(ctx, req.Id)
-		if err != nil {
-			return err
-		}
-		if err := q.RenameProject(ctx, db.RenameProjectParams{Name: name, UpdatedAt: store.Time{Time: now}, ID: old.ID}); err != nil {
-			return err
-		}
-		p = old
-		p.Name = name
-		return events.Record(ctx, q, events.Event{Action: "project.renamed", ActorID: user.ID, At: now,
-			Subject: &events.Subject{Type: "Project", ID: p.ID}, Details: store.Details{"summary": "Renamed project " + old.Name + " to " + name}})
-	})
-	switch {
-	case errors.Is(err, sql.ErrNoRows):
-		return UpdateProject404JSONResponse{Error: "No such project."}, nil
-	case isUnique(err):
-		return UpdateProject422JSONResponse{Errors: map[string][]string{"name": {"is taken"}}}, nil
-	case err != nil:
-		return nil, err
-	}
-	services, err := db.New(s.Store.ReadDB()).ListServicesOfProject(ctx, p.ID)
-	if err != nil {
-		return nil, err
-	}
-	s.changed()
-	return UpdateProject200JSONResponse(projectJSON(p, int64(len(services)))), nil
-}
-
 // DeleteProject deletes a project with its services, their variables and
 // deployments. Nodes remove the services' units at their next poll, since
 // nothing places them there any more.

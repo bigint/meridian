@@ -3,7 +3,7 @@
 -- newest stopped one per service, role and destination.
 SELECT placements.id, placements.service_id, placements.container_id, placements.name, placements.kind,
   placements.service, placements.role, placements.destination, placements.image, placements.version,
-  placements.state, placements.health, placements.started_at, placements.observed_at
+  placements.state, placements.health, placements.started_at
 FROM placements
 WHERE placements.server_id = sqlc.arg(server_id) AND (placements.state = 'running' OR NOT EXISTS (
   SELECT 1 FROM placements newer

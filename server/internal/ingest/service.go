@@ -395,7 +395,7 @@ type shown struct {
 }
 
 func (s *Service) recordPlacements(ctx context.Context, q *db.Queries, snap *Snapshot, serverID int64, now time.Time) (bool, error) {
-	appIDs, err := appIDsFor(ctx, q, snap, serverID)
+	appIDs, err := appIDsFor(ctx, q, snap)
 	if err != nil {
 		return false, err
 	}
@@ -423,7 +423,7 @@ func (s *Service) recordPlacements(ctx context.Context, q *db.Queries, snap *Sna
 			ServerID: serverID, ContainerID: c.ID, Name: c.Name, Kind: c.Kind,
 			Service: presence(c.Service), Role: presence(c.Role), Destination: c.Destination,
 			Image: sql.NullString{String: c.Image, Valid: true}, Version: presence(c.Version),
-			State: presence(c.State), Health: presence(c.Health), ObservedAt: store.Time{Time: now},
+			State: presence(c.State), Health: presence(c.Health),
 		}
 		if c.Kind == "app" {
 			if id, ok := appIDs[[2]string{c.Service, c.Destination}]; ok {
@@ -464,7 +464,7 @@ func (s *Service) recordPlacements(ctx context.Context, q *db.Queries, snap *Sna
 // appIDsFor maps [service, destination] to a service id for every container
 // of one of Meridian's services: Kaji app "svc-<id>", for a service that
 // still exists.
-func appIDsFor(ctx context.Context, q *db.Queries, snap *Snapshot, _ int64) (map[[2]string]int64, error) {
+func appIDsFor(ctx context.Context, q *db.Queries, snap *Snapshot) (map[[2]string]int64, error) {
 	out := map[[2]string]int64{}
 	for _, c := range snap.Containers {
 		if c.Kind != "app" {

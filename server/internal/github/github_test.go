@@ -32,7 +32,7 @@ type fakeGit struct {
 }
 
 func (f *fakeGit) HeadSHA(context.Context, githost.Repo) (string, error) { return f.sha, nil }
-func (f *fakeGit) Commits(context.Context, githost.Repo, string, int) ([]githost.Commit, error) {
+func (f *fakeGit) Commits(context.Context, githost.Repo, int) ([]githost.Commit, error) {
 	return []githost.Commit{{SHA: f.sha, Message: f.message}}, nil
 }
 

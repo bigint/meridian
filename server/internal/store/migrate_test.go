@@ -102,7 +102,7 @@ func TestMigrateFreshSchema(t *testing.T) {
 	if !reflect.DeepEqual(got, appTables) {
 		t.Fatalf("tables = %v, want %v", got, appTables)
 	}
-	if v := queryStrings(t, s, "SELECT version FROM meridian_migrations ORDER BY version"); !reflect.DeepEqual(v, []string{"1", "2", "3"}) {
+	if v := queryStrings(t, s, "SELECT version FROM meridian_migrations ORDER BY version"); !reflect.DeepEqual(v, []string{"1", "2", "3", "4"}) {
 		t.Fatalf("versions = %v", v)
 	}
 }

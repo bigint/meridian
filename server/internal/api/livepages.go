@@ -162,30 +162,6 @@ func (s *server) PlacementLogs(ctx context.Context, req PlacementLogsRequestObje
 	return PlacementLogs200JSONResponse(out), nil
 }
 
-func (s *server) ServiceTraffic(ctx context.Context, req ServiceTrafficRequestObject) (ServiceTrafficResponseObject, error) {
-	q := db.New(s.Store.ReadDB())
-	app, err := q.GetService(ctx, req.Id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return ServiceTraffic404JSONResponse{Error: "Not found."}, nil
-	} else if err != nil {
-		return nil, err
-	}
-	rows, err := q.ListProxiesOfService(ctx, sql.NullInt64{Int64: app.ID, Valid: true})
-	if err != nil {
-		return nil, err
-	}
-	var ps []logPlacement
-	for _, r := range rows {
-		ps = append(ps, logPlacement{r.ID, r.ServerID, r.ContainerID, r.Name, r.Kind, r.Role.String, r.ServerName})
-	}
-	out, err := s.logView(ctx, "traffic", ps, fmt.Sprint(app.ID))
-	if err != nil {
-		return nil, err
-	}
-	out.App = &NamedRef{Id: app.ID, Name: app.Name}
-	return ServiceTraffic200JSONResponse(out), nil
-}
-
 func (s *server) FleetTraffic(ctx context.Context, _ FleetTrafficRequestObject) (FleetTrafficResponseObject, error) {
 	q := db.New(s.Store.ReadDB())
 	rows, err := q.ListProxies(ctx)

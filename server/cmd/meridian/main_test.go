@@ -56,14 +56,15 @@ func TestCommandErrorsGoToStderr(t *testing.T) {
 	}
 }
 
-// Shutdown stops new syncs before requests drain: a request still running
-// would otherwise hold the drain while syncs went on starting.
-func TestDrainStopsSyncsFirst(t *testing.T) {
-	syncsStopped := make(chan struct{})
+// Shutdown stops the scheduler before requests drain: a request still
+// running would otherwise hold the drain while scheduled tasks went on
+// starting.
+func TestDrainStopsTheSchedulerFirst(t *testing.T) {
+	schedulerStopped := make(chan struct{})
 	inRequest := make(chan struct{})
 	srv := &http.Server{Handler: http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		close(inRequest)
-		<-syncsStopped // a request that ends only once syncs have stopped
+		<-schedulerStopped // a request that ends only once the scheduler has stopped
 	})}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -78,11 +79,11 @@ func TestDrainStopsSyncsFirst(t *testing.T) {
 	<-inRequest
 
 	started := time.Now()
-	if err := drain(srv, func() { close(syncsStopped) }); err != nil {
+	if err := drain(srv, func() { close(schedulerStopped) }); err != nil {
 		t.Fatal(err)
 	}
 	if took := time.Since(started); took > 2*time.Second {
-		t.Fatalf("the drain took %s: syncs were stopped after it", took)
+		t.Fatalf("the drain took %s: the scheduler was stopped after it", took)
 	}
 }
 

@@ -100,7 +100,7 @@ func TestTokenModeReadsAndTarball(t *testing.T) {
 	if err != nil || len(head) != 40 {
 		t.Fatalf("HeadSHA = %q, %v", head, err)
 	}
-	if cs, err := g.Commits(ctx, repo, "", 1); err != nil || len(cs) != 1 || cs[0].SHA != head || cs[0].Message == "" {
+	if cs, err := g.Commits(ctx, repo, 1); err != nil || len(cs) != 1 || cs[0].SHA != head || cs[0].Message == "" {
 		t.Fatalf("Commits = %+v, %v", cs, err)
 	}
 	rc, err := g.Tarball(ctx, repo, head)
@@ -240,8 +240,8 @@ func TestGitRepoAtHead(t *testing.T) {
 
 	f, ts := start(t, "pat", "acme/hello="+dir)
 	repo, _ := f.gh.Repo("acme/hello")
-	if repo.Head != git("rev-parse", "HEAD") || repo.Branch != "main" || len(repo.Files) != 2 || repo.History[""][0].Message != "First" {
-		t.Fatalf("repo = head %s branch %s files %d history %+v", repo.Head, repo.Branch, len(repo.Files), repo.History)
+	if repo.Head != git("rev-parse", "HEAD") || repo.Branch != "main" || len(repo.Files) != 2 || repo.Commits[0].Message != "First" {
+		t.Fatalf("repo = head %s branch %s files %d commits %+v", repo.Head, repo.Branch, len(repo.Files), repo.Commits)
 	}
 
 	write(t, dir, "server.js", "two")
@@ -252,7 +252,7 @@ func TestGitRepoAtHead(t *testing.T) {
 	}
 	res.Body.Close()
 	repo, _ = f.gh.Repo("acme/hello")
-	if repo.Head != git("rev-parse", "HEAD") || repo.Files["server.js"] != "two" || repo.History[""][0].Message != "Second" {
+	if repo.Head != git("rev-parse", "HEAD") || repo.Files["server.js"] != "two" || repo.Commits[0].Message != "Second" {
 		t.Fatalf("after the push: head %s files %v", repo.Head, repo.Files)
 	}
 }

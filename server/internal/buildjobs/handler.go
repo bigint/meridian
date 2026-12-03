@@ -19,6 +19,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/bigint/meridian/kaji/nodeapi"
+	"github.com/bigint/meridian/server/internal/deployments"
 	"github.com/bigint/meridian/server/internal/githost"
 	"github.com/bigint/meridian/server/internal/join"
 	"github.com/bigint/meridian/server/internal/service"
@@ -208,7 +209,7 @@ func (h *Handler) claim(w http.ResponseWriter, r *http.Request, srv db.Server) {
 // source streams the commit's tarball from GitHub, so the builder never
 // holds a GitHub token.
 func (h *Handler) source(w http.ResponseWriter, r *http.Request, _ db.Server, d db.Deployment) {
-	if d.Status != "building" {
+	if d.Status != deployments.StatusBuilding {
 		writeError(w, http.StatusConflict, "This build is "+d.Status+".")
 		return
 	}
@@ -262,7 +263,7 @@ func (h *Handler) log(w http.ResponseWriter, r *http.Request, _ db.Server, d db.
 			return err
 		}
 		status = cur.Status
-		if status != "building" {
+		if status != deployments.StatusBuilding {
 			return nil
 		}
 		heard := store.NullTime{Time: store.Time{Time: now}, Valid: true}
@@ -279,7 +280,7 @@ func (h *Handler) log(w http.ResponseWriter, r *http.Request, _ db.Server, d db.
 		h.fail(w, "builds: log", err)
 		return
 	}
-	if status != "building" {
+	if status != deployments.StatusBuilding {
 		writeError(w, http.StatusConflict, "This build is "+status+".")
 		return
 	}
@@ -325,7 +326,7 @@ func (h *Handler) finish(w http.ResponseWriter, r *http.Request, srv db.Server, 
 		if err != nil {
 			return err
 		}
-		if cur.Status != "building" {
+		if cur.Status != deployments.StatusBuilding {
 			status = "was " + cur.Status
 			return nil
 		}
@@ -335,7 +336,7 @@ func (h *Handler) finish(w http.ResponseWriter, r *http.Request, srv db.Server, 
 			res.Error = "The build finished without an image digest."
 		}
 		if res.Error != "" {
-			status = "failed"
+			status = deployments.StatusFailed
 			return q.SetDeploymentStatus(ctx, db.SetDeploymentStatusParams{
 				Status: status, Error: sql.NullString{String: truncate(res.Error, MaxErrorBytes), Valid: true}, FinishedAt: at, ID: cur.ID,
 			})
@@ -363,7 +364,7 @@ func (h *Handler) finish(w http.ResponseWriter, r *http.Request, srv db.Server, 
 		if err := q.RemoveOlderDeploying(ctx, db.RemoveOlderDeployingParams{Now: at, ServiceID: svc.ID, Keep: cur.ID}); err != nil {
 			return err
 		}
-		status = "deploying"
+		status = deployments.StatusDeploying
 		out, err = q.GetDeployment(ctx, cur.ID)
 		return err
 	})
@@ -378,10 +379,10 @@ func (h *Handler) finish(w http.ResponseWriter, r *http.Request, srv db.Server, 
 		}
 		h.changed()
 		w.WriteHeader(http.StatusOK)
-	case "failed":
+	case deployments.StatusFailed:
 		h.changed()
 		w.WriteHeader(http.StatusOK)
-	case "deploying":
+	case deployments.StatusDeploying:
 		if h.Deploying != nil {
 			h.Deploying(ctx, out)
 		}

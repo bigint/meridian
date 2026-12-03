@@ -7,39 +7,28 @@ package db
 
 import (
 	"context"
-	"database/sql"
 
 	"github.com/bigint/meridian/server/internal/store"
 )
 
 const createSession = `-- name: CreateSession :one
-INSERT INTO sessions (user_id, ip_address, user_agent, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?)
-RETURNING id, user_id, ip_address, user_agent, created_at, updated_at
+INSERT INTO sessions (user_id, created_at, updated_at)
+VALUES (?, ?, ?)
+RETURNING id, user_id, created_at, updated_at
 `
 
 type CreateSessionParams struct {
 	UserID    int64
-	IpAddress sql.NullString
-	UserAgent sql.NullString
 	CreatedAt store.Time
 	UpdatedAt store.Time
 }
 
 func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) (Session, error) {
-	row := q.db.QueryRowContext(ctx, createSession,
-		arg.UserID,
-		arg.IpAddress,
-		arg.UserAgent,
-		arg.CreatedAt,
-		arg.UpdatedAt,
-	)
+	row := q.db.QueryRowContext(ctx, createSession, arg.UserID, arg.CreatedAt, arg.UpdatedAt)
 	var i Session
 	err := row.Scan(
 		&i.ID,
 		&i.UserID,
-		&i.IpAddress,
-		&i.UserAgent,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -87,7 +76,7 @@ func (q *Queries) DeleteSession(ctx context.Context, id int64) error {
 }
 
 const getSession = `-- name: GetSession :one
-SELECT id, user_id, ip_address, user_agent, created_at, updated_at FROM sessions WHERE id = ?
+SELECT id, user_id, created_at, updated_at FROM sessions WHERE id = ?
 `
 
 func (q *Queries) GetSession(ctx context.Context, id int64) (Session, error) {
@@ -96,8 +85,6 @@ func (q *Queries) GetSession(ctx context.Context, id int64) (Session, error) {
 	err := row.Scan(
 		&i.ID,
 		&i.UserID,
-		&i.IpAddress,
-		&i.UserAgent,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)

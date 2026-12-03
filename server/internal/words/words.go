@@ -26,24 +26,6 @@ func Sentence(items []string) string {
 	return strings.Join(items[:len(items)-1], ", ") + ", and " + items[len(items)-1]
 }
 
-// Parameterize is lowercase words joined by "-": "Prod Infra" is "prod-infra".
-func Parameterize(s string) string {
-	var b strings.Builder
-	dash := false
-	for _, r := range strings.ToLower(s) {
-		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '_' {
-			if dash && b.Len() > 0 {
-				b.WriteByte('-')
-			}
-			b.WriteRune(r)
-			dash = false
-		} else {
-			dash = true
-		}
-	}
-	return b.String()
-}
-
 // Humanize is a machine word made readable: "in_progress" is "In progress".
 func Humanize(s string) string {
 	s = strings.ReplaceAll(s, "_", " ")

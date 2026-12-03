@@ -323,14 +323,12 @@ func sessionFromRow(s db.Session) Session {
 }
 
 // StartSession records a sign-in for the user.
-func (a *Service) StartSession(ctx context.Context, userID int64, ip, userAgent string) (Session, error) {
+func (a *Service) StartSession(ctx context.Context, userID int64) (Session, error) {
 	now := a.stamp()
 	var sess Session
 	err := a.store.WriteTx(ctx, func(tx *sql.Tx) error {
 		row, err := db.New(tx).CreateSession(ctx, db.CreateSessionParams{
 			UserID:    userID,
-			IpAddress: sql.NullString{String: ip, Valid: ip != ""},
-			UserAgent: sql.NullString{String: userAgent, Valid: userAgent != ""},
 			CreatedAt: now,
 			UpdatedAt: now,
 		})

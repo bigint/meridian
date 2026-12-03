@@ -94,7 +94,6 @@ type Placement struct {
 	State       sql.NullString
 	Health      sql.NullString
 	StartedAt   store.NullTime
-	ObservedAt  store.Time
 }
 
 type Project struct {
@@ -144,8 +143,6 @@ type Service struct {
 type Session struct {
 	ID        int64
 	UserID    int64
-	IpAddress sql.NullString
-	UserAgent sql.NullString
 	CreatedAt store.Time
 	UpdatedAt store.Time
 }
@@ -158,7 +155,6 @@ type UnitReport struct {
 	Fingerprint  string
 	Status       string
 	Error        sql.NullString
-	ReportedAt   store.Time
 }
 
 type User struct {

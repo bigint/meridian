@@ -174,6 +174,25 @@ func TestAReportThatChangesNothingWritesNoPlacement(t *testing.T) {
 	w := newWorld(t)
 	payload := web1(t)
 	w.ingest(payload, w.web1)
+
+	// Count every placement written from here on.
+	err := w.st.WriteTx(context.Background(), func(tx *sql.Tx) error {
+		_, err := tx.Exec(`CREATE TABLE placement_writes (placement_id integer);
+			CREATE TRIGGER placement_inserted AFTER INSERT ON placements BEGIN INSERT INTO placement_writes VALUES (NEW.id); END;
+			CREATE TRIGGER placement_updated AFTER UPDATE ON placements BEGIN INSERT INTO placement_writes VALUES (NEW.id); END;`)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writes := func() int {
+		var n int
+		if err := w.st.ReadDB().QueryRow(`SELECT COUNT(*) FROM placement_writes`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+
 	w.now = w.now.Add(15 * time.Second)
 	raw, _ := json.Marshal(payload)
 	snap, _ := ingest.Parse(raw)
@@ -184,19 +203,16 @@ func TestAReportThatChangesNothingWritesNoPlacement(t *testing.T) {
 	if changed {
 		t.Fatal("a repeat report should change nothing a page draws")
 	}
-	var observed int
-	w.st.ReadDB().QueryRow(`SELECT COUNT(*) FROM placements WHERE observed_at = ?`, store.Time{Time: w.now}).Scan(&observed)
-	if observed != 0 {
-		t.Fatalf("%d placements rewritten, want 0", observed)
+	if n := writes(); n != 0 {
+		t.Fatalf("%d placements rewritten, want 0", n)
 	}
 
 	// Only the container that changed is written again.
 	payload["containers"].([]any)[0].(map[string]any)["health"] = "unhealthy"
 	w.now = w.now.Add(15 * time.Second)
 	w.ingest(payload, w.web1)
-	w.st.ReadDB().QueryRow(`SELECT COUNT(*) FROM placements WHERE observed_at = ?`, store.Time{Time: w.now}).Scan(&observed)
-	if observed != 1 {
-		t.Fatalf("%d placements rewritten, want 1", observed)
+	if n := writes(); n != 1 {
+		t.Fatalf("%d placements rewritten, want 1", n)
 	}
 }
 

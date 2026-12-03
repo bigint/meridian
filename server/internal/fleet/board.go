@@ -116,8 +116,6 @@ type App struct {
 	ProjectName string
 	Service     string
 	Destination string
-	Versioned   bool
-	Hostnames   []string
 }
 
 // Name is "web · production", or "web".
@@ -142,12 +140,13 @@ func (s Server) ShortName() string {
 }
 
 // Cell is one app on one server. State is the worst of RoleStates: each role
-// Git assigns here, and each role running here that Git doesn't, has its own.
+// the service is placed with here, and each role running here that it isn't
+// placed with, has its own.
 type Cell struct {
 	App        *App
 	Server     *Server
 	State      string
-	Versions   []string // what the server reported running, never Git's version standing in for it
+	Versions   []string // what the server reported running, never the deployment's version standing in for it
 	Health     string
 	Release    string
 	RoleStates map[string]string
@@ -256,10 +255,7 @@ func Load(ctx context.Context, q *db.Queries, f Filters, now time.Time) (*Board,
 		if query != "" && !strings.Contains(strings.ToLower(sv.Name), query) {
 			continue
 		}
-		b.Apps[sv.ID] = &App{ID: sv.ID, ProjectID: sv.ProjectID, ProjectName: sv.ProjectName, Service: sv.Name, Versioned: true}
-		if sv.Domain.Valid && sv.Domain.String != "" {
-			b.Apps[sv.ID].Hostnames = []string{sv.Domain.String}
-		}
+		b.Apps[sv.ID] = &App{ID: sv.ID, ProjectID: sv.ProjectID, ProjectName: sv.ProjectName, Service: sv.Name}
 		if sv.ServerID.Valid && b.Servers[sv.ServerID.Int64] != nil {
 			k := pair{sv.ID, sv.ServerID.Int64}
 			assigned[k] = append(assigned[k], WebRole)
@@ -377,9 +373,6 @@ func appendUnique(list []string, v string) []string {
 	}
 	return append(list, v)
 }
-
-// All is every cell, ignoring the state filter.
-func (b *Board) All() []*Cell { return b.all }
 
 // View is "apps" or "servers".
 func (b *Board) View() string {

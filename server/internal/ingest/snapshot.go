@@ -1,7 +1,6 @@
 // Package ingest takes agents' snapshots: it validates them in the request,
-// queues them, and applies each one in a write transaction of its own. The
-// protocol is docs/reference/agent-protocol.mdx, and agents already in the
-// field must keep working unchanged.
+// queues them, and applies each one in a write transaction of its own. Agents
+// already in the field must keep working unchanged.
 package ingest
 
 import (
@@ -25,9 +24,9 @@ const (
 	maxInterval   = 86400
 )
 
-// HostFormat is a host Meridian may write into a Kaji config: a DNS name or
-// an IP. No spaces, quotes, newlines, brackets or commas, so it can't add
-// YAML keys or list items.
+// HostFormat is a hostname a snapshot may report: a DNS name or an IP. No
+// spaces, quotes, newlines, brackets or commas, since it becomes a server's
+// name.
 var HostFormat = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,252}$`)
 
 var (

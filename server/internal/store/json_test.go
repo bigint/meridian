@@ -17,12 +17,8 @@ func TestJSONColumnsRoundTrip(t *testing.T) {
 		col  jsonColumn
 		text string
 	}{
-		{"Strings", new(Strings), `["config/deploy*.yml"]`},
-		{"StringMap", new(StringMap), `{"deploy/api.yml":"f2a2b7e85b903e7f3ae52e7f31d9afbe33fc425c"}`},
-		{"Roles", new(Roles), `[{"name":"web","hosts":["web-1.example.com"],"proxy":true}]`},
-		{"Accessories", new(Accessories), `[{"name":"db","service":"api-db","image":"postgres:17","hosts":["db-1.example.com"],"secrets":[]}]`},
-		{"ConfigErrors with a location", new(ConfigErrors), `[{"class":"Kamal::ConfigurationError","message":"servers/web/hosts: should be an array","file":"deploy/broken.yml","line":6}]`},
-		{"ConfigErrors without one", new(ConfigErrors), `[{"class":"KamalConfig::Error","message":"The parser exited without a result","file":null,"line":null}]`},
+		{"Strings", new(Strings), `["web","worker"]`},
+		{"StringMap", new(StringMap), `{"region":"fra"}`},
 		{"Details", new(Details), `{"summary":"Added example/infra"}`},
 	}
 	for _, tt := range tests {
@@ -48,9 +44,6 @@ func TestJSONColumnsWriteEmptyNotNull(t *testing.T) {
 		want string
 	}{
 		{"Strings", Strings(nil), "[]"},
-		{"Roles", Roles(nil), "[]"},
-		{"Accessories", Accessories(nil), "[]"},
-		{"ConfigErrors", ConfigErrors(nil), "[]"},
 		{"StringMap", StringMap(nil), "{}"},
 		{"Details", Details(nil), "{}"},
 	}
@@ -87,15 +80,15 @@ func TestJSONColumnsScanNullAndBytes(t *testing.T) {
 		t.Errorf("NULL scanned to %v, want empty", m)
 	}
 
-	var fromBytes, fromString Roles
-	text := `[{"name":"web","hosts":["web-1.example.com"],"proxy":true}]`
+	var fromBytes, fromString Strings
+	text := `["web","worker"]`
 	if err := fromBytes.Scan([]byte(text)); err != nil {
 		t.Fatal(err)
 	}
 	if err := fromString.Scan(text); err != nil {
 		t.Fatal(err)
 	}
-	if len(fromBytes) != 1 || len(fromString) != 1 || fromBytes[0].Name != fromString[0].Name || fromBytes[0].Hosts[0] != "web-1.example.com" {
+	if len(fromBytes) != 2 || len(fromString) != 2 || fromBytes[1] != "worker" || fromString[1] != "worker" {
 		t.Errorf("bytes scanned to %+v, string to %+v", fromBytes, fromString)
 	}
 
@@ -105,22 +98,5 @@ func TestJSONColumnsScanNullAndBytes(t *testing.T) {
 	}
 	if err := d.Scan(42); err == nil {
 		t.Error("Scan of an integer succeeded")
-	}
-}
-
-func TestRolesAndAccessoriesWriteEmptyListsNotNull(t *testing.T) {
-	got, err := Roles{{Name: "web"}}.Value()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := `[{"name":"web","hosts":[],"proxy":false}]`; got != want {
-		t.Errorf("Roles.Value() = %v, want %s", got, want)
-	}
-	got, err = Accessories{{Name: "db", Service: "api-db", Image: "postgres:17"}}.Value()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := `[{"name":"db","service":"api-db","image":"postgres:17","hosts":[],"secrets":[]}]`; got != want {
-		t.Errorf("Accessories.Value() = %v, want %s", got, want)
 	}
 }

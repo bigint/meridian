@@ -169,7 +169,7 @@ func (q *Queries) JumpServices(ctx context.Context, arg JumpServicesParams) ([]J
 const listCurrentPlacementsByServer = `-- name: ListCurrentPlacementsByServer :many
 SELECT placements.id, placements.service_id, placements.container_id, placements.name, placements.kind,
   placements.service, placements.role, placements.destination, placements.image, placements.version,
-  placements.state, placements.health, placements.started_at, placements.observed_at
+  placements.state, placements.health, placements.started_at
 FROM placements
 WHERE placements.server_id = ?1 AND (placements.state = 'running' OR NOT EXISTS (
   SELECT 1 FROM placements newer
@@ -196,7 +196,6 @@ type ListCurrentPlacementsByServerRow struct {
 	State       sql.NullString
 	Health      sql.NullString
 	StartedAt   store.NullTime
-	ObservedAt  store.Time
 }
 
 // What runs now, as Placement.current: every running container, else the
@@ -224,7 +223,6 @@ func (q *Queries) ListCurrentPlacementsByServer(ctx context.Context, serverID in
 			&i.State,
 			&i.Health,
 			&i.StartedAt,
-			&i.ObservedAt,
 		); err != nil {
 			return nil, err
 		}

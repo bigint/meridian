@@ -199,25 +199,6 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
-  /api/services/{id}/traffic:
-    parameters:
-      - $ref: "#/components/parameters/ID"
-    get:
-      operationId: serviceTraffic
-      summary: An app's requests, as Torii logs them
-      responses:
-        "200":
-          description: What the page streams, and the grant to stream it.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/LogView" }
-        "401":
-          description: Not signed in.
-        "404":
-          description: Not found.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Error" }
   /api/placements/{id}/logs:
     parameters:
       - $ref: "#/components/parameters/ID"
@@ -480,32 +461,6 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
-    patch:
-      operationId: updateProject
-      summary: Rename a project
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/ProjectInput" }
-      responses:
-        "200":
-          description: Renamed.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Project" }
-        "401":
-          description: Not signed in.
-        "404":
-          description: Not found.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Error" }
-        "422":
-          description: The form has problems.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/FormErrors" }
     delete:
       operationId: deleteProject
       summary: Delete a project and its services; their units are removed from the nodes

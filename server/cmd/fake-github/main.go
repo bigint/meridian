@@ -302,7 +302,7 @@ func (f *fake) deliver(ctx context.Context, name string, before, after githubtes
 	if a == nil || a.HookURL == "" {
 		return 0, nil
 	}
-	message := after.History[""][0].Message
+	message := after.Commits[0].Message
 	body, err := json.Marshal(map[string]any{
 		"ref": "refs/heads/" + after.Branch, "before": before.Head, "after": after.Head, "deleted": false,
 		"repository":  map[string]any{"full_name": name},
@@ -367,7 +367,7 @@ func fromDir(dir, message string) (githubtest.Repo, error) {
 	if message == "" {
 		message = "Update " + strings.Join(paths, ", ")
 	}
-	return githubtest.Repo{Branch: "main", Head: head, Files: files, History: map[string][]githubtest.Commit{"": {{SHA: head, Message: message}}}}, nil
+	return githubtest.Repo{Branch: "main", Head: head, Files: files, Commits: []githubtest.Commit{{SHA: head, Message: message}}}, nil
 }
 
 // fromGit is a Git repository at its HEAD: the checked-out branch, the
@@ -422,7 +422,7 @@ func fromGit(dir string) (githubtest.Repo, error) {
 	sha := strings.TrimSpace(string(head))
 	return githubtest.Repo{
 		Branch: strings.TrimSpace(string(branch)), Head: sha, Files: files,
-		History: map[string][]githubtest.Commit{"": {{SHA: sha, Message: strings.TrimSpace(string(message))}}},
+		Commits: []githubtest.Commit{{SHA: sha, Message: strings.TrimSpace(string(message))}},
 	}, nil
 }
 

@@ -216,7 +216,7 @@ func startSession(t *testing.T, a *Service) (Session, User) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sess, err := a.StartSession(ctx, u.ID, "192.0.2.1", "test agent")
+	sess, err := a.StartSession(ctx, u.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -401,11 +401,11 @@ func TestUpdateUserKeepsOnlyTheCurrentSession(t *testing.T) {
 	a, _, s := newService(t)
 	ctx := context.Background()
 	_, u := startSession(t, a)
-	second, err := a.StartSession(ctx, u.ID, "192.0.2.2", "other")
+	second, err := a.StartSession(ctx, u.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.StartSession(ctx, u.ID, "192.0.2.3", "third"); err != nil {
+	if _, err := a.StartSession(ctx, u.ID); err != nil {
 		t.Fatal(err)
 	}
 	before := digestOf(t, s, u.ID)

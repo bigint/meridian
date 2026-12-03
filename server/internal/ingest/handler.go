@@ -102,12 +102,6 @@ func (in *Ingest) apply(ctx context.Context, j job) {
 	}
 }
 
-// Pending is how many snapshots wait to be applied.
-func (in *Ingest) Pending() int {
-	in.init()
-	return len(in.queue)
-}
-
 // ServeHTTP is POST /agent/snapshots: validate, enqueue, answer 202, fast.
 func (in *Ingest) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	in.init()

@@ -1,9 +1,0 @@
-servers:
-  job:
-    hosts: [jobs-1.example.com]
-    cmd: [bin/jobs]
-  web:
-    hosts: [web-1.example.com, web-2.example.com]
-    port: 3000
-    http:
-      hosts: [shop.example.com]

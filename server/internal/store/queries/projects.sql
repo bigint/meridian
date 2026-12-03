@@ -8,9 +8,6 @@ SELECT * FROM projects ORDER BY name, id;
 INSERT INTO projects (name, created_at, updated_at) VALUES (?, ?, ?)
 RETURNING *;
 
--- name: RenameProject :exec
-UPDATE projects SET name = ?, updated_at = ? WHERE id = ?;
-
 -- name: DeleteProject :exec
 DELETE FROM projects WHERE id = ?;
 

@@ -13,7 +13,6 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -309,22 +308,6 @@ func TestAppModeRefusesARedirectToAnotherHost(t *testing.T) {
 	}
 }
 
-// Another installation may not be allowed to read a blob one read.
-func TestBlobCacheIsPerInstallation(t *testing.T) {
-	e := appEnv(t)
-	content := "service: web\n"
-	e.fake.SetRepo("example/infra", githubtest.Repo{Files: map[string]string{"deploy/web.yml": content}})
-	for _, id := range []int64{1, 2, 1, 2} {
-		repo := Repo{FullName: "example/infra", Branch: "main", InstallationID: id}
-		if got, err := e.gh.Blob(context.Background(), repo, githubtest.BlobSHA(content)); err != nil || got != content {
-			t.Fatalf("installation %d: Blob = %q, %v", id, got, err)
-		}
-	}
-	if n := e.fake.Count("GET", "/repos/example/infra/git/blobs/"); n != 2 {
-		t.Fatalf("%d blob requests, want 2: one per installation", n)
-	}
-}
-
 func TestNotConnected(t *testing.T) {
 	e := newGitHub(t, Config{})
 	_, err := e.gh.HeadSHA(context.Background(), infra)
@@ -349,12 +332,6 @@ func TestAppModeNeedsAnInstallation(t *testing.T) {
 
 func TestReadsCarryETags(t *testing.T) {
 	e := tokenEnv(t)
-	started := time.Date(2026, 11, 30, 9, 0, 0, 0, time.UTC)
-	e.fake.SetRepo("example/infra", githubtest.Repo{Runs: []githubtest.Run{{
-		ID: 42, Path: ".github/workflows/meridian-deploy.yml", HeadSHA: strings.Repeat("a", 40), HeadBranch: "main",
-		Event: "push", Status: "in_progress", DisplayTitle: "Deploy web", HTMLURL: "https://github.example.com/example/infra/actions/runs/42",
-		RunStartedAt: &started, UpdatedAt: started.Add(time.Minute),
-	}}})
 	ctx := context.Background()
 
 	first, err := e.gh.HeadSHA(ctx, infra)
@@ -369,114 +346,21 @@ func TestReadsCarryETags(t *testing.T) {
 		t.Fatalf("second branch read answered %d", status)
 	}
 
-	runs, err := e.gh.WorkflowRuns(ctx, infra)
-	if err != nil {
-		t.Fatal(err)
-	}
-	again, err := e.gh.WorkflowRuns(ctx, infra)
-	if err != nil || fmt.Sprint(again) != fmt.Sprint(runs) {
-		t.Fatalf("second WorkflowRuns = %+v, %v; want %+v", again, err, runs)
-	}
-	if status := e.lastStatus(); status != http.StatusNotModified {
-		t.Fatalf("second runs read answered %d", status)
-	}
-	want := WorkflowRun{
-		ID: 42, Path: ".github/workflows/meridian-deploy.yml", HeadSHA: strings.Repeat("a", 40), HeadBranch: "main",
-		Event: "push", Status: "in_progress", DisplayTitle: "Deploy web", HTMLURL: "https://github.example.com/example/infra/actions/runs/42",
-		RunStartedAt: started, UpdatedAt: started.Add(time.Minute),
-	}
-	if len(runs) != 1 || !runs[0].RunStartedAt.Equal(want.RunStartedAt) || !runs[0].UpdatedAt.Equal(want.UpdatedAt) {
-		t.Fatalf("runs %+v", runs)
-	}
-	runs[0].RunStartedAt, runs[0].UpdatedAt = want.RunStartedAt, want.UpdatedAt
-	if runs[0] != want {
-		t.Fatalf("run %+v, want %+v", runs[0], want)
-	}
-
 	var conditional int
 	for _, r := range e.fake.Requests() {
 		if r.Header.Get("If-None-Match") != "" {
 			conditional++
 		}
 	}
-	if conditional != 2 {
-		t.Fatalf("%d requests sent If-None-Match, want 2", conditional)
-	}
-	if n := e.fake.Count("GET", "/repos/example/infra/actions/runs"); n != 2 {
-		t.Fatalf("%d runs requests", n)
-	}
-	q := e.fake.Requests()[len(e.fake.Requests())-1].Query
-	if !strings.Contains(q, "branch=main") || !strings.Contains(q, "per_page=20") {
-		t.Fatalf("runs query %q", q)
+	if conditional != 1 {
+		t.Fatalf("%d requests sent If-None-Match, want 1", conditional)
 	}
 }
 
-func TestTreeListsBlobsOnly(t *testing.T) {
-	e := tokenEnv(t)
-	files := map[string]string{"deploy/web.yml": "service: web\n", "config/deploy.yml": "service: api\n", "README.md": "# Infra\n"}
-	e.fake.SetRepo("example/infra", githubtest.Repo{Files: files})
-	entries, err := e.gh.Tree(context.Background(), infra, strings.Repeat("a", 40))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(entries) != len(files) {
-		t.Fatalf("entries %+v", entries)
-	}
-	for _, entry := range entries {
-		content, ok := files[entry.Path]
-		if !ok || entry.SHA != githubtest.BlobSHA(content) {
-			t.Fatalf("entry %+v", entry)
-		}
-	}
-}
-
-func TestTreeRefusesTruncated(t *testing.T) {
-	e := tokenEnv(t)
-	head := strings.Repeat("7", 40)
-	e.fake.SetRepo("example/infra", githubtest.Repo{Head: head, Truncated: true, Files: map[string]string{"deploy/web.yml": "service: web\n"}})
-	_, err := e.gh.Tree(context.Background(), infra, head)
-	if got := asError(t, err).Message; got != "GitHub truncated the tree of 7777777: the repository has too many files to read" {
-		t.Fatalf("message %q", got)
-	}
-}
-
-func TestBlobIsCachedBySHA(t *testing.T) {
-	e := tokenEnv(t)
-	content := strings.Repeat("service: web\n", 10)
-	e.fake.SetRepo("example/infra", githubtest.Repo{Files: map[string]string{"deploy/web.yml": content}})
-	for range 2 {
-		got, err := e.gh.Blob(context.Background(), infra, githubtest.BlobSHA(content))
-		if err != nil || got != content {
-			t.Fatalf("Blob = %q, %v", got, err)
-		}
-	}
-	if n := e.fake.Count("GET", "/repos/example/infra/git/blobs/"); n != 1 {
-		t.Fatalf("%d blob requests, want 1", n)
-	}
-}
-
-func TestCachesStayWithinTheirLimits(t *testing.T) {
-	defer func(blobs, etags int) { blobCacheLimit, etagEntryLimit = blobs, etags }(blobCacheLimit, etagEntryLimit)
-	blobCacheLimit = 1 << 10
+func TestETagCacheStaysWithinItsLimit(t *testing.T) {
+	defer func(etags int) { etagEntryLimit = etags }(etagEntryLimit)
 	etagEntryLimit = 16
 	e := tokenEnv(t)
-
-	files := map[string]string{}
-	var shas []string
-	for _, c := range "abc" {
-		content := strings.Repeat(string(c), 600)
-		files["deploy/"+string(c)+".yml"] = content
-		shas = append(shas, githubtest.BlobSHA(content))
-	}
-	e.fake.SetRepo("example/infra", githubtest.Repo{Files: files})
-	for _, sha := range append(shas, shas[0]) {
-		if _, err := e.gh.Blob(context.Background(), infra, sha); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if n := e.fake.Count("GET", "/repos/example/infra/git/blobs/"); n != 4 {
-		t.Fatalf("%d blob requests, want 4", n)
-	}
 
 	// No answer is over 16 bytes, so none is remembered for its ETag.
 	for range 2 {
@@ -495,11 +379,11 @@ func TestCommitsUseTheCommitterDate(t *testing.T) {
 	e := tokenEnv(t)
 	now := e.clock.Now()
 	sha := strings.Repeat("c", 40)
-	e.fake.SetRepo("example/infra", githubtest.Repo{History: map[string][]githubtest.Commit{"deploy/web.version": {{
-		SHA: sha, Content: "v2\n", Author: "Grace Example", Message: "Release web v2\n\nWith the new checkout.",
+	e.fake.SetRepo("example/infra", githubtest.Repo{Commits: []githubtest.Commit{{
+		SHA: sha, Author: "Grace Example", Message: "Release web v2\n\nWith the new checkout.",
 		AuthoredAt: now.Add(-24 * time.Hour), CommittedAt: now.Add(-time.Minute),
-	}}}})
-	commits, err := e.gh.Commits(context.Background(), infra, "deploy/web.version", 20)
+	}}})
+	commits, err := e.gh.Commits(context.Background(), infra, 20)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -511,69 +395,8 @@ func TestCommitsUseTheCommitterDate(t *testing.T) {
 		t.Fatalf("commit %+v", c)
 	}
 	q := e.fake.Requests()[0].Query
-	if !strings.Contains(q, "sha=main") || !strings.Contains(q, "path=deploy%2Fweb.version") || !strings.Contains(q, "per_page=20") {
+	if !strings.Contains(q, "sha=main") || strings.Contains(q, "path=") || !strings.Contains(q, "per_page=20") {
 		t.Fatalf("commits query %q", q)
-	}
-}
-
-func TestFilesAtBatchesByHundred(t *testing.T) {
-	e := tokenEnv(t)
-	there, gone := strings.Repeat("c", 40), strings.Repeat("d", 40)
-	e.fake.SetRepo("example/infra", githubtest.Repo{
-		Files: map[string]string{"deploy/web.version": "v3\n"},
-		History: map[string][]githubtest.Commit{"deploy/web.version": {
-			{SHA: there, Content: "v1\n"},
-			{SHA: gone, Missing: true},
-		}},
-	})
-	refs := []FileRef{{SHA: there, Path: "deploy/web.version"}, {SHA: gone, Path: "deploy/web.version"}}
-	for i := range 99 {
-		refs = append(refs, FileRef{SHA: fmt.Sprintf("%040x", i), Path: "deploy/web.version"})
-	}
-	refs = append(refs, FileRef{SHA: there, Path: "deploy/web.version"})
-
-	texts, err := e.gh.FilesAt(context.Background(), infra, refs)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if n := e.fake.Count("POST", "/graphql"); n != 2 {
-		t.Fatalf("%d GraphQL requests, want 2", n)
-	}
-	if len(texts) != 101 {
-		t.Fatalf("%d texts, want 101", len(texts))
-	}
-	if text := texts[refs[0]]; text == nil || *text != "v1\n" {
-		t.Fatalf("text at %s: %v", there, text)
-	}
-	if text, ok := texts[refs[1]]; !ok || text != nil {
-		t.Fatalf("text at %s: %v, %v; want nil", gone, text, ok)
-	}
-	if text := texts[refs[2]]; text == nil || *text != "v3\n" {
-		t.Fatalf("text at %s: %v", refs[2].SHA, text)
-	}
-
-	none, err := e.gh.FilesAt(context.Background(), infra, nil)
-	if err != nil || len(none) != 0 {
-		t.Fatalf("no refs: %v, %v", none, err)
-	}
-	if n := e.fake.Count("POST", "/graphql"); n != 2 {
-		t.Fatalf("no refs made a request")
-	}
-}
-
-func TestGraphQLErrors(t *testing.T) {
-	e := tokenEnv(t)
-	e.fake.Fail("POST", "/graphql", githubtest.Response{Status: http.StatusOK, Body: `{"data":null,"errors":[{"message":"Resource not accessible by integration"}]}`})
-	_, err := e.gh.FilesAt(context.Background(), infra, []FileRef{{SHA: strings.Repeat("a", 40), Path: "deploy/web.version"}})
-	if got := asError(t, err).Message; got != "Resource not accessible by integration" {
-		t.Fatalf("message %q", got)
-	}
-
-	e.fake.Clear()
-	e.fake.Fail("POST", "/graphql", githubtest.Response{Status: http.StatusOK, Body: `{"data":{"repository":null}}`})
-	_, err = e.gh.FilesAt(context.Background(), infra, []FileRef{{SHA: strings.Repeat("a", 40), Path: "deploy/web.version"}})
-	if got := asError(t, err).Message; got != "GitHub's GraphQL API answered without the repository" {
-		t.Fatalf("message %q", got)
 	}
 }
 
@@ -745,23 +568,6 @@ func TestTarballNotFound(t *testing.T) {
 	}
 }
 
-func TestDefaultBranch(t *testing.T) {
-	e := appEnv(t)
-	e.fake.SetRepo("example/infra", githubtest.Repo{Branch: "trunk"})
-	repo := Repo{FullName: "example/infra", InstallationID: 7}
-	got, err := e.gh.DefaultBranch(context.Background(), repo)
-	if err != nil || got != "trunk" {
-		t.Fatalf("DefaultBranch = %q, %v", got, err)
-	}
-	if _, err := e.gh.DefaultBranch(context.Background(), Repo{FullName: "example/gone", InstallationID: 7}); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("unknown repo: %v", err)
-	}
-	e.fake.Fail("GET", "/repos/example/infra", githubtest.Response{Status: 403, Body: `{"message":"Resource not accessible by integration"}`})
-	if _, err := e.gh.DefaultBranch(context.Background(), repo); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("403: %v", err)
-	}
-}
-
 func TestTarballDownloadErrorsHideTheSignedURL(t *testing.T) {
 	e := appEnv(t)
 	repo := Repo{FullName: "example/infra", Branch: "main", InstallationID: 7}
@@ -802,45 +608,5 @@ func TestTarballDownloadThatNeverAnswersIsCutOff(t *testing.T) {
 	_, err := e.gh.Tarball(context.Background(), Repo{FullName: "example/infra", Branch: "main", InstallationID: 7}, strings.Repeat("a", 40))
 	if err == nil || strings.Contains(err.Error(), "SECRET") {
 		t.Fatalf("err = %v", err)
-	}
-}
-
-func TestBranchCommits(t *testing.T) {
-	e := appEnv(t)
-	code, version := strings.Repeat("c", 40), strings.Repeat("d", 40)
-	e.fake.SetRepo("example/app", githubtest.Repo{Branch: "trunk", History: map[string][]githubtest.Commit{"": {
-		{SHA: version, Message: "deploy(web): ccccccc\n\n[skip ci]"},
-		{SHA: code, Message: "Add the checkout"},
-	}}})
-	repo := Repo{FullName: "example/app", Branch: "trunk", InstallationID: 7}
-	got, err := e.gh.BranchCommits(context.Background(), repo)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(got) != 2 || got[0].SHA != version || got[0].Message != "deploy(web): ccccccc\n\n[skip ci]" ||
-		got[1].SHA != code || got[1].Message != "Add the checkout" {
-		t.Fatalf("BranchCommits = %+v", got)
-	}
-	var q string
-	for _, r := range e.fake.Requests() {
-		if strings.HasSuffix(r.Path, "/commits") {
-			q = r.Query
-		}
-	}
-	if !strings.Contains(q, "sha=trunk") || !strings.Contains(q, "per_page=20") || strings.Contains(q, "path=") {
-		t.Fatalf("commits query %q", q)
-	}
-
-	if _, err := e.gh.BranchCommits(context.Background(), Repo{FullName: "example/gone", Branch: "main", InstallationID: 7}); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("unknown repo: %v", err)
-	}
-	e.fake.Fail("GET", "/repos/example/app/commits", githubtest.Response{Status: 403, Body: `{"message":"Resource not accessible by integration"}`})
-	if _, err := e.gh.BranchCommits(context.Background(), repo); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("403: %v", err)
-	}
-	e.fake.Clear()
-	e.fake.Fail("GET", "/repos/example/app/commits", githubtest.Response{Status: 500, Body: `{"message":"boom"}`})
-	if _, err := e.gh.BranchCommits(context.Background(), repo); err == nil || errors.Is(err, ErrNotFound) {
-		t.Fatalf("500: %v, want an error that is not ErrNotFound", err)
 	}
 }

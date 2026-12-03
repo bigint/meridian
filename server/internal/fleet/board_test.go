@@ -83,7 +83,7 @@ func TestDriftOnTheBoard(t *testing.T) {
 		t.Fatal(err)
 	}
 	byName := map[string]*fleet.Cell{}
-	for _, c := range b.All() {
+	for _, c := range b.Cells() {
 		byName[c.App.Name()+" @ "+c.Server.Name] = c
 	}
 	web := byName["web @ web-1.example.com"]
@@ -95,7 +95,7 @@ func TestDriftOnTheBoard(t *testing.T) {
 	if web.Version() != "v42" || (web.State != fleet.InSync && web.State != fleet.Drifted) {
 		t.Fatalf("web on web-1: %+v", web)
 	}
-	for _, c := range b.All() {
+	for _, c := range b.Cells() {
 		if c.Server.Name == "web-2.example.com" && c.State != fleet.Unknown {
 			t.Fatalf("a server with no agent is unknown, got %q for %s", c.State, c.App.Name())
 		}
@@ -125,7 +125,7 @@ func TestAStaleServerTurnsItsCellsStale(t *testing.T) {
 	report(t, st, now, web1(t))
 	later := now.Add(46 * time.Second)
 	b, _ := fleet.Load(context.Background(), db.New(st.ReadDB()), fleet.Filters{}, later)
-	for _, c := range b.All() {
+	for _, c := range b.Cells() {
 		if c.Server.Name == "web-1.example.com" && c.State != fleet.Stale {
 			t.Fatalf("%s on web-1 after 46 s of silence: %q", c.App.Name(), c.State)
 		}
@@ -165,8 +165,8 @@ func TestTheBoardIsFastForAFleetOf500ServersAnd200Apps(t *testing.T) {
 				if k == 0 && a%10 == 0 {
 					version = "v1"
 				}
-				if _, err := tx.Exec(`INSERT INTO placements (server_id, service_id, container_id, name, kind, service, role, destination, version, state, observed_at) VALUES (?,?,?,?,'app',?,'web','',?,'running',?)`,
-					server, a, fmt.Sprintf("c%d-%d", a, k), "n", fmt.Sprintf("svc-%d", a), version, ts); err != nil {
+				if _, err := tx.Exec(`INSERT INTO placements (server_id, service_id, container_id, name, kind, service, role, destination, version, state) VALUES (?,?,?,?,'app',?,'web','',?,'running')`,
+					server, a, fmt.Sprintf("c%d-%d", a, k), "n", fmt.Sprintf("svc-%d", a), version); err != nil {
 					return err
 				}
 			}
@@ -183,8 +183,8 @@ func TestTheBoardIsFastForAFleetOf500ServersAnd200Apps(t *testing.T) {
 	}
 	groups := b.Groups()
 	elapsed := time.Since(start)
-	if len(b.All()) != 1000 || len(groups) == 0 {
-		t.Fatalf("%d cells, %d groups", len(b.All()), len(groups))
+	if len(b.Cells()) != 1000 || len(groups) == 0 {
+		t.Fatalf("%d cells, %d groups", len(b.Cells()), len(groups))
 	}
 	if b.Summary()[fleet.Drifted] != 20 {
 		t.Fatalf("summary = %v", b.Summary())

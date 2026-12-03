@@ -122,18 +122,3 @@ func (q *Queries) ListProjects(ctx context.Context) ([]Project, error) {
 	}
 	return items, nil
 }
-
-const renameProject = `-- name: RenameProject :exec
-UPDATE projects SET name = ?, updated_at = ? WHERE id = ?
-`
-
-type RenameProjectParams struct {
-	Name      string
-	UpdatedAt store.Time
-	ID        int64
-}
-
-func (q *Queries) RenameProject(ctx context.Context, arg RenameProjectParams) error {
-	_, err := q.db.ExecContext(ctx, renameProject, arg.Name, arg.UpdatedAt, arg.ID)
-	return err
-}

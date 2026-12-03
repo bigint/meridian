@@ -187,7 +187,7 @@ func (d *Deps) Poll(ctx context.Context) error {
 			continue
 		}
 		message := ""
-		if cs, err := d.Git.Commits(ctx, repo, "", 1); err == nil && len(cs) > 0 && cs[0].SHA == sha {
+		if cs, err := d.Git.Commits(ctx, repo, 1); err == nil && len(cs) > 0 && cs[0].SHA == sha {
 			message = cs[0].Message
 		}
 		if err := d.consider(ctx, svc, sha, message); err != nil {

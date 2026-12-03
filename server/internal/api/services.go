@@ -123,7 +123,7 @@ func (s *server) head(ctx context.Context, src service.Source) (sha, message str
 	if sha, err = s.Git.HeadSHA(ctx, repo); err != nil {
 		return "", "", err
 	}
-	if cs, err := s.Git.Commits(ctx, repo, "", 1); err == nil && len(cs) > 0 && cs[0].SHA == sha {
+	if cs, err := s.Git.Commits(ctx, repo, 1); err == nil && len(cs) > 0 && cs[0].SHA == sha {
 		message = cs[0].Message
 	}
 	return sha, message, nil

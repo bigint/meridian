@@ -42,11 +42,12 @@ type Deps struct {
 	WebReady    func() bool
 	Log         *slog.Logger
 
-	// Vault seals the secret values of nodes projects; nil when
-	// MERIDIAN_SECRETS_KEY is unset, and then no project can deploy with nodes.
+	// Vault seals services' variables and Meridian's own secrets, such as
+	// the GitHub App's key; nil when MERIDIAN_SECRETS_KEY is unset, and then
+	// no service with variables deploys and no GitHub App can be made.
 	Vault *vault.Vault
 
-	Git    githost.Host // for links
+	Git    githost.Host // the services' source: branch heads, commits, repositories and branches
 	GitHub githost.Config
 	Now    func() time.Time // the clock; time.Now when nil
 
@@ -226,7 +227,7 @@ func (s *server) SignIn(ctx context.Context, req SignInRequestObject) (SignInRes
 	if err != nil {
 		return nil, err
 	}
-	sess, err := s.Auth.StartSession(ctx, user.ID, clientIP(r), r.UserAgent())
+	sess, err := s.Auth.StartSession(ctx, user.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -255,7 +256,6 @@ func (s *server) GetFirstRun(ctx context.Context, _ GetFirstRunRequestObject) (G
 }
 
 func (s *server) CreateFirstUser(ctx context.Context, req CreateFirstUserRequestObject) (CreateFirstUserResponseObject, error) {
-	r := requestFrom(ctx)
 	var in FirstRunRequest
 	if req.Body != nil {
 		in = *req.Body
@@ -275,7 +275,7 @@ func (s *server) CreateFirstUser(ctx context.Context, req CreateFirstUserRequest
 	case err != nil:
 		return nil, err
 	}
-	sess, err := s.Auth.StartSession(ctx, user.ID, clientIP(r), r.UserAgent())
+	sess, err := s.Auth.StartSession(ctx, user.ID)
 	if err != nil {
 		return nil, err
 	}

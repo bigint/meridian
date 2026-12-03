@@ -20,7 +20,7 @@ type headGit struct {
 }
 
 func (h *headGit) HeadSHA(context.Context, githost.Repo) (string, error) { return h.sha, h.err }
-func (h *headGit) Commits(context.Context, githost.Repo, string, int) ([]githost.Commit, error) {
+func (h *headGit) Commits(context.Context, githost.Repo, int) ([]githost.Commit, error) {
 	return []githost.Commit{{SHA: h.sha, Message: "first\n\nbody"}}, nil
 }
 

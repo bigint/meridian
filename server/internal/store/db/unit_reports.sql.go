@@ -8,8 +8,6 @@ package db
 import (
 	"context"
 	"database/sql"
-
-	"github.com/bigint/meridian/server/internal/store"
 )
 
 const deleteUnitReport = `-- name: DeleteUnitReport :exec
@@ -27,7 +25,7 @@ func (q *Queries) DeleteUnitReport(ctx context.Context, arg DeleteUnitReportPara
 }
 
 const listUnitReportsForServer = `-- name: ListUnitReportsForServer :many
-SELECT id, server_id, unit_key, deployment_id, fingerprint, status, error, reported_at FROM unit_reports WHERE server_id = ? ORDER BY unit_key
+SELECT id, server_id, unit_key, deployment_id, fingerprint, status, error FROM unit_reports WHERE server_id = ? ORDER BY unit_key
 `
 
 func (q *Queries) ListUnitReportsForServer(ctx context.Context, serverID int64) ([]UnitReport, error) {
@@ -47,7 +45,6 @@ func (q *Queries) ListUnitReportsForServer(ctx context.Context, serverID int64) 
 			&i.Fingerprint,
 			&i.Status,
 			&i.Error,
-			&i.ReportedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -63,10 +60,10 @@ func (q *Queries) ListUnitReportsForServer(ctx context.Context, serverID int64) 
 }
 
 const upsertUnitReport = `-- name: UpsertUnitReport :exec
-INSERT INTO unit_reports (server_id, unit_key, deployment_id, fingerprint, status, error, reported_at)
-VALUES (?, ?, ?, ?, ?, ?, ?)
+INSERT INTO unit_reports (server_id, unit_key, deployment_id, fingerprint, status, error)
+VALUES (?, ?, ?, ?, ?, ?)
 ON CONFLICT (server_id, unit_key) DO UPDATE SET deployment_id = excluded.deployment_id,
-  fingerprint = excluded.fingerprint, status = excluded.status, error = excluded.error, reported_at = excluded.reported_at
+  fingerprint = excluded.fingerprint, status = excluded.status, error = excluded.error
 `
 
 type UpsertUnitReportParams struct {
@@ -76,7 +73,6 @@ type UpsertUnitReportParams struct {
 	Fingerprint  string
 	Status       string
 	Error        sql.NullString
-	ReportedAt   store.Time
 }
 
 func (q *Queries) UpsertUnitReport(ctx context.Context, arg UpsertUnitReportParams) error {
@@ -87,7 +83,6 @@ func (q *Queries) UpsertUnitReport(ctx context.Context, arg UpsertUnitReportPara
 		arg.Fingerprint,
 		arg.Status,
 		arg.Error,
-		arg.ReportedAt,
 	)
 	return err
 }

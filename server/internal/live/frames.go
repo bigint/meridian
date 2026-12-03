@@ -6,7 +6,6 @@ import (
 	"regexp"
 )
 
-// The contract's limits: see docs/reference/agent-protocol.mdx.
 const (
 	maxContainers = 500
 	maxLines      = 1000

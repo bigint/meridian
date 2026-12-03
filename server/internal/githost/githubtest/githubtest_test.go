@@ -1,9 +1,6 @@
 package githubtest
 
 import (
-	"crypto/sha1"
-	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -16,14 +13,13 @@ import (
 
 var epoch = time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 
-// fixture is a fake holding example/infra from the fixture directory, with the
-// clock stopped, and a server in front of it.
+// files are what example/infra holds.
+var files = map[string]string{"Dockerfile": "FROM scratch\n", "src/main.go": "package main\n"}
+
+// fixture is a fake holding example/infra, with the clock stopped, and a
+// server in front of it.
 func fixture(t *testing.T) (*Server, *httptest.Server) {
 	t.Helper()
-	files, err := FilesFromDir(InfraDir(t))
-	if err != nil {
-		t.Fatal(err)
-	}
 	s := New()
 	s.Now = func() time.Time { return epoch }
 	s.SetRepo("example/infra", Repo{Files: files})
@@ -72,77 +68,16 @@ func decode(t *testing.T, a answer, into any) {
 	}
 }
 
-func TestBranchTreeAndBlob(t *testing.T) {
+func TestBranch(t *testing.T) {
 	_, ts := fixture(t)
-	head := strings.Repeat("a", 40)
-
 	a := get(t, ts, "/repos/example/infra/branches/main")
 	var branch struct {
 		Name   string
 		Commit struct{ SHA string }
 	}
 	decode(t, a, &branch)
-	if a.Status != 200 || branch.Name != "main" || branch.Commit.SHA != head {
+	if a.Status != 200 || branch.Name != "main" || branch.Commit.SHA != strings.Repeat("a", 40) {
 		t.Fatalf("branch: %d %s", a.Status, a.Body)
-	}
-
-	a = get(t, ts, "/repos/example/infra/git/trees/"+head+"?recursive=true")
-	var tree struct {
-		SHA       string
-		Truncated bool
-		Tree      []struct {
-			Path, Type, Mode, SHA string
-			Size                  int
-		}
-	}
-	decode(t, a, &tree)
-	if a.Status != 200 || tree.SHA != head || tree.Truncated || len(tree.Tree) != 8 {
-		t.Fatalf("tree: %d %s", a.Status, a.Body)
-	}
-	files, err := FilesFromDir(InfraDir(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	seen := map[string]string{}
-	dirs := map[string]string{}
-	for _, e := range tree.Tree {
-		if e.Type == "tree" {
-			if e.Mode != "040000" || len(e.SHA) != 40 {
-				t.Errorf("directory entry %+v", e)
-			}
-			dirs[e.Path] = e.SHA
-			continue
-		}
-		content := files[e.Path]
-		if e.Type != "blob" || e.Mode != "100644" || e.SHA != BlobSHA(content) || e.Size != len(content) {
-			t.Errorf("entry %+v does not describe %q", e, e.Path)
-		}
-		seen[e.Path] = e.SHA
-	}
-	if len(seen) != 7 || len(dirs) != 1 || dirs["deploy"] == "" {
-		t.Errorf("blobs %d, directories %v", len(seen), dirs)
-	}
-
-	a = get(t, ts, "/repos/example/infra/git/blobs/"+seen["deploy/web.production.version"])
-	var blob struct {
-		Content, Encoding, SHA string
-		Size                   int
-	}
-	decode(t, a, &blob)
-	text, err := base64.StdEncoding.DecodeString(strings.ReplaceAll(blob.Content, "\n", ""))
-	if a.Status != 200 || err != nil || string(text) != "v42\n" || blob.Encoding != "base64" || blob.Size != 4 {
-		t.Fatalf("blob: %d %s (%v)", a.Status, a.Body, err)
-	}
-
-	if got := BlobSHA(""); got != "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391" {
-		t.Errorf("BlobSHA(\"\") = %s", got)
-	}
-}
-
-func TestTreeOnlyForHead(t *testing.T) {
-	_, ts := fixture(t)
-	if a := get(t, ts, "/repos/example/infra/git/trees/"+strings.Repeat("b", 40)+"?recursive=true"); a.Status != 404 {
-		t.Fatalf("tree of another SHA: %d %s", a.Status, a.Body)
 	}
 }
 
@@ -171,7 +106,6 @@ func TestETag(t *testing.T) {
 func TestCommits(t *testing.T) {
 	s, ts := fixture(t)
 	head := strings.Repeat("a", 40)
-	path := "deploy/web.production.version"
 
 	type commits []struct {
 		SHA    string
@@ -183,13 +117,12 @@ func TestCommits(t *testing.T) {
 	}
 	var list commits
 
-	a := get(t, ts, "/repos/example/infra/commits?sha=main&path="+path+"&per_page=5")
+	a := get(t, ts, "/repos/example/infra/commits?sha=main&per_page=5")
 	decode(t, a, &list)
-	sum := sha1.Sum([]byte(head + path))
-	if a.Status != 200 || len(list) != 1 || list[0].SHA != hex.EncodeToString(sum[:]) {
-		t.Fatalf("no history: %d %s", a.Status, a.Body)
+	if a.Status != 200 || len(list) != 1 || list[0].SHA != head {
+		t.Fatalf("no commits given: %d %s", a.Status, a.Body)
 	}
-	if list[0].Commit.Author.Name != "Ada Example" || list[0].Commit.Author.Email != "ada@example.com" || list[0].Commit.Message != "Change "+path+"\n\nDetails" {
+	if list[0].Commit.Author.Name != "Ada Example" || list[0].Commit.Author.Email != "ada@example.com" || list[0].Commit.Message != "Change files\n\nDetails" {
 		t.Errorf("default commit: %s", a.Body)
 	}
 	if want := epoch.Add(-time.Hour).Format(time.RFC3339); list[0].Commit.Author.Date != want {
@@ -197,19 +130,16 @@ func TestCommits(t *testing.T) {
 	}
 
 	landed := time.Date(2026, 11, 20, 9, 30, 0, 0, time.UTC)
-	files, _ := FilesFromDir(InfraDir(t))
-	s.SetRepo("example/infra", Repo{Files: files, History: map[string][]Commit{
-		path: {
-			{SHA: strings.Repeat("1", 40), Content: "v42\n", Author: "Grace Example", CommittedAt: landed, AuthoredAt: landed.Add(-72 * time.Hour)},
-			{SHA: strings.Repeat("2", 40), Content: "v41\n", Message: "Older"},
-		},
+	s.SetRepo("example/infra", Repo{Files: files, Commits: []Commit{
+		{SHA: strings.Repeat("1", 40), Author: "Grace Example", CommittedAt: landed, AuthoredAt: landed.Add(-72 * time.Hour)},
+		{SHA: strings.Repeat("2", 40), Message: "Older"},
 	}})
 
 	list = nil
-	a = get(t, ts, "/repos/example/infra/commits?path="+path+"&per_page=30")
+	a = get(t, ts, "/repos/example/infra/commits?per_page=30")
 	decode(t, a, &list)
 	if len(list) != 2 || list[0].SHA != strings.Repeat("1", 40) || list[1].SHA != strings.Repeat("2", 40) {
-		t.Fatalf("history: %s", a.Body)
+		t.Fatalf("commits: %s", a.Body)
 	}
 	if list[0].Commit.Commit.Date != landed.Format(time.RFC3339) || list[0].Commit.Author.Date != landed.Add(-72*time.Hour).Format(time.RFC3339) || list[0].Commit.Author.Name != "Grace Example" {
 		t.Errorf("dates and author: %s", a.Body)
@@ -219,134 +149,13 @@ func TestCommits(t *testing.T) {
 	}
 
 	list = nil
-	a = get(t, ts, "/repos/example/infra/commits?path="+path+"&per_page=1")
+	a = get(t, ts, "/repos/example/infra/commits?per_page=1")
 	decode(t, a, &list)
 	if len(list) != 1 || list[0].SHA != strings.Repeat("1", 40) {
 		t.Fatalf("per_page=1: %s", a.Body)
 	}
 	if link := a.Header.Get("Link"); !strings.Contains(link, `rel="next"`) || !strings.Contains(link, "page=2") {
 		t.Errorf("Link = %q", link)
-	}
-
-	a = get(t, ts, "/repos/example/infra/commits?path=deploy/gone.yml")
-	if a.Status != 200 || strings.TrimSpace(string(a.Body)) != "[]" {
-		t.Errorf("a path GitHub has never seen: %d %s", a.Status, a.Body)
-	}
-}
-
-func TestGraphQL(t *testing.T) {
-	s, ts := fixture(t)
-	path := "deploy/web.production.version"
-	files, _ := FilesFromDir(InfraDir(t))
-	s.SetRepo("example/infra", Repo{Files: files, History: map[string][]Commit{
-		path: {
-			{SHA: strings.Repeat("1", 40), Content: "v41\n"},
-			{SHA: strings.Repeat("2", 40), Missing: true},
-		},
-	}})
-
-	query := func(owner, name string, vars map[string]string) answer {
-		v := map[string]string{"owner": owner, "name": name}
-		for k, x := range vars {
-			v[k] = x
-		}
-		var fields []string
-		for k := range v {
-			if strings.HasPrefix(k, "e") {
-				fields = append(fields, "f"+k[1:]+": object(expression: $"+k+") { ... on Blob { text } }")
-			}
-		}
-		text := "query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { " + strings.Join(fields, " ") + " } }"
-		if q, ok := vars["query"]; ok {
-			text = q
-			delete(v, "query")
-		}
-		body, _ := json.Marshal(map[string]any{"query": text, "variables": v})
-		return do(t, ts, http.MethodPost, "/graphql", string(body), nil)
-	}
-
-	a := query("example", "infra", map[string]string{
-		"e0": strings.Repeat("1", 40) + ":" + path,
-		"e1": strings.Repeat("2", 40) + ":" + path,
-		"e2": strings.Repeat("a", 40) + ":" + path,
-		"e3": strings.Repeat("a", 40) + ":nope.yml",
-	})
-	var out struct {
-		Data struct {
-			Repository map[string]*struct{ Text string }
-		}
-		Errors []struct{ Message string }
-	}
-	decode(t, a, &out)
-	repo := out.Data.Repository
-	if a.Status != 200 || len(out.Errors) != 0 || len(repo) != 4 {
-		t.Fatalf("graphql: %d %s", a.Status, a.Body)
-	}
-	if repo["f0"] == nil || repo["f0"].Text != "v41\n" {
-		t.Errorf("f0 = %+v", repo["f0"])
-	}
-	if v, ok := repo["f1"]; !ok || v != nil {
-		t.Errorf("f1 should be null, got %+v (present %v)", v, ok)
-	}
-	if repo["f2"] == nil || repo["f2"].Text != "v42\n" {
-		t.Errorf("f2 = %+v", repo["f2"])
-	}
-	if v, ok := repo["f3"]; !ok || v != nil {
-		t.Errorf("f3 should be null, got %+v", v)
-	}
-
-	for _, bad := range []string{"{ viewer { login } }", "query { repository(owner: \"a\", name: \"b\") { g0: object(expression: $e0) { ... on Blob { text } } } }"} {
-		a = query("example", "infra", map[string]string{"e0": "x:y", "query": bad})
-		if a.Status != 200 || !strings.Contains(string(a.Body), `"errors":[{"message"`) || strings.Contains(string(a.Body), `"data"`) {
-			t.Errorf("bad query %q: %d %s", bad, a.Status, a.Body)
-		}
-	}
-
-	a = query("example", "other", map[string]string{"e0": "x:y"})
-	out.Data.Repository, out.Errors = nil, nil
-	decode(t, a, &out)
-	if a.Status != 200 || out.Data.Repository != nil || len(out.Errors) != 1 || out.Errors[0].Message != "Could not resolve to a Repository" {
-		t.Fatalf("another repository: %d %s", a.Status, a.Body)
-	}
-}
-
-func TestWorkflowRuns(t *testing.T) {
-	s, ts := fixture(t)
-	passed := "success"
-	started := epoch.Add(-time.Hour)
-	s.SetRepo("example/infra", Repo{Runs: []Run{
-		{ID: 2, Path: ".github/workflows/ci.yml", HeadSHA: strings.Repeat("a", 40), HeadBranch: "main", Event: "push", Status: "completed", Conclusion: &passed, RunAttempt: 1, RunStartedAt: &started, UpdatedAt: epoch},
-		{ID: 1, Path: ".github/workflows/ci.yml", HeadBranch: "main", Event: "push", Status: "in_progress", UpdatedAt: epoch},
-		{ID: 9, HeadBranch: "other", Status: "queued", UpdatedAt: epoch},
-	}})
-
-	a := get(t, ts, "/repos/example/infra/actions/runs?branch=main&per_page=20")
-	var out struct {
-		TotalCount   int   `json:"total_count"`
-		WorkflowRuns []Run `json:"workflow_runs"`
-	}
-	decode(t, a, &out)
-	if a.Status != 200 || out.TotalCount != 2 || len(out.WorkflowRuns) != 2 || out.WorkflowRuns[0].ID != 2 {
-		t.Fatalf("runs: %d %s", a.Status, a.Body)
-	}
-	if c := out.WorkflowRuns[0].Conclusion; c == nil || *c != "success" {
-		t.Errorf("conclusion: %s", a.Body)
-	}
-	if out.WorkflowRuns[1].Conclusion != nil || out.WorkflowRuns[1].RunStartedAt != nil || !strings.Contains(string(a.Body), `"conclusion":null`) {
-		t.Errorf("an unfinished run: %s", a.Body)
-	}
-
-	a = get(t, ts, "/repos/example/infra/actions/runs?branch=main&per_page=1")
-	out.WorkflowRuns = nil
-	decode(t, a, &out)
-	if out.TotalCount != 2 || len(out.WorkflowRuns) != 1 {
-		t.Errorf("per_page=1: %s", a.Body)
-	}
-
-	s.SetRepo("example/infra", Repo{})
-	a = get(t, ts, "/repos/example/infra/actions/runs")
-	if !strings.Contains(string(a.Body), `"workflow_runs":[]`) {
-		t.Errorf("no runs should be an empty list: %s", a.Body)
 	}
 }
 
@@ -394,9 +203,6 @@ func TestTokens(t *testing.T) {
 	if got := as("GET", branch, "Bearer ghp_personal"); got != 401 {
 		t.Errorf("an unknown token on a repository route: %d", got)
 	}
-	if got := as("POST", "/graphql", "Bearer eyJ.app.jwt"); got != 401 {
-		t.Errorf("the App's JWT on GraphQL: %d", got)
-	}
 	if got := as("GET", branch, "token ghs_test"); got != 200 {
 		t.Errorf("the issued token: %d", got)
 	}
@@ -421,7 +227,6 @@ func TestUnknownIs404(t *testing.T) {
 	for _, path := range []string{
 		"/repos/example/other/branches/main",
 		"/repos/example/infra/branches/nope",
-		"/repos/example/infra/git/blobs/" + strings.Repeat("0", 40),
 		"/repos/example/infra/nothing",
 		"/elsewhere",
 	} {
@@ -506,9 +311,9 @@ func TestFailAndRequests(t *testing.T) {
 
 func TestRecordsPostBody(t *testing.T) {
 	s, ts := fixture(t)
-	do(t, ts, http.MethodPost, "/graphql", `{"query":"{}","variables":{"owner":"example","name":"infra"}}`, nil)
+	do(t, ts, http.MethodPost, "/app/installations/1/access_tokens", `{"repositories":["infra"]}`, nil)
 	reqs := s.Requests()
-	if len(reqs) != 1 || !strings.Contains(string(reqs[0].Body), `"owner":"example"`) {
+	if len(reqs) != 1 || !strings.Contains(string(reqs[0].Body), `"repositories":["infra"]`) {
 		t.Fatalf("Requests = %+v", reqs)
 	}
 }

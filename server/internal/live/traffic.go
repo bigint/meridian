@@ -1,12 +1,8 @@
 package live
 
 import (
-	"context"
 	"encoding/json"
-	"strconv"
 	"strings"
-
-	"github.com/bigint/meridian/server/internal/store/db"
 )
 
 // RequestService is the service a Torii request line was logged under:
@@ -26,12 +22,6 @@ func RequestService(message string) (string, bool) {
 	return object.Service, true
 }
 
-// Services are the names Torii logs a service's requests under: Kaji deploys
-// its one role as "svc-<id>-web".
-func Services(serviceID int64) []string {
-	return []string{"svc-" + strconv.FormatInt(serviceID, 10) + "-web"}
-}
-
 type trafficBatch struct {
 	Container string `json:"container"`
 	Source    int64  `json:"source"`
@@ -42,66 +32,32 @@ type trafficBatch struct {
 	Refused   string `json:"refused,omitempty"`
 }
 
-// relayTraffic hands a Torii batch to the readers of each app being
-// read (their own requests) and of the fleet (every request), with the
-// batch's notices. Traffic is live only: a backlog's lines stop here.
-func (h *Hub) relayTraffic(ctx context.Context, serverID, proxyID int64, b Batch) {
+// relayTraffic hands a Torii batch to the Traffic page's readers: every
+// request, with the batch's notices. Traffic is live only: a backlog's lines
+// stop here.
+func (h *Hub) relayTraffic(serverID, proxyID int64, b Batch) {
 	h.mu.Lock()
 	served := h.now().Before(h.trafficServer[serverID])
 	h.mu.Unlock()
-	if !served {
+	if !served || !h.trafficLive(Fleet) {
 		return
 	}
-	q := db.New(h.Store.ReadDB())
-	ids, err := q.ListServiceIDsOnServer(ctx, serverID)
-	if err != nil {
-		return
-	}
-	owners := map[string]int64{}
-	var watched []int64
-	for _, id := range ids {
-		if !id.Valid || !h.trafficLive(appKey(id.Int64)) {
-			continue
-		}
-		watched = append(watched, id.Int64)
-		for _, s := range Services(id.Int64) {
-			owners[s] = id.Int64
-		}
-	}
-	fleet := h.trafficLive(Fleet)
-	if len(watched) == 0 && !fleet {
-		return
-	}
-	var all []Line
-	byApp := map[int64][]Line{}
+	var lines []Line
 	if !b.Backlog {
 		for _, l := range b.Lines {
-			service, ok := RequestService(l.M)
-			if !ok {
-				continue
-			}
-			all = append(all, l)
-			if owner, ok := owners[service]; ok {
-				byApp[owner] = append(byApp[owner], l)
+			if _, ok := RequestService(l.M); ok {
+				lines = append(lines, l)
 			}
 		}
 	}
 	status := b.Dropped > 0 || b.Ended || b.Off || b.Refused != ""
-	deliver := func(subject string, lines []Line) {
-		if len(lines) == 0 && !status {
-			return
-		}
-		msg := encode(map[string]any{"type": "traffic", "data": trafficBatch{
-			Container: b.Container, Source: proxyID, Lines: lines, Dropped: b.Dropped, Ended: b.Ended, Off: b.Off, Refused: b.Refused,
-		}})
-		h.mu.Lock()
-		h.toReaders(h.traffic[subject], msg)
-		h.mu.Unlock()
+	if len(lines) == 0 && !status {
+		return
 	}
-	for _, id := range watched {
-		deliver(appKey(id), byApp[id])
-	}
-	if fleet {
-		deliver(Fleet, all)
-	}
+	msg := encode(map[string]any{"type": "traffic", "data": trafficBatch{
+		Container: b.Container, Source: proxyID, Lines: lines, Dropped: b.Dropped, Ended: b.Ended, Off: b.Off, Refused: b.Refused,
+	}})
+	h.mu.Lock()
+	h.toReaders(h.traffic[Fleet], msg)
+	h.mu.Unlock()
 }

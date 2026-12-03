@@ -195,8 +195,8 @@ func githubConfig(cfg config.Config) githost.Config {
 }
 
 // serve runs until ctx ends, then stops the scheduler, stops accepting, lets
-// requests finish for up to 10 seconds, waits for the scheduler's syncs,
-// stops the Next.js server and closes the store. While no user exists it
+// requests finish for up to 10 seconds, waits for the scheduler's running
+// tasks, stops the Next.js server and closes the store. While no user exists it
 // writes the setup code to announce.
 func serve(ctx context.Context, cfg config.Config, log, announce *slog.Logger) error {
 	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
@@ -401,10 +401,10 @@ func serve(ctx context.Context, cfg config.Config, log, announce *slog.Logger) e
 	return drain(srv, stopSched)
 }
 
-// drain stops new syncs at once, so none begins while requests finish, then
-// lets requests finish for up to shutdownTimeout.
-func drain(srv *http.Server, stopSyncs func()) error {
-	stopSyncs()
+// drain stops the scheduler at once, so no scheduled task begins while
+// requests finish, then lets requests finish for up to shutdownTimeout.
+func drain(srv *http.Server, stopScheduler func()) error {
+	stopScheduler()
 	shutCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
 	if err := srv.Shutdown(shutCtx); err != nil {

@@ -10,8 +10,6 @@ func TestWords(t *testing.T) {
 		{Sentence([]string{"a"}), "a"},
 		{Sentence([]string{"a", "b"}), "a and b"},
 		{Sentence([]string{"a", "b", "c"}), "a, b, and c"},
-		{Parameterize("Prod Infra!"), "prod-infra"},
-		{Parameterize("KAMAL_TUNNEL_TOKEN"), "kamal_tunnel_token"},
 		{Humanize("in_progress"), "In progress"},
 		{Humanize(""), ""},
 	} {

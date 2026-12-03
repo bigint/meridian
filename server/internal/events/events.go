@@ -13,7 +13,7 @@ import (
 
 // Subject is the record an event is about.
 type Subject struct {
-	Type string // what it is: "Project", "App", "Account", "User", as v0.1 named them
+	Type string // what it is: "Project", "Service", "Server", "AgentToken", "Account" or "User"
 	ID   int64
 }
 

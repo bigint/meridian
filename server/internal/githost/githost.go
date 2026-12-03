@@ -1,9 +1,7 @@
-// Package githost reads infrastructure repositories from a Git host through
-// its API, never by cloning: the branch head, the tree, blobs by SHA, the
-// commits that touched a file, workflow runs, and batches of file texts, and
-// writes commits, branches, pull requests and secrets (write.go). GitHub is
-// the only implementation. See contributing/decisions.md, entries 4,
-// 44, 52, 53 and 54.
+// Package githost reads a service's source repository from a Git host
+// through its API, never by cloning: the branch head, the newest commit, a
+// tarball of a commit, and the repositories and branches there are to pick
+// from. GitHub is the only implementation.
 package githost
 
 import (
@@ -22,55 +20,21 @@ type Repo struct {
 	InstallationID int64 // 0: none
 }
 
-// Commit is one commit that touched a path.
+// Commit is one commit on a branch.
 type Commit struct {
 	SHA, Author string
 	CommittedAt time.Time // the committer's date, else the author's
 	Message     string
 }
 
-// Entry is one file in a tree.
-type Entry struct{ Path, SHA string }
-
-// FileRef is one file at one commit.
-type FileRef struct{ SHA, Path string }
-
-// WorkflowRun is a GitHub Actions run, in the fields Meridian reads.
-type WorkflowRun struct {
-	ID           int64
-	Path         string // .github/workflows/meridian-deploy.yml
-	HeadSHA      string
-	HeadBranch   string
-	Event        string // push, workflow_dispatch, …
-	Status       string
-	Conclusion   string // "" until it has one
-	DisplayTitle string
-	HTMLURL      string
-	RunStartedAt time.Time // zero: none
-	UpdatedAt    time.Time
-}
-
 // Host is the seam between Meridian and a Git host. GitHub is the only implementation.
 type Host interface {
 	HeadSHA(ctx context.Context, repo Repo) (string, error)
-	WorkflowRuns(ctx context.Context, repo Repo) ([]WorkflowRun, error) // the branch's latest 20, newest first
-	Tree(ctx context.Context, repo Repo, sha string) ([]Entry, error)   // blobs only
-	Blob(ctx context.Context, repo Repo, sha string) (string, error)
-	Commits(ctx context.Context, repo Repo, path string, limit int) ([]Commit, error)    // newest first
-	BranchCommits(ctx context.Context, repo Repo) ([]Commit, error)                      // the branch's newest BranchCommitsWindow, newest first; ErrNotFound: the installation can't read the repository
-	FilesAt(ctx context.Context, repo Repo, refs []FileRef) (map[FileRef]*string, error) // nil: not there at that commit
-	DefaultBranch(ctx context.Context, repo Repo) (string, error)                        // ErrNotFound: the installation can't read the repository
-	Tarball(ctx context.Context, repo Repo, sha string) (io.ReadCloser, error)           // a gzip tar of the commit, streamed; the caller closes it
-	Repos(ctx context.Context) ([]RepoInfo, error)                                       // across the App's installations, or the token's own
+	Commits(ctx context.Context, repo Repo, limit int) ([]Commit, error)       // the branch's, newest first
+	Tarball(ctx context.Context, repo Repo, sha string) (io.ReadCloser, error) // a gzip tar of the commit, streamed; the caller closes it
+	Repos(ctx context.Context) ([]RepoInfo, error)                             // across the App's installations, or the token's own
 	Branches(ctx context.Context, repo Repo) ([]string, error)
-	RepoURL(fullName string) string
-	CommitURL(fullName, sha string) string
-	FileURL(fullName, ref, path string, line int) string // line 0: none
 }
-
-// BranchCommitsWindow is how many of a branch's newest commits
-// BranchCommits lists.
-const BranchCommitsWindow = 20
 
 var (
 	ErrNotFound    = errors.New("githost: not found")
@@ -81,9 +45,8 @@ var (
 // Its Message is what the project's page shows; it never carries a
 // credential.
 type Error struct {
-	Message string    // what the project's page shows
-	Kind    error     // nil, ErrNotFound or ErrRateLimited
-	RetryAt time.Time // set with ErrRateLimited
+	Message string // what the project's page shows
+	Kind    error  // nil, ErrNotFound or ErrRateLimited
 }
 
 func (e *Error) Error() string { return e.Message }
@@ -139,16 +102,4 @@ func (c Config) WebURL() string {
 		return ""
 	}
 	return (&url.URL{Scheme: u.Scheme, Host: strings.TrimPrefix(u.Host, "api.")}).String()
-}
-
-// GraphQLURL is the GraphQL endpoint beside the API: /graphql on
-// api.github.com and api.<name>.ghe.com, /api/graphql on Enterprise Server
-// (/api/v3).
-func (c Config) GraphQLURL() string {
-	u, err := c.apiURL()
-	if err != nil {
-		return ""
-	}
-	path := strings.TrimSuffix(strings.TrimSuffix(u.Path, "/"), "/v3")
-	return (&url.URL{Scheme: u.Scheme, Host: u.Host, Path: path + "/graphql"}).String()
 }

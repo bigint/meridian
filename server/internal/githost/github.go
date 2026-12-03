@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rsa"
 	"crypto/x509"
-	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
@@ -20,10 +19,6 @@ import (
 	"github.com/bradleyfalzon/ghinstallation/v2"
 	"github.com/google/go-github/v93/github"
 )
-
-// filesPerQuery is how many files one GraphQL request reads (FilesAt). Each
-// is one node: a request costs a single point of the GraphQL limit.
-const filesPerQuery = 100
 
 const (
 	msgNotConnected   = "GitHub isn't connected: set GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY, or GITHUB_TOKEN"
@@ -43,7 +38,6 @@ type GitHub struct {
 	timeout time.Duration
 	holds   *holds
 	etags   *lru[etagAnswer]
-	blobs   *lru[string]
 
 	mu      sync.Mutex
 	clients map[string]*github.Client // by hold key: one per installation, or one for the token
@@ -62,7 +56,6 @@ func NewGitHub(c Config, now func() time.Time) *GitHub {
 		timeout: requestTimeout,
 		holds:   &holds{until: map[string]time.Time{}},
 		etags:   newLRU(etagCacheLimit, etagEntryLimit, func(a etagAnswer) int { return len(a.etag) + len(a.body) }),
-		blobs:   newLRU(blobCacheLimit, 0, func(s string) int { return len(s) }),
 		clients: map[string]*github.Client{},
 	}
 }
@@ -234,50 +227,6 @@ func (g *GitHub) HeadSHA(ctx context.Context, repo Repo) (string, error) {
 	return branch.GetCommit().GetSHA(), nil
 }
 
-func (g *GitHub) WorkflowRuns(ctx context.Context, repo Repo) ([]WorkflowRun, error) {
-	cctx, c, owner, name, err := g.start(ctx, repo)
-	if err != nil {
-		return nil, err
-	}
-	list, resp, err := c.Actions.ListRepositoryWorkflowRuns(cctx, owner, name, &github.ListWorkflowRunsOptions{
-		Branch: repo.Branch, ListOptions: github.ListOptions{PerPage: 20},
-	})
-	if err != nil {
-		return nil, fail(ctx, resp, err)
-	}
-	runs := make([]WorkflowRun, 0, len(list.WorkflowRuns))
-	for _, r := range list.WorkflowRuns {
-		runs = append(runs, WorkflowRun{
-			ID:           r.GetID(),
-			Path:         r.GetPath(),
-			HeadSHA:      r.GetHeadSHA(),
-			HeadBranch:   r.GetHeadBranch(),
-			Event:        r.GetEvent(),
-			Status:       r.GetStatus(),
-			Conclusion:   r.GetConclusion(),
-			DisplayTitle: r.GetDisplayTitle(),
-			HTMLURL:      r.GetHTMLURL(),
-			RunStartedAt: utc(r.GetRunStartedAt()),
-			UpdatedAt:    utc(r.GetUpdatedAt()),
-		})
-	}
-	return runs, nil
-}
-
-// DefaultBranch is the branch GitHub serves a repository's code from. A 403
-// or 404 is ErrNotFound: the installation can't read the repository.
-func (g *GitHub) DefaultBranch(ctx context.Context, repo Repo) (string, error) {
-	cctx, c, owner, name, err := g.start(ctx, repo)
-	if err != nil {
-		return "", err
-	}
-	r, resp, err := c.Repositories.Get(cctx, owner, name)
-	if err != nil {
-		return "", unreadable(fail(ctx, resp, err), resp)
-	}
-	return r.GetDefaultBranch(), nil
-}
-
 // Tarball streams the gzip tar of the repository at sha. GitHub answers the
 // API call with a redirect to a pre-signed codeload URL. The API call carries
 // the installation's credentials; the redirect is not followed by the
@@ -350,100 +299,17 @@ func (g *GitHub) downloadTransport() http.RoundTripper {
 	return g.base
 }
 
-// unreadable makes a 403 an ErrNotFound too: GitHub answers 403 for a
-// repository the installation was not granted, and 404 for one it can't see.
-// A 403 for the rate limit never gets here: the transport turned it into a hold.
-func unreadable(err error, resp *github.Response) error {
-	var e *Error
-	if errors.As(err, &e) && e.Kind == nil && resp != nil && resp.Response != nil &&
-		(resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusNotFound) {
-		e.Kind = ErrNotFound
-	}
-	return err
-}
-
-// Tree is every file at the commit. GitHub cuts a very large tree short and
-// says so; read as whole, it would look as if the missing configs were deleted.
-func (g *GitHub) Tree(ctx context.Context, repo Repo, sha string) ([]Entry, error) {
+// Commits is the branch's latest commits, newest first.
+func (g *GitHub) Commits(ctx context.Context, repo Repo, limit int) ([]Commit, error) {
 	cctx, c, owner, name, err := g.start(ctx, repo)
 	if err != nil {
 		return nil, err
 	}
-	tree, resp, err := c.Git.GetTree(cctx, owner, name, sha, true)
-	if err != nil {
-		return nil, fail(ctx, resp, err)
-	}
-	if tree.GetTruncated() {
-		return nil, &Error{Message: fmt.Sprintf("GitHub truncated the tree of %s: the repository has too many files to read", sha[:min(7, len(sha))])}
-	}
-	var entries []Entry
-	for _, e := range tree.Entries {
-		if e.GetType() == "blob" {
-			entries = append(entries, Entry{Path: e.GetPath(), SHA: e.GetSHA()})
-		}
-	}
-	return entries, nil
-}
-
-// Blob is a file's content by its SHA. A blob read once costs no request, to
-// the same installation or token: another may not be allowed to read it.
-func (g *GitHub) Blob(ctx context.Context, repo Repo, sha string) (string, error) {
-	cacheKey := holdKey(g.config().Mode(), repo) + " " + strings.ToLower(repo.FullName) + " " + sha
-	if content, ok := g.blobs.get(cacheKey); ok {
-		return content, nil
-	}
-	cctx, c, owner, name, err := g.start(ctx, repo)
-	if err != nil {
-		return "", err
-	}
-	blob, resp, err := c.Git.GetBlob(cctx, owner, name, sha)
-	if err != nil {
-		return "", fail(ctx, resp, err)
-	}
-	content := blob.Content
-	switch blob.GetEncoding() {
-	case "base64":
-		decoded, err := base64.StdEncoding.DecodeString(content) // newlines are skipped
-		if err != nil {
-			return "", &Error{Message: fmt.Sprintf("GitHub sent blob %s in base64 that doesn't decode: %v", sha, err)}
-		}
-		content = string(decoded)
-	case "utf-8", "":
-	default:
-		return "", &Error{Message: fmt.Sprintf("GitHub sent blob %s in an encoding Meridian doesn't read: %s", sha, blob.GetEncoding())}
-	}
-	g.blobs.add(cacheKey, content)
-	return content, nil
-}
-
-// Commits is the branch's latest commits that touched path, newest first.
-func (g *GitHub) Commits(ctx context.Context, repo Repo, path string, limit int) ([]Commit, error) {
-	commits, _, err := g.listCommits(ctx, repo, path, limit)
-	return commits, err
-}
-
-// BranchCommits is the newest BranchCommitsWindow commits of repo.Branch,
-// newest first. A repository the installation can't read is ErrNotFound.
-func (g *GitHub) BranchCommits(ctx context.Context, repo Repo) ([]Commit, error) {
-	commits, resp, err := g.listCommits(ctx, repo, "", BranchCommitsWindow)
-	if err != nil {
-		return nil, unreadable(err, resp)
-	}
-	return commits, nil
-}
-
-// listCommits lists the branch's commits, those that touched path when it
-// is set, newest first. Its response is for the caller to read the status.
-func (g *GitHub) listCommits(ctx context.Context, repo Repo, path string, limit int) ([]Commit, *github.Response, error) {
-	cctx, c, owner, name, err := g.start(ctx, repo)
-	if err != nil {
-		return nil, nil, err
-	}
 	list, resp, err := c.Repositories.ListCommits(cctx, owner, name, &github.CommitsListOptions{
-		SHA: repo.Branch, Path: path, ListOptions: github.ListOptions{PerPage: limit},
+		SHA: repo.Branch, ListOptions: github.ListOptions{PerPage: limit},
 	})
 	if err != nil {
-		return nil, resp, fail(ctx, resp, err)
+		return nil, fail(ctx, resp, err)
 	}
 	commits := make([]Commit, 0, len(list))
 	for _, rc := range list {
@@ -462,91 +328,20 @@ func (g *GitHub) listCommits(ctx context.Context, repo Repo, path string, limit 
 			Message:     commit.GetMessage(),
 		})
 	}
-	return commits, nil, nil
+	return commits, nil
 }
 
-// FilesAt is the text of each file at each commit, nil where the path didn't
-// exist at that commit, read filesPerQuery to a GraphQL request.
-func (g *GitHub) FilesAt(ctx context.Context, repo Repo, refs []FileRef) (map[FileRef]*string, error) {
-	texts := map[FileRef]*string{}
-	var distinct []FileRef
-	for _, ref := range refs {
-		if _, seen := texts[ref]; !seen {
-			texts[ref] = nil
-			distinct = append(distinct, ref)
-		}
+// unreadable makes a 403 an ErrNotFound too: GitHub answers 403 for a
+// repository the installation was not granted, and 404 for one it can't see.
+// A 403 for the rate limit never gets here: the transport turned it into a hold.
+func unreadable(err error, resp *github.Response) error {
+	var e *Error
+	if errors.As(err, &e) && e.Kind == nil && resp != nil && resp.Response != nil &&
+		(resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusNotFound) {
+		e.Kind = ErrNotFound
 	}
-	if len(distinct) == 0 {
-		return texts, nil
-	}
-	cctx, c, owner, name, err := g.start(ctx, repo)
-	if err != nil {
-		return nil, err
-	}
-	for start := 0; start < len(distinct); start += filesPerQuery {
-		batch := distinct[start:min(start+filesPerQuery, len(distinct))]
-		found, err := g.filesBatch(ctx, cctx, c, owner, name, batch)
-		if err != nil {
-			return nil, err
-		}
-		for i, ref := range batch {
-			if blob := found["f"+strconv.Itoa(i)]; blob != nil {
-				texts[ref] = blob.Text
-			}
-		}
-	}
-	return texts, nil
+	return err
 }
-
-type graphQLBlob struct {
-	Text *string `json:"text"`
-}
-
-func (g *GitHub) filesBatch(ctx, cctx context.Context, c *github.Client, owner, name string, batch []FileRef) (map[string]*graphQLBlob, error) {
-	variables := map[string]any{"owner": owner, "name": name}
-	declarations := []string{"$owner: String!", "$name: String!"}
-	fields := make([]string, 0, len(batch))
-	for i, ref := range batch {
-		n := strconv.Itoa(i)
-		variables["e"+n] = ref.SHA + ":" + ref.Path
-		declarations = append(declarations, "$e"+n+": String!")
-		fields = append(fields, "f"+n+": object(expression: $e"+n+") { ... on Blob { text } }")
-	}
-	query := "query(" + strings.Join(declarations, ", ") + ") " +
-		"{ repository(owner: $owner, name: $name) { " + strings.Join(fields, " ") + " } }"
-
-	req, err := c.NewRequest(cctx, http.MethodPost, g.config().GraphQLURL(), map[string]any{"query": query, "variables": variables})
-	if err != nil {
-		return nil, &Error{Message: "POST " + g.config().GraphQLURL() + ": " + err.Error()}
-	}
-	var answer struct {
-		Data *struct {
-			Repository map[string]*graphQLBlob `json:"repository"`
-		} `json:"data"`
-		Errors []struct {
-			Message string `json:"message"`
-		} `json:"errors"`
-	}
-	resp, err := c.Do(req, &answer)
-	if err != nil {
-		return nil, fail(ctx, resp, err)
-	}
-	if answer.Data == nil || answer.Data.Repository == nil {
-		messages := make([]string, 0, len(answer.Errors))
-		for _, e := range answer.Errors {
-			messages = append(messages, e.Message)
-		}
-		if message := strings.Join(messages, "; "); message != "" {
-			return nil, &Error{Message: message}
-		}
-		return nil, &Error{Message: "GitHub's GraphQL API answered without the repository"}
-	}
-	return answer.Data.Repository, nil
-}
-
-// RepoURL is where people browse a repository on the same host, such as an
-// app's source.
-func (g *GitHub) RepoURL(fullName string) string { return g.config().WebURL() + "/" + fullName }
 
 // config is the settings in use.
 func (g *GitHub) config() Config {
@@ -561,28 +356,6 @@ func (g *GitHub) SetConfig(c Config) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.cfg, g.clients, g.appID, g.key = c, map[string]*github.Client{}, 0, nil
-}
-
-func (g *GitHub) CommitURL(fullName, sha string) string {
-	return g.RepoURL(fullName) + "/commit/" + sha
-}
-
-// FileURL escapes each segment of ref and path, so a file named with # or ?
-// still links to it.
-func (g *GitHub) FileURL(fullName, ref, path string, line int) string {
-	u := g.RepoURL(fullName) + "/blob/" + escapeSegments(ref) + "/" + escapeSegments(path)
-	if line > 0 {
-		u += "#L" + strconv.Itoa(line)
-	}
-	return u
-}
-
-func escapeSegments(p string) string {
-	segments := strings.Split(p, "/")
-	for i, s := range segments {
-		segments[i] = url.PathEscape(s)
-	}
-	return strings.Join(segments, "/")
 }
 
 // fail turns what a call returned into an *Error, or the caller's context
@@ -659,7 +432,6 @@ func rateLimitedError(retryAt time.Time) *Error {
 	return &Error{
 		Message: fmt.Sprintf("GitHub's API rate limit is used up until %s UTC. Meridian asks again after that.", retryAt.UTC().Format("15:04")),
 		Kind:    ErrRateLimited,
-		RetryAt: retryAt,
 	}
 }
 

@@ -1,8 +1,8 @@
 -- name: UpsertUnitReport :exec
-INSERT INTO unit_reports (server_id, unit_key, deployment_id, fingerprint, status, error, reported_at)
-VALUES (?, ?, ?, ?, ?, ?, ?)
+INSERT INTO unit_reports (server_id, unit_key, deployment_id, fingerprint, status, error)
+VALUES (?, ?, ?, ?, ?, ?)
 ON CONFLICT (server_id, unit_key) DO UPDATE SET deployment_id = excluded.deployment_id,
-  fingerprint = excluded.fingerprint, status = excluded.status, error = excluded.error, reported_at = excluded.reported_at;
+  fingerprint = excluded.fingerprint, status = excluded.status, error = excluded.error;
 
 -- name: DeleteUnitReport :exec
 DELETE FROM unit_reports WHERE server_id = ? AND unit_key = ?;

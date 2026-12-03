@@ -3,7 +3,6 @@ package live
 import (
 	"context"
 	"net/http"
-	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -201,25 +200,16 @@ func (h *Hub) ServeViewer(w http.ResponseWriter, r *http.Request, userID, sessio
 	}
 }
 
-// Proxies are Torii on each server an app is placed on or assigned
-// to, or for the fleet, on every server: the first MaxPlacements of them.
+// Proxies are Torii on every server, the first MaxPlacements of them: what
+// the Traffic page (subject Fleet) reads. Any other subject has none.
 func (h *Hub) Proxies(ctx context.Context, subject string) ([]Placement, error) {
-	q := db.New(h.Store.ReadDB())
-	var out []Placement
-	if subject == Fleet {
-		rows, err := q.ListProxies(ctx)
-		for _, p := range rows {
-			out = append(out, Placement{ID: p.ID, ServerID: p.ServerID, ContainerID: p.ContainerID})
-		}
-		return out, err
-	}
-	id, err := strconv.ParseInt(subject, 10, 64)
-	if err != nil {
+	if subject != Fleet {
 		return nil, nil
 	}
-	rows, err := q.ListProxiesOfService(ctx, nullID(id))
+	rows, err := db.New(h.Store.ReadDB()).ListProxies(ctx)
+	var out []Placement
 	for _, p := range rows {
 		out = append(out, Placement{ID: p.ID, ServerID: p.ServerID, ContainerID: p.ContainerID})
 	}
-	return slices.Clip(out), err
+	return out, err
 }

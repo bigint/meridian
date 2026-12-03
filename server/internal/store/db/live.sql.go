@@ -47,7 +47,7 @@ func (q *Queries) GetPlacementByContainer(ctx context.Context, arg GetPlacementB
 }
 
 const getPlacementWithServer = `-- name: GetPlacementWithServer :one
-SELECT placements.id, placements.server_id, placements.service_id, placements.container_id, placements.name, placements.kind, placements.service, placements.role, placements.destination, placements.image, placements.version, placements.state, placements.health, placements.started_at, placements.observed_at, servers.name AS server_name FROM placements JOIN servers ON servers.id = placements.server_id
+SELECT placements.id, placements.server_id, placements.service_id, placements.container_id, placements.name, placements.kind, placements.service, placements.role, placements.destination, placements.image, placements.version, placements.state, placements.health, placements.started_at, servers.name AS server_name FROM placements JOIN servers ON servers.id = placements.server_id
 WHERE placements.id = ?
 `
 
@@ -66,7 +66,6 @@ type GetPlacementWithServerRow struct {
 	State       sql.NullString
 	Health      sql.NullString
 	StartedAt   store.NullTime
-	ObservedAt  store.Time
 	ServerName  string
 }
 
@@ -88,7 +87,6 @@ func (q *Queries) GetPlacementWithServer(ctx context.Context, id int64) (GetPlac
 		&i.State,
 		&i.Health,
 		&i.StartedAt,
-		&i.ObservedAt,
 		&i.ServerName,
 	)
 	return i, err
@@ -170,7 +168,7 @@ func (q *Queries) ListContainersOfServer(ctx context.Context, serverID int64) ([
 }
 
 const listCurrentPlacementsOfService = `-- name: ListCurrentPlacementsOfService :many
-SELECT placements.id, placements.server_id, placements.service_id, placements.container_id, placements.name, placements.kind, placements.service, placements.role, placements.destination, placements.image, placements.version, placements.state, placements.health, placements.started_at, placements.observed_at, servers.name AS server_name FROM placements JOIN servers ON servers.id = placements.server_id
+SELECT placements.id, placements.server_id, placements.service_id, placements.container_id, placements.name, placements.kind, placements.service, placements.role, placements.destination, placements.image, placements.version, placements.state, placements.health, placements.started_at, servers.name AS server_name FROM placements JOIN servers ON servers.id = placements.server_id
 WHERE placements.service_id = ?1 AND (placements.state = 'running' OR NOT EXISTS (
   SELECT 1 FROM placements newer
   WHERE newer.server_id = placements.server_id AND newer.kind = placements.kind
@@ -197,7 +195,6 @@ type ListCurrentPlacementsOfServiceRow struct {
 	State       sql.NullString
 	Health      sql.NullString
 	StartedAt   store.NullTime
-	ObservedAt  store.Time
 	ServerName  string
 }
 
@@ -226,7 +223,6 @@ func (q *Queries) ListCurrentPlacementsOfService(ctx context.Context, serviceID 
 			&i.State,
 			&i.Health,
 			&i.StartedAt,
-			&i.ObservedAt,
 			&i.ServerName,
 		); err != nil {
 			return nil, err
@@ -286,7 +282,7 @@ func (q *Queries) ListPlacementsByIDs(ctx context.Context, ids []int64) ([]ListP
 }
 
 const listProxies = `-- name: ListProxies :many
-SELECT placements.id, placements.server_id, placements.service_id, placements.container_id, placements.name, placements.kind, placements.service, placements.role, placements.destination, placements.image, placements.version, placements.state, placements.health, placements.started_at, placements.observed_at, servers.name AS server_name FROM placements JOIN servers ON servers.id = placements.server_id
+SELECT placements.id, placements.server_id, placements.service_id, placements.container_id, placements.name, placements.kind, placements.service, placements.role, placements.destination, placements.image, placements.version, placements.state, placements.health, placements.started_at, servers.name AS server_name FROM placements JOIN servers ON servers.id = placements.server_id
 WHERE placements.kind = 'proxy' ORDER BY placements.server_id, placements.id LIMIT 20
 `
 
@@ -305,7 +301,6 @@ type ListProxiesRow struct {
 	State       sql.NullString
 	Health      sql.NullString
 	StartedAt   store.NullTime
-	ObservedAt  store.Time
 	ServerName  string
 }
 
@@ -334,109 +329,11 @@ func (q *Queries) ListProxies(ctx context.Context) ([]ListProxiesRow, error) {
 			&i.State,
 			&i.Health,
 			&i.StartedAt,
-			&i.ObservedAt,
 			&i.ServerName,
 		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listProxiesOfService = `-- name: ListProxiesOfService :many
-SELECT placements.id, placements.server_id, placements.service_id, placements.container_id, placements.name, placements.kind, placements.service, placements.role, placements.destination, placements.image, placements.version, placements.state, placements.health, placements.started_at, placements.observed_at, servers.name AS server_name FROM placements JOIN servers ON servers.id = placements.server_id
-WHERE placements.kind = 'proxy' AND placements.server_id IN (
-  SELECT p.server_id FROM placements p WHERE p.service_id = ?1
-  UNION SELECT s.server_id FROM services s WHERE s.id = ?1 AND s.server_id IS NOT NULL)
-ORDER BY placements.server_id, placements.id LIMIT 20
-`
-
-type ListProxiesOfServiceRow struct {
-	ID          int64
-	ServerID    int64
-	ServiceID   sql.NullInt64
-	ContainerID string
-	Name        string
-	Kind        string
-	Service     sql.NullString
-	Role        sql.NullString
-	Destination string
-	Image       sql.NullString
-	Version     sql.NullString
-	State       sql.NullString
-	Health      sql.NullString
-	StartedAt   store.NullTime
-	ObservedAt  store.Time
-	ServerName  string
-}
-
-// Torii on each server the service runs or is placed on, the first 20.
-func (q *Queries) ListProxiesOfService(ctx context.Context, serviceID sql.NullInt64) ([]ListProxiesOfServiceRow, error) {
-	rows, err := q.db.QueryContext(ctx, listProxiesOfService, serviceID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListProxiesOfServiceRow
-	for rows.Next() {
-		var i ListProxiesOfServiceRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.ServerID,
-			&i.ServiceID,
-			&i.ContainerID,
-			&i.Name,
-			&i.Kind,
-			&i.Service,
-			&i.Role,
-			&i.Destination,
-			&i.Image,
-			&i.Version,
-			&i.State,
-			&i.Health,
-			&i.StartedAt,
-			&i.ObservedAt,
-			&i.ServerName,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listServiceIDsOnServer = `-- name: ListServiceIDsOnServer :many
-SELECT DISTINCT service_id FROM placements WHERE placements.server_id = ?1 AND service_id IS NOT NULL
-UNION
-SELECT id FROM services WHERE services.server_id = ?1
-`
-
-func (q *Queries) ListServiceIDsOnServer(ctx context.Context, serverID int64) ([]sql.NullInt64, error) {
-	rows, err := q.db.QueryContext(ctx, listServiceIDsOnServer, serverID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []sql.NullInt64
-	for rows.Next() {
-		var service_id sql.NullInt64
-		if err := rows.Scan(&service_id); err != nil {
-			return nil, err
-		}
-		items = append(items, service_id)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

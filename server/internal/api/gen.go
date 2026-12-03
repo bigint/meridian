@@ -920,9 +920,6 @@ type CreateJoinTokenJSONRequestBody = JoinTokenInput
 // CreateProjectJSONRequestBody defines body for CreateProject for application/json ContentType.
 type CreateProjectJSONRequestBody = ProjectInput
 
-// UpdateProjectJSONRequestBody defines body for UpdateProject for application/json ContentType.
-type UpdateProjectJSONRequestBody = ProjectInput
-
 // CreateServiceJSONRequestBody defines body for CreateService for application/json ContentType.
 type CreateServiceJSONRequestBody = ServiceInput
 
@@ -1012,9 +1009,6 @@ type ServerInterface interface {
 	// GetProject A project and its services
 	// (GET /api/projects/{id})
 	GetProject(w http.ResponseWriter, r *http.Request, id ID)
-	// UpdateProject Rename a project
-	// (PATCH /api/projects/{id})
-	UpdateProject(w http.ResponseWriter, r *http.Request, id ID)
 	// CreateService Make a service and queue its first deployment
 	// (POST /api/projects/{id}/services)
 	CreateService(w http.ResponseWriter, r *http.Request, id ID)
@@ -1057,9 +1051,6 @@ type ServerInterface interface {
 	// RedeployService Deploy the service again as it is set
 	// (POST /api/services/{id}/redeploy)
 	RedeployService(w http.ResponseWriter, r *http.Request, id ID)
-	// ServiceTraffic An app's requests, as Torii logs them
-	// (GET /api/services/{id}/traffic)
-	ServiceTraffic(w http.ResponseWriter, r *http.Request, id ID)
 	// GetServiceVariables The service's variables, with their values
 	// (GET /api/services/{id}/variables)
 	GetServiceVariables(w http.ResponseWriter, r *http.Request, id ID)
@@ -1774,32 +1765,6 @@ func (siw *ServerInterfaceWrapper) GetProject(w http.ResponseWriter, r *http.Req
 	handler.ServeHTTP(w, r)
 }
 
-// UpdateProject operation middleware
-func (siw *ServerInterfaceWrapper) UpdateProject(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "id" -------------
-	var id ID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.UpdateProject(w, r, id)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
 // CreateService operation middleware
 func (siw *ServerInterfaceWrapper) CreateService(w http.ResponseWriter, r *http.Request) {
 
@@ -2184,32 +2149,6 @@ func (siw *ServerInterfaceWrapper) RedeployService(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
-// ServiceTraffic operation middleware
-func (siw *ServerInterfaceWrapper) ServiceTraffic(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "id" -------------
-	var id ID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ServiceTraffic(w, r, id)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
 // GetServiceVariables operation middleware
 func (siw *ServerInterfaceWrapper) GetServiceVariables(w http.ResponseWriter, r *http.Request) {
 
@@ -2506,7 +2445,6 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/board", wrapper.GetBoard)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/map", wrapper.GetMap)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/services/{id}/logs", wrapper.ServiceLogs)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/services/{id}/traffic", wrapper.ServiceTraffic)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/placements/{id}/logs", wrapper.PlacementLogs)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/traffic", wrapper.FleetTraffic)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/servers", wrapper.ListServers)
@@ -2523,7 +2461,6 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/projects", wrapper.CreateProject)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/projects/{id}", wrapper.DeleteProject)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/projects/{id}", wrapper.GetProject)
-	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/projects/{id}", wrapper.UpdateProject)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/projects/{id}/services", wrapper.CreateService)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/services/{id}", wrapper.DeleteService)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/services/{id}", wrapper.GetService)
@@ -3382,65 +3319,6 @@ func (response GetProject404JSONResponse) VisitGetProjectResponse(w http.Respons
 	return err
 }
 
-type UpdateProjectRequestObject struct {
-	Id   ID `json:"id"`
-	Body *UpdateProjectJSONRequestBody
-}
-
-type UpdateProjectResponseObject interface {
-	VisitUpdateProjectResponse(w http.ResponseWriter) error
-}
-
-type UpdateProject200JSONResponse Project
-
-func (response UpdateProject200JSONResponse) VisitUpdateProjectResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type UpdateProject401Response struct {
-}
-
-func (response UpdateProject401Response) VisitUpdateProjectResponse(w http.ResponseWriter) error {
-	w.WriteHeader(401)
-	return nil
-}
-
-type UpdateProject404JSONResponse Error
-
-func (response UpdateProject404JSONResponse) VisitUpdateProjectResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type UpdateProject422JSONResponse FormErrors
-
-func (response UpdateProject422JSONResponse) VisitUpdateProjectResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(422)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type CreateServiceRequestObject struct {
 	Id   ID `json:"id"`
 	Body *CreateServiceJSONRequestBody
@@ -4123,50 +4001,6 @@ func (response RedeployService429JSONResponse) VisitRedeployServiceResponse(w ht
 	return err
 }
 
-type ServiceTrafficRequestObject struct {
-	Id ID `json:"id"`
-}
-
-type ServiceTrafficResponseObject interface {
-	VisitServiceTrafficResponse(w http.ResponseWriter) error
-}
-
-type ServiceTraffic200JSONResponse LogView
-
-func (response ServiceTraffic200JSONResponse) VisitServiceTrafficResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ServiceTraffic401Response struct {
-}
-
-func (response ServiceTraffic401Response) VisitServiceTrafficResponse(w http.ResponseWriter) error {
-	w.WriteHeader(401)
-	return nil
-}
-
-type ServiceTraffic404JSONResponse Error
-
-func (response ServiceTraffic404JSONResponse) VisitServiceTrafficResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type GetServiceVariablesRequestObject struct {
 	Id ID `json:"id"`
 }
@@ -4622,9 +4456,6 @@ type StrictServerInterface interface {
 	// GetProject A project and its services
 	// (GET /api/projects/{id})
 	GetProject(ctx context.Context, request GetProjectRequestObject) (GetProjectResponseObject, error)
-	// UpdateProject Rename a project
-	// (PATCH /api/projects/{id})
-	UpdateProject(ctx context.Context, request UpdateProjectRequestObject) (UpdateProjectResponseObject, error)
 	// CreateService Make a service and queue its first deployment
 	// (POST /api/projects/{id}/services)
 	CreateService(ctx context.Context, request CreateServiceRequestObject) (CreateServiceResponseObject, error)
@@ -4667,9 +4498,6 @@ type StrictServerInterface interface {
 	// RedeployService Deploy the service again as it is set
 	// (POST /api/services/{id}/redeploy)
 	RedeployService(ctx context.Context, request RedeployServiceRequestObject) (RedeployServiceResponseObject, error)
-	// ServiceTraffic An app's requests, as Torii logs them
-	// (GET /api/services/{id}/traffic)
-	ServiceTraffic(ctx context.Context, request ServiceTrafficRequestObject) (ServiceTrafficResponseObject, error)
 	// GetServiceVariables The service's variables, with their values
 	// (GET /api/services/{id}/variables)
 	GetServiceVariables(ctx context.Context, request GetServiceVariablesRequestObject) (GetServiceVariablesResponseObject, error)
@@ -5302,39 +5130,6 @@ func (sh *strictHandler) GetProject(w http.ResponseWriter, r *http.Request, id I
 	}
 }
 
-// UpdateProject operation middleware
-func (sh *strictHandler) UpdateProject(w http.ResponseWriter, r *http.Request, id ID) {
-	var request UpdateProjectRequestObject
-
-	request.Id = id
-
-	var body UpdateProjectJSONRequestBody
-	if err := runtime.BindJSONBody(r, &body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.UpdateProject(ctx, request.(UpdateProjectRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "UpdateProject")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(UpdateProjectResponseObject); ok {
-		if err := validResponse.VisitUpdateProjectResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
 // CreateService operation middleware
 func (sh *strictHandler) CreateService(w http.ResponseWriter, r *http.Request, id ID) {
 	var request CreateServiceRequestObject
@@ -5720,32 +5515,6 @@ func (sh *strictHandler) RedeployService(w http.ResponseWriter, r *http.Request,
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(RedeployServiceResponseObject); ok {
 		if err := validResponse.VisitRedeployServiceResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// ServiceTraffic operation middleware
-func (sh *strictHandler) ServiceTraffic(w http.ResponseWriter, r *http.Request, id ID) {
-	var request ServiceTrafficRequestObject
-
-	request.Id = id
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.ServiceTraffic(ctx, request.(ServiceTrafficRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ServiceTraffic")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ServiceTrafficResponseObject); ok {
-		if err := validResponse.VisitServiceTrafficResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

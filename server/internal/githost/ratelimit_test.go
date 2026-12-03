@@ -29,10 +29,12 @@ func rateLimited(t *testing.T, err error) *Error {
 	return e
 }
 
-func assertTime(t *testing.T, name string, got, want time.Time) {
+// assertHeldUntil checks that err says the limit holds until want, to the
+// minute the message shows.
+func assertHeldUntil(t *testing.T, err error, want time.Time) {
 	t.Helper()
-	if d := got.Sub(want); d < -time.Second || d > time.Second {
-		t.Fatalf("%s = %v, want %v", name, got, want)
+	if got, wanted := rateLimited(t, err).Message, rateLimitedError(want).Message; got != wanted {
+		t.Fatalf("message %q, want %q", got, wanted)
 	}
 }
 
@@ -43,10 +45,8 @@ func TestHourLimitHoldsUntilReset(t *testing.T) {
 		map[string]string{"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": unix(reset)}))
 
 	_, err := e.gh.HeadSHA(context.Background(), infra)
-	limited := rateLimited(t, err)
-	assertTime(t, "RetryAt", limited.RetryAt, reset)
 	want := "GitHub's API rate limit is used up until " + reset.UTC().Format("15:04") + " UTC. Meridian asks again after that."
-	if limited.Message != want {
+	if limited := rateLimited(t, err); limited.Message != want {
 		t.Fatalf("message %q, want %q", limited.Message, want)
 	}
 
@@ -67,14 +67,14 @@ func TestSecondaryLimitWaitsRetryAfterOrAMinute(t *testing.T) {
 	e.fake.Fail("GET", branchPath, refused(http.StatusTooManyRequests, "You have exceeded a secondary rate limit.",
 		map[string]string{"Retry-After": "120"}))
 	_, err := e.gh.HeadSHA(context.Background(), infra)
-	assertTime(t, "RetryAt", rateLimited(t, err).RetryAt, e.clock.Now().Add(2*time.Minute))
+	assertHeldUntil(t, err, e.clock.Now().Add(2*time.Minute))
 
 	e.clock.Advance(2*time.Minute + time.Second)
 	// Every answer carries the hourly limit's reset, which isn't the secondary limit's.
 	e.fake.Fail("GET", branchPath, refused(http.StatusForbidden, "You have exceeded a secondary rate limit.",
 		map[string]string{"X-RateLimit-Remaining": "4000", "X-RateLimit-Reset": unix(e.clock.Now().Add(50 * time.Minute))}))
 	_, err = e.gh.HeadSHA(context.Background(), infra)
-	assertTime(t, "RetryAt", rateLimited(t, err).RetryAt, e.clock.Now().Add(time.Minute))
+	assertHeldUntil(t, err, e.clock.Now().Add(time.Minute))
 	if n := e.fake.Count("GET", branchPath); n != 2 {
 		t.Fatalf("%d branch requests, want 2", n)
 	}
@@ -91,7 +91,7 @@ func TestLastRequestOfTheHourWorksThenHolds(t *testing.T) {
 		t.Fatalf("HeadSHA = %q, %v", sha, err)
 	}
 	_, err := e.gh.HeadSHA(context.Background(), infra)
-	assertTime(t, "RetryAt", rateLimited(t, err).RetryAt, reset)
+	assertHeldUntil(t, err, reset)
 	if n := e.fake.Count("GET", branchPath); n != 1 {
 		t.Fatalf("%d branch requests, want 1", n)
 	}
@@ -124,11 +124,11 @@ func TestHoldIsClamped(t *testing.T) {
 	e.fake.Fail("GET", branchPath, refused(http.StatusTooManyRequests, "You have exceeded a secondary rate limit.",
 		map[string]string{"Retry-After": "5"}))
 	_, err := e.gh.HeadSHA(context.Background(), infra)
-	assertTime(t, "RetryAt", rateLimited(t, err).RetryAt, e.clock.Now().Add(time.Minute))
+	assertHeldUntil(t, err, e.clock.Now().Add(time.Minute))
 
 	e.clock.Advance(time.Minute + time.Second)
 	e.fake.Fail("GET", branchPath, refused(http.StatusForbidden, "API rate limit exceeded for user ID 1.",
 		map[string]string{"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": unix(e.clock.Now().Add(3 * time.Hour))}))
 	_, err = e.gh.HeadSHA(context.Background(), infra)
-	assertTime(t, "RetryAt", rateLimited(t, err).RetryAt, e.clock.Now().Add(time.Hour))
+	assertHeldUntil(t, err, e.clock.Now().Add(time.Hour))
 }

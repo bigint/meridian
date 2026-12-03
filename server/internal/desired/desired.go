@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/bigint/meridian/kaji/nodeapi"
+	"github.com/bigint/meridian/server/internal/deployments"
 	"github.com/bigint/meridian/server/internal/join"
 	"github.com/bigint/meridian/server/internal/service"
 	"github.com/bigint/meridian/server/internal/store"
@@ -128,13 +129,9 @@ func Record(ctx context.Context, st *store.Store, serverID int64, rep nodeapi.Re
 				continue
 			}
 			errText := sql.NullString{String: truncate(u.Error, MaxErrorBytes), Valid: u.Error != ""}
-			reported := u.At
-			if reported.IsZero() {
-				reported = now
-			}
 			if err := q.UpsertUnitReport(ctx, db.UpsertUnitReportParams{
 				ServerID: serverID, UnitKey: u.Key, DeploymentID: u.Deployment, Fingerprint: u.Fingerprint,
-				Status: u.Status, Error: errText, ReportedAt: store.Time{Time: reported},
+				Status: u.Status, Error: errText,
 			}); err != nil {
 				return err
 			}
@@ -154,7 +151,7 @@ func Record(ctx context.Context, st *store.Store, serverID int64, rep nodeapi.Re
 			} else if err != nil {
 				return err
 			}
-			if dep.Status != "deploying" || svc.ServerID.Int64 != serverID || u.Key != Key(svc.ID) {
+			if dep.Status != deployments.StatusDeploying || svc.ServerID.Int64 != serverID || u.Key != Key(svc.ID) {
 				continue
 			}
 			newer := int64(0)
@@ -165,7 +162,7 @@ func Record(ctx context.Context, st *store.Store, serverID int64, rep nodeapi.Re
 				}
 			}
 			if newer > 0 {
-				if err := q.SetDeploymentStatus(ctx, db.SetDeploymentStatusParams{Status: "removed", FinishedAt: at, ID: dep.ID}); err != nil {
+				if err := q.SetDeploymentStatus(ctx, db.SetDeploymentStatusParams{Status: deployments.StatusRemoved, FinishedAt: at, ID: dep.ID}); err != nil {
 					return err
 				}
 			} else if u.Status == "succeeded" {
@@ -176,7 +173,7 @@ func Record(ctx context.Context, st *store.Store, serverID int64, rep nodeapi.Re
 					return err
 				}
 			} else {
-				if err := q.SetDeploymentStatus(ctx, db.SetDeploymentStatusParams{Status: "failed", Error: errText, FinishedAt: at, ID: dep.ID}); err != nil {
+				if err := q.SetDeploymentStatus(ctx, db.SetDeploymentStatusParams{Status: deployments.StatusFailed, Error: errText, FinishedAt: at, ID: dep.ID}); err != nil {
 					return err
 				}
 			}

@@ -5,11 +5,10 @@ import (
 	"sync"
 )
 
-// The caches' limits, in bytes. Variables so the tests can lower them.
+// The ETag cache's limits, in bytes. Variables so the tests can lower them.
 var (
 	etagCacheLimit = 16 << 20 // ETag answers in all
 	etagEntryLimit = 1 << 20  // one ETag answer
-	blobCacheLimit = 32 << 20 // blobs by SHA
 )
 
 // lru is an in-memory cache bounded by the bytes its values hold, least

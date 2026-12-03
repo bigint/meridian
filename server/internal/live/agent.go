@@ -327,7 +327,7 @@ func (a *agentConn) frame(ctx context.Context, data string) {
 		h.toReaders(h.logs[p.ID], msg)
 		h.mu.Unlock()
 		if p.Kind == "proxy" {
-			h.relayTraffic(ctx, a.serverID, p.ID, batch)
+			h.relayTraffic(a.serverID, p.ID, batch)
 		}
 	}
 }

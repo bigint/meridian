@@ -1,6 +1,0 @@
-servers:
-  web:
-    hosts: [staging-1.example.com]
-    port: 3000
-    http:
-      hosts: [staging.shop.example.com]

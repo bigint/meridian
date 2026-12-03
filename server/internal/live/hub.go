@@ -8,10 +8,8 @@ package live
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"log/slog"
-	"strconv"
 	"sync"
 	"time"
 
@@ -220,8 +218,8 @@ func (h *Hub) closeReaders(match func(reader) bool) {
 // RefreshEvery is the least time between two refreshes sent to pages.
 const RefreshEvery = 2 * time.Second
 
-// Changed says something pages show has changed: a snapshot, a sync, a
-// deploy's run. Open pages are told to refresh, at most once per RefreshEvery.
+// Changed says something pages show has changed: a snapshot, a node's
+// report, a push, a build or a deploy. Open pages are told to refresh, at most once per RefreshEvery.
 func (h *Hub) Changed() {
 	h.mu.Lock()
 	h.dirty = true
@@ -295,7 +293,3 @@ func (h *Hub) Run(ctx context.Context) {
 		}
 	}
 }
-
-func appKey(id int64) string { return strconv.FormatInt(id, 10) }
-
-func nullID(id int64) sql.NullInt64 { return sql.NullInt64{Int64: id, Valid: true} }

@@ -4,11 +4,6 @@ SELECT id, kind, service_id FROM placements WHERE server_id = ? AND container_id
 -- name: ListContainersOfServer :many
 SELECT id, container_id FROM placements WHERE server_id = ?;
 
--- name: ListServiceIDsOnServer :many
-SELECT DISTINCT service_id FROM placements WHERE placements.server_id = sqlc.arg(server_id) AND service_id IS NOT NULL
-UNION
-SELECT id FROM services WHERE services.server_id = sqlc.arg(server_id);
-
 -- name: GetPlacementWithServer :one
 SELECT placements.*, servers.name AS server_name FROM placements JOIN servers ON servers.id = placements.server_id
 WHERE placements.id = ?;
@@ -20,14 +15,6 @@ SELECT id, server_id, container_id FROM placements WHERE id IN (sqlc.slice('ids'
 -- Torii on every server, the first 20 by server.
 SELECT placements.*, servers.name AS server_name FROM placements JOIN servers ON servers.id = placements.server_id
 WHERE placements.kind = 'proxy' ORDER BY placements.server_id, placements.id LIMIT 20;
-
--- name: ListProxiesOfService :many
--- Torii on each server the service runs or is placed on, the first 20.
-SELECT placements.*, servers.name AS server_name FROM placements JOIN servers ON servers.id = placements.server_id
-WHERE placements.kind = 'proxy' AND placements.server_id IN (
-  SELECT p.server_id FROM placements p WHERE p.service_id = sqlc.arg(service_id)
-  UNION SELECT s.server_id FROM services s WHERE s.id = sqlc.arg(service_id) AND s.server_id IS NOT NULL)
-ORDER BY placements.server_id, placements.id LIMIT 20;
 
 -- name: CountProxyServers :one
 SELECT COUNT(DISTINCT server_id) FROM placements WHERE kind = 'proxy';

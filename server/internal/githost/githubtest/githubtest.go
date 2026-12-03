@@ -1,8 +1,8 @@
 // Package githubtest is a fake GitHub for tests: an http.Handler that serves
 // fixture files as repositories, answering the reads Meridian makes (the
-// branch, the tree, blobs, commits, workflow runs and GraphQL batches of files)
-// in GitHub's shapes, so the real client runs against it. Writes, pull
-// requests, secrets and dispatches are not served yet.
+// App's installations and installation tokens, repositories, branches,
+// commits and tarballs) in GitHub's shapes, so the real client runs against
+// it.
 //
 // It is test tooling: only tests and cmd/fake-github import it, and it is never
 // part of the image.
@@ -12,9 +12,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
-	"crypto/sha1"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -29,48 +27,27 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"testing"
 	"time"
 )
 
 // Repo is one repository: its default branch, the commit at its head, and what
 // is in it.
 type Repo struct {
-	Branch    string              // default "main"
-	Head      string              // default 40 "a"s
-	Files     map[string]string   // path to content
-	History   map[string][]Commit // path to its commits, newest first; "" is the branch's, else one commit at Head
-	Runs      []Run               // workflow runs, newest first
-	Truncated bool                // the tree says it was cut short
+	Branch  string            // default "main"
+	Head    string            // default 40 "a"s
+	Files   map[string]string // path to content
+	Commits []Commit          // the branch's, newest first; default one commit at Head
 
 	fullName string // as SetRepo was given it
 }
 
-// Commit is one commit in a file's history.
+// Commit is one commit on the branch.
 type Commit struct {
 	SHA         string
-	Content     string    // what the file held at this commit
-	Missing     bool      // the file was not there at this commit
 	Author      string    // default "Ada Example"
-	Message     string    // default "Change <path>\n\nDetails"
+	Message     string    // default "Change files\n\nDetails"
 	AuthoredAt  time.Time // default: (index+1) hours before Now()
 	CommittedAt time.Time // default: the same
-}
-
-// Run is a workflow run, in GitHub's workflow_run shape.
-type Run struct {
-	ID           int64      `json:"id"`
-	Path         string     `json:"path"`
-	HeadSHA      string     `json:"head_sha"`
-	HeadBranch   string     `json:"head_branch"`
-	Event        string     `json:"event"`
-	Status       string     `json:"status"`
-	Conclusion   *string    `json:"conclusion"`
-	DisplayTitle string     `json:"display_title"`
-	HTMLURL      string     `json:"html_url"`
-	RunAttempt   int        `json:"run_attempt"`
-	RunStartedAt *time.Time `json:"run_started_at"`
-	UpdatedAt    time.Time  `json:"updated_at"`
 }
 
 // Request is what the fake was asked, recorded before it answers.
@@ -98,7 +75,7 @@ type Server struct {
 	Now       func() time.Time // default time.Now
 	OnRequest func(Request)    // called before each answer, without the server's lock held
 
-	// PersonalToken, when set, is also accepted on repository and GraphQL
+	// PersonalToken, when set, is also accepted on repository and listing
 	// requests, for a client in token mode. The token the fake issues,
 	// IssuedToken, is always accepted.
 	PersonalToken string
@@ -111,7 +88,6 @@ type Server struct {
 }
 
 const (
-	zeroSHA        = "0000000000000000000000000000000000000000"
 	rateLimit      = 5000
 	defaultPerPage = 30
 	maxPerPage     = 100
@@ -146,12 +122,7 @@ func (s *Server) SetRepo(fullName string, repo Repo) {
 		repo.Head = strings.Repeat("a", 40)
 	}
 	repo.Files = cloneMap(repo.Files)
-	history := make(map[string][]Commit, len(repo.History))
-	for path, commits := range repo.History {
-		history[path] = append([]Commit(nil), commits...)
-	}
-	repo.History = history
-	repo.Runs = append([]Run(nil), repo.Runs...)
+	repo.Commits = append([]Commit(nil), repo.Commits...)
 	repo.fullName = fullName
 
 	s.mu.Lock()
@@ -234,32 +205,6 @@ func FilesFromDir(dir string) (map[string]string, error) {
 		return nil, fmt.Errorf("reading %s: %w", dir, err)
 	}
 	return files, nil
-}
-
-// InfraDir is the absolute path of server/testdata/infra, found from the
-// test's working directory upward.
-func InfraDir(t testing.TB) string {
-	t.Helper()
-	dir, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for {
-		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
-			return filepath.Join(dir, "testdata", "infra")
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			t.Fatal("no go.mod above the test's working directory")
-		}
-		dir = parent
-	}
-}
-
-// BlobSHA is git's object name for a blob: sha1("blob <len>\x00<content>").
-func BlobSHA(content string) string {
-	sum := sha1.Sum([]byte("blob " + strconv.Itoa(len(content)) + "\x00" + content))
-	return hex.EncodeToString(sum[:])
 }
 
 func cloneMap(m map[string]string) map[string]string {
@@ -391,9 +336,6 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request, req Request, now 
 	case r.Method == http.MethodPost && installationToken.MatchString(path):
 		writeJSON(w, http.StatusCreated, map[string]any{"token": IssuedToken, "expires_at": now.Add(time.Hour).UTC().Format(time.RFC3339)})
 		return
-	case r.Method == http.MethodPost && path == "/graphql":
-		s.graphql(w, req.Body)
-		return
 	case r.Method != http.MethodGet:
 		notFound(w)
 		return
@@ -429,8 +371,6 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request, req Request, now 
 	rest := parts[3]
 
 	switch {
-	case rest == "":
-		getJSON(w, r, map[string]any{"full_name": parts[1] + "/" + parts[2], "name": parts[2], "default_branch": repo.Branch})
 	case strings.HasPrefix(rest, "tarball/"):
 		ref := strings.TrimPrefix(rest, "tarball/")
 		if ref != repo.Head && ref != repo.Branch {
@@ -448,23 +388,8 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request, req Request, now 
 			return
 		}
 		getJSON(w, r, map[string]any{"name": repo.Branch, "commit": map[string]string{"sha": repo.Head}})
-	case strings.HasPrefix(rest, "git/trees/"):
-		if strings.TrimPrefix(rest, "git/trees/") != repo.Head {
-			notFound(w)
-			return
-		}
-		getJSON(w, r, treeOf(repo))
-	case strings.HasPrefix(rest, "git/blobs/"):
-		content, ok := blobOf(repo, strings.TrimPrefix(rest, "git/blobs/"))
-		if !ok {
-			notFound(w)
-			return
-		}
-		getJSON(w, r, map[string]any{"content": wrapBase64(content), "encoding": "base64", "sha": BlobSHA(content), "size": len(content)})
 	case rest == "commits":
 		s.commits(w, r, repo, now)
-	case rest == "actions/runs":
-		runs(w, r, repo)
 	default:
 		notFound(w)
 	}
@@ -525,79 +450,16 @@ func (s *Server) codeload(w http.ResponseWriter, r *http.Request) {
 	w.Write(buf.Bytes())
 }
 
-func treeOf(repo Repo) map[string]any {
-	paths := make([]string, 0, len(repo.Files))
-	for path := range repo.Files {
-		paths = append(paths, path)
-	}
-	sort.Strings(paths)
-	entries := make([]map[string]any, 0, len(paths))
-	dirs := map[string]bool{}
-	for _, path := range paths {
-		content := repo.Files[path]
-		entries = append(entries, map[string]any{"path": path, "type": "blob", "mode": "100644", "sha": BlobSHA(content), "size": len(content)})
-		for dir := filepath.ToSlash(filepath.Dir(path)); dir != "." && !dirs[dir]; dir = filepath.ToSlash(filepath.Dir(dir)) {
-			dirs[dir] = true
-			sum := sha1.Sum([]byte("tree\x00" + dir))
-			entries = append(entries, map[string]any{"path": dir, "type": "tree", "mode": "040000", "sha": hex.EncodeToString(sum[:])})
-		}
-	}
-	sort.SliceStable(entries, func(i, j int) bool { return entries[i]["path"].(string) < entries[j]["path"].(string) })
-	return map[string]any{"sha": repo.Head, "tree": entries, "truncated": repo.Truncated}
-}
-
-// blobOf finds a blob by its SHA among the files at the head and the content
-// at every commit of the histories.
-func blobOf(repo Repo, sha string) (string, bool) {
-	for _, content := range repo.Files {
-		if BlobSHA(content) == sha {
-			return content, true
-		}
-	}
-	for _, commits := range repo.History {
-		for _, c := range commits {
-			if !c.Missing && BlobSHA(c.Content) == sha {
-				return c.Content, true
-			}
-		}
-	}
-	return "", false
-}
-
-// wrapBase64 encodes as GitHub does: lines of 60 characters, each ended by a
-// newline.
-func wrapBase64(content string) string {
-	encoded := base64.StdEncoding.EncodeToString([]byte(content))
-	var b strings.Builder
-	for len(encoded) > 60 {
-		b.WriteString(encoded[:60] + "\n")
-		encoded = encoded[60:]
-	}
-	if encoded != "" {
-		b.WriteString(encoded + "\n")
-	}
-	return b.String()
-}
-
 func (s *Server) commits(w http.ResponseWriter, r *http.Request, repo Repo, now time.Time) {
-	path := r.URL.Query().Get("path")
-	history, ok := repo.History[path]
-	switch {
-	case ok:
-	case path == "":
-		history = []Commit{{SHA: repo.Head, Message: "Change files\n\nDetails"}}
-	default:
-		// A path nothing ever touched has no commits, as GitHub lists it.
-		if _, exists := repo.Files[path]; exists {
-			sum := sha1.Sum([]byte(repo.Head + path))
-			history = []Commit{{SHA: hex.EncodeToString(sum[:])}}
-		}
+	history := repo.Commits
+	if len(history) == 0 {
+		history = []Commit{{SHA: repo.Head}}
 	}
 
 	out := make([]map[string]any, 0, len(history))
 	for i, c := range history {
 		author := firstNonEmpty(c.Author, defaultAuthor)
-		message := firstNonEmpty(c.Message, "Change "+path+"\n\nDetails")
+		message := firstNonEmpty(c.Message, "Change files\n\nDetails")
 		authored, committed := c.AuthoredAt, c.CommittedAt
 		fallback := now.Add(-time.Duration(i+1) * time.Hour)
 		if authored.IsZero() {
@@ -617,28 +479,6 @@ func (s *Server) commits(w http.ResponseWriter, r *http.Request, repo Repo, now 
 	}
 	page, _ := paginate(w, r, out)
 	getJSON(w, r, page)
-}
-
-// runs answers the repository's workflow runs, filtered by the branch, event
-// and status query parameters as GitHub does.
-func runs(w http.ResponseWriter, r *http.Request, repo Repo) {
-	q := r.URL.Query()
-	matching := []Run{}
-	for _, run := range repo.Runs {
-		if (q.Get("branch") != "" && run.HeadBranch != q.Get("branch")) ||
-			(q.Get("event") != "" && run.Event != q.Get("event")) ||
-			(q.Get("status") != "" && run.Status != q.Get("status")) {
-			continue
-		}
-		run.UpdatedAt = run.UpdatedAt.UTC().Truncate(time.Second)
-		if run.RunStartedAt != nil {
-			started := run.RunStartedAt.UTC().Truncate(time.Second)
-			run.RunStartedAt = &started
-		}
-		matching = append(matching, run)
-	}
-	page, total := paginate(w, r, matching)
-	getJSON(w, r, map[string]any{"total_count": total, "workflow_runs": page})
 }
 
 // paginate cuts items to the page the request asks for (page, per_page) and
@@ -681,90 +521,6 @@ func atoi(s string, fallback int) int {
 		return n
 	}
 	return fallback
-}
-
-var expressionVariable = regexp.MustCompile(`^e(\d+)$`)
-
-// graphql answers the files batch GitHub::files_at sends: each variable e<N> is
-// "<sha>:<path>" and f<N> is that file's {text}, or null.
-func (s *Server) graphql(w http.ResponseWriter, body []byte) {
-	var request struct {
-		Query     *string        `json:"query"`
-		Variables map[string]any `json:"variables"`
-	}
-	if err := json.Unmarshal(body, &request); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"message": "Problems parsing JSON"})
-		return
-	}
-	if request.Query == nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"message": "A query attribute must be specified and must be a string."})
-		return
-	}
-	if message := checkQuery(*request.Query, request.Variables); message != "" {
-		writeJSON(w, http.StatusOK, map[string]any{"errors": []map[string]string{{"message": message}}})
-		return
-	}
-	owner, _ := request.Variables["owner"].(string)
-	name, _ := request.Variables["name"].(string)
-
-	s.mu.Lock()
-	repo, ok := s.repos[strings.ToLower(owner+"/"+name)]
-	s.mu.Unlock()
-	if !ok {
-		writeJSON(w, http.StatusOK, map[string]any{
-			"data":   map[string]any{"repository": nil},
-			"errors": []map[string]any{{"type": "NOT_FOUND", "path": []string{"repository"}, "message": "Could not resolve to a Repository"}},
-		})
-		return
-	}
-
-	found := map[string]any{}
-	for variable, value := range request.Variables {
-		m := expressionVariable.FindStringSubmatch(variable)
-		expression, isString := value.(string)
-		if m == nil || !isString {
-			continue
-		}
-		sha, path, _ := strings.Cut(expression, ":")
-		if text, ok := fileAt(repo, sha, path); ok {
-			found["f"+m[1]] = map[string]string{"text": text}
-		} else {
-			found["f"+m[1]] = nil
-		}
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"data": map[string]any{"repository": found}})
-}
-
-// checkQuery reads the query as far as the fake answers it: a repository field
-// and, for each e<N> variable, an f<N>: object(expression: $e<N>) selection.
-// It returns the error GitHub would give, or "".
-func checkQuery(query string, variables map[string]any) string {
-	if !strings.Contains(query, "repository(") {
-		return "Field 'repository' doesn't exist on type 'Query'"
-	}
-	for variable := range variables {
-		m := expressionVariable.FindStringSubmatch(variable)
-		if m == nil {
-			continue
-		}
-		selection := regexp.MustCompile(`\bf` + m[1] + `\s*:\s*object\(\s*expression\s*:\s*\$` + variable + `\s*\)`)
-		if !selection.MatchString(query) {
-			return "Variable $" + variable + " is declared by anonymous query but not used"
-		}
-	}
-	return ""
-}
-
-// fileAt is the text of path at the commit: that commit's content in the path's
-// history, nothing where it is Missing, else the file at the head.
-func fileAt(repo Repo, sha, path string) (string, bool) {
-	for _, c := range repo.History[path] {
-		if c.SHA == sha {
-			return c.Content, !c.Missing
-		}
-	}
-	text, ok := repo.Files[path]
-	return text, ok
 }
 
 func stamp(t time.Time) string { return t.UTC().Format(time.RFC3339) }

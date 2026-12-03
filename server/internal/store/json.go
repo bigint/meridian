@@ -7,71 +7,15 @@ import (
 	"fmt"
 )
 
-// The JSON columns, in the shapes v0.1 wrote too. Each scans JSON text (NULL
-// scans as empty) and writes compact JSON text; an empty value writes its
-// empty form ([] or {}), never null.
+// The JSON columns. Each scans JSON text (NULL scans as empty) and writes
+// compact JSON text; an empty value writes its empty form ([] or {}), never
+// null.
 
-// Strings is a JSON array of strings: apps.hostnames, apps.secret_names,
-// projects.config_globs and secret_names.apps.
+// Strings is a JSON array of strings: servers.roles and join_tokens.roles.
 type Strings []string
 
-// StringMap is apps.source_shas: path to blob SHA.
+// StringMap is a JSON object of strings: servers.labels.
 type StringMap map[string]string
-
-// Role is one role of an app, as its config names it.
-type Role struct {
-	Name  string   `json:"name"`
-	Hosts []string `json:"hosts"`
-	Proxy bool     `json:"proxy"`
-}
-
-// MarshalJSON writes empty host lists as [], never null, as v0.1 did: its
-// readers call map on them.
-func (r Role) MarshalJSON() ([]byte, error) {
-	type plain Role
-	if r.Hosts == nil {
-		r.Hosts = []string{}
-	}
-	return json.Marshal(plain(r))
-}
-
-// Roles is apps.roles.
-type Roles []Role
-
-// Accessory is one accessory of an app, as its config names it.
-type Accessory struct {
-	Name    string   `json:"name"`
-	Service string   `json:"service"`
-	Image   string   `json:"image"`
-	Hosts   []string `json:"hosts"`
-	Secrets []string `json:"secrets"`
-}
-
-// MarshalJSON writes empty host and secret lists as [], never null.
-func (a Accessory) MarshalJSON() ([]byte, error) {
-	type plain Accessory
-	if a.Hosts == nil {
-		a.Hosts = []string{}
-	}
-	if a.Secrets == nil {
-		a.Secrets = []string{}
-	}
-	return json.Marshal(plain(a))
-}
-
-// Accessories is apps.accessories.
-type Accessories []Accessory
-
-// ConfigError is one problem found in a project's deploy config.
-type ConfigError struct {
-	Class   string  `json:"class"`
-	Message string  `json:"message"`
-	File    *string `json:"file"`
-	Line    *int    `json:"line"`
-}
-
-// ConfigErrors is projects.config_errors.
-type ConfigErrors []ConfigError
 
 // Details is events.details.
 type Details map[string]any
@@ -96,39 +40,6 @@ func (m StringMap) Value() (driver.Value, error) {
 		m = StringMap{}
 	}
 	return valueJSON(m)
-}
-
-// Scan implements sql.Scanner.
-func (r *Roles) Scan(src any) error { return scanJSON(src, (*[]Role)(r)) }
-
-// Value implements driver.Valuer.
-func (r Roles) Value() (driver.Value, error) {
-	if r == nil {
-		r = Roles{}
-	}
-	return valueJSON(r)
-}
-
-// Scan implements sql.Scanner.
-func (a *Accessories) Scan(src any) error { return scanJSON(src, (*[]Accessory)(a)) }
-
-// Value implements driver.Valuer.
-func (a Accessories) Value() (driver.Value, error) {
-	if a == nil {
-		a = Accessories{}
-	}
-	return valueJSON(a)
-}
-
-// Scan implements sql.Scanner.
-func (c *ConfigErrors) Scan(src any) error { return scanJSON(src, (*[]ConfigError)(c)) }
-
-// Value implements driver.Valuer.
-func (c ConfigErrors) Value() (driver.Value, error) {
-	if c == nil {
-		c = ConfigErrors{}
-	}
-	return valueJSON(c)
 }
 
 // Scan implements sql.Scanner.

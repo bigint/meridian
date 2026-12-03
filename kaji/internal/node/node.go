@@ -151,9 +151,10 @@ func (n *Node) Pass(ctx context.Context) error {
 		return err
 	}
 	etag := n.st.ETag
-	if n.last == nil && n.anyFailed() {
-		// After a restart the failed unit itself is gone from memory;
-		// ask for the full desired state so it can be retried.
+	if n.last == nil {
+		// After a restart nothing is in memory: ask for the full desired
+		// state, so the mesh, its firewall, the tunnel and Torii's routes
+		// are applied again and a failed unit is retried.
 		etag = ""
 	}
 	d, changed, err := n.Source.Desired(ctx, etag)
@@ -226,15 +227,6 @@ func (n *Node) Pass(ctx context.Context) error {
 		}
 	}
 	return n.flush(ctx)
-}
-
-func (n *Node) anyFailed() bool {
-	for _, us := range n.st.Units {
-		if us.Status == nodeapi.StatusFailed {
-			return true
-		}
-	}
-	return false
 }
 
 func fingerprint(u nodeapi.Unit) string {

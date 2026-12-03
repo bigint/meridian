@@ -42,8 +42,13 @@ func (n *Node) cloudflaredImage() string {
 	return DefaultCloudflaredImage
 }
 
+// tunnelCmd runs the connector over HTTP/2. QUIC needs UDP 7844 to the
+// edge, which many networks drop, and cloudflared keeps retrying QUIC
+// rather than falling back; HTTP/2 goes over TCP.
+var tunnelCmd = []string{"tunnel", "--no-autoupdate", "--protocol", "http2", "run"}
+
 func tunnelHash(image, token string) string {
-	sum := sha256.Sum256([]byte(image + "\x00" + token))
+	sum := sha256.Sum256([]byte(image + "\x00" + strings.Join(tunnelCmd, " ") + "\x00" + token))
 	return hex.EncodeToString(sum[:16])
 }
 
@@ -99,7 +104,7 @@ func (n *Node) applyTunnel(ctx context.Context, t *nodeapi.Tunnel) error {
 	}
 	id, err := n.Docker.Create(ctx, tunnelName, docker.ContainerSpec{
 		Image:   image,
-		Cmd:     []string{"tunnel", "--no-autoupdate", "run"},
+		Cmd:     tunnelCmd,
 		Env:     []string{"TUNNEL_TOKEN=" + t.Token},
 		Labels:  map[string]string{tunnelHashLabel: want},
 		Network: network,

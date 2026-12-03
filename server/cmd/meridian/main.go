@@ -284,7 +284,7 @@ func serve(ctx context.Context, cfg config.Config, log, announce *slog.Logger) e
 	joins := &join.Handler{Store: st, Now: time.Now, Log: log,
 		Units: func(r *http.Request, serverID int64, d *nodeapi.Desired) error {
 			got, err := desired.For(r.Context(), st, secrets, serverID)
-			d.Tunnel, d.Units, d.Remove = got.Tunnel, got.Units, got.Remove
+			d.Tunnel, d.Routes, d.Units, d.Remove = got.Tunnel, got.Routes, got.Units, got.Remove
 			return err
 		}}
 	reports := &desired.Reports{Store: st, Now: time.Now, Log: log, Changed: hub.Changed}

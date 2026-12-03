@@ -38,8 +38,8 @@ const maxReportBytes = 1 << 20
 // Key is a service's unit key: replica 0 is the only one in this milestone.
 func Key(serviceID int64) string { return fmt.Sprintf("svc-%d-0", serviceID) }
 
-// For is server id's desired state: its mesh, the shared tunnel, the routes
-// to the services other nodes serve, a unit for each service placed on it
+// For is server id's desired state: its mesh; on a node, the shared tunnel
+// and the routes to the services other nodes serve; a unit for each service placed on it
 // with a deploying or active deployment, and the keys of units it reported
 // that are no longer placed there. A deleted server has no mesh, tunnel or
 // routes, but is still told what to remove.
@@ -51,7 +51,13 @@ func For(ctx context.Context, st *store.Store, v *vault.Vault, serverID int64) (
 	}
 	d.Mesh = m
 	q := db.New(st.ReadDB())
-	if d.Mesh.Address != "" {
+	// Only a node serves: a builder on the mesh runs no connector, so
+	// Cloudflare never sends a request its way.
+	srv, err := q.GetServer(ctx, serverID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return d, err
+	}
+	if d.Mesh.Address != "" && err == nil && srv.NodeIndex.Valid && !srv.DeletedAt.Valid {
 		if d.Tunnel, err = tunnel(ctx, q, v); err != nil {
 			return d, err
 		}

@@ -160,6 +160,46 @@ func TestPollPausedService(t *testing.T) {
 	}
 }
 
+func TestPollPausedServiceRecordsTheHead(t *testing.T) {
+	d, git := newDeps(t)
+	id := repoService(t, d.Store)
+	write(t, d.Store, func(q *db.Queries) error {
+		return q.PauseAutoDeploy(context.Background(), db.PauseAutoDeployParams{
+			AutoDeployPausedAt: store.NullTime{Time: store.Time{Time: now}, Valid: true}, UpdatedAt: store.Time{Time: now}, ID: id,
+		})
+	})
+	git.sha, git.message = "fff000", "new"
+	if err := d.Poll(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if h := lastHead(t, d.Store, id); h != "fff000" {
+		t.Fatalf("last head = %q", h)
+	}
+	if n := len(deploymentsOf(t, d.Store, id)); n != 0 {
+		t.Fatalf("%d deployments", n)
+	}
+}
+
+func TestPushWithAutoDeployOffRecordsTheHead(t *testing.T) {
+	d, _ := newDeps(t)
+	id := repoService(t, d.Store)
+	s := service.Defaults(service.KindRepo)
+	s.Source.Repo, s.Source.Branch, s.AutoDeploy = "bigint/shop", "main", false
+	raw, _ := json.Marshal(s)
+	write(t, d.Store, func(q *db.Queries) error {
+		return q.SetServiceSettings(context.Background(), db.SetServiceSettingsParams{Settings: raw, UpdatedAt: store.Time{Time: now}, ID: id})
+	})
+	if code := push(t, d, "", "abc999", "ship it"); code != http.StatusAccepted {
+		t.Fatalf("code = %d", code)
+	}
+	if h := lastHead(t, d.Store, id); h != "abc999" {
+		t.Fatalf("last head = %q", h)
+	}
+	if n := len(deploymentsOf(t, d.Store, id)); n != 0 {
+		t.Fatalf("%d deployments", n)
+	}
+}
+
 func TestManifest(t *testing.T) {
 	m := Manifest("https://203.0.113.5/", "meridian-abc")
 	if m.HookAttributes.URL != "https://203.0.113.5/github/webhook" || m.RedirectURL != "https://203.0.113.5/github/callback" ||

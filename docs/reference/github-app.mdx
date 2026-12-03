@@ -35,10 +35,10 @@ It subscribes to one event, `push`. The App can't write to any repository: Merid
 
 Two ways, so a push is never missed:
 
-- **The webhook.** GitHub posts each push to `<MERIDIAN_URL>/github/webhook`. Meridian checks its `X-Hub-Signature-256` against the webhook secret, refuses it with `401` if it doesn't match, and queues a deployment for each service on that repository and branch whose auto-deploy is on.
-- **The poll.** Every 60 seconds, Meridian reads the branch head of each service that has auto-deploy on and isn't paused by a rollback. A head it hasn't seen queues a deployment.
+- **The webhook.** GitHub posts each push to `<MERIDIAN_URL>/github/webhook`. Meridian checks its `X-Hub-Signature-256` against the webhook secret, refuses it with `401` if it doesn't match, records the new head for each service on that repository and branch, and queues a deployment for each one whose auto-deploy is on and not paused.
+- **The poll.** Every 60 seconds, Meridian reads the branch head of each service that has auto-deploy on, paused by a rollback or not. A head it hasn't seen queues a deployment, unless the service is paused: then it's only recorded.
 
-Both record the head they saw, so a push that arrives by webhook and is then seen by the poll deploys once. A head commit whose message contains `[skip ci]` deploys nothing.
+Both record the head they saw, so a push that arrives by webhook and is then seen by the poll deploys once. A head commit whose message contains `[skip ci]` deploys nothing, but is recorded too.
 
 <Note>
 GitHub delivers webhooks only to a Meridian it can reach, with a certificate it trusts. A Meridian on a private network, or on its self-signed certificate, gets its pushes from the poll, within a minute.

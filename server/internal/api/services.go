@@ -407,10 +407,26 @@ func (s *server) ApplyService(ctx context.Context, req ApplyServiceRequestObject
 	if s.limited(ctx) {
 		return ApplyService429JSONResponse{Error: msgTooMany}, nil
 	}
-	if err := s.knowHead(ctx, req.Id); err != nil && !errors.Is(err, sql.ErrNoRows) {
-		s.Log.Warn("read a branch head", "service", req.Id, "error", err)
+	// A build reads the staged branch's head now: the last head may be
+	// another branch's, or older than GitHub's.
+	var head *deployments.Head
+	src, build, err := deployments.BuildSource(ctx, db.New(s.Store.ReadDB()), req.Id)
+	if errors.Is(err, deployments.ErrNotFound) {
+		return ApplyService404JSONResponse{Error: msgNoService}, nil
+	} else if msg := deployError(err); msg != "" {
+		return ApplyService409JSONResponse{Error: msg}, nil
+	} else if err != nil {
+		return nil, err
 	}
-	d, err := deployments.Apply(ctx, s.Store, s.Vault, req.Id, user.ID, s.clock())
+	if build {
+		sha, message, err := s.head(ctx, src)
+		if err != nil {
+			s.Log.Warn("read a branch head", "service", req.Id, "error", err)
+			return ApplyService409JSONResponse(gitError(err)), nil
+		}
+		head = &deployments.Head{SHA: sha, Message: message}
+	}
+	d, err := deployments.Apply(ctx, s.Store, s.Vault, req.Id, user.ID, head, s.clock())
 	if errors.Is(err, deployments.ErrNotFound) {
 		return ApplyService404JSONResponse{Error: msgNoService}, nil
 	} else if msg := deployError(err); msg != "" {
@@ -620,24 +636,75 @@ func (s *server) PutServiceVariables(ctx context.Context, req PutServiceVariable
 	return PutServiceVariables204Response{}, nil
 }
 
+// SetServiceAutoDeploy pauses or resumes deploying on push. Resuming a
+// paused repo service also builds its branch's head, if that isn't what
+// runs, so the pushes made while paused deploy.
 func (s *server) SetServiceAutoDeploy(ctx context.Context, req SetServiceAutoDeployRequestObject) (SetServiceAutoDeployResponseObject, error) {
+	user, err := s.actor(ctx)
+	if err != nil {
+		return nil, err
+	}
 	paused := req.Body != nil && req.Body.Paused
-	now := store.Time{Time: s.clock()}
-	err := s.Store.WriteTx(ctx, func(tx *sql.Tx) error {
+	svc, err := db.New(s.Store.ReadDB()).GetService(ctx, req.Id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return SetServiceAutoDeploy404JSONResponse{Error: msgNoService}, nil
+	} else if err != nil {
+		return nil, err
+	}
+	var settings service.Settings
+	if err := json.Unmarshal(svc.Settings, &settings); err != nil {
+		return nil, err
+	}
+	var head *deployments.Head
+	if !paused && svc.AutoDeployPausedAt.Valid && settings.AutoDeploy && settings.Source.Kind == service.KindRepo {
+		head = &deployments.Head{SHA: svc.LastHead.String}
+		if sha, message, err := s.head(ctx, settings.Source); err != nil {
+			s.Log.Warn("read a branch head", "service", svc.ID, "error", err)
+		} else {
+			head = &deployments.Head{SHA: sha, Message: message}
+		}
+	}
+	now := s.clock()
+	ts := store.Time{Time: now}
+	err = s.Store.WriteTx(ctx, func(tx *sql.Tx) error {
 		q := db.New(tx)
 		if _, err := q.GetService(ctx, req.Id); err != nil {
 			return err
 		}
 		if paused {
-			return q.PauseAutoDeploy(ctx, db.PauseAutoDeployParams{AutoDeployPausedAt: store.NullTime{Time: now, Valid: true}, UpdatedAt: now, ID: req.Id})
+			return q.PauseAutoDeploy(ctx, db.PauseAutoDeployParams{AutoDeployPausedAt: store.NullTime{Time: ts, Valid: true}, UpdatedAt: ts, ID: req.Id})
 		}
-		return q.ResumeAutoDeploy(ctx, db.ResumeAutoDeployParams{UpdatedAt: now, ID: req.Id})
+		return q.ResumeAutoDeploy(ctx, db.ResumeAutoDeployParams{UpdatedAt: ts, ID: req.Id})
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return SetServiceAutoDeploy404JSONResponse{Error: msgNoService}, nil
 	} else if err != nil {
 		return nil, err
 	}
+	if head != nil && head.SHA != "" {
+		if err := s.catchUp(ctx, req.Id, *head, user.ID, now); err != nil {
+			return nil, err
+		}
+	}
 	s.changed()
 	return SetServiceAutoDeploy204Response{}, nil
+}
+
+// catchUp queues a build of head, unless it's what the service runs. A
+// service that can't deploy, such as one whose variables need
+// MERIDIAN_SECRETS_KEY, stays as it is.
+func (s *server) catchUp(ctx context.Context, id int64, head deployments.Head, actorID int64, now time.Time) error {
+	active, err := db.New(s.Store.ReadDB()).ActiveDeployment(ctx, id)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if active.CommitSha == head.SHA {
+		return nil
+	}
+	_, err = deployments.Queue(ctx, s.Store, s.Vault, deployments.Request{ServiceID: id, Kind: deployments.KindManual, SHA: head.SHA, Message: head.Message, ActorID: actorID}, now)
+	if errors.Is(err, deployments.ErrNoVault) || errors.Is(err, deployments.ErrNotFound) {
+		s.Log.Warn("deploy on turning auto-deploy back on", "service", id, "error", err)
+		return nil
+	}
+	return err
 }

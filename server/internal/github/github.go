@@ -64,8 +64,8 @@ type pushEvent struct {
 }
 
 // ServeWebhook is POST /github/webhook. It checks X-Hub-Signature-256 against
-// the App's webhook secret, then queues a deployment for every service with
-// auto-deploy on that follows the pushed branch.
+// the App's webhook secret, then records the new head of every service that
+// follows the pushed branch, and deploys those with auto-deploy on.
 func (d *Deps) ServeWebhook(w http.ResponseWriter, r *http.Request) {
 	body, err := io.ReadAll(io.LimitReader(r.Body, maxWebhook))
 	if err != nil {
@@ -117,9 +117,9 @@ func validSignature(secret string, body []byte, header string) bool {
 	return hmac.Equal(sig, m.Sum(nil))
 }
 
-// pushed queues a deployment of sha for every service following repo's
-// branch with auto-deploy on, unless the service is paused, already at sha,
-// or the commit asks to skip.
+// pushed records sha as the head of every service following repo's branch,
+// and queues a deployment of it for those with auto-deploy on, unless the
+// service is paused, already at sha, or the commit asks to skip.
 func (d *Deps) pushed(ctx context.Context, repo, branch, sha, message string) error {
 	services, err := db.New(d.Store.ReadDB()).ListServicesByRepoBranch(ctx, db.ListServicesByRepoBranchParams{Repo: repo, Branch: branch})
 	if err != nil {
@@ -133,17 +133,19 @@ func (d *Deps) pushed(ctx context.Context, repo, branch, sha, message string) er
 	return nil
 }
 
-// consider is one service's answer to a new head.
+// consider is one service's answer to a new head. The head is always
+// recorded; it deploys only with auto-deploy on and not paused, unless the
+// commit asks to skip.
 func (d *Deps) consider(ctx context.Context, svc db.Service, sha, message string) error {
 	var s service.Settings
 	if err := json.Unmarshal(svc.Settings, &s); err != nil {
 		return err
 	}
-	if !s.AutoDeploy || svc.AutoDeployPausedAt.Valid || s.Source.Kind != service.KindRepo || svc.LastHead.String == sha {
+	if s.Source.Kind != service.KindRepo || svc.LastHead.String == sha {
 		return nil
 	}
 	now := d.Now()
-	if deployments.SkipCI(message) {
+	if !s.AutoDeploy || svc.AutoDeployPausedAt.Valid || deployments.SkipCI(message) {
 		return d.Store.WriteTx(ctx, func(tx *sql.Tx) error {
 			return db.New(tx).SetServiceHead(ctx, db.SetServiceHeadParams{LastHead: sql.NullString{String: sha, Valid: true}, UpdatedAt: store.Time{Time: now}, ID: svc.ID})
 		})
@@ -159,9 +161,10 @@ func (d *Deps) consider(ctx context.Context, svc db.Service, sha, message string
 	return nil
 }
 
-// Poll reads the branch head of every service with auto-deploy on and not
-// paused, and queues a deployment when it moved: the fallback for a webhook
-// GitHub couldn't deliver, such as to a Meridian behind a firewall.
+// Poll reads the branch head of every service with auto-deploy on, and
+// answers it as a push when it moved: the fallback for a webhook GitHub
+// couldn't deliver, such as to a Meridian behind a firewall. A paused
+// service only records the head, for when auto-deploy is turned back on.
 func (d *Deps) Poll(ctx context.Context) error {
 	services, err := db.New(d.Store.ReadDB()).ListAutoDeployServices(ctx)
 	if err != nil {

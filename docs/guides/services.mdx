@@ -149,8 +149,7 @@ What deploying does depends on what changed:
 | Changed | Meridian |
 | --- | --- |
 | Source, root directory, build command or start command | Builds the branch's current head again. |
-| Variables, on a repo service | Builds the branch's current head again. |
-| Anything else: port, health check path, restart policy, variables on an image service | Redeploys the active image with the new settings. No build. |
+| Anything else: variables, port, health check path, restart policy | Redeploys the active image with the new settings. No build: builds never see variables. |
 
 ## Roll back
 
@@ -162,7 +161,7 @@ A rollback also turns auto-deploy off, so the next push can't undo it. The servi
 Auto-deploy is off since the rollback on <date>.
 ```
 
-Press **Turn back on** when you're ready for pushes to deploy again. Until then, a push builds nothing.
+Press **Turn back on** when you're ready for pushes to deploy again. Until then, a push builds nothing, but Meridian keeps track of the branch's newest commit. Turning auto-deploy back on builds that commit, if it isn't the one running.
 
 ## Delete a service
 

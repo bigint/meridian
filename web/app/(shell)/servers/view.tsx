@@ -48,7 +48,7 @@ export function ServersView() {
               value="1"
               defaultChecked={silent}
             />{" "}
-            <span>Only silent agents</span>
+            <span>Only servers not reporting</span>
           </Check>
           <Button type="submit">Filter</Button>
         </Filters>

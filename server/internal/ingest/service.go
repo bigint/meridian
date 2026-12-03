@@ -21,8 +21,8 @@ const (
 	DefaultInterval = 15 * time.Second
 	// StaleAfter is the least a server must be silent to count as stale.
 	StaleAfter = 3 * DefaultInterval
-	// ReclaimAfter is how long a server Git places must be silent before a
-	// new machine id may claim it (a rebuilt machine).
+	// ReclaimAfter is how long a server with services on it must be silent
+	// before a new machine id may claim it (a rebuilt machine).
 	ReclaimAfter = 10 * time.Minute
 )
 
@@ -64,7 +64,7 @@ func Stale(server db.Server, now time.Time) bool {
 	return server.LastSeenAt.Valid && server.LastSeenAt.Time.Before(now.Add(-StaleAfterFor(server.IntervalSeconds)))
 }
 
-// Reclaimable says whether a server Git places has been silent long enough
+// Reclaimable says whether a server with services on it has been silent long enough
 // for a new machine id to take it: past ReclaimAfter, and stale too, since an
 // agent that reports every 15 minutes is alive between its snapshots.
 func Reclaimable(server db.Server, now time.Time) bool {
@@ -269,7 +269,7 @@ func unclaimed(ctx context.Context, q *db.Queries, snap *Snapshot, token db.Agen
 	return db.Server{}, false, nil
 }
 
-// reclaimable is a server Git places, known by exactly this host, whose
+// reclaimable is a server with services on it, known by exactly this host, whose
 // agent has gone silent: a rebuilt machine takes it back.
 func reclaimable(ctx context.Context, q *db.Queries, snap *Snapshot, token db.AgentToken, now time.Time) (db.Server, bool, error) {
 	rows, err := q.ListAssignedServersNamed(ctx, db.ListAssignedServersNamedParams{Host: snap.Hostname, MachineID: nullString(snap.MachineID)})

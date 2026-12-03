@@ -54,17 +54,13 @@ func detail(d store.Details, key string) *string {
 	return nil
 }
 
-// actorName is who asked for it: a person, or where it came from (a deploy
-// from Git says Git), or else Meridian itself.
+// actorName is who asked for it: a person, or else Meridian itself.
 func actorName(r db.ListEventsPageRow) string {
 	if strings.TrimSpace(r.ActorName.String) != "" {
 		return r.ActorName.String
 	}
 	if r.ActorEmail.Valid {
 		return r.ActorEmail.String
-	}
-	if by, ok := r.Details["by"].(string); ok && by != "" {
-		return by
 	}
 	return "Meridian"
 }

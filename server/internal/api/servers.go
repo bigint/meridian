@@ -29,7 +29,7 @@ func (s *server) ListServers(ctx context.Context, req ListServersRequestObject) 
 		if query != "" && !strings.Contains(strings.ToLower(srv.Name), query) && !strings.Contains(strings.ToLower(srv.Hostname), query) {
 			continue
 		}
-		if silent && !ingest.Stale(srv, now) {
+		if silent && srv.LastSeenAt.Valid && !ingest.Stale(srv, now) {
 			continue
 		}
 		out.Servers = append(out.Servers, serverSummary(srv, now))

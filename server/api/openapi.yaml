@@ -241,7 +241,7 @@ paths:
       summary: Every server, by name
       parameters:
         - { name: q, in: query, schema: { type: string } }
-        - { name: silent, in: query, schema: { type: boolean } }
+        - { name: silent, in: query, description: "Only servers whose agent is not reporting: gone silent, or never heard from.", schema: { type: boolean } }
       responses:
         "200":
           description: The servers.

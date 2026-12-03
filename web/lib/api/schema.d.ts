@@ -1625,6 +1625,7 @@ export interface operations {
         parameters: {
             query?: {
                 q?: string;
+                /** @description Only servers whose agent is not reporting: gone silent, or never heard from. */
                 silent?: boolean;
             };
             header?: never;

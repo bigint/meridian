@@ -901,8 +901,10 @@ type GetMapParams struct {
 
 // ListServersParams defines parameters for ListServers.
 type ListServersParams struct {
-	Q      *string `form:"q,omitempty" json:"q,omitempty"`
-	Silent *bool   `form:"silent,omitempty" json:"silent,omitempty"`
+	Q *string `form:"q,omitempty" json:"q,omitempty"`
+
+	// Silent Only servers whose agent is not reporting: gone silent, or never heard from.
+	Silent *bool `form:"silent,omitempty" json:"silent,omitempty"`
 }
 
 // CreateAgentTokenJSONRequestBody defines body for CreateAgentToken for application/json ContentType.

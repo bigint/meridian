@@ -215,8 +215,12 @@ func lowestFree(used []sql.NullInt64, max int64) (int64, bool) {
 	return 0, false
 }
 
-// Delete takes a server out: it leaves the mesh, gives up its indexes, and
-// its agent tokens stop working.
+// removedBuilder is the error of a build whose builder was deleted, and its
+// log's last line.
+const removedBuilder = "The builder was removed."
+
+// Delete takes a server out: it leaves the mesh, gives up its indexes, its
+// agent tokens stop working, and the builds it claimed fail.
 func Delete(ctx context.Context, st *store.Store, id int64, now time.Time) error {
 	ts := store.Time{Time: now}
 	return st.WriteTx(ctx, func(tx *sql.Tx) error {
@@ -228,6 +232,14 @@ func Delete(ctx context.Context, st *store.Store, id int64, now time.Time) error
 			return err
 		}
 		if err := q.SoftDeleteServer(ctx, db.SoftDeleteServerParams{DeletedAt: store.NullTime{Time: ts, Valid: true}, UpdatedAt: ts, ID: id}); err != nil {
+			return err
+		}
+		// Its builds in progress fail; their services' active deployments
+		// keep serving.
+		if _, err := q.FailServerBuilds(ctx, db.FailServerBuildsParams{
+			Error: sql.NullString{String: removedBuilder, Valid: true}, Line: removedBuilder + "\n",
+			Now: store.NullTime{Time: ts, Valid: true}, ServerID: sql.NullInt64{Int64: id, Valid: true},
+		}); err != nil {
 			return err
 		}
 		return q.RevokeServerTokens(ctx, db.RevokeServerTokensParams{RevokedAt: store.NullTime{Time: ts, Valid: true}, UpdatedAt: ts, ServerID: sql.NullInt64{Int64: id, Valid: true}})

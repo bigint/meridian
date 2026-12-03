@@ -51,7 +51,23 @@ SELECT COUNT(*) FROM deployments WHERE service_id = sqlc.arg(service_id) AND id 
 SELECT COUNT(*) FROM deployments WHERE service_id = sqlc.arg(service_id) AND id > sqlc.arg(id) AND status = 'active';
 
 -- name: AppendBuildLog :exec
-UPDATE deployments SET build_log = ? WHERE id = ?;
+UPDATE deployments SET build_log = ?, heard_at = ? WHERE id = ?;
+
+-- name: HearBuild :exec
+-- The builder's heartbeat: an empty log write.
+UPDATE deployments SET heard_at = ? WHERE id = ?;
+
+-- name: FailQuietBuilds :many
+-- Builds whose builder hasn't posted since before: it went away.
+UPDATE deployments SET status = 'failed', error = sqlc.arg(error), build_log = build_log || sqlc.arg(line), finished_at = sqlc.arg(now)
+WHERE status = 'building' AND (heard_at < sqlc.arg(before) OR (heard_at IS NULL AND started_at < sqlc.arg(before)))
+RETURNING id;
+
+-- name: FailServerBuilds :many
+-- Builds a deleted builder had claimed.
+UPDATE deployments SET status = 'failed', error = sqlc.arg(error), build_log = build_log || sqlc.arg(line), finished_at = sqlc.arg(now)
+WHERE status = 'building' AND server_id = sqlc.arg(server_id)
+RETURNING id;
 
 -- name: ActiveDeployment :one
 SELECT * FROM deployments WHERE service_id = ? AND status = 'active' ORDER BY id DESC LIMIT 1;
@@ -78,7 +94,7 @@ UPDATE deployments SET status = 'removed', finished_at = sqlc.arg(now)
 WHERE service_id = sqlc.arg(service_id) AND status = 'deploying' AND id < sqlc.arg(keep);
 
 -- name: RequeueDeployment :exec
-UPDATE deployments SET status = 'queued', started_at = NULL, server_id = NULL, build_log = '' WHERE id = ?;
+UPDATE deployments SET status = 'queued', started_at = NULL, server_id = NULL, build_log = '', heard_at = NULL WHERE id = ?;
 
 -- name: ListActiveDeployments :many
 -- The active deployment of every service: the board compares it with what runs.

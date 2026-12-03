@@ -288,11 +288,30 @@ func serve(ctx context.Context, cfg config.Config, log, announce *slog.Logger) e
 	callback := &github.Callback{Store: st, Vault: secrets, HTTP: &http.Client{Timeout: 30 * time.Second},
 		APIURL: cfg.GitHubAPIURL, WebURL: ghCfg.WebURL(), StateKey: github.StateKey(cfg.SecretKeyBase), Now: time.Now, Log: log,
 		Apply: func(_ context.Context, app github.App) { useApp(app) }}
+	// A build claimed before a restart and never heard from goes back to
+	// the queue, before the sweep below can fail it. A build whose builder
+	// goes quiet while Meridian runs fails.
+	if err := buildjobs.RequeueStale(ctx, st, time.Now()); err != nil {
+		return fmt.Errorf("requeue stale builds: %w", err)
+	}
 	schedCtx, stopSched := context.WithCancel(context.Background())
 	sched := scheduler.New(schedCtx, authSvc, log)
 	sched.Every(github.PollInterval, "poll GitHub", func(ctx context.Context) {
 		if err := pushes.Poll(ctx); err != nil && ctx.Err() == nil {
 			log.Warn("poll GitHub", "error", err)
+		}
+	})
+	sched.Every(buildjobs.SweepEvery, "fail quiet builds", func(ctx context.Context) {
+		n, err := buildjobs.FailQuietBuilds(ctx, st, time.Now())
+		if err != nil {
+			if ctx.Err() == nil {
+				log.Warn("fail quiet builds", "error", err)
+			}
+			return
+		}
+		if n > 0 {
+			log.Info("failed quiet builds", "count", n)
+			hub.Changed()
 		}
 	})
 	schedDone := make(chan struct{})
@@ -331,12 +350,8 @@ func serve(ctx context.Context, cfg config.Config, log, announce *slog.Logger) e
 		}}
 	reports := &desired.Reports{Store: st, Now: time.Now, Log: log, Changed: hub.Changed}
 
-	// Builders claim queued deployments. A build claimed before a restart
-	// and never heard from again goes back to the queue. A finished build
-	// is placed on a node.
-	if err := buildjobs.RequeueStale(ctx, st, time.Now()); err != nil {
-		return fmt.Errorf("requeue stale builds: %w", err)
-	}
+	// Builders claim queued deployments. A finished build is placed on a
+	// node.
 	builds := &buildjobs.Handler{Store: st, Git: git, Now: time.Now, Log: log, Lines: hub.BuildLog, Changed: hub.Changed,
 		Deploying: func(ctx context.Context, d db.Deployment) {
 			if _, err := placement.Place(ctx, st, d.ServiceID); err != nil {

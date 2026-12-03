@@ -384,3 +384,57 @@ func TestRollbackCancelsBuilding(t *testing.T) {
 		t.Fatalf("%d active deployments", n)
 	}
 }
+
+func (e *env) at(t time.Time) { e.h.Now = func() time.Time { return t } }
+
+// A build whose builder goes quiet for BuilderQuietAfter fails; the active
+// deployment keeps serving.
+func TestFailQuietBuilds(t *testing.T) {
+	e := newEnv(t)
+	builder := e.server("builder1", "builder")
+	web := e.service("web")
+	first := e.built(builder, web, "aaa")
+	d := e.queue(web, "bbb", now.Add(time.Minute))
+	e.at(now.Add(time.Minute))
+	e.claim(builder)
+	e.at(now.Add(2 * time.Minute))
+	if w := e.do("POST", path(d.ID, "log"), builder, "step 1\n"); w.Code != 200 {
+		t.Fatalf("log: %d", w.Code)
+	}
+	if n, err := FailQuietBuilds(context.Background(), e.st, now.Add(11*time.Minute)); err != nil || n != 0 {
+		t.Fatalf("failed %d builds, %v", n, err)
+	}
+	if got := e.deployment(d.ID).Status; got != "building" {
+		t.Fatalf("a build heard from 9 minutes ago is %s", got)
+	}
+	if n, err := FailQuietBuilds(context.Background(), e.st, now.Add(13*time.Minute)); err != nil || n != 1 {
+		t.Fatalf("failed %d builds, %v", n, err)
+	}
+	got := e.deployment(d.ID)
+	if got.Status != "failed" || got.Error.String != "The builder stopped answering." || got.BuildLog != "step 1\nThe builder stopped answering.\n" {
+		t.Fatalf("quiet build = %s %q, log %q", got.Status, got.Error.String, got.BuildLog)
+	}
+	if got := e.deployment(first.ID).Status; got != "active" {
+		t.Fatalf("the active deployment is %s", got)
+	}
+}
+
+// An empty log write is the builder's heartbeat: a long quiet build lives.
+func TestEmptyLogKeepsBuildAlive(t *testing.T) {
+	e := newEnv(t)
+	builder := e.server("builder1", "builder")
+	d := e.queue(e.service("web"), "aaa", now)
+	e.claim(builder)
+	for m := 1; m <= 20; m++ {
+		e.at(now.Add(time.Duration(m) * time.Minute))
+		if w := e.do("POST", path(d.ID, "log"), builder, ""); w.Code != 200 {
+			t.Fatalf("heartbeat: %d", w.Code)
+		}
+	}
+	if n, err := FailQuietBuilds(context.Background(), e.st, now.Add(25*time.Minute)); err != nil || n != 0 {
+		t.Fatalf("failed %d builds, %v", n, err)
+	}
+	if got := e.deployment(d.ID).Status; got != "building" {
+		t.Fatalf("status = %s", got)
+	}
+}

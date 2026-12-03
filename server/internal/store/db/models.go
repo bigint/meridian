@@ -49,6 +49,7 @@ type Deployment struct {
 	CreatedAt           store.Time
 	StartedAt           store.NullTime
 	FinishedAt          store.NullTime
+	HeardAt             store.NullTime
 }
 
 type Event struct {

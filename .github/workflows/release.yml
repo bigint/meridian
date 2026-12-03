@@ -1,4 +1,4 @@
-# Builds and publishes the app, agent, Torii and Kaji images and the Kaji binaries when a version tag is pushed.
+# Builds and publishes the app, agent, Torii and Kaji images when a version tag is pushed.
 name: Release
 
 on:
@@ -50,39 +50,17 @@ jobs:
             ghcr.io/${{ github.repository_owner }}/${{ matrix.name }}:${{ github.ref_name }}
             ghcr.io/${{ github.repository_owner }}/${{ matrix.name }}:latest
 
-  # The kaji CLI: one static binary per platform, with checksums, on the release.
-  # It waits for the images so a binary never ships before the Torii image it
-  # defaults to.
-  kaji:
+  # The release page, with notes, once its images are out. install.sh runs
+  # Kaji from its image, so no binaries are attached.
+  release:
     needs: images
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: kaji/go.mod
-          cache-dependency-path: kaji/go.sum
-
-      - name: Build
-        working-directory: kaji
-        run: |
-          mkdir -p ../dist
-          for target in linux/amd64 linux/arm64 darwin/arm64; do
-            os="${target%/*}"
-            arch="${target#*/}"
-            CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath \
-              -ldflags "-s -w -X main.version=${{ github.ref_name }}" \
-              -o "../dist/kaji-$os-$arch" ./cmd/kaji
-          done
-          cd ../dist
-          sha256sum kaji-* > checksums.txt
-
-      - name: Attach to the release
+      - name: Create the release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release view "${{ github.ref_name }}" >/dev/null 2>&1 \
-            || gh release create "${{ github.ref_name }}" --title "${{ github.ref_name }}" --generate-notes
-          gh release upload "${{ github.ref_name }}" dist/kaji-* dist/checksums.txt --clobber
+          gh release view "${{ github.ref_name }}" --repo "${{ github.repository }}" >/dev/null 2>&1 \
+            || gh release create "${{ github.ref_name }}" --repo "${{ github.repository }}" --title "${{ github.ref_name }}" --generate-notes

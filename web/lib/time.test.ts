@@ -1,5 +1,5 @@
 import { expect, test } from "vitest"
-import { longTime, timeAgoInWords } from "./time"
+import { longDate, longTime, timeAgoInWords } from "./time"
 
 const start = new Date("2026-12-01T08:00:00Z")
 
@@ -35,4 +35,8 @@ test("longTime is the date and the UTC time", () => {
   expect(longTime(new Date("2026-12-01T08:37:33Z"))).toBe(
     "December 01, 2026 08:37",
   )
+})
+
+test("longDate is the day, in UTC", () => {
+  expect(longDate(new Date("2026-12-01T23:30:00Z"))).toBe("December 1, 2026")
 })

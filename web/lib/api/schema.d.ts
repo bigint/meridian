@@ -710,7 +710,7 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** A deployment's build log, its last 1 MiB */
+        /** A deployment and its build log, the log's last 1 MiB */
         get: operations["getBuildLog"];
         put?: never;
         post?: never;
@@ -1259,6 +1259,7 @@ export interface components {
         BuildLog: {
             log: string;
             status: string;
+            deployment: components["schemas"]["Deployment"];
         };
         GitHubStatus: {
             connected: boolean;

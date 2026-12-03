@@ -500,7 +500,11 @@ func (s *server) GetBuildLog(ctx context.Context, req GetBuildLogRequestObject) 
 	} else if err != nil {
 		return nil, err
 	}
-	return GetBuildLog200JSONResponse{Log: d.BuildLog, Status: d.Status}, nil
+	out, err := s.deploymentOut(ctx, d)
+	if err != nil {
+		return nil, err
+	}
+	return GetBuildLog200JSONResponse{Log: d.BuildLog, Status: d.Status, Deployment: out}, nil
 }
 
 func (s *server) ListServiceDeployments(ctx context.Context, req ListServiceDeploymentsRequestObject) (ListServiceDeploymentsResponseObject, error) {

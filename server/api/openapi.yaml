@@ -922,7 +922,7 @@ paths:
       - $ref: "#/components/parameters/ID"
     get:
       operationId: getBuildLog
-      summary: A deployment's build log, its last 1 MiB
+      summary: A deployment and its build log, the log's last 1 MiB
       responses:
         "200":
           description: The log.
@@ -1658,10 +1658,11 @@ components:
           items: { $ref: "#/components/schemas/Deployment" }
     BuildLog:
       type: object
-      required: [log, status]
+      required: [log, status, deployment]
       properties:
         log: { type: string }
         status: { type: string }
+        deployment: { $ref: "#/components/schemas/Deployment" }
     GitHubStatus:
       type: object
       required: [connected, slug, install_url, create_url, manifest, can_create]

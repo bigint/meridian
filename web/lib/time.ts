@@ -61,3 +61,8 @@ export function longTime(time: Date): string {
     `${time.getUTCFullYear()} ${two(time.getUTCHours())}:${two(time.getUTCMinutes())}`
   )
 }
+
+// longDate is a day in full, in UTC: "December 1, 2026".
+export function longDate(time: Date): string {
+  return `${months[time.getUTCMonth()]} ${time.getUTCDate()}, ${time.getUTCFullYear()}`
+}

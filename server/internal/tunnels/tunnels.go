@@ -20,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bigint/meridian/kaji/appconfig"
 	"github.com/bigint/meridian/server/internal/ingest"
 	"github.com/bigint/meridian/server/internal/store"
 	"github.com/bigint/meridian/server/internal/store/db"
@@ -28,8 +29,12 @@ import (
 const (
 	Image = "cloudflare/cloudflared"
 	// ConnectorImage is the image a connector Meridian writes runs.
-	ConnectorImage  = Image + ":2026.11.2"
-	Secret          = "CLOUDFLARE_TUNNEL_TOKEN"
+	ConnectorImage = Image + ":2026.11.2"
+	Secret         = "CLOUDFLARE_TUNNEL_TOKEN"
+	// NodesMode is the deploy mode in which Kaji node agents deploy, every
+	// node running every app.
+	NodesMode       = "nodes"
+	nodeRole        = "node"
 	accessoriesKind = "accessories"
 	// maxName is the longest accessory name Kaji takes.
 	maxName = 40
@@ -43,13 +48,20 @@ var (
 	notInNames = regexp.MustCompile(`[^a-z0-9-]+`)
 )
 
-// Connector is one cloudflared accessory on one host.
+// Nodes reports whether the project's apps run on every node, each node
+// starting its own connector.
+func Nodes(p db.Project) bool { return p.DeployMode == NodesMode }
+
+// Connector is one cloudflared accessory on one host. In a nodes project, a
+// connector whose accessory lists every node ("*") is one per node-role
+// server, AllNodes set.
 type Connector struct {
 	Host      string
 	Server    *db.Server
 	State     string
 	Accessory store.Accessory
 	Config    db.App
+	AllNodes  bool
 }
 
 // BootCommand starts it, as a person would type it.
@@ -112,6 +124,20 @@ func (t *Tunnel) ConnectorHosts() []string {
 		}
 	}
 	return out
+}
+
+// NewConfig is the change to one connector on every node, for a nodes
+// project whose connectors still run on named servers; nil otherwise. It
+// changes the connector config as stored at the last sync.
+func (t *Tunnel) NewConfig() *ConnectorChange {
+	if !Nodes(t.Project) || len(t.Connectors) == 0 || !slices.ContainsFunc(t.Connectors, func(c Connector) bool { return !c.AllNodes }) {
+		return nil
+	}
+	c := NewConnectorChange(t, []string{appconfig.AllNodes})
+	if configs := t.Configs(); len(configs) == 1 {
+		c.Source = configs[0].ConfigFiles[configs[0].ConfigPath]
+	}
+	return c
 }
 
 // TokenSet: the token was set through Meridian.
@@ -204,6 +230,9 @@ func cut(s string, n int) string {
 // connectorBlock is one connector's entry under accessories:, as the edge
 // template documents it.
 func connectorBlock(name, host, image, secret string) string {
+	if host == appconfig.AllNodes {
+		host = `"` + host + `"` // a bare * is a YAML alias
+	}
 	return "  " + name + ":\n" +
 		"    image: " + image + "\n" +
 		"    hosts: [" + host + "]\n" +
@@ -334,11 +363,16 @@ func (w *World) Deployable(projectID int64) []db.App {
 }
 
 // Coverage is every app with a hostname, and the hosts it doesn't run on.
-// Only roles behind Torii count.
+// Only roles behind Torii count. In a nodes project every node runs every
+// app, so no app misses a connector.
 func (w *World) Coverage(apps []db.App, hosts []string) []Coverage {
 	var out []Coverage
 	for _, app := range apps {
 		if len(app.Hostnames) == 0 {
+			continue
+		}
+		if Nodes(w.Projects[app.ProjectID]) {
+			out = append(out, Coverage{App: app, Total: len(hosts), Missing: []string{}})
 			continue
 		}
 		var proxied []string
@@ -388,7 +422,16 @@ func (w *World) All(projectID int64) []*Tunnel {
 			if _, ok := groups[k]; !ok {
 				order = append(order, k)
 			}
+			nodes := Nodes(w.Projects[app.ProjectID])
 			for _, host := range acc.Hosts {
+				if nodes && host == appconfig.AllNodes {
+					for i := range w.Servers {
+						if server := &w.Servers[i]; server.Role == nodeRole {
+							groups[k] = append(groups[k], Connector{Host: server.Name, Server: server, State: w.state(server, acc.Service), Accessory: acc, Config: app, AllNodes: true})
+						}
+					}
+					continue
+				}
 				server := w.ServerFor(host)
 				groups[k] = append(groups[k], Connector{Host: host, Server: server, State: w.state(server, acc.Service), Accessory: acc, Config: app})
 			}

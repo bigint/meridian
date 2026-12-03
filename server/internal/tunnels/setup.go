@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/bigint/meridian/kaji/appconfig"
 	"github.com/bigint/meridian/server/internal/ingest"
 	"github.com/bigint/meridian/server/internal/store/db"
 	"github.com/bigint/meridian/server/internal/templates"
@@ -27,9 +28,15 @@ type Setup struct {
 
 // NewSetup picks the hosts asked for, else the tunnel's, else every
 // candidate. Picks come from the URL and go into a config to commit, so only
-// host names count.
+// host names count. A nodes project's connector runs on every node, so it
+// picks nothing.
 func (w *World) NewSetup(project db.Project, hosts []string) *Setup {
 	s := &Setup{Project: project, Tunnel: w.For(project.ID), world: w}
+	if Nodes(project) {
+		s.Hosts = []string{appconfig.AllNodes}
+		s.Coverage = w.Coverage(w.Deployable(project.ID), s.Hosts)
+		return s
+	}
 	if len(hosts) == 0 && s.Tunnel != nil {
 		hosts = s.Tunnel.ConnectorHosts()
 	}
@@ -88,8 +95,12 @@ func (s *Setup) config() db.App {
 func (s *Setup) ConfigPath() string { return s.config().ConfigPath }
 
 // BootCommands start each connector: those the tunnel's config names once
-// it exists, else one per host of the edge config to add.
+// it exists, else one per host of the edge config to add. A nodes project
+// has none: each node starts its connector once its apps are running.
 func (s *Setup) BootCommands() []string {
+	if Nodes(s.Project) {
+		return nil
+	}
 	var out []string
 	if s.Tunnel != nil {
 		for _, c := range s.Tunnel.Connectors {
@@ -138,16 +149,24 @@ func (s *Setup) connectors() []named {
 	return out
 }
 
-// EdgeConfig is the accessories-only config that runs a connector on each host.
+// EdgeConfig is the accessories-only config that runs a connector on each
+// host, or, in a nodes project, one connector on every node.
 func (s *Setup) EdgeConfig() string {
-	var accessories strings.Builder
-	for _, c := range s.connectors() {
-		accessories.WriteString(connectorBlock(c.name, c.host, ConnectorImage, s.SecretName()))
+	name, accessories := "kaji/edge.yml", ""
+	if Nodes(s.Project) {
+		name, accessories = "kaji/edge-nodes.yml", connectorBlock(nodesConnector, appconfig.AllNodes, ConnectorImage, s.SecretName())
+	} else {
+		for _, c := range s.connectors() {
+			accessories += connectorBlock(c.name, c.host, ConnectorImage, s.SecretName())
+		}
 	}
-	return templates.Render("kaji/edge.yml", map[string]string{
-		"app": SetupService, "tunnel": s.Name(), "secret": s.SecretName(), "accessories": accessories.String(),
+	return templates.Render(name, map[string]string{
+		"app": SetupService, "tunnel": s.Name(), "secret": s.SecretName(), "accessories": accessories,
 	})
 }
+
+// nodesConnector is a nodes project's one connector.
+const nodesConnector = "cloudflared"
 
 // ConfigPathFor is where a new config for service goes: the project's first
 // glob with one *, else config/*.yml, with the service in the *.

@@ -27,7 +27,7 @@ func coverageInfo(list []tunnels.Coverage) []CoverageInfo {
 func tunnelInfo(t *tunnels.Tunnel) TunnelInfo {
 	out := TunnelInfo{
 		Anchor: t.Anchor(), Name: t.Name(), SecretName: t.SecretName,
-		Project:      TunnelProject{DirectCommits: t.Project.DirectCommits, Id: t.Project.ID, Name: t.Project.Name, RepoFullName: t.Project.RepoFullName},
+		Project:      TunnelProject{DirectCommits: t.Project.DirectCommits, Id: t.Project.ID, Name: t.Project.Name, RepoFullName: t.Project.RepoFullName, DeployMode: DeployMode(t.Project.DeployMode)},
 		ConfigPaths:  []string{},
 		State:        t.State(),
 		Problems:     t.Problems(),
@@ -41,12 +41,38 @@ func tunnelInfo(t *tunnels.Tunnel) TunnelInfo {
 	if t.TokenSet() {
 		out.TokenSetAt = nullTime(t.Secret.LastSetAt)
 	}
+	nodes := tunnels.Nodes(t.Project)
 	for _, c := range t.Connectors {
-		info := ConnectorInfo{Host: c.Host, State: c.State, Name: c.Accessory.Name, BootCommand: c.BootCommand()}
+		info := ConnectorInfo{Host: c.Host, State: c.State, Name: c.Accessory.Name}
+		if !nodes {
+			info.BootCommand = c.BootCommand()
+		}
 		if c.Server != nil {
 			info.ServerId = &c.Server.ID
 		}
 		out.Connectors = append(out.Connectors, info)
+	}
+	out.NewConfig = newConfigInfo(t)
+	return out
+}
+
+// newConfigInfo is the move of a nodes project's connectors to one on every
+// node, made from the config as stored at the last sync, or nil.
+func newConfigInfo(t *tunnels.Tunnel) *NewConnectorConfig {
+	change := t.NewConfig()
+	if change == nil {
+		return nil
+	}
+	out := &NewConnectorConfig{Path: change.Path(), Problems: nonNil(change.Problems())}
+	if change.Source == "" {
+		out.Problems = append(out.Problems, "Meridian hasn't stored "+change.Path()+" yet; it does at the next sync")
+	}
+	if len(out.Problems) == 0 {
+		if content := change.Content(); content != change.Source {
+			out.Content = &content
+		} else {
+			out.Problems = append(out.Problems, "Meridian couldn't find the connectors in "+change.Path()+"; edit it in Git")
+		}
 	}
 	return out
 }

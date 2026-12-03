@@ -1320,7 +1320,15 @@ export interface components {
             server_id: number | null;
             state: string;
             name: string;
+            /** @description Starts the connector by hand; empty in a nodes project, whose nodes start their connectors. */
             boot_command: string;
+        };
+        /** @description A nodes project's connector config moved to one connector on every node, proposed through ProposeConnectors with hosts ["*"]. */
+        NewConnectorConfig: {
+            path: string;
+            /** @description The config after the change, as stored at the last sync; null when it can't be made. */
+            content: string | null;
+            problems: string[];
         };
         TunnelInfo: {
             anchor: string;
@@ -1335,6 +1343,8 @@ export interface components {
             running_count: number;
             connectors: components["schemas"]["ConnectorInfo"][];
             coverage: components["schemas"]["CoverageInfo"][];
+            /** @description Set for a nodes project whose connectors still run on named servers. */
+            new_config: components["schemas"]["NewConnectorConfig"] | null;
         };
         TunnelList: {
             tunnels: components["schemas"]["TunnelInfo"][];
@@ -1508,6 +1518,7 @@ export interface components {
             name: string;
             repo_full_name: string;
             direct_commits: boolean;
+            deploy_mode: components["schemas"]["DeployMode"];
         };
         MapHub: {
             /** Format: double */

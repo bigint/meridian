@@ -46,6 +46,8 @@ export default async function TunnelSetupPage({
   )
   const served = setup.coverage.filter((c) => c.full)
   const gaps = setup.coverage.filter((c) => c.partial)
+  // A nodes project runs every app and one connector on every node.
+  const nodes = setup.project?.deploy_mode === "nodes"
   return (
     <>
       <PageHeader
@@ -87,8 +89,9 @@ export default async function TunnelSetupPage({
                     the long value after <code>--token</code>.
                   </StepText>
                   <StepNote>
-                    Don&apos;t run the command. Kaji runs a connector on each
-                    server in step 5.
+                    {nodes
+                      ? "Don't run the command. Every node runs a connector in step 5."
+                      : "Don't run the command. Kaji runs a connector on each server in step 5."}
                   </StepNote>
                 </Step>
               </Walk>
@@ -109,8 +112,10 @@ export default async function TunnelSetupPage({
                     <Link href={`/secrets#project-${setup.project.id}`}>
                       Secrets
                     </Link>{" "}
-                    page. Step 5 reads it from your environment, as Kaji reads
-                    every secret.
+                    page.{" "}
+                    {nodes
+                      ? "Every node reads it from Meridian, as it reads every secret."
+                      : "Step 5 reads it from your environment, as Kaji reads every secret."}
                   </StepText>
                   <Facts className="my-1">
                     <dt>Secret</dt>
@@ -125,11 +130,18 @@ export default async function TunnelSetupPage({
                   done={setup.in_config}
                 >
                   <StepText>
-                    Commit this as <code>{setup.config_path}</code>: one
-                    connector on each of the{" "}
-                    {pluralize(setup.hosts.length, "server")} picked on the
-                    right. It runs only accessories, so Kaji never deploys an
-                    app from it.
+                    Commit this as <code>{setup.config_path}</code>:{" "}
+                    {nodes ? (
+                      "one connector on every node."
+                    ) : (
+                      <>
+                        one connector on each of the{" "}
+                        {pluralize(setup.hosts.length, "server")} picked on the
+                        right.
+                      </>
+                    )}{" "}
+                    It runs only accessories, so Kaji never deploys an app from
+                    it.
                   </StepText>
                   {gaps.map((c) => (
                     <AlertBox
@@ -168,15 +180,24 @@ export default async function TunnelSetupPage({
                   title="Start the connectors"
                   done={setup.running}
                 >
-                  <StepText>
-                    Run this once, from a machine that can SSH to the servers,
-                    with <code>{setup.secret_name}</code> in its environment.{" "}
-                    <code>kaji deploy</code> doesn&apos;t start accessories.
-                  </StepText>
-                  <CodeBlock
-                    code={setup.boot_commands.join("\n")}
-                    label="Terminal"
-                  />
+                  {nodes ? (
+                    <StepText>
+                      Every node starts its connector once its apps are running.
+                    </StepText>
+                  ) : (
+                    <>
+                      <StepText>
+                        Run this once, from a machine that can SSH to the
+                        servers, with <code>{setup.secret_name}</code> in its
+                        environment. <code>kaji deploy</code> doesn&apos;t start
+                        accessories.
+                      </StepText>
+                      <CodeBlock
+                        code={setup.boot_commands.join("\n")}
+                        label="Terminal"
+                      />
+                    </>
+                  )}
                 </Step>
               </Walk>
             </section>
@@ -209,8 +230,9 @@ export default async function TunnelSetupPage({
                   </Facts>
                   {served.length === 0 && (
                     <StepNote>
-                      No app runs on all of these servers yet, so none is ready
-                      to route.
+                      {nodes
+                        ? "No app has a hostname yet, so none is ready to route."
+                        : "No app runs on all of these servers yet, so none is ready to route."}
                     </StepNote>
                   )}
                   <StepNote>
@@ -234,7 +256,8 @@ export default async function TunnelSetupPage({
                     The <Link href="/tunnels">Tunnels</Link> page shows every
                     connector <em>running</em> and no app missing from a
                     connector&apos;s server, and Cloudflare shows the tunnel as{" "}
-                    <strong>Healthy</strong> with one replica per server.
+                    <strong>Healthy</strong> with one replica per{" "}
+                    {nodes ? "node" : "server"}.
                   </StepText>
                 </Step>
               </Walk>
@@ -260,29 +283,35 @@ export default async function TunnelSetupPage({
               ) : (
                 <input type="hidden" name="project" value={setup.project.id} />
               )}
-              <Field
-                as="fieldset"
-                label="Connector servers"
-                name="hosts"
-                hint="Every app the tunnel serves must run on all of these."
-              >
-                {setup.candidates.map((s) => (
-                  <Check key={s.id}>
-                    <input
-                      type="checkbox"
-                      name="hosts"
-                      value={s.hostname}
-                      defaultChecked={setup.hosts.includes(s.hostname)}
-                    />
-                    <span>
-                      <span className="font-mono text-xs">{s.name}</span>{" "}
-                      <span className="text-xs text-ink-faint">
-                        {pluralize(s.apps_count, "app")}
+              {nodes ? (
+                <p className="text-sm text-ink-muted">
+                  Every node runs every app and a connector.
+                </p>
+              ) : (
+                <Field
+                  as="fieldset"
+                  label="Connector servers"
+                  name="hosts"
+                  hint="Every app the tunnel serves must run on all of these."
+                >
+                  {setup.candidates.map((s) => (
+                    <Check key={s.id}>
+                      <input
+                        type="checkbox"
+                        name="hosts"
+                        value={s.hostname}
+                        defaultChecked={setup.hosts.includes(s.hostname)}
+                      />
+                      <span>
+                        <span className="font-mono text-xs">{s.name}</span>{" "}
+                        <span className="text-xs text-ink-faint">
+                          {pluralize(s.apps_count, "app")}
+                        </span>
                       </span>
-                    </span>
-                  </Check>
-                ))}
-              </Field>
+                    </Check>
+                  ))}
+                </Field>
+              )}
               <Button type="submit">Show</Button>
               <Facts>
                 <dt>Ready to route</dt>

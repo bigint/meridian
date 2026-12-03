@@ -19,6 +19,7 @@
 #                  "    cmd: [tunnel, --no-autoupdate, run]\n"
 #                  "    env: {secret: [TUNNEL_TOKEN:<secret>]}\n"
 #                <label> is lowercase letters, digits and hyphens.
+#   A nodes project runs one connector on every node: edge-nodes.yml.
 app: %{app}
 
 # Tells Meridian this config runs only accessories, so the board leaves it out.

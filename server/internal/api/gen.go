@@ -589,6 +589,7 @@ type ConnectorChangeView struct {
 
 // ConnectorInfo defines model for ConnectorInfo.
 type ConnectorInfo struct {
+	// BootCommand Starts the connector by hand; empty in a nodes project, whose nodes start their connectors.
 	BootCommand string `json:"boot_command"`
 	Host        string `json:"host"`
 	Name        string `json:"name"`
@@ -827,6 +828,14 @@ type NewAppForm struct {
 	Kinds        []AppKind     `json:"kinds"`
 	Projects     []ProjectRef  `json:"projects"`
 	ServerGroups []ServerGroup `json:"server_groups"`
+}
+
+// NewConnectorConfig A nodes project's connector config moved to one connector on every node, proposed through ProposeConnectors with hosts ["*"].
+type NewConnectorConfig struct {
+	// Content The config after the change, as stored at the last sync; null when it can't be made.
+	Content  *string  `json:"content"`
+	Path     string   `json:"path"`
+	Problems []string `json:"problems"`
 }
 
 // Notice defines model for Notice.
@@ -1114,17 +1123,20 @@ type StringMap map[string]string
 
 // TunnelInfo defines model for TunnelInfo.
 type TunnelInfo struct {
-	Anchor       string          `json:"anchor"`
-	ConfigPaths  []string        `json:"config_paths"`
-	Connectors   []ConnectorInfo `json:"connectors"`
-	Coverage     []CoverageInfo  `json:"coverage"`
-	Name         string          `json:"name"`
-	Problems     bool            `json:"problems"`
-	Project      TunnelProject   `json:"project"`
-	RunningCount int             `json:"running_count"`
-	SecretName   string          `json:"secret_name"`
-	State        string          `json:"state"`
-	TokenSetAt   *time.Time      `json:"token_set_at"`
+	Anchor      string          `json:"anchor"`
+	ConfigPaths []string        `json:"config_paths"`
+	Connectors  []ConnectorInfo `json:"connectors"`
+	Coverage    []CoverageInfo  `json:"coverage"`
+	Name        string          `json:"name"`
+
+	// NewConfig Set for a nodes project whose connectors still run on named servers.
+	NewConfig    *NewConnectorConfig `json:"new_config"`
+	Problems     bool                `json:"problems"`
+	Project      TunnelProject       `json:"project"`
+	RunningCount int                 `json:"running_count"`
+	SecretName   string              `json:"secret_name"`
+	State        string              `json:"state"`
+	TokenSetAt   *time.Time          `json:"token_set_at"`
 }
 
 // TunnelList defines model for TunnelList.
@@ -1134,10 +1146,12 @@ type TunnelList struct {
 
 // TunnelProject defines model for TunnelProject.
 type TunnelProject struct {
-	DirectCommits bool   `json:"direct_commits"`
-	Id            int64  `json:"id"`
-	Name          string `json:"name"`
-	RepoFullName  string `json:"repo_full_name"`
+	// DeployMode Who deploys a project's apps; ci is the GitHub Actions workflow, nodes the Kaji node agents.
+	DeployMode    DeployMode `json:"deploy_mode"`
+	DirectCommits bool       `json:"direct_commits"`
+	Id            int64      `json:"id"`
+	Name          string     `json:"name"`
+	RepoFullName  string     `json:"repo_full_name"`
 }
 
 // TunnelSetup defines model for TunnelSetup.

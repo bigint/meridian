@@ -1855,10 +1855,25 @@ components:
         server_id: { type: integer, format: int64, nullable: true }
         state: { type: string }
         name: { type: string }
-        boot_command: { type: string }
+        boot_command:
+          description: Starts the connector by hand; empty in a nodes project, whose nodes start their connectors.
+          type: string
+    NewConnectorConfig:
+      description: A nodes project's connector config moved to one connector on every node, proposed through ProposeConnectors with hosts ["*"].
+      type: object
+      required: [path, content, problems]
+      properties:
+        path: { type: string }
+        content:
+          description: The config after the change, as stored at the last sync; null when it can't be made.
+          type: string
+          nullable: true
+        problems:
+          type: array
+          items: { type: string }
     TunnelInfo:
       type: object
-      required: [anchor, name, secret_name, project, config_paths, token_set_at, state, problems, running_count, connectors, coverage]
+      required: [anchor, name, secret_name, project, config_paths, token_set_at, state, problems, running_count, connectors, coverage, new_config]
       properties:
         anchor: { type: string }
         name: { type: string }
@@ -1877,6 +1892,11 @@ components:
         coverage:
           type: array
           items: { $ref: "#/components/schemas/CoverageInfo" }
+        new_config:
+          description: Set for a nodes project whose connectors still run on named servers.
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/NewConnectorConfig"
     TunnelList:
       type: object
       required: [tunnels]
@@ -2147,12 +2167,13 @@ components:
           items: { $ref: "#/components/schemas/SecretInfo" }
     TunnelProject:
       type: object
-      required: [id, name, repo_full_name, direct_commits]
+      required: [id, name, repo_full_name, direct_commits, deploy_mode]
       properties:
         id: { type: integer, format: int64 }
         name: { type: string }
         repo_full_name: { type: string }
         direct_commits: { type: boolean }
+        deploy_mode: { $ref: "#/components/schemas/DeployMode" }
     MapHub:
       type: object
       required: [x, y, name, label]

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/bigint/meridian/kaji/appconfig"
 	"github.com/bigint/meridian/server/internal/ingest"
 	"github.com/bigint/meridian/server/internal/store/db"
 )
@@ -85,7 +86,11 @@ func (c *ConnectorChange) template() Connector {
 }
 
 // RemoveCommands stop the dropped connectors: Kaji forgets one once its entry is gone.
+// A nodes project has none: its nodes stop and start connectors themselves.
 func (c *ConnectorChange) RemoveCommands() []string {
+	if Nodes(c.Tunnel.Project) {
+		return nil
+	}
 	var out []string
 	for _, conn := range c.removedConnectors() {
 		out = append(out, AccessoryCommand(c.Config(), "down", conn.Accessory.Name))
@@ -95,6 +100,9 @@ func (c *ConnectorChange) RemoveCommands() []string {
 
 // BootCommands start the added ones.
 func (c *ConnectorChange) BootCommands() []string {
+	if Nodes(c.Tunnel.Project) {
+		return nil
+	}
 	var out []string
 	for _, h := range c.Added() {
 		out = append(out, AccessoryCommand(c.Config(), "up", c.nameFor(h)))
@@ -132,6 +140,9 @@ func (c *ConnectorChange) nameFor(host string) string {
 
 // Title is the commit or pull request's title.
 func (c *ConnectorChange) Title() string {
+	if slices.Contains(c.Hosts, appconfig.AllNodes) {
+		return fmt.Sprintf("feat(%s): one Cloudflare Tunnel connector on every node", c.Tunnel.Name())
+	}
 	var changes []string
 	if a := c.Added(); len(a) > 0 {
 		changes = append(changes, "add "+words.Sentence(a))
@@ -146,6 +157,10 @@ func (c *ConnectorChange) Title() string {
 func (c *ConnectorChange) Body(coverage []Coverage) string {
 	var adds, removes []string
 	for _, h := range c.Added() {
+		if h == appconfig.AllNodes {
+			adds = append(adds, "- Adds one connector on every node, which each node starts once its apps are running")
+			continue
+		}
 		adds = append(adds, "- Adds a connector on `"+h+"`")
 	}
 	for _, h := range c.Removed() {
@@ -167,8 +182,12 @@ func (c *ConnectorChange) Body(coverage []Coverage) string {
 	if len(gaps) > 0 {
 		steps = append(steps, "Cloudflare can send any routed hostname to any connector. Not on every connector's server yet: "+strings.Join(gaps, "; ")+".")
 	}
-	return fmt.Sprintf("Changes which servers run a connector of Cloudflare Tunnel %s, in `%s`. Proposed by Meridian.\n\n%s\n%s\n\n### By hand\n\n%s\n",
-		c.Tunnel.Name(), c.Path(), strings.Join(adds, "\n"), strings.Join(removes, "\n"), strings.Join(steps, "\n\n"))
+	byHand := ""
+	if len(steps) > 0 || !Nodes(c.Tunnel.Project) {
+		byHand = "\n### By hand\n\n" + strings.Join(steps, "\n\n") + "\n"
+	}
+	return fmt.Sprintf("Changes which servers run a connector of Cloudflare Tunnel %s, in `%s`. Proposed by Meridian.\n\n%s\n%s\n%s",
+		c.Tunnel.Name(), c.Path(), strings.Join(adds, "\n"), strings.Join(removes, "\n"), byHand)
 }
 
 // Problems are why the change can't be proposed, checked before the config
@@ -178,7 +197,7 @@ func (c *ConnectorChange) Problems() []string {
 	var out []string
 	var bad []string
 	for _, h := range c.Hosts {
-		if !ingest.HostFormat.MatchString(h) {
+		if !ingest.HostFormat.MatchString(h) && (h != appconfig.AllNodes || !Nodes(c.Tunnel.Project)) {
 			bad = append(bad, h)
 		}
 	}

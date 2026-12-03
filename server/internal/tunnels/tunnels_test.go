@@ -194,3 +194,17 @@ func TestSetupBootCommandsNameTheConfigsConnectors(t *testing.T) {
 		}
 	}
 }
+
+// In a nodes project every node runs every app, so every app is covered.
+func TestCoverageNodesAllCovered(t *testing.T) {
+	nodes := db.Project{ID: 2, Name: "Fleet", DeployMode: NodesMode}
+	shop := db.App{ID: 1, ProjectID: nodes.ID, Service: "shop", Hostnames: store.Strings{"shop.example.com"}}
+	w := &World{Projects: map[int64]db.Project{nodes.ID: nodes}, Apps: []db.App{shop}, Servers: []db.Server{{ID: 1, Name: "node-1", Role: "node"}}}
+	coverage := w.Coverage([]db.App{shop}, []string{"node-1", "node-2"})
+	if len(coverage) != 1 || !coverage[0].Full() || coverage[0].Partial() || coverage[0].None() {
+		t.Fatalf("coverage = %+v", coverage)
+	}
+	if s := w.NewSetup(nodes, nil); len(s.Coverage) != 1 || !s.Coverage[0].Full() {
+		t.Errorf("setup coverage = %+v", s.Coverage)
+	}
+}

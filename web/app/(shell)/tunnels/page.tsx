@@ -4,6 +4,7 @@ import { CodeBlock } from "@/components/code-block"
 import { Icon } from "@/components/icon"
 import { AlertBox, Badge, EmptyState, PageHeader } from "@/components/page"
 import { ConnectorState, Phase } from "@/components/tunnels"
+import { Propose } from "./connectors/propose"
 import { pageData } from "@/lib/api/page"
 import { api } from "@/lib/api/server"
 import { pluralize } from "@/lib/text"
@@ -49,7 +50,11 @@ export default async function TunnelsPage() {
         const served = tunnel.coverage.filter((c) => c.full)
         const gaps = tunnel.coverage.filter((c) => c.partial)
         const elsewhere = tunnel.coverage.filter((c) => c.none)
-        const missing = tunnel.connectors.filter((c) => c.state === "missing")
+        const missing = tunnel.connectors.filter(
+          (c) => c.state === "missing" && c.boot_command,
+        )
+        // A nodes project's nodes start their own connectors.
+        const nodes = tunnel.project.deploy_mode === "nodes"
         return (
           <Card
             as="section"
@@ -77,7 +82,7 @@ export default async function TunnelsPage() {
                 >
                   Steps
                 </ButtonLink>
-                {tunnel.config_paths.length === 1 && (
+                {!nodes && tunnel.config_paths.length === 1 && (
                   <ButtonLink
                     href={`/tunnels/connectors?project=${tunnel.project.id}&secret=${encodeURIComponent(tunnel.secret_name)}`}
                   >
@@ -109,6 +114,38 @@ export default async function TunnelsPage() {
               <span>Serves {pluralize(served.length, "app")}</span>
             </CardMeta>
             <CardBody>
+              {tunnel.new_config && (
+                <div className="mb-6 flex flex-col gap-3">
+                  <AlertBox tone="warn" title="Commit the new connector config">
+                    <p>
+                      Every node runs every app, so one connector on every node
+                      replaces the connectors on named servers in{" "}
+                      <code>{tunnel.new_config.path}</code>. Each node starts
+                      its connector once its apps are running.
+                    </p>
+                    {tunnel.new_config.problems.length > 0 && (
+                      <ul>
+                        {tunnel.new_config.problems.map((p) => (
+                          <li key={p}>{p}</li>
+                        ))}
+                      </ul>
+                    )}
+                  </AlertBox>
+                  {tunnel.new_config.content && (
+                    <Propose
+                      project={tunnel.project.id}
+                      secret={tunnel.secret_name}
+                      hosts={["*"]}
+                      direct={tunnel.project.direct_commits}
+                    >
+                      <CodeBlock
+                        code={tunnel.new_config.content}
+                        label={tunnel.new_config.path}
+                      />
+                    </Propose>
+                  )}
+                </div>
+              )}
               <div className="grid gap-6 lg:grid-cols-2">
                 <div className="flex flex-col gap-3">
                   <Phase as="h3">Connectors</Phase>
@@ -143,6 +180,11 @@ export default async function TunnelsPage() {
                 </div>
                 <div className="flex flex-col gap-3">
                   <Phase as="h3">Apps it can serve</Phase>
+                  {nodes && (
+                    <p className="text-ink-muted">
+                      Every node runs every app and a connector.
+                    </p>
+                  )}
                   {served.length > 0 ? (
                     <ul className="flex flex-col gap-2">
                       {served.map((c) => (

@@ -4,7 +4,6 @@
 /agent/meridian-agent
 /server/meridian
 /lab/.secrets
-/docs/changelog.mdx
 /.claude
 /.superpowers
 .DS_Store

@@ -51,16 +51,3 @@ jobs:
 
       - name: script/smoke.sh
         run: script/smoke.sh
-
-  # The docs site in docs/: checks only. Docs deploy (docs-deploy.yml) publishes it.
-  docs:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 26
-
-      - name: bin/docs check
-        run: bin/docs check

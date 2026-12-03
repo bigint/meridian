@@ -33,7 +33,7 @@ FROM docker.io/library/debian:trixie-slim
 # The release tag, shown in the account menu. Releases pass it as a build arg.
 ARG VERSION=dev
 
-# sqlite3 is for one-off backups (docs/operate/backups.mdx); nothing runs it.
+# sqlite3 is for one-off backups; nothing runs it.
 RUN apt-get update -qq && \
     apt-get install --no-install-recommends -y procps sqlite3 sudo tini ca-certificates && \
     rm -rf /var/lib/apt/lists /var/cache/apt/archives

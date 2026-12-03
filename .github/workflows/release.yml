@@ -1,4 +1,4 @@
-# Builds and publishes the app, agent, Torii and docs images and the Kaji binaries when a version tag is pushed.
+# Builds and publishes the app, agent, Torii and Kaji images and the Kaji binaries when a version tag is pushed.
 name: Release
 
 on:
@@ -30,10 +30,6 @@ jobs:
           - name: meridian-kaji
             context: kaji
             build-args: VERSION=${{ github.ref_name }}
-          # The docs site: built from the root for CHANGELOG.md. It takes no VERSION.
-          - name: meridian-docs
-            context: .
-            file: docs/Dockerfile
     steps:
       - uses: actions/checkout@v7
       - uses: docker/setup-qemu-action@v4

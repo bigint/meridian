@@ -26,8 +26,6 @@ updates:
     - "/agent"
     - "/kaji"
     - "/torii"
-    - "/docs"
-    - "/lab/install"
   schedule:
     interval: weekly
   open-pull-requests-limit: 10

@@ -4,11 +4,6 @@ Meridian is an open-source platform you run on your own servers, like a self-hos
 
 A meridian is the line navigators measure every position against. Here that line is Meridian's own record of what should run.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/board-dark.png">
-  <img alt="The board: what needs attention, in plain sentences, then every service on every server" src="docs/screenshots/board.png">
-</picture>
-
 ## Install
 
 On a fresh Ubuntu 22.04/24.04 or Debian 12/13 server, VM or Proxmox LXC container, as root:
@@ -17,7 +12,7 @@ On a fresh Ubuntu 22.04/24.04 or Debian 12/13 server, VM or Proxmox LXC containe
 curl -fsSL https://raw.githubusercontent.com/bigint/meridian/main/install.sh | sh -s -- --role control,builder,node
 ```
 
-That one server runs everything. The installer prints Meridian's URL and a setup code: open the URL, create your account, connect GitHub under **Settings → GitHub**, and add a service from a repo. To add servers, press **Add server** under **Servers** and run the line it shows on each one. The [quickstart](docs/quickstart.mdx) takes about ten minutes, and [Install](docs/install.mdx) covers separate servers.
+That one server runs everything. The installer prints Meridian's URL and a setup code: open the URL, create your account, connect GitHub under **Settings → GitHub**, and add a service from a repo. To add servers, press **Add server** under **Servers** and run the line it shows on each one.
 
 ## Principles
 
@@ -55,27 +50,15 @@ That one server runs everything. The installer prints Meridian's URL and a setup
 - **Changes:** saving a setting stages it. **Deploy** applies the staged changes, building only when the source or build changed. Rollback restores an earlier deployment exactly and pauses auto-deploy.
 - **Board:** what needs attention first, in plain sentences; then services × servers, with each cell's drift state.
 
-## Documentation
-
-The documentation is a [Mintlify](https://mintlify.com) site in [`docs/`](docs), served at meridian.yoginth.com. Preview it with `bin/docs` (needs Node 20.17 or later). Good places to start:
-
-- [Quickstart](docs/quickstart.mdx) and [Install](docs/install.mdx)
-- [How it works](docs/concepts/how-it-works.mdx)
-- Guides: [services](docs/guides/services.mdx) and [servers](docs/guides/servers.mdx)
-- Reference: [the install script](docs/reference/install-script.mdx), [environment variables](docs/reference/environment.mdx) and [the GitHub App](docs/reference/github-app.mdx)
-- Operate: [security](docs/operate/security.mdx), [backups](docs/operate/backups.mdx) and [upgrading](docs/operate/upgrading.mdx)
-
-For working on Meridian itself: [development](contributing/development.md), [architecture](contributing/architecture.md), [decisions](contributing/decisions.md), [design](contributing/design.md) and the [local lab](lab/README.md).
-
 ## Development
 
 ```bash
 bin/setup        # installs the Go modules and the web app's packages
 bin/dev          # the app on :3000
-bin/ci           # everything CI runs: lint, security, Go and web tests
+bin/ci           # everything CI runs: format, vet, lint, types and security
 ```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md); report vulnerabilities as [SECURITY.md](SECURITY.md) describes.
+Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md); report vulnerabilities as [SECURITY.md](SECURITY.md) describes.
 
 ## License
 

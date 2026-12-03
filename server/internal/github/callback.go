@@ -11,9 +11,15 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bigint/meridian/server/internal/auth"
 	"github.com/bigint/meridian/server/internal/store"
 	"github.com/bigint/meridian/server/internal/vault"
 )
+
+// StateKey is the key NewState signs with, derived from SECRET_KEY_BASE.
+func StateKey(secretKeyBase string) []byte {
+	return auth.DeriveKey(secretKeyBase, "github manifest state", 32)
+}
 
 // StateTTL is how long a Create GitHub App form works.
 const StateTTL = time.Hour

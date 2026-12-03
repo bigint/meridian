@@ -335,6 +335,11 @@ type GettingStarted struct {
 	Reports  bool `json:"reports"`
 }
 
+// GitHubBranchList defines model for GitHubBranchList.
+type GitHubBranchList struct {
+	Branches []string `json:"branches"`
+}
+
 // GitHubConnection defines model for GitHubConnection.
 type GitHubConnection struct {
 	AppId *string              `json:"app_id"`
@@ -343,6 +348,34 @@ type GitHubConnection struct {
 
 // GitHubConnectionMode defines model for GitHubConnection.Mode.
 type GitHubConnectionMode string
+
+// GitHubRepo defines model for GitHubRepo.
+type GitHubRepo struct {
+	DefaultBranch  string `json:"default_branch"`
+	FullName       string `json:"full_name"`
+	InstallationId int64  `json:"installation_id"`
+	Private        bool   `json:"private"`
+}
+
+// GitHubRepoList defines model for GitHubRepoList.
+type GitHubRepoList struct {
+	Repos []GitHubRepo `json:"repos"`
+}
+
+// GitHubStatus defines model for GitHubStatus.
+type GitHubStatus struct {
+	// CanCreate False without MERIDIAN_SECRETS_KEY, which keeps the App's key.
+	CanCreate bool `json:"can_create"`
+	Connected bool `json:"connected"`
+
+	// CreateUrl Where the Create GitHub App form posts, with a signed state that expires in an hour.
+	CreateUrl  string  `json:"create_url"`
+	InstallUrl *string `json:"install_url"`
+
+	// Manifest The App manifest as JSON, the form's manifest field.
+	Manifest string  `json:"manifest"`
+	Slug     *string `json:"slug"`
+}
 
 // InviteAcceptance defines model for InviteAcceptance.
 type InviteAcceptance struct {
@@ -647,6 +680,11 @@ type ListEventsParams struct {
 	Page   *int    `form:"page,omitempty" json:"page,omitempty"`
 }
 
+// ListGitHubBranchesParams defines parameters for ListGitHubBranches.
+type ListGitHubBranchesParams struct {
+	InstallationId *int64 `form:"installation_id,omitempty" json:"installation_id,omitempty"`
+}
+
 // JumpParams defines parameters for Jump.
 type JumpParams struct {
 	Q *string `form:"q,omitempty" json:"q,omitempty"`
@@ -718,6 +756,15 @@ type ServerInterface interface {
 	// CreateFirstUser Create the first user and sign in
 	// (POST /api/first_run)
 	CreateFirstUser(w http.ResponseWriter, r *http.Request)
+	// GetGitHub Whether Meridian has its GitHub App, and how to make or install it
+	// (GET /api/github)
+	GetGitHub(w http.ResponseWriter, r *http.Request)
+	// ListGitHubRepos The repositories Meridian can read, across the App's installations
+	// (GET /api/github/repos)
+	ListGitHubRepos(w http.ResponseWriter, r *http.Request)
+	// ListGitHubBranches A repository's branches, at most 1,000
+	// (GET /api/github/repos/{owner}/{repo}/branches)
+	ListGitHubBranches(w http.ResponseWriter, r *http.Request, owner string, repo string, params ListGitHubBranchesParams)
 	// CreateInvite Invite someone; the link is shown once
 	// (POST /api/invites)
 	CreateInvite(w http.ResponseWriter, r *http.Request)
@@ -1054,6 +1101,85 @@ func (siw *ServerInterfaceWrapper) CreateFirstUser(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CreateFirstUser(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetGitHub operation middleware
+func (siw *ServerInterfaceWrapper) GetGitHub(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetGitHub(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListGitHubRepos operation middleware
+func (siw *ServerInterfaceWrapper) ListGitHubRepos(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListGitHubRepos(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListGitHubBranches operation middleware
+func (siw *ServerInterfaceWrapper) ListGitHubBranches(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "owner" -------------
+	var owner string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "owner", r.PathValue("owner"), &owner, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "owner", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "repo" -------------
+	var repo string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "repo", r.PathValue("repo"), &repo, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "repo", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListGitHubBranchesParams
+
+	// ------------- Optional query parameter "installation_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "installation_id", r.URL.Query(), &params.InstallationId, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "installation_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "installation_id", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListGitHubBranches(w, r, owner, repo, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1763,6 +1889,9 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/servers/{id}/location", wrapper.UpdateServerLocation)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/events", wrapper.ListEvents)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/jump", wrapper.Jump)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/github", wrapper.GetGitHub)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/github/repos", wrapper.ListGitHubRepos)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/github/repos/{owner}/{repo}/branches", wrapper.ListGitHubBranches)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/agent_tokens", wrapper.ListAgentTokens)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/agent_tokens", wrapper.CreateAgentToken)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/agent_tokens/{id}", wrapper.RevokeAgentToken)
@@ -2008,6 +2137,124 @@ func (response CreateFirstUser422JSONResponse) VisitCreateFirstUserResponse(w ht
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetGitHubRequestObject struct {
+}
+
+type GetGitHubResponseObject interface {
+	VisitGetGitHubResponse(w http.ResponseWriter) error
+}
+
+type GetGitHub200JSONResponse GitHubStatus
+
+func (response GetGitHub200JSONResponse) VisitGetGitHubResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetGitHub401Response struct {
+}
+
+func (response GetGitHub401Response) VisitGetGitHubResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ListGitHubReposRequestObject struct {
+}
+
+type ListGitHubReposResponseObject interface {
+	VisitListGitHubReposResponse(w http.ResponseWriter) error
+}
+
+type ListGitHubRepos200JSONResponse GitHubRepoList
+
+func (response ListGitHubRepos200JSONResponse) VisitListGitHubReposResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListGitHubRepos401Response struct {
+}
+
+func (response ListGitHubRepos401Response) VisitListGitHubReposResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ListGitHubRepos502JSONResponse Error
+
+func (response ListGitHubRepos502JSONResponse) VisitListGitHubReposResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(502)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListGitHubBranchesRequestObject struct {
+	Owner  string `json:"owner"`
+	Repo   string `json:"repo"`
+	Params ListGitHubBranchesParams
+}
+
+type ListGitHubBranchesResponseObject interface {
+	VisitListGitHubBranchesResponse(w http.ResponseWriter) error
+}
+
+type ListGitHubBranches200JSONResponse GitHubBranchList
+
+func (response ListGitHubBranches200JSONResponse) VisitListGitHubBranchesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListGitHubBranches401Response struct {
+}
+
+func (response ListGitHubBranches401Response) VisitListGitHubBranchesResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ListGitHubBranches502JSONResponse Error
+
+func (response ListGitHubBranches502JSONResponse) VisitListGitHubBranchesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(502)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -2934,6 +3181,15 @@ type StrictServerInterface interface {
 	// CreateFirstUser Create the first user and sign in
 	// (POST /api/first_run)
 	CreateFirstUser(ctx context.Context, request CreateFirstUserRequestObject) (CreateFirstUserResponseObject, error)
+	// GetGitHub Whether Meridian has its GitHub App, and how to make or install it
+	// (GET /api/github)
+	GetGitHub(ctx context.Context, request GetGitHubRequestObject) (GetGitHubResponseObject, error)
+	// ListGitHubRepos The repositories Meridian can read, across the App's installations
+	// (GET /api/github/repos)
+	ListGitHubRepos(ctx context.Context, request ListGitHubReposRequestObject) (ListGitHubReposResponseObject, error)
+	// ListGitHubBranches A repository's branches, at most 1,000
+	// (GET /api/github/repos/{owner}/{repo}/branches)
+	ListGitHubBranches(ctx context.Context, request ListGitHubBranchesRequestObject) (ListGitHubBranchesResponseObject, error)
 	// CreateInvite Invite someone; the link is shown once
 	// (POST /api/invites)
 	CreateInvite(ctx context.Context, request CreateInviteRequestObject) (CreateInviteResponseObject, error)
@@ -3228,6 +3484,82 @@ func (sh *strictHandler) CreateFirstUser(w http.ResponseWriter, r *http.Request)
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(CreateFirstUserResponseObject); ok {
 		if err := validResponse.VisitCreateFirstUserResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetGitHub operation middleware
+func (sh *strictHandler) GetGitHub(w http.ResponseWriter, r *http.Request) {
+	var request GetGitHubRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetGitHub(ctx, request.(GetGitHubRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetGitHub")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetGitHubResponseObject); ok {
+		if err := validResponse.VisitGetGitHubResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListGitHubRepos operation middleware
+func (sh *strictHandler) ListGitHubRepos(w http.ResponseWriter, r *http.Request) {
+	var request ListGitHubReposRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListGitHubRepos(ctx, request.(ListGitHubReposRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListGitHubRepos")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListGitHubReposResponseObject); ok {
+		if err := validResponse.VisitListGitHubReposResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListGitHubBranches operation middleware
+func (sh *strictHandler) ListGitHubBranches(w http.ResponseWriter, r *http.Request, owner string, repo string, params ListGitHubBranchesParams) {
+	var request ListGitHubBranchesRequestObject
+
+	request.Owner = owner
+	request.Repo = repo
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListGitHubBranches(ctx, request.(ListGitHubBranchesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListGitHubBranches")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListGitHubBranchesResponseObject); ok {
+		if err := validResponse.VisitListGitHubBranchesResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

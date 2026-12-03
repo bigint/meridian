@@ -413,6 +413,62 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/github": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether Meridian has its GitHub App, and how to make or install it */
+        get: operations["getGitHub"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/github/repos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The repositories Meridian can read, across the App's installations */
+        get: operations["listGitHubRepos"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/github/repos/{owner}/{repo}/branches": {
+        parameters: {
+            query?: {
+                installation_id?: number;
+            };
+            header?: never;
+            path: {
+                owner: string;
+                repo: string;
+            };
+            cookie?: never;
+        };
+        /** A repository's branches, at most 1,000 */
+        get: operations["listGitHubBranches"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/agent_tokens": {
         parameters: {
             query?: never;
@@ -835,6 +891,30 @@ export interface components {
             placement: components["schemas"]["LogPlacement"] | null;
             servers_count: number;
             proxy_servers: number;
+        };
+        GitHubStatus: {
+            connected: boolean;
+            slug: string | null;
+            install_url: string | null;
+            /** @description Where the Create GitHub App form posts, with a signed state that expires in an hour. */
+            create_url: string;
+            /** @description The App manifest as JSON, the form's manifest field. */
+            manifest: string;
+            /** @description False without MERIDIAN_SECRETS_KEY, which keeps the App's key. */
+            can_create: boolean;
+        };
+        GitHubRepo: {
+            full_name: string;
+            default_branch: string;
+            private: boolean;
+            /** Format: int64 */
+            installation_id: number;
+        };
+        GitHubRepoList: {
+            repos: components["schemas"]["GitHubRepo"][];
+        };
+        GitHubBranchList: {
+            branches: string[];
         };
         GitHubConnection: {
             /** @enum {string} */
@@ -1797,6 +1877,110 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    getGitHub: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The GitHub App's state. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GitHubStatus"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listGitHubRepos: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The repositories, by name. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GitHubRepoList"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description GitHub isn't connected or didn't answer. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    listGitHubBranches: {
+        parameters: {
+            query?: {
+                installation_id?: number;
+            };
+            header?: never;
+            path: {
+                owner: string;
+                repo: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The branches. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GitHubBranchList"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description GitHub isn't connected or didn't answer. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
             };
         };
     };

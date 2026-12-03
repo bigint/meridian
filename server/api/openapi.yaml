@@ -473,6 +473,56 @@ paths:
               schema: { $ref: "#/components/schemas/JumpResults" }
         "401":
           description: Not signed in.
+  /api/github:
+    get:
+      operationId: getGitHub
+      summary: Whether Meridian has its GitHub App, and how to make or install it
+      responses:
+        "200":
+          description: The GitHub App's state.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GitHubStatus" }
+        "401":
+          description: Not signed in.
+  /api/github/repos:
+    get:
+      operationId: listGitHubRepos
+      summary: The repositories Meridian can read, across the App's installations
+      responses:
+        "200":
+          description: The repositories, by name.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GitHubRepoList" }
+        "401":
+          description: Not signed in.
+        "502":
+          description: GitHub isn't connected or didn't answer.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /api/github/repos/{owner}/{repo}/branches:
+    parameters:
+      - { name: owner, in: path, required: true, schema: { type: string } }
+      - { name: repo, in: path, required: true, schema: { type: string } }
+      - { name: installation_id, in: query, schema: { type: integer, format: int64 } }
+    get:
+      operationId: listGitHubBranches
+      summary: A repository's branches, at most 1,000
+      responses:
+        "200":
+          description: The branches.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GitHubBranchList" }
+        "401":
+          description: Not signed in.
+        "502":
+          description: GitHub isn't connected or didn't answer.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
   /api/agent_tokens:
     get:
       operationId: listAgentTokens
@@ -1053,6 +1103,44 @@ components:
             - $ref: "#/components/schemas/LogPlacement"
         servers_count: { type: integer }
         proxy_servers: { type: integer }
+    GitHubStatus:
+      type: object
+      required: [connected, slug, install_url, create_url, manifest, can_create]
+      properties:
+        connected: { type: boolean }
+        slug: { type: string, nullable: true }
+        install_url: { type: string, nullable: true }
+        create_url:
+          type: string
+          description: Where the Create GitHub App form posts, with a signed state that expires in an hour.
+        manifest:
+          type: string
+          description: The App manifest as JSON, the form's manifest field.
+        can_create:
+          type: boolean
+          description: False without MERIDIAN_SECRETS_KEY, which keeps the App's key.
+    GitHubRepo:
+      type: object
+      required: [full_name, default_branch, private, installation_id]
+      properties:
+        full_name: { type: string }
+        default_branch: { type: string }
+        private: { type: boolean }
+        installation_id: { type: integer, format: int64 }
+    GitHubRepoList:
+      type: object
+      required: [repos]
+      properties:
+        repos:
+          type: array
+          items: { $ref: "#/components/schemas/GitHubRepo" }
+    GitHubBranchList:
+      type: object
+      required: [branches]
+      properties:
+        branches:
+          type: array
+          items: { type: string }
     GitHubConnection:
       type: object
       required: [mode, app_id]

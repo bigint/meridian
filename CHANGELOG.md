@@ -18,6 +18,7 @@ Meridian is rewritten as a Go server and a Next.js app, in one container with SQ
 
 ### Added
 
+- **Settings → GitHub** makes Meridian's own GitHub App in one click, then installs it on the repositories you pick. Its key and webhook secret are sealed in the database. Pushes arrive by webhook, and Meridian also polls each auto-deploy branch every minute, for a control plane GitHub can't reach.
 - When Meridian hasn't read a project's repository from GitHub for two minutes, **Needs attention** says so first, with GitHub's reason and how old the board's Git side is. The project's page shows the reason as soon as a sync fails, and **Projects** shows `✕ Can't read GitHub`. A sync that stops finishing shows up the same way.
 - A project's page shows **Checked**: when Meridian last read the repository from GitHub.
 

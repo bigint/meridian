@@ -18,7 +18,7 @@ async function signOut() {
   } catch {
     // The session itself stays valid on the API's side until it idles out.
   }
-  startOver("/session/new");
+  startOver("/sign-in");
 }
 
 // The person on the right, and on phones the button that opens the

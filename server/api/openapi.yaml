@@ -65,7 +65,7 @@ paths:
           description: Signed out; the session cookie is cleared.
           headers:
             Set-Cookie: { $ref: "#/components/headers/SetCookie" }
-  /api/first_run:
+  /api/setup:
     get:
       operationId: getFirstRun
       summary: Whether first run is still open
@@ -796,7 +796,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
-  /api/agent_tokens:
+  /api/agent-tokens:
     get:
       operationId: listAgentTokens
       summary: Agent tokens, and the servers whose agents are silent or never reported
@@ -829,7 +829,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/FormErrors" }
-  /api/agent_tokens/{id}:
+  /api/agent-tokens/{id}:
     parameters:
       - $ref: "#/components/parameters/ID"
     delete:

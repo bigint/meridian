@@ -17,7 +17,7 @@ export function signIn(form: FormData): Promise<void> {
 // printed, and signs it in.
 export function firstRun(form: FormData): Promise<void> {
   return done(
-    api.POST("/api/first_run", {
+    api.POST("/api/setup", {
       body: {
         setup_code: field(form, "setup_code"),
         name: field(form, "name"),

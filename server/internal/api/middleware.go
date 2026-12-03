@@ -250,8 +250,8 @@ var publicRoutes = map[string]bool{
 	"GET /api/session":    true,
 	"POST /api/session":   true,
 	"DELETE /api/session": true,
-	"GET /api/first_run":  true,
-	"POST /api/first_run": true,
+	"GET /api/setup":      true,
+	"POST /api/setup":     true,
 }
 
 // authenticate is the API's gate, and it fails closed. For every path under

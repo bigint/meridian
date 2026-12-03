@@ -1,5 +1,5 @@
 // Pages a sign-in must never return to: it would land on the form again.
-const refused = new Set(["/session/new"]);
+const refused = new Set(["/sign-in"]);
 
 // The origin a candidate is resolved against. Only its shape matters: a value
 // that resolves to any other origin points off-site.

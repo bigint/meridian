@@ -911,9 +911,6 @@ type ListServersParams struct {
 // CreateAgentTokenJSONRequestBody defines body for CreateAgentToken for application/json ContentType.
 type CreateAgentTokenJSONRequestBody = AgentTokenInput
 
-// CreateFirstUserJSONRequestBody defines body for CreateFirstUser for application/json ContentType.
-type CreateFirstUserJSONRequestBody = FirstRunRequest
-
 // CreateJoinTokenJSONRequestBody defines body for CreateJoinToken for application/json ContentType.
 type CreateJoinTokenJSONRequestBody = JoinTokenInput
 
@@ -944,16 +941,19 @@ type UpdateAccountSettingsJSONRequestBody = AccountSettingsRequest
 // UpdateUserSettingsJSONRequestBody defines body for UpdateUserSettings for application/json ContentType.
 type UpdateUserSettingsJSONRequestBody = UserSettingsRequest
 
+// CreateFirstUserJSONRequestBody defines body for CreateFirstUser for application/json ContentType.
+type CreateFirstUserJSONRequestBody = FirstRunRequest
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 	// ListAgentTokens Agent tokens, and the servers whose agents are silent or never reported
-	// (GET /api/agent_tokens)
+	// (GET /api/agent-tokens)
 	ListAgentTokens(w http.ResponseWriter, r *http.Request)
 	// CreateAgentToken Create a token; it is shown once
-	// (POST /api/agent_tokens)
+	// (POST /api/agent-tokens)
 	CreateAgentToken(w http.ResponseWriter, r *http.Request)
 	// RevokeAgentToken Revoke a token; agents using it are refused from now on
-	// (DELETE /api/agent_tokens/{id})
+	// (DELETE /api/agent-tokens/{id})
 	RevokeAgentToken(w http.ResponseWriter, r *http.Request, id ID)
 	// GetBoard The apps by servers grid, what needs attention, and the filters
 	// (GET /api/board)
@@ -970,12 +970,6 @@ type ServerInterface interface {
 	// ListEvents The audit trail, newest first, fifty a page
 	// (GET /api/events)
 	ListEvents(w http.ResponseWriter, r *http.Request, params ListEventsParams)
-	// GetFirstRun Whether first run is still open
-	// (GET /api/first_run)
-	GetFirstRun(w http.ResponseWriter, r *http.Request)
-	// CreateFirstUser Create the first user and sign in
-	// (POST /api/first_run)
-	CreateFirstUser(w http.ResponseWriter, r *http.Request)
 	// GetGitHub Whether Meridian has its GitHub App, and how to make or install it
 	// (GET /api/github)
 	GetGitHub(w http.ResponseWriter, r *http.Request)
@@ -1075,6 +1069,12 @@ type ServerInterface interface {
 	// UpdateUserSettings Save the signed-in user's name, email address and password
 	// (PUT /api/settings/user)
 	UpdateUserSettings(w http.ResponseWriter, r *http.Request)
+	// GetFirstRun Whether first run is still open
+	// (GET /api/setup)
+	GetFirstRun(w http.ResponseWriter, r *http.Request)
+	// CreateFirstUser Create the first user and sign in
+	// (POST /api/setup)
+	CreateFirstUser(w http.ResponseWriter, r *http.Request)
 	// FleetTraffic Every app's requests at once
 	// (GET /api/traffic)
 	FleetTraffic(w http.ResponseWriter, r *http.Request)
@@ -1398,34 +1398,6 @@ func (siw *ServerInterfaceWrapper) ListEvents(w http.ResponseWriter, r *http.Req
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListEvents(w, r, params)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// GetFirstRun operation middleware
-func (siw *ServerInterfaceWrapper) GetFirstRun(w http.ResponseWriter, r *http.Request) {
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetFirstRun(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// CreateFirstUser operation middleware
-func (siw *ServerInterfaceWrapper) CreateFirstUser(w http.ResponseWriter, r *http.Request) {
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.CreateFirstUser(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2285,6 +2257,34 @@ func (siw *ServerInterfaceWrapper) UpdateUserSettings(w http.ResponseWriter, r *
 	handler.ServeHTTP(w, r)
 }
 
+// GetFirstRun operation middleware
+func (siw *ServerInterfaceWrapper) GetFirstRun(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetFirstRun(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateFirstUser operation middleware
+func (siw *ServerInterfaceWrapper) CreateFirstUser(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateFirstUser(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // FleetTraffic operation middleware
 func (siw *ServerInterfaceWrapper) FleetTraffic(w http.ResponseWriter, r *http.Request) {
 
@@ -2437,8 +2437,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/session", wrapper.SignOut)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/session", wrapper.GetSession)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/session", wrapper.SignIn)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/first_run", wrapper.GetFirstRun)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/first_run", wrapper.CreateFirstUser)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/setup", wrapper.GetFirstRun)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/setup", wrapper.CreateFirstUser)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings", wrapper.GetSettings)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/account", wrapper.UpdateAccountSettings)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/user", wrapper.UpdateUserSettings)
@@ -2475,9 +2475,9 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/deployments/{id}/rollback", wrapper.RollbackDeployment)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/deployments/{id}/cancel", wrapper.CancelDeployment)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/deployments/{id}/build-log", wrapper.GetBuildLog)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/agent_tokens", wrapper.ListAgentTokens)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/agent_tokens", wrapper.CreateAgentToken)
-	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/agent_tokens/{id}", wrapper.RevokeAgentToken)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/agent-tokens", wrapper.ListAgentTokens)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/agent-tokens", wrapper.CreateAgentToken)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/agent-tokens/{id}", wrapper.RevokeAgentToken)
 
 	return m
 }
@@ -2825,77 +2825,6 @@ type ListEvents401Response struct {
 func (response ListEvents401Response) VisitListEventsResponse(w http.ResponseWriter) error {
 	w.WriteHeader(401)
 	return nil
-}
-
-type GetFirstRunRequestObject struct {
-}
-
-type GetFirstRunResponseObject interface {
-	VisitGetFirstRunResponse(w http.ResponseWriter) error
-}
-
-type GetFirstRun200JSONResponse FirstRunState
-
-func (response GetFirstRun200JSONResponse) VisitGetFirstRunResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type CreateFirstUserRequestObject struct {
-	Body *CreateFirstUserJSONRequestBody
-}
-
-type CreateFirstUserResponseObject interface {
-	VisitCreateFirstUserResponse(w http.ResponseWriter) error
-}
-
-type CreateFirstUser201ResponseHeaders struct {
-	SetCookie string
-}
-
-type CreateFirstUser201Response struct {
-	Headers CreateFirstUser201ResponseHeaders
-}
-
-func (response CreateFirstUser201Response) VisitCreateFirstUserResponse(w http.ResponseWriter) error {
-	{
-		v, err := runtime.StyleParamWithOptions("simple", false, "Set-Cookie", response.Headers.SetCookie, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
-		if err != nil {
-			return fmt.Errorf("error styling response header Set-Cookie: %w", err)
-		}
-		w.Header().Set("Set-Cookie", v)
-	}
-	w.WriteHeader(201)
-	return nil
-}
-
-type CreateFirstUser409Response struct {
-}
-
-func (response CreateFirstUser409Response) VisitCreateFirstUserResponse(w http.ResponseWriter) error {
-	w.WriteHeader(409)
-	return nil
-}
-
-type CreateFirstUser422JSONResponse FormErrors
-
-func (response CreateFirstUser422JSONResponse) VisitCreateFirstUserResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(422)
-	_, err := buf.WriteTo(w)
-	return err
 }
 
 type GetGitHubRequestObject struct {
@@ -4319,6 +4248,77 @@ func (response UpdateUserSettings422JSONResponse) VisitUpdateUserSettingsRespons
 	return err
 }
 
+type GetFirstRunRequestObject struct {
+}
+
+type GetFirstRunResponseObject interface {
+	VisitGetFirstRunResponse(w http.ResponseWriter) error
+}
+
+type GetFirstRun200JSONResponse FirstRunState
+
+func (response GetFirstRun200JSONResponse) VisitGetFirstRunResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateFirstUserRequestObject struct {
+	Body *CreateFirstUserJSONRequestBody
+}
+
+type CreateFirstUserResponseObject interface {
+	VisitCreateFirstUserResponse(w http.ResponseWriter) error
+}
+
+type CreateFirstUser201ResponseHeaders struct {
+	SetCookie string
+}
+
+type CreateFirstUser201Response struct {
+	Headers CreateFirstUser201ResponseHeaders
+}
+
+func (response CreateFirstUser201Response) VisitCreateFirstUserResponse(w http.ResponseWriter) error {
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "Set-Cookie", response.Headers.SetCookie, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header Set-Cookie: %w", err)
+		}
+		w.Header().Set("Set-Cookie", v)
+	}
+	w.WriteHeader(201)
+	return nil
+}
+
+type CreateFirstUser409Response struct {
+}
+
+func (response CreateFirstUser409Response) VisitCreateFirstUserResponse(w http.ResponseWriter) error {
+	w.WriteHeader(409)
+	return nil
+}
+
+type CreateFirstUser422JSONResponse FormErrors
+
+func (response CreateFirstUser422JSONResponse) VisitCreateFirstUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type FleetTrafficRequestObject struct {
 }
 
@@ -4394,13 +4394,13 @@ func (response GetUp503TextResponse) VisitGetUpResponse(w http.ResponseWriter) e
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 	// ListAgentTokens Agent tokens, and the servers whose agents are silent or never reported
-	// (GET /api/agent_tokens)
+	// (GET /api/agent-tokens)
 	ListAgentTokens(ctx context.Context, request ListAgentTokensRequestObject) (ListAgentTokensResponseObject, error)
 	// CreateAgentToken Create a token; it is shown once
-	// (POST /api/agent_tokens)
+	// (POST /api/agent-tokens)
 	CreateAgentToken(ctx context.Context, request CreateAgentTokenRequestObject) (CreateAgentTokenResponseObject, error)
 	// RevokeAgentToken Revoke a token; agents using it are refused from now on
-	// (DELETE /api/agent_tokens/{id})
+	// (DELETE /api/agent-tokens/{id})
 	RevokeAgentToken(ctx context.Context, request RevokeAgentTokenRequestObject) (RevokeAgentTokenResponseObject, error)
 	// GetBoard The apps by servers grid, what needs attention, and the filters
 	// (GET /api/board)
@@ -4417,12 +4417,6 @@ type StrictServerInterface interface {
 	// ListEvents The audit trail, newest first, fifty a page
 	// (GET /api/events)
 	ListEvents(ctx context.Context, request ListEventsRequestObject) (ListEventsResponseObject, error)
-	// GetFirstRun Whether first run is still open
-	// (GET /api/first_run)
-	GetFirstRun(ctx context.Context, request GetFirstRunRequestObject) (GetFirstRunResponseObject, error)
-	// CreateFirstUser Create the first user and sign in
-	// (POST /api/first_run)
-	CreateFirstUser(ctx context.Context, request CreateFirstUserRequestObject) (CreateFirstUserResponseObject, error)
 	// GetGitHub Whether Meridian has its GitHub App, and how to make or install it
 	// (GET /api/github)
 	GetGitHub(ctx context.Context, request GetGitHubRequestObject) (GetGitHubResponseObject, error)
@@ -4522,6 +4516,12 @@ type StrictServerInterface interface {
 	// UpdateUserSettings Save the signed-in user's name, email address and password
 	// (PUT /api/settings/user)
 	UpdateUserSettings(ctx context.Context, request UpdateUserSettingsRequestObject) (UpdateUserSettingsResponseObject, error)
+	// GetFirstRun Whether first run is still open
+	// (GET /api/setup)
+	GetFirstRun(ctx context.Context, request GetFirstRunRequestObject) (GetFirstRunResponseObject, error)
+	// CreateFirstUser Create the first user and sign in
+	// (POST /api/setup)
+	CreateFirstUser(ctx context.Context, request CreateFirstUserRequestObject) (CreateFirstUserResponseObject, error)
 	// FleetTraffic Every app's requests at once
 	// (GET /api/traffic)
 	FleetTraffic(ctx context.Context, request FleetTrafficRequestObject) (FleetTrafficResponseObject, error)
@@ -4776,61 +4776,6 @@ func (sh *strictHandler) ListEvents(w http.ResponseWriter, r *http.Request, para
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListEventsResponseObject); ok {
 		if err := validResponse.VisitListEventsResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// GetFirstRun operation middleware
-func (sh *strictHandler) GetFirstRun(w http.ResponseWriter, r *http.Request) {
-	var request GetFirstRunRequestObject
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.GetFirstRun(ctx, request.(GetFirstRunRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "GetFirstRun")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(GetFirstRunResponseObject); ok {
-		if err := validResponse.VisitGetFirstRunResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// CreateFirstUser operation middleware
-func (sh *strictHandler) CreateFirstUser(w http.ResponseWriter, r *http.Request) {
-	var request CreateFirstUserRequestObject
-
-	var body CreateFirstUserJSONRequestBody
-	if err := runtime.BindJSONBody(r, &body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.CreateFirstUser(ctx, request.(CreateFirstUserRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "CreateFirstUser")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(CreateFirstUserResponseObject); ok {
-		if err := validResponse.VisitCreateFirstUserResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -5739,6 +5684,61 @@ func (sh *strictHandler) UpdateUserSettings(w http.ResponseWriter, r *http.Reque
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateUserSettingsResponseObject); ok {
 		if err := validResponse.VisitUpdateUserSettingsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetFirstRun operation middleware
+func (sh *strictHandler) GetFirstRun(w http.ResponseWriter, r *http.Request) {
+	var request GetFirstRunRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetFirstRun(ctx, request.(GetFirstRunRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetFirstRun")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetFirstRunResponseObject); ok {
+		if err := validResponse.VisitGetFirstRunResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateFirstUser operation middleware
+func (sh *strictHandler) CreateFirstUser(w http.ResponseWriter, r *http.Request) {
+	var request CreateFirstUserRequestObject
+
+	var body CreateFirstUserJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateFirstUser(ctx, request.(CreateFirstUserRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateFirstUser")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateFirstUserResponseObject); ok {
+		if err := validResponse.VisitCreateFirstUserResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

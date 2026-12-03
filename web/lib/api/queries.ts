@@ -35,8 +35,8 @@ export const queries = {
     }),
   firstRun: () =>
     queryOptions({
-      queryKey: ["first_run"],
-      queryFn: () => data(api.GET("/api/first_run")),
+      queryKey: ["setup"],
+      queryFn: () => data(api.GET("/api/setup")),
       staleTime: 0
     }),
   board: (query: BoardQuery) =>
@@ -115,8 +115,8 @@ export const queries = {
     }),
   agentTokens: () =>
     queryOptions({
-      queryKey: ["agent_tokens"],
-      queryFn: () => data(api.GET("/api/agent_tokens"))
+      queryKey: ["agent-tokens"],
+      queryFn: () => data(api.GET("/api/agent-tokens"))
     }),
   events: (query: { action?: string; page?: number }) =>
     queryOptions({

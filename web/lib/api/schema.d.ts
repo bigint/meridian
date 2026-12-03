@@ -40,7 +40,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/first_run": {
+    "/api/setup": {
         parameters: {
             query?: never;
             header?: never;
@@ -611,7 +611,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/agent_tokens": {
+    "/api/agent-tokens": {
         parameters: {
             query?: never;
             header?: never;
@@ -629,7 +629,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/agent_tokens/{id}": {
+    "/api/agent-tokens/{id}": {
         parameters: {
             query?: never;
             header?: never;

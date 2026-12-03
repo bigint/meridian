@@ -3,7 +3,7 @@ import { sessionCookie } from "@/lib/api/set-cookie";
 import { contentSecurityPolicy } from "@/lib/csp";
 
 // Paths a visitor with no session may open.
-const open = new Set(["/session/new", "/first_run", "/healthz"]);
+const open = new Set(["/sign-in", "/setup", "/healthz"]);
 const isOpen = (path: string) => open.has(path);
 
 // proxy gives every page request a fresh nonce and the policy that allows
@@ -23,7 +23,7 @@ export function proxy(request: NextRequest) {
     // the browser never sees that host.
     const returnTo = encodeURIComponent(pathname + search);
     return NextResponse.redirect(
-      new URL(`/session/new?return_to=${returnTo}`, request.url)
+      new URL(`/sign-in?return_to=${returnTo}`, request.url)
     );
   }
 

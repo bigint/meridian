@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { SignIn } from "../../forms";
+import { SignIn } from "../forms";
 
 export const metadata: Metadata = { title: "Sign in · Meridian" };
 

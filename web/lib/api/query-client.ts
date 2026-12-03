@@ -14,7 +14,7 @@ declare module "@tanstack/react-query" {
 }
 
 // Pages a 401 never sends anyone away from: they are where it sends them.
-const signInPages = new Set(["/session/new", "/first_run"]);
+const signInPages = new Set(["/sign-in", "/setup"]);
 let leaving = false;
 
 // startOver opens path as a fresh page load, not a router push: signing in
@@ -27,7 +27,7 @@ export function startOver(path: string): void {
 // signInPath is the sign-in page that comes back to here, a path and its
 // query, or to / when here would leave the site.
 export function signInPath(here: string): string {
-  return `/session/new?return_to=${encodeURIComponent(safeReturnTo(here))}`;
+  return `/sign-in?return_to=${encodeURIComponent(safeReturnTo(here))}`;
 }
 
 // signInAgain sends the person to sign in when the API says the session is

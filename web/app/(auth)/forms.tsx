@@ -27,7 +27,7 @@ const labels: Record<string, string> = {
 export function SignIn() {
   const opening = useQuery(queries.firstRun());
   const returnTo = safeReturnTo(useSearchParams().get("return_to"));
-  if (opening.data?.open) redirect("/first_run");
+  if (opening.data?.open) redirect("/setup");
   if (!opening.data) return <Pending queries={[opening]} />;
   return (
     <>

@@ -10,6 +10,7 @@ import (
 	"github.com/bigint/meridian/kaji/appconfig"
 	"github.com/bigint/meridian/server/internal/ingest"
 	"github.com/bigint/meridian/server/internal/store/db"
+	"github.com/bigint/meridian/server/internal/templates"
 )
 
 var (
@@ -228,8 +229,44 @@ func (c *ConnectorChange) Problems() []string {
 
 // Content is the config with the connectors changed.
 func (c *ConnectorChange) Content() string {
-	return strings.Join(c.editAccessories(lines(c.Source)), "")
+	out := strings.Join(c.editAccessories(lines(c.Source)), "")
+	if Nodes(c.Tunnel.Project) && slices.Contains(c.Hosts, appconfig.AllNodes) {
+		out = nodesHeader(out)
+	}
+	return out
 }
+
+// nodesHeader is text with the leading comment block Meridian generated for
+// connectors on named servers, which says to start each by hand, replaced by
+// the one it writes for a connector on every node. A block someone wrote or
+// edited stays as it is.
+func nodesHeader(text string) string {
+	ls := lines(text)
+	n := 0
+	for n < len(ls) && strings.HasPrefix(ls[n], "#") {
+		n++
+	}
+	m := perServerHeader.FindStringSubmatch(strings.Join(ls[:n], ""))
+	if m == nil {
+		return text
+	}
+	header := strings.NewReplacer("%{tunnel}", m[1], "%{secret}", m[2]).Replace(templateHeader("kaji/edge-nodes.yml"))
+	return header + strings.Join(ls[n:], "")
+}
+
+// templateHeader is the comment block a Kaji config template starts with,
+// as rendered: every line before its app: key.
+func templateHeader(name string) string {
+	t := templates.Read(name)
+	return t[:strings.Index(t, "\napp: ")+1]
+}
+
+// perServerHeader matches the whole comment block edge.yml renders for
+// connectors on named servers, capturing its tunnel and secret.
+var perServerHeader = regexp.MustCompile(`\A` + strings.NewReplacer(
+	regexp.QuoteMeta("%{tunnel}"), `([^\n]*)`,
+	regexp.QuoteMeta("%{secret}"), `([^\n]*)`,
+).Replace(regexp.QuoteMeta(templateHeader("kaji/edge.yml"))) + `\z`)
 
 func lines(s string) []string {
 	out := strings.SplitAfter(s, "\n")

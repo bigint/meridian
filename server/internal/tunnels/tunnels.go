@@ -81,9 +81,12 @@ type Coverage struct {
 	App     db.App
 	Missing []string
 	Total   int
+	// nodes: the app's project is in nodes mode, where no connector host
+	// (no node yet) serves nothing rather than everything.
+	nodes bool
 }
 
-func (c Coverage) Full() bool    { return len(c.Missing) == 0 }
+func (c Coverage) Full() bool    { return len(c.Missing) == 0 && (c.Total > 0 || !c.nodes) }
 func (c Coverage) None() bool    { return len(c.Missing) == c.Total }
 func (c Coverage) Partial() bool { return !c.Full() && !c.None() }
 
@@ -363,8 +366,7 @@ func (w *World) Deployable(projectID int64) []db.App {
 }
 
 // Coverage is every app with a hostname, and the hosts it doesn't run on.
-// Only roles behind Torii count. In a nodes project every node runs every
-// app, so no app misses a connector.
+// Only roles behind Torii count. In a nodes project see nodesCoverage.
 func (w *World) Coverage(apps []db.App, hosts []string) []Coverage {
 	var out []Coverage
 	for _, app := range apps {
@@ -372,7 +374,7 @@ func (w *World) Coverage(apps []db.App, hosts []string) []Coverage {
 			continue
 		}
 		if Nodes(w.Projects[app.ProjectID]) {
-			out = append(out, Coverage{App: app, Total: len(hosts), Missing: []string{}})
+			out = append(out, w.nodesCoverage(app, hosts))
 			continue
 		}
 		var proxied []string
@@ -396,6 +398,50 @@ func (w *World) Coverage(apps []db.App, hosts []string) []Coverage {
 		out = append(out, c)
 	}
 	return out
+}
+
+// nodesCoverage is Coverage in a nodes project, where hosts may hold
+// appconfig.AllNodes, every server with role node. Git says where an app
+// runs, as each node reads it: a host serves the app only when every role
+// behind Torii runs there, by "*" on a node or by the host's own name.
+func (w *World) nodesCoverage(app db.App, hosts []string) Coverage {
+	var expanded []string
+	for _, h := range hosts {
+		if h != appconfig.AllNodes {
+			if !slices.Contains(expanded, h) {
+				expanded = append(expanded, h)
+			}
+			continue
+		}
+		for _, s := range w.Servers {
+			if s.Role == nodeRole && !slices.Contains(expanded, s.Name) {
+				expanded = append(expanded, s.Name)
+			}
+		}
+	}
+	var proxied []store.Role
+	for _, r := range app.Roles {
+		if r.Proxy {
+			proxied = append(proxied, r)
+		}
+	}
+	c := Coverage{App: app, Total: len(expanded), Missing: []string{}, nodes: true}
+	for _, h := range expanded {
+		s := w.ServerFor(h)
+		runs := len(proxied) > 0
+		for _, r := range proxied {
+			byStar := s != nil && s.Role == nodeRole && slices.Contains(r.Hosts, appconfig.AllNodes)
+			byName := slices.Contains(r.Hosts, h) || s != nil && (slices.Contains(r.Hosts, s.Name) || slices.Contains(r.Hosts, s.Hostname))
+			if !byStar && !byName {
+				runs = false
+				break
+			}
+		}
+		if !runs {
+			c.Missing = append(c.Missing, h)
+		}
+	}
+	return c
 }
 
 // All are the tunnels, of one project when projectID isn't 0, problems first.

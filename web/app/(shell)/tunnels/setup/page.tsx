@@ -52,7 +52,11 @@ export default async function TunnelSetupPage({
     <>
       <PageHeader
         title="Set up a tunnel"
-        meta="One Cloudflare Tunnel for every app: a connector on each server, no open ports, and HTTPS from Cloudflare."
+        meta={
+          nodes
+            ? "One Cloudflare Tunnel for every app: a connector on every node, no open ports, and HTTPS from Cloudflare."
+            : "One Cloudflare Tunnel for every app: a connector on each server, no open ports, and HTTPS from Cloudflare."
+        }
       >
         <ButtonLink href="/tunnels">All tunnels</ButtonLink>
       </PageHeader>

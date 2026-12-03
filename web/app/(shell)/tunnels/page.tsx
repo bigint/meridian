@@ -149,6 +149,12 @@ export default async function TunnelsPage() {
               <div className="grid gap-6 lg:grid-cols-2">
                 <div className="flex flex-col gap-3">
                   <Phase as="h3">Connectors</Phase>
+                  {nodes && tunnel.connectors.length === 0 && (
+                    <p className="text-ink-muted">
+                      No nodes yet. Each server given the node role starts a
+                      connector once its apps are running.
+                    </p>
+                  )}
                   <ul className="flex flex-col gap-2">
                     {tunnel.connectors.map((c) => (
                       <li
@@ -182,7 +188,8 @@ export default async function TunnelsPage() {
                   <Phase as="h3">Apps it can serve</Phase>
                   {nodes && (
                     <p className="text-ink-muted">
-                      Every node runs every app and a connector.
+                      Every node runs each app whose roles list{" "}
+                      <code>&quot;*&quot;</code>, and a connector.
                     </p>
                   )}
                   {served.length > 0 ? (

@@ -132,4 +132,20 @@ func TestNodesPerServerConfigProposesStar(t *testing.T) {
 	if body := c.Body(nil); strings.Contains(body, "kaji accessory") {
 		t.Errorf("body has commands by hand:\n%s", body)
 	}
+	// The generated header said to start each connector by hand; the new
+	// one is edge-nodes.yml's, with the same tunnel and secret.
+	if strings.Contains(content, "kaji accessory") || !strings.HasPrefix(content, "# Cloudflare Tunnel infra: one connector on every node.\n# It reads the tunnel's token from "+Secret+".\n") {
+		t.Errorf("header not the nodes one:\n%s", content)
+	}
+	if want := (&World{}).NewSetup(db.Project{Name: project.Name, DeployMode: NodesMode}, nil).EdgeConfig(); !strings.HasPrefix(content, want[:strings.Index(want, "\napp: ")]) {
+		t.Errorf("header differs from edge-nodes.yml's:\n%s", content)
+	}
+
+	// A header someone wrote stays as it is.
+	custom := "# Our tunnel. Start with kaji accessory up.\n" + source[strings.Index(source, "app: "):]
+	w.Apps = []db.App{edgeApp(t, nodesProject, custom)}
+	c = w.For(nodesProject.ID).NewConfig()
+	if got := c.Content(); !strings.HasPrefix(got, "# Our tunnel. Start with kaji accessory up.\napp: ") {
+		t.Errorf("custom header changed:\n%s", got)
+	}
 }

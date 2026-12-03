@@ -195,16 +195,56 @@ func TestSetupBootCommandsNameTheConfigsConnectors(t *testing.T) {
 	}
 }
 
-// In a nodes project every node runs every app, so every app is covered.
-func TestCoverageNodesAllCovered(t *testing.T) {
+// In a nodes project an app is on a node when every role behind Torii lists
+// "*"; one that names its servers misses the nodes it doesn't name.
+func TestCoverageNodes(t *testing.T) {
 	nodes := db.Project{ID: 2, Name: "Fleet", DeployMode: NodesMode}
-	shop := db.App{ID: 1, ProjectID: nodes.ID, Service: "shop", Hostnames: store.Strings{"shop.example.com"}}
-	w := &World{Projects: map[int64]db.Project{nodes.ID: nodes}, Apps: []db.App{shop}, Servers: []db.Server{{ID: 1, Name: "node-1", Role: "node"}}}
-	coverage := w.Coverage([]db.App{shop}, []string{"node-1", "node-2"})
-	if len(coverage) != 1 || !coverage[0].Full() || coverage[0].Partial() || coverage[0].None() {
-		t.Fatalf("coverage = %+v", coverage)
+	star := store.Strings{appconfig.AllNodes}
+	shop := db.App{ID: 1, ProjectID: nodes.ID, Service: "shop", Hostnames: store.Strings{"shop.example.com"},
+		Roles: store.Roles{{Name: "web", Hosts: star, Proxy: true}, {Name: "jobs", Hosts: store.Strings{"node-1"}}}}
+	blog := db.App{ID: 2, ProjectID: nodes.ID, Service: "blog", Hostnames: store.Strings{"blog.example.com"},
+		Roles: store.Roles{{Name: "web", Hosts: star, Proxy: true}, {Name: "admin", Hosts: store.Strings{"node-1"}, Proxy: true}}}
+	docs := db.App{ID: 3, ProjectID: nodes.ID, Service: "docs", Hostnames: store.Strings{"docs.example.com"},
+		Roles: store.Roles{{Name: "web", Hosts: store.Strings{"elsewhere"}, Proxy: true}}}
+	servers := []db.Server{{ID: 1, Name: "node-1", Hostname: "n1.internal", Role: "node"}, {ID: 2, Name: "node-2", Role: "node"}, {ID: 3, Name: "build-1", Role: "build"}}
+	w := &World{Projects: map[int64]db.Project{nodes.ID: nodes}, Apps: []db.App{shop, blog, docs}, Servers: servers}
+
+	for _, hosts := range [][]string{{"node-1", "node-2"}, {appconfig.AllNodes}} {
+		coverage := w.Coverage(w.Apps, hosts)
+		if len(coverage) != 3 {
+			t.Fatalf("%v: coverage = %+v", hosts, coverage)
+		}
+		if c := coverage[0]; !c.Full() || c.Partial() || c.None() || c.Total != 2 {
+			t.Errorf("%v: shop = %+v, want full", hosts, c)
+		}
+		if c := coverage[1]; !c.Partial() || !slices.Equal(c.Missing, []string{"node-2"}) {
+			t.Errorf("%v: blog = %+v, want missing node-2", hosts, c)
+		}
+		if c := coverage[2]; !c.None() || c.Full() || !slices.Equal(c.Missing, []string{"node-1", "node-2"}) {
+			t.Errorf("%v: docs = %+v, want none", hosts, c)
+		}
 	}
-	if s := w.NewSetup(nodes, nil); len(s.Coverage) != 1 || !s.Coverage[0].Full() {
+	if s := w.NewSetup(nodes, nil); len(s.Coverage) != 3 || !s.Coverage[0].Full() || !s.Coverage[1].Partial() {
 		t.Errorf("setup coverage = %+v", s.Coverage)
+	}
+}
+
+// With no node yet, a nodes project's tunnel serves nothing: no app is full.
+func TestCoverageNodesWithoutNodes(t *testing.T) {
+	nodes := db.Project{ID: 2, Name: "Fleet", DeployMode: NodesMode}
+	shop := db.App{ID: 1, ProjectID: nodes.ID, Service: "shop", Hostnames: store.Strings{"shop.example.com"},
+		Roles: store.Roles{{Name: "web", Hosts: store.Strings{appconfig.AllNodes}, Proxy: true}}}
+	w := &World{Projects: map[int64]db.Project{nodes.ID: nodes}, Apps: []db.App{shop}}
+	coverage := w.Coverage(w.Apps, []string{appconfig.AllNodes})
+	if len(coverage) != 1 || coverage[0].Total != 0 || coverage[0].Full() || coverage[0].Partial() || !coverage[0].None() {
+		t.Fatalf("coverage = %+v, want none and not full", coverage)
+	}
+
+	// A ci project keeps what it did: no connector host, nothing missing.
+	ci := db.Project{ID: 3, Name: "Shop"}
+	app := db.App{ID: 2, ProjectID: ci.ID, Service: "web", Hostnames: store.Strings{"web.example.com"}}
+	w = &World{Projects: map[int64]db.Project{ci.ID: ci}, Apps: []db.App{app}}
+	if c := w.Coverage(w.Apps, nil); len(c) != 1 || !c[0].Full() || !c[0].None() {
+		t.Errorf("ci coverage = %+v", c)
 	}
 }

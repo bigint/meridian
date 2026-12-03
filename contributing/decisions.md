@@ -308,7 +308,7 @@ A project deploys either with CI (`ci`, the default) or with Meridian's servers 
 
 ## 63. A kaji node reconciles, and Meridian never connects in
 
-`kaji node`, a long-running Kaji command in a container on each server with the Docker socket, asks Meridian for the units Git places on its server and makes it so, reusing Kaji's per-host deploy against the local socket. This extends [decision 59](#59-kaji-and-torii-replace-kamal): Kaji no longer runs only in CI over SSH. Nodes pull, about every 5 seconds, so Meridian needs no SSH key and still never connects in, and a node that can't reach Meridian keeps what runs. Only a per-server token that an agent's snapshot has bound to a server may read desired state, so a node sees only its own server's units. The agent stays read-only and unchanged. The types are in `kaji/nodeapi`, shared by both sides.
+`kaji node`, a long-running Kaji command in a container on each server with the Docker socket, asks Meridian for the units Git places on its server and makes it so, reusing Kaji's per-host deploy against the local socket. This extends [decision 59](#59-kaji-and-torii-replace-kamal): Kaji no longer runs only in CI over SSH. Nodes pull, about every 5 seconds, so Meridian needs no SSH key and still never connects in, and a node that can't reach Meridian keeps what runs. Only a per-server token that an agent's snapshot has bound to a server may read desired state, so a node sees only its own server's units. The agent stays read-only and unchanged. The types are in `kaji/nodeapi`, shared by both sides. Meridian connects to no server, except to build, in [decision 68](#68-builds-run-over-ssh-on-one-build-server).
 
 ## 64. Meridian keeps encrypted secret values for nodes
 
@@ -316,7 +316,7 @@ A node can't read GitHub's secrets, so for a `nodes` project Meridian holds the 
 
 ## 65. A node removes only what Meridian lists
 
-Removal is explicit. A node removes an app's containers only for keys in `Desired.Remove`, so a failed fetch, an empty answer or a missing unit can never remove anything. Meridian lists a key when this server reported that unit, the unit's project is still `nodes`, and the app is gone from Git. Switching a project back to `ci` or deleting it from Meridian removes nothing. Accessories, databases among them, are never removed by a node. An app moved to another server is not removed from the old one yet.
+Removal is explicit. A node removes an app's containers only for keys in `Desired.Remove`, so a failed fetch, an empty answer or a missing unit can never remove anything. Meridian lists a key when this server reported that unit, the unit's project is still `nodes`, and the app is gone from Git. Switching a project back to `ci` or deleting it from Meridian removes nothing. Accessories, databases among them, are never removed by a node, except a tunnel connector, in [decision 71](#71-the-tunnel-connector-starts-last-and-stops-first). An app moved to another server is not removed from the old one yet.
 
 ## 66. A nodes deploy's status comes from the nodes' reports
 
@@ -324,7 +324,7 @@ A node reports each unit as applying, succeeded, failed or removed. A deploy is 
 
 ## 67. Servers have roles
 
-A server has no role, `node` or `build`, set on its page. `node` marks a server that runs apps for every `hosts: ["*"]`, and `build` marks the one server that builds images. A server can't be both, and only one server is the build server. A role is Meridian's own data and not Git's, so it isn't in a config, and a server with no role changes nothing for anything that names it in `hosts:`. The design is [the spec](specs/2026-12-03-platform-phase-2-design.md).
+A server has one role, `node` or `build`, or none, set on its page. `node` marks a server that runs apps for every `hosts: ["*"]`, and `build` marks the one server that builds images. A server can't be both, and only one server is the build server. A role is Meridian's own data and not Git's, so it isn't in a config, and a server with no role changes nothing for anything that names it in `hosts:`. The design is [the spec](specs/2026-12-03-platform-phase-2-design.md).
 
 ## 68. Builds run over SSH on one build server
 
@@ -340,4 +340,4 @@ In a `nodes` project, `hosts: ["*"]` places an app on every server with the `nod
 
 ## 71. The tunnel connector starts last and stops first
 
-A Cloudflare Tunnel's connector in a `nodes` project is one `cloudflared` accessory with `hosts: ["*"]`. Cloudflare sends a request to the nearest connector, so a connector that starts before the apps would answer `404`. Each node starts it only after all its app units succeeded, and removes it before any app. If removing it fails, the apps stay up, because a connector left running is a smaller harm than apps taken down. This reverses the order that a connector is a thing the operator starts by hand, in [the tunnel guide](../docs/guides/cloudflare-tunnel.mdx), for `nodes` projects only.
+A Cloudflare Tunnel's connector in a `nodes` project is one `cloudflared` accessory with `hosts: ["*"]`. Cloudflare sends a request to the nearest connector, so a connector that starts before the apps would answer `404`. Each node starts it only after all its app units succeeded, and removes it before any app. If removing it fails, the apps stay up, because a connector left running is a smaller harm than apps taken down. A connector already running stays up when a new app unit fails, because taking it down would turn one bad app into a fleet-wide outage. A node removes only what Meridian lists ([decision 65](#65-a-node-removes-only-what-meridian-lists)), with one exception: when a connector unit is applied again without an accessory it ran before, as a renamed connector, the node takes that old connector down. This replaces the tunnel guide's manual `kaji accessory up` step, for `nodes` projects only.

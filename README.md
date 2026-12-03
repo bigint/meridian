@@ -48,7 +48,7 @@ Each project picks its path: `ci` (the first line) or `nodes` (the second).
 - **Board:** what needs attention first, in plain sentences; then apps × servers, with each cell's drift state: in sync, drifted, missing, stray, stale or unknown.
 - **Search:** type an app, server or project name in the search box in the top bar, press Enter.
 - **Deploy and roll back:** commit or revert a one-line version file next to the app's Kaji config. CI runs `kaji deploy`, or, in `nodes` mode, each server's node applies it.
-- **Builds:** in `nodes` mode, Meridian can build an app's image from its source repo on one build server, over SSH, and deploy the tag on push. See [builds](docs/guides/builds.mdx).
+- **Builds:** in `nodes` mode, Meridian can build an app's image from its source repo on one build server, over SSH, and, with Deploy on push on, deploy the tag. See [builds](docs/guides/builds.mdx).
 - **New app:** a form that opens a pull request with a Kaji config for a static, Node (Next.js) or Rails app, or for a ready-made image.
 - **Secrets:** names come from your configs. Values are sealed for GitHub Actions secrets, or kept encrypted in Meridian for `nodes` projects.
 

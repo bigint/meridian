@@ -43,17 +43,16 @@ var ErrNotJSON = errors.New("body isn't JSON")
 // Container is one container as the snapshot keeps it: only what Meridian
 // needs survives, never environment, commands or mounts.
 type Container struct {
-	ID          string
-	Name        string
-	Image       string
-	Service     string
-	Role        string
-	Destination string
-	Version     string
-	Kind        string // app, accessory or proxy
-	State       string // one of Docker's states, or ""
-	Health      string
-	StartedAt   *time.Time // nil when the agent sent nothing RFC 3339
+	ID        string
+	Name      string
+	Image     string
+	Service   string
+	Role      string
+	Version   string
+	Kind      string // app, accessory or proxy
+	State     string // one of Docker's states, or ""
+	Health    string
+	StartedAt *time.Time // nil when the agent sent nothing RFC 3339
 }
 
 // Label is one of the server's labels, in the order the agent sent them.
@@ -202,16 +201,15 @@ func container(c map[string]json.RawMessage) Container {
 		state = ""
 	}
 	out := Container{
-		ID:          first(text(c["id"]), 64),
-		Name:        first(text(c["name"]), 255),
-		Image:       first(text(c["image"]), 255),
-		Service:     first(text(c["service"]), 128),
-		Role:        first(text(c["role"]), 64),
-		Destination: first(text(c["destination"]), 64),
-		Version:     first(text(c["version"]), 128),
-		Kind:        kind,
-		State:       state,
-		Health:      first(text(c["health"]), 16),
+		ID:      first(text(c["id"]), 64),
+		Name:    first(text(c["name"]), 255),
+		Image:   first(text(c["image"]), 255),
+		Service: first(text(c["service"]), 128),
+		Role:    first(text(c["role"]), 64),
+		Version: first(text(c["version"]), 128),
+		Kind:    kind,
+		State:   state,
+		Health:  first(text(c["health"]), 16),
 	}
 	if t, err := time.Parse(time.RFC3339Nano, text(c["started_at"])); err == nil {
 		t = t.UTC().Truncate(time.Microsecond)

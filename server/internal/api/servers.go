@@ -86,7 +86,7 @@ func (s *server) GetServer(ctx context.Context, req GetServerRequestObject) (Get
 	placements := make([]PlacementInfo, 0, len(rows))
 	for _, p := range rows {
 		info := PlacementInfo{
-			Id: p.ID, Name: p.Name, Kind: p.Kind, Destination: p.Destination, ContainerId: p.ContainerID,
+			Id: p.ID, Name: p.Name, Kind: p.Kind, ContainerId: p.ContainerID,
 			Service: nullString(p.Service), Role: nullString(p.Role), Image: nullString(p.Image),
 			Version: nullString(p.Version), State: nullString(p.State), Health: nullString(p.Health),
 			StartedAt: nullTime(p.StartedAt),

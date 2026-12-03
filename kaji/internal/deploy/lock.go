@@ -21,8 +21,8 @@ const (
 
 // takeLock creates (never starts) the lock container from image. It returns
 // a release func that removes it; call it on every path.
-func takeLock(ctx context.Context, d Docker, app, destination, image, holder string) (func() error, error) {
-	name := LockName(app, destination)
+func takeLock(ctx context.Context, d Docker, app, image, holder string) (func() error, error) {
+	name := LockName(app)
 	id, err := d.Create(ctx, name, docker.ContainerSpec{
 		Image: image,
 		Cmd:   []string{"true"},

@@ -88,7 +88,6 @@ type Placement struct {
 	Kind        string
 	Service     sql.NullString
 	Role        sql.NullString
-	Destination string
 	Image       sql.NullString
 	Version     sql.NullString
 	State       sql.NullString

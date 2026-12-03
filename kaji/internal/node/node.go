@@ -291,7 +291,7 @@ func (n *Node) remove(ctx context.Context, key string, us unitState) error {
 	var err error
 	if strings.HasPrefix(us.App, appPrefix) {
 		o := deploy.Options{ToriiImage: n.ToriiImage, Holder: n.holder(), Out: n.out()}
-		err = deploy.RemoveHost(ctx, n.Docker, us.App, "", o)
+		err = deploy.RemoveHost(ctx, n.Docker, us.App, o)
 	} else {
 		n.logf("%s: not a service's (app %q); forgotten, left running", key, us.App)
 	}

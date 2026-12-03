@@ -959,12 +959,11 @@ components:
       additionalProperties: { type: string }
     BoardApp:
       type: object
-      required: [id, name, service, destination, project_id, project_name, release, release_url, deploying]
+      required: [id, name, service, project_id, project_name, release, release_url, deploying]
       properties:
         id: { type: integer, format: int64 }
         name: { type: string }
         service: { type: string }
-        destination: { type: string }
         project_id: { type: integer, format: int64 }
         project_name: { type: string }
         release: { type: string, nullable: true }
@@ -1096,7 +1095,7 @@ components:
           items: { $ref: "#/components/schemas/ServerSummary" }
     PlacementInfo:
       type: object
-      required: [id, app, name, kind, service, role, destination, image, version, state, health, started_at, container_id]
+      required: [id, app, name, kind, service, role, image, version, state, health, started_at, container_id]
       properties:
         container_id: { type: string }
         id: { type: integer, format: int64 }
@@ -1108,7 +1107,6 @@ components:
         kind: { type: string }
         service: { type: string, nullable: true }
         role: { type: string, nullable: true }
-        destination: { type: string }
         image: { type: string, nullable: true }
         version: { type: string, nullable: true }
         state: { type: string, nullable: true }

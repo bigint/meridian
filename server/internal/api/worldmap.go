@@ -75,7 +75,7 @@ func (s *server) GetMap(ctx context.Context, req GetMapRequestObject) (GetMapRes
 		}
 		cells := slices.Clone(site.Cells)
 		slices.SortFunc(cells, func(a, c *fleet.Cell) int {
-			return cmp.Or(cmp.Compare(a.App.Name(), c.App.Name()), cmp.Compare(a.Server.Name, c.Server.Name))
+			return cmp.Or(cmp.Compare(a.App.Service, c.App.Service), cmp.Compare(a.Server.Name, c.Server.Name))
 		})
 		for _, c := range cells {
 			apps[c.App.ID] = true
@@ -102,7 +102,7 @@ func (s *server) GetMap(ctx context.Context, req GetMapRequestObject) (GetMapRes
 	for _, l := range m.Links {
 		names := make([]string, 0, len(l.Apps))
 		for _, a := range l.Apps {
-			names = append(names, a.Name())
+			names = append(names, a.Service)
 		}
 		out.Links = append(out.Links, MapPath{
 			D:      fleet.Arc(l.From.X, l.From.Y, l.To.X, l.To.Y, 0.22),
@@ -127,7 +127,7 @@ func (s *server) GetMap(ctx context.Context, req GetMapRequestObject) (GetMapRes
 	for id := range apps {
 		if !slices.ContainsFunc(out.Apps, func(a BoardApp) bool { return a.Id == id }) {
 			a := b.Apps[id]
-			out.Apps = append(out.Apps, BoardApp{Id: a.ID, Name: a.Name(), Service: a.Service, Destination: a.Destination, ProjectId: a.ProjectID, ProjectName: a.ProjectName})
+			out.Apps = append(out.Apps, BoardApp{Id: a.ID, Name: a.Service, Service: a.Service, ProjectId: a.ProjectID, ProjectName: a.ProjectName})
 		}
 	}
 

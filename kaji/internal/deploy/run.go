@@ -170,7 +170,7 @@ func (r *runner) host(ctx context.Context, host string, d Docker) (err error) {
 		return err
 	}
 
-	release, err := takeLock(ctx, d, r.cfg.App, r.cfg.Destination, r.o.ToriiImage, r.o.Holder)
+	release, err := takeLock(ctx, d, r.cfg.App, r.o.ToriiImage, r.o.Holder)
 	if err != nil {
 		return err
 	}
@@ -217,9 +217,8 @@ func (r *runner) host(ctx context.Context, host string, d Docker) (err error) {
 			continue
 		}
 		cs, err := d.List(ctx, map[string]string{
-			"service":     r.cfg.App,
-			"role":        role.Name,
-			"destination": r.cfg.Destination,
+			"service": r.cfg.App,
+			"role":    role.Name,
 		}, true)
 		if err != nil {
 			return err
@@ -346,7 +345,7 @@ func (r *runner) role(ctx context.Context, d Docker, host, ref string, p RolePla
 			}
 			return err
 		}
-		r.say(host, "switched %s to %s", Service(r.cfg.App, role.Name, r.cfg.Destination), target)
+		r.say(host, "switched %s to %s", Service(r.cfg.App, role.Name), target)
 	}
 
 	for _, c := range p.Stop {
@@ -417,7 +416,7 @@ func (r *runner) switchTorii(ctx context.Context, d Docker, id, name string, rol
 		short = short[:12]
 	}
 	target := short + ":" + strconv.Itoa(role.Port)
-	service := Service(r.cfg.App, role.Name, r.cfg.Destination)
+	service := Service(r.cfg.App, role.Name)
 	cmd := []string{"torii", "deploy", service, "--target", target}
 	for _, host := range h.Hosts {
 		cmd = append(cmd, "--host", host)
@@ -469,7 +468,7 @@ func (r *runner) spec(ref string, role appconfig.Role) docker.ContainerSpec {
 	if labels == nil {
 		labels = map[string]string{}
 	}
-	maps.Copy(labels, Labels(r.cfg.App, role.Name, r.cfg.Destination, r.o.Version))
+	maps.Copy(labels, Labels(r.cfg.App, role.Name, r.o.Version))
 
 	env := map[string]string{}
 	maps.Copy(env, r.cfg.Env.Clear)

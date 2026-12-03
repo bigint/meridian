@@ -7,7 +7,6 @@ package fleet
 import (
 	"context"
 	"fmt"
-	"github.com/bigint/meridian/server/internal/words"
 	"math"
 	"slices"
 	"sort"
@@ -113,11 +112,7 @@ type App struct {
 	ProjectID   int64
 	ProjectName string
 	Service     string
-	Destination string
 }
-
-// Name is "web · production", or "web".
-func (a App) Name() string { return words.AppName(a.Service, a.Destination) }
 
 // Server is a server as the board shows it.
 type Server struct {
@@ -181,7 +176,7 @@ type Release struct{ Version, CommitSha string }
 // Filters are what the board, the map and the pages narrow it by.
 type Filters struct {
 	Project  int64
-	AppQuery string // part of a service or destination
+	AppQuery string // part of a service name
 	Service  string
 	State    string
 	Group    string // a label, "none", or "" for automatic
@@ -464,10 +459,10 @@ func (b *Board) Attention() []AttentionItem {
 		}
 		an, cn := "", ""
 		if a.App != nil {
-			an = a.App.Name()
+			an = a.App.Service
 		}
 		if c.App != nil {
-			cn = c.App.Name()
+			cn = c.App.Service
 		}
 		if an != cn {
 			return an < cn
@@ -503,7 +498,7 @@ func (b *Board) Rows() []int64 {
 	}
 	sort.Slice(rows, func(i, j int) bool {
 		if b.View() == "apps" {
-			return b.Apps[rows[i]].Name() < b.Apps[rows[j]].Name()
+			return b.Apps[rows[i]].Service < b.Apps[rows[j]].Service
 		}
 		si, sj := b.Servers[rows[i]], b.Servers[rows[j]]
 		gi, gj := "", ""
@@ -600,7 +595,7 @@ func (b *Board) nameOfColumn(id int64) string {
 	if b.View() == "apps" {
 		return b.Servers[id].Name
 	}
-	return b.Apps[id].Name()
+	return b.Apps[id].Service
 }
 
 // LabelValues are the values each filter label takes across the fleet.

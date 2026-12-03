@@ -8,14 +8,14 @@ import (
 )
 
 // RemoveHost removes app's containers from the host d talks to: for each
-// container labelled with the app, a role and destination, it removes the
+// container labelled with the app and a role, it removes the
 // role's Torii service (once per role; Torii answering `torii: no service
 // "<name>"` is fine) and then stops and removes the container. A container
 // with the app's label but no role label is not a role's and is never
 // touched. It takes the app's deploy lock for the duration.
-func RemoveHost(ctx context.Context, d Docker, app, destination string, o Options) (err error) {
+func RemoveHost(ctx context.Context, d Docker, app string, o Options) (err error) {
 	o = o.withDefaults()
-	release, err := takeLock(ctx, d, app, destination, o.ToriiImage, o.Holder)
+	release, err := takeLock(ctx, d, app, o.ToriiImage, o.Holder)
 	if err != nil {
 		return err
 	}
@@ -25,7 +25,7 @@ func RemoveHost(ctx context.Context, d Docker, app, destination string, o Option
 		}
 	}()
 
-	all, err := d.List(ctx, map[string]string{"service": app, "destination": destination}, true)
+	all, err := d.List(ctx, map[string]string{"service": app}, true)
 	if err != nil {
 		return err
 	}
@@ -37,7 +37,7 @@ func RemoveHost(ctx context.Context, d Docker, app, destination string, o Option
 	}
 	slices.Sort(roles)
 	for _, role := range roles {
-		service := Service(app, role, destination)
+		service := Service(app, role)
 		code, out, err := d.Exec(ctx, toriiName, []string{"torii", "remove", service})
 		if err != nil {
 			return fmt.Errorf("torii remove %s: %w", service, err)

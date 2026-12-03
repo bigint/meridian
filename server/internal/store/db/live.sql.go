@@ -47,7 +47,7 @@ func (q *Queries) GetPlacementByContainer(ctx context.Context, arg GetPlacementB
 }
 
 const getPlacementWithServer = `-- name: GetPlacementWithServer :one
-SELECT placements.id, placements.server_id, placements.service_id, placements.container_id, placements.name, placements.kind, placements.service, placements.role, placements.destination, placements.image, placements.version, placements.state, placements.health, placements.started_at, servers.name AS server_name FROM placements JOIN servers ON servers.id = placements.server_id
+SELECT placements.id, placements.server_id, placements.service_id, placements.container_id, placements.name, placements.kind, placements.service, placements.role, placements.image, placements.version, placements.state, placements.health, placements.started_at, servers.name AS server_name FROM placements JOIN servers ON servers.id = placements.server_id
 WHERE placements.id = ?
 `
 
@@ -60,7 +60,6 @@ type GetPlacementWithServerRow struct {
 	Kind        string
 	Service     sql.NullString
 	Role        sql.NullString
-	Destination string
 	Image       sql.NullString
 	Version     sql.NullString
 	State       sql.NullString
@@ -81,7 +80,6 @@ func (q *Queries) GetPlacementWithServer(ctx context.Context, id int64) (GetPlac
 		&i.Kind,
 		&i.Service,
 		&i.Role,
-		&i.Destination,
 		&i.Image,
 		&i.Version,
 		&i.State,
@@ -168,12 +166,11 @@ func (q *Queries) ListContainersOfServer(ctx context.Context, serverID int64) ([
 }
 
 const listCurrentPlacementsOfService = `-- name: ListCurrentPlacementsOfService :many
-SELECT placements.id, placements.server_id, placements.service_id, placements.container_id, placements.name, placements.kind, placements.service, placements.role, placements.destination, placements.image, placements.version, placements.state, placements.health, placements.started_at, servers.name AS server_name FROM placements JOIN servers ON servers.id = placements.server_id
+SELECT placements.id, placements.server_id, placements.service_id, placements.container_id, placements.name, placements.kind, placements.service, placements.role, placements.image, placements.version, placements.state, placements.health, placements.started_at, servers.name AS server_name FROM placements JOIN servers ON servers.id = placements.server_id
 WHERE placements.service_id = ?1 AND (placements.state = 'running' OR NOT EXISTS (
   SELECT 1 FROM placements newer
   WHERE newer.server_id = placements.server_id AND newer.kind = placements.kind
-    AND newer.service IS placements.service AND newer.role IS placements.role
-    AND newer.destination = placements.destination AND newer.id != placements.id
+    AND newer.service IS placements.service AND newer.role IS placements.role AND newer.id != placements.id
     AND (newer.state = 'running'
       OR COALESCE(newer.started_at, '') > COALESCE(placements.started_at, '')
       OR (COALESCE(newer.started_at, '') = COALESCE(placements.started_at, '') AND newer.id > placements.id))))
@@ -189,7 +186,6 @@ type ListCurrentPlacementsOfServiceRow struct {
 	Kind        string
 	Service     sql.NullString
 	Role        sql.NullString
-	Destination string
 	Image       sql.NullString
 	Version     sql.NullString
 	State       sql.NullString
@@ -217,7 +213,6 @@ func (q *Queries) ListCurrentPlacementsOfService(ctx context.Context, serviceID 
 			&i.Kind,
 			&i.Service,
 			&i.Role,
-			&i.Destination,
 			&i.Image,
 			&i.Version,
 			&i.State,
@@ -282,7 +277,7 @@ func (q *Queries) ListPlacementsByIDs(ctx context.Context, ids []int64) ([]ListP
 }
 
 const listProxies = `-- name: ListProxies :many
-SELECT placements.id, placements.server_id, placements.service_id, placements.container_id, placements.name, placements.kind, placements.service, placements.role, placements.destination, placements.image, placements.version, placements.state, placements.health, placements.started_at, servers.name AS server_name FROM placements JOIN servers ON servers.id = placements.server_id
+SELECT placements.id, placements.server_id, placements.service_id, placements.container_id, placements.name, placements.kind, placements.service, placements.role, placements.image, placements.version, placements.state, placements.health, placements.started_at, servers.name AS server_name FROM placements JOIN servers ON servers.id = placements.server_id
 WHERE placements.kind = 'proxy' ORDER BY placements.server_id, placements.id LIMIT 20
 `
 
@@ -295,7 +290,6 @@ type ListProxiesRow struct {
 	Kind        string
 	Service     sql.NullString
 	Role        sql.NullString
-	Destination string
 	Image       sql.NullString
 	Version     sql.NullString
 	State       sql.NullString
@@ -323,7 +317,6 @@ func (q *Queries) ListProxies(ctx context.Context) ([]ListProxiesRow, error) {
 			&i.Kind,
 			&i.Service,
 			&i.Role,
-			&i.Destination,
 			&i.Image,
 			&i.Version,
 			&i.State,

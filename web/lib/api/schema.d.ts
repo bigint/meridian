@@ -729,7 +729,6 @@ export interface components {
             id: number;
             name: string;
             service: string;
-            destination: string;
             /** Format: int64 */
             project_id: number;
             project_name: string;
@@ -839,7 +838,6 @@ export interface components {
             kind: string;
             service: string | null;
             role: string | null;
-            destination: string;
             image: string | null;
             version: string | null;
             state: string | null;

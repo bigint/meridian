@@ -309,7 +309,6 @@ type BoardView string
 // BoardApp defines model for BoardApp.
 type BoardApp struct {
 	Deploying   bool    `json:"deploying"`
-	Destination string  `json:"destination"`
 	Id          int64   `json:"id"`
 	Name        string  `json:"name"`
 	ProjectId   int64   `json:"project_id"`
@@ -639,7 +638,6 @@ type NamedRef struct {
 type PlacementInfo struct {
 	App         *NamedRef  `json:"app"`
 	ContainerId string     `json:"container_id"`
-	Destination string     `json:"destination"`
 	Health      *string    `json:"health"`
 	Id          int64      `json:"id"`
 	Image       *string    `json:"image"`

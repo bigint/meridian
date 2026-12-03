@@ -30,7 +30,7 @@ type RolePlan struct {
 }
 
 // Plan returns one RolePlan per role on host, in config order. existing holds
-// containers seen on the host; any whose service, role or destination label
+// containers seen on the host; any whose service or role label
 // does not match the role is ignored. hashes maps a role name to the hash of
 // the spec a new container of that role would be created from.
 func Plan(cfg *appconfig.Config, host, version, imageID string, hashes map[string]string, existing []docker.Container) []RolePlan {
@@ -45,11 +45,11 @@ func Plan(cfg *appconfig.Config, host, version, imageID string, hashes map[strin
 }
 
 func planRole(cfg *appconfig.Config, role appconfig.Role, version, imageID, hash string, existing []docker.Container) RolePlan {
-	p := RolePlan{Role: role, Name: ContainerName(cfg.App, role.Name, cfg.Destination, version)}
+	p := RolePlan{Role: role, Name: ContainerName(cfg.App, role.Name, version)}
 
 	var mine []docker.Container
 	for _, c := range existing {
-		if c.Labels["service"] == cfg.App && c.Labels["role"] == role.Name && c.Labels["destination"] == cfg.Destination {
+		if c.Labels["service"] == cfg.App && c.Labels["role"] == role.Name {
 			mine = append(mine, c)
 		}
 	}

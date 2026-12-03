@@ -33,37 +33,32 @@ type snapshot struct {
 
 // container is one entry of a snapshot's containers.
 type container struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Image       string `json:"image"`
-	Service     string `json:"service"`
-	Role        string `json:"role"`
-	Destination string `json:"destination"`
-	Version     string `json:"version"`
-	Kind        string `json:"kind"`
-	State       string `json:"state"`
-	Health      string `json:"health"`
-	StartedAt   string `json:"started_at"`
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Image     string `json:"image"`
+	Service   string `json:"service"`
+	Role      string `json:"role"`
+	Version   string `json:"version"`
+	Kind      string `json:"kind"`
+	State     string `json:"state"`
+	Health    string `json:"health"`
+	StartedAt string `json:"started_at"`
 }
 
 // classify decides whether a container is Meridian's and fills in the fields
 // derived from its name and labels.
 //
-// App containers carry service, role and destination labels and are named
-// "<service>-<role>[-<destination>]-<version>", the way Kaji names them.
+// App containers carry service and role labels and are named
+// "<service>-<role>-<version>", the way Kaji names them.
 // Accessories carry only a service label ("<service>-<accessory>"). The proxy,
 // torii, is recognised by name.
 func classify(name string, labels map[string]string) (container, bool) {
-	service, role, destination := labels["service"], labels["role"], labels["destination"]
-	c := container{Name: name, Service: service, Role: role, Destination: destination}
+	service, role := labels["service"], labels["role"]
+	c := container{Name: name, Service: service, Role: role}
 	switch {
 	case service != "" && role != "":
 		c.Kind = kindApp
-		parts := []string{service, role}
-		if destination != "" {
-			parts = append(parts, destination)
-		}
-		if prefix := strings.Join(parts, "-") + "-"; strings.HasPrefix(name, prefix) {
+		if prefix := service + "-" + role + "-"; strings.HasPrefix(name, prefix) {
 			c.Version = strings.TrimPrefix(name, prefix)
 		}
 	case name == proxyContainerName:

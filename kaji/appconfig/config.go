@@ -10,14 +10,13 @@ import (
 
 // Config is one app's deploy configuration.
 type Config struct {
-	App         string
-	Image       string // no tag or digest: the version is the tag
-	Destination string
-	Roles       []Role
-	Env         Env
-	Registry    Registry
-	Volumes     []string
-	Labels      map[string]string
+	App      string
+	Image    string // no tag or digest: the version is the tag
+	Roles    []Role
+	Env      Env
+	Registry Registry
+	Volumes  []string
+	Labels   map[string]string
 }
 
 // Role is a group of containers of one app that run on the same hosts.

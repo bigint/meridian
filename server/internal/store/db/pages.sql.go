@@ -168,14 +168,13 @@ func (q *Queries) JumpServices(ctx context.Context, arg JumpServicesParams) ([]J
 
 const listCurrentPlacementsByServer = `-- name: ListCurrentPlacementsByServer :many
 SELECT placements.id, placements.service_id, placements.container_id, placements.name, placements.kind,
-  placements.service, placements.role, placements.destination, placements.image, placements.version,
+  placements.service, placements.role, placements.image, placements.version,
   placements.state, placements.health, placements.started_at
 FROM placements
 WHERE placements.server_id = ?1 AND (placements.state = 'running' OR NOT EXISTS (
   SELECT 1 FROM placements newer
   WHERE newer.server_id = placements.server_id AND newer.kind = placements.kind
-    AND newer.service IS placements.service AND newer.role IS placements.role
-    AND newer.destination = placements.destination AND newer.id != placements.id
+    AND newer.service IS placements.service AND newer.role IS placements.role AND newer.id != placements.id
     AND (newer.state = 'running'
       OR COALESCE(newer.started_at, '') > COALESCE(placements.started_at, '')
       OR (COALESCE(newer.started_at, '') = COALESCE(placements.started_at, '') AND newer.id > placements.id))))
@@ -190,7 +189,6 @@ type ListCurrentPlacementsByServerRow struct {
 	Kind        string
 	Service     sql.NullString
 	Role        sql.NullString
-	Destination string
 	Image       sql.NullString
 	Version     sql.NullString
 	State       sql.NullString
@@ -199,7 +197,7 @@ type ListCurrentPlacementsByServerRow struct {
 }
 
 // What runs now, as Placement.current: every running container, else the
-// newest stopped one per service, role and destination.
+// newest stopped one per service and role.
 func (q *Queries) ListCurrentPlacementsByServer(ctx context.Context, serverID int64) ([]ListCurrentPlacementsByServerRow, error) {
 	rows, err := q.db.QueryContext(ctx, listCurrentPlacementsByServer, serverID)
 	if err != nil {
@@ -217,7 +215,6 @@ func (q *Queries) ListCurrentPlacementsByServer(ctx context.Context, serverID in
 			&i.Kind,
 			&i.Service,
 			&i.Role,
-			&i.Destination,
 			&i.Image,
 			&i.Version,
 			&i.State,

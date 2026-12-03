@@ -389,9 +389,9 @@ func IsIP(host string) bool {
 // shown is a placement's visible columns, compared to decide which rows a
 // snapshot changes.
 type shown struct {
-	name, kind, service, role, destination, image, version, state, health string
-	appID                                                                 int64
-	startedAt                                                             string
+	name, kind, service, role, image, version, state, health string
+	appID                                                    int64
+	startedAt                                                string
 }
 
 func (s *Service) recordPlacements(ctx context.Context, q *db.Queries, snap *Snapshot, serverID int64, now time.Time) (bool, error) {
@@ -406,7 +406,7 @@ func (s *Service) recordPlacements(ctx context.Context, q *db.Queries, snap *Sna
 	before := make(map[string]shown, len(existing))
 	for _, p := range existing {
 		before[p.ContainerID] = shown{
-			name: p.Name, kind: p.Kind, service: p.Service.String, role: p.Role.String, destination: p.Destination,
+			name: p.Name, kind: p.Kind, service: p.Service.String, role: p.Role.String,
 			image: p.Image.String, version: p.Version.String, state: p.State.String, health: p.Health.String,
 			appID: p.ServiceID.Int64, startedAt: timeKey(p.StartedAt),
 		}
@@ -421,12 +421,12 @@ func (s *Service) recordPlacements(ctx context.Context, q *db.Queries, snap *Sna
 		seen[c.ID] = true
 		row := db.UpsertPlacementParams{
 			ServerID: serverID, ContainerID: c.ID, Name: c.Name, Kind: c.Kind,
-			Service: presence(c.Service), Role: presence(c.Role), Destination: c.Destination,
+			Service: presence(c.Service), Role: presence(c.Role),
 			Image: sql.NullString{String: c.Image, Valid: true}, Version: presence(c.Version),
 			State: presence(c.State), Health: presence(c.Health),
 		}
 		if c.Kind == "app" {
-			if id, ok := appIDs[[2]string{c.Service, c.Destination}]; ok {
+			if id, ok := appIDs[c.Service]; ok {
 				row.ServiceID = sql.NullInt64{Int64: id, Valid: true}
 			}
 		}
@@ -434,7 +434,7 @@ func (s *Service) recordPlacements(ctx context.Context, q *db.Queries, snap *Sna
 			row.StartedAt = store.NullTime{Time: store.Time{Time: *c.StartedAt}, Valid: true}
 		}
 		next := shown{
-			name: row.Name, kind: row.Kind, service: row.Service.String, role: row.Role.String, destination: row.Destination,
+			name: row.Name, kind: row.Kind, service: row.Service.String, role: row.Role.String,
 			image: row.Image.String, version: row.Version.String, state: row.State.String, health: row.Health.String,
 			appID: row.ServiceID.Int64, startedAt: timeKey(row.StartedAt),
 		}
@@ -461,11 +461,11 @@ func (s *Service) recordPlacements(ctx context.Context, q *db.Queries, snap *Sna
 	return changed, nil
 }
 
-// appIDsFor maps [service, destination] to a service id for every container
+// appIDsFor maps a container's service label to a service id for every container
 // of one of Meridian's services: Kaji app "svc-<id>", for a service that
 // still exists.
-func appIDsFor(ctx context.Context, q *db.Queries, snap *Snapshot) (map[[2]string]int64, error) {
-	out := map[[2]string]int64{}
+func appIDsFor(ctx context.Context, q *db.Queries, snap *Snapshot) (map[string]int64, error) {
+	out := map[string]int64{}
 	for _, c := range snap.Containers {
 		if c.Kind != "app" {
 			continue
@@ -474,8 +474,7 @@ func appIDsFor(ctx context.Context, q *db.Queries, snap *Snapshot) (map[[2]strin
 		if !ok {
 			continue
 		}
-		key := [2]string{c.Service, c.Destination}
-		if _, done := out[key]; done {
+		if _, done := out[c.Service]; done {
 			continue
 		}
 		exists, err := q.ServiceExists(ctx, id)
@@ -483,7 +482,7 @@ func appIDsFor(ctx context.Context, q *db.Queries, snap *Snapshot) (map[[2]strin
 			return nil, fmt.Errorf("apply snapshot: services: %w", err)
 		}
 		if exists {
-			out[key] = id
+			out[c.Service] = id
 		}
 	}
 	return out, nil

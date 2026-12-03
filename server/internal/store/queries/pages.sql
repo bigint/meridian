@@ -1,15 +1,14 @@
 -- name: ListCurrentPlacementsByServer :many
 -- What runs now, as Placement.current: every running container, else the
--- newest stopped one per service, role and destination.
+-- newest stopped one per service and role.
 SELECT placements.id, placements.service_id, placements.container_id, placements.name, placements.kind,
-  placements.service, placements.role, placements.destination, placements.image, placements.version,
+  placements.service, placements.role, placements.image, placements.version,
   placements.state, placements.health, placements.started_at
 FROM placements
 WHERE placements.server_id = sqlc.arg(server_id) AND (placements.state = 'running' OR NOT EXISTS (
   SELECT 1 FROM placements newer
   WHERE newer.server_id = placements.server_id AND newer.kind = placements.kind
-    AND newer.service IS placements.service AND newer.role IS placements.role
-    AND newer.destination = placements.destination AND newer.id != placements.id
+    AND newer.service IS placements.service AND newer.role IS placements.role AND newer.id != placements.id
     AND (newer.state = 'running'
       OR COALESCE(newer.started_at, '') > COALESCE(placements.started_at, '')
       OR (COALESCE(newer.started_at, '') = COALESCE(placements.started_at, '') AND newer.id > placements.id))))

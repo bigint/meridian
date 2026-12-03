@@ -173,7 +173,6 @@ CREATE TABLE placements (
   kind text NOT NULL DEFAULT 'app',
   service text,
   role text,
-  destination text NOT NULL DEFAULT '',
   image text,
   version text,
   state text,

@@ -125,7 +125,7 @@ func (s *server) board(b *fleet.Board) Board {
 	for id := range apps {
 		a := b.Apps[id]
 		ba := BoardApp{
-			Id: a.ID, Name: a.Name(), Service: a.Service, Destination: a.Destination,
+			Id: a.ID, Name: a.Service, Service: a.Service,
 			ProjectId: a.ProjectID, ProjectName: a.ProjectName, Deploying: b.Deploying[a.ID],
 		}
 		if r, ok := b.Releases[a.ID]; ok {

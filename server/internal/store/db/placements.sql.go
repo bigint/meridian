@@ -36,7 +36,7 @@ func (q *Queries) DeletePlacementsOfServer(ctx context.Context, serverID int64) 
 }
 
 const listPlacementsShown = `-- name: ListPlacementsShown :many
-SELECT id, container_id, name, kind, service_id, service, role, destination, image, version, state, health, started_at
+SELECT id, container_id, name, kind, service_id, service, role, image, version, state, health, started_at
 FROM placements WHERE server_id = ?
 `
 
@@ -48,7 +48,6 @@ type ListPlacementsShownRow struct {
 	ServiceID   sql.NullInt64
 	Service     sql.NullString
 	Role        sql.NullString
-	Destination string
 	Image       sql.NullString
 	Version     sql.NullString
 	State       sql.NullString
@@ -74,7 +73,6 @@ func (q *Queries) ListPlacementsShown(ctx context.Context, serverID int64) ([]Li
 			&i.ServiceID,
 			&i.Service,
 			&i.Role,
-			&i.Destination,
 			&i.Image,
 			&i.Version,
 			&i.State,
@@ -106,11 +104,11 @@ func (q *Queries) ServiceExists(ctx context.Context, id int64) (bool, error) {
 }
 
 const upsertPlacement = `-- name: UpsertPlacement :exec
-INSERT INTO placements (server_id, container_id, name, kind, service_id, service, role, destination, image, version, state, health, started_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO placements (server_id, container_id, name, kind, service_id, service, role, image, version, state, health, started_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (server_id, container_id) DO UPDATE SET
   name = excluded.name, kind = excluded.kind, service_id = excluded.service_id, service = excluded.service,
-  role = excluded.role, destination = excluded.destination, image = excluded.image, version = excluded.version,
+  role = excluded.role, image = excluded.image, version = excluded.version,
   state = excluded.state, health = excluded.health, started_at = excluded.started_at
 `
 
@@ -122,7 +120,6 @@ type UpsertPlacementParams struct {
 	ServiceID   sql.NullInt64
 	Service     sql.NullString
 	Role        sql.NullString
-	Destination string
 	Image       sql.NullString
 	Version     sql.NullString
 	State       sql.NullString
@@ -139,7 +136,6 @@ func (q *Queries) UpsertPlacement(ctx context.Context, arg UpsertPlacementParams
 		arg.ServiceID,
 		arg.Service,
 		arg.Role,
-		arg.Destination,
 		arg.Image,
 		arg.Version,
 		arg.State,

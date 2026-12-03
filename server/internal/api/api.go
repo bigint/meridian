@@ -122,7 +122,7 @@ func NewHandler(d Deps) http.Handler {
 		mux.Handle("GET /github/callback", d.GitHubCallback)
 	}
 	if d.Live != nil {
-		mux.HandleFunc("GET /cable", d.Live.ServeAgent)
+		mux.HandleFunc("GET /agent/live", d.Live.ServeAgent)
 		mux.HandleFunc("GET /live", d.serveLive)
 	}
 	if d.Web != nil {

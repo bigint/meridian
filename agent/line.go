@@ -14,13 +14,12 @@ import (
 )
 
 const (
-	cablePath     = "/cable"
-	cableProtocol = "actioncable-v1-json"
-	cableChannel  = "AgentChannel"
+	linePath     = "/agent/live"
+	lineProtocol = "meridian-agent.v1"
 
-	// ActionCable pings every 3s, so 10s of silence means the line is dead.
+	// Meridian pings every 3s, so 10s of silence means the line is dead.
 	lineReadTimeout    = 10 * time.Second
-	lineConfirmTimeout = 15 * time.Second // open, but never confirmed
+	lineConfirmTimeout = 15 * time.Second // open, but never ready
 	lineBackoffBase    = 5 * time.Second  // first retry delay, doubled per failure
 	lineBackoffMax     = time.Minute
 	refusedBackoff     = maxBackoff // after errRefused
@@ -30,51 +29,49 @@ var (
 	// errRefused means the server does not want this agent: a revoked token,
 	// or a disconnect that says not to reconnect. The line backs off long.
 	errRefused        = errors.New("refused by Meridian")
-	errRejected       = errors.New("subscription rejected")
-	errConfirmTimeout = errors.New("subscription was not confirmed in time")
+	errRejected       = errors.New("meridian doesn't know this server yet")
+	errConfirmTimeout = errors.New("meridian didn't answer the hello in time")
 )
 
-// line is the agent's one outbound WebSocket into Meridian's ActionCable.
-// run owns the session lifecycle, send puts a frame on the wire while the
-// line is subscribed, and the leases the server sends arrive on watches
-// (stats) and tails (container logs).
+// line is the agent's one outbound WebSocket into Meridian, /agent/live:
+// JSON messages both ways. The agent says hello with its machine ID and
+// Meridian answers ready. run owns the session lifecycle, send puts a frame
+// on the wire while the line is ready, and the leases the server sends arrive
+// on watches (stats) and tails (container logs).
 type line struct {
-	endpoint   string
-	origin     string
-	token      string
-	identifier string // the channel identifier; byte-identical in every command
-	subscribe  []byte
-	client     *http.Client
-	log        *slog.Logger
-	rand       func() float64
+	endpoint string
+	origin   string
+	token    string
+	hello    []byte
+	client   *http.Client
+	log      *slog.Logger
+	rand     func() float64
 
 	// Tests shorten the timeouts and replace wait.
 	readTimeout    time.Duration                                    // silence from the server that means a dead line
-	confirmTimeout time.Duration                                    // how long a subscription may go unconfirmed
+	confirmTimeout time.Duration                                    // how long a hello may go unanswered
 	wait           func(ctx context.Context, d time.Duration) error // the pause between sessions
 
 	watches chan int         // seconds from watch messages
 	tails   chan tailRequest // tail messages
 
 	mu sync.Mutex
-	ws *wsConn // set only while subscribed: frames may be sent
+	ws *wsConn // set only while ready: frames may be sent
 }
 
 func newLine(cfg config, log *slog.Logger, rnd func() float64) *line {
-	// Neither can fail: loadConfig has checked the URL, and the identifier
-	// is all strings.
+	// Neither can fail: loadConfig has checked the URL, and the hello is
+	// all strings.
 	u, _ := url.Parse(cfg.url)
-	identifier, _ := json.Marshal(struct {
-		Channel   string `json:"channel"`
+	hello, _ := json.Marshal(struct {
+		Type      string `json:"type"`
 		MachineID string `json:"machine_id"`
-	}{cableChannel, cfg.machineID})
-	subscribe, _ := json.Marshal(cableCommand{Command: "subscribe", Identifier: string(identifier)})
+	}{"hello", cfg.machineID})
 	return &line{
-		endpoint:       cfg.url + cablePath,
+		endpoint:       cfg.url + linePath,
 		origin:         u.Scheme + "://" + u.Host,
 		token:          cfg.token,
-		identifier:     string(identifier),
-		subscribe:      subscribe,
+		hello:          hello,
 		client:         newLineClient(cfg.pin),
 		log:            log,
 		rand:           rnd,
@@ -102,21 +99,13 @@ func newLineClient(pin string) *http.Client {
 	}
 }
 
-// cableCommand is what the agent sends.
-type cableCommand struct {
-	Command    string `json:"command"`
-	Identifier string `json:"identifier"`
-	Data       string `json:"data,omitempty"`
-}
-
-// cableMessage is what the server sends: a typed control message (welcome,
-// ping, confirm_subscription, ...) or, with no type, a channel message.
-type cableMessage struct {
-	Type       string          `json:"type"`
-	Identifier string          `json:"identifier"`
-	Reason     string          `json:"reason"`
-	Reconnect  *bool           `json:"reconnect"`
-	Message    json.RawMessage `json:"message"`
+// serverMessage is what Meridian sends: ready, rejected, refused, ping, or a
+// watch or tail lease.
+type serverMessage struct {
+	Type      string `json:"type"`
+	Seconds   int    `json:"seconds"`
+	Container string `json:"container"`
+	Backlog   int    `json:"backlog"`
 }
 
 // run connects, serves one session at a time and backs off between them,
@@ -148,8 +137,8 @@ func (l *line) run(ctx context.Context) {
 	}
 }
 
-// session is one pass through dialing, subscribing and live. It returns why
-// the session ended, and whether it got as far as a confirmed subscription.
+// session is one pass through dialing, hello and live. It returns why the
+// session ended, and whether Meridian said ready.
 func (l *line) session(ctx context.Context) (confirmed bool, err error) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -161,7 +150,7 @@ func (l *line) session(ctx context.Context) (confirmed bool, err error) {
 	header.Set("Authorization", "Bearer "+l.token)
 	header.Set("Origin", l.origin)
 	header.Set("User-Agent", "meridian-agent/"+version)
-	ws, err := dialWS(ctx, l.client, l.endpoint, header, cableProtocol, l.readTimeout)
+	ws, err := dialWS(ctx, l.client, l.endpoint, header, lineProtocol, l.readTimeout)
 	if err != nil {
 		var he *handshakeError
 		if errors.As(err, &he) && (he.status == http.StatusUnauthorized || he.status == http.StatusForbidden) {
@@ -179,6 +168,9 @@ func (l *line) session(ctx context.Context) (confirmed bool, err error) {
 		ws.shutdown()
 	}()
 
+	if err := ws.writeText(l.hello); err != nil {
+		return false, err
+	}
 	for {
 		raw, err := ws.readMessage()
 		if err != nil {
@@ -187,51 +179,37 @@ func (l *line) session(ctx context.Context) (confirmed bool, err error) {
 			}
 			return confirmed, err
 		}
-		var m cableMessage
+		var m serverMessage
 		if json.Unmarshal(raw, &m) != nil {
 			continue
 		}
 		switch m.Type {
-		case "welcome":
-			if err := ws.writeText(l.subscribe); err != nil {
-				return confirmed, err
-			}
-		case "confirm_subscription":
-			if m.Identifier == l.identifier && !confirmed {
+		case "ready":
+			if !confirmed {
 				confirmed = true
 				confirmDog.stop()
 				l.setLive(ws)
-				l.log.Info("live line subscribed")
+				l.log.Info("live line ready")
 			}
-		case "reject_subscription":
+		case "rejected":
 			return confirmed, errRejected
-		case "disconnect":
-			if m.Reason == "unauthorized" || (m.Reconnect != nil && !*m.Reconnect) {
-				return confirmed, fmt.Errorf("%w: disconnected with reason %q", errRefused, m.Reason)
+		case "refused":
+			return confirmed, fmt.Errorf("%w: the token was revoked", errRefused)
+		case "watch", "tail":
+			if confirmed {
+				l.deliver(m)
 			}
-			return confirmed, fmt.Errorf("server disconnected us: reason %q", m.Reason)
-		case "":
-			l.deliver(m)
 		}
-		// Pings and unknown types need nothing: any frame already showed the
-		// server is alive.
+		// Pings and unknown types need nothing: any message already showed
+		// the server is alive.
 	}
 }
 
 // deliver hands a {"type":"watch","seconds":n} message to the sampler and a
 // {"type":"tail","container":id,"seconds":n,"backlog":n} message to the
 // tailer. Neither waits: when its owner is busy the message is dropped, and
-// the next renewal does the job. Messages of any other type are ignored.
-func (l *line) deliver(m cableMessage) {
-	var msg struct {
-		Type      string `json:"type"`
-		Seconds   int    `json:"seconds"`
-		Container string `json:"container"`
-		Backlog   int    `json:"backlog"`
-	}
-	if m.Identifier != l.identifier || json.Unmarshal(m.Message, &msg) != nil {
-		return
-	}
+// the next renewal does the job.
+func (l *line) deliver(msg serverMessage) {
 	switch msg.Type {
 	case "watch":
 		select {
@@ -252,9 +230,9 @@ func (l *line) deliver(m cableMessage) {
 	}
 }
 
-// send puts one frame (the JSON for the command's data field) on the
-// wire. Frames are never queued: unless the line is subscribed right now,
-// the frame is dropped and send reports false.
+// send puts one frame, a JSON object, on the wire. Frames are never queued:
+// unless the line is ready right now, the frame is dropped and send reports
+// false.
 func (l *line) send(frame []byte) bool {
 	l.mu.Lock()
 	ws := l.ws
@@ -262,11 +240,7 @@ func (l *line) send(frame []byte) bool {
 	if ws == nil {
 		return false
 	}
-	cmd, err := json.Marshal(cableCommand{Command: "message", Identifier: l.identifier, Data: string(frame)})
-	if err != nil {
-		return false
-	}
-	return ws.writeText(cmd) == nil
+	return ws.writeText(frame) == nil
 }
 
 func (l *line) setLive(ws *wsConn) {

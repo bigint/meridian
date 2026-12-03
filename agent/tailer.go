@@ -166,7 +166,7 @@ func (t *tailer) reply(r logReply) {
 
 func (t *tailer) sendBatch(b logBatch) { t.sendJSON(b) }
 
-// sendJSON hands a message to the line, which drops it unless it is subscribed.
+// sendJSON hands a message to the line, which drops it unless it is ready.
 func (t *tailer) sendJSON(v any) {
 	body, err := json.Marshal(v)
 	if err != nil {

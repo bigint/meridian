@@ -16,56 +16,59 @@ import (
 )
 
 const (
-	cableProtocol = "actioncable-v1-json"
-	pingEvery     = 3 * time.Second
+	// Protocol is the WebSocket subprotocol of an agent's line.
+	Protocol  = "meridian-agent.v1"
+	pingEvery = 3 * time.Second
 	// minFrameGap is the least time between two stats frames passed on.
 	minFrameGap = 500 * time.Millisecond
 	// maxLogFrames is how many log frames an agent may send a second. An
 	// agent sends a batch per container at most every 250 ms and tails at
 	// most 20 containers: 80 a second at full tilt.
-	maxLogFrames  = 100
-	recheckToken  = time.Minute
-	agentReadMax  = 4 << 20
-	maxIdentifier = 1024
+	maxLogFrames = 100
+	recheckToken = time.Minute
+	agentReadMax = 4 << 20
 )
 
 // agentConn is one agent's line.
 type agentConn struct {
-	hub        *Hub
-	c          *conn
-	token      db.AgentToken
-	identifier string // set once subscribed
-	serverID   int64
+	hub      *Hub
+	c        *conn
+	token    db.AgentToken
+	serverID int64 // set once the agent's hello is accepted
 
 	lastStats time.Time
 	logFrames []time.Time
 }
 
-// transmit sends a channel message to the agent, if it is subscribed.
+// transmit sends a message to the agent, once its hello is accepted.
 func (a *agentConn) transmit(msg any) {
-	if a.identifier == "" {
+	if a.serverID == 0 {
 		return
 	}
-	a.c.send(encode(map[string]any{"identifier": a.identifier, "message": msg}))
+	a.c.send(encode(msg))
 }
 
 // refuse tells the agent not to come back, then hangs up.
 func (a *agentConn) refuse() {
-	a.c.send(encode(map[string]any{"type": "disconnect", "reason": "unauthorized", "reconnect": false}))
+	a.c.send(encode(map[string]any{"type": "refused"}))
 	go func() {
 		time.Sleep(200 * time.Millisecond)
 		a.c.close()
 	}()
 }
 
-type cableCommand struct {
-	Command    string `json:"command"`
-	Identifier string `json:"identifier"`
-	Data       string `json:"data"`
+// hello is the agent's first message: the server it runs on.
+type hello struct {
+	Type      string `json:"type"`
+	MachineID string `json:"machine_id"`
 }
 
-// ServeAgent is /cable. A connection with an Authorization header is an
-// agent and nothing else; there is no fallback to a session cookie.
+// ServeAgent is /agent/live, an agent's line: a WebSocket of JSON messages.
+// The agent says hello with its machine ID; the server answers ready, or
+// rejected for a server it doesn't know yet. Then the server sends watch,
+// tail and ping messages, and the agent sends stats and log frames. A
+// connection with an Authorization header is an agent and nothing else;
+// there is no fallback to a session cookie.
 func (h *Hub) ServeAgent(w http.ResponseWriter, r *http.Request) {
 	scheme, value, ok := strings.Cut(r.Header.Get("Authorization"), " ")
 	if !ok || !strings.EqualFold(scheme, "Bearer") {
@@ -74,7 +77,7 @@ func (h *Hub) ServeAgent(w http.ResponseWriter, r *http.Request) {
 	}
 	token, found, err := agents.Find(r.Context(), db.New(h.Store.ReadDB()), strings.TrimSpace(value))
 	if err != nil {
-		h.Log.Error("cable token check failed", "error", err)
+		h.Log.Error("agent line token check failed", "error", err)
 		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}
@@ -82,7 +85,7 @@ func (h *Hub) ServeAgent(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}
-	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{cableProtocol}})
+	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{Protocol}})
 	if err != nil {
 		return
 	}
@@ -111,39 +114,28 @@ func (h *Hub) ServeAgent(w http.ResponseWriter, r *http.Request) {
 	go h.writeLoop(ctx, ws, a.c, true)
 	go a.recheck(ctx)
 
-	a.c.send(encode(map[string]any{"type": "welcome"}))
 	for {
 		_, raw, err := ws.Read(ctx)
 		if err != nil {
 			return
 		}
-		var cmd cableCommand
-		if json.Unmarshal(raw, &cmd) != nil {
+		h.mu.Lock()
+		ready := a.serverID != 0
+		h.mu.Unlock()
+		if ready {
+			a.frame(ctx, raw)
 			continue
 		}
-		switch cmd.Command {
-		case "subscribe":
-			a.subscribe(ctx, cmd.Identifier)
-		case "unsubscribe":
-			h.mu.Lock()
-			if cmd.Identifier == a.identifier && a.serverID != 0 {
-				remove(h.agents, a.serverID, a)
-				a.identifier, a.serverID = "", 0
-			}
-			h.mu.Unlock()
-		case "message":
-			h.mu.Lock()
-			subscribed := cmd.Identifier == a.identifier && a.serverID != 0
-			h.mu.Unlock()
-			if subscribed {
-				a.frame(ctx, cmd.Data)
-			}
+		var hi hello
+		if json.Unmarshal(raw, &hi) == nil && hi.Type == "hello" {
+			a.hello(ctx, hi.MachineID)
 		}
 	}
 }
 
-// writeLoop writes what the outbox holds, with Action Cable's pings for agents.
-func (h *Hub) writeLoop(ctx context.Context, ws *websocket.Conn, c *conn, cablePings bool) {
+// writeLoop writes what the outbox holds, with a ping every pingEvery when
+// pings is set, so an agent can tell a quiet line from a dead one.
+func (h *Hub) writeLoop(ctx context.Context, ws *websocket.Conn, c *conn, pings bool) {
 	t := time.NewTicker(pingEvery)
 	defer t.Stop()
 	for {
@@ -171,8 +163,8 @@ func (h *Hub) writeLoop(ctx context.Context, ws *websocket.Conn, c *conn, cableP
 				return
 			}
 		case <-t.C:
-			if cablePings {
-				c.send(encode(map[string]any{"type": "ping", "message": h.now().Unix()}))
+			if pings {
+				c.send(encode(map[string]any{"type": "ping"}))
 			}
 		}
 	}
@@ -196,23 +188,12 @@ func (a *agentConn) recheck(ctx context.Context) {
 	}
 }
 
-// subscribe accepts AgentChannel for a server the agent has created with a
-// first snapshot, and that its token speaks for.
-func (a *agentConn) subscribe(ctx context.Context, identifier string) {
+// hello accepts the line for a server the agent has created with a first
+// snapshot, and that its token speaks for.
+func (a *agentConn) hello(ctx context.Context, machineID string) {
 	h := a.hub
-	var id struct {
-		Channel   string `json:"channel"`
-		MachineID string `json:"machine_id"`
-	}
-	reject := func() { a.c.send(encode(map[string]any{"identifier": identifier, "type": "reject_subscription"})) }
-	h.mu.Lock()
-	already := a.identifier != ""
-	h.mu.Unlock()
-	if len(identifier) > maxIdentifier || json.Unmarshal([]byte(identifier), &id) != nil || id.Channel != "AgentChannel" || already {
-		reject()
-		return
-	}
-	machine := strings.TrimSpace(id.MachineID)
+	reject := func() { a.c.send(encode(map[string]any{"type": "rejected"})) }
+	machine := strings.TrimSpace(machineID)
 	if r := []rune(machine); len(r) > 128 {
 		machine = string(r[:128])
 	}
@@ -221,10 +202,10 @@ func (a *agentConn) subscribe(ctx context.Context, identifier string) {
 		reject()
 		return
 	}
-	a.c.send(encode(map[string]any{"identifier": identifier, "type": "confirm_subscription"}))
+	a.c.send(encode(map[string]any{"type": "ready"}))
 
 	h.mu.Lock()
-	a.identifier, a.serverID = identifier, serverID
+	a.serverID = serverID
 	add(h.agents, serverID, a)
 	now := h.now()
 	if left := h.statsLease[serverID].Sub(now); left > 0 {
@@ -278,10 +259,10 @@ func (a *agentConn) findServer(ctx context.Context, machine string) (int64, erro
 
 // frame takes one frame from the agent: stats for its watchers, a log batch
 // for its readers. Only containers on the agent's own server are relayed.
-func (a *agentConn) frame(ctx context.Context, data string) {
+func (a *agentConn) frame(ctx context.Context, data []byte) {
 	h := a.hub
 	var raw map[string]json.RawMessage
-	if json.Unmarshal([]byte(data), &raw) != nil {
+	if json.Unmarshal(data, &raw) != nil {
 		return
 	}
 	var action string

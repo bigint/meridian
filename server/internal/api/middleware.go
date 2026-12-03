@@ -130,7 +130,7 @@ func isAgent(r *http.Request) bool {
 		return r.URL.Path == "/agent/snapshots" || r.URL.Path == "/agent/reports" || r.URL.Path == "/agent/join" ||
 			r.URL.Path == "/github/webhook"
 	case r.Method == http.MethodGet:
-		return r.URL.Path == "/cable" || r.URL.Path == "/agent/desired" || r.URL.Path == "/github/callback"
+		return r.URL.Path == "/agent/live" || r.URL.Path == "/agent/desired" || r.URL.Path == "/github/callback"
 	}
 	return false
 }

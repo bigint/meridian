@@ -1,7 +1,6 @@
 // Package live is Meridian's own hub for what is never stored: live stats,
-// container logs and traffic. Agents hold one WebSocket each on /cable,
-// speaking Action Cable's JSON protocol as the agents in the field already
-// do; browsers read on /live. Leases tell an agent to stream only while
+// container logs and traffic. Agents hold one WebSocket each on
+// /agent/live; browsers read on /live. Leases tell an agent to stream only while
 // someone is looking. Everything is in memory: one Meridian process, and
 // state that is gone on restart is state nobody needed.
 package live

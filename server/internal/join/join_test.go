@@ -2,6 +2,7 @@ package join
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"slices"
@@ -205,5 +206,63 @@ func TestMeshPeersExcludeSelfAndDeleted(t *testing.T) {
 func TestAddress(t *testing.T) {
 	if Address(1) != "10.210.0.1" || Address(256) != "10.210.1.0" || Address(300) != "10.210.1.44" {
 		t.Fatal(Address(1), Address(256), Address(300))
+	}
+}
+
+// deploymentOn makes a deployment of a new service with status, claimed by
+// server when it is building.
+func deploymentOn(t *testing.T, st *store.Store, server int64, name, status string) int64 {
+	t.Helper()
+	var id int64
+	err := st.WriteTx(context.Background(), func(tx *sql.Tx) error {
+		q := db.New(tx)
+		ts := store.Time{Time: now}
+		p, err := q.CreateProject(context.Background(), db.CreateProjectParams{Name: name, CreatedAt: ts, UpdatedAt: ts})
+		if err != nil {
+			return err
+		}
+		svc, err := q.CreateService(context.Background(), db.CreateServiceParams{ProjectID: p.ID, Name: name, Settings: []byte("{}"), CreatedAt: ts, UpdatedAt: ts})
+		if err != nil {
+			return err
+		}
+		d, err := q.CreateDeployment(context.Background(), db.CreateDeploymentParams{ServiceID: svc.ID, Kind: "push", Settings: []byte("{}"), Status: status, CreatedAt: ts})
+		if err != nil {
+			return err
+		}
+		id = d.ID
+		_, err = tx.ExecContext(context.Background(), "UPDATE deployments SET server_id = ?, build_log = 'step 1\n' WHERE id = ?", server, id)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+// Deleting a builder fails the builds it had claimed; another builder's
+// build and an active deployment are left alone.
+func TestDeleteFailsItsBuilds(t *testing.T) {
+	st := storetest.NewMigrated(t)
+	ctx := context.Background()
+	gone := joinAs(t, st, "m1", "builder")
+	other := joinAs(t, st, "m2", "builder")
+	mine := deploymentOn(t, st, gone.ServerID, "web", "building")
+	theirs := deploymentOn(t, st, other.ServerID, "api", "building")
+	active := deploymentOn(t, st, gone.ServerID, "db", "active")
+	if err := Delete(ctx, st, gone.ServerID, now); err != nil {
+		t.Fatal(err)
+	}
+	q := db.New(st.ReadDB())
+	d, err := q.GetDeployment(ctx, mine)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Status != "failed" || d.Error.String != "The builder was removed." || d.BuildLog != "step 1\nThe builder was removed.\n" || !d.FinishedAt.Valid {
+		t.Fatalf("its build = %s %q, log %q", d.Status, d.Error.String, d.BuildLog)
+	}
+	for id, want := range map[int64]string{theirs: "building", active: "active"} {
+		if d, _ := q.GetDeployment(ctx, id); d.Status != want {
+			t.Fatalf("deployment %d is %s, want %s", id, d.Status, want)
+		}
 	}
 }

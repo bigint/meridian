@@ -38,6 +38,19 @@ const (
 	StaleAfter = 2 * time.Minute
 	// RegistryPort is where the builder's registry listens on the mesh.
 	RegistryPort = "5000"
+	// ReplacedLine ends the log of a build a newer deployment replaced.
+	ReplacedLine = "A newer deployment replaced this one.\n"
+	// BuilderQuietAfter is how long a build may go without a log line or
+	// a heartbeat from its builder before it fails. A builder posts every
+	// second, so this is a builder that died or lost the network.
+	BuilderQuietAfter = 10 * time.Minute
+	// SweepEvery is how often Meridian looks for quiet builds.
+	SweepEvery = time.Minute
+
+	// hearEvery is how often a heartbeat is written down.
+	hearEvery = 30 * time.Second
+	// quietMessage is a quiet build's error, and its log's last line.
+	quietMessage = "The builder stopped answering."
 )
 
 // Handler serves /agent/builds/... to builders.
@@ -240,6 +253,7 @@ func (h *Handler) log(w http.ResponseWriter, r *http.Request, _ db.Server, d db.
 		return
 	}
 	ctx := r.Context()
+	now := h.now()
 	status := ""
 	err = h.Store.WriteTx(ctx, func(tx *sql.Tx) error {
 		q := db.New(tx)
@@ -248,10 +262,18 @@ func (h *Handler) log(w http.ResponseWriter, r *http.Request, _ db.Server, d db.
 			return err
 		}
 		status = cur.Status
-		if status != "building" || len(text) == 0 {
+		if status != "building" {
 			return nil
 		}
-		return q.AppendBuildLog(ctx, db.AppendBuildLogParams{BuildLog: Tail(cur.BuildLog+string(text), MaxBuildLogBytes), ID: d.ID})
+		heard := store.NullTime{Time: store.Time{Time: now}, Valid: true}
+		if len(text) == 0 {
+			// A heartbeat: written now and then, not every second.
+			if cur.HeardAt.Valid && now.Sub(cur.HeardAt.Time.Time) < hearEvery {
+				return nil
+			}
+			return q.HearBuild(ctx, db.HearBuildParams{HeardAt: heard, ID: d.ID})
+		}
+		return q.AppendBuildLog(ctx, db.AppendBuildLogParams{BuildLog: Tail(cur.BuildLog+string(text), MaxBuildLogBytes), HeardAt: heard, ID: d.ID})
 	})
 	if err != nil {
 		h.fail(w, "builds: log", err)
@@ -283,7 +305,8 @@ func Tail(s string, max int) string {
 	return s
 }
 
-// finish ends a build: its image deploys, or it failed. Only a building
+// finish ends a build: its image deploys, or it failed, or a newer
+// deployment already went out and it is removed. Only a building
 // deployment finishes, so a retried finish, or one after a cancel, changes
 // nothing and answers 409.
 func (h *Handler) finish(w http.ResponseWriter, r *http.Request, srv db.Server, d db.Deployment) {
@@ -322,6 +345,18 @@ func (h *Handler) finish(w http.ResponseWriter, r *http.Request, srv db.Server, 
 			return err
 		}
 		image := ImageRef(srv.MeshIndex.Int64, svc.ProjectID, svc.ID, cur.ID) + "@" + digest
+		// A rollback, a redeploy or another build went out while this one
+		// built: it is older, so it never deploys over them.
+		newer, err := q.CountNewerLive(ctx, db.CountNewerLiveParams{ServiceID: svc.ID, ID: cur.ID})
+		if err != nil {
+			return err
+		}
+		if newer > 0 {
+			status = "replaced"
+			return q.ReplaceBuild(ctx, db.ReplaceBuildParams{
+				Image: image, BuildLog: Tail(cur.BuildLog+ReplacedLine, MaxBuildLogBytes), FinishedAt: at, ID: cur.ID,
+			})
+		}
 		if err := q.FinishBuild(ctx, db.FinishBuildParams{Image: image, ID: cur.ID}); err != nil {
 			return err
 		}
@@ -337,6 +372,12 @@ func (h *Handler) finish(w http.ResponseWriter, r *http.Request, srv db.Server, 
 		return
 	}
 	switch status {
+	case "replaced":
+		if h.Lines != nil {
+			h.Lines(d.ID, ReplacedLine)
+		}
+		h.changed()
+		w.WriteHeader(http.StatusOK)
 	case "failed":
 		h.changed()
 		w.WriteHeader(http.StatusOK)
@@ -360,6 +401,24 @@ func truncate(s string, max int) string {
 		s = s[:len(s)-1]
 	}
 	return s
+}
+
+// FailQuietBuilds fails every build whose builder hasn't posted a log line
+// or a heartbeat for BuilderQuietAfter before now, and says how many. The
+// service's active deployment keeps serving. Meridian runs it every
+// SweepEvery.
+func FailQuietBuilds(ctx context.Context, st *store.Store, now time.Time) (int, error) {
+	var ids []int64
+	err := st.WriteTx(ctx, func(tx *sql.Tx) error {
+		var err error
+		ids, err = db.New(tx).FailQuietBuilds(ctx, db.FailQuietBuildsParams{
+			Error: sql.NullString{String: quietMessage, Valid: true}, Line: quietMessage + "\n",
+			Now:    store.NullTime{Time: store.Time{Time: now}, Valid: true},
+			Before: store.NullTime{Time: store.Time{Time: now.Add(-BuilderQuietAfter)}, Valid: true},
+		})
+		return err
+	})
+	return len(ids), err
 }
 
 // RequeueStale gives back to the queue every build a builder claimed more

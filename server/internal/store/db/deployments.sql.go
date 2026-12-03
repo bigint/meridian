@@ -27,7 +27,7 @@ func (q *Queries) ActivateDeployment(ctx context.Context, arg ActivateDeployment
 }
 
 const activeDeployment = `-- name: ActiveDeployment :one
-SELECT id, service_id, actor_id, kind, commit_sha, commit_message, image, settings, variables_nonce, variables_ciphertext, status, error, build_log, server_id, created_at, started_at, finished_at FROM deployments WHERE service_id = ? AND status = 'active' ORDER BY id DESC LIMIT 1
+SELECT id, service_id, actor_id, kind, commit_sha, commit_message, image, settings, variables_nonce, variables_ciphertext, status, error, build_log, server_id, created_at, started_at, finished_at, heard_at FROM deployments WHERE service_id = ? AND status = 'active' ORDER BY id DESC LIMIT 1
 `
 
 func (q *Queries) ActiveDeployment(ctx context.Context, serviceID int64) (Deployment, error) {
@@ -51,22 +51,60 @@ func (q *Queries) ActiveDeployment(ctx context.Context, serviceID int64) (Deploy
 		&i.CreatedAt,
 		&i.StartedAt,
 		&i.FinishedAt,
+		&i.HeardAt,
 	)
 	return i, err
 }
 
 const appendBuildLog = `-- name: AppendBuildLog :exec
-UPDATE deployments SET build_log = ? WHERE id = ?
+UPDATE deployments SET build_log = ?, heard_at = ? WHERE id = ?
 `
 
 type AppendBuildLogParams struct {
 	BuildLog string
+	HeardAt  store.NullTime
 	ID       int64
 }
 
 func (q *Queries) AppendBuildLog(ctx context.Context, arg AppendBuildLogParams) error {
-	_, err := q.db.ExecContext(ctx, appendBuildLog, arg.BuildLog, arg.ID)
+	_, err := q.db.ExecContext(ctx, appendBuildLog, arg.BuildLog, arg.HeardAt, arg.ID)
 	return err
+}
+
+const cancelPendingDeployments = `-- name: CancelPendingDeployments :many
+UPDATE deployments SET status = 'cancelled', finished_at = ?1
+WHERE service_id = ?2 AND status IN ('queued', 'building')
+RETURNING id
+`
+
+type CancelPendingDeploymentsParams struct {
+	Now       store.NullTime
+	ServiceID int64
+}
+
+// Queued and building deployments of the service are cancelled: a builder
+// hears it at its next log write.
+func (q *Queries) CancelPendingDeployments(ctx context.Context, arg CancelPendingDeploymentsParams) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, cancelPendingDeployments, arg.Now, arg.ServiceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const cancelQueuedDeployments = `-- name: CancelQueuedDeployments :many
@@ -105,11 +143,44 @@ func (q *Queries) CancelQueuedDeployments(ctx context.Context, arg CancelQueuedD
 	return items, nil
 }
 
+const countNewerActive = `-- name: CountNewerActive :one
+SELECT COUNT(*) FROM deployments WHERE service_id = ?1 AND id > ?2 AND status = 'active'
+`
+
+type CountNewerActiveParams struct {
+	ServiceID int64
+	ID        int64
+}
+
+func (q *Queries) CountNewerActive(ctx context.Context, arg CountNewerActiveParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countNewerActive, arg.ServiceID, arg.ID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countNewerLive = `-- name: CountNewerLive :one
+SELECT COUNT(*) FROM deployments WHERE service_id = ?1 AND id > ?2 AND status IN ('deploying', 'active')
+`
+
+type CountNewerLiveParams struct {
+	ServiceID int64
+	ID        int64
+}
+
+// Deployments of the service newer than id that are deploying or active.
+func (q *Queries) CountNewerLive(ctx context.Context, arg CountNewerLiveParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countNewerLive, arg.ServiceID, arg.ID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createDeployment = `-- name: CreateDeployment :one
 INSERT INTO deployments (service_id, actor_id, kind, commit_sha, commit_message, image, settings,
   variables_nonce, variables_ciphertext, status, created_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, service_id, actor_id, kind, commit_sha, commit_message, image, settings, variables_nonce, variables_ciphertext, status, error, build_log, server_id, created_at, started_at, finished_at
+RETURNING id, service_id, actor_id, kind, commit_sha, commit_message, image, settings, variables_nonce, variables_ciphertext, status, error, build_log, server_id, created_at, started_at, finished_at, heard_at
 `
 
 type CreateDeploymentParams struct {
@@ -159,12 +230,13 @@ func (q *Queries) CreateDeployment(ctx context.Context, arg CreateDeploymentPara
 		&i.CreatedAt,
 		&i.StartedAt,
 		&i.FinishedAt,
+		&i.HeardAt,
 	)
 	return i, err
 }
 
 const currentDeployment = `-- name: CurrentDeployment :one
-SELECT id, service_id, actor_id, kind, commit_sha, commit_message, image, settings, variables_nonce, variables_ciphertext, status, error, build_log, server_id, created_at, started_at, finished_at FROM deployments WHERE service_id = ? AND status IN ('deploying', 'active')
+SELECT id, service_id, actor_id, kind, commit_sha, commit_message, image, settings, variables_nonce, variables_ciphertext, status, error, build_log, server_id, created_at, started_at, finished_at, heard_at FROM deployments WHERE service_id = ? AND status IN ('deploying', 'active')
 ORDER BY CASE status WHEN 'deploying' THEN 0 ELSE 1 END, id DESC LIMIT 1
 `
 
@@ -190,8 +262,93 @@ func (q *Queries) CurrentDeployment(ctx context.Context, serviceID int64) (Deplo
 		&i.CreatedAt,
 		&i.StartedAt,
 		&i.FinishedAt,
+		&i.HeardAt,
 	)
 	return i, err
+}
+
+const failQuietBuilds = `-- name: FailQuietBuilds :many
+UPDATE deployments SET status = 'failed', error = ?1, build_log = build_log || ?2, finished_at = ?3
+WHERE status = 'building' AND (heard_at < ?4 OR (heard_at IS NULL AND started_at < ?4))
+RETURNING id
+`
+
+type FailQuietBuildsParams struct {
+	Error  sql.NullString
+	Line   string
+	Now    store.NullTime
+	Before store.NullTime
+}
+
+// Builds whose builder hasn't posted since before: it went away.
+func (q *Queries) FailQuietBuilds(ctx context.Context, arg FailQuietBuildsParams) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, failQuietBuilds,
+		arg.Error,
+		arg.Line,
+		arg.Now,
+		arg.Before,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const failServerBuilds = `-- name: FailServerBuilds :many
+UPDATE deployments SET status = 'failed', error = ?1, build_log = build_log || ?2, finished_at = ?3
+WHERE status = 'building' AND server_id = ?4
+RETURNING id
+`
+
+type FailServerBuildsParams struct {
+	Error    sql.NullString
+	Line     string
+	Now      store.NullTime
+	ServerID sql.NullInt64
+}
+
+// Builds a deleted builder had claimed.
+func (q *Queries) FailServerBuilds(ctx context.Context, arg FailServerBuildsParams) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, failServerBuilds,
+		arg.Error,
+		arg.Line,
+		arg.Now,
+		arg.ServerID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const finishBuild = `-- name: FinishBuild :exec
@@ -209,7 +366,7 @@ func (q *Queries) FinishBuild(ctx context.Context, arg FinishBuildParams) error 
 }
 
 const getDeployment = `-- name: GetDeployment :one
-SELECT id, service_id, actor_id, kind, commit_sha, commit_message, image, settings, variables_nonce, variables_ciphertext, status, error, build_log, server_id, created_at, started_at, finished_at FROM deployments WHERE id = ?
+SELECT id, service_id, actor_id, kind, commit_sha, commit_message, image, settings, variables_nonce, variables_ciphertext, status, error, build_log, server_id, created_at, started_at, finished_at, heard_at FROM deployments WHERE id = ?
 `
 
 func (q *Queries) GetDeployment(ctx context.Context, id int64) (Deployment, error) {
@@ -233,8 +390,24 @@ func (q *Queries) GetDeployment(ctx context.Context, id int64) (Deployment, erro
 		&i.CreatedAt,
 		&i.StartedAt,
 		&i.FinishedAt,
+		&i.HeardAt,
 	)
 	return i, err
+}
+
+const hearBuild = `-- name: HearBuild :exec
+UPDATE deployments SET heard_at = ? WHERE id = ?
+`
+
+type HearBuildParams struct {
+	HeardAt store.NullTime
+	ID      int64
+}
+
+// The builder's heartbeat: an empty log write.
+func (q *Queries) HearBuild(ctx context.Context, arg HearBuildParams) error {
+	_, err := q.db.ExecContext(ctx, hearBuild, arg.HeardAt, arg.ID)
+	return err
 }
 
 const listActiveDeployments = `-- name: ListActiveDeployments :many
@@ -405,7 +578,7 @@ func (q *Queries) ListNewestDeployments(ctx context.Context) ([]ListNewestDeploy
 }
 
 const newestDeployment = `-- name: NewestDeployment :one
-SELECT id, service_id, actor_id, kind, commit_sha, commit_message, image, settings, variables_nonce, variables_ciphertext, status, error, build_log, server_id, created_at, started_at, finished_at FROM deployments WHERE service_id = ? ORDER BY id DESC LIMIT 1
+SELECT id, service_id, actor_id, kind, commit_sha, commit_message, image, settings, variables_nonce, variables_ciphertext, status, error, build_log, server_id, created_at, started_at, finished_at, heard_at FROM deployments WHERE service_id = ? ORDER BY id DESC LIMIT 1
 `
 
 func (q *Queries) NewestDeployment(ctx context.Context, serviceID int64) (Deployment, error) {
@@ -429,12 +602,13 @@ func (q *Queries) NewestDeployment(ctx context.Context, serviceID int64) (Deploy
 		&i.CreatedAt,
 		&i.StartedAt,
 		&i.FinishedAt,
+		&i.HeardAt,
 	)
 	return i, err
 }
 
 const oldestQueuedDeployment = `-- name: OldestQueuedDeployment :one
-SELECT id, service_id, actor_id, kind, commit_sha, commit_message, image, settings, variables_nonce, variables_ciphertext, status, error, build_log, server_id, created_at, started_at, finished_at FROM deployments WHERE status = 'queued' ORDER BY created_at, id LIMIT 1
+SELECT id, service_id, actor_id, kind, commit_sha, commit_message, image, settings, variables_nonce, variables_ciphertext, status, error, build_log, server_id, created_at, started_at, finished_at, heard_at FROM deployments WHERE status = 'queued' ORDER BY created_at, id LIMIT 1
 `
 
 func (q *Queries) OldestQueuedDeployment(ctx context.Context) (Deployment, error) {
@@ -458,6 +632,7 @@ func (q *Queries) OldestQueuedDeployment(ctx context.Context) (Deployment, error
 		&i.CreatedAt,
 		&i.StartedAt,
 		&i.FinishedAt,
+		&i.HeardAt,
 	)
 	return i, err
 }
@@ -495,8 +670,31 @@ func (q *Queries) RemoveOtherActive(ctx context.Context, arg RemoveOtherActivePa
 	return err
 }
 
+const replaceBuild = `-- name: ReplaceBuild :exec
+UPDATE deployments SET status = 'removed', image = ?, build_log = ?, finished_at = ? WHERE id = ? AND status = 'building'
+`
+
+type ReplaceBuildParams struct {
+	Image      string
+	BuildLog   string
+	FinishedAt store.NullTime
+	ID         int64
+}
+
+// A build that finished after a newer deployment went out is removed, with
+// its image kept to roll back to.
+func (q *Queries) ReplaceBuild(ctx context.Context, arg ReplaceBuildParams) error {
+	_, err := q.db.ExecContext(ctx, replaceBuild,
+		arg.Image,
+		arg.BuildLog,
+		arg.FinishedAt,
+		arg.ID,
+	)
+	return err
+}
+
 const requeueDeployment = `-- name: RequeueDeployment :exec
-UPDATE deployments SET status = 'queued', started_at = NULL, server_id = NULL, build_log = '' WHERE id = ?
+UPDATE deployments SET status = 'queued', started_at = NULL, server_id = NULL, build_log = '', heard_at = NULL WHERE id = ?
 `
 
 func (q *Queries) RequeueDeployment(ctx context.Context, id int64) error {

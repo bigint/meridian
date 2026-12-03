@@ -6,12 +6,12 @@ It is styled with Tailwind and built from small React components: pages are serv
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../docs/screenshots/board-dark.png">
-  <img alt="The board: Needs attention sentences above a grid of apps and servers, each cell showing the version that runs there" src="../docs/screenshots/board.png">
+  <img alt="The board: Needs attention sentences above a grid of services and servers, each cell showing the version that runs there" src="../docs/screenshots/board.png">
 </picture>
 
 ## Principles
 
-- **Sentences first, tables second.** Every page opens with what most people came for. The board starts with **Needs attention** in plain sentences ("web isn't running on web-2, but Git says it should"). The grid comes after.
+- **Sentences first, tables second.** Every page opens with what most people came for. The board starts with **Needs attention** in plain sentences ("web isn't running on web-2, but Meridian's record says it should"). The grid comes after.
 - **Technical values are monospace.** Versions, SHAs, hostnames, labels and file paths use `font-mono`, so they line up and are easy to copy.
 - **State is never colour alone.** Every drift state is a symbol and a word as well as a tint (`✓ In sync`, `≠ Drifted`, `✕ Missing`, `? Stray`, `… Stale`, `– Unknown`).
 - **One primary action per view.** The primary `Button` variant is indigo. Everything else is a plain, danger or quiet button.
@@ -63,9 +63,9 @@ Each token is a theme colour, used as `bg-surface`, `text-ink-muted` and so on. 
 ## Layout
 
 - **Sidebar** (`web/components/sidebar.tsx`): Projects, Board, Map, Servers and Activity, then Settings at the foot. One toggle collapses it to an icon rail and back. The choice is a cookie, so the server renders the right width on every page.
-- **Top bar** (`web/components/topbar.tsx`): search that finds any app, server or project as you type (Enter opens the first match), and the account menu.
+- **Top bar** (`web/components/topbar.tsx`): search that finds any service, server or project as you type (Enter opens the first match), and the account menu.
 - **Phones:** the sidebar is a native `popover` drawer behind a **Menu** button, so it needs no JavaScript.
-- **Main column and side panel** (`Split`): an app and a server put their content on the left and what you act on in a `Panel` on the right. An app's panel ships versions, and a server's holds its facts. The Board and the Map take the full width: an app's name on the board opens its page, and a place on the map opens its server, or the board for its region. On narrow screens the panel drops below.
+- **Main column and side panel** (`Split`): a service and a server put their content on the left and what you act on in a `Panel` on the right. A service's panel holds its deployments, and a server's holds its facts. The Board and the Map take the full width: a service's name on the board opens its page, and a place on the map opens its server, or the board for its region. On narrow screens the panel drops below.
 - **Logs and traffic** fill the page below their header, so the scroller of lines gets every row the window has.
 - **Error pages** are Next.js's own: `web/app/not-found.tsx`, `error.tsx` and `global-error.tsx`. While the web server is down, the Go server answers with a plain page of its own.
 
@@ -75,7 +75,7 @@ Small, repeated pieces are components in `web/components/page.tsx`: `PageHeader`
 
 Links that change one query parameter (the board's chips and pages, Activity's pages) are built by `pathWith` (`web/lib/drift.ts`) from the page's own path and query, never from a URL the request carries, so a query string can't pick the link's host or route.
 
-**The version cell** is the unit of the whole interface: one app on one server, showing the version actually running, tinted by its drift state. Green is what Git says. Amber with ≠ is another version. Red ✕ is missing. Dotted is stray. Dashed is a quiet agent or unknown. The state is also a word for screen readers and a different border.
+**The version cell** is the unit of the whole interface: one service on one server, showing the deployment actually running, tinted by its drift state. Green is what Meridian's record says. Amber with ≠ is another version. Red ✕ is missing. Dotted is stray. Dashed is a quiet agent or unknown. The state is also a word for screen readers and a different border.
 
 **The map** marks each place with its worst state (purple while a deploy goes out) and the number of servers there. It names only Meridian, places that need you and the one you picked. The rest are named on hover and in the table.
 
@@ -89,6 +89,6 @@ Links that change one query parameter (the board's chips and pages, Activity's p
 
 ## From basic to advanced
 
-1. **Basic.** Open Meridian and read the sentences under Needs attention. Each links to the app or server it's about. If nothing needs attention, Meridian says so.
-2. **Regular.** Move between places with the sidebar or the search box. Click an app in the grid to open its page, where you deploy it or roll it back. The state chips filter the grid.
-3. **Advanced.** Open the filters (label, project, state, grouping), switch between apps × servers and servers × apps, and read the map for where things run and what is moving between them.
+1. **Basic.** Open Meridian and read the sentences under Needs attention. Each links to the service or server it's about. If nothing needs attention, Meridian says so.
+2. **Regular.** Move between places with the sidebar or the search box. Click a service in the grid to open its page, where you deploy it or roll it back. The state chips filter the grid.
+3. **Advanced.** Open the filters (label, project, state, grouping), switch between services × servers and servers × services, and read the map for where things run and what is moving between them.

@@ -19,7 +19,7 @@ Roles combine. One server with `--role control,builder,node` runs everything, wh
 
 Every server, whatever its roles, also runs two programs:
 
-- **`meridian-agent`** reports what runs on the server, and streams its stats and logs while you watch. It only reads.
+- **`meridian-agent`** reports what runs on the server, and streams its stats and logs while you watch. Its code only reads from Docker; see [Security](/operate/security#how-each-protection-works).
 - **`kaji node`** keeps the server on the [mesh](#the-mesh), and on a node, runs the services Meridian places there.
 
 Each of them, like the builder's `kaji build`, connects out to Meridian over HTTPS. Meridian never connects in.
@@ -105,16 +105,19 @@ systemctl restart meridian-agent
 
 You can also set a location on the server's page, under **Location on the map**. See [Servers and agents](/concepts/servers-and-agents#labels).
 
-## Turn logs on
+## Turn logs off
 
-The agent sends container logs, and Torii's request lines for [traffic](/guides/traffic), only with `MERIDIAN_LOGS=1`. The installer leaves it off. To turn it on for a server:
+The agent sends container logs, and Torii's request lines for [traffic](/guides/traffic), while a page asks for them. The installer runs it with `MERIDIAN_LOGS=1`, so logs are on for every server. A service's **Logs** tab streams its container's lines. See [Live stats and logs](/guides/live-stats-and-logs).
+
+To keep a server's logs off Meridian, change `MERIDIAN_LOGS=1` to `MERIDIAN_LOGS=0` in the agent's unit and restart it:
 
 ```bash
-echo 'MERIDIAN_LOGS=1' >> /etc/meridian/meridian.env
+sed -i 's/MERIDIAN_LOGS=1/MERIDIAN_LOGS=0/' /etc/systemd/system/meridian-agent.service
+systemctl daemon-reload
 systemctl restart meridian-agent
 ```
 
-Then a service's **Logs** tab streams its container's lines. See [Live stats and logs](/guides/live-stats-and-logs).
+The setting is in the unit, not in `/etc/meridian/meridian.env`: the unit's `-e MERIDIAN_LOGS=1` wins over the same line in the file. Running the installer again writes the unit afresh and turns logs back on.
 
 ## Proxmox LXC
 

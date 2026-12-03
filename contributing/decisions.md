@@ -168,7 +168,7 @@ A tunnel serves every app. An accessories-only config (`deploy/edge.yml`, labell
 
 A tunnel per app was tried first and dropped. It multiplied tunnels, tokens and connectors to work around apps spread unevenly, where the honest fix is to run them on the connector servers. The tunnel, its routes and its token are made in Cloudflare by a person. Calling the API would need a credential that can change DNS, which breaks "Git is the record" and "Secrets are write-only".
 
-Preview hostnames can be flat, `pr-<n>-<app>.<domain>`, as an opt-in account setting, because Cloudflare's free certificate covers one level below the domain. Nested stays the default so existing DNS keeps working. See [Cloudflare Tunnel](../docs/guides/cloudflare-tunnel.mdx).
+Preview hostnames can be flat, `pr-<n>-<app>.<domain>`, as an opt-in account setting, because Cloudflare's free certificate covers one level below the domain. Nested stays the default so existing DNS keeps working. The Cloudflare Tunnel guide described it; it went with tunnels.
 
 ## 34. App traffic is the kamal-proxy logs, filtered by Meridian
 
@@ -176,7 +176,7 @@ kamal-proxy already logs every request as JSON, with the service it routed to an
 
 ## 35. Agents no longer report kamal-proxy routes
 
-This reverses [9](#9-kamal-proxy-routes-are-read-from-the-state-file-in-its-volume). The agent read the state file and sent `proxy_routes`, but nothing in Meridian ever used them. Git says which hosts an app should answer, and Traffic reads kamal-proxy's logs ([34](#34-app-traffic-is-the-kamal-proxy-logs-filtered-by-meridian)). The feature asked for a root agent and an extra volume for nothing, so it is gone. The research stays in [Architecture](architecture.md#kamal-proxy-routes-read-only) in case routes are ever worth showing.
+This reverses [9](#9-kamal-proxy-routes-are-read-from-the-state-file-in-its-volume). The agent read the state file and sent `proxy_routes`, but nothing in Meridian ever used them. Git says which hosts an app should answer, and Traffic reads kamal-proxy's logs ([34](#34-app-traffic-is-the-kamal-proxy-logs-filtered-by-meridian)). The feature asked for a root agent and an extra volume for nothing, so it is gone. The research was kept in the architecture notes of the time, in case routes were ever worth showing.
 
 ## 36. A server is stale after three agent intervals
 
@@ -308,7 +308,7 @@ It is a clean break. A Kamal config in an infra repository is that config's pars
 
 > **Note:** Superseded by [73](#73-the-database-is-the-record).
 
-A project deploys either with CI (`ci`, the default) or with Meridian's servers (`nodes`), set per project, because a repository is one project and one team's choice. Existing projects stay `ci` and behave exactly as before. Switching to `nodes` needs `MERIDIAN_SECRETS_KEY`, and switching back is always allowed. Git is the record in both: configs and version files stay in the infra repository, and Deploy and Roll back still commit. Meridian's own version commits on a `nodes` project carry `[skip ci]`, and the guide tells users to delete `.github/workflows/meridian-deploy.yml` when they switch, since a push of their own would otherwise start it. Placement stays `hosts:` in the config. The design is [the spec](specs/2026-12-02-platform-phase-1-design.md).
+A project deploys either with CI (`ci`, the default) or with Meridian's servers (`nodes`), set per project, because a repository is one project and one team's choice. Existing projects stay `ci` and behave exactly as before. Switching to `nodes` needs `MERIDIAN_SECRETS_KEY`, and switching back is always allowed. Git is the record in both: configs and version files stay in the infra repository, and Deploy and Roll back still commit. Meridian's own version commits on a `nodes` project carry `[skip ci]`, and the guide tells users to delete `.github/workflows/meridian-deploy.yml` when they switch, since a push of their own would otherwise start it. Placement stays `hosts:` in the config. The design was the phase 1 spec, since removed with the Git-driven model it described.
 
 ## 63. A kaji node reconciles, and Meridian never connects in
 
@@ -332,7 +332,7 @@ A node reports each unit as applying, succeeded, failed or removed. A deploy is 
 
 > **Note:** Superseded by [74](#74-one-installer-three-roles-joined-with-one-line).
 
-A server has one role, `node` or `build`, or none, set on its page. `node` marks a server that runs apps for every `hosts: ["*"]`, and `build` marks the one server that builds images. A server can't be both, and only one server is the build server. A role is Meridian's own data and not Git's, so it isn't in a config, and a server with no role changes nothing for anything that names it in `hosts:`. The design is [the spec](specs/2026-12-03-platform-phase-2-design.md).
+A server has one role, `node` or `build`, or none, set on its page. `node` marks a server that runs apps for every `hosts: ["*"]`, and `build` marks the one server that builds images. A server can't be both, and only one server is the build server. A role is Meridian's own data and not Git's, so it isn't in a config, and a server with no role changes nothing for anything that names it in `hosts:`. The design was the phase 2 spec, since removed with the Git-driven model it described.
 
 ## 68. Builds run over SSH on one build server
 

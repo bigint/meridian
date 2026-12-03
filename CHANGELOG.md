@@ -2,67 +2,38 @@
 
 ## Unreleased
 
-Meridian is rewritten as a Go server and a Next.js app, in one container with SQLite as before. It deploys with Kaji, its own deployer, and Torii, its own proxy, in place of Kamal and kamal-proxy. Every page works as it did. Agents keep working unchanged.
+Meridian is now a self-hosted platform, like Railway on your own servers. You connect a GitHub repository or name an image, and Meridian builds it, runs it on one of your servers and serves it on a generated domain. Meridian's database is the record of what runs: there is no infra repository, no deploy config in your repositories and no CI workflow. The server is Go and the pages are Next.js, in one container with SQLite.
 
 ### Upgrading
 
-- Upgrade to v0.1.8 first, if you're on an older release.
-- Kamal configs are no longer read. Convert each one in place with `kaji import config/deploy.yml -o config/deploy.yml`, destination files too, then fix what its warnings name. Keep the paths: Meridian knows an app by its config path, so a renamed config is a new app with no history, and needs the project's **Config paths** changed to match. Until then, each Kamal config shows as a parse error, such as `unknown key "service"`, and its app stays as it was. See [Move from Kamal](docs/guides/move-from-kamal.mdx).
-- Rename the repository secrets: `KAMAL_REGISTRY_PASSWORD` is now `REGISTRY_PASSWORD`, and `KAMAL_SSH_PRIVATE_KEY` is now `KAJI_SSH_KEY`. `.kamal/secrets` is no longer read: Kaji reads every secret a config names from its environment.
-- Press **Add CI workflow** on each project's page, and merge it. The new workflow downloads Kaji from Meridian's release and runs `kaji deploy`.
-- Stop kamal-proxy on each server. The first `kaji deploy` there starts Torii on ports 80 and 443.
-- Deploy Meridian itself from `config/meridian.yml` with `kaji deploy -c config/meridian.yml --version <tag>`, and mount the volume at its new path: `meridian_storage:/meridian/storage`. It's the same volume, so the data comes along.
-- Sign in again: sessions from v0.1 don't carry over.
-- Remove the `job` role from Meridian's config, if you added one, and `SOLID_QUEUE_IN_PUMA`.
-- The three old database files can be deleted: `production_cache.sqlite3`, `production_queue.sqlite3` and `production_cable.sqlite3`. See [Upgrading](docs/operate/upgrading.mdx).
+- There is no upgrade path from v0.x. This release has a new database schema, and v0.x kept apps as configs in an infra repository. Install it on new servers, or on servers you've cleared, and add your services again from their repositories. See [Upgrading](docs/operate/upgrading.mdx).
 
 ### Added
 
-- **Settings → GitHub** makes Meridian's own GitHub App in one click, then installs it on the repositories you pick. Its key and webhook secret are sealed in the database. Pushes arrive by webhook, and Meridian also polls each auto-deploy branch every minute, for a control plane GitHub can't reach.
-- The API has projects and services, from a GitHub repo or an image. Saving a setting stages it, and **apply** deploys the staged changes: with a build of the branch's newest commit when they need one, read from GitHub then, otherwise by redeploying the running image, variables included. Variables are sealed and shown only to people signed in. Rolling back redeploys an earlier image, settings and variables, cancels the service's queued and building deployments, and pauses auto-deploy until someone turns it on again, which builds the branch's newest commit if it isn't the one running.
-- **Projects** is first in the sidebar. A project's page shows its services with their last deploy and domain, and **Add service** takes a **GitHub repo** and branch or an **Image**. A service's page has **Deployments** (Rollback, Cancel, Redeploy), **Variables** (a table, values hidden until **Show**, and a box to paste a `.env`), **Settings** and **Logs**. Saved settings wait in a banner, "2 changes", until **Deploy**. A deployment's page streams its build log live.
-- A builder claims queued builds from Meridian, one at a time, fetches the commit's source through Meridian so it never holds a GitHub token, and streams its log, which a deployment keeps the last 1 MiB of. A build claimed before a restart and never heard from goes back to the queue. A build that finishes after a newer deployment of its service went out, such as a rollback, is removed instead of deployed over it. A build whose builder posts nothing for 10 minutes fails with "The builder stopped answering.", and deleting a builder fails the builds it had claimed; either way the previous deployment keeps serving.
-- Meridian places each service on the node with the most free memory, keeps it there while that node lives, and serves it on a generated `sslip.io` domain on that node. Nodes get structured units, with the service's variables and Meridian's own names, and their reports make a deployment active or failed; a failed deployment leaves the previous one serving.
-- When Meridian hasn't read a project's repository from GitHub for two minutes, **Needs attention** says so first, with GitHub's reason and how old the board's Git side is. The project's page shows the reason as soon as a sync fails, and **Projects** shows `✕ Can't read GitHub`. A sync that stops finishing shows up the same way.
-- A project's page shows **Checked**: when Meridian last read the repository from GitHub.
-
-- The image includes `sqlite3`, for one-off backups.
-- Kaji, a deployer in Go, released as binaries for Linux (amd64, arm64) and macOS (arm64), with `checksums.txt`: `kaji deploy`, `kaji accessory up|down`, `kaji torii upgrade`, `kaji lock release`, `kaji check`, `kaji import` (from a Kamal config) and `kaji version`.
-- Torii, the proxy on every server, as the image `ghcr.io/bigint/meridian-torii`. It gets Let's Encrypt certificates and switches to a new version once it passes its health check. **Traffic** reads its request lines.
-- `meridian check-config [file|-]` reads a Kaji config as the server would.
-- [Move from Kamal](docs/guides/move-from-kamal.mdx), a guide to converting an infra repository.
+- `install.sh` sets up a server in one line, with the roles `control` (Meridian), `builder` (BuildKit, Railpack and a registry) and `node` (your services), in any mix. One server with `--role control,builder,node` runs everything. Every other server joins with a line from **Servers → Add server**, which carries a one-time token and the pin of Meridian's self-signed certificate. Everything runs in Docker under systemd, and running the installer again upgrades a server without changing its identity.
+- Servers join a WireGuard mesh. Nodes pull images from the builder's registry over it, and your services reach each other over it.
+- Projects and services. **Add service** takes a **GitHub repo** and branch, or an **Image**. A service's page has **Deployments**, **Variables**, **Settings** and **Logs**.
+- **Settings → GitHub** makes Meridian's own GitHub App with GitHub's manifest flow, then installs it on the repositories you pick. Pushes arrive by webhook, and Meridian also checks each auto-deploy branch every minute, for a control plane GitHub can't reach.
+- Builds run on the builder with `kaji build`: a root `Dockerfile` builds with BuildKit, and anything else with Railpack. The builder gets each commit's source through Meridian, so it never holds a GitHub credential. A deployment's page streams its build log live.
+- `kaji node` runs on every server. It keeps the server on the mesh, and on a node, runs the services Meridian places there. Meridian places each service on the node with the most free memory, and serves it on a generated `sslip.io` domain on that node.
+- Torii, the proxy on every node, gets Let's Encrypt certificates, and switches traffic to a new container only once it passes its health check. A failed build or start leaves the previous deployment serving.
+- Variables are a table per service, sealed with `MERIDIAN_SECRETS_KEY`, with values hidden until **Show**.
+- Changes to a service's settings and variables are staged, and wait in a banner until **Deploy**. **Redeploy** runs the same image again. **Rollback** redeploys an earlier deployment's image, settings and variables, and pauses auto-deploy until you turn it back on.
+- The board and the map show every server and what runs on it. Server pages show live CPU, memory, load and disk, and each container's numbers, from the agent.
+- Live logs for a service or one container, and **Traffic**, every request through Torii, as they are written. Logs are on for every server the installer sets up, and never stored.
+- Activity records each change, such as a deployment queued, a rollback, a variable changed or a server joined.
 
 ### Changed
 
-- The server is Go and the pages are Next.js, run as their own user, `meridian-web`, which can't read the database or Meridian's environment. Meridian keeps one database file, migrated in place.
-- Meridian reads Kaji configs, in its own process, with the same code `kaji deploy` uses: `config/<app>.yml`, with an overlay `config/<app>.<destination>.yml` per destination. The default config path is `config/*.yml`.
-- The CI workflow runs `kaji deploy`, and **New app** and **Tunnels** write Kaji configs. Tunnel routes go to `http://torii:80`.
-- The agent runs from a Kaji config of its own, `config/meridian-agent.yml`, on a Docker network of its own, `meridian-agent`. The **Agents** page shows it.
-- **Settings → Connections** shows the Kaji release the CI workflow downloads, in place of the Kamal version. The API's `kamal_version` is now `kaji_version`.
-- Pages refresh themselves when an agent reports, a sync lands or a deploy moves, at most every 2 seconds.
-- `MERIDIAN_LOG_LEVEL` sets how much Meridian logs, in place of `RAILS_LOG_LEVEL`. Meridian listens on `PORT`, in place of `HTTP_PORT`, and lives under `/meridian` in the image instead of `/rails`.
-
-- A tunnel's edge config no longer shows as an app on the Apps list, in type to go or in a project's app count. Its old app page opens its tunnel on the Tunnels page.
-- When GitHub says the rate limit is used up, Meridian sends nothing more with that App installation or token until the time GitHub gave, or for a minute when it gives none. A deploy in the meantime says when Meridian asks again.
-- The pages are styled with Tailwind, in place of hand-written CSS. Text is a little larger, and some spacing moves by a step.
-- The map draws about 20 times faster on a large fleet: at 500 servers and 200 apps, in about 0.1 seconds instead of 2.
-- A snapshot that changes nothing no longer rewrites its server's containers: 8 queries instead of 37 for a server with 42. Only the containers that changed are written.
-- Agents' snapshots are saved by a worker of their own, so slow syncs can no longer hold them up until every server shows stale.
-- A request to GitHub gives up after 5 seconds without a connection or 20 without an answer, instead of waiting a minute, retried twice.
-- A first sync reads the version files of all its apps' releases through GitHub's GraphQL API, 100 to a request, instead of one request per release: the release history of 200 apps takes about 240 requests instead of 4,200.
-- The 30-second poll of a repository is dropped while a sync of it is still running or waiting, and a long sync keeps its repository for up to 30 minutes, so a large first sync is never run twice at once.
+- Meridian is for one person. The account made at first run, with the setup code the installer prints, is the only one. There are no invites, roles or teams.
+- The pages are rendered by a Next.js server that runs as its own user, `meridian-web`, and can't read the database or Meridian's environment.
+- Each release publishes the images `meridian`, `meridian-agent`, `meridian-torii`, `meridian-kaji` and `meridian-docs`, and `kaji` binaries for Linux (amd64, arm64) and macOS (arm64) with `checksums.txt`.
 
 ### Removed
 
-- The **Jobs** page at `/jobs`: there is no job queue any more.
-- Invites and **Settings → People**: Meridian is for one person, and the account made at first run is the only one. The `invites` table is dropped.
-- Ruby leaves the image, with the Kamal config parser (`parser/`), `meridian parse-check`, `MERIDIAN_PARSE_USER`, `MERIDIAN_PARSER_DIR` and the `meridian-parse` user.
-- The `kamal logs` and `kamal setup-code` aliases. Use `docker logs meridian-web-<version>` and `docker exec meridian-web-<version> meridian setup-code` on Meridian's host.
-- `SOLID_QUEUE_IN_PUMA`, `JOB_CONCURRENCY`, `RAILS_MAX_THREADS`, `WEB_CONCURRENCY`, `PORT` and `PIDFILE`, and the GitHub settings in Rails credentials. Set GitHub's variables in the environment.
-
-### Fixed
-
-- A `GITHUB_APP_PRIVATE_KEY` that isn't an RSA private key says so, instead of every sync failing with an OpenSSL error.
+- Kamal, kamal-proxy, and Kaji configs in an infra repository: Meridian no longer reads YAML from Git, writes version files or runs a CI workflow. The `kaji` command has `node`, `build`, `mesh-key` and `version` only.
+- Cloudflare Tunnels, the **Jobs** page, invites and **Settings → People**.
+- Ruby and the Rails app.
 
 ## v0.1.8 (2026-11-28)
 

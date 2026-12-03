@@ -31,7 +31,7 @@ The image puts `meridian` on the `PATH`. With no command, it runs the server. On
 </ResponseField>
 
 <ResponseField name="meridian agent-token LABEL..." type="command">
-  Makes an agent token for each label, in the database in `MERIDIAN_DATA_DIR`, and prints `LABEL TOKEN` lines. Tokens with that label before are deleted. The lab uses it.
+  Makes an agent token for each label, in the database in `MERIDIAN_DATA_DIR`, and prints `LABEL TOKEN` lines. Tokens with that label before are deleted.
 </ResponseField>
 
 Meridian migrates its database when it starts, so there is no migration command.
@@ -96,14 +96,15 @@ These are for working on Meridian itself, from a checkout.
   | `bin/docs changelog` | Writes `docs/changelog.mdx` from `CHANGELOG.md`. Nobody commits the page. |
 </ResponseField>
 
-<ResponseField name="bin/lab" type="script">
-  Runs a test fleet on your own machine, in Docker. See [`lab/README.md`](https://github.com/bigint/meridian/blob/main/lab/README.md).
-</ResponseField>
-
 ## Scripts in script
+
+The lab scripts are described in [`lab/README.md`](https://github.com/bigint/meridian/blob/main/lab/README.md).
 
 | Command | What it does |
 | --- | --- |
 | `script/smoke.sh` | Builds the image, runs it, and checks that it serves Meridian, keeps the web server apart from the data and the secrets, and stops cleanly. |
 | `script/lab-install-e2e.sh` | Boots three systemd containers, runs the installer in each as `control,builder`, `node` and `node`, and checks Meridian answers over its pinned certificate and the mesh works. |
+| `script/lab-platform-e2e.sh` | On those three containers, deploys a repository from a fake GitHub, pushes a change and rolls it back, through Meridian's API. |
+| `script/lab-dev-servers.sh` | Joins three systemd containers, a builder and two nodes, to the Meridian that `bin/dev` runs. |
+| `node script/world-map.mjs FILE` | Writes `web/public/world.svg`, the map's outline, from Natural Earth's land GeoJSON. |
 | `node script/docs-changelog.mjs` | Writes `docs/changelog.mdx` from `CHANGELOG.md`. `bin/docs` runs it. |

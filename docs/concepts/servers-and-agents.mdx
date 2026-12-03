@@ -61,11 +61,11 @@ You can also set a server's position with **Save location** on its page. A posit
 Every 15 seconds, the agent sends a snapshot. It holds the machine ID, hostname, agent version, interval and labels, and one entry for each container Kaji started:
 
 - The container's name and image, and its `service` and `role` labels.
-- Its version, read from the end of the container name. For a service, that is its deployment, such as `d42`.
+- Its version, read from the end of the container name. A service's container is named `svc-<service id>-web-<version>`, such as `svc-7-web-d42`, and the agent reads it by its `service` and `role` labels. For a service Meridian built, the version is the deployment, such as `d42`.
 - Its state, health and start time.
 - Its kind: a service's container, or the proxy, `torii`.
 
-Nothing else leaves the server in a snapshot: no environment variables, commands or mounts. Live stats, logs and traffic travel separately, only while someone watches. See [Agent protocol](/reference/agent-protocol).
+Nothing else leaves the server in a snapshot: no environment variables, commands or mounts. Live stats, logs and traffic travel separately, only while you watch. See [Agent protocol](/reference/agent-protocol).
 
 ## Quiet agents
 

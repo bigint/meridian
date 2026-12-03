@@ -9,7 +9,7 @@ This page describes exactly what the [agent](/reference/glossary#agent) sends Me
 The agent opens two connections out to Meridian. Meridian never connects to a server.
 
 - **Snapshots:** `POST /agent/snapshots`, about every 15 seconds. Each one says what runs on the server. Snapshots are the only way a server's record in Meridian changes.
-- **The live line:** one WebSocket to `/cable` that stays open. It carries live stats, logs and traffic, and only while someone in Meridian is looking.
+- **The live line:** one WebSocket to `/cable` that stays open. It carries live stats, logs and traffic, and only while you are looking at a page that needs it.
 
 Both use the same agent token. Every server runs it, set up by the installer: see [Servers](/guides/servers). For the code, see `agent/README.md`.
 
@@ -50,12 +50,12 @@ User-Agent: meridian-agent/v0.1.8
   "containers": [
     {
       "id": "a1a1…",
-      "name": "web-web-production-3f2a9c1e",
-      "image": "registry.example.com/acme/web:3f2a9c1e",
-      "service": "web",
+      "name": "svc-7-web-d42",
+      "image": "10.210.0.1:5000/3-7:d42@sha256:9b2c…",
+      "service": "svc-7",
       "role": "web",
-      "destination": "production",
-      "version": "3f2a9c1e",
+      "destination": "",
+      "version": "d42",
       "kind": "app",
       "state": "running",
       "health": "healthy",
@@ -96,7 +96,7 @@ User-Agent: meridian-agent/v0.1.8
     <ResponseField name="image" type="string">The image reference.</ResponseField>
     <ResponseField name="service" type="string">The `service` label Kaji sets.</ResponseField>
     <ResponseField name="role" type="string">The `role` label Kaji sets.</ResponseField>
-    <ResponseField name="destination" type="string">The `destination` label Kaji sets.</ResponseField>
+    <ResponseField name="destination" type="string">The `destination` label. `kaji node` leaves it empty.</ResponseField>
     <ResponseField name="version" type="string">The container name minus `<service>-<role>[-<destination>]-`. Empty for accessories and Torii.</ResponseField>
     <ResponseField name="kind" type="string">`app`, `accessory` or `proxy`.</ResponseField>
     <ResponseField name="state" type="string">Docker's state: `created`, `running`, `paused`, `restarting`, `removing`, `exited` or `dead`.</ResponseField>
@@ -109,19 +109,19 @@ User-Agent: meridian-agent/v0.1.8
   Present, and `true`, only when the snapshot went over 1 MiB, so the agent dropped containers from the end to fit. Meridian then keeps the containers it no longer sees, instead of deleting them.
 </ResponseField>
 
-The agent recognises containers the way Kaji names them:
+The agent recognises containers by their labels, the way `kaji node` sets them. Each service runs as one unit, `svc-<service id>-0` in Meridian's desired state. Its container has the labels `service=svc-<service id>` and `role=web`, an empty `destination`, and the name `<service>-<role>-<version>`: `svc-7-web-d42` for service 7's deployment 42. A service from an image gets the image's tag as its version.
 
 | Kind | Recognised by |
 | --- | --- |
-| `app` | `service` and `role` labels, plus `destination` when there is one |
-| `accessory` | A `service` label and no `role` label. Kaji names it `<app>-<accessory>`. |
+| `app` | `service` and `role` labels. The version is the name minus `<service>-<role>[-<destination>]-`. |
+| `accessory` | A `service` label and no `role` label. `kaji node` starts none; the agent still reports one it finds. |
 | `proxy` | The container named `torii` |
 
 The agent ignores every other container and never inspects it.
 
 ### How a snapshot finds its server
 
-Meridian answers at once, and saves the snapshot from a queue, one at a time. A server that joined with a join line has a token of its own, bound to it when it joined, so its snapshots land there by step 1. The other steps serve tokens made with `meridian agent-token`, as the lab does. Meridian finds the server in this order:
+Meridian answers at once, and saves the snapshot from a queue, one at a time. A server that joined with a join line has a token of its own, bound to it when it joined, so its snapshots land there by step 1. The other steps serve tokens made with `meridian agent-token` or on the **Agents** page. Meridian finds the server in this order:
 
 1. The server a per-server token already belongs to.
 2. The server with the same machine ID.
@@ -204,7 +204,7 @@ For each lease, the agent keeps `until = max(until, now + min(seconds, 120))`. I
   {"type":"watch","seconds":30}
   ```
 
-  Someone has the server's page open. Each open page renews the lease every 10 seconds. Meridian sends at most one renewal per server every 5 seconds, however many pages watch. A page that has been silent for 75 seconds, such as on a sleeping laptop, stops renewing.
+  The server's page is open. Each open page renews the lease every 10 seconds. Meridian sends at most one renewal per server every 5 seconds, however many pages watch. A page that has been silent for 75 seconds, such as on a sleeping laptop, stops renewing.
 </ResponseField>
 
 <ResponseField name="tail" type="lease">
@@ -212,10 +212,10 @@ For each lease, the agent keeps `until = max(until, now + min(seconds, 120))`. I
   {"type":"tail","container":"<64-hex id>","seconds":30,"backlog":200}
   ```
 
-  Someone is reading this container's logs, or traffic through [Torii](/reference/glossary#torii). A new logs reader asks for `backlog: 200` recent lines; a traffic reader asks for none (`backlog: 0`), and Meridian drops backlog lines before they reach traffic readers. Renewals come every 10 seconds, with `backlog: 0`. The agent accepts a backlog of up to 1,000.
+  A page is reading this container's logs, or traffic through [Torii](/reference/glossary#torii). A new logs reader asks for `backlog: 200` recent lines; a traffic reader asks for none (`backlog: 0`), and Meridian drops backlog lines before they reach traffic readers. Renewals come every 10 seconds, with `backlog: 0`. The agent accepts a backlog of up to 1,000.
 </ResponseField>
 
-When an agent subscribes, Meridian sends it any watch lease still running. It also sends a `tail` with `backlog: 200` for each container someone is still reading. Without this, the agent would miss leases sent while it was away. The agent ignores messages of any other type.
+When an agent subscribes, Meridian sends it any watch lease still running. It also sends a `tail` with `backlog: 200` for each container a page is still reading. Without this, the agent would miss leases sent while it was away. The agent ignores messages of any other type.
 
 ### Frames the agent sends
 
@@ -295,7 +295,7 @@ Meridian keeps only the keys above, and for stats only finite numbers of zero or
 
 - Environment variables, commands, entrypoints, mounts or binds. The agent decodes only the fields on this page, and throws away the rest of Docker's answer as it reads it. A test checks this against sample data full of secrets.
 - Anything about containers that Kaji didn't start.
-- Logs, unless it runs with `MERIDIAN_LOGS=1` and someone is reading them. The agent writes them to no file and keeps none.
+- Logs, unless it runs with `MERIDIAN_LOGS=1` and a page is reading them. The agent writes them to no file and keeps none.
 - Docker API calls through `HTTP_PROXY`, even when one is set to reach Meridian.
 
 The agent calls only these Docker endpoints, and starts, stops and changes nothing:

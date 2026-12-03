@@ -1,6 +1,6 @@
 # Meridian as a self-hosted Railway
 
-Status: approved by the operator, 2026-12-03. Replaces the Git-driven model of [phase 1](2026-12-02-platform-phase-1-design.md) and [phase 2](2026-12-03-platform-phase-2-design.md), which is built and on `main` (builds over SSH, server roles, `hosts: ["*"]`).
+Status: approved by the operator, 2026-12-03. Replaces the Git-driven model of the phase 1 and phase 2 specs (since removed), which was built and on `main` (builds over SSH, server roles, `hosts: ["*"]`).
 
 ## Why
 
@@ -10,7 +10,7 @@ Meridian should be open source and easy to stand up: one command on Ubuntu, Debi
 
 ## Who it is for
 
-You and your team. One install serves one trusted group. Several people sign in with their own accounts (invites from Settings → People, everyone equal, no roles), so Activity names who did what now that Git no longer records it. This reverses decision 45. *(approved by the operator)* There is no sign-up, no tenant isolation, no sandboxing of builds, no quotas and no billing. Nothing in the schema should assume a single user, so teams and tenants can come later.
+One person. One install serves one person's servers, through the one account made at first run. There are no invites, no other accounts and no roles. This was first written as "you and your team", with invites from Settings → People, which reversed decision 45; decision 78 reversed that again. There is no sign-up, no tenant isolation, no sandboxing of builds, no quotas and no billing.
 
 ## The shape
 
@@ -33,7 +33,7 @@ You and your team. One install serves one trusted group. Several people sign in 
 - **Control plane:** one server. Manages everything, and runs no user code unless the same box is also a node.
 - **Builder:** one server. Builds images and keeps the registry.
 - **One box can hold all three roles** (`--role control,builder,node`) for a trial on a single VPS. Torii is then shared by Meridian and the apps, and no service deploy can take Meridian's own route down. *(approved by the operator)*
-- **Nodes:** any number, brought by the team. They run every service and database, and serve public traffic.
+- **Nodes:** any number, brought by you. They run every service and database, and serve public traffic.
 
 ## Goals
 
@@ -47,7 +47,7 @@ You and your team. One install serves one trusted group. Several people sign in 
 ## Non-goals (this design)
 
 - Multi-tenancy, sign-up, billing, untrusted code.
-- Isolation between a team's own projects on the private network.
+- Isolation between your own projects on the private network.
 - Environments and PR previews, wait for CI, watch paths, cron, serverless, TCP proxy, outbound IPv6, regions, config as code.
 - More than one builder or more than one control plane; high availability of the control plane.
 - Database backups (a known limit, first thing after this).
@@ -75,7 +75,7 @@ You and your team. One install serves one trusted group. Several people sign in 
 
 On the builder: Railpack is a front end that produces a build plan for BuildKit, so it is not an alternative to BuildKit. A repo with a `Dockerfile` in its root directory builds with BuildKit's Dockerfile front end; otherwise Railpack detects the language.
 
-The operator chose: database is the record, replacing the infra repo and `ci` mode entirely (B); for one team; start fresh; databases included; control plane, builder and nodes as separate roles.
+The operator chose: database is the record, replacing the infra repo and `ci` mode entirely (B); for one team (since narrowed to one person, decision 78); start fresh; databases included; control plane, builder and nodes as separate roles.
 
 ## Decisions
 

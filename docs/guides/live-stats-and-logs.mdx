@@ -41,21 +41,14 @@ The pill next to **Host** shows the stream's state:
 
 | Note under the tiles | Fix |
 | --- | --- |
-| `Host numbers need the agent's /proc mount.` | The agent can't read the host's `/proc`, so it sends only container numbers. It needs `/proc` mounted at `/host/proc`, read-only. The installer doesn't mount it in this version. |
+| `Host numbers need the agent's /proc mount.` | The agent can't read the host's `/proc`, so it sends only container numbers. It needs `/proc` mounted at `/host/proc`, read-only. The installer mounts it, so check the agent's unit, `/etc/systemd/system/meridian-agent.service`, for `-v /proc:/host/proc:ro`, or run the installer again. |
 | `Nothing yet. The agent needs MERIDIAN_LIVE on, and a reachable /cable.` | No frame came in 15 seconds. Check two things: `MERIDIAN_LIVE` isn't `0`, and your proxy passes WebSockets through to Meridian's `/cable`. |
 
 ## Logs
 
-### Turn logs on
+### Logs are on by default
 
-Logs are off until you turn them on in each server's agent. The installer leaves them off. On the server:
-
-```bash
-echo 'MERIDIAN_LOGS=1' >> /etc/meridian/meridian.env
-systemctl restart meridian-agent
-```
-
-Remove the line, and restart the agent, to keep a server's logs off Meridian again. `MERIDIAN_LIVE=0` turns logs off too, because logs use the same connection as live stats.
+The installer runs each server's agent with `MERIDIAN_LOGS=1`, so logs are on. To keep a server's logs off Meridian, set `MERIDIAN_LOGS=0` in the agent's unit and restart it. See [Turn logs off](/guides/servers#turn-logs-off). `MERIDIAN_LIVE=0` turns logs off too, because logs use the same connection as live stats.
 
 ### Open logs
 
@@ -94,7 +87,7 @@ Notices appear among the lines:
 
 | Notice | Means |
 | --- | --- |
-| `Logs are off on web-1's agent. Set MERIDIAN_LOGS=1 there to turn them on.` | That agent doesn't have logs turned on. See [Turn logs on](#turn-logs-on). |
+| `Logs are off on web-1's agent. Set MERIDIAN_LOGS=1 there to turn them on.` | That agent runs with `MERIDIAN_LOGS=0`. The installer turns logs on; see [Turn logs off](/guides/servers#turn-logs-off) for where the setting lives. |
 | `Logs refused: ...` | The agent won't follow that container, and says why. It follows only Kaji's containers, never its own, and at most 20 at a time. |
 | `120 lines skipped: logged faster than the agent sends` | The container logged more than 512 KB in a second, or more than 500 live lines in 250 ms. The number is how many lines were dropped. |
 | `Container stopped` | The container is no longer running. |
@@ -143,6 +136,6 @@ Meridian passes stats and log lines on to the open pages and keeps them nowhere 
     Requests through Torii, live.
   </Card>
   <Card title="Servers" icon="server" href="/guides/servers">
-    Turning logs on, and labels.
+    Turning logs off, and labels.
   </Card>
 </Columns>

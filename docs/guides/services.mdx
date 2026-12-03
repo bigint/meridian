@@ -121,7 +121,7 @@ Names start with a letter or `_`, then letters, digits and `_`, such as `DATABAS
 | `MERIDIAN_PROJECT_NAME` | The project's name. |
 | `MERIDIAN_PUBLIC_DOMAIN` | The generated domain. |
 
-Variables are encrypted at rest with `MERIDIAN_SECRETS_KEY`. Anyone signed in can read them on this tab. They never appear in logs, Activity or build output: Activity records only which names changed. Build steps don't see them either.
+Variables are encrypted at rest with `MERIDIAN_SECRETS_KEY`. You can read them on this tab. They never appear in logs, Activity or build output: Activity records only which names changed. Build steps don't see them either.
 
 ### Settings
 
@@ -135,7 +135,7 @@ Variables are encrypted at rest with `MERIDIAN_SECRETS_KEY`. Anyone signed in ca
 
 ### Logs
 
-The service's container logs, live. They need logs turned on in the node's agent. See [Turn logs on](/guides/servers#turn-logs-on) and [Live stats and logs](/guides/live-stats-and-logs).
+The service's container logs, live. The installer turns logs on in each node's agent. See [Live stats and logs](/guides/live-stats-and-logs), and [Turn logs off](/guides/servers#turn-logs-off) to keep a server's logs off Meridian.
 
 ## Change settings and variables
 

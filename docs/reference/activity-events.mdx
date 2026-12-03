@@ -27,26 +27,30 @@ It is a URL parameter, so you can bookmark a filtered view: `/events?action_name
 
 | Action | Recorded when |
 | --- | --- |
-| `project.created` | Someone creates a project. |
-| `service.created` | Someone adds a service to a project. |
-| `service.deleted` | Someone deletes a service. |
+| `project.created` | You create a project. |
+| `project.renamed` | You rename a project. The summary gives the old and new names. |
+| `project.deleted` | You delete a project, with its services. |
+| `service.created` | You add a service to a project. |
+| `service.deleted` | You delete a service. |
 | `deployment.queued` | A deployment is queued: by a push, **Deploy** on staged changes, **Redeploy**, or a new service. |
-| `deployment.rolled_back` | Someone rolls a service back to an earlier deployment. |
-| `variables.changed` | Someone changes a service's variables. The details list the names that changed, never the values. |
+| `deployment.rolled_back` | You roll a service back to an earlier deployment. |
+| `variables.changed` | You change a service's variables. The details list the names that changed, never the values. |
 
-## Servers
+## Servers and agents
 
 | Action | Recorded when |
 | --- | --- |
 | `server.joined` | A server joins with a join line. The summary gives its hostname and roles, such as `node-1 joined as node`. |
-| `server.located` | Someone sets a server's latitude and longitude. |
+| `server.located` | You set a server's latitude and longitude. |
+| `agent_token.created` | You make an agent token on the **Agents** page. The summary gives its label, never the token. |
+| `agent_token.revoked` | You revoke an agent token. |
 
 ## Account and settings
 
 | Action | Recorded when |
 | --- | --- |
 | `user.updated` | You change your name, email address or password. |
-| `settings.updated` | Someone saves **Where Meridian runs** in **Settings**. |
+| `settings.updated` | You save **Where Meridian runs** in **Settings**. |
 
 An older install may also show `user.invited`, `user.joined` and `user.removed`, from before Meridian had one account. They stay as they were.
 

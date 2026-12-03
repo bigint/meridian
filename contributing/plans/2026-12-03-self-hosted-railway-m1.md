@@ -4,6 +4,8 @@
 
 **Goal:** On fresh servers, one installer command per server gives a control plane, a builder and nodes joined by a WireGuard mesh. In the UI, a team connects a GitHub repo, which builds with a Dockerfile or Railpack and goes live on a generated domain, with variables, logs, staged changes and rollback.
 
+> Reversed: Meridian is for one person, not a team (decision 78).
+
 **Architecture:**
 - **The database is the record.** Projects hold services, and a service's settings are one JSON document with a staged draft beside it. A deployment snapshots the image, the settings and the sealed variables.
 - **Every server runs `meridian-agent` and `kaji node`.** `kaji node` keeps the server on the mesh and reconciles units. The builder also runs `kaji build`, `buildkitd` and a registry.
@@ -32,7 +34,7 @@
   - A report error is at most 4 KiB.
 - **Tokens:**
   - Join tokens are single-use and expire after 1 hour.
-  - Invites expire after 7 days.
+  - Invites expire after 7 days. *(Reversed: Meridian is for one person, decision 78. There are no invites.)*
 - **Secret values stay private.** Variable values, tokens, the GitHub App key and webhook secret are never logged, put in events or written to build logs. Variables are shown only through `GET /api/services/{id}/variables`, to a signed-in user.
 - **One build at a time per builder.** A queued build of a service is replaced by a newer commit's.
 - **`[skip ci]` in a head commit's message skips its build.**
@@ -68,7 +70,7 @@
   - Docs: `docs/reference/{ci-workflow,infra-repository}.mdx`, `docs/guides/{deploy,deploy-with-nodes,new-app,move-from-kamal,cloudflare-tunnel,secrets}.mdx`, and their `docs.json` entries
 - Create:
   - `server/internal/store/migrations/0001_schema.sql`
-  - `server/internal/store/queries/{projects,services,variables,deployments,join_tokens,invites}.sql` (projects is rewritten)
+  - `server/internal/store/queries/{projects,services,variables,deployments,join_tokens,invites}.sql` (projects is rewritten) *(Reversed: no `invites`, decision 78.)*
 - Modify:
   - `server/internal/store/queries/servers.sql`
   - `server/internal/api/*`: drop the handlers of removed endpoints
@@ -99,7 +101,7 @@
     - `created_at, started_at, finished_at`
     - index `(status, created_at)`
   - `join_tokens(id, digest UNIQUE, roles json, expires_at, used_at, server_id NULL, created_at)`
-  - `invites(id, digest UNIQUE, email, invited_by FK users, expires_at, accepted_at, created_at)`
+  - `invites(id, digest UNIQUE, email, invited_by FK users, expires_at, accepted_at, created_at)` *(Reversed: migration 0003 drops it, decision 78.)*
 
 - [ ] **Step 1: Write `TestMigrateFreshSchema`.** Migrate an empty database. Assert that the tables above exist, and that `apps`, `releases` and `builds` don't.
 - [ ] **Step 2: Run** `cd server && go test ./internal/store -run TestMigrateFreshSchema`. Expected: FAIL.
@@ -169,6 +171,8 @@
 ---
 
 ### Task 3: Team logins
+
+> Reversed: Meridian is for one person (decision 78). Invites, the People page and `/api/people`, `/api/invites` and `/api/users/{id}` are gone; this task stays as history.
 
 **Files:**
 - Create:
@@ -598,6 +602,7 @@ What it does, in order:
 **Interfaces:**
 - Consumes: the Task 8 and Task 9 endpoints.
 - Service page tabs: **Deployments** (list, Rollback, Cancel, Redeploy), **Variables** (an editable table plus a raw `.env` paste box; values hidden until **Show**), **Settings** (the sections and order of spec decision 2, limited to this milestone's fields: Source, Build, Networking (the generated domain, read-only), Deploy (health check path, restart policy) and Danger) and **Logs** (the existing logs viewer, on the service's container).
+  > Reversed: variables are the table only, with no `.env` paste box (commit 1f940c0).
 - The pending banner shows `N changes` (draft fields plus "variables") with **Deploy** and **Discard**. A paused auto-deploy shows `Auto-deploy is off since the rollback on <date>.` with **Turn back on**.
 
 - [ ] **Step 1: Write the test.** `actions.test.ts`: `saveDraft` sends only the edited settings, and `applyChanges` posts to `/apply` and redirects to the deployment.

@@ -1,32 +1,36 @@
 # meridian-agent
 
-A small, read-only observer for Kaji hosts. It runs on each server as a Kaji
-accessory, lists the host's Meridian containers through the Docker API, and POSTs
-a snapshot of them to Meridian every 15 seconds or so. While someone has the
-server's page open in Meridian it also streams live CPU, memory, network and
-disk numbers once a second ([Live stats](#live-stats)). With `MERIDIAN_LOGS=1`
-it tails the logs of Meridian containers that someone is reading
-([Container logs](#container-logs)). It never starts, stops or changes
+A small, read-only observer for Meridian's servers. The installer runs it on
+every server as the systemd unit `meridian-agent` ([How the installer runs
+it](#how-the-installer-runs-it)). It lists the host's Meridian containers
+through the Docker API, and POSTs a snapshot of them to Meridian every 15
+seconds or so. While the server's page is open in Meridian it also streams live
+CPU, memory, network and disk numbers once a second ([Live stats](#live-stats)).
+With `MERIDIAN_LOGS=1`, which the installer sets, it tails the logs of Meridian
+containers that a page is reading ([Container logs](#container-logs)). It never starts, stops or changes
 anything, and it is built from the Go standard library alone.
 
 ## What it reads
 
 - **Docker**: only `GET /containers/json?all=1` and `GET /containers/{id}/json`
-  for snapshots, plus `GET /containers/{id}/stats?stream=true` while someone is
+  for snapshots, plus `GET /containers/{id}/stats?stream=true` while a page is
   watching ([Live stats](#live-stats)) and, with `MERIDIAN_LOGS=1`,
-  `GET /containers/{id}/logs` while someone is reading a container's logs
+  `GET /containers/{id}/logs` while a page is reading a container's logs
   ([Container logs](#container-logs)).
 - **Host identity**: `/host/etc/machine-id` and `/host/etc/hostname` if mounted.
 - **Host load** (optional, live stats only): `stat`, `meminfo` and `loadavg`
   under `/host/proc`, and the size of the filesystem holding
   `/host/etc/hostname`.
 
-Containers are recognised the way Kaji names them:
+Containers are recognised by the labels Kaji sets. `kaji node` runs each
+Meridian service as the app `svc-<service id>` with the one role `web` and no
+destination, so its container is `svc-<service id>-web-<version>`, such as
+`svc-7-web-d42`:
 
 | kind        | how it is recognised                              | `version`                                         |
 |-------------|---------------------------------------------------|---------------------------------------------------|
 | `app`       | `service` and `role` labels (plus `destination`)  | name minus `<service>-<role>[-<destination>]-`    |
-| `accessory` | `service` label only (`<service>-<accessory>`)    | `""`                                              |
+| `accessory` | a container labelled with only `service`          | `""`                                              |
 | `proxy`     | container named `torii`                           | `""`                                              |
 
 Every other container is ignored and never inspected.
@@ -51,12 +55,12 @@ and `Content-Type: application/json`:
   "containers": [
     {
       "id": "a1a1…",
-      "name": "web-web-production-3f2a9c1e…",
-      "image": "registry.example.com/acme/web:3f2a9c1e…",
-      "service": "web",
+      "name": "svc-7-web-d42",
+      "image": "10.210.0.1:5000/3-7:d42@sha256:9b2c…",
+      "service": "svc-7",
       "role": "web",
-      "destination": "production",
-      "version": "3f2a9c1e…",
+      "destination": "",
+      "version": "d42",
       "kind": "app",
       "state": "running",
       "health": "healthy",
@@ -85,7 +89,7 @@ and `Content-Type: application/json`:
 ## Live stats
 
 Snapshots say what is running. Live stats say how hard it is working, and they
-only flow while someone is looking. The agent stays outbound-only and
+only flow while a page is looking. The agent stays outbound-only and
 read-only, and snapshots are unaffected. Two independent loops
 share the process: the snapshot loop above, and the line below.
 
@@ -188,9 +192,10 @@ logged and contained. It never reaches the snapshot loop.
 
 ## Container logs
 
-A deployer can open a container's logs in Meridian, or an app's logs merged
-across the servers it runs on, and see the last 200 lines and then new ones as
-they are written. Logs are **off** unless you set `MERIDIAN_LOGS=1`. They ride
+You can open a container's logs in Meridian, or a service's logs merged
+across its containers, and see the last 200 lines and then new ones as
+they are written. The agent's default is **off**: logs need `MERIDIAN_LOGS=1`,
+which the installer sets. They ride
 the live line, so `MERIDIAN_LIVE=0` turns them off too (the agent logs one
 warning at start if you set both). Nothing is tailed while nobody reads. The
 agent passes lines on and keeps none: it writes them to no file and to no log
@@ -208,7 +213,7 @@ Meridian asks for. At most 20 containers are followed at once.
 {"type":"tail","container":"<64-hex id>","seconds":30,"backlog":200}
 ```
 
-- Someone is reading this container's logs: follow it for the next `seconds`.
+- A page is reading this container's logs: follow it for the next `seconds`.
   Per container, `until = max(until, now + min(seconds, 120))`. Meridian renews
   about every 10 seconds with `"backlog":0`. When the lease lapses the agent
   cancels the Docker stream.
@@ -273,7 +278,7 @@ and only while the line is subscribed. They are never queued.
   inspect then shows the container is no longer running (in the last batch,
   with any lines still waiting). The agent stops following. The next tail
   starts it again, when the container runs. A stream closed under a running
-  container (the socket proxy cuts streams idle for 10 minutes) is reopened a
+  container (a proxy in front of the socket may cut idle streams) is reopened a
   second later with `since=<the last line's stamp>`, so nothing is lost or
   repeated and no `ended` is sent.
 - Memory is bounded: a partial line and one batch per container, and a reader
@@ -287,13 +292,13 @@ and only while the line is subscribed. They are never queued.
 |-----------------------|--------------------------------|---------|
 | `MERIDIAN_URL`         | required                       | Meridian base URL, e.g. `https://meridian.example.com` |
 | `MERIDIAN_TOKEN`       | required                       | bearer token for this agent |
-| `DOCKER_HOST`         | `unix:///var/run/docker.sock`  | `unix://…` or `tcp://host:port` (a socket proxy) |
+| `DOCKER_HOST`         | `unix:///var/run/docker.sock`  | `unix://…` or `tcp://host:port` |
 | `MERIDIAN_INTERVAL`    | `15s`                          | Go duration or bare seconds, at least `1s`. ±20% jitter is applied |
 | `MERIDIAN_LABELS`      | none                           | `region=sgp,provider=ovh` |
 | `MERIDIAN_MACHINE_ID`  | `/host/etc/machine-id`, then `/etc/machine-id` | stable host id. Required one way or another |
 | `MERIDIAN_HOSTNAME`    | `/host/etc/hostname`, then the container hostname | reported hostname |
 | `MERIDIAN_LIVE`        | on                             | `0` or `false` turns the live stats line off entirely, container logs with it |
-| `MERIDIAN_LOGS`        | off                            | `1` or `true` lets Meridian tail the logs of Meridian containers ([Container logs](#container-logs)). Needs the live line |
+| `MERIDIAN_LOGS`        | off                            | `1` or `true` lets Meridian tail the logs of Meridian containers ([Container logs](#container-logs)). Needs the live line. The installer sets `1` |
 
 The first snapshot is sent at startup. After a failure the delay doubles on
 each consecutive failure, up to 5 minutes, and it returns to the normal
@@ -305,70 +310,42 @@ the live line closes its WebSocket with a close frame.
 To print one snapshot to stdout without posting it, run `meridian-agent -print`.
 This needs no URL or token.
 
-## Deploying with a read-only socket proxy
+## How the installer runs it
 
-Mounting `/var/run/docker.sock:ro` does **not** make the Docker API read-only.
-`:ro` only stops writes to the socket file itself, and anyone who can connect to
-the socket can still create containers. Put a filtering proxy in front of it and
-give the agent only the proxy:
+`install.sh` runs the agent on every server, whatever its roles, as the systemd
+unit `meridian-agent.service`, which runs this container:
 
-```yaml
-# config/meridian-agent.yml (Meridian generates this for you)
-app: meridian-agent
-
-accessories:
-  docker:
-    image: tecnativa/docker-socket-proxy:v0.4.1   # pin a version or digest
-    hosts: [web-1.example.com]
-    network: meridian-agent   # apart from apps, which run on meridian
-    env:
-      clear: { CONTAINERS: "1", POST: "0" }   # allow GET /containers/*, deny every other request
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock:ro
-
-  agent:
-    image: ghcr.io/bigint/meridian-agent:<version>   # or your build of agent/Dockerfile
-    hosts: [web-1.example.com]
-    network: meridian-agent
-    env:
-      clear:
-        MERIDIAN_URL: https://meridian.example.com
-        DOCKER_HOST: tcp://meridian-agent-docker:2375
-        MERIDIAN_LABELS: region=sgp,provider=ovh
-      secret: [MERIDIAN_TOKEN]
-    volumes:
-      - /etc/machine-id:/host/etc/machine-id:ro
-      - /etc/hostname:/host/etc/hostname:ro
-      - /proc:/host/proc:ro                  # live host CPU, memory and load
+```sh
+docker run --rm --name meridian-agent \
+  --env-file /etc/meridian/meridian.env -e MERIDIAN_LOGS=1 \
+  --group-add <the docker socket's group id> \
+  -v /var/run/docker.sock:/var/run/docker.sock:ro \
+  -v /proc:/host/proc:ro \
+  -v /etc/machine-id:/host/etc/machine-id:ro \
+  -v /etc/hostname:/host/etc/hostname:ro \
+  ghcr.io/bigint/meridian-agent:<version>
 ```
 
-Start both with `kaji accessory up docker` and `kaji accessory up agent`. The
-proxy and the agent run on their own `meridian-agent` network, which Kaji
-creates on each host. Apps run on `meridian`, so no app container can reach the
-proxy: on a shared network it could ask for every container's environment,
-files and logs. The agent reaches the proxy by its container name
-(`meridian-agent-docker`) on that network, and Meridian over the host's own
-routes. Never give the proxy a `ports:` entry: port 2375 must never be
-published on the host.
+`MERIDIAN_URL`, `MERIDIAN_TOKEN` and `MERIDIAN_PIN` come from
+`/etc/meridian/meridian.env`, written when the server joined. The image runs as
+a non-root user, so `--group-add` gives it the socket's group to read Docker.
+`/proc` is mounted for the live host numbers; the agent reads only `stat`,
+`meminfo` and `loadavg` from it.
 
-`CONTAINERS: 1` already covers the live stats and logs endpoints,
-`GET /containers/{id}/stats` and `GET /containers/{id}/logs`, so the proxy
-needs nothing more. The
-`/proc:/host/proc:ro` mount is optional: without it frames carry container
-numbers but no `host` object. The agent reads only `stat`, `meminfo` and
-`loadavg` from it.
+**The Docker API is not read-only to the agent.** `:ro` only stops writes to
+the socket file itself: anything that can connect to the socket can use the
+whole Docker API, including creating containers. The agent is read-only because
+its code sends only the `GET` requests in [What it reads](#what-it-reads), and
+nothing Meridian sends can make it call anything else. Whoever takes over the
+agent's container controls the host's Docker.
 
-If you skip the proxy and mount the socket directly, note that the image runs
-as `nonroot` (uid 65532), which cannot open a `root:docker` socket. Add the
-host's docker group with `options: { group-add: "<docker gid>" }`.
+To keep a server's logs off Meridian, change `-e MERIDIAN_LOGS=1` to
+`-e MERIDIAN_LOGS=0` in `/etc/systemd/system/meridian-agent.service`, then
+`systemctl daemon-reload && systemctl restart meridian-agent`. Setting it in
+`meridian.env` does nothing, since the unit's `-e` wins over the env file.
+Running the installer again puts `MERIDIAN_LOGS=1` back.
 
-## Development
-
-```bash
-go vet ./... && go test ./...
-docker build --build-arg VERSION=$(git rev-parse --short HEAD) -t meridian-agent .
-```
-
-The image is a static `CGO_ENABLED=0` binary of about 7 MB on
-`gcr.io/distroless/static-debian13:nonroot`. Compressed, as a registry
-serves it, the image is about 3.5 MB.
+To run it some other way, give it `DOCKER_HOST` pointing at a filtering proxy
+that allows only `GET /containers/*`, such as
+`tecnativa/docker-socket-proxy` with `CONTAINERS=1` and `POST=0`. That covers
+the snapshot, stats and logs endpoints.

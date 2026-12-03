@@ -7,7 +7,7 @@ icon: "key"
 
 This page lists every environment variable Meridian's programs read, with its default. On a server set up by [the install script](/reference/install-script), they live in `/etc/meridian/meridian.env`, which every container reads. After you change the file, restart the unit that reads it, such as `systemctl restart meridian-agent`.
 
-Settings you change in the app, such as GitHub and your team, are in the database. See [Settings](/operate/settings).
+Settings you change in the app, such as GitHub and your account, are in the database. See [Settings](/operate/settings).
 
 ## Meridian
 
@@ -112,7 +112,7 @@ The [agent](/reference/glossary#agent) reads these in `agent/config.go`. If a va
 </ResponseField>
 
 <ResponseField name="MERIDIAN_LOGS" type="boolean" default="false">
-  `1` or `true` lets Meridian follow your services' container logs, and Torii's request lines, while someone reads them. It needs the live line. The installer leaves it off. See [Turn logs on](/guides/servers#turn-logs-on).
+  `1` or `true` lets Meridian follow your services' container logs, and Torii's request lines, while you read them. It needs the live line. The agent's default is off, but the installer sets `-e MERIDIAN_LOGS=1` in the agent's unit, so logs are on for every installed server. See [Turn logs off](/guides/servers#turn-logs-off).
 </ResponseField>
 
 <ResponseField name="MERIDIAN_LIVE" type="boolean" default="true">

@@ -78,23 +78,26 @@ The JSON API every page is built on, described by [`server/api/openapi.yaml`](ht
 | `/api/services/{id}/deployments`, `/api/services/{id}/redeploy`, `/api/services/{id}/auto-deploy` | Deployments, Redeploy and **Turn back on**. |
 | `/api/deployments/{id}/rollback`, `/api/deployments/{id}/cancel`, `/api/deployments/{id}/build-log` | Roll back, cancel, read a build log. |
 | `/api/servers`, `/api/join-tokens` | Servers, removing one, and join lines. |
-| `/api/github/manifest`, `/api/github/repos` | Create the GitHub App, and list repositories and branches. |
+| `/api/github`, `/api/github/repos` | Whether the GitHub App exists, with the manifest that creates it, and the repositories and branches it can read. |
 
 ## Pages
 
-Every page except sign-in and first run needs you signed in. A request from someone not signed in goes to `/session/new`.
+Every page except sign-in and first run needs you signed in. A request that isn't signed in goes to `/session/new`.
 
 | Path | What it is |
 | --- | --- |
 | `/projects`, `/projects/:id` | Projects, and a project's services |
 | `/projects/:id/new` | Add a service |
 | `/services/:id` | A service: deployments, variables, settings and logs |
+| `/services/:id/logs` | A service's logs, across its containers |
+| `/placements/:id/logs` | One container's logs, from a server's page |
 | `/deployments/:id` | A deployment and its build log |
 | `/board`, `/map` | The board and the map |
 | `/servers`, `/servers/:id`, `/servers/add` | Servers, a server, and Add server |
 | `/traffic` | Requests through Torii |
 | `/events` | Activity |
 | `/settings`, `/settings/github` | Settings and GitHub |
+| `/settings/account` | Goes to `/settings`, where your account is |
 | `/session/new` | Sign in. |
 | `/first_run` | Create the account, with the setup code. |
 

@@ -22,14 +22,14 @@ Meridian **can't**:
 
 - Connect to a server. Every connection starts on the server: the agent, `kaji node` and `kaji build` all poll Meridian over HTTPS.
 - Write to GitHub. It never commits, opens pull requests or changes settings there.
-- Start, stop or change a container through an agent. Agents only read.
+- Start, stop or change a container through an agent. The agent's code sends Docker only `GET` requests, and Meridian can't make it send anything else. The socket the installer gives it isn't read-only to Docker, though: see [How each protection works](#how-each-protection-works).
 
 ## What Meridian keeps
 
 | Asset | Where it lives | Who can read it |
 | --- | --- | --- |
 | `SECRET_KEY_BASE`, `MERIDIAN_SECRETS_KEY` | `/etc/meridian/meridian.env` on the control plane, mode `0600` | root, and the Meridian process |
-| Variables | SQLite, encrypted with `MERIDIAN_SECRETS_KEY`, per service. Each deployment keeps its own encrypted copy. | Anyone signed in, on the service's **Variables** tab. The node that runs the service. |
+| Variables | SQLite, encrypted with `MERIDIAN_SECRETS_KEY`, per service. Each deployment keeps its own encrypted copy. | You, on the service's **Variables** tab. The node that runs the service. |
 | GitHub App key and webhook secret | SQLite, encrypted with `MERIDIAN_SECRETS_KEY` | The Meridian process |
 | Agent tokens, join tokens | SHA-256 digests in SQLite. Each is shown once. | Nobody |
 | Passwords | bcrypt digests in SQLite | Nobody |
@@ -81,11 +81,13 @@ Variables, tokens and keys are never logged, never put in Activity and never wri
   <Accordion title="The web server is apart from the data">
     Meridian's pages are rendered by a Next.js server that the Go server starts as its own user, `meridian-web`, through `sudo`, listening only on `127.0.0.1`. It can't read Meridian's database or environment, and it holds no keys: it calls Meridian's API with your session, like your browser does.
   </Accordion>
-  <Accordion title="Agents are read-only and narrow">
-    The agent calls only list, inspect, stats and, with logs on, logs. It never sends environment variables, commands, entrypoints or mounts. Live stats are numbers only. See [Agent protocol](/reference/agent-protocol#what-the-agent-never-sends).
+  <Accordion title="Agents only read">
+    The agent calls only list, inspect, stats and, with logs on, logs, all as `GET` requests. Nothing Meridian sends can make it call anything else. It never sends environment variables, commands, entrypoints or mounts. Live stats are numbers only. See [Agent protocol](/reference/agent-protocol#what-the-agent-never-sends).
+
+    The limit is in the agent's code, not in Docker. The installer mounts the Docker socket with `:ro` and adds the agent to the socket's group. `:ro` only stops the agent from replacing the socket file: anything that can talk to the socket can use the whole Docker API. The agent runs as a non-root user, but the socket's group lets it do anything Docker can. Whoever takes over the agent's container controls the server.
   </Accordion>
-  <Accordion title="Logs are opt-in and never stored">
-    An agent sends no logs unless it runs with `MERIDIAN_LOGS=1`, and then only for Kaji's containers, checked on the server. The page you open gets a signed grant, bound to you, for exactly the containers it shows.
+  <Accordion title="Logs are on, narrow and never stored">
+    The installer runs each agent with `MERIDIAN_LOGS=1`. The agent then sends logs only while a page asks for them, and only for Kaji's containers, checked on the server. The page you open gets a signed grant, bound to you, for exactly the containers it shows. To keep a server's logs off Meridian, see [Turn logs off](/guides/servers#turn-logs-off).
   </Accordion>
   <Accordion title="Access ends at once">
     - Removing a server revokes its token.

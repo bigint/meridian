@@ -110,9 +110,9 @@ Three places help with most problems:
     Meridian got no snapshot from its agent for three intervals, and at least 45 seconds. On the server, read `journalctl -u meridian-agent`. If many servers go stale at once while their agents run, look at the control plane. See [Scaling](/operate/scaling).
   </Accordion>
   <Accordion title="Logs or traffic say they are off">
-    The server's agent runs without `MERIDIAN_LOGS=1`. See [Turn logs on](/guides/servers#turn-logs-on).
+    The server's agent runs with `MERIDIAN_LOGS=0`. The installer sets it to `1`, so the agent's unit was changed by hand. Run the installer again, or see [Turn logs off](/guides/servers#turn-logs-off) for where the setting lives.
   </Accordion>
   <Accordion title="Host numbers are missing on a server's page">
-    The agent can't read the host's `/proc`. The installer doesn't mount it in this version, so the server's page shows per-container numbers only.
+    The agent can't read the host's `/proc`, so the server's page shows per-container numbers only. The installer mounts it at `/host/proc`, read-only. Check `/etc/systemd/system/meridian-agent.service` for `-v /proc:/host/proc:ro`, or run the installer again.
   </Accordion>
 </AccordionGroup>

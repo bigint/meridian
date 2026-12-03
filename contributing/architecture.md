@@ -2,7 +2,7 @@
 
 Meridian is a self-hosted platform in three roles. The **control plane** is one container: a Go server, the Next.js app it runs, and SQLite, which is the record of everything. The **builder** runs `kaji build`, BuildKit and a registry. **Nodes** run `kaji node`, Torii and the services. Every server also runs `meridian-agent`. Every server polls the control plane over HTTPS, and the servers reach each other over a WireGuard mesh that Meridian manages. The design is [the spec](specs/2026-12-03-self-hosted-railway-design.md), and milestone 1 is [its plan](plans/2026-12-03-self-hosted-railway-m1.md).
 
-The Go server is what the world talks to. It serves the JSON API under `/api/`, the machine endpoints under `/agent/` and `/cable`, GitHub's `/github/webhook` and `/github/callback`, the browsers' `/live`, and `/up`, and passes every other request to the Next.js server it starts as a child on `127.0.0.1:3001`. The pages are React server components that call the API on each request; Next.js holds no state and no secrets. SQLite is the only database, with one writer.
+The Go server is what the world talks to. It serves the JSON API under `/api/`, the machine endpoints under `/agent/` and `/cable`, GitHub's `/github/webhook` and `/github/callback`, the browsers' `/live`, and `/up`, and passes every other request to the Next.js server it starts as a child on `127.0.0.1:3001`. The Next.js server renders only the document and the shell; each page's view reads the API from the browser with React Query and changes it through the same API. Next.js holds no state and no secrets, and never calls the API itself. SQLite is the only database, with one writer.
 
 ```mermaid
 flowchart TB
@@ -60,7 +60,7 @@ A rollback also writes the old settings and variables back to the service, clear
 
 ## GitHub
 
-`server/internal/github` makes the App with GitHub's manifest flow (`GET /api/github/manifest`, `GET /github/callback`) and keeps its ID, key, webhook secret and slug sealed in `global_secrets`. `server/internal/githost` is the only code that calls GitHub's API. Pushes arrive two ways: `POST /github/webhook`, checked with `X-Hub-Signature-256`, and `github.Poll` every 60 seconds over each service with auto-deploy on and not paused. Both compare the head with `services.last_head`, so one push queues once. `[skip ci]` in the head message updates `last_head` and queues nothing.
+`server/internal/github` makes the App with GitHub's manifest flow (`GET /api/github` returns the manifest the Settings form posts to GitHub, then `GET /github/callback`) and keeps its ID, key, webhook secret and slug sealed in `global_secrets`. `server/internal/githost` is the only code that calls GitHub's API. Pushes arrive two ways: `POST /github/webhook`, checked with `X-Hub-Signature-256`, and `github.Poll` every 60 seconds over each service with auto-deploy on and not paused. Both compare the head with `services.last_head`, so one push queues once. `[skip ci]` in the head message updates `last_head` and queues nothing.
 
 ## Servers, joining and the mesh
 
@@ -128,7 +128,7 @@ The schema is `server/internal/store/migrations/0001_schema.sql`. Queries are SQ
 | `server/internal/service`, `deployments`, `placement`, `desired` | Settings and variables; queueing, apply and rollback; where a service runs; what a node should run. |
 | `server/internal/buildjobs`, `github`, `githost`, `join` | The builder's endpoints; the App, webhook and poll; GitHub's API; joining and the mesh. |
 | `server/internal/store` | SQLite: the schema, sqlc queries and column types. |
-| `web/app` | The Next.js pages, with server actions for forms. |
+| `web/app` | The Next.js pages: a server `page.tsx` for each, rendering a client view that reads and changes the API from the browser. |
 | `agent/` | `meridian-agent`. |
 | `kaji/` | `kaji node`, `kaji build`, `kaji/mesh`, `kaji/pin`, and the deploy engine they share. |
 | `torii/` | Torii, the proxy on each node and the control plane. |

@@ -1,6 +1,6 @@
 # Development
 
-This page is for working on Meridian itself. To run Meridian for your fleet, see [Install](../docs/install.mdx). To try it against real Kaji deploys on one laptop, see [Lab](../lab/README.md).
+This page is for working on Meridian itself. To run Meridian for your fleet, see [Install](../docs/install.mdx). To run the installer, the mesh and a whole deploy on pretend servers on one laptop, see [Lab](../lab/README.md).
 
 ## Set up
 
@@ -38,7 +38,7 @@ cd server && SECRET_KEY_BASE=development-secret-key-base-not-for-production go r
 
 ### 4. Connect GitHub
 
-To sync an infra repository, the quickest way is a personal access token:
+The quickest way is **Settings → GitHub**, which makes Meridian's own GitHub App. For reading repositories without one, a personal access token works:
 
 ```bash
 GITHUB_TOKEN=github_pat_… bin/dev
@@ -92,9 +92,9 @@ cd kaji && go test -race ./...                          # Kaji
 cd torii && go test -race ./...                         # Torii
 ```
 
-- **GitHub is faked** by `server/internal/githost/githubtest`, a fake GitHub API the sync runs the real client against.
-- **Configs parse for real,** in process, with Kaji's own `kaji/appconfig`, the package `kaji deploy` uses.
-- **Upgrades have tests.** `server/internal/store/testdata` holds databases written by the v0.1 releases, and the store's tests migrate them as a real upgrade does.
+- **GitHub is faked** by `server/internal/githost/githubtest`, a fake GitHub API that Meridian's real client runs against. `server/cmd/fake-github` serves one to a whole install, for `script/lab-platform-e2e.sh`.
+- **Meridian and `kaji node` share one contract,** `kaji/nodeapi`: the server builds the desired state and reads the reports with the same types the node uses. It is the only package the server imports from `kaji/`.
+- **Old databases are refused.** `server/internal/store/testdata/v01.sql` is a database written by a v0.x release, and the store's tests check that `Migrate` refuses it with `ErrOldDatabase` rather than touching it. There is no upgrade path from v0.x.
 - **The browser tests** start the real Go server and Next.js on ports 3100 and 3001 (`web/e2e/serve.sh`), and check every page against the Content Security Policy.
 
 ## Work on the docs
@@ -113,17 +113,17 @@ bin/docs changelog    # write docs/changelog.mdx from CHANGELOG.md (bin/docs doe
 
 The CI workflow's `docs` job runs `bin/docs check`. It checks only and publishes nothing.
 
-The site ships as a container. `docs/Dockerfile` runs `mint export`, which writes the site as static files, and serves them with nginx on port `8080`, with `/up` for Torii. Build it from the repository root, because the Changelog page comes from `CHANGELOG.md`: `docker build -f docs/Dockerfile -t meridian-docs .`. The Release workflow publishes `ghcr.io/bigint/meridian-docs` with every version tag. `docs/config/meridian-docs.yml` deploys it to `meridian.yoginth.com` with Kaji. Keep `MINT_VERSION` in the Dockerfile the same as in `bin/docs`.
+The site ships as a container. `docs/Dockerfile` runs `mint export`, which writes the site as static files, and serves them with nginx on port `8080`, with `/up` for Torii. Build it from the repository root, because the Changelog page comes from `CHANGELOG.md`: `docker build -f docs/Dockerfile -t meridian-docs .`. The Release workflow publishes `ghcr.io/bigint/meridian-docs` with every version tag. `.github/workflows/docs-deploy.yml` also builds and pushes `ghcr.io/bigint/meridian-docs:<commit>` whenever `main` changes what the site is built from, and hands that tag to the repository that runs `meridian.yoginth.com`. Keep `MINT_VERSION` in the Dockerfile the same as in `bin/docs`.
 
 ## Other tools
 
 | Command | What it does |
 | --- | --- |
-| `meridian check-config [file\|-]` | Reads a Kaji config as the server would, and prints its app and image or what is wrong with it. |
-| `meridian agent-token LABEL…` | Makes an agent token per label in `MERIDIAN_DATA_DIR`'s database. The lab uses it. |
+| `meridian agent-token LABEL…` | Makes an agent token per label in `MERIDIAN_DATA_DIR`'s database. |
+| `meridian join-token --roles R[,R…]` | Makes a one-time join token in `MERIDIAN_DATA_DIR`'s database. `script/lab-dev-servers.sh` uses it. |
 | `node script/world-map.mjs ne_110m_land.geojson` | Regenerates `web/public/world.svg` from Natural Earth's land outlines. |
 | `script/smoke.sh` | Builds the image, runs it, and checks it serves, keeps its users apart and stops cleanly. |
-| `bin/lab …` | Runs the local fleet. See [Lab](../lab/README.md). |
+| `script/lab-install-e2e.sh`, `script/lab-platform-e2e.sh`, `script/lab-dev-servers.sh` | Run the installer and a whole deploy on pretend servers, or join pretend servers to `bin/dev`. See [Lab](../lab/README.md). |
 
 The full list of commands is on [Commands](../docs/reference/commands.mdx).
 
@@ -133,15 +133,21 @@ Meridian aims to be small, clear and boring in the best way. The rules are in [`
 
 ## Release
 
-A release is a Git tag. Pushing a tag that starts with `v` runs `.github/workflows/release.yml`, which builds three images for `linux/amd64` and `linux/arm64` and pushes them to the GitHub Container Registry:
+A release is a Git tag. Pushing a tag that starts with `v` runs `.github/workflows/release.yml`, which builds five images for `linux/amd64` and `linux/arm64` and pushes them to the GitHub Container Registry:
 
 | Image | Built from | Tags |
 | --- | --- | --- |
 | `ghcr.io/<owner>/meridian` | `Dockerfile` | the tag, and `latest` |
 | `ghcr.io/<owner>/meridian-agent` | `agent/Dockerfile` | the tag, and `latest` |
+| `ghcr.io/<owner>/meridian-torii` | `torii/Dockerfile` | the tag, and `latest` |
+| `ghcr.io/<owner>/meridian-kaji` | `kaji/Dockerfile` | the tag, and `latest` |
 | `ghcr.io/<owner>/meridian-docs` | `docs/Dockerfile`, from the repository root | the tag, and `latest` |
 
-The workflow passes the tag as the `VERSION` build argument to the app and the agent. The app's `Dockerfile` bakes it into `MERIDIAN_VERSION`, which the account menu shows, and the **Agents** page uses it as the agent's image tag. The agent's `Dockerfile` stamps it into the binary, which reports it as its agent version. The docs image takes no version.
+The workflow passes the tag as the `VERSION` build argument to every image but the docs. The app's `Dockerfile` bakes it into `MERIDIAN_VERSION`, which the account menu shows. The agent, Torii and Kaji stamp it into their binaries. The docs image takes no version.
+
+Then it builds `kaji` for Linux (amd64, arm64) and macOS (arm64), and attaches the binaries and `checksums.txt` to the GitHub release.
+
+The Torii image's package must be public on GHCR, since `kaji node` pulls it without registry credentials. Making it public is a one-time step in the package's settings.
 
 ### 1. Name the release in the changelog
 

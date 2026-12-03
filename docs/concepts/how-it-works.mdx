@@ -35,7 +35,7 @@ flowchart LR
 | **Nodes** | `kaji node` asks Meridian what should run on its server every few seconds, runs it with Docker, and reports back. Torii takes each service's public traffic. |
 | **The mesh** | A WireGuard tunnel between every two servers. The registry listens only on it, so images never cross the internet in clear. |
 
-Every server also runs `meridian-agent`, which reports the containers on it and streams stats and logs while someone watches. See [Servers and agents](/concepts/servers-and-agents).
+Every server also runs `meridian-agent`, which reports the containers on it and streams stats and logs while you watch. See [Servers and agents](/concepts/servers-and-agents).
 
 ## The database is the record
 

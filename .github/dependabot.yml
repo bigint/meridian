@@ -1,10 +1,5 @@
 version: 2
 updates:
-- package-ecosystem: bundler
-  directory: "/parser"
-  schedule:
-    interval: weekly
-  open-pull-requests-limit: 10
 - package-ecosystem: github-actions
   directory: "/"
   schedule:
@@ -15,6 +10,8 @@ updates:
     - "/agent"
     - "/server"
     - "/server/tools"
+    - "/kaji"
+    - "/torii"
   schedule:
     interval: weekly
   open-pull-requests-limit: 10
@@ -27,7 +24,10 @@ updates:
   directories:
     - "/"
     - "/agent"
+    - "/kaji"
+    - "/torii"
     - "/docs"
+    - "/lab/install"
   schedule:
     interval: weekly
   open-pull-requests-limit: 10

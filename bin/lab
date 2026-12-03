@@ -22,6 +22,9 @@ euc1-az1-node-01  eu-central-1    50.11   8.68    Frankfurt
 apse2-az1-node-01 ap-southeast-2  -33.87  151.21  Sydney"
 SERVERS=()
 while read -r name _; do SERVERS+=("$name"); done <<< "$FLEET"
+# The server bin/lab build-server makes Meridian's build server; build-ssh in
+# lab/compose.yml forwards to its sshd.
+BUILD_SERVER=aps2-az1-node-02
 
 # The real sites: files-only images at ghcr.io/bigint/<site>, one tag per commit.
 SITES=(yoginth-com asiafibernet-com nailbykyro-com asiagigafibernet-com occasions pckumar-in)
@@ -51,6 +54,7 @@ usage: bin/lab COMMAND
   versions SITE                   List a site's versions, oldest first
   agents                          Run the agent on every server, each with a fresh token
   nodes                           Run kaji node on every server, with its agent's token
+  build-server                    Make aps2-az1-node-02 Meridian's build server, and every other server a node
   secrets owner/infra-repo        Set the repository secrets the repository lacks
   kaji owner/infra-repo ARGS...   Run Kaji on the lab network, against a fresh clone
   kaji                            Deploy a test app with Kaji and run script/kaji-smoke.sh
@@ -266,6 +270,55 @@ case "${1:-}" in
     done
     ;;
 
+  build-server)
+    # Roles through Meridian's API, signed in as in script/lab-nodes-e2e.sh:
+    # BUILD_SERVER builds, every other server is a node. Meridian dials the
+    # build server's sshd at BUILD_SSH_ADDRESS:BUILD_SSH_PORT, by default
+    # the build-ssh forwarder lab/compose.yml publishes on this machine.
+    build="$BUILD_SERVER"
+    ssh_address="${BUILD_SSH_ADDRESS:-127.0.0.1}"
+    ssh_port="${BUILD_SSH_PORT:-2222}"
+    # shellcheck source=lab/api.sh
+    . "$LAB/api.sh"
+    api_fail() { die "$*"; }
+    trap api_cleanup EXIT
+    api_sign_in
+    servers="$(api GET /api/servers)" || exit 1
+    server_id() { jq -r --arg n "$1" 'first(.servers[] | select(.hostname == $n or .name == $n) | .id) // empty' <<< "$servers"; }
+    # Nodes first, so a server that built before gives the role up.
+    for server in "${SERVERS[@]}"; do
+      [ "$server" != "$build" ] || continue
+      id="$(server_id "$server")"
+      [ -n "$id" ] || die "$server: not in Meridian; run bin/lab agents first"
+      api PUT "/api/servers/$id/role" '{"role":"node"}' >/dev/null || exit 1
+      echo "$server: node"
+    done
+    id="$(server_id "$build")"
+    [ -n "$id" ] || die "$build: not in Meridian; run bin/lab agents first"
+    # Meridian's key, added to the keys the server's entrypoint copied in. A
+    # restart of the server drops it: run bin/lab build-server again.
+    key="$(api GET /api/build-key | jq -r .public_key)" || exit 1
+    [ -n "$key" ] || die "Meridian has no build key"
+    docker exec -i -e KEY="$key" "meridian-lab-$build-1" sh -euc '
+      mkdir -p /root/.ssh && chmod 700 /root/.ssh
+      touch /root/.ssh/authorized_keys && chmod 600 /root/.ssh/authorized_keys
+      grep -qxF "$KEY" /root/.ssh/authorized_keys || printf "%s\n" "$KEY" >> /root/.ssh/authorized_keys' ||
+      die "$build: can't install Meridian's build key"
+    echo "$build: trusts Meridian's build key"
+    if [ -z "${BUILD_SSH_ADDRESS:-}" ]; then
+      compose --profile build up -d build-ssh
+      for _ in $(seq 60); do
+        ssh-keyscan -T 2 -p "$ssh_port" "$ssh_address" >/dev/null 2>&1 && break
+        sleep 1
+      done
+      ssh-keyscan -T 2 -p "$ssh_port" "$ssh_address" >/dev/null 2>&1 ||
+        die "$build: no sshd answers at $ssh_address:$ssh_port"
+    fi
+    api PUT "/api/servers/$id/role" "$(jq -nc --arg a "$ssh_address" --argjson p "$ssh_port" \
+      '{role: "build", ssh_address: $a, ssh_user: "root", ssh_port: $p}')" >/dev/null || exit 1
+    echo "$build: build server, reached at root@$ssh_address:$ssh_port"
+    ;;
+
   secrets)
     # Sets only the secrets the repository lacks, so it never replaces one set elsewhere.
     [ $# -eq 2 ] || die "usage: bin/lab secrets owner/infra-repo"
@@ -315,7 +368,7 @@ case "${1:-}" in
     ;;
 
   status)
-    compose --profile runner ps --format 'table {{.Service}}\t{{.Status}}'
+    compose --profile runner --profile build ps --format 'table {{.Service}}\t{{.Status}}'
     for server in "${SERVERS[@]}"; do
       echo "— $server"
       docker exec "meridian-lab-$server-1" docker ps --format '  {{.Names}}  {{.Image}}  {{.Status}}' 2>/dev/null || echo "  (down)"
@@ -324,7 +377,7 @@ case "${1:-}" in
 
   down)
     # -v drops the servers' and registry's anonymous volumes, which would otherwise pile up.
-    compose --profile runner down -v
+    compose --profile runner --profile build down -v
     ;;
 
   help | -h | --help)

@@ -1,0 +1,26 @@
+# hello, built by Meridian: script/lab-build-e2e.sh commits it to the test
+# infra repository as deploy/hello.yml, and lab/kaji/hello/Dockerfile to the
+# repository's root. Meridian builds that Dockerfile on the build server
+# (bin/lab build-server), pushes it to the lab registry, and every node runs
+# it. The script writes LAB_REPO into meridian.source when it is set.
+app: hello
+image: registry:5000/lab/hello
+
+registry:
+  server: registry:5000
+  username: lab
+  password: REGISTRY_PASSWORD
+
+# Meridian reads these labels to know the app's kind and the repo it builds.
+labels:
+  meridian.kind: image
+  meridian.source: bigint/meridian-infra-test
+
+servers:
+  web:
+    hosts: ["*"]
+    port: 3000
+    http:
+      hosts: [hello.lab]
+      tls: false
+      health_path: /up

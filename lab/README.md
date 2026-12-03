@@ -25,6 +25,7 @@ flowchart TB
 - **Six servers**, named like AWS availability zones. Each one is a `docker:29-dind` container that runs `sshd` and its own Docker daemon, so Kaji deploys to it exactly as it would to a VM. Each keeps a machine ID of its own and trusts the lab's SSH key.
 - **`registry`**: a private image registry. It is `registry:5000` inside the lab and `localhost:5555` from your machine, with the user `lab` and a generated password.
 - **`open-registry`**: a second registry with no password, `open-registry:5000` inside the lab and `localhost:5556` from your machine. It holds only the Torii image: Kaji pulls Torii without registry credentials, as it would from its public home on GHCR.
+- **`build-ssh`**: started by `bin/lab build-server` only. It forwards `127.0.0.1:2222` on your machine to the build server's `sshd` (`aps2-az1-node-02:22`), since the servers publish no SSH port and Meridian dials the build server from your machine.
 - **`runner`**: a GitHub Actions self-hosted runner, registered on your test infra repository with the labels `self-hosted` and `meridian-lab`. It has Kaji, built from `kaji/` in this repository, and sits on the lab network, so the Meridian deploy workflow can run `kaji deploy` against the servers. A development build of Meridian writes a workflow that wants the `latest` Kaji, so the workflow uses the runner's own Kaji and downloads nothing. A workflow from a release downloads that release's Kaji.
 
 The places are pretend, for the map. `bin/lab agents` reports them as the agent labels `region`, `city`, `lat` and `lng`, with `provider=lab`. They are set in `FLEET` at the top of `bin/lab`.
@@ -184,6 +185,46 @@ script/lab-nodes-e2e.sh
 
 It prints `nodes e2e: ok`, or `nodes e2e: FAIL:` and the first check that failed. While the project is in `nodes` mode, the deploy workflow still runs on each version commit; for `hello` it fails at once, since the repository has no `HELLO_SECRET`.
 
+## Build on the build server
+
+In a `nodes` project, Meridian can build an app's image itself: on each sync it reads the head of the app's source repo, builds that commit's root `Dockerfile` on the one server with the `build` role, over SSH with its own key, pushes the image to the config's registry, and commits the tag to the version file. The nodes then deploy it as above. See [the phase 2 spec](../contributing/specs/2026-12-03-platform-phase-2-design.md).
+
+```bash
+GITHUB_TOKEN=github_pat_… bin/dev
+bin/lab up owner/infra-repo
+bin/lab agents
+bin/lab nodes
+bin/lab build-server
+script/lab-build-e2e.sh
+```
+
+`bin/lab build-server` signs in to Meridian's API as `script/lab-nodes-e2e.sh` does, then:
+
+1. Gives every lab server but `aps2-az1-node-02` the `node` role.
+2. Reads Meridian's build key (`GET /api/build-key`, which needs `MERIDIAN_SECRETS_KEY`, as `bin/dev` sets) and adds it to `aps2-az1-node-02`'s `/root/.ssh/authorized_keys`. A restart of that server drops it, since its entrypoint copies the lab's keys in afresh: run `bin/lab build-server` again.
+3. Starts `build-ssh` and waits until `sshd` answers at `127.0.0.1:2222`.
+4. Gives `aps2-az1-node-02` the `build` role, reached at `root@127.0.0.1:2222`. Meridian pins its host key on the first build.
+
+Set `BUILD_SSH_ADDRESS` (and `BUILD_SSH_PORT`, `2222` by default) when Meridian reaches the build server some other way, such as `aps2-az1-node-02` and `22` from inside the lab network; `build-ssh` is then not started.
+
+The build server builds with its own Docker and pushes to `registry:5000`, which it trusts over plain HTTP like every server, with the registry password Meridian sends with the push.
+
+`script/lab-build-e2e.sh` checks it end to end, signed in and pointed at the test infra repository as `script/lab-nodes-e2e.sh` is:
+
+1. Switches the repository's project to `nodes` and sets the project secret `REGISTRY_PASSWORD` to the lab registry's password.
+2. Commits `lab/kaji/hello/Dockerfile` as the repository's root `Dockerfile`, and `lab/kaji/hello-build.yml` as `deploy/hello.yml`: the `image` app `hello` with `meridian.source` set to the repository, `hosts: ["*"]`, and its image `registry:5000/lab/hello`.
+3. Turns Build on push and Deploy on push on.
+4. Waits until the head commit's build is `pushed`, every node reports `succeeded` at the newest release, which is a pushed build's tag, and every node answers `200` for `Host: hello.lab`.
+5. Pushes a change (`build-e2e.txt`) and checks it is built and deployed the same way, so there is a release to roll back from.
+6. Rolls back, checks Deploy on push is off and paused by the roll back, and waits until every node runs the version before.
+7. Pushes another change, waits until its build is `pushed`, and checks nothing redeployed: the version file, the app's newest deploy and every node stay at the rolled-back version.
+8. Turns Build on push off, deletes what it committed, and waits until Meridian has no `hello` and no node has a `hello` container.
+9. Puts the project back in the mode it had.
+
+It prints `build e2e: ok`, or `build e2e: FAIL:` and the first check that failed. Each wait gives up after `TIMEOUT` seconds, 300 by default. `KEEP=1` stops after step 7 and leaves `hello` running on every node, with the project in `nodes` mode.
+
+Here the source repo is the infra repository itself, so Meridian's own commits to `deploy/hello.version` are new heads too. While Deploy on push is on, each one is built and deployed in turn; the script accepts any pushed build's tag on the nodes until the roll back turns Deploy on push off.
+
 ## Commands
 
 | Command | What it does |
@@ -194,6 +235,7 @@ It prints `nodes e2e: ok`, or `nodes e2e: FAIL:` and the first check that failed
 | `bin/lab versions SITE` | Lists a site's versions as 7-character SHAs, oldest first. |
 | `bin/lab agents` | Builds and pushes the agent, then runs it on every server with a fresh token. |
 | `bin/lab nodes` | Builds and pushes Kaji, Torii and the hello app, then runs `kaji node` on every server with its agent's token. |
+| `bin/lab build-server` | Gives every server but `aps2-az1-node-02` the `node` role, installs Meridian's build key on `aps2-az1-node-02`, starts `build-ssh`, and gives it the `build` role. |
 | `bin/lab secrets owner/infra-repo` | Sets the repository secrets the infra repository needs, only the missing ones. |
 | `bin/lab kaji owner/infra-repo ARGS…` | Runs Kaji in the runner image on the lab network, against a fresh shallow clone of the repository. Use it for what the workflow doesn't do, such as `accessory up`. |
 | `bin/lab kaji` | Starts the registries and servers, pushes a test app and Torii, and runs the Kaji smoke. |
@@ -223,4 +265,5 @@ Each file is made only if it is missing, so running a command again keeps the se
 - The lab agent mounts the Docker socket directly, read-only, and runs as root. In production the agent reads Docker through a socket proxy on its own network. See [Agent](../docs/guides/agent.mdx).
 - The lab agent reports every 5 seconds instead of 15.
 - The servers trust the registries over plain HTTP (`--insecure-registry registry:5000` and `open-registry:5000`).
+- Meridian reaches the build server through `build-ssh`, a forwarder on your machine's `127.0.0.1:2222`, not at an address of its own.
 - The servers' `sshd` allows forwarding (`AllowTcpForwarding yes`), which Alpine turns off by default: Kaji reaches Docker by forwarding its socket over SSH.

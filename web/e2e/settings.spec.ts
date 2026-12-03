@@ -80,7 +80,7 @@ test("connections say how GitHub is reached", async ({ page }) => {
   const rows = page.getByTestId("connection")
   await expect(
     rows.filter({ hasText: "GitHub" }).getByTestId("badge"),
-  ).toHaveText("Not connected")
+  ).toHaveText("Token")
 })
 
 test("the old settings address still works", async ({ page }) => {

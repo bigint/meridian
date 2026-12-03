@@ -42,6 +42,8 @@ type Repo struct {
 	History   map[string][]Commit // path to its commits, newest first; "" is the branch's, else one commit at Head
 	Runs      []Run               // workflow runs, newest first
 	Truncated bool                // the tree says it was cut short
+
+	fullName string // as SetRepo was given it
 }
 
 // Commit is one commit in a file's history.
@@ -123,6 +125,10 @@ const (
 
 	// IssuedToken is the installation token the fake hands out.
 	IssuedToken = "ghs_test"
+
+	// InstallationID is the one installation of the App the fake knows: it
+	// holds every repository.
+	InstallationID = 1
 )
 
 // New returns a fake holding no repositories.
@@ -146,10 +152,19 @@ func (s *Server) SetRepo(fullName string, repo Repo) {
 	}
 	repo.History = history
 	repo.Runs = append([]Run(nil), repo.Runs...)
+	repo.fullName = fullName
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.repos[strings.ToLower(fullName)] = repo
+}
+
+// Repo is the repository fullName as the fake holds it.
+func (s *Server) Repo(fullName string) (Repo, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, ok := s.repos[strings.ToLower(fullName)]
+	return r, ok
 }
 
 // RemoveRepo makes GitHub forget the repository: every request for it is 404.
@@ -344,7 +359,7 @@ func (s *Server) authorized(r *http.Request) bool {
 	if token == "" || (!strings.EqualFold(scheme, "Bearer") && !strings.EqualFold(scheme, "token")) {
 		return false
 	}
-	if installationToken.MatchString(r.URL.Path) {
+	if installationToken.MatchString(r.URL.Path) || r.URL.Path == "/app/installations" {
 		return true
 	}
 	return token == IssuedToken || (s.PersonalToken != "" && token == s.PersonalToken)
@@ -382,6 +397,17 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request, req Request, now 
 	case r.Method != http.MethodGet:
 		notFound(w)
 		return
+	case path == "/app/installations":
+		getJSON(w, r, []map[string]any{{"id": InstallationID, "account": map[string]any{"login": "acme"}}})
+		return
+	case path == "/installation/repositories":
+		page, total := paginate(w, r, s.repoList())
+		getJSON(w, r, map[string]any{"total_count": total, "repositories": page})
+		return
+	case path == "/user/repos":
+		page, _ := paginate(w, r, s.repoList())
+		getJSON(w, r, page)
+		return
 	}
 
 	// /repos/{owner}/{name}[/{rest...}]
@@ -412,6 +438,9 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request, req Request, now 
 			return
 		}
 		http.Redirect(w, r, codeloadPrefix+parts[1]+"/"+parts[2]+"/tar.gz/"+repo.Head, http.StatusFound)
+	case rest == "branches":
+		page, _ := paginate(w, r, []map[string]any{{"name": repo.Branch, "commit": map[string]string{"sha": repo.Head}}})
+		getJSON(w, r, page)
 	case strings.HasPrefix(rest, "branches/"):
 		branch := strings.TrimPrefix(rest, "branches/")
 		if branch != repo.Branch {
@@ -439,6 +468,24 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request, req Request, now 
 	default:
 		notFound(w)
 	}
+}
+
+// repoList is every repository in GitHub's short shape, by name.
+func (s *Server) repoList() []map[string]any {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	names := make([]string, 0, len(s.repos))
+	for name := range s.repos {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	out := make([]map[string]any, 0, len(names))
+	for _, name := range names {
+		repo := s.repos[name]
+		_, short, _ := strings.Cut(repo.fullName, "/")
+		out = append(out, map[string]any{"full_name": repo.fullName, "name": short, "default_branch": repo.Branch, "private": true})
+	}
+	return out
 }
 
 // codeload serves a commit's files as a gzip tar wrapped in

@@ -65,6 +65,32 @@ test("createService sends the picked repo with its installation", async () => {
   })
 })
 
+test("createService takes a token's repo, which has no installation", async () => {
+  post.mockResolvedValue({
+    data: { id: 9, deployment_id: 1 },
+    response: { status: 201 },
+  })
+  await expect(
+    createService(
+      5,
+      {},
+      form({
+        kind: "repo",
+        name: "hello",
+        repo: "0:acme/hello",
+        branch: "main",
+      }),
+    ),
+  ).rejects.toThrow("redirect:/services/9")
+  expect(post.mock.calls[0]![1].body.source).toEqual({
+    kind: "repo",
+    repo: "acme/hello",
+    branch: "main",
+    root_dir: "",
+    installation_id: 0,
+  })
+})
+
 test("createService says what GitHub said", async () => {
   post.mockResolvedValue({
     error: { error: "GitHub didn't answer." },

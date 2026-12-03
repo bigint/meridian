@@ -804,3 +804,43 @@ func TestTarballDownloadThatNeverAnswersIsCutOff(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestBranchCommits(t *testing.T) {
+	e := appEnv(t)
+	code, version := strings.Repeat("c", 40), strings.Repeat("d", 40)
+	e.fake.SetRepo("example/app", githubtest.Repo{Branch: "trunk", History: map[string][]githubtest.Commit{"": {
+		{SHA: version, Message: "deploy(web): ccccccc\n\n[skip ci]"},
+		{SHA: code, Message: "Add the checkout"},
+	}}})
+	repo := Repo{FullName: "example/app", Branch: "trunk", InstallationID: 7}
+	got, err := e.gh.BranchCommits(context.Background(), repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].SHA != version || got[0].Message != "deploy(web): ccccccc\n\n[skip ci]" ||
+		got[1].SHA != code || got[1].Message != "Add the checkout" {
+		t.Fatalf("BranchCommits = %+v", got)
+	}
+	var q string
+	for _, r := range e.fake.Requests() {
+		if strings.HasSuffix(r.Path, "/commits") {
+			q = r.Query
+		}
+	}
+	if !strings.Contains(q, "sha=trunk") || !strings.Contains(q, "per_page=20") || strings.Contains(q, "path=") {
+		t.Fatalf("commits query %q", q)
+	}
+
+	if _, err := e.gh.BranchCommits(context.Background(), Repo{FullName: "example/gone", Branch: "main", InstallationID: 7}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unknown repo: %v", err)
+	}
+	e.fake.Fail("GET", "/repos/example/app/commits", githubtest.Response{Status: 403, Body: `{"message":"Resource not accessible by integration"}`})
+	if _, err := e.gh.BranchCommits(context.Background(), repo); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("403: %v", err)
+	}
+	e.fake.Clear()
+	e.fake.Fail("GET", "/repos/example/app/commits", githubtest.Response{Status: 500, Body: `{"message":"boom"}`})
+	if _, err := e.gh.BranchCommits(context.Background(), repo); err == nil || errors.Is(err, ErrNotFound) {
+		t.Fatalf("500: %v, want an error that is not ErrNotFound", err)
+	}
+}

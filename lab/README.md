@@ -214,16 +214,16 @@ The build server builds with its own Docker and pushes to `registry:5000`, which
 1. Switches the repository's project to `nodes` and sets the project secret `REGISTRY_PASSWORD` to the lab registry's password.
 2. Commits `lab/kaji/hello/Dockerfile` as the repository's root `Dockerfile`, and `lab/kaji/hello-build.yml` as `deploy/hello.yml`: the `image` app `hello` with `meridian.source` set to the repository, `hosts: ["*"]`, and its image `registry:5000/lab/hello`.
 3. Turns Build on push and Deploy on push on.
-4. Waits until the head commit's build is `pushed`, every node reports `succeeded` at the newest release, which is a pushed build's tag, and every node answers `200` for `Host: hello.lab`.
+4. Waits until the head commit's build is `pushed`, every node reports `succeeded` at its tag, and every node answers `200` for `Host: hello.lab`. Meridian's own commit of that tag to `deploy/hello.version` carries `[skip ci]`, so it is not built: the newest build stays the head commit's.
 5. Pushes a change (`build-e2e.txt`) and checks it is built and deployed the same way, so there is a release to roll back from.
-6. Rolls back, checks Deploy on push is off and paused by the roll back, and waits until every node runs the version before.
+6. Rolls back once, checks the version file holds the first build's tag and Deploy on push is off and paused by the roll back, and waits until every node runs that tag.
 7. Pushes another change, waits until its build is `pushed`, and checks nothing redeployed: the version file, the app's newest deploy and every node stay at the rolled-back version.
 8. Turns Build on push off, deletes what it committed, and waits until Meridian has no `hello` and no node has a `hello` container.
 9. Puts the project back in the mode it had.
 
 It prints `build e2e: ok`, or `build e2e: FAIL:` and the first check that failed. Each wait gives up after `TIMEOUT` seconds, 300 by default. `KEEP=1` stops after step 7 and leaves `hello` running on every node, with the project in `nodes` mode.
 
-Here the source repo is the infra repository itself, so Meridian's own commits to `deploy/hello.version` are new heads too. While Deploy on push is on, each one is built and deployed in turn; the script accepts any pushed build's tag on the nodes until the roll back turns Deploy on push off.
+Here the source repo is the infra repository itself, so Meridian's own commits to `deploy/hello.version` land on the branch it builds from. Meridian builds the newest commit whose message lacks `[skip ci]`, and its own version commits carry it, so they are never built.
 
 ## Commands
 

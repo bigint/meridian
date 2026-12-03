@@ -418,15 +418,32 @@ func (g *GitHub) Blob(ctx context.Context, repo Repo, sha string) (string, error
 
 // Commits is the branch's latest commits that touched path, newest first.
 func (g *GitHub) Commits(ctx context.Context, repo Repo, path string, limit int) ([]Commit, error) {
+	commits, _, err := g.listCommits(ctx, repo, path, limit)
+	return commits, err
+}
+
+// BranchCommits is the newest BranchCommitsWindow commits of repo.Branch,
+// newest first. A repository the installation can't read is ErrNotFound.
+func (g *GitHub) BranchCommits(ctx context.Context, repo Repo) ([]Commit, error) {
+	commits, resp, err := g.listCommits(ctx, repo, "", BranchCommitsWindow)
+	if err != nil {
+		return nil, unreadable(err, resp)
+	}
+	return commits, nil
+}
+
+// listCommits lists the branch's commits, those that touched path when it
+// is set, newest first. Its response is for the caller to read the status.
+func (g *GitHub) listCommits(ctx context.Context, repo Repo, path string, limit int) ([]Commit, *github.Response, error) {
 	cctx, c, owner, name, err := g.start(ctx, repo)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	list, resp, err := c.Repositories.ListCommits(cctx, owner, name, &github.CommitsListOptions{
 		SHA: repo.Branch, Path: path, ListOptions: github.ListOptions{PerPage: limit},
 	})
 	if err != nil {
-		return nil, fail(ctx, resp, err)
+		return nil, resp, fail(ctx, resp, err)
 	}
 	commits := make([]Commit, 0, len(list))
 	for _, rc := range list {
@@ -445,7 +462,7 @@ func (g *GitHub) Commits(ctx context.Context, repo Repo, path string, limit int)
 			Message:     commit.GetMessage(),
 		})
 	}
-	return commits, nil
+	return commits, nil, nil
 }
 
 // FilesAt is the text of each file at each commit, nil where the path didn't

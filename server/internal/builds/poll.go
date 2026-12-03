@@ -9,6 +9,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/bigint/meridian/server/internal/githost"
@@ -35,10 +36,17 @@ type source struct {
 	apps        []db.App
 }
 
+// SkipCI in a commit's message keeps Poll from building it. Meridian's own
+// commits to a version file carry it, so a deploy is never built as a new
+// commit when the source repo is the infra repo; a person can opt out too.
+const SkipCI = "[skip ci]"
+
 // Poll reads, for each app of the project with Build on push and a source
-// repo, the head of the repo's default branch. A head with no build of the
-// app's image yet is queued, and the image's older queued builds are
-// cancelled: the newest commit wins. A repo the Git host won't let Meridian
+// repo, the newest commits of the repo's default branch, and takes the
+// newest whose message lacks SkipCI: the head to build. With none among
+// them, nothing is queued. A head with no build of the app's image yet is
+// queued, and the image's older queued builds are cancelled: the newest
+// commit wins. A repo the Git host won't let Meridian
 // read queues nothing and becomes the app's build problem, which a later
 // read clears. Projects deploying with CI build nothing.
 func Poll(ctx context.Context, st *store.Store, git githost.Host, projectID int64, now time.Time) error {
@@ -104,17 +112,24 @@ func Poll(ctx context.Context, st *store.Store, git githost.Host, projectID int6
 	return nil
 }
 
-// readHead is the head of repo's default branch, read with the project's
-// installation. A Git host's refusal is a problem for the app's page, not an
-// error.
+// readHead is the newest commit of repo's default branch whose message
+// lacks SkipCI, read with the project's installation; "" when the newest
+// commits all carry it. A Git host's refusal is a problem for the app's
+// page, not an error.
 func readHead(ctx context.Context, git githost.Host, project db.Project, repo string) (head, problem string, err error) {
 	r := githost.Repo{FullName: repo, InstallationID: project.InstallationID.Int64}
+	var commits []githost.Commit
 	r.Branch, err = git.DefaultBranch(ctx, r)
 	if err == nil {
-		head, err = git.HeadSHA(ctx, r)
+		commits, err = git.BranchCommits(ctx, r)
 	}
 	if err == nil {
-		return head, "", nil
+		for _, c := range commits {
+			if !strings.Contains(c.Message, SkipCI) {
+				return c.SHA, "", nil
+			}
+		}
+		return "", "", nil
 	}
 	if failure, ok := errors.AsType[*githost.Error](err); ok {
 		if errors.Is(failure, githost.ErrNotFound) {

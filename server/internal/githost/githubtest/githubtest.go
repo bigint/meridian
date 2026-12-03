@@ -39,7 +39,7 @@ type Repo struct {
 	Branch    string              // default "main"
 	Head      string              // default 40 "a"s
 	Files     map[string]string   // path to content
-	History   map[string][]Commit // path to its commits, newest first
+	History   map[string][]Commit // path to its commits, newest first; "" is the branch's, else one commit at Head
 	Runs      []Run               // workflow runs, newest first
 	Truncated bool                // the tree says it was cut short
 }

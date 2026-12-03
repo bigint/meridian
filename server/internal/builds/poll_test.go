@@ -17,21 +17,22 @@ import (
 	"github.com/bigint/meridian/server/internal/vault"
 )
 
-// fakeGit is a Git host whose source repos have a head each, and whose
-// tarballs are whatever the test put there. Repos named in unreadable answer
+// fakeGit is a Git host whose source repos have a head each, or a list of
+// commits, and whose tarballs are whatever the test put there. Repos named in unreadable answer
 // ErrNotFound.
 type fakeGit struct {
 	githost.Host
 
 	mu         sync.Mutex
-	heads      map[string]string // repo: head sha of its default branch
-	tarballs   map[string][]byte // sha: gzip tar
+	heads      map[string]string           // repo: head sha of its default branch, a code commit
+	commits    map[string][]githost.Commit // repo: its default branch's newest commits; wins over heads
+	tarballs   map[string][]byte           // sha: gzip tar
 	unreadable map[string]bool
 	tarballCtx func(ctx context.Context) // seen by Tarball, when set
 }
 
 func newFakeGit() *fakeGit {
-	return &fakeGit{heads: map[string]string{}, tarballs: map[string][]byte{}, unreadable: map[string]bool{}}
+	return &fakeGit{heads: map[string]string{}, commits: map[string][]githost.Commit{}, tarballs: map[string][]byte{}, unreadable: map[string]bool{}}
 }
 
 func (g *fakeGit) DefaultBranch(_ context.Context, repo githost.Repo) (string, error) {
@@ -43,13 +44,19 @@ func (g *fakeGit) DefaultBranch(_ context.Context, repo githost.Repo) (string, e
 	return "trunk", nil
 }
 
-func (g *fakeGit) HeadSHA(_ context.Context, repo githost.Repo) (string, error) {
+func (g *fakeGit) BranchCommits(_ context.Context, repo githost.Repo) ([]githost.Commit, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if repo.Branch != "trunk" {
-		return "", fmt.Errorf("HeadSHA of branch %q, want the default branch", repo.Branch)
+		return nil, fmt.Errorf("BranchCommits of branch %q, want the default branch", repo.Branch)
 	}
-	return g.heads[repo.FullName], nil
+	if commits, ok := g.commits[repo.FullName]; ok {
+		return commits, nil
+	}
+	if head := g.heads[repo.FullName]; head != "" {
+		return []githost.Commit{{SHA: head, Message: "Change the code"}}, nil
+	}
+	return nil, nil
 }
 
 func (g *fakeGit) Tarball(ctx context.Context, _ githost.Repo, sha string) (io.ReadCloser, error) {
@@ -309,5 +316,39 @@ func TestPollUnreadableRepo(t *testing.T) {
 	}
 	if got := f.builds(); len(got) != 1 {
 		t.Fatalf("builds = %+v, want one", got)
+	}
+}
+
+func TestPollSkipsMeridiansVersionCommits(t *testing.T) {
+	f := newFixture(t)
+	p := f.project("shop", "nodes")
+	f.app(appSpec{project: p, service: "web", buildOnPush: true})
+	f.git.commits["acme/web-src"] = []githost.Commit{
+		{SHA: sha('v'), Message: "deploy(web): bbbbbbb\n\n[skip ci]"},
+		{SHA: sha('b'), Message: "Add the checkout"},
+	}
+
+	f.poll(p)
+	f.poll(p) // the same window again queues nothing more
+
+	got := f.builds()
+	if len(got) != 1 || got[0].CommitSha != sha('b') || got[0].Status != "queued" {
+		t.Fatalf("builds = %+v, want the code commit queued once", got)
+	}
+}
+
+func TestPollQueuesNothingWhenEveryCommitSkipsCI(t *testing.T) {
+	f := newFixture(t)
+	p := f.project("shop", "nodes")
+	f.app(appSpec{project: p, service: "web", buildOnPush: true})
+	f.git.commits["acme/web-src"] = []githost.Commit{
+		{SHA: sha('v'), Message: "deploy(web): bbbbbbb\n\n[skip ci]"},
+		{SHA: sha('w'), Message: "rollback(web): aaaaaaa\n\n[skip ci]"},
+	}
+
+	f.poll(p)
+
+	if got := f.builds(); len(got) != 0 {
+		t.Fatalf("builds = %+v, want none", got)
 	}
 }

@@ -10,10 +10,11 @@
 # as deploy/hello.yml (hosts "*", image in registry:5000), and turns Build on
 # push and Deploy on push on. Then:
 #
-#   1. The head commit's build is pushed, and every node runs and serves it.
+#   1. The head commit's build is pushed, every node runs and serves it, and
+#      Meridian's own version-file commit ([skip ci]) is not built.
 #   2. A change is pushed, built and deployed, so there is a release to roll
 #      back from.
-#   3. Roll back: every node runs the version before, and Deploy on push is off.
+#   3. Roll back: every node runs the first build again, and Deploy on push is off.
 #   4. A change is pushed: it is built and pushed, and nothing redeploys.
 #   5. hello is removed from the repository and from every node.
 #
@@ -175,11 +176,8 @@ wait_build() {
   done
 }
 
-# wait_nodes [VERSION]: until every node reports succeeded at one version,
-# the version of the app's newest release, and that is VERSION when given.
-# The version on stdout. Without VERSION it must be the tag of a pushed
-# build: Meridian's deploy commits are commits to the source repo too, and
-# with Deploy on push on they are built and deployed in turn.
+# wait_nodes VERSION: until the app's newest release is VERSION, the tag of
+# a pushed build, and every node reports succeeded at it.
 wait_nodes() {
   local deadline=$((SECONDS + TIMEOUT)) n=0 detail release units
   while :; do
@@ -189,23 +187,32 @@ wait_nodes() {
     if jq -e '[.units[] | select(.status == "failed")] | length > 0' <<< "$detail" >/dev/null; then
       fail "a node failed hello: $(jq -r '[.units[] | select(.status == "failed") | "\(.server): \(.error // "")"] | join("; ")' <<< "$detail")"
     fi
-    if [ -n "$release" ] && { [ -z "${1:-}" ] || [ "$release" = "$1" ]; } &&
-      jq -e --arg v "$release" --args '
+    if [ "$release" = "$1" ] &&
+      jq -e --arg v "$1" --args '
         ($ARGS.positional - [.units[].server]) == [] and
         all(.units[]; .status == "succeeded" and .version == $v) and
         any(.builds[]; .tag == $v and .status == "pushed")' "${NODES[@]}" <<< "$detail" >/dev/null; then
-      echo "   $units" >&2
-      echo "$release"
+      echo "   $units"
       return
     fi
     if jq -e '.problems | length > 0' <<< "$detail" >/dev/null; then
-      echo "   problems: $(jq -r '.problems | join("; ")' <<< "$detail")" >&2
+      echo "   problems: $(jq -r '.problems | join("; ")' <<< "$detail")"
     fi
-    [ $SECONDS -lt $deadline ] || fail "the nodes don't all run ${1:-the newest release ($release)} after ${TIMEOUT}s: $units"
+    [ $SECONDS -lt $deadline ] || fail "the nodes don't all run $1 after ${TIMEOUT}s: newest release ${release:-none}; $units"
     n=$((n + 1))
     [ $((n % 5)) -ne 0 ] || sync_project
     sleep 3
   done
+}
+
+# expect_no_build_after SHA: after a sync, the app's newest build is still
+# SHA's: Meridian's own [skip ci] commits to the version file are never built.
+expect_no_build_after() {
+  local newest
+  sync_project
+  sleep 5
+  newest="$(app_detail | jq -r '.builds[0].commit_sha // ""')"
+  [ "$newest" = "$1" ] || fail "the newest build is of ${newest:0:7}, not ${1:0:7}: Meridian built a commit of its own"
 }
 
 # --- the run -----------------------------------------------------------------
@@ -268,45 +275,31 @@ head="$(gh api "repos/$REPO/commits/$branch" --jq .sha)" || fail "can't read the
 sync_project
 tag="$(wait_build "$head")"
 echo "   build of ${head:0:7}: pushed $tag"
-running="$(wait_nodes)"
-[ "$running" = "$tag" ] || echo "   the nodes run $running, built from a later commit (Meridian's deploy commits are pushes too)"
+wait_nodes "$tag"
 expect_serving
+expect_no_build_after "$head"
+first="$tag"
 
 step "Push a change and deploy it"
 head="$(push_change "chore(hello): a change for the build e2e")"
 sync_project
 tag="$(wait_build "$head")"
 echo "   build of ${head:0:7}: pushed $tag"
-wait_nodes >/dev/null
+wait_nodes "$tag"
 expect_serving
+expect_no_build_after "$head"
 
-step "Roll back"
-# Retried: a deploy commit landing meanwhile makes Git move under the roll back.
-tries=0
-while :; do
-  detail="$(app_detail)"
-  release="$(jq -r '.releases[0].id' <<< "$detail")"
-  status="$(api_call POST "/api/apps/$app/rollbacks" "$(jq -nc --argjson r "$release" '{release_id: $r}')")"
-  case "$status" in
-    2??) break ;;
-    000) fail "POST /api/apps/$app/rollbacks: can't reach Meridian at $API" ;;
-    409 | 422)
-      tries=$((tries + 1))
-      [ $tries -lt 10 ] || fail "roll back refused $tries times: $(api_error)"
-      echo "   roll back refused ($status: $(api_error)); trying again after a sync"
-      sync_project
-      sleep 5
-      ;;
-    *) fail "POST /api/apps/$app/rollbacks answered $status: $(api_error)" ;;
-  esac
-done
+step "Roll back to $first"
+detail="$(app_detail)"
+[ "$(jq -r '.releases[0].version' <<< "$detail")" = "$tag" ] || fail "hello's newest release is not $tag"
+api POST "/api/apps/$app/rollbacks" "$(jq -nc --argjson r "$(jq -r '.releases[0].id' <<< "$detail")" '{release_id: $r}')" >/dev/null
 previous="$(file_text "$VERSION_FILE" | tr -d '[:space:]')"
-[ -n "$previous" ] || fail "$VERSION_FILE is empty after the roll back"
+[ "$previous" = "$first" ] || fail "$VERSION_FILE holds ${previous:-nothing} after the roll back, not $first"
 echo "   rolled back to $previous"
 app_detail | jq -e '(.deploy_on_push | not) and .deploy_paused_by_rollback' >/dev/null ||
   fail "Deploy on push is not paused by the roll back"
 sync_project
-wait_nodes "$previous" >/dev/null
+wait_nodes "$previous"
 expect_serving
 rolled_back_at="$(app_detail | jq -r '.current_deploy.created_at // "none"')"
 
@@ -325,7 +318,8 @@ detail="$(app_detail)"
 [ "$(jq -r '.current_deploy.created_at // "none"' <<< "$detail")" = "$rolled_back_at" ] ||
   fail "a deploy was recorded after the roll back: $(jq -c '.current_deploy | {kind, version, requested_by}' <<< "$detail")"
 jq -e '.deploy_on_push | not' <<< "$detail" >/dev/null || fail "Deploy on push came back on"
-wait_nodes "$previous" >/dev/null
+wait_nodes "$previous"
+expect_no_build_after "$head"
 expect_serving
 echo "   $tag is pushed; every node still runs $previous"
 

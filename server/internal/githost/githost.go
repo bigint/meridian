@@ -57,6 +57,7 @@ type Host interface {
 	Tree(ctx context.Context, repo Repo, sha string) ([]Entry, error)   // blobs only
 	Blob(ctx context.Context, repo Repo, sha string) (string, error)
 	Commits(ctx context.Context, repo Repo, path string, limit int) ([]Commit, error)    // newest first
+	BranchCommits(ctx context.Context, repo Repo) ([]Commit, error)                      // the branch's newest BranchCommitsWindow, newest first; ErrNotFound: the installation can't read the repository
 	FilesAt(ctx context.Context, repo Repo, refs []FileRef) (map[FileRef]*string, error) // nil: not there at that commit
 	DefaultBranch(ctx context.Context, repo Repo) (string, error)                        // ErrNotFound: the installation can't read the repository
 	Tarball(ctx context.Context, repo Repo, sha string) (io.ReadCloser, error)           // a gzip tar of the commit, streamed; the caller closes it
@@ -64,6 +65,10 @@ type Host interface {
 	CommitURL(fullName, sha string) string
 	FileURL(fullName, ref, path string, line int) string // line 0: none
 }
+
+// BranchCommitsWindow is how many of a branch's newest commits
+// BranchCommits lists.
+const BranchCommitsWindow = 20
 
 var (
 	ErrNotFound    = errors.New("githost: not found")

@@ -86,9 +86,9 @@ Once removed:
 
 - Its agent token stops working, and the other servers drop it from their mesh.
 - A service that ran on it is placed on another node at its next deploy. Redeploy it to move it now. Its generated domain changes with its new node's address.
-- Meridian lists that service's container for removal on the old server.
+- Its token no longer works, so it can't learn that its services moved: they keep running there until you clean up the server.
 
-To take Meridian off the server itself, stop the units the installer made, then remove your services' containers with `docker rm -f`:
+To take Meridian off the server itself, and stop its services, stop the units the installer made, then remove your services' containers with `docker rm -f`:
 
 ```bash
 systemctl disable --now 'meridian-*.service'

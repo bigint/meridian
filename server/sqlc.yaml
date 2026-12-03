@@ -8,11 +8,11 @@ sql:
         package: db
         out: internal/store/db
         overrides:
-          - db_type: "datetime(6)"
+          - db_type: "datetime"
             go_type:
               import: github.com/bigint/meridian/server/internal/store
               type: Time
-          - db_type: "datetime(6)"
+          - db_type: "datetime"
             nullable: true
             go_type:
               import: github.com/bigint/meridian/server/internal/store

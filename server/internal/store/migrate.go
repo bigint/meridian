@@ -13,10 +13,11 @@ import (
 	"time"
 )
 
-// ErrOldDatabase reports a database from a Meridian before the database
-// became the record (v0.x). Its apps lived in Git; nothing carries over, so
-// Meridian refuses it rather than guess.
-var ErrOldDatabase = errors.New("database is from an older Meridian (v0.x); start with an empty data directory")
+// ErrOldDatabase reports a database these migrations didn't make: one from
+// an older Meridian, whose schema was since folded into 0001, or not
+// Meridian's at all. Nothing carries over, so Meridian refuses it rather than
+// guess.
+var ErrOldDatabase = errors.New("database is from an older Meridian; start with an empty data directory")
 
 //go:embed migrations/*.sql
 var migrationFiles embed.FS
@@ -27,20 +28,25 @@ type migration struct {
 	sql     string
 }
 
-// Migrate brings the database up to date. A database from v0.x, which has
-// an apps table or a schema_migrations table, is refused with ErrOldDatabase.
+// Migrate brings the database up to date. A database with tables but no
+// meridian_migrations, or with a migration this Meridian doesn't know, is
+// refused with ErrOldDatabase.
 func Migrate(ctx context.Context, s *Store) error {
 	migrations, err := loadMigrations()
 	if err != nil {
 		return err
 	}
+	known := map[int]bool{}
+	for _, m := range migrations {
+		known[m.version] = true
+	}
 	return s.WriteTx(ctx, func(tx *sql.Tx) error {
-		var old int
-		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table'
-			AND name IN ('apps', 'schema_migrations')`).Scan(&old); err != nil {
+		var tables, ours int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*), COUNT(*) FILTER (WHERE name = 'meridian_migrations')
+			FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`).Scan(&tables, &ours); err != nil {
 			return fmt.Errorf("look for an old schema: %w", err)
 		}
-		if old > 0 {
+		if tables > 0 && ours == 0 {
 			return ErrOldDatabase
 		}
 		if _, err := tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS meridian_migrations (
@@ -57,6 +63,10 @@ func Migrate(ctx context.Context, s *Store) error {
 			if err := rows.Scan(&v); err != nil {
 				rows.Close()
 				return fmt.Errorf("read meridian_migrations: %w", err)
+			}
+			if !known[v] {
+				rows.Close()
+				return ErrOldDatabase
 			}
 			applied[v] = true
 		}

@@ -25,11 +25,17 @@ type Mode = "table" | "raw";
 const MASK = "••••••••";
 
 // A value as it is written in the .env text. A plain value is written as
-// it is. One with a line break, a quote at the start, or spaces at either
-// end is put in double quotes, with \\, \" and line breaks escaped, so the
-// text reads back to the same value and keeps one variable a line.
+// it is. One with a line break, a quote at the start, spaces at either end
+// or a " #" that would read as a comment is put in double quotes, with \\,
+// \" and line breaks escaped, so the text reads back to the same value and
+// keeps one variable a line.
 function envValue(value: string): string {
-  if (!/[\n\r]/.test(value) && value === value.trim() && !/^["']/.test(value)) {
+  if (
+    !/[\n\r]/.test(value) &&
+    value === value.trim() &&
+    !/^["']/.test(value) &&
+    !/\s#/.test(value)
+  ) {
     return value;
   }
   const escaped = value
@@ -75,13 +81,14 @@ type Parsed = {
 };
 
 // A .env file as rows: one NAME=value a line. Blank lines and lines
-// starting with # are ignored. A value in double quotes reads \n, \" and \\
-// escapes; one in single quotes is taken as it is. Either may run over
-// several lines until its closing quote, so a pasted key reads as one
-// value. A line with no = is not a variable: it is refused rather than set
-// an empty one.
+// starting with # are ignored, and so is a # after a space in a value that
+// isn't quoted, as most .env readers do. A value in double quotes reads \n,
+// \" and \\ escapes; one in single quotes is taken as it is. Either may run
+// over several lines until its closing quote, so a pasted key reads as one
+// value. Windows line ends read as plain ones. A line with no = is not a
+// variable: it is refused rather than set an empty one.
 function fromEnv(text: string): Parsed {
-  const lines = text.split("\n");
+  const lines = text.split(/\r?\n/);
   const out: Parsed = { rows: [], bare: [], problems: [] };
   for (let i = 0; i < lines.length; i++) {
     const raw = lines[i] ?? "";
@@ -125,6 +132,8 @@ function fromEnv(text: string): Parsed {
       }
       value = body.slice(0, end);
       if (quote === '"') value = unquoted(value);
+    } else {
+      value = value.replace(/\s#.*$/, "");
     }
     out.rows.push({ key: out.rows.length, name, value });
   }
@@ -263,8 +272,8 @@ export function Variables({
   const [shown, setShown] = useState<Set<number>>(() => new Set());
   const [mode, setMode] = useState<Mode>("table");
   const [raw, setRaw] = useState("");
-  // The rows as they were when the raw editor opened: Cancel goes back to
-  // them.
+  // The rows as they were when the raw editor opened, or as the last save
+  // from it sent them: Cancel goes back to them.
   const [before, setBefore] = useState<Row[] | null>(null);
   const [query, setQuery] = useState("");
   // What is wrong with the raw text, said in words.
@@ -337,7 +346,11 @@ export function Variables({
     // view of the rows.
     const list = mode === "raw" && showAll ? takeRaw() : rows;
     if (list == null) return;
-    save.mutate(formOf(list));
+    // Once saved, the raw editor's starting point is what was saved, so
+    // Cancel no longer puts back the values from before the save.
+    save.mutate(formOf(list), {
+      onSuccess: () => setBefore((was) => (was == null ? was : list))
+    });
   };
 
   return (
@@ -614,7 +627,8 @@ export function Variables({
               <label htmlFor="raw-env">Raw .env</label>
               <span className="text-xs font-normal text-ink-muted">
                 One <span className="font-mono">NAME=value</span> a line. Lines
-                starting with # are ignored.
+                starting with #, and a # after a space in an unquoted value, are
+                ignored.
               </span>
             </div>
             <div className="flex flex-col gap-2 p-4">

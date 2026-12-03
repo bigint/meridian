@@ -216,8 +216,3 @@ export function TimeAgo({ time }: { time: string | null | undefined }) {
     </time>
   );
 }
-
-// A commit's first seven characters.
-export function ShortSha({ sha }: { sha: string }) {
-  return <code>{sha.slice(0, 7)}</code>;
-}

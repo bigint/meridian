@@ -540,10 +540,9 @@
     }
   }
 
-  /* Exception: logs — the log viewer (components/logs-viewer.tsx). Utilities
-     can't express:
+  /* Exception: logs — the log viewer (components/logs/). Utilities can't
+     express:
      - the page's height, so the viewer fills what the top bar leaves;
-     - a line's column tracks (12ch, the source column JS sizes, the rest);
      - one colour per container (data-tone, 0 to 7) and per ANSI colour
        (data-ansi, SGR 30-37 and 90-97), each a light and a dark step of
        Tailwind's palette; ANSI black and white follow the ink, so they stay
@@ -551,13 +550,6 @@
      - the filter's match highlight, a palette step in each theme. */
   #main:has(> [data-logs]) {
     block-size: calc(100svh - --spacing(12));
-  }
-
-  [data-log-line] {
-    grid-template-columns: 12ch minmax(0, 1fr);
-  }
-  [data-multi] [data-log-line] {
-    grid-template-columns: 12ch var(--source-width, 8ch) minmax(0, 1fr);
   }
 
   [data-logs] {

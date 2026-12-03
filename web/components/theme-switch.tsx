@@ -55,7 +55,7 @@ export function ThemeSwitch({ theme: rendered }: { theme: Theme }) {
   }
 
   return (
-    <Segmented className="w-full">
+    <Segmented className="w-full" role="group" aria-label="Theme">
       {OPTIONS.map((option) => (
         <button
           key={option.name}

@@ -126,7 +126,7 @@ func (s *server) board(b *fleet.Board) Board {
 		a := b.Apps[id]
 		ba := BoardApp{
 			Id: a.ID, Name: a.Service, Service: a.Service,
-			ProjectId: a.ProjectID, ProjectName: a.ProjectName, Deploying: b.Deploying[a.ID],
+			ProjectId: a.ProjectID, ProjectName: a.ProjectName,
 		}
 		if r, ok := b.Releases[a.ID]; ok {
 			ba.Release = &r.Version

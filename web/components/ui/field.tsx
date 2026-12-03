@@ -1,4 +1,5 @@
 import Form from "next/form";
+import { cloneElement, isValidElement } from "react";
 import { FieldErrors } from "@/components/form-errors";
 import { cx } from "@/lib/cx";
 
@@ -111,6 +112,22 @@ export function Field({
   children: React.ReactNode;
 }) {
   const Root = as;
+  const errorId = `${htmlFor ?? name}-error`;
+  const failing = Boolean(errors?.[name]?.length);
+  // A single plain input, select or textarea gets the error tied to it, so a
+  // screen reader reads the message with the control.
+  const control =
+    failing &&
+    as === "div" &&
+    isValidElement<Record<string, unknown>>(children) &&
+    typeof children.type === "string"
+      ? cloneElement(children, {
+          "aria-invalid": children.props["aria-invalid"] ?? true,
+          "aria-describedby": children.props["aria-describedby"]
+            ? `${children.props["aria-describedby"]} ${errorId}`
+            : errorId
+        })
+      : children;
   return (
     <Root className={cx("flex flex-col gap-1", className)}>
       {as === "fieldset" ? (
@@ -120,9 +137,9 @@ export function Field({
           {text}
         </label>
       )}
-      {children}
+      {control}
       {hint && <Hint>{hint}</Hint>}
-      <FieldErrors errors={errors} name={name} />
+      <FieldErrors errors={errors} name={name} id={errorId} />
     </Root>
   );
 }

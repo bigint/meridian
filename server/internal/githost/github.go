@@ -15,7 +15,7 @@ import (
 	"github.com/google/go-github/v93/github"
 )
 
-const msgNotConnected = "GitHub isn't connected: set GITHUB_PAT under Integrations"
+const msgNotConnected = "GitHub isn't connected: set GITHUB_PAT in Settings → GitHub"
 
 // tokenKey is the hold key for the token: GitHub counts requests per
 // token's owner.

@@ -4,7 +4,7 @@
 // what a query means.
 
 export type Source = "logs" | "build_logs" | "http";
-export const SOURCES: Source[] = ["logs", "build_logs", "http"];
+const SOURCES: Source[] = ["logs", "build_logs", "http"];
 const NOT_YET = ["spans", "traces", "dns", "flows", "metric"];
 
 export const isSource = (word: string): word is Source =>
@@ -118,7 +118,7 @@ function unquote(text: string): string {
 
 // The parts of a query: its source (logs when it names none), the source's
 // token, the braces' tokens when it has a filter, and the search words.
-export type Shape = {
+type Shape = {
   source: string;
   named: Token | null;
   open: Token | null;
@@ -159,7 +159,7 @@ export function shape(src: string): Shape {
 // A query's piece and how to draw it: the source, a brace or bracket, an
 // operator or keyword, a field name, a value, or plain text.
 export type Paint = "source" | "punct" | "op" | "field" | "value" | "plain";
-export type Piece = { text: string; paint: Paint; start: number; end: number };
+type Piece = { text: string; paint: Paint; start: number; end: number };
 
 const KEYWORDS = ["or", "and", "not"];
 
@@ -230,7 +230,7 @@ export const nameable = (name: string) =>
 
 // A term at the top of a filter: name op value, with its offsets in the
 // filter's text.
-export type Term = {
+type Term = {
   name: string;
   op: string;
   value: string;

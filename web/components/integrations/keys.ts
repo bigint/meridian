@@ -33,7 +33,7 @@ export const examples: Record<string, string> = {
 // What removing a key does, by key.
 export const removing: Record<string, string> = {
   GITHUB_PAT:
-    "Remove GITHUB_PAT? Meridian can't read repositories until it is set again.",
+    "Remove GITHUB_PAT? Meridian can't read repositories until it is set again, unless GITHUB_PAT is set in the environment.",
   CLOUDFLARE_API_TOKEN:
     "Remove CLOUDFLARE_API_TOKEN? Meridian deletes the tunnel and DNS records it made, and services lose their domains."
 };

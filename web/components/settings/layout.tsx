@@ -8,7 +8,7 @@ import { cx } from "@/lib/cx";
 // The Settings sections, in order, each a page of its own under /settings.
 // /settings opens the first.
 // The icons are the ones the sidebar and the cards use for the same things.
-export const sections: [string, string, IconName][] = [
+const sections: [string, string, IconName][] = [
   ["account", "Account", "user"],
   ["hub", "Hub location", "pin"],
   ["about", "About", "info"],
@@ -82,8 +82,8 @@ export function SettingsTab({
   );
 }
 
-// SettingsCard is one card of a Settings page: a title (the anchor the nav
-// links to), what sits at the far end of its title line, and its parts.
+// SettingsCard is one card of a Settings page: a title, what sits at the far
+// end of its title line, and its parts. The id only labels the section.
 export function SettingsCard({
   id,
   title,
@@ -102,7 +102,7 @@ export function SettingsCard({
       id={id}
       aria-labelledby={`h-${id}`}
       className={cx(
-        "min-w-0 scroll-mt-20 rounded-tile border bg-canvas",
+        "min-w-0 rounded-tile border bg-canvas",
         danger ? "border-bad-line" : "border-line"
       )}
     >

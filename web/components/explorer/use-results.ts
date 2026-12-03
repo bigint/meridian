@@ -11,12 +11,14 @@ type QueryRequest = components["schemas"]["QueryRequest"];
 
 // A run of a query: the text and the range it reads, in Unix seconds.
 // relative is the preset's length when the range ends now, so newer rows
-// slide the window along; a custom range stays put.
+// slide the window along; a custom range stays put. at is when it was asked
+// for (in milliseconds): asking again is a new run, even over the same range.
 export type Run = {
   query: string;
   from: number;
   to: number;
   relative: number | null;
+  at: number;
 };
 
 const PAGE = 100;
@@ -209,15 +211,30 @@ export function useResults(projectId: number, run: Run | null) {
   const body = run
     ? { query: run.query, from: run.from, to: run.to, limit: PAGE }
     : { query: "", from: 0, to: 0, limit: PAGE };
-  const key = JSON.stringify(body);
+  const asked = JSON.stringify(body);
+  // The run's key takes in when it was asked for, so the same query over
+  // the same range, run again, starts over: its pages, held rows and cut
+  // are let go. The request itself is the same, so the cache has its key
+  // already and is told to read again.
+  const key = `${asked}\n${run?.at ?? 0}`;
   const first = useQuery({
     ...queries.runQuery(projectId, body),
     enabled: run !== null,
     refetchOnWindowFocus: false
   });
+  const { refetch } = first;
+  const last = useRef({ asked, key });
+  useEffect(() => {
+    const was = last.current;
+    last.current = { asked, key };
+    if (run !== null && was.asked === asked && was.key !== key) void refetch();
+  }, [asked, key, run, refetch]);
   const [stored, setExtra] = useState<Extra>(() => fresh(key));
   const extra = stored.key === key ? stored : fresh(key);
-  const current = first.isPlaceholderData ? undefined : first.data;
+  // While the answer is being read again, the one on screen is the last
+  // run's: nothing is added to it.
+  const current =
+    first.isPlaceholderData || first.isFetching ? undefined : first.data;
 
   // What the latest render knows, for the reads that finish later.
   const now = useRef({ key, extra, current, run });
@@ -457,7 +474,7 @@ export function useResults(projectId: number, run: Run | null) {
     key,
     first,
     current,
-    stale: first.isPlaceholderData,
+    stale: first.isPlaceholderData || first.isRefetching,
     rows,
     answer,
     older,

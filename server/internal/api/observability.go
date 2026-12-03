@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/bigint/meridian/server/internal/clickhouse"
@@ -153,6 +154,9 @@ func (s *server) UpdateObservability(ctx context.Context, req UpdateObservabilit
 	return UpdateObservability204Response{}, nil
 }
 
+// connectMu serializes connecting and disconnecting history.
+var connectMu sync.Mutex
+
 func connectError(field, message string) ConnectObservability422JSONResponse {
 	return ConnectObservability422JSONResponse{Errors: map[string][]string{field: {message}}}
 }
@@ -198,11 +202,15 @@ func (s *server) ConnectObservability(ctx context.Context, req ConnectObservabil
 	switch {
 	case conn.URL == "":
 		return connectError("url", "can't be blank"), nil
-	case err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil:
+	case err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil ||
+		u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || (u.Path != "" && u.Path != "/"):
 		return connectError("url", "must be ClickHouse's HTTP interface, such as https://abc.clickhouse.cloud:8443"), nil
 	case s.Vault == nil:
 		return connectError("connection", "can't be kept without MERIDIAN_SECRETS_KEY"), nil
 	}
+	// One at a time, so what is saved is what is in use.
+	connectMu.Lock()
+	defer connectMu.Unlock()
 	if conn.Password == "" {
 		// The saved password goes only where it went before: a new
 		// scheme, host or port needs its own.
@@ -257,6 +265,8 @@ func (s *server) DisconnectObservability(ctx context.Context, _ DisconnectObserv
 			host = u.Host
 		}
 	}
+	connectMu.Lock()
+	defer connectMu.Unlock()
 	// Forgotten in the store first, so a failure doesn't bring it back at
 	// the next start.
 	if err := observability.Clear(ctx, s.Store); err != nil {

@@ -19,7 +19,7 @@ const LABELS: Record<string, string> = {
   integration: "Integrations",
   observability: "Observability",
   settings: "Settings",
-  session: "Sign-ins"
+  user: "Account"
 };
 
 // The kinds the filter offers, in the order it lists them.
@@ -41,7 +41,7 @@ const ICONS: Record<string, IconName> = {
   integration: "kaji",
   observability: "logs",
   settings: "settings",
-  session: "sign_out"
+  user: "user"
 };
 
 export function kindIcon(kind: string): IconName {

@@ -207,6 +207,9 @@ export function ProjectDetail() {
           const egress = tileOf(data, "egress");
           const against = `vs. previous ${range}`;
           const window = windowOf(range, data);
+          // CPU and memory are means over the range; the cards and charts
+          // below read now.
+          const avg = `avg over the ${window.label}`;
           return (
             <StatGrid label="Project summary">
               <StatTile
@@ -242,8 +245,8 @@ export function ProjectDetail() {
                 spark={cpu?.spark ?? []}
                 note={
                   serverIds.length > 0
-                    ? `across ${pluralize(serverIds.length, "server")}`
-                    : against
+                    ? `${avg}, across ${pluralize(serverIds.length, "server")}`
+                    : `${avg}, ${against}`
                 }
               />
               <StatTile
@@ -252,7 +255,7 @@ export function ProjectDetail() {
                 delta={change(memory, "none")}
                 spark={memory?.spark ?? []}
                 tone="3"
-                note={against}
+                note={`${avg}, ${against}`}
               />
               <StatTile
                 label="Egress"
@@ -350,7 +353,7 @@ export function ProjectDetail() {
         <Card>
           <CardHeader>
             <span>Recent activity</span>
-            <Link href="/activity" className="text-xs font-normal">
+            <Link href="/events" className="text-xs font-normal">
               All activity
             </Link>
           </CardHeader>

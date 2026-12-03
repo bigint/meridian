@@ -123,7 +123,7 @@ export function ServiceCard({
           )}
           {fromEnv ? (
             <span>
-              Set in the environment, which wins here: change it there.
+              Set in the environment, so it can&apos;t be changed here.
             </span>
           ) : (
             it.removable && <span className="ms-auto">{removeNote}</span>

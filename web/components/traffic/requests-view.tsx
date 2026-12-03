@@ -178,8 +178,13 @@ export function RequestsView({
           incoming.push(r);
       }
       if (incoming.length === 0) return;
-      if (pausedRef.current) held.current.push(...incoming);
-      else take(incoming);
+      if (pausedRef.current) {
+        // The list keeps KEEP rows, so no more than that wait for Resume,
+        // however long the pause: the oldest go.
+        held.current.push(...incoming);
+        if (held.current.length > KEEP)
+          held.current.splice(0, held.current.length - KEEP);
+      } else take(incoming);
     },
     [view, serviceId, take]
   );
@@ -208,7 +213,9 @@ export function RequestsView({
           limit: PAGE,
           histogram: false
         }),
-        staleTime: 0
+        // A page is read once and never again under its key: it isn't kept.
+        staleTime: 0,
+        gcTime: 0
       });
       take(result.rows.map(storedRequest));
       setNext(result.before ? { before: result.before, to: next.to } : null);

@@ -54,6 +54,12 @@ var ErrNotConnected = errors.New("clickhouse not connected")
 // ErrUnavailable is returned by every call while connected but not ready.
 var ErrUnavailable = errors.New("clickhouse unavailable")
 
+// ErrTooLarge is a read whose answer is past maxAnswer.
+var ErrTooLarge = errors.New("clickhouse: the answer is too large")
+
+// maxAnswer is the most of a read's answer that is taken into memory.
+const maxAnswer = 64 << 20
+
 // errDown marks a failure that says ClickHouse can't be reached.
 var errDown = errors.New("clickhouse isn't answering")
 
@@ -96,7 +102,11 @@ func New(log *slog.Logger) *Client {
 	if log == nil {
 		log = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
-	return &Client{log: log, http: &http.Client{Timeout: 60 * time.Second}, kick: make(chan struct{}, 1)}
+	return &Client{log: log, http: &http.Client{
+		Timeout: 60 * time.Second,
+		// A redirect would carry the login's headers to another host.
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}, kick: make(chan struct{}, 1)}
 }
 
 // Ready is whether ClickHouse has answered a ping and the schema is applied. A
@@ -234,7 +244,8 @@ func (c *Client) firstLine(err error, conn Conn) string {
 // again when it comes back. retention reads the settings.
 func (c *Client) Start(ctx context.Context, retention func(context.Context) (Retention, error)) {
 	wait := time.Duration(0)
-	var warned uint64 // the connection whose failure was last logged
+	var warned uint64     // the connection whose failure was last logged
+	var unprepared uint64 // the connection whose failed prepare was last logged
 	for {
 		select {
 		case <-ctx.Done():
@@ -261,8 +272,9 @@ func (c *Client) Start(ctx context.Context, retention func(context.Context) (Ret
 		}
 		if !c.ready.Load() {
 			if err := c.prepare(ctx, *conn, retention); err != nil {
-				if ctx.Err() == nil {
+				if ctx.Err() == nil && unprepared != gen {
 					c.log.Warn("ClickHouse: prepare history", "error", c.firstLine(err, *conn))
+					unprepared = gen
 				}
 				continue
 			}
@@ -280,6 +292,12 @@ func (c *Client) Start(ctx context.Context, retention func(context.Context) (Ret
 func (c *Client) note(gen uint64, err error) error {
 	if errors.Is(err, errDown) && c.markDown(gen) {
 		c.log.Warn("ClickHouse isn't answering; history is unavailable", "error", c.firstLine(err, Conn{}))
+		// Don't wait out the ping interval: one lost request on a healthy
+		// ClickHouse is back as soon as Start has pinged it.
+		select {
+		case c.kick <- struct{}{}:
+		default:
+		}
 	}
 	return err
 }
@@ -383,7 +401,11 @@ func (c *Client) query(ctx context.Context, conn Conn, sql string, params map[st
 	var out struct {
 		Data json.RawMessage `json:"data"`
 	}
-	if err := json.NewDecoder(body).Decode(&out); err != nil {
+	limited := &io.LimitedReader{R: body, N: maxAnswer + 1}
+	if err := json.NewDecoder(limited).Decode(&out); err != nil {
+		if limited.N <= 0 {
+			return ErrTooLarge
+		}
 		return fmt.Errorf("clickhouse: read the answer: %w", err)
 	}
 	if err := json.Unmarshal(out.Data, dst); err != nil {
@@ -425,6 +447,14 @@ func (c *Client) do(ctx context.Context, conn Conn, q url.Values, body io.Reader
 	}
 	if conn.Password != "" {
 		req.Header.Set("X-ClickHouse-Key", conn.Password)
+	}
+	if req.GetBody != nil {
+		// Go resends a POST whose kept-alive connection the server had
+		// already closed only when it is marked idempotent, and every request
+		// here is, or is harmless twice: reads, IF NOT EXISTS, MODIFY and
+		// TRUNCATE statements, and inserts by their deduplication token. The empty value marks it without sending
+		// the header.
+		req.Header["Idempotency-Key"] = []string{}
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {

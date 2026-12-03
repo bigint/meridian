@@ -34,18 +34,6 @@ export const stateTone: Record<string, Tone> = {
   deploying: "info"
 };
 
-// A version cell: a border that differs per state, so colour is never the
-// only cue. Present states are solid, a stray is dotted, a silent or unknown
-// one dashed.
-export const cellState: Record<string, string> = {
-  in_sync: "border-ok-line bg-ok-soft text-ok",
-  drifted: "border-2 border-warn-line bg-warn-soft text-warn",
-  missing: "border-2 border-bad-line bg-bad-soft text-bad",
-  stray: "border-2 border-dotted border-info-line bg-info-soft text-info",
-  stale: "border-dashed border-ink-faint bg-raised text-ink-muted",
-  unknown: "border-dashed border-ink-faint bg-canvas text-ink-muted"
-};
-
 // An avatar's tint when it stands for a person: five, picked by name.
 export const avatarTone: Record<number, string> = {
   0: soft.accent,

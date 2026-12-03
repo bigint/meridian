@@ -1,31 +1,56 @@
 "use client";
 
-import type { UseQueryResult } from "@tanstack/react-query";
+import { type UseQueryResult, useQueries } from "@tanstack/react-query";
 import Link from "next/link";
-import { formatValue } from "@/components/charts/format";
-import { HistoryState } from "@/components/charts/history-state";
+import { formatValue, type Range } from "@/components/charts/format";
+import { HistoryState, historyCode } from "@/components/charts/history-state";
 import { Sparkline } from "@/components/charts/sparkline";
+import { Icon } from "@/components/icon";
 import { Badge } from "@/components/page";
 import { EmptyRow, Table, TableWrap } from "@/components/ui/table";
+import { queries } from "@/lib/api/queries";
 import { Panel } from "./panel";
 import { averageRate, type Series, weightedMean, windowLabel } from "./series";
 
 type Read = UseQueryResult<Series>;
 
+// A listed service's id; null for the "other" line, which is many services.
+function serviceOf(group: string | null | undefined): number | null {
+  const id = Number(group);
+  return Number.isInteger(id) && id > 0 ? id : null;
+}
+
 // Each service's requests a minute averaged over the range (avg/min, as on
-// every page), server errors and p95, with its requests as a sparkline. Errors and p95 are means weighted by the
-// requests of each step.
+// every page), server errors and p95, with its requests as a sparkline.
+// Errors are a mean weighted by the requests of each step, which is the
+// range's rate. A p95 can't be put together from each step's p95, so it is
+// read from each service's own summary: the figure its page shows. The
+// "other" line has none.
 export function ByService({
   requests,
   errors,
-  p95,
   range
 }: {
   requests: Read;
   errors: Read;
-  p95: Read;
-  range: string;
+  range: Range;
 }) {
+  const ids = (requests.data?.series ?? [])
+    .map((line) => serviceOf(line.group))
+    .filter((id): id is number => id !== null);
+  const summaries = useQueries({
+    queries: ids.map((id) => ({
+      ...queries.historySummary({ scope: "service", id, range }),
+      enabled: historyCode(requests.error) === null
+    }))
+  });
+  const latencyOf = (id: number | null) => {
+    const read = id === null ? undefined : summaries[ids.indexOf(id)];
+    return {
+      loading: read?.isPending ?? false,
+      value: read?.data?.tiles.find((t) => t.key === "p95")?.value ?? null
+    };
+  };
   return (
     <Panel
       title="By service"
@@ -38,8 +63,7 @@ export function ByService({
             .map((line) => ({
               line,
               rate: averageRate(line.points, series),
-              error: errors.data?.series.find((l) => l.group === line.group),
-              latency: p95.data?.series.find((l) => l.group === line.group)
+              error: errors.data?.series.find((l) => l.group === line.group)
             }))
             .sort((a, b) => (b.rate ?? 0) - (a.rate ?? 0));
           return (
@@ -58,15 +82,16 @@ export function ByService({
                   {rows.length === 0 && (
                     <EmptyRow columns={5}>No requests in this range.</EmptyRow>
                   )}
-                  {rows.map(({ line, rate, error, latency }) => {
+                  {rows.map(({ line, rate, error }) => {
                     const share = error
                       ? weightedMean(error.points, line.points)
                       : null;
-                    const id = Number(line.group);
+                    const id = serviceOf(line.group);
+                    const latency = latencyOf(id);
                     return (
                       <tr key={line.key}>
                         <td>
-                          {Number.isInteger(id) && id > 0 ? (
+                          {id !== null ? (
                             <Link href={`/services/${id}`}>{line.label}</Link>
                           ) : (
                             line.label
@@ -85,11 +110,16 @@ export function ByService({
                           )}
                         </td>
                         <td className="text-end">
-                          {formatValue(
-                            latency
-                              ? weightedMean(latency.points, line.points)
-                              : null,
-                            "ms"
+                          {latency.loading ? (
+                            <span role="status" aria-label="Loading">
+                              <Icon
+                                name="spinner"
+                                size={12}
+                                className="inline text-ink-faint motion-safe:animate-spin"
+                              />
+                            </span>
+                          ) : (
+                            formatValue(latency.value, "ms")
                           )}
                         </td>
                         <td>

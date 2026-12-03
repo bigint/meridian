@@ -17,7 +17,7 @@ function pointValue(point: SparkPoint): number | null {
 // it. The scale runs from min (0) to max (the peak), the peak 2 units below
 // the top. slots is how many points the box holds: fewer points sit at the
 // right, so a filling window grows in from the edge.
-export function sparkPaths(
+function sparkPaths(
   points: readonly SparkPoint[],
   { max, min = 0, slots }: { max?: number; min?: number; slots?: number } = {}
 ): { line: string; area: string } {

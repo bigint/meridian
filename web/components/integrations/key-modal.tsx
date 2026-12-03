@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/icon";
 import { AlertBox } from "@/components/page";
 import { Button } from "@/components/ui/button";
@@ -20,7 +20,15 @@ const noManager = {
 
 // KeyForm is the modal's form: one password field for the token, checked
 // with its service on Save. It exists only while the modal is open.
-function KeyForm({ it, onClose }: { it: Integration; onClose: () => void }) {
+function KeyForm({
+  it,
+  onClose,
+  onBusy
+}: {
+  it: Integration;
+  onClose: () => void;
+  onBusy: (busy: boolean) => void;
+}) {
   const input = useRef<HTMLInputElement>(null);
   const save = useSaveKey(it, input);
   const state = problemsOf(save.error);
@@ -28,6 +36,10 @@ function KeyForm({ it, onClose }: { it: Integration; onClose: () => void }) {
     ([name]) => name !== "value"
   );
   const invalid = Boolean(state.errors?.value);
+  const pending = save.isPending;
+  useEffect(() => {
+    onBusy(pending);
+  }, [pending, onBusy]);
   const id = `value-${it.key}`;
   return (
     // POST, so a submit before the page is ready never puts the token in the
@@ -68,14 +80,20 @@ function KeyForm({ it, onClose }: { it: Integration; onClose: () => void }) {
           className="max-w-none font-mono"
           placeholder={examples[it.key] ?? ""}
           {...noManager}
-          autoComplete="off"
+          autoComplete="new-password"
           spellCheck={false}
           aria-invalid={invalid || undefined}
           data-autofocus=""
         />
       </Field>
       <div className="flex flex-wrap justify-end gap-2">
-        <Button type="button" variant="plain" size="small" onClick={onClose}>
+        <Button
+          type="button"
+          variant="plain"
+          size="small"
+          disabled={save.isPending}
+          onClick={onClose}
+        >
           Cancel
         </Button>
         <Button
@@ -108,14 +126,18 @@ export function KeyModal({
   open: boolean;
   onClose: () => void;
 }) {
+  // Cancel and Escape wait while a save runs, so a late refusal shows in the
+  // form instead of vanishing with it.
+  const [busy, setBusy] = useState(false);
   return (
     <Modal
       open={open}
+      busy={busy}
       onClose={onClose}
       title={it.set ? `Replace the ${name} token` : `Set the ${name} token`}
       description={unlocks[it.key]}
     >
-      <KeyForm it={it} onClose={onClose} />
+      <KeyForm it={it} onClose={onClose} onBusy={setBusy} />
     </Modal>
   );
 }

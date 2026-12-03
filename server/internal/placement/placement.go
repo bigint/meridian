@@ -12,7 +12,7 @@ import (
 )
 
 // ErrNoNode is Place's answer when no live node can take the service.
-var ErrNoNode = errors.New("placement: there is no node to run the service on; add one from Settings → Servers")
+var ErrNoNode = errors.New("placement: there is no node to run the service on; add one from Servers")
 
 // Place returns the node that runs the service. It keeps the service where
 // it is while that server is live, not deleted and still a node. Otherwise

@@ -1,5 +1,5 @@
 // The lines a logs viewer holds, and what it says about its sources, kept
-// apart from the page: components/logs-viewer.tsx draws them.
+// apart from the page: components/logs/ draws them.
 //
 // Lines from every source are kept in timestamp order (a new one almost
 // always lands at the end), at most MAX_LINES of them.

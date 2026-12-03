@@ -183,18 +183,26 @@ export function Explorer({
   useEffect(() => {
     setRan((r) => (r?.key === viewKey ? r : { key: viewKey, at: Date.now() }));
   }, [viewKey]);
-  const at = ran?.key === viewKey ? Math.floor(ran.at / 1000) : null;
+  const asked = ran?.key === viewKey ? ran.at : null;
+  const at = asked === null ? null : Math.floor(asked / 1000);
   const preset = rangeOf(range);
   const run: Run | null =
-    at === null
+    at === null || asked === null
       ? null
       : range === "custom" && view.from !== null && view.to !== null
-        ? { query: q, from: view.from, to: view.to, relative: null }
+        ? {
+            query: q,
+            from: view.from,
+            to: view.to,
+            relative: null,
+            at: asked
+          }
         : {
             query: q,
             from: at - preset.seconds,
             to: at,
-            relative: preset.seconds
+            relative: preset.seconds,
+            at: asked
           };
 
   const results = useResults(projectId, run);

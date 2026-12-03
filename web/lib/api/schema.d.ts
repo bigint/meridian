@@ -879,23 +879,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/events/summary": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Events per day, by kind and by actor over the last days */
-        get: operations["eventSummary"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/projects/{id}/logs": {
         parameters: {
             query?: never;
@@ -1000,7 +983,6 @@ export interface components {
             project_name: string;
             release: string | null;
             release_url: string | null;
-            deploying: boolean;
         };
         BoardServer: {
             /** Format: int64 */
@@ -1761,28 +1743,6 @@ export interface components {
         };
         RecentDeploymentList: {
             deployments: components["schemas"]["RecentDeployment"][];
-        };
-        DayCount: {
-            /** Format: date */
-            day: string;
-            /** Format: int64 */
-            count: number;
-        };
-        KindCount: {
-            kind: string;
-            /** Format: int64 */
-            count: number;
-        };
-        ActorCount: {
-            actor: string;
-            /** Format: int64 */
-            count: number;
-        };
-        EventSummary: {
-            days: number;
-            per_day: components["schemas"]["DayCount"][];
-            by_kind: components["schemas"]["KindCount"][];
-            top_actors: components["schemas"]["ActorCount"][];
         };
     };
     responses: {
@@ -4105,44 +4065,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RecentDeploymentList"];
-                };
-            };
-            /** @description Not signed in. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description A parameter is wrong. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FormErrors"];
-                };
-            };
-        };
-    };
-    eventSummary: {
-        parameters: {
-            query?: {
-                days?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The summary. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["EventSummary"];
                 };
             };
             /** @description Not signed in. */

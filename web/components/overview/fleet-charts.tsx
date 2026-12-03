@@ -3,6 +3,7 @@
 import { Chart, type ChartSeries } from "@/components/charts/chart";
 import { formatValue, type Range } from "@/components/charts/format";
 import { ChartGrid } from "@/components/charts/stat-tile";
+import { averageRate } from "@/components/traffic/series";
 import {
   type HistoryLine,
   type HistorySeries,
@@ -103,7 +104,7 @@ export function FleetCharts({
     <ChartGrid label="Fleet charts">
       <Chart
         title="Requests across all services"
-        value={`${formatValue(mean(values(requests)), "count")} req/min`}
+        value={`${formatValue(requests ? averageRate(requests.points, series) : null, "count")} req/min`}
         sub="2xx/3xx, 4xx and 5xx per minute, every service"
         kind="bars"
         unit="per_min"

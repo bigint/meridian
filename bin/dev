@@ -3,7 +3,7 @@
 # http://localhost:3000. Ctrl-C stops both. Run bin/setup once first.
 #
 # To build real repositories, set GITHUB_PAT (a personal access token) before
-# running this, or set it under Integrations: the server reads
+# running this, or set it in Settings → GitHub: the server reads
 # branches and commits from GitHub.
 set -euo pipefail
 

@@ -67,15 +67,6 @@ export function TrafficView() {
     }),
     enabled: !serviceId
   });
-  const p95ByService = useQuery({
-    ...queries.historySeries({
-      ...fleet,
-      range,
-      metrics: "p95",
-      by: "service"
-    }),
-    enabled: !serviceId
-  });
   const paths = useQuery(
     queries.historyTop({ ...scope, range, by: "path", limit: 10 })
   );
@@ -170,7 +161,6 @@ export function TrafficView() {
               <ByService
                 requests={byService}
                 errors={errorsByService}
-                p95={p95ByService}
                 range={range}
               />
             )}

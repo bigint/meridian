@@ -153,8 +153,8 @@ export class Ledger {
   newerMore = false;
   // Rows let go at the oldest end; their stored part can be read again.
   olderCut = 0;
-  // By server: the time (ms) of the newest line held, stored or live. A
-  // catch-up reads on from these.
+  // By track (see trackOf): the time (ms) of the newest line held, stored
+  // or live. A catch-up reads on from these.
   readonly newestBy = new Map<string, number>();
   private readonly byId = new Map<number, Origin>();
   private readonly byServer = new Map<string, Origin>();
@@ -204,6 +204,13 @@ export class Ledger {
     return this.byId.has(sourceId);
   }
 
+  // What a catch-up keeps its marks by: the container when every live
+  // source names its own (a container's rows land in time order; two
+  // containers' on one server needn't), else the server.
+  trackOf(server: string, replica?: string): string {
+    return this.exact && replica ? `${server}|${replica}` : server;
+  }
+
   // The key a live line and a stored row share when they are one line.
   private matchKey(server: string, replica: string | undefined, b: string) {
     return this.exact ? `${server}|${replica ?? ""}|${b}` : `${server}|${b}`;
@@ -243,6 +250,9 @@ export class Ledger {
   addStored(page: StoredRow[], older: boolean): number {
     if (!older && this.newerCut > 0) return 0;
     const fresh: Row[] = [];
+    // The newest row added of each track: a row's own container, which
+    // its origin isn't when that container is gone.
+    const marks = new Map<string, number>();
     for (let i = page.length - 1; i >= 0; i--) {
       const raw = page[i];
       if (!raw) continue;
@@ -282,6 +292,8 @@ export class Ledger {
       this.open(this.storedOpen, match, row);
       if (cursor) this.ids.add(cursor);
       fresh.push(row);
+      const track = this.trackOf(server, replica);
+      if (at.key > (marks.get(track) ?? -Infinity)) marks.set(track, at.key);
     }
     if (older) {
       // A page read up to a time, not a cursor, can hold rows of the
@@ -291,6 +303,9 @@ export class Ledger {
       for (const row of fresh) if (row.key > first) this.insert(row);
       this.rows = [...before, ...this.rows];
     } else for (const row of fresh) this.insert(row);
+    for (const [track, key] of marks)
+      if (key > (this.newestBy.get(track) ?? -Infinity))
+        this.newestBy.set(track, key);
     return fresh.length;
   }
 
@@ -441,11 +456,13 @@ export class Ledger {
 
   // A stretch a catch-up couldn't read, said where it is: just before the
   // oldest row it did read (at), so the stored rows above and below it
-  // stay as they are. It belongs to server's lines, or with no server to
-  // every source's: then no container's chip is on it or hides it.
-  gap(at: number, text: string, server?: string) {
+  // stay as they are. It belongs to one container's lines (replica, when
+  // sources name theirs) or server's, or with no server to every source's:
+  // then no container's chip is on it or hides it.
+  gap(at: number, text: string, server?: string, replica?: string) {
     const origin = server
-      ? this.byServer.get(server)
+      ? ((this.exact && replica ? this.byReplica.get(replica) : undefined) ??
+        this.byServer.get(server))
       : this.origins.values().next().value;
     if (!origin || this.newerCut > 0) return;
     const row = this.notice(origin, "dropped", text, at - 0.001);
@@ -518,10 +535,10 @@ export class Ledger {
 
   // Into its place by timestamp, searching from the end.
   private insert(row: Row) {
-    if (!row.notice) {
-      const server = row.origin.server;
-      if (row.key > (this.newestBy.get(server) ?? -Infinity))
-        this.newestBy.set(server, row.key);
+    if (!row.notice && !row.stored) {
+      const track = this.trackOf(row.origin.server, row.origin.replica);
+      if (row.key > (this.newestBy.get(track) ?? -Infinity))
+        this.newestBy.set(track, row.key);
     }
     let index = this.rows.length;
     while (index > 0) {

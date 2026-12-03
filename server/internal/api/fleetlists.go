@@ -6,11 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
-	openapi_types "github.com/oapi-codegen/runtime/types"
-
-	"github.com/bigint/meridian/server/internal/store"
 	"github.com/bigint/meridian/server/internal/store/db"
 )
 
@@ -20,8 +16,6 @@ var deploymentStatuses = []string{"queued", "building", "deploying", "active", "
 const (
 	defaultRecentDeployments = 20
 	maxRecentDeployments     = 100
-	defaultSummaryDays       = 7
-	maxSummaryDays           = 30
 )
 
 // ListRecentDeployments is the newest deployments across every project.
@@ -76,57 +70,6 @@ func contains(list []string, s string) bool {
 		}
 	}
 	return false
-}
-
-// EventSummary is the activity of the last days, today included: a count
-// for every day, by kind (the action's prefix) and the most active actors.
-func (s *server) EventSummary(ctx context.Context, req EventSummaryRequestObject) (EventSummaryResponseObject, error) {
-	days := orZero(req.Params.Days)
-	if days == 0 {
-		days = defaultSummaryDays
-	}
-	if days < 1 || days > maxSummaryDays {
-		return EventSummary422JSONResponse{Errors: map[string][]string{"days": {fmt.Sprintf("must be 1–%d", maxSummaryDays)}}}, nil
-	}
-	today := s.clock().Truncate(24 * time.Hour)
-	first := today.AddDate(0, 0, -(days - 1))
-	since := store.Time{Time: first}
-	q := db.New(s.Store.ReadDB())
-	perDay, err := q.EventsPerDay(ctx, since)
-	if err != nil {
-		return nil, err
-	}
-	byKind, err := q.EventsByKind(ctx, since)
-	if err != nil {
-		return nil, err
-	}
-	actors, err := q.EventsTopActors(ctx, since)
-	if err != nil {
-		return nil, err
-	}
-	counts := map[string]int64{}
-	for _, d := range perDay {
-		counts[d.Day] = d.N
-	}
-	out := EventSummary{Days: days, PerDay: []DayCount{}, ByKind: []KindCount{}, TopActors: []ActorCount{}}
-	for d := first; !d.After(today); d = d.AddDate(0, 0, 1) {
-		day := d.Format(time.DateOnly)
-		out.PerDay = append(out.PerDay, DayCount{Day: openapi_types.Date{Time: d}, Count: counts[day]})
-	}
-	for _, k := range byKind {
-		out.ByKind = append(out.ByKind, KindCount{Kind: k.Kind, Count: k.N})
-	}
-	for _, a := range actors {
-		name := "Meridian"
-		switch {
-		case strings.TrimSpace(a.ActorName.String) != "":
-			name = a.ActorName.String
-		case a.ActorEmail.Valid:
-			name = a.ActorEmail.String
-		}
-		out.TopActors = append(out.TopActors, ActorCount{Actor: name, Count: a.N})
-	}
-	return EventSummary200JSONResponse(out), nil
 }
 
 // ProjectLogs is the live-log grant for every running container of the

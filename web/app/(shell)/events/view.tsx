@@ -49,10 +49,11 @@ export function EventsView() {
       />
 
       <div className="flex flex-col gap-3">
-        <Filters action="/events" key={search.toString()}>
+        <Filters action="/events">
           <Field label="Kind" name="kind" htmlFor="kind">
             <BadgeSelect
               id="kind"
+              label="Kind"
               value={kindValue}
               options={options}
               onChange={(value) =>
@@ -67,7 +68,10 @@ export function EventsView() {
             name="action_name"
             className="w-80 max-w-full"
           >
+            {/* Keyed so it reads the URL again when the filter changes; the
+                rest of the form stays, so focus stays on the Kind button. */}
             <input
+              key={actionName ?? ""}
               type="search"
               id="action_name"
               name="action_name"

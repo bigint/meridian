@@ -82,6 +82,19 @@ func (h *handler) take(server int64, n int) (time.Duration, bool) {
 	return 0, true
 }
 
+// charge takes n bytes from the node's budget, or answers 429 and says no.
+func (h *handler) charge(w http.ResponseWriter, server int64, n int) bool {
+	if n <= 0 {
+		return true
+	}
+	wait, ok := h.take(server, n)
+	if !ok {
+		w.Header().Set("Retry-After", strconv.Itoa(max(int(wait.Seconds())+1, 1)))
+		w.WriteHeader(http.StatusTooManyRequests)
+	}
+	return ok
+}
+
 func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	scheme, value, _ := strings.Cut(r.Header.Get("Authorization"), " ")
 	if !strings.EqualFold(scheme, "Bearer") {
@@ -138,6 +151,12 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// What the request says it carries is charged before any of it is read,
+	// and the rest once it is unpacked.
+	declared := int(min(max(r.ContentLength, 0), MaxBody))
+	if !h.charge(w, server, declared) {
+		return
+	}
 	body, err := readBody(r)
 	switch {
 	case errors.Is(err, errTooLarge):
@@ -147,10 +166,7 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"code": "E_BAD_BODY"})
 		return
 	}
-	if wait, ok := h.take(server, len(body)); !ok {
-		secs := max(int(wait.Seconds())+1, 1)
-		w.Header().Set("Retry-After", strconv.Itoa(secs))
-		w.WriteHeader(http.StatusTooManyRequests)
+	if !h.charge(w, server, len(body)-declared) {
 		return
 	}
 
@@ -340,12 +356,35 @@ func emit(out *bytes.Buffer, v any) error {
 	return enc.Encode(v)
 }
 
-// ids fills a row's project from its service when the agent sent none.
-func (h *handler) ids(ctx context.Context, project, service int64) (int64, error) {
-	if project != 0 || service == 0 {
-		return project, nil
+// ids is the project and deployment a row is filed under. The agent reads
+// its ids from container labels, which anything on the node can set, so only
+// the service is taken from it: the project is the one the service belongs to
+// in the store, and a deployment that isn't that service's is dropped to 0. A
+// row with no service has no project, and a row whose service doesn't exist is
+// errBadRow.
+func (h *handler) ids(ctx context.Context, service, deployment int64) (int64, int64, error) {
+	if service <= 0 {
+		return 0, 0, nil
 	}
-	return h.resolve.Project(ctx, service)
+	project, err := h.resolve.Project(ctx, service)
+	if err != nil {
+		return 0, 0, err
+	}
+	if project == 0 {
+		return 0, 0, errBadRow
+	}
+	if deployment > 0 {
+		_, of, err := h.resolve.Deployment(ctx, deployment)
+		if err != nil {
+			return 0, 0, err
+		}
+		if of != service {
+			deployment = 0
+		}
+	} else {
+		deployment = 0
+	}
+	return project, deployment, nil
 }
 
 // valid says a row has a ts ClickHouse's DateTime can hold.
@@ -367,12 +406,12 @@ func convertContainers(ctx context.Context, h *handler, server int64, body []byt
 		if !in.TS.valid() {
 			return errBadRow
 		}
-		project, err := h.ids(ctx, in.Project, in.Service)
+		project, deployment, err := h.ids(ctx, in.Service, in.Deployment)
 		if err != nil {
 			return err
 		}
-		return emit(out, containerOut{TS: in.TS.sec(), ServerID: server, ProjectID: project, ServiceID: in.Service,
-			DeploymentID: in.Deployment, Replica: replica(in.Container), CPUCores: in.CPUCores, CPULimit: in.CPULimit,
+		return emit(out, containerOut{TS: in.TS.sec(), ServerID: server, ProjectID: project, ServiceID: max(in.Service, 0),
+			DeploymentID: deployment, Replica: replica(in.Container), CPUCores: in.CPUCores, CPULimit: in.CPULimit,
 			MemUsed: in.MemUsed, MemLimit: in.MemLimit, NetRx: in.NetRx, NetTx: in.NetTx,
 			DiskRead: in.DiskRead, DiskWrite: in.DiskWrite})
 	})
@@ -383,7 +422,7 @@ func convertLogs(ctx context.Context, h *handler, server int64, body []byte, out
 		if !in.TS.valid() {
 			return errBadRow
 		}
-		project, err := h.ids(ctx, in.Project, in.Service)
+		project, deployment, err := h.ids(ctx, in.Service, in.Deployment)
 		if err != nil {
 			return err
 		}
@@ -393,8 +432,8 @@ func convertLogs(ctx context.Context, h *handler, server int64, body []byte, out
 		if attrs == nil {
 			attrs = map[string]string{}
 		}
-		return emit(out, logOut{TS: in.TS.nano(), ServerID: server, ProjectID: project, ServiceID: in.Service,
-			DeploymentID: in.Deployment, Replica: replica(in.Container), Stream: stream, Level: level,
+		return emit(out, logOut{TS: in.TS.nano(), ServerID: server, ProjectID: project, ServiceID: max(in.Service, 0),
+			DeploymentID: deployment, Replica: replica(in.Container), Stream: stream, Level: level,
 			Message: msg, Attributes: attrs})
 	})
 }
@@ -404,12 +443,12 @@ func convertHTTP(ctx context.Context, h *handler, server int64, body []byte, out
 		if !in.TS.valid() {
 			return errBadRow
 		}
-		project, err := h.ids(ctx, in.Project, in.Service)
+		project, deployment, err := h.ids(ctx, in.Service, in.Deployment)
 		if err != nil {
 			return err
 		}
-		return emit(out, httpOut{TS: in.TS.milli(), ServerID: server, ProjectID: project, ServiceID: in.Service,
-			DeploymentID: in.Deployment, Replica: replica(in.Container), Method: clip(in.Method, 16),
+		return emit(out, httpOut{TS: in.TS.milli(), ServerID: server, ProjectID: project, ServiceID: max(in.Service, 0),
+			DeploymentID: deployment, Replica: replica(in.Container), Method: clip(in.Method, 16),
 			Host: clip(in.Host, maxShort), Path: clip(in.Path, maxPath), Query: clip(in.Query, maxPath),
 			Status: in.Status, DurationUS: in.DurationUS, RxBytes: in.RxBytes, TxBytes: in.TxBytes,
 			ClientIP: clip(in.ClientIP, 64), Country: clip(in.Country, 8), UserAgent: clip(in.UserAgent, maxUserAgent),

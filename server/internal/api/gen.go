@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/oapi-codegen/runtime"
-	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
 // Defines values for BoardView.
@@ -820,12 +819,6 @@ type AccountSettingsRequest struct {
 	Longitude    Field[float64] `json:"longitude"`
 }
 
-// ActorCount defines model for ActorCount.
-type ActorCount struct {
-	Actor string `json:"actor"`
-	Count int64  `json:"count"`
-}
-
 // AgentTokenCreated defines model for AgentTokenCreated.
 type AgentTokenCreated struct {
 	Id    int64  `json:"id"`
@@ -891,7 +884,6 @@ type BoardView string
 
 // BoardApp defines model for BoardApp.
 type BoardApp struct {
-	Deploying   bool    `json:"deploying"`
 	Id          int64   `json:"id"`
 	Name        string  `json:"name"`
 	ProjectId   int64   `json:"project_id"`
@@ -994,12 +986,6 @@ type CollectSource struct {
 	RowsDropped1h int64      `json:"rows_dropped_1h"`
 }
 
-// DayCount defines model for DayCount.
-type DayCount struct {
-	Count int64              `json:"count"`
-	Day   openapi_types.Date `json:"day"`
-}
-
 // DeleteDataInput defines model for DeleteDataInput.
 type DeleteDataInput struct {
 	Confirm *string `json:"confirm,omitempty"`
@@ -1074,14 +1060,6 @@ type EventPage struct {
 	Events []EventInfo `json:"events"`
 	More   bool        `json:"more"`
 	Page   int         `json:"page"`
-}
-
-// EventSummary defines model for EventSummary.
-type EventSummary struct {
-	ByKind    []KindCount  `json:"by_kind"`
-	Days      int          `json:"days"`
-	PerDay    []DayCount   `json:"per_day"`
-	TopActors []ActorCount `json:"top_actors"`
 }
 
 // FirstRunRequest defines model for FirstRunRequest.
@@ -1348,12 +1326,6 @@ type JumpResultKind string
 // JumpResults defines model for JumpResults.
 type JumpResults struct {
 	Results []JumpResult `json:"results"`
-}
-
-// KindCount defines model for KindCount.
-type KindCount struct {
-	Count int64  `json:"count"`
-	Kind  string `json:"kind"`
 }
 
 // LastDeploy defines model for LastDeploy.
@@ -1911,11 +1883,6 @@ type ListEventsParams struct {
 	ProjectId *int64 `form:"project_id,omitempty" json:"project_id,omitempty"`
 }
 
-// EventSummaryParams defines parameters for EventSummary.
-type EventSummaryParams struct {
-	Days *int `form:"days,omitempty" json:"days,omitempty"`
-}
-
 // HistorySeriesParams defines parameters for HistorySeries.
 type HistorySeriesParams struct {
 	Scope HistorySeriesParamsScope `form:"scope" json:"scope"`
@@ -2082,9 +2049,6 @@ type ServerInterface interface {
 	// ListEvents The audit trail, newest first, fifty a page
 	// (GET /api/events)
 	ListEvents(w http.ResponseWriter, r *http.Request, params ListEventsParams)
-	// EventSummary Events per day, by kind and by actor over the last days
-	// (GET /api/events/summary)
-	EventSummary(w http.ResponseWriter, r *http.Request, params EventSummaryParams)
 	// GetGitHub Whether Meridian has a GitHub token, and where it comes from
 	// (GET /api/github)
 	GetGitHub(w http.ResponseWriter, r *http.Request)
@@ -2620,39 +2584,6 @@ func (siw *ServerInterfaceWrapper) ListEvents(w http.ResponseWriter, r *http.Req
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListEvents(w, r, params)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// EventSummary operation middleware
-func (siw *ServerInterfaceWrapper) EventSummary(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// Parameter object where we will unmarshal all parameters from the context
-	var params EventSummaryParams
-
-	// ------------- Optional query parameter "days" -------------
-
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "days", r.URL.Query(), &params.Days, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
-	if err != nil {
-		var requiredError *runtime.RequiredParameterError
-		if errors.As(err, &requiredError) {
-			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "days"})
-		} else {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "days", Err: err})
-		}
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.EventSummary(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -4225,7 +4156,6 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/observability/connection", wrapper.ConnectObservability)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/observability/data", wrapper.DeleteObservabilityData)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/deployments", wrapper.ListRecentDeployments)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/events/summary", wrapper.EventSummary)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/projects/{id}/logs", wrapper.ProjectLogs)
 
 	return m
@@ -4626,50 +4556,6 @@ type ListEvents401Response struct {
 func (response ListEvents401Response) VisitListEventsResponse(w http.ResponseWriter) error {
 	w.WriteHeader(401)
 	return nil
-}
-
-type EventSummaryRequestObject struct {
-	Params EventSummaryParams
-}
-
-type EventSummaryResponseObject interface {
-	VisitEventSummaryResponse(w http.ResponseWriter) error
-}
-
-type EventSummary200JSONResponse EventSummary
-
-func (response EventSummary200JSONResponse) VisitEventSummaryResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type EventSummary401Response struct {
-}
-
-func (response EventSummary401Response) VisitEventSummaryResponse(w http.ResponseWriter) error {
-	w.WriteHeader(401)
-	return nil
-}
-
-type EventSummary422JSONResponse FormErrors
-
-func (response EventSummary422JSONResponse) VisitEventSummaryResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(422)
-	_, err := buf.WriteTo(w)
-	return err
 }
 
 type GetGitHubRequestObject struct {
@@ -7101,9 +6987,6 @@ type StrictServerInterface interface {
 	// ListEvents The audit trail, newest first, fifty a page
 	// (GET /api/events)
 	ListEvents(ctx context.Context, request ListEventsRequestObject) (ListEventsResponseObject, error)
-	// EventSummary Events per day, by kind and by actor over the last days
-	// (GET /api/events/summary)
-	EventSummary(ctx context.Context, request EventSummaryRequestObject) (EventSummaryResponseObject, error)
 	// GetGitHub Whether Meridian has a GitHub token, and where it comes from
 	// (GET /api/github)
 	GetGitHub(ctx context.Context, request GetGitHubRequestObject) (GetGitHubResponseObject, error)
@@ -7537,32 +7420,6 @@ func (sh *strictHandler) ListEvents(w http.ResponseWriter, r *http.Request, para
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListEventsResponseObject); ok {
 		if err := validResponse.VisitListEventsResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// EventSummary operation middleware
-func (sh *strictHandler) EventSummary(w http.ResponseWriter, r *http.Request, params EventSummaryParams) {
-	var request EventSummaryRequestObject
-
-	request.Params = params
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.EventSummary(ctx, request.(EventSummaryRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "EventSummary")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(EventSummaryResponseObject); ok {
-		if err := validResponse.VisitEventSummaryResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -34,15 +34,23 @@ export function ErrorSummary({
 // FieldErrors is a field's own messages under it, with no label.
 export function FieldErrors({
   errors,
-  name
+  name,
+  id
 }: {
   errors?: Record<string, string[]>;
   name: string;
+  // The id an input's aria-describedby points at; Field supplies it.
+  id?: string;
 }) {
   const messages = errors?.[name];
   if (!messages?.length) return null;
   return (
-    <p className="text-xs text-bad" data-testid="field-error">
+    <p
+      id={id}
+      role="alert"
+      className="text-xs text-bad"
+      data-testid="field-error"
+    >
       {toSentence(messages)}
     </p>
   );

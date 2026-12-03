@@ -2,8 +2,7 @@ import { api, data, done } from "./client";
 import type { components } from "./schema";
 
 export type Retention = components["schemas"]["ObservabilityRetention"];
-export type ClickHouseConnection =
-  components["schemas"]["ClickHouseConnectionInput"];
+type ClickHouseConnection = components["schemas"]["ClickHouseConnectionInput"];
 
 // connectObservability connects ClickHouse, or changes the connection; an
 // empty password keeps the saved one. It answers the new state. A refusal

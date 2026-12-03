@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/icon";
-import { AlertBox } from "@/components/page";
+import { AlertBox, Badge } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { Facts } from "@/components/ui/facts";
 import { Field } from "@/components/ui/field";
@@ -16,10 +16,36 @@ import { cx } from "@/lib/cx";
 import { toSentence } from "@/lib/text";
 import { useEscape } from "./escape";
 import { CardBody, CardFoot, SettingsCard } from "./layout";
-import { ConnectionBadge } from "./observability-card";
 import { dateOf, day } from "./time";
 
 type Observability = components["schemas"]["Observability"];
+
+// ConnectionBadge says how history stands: off, connected, or connected
+// but not answering.
+function ConnectionBadge({ o }: { o: Observability }) {
+  if (!o.connected) {
+    return (
+      <Badge>
+        <Icon name="off" />
+        Not connected
+      </Badge>
+    );
+  }
+  if (!o.ready) {
+    return (
+      <Badge tone="warn">
+        <Icon name="warn" />
+        Not answering
+      </Badge>
+    );
+  }
+  return (
+    <Badge tone="ok">
+      <Icon name="check" />
+      Connected
+    </Badge>
+  );
+}
 
 // The API's answer when Change keeps the saved password but the URL points
 // at another host (server/internal/api/observability.go).

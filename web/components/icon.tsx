@@ -26,7 +26,6 @@ import {
   HardDrive,
   Info,
   KeyRound,
-  Laptop,
   LayoutGrid,
   Link2,
   LoaderCircle,
@@ -53,11 +52,9 @@ import {
   Settings,
   ShieldCheck,
   Ship,
-  Smartphone,
   SquareTerminal,
   Sun,
   TableProperties,
-  Tablet,
   Trash2,
   TriangleAlert,
   Wrench,
@@ -128,11 +125,7 @@ const ICONS = {
   chart: ChartColumn,
   table: TableProperties,
   shield: ShieldCheck,
-  // Settings: a session's device, and states.
-  computer: Laptop,
-  phone: Smartphone,
-  tablet: Tablet,
-  other: Monitor,
+  // Settings states.
   trash: Trash2,
   check: Check,
   off: CircleMinus

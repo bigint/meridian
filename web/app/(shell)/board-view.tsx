@@ -19,7 +19,7 @@ import { HistoryState, historyCode } from "@/components/charts/history-state";
 import { RangePicker, useRange } from "@/components/charts/range-picker";
 import { useCrumbs } from "@/components/crumbs";
 import { DeploysCard } from "@/components/overview/deploys-card";
-import { last, mean, stillFailed, values } from "@/components/overview/figures";
+import { last, stillFailed, values } from "@/components/overview/figures";
 import { FleetCharts } from "@/components/overview/fleet-charts";
 import { FleetTiles } from "@/components/overview/fleet-tiles";
 import { OverviewHead } from "@/components/overview/overview-head";
@@ -30,6 +30,7 @@ import {
   SectionTitle
 } from "@/components/page";
 import { Pending } from "@/components/pending";
+import { averageRate } from "@/components/traffic/series";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Field, Filters } from "@/components/ui/field";
 import { Segmented, segmentClass } from "@/components/ui/segmented";
@@ -187,7 +188,7 @@ export function BoardView({ path }: { path: string }) {
             Number(l.group),
             {
               points: l.points.map(([t, v]) => [t ?? null, v ?? null]),
-              rate: mean(values(l))
+              rate: averageRate(l.points, byService.data)
             }
           ])
       ),

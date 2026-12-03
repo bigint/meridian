@@ -259,6 +259,8 @@ func readErr(errs ...error) error {
 		}
 		msg := err.Error()
 		switch {
+		case errors.Is(err, clickhouse.ErrTooLarge):
+			return &Error{Code: ELimit, Pos: -1, Message: "The page is too large to read. Narrow the range or add a filter, such as service=…"}
 		case strings.Contains(msg, "TIMEOUT_EXCEEDED"):
 			return &Error{Code: ELimit, Pos: -1, Message: "The query ran past 15 seconds. Narrow the range or add a filter, such as service=…"}
 		case strings.Contains(msg, "MEMORY_LIMIT_EXCEEDED"):

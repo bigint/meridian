@@ -164,7 +164,7 @@ export function Topbar({ theme }: { theme: Theme }) {
         <div
           id="account"
           popover="auto"
-          className="fixed end-4 top-13 w-68 overflow-hidden rounded-lg border border-line bg-canvas shadow-lg lg:end-6"
+          className="fixed end-4 top-13 w-68 overflow-hidden rounded-lg border border-line bg-canvas shadow-lg lg:end-8"
         >
           {session && (
             <div className="flex items-center gap-2 border-line p-3 not-first:border-t">
@@ -179,15 +179,11 @@ export function Topbar({ theme }: { theme: Theme }) {
               </div>
             </div>
           )}
-          {/* biome-ignore lint/a11y/useSemanticElements: a menu section of buttons, not a form, so not a fieldset */}
-          <div
-            className="border-line p-3 not-first:border-t"
-            role="group"
-            aria-labelledby="theme-label"
-          >
+          {/* The switch names its own group "Theme"; the heading is for the eye. */}
+          <div className="border-line p-3 not-first:border-t">
             <p
-              id="theme-label"
               className="mb-2 text-xs font-semibold tracking-wider text-ink-muted uppercase"
+              aria-hidden="true"
             >
               Theme
             </p>

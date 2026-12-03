@@ -41,7 +41,7 @@ export type ChartDeploy = {
   deployment_id?: number;
 };
 
-export type ChartKind = "area" | "line" | "bars";
+type ChartKind = "area" | "line" | "bars";
 
 const W = 600; // the viewBox's width; the height is the chart's, in px
 const UNITS: Unit[] = [

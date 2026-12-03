@@ -8,12 +8,12 @@ type QueryOf<P extends keyof paths> = paths[P] extends {
   ? NonNullable<Q>
   : never;
 
-export type BoardQuery = QueryOf<"/api/board">;
-export type MapQuery = QueryOf<"/api/map">;
-export type HistorySeriesQuery = QueryOf<"/api/history/series">;
-export type HistorySummaryQuery = QueryOf<"/api/history/summary">;
-export type HistoryTopQuery = QueryOf<"/api/history/top">;
-export type RecentDeploymentsQuery = QueryOf<"/api/deployments">;
+type BoardQuery = QueryOf<"/api/board">;
+type MapQuery = QueryOf<"/api/map">;
+type HistorySeriesQuery = QueryOf<"/api/history/series">;
+type HistorySummaryQuery = QueryOf<"/api/history/summary">;
+type HistoryTopQuery = QueryOf<"/api/history/top">;
+type RecentDeploymentsQuery = QueryOf<"/api/deployments">;
 export type QueryRequest = components["schemas"]["QueryRequest"];
 export type QueryResult = components["schemas"]["QueryResult"];
 
@@ -36,8 +36,13 @@ const stream = {
 // reads. Each one costs ClickHouse queries, so the page's live refresh
 // leaves it alone (meta.history, see AutoRefresh): the charts, tiles and
 // tops ask again once a minute while shown, and a query's rows only when
-// asked.
-const history = { retry: false, meta: { history: true } } as const;
+// asked. An answer counts as new for 30 s, so coming back to the tab
+// doesn't ask for every chart again between two of those.
+const history = {
+  retry: false,
+  staleTime: 30_000,
+  meta: { history: true }
+} as const;
 const polled = { ...history, refetchInterval: 60_000 } as const;
 
 // Every read the pages make, each under its cache key. A key starts with
@@ -238,13 +243,6 @@ export const queries = {
       queryKey: ["deployments", query],
       placeholderData: keepPreviousData,
       queryFn: () => data(api.GET("/api/deployments", { params: { query } }))
-    }),
-  eventSummary: (days: number) =>
-    queryOptions({
-      queryKey: ["events", "summary", days],
-      placeholderData: keepPreviousData,
-      queryFn: () =>
-        data(api.GET("/api/events/summary", { params: { query: { days } } }))
     }),
   // An MQL query's page of rows and its histogram, in a project or, with a
   // null projectId, across the fleet. Like the history reads it is never

@@ -50,7 +50,7 @@ export function GitHubTab() {
               name="GitHub"
               purpose="Repos to build, push events to deploy"
               icon="git_host"
-              removeNote="Removing stops builds from repos; running services stay up."
+              removeNote="Removing stops builds from repos, unless GITHUB_PAT is set in the environment; running services stay up."
               canKeep={read.data.can_keep}
             />
           )}

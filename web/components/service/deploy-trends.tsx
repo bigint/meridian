@@ -122,15 +122,22 @@ function DurationChart({
       at,
       (seconds(d.created_at, at) ?? 0) * 1000
     ]);
-    const queued = live.map(({ d, at }) => [
-      at,
-      (seconds(d.created_at, d.started_at) ?? 0) * 1000
-    ]);
+    // A deploy with no start recorded has no queue time: a gap, not a 0.
+    const queued = live.map(({ d, at }) => {
+      const s = seconds(d.created_at, d.started_at);
+      return [at, s == null ? null : s * 1000];
+    });
     const sorted = live
       .map(({ d, at }) => seconds(d.created_at, at) ?? 0)
       .sort((a, b) => a - b);
+    // With an even count, the mean of the two in the middle.
+    const mid = Math.floor(sorted.length / 2);
     const median =
-      sorted.length > 0 ? sorted[Math.floor(sorted.length / 2)] : null;
+      sorted.length === 0
+        ? null
+        : sorted.length % 2 === 1
+          ? sorted[mid]
+          : ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2;
     const series: ChartSeries[] = [
       { key: "total", label: "Asked to live", tone: "1", points: total },
       { key: "queued", label: "Queued", tone: "2", points: queued }

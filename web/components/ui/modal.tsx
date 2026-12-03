@@ -14,6 +14,7 @@ export function Modal({
   onClose,
   title,
   description,
+  busy = false,
   children
 }: {
   open: boolean;
@@ -22,12 +23,17 @@ export function Modal({
   title: React.ReactNode;
   // A sentence under the title; it is the dialog's description.
   description?: React.ReactNode;
+  // While true, Escape does not close the dialog (a save is in flight and
+  // its result needs somewhere to show).
+  busy?: boolean;
   children: React.ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const opener = useRef<HTMLElement | null>(null);
   const latest = useRef(onClose);
   latest.current = onClose;
+  const busyNow = useRef(busy);
+  busyNow.current = busy;
   const titleId = useId();
   const descriptionId = useId();
 
@@ -54,8 +60,15 @@ export function Modal({
       opener.current = null;
       latest.current();
     };
+    const cancel = (e: Event) => {
+      if (busyNow.current) e.preventDefault();
+    };
     el.addEventListener("close", closed);
-    return () => el.removeEventListener("close", closed);
+    el.addEventListener("cancel", cancel);
+    return () => {
+      el.removeEventListener("close", closed);
+      el.removeEventListener("cancel", cancel);
+    };
   }, []);
 
   return (

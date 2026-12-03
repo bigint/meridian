@@ -10,14 +10,18 @@ export type BadgeOption = { value: string; label: string };
 // BadgeSelect is a dropdown that wears the mono badge: its button shows the
 // current choice, and its options are badges too. It is a button that opens a
 // listbox: arrow keys move, Enter or Space chooses, Escape closes, and focus
-// returns to the button. id lets a <label htmlFor> name it.
+// returns to the button. id lets a <label htmlFor> point at it; label, the
+// same words, names it with the current choice ("Kind: All"), since a label
+// alone would hide the choice from a screen reader.
 export function BadgeSelect({
   id,
+  label,
   value,
   options,
   onChange
 }: {
   id?: string;
+  label?: string;
   value: string;
   options: BadgeOption[];
   onChange: (value: string) => void;
@@ -96,6 +100,9 @@ export function BadgeSelect({
         ref={button}
         id={id}
         type="button"
+        aria-label={
+          label ? `${label}: ${options[selected]?.label ?? ""}` : undefined
+        }
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open ? listId : undefined}

@@ -15,7 +15,7 @@ const (
 	replicaLen = 12
 )
 
-var errBadRow = errors.New("a row has no valid ts")
+var errBadRow = errors.New("a row has no valid ts, or names a service that doesn't exist")
 
 // ts is a timestamp the agent sent as RFC 3339.
 type ts struct{ time.Time }
@@ -76,7 +76,6 @@ type hostOut struct {
 type containerIn struct {
 	TS         *ts     `json:"ts"`
 	Container  string  `json:"container"`
-	Project    int64   `json:"project"`
 	Service    int64   `json:"service"`
 	Deployment int64   `json:"deployment"`
 	CPUCores   float64 `json:"cpu_cores"`
@@ -109,7 +108,6 @@ type containerOut struct {
 type logIn struct {
 	TS         *ts    `json:"ts"`
 	Container  string `json:"container"`
-	Project    int64  `json:"project"`
 	Service    int64  `json:"service"`
 	Deployment int64  `json:"deployment"`
 	Stream     string `json:"stream"`
@@ -132,7 +130,6 @@ type logOut struct {
 type httpIn struct {
 	TS         *ts    `json:"ts"`
 	Container  string `json:"container"`
-	Project    int64  `json:"project"`
 	Service    int64  `json:"service"`
 	Deployment int64  `json:"deployment"`
 	Method     string `json:"method"`

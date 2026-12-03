@@ -197,6 +197,9 @@ function Tiles({ summary, window }: { summary: Summary; window: Window }) {
     : window.label;
   const before = (tile: Tile | undefined, unit: Unit) =>
     `${formatValue(tile?.previous, unit)} the ${prior} before`;
+  // CPU and memory are means over the range; the charts below read now.
+  const average = (tile: Tile | undefined, unit: Unit) =>
+    `avg over the ${window.label} · ${before(tile, unit)}`;
   return (
     <div className="flex flex-col gap-2">
       <StatGrid label="Summary">
@@ -241,7 +244,7 @@ function Tiles({ summary, window }: { summary: Summary; window: Window }) {
           value={formatValue(cpu?.value, "cores")}
           delta={delta(cpu?.value, cpu?.previous, "cores", null)}
           spark={cpu?.spark}
-          note={before(cpu, "cores")}
+          note={average(cpu, "cores")}
         />
         <StatTile
           label="Memory"
@@ -249,7 +252,7 @@ function Tiles({ summary, window }: { summary: Summary; window: Window }) {
           delta={delta(memory?.value, memory?.previous, "bytes", null)}
           spark={memory?.spark}
           tone="3"
-          note={before(memory, "bytes")}
+          note={average(memory, "bytes")}
         />
         <StatTile
           label="Egress"
@@ -436,12 +439,14 @@ function Replicas({ data, range }: { data: Series; range: Range }) {
     });
   const count = groups.length;
   const hasOther = data.series.some((s) => s.group === "other");
-  const value = `${count}${hasOther ? "+" : ""} ${count === 1 && !hasOther ? "replica" : "replicas"}`;
+  // Every container seen in the range counts, a deploy's old ones too, so
+  // this is containers, not the replicas running now.
+  const value = `${count}${hasOther ? "+" : ""} ${count === 1 && !hasOther ? "container" : "containers"}`;
   const more =
     count > 4 || hasOther
       ? ` · the busiest 4 by CPU of ${count}${hasOther ? "+" : ""}`
       : "";
-  const sub = `each replica's average a step${more}`;
+  const sub = `each container's average a step, in the ${range}${more}`;
   const common = { range, deploys, from: data.from, to: data.to };
   return (
     <>

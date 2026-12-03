@@ -267,10 +267,19 @@ function Stream({
       active ||= result.active;
       for (const row of result.added) {
         if (matches(row, latest.current.filter)) visible++;
-        const server = row.origin.server;
-        if (!row.notice && !row.stored)
-          if (!(row.key >= (liveFrom.current.get(server) ?? Infinity)))
-            liveFrom.current.set(server, row.key);
+        if (row.notice || row.stored) continue;
+        const { server, replica, label } = row.origin;
+        const track = ledger.trackOf(server, replica);
+        if (!(row.key >= (liveFrom.current.get(track)?.at ?? Infinity)))
+          liveFrom.current.set(track, {
+            at: row.key,
+            server,
+            replica: track === server ? undefined : replica,
+            name:
+              track === server || label === server
+                ? server
+                : `${label} (${server})`
+          });
       }
     }
     bound();
@@ -296,17 +305,18 @@ function Stream({
       alive.current = false;
     };
   }, []);
-  // Per server, the time (ms) its lines are accounted for up to, with no
-  // hole: its newest line held when the last catch-up was asked for, moved
-  // on only by a read that started at or before it (to the newest row of
-  // the server that read returned). floorRest is the same for a server
-  // with none. A read that starts past a server's floor shows its rows but
-  // leaves the floor, so the stretch between is still read: a follow-up
-  // reads each server from its floor to its first live line.
+  // Per track (a container when every source names its own, else a
+  // server: Ledger.trackOf), the time (ms) its lines are accounted for up
+  // to, with no hole: its newest line held when the last catch-up was
+  // asked for, moved on only by a read that started at or before it (to
+  // the newest row of the track that read returned). floorRest is the same
+  // for a track with none. A read that starts past a track's floor shows
+  // its rows but leaves the floor, so the stretch between is still read: a
+  // follow-up reads each track from its floor to its first live line.
   const floors = useRef(new Map<string, number>());
   const floorRest = useRef(Number.NEGATIVE_INFINITY);
-  // from and to are ms (to absent: now). server narrows the read to one
-  // server's rows. A read that can't reach from either leaves a gap note
+  // from and to are ms (to absent: now). only narrows the read to one
+  // track's rows. A read that can't reach from either leaves a gap note
   // where it stopped and keeps what it read, so live lines carry on
   // ("gap"), or keeps nothing and counts the lines newer than held (the
   // newest line held, ms) as not shown ("cut"). While following, a first
@@ -316,7 +326,7 @@ function Stream({
     async (
       from: number,
       to: number | undefined,
-      how: { short: "gap" | "cut"; held?: number; server?: string }
+      how: { short: "gap" | "cut"; held?: number; only?: Track }
     ) => {
       if (!history) return;
       const pages: Record<string, unknown>[][] = [];
@@ -325,9 +335,7 @@ function Stream({
       for (let i = 0; i < CATCH_UP_PAGES; i++) {
         const page = await client.fetchQuery({
           ...queries.runQuery(history.projectId, {
-            query: how.server
-              ? narrow(history.query, how.server)
-              : history.query,
+            query: how.only ? narrow(history.query, how.only) : history.query,
             from: Math.floor(from / 1000),
             to:
               to == null
@@ -355,17 +363,20 @@ function Stream({
         for (const rows of pages) {
           ledger.addStored(rows, false);
           for (const row of rows) {
-            const server = typeof row.server === "string" ? row.server : "";
+            const track = ledger.trackOf(
+              typeof row.server === "string" ? row.server : "",
+              typeof row.replica === "string" ? row.replica : undefined
+            );
             const key = keyOf(row);
-            if (key > (newest.get(server) ?? Number.NEGATIVE_INFINITY))
-              newest.set(server, key);
+            if (key > (newest.get(track) ?? Number.NEGATIVE_INFINITY))
+              newest.set(track, key);
           }
         }
         // From from on, every row is shown or the note below names the
-        // stretch: that moves on the servers whose floor from reaches.
-        for (const [server, key] of newest) {
-          const floor = floors.current.get(server) ?? floorRest.current;
-          if (from <= floor && key > floor) floors.current.set(server, key);
+        // stretch: that moves on the tracks whose floor from reaches.
+        for (const [track, key] of newest) {
+          const floor = floors.current.get(track) ?? floorRest.current;
+          if (from <= floor && key > floor) floors.current.set(track, key);
         }
       }
       if (reached) return;
@@ -374,8 +385,9 @@ function Stream({
         const at = oldest ? keyOf(oldest) : (to ?? Date.now());
         ledger.gap(
           at,
-          `Lines from ${utcClock(from)} to ${utcClock(at)}${how.server ? ` on ${how.server}` : ""} weren't read: more were logged than a catch-up reads. Open in explorer for them.`,
-          how.server
+          `Lines from ${utcClock(from)} to ${utcClock(at)}${how.only ? ` on ${how.only.name}` : ""} weren't read: more were logged than a catch-up reads. Open in explorer for them.`,
+          how.only?.server,
+          how.only?.replica
         );
         return;
       }
@@ -390,9 +402,10 @@ function Stream({
     [client, history, ledger]
   );
 
-  // The oldest live line drawn from each server since the stream last
-  // connected: a server's stored rows are caught up once they reach it.
-  const liveFrom = useRef(new Map<string, number>());
+  // The oldest live line drawn of each track since the stream last
+  // connected (at, ms): a track's stored rows are caught up once they
+  // reach it.
+  const liveFrom = useRef(new Map<string, Track & { at: number }>());
   const followUp = useRef<ReturnType<typeof setTimeout> | null>(null);
   const busy = useRef(false);
   // A catch-up asked for while another runs: its marks, taken when it was
@@ -438,14 +451,14 @@ function Stream({
     checkRef.current(0);
   }, [readSince, draw]);
 
-  // Asks for a catch-up from marks (each server's newest line held, ms);
-  // rest stands for a server with none. Live batches wait until it's done.
+  // Asks for a catch-up from marks (each track's newest line held, ms);
+  // rest stands for a track with none. Live batches wait until it's done.
   const sync = useCallback(
     (marks: Map<string, number>, first: boolean, rest: number) => {
       const was = pending.current;
       if (was) {
-        for (const [server, mark] of marks)
-          was.marks.set(server, Math.min(was.marks.get(server) ?? mark, mark));
+        for (const [track, mark] of marks)
+          was.marks.set(track, Math.min(was.marks.get(track) ?? mark, mark));
         was.first &&= first;
         was.rest = Math.min(was.rest, rest);
       } else pending.current = { marks: new Map(marks), first, rest };
@@ -455,37 +468,53 @@ function Stream({
     [run]
   );
 
-  // While some server's stored rows haven't reached its first live line,
-  // reads that server's stretch, FOLLOW_UP ms apart, at most FOLLOW_UPS
-  // times. A server whose floor has reached its first live line is caught
-  // up.
+  // While some track's stored rows haven't reached its first live line,
+  // reads that track's stretch, FOLLOW_UP ms apart, at most FOLLOW_UPS
+  // times. A track whose floor has reached its first live line is caught
+  // up. After the last try, a note says what still wasn't read.
   const check = (tries: number) => {
     if (followUp.current) clearTimeout(followUp.current);
     followUp.current = null;
     if (!alive.current || !history || ledger.newerCut > 0) return;
-    if (tries >= FOLLOW_UPS) return;
-    const lagging: { server: string; from: number; to: number }[] = [];
-    for (const [server, first] of liveFrom.current) {
-      let from = floors.current.get(server) ?? floorRest.current;
+    const lagging: { key: string; only: Track; from: number; to: number }[] =
+      [];
+    for (const [key, first] of liveFrom.current) {
+      let from = floors.current.get(key) ?? floorRest.current;
       if (!Number.isFinite(from)) {
         // Nothing was held of it: its lines count from just before its
         // first live one.
-        from = first - FOLLOW_UP * 2;
-        floors.current.set(server, from);
+        from = first.at - FOLLOW_UP * 2;
+        floors.current.set(key, from);
       }
-      if (from >= first) continue;
-      lagging.push({ server, from, to: first });
+      if (from >= first.at) continue;
+      lagging.push({ key, only: first, from, to: first.at });
     }
     if (!lagging.length) return;
+    if (tries >= FOLLOW_UPS) {
+      if (!latest.current.follow) capture();
+      for (const { key, only, from, to } of lagging) {
+        ledger.gap(
+          to,
+          `Lines from ${utcClock(from)} to ${utcClock(to)} on ${only.name} weren't read: ClickHouse hadn't stored them yet. Open in explorer for them.`,
+          only.server,
+          only.replica
+        );
+        // Said, so not asked for again.
+        floors.current.set(key, to);
+      }
+      bound();
+      setVersion((v) => v + 1);
+      return;
+    }
     followUp.current = setTimeout(() => {
       followUp.current = null;
       if (!alive.current || busy.current) return;
       busy.current = true;
       void (async () => {
         if (!latest.current.follow) capture();
-        for (const { server, from, to } of lagging) {
+        for (const { only, from, to } of lagging) {
           try {
-            await readSince(from, to, { short: "gap", server });
+            await readSince(from, to, { short: "gap", only });
           } catch {
             // Tried again below, while tries last.
           }
@@ -562,15 +591,23 @@ function Stream({
     (changed) => {
       if (changed !== "connected") return;
       setConnectedAt(Date.now());
-      liveFrom.current.clear();
       // A reconnect: the server sends a short backlog only, so read what
       // ClickHouse has from the newest line held on first. The marks are
-      // taken now, before the backlog moves them.
+      // taken now, before the backlog moves them. A track whose stored
+      // rows hadn't reached its live lines keeps its floor as its mark, so
+      // the stretch it still owes is read after this.
       if (caughtUp.current) {
         const marks = new Map(ledger.newestBy);
         const newest = Math.max(...marks.values());
+        for (const [track, mark] of marks) {
+          const floor = floors.current.get(track) ?? floorRest.current;
+          const live = liveFrom.current.get(track)?.at;
+          if (live != null && floor >= live) continue;
+          if (Number.isFinite(floor)) marks.set(track, Math.min(mark, floor));
+        }
+        liveFrom.current.clear();
         sync(marks, false, newest - SKEW);
-      }
+      } else liveFrom.current.clear();
     }
   );
 
@@ -993,10 +1030,16 @@ function keyOf(row: Record<string, unknown>): number {
   return stamp(typeof row.ts === "string" ? row.ts : "")?.key ?? 0;
 }
 
-// The query narrowed to one server's rows: logs{service=x} becomes
-// logs{service=x, server="name"}. A query without a selector stays whole.
-function narrow(query: string, server: string): string {
+// What a follow-up reads alone: a server's rows, or one container's
+// (replica) when the sources name theirs. name is how a note calls it.
+type Track = { server: string; replica?: string; name: string };
+
+// The query narrowed to one track's rows: logs{service=x} becomes
+// logs{service=x, server="name"}, with replica="id" after it for a
+// container. A query without a selector stays whole.
+function narrow(query: string, only: Track): string {
   const at = query.lastIndexOf("}");
   if (at < 0) return query;
-  return `${query.slice(0, at)}, server=${quoted(server)}${query.slice(at)}`;
+  const replica = only.replica ? `, replica=${quoted(only.replica)}` : "";
+  return `${query.slice(0, at)}, server=${quoted(only.server)}${replica}${query.slice(at)}`;
 }

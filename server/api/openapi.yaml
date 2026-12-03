@@ -1156,25 +1156,6 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/FormErrors" }
-  /api/events/summary:
-    get:
-      operationId: eventSummary
-      summary: Events per day, by kind and by actor over the last days
-      parameters:
-        - { name: days, in: query, schema: { type: integer, minimum: 1, maximum: 30 } }
-      responses:
-        "200":
-          description: The summary.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/EventSummary" }
-        "401":
-          description: Not signed in.
-        "422":
-          description: A parameter is wrong.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/FormErrors" }
   /api/projects/{id}/logs:
     parameters:
       - $ref: "#/components/parameters/ID"
@@ -1339,7 +1320,7 @@ components:
       additionalProperties: { type: string }
     BoardApp:
       type: object
-      required: [id, name, service, project_id, project_name, release, release_url, deploying]
+      required: [id, name, service, project_id, project_name, release, release_url]
       properties:
         id: { type: integer, format: int64 }
         name: { type: string }
@@ -1348,7 +1329,6 @@ components:
         project_name: { type: string }
         release: { type: string, nullable: true }
         release_url: { type: string, nullable: true }
-        deploying: { type: boolean }
     BoardServer:
       type: object
       required: [id, name, short_name, hostname, labels, reporting, stale, last_seen_at]
@@ -2298,35 +2278,3 @@ components:
         deployments:
           type: array
           items: { $ref: "#/components/schemas/RecentDeployment" }
-    DayCount:
-      type: object
-      required: [day, count]
-      properties:
-        day: { type: string, format: date }
-        count: { type: integer, format: int64 }
-    KindCount:
-      type: object
-      required: [kind, count]
-      properties:
-        kind: { type: string }
-        count: { type: integer, format: int64 }
-    ActorCount:
-      type: object
-      required: [actor, count]
-      properties:
-        actor: { type: string }
-        count: { type: integer, format: int64 }
-    EventSummary:
-      type: object
-      required: [days, per_day, by_kind, top_actors]
-      properties:
-        days: { type: integer }
-        per_day:
-          type: array
-          items: { $ref: "#/components/schemas/DayCount" }
-        by_kind:
-          type: array
-          items: { $ref: "#/components/schemas/KindCount" }
-        top_actors:
-          type: array
-          items: { $ref: "#/components/schemas/ActorCount" }

@@ -4,7 +4,7 @@ import { cx } from "@/lib/cx";
 import { type ChartTone, toneBg, toneText } from "./format";
 import { percent, useVars } from "./vars";
 
-export type StackPart = { label: string; value: number; tone: ChartTone };
+type StackPart = { label: string; value: number; tone: ChartTone };
 
 const share = (part: number, total: number) => (total > 0 ? part / total : 0);
 

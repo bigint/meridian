@@ -322,10 +322,10 @@ export function ProjectsList() {
                         Requests · 24h
                       </th>
                       <th scope="col" className="text-end">
-                        CPU
+                        CPU · 24h avg
                       </th>
                       <th scope="col" className="text-end">
-                        Memory
+                        Memory · 24h avg
                       </th>
                     </>
                   )}
@@ -504,13 +504,13 @@ function ProjectCard({ row, off }: { row: Row; off: boolean }) {
               </div>
               <div className="grid grid-cols-2 gap-3 text-xs text-ink-muted">
                 <div className="flex justify-between">
-                  <span>CPU</span>
+                  <span>CPU · 24h avg</span>
                   <span className="text-ink">
                     {formatValue(row.cpu?.value, "cores")}
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span>Memory</span>
+                  <span>Memory · 24h avg</span>
                   <span className="text-ink">
                     {formatValue(row.memory?.value, "bytes")}
                   </span>

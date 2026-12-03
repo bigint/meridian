@@ -1,6 +1,7 @@
 package join
 
 import (
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"io"
@@ -103,6 +104,28 @@ func (h *Handler) ServeDesired(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, d)
+}
+
+// ServerFor is the live server whose agent token r carries as a bearer
+// token; ok is false for no token, an unknown or revoked one, one bound to
+// no server, or a deleted server.
+func ServerFor(r *http.Request, st *store.Store) (srv db.Server, ok bool, err error) {
+	scheme, value, _ := strings.Cut(r.Header.Get("Authorization"), " ")
+	if !strings.EqualFold(scheme, "Bearer") {
+		return db.Server{}, false, nil
+	}
+	q := db.New(st.ReadDB())
+	tok, found, err := agents.Find(r.Context(), q, strings.TrimSpace(value))
+	if err != nil || !found || !tok.ServerID.Valid {
+		return db.Server{}, false, err
+	}
+	srv, err = q.GetServer(r.Context(), tok.ServerID.Int64)
+	if errors.Is(err, sql.ErrNoRows) {
+		return db.Server{}, false, nil
+	} else if err != nil {
+		return db.Server{}, false, err
+	}
+	return srv, !srv.DeletedAt.Valid, nil
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

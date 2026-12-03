@@ -59,6 +59,9 @@ UPDATE servers SET machine_id = ?, labels = ?, agent_version = ?, interval_secon
   latitude = ?, longitude = ?, last_seen_at = ?, updated_at = ?
 WHERE id = ?;
 
+-- name: SetServerMemoryFree :exec
+UPDATE servers SET memory_free = ? WHERE id = ?;
+
 -- name: TouchServerSeen :exec
 UPDATE servers SET last_seen_at = ? WHERE id = ?;
 

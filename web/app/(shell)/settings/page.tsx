@@ -1,3 +1,4 @@
+import Link from "next/link"
 import type { Metadata } from "next"
 import { Icon, type IconName } from "@/components/icon"
 import { Badge, PageHeader } from "@/components/page"
@@ -46,8 +47,13 @@ function githubConnection(github: {
         tone: "ok",
         detail: (
           <>
-            Signed in as the App from <code>GITHUB_APP_ID</code> and its private
-            key.
+            Signed in as Meridian&apos;s GitHub App.{" "}
+            <Link
+              className="text-accent hover:underline"
+              href="/settings/github"
+            >
+              Repositories
+            </Link>
           </>
         ),
       }
@@ -59,8 +65,13 @@ function githubConnection(github: {
         tone: "bad",
         detail: (
           <>
-            Set <code>GITHUB_TOKEN</code>, or <code>GITHUB_APP_ID</code> and{" "}
-            <code>GITHUB_APP_PRIVATE_KEY</code>.
+            <Link
+              className="text-accent hover:underline"
+              href="/settings/github"
+            >
+              Create a GitHub App
+            </Link>{" "}
+            in one click.
           </>
         ),
       }
@@ -124,7 +135,8 @@ export default async function SettingsPage() {
             ))}
           </div>
           <CardFooter>
-            Read from the environment, never stored. See{" "}
+            Secrets are sealed with <code>MERIDIAN_SECRETS_KEY</code> and never
+            shown. See{" "}
             <a
               className="text-accent hover:underline"
               href={`${docsUrl}/reference/environment`}

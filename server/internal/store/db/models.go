@@ -129,6 +129,7 @@ type Server struct {
 	MeshIndex       sql.NullInt64
 	NodeIndex       sql.NullInt64
 	WgPublicKey     sql.NullString
+	MemoryFree      sql.NullInt64
 	DeletedAt       store.NullTime
 	CreatedAt       store.Time
 	UpdatedAt       store.Time

@@ -377,3 +377,7 @@ Every server is a WireGuard peer of every other, on UDP 51820. Addresses come fr
 ## 76. A generated domain is sslip.io on the service's node
 
 In milestone 1 a service's domain is `<service>-<project>-<4 hex>.<node public IP with dashes>.sslip.io`, served by Torii on the node it runs on, with Torii's own Let's Encrypt certificate. It needs no DNS and no setting. The spec's wildcard base domain moves to milestone 2, because a wildcard pointing at several nodes needs every node to route every service and share certificates, which arrive with cross-node proxying and central ACME. The cost is a domain that changes when a service moves to another node.
+
+## 77. Placement reads free memory from the snapshot, when the agent sends it
+
+A snapshot may carry an optional `host` object with `memory_used` and `memory_total`, and Meridian keeps the difference as the server's free memory. Placement picks the live node with the most, and a node that never said counts as none free, so ties and silence go to the lowest id. Agents in the field send no `host` yet and keep working. A service stays on its node while that node is live and still a node; a deleted node's services move at their next deploy, and the old node is told to remove their units. A node with only an IPv6 public address gives its services no generated domain in this milestone.

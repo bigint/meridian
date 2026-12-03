@@ -15,7 +15,9 @@ CREATE UNIQUE INDEX "index_invites_on_digest" ON "invites" ("digest");
 
 -- roles is a subset of ["control","builder","node"]. mesh_index numbers every
 -- server on the mesh; node_index numbers nodes, for their container subnet.
-CREATE TABLE "servers" ("id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "machine_id" varchar, "name" varchar NOT NULL, "hostname" varchar NOT NULL, "labels" json DEFAULT '{}' NOT NULL, "latitude" float, "longitude" float, "agent_version" varchar, "interval_seconds" integer, "last_seen_at" datetime(6), "roles" json DEFAULT '[]' NOT NULL, "public_ip" varchar, "mesh_index" integer, "node_index" integer, "wg_public_key" varchar, "deleted_at" datetime(6), "created_at" datetime(6) NOT NULL, "updated_at" datetime(6) NOT NULL);
+-- memory_free is bytes of memory free at the last snapshot that said, for
+-- placement.
+CREATE TABLE "servers" ("id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "machine_id" varchar, "name" varchar NOT NULL, "hostname" varchar NOT NULL, "labels" json DEFAULT '{}' NOT NULL, "latitude" float, "longitude" float, "agent_version" varchar, "interval_seconds" integer, "last_seen_at" datetime(6), "roles" json DEFAULT '[]' NOT NULL, "public_ip" varchar, "mesh_index" integer, "node_index" integer, "wg_public_key" varchar, "memory_free" integer, "deleted_at" datetime(6), "created_at" datetime(6) NOT NULL, "updated_at" datetime(6) NOT NULL);
 CREATE INDEX "index_servers_on_hostname" ON "servers" ("hostname");
 CREATE UNIQUE INDEX "index_servers_on_machine_id" ON "servers" ("machine_id");
 CREATE INDEX "index_servers_on_name" ON "servers" ("name");

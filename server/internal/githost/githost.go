@@ -61,6 +61,8 @@ type Host interface {
 	FilesAt(ctx context.Context, repo Repo, refs []FileRef) (map[FileRef]*string, error) // nil: not there at that commit
 	DefaultBranch(ctx context.Context, repo Repo) (string, error)                        // ErrNotFound: the installation can't read the repository
 	Tarball(ctx context.Context, repo Repo, sha string) (io.ReadCloser, error)           // a gzip tar of the commit, streamed; the caller closes it
+	Repos(ctx context.Context) ([]RepoInfo, error)                                       // across the App's installations, or the token's own
+	Branches(ctx context.Context, repo Repo) ([]string, error)
 	RepoURL(fullName string) string
 	CommitURL(fullName, sha string) string
 	FileURL(fullName, ref, path string, line int) string // line 0: none

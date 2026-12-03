@@ -5,12 +5,14 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/bigint/meridian/server/internal/auth"
 	"github.com/bigint/meridian/server/internal/events"
 	"github.com/bigint/meridian/server/internal/githost"
+	"github.com/bigint/meridian/server/internal/github"
 	"github.com/bigint/meridian/server/internal/store"
 	"github.com/bigint/meridian/server/internal/store/db"
 )
@@ -62,9 +64,20 @@ func (s *server) GetSettings(ctx context.Context, _ GetSettingsRequestObject) (G
 		out.Account.Longitude = &acct.Longitude.Float64
 	}
 
-	out.Connections.Github.Mode = GitHubConnectionMode(s.GitHub.Mode())
-	if s.GitHub.Mode() == githost.ModeApp {
-		out.Connections.Github.AppId = &s.GitHub.AppID
+	// The App Meridian made for itself comes first; the environment's
+	// settings are the fallback.
+	app, err := github.LoadApp(ctx, s.Store, s.Vault)
+	switch {
+	case err == nil:
+		id := strconv.FormatInt(app.ID, 10)
+		out.Connections.Github.Mode, out.Connections.Github.AppId = GitHubConnectionModeApp, &id
+	case !errors.Is(err, github.ErrNoApp):
+		return nil, err
+	default:
+		out.Connections.Github.Mode = GitHubConnectionMode(s.GitHub.Mode())
+		if s.GitHub.Mode() == githost.ModeApp {
+			out.Connections.Github.AppId = &s.GitHub.AppID
+		}
 	}
 	return out, nil
 }

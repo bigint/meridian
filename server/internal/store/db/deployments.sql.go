@@ -301,9 +301,10 @@ func (q *Queries) ListBusyServices(ctx context.Context) ([]int64, error) {
 }
 
 const listDeploymentsOfService = `-- name: ListDeploymentsOfService :many
-SELECT id, service_id, actor_id, kind, commit_sha, commit_message, image, status, error, server_id,
-  created_at, started_at, finished_at
-FROM deployments WHERE service_id = ? ORDER BY id DESC LIMIT ?
+SELECT deployments.id, service_id, actor_id, kind, commit_sha, commit_message, image, status, error, server_id,
+  deployments.created_at, started_at, finished_at, users.name AS actor_name, users.email_address AS actor_email
+FROM deployments LEFT JOIN users ON users.id = deployments.actor_id
+WHERE service_id = ? ORDER BY deployments.id DESC LIMIT ?
 `
 
 type ListDeploymentsOfServiceParams struct {
@@ -325,6 +326,8 @@ type ListDeploymentsOfServiceRow struct {
 	CreatedAt     store.Time
 	StartedAt     store.NullTime
 	FinishedAt    store.NullTime
+	ActorName     sql.NullString
+	ActorEmail    sql.NullString
 }
 
 func (q *Queries) ListDeploymentsOfService(ctx context.Context, arg ListDeploymentsOfServiceParams) ([]ListDeploymentsOfServiceRow, error) {
@@ -350,6 +353,8 @@ func (q *Queries) ListDeploymentsOfService(ctx context.Context, arg ListDeployme
 			&i.CreatedAt,
 			&i.StartedAt,
 			&i.FinishedAt,
+			&i.ActorName,
+			&i.ActorEmail,
 		); err != nil {
 			return nil, err
 		}
@@ -362,6 +367,70 @@ func (q *Queries) ListDeploymentsOfService(ctx context.Context, arg ListDeployme
 		return nil, err
 	}
 	return items, nil
+}
+
+const listNewestDeployments = `-- name: ListNewestDeployments :many
+SELECT d.service_id, d.id, d.status FROM deployments d
+WHERE d.id = (SELECT MAX(x.id) FROM deployments x WHERE x.service_id = d.service_id)
+`
+
+type ListNewestDeploymentsRow struct {
+	ServiceID int64
+	ID        int64
+	Status    string
+}
+
+// The newest deployment of every service: a project's page shows its status.
+func (q *Queries) ListNewestDeployments(ctx context.Context) ([]ListNewestDeploymentsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listNewestDeployments)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListNewestDeploymentsRow
+	for rows.Next() {
+		var i ListNewestDeploymentsRow
+		if err := rows.Scan(&i.ServiceID, &i.ID, &i.Status); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const newestDeployment = `-- name: NewestDeployment :one
+SELECT id, service_id, actor_id, kind, commit_sha, commit_message, image, settings, variables_nonce, variables_ciphertext, status, error, build_log, server_id, created_at, started_at, finished_at FROM deployments WHERE service_id = ? ORDER BY id DESC LIMIT 1
+`
+
+func (q *Queries) NewestDeployment(ctx context.Context, serviceID int64) (Deployment, error) {
+	row := q.db.QueryRowContext(ctx, newestDeployment, serviceID)
+	var i Deployment
+	err := row.Scan(
+		&i.ID,
+		&i.ServiceID,
+		&i.ActorID,
+		&i.Kind,
+		&i.CommitSha,
+		&i.CommitMessage,
+		&i.Image,
+		&i.Settings,
+		&i.VariablesNonce,
+		&i.VariablesCiphertext,
+		&i.Status,
+		&i.Error,
+		&i.BuildLog,
+		&i.ServerID,
+		&i.CreatedAt,
+		&i.StartedAt,
+		&i.FinishedAt,
+	)
+	return i, err
 }
 
 const oldestQueuedDeployment = `-- name: OldestQueuedDeployment :one
@@ -391,6 +460,23 @@ func (q *Queries) OldestQueuedDeployment(ctx context.Context) (Deployment, error
 		&i.FinishedAt,
 	)
 	return i, err
+}
+
+const removeOlderDeploying = `-- name: RemoveOlderDeploying :exec
+UPDATE deployments SET status = 'removed', finished_at = ?1
+WHERE service_id = ?2 AND status = 'deploying' AND id < ?3
+`
+
+type RemoveOlderDeployingParams struct {
+	Now       store.NullTime
+	ServiceID int64
+	Keep      int64
+}
+
+// A newer image replaces older ones not yet running.
+func (q *Queries) RemoveOlderDeploying(ctx context.Context, arg RemoveOlderDeployingParams) error {
+	_, err := q.db.ExecContext(ctx, removeOlderDeploying, arg.Now, arg.ServiceID, arg.Keep)
+	return err
 }
 
 const removeOtherActive = `-- name: RemoveOtherActive :exec
@@ -440,9 +526,10 @@ func (q *Queries) SetDeploymentStatus(ctx context.Context, arg SetDeploymentStat
 }
 
 const staleBuilds = `-- name: StaleBuilds :many
-SELECT id FROM deployments WHERE status = 'building' AND started_at < ?
+SELECT id FROM deployments WHERE status = 'building' AND started_at < ? AND build_log = ''
 `
 
+// Builds a builder claimed and never wrote a line for: it went away.
 func (q *Queries) StaleBuilds(ctx context.Context, startedAt store.NullTime) ([]int64, error) {
 	rows, err := q.db.QueryContext(ctx, staleBuilds, startedAt)
 	if err != nil {

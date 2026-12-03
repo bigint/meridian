@@ -8,9 +8,10 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING *;
 
 -- name: ListDeploymentsOfService :many
-SELECT id, service_id, actor_id, kind, commit_sha, commit_message, image, status, error, server_id,
-  created_at, started_at, finished_at
-FROM deployments WHERE service_id = ? ORDER BY id DESC LIMIT ?;
+SELECT deployments.id, service_id, actor_id, kind, commit_sha, commit_message, image, status, error, server_id,
+  deployments.created_at, started_at, finished_at, users.name AS actor_name, users.email_address AS actor_email
+FROM deployments LEFT JOIN users ON users.id = deployments.actor_id
+WHERE service_id = ? ORDER BY deployments.id DESC LIMIT ?;
 
 -- name: CancelQueuedDeployments :many
 -- Queued deployments of the service, other than the one just made, are cancelled.
@@ -49,7 +50,13 @@ WHERE service_id = sqlc.arg(service_id) AND status IN ('active', 'deploying') AN
 UPDATE deployments SET status = 'active', finished_at = ? WHERE id = ? AND status = 'deploying';
 
 -- name: StaleBuilds :many
-SELECT id FROM deployments WHERE status = 'building' AND started_at < ?;
+-- Builds a builder claimed and never wrote a line for: it went away.
+SELECT id FROM deployments WHERE status = 'building' AND started_at < ? AND build_log = '';
+
+-- name: RemoveOlderDeploying :exec
+-- A newer image replaces older ones not yet running.
+UPDATE deployments SET status = 'removed', finished_at = sqlc.arg(now)
+WHERE service_id = sqlc.arg(service_id) AND status = 'deploying' AND id < sqlc.arg(keep);
 
 -- name: RequeueDeployment :exec
 UPDATE deployments SET status = 'queued', started_at = NULL, server_id = NULL, build_log = '' WHERE id = ?;
@@ -62,3 +69,11 @@ WHERE d.status = 'active' AND d.id = (SELECT MAX(x.id) FROM deployments x WHERE 
 -- name: ListBusyServices :many
 -- Services with a deployment on its way: queued, building or deploying.
 SELECT DISTINCT service_id FROM deployments WHERE status IN ('queued', 'building', 'deploying');
+
+-- name: NewestDeployment :one
+SELECT * FROM deployments WHERE service_id = ? ORDER BY id DESC LIMIT 1;
+
+-- name: ListNewestDeployments :many
+-- The newest deployment of every service: a project's page shows its status.
+SELECT d.service_id, d.id, d.status FROM deployments d
+WHERE d.id = (SELECT MAX(x.id) FROM deployments x WHERE x.service_id = d.service_id);

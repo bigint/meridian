@@ -149,6 +149,11 @@ func (s *Service) Apply(ctx context.Context, snap *Snapshot, tokenID int64) (boo
 		if err := q.UpdateServerReport(ctx, report); err != nil {
 			return fmt.Errorf("apply snapshot: server: %w", err)
 		}
+		if snap.MemoryFree != nil {
+			if err := q.SetServerMemoryFree(ctx, db.SetServerMemoryFreeParams{MemoryFree: sql.NullInt64{Int64: *snap.MemoryFree, Valid: true}, ID: server.ID}); err != nil {
+				return fmt.Errorf("apply snapshot: memory: %w", err)
+			}
+		}
 
 		placementsChanged, err := s.recordPlacements(ctx, q, snap, server.ID, now)
 		if err != nil {

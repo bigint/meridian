@@ -22,16 +22,22 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
+	"github.com/bigint/meridian/kaji/nodeapi"
 	"github.com/bigint/meridian/server/internal/api"
 	"github.com/bigint/meridian/server/internal/auth"
+	"github.com/bigint/meridian/server/internal/buildjobs"
 	"github.com/bigint/meridian/server/internal/config"
+	"github.com/bigint/meridian/server/internal/desired"
 	"github.com/bigint/meridian/server/internal/githost"
+	"github.com/bigint/meridian/server/internal/github"
 	"github.com/bigint/meridian/server/internal/ingest"
 	"github.com/bigint/meridian/server/internal/join"
+	"github.com/bigint/meridian/server/internal/placement"
 	"github.com/bigint/meridian/server/internal/scheduler"
 	"github.com/bigint/meridian/server/internal/store"
 	"github.com/bigint/meridian/server/internal/vault"
@@ -241,14 +247,54 @@ func serve(ctx context.Context, cfg config.Config, log, announce *slog.Logger) e
 	if err := ghCfg.CheckApp(); err != nil {
 		log.Warn("the GitHub App settings can't be used", "error", err)
 	}
+	// Deployments' variables and Meridian's own secrets, such as the GitHub
+	// App's key, are sealed by the vault: none without MERIDIAN_SECRETS_KEY.
+	var secrets *vault.Vault
+	if cfg.SecretsKey != nil {
+		v, err := vault.New(cfg.SecretsKey)
+		if err != nil {
+			return fmt.Errorf("MERIDIAN_SECRETS_KEY: %w", err)
+		}
+		secrets = v
+	}
 	// One client for the process: a hold after GitHub says too many requests
-	// applies to every project on that installation or token.
+	// applies to every project on that installation or token. The App
+	// Meridian made for itself, kept in the database, wins over the
+	// environment's settings.
 	git := githost.NewGitHub(ghCfg, time.Now)
-	log.Info("Git host", "github", ghCfg.Mode())
+	useApp := func(app github.App) {
+		git.SetConfig(githost.Config{AppID: strconv.FormatInt(app.ID, 10), PrivateKey: app.PrivateKey, APIURL: cfg.GitHubAPIURL})
+		log.Info("Git host", "github", githost.ModeApp, "app", app.Slug)
+	}
+	if app, err := github.LoadApp(ctx, st, secrets); err == nil {
+		useApp(app)
+	} else if errors.Is(err, github.ErrNoApp) {
+		log.Info("Git host", "github", ghCfg.Mode())
+	} else {
+		return fmt.Errorf("read the GitHub App: %w", err)
+	}
 	// The live hub: agents' lines, browsers' streams, and pages' refreshes.
 	hub := live.NewHub(st, live.NewGrants(cfg.SecretKeyBase, time.Now), log, time.Now)
+	// Pushes arrive by webhook, signed with the App's secret; the poll
+	// catches what GitHub couldn't deliver.
+	pushes := &github.Deps{Store: st, Vault: secrets, Git: git, Now: time.Now, Log: log, Changed: hub.Changed,
+		Secret: func(ctx context.Context) (string, error) {
+			app, err := github.LoadApp(ctx, st, secrets)
+			if errors.Is(err, github.ErrNoApp) {
+				return "", nil
+			}
+			return app.WebhookSecret, err
+		}}
+	callback := &github.Callback{Store: st, Vault: secrets, HTTP: &http.Client{Timeout: 30 * time.Second},
+		APIURL: cfg.GitHubAPIURL, WebURL: ghCfg.WebURL(), StateKey: github.StateKey(cfg.SecretKeyBase), Now: time.Now, Log: log,
+		Apply: func(_ context.Context, app github.App) { useApp(app) }}
 	schedCtx, stopSched := context.WithCancel(context.Background())
 	sched := scheduler.New(schedCtx, authSvc, log)
+	sched.Every(github.PollInterval, "poll GitHub", func(ctx context.Context) {
+		if err := pushes.Poll(ctx); err != nil && ctx.Err() == nil {
+			log.Warn("poll GitHub", "error", err)
+		}
+	})
 	schedDone := make(chan struct{})
 	go func() { sched.Run(); close(schedDone) }()
 	defer func() {
@@ -263,17 +309,6 @@ func serve(ctx context.Context, cfg config.Config, log, announce *slog.Logger) e
 	// Agents' snapshots: validated in the request, applied one write
 	// transaction each from a bounded queue, until shutdown.
 	snapshots := &ingest.Ingest{Service: &ingest.Service{Store: st, Now: time.Now}, Log: log, Now: time.Now, Changed: hub.Changed}
-	// Kaji nodes: their desired state, with the secrets their units read
-	// opened by the vault (none without MERIDIAN_SECRETS_KEY), and their
-	// reports.
-	var secrets *vault.Vault
-	if cfg.SecretsKey != nil {
-		v, err := vault.New(cfg.SecretsKey)
-		if err != nil {
-			return fmt.Errorf("MERIDIAN_SECRETS_KEY: %w", err)
-		}
-		secrets = v
-	}
 	ingestCtx, stopIngest := context.WithCancel(context.Background())
 	ingestDone := make(chan struct{})
 	go func() { snapshots.Run(ingestCtx); close(ingestDone) }()
@@ -285,9 +320,29 @@ func serve(ctx context.Context, cfg config.Config, log, announce *slog.Logger) e
 		<-ingestDone
 	}()
 
-	// Servers join with a one-time token and read their desired state:
-	// the mesh now, their units once placement lands.
-	joins := &join.Handler{Store: st, Now: time.Now, Log: log}
+	// Servers join with a one-time token and read their desired state: the
+	// mesh, and a unit for each service placed on them, with its variables
+	// opened by the vault. Nodes report how their units went.
+	joins := &join.Handler{Store: st, Now: time.Now, Log: log,
+		Units: func(r *http.Request, serverID int64, d *nodeapi.Desired) error {
+			got, err := desired.For(r.Context(), st, secrets, serverID)
+			d.Units, d.Remove = got.Units, got.Remove
+			return err
+		}}
+	reports := &desired.Reports{Store: st, Now: time.Now, Log: log, Changed: hub.Changed}
+
+	// Builders claim queued deployments. A build claimed before a restart
+	// and never heard from again goes back to the queue. A finished build
+	// is placed on a node.
+	if err := buildjobs.RequeueStale(ctx, st, time.Now()); err != nil {
+		return fmt.Errorf("requeue stale builds: %w", err)
+	}
+	builds := &buildjobs.Handler{Store: st, Git: git, Now: time.Now, Log: log, Lines: hub.BuildLog, Changed: hub.Changed,
+		Deploying: func(ctx context.Context, d db.Deployment) {
+			if _, err := placement.Place(ctx, st, d.ServiceID); err != nil {
+				log.Warn("place a service", "service", d.ServiceID, "error", err)
+			}
+		}}
 
 	srv := &http.Server{
 		Addr: net.JoinHostPort("", cfg.Port),
@@ -310,6 +365,11 @@ func serve(ctx context.Context, cfg config.Config, log, announce *slog.Logger) e
 			Snapshots: snapshots,
 			Join:      http.HandlerFunc(joins.ServeJoin),
 			Desired:   http.HandlerFunc(joins.ServeDesired),
+			Reports:   reports,
+
+			GitHubWebhook:  http.HandlerFunc(pushes.ServeWebhook),
+			GitHubCallback: callback,
+			Builds:         builds,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}

@@ -128,16 +128,22 @@ func isHealthCheck(r *http.Request) bool {
 }
 
 // isAgent reports whether r is for an agent endpoint: a snapshot, the live
-// line, a server joining, or a node's desired state or report. Agents and nodes authenticate
-// with a token and send no session cookie, which is what the host check
-// guards against DNS rebinding, so they may reach Meridian under any name,
-// such as an internal one over a VPN.
+// line, a server joining, a node's desired state or report, or a builder's
+// build jobs; or for
+// GitHub: its webhook, signed with the App's secret, and the manifest flow's
+// callback, signed with its state. Agents and nodes authenticate with a token
+// and send no session cookie, which is what the host check guards against
+// DNS rebinding, so they may reach Meridian under any name, such as an
+// internal one over a VPN.
 func isAgent(r *http.Request) bool {
 	switch {
+	case strings.HasPrefix(r.URL.Path, "/agent/builds/"):
+		return r.Method == http.MethodPost || r.Method == http.MethodGet
 	case r.Method == http.MethodPost:
-		return r.URL.Path == "/agent/snapshots" || r.URL.Path == "/agent/reports" || r.URL.Path == "/agent/join"
+		return r.URL.Path == "/agent/snapshots" || r.URL.Path == "/agent/reports" || r.URL.Path == "/agent/join" ||
+			r.URL.Path == "/github/webhook"
 	case r.Method == http.MethodGet:
-		return r.URL.Path == "/cable" || r.URL.Path == "/agent/desired"
+		return r.URL.Path == "/cable" || r.URL.Path == "/agent/desired" || r.URL.Path == "/github/callback"
 	}
 	return false
 }

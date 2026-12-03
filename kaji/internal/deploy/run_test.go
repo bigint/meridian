@@ -307,6 +307,23 @@ func TestRunNoRegistryServerPullsWithoutAuth(t *testing.T) {
 	}
 }
 
+func TestRunPullsByDigest(t *testing.T) {
+	cfg := runCfg("h1")
+	c := newCluster("h1")
+	o := c.options(nil)
+	o.Digest = "sha256:abc"
+	if err := Run(context.Background(), cfg, o); err != nil {
+		t.Fatal(err)
+	}
+	f := c.fakes["h1"]
+	if _, ok := f.pulls["registry.example.com/shop@sha256:abc"]; !ok {
+		t.Fatalf("pulls = %v, want registry.example.com/shop@sha256:abc", f.pulls)
+	}
+	if _, ok := f.pulls["registry.example.com/shop:v2"]; ok {
+		t.Fatal("pulled by the tag, which anyone who can push may move")
+	}
+}
+
 func TestRunHealthFailureKeepsOld(t *testing.T) {
 	cfg := runCfg("h1", "h2")
 	c := newCluster("h1", "h2")

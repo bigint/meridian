@@ -244,11 +244,12 @@ func (n *Node) apply(ctx context.Context, u nodeapi.Unit) error {
 	if err := n.flush(ctx); err != nil {
 		return err
 	}
-	cfg, version := configFor(u)
+	cfg, version, digest := configFor(u)
 	n.logf("%s: applying deployment %d (%s:%s)", u.Key, u.Deployment, cfg.Image, version)
 
 	err := deploy.RunHost(ctx, cfg, unitHost, n.Docker, deploy.Options{
 		Version:    version,
+		Digest:     digest,
 		ToriiImage: n.ToriiImage,
 		Holder:     n.holder(),
 		// Every value is in the unit's env: there are no secrets to read.

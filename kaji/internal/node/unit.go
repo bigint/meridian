@@ -33,10 +33,10 @@ const defaultHealthPath = "/"
 // appName is the Kaji app, and so the Torii service prefix, of a service.
 func appName(service int64) string { return appPrefix + strconv.FormatInt(service, 10) }
 
-// configFor turns a unit into the in-memory config deploy.RunHost takes, and
-// the version to deploy: the image's tag.
-func configFor(u nodeapi.Unit) (*appconfig.Config, string) {
-	repo, version := splitImage(u.Image)
+// configFor turns a unit into the in-memory config deploy.RunHost takes, the
+// version to deploy (the image's tag), and the image's digest, if it names one.
+func configFor(u nodeapi.Unit) (*appconfig.Config, string, string) {
+	repo, version, digest := splitImage(u.Image)
 	role := appconfig.Role{
 		Name:    unitRole,
 		Hosts:   []string{unitHost},
@@ -61,21 +61,21 @@ func configFor(u nodeapi.Unit) (*appconfig.Config, string) {
 		App:   appName(u.Service),
 		Image: repo,
 		Roles: []appconfig.Role{role},
-	}, version
+	}, version, digest
 }
 
-// splitImage splits "repo:tag" into repo and tag. A digest after the tag is
-// dropped: the tag (d<deployment>) already names one build. No tag is
-// "latest".
-func splitImage(ref string) (repo, tag string) {
+// splitImage splits "repo:tag@digest" into its parts. No tag is "latest";
+// the digest is "" when the image names none. A digest is what the node
+// pulls: a tag can be moved by anyone who can push to the registry.
+func splitImage(ref string) (repo, tag, digest string) {
 	if i := strings.Index(ref, "@"); i >= 0 {
-		ref = ref[:i]
+		ref, digest = ref[:i], ref[i+1:]
 	}
 	slash := strings.LastIndex(ref, "/")
 	if i := strings.LastIndex(ref, ":"); i > slash {
-		return ref[:i], ref[i+1:]
+		return ref[:i], ref[i+1:], digest
 	}
-	return ref, "latest"
+	return ref, "latest", digest
 }
 
 // dockerRestart is the unit's restart policy as docker run --restart takes it.

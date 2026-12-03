@@ -40,7 +40,10 @@ var _ Docker = (*docker.Client)(nil)
 
 // Options configures Run.
 type Options struct {
-	Version    string
+	Version string
+	// Digest, when set, pins the pull: the image is pulled as
+	// image@digest, so a tag moved since the build can't swap it.
+	Digest     string
 	ToriiImage string
 	// Holder names who holds the deploy lock, shown to anyone who finds it.
 	Holder string
@@ -266,6 +269,9 @@ func (r *runner) host(ctx context.Context, host string, d Docker) (err error) {
 	}
 
 	ref := r.cfg.Image + ":" + r.o.Version
+	if r.o.Digest != "" {
+		ref = r.cfg.Image + "@" + r.o.Digest
+	}
 	var auth *docker.RegistryAuth
 	if r.cfg.Registry.Server != "" {
 		auth = &docker.RegistryAuth{

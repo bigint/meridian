@@ -18,7 +18,10 @@ func TestConfigForUnit(t *testing.T) {
 		Port:       8080,
 		Restart:    nodeapi.Restart{Policy: "on-failure", MaxRetries: 10},
 	}
-	cfg, version := configFor(u)
+	cfg, version, digest := configFor(u)
+	if digest != "" {
+		t.Errorf("digest = %q for an image with none", digest)
+	}
 	if cfg.App != "svc-5" || cfg.Image != "10.210.0.2:5000/1-5" || version != "d42" {
 		t.Fatalf("app %q image %q version %q", cfg.App, cfg.Image, version)
 	}
@@ -45,7 +48,7 @@ func TestConfigForUnit(t *testing.T) {
 	u.Domains = []string{"web-shop-1a2b.203-0-113-7.sslip.io"}
 	u.HealthPath = "/healthz"
 	u.Restart = nodeapi.Restart{Policy: "always"}
-	cfg, _ = configFor(u)
+	cfg, _, _ = configFor(u)
 	r = cfg.Roles[0]
 	if r.HTTP == nil || !slices.Equal(r.HTTP.Hosts, u.Domains) || !r.HTTP.TLS || r.HTTP.HealthPath != "/healthz" || r.HTTP.HealthTimeout <= 0 {
 		t.Errorf("HTTP = %+v", r.HTTP)
@@ -56,16 +59,17 @@ func TestConfigForUnit(t *testing.T) {
 }
 
 func TestSplitImage(t *testing.T) {
-	for _, c := range []struct{ in, repo, tag string }{
-		{"10.210.0.2:5000/1-5:d42", "10.210.0.2:5000/1-5", "d42"},
-		{"10.210.0.2:5000/1-5:d42@sha256:abc", "10.210.0.2:5000/1-5", "d42"},
-		{"nginx", "nginx", "latest"},
-		{"localhost:5000/nginx", "localhost:5000/nginx", "latest"},
-		{"ghcr.io/acme/app:1.2.3", "ghcr.io/acme/app", "1.2.3"},
+	for _, c := range []struct{ in, repo, tag, digest string }{
+		{"10.210.0.2:5000/1-5:d42", "10.210.0.2:5000/1-5", "d42", ""},
+		{"10.210.0.2:5000/1-5:d42@sha256:abc", "10.210.0.2:5000/1-5", "d42", "sha256:abc"},
+		{"nginx", "nginx", "latest", ""},
+		{"nginx@sha256:abc", "nginx", "latest", "sha256:abc"},
+		{"localhost:5000/nginx", "localhost:5000/nginx", "latest", ""},
+		{"ghcr.io/acme/app:1.2.3", "ghcr.io/acme/app", "1.2.3", ""},
 	} {
-		repo, tag := splitImage(c.in)
-		if repo != c.repo || tag != c.tag {
-			t.Errorf("splitImage(%q) = %q, %q; want %q, %q", c.in, repo, tag, c.repo, c.tag)
+		repo, tag, digest := splitImage(c.in)
+		if repo != c.repo || tag != c.tag || digest != c.digest {
+			t.Errorf("splitImage(%q) = %q, %q, %q; want %q, %q, %q", c.in, repo, tag, digest, c.repo, c.tag, c.digest)
 		}
 	}
 }

@@ -41,10 +41,9 @@ UPDATE services SET variables_changed_at = ?, updated_at = ? WHERE id = ?;
 DELETE FROM services WHERE id = ?;
 
 -- name: ListAutoDeployServices :many
--- Repo services with auto-deploy on and not paused by a rollback.
+-- Repo services with auto-deploy on, paused by a rollback or not.
 SELECT * FROM services
-WHERE auto_deploy_paused_at IS NULL
-  AND json_extract(settings, '$.source.kind') = 'repo'
+WHERE json_extract(settings, '$.source.kind') = 'repo'
   AND json_extract(settings, '$.auto_deploy') = 1
 ORDER BY id;
 

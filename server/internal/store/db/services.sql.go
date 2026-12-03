@@ -162,13 +162,12 @@ func (q *Queries) ListAllServices(ctx context.Context) ([]ListAllServicesRow, er
 
 const listAutoDeployServices = `-- name: ListAutoDeployServices :many
 SELECT id, project_id, name, settings, draft, server_id, domain, auto_deploy_paused_at, variables_changed_at, last_head, created_at, updated_at FROM services
-WHERE auto_deploy_paused_at IS NULL
-  AND json_extract(settings, '$.source.kind') = 'repo'
+WHERE json_extract(settings, '$.source.kind') = 'repo'
   AND json_extract(settings, '$.auto_deploy') = 1
 ORDER BY id
 `
 
-// Repo services with auto-deploy on and not paused by a rollback.
+// Repo services with auto-deploy on, paused by a rollback or not.
 func (q *Queries) ListAutoDeployServices(ctx context.Context) ([]Service, error) {
 	rows, err := q.db.QueryContext(ctx, listAutoDeployServices)
 	if err != nil {

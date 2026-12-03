@@ -18,9 +18,3 @@ RETURNING *;
 
 -- name: UpdateUserPassword :exec
 UPDATE users SET password_digest = ?, updated_at = ? WHERE id = ?;
-
--- name: ListUsers :many
-SELECT * FROM users ORDER BY created_at, id;
-
--- name: DeleteUser :execrows
-DELETE FROM users WHERE id = ?;

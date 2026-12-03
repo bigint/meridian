@@ -30,7 +30,7 @@ func (f *fakeRepos) Branches(_ context.Context, r githost.Repo) ([]string, error
 
 func githubServer(t *testing.T) (*testServer, string, *time.Time) {
 	t.Helper()
-	s, cookie, now := peopleServer(t)
+	s, cookie, now := clockedServer(t)
 	v, err := vault.New(make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)

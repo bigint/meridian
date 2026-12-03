@@ -41,7 +41,7 @@ func tokenIn(t *testing.T, command string) string {
 }
 
 func TestJoinTokenCommand(t *testing.T) {
-	s, cookie, _ := peopleServer(t)
+	s, cookie, _ := clockedServer(t)
 	got := joinCommand(t, s, cookie, `["node","builder"]`)
 	want := "curl -fsSL https://raw.githubusercontent.com/bigint/meridian/test-version/install.sh | sh -s -- --role node,builder --join http://meridian.test --token meridian_join_"
 	if !strings.HasPrefix(got, want) {
@@ -57,7 +57,7 @@ func TestJoinTokenCommand(t *testing.T) {
 }
 
 func TestJoinTokenCommandPins(t *testing.T) {
-	s, cookie, _ := peopleServer(t)
+	s, cookie, _ := clockedServer(t)
 	s.deps.Config.Pin = "sha256//abc="
 	s.handler = NewHandler(s.deps)
 	got := joinCommand(t, s, cookie, `["node"]`)
@@ -67,7 +67,7 @@ func TestJoinTokenCommandPins(t *testing.T) {
 }
 
 func TestJoinTokenRefusesUnknownRoles(t *testing.T) {
-	s, cookie, _ := peopleServer(t)
+	s, cookie, _ := clockedServer(t)
 	for _, roles := range []string{`[]`, `["web"]`, `["node","node"]`} {
 		if w := s.do("POST", "/api/join-tokens", `{"roles":`+roles+`}`, cookie); w.Code != 422 {
 			t.Errorf("roles %s: %d %s, want 422", roles, w.Code, w.Body)
@@ -76,7 +76,7 @@ func TestJoinTokenRefusesUnknownRoles(t *testing.T) {
 }
 
 func TestDeleteServerRevokesItsToken(t *testing.T) {
-	s, cookie, now := peopleServer(t)
+	s, cookie, now := clockedServer(t)
 	token := tokenIn(t, joinCommand(t, s, cookie, `["node"]`))
 	res, err := join.Join(context.Background(), s.deps.Store, nodeapi.JoinRequest{
 		Token: token, Hostname: "web-1", MachineID: "m1", PublicIP: "203.0.113.5", WGPublicKey: "k1",

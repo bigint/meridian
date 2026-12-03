@@ -10,7 +10,7 @@ import (
 )
 
 var appTables = []string{
-	"accounts", "agent_tokens", "deployments", "events", "global_secrets", "invites", "join_tokens",
+	"accounts", "agent_tokens", "deployments", "events", "global_secrets", "join_tokens",
 	"placements", "projects", "servers", "services", "sessions", "unit_reports", "users", "variables",
 }
 
@@ -102,7 +102,7 @@ func TestMigrateFreshSchema(t *testing.T) {
 	if !reflect.DeepEqual(got, appTables) {
 		t.Fatalf("tables = %v, want %v", got, appTables)
 	}
-	if v := queryStrings(t, s, "SELECT version FROM meridian_migrations ORDER BY version"); !reflect.DeepEqual(v, []string{"1", "2"}) {
+	if v := queryStrings(t, s, "SELECT version FROM meridian_migrations ORDER BY version"); !reflect.DeepEqual(v, []string{"1", "2", "3"}) {
 		t.Fatalf("versions = %v", v)
 	}
 }

@@ -518,24 +518,6 @@ type GitHubStatus struct {
 	Slug     *string `json:"slug"`
 }
 
-// InviteAcceptance defines model for InviteAcceptance.
-type InviteAcceptance struct {
-	Name     *string `json:"name,omitempty"`
-	Password *string `json:"password,omitempty"`
-	Token    *string `json:"token,omitempty"`
-}
-
-// InviteCreated defines model for InviteCreated.
-type InviteCreated struct {
-	Id  int64  `json:"id"`
-	Url string `json:"url"`
-}
-
-// InviteInput defines model for InviteInput.
-type InviteInput struct {
-	Email *string `json:"email,omitempty"`
-}
-
 // JoinTokenCreated defines model for JoinTokenCreated.
 type JoinTokenCreated struct {
 	Command   string    `json:"command"`
@@ -652,30 +634,6 @@ type MapSite struct {
 type NamedRef struct {
 	Id   int64  `json:"id"`
 	Name string `json:"name"`
-}
-
-// OpenInvite defines model for OpenInvite.
-type OpenInvite struct {
-	CreatedAt time.Time `json:"created_at"`
-	Email     string    `json:"email"`
-	ExpiresAt time.Time `json:"expires_at"`
-	Id        int64     `json:"id"`
-}
-
-// People defines model for People.
-type People struct {
-	Invites []OpenInvite `json:"invites"`
-	Users   []Person     `json:"users"`
-}
-
-// Person defines model for Person.
-type Person struct {
-	CreatedAt    time.Time `json:"created_at"`
-	DisplayName  string    `json:"display_name"`
-	EmailAddress string    `json:"email_address"`
-	Id           int64     `json:"id"`
-	Name         string    `json:"name"`
-	You          bool      `json:"you"`
 }
 
 // PlacementInfo defines model for PlacementInfo.
@@ -956,12 +914,6 @@ type CreateAgentTokenJSONRequestBody = AgentTokenInput
 // CreateFirstUserJSONRequestBody defines body for CreateFirstUser for application/json ContentType.
 type CreateFirstUserJSONRequestBody = FirstRunRequest
 
-// CreateInviteJSONRequestBody defines body for CreateInvite for application/json ContentType.
-type CreateInviteJSONRequestBody = InviteInput
-
-// AcceptInviteJSONRequestBody defines body for AcceptInvite for application/json ContentType.
-type AcceptInviteJSONRequestBody = InviteAcceptance
-
 // CreateJoinTokenJSONRequestBody defines body for CreateJoinToken for application/json ContentType.
 type CreateJoinTokenJSONRequestBody = JoinTokenInput
 
@@ -1036,15 +988,6 @@ type ServerInterface interface {
 	// ListGitHubBranches A repository's branches, at most 1,000
 	// (GET /api/github/repos/{owner}/{repo}/branches)
 	ListGitHubBranches(w http.ResponseWriter, r *http.Request, owner string, repo string, params ListGitHubBranchesParams)
-	// CreateInvite Invite someone; the link is shown once
-	// (POST /api/invites)
-	CreateInvite(w http.ResponseWriter, r *http.Request)
-	// AcceptInvite Join with an invite and sign in
-	// (POST /api/invites/accept)
-	AcceptInvite(w http.ResponseWriter, r *http.Request)
-	// DeleteInvite Withdraw an invite; its link stops working
-	// (DELETE /api/invites/{id})
-	DeleteInvite(w http.ResponseWriter, r *http.Request, id ID)
 	// CreateJoinToken A one-time token and the line that joins a server with it
 	// (POST /api/join-tokens)
 	CreateJoinToken(w http.ResponseWriter, r *http.Request)
@@ -1054,9 +997,6 @@ type ServerInterface interface {
 	// GetMap Servers on a world map, from what Meridian already knows
 	// (GET /api/map)
 	GetMap(w http.ResponseWriter, r *http.Request, params GetMapParams)
-	// ListPeople Everyone who can sign in, and the invites not yet accepted
-	// (GET /api/people)
-	ListPeople(w http.ResponseWriter, r *http.Request)
 	// PlacementLogs One container's logs
 	// (GET /api/placements/{id}/logs)
 	PlacementLogs(w http.ResponseWriter, r *http.Request, id ID)
@@ -1147,9 +1087,6 @@ type ServerInterface interface {
 	// FleetTraffic Every app's requests at once
 	// (GET /api/traffic)
 	FleetTraffic(w http.ResponseWriter, r *http.Request)
-	// RemoveUser Remove someone; they are signed out everywhere
-	// (DELETE /api/users/{id})
-	RemoveUser(w http.ResponseWriter, r *http.Request, id ID)
 	// GetUp Health check
 	// (GET /up)
 	GetUp(w http.ResponseWriter, r *http.Request)
@@ -1586,60 +1523,6 @@ func (siw *ServerInterfaceWrapper) ListGitHubBranches(w http.ResponseWriter, r *
 	handler.ServeHTTP(w, r)
 }
 
-// CreateInvite operation middleware
-func (siw *ServerInterfaceWrapper) CreateInvite(w http.ResponseWriter, r *http.Request) {
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.CreateInvite(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// AcceptInvite operation middleware
-func (siw *ServerInterfaceWrapper) AcceptInvite(w http.ResponseWriter, r *http.Request) {
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.AcceptInvite(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// DeleteInvite operation middleware
-func (siw *ServerInterfaceWrapper) DeleteInvite(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "id" -------------
-	var id ID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.DeleteInvite(w, r, id)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
 // CreateJoinToken operation middleware
 func (siw *ServerInterfaceWrapper) CreateJoinToken(w http.ResponseWriter, r *http.Request) {
 
@@ -1776,20 +1659,6 @@ func (siw *ServerInterfaceWrapper) GetMap(w http.ResponseWriter, r *http.Request
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetMap(w, r, params)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// ListPeople operation middleware
-func (siw *ServerInterfaceWrapper) ListPeople(w http.ResponseWriter, r *http.Request) {
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListPeople(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2491,32 +2360,6 @@ func (siw *ServerInterfaceWrapper) FleetTraffic(w http.ResponseWriter, r *http.R
 	handler.ServeHTTP(w, r)
 }
 
-// RemoveUser operation middleware
-func (siw *ServerInterfaceWrapper) RemoveUser(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "id" -------------
-	var id ID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.RemoveUser(w, r, id)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
 // GetUp operation middleware
 func (siw *ServerInterfaceWrapper) GetUp(w http.ResponseWriter, r *http.Request) {
 
@@ -2657,11 +2500,6 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/session", wrapper.SignIn)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/first_run", wrapper.GetFirstRun)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/first_run", wrapper.CreateFirstUser)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/people", wrapper.ListPeople)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/invites", wrapper.CreateInvite)
-	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/invites/{id}", wrapper.DeleteInvite)
-	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/invites/accept", wrapper.AcceptInvite)
-	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/users/{id}", wrapper.RemoveUser)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/settings", wrapper.GetSettings)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/account", wrapper.UpdateAccountSettings)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/settings/user", wrapper.UpdateUserSettings)
@@ -3241,144 +3079,6 @@ func (response ListGitHubBranches502JSONResponse) VisitListGitHubBranchesRespons
 	return err
 }
 
-type CreateInviteRequestObject struct {
-	Body *CreateInviteJSONRequestBody
-}
-
-type CreateInviteResponseObject interface {
-	VisitCreateInviteResponse(w http.ResponseWriter) error
-}
-
-type CreateInvite201JSONResponse InviteCreated
-
-func (response CreateInvite201JSONResponse) VisitCreateInviteResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(201)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type CreateInvite401Response struct {
-}
-
-func (response CreateInvite401Response) VisitCreateInviteResponse(w http.ResponseWriter) error {
-	w.WriteHeader(401)
-	return nil
-}
-
-type CreateInvite422JSONResponse FormErrors
-
-func (response CreateInvite422JSONResponse) VisitCreateInviteResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(422)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type AcceptInviteRequestObject struct {
-	Body *AcceptInviteJSONRequestBody
-}
-
-type AcceptInviteResponseObject interface {
-	VisitAcceptInviteResponse(w http.ResponseWriter) error
-}
-
-type AcceptInvite201ResponseHeaders struct {
-	SetCookie string
-}
-
-type AcceptInvite201Response struct {
-	Headers AcceptInvite201ResponseHeaders
-}
-
-func (response AcceptInvite201Response) VisitAcceptInviteResponse(w http.ResponseWriter) error {
-	{
-		v, err := runtime.StyleParamWithOptions("simple", false, "Set-Cookie", response.Headers.SetCookie, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
-		if err != nil {
-			return fmt.Errorf("error styling response header Set-Cookie: %w", err)
-		}
-		w.Header().Set("Set-Cookie", v)
-	}
-	w.WriteHeader(201)
-	return nil
-}
-
-type AcceptInvite410JSONResponse Error
-
-func (response AcceptInvite410JSONResponse) VisitAcceptInviteResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(410)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type AcceptInvite422JSONResponse FormErrors
-
-func (response AcceptInvite422JSONResponse) VisitAcceptInviteResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(422)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type DeleteInviteRequestObject struct {
-	Id ID `json:"id"`
-}
-
-type DeleteInviteResponseObject interface {
-	VisitDeleteInviteResponse(w http.ResponseWriter) error
-}
-
-type DeleteInvite204Response struct {
-}
-
-func (response DeleteInvite204Response) VisitDeleteInviteResponse(w http.ResponseWriter) error {
-	w.WriteHeader(204)
-	return nil
-}
-
-type DeleteInvite401Response struct {
-}
-
-func (response DeleteInvite401Response) VisitDeleteInviteResponse(w http.ResponseWriter) error {
-	w.WriteHeader(401)
-	return nil
-}
-
-type DeleteInvite404JSONResponse Error
-
-func (response DeleteInvite404JSONResponse) VisitDeleteInviteResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type CreateJoinTokenRequestObject struct {
 	Body *CreateJoinTokenJSONRequestBody
 }
@@ -3479,35 +3179,6 @@ type GetMap401Response struct {
 }
 
 func (response GetMap401Response) VisitGetMapResponse(w http.ResponseWriter) error {
-	w.WriteHeader(401)
-	return nil
-}
-
-type ListPeopleRequestObject struct {
-}
-
-type ListPeopleResponseObject interface {
-	VisitListPeopleResponse(w http.ResponseWriter) error
-}
-
-type ListPeople200JSONResponse People
-
-func (response ListPeople200JSONResponse) VisitListPeopleResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type ListPeople401Response struct {
-}
-
-func (response ListPeople401Response) VisitListPeopleResponse(w http.ResponseWriter) error {
 	w.WriteHeader(401)
 	return nil
 }
@@ -4857,58 +4528,6 @@ func (response FleetTraffic404JSONResponse) VisitFleetTrafficResponse(w http.Res
 	return err
 }
 
-type RemoveUserRequestObject struct {
-	Id ID `json:"id"`
-}
-
-type RemoveUserResponseObject interface {
-	VisitRemoveUserResponse(w http.ResponseWriter) error
-}
-
-type RemoveUser204Response struct {
-}
-
-func (response RemoveUser204Response) VisitRemoveUserResponse(w http.ResponseWriter) error {
-	w.WriteHeader(204)
-	return nil
-}
-
-type RemoveUser401Response struct {
-}
-
-func (response RemoveUser401Response) VisitRemoveUserResponse(w http.ResponseWriter) error {
-	w.WriteHeader(401)
-	return nil
-}
-
-type RemoveUser404JSONResponse Error
-
-func (response RemoveUser404JSONResponse) VisitRemoveUserResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type RemoveUser422JSONResponse Error
-
-func (response RemoveUser422JSONResponse) VisitRemoveUserResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(422)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type GetUpRequestObject struct {
 }
 
@@ -4979,15 +4598,6 @@ type StrictServerInterface interface {
 	// ListGitHubBranches A repository's branches, at most 1,000
 	// (GET /api/github/repos/{owner}/{repo}/branches)
 	ListGitHubBranches(ctx context.Context, request ListGitHubBranchesRequestObject) (ListGitHubBranchesResponseObject, error)
-	// CreateInvite Invite someone; the link is shown once
-	// (POST /api/invites)
-	CreateInvite(ctx context.Context, request CreateInviteRequestObject) (CreateInviteResponseObject, error)
-	// AcceptInvite Join with an invite and sign in
-	// (POST /api/invites/accept)
-	AcceptInvite(ctx context.Context, request AcceptInviteRequestObject) (AcceptInviteResponseObject, error)
-	// DeleteInvite Withdraw an invite; its link stops working
-	// (DELETE /api/invites/{id})
-	DeleteInvite(ctx context.Context, request DeleteInviteRequestObject) (DeleteInviteResponseObject, error)
 	// CreateJoinToken A one-time token and the line that joins a server with it
 	// (POST /api/join-tokens)
 	CreateJoinToken(ctx context.Context, request CreateJoinTokenRequestObject) (CreateJoinTokenResponseObject, error)
@@ -4997,9 +4607,6 @@ type StrictServerInterface interface {
 	// GetMap Servers on a world map, from what Meridian already knows
 	// (GET /api/map)
 	GetMap(ctx context.Context, request GetMapRequestObject) (GetMapResponseObject, error)
-	// ListPeople Everyone who can sign in, and the invites not yet accepted
-	// (GET /api/people)
-	ListPeople(ctx context.Context, request ListPeopleRequestObject) (ListPeopleResponseObject, error)
 	// PlacementLogs One container's logs
 	// (GET /api/placements/{id}/logs)
 	PlacementLogs(ctx context.Context, request PlacementLogsRequestObject) (PlacementLogsResponseObject, error)
@@ -5090,9 +4697,6 @@ type StrictServerInterface interface {
 	// FleetTraffic Every app's requests at once
 	// (GET /api/traffic)
 	FleetTraffic(ctx context.Context, request FleetTrafficRequestObject) (FleetTrafficResponseObject, error)
-	// RemoveUser Remove someone; they are signed out everywhere
-	// (DELETE /api/users/{id})
-	RemoveUser(ctx context.Context, request RemoveUserRequestObject) (RemoveUserResponseObject, error)
 	// GetUp Health check
 	// (GET /up)
 	GetUp(ctx context.Context, request GetUpRequestObject) (GetUpResponseObject, error)
@@ -5482,94 +5086,6 @@ func (sh *strictHandler) ListGitHubBranches(w http.ResponseWriter, r *http.Reque
 	}
 }
 
-// CreateInvite operation middleware
-func (sh *strictHandler) CreateInvite(w http.ResponseWriter, r *http.Request) {
-	var request CreateInviteRequestObject
-
-	var body CreateInviteJSONRequestBody
-	if err := runtime.BindJSONBody(r, &body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.CreateInvite(ctx, request.(CreateInviteRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "CreateInvite")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(CreateInviteResponseObject); ok {
-		if err := validResponse.VisitCreateInviteResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// AcceptInvite operation middleware
-func (sh *strictHandler) AcceptInvite(w http.ResponseWriter, r *http.Request) {
-	var request AcceptInviteRequestObject
-
-	var body AcceptInviteJSONRequestBody
-	if err := runtime.BindJSONBody(r, &body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.AcceptInvite(ctx, request.(AcceptInviteRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "AcceptInvite")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(AcceptInviteResponseObject); ok {
-		if err := validResponse.VisitAcceptInviteResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// DeleteInvite operation middleware
-func (sh *strictHandler) DeleteInvite(w http.ResponseWriter, r *http.Request, id ID) {
-	var request DeleteInviteRequestObject
-
-	request.Id = id
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.DeleteInvite(ctx, request.(DeleteInviteRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "DeleteInvite")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(DeleteInviteResponseObject); ok {
-		if err := validResponse.VisitDeleteInviteResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
 // CreateJoinToken operation middleware
 func (sh *strictHandler) CreateJoinToken(w http.ResponseWriter, r *http.Request) {
 	var request CreateJoinTokenRequestObject
@@ -5646,30 +5162,6 @@ func (sh *strictHandler) GetMap(w http.ResponseWriter, r *http.Request, params G
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetMapResponseObject); ok {
 		if err := validResponse.VisitGetMapResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// ListPeople operation middleware
-func (sh *strictHandler) ListPeople(w http.ResponseWriter, r *http.Request) {
-	var request ListPeopleRequestObject
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.ListPeople(ctx, request.(ListPeopleRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ListPeople")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ListPeopleResponseObject); ok {
-		if err := validResponse.VisitListPeopleResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -6502,32 +5994,6 @@ func (sh *strictHandler) FleetTraffic(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(FleetTrafficResponseObject); ok {
 		if err := validResponse.VisitFleetTrafficResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// RemoveUser operation middleware
-func (sh *strictHandler) RemoveUser(w http.ResponseWriter, r *http.Request, id ID) {
-	var request RemoveUserRequestObject
-
-	request.Id = id
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.RemoveUser(ctx, request.(RemoveUserRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "RemoveUser")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(RemoveUserResponseObject); ok {
-		if err := validResponse.VisitRemoveUserResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

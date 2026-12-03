@@ -69,16 +69,6 @@ type GlobalSecret struct {
 	UpdatedAt  store.Time
 }
 
-type Invite struct {
-	ID         int64
-	Digest     string
-	Email      string
-	InvitedBy  sql.NullInt64
-	ExpiresAt  store.Time
-	AcceptedAt store.NullTime
-	CreatedAt  store.Time
-}
-
 type JoinToken struct {
 	ID        int64
 	Digest    string

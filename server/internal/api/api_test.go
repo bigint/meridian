@@ -108,6 +108,23 @@ func signedUp(t *testing.T) *testServer {
 	return s
 }
 
+// clockedServer is a signed-up server whose clocks, the API's and auth's, a
+// test may move. It returns the session cookie's value too.
+func clockedServer(t *testing.T) (*testServer, string, *time.Time) {
+	t.Helper()
+	s := newServer(t)
+	now := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
+	clock := func() time.Time { return now }
+	s.deps.Now = clock
+	s.deps.Auth = auth.NewService(s.deps.Store, s.deps.Config.SecretKeyBase, clock)
+	s.handler = NewHandler(s.deps)
+	w := s.do("POST", "/api/first_run", firstRunBody(), "")
+	if w.Code != 201 {
+		t.Fatalf("first run: %d %s", w.Code, w.Body)
+	}
+	return s, sessionCookie(t, w).Value, &now
+}
+
 func credentials(password string) string {
 	return `{"email_address":"` + testEmail + `","password":"` + password + `"}`
 }

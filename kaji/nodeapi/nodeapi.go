@@ -164,3 +164,21 @@ type JoinResult struct {
 	// uses; empty for a server that isn't a node.
 	Subnet string `json:"subnet,omitempty"`
 }
+
+// BuildJob is one build a builder claimed: a deployment's commit to build
+// and push as Image.
+type BuildJob struct {
+	ID           int64  `json:"id"` // deployment id
+	Repo         string `json:"repo"`
+	Commit       string `json:"commit"`
+	RootDir      string `json:"root_dir"`
+	BuildCommand string `json:"build_command"`
+	StartCommand string `json:"start_command"`
+	Image        string `json:"image"` // <registry>/<project>-<service>:d<id>
+}
+
+// BuildResult is how a build ended: the pushed image's digest, or an error.
+type BuildResult struct {
+	Digest string `json:"digest"`
+	Error  string `json:"error,omitempty"`
+}

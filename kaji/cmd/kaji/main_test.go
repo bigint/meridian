@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -84,5 +85,24 @@ func TestNodeCommandRejectsABadPin(t *testing.T) {
 	env := map[string]string{"MERIDIAN_URL": "https://203.0.113.5", "MERIDIAN_TOKEN": "t", "MERIDIAN_PIN": "md5//abc"}
 	if code, stderr := runEnv(env, "node"); code != 2 || !strings.Contains(stderr, "MERIDIAN_PIN") {
 		t.Fatalf("code=%d stderr=%q", code, stderr)
+	}
+}
+
+func TestMeshKeyPrintsTheSamePublicKey(t *testing.T) {
+	env := map[string]string{"KAJI_MESH_KEY": filepath.Join(t.TempDir(), "wg.key")}
+	var first string
+	for i := 0; i < 2; i++ {
+		var o, e bytes.Buffer
+		if code := run([]string{"mesh-key"}, &o, &e, func(k string) string { return env[k] }); code != 0 {
+			t.Fatalf("code=%d stderr=%q", code, e.String())
+		}
+		key := strings.TrimSpace(o.String())
+		if len(key) != 44 {
+			t.Fatalf("key = %q", key)
+		}
+		if first != "" && key != first {
+			t.Fatalf("second run made a new key: %q then %q", first, key)
+		}
+		first = key
 	}
 }

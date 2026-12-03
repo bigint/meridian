@@ -12,6 +12,7 @@ import (
 	"syscall"
 
 	"github.com/bigint/meridian/kaji/appconfig"
+	"github.com/bigint/meridian/kaji/mesh"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".
@@ -29,6 +30,7 @@ const usageText = `usage: kaji <command> [flags]
 
 commands:
   node [--interval 5s]   (env: MERIDIAN_URL, MERIDIAN_TOKEN, KAJI_TORII_IMAGE, DOCKER_HOST, KAJI_NODE_STATE, KAJI_MESH_KEY)
+  mesh-key               (env: KAJI_MESH_KEY) print this server's WireGuard public key, making the key once
   version
 `
 
@@ -71,6 +73,16 @@ func dispatch(ctx context.Context, args []string, stdout, stderr io.Writer, gete
 		return nil
 	case "node":
 		return cmdNode(ctx, rest, stderr, getenv)
+	case "mesh-key":
+		if len(rest) != 0 {
+			return usagef("mesh-key takes no arguments")
+		}
+		key, err := mesh.Key(orDefault(getenv("KAJI_MESH_KEY"), defaultMeshKey))
+		if err != nil {
+			return err
+		}
+		fmt.Fprintln(stdout, key)
+		return nil
 	case "help", "-h", "--help":
 		fmt.Fprint(stdout, usageText)
 		return nil

@@ -115,6 +115,10 @@ func TestJoinAllocatesIndexes(t *testing.T) {
 	if node3.MeshAddress != "10.210.0.2" {
 		t.Fatalf("mesh address = %q", node3.MeshAddress)
 	}
+	// A node learns its container subnet; a server that isn't one gets none.
+	if node3.Subnet != "10.211.1.0/24" || node2.Subnet != "10.211.2.0/24" || control.Subnet != "" {
+		t.Fatalf("subnets = %q %q %q", node3.Subnet, node2.Subnet, control.Subnet)
+	}
 }
 
 func TestJoinAgainKeepsTheRow(t *testing.T) {

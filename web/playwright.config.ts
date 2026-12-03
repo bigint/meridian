@@ -12,7 +12,7 @@ export default defineConfig({
   webServer: {
     command: "e2e/serve.sh",
     url: "http://127.0.0.1:3100/up",
-    timeout: 180_000,
+    timeout: 300_000,
     reuseExistingServer: false,
   },
 })

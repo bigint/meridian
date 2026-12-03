@@ -19,6 +19,8 @@ step() {
   fi
 }
 
+step "Shell: shellcheck" "shellcheck install.sh script/lab-install-e2e.sh"
+
 step "Agent: vet" "cd agent && go vet ./..."
 step "Agent: staticcheck" "cd agent && $gobin/staticcheck ./..."
 step "Agent: test" "cd agent && go test -race ./..."

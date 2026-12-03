@@ -1,0 +1,5 @@
+{
+  "insecure-registries": ["meridian-install-registry:5000"],
+  "storage-driver": "vfs",
+  "features": { "containerd-snapshotter": false }
+}

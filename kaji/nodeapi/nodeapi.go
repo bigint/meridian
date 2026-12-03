@@ -160,4 +160,7 @@ type JoinResult struct {
 	AgentToken  string   `json:"agent_token"`
 	Roles       []string `json:"roles"`
 	MeshAddress string   `json:"mesh_address"`
+	// Subnet is a node's container subnet, which its meridian network
+	// uses; empty for a server that isn't a node.
+	Subnet string `json:"subnet,omitempty"`
 }

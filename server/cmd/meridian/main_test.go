@@ -5,14 +5,18 @@ import (
 	"context"
 	"net"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/bigint/meridian/kaji/nodeapi"
 	"github.com/bigint/meridian/server/internal/auth"
 	"github.com/bigint/meridian/server/internal/config"
 	"github.com/bigint/meridian/server/internal/githost"
+	"github.com/bigint/meridian/server/internal/join"
+	"github.com/bigint/meridian/server/internal/store"
 )
 
 func TestSetupCodeSubcommand(t *testing.T) {
@@ -215,5 +219,34 @@ func TestGitHubConfig(t *testing.T) {
 	}
 	if none := githubConfig(load(map[string]string{})); none.Mode() != githost.ModeNone {
 		t.Fatalf("nothing set: mode %q, want none", none.Mode())
+	}
+}
+
+// join-token makes a one-time join token in the database the installer's
+// Meridian uses; joining with it works once.
+func TestJoinTokenSubcommand(t *testing.T) {
+	env := map[string]string{"MERIDIAN_DATA_DIR": t.TempDir()}
+	getenv := func(k string) string { return env[k] }
+	var out, errs bytes.Buffer
+	if code := run(context.Background(), []string{"join-token", "--roles", "control,builder"}, getenv, &out, &errs); code != 0 {
+		t.Fatalf("exit = %d, stderr %q", code, errs.String())
+	}
+	token := strings.TrimSpace(out.String())
+	if !strings.HasPrefix(token, "meridian_join_") {
+		t.Fatalf("token = %q", token)
+	}
+	st, err := store.Open(context.Background(), filepath.Join(env["MERIDIAN_DATA_DIR"], "production.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	res, err := join.Join(context.Background(), st, nodeapi.JoinRequest{Token: token, Hostname: "c", MachineID: "m", PublicIP: "203.0.113.5", WGPublicKey: "k"}, time.Now())
+	if err != nil || strings.Join(res.Roles, ",") != "control,builder" {
+		t.Fatalf("join: %+v, %v", res, err)
+	}
+
+	errs.Reset()
+	if code := run(context.Background(), []string{"join-token", "--roles", "web"}, getenv, &out, &errs); code != 2 || !strings.Contains(errs.String(), "isn't a role") {
+		t.Fatalf("bad role: exit %d, stderr %q", code, errs.String())
 	}
 }

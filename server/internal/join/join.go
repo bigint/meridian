@@ -190,6 +190,9 @@ func Join(ctx context.Context, st *store.Store, req nodeapi.JoinRequest, now tim
 			return err
 		}
 		res = nodeapi.JoinResult{ServerID: id, AgentToken: agentToken, Roles: roles, MeshAddress: Address(meshIdx.Int64)}
+		if nodeIdx.Valid {
+			res.Subnet = Subnet(nodeIdx.Int64)
+		}
 		return events.Record(ctx, q, events.Event{
 			Action: "server.joined", Subject: &events.Subject{Type: "Server", ID: id},
 			Details: store.Details{"summary": host + " joined as " + strings.Join(roles, ", ")}, At: now,

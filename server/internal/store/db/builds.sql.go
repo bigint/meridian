@@ -309,7 +309,7 @@ func (q *Queries) PinServerHostKey(ctx context.Context, arg PinServerHostKeyPara
 const queueBuild = `-- name: QueueBuild :execrows
 INSERT INTO builds (project_id, source_repo, commit_sha, image, tag, status, created_at)
 VALUES (?, ?, ?, ?, ?, 'queued', ?)
-ON CONFLICT (image, commit_sha) DO NOTHING
+ON CONFLICT (project_id, image, commit_sha) DO NOTHING
 `
 
 type QueueBuildParams struct {
@@ -321,7 +321,8 @@ type QueueBuildParams struct {
 	CreatedAt  store.Time
 }
 
-// Queues a build of image at commit_sha, unless there is one already.
+// Queues the project's build of image at commit_sha, unless there is one
+// already.
 func (q *Queries) QueueBuild(ctx context.Context, arg QueueBuildParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, queueBuild,
 		arg.ProjectID,
@@ -492,21 +493,24 @@ func (q *Queries) StartBuild(ctx context.Context, arg StartBuildParams) (int64, 
 
 const supersedeQueuedBuilds = `-- name: SupersedeQueuedBuilds :exec
 UPDATE builds SET status = 'cancelled', error = ?, finished_at = ?
-WHERE image = ? AND status = 'queued' AND commit_sha != ?
+WHERE project_id = ? AND image = ? AND status = 'queued' AND commit_sha != ?
 `
 
 type SupersedeQueuedBuildsParams struct {
 	Error      sql.NullString
 	FinishedAt store.NullTime
+	ProjectID  int64
 	Image      string
 	CommitSha  string
 }
 
-// Cancels the image's queued builds of other commits: the newest commit wins.
+// Cancels the project's queued builds of the image at other commits: the
+// newest commit wins.
 func (q *Queries) SupersedeQueuedBuilds(ctx context.Context, arg SupersedeQueuedBuildsParams) error {
 	_, err := q.db.ExecContext(ctx, supersedeQueuedBuilds,
 		arg.Error,
 		arg.FinishedAt,
+		arg.ProjectID,
 		arg.Image,
 		arg.CommitSha,
 	)

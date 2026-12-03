@@ -586,3 +586,51 @@ func TestRunnerNeverLogsRegistryPassword(t *testing.T) {
 		t.Error("an event holds the registry password")
 	}
 }
+
+// Builds are a project's: two projects building one image from one source
+// each get their own build of a commit, and each deploys its own app. A new
+// commit in one supersedes only that project's queued build.
+func TestRunnerBuildsArePerProject(t *testing.T) {
+	f := newRunnerFixture(t)
+	shop := f.app(appSpec{project: f.project, service: "web", buildOnPush: true, deployOnPush: true})
+	other := f.fixture.project("shop-eu", "nodes")
+	nonce, sealed, err := f.vault.Seal(other, "REGISTRY_PASSWORD", registryPassword)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.write(func(q *db.Queries) error {
+		return q.UpsertSecretValue(f.ctx, db.UpsertSecretValueParams{
+			ProjectID: other, Name: "REGISTRY_PASSWORD", Nonce: nonce, Ciphertext: sealed, CreatedAt: f.ts(), UpdatedAt: f.ts(),
+		})
+	})
+	eu := f.app(appSpec{project: other, service: "web", buildOnPush: true, deployOnPush: true})
+
+	f.queued("acme/web-src", sha('b'))
+	f.poll(other)
+	got := f.builds()
+	if len(got) != 2 || got[0].ProjectID != f.project || got[1].ProjectID != other || got[0].Image != got[1].Image ||
+		got[0].CommitSha != got[1].CommitSha || got[0].Status != "queued" || got[1].Status != "queued" {
+		t.Fatalf("builds = %+v, want one queued per project", got)
+	}
+
+	// A new commit polled in one project leaves the other's build queued.
+	f.git.heads["acme/web-src"] = sha('c')
+	f.git.tarballs[sha('c')] = f.git.tarballs[sha('b')]
+	f.poll(f.project)
+	if b := f.build(got[1].ID); b.Status != "queued" {
+		t.Fatalf("the other project's build = %+v, want still queued", b)
+	}
+	if b := f.build(got[0].ID); b.Status != "cancelled" {
+		t.Fatalf("this project's older build = %+v, want superseded", b)
+	}
+
+	f.step()
+	f.step()
+	if b := f.build(got[1].ID); b.Status != "pushed" {
+		t.Fatalf("the other project's build = %+v, want pushed", b)
+	}
+	want := map[deployCall]bool{{shop, "ccccccc"}: true, {eu, "bbbbbbb"}: true}
+	if len(f.deploys.calls) != 2 || !want[f.deploys.calls[0]] || !want[f.deploys.calls[1]] {
+		t.Fatalf("deploys = %v, want each project's app deployed from its own build", f.deploys.calls)
+	}
+}

@@ -17,6 +17,7 @@ ALTER TABLE apps ADD COLUMN build_problem TEXT;
 -- Secrets of Meridian itself, no project's: sealed with the AAD
 -- "global/<name>", so none opens as a project's value.
 CREATE TABLE "global_secrets" ("name" TEXT PRIMARY KEY NOT NULL, "nonce" blob NOT NULL, "ciphertext" blob NOT NULL, "updated_at" datetime(6) NOT NULL);
--- One image built from one commit. image is the repository without a tag.
-CREATE TABLE "builds" ("id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "project_id" integer NOT NULL REFERENCES "projects" ("id") ON DELETE CASCADE, "source_repo" varchar NOT NULL, "commit_sha" varchar NOT NULL, "image" varchar NOT NULL, "tag" varchar NOT NULL, "status" varchar DEFAULT 'queued' NOT NULL CHECK (status IN ('queued', 'building', 'pushed', 'failed', 'cancelled')), "error" varchar, "log" TEXT NOT NULL DEFAULT '', "created_at" datetime(6) NOT NULL, "started_at" datetime(6), "finished_at" datetime(6), UNIQUE ("image", "commit_sha"));
+-- One image built from one commit for one project. image is the repository
+-- without a tag; two projects building one image each have their own builds.
+CREATE TABLE "builds" ("id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "project_id" integer NOT NULL REFERENCES "projects" ("id") ON DELETE CASCADE, "source_repo" varchar NOT NULL, "commit_sha" varchar NOT NULL, "image" varchar NOT NULL, "tag" varchar NOT NULL, "status" varchar DEFAULT 'queued' NOT NULL CHECK (status IN ('queued', 'building', 'pushed', 'failed', 'cancelled')), "error" varchar, "log" TEXT NOT NULL DEFAULT '', "created_at" datetime(6) NOT NULL, "started_at" datetime(6), "finished_at" datetime(6), UNIQUE ("project_id", "image", "commit_sha"));
 CREATE INDEX "index_builds_on_status_and_created_at" ON "builds" ("status", "created_at");

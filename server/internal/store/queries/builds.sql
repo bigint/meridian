@@ -29,15 +29,17 @@ WHERE id = ? AND (ssh_host_key IS NULL OR ssh_host_key = '');
 UPDATE apps SET build_problem = ? WHERE id = ?;
 
 -- name: QueueBuild :execrows
--- Queues a build of image at commit_sha, unless there is one already.
+-- Queues the project's build of image at commit_sha, unless there is one
+-- already.
 INSERT INTO builds (project_id, source_repo, commit_sha, image, tag, status, created_at)
 VALUES (?, ?, ?, ?, ?, 'queued', ?)
-ON CONFLICT (image, commit_sha) DO NOTHING;
+ON CONFLICT (project_id, image, commit_sha) DO NOTHING;
 
 -- name: SupersedeQueuedBuilds :exec
--- Cancels the image's queued builds of other commits: the newest commit wins.
+-- Cancels the project's queued builds of the image at other commits: the
+-- newest commit wins.
 UPDATE builds SET status = 'cancelled', error = ?, finished_at = ?
-WHERE image = ? AND status = 'queued' AND commit_sha != ?;
+WHERE project_id = ? AND image = ? AND status = 'queued' AND commit_sha != ?;
 
 -- name: RequeueBuilding :exec
 -- Builds a stopped Meridian left building start again.

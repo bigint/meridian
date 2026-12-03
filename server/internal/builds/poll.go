@@ -45,7 +45,7 @@ const SkipCI = "[skip ci]"
 // repo, the newest commits of the repo's default branch, and takes the
 // newest whose message lacks SkipCI: the head to build. With none among
 // them, nothing is queued. A head with no build of the app's image yet is
-// queued, and the image's older queued builds are cancelled: the newest
+// queued, and the project's older queued builds of the image are cancelled: the newest
 // commit wins. A repo the Git host won't let Meridian
 // read queues nothing and becomes the app's build problem, which a later
 // read clears. Projects deploying with CI build nothing.
@@ -175,7 +175,7 @@ func queue(ctx context.Context, st *store.Store, projectID int64, s *source, hea
 		}
 		err = q.SupersedeQueuedBuilds(ctx, db.SupersedeQueuedBuildsParams{
 			Error:      sql.NullString{String: "superseded by " + shortSHA(head), Valid: true},
-			FinishedAt: store.NullTime{Time: at, Valid: true}, Image: s.image, CommitSha: head,
+			FinishedAt: store.NullTime{Time: at, Valid: true}, ProjectID: projectID, Image: s.image, CommitSha: head,
 		})
 		if err != nil {
 			return fmt.Errorf("builds: supersede the queued builds of %s: %w", s.image, err)

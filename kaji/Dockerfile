@@ -35,7 +35,7 @@ RUN MERIDIAN_VERSION="$VERSION" cargo zigbuild --release --locked --target "$(ca
 # kaji build drives BuildKit with buildctl and plans images with Railpack.
 FROM moby/buildkit:v0.35.1 AS buildkit
 
-FROM debian:12-slim AS railpack
+FROM debian:13-slim AS railpack
 ARG RAILPACK_VERSION=0.45.0
 ARG TARGETARCH
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl && \
@@ -43,7 +43,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
     curl -fsSL "https://github.com/railwayapp/railpack/releases/download/v${RAILPACK_VERSION}/railpack-v${RAILPACK_VERSION}-${arch}-unknown-linux-musl.tar.gz" | tar -xz -C /usr/local/bin railpack
 
 # kaji node sets up the mesh's firewall rules with iptables.
-FROM debian:12-slim
+FROM debian:13-slim
 RUN apt-get update && apt-get install -y --no-install-recommends iptables ca-certificates && rm -rf /var/lib/apt/lists/*
 COPY --from=buildkit /usr/bin/buildctl /usr/local/bin/buildctl
 COPY --from=railpack /usr/local/bin/railpack /usr/local/bin/railpack

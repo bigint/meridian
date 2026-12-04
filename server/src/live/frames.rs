@@ -3,8 +3,7 @@
 //! Agents in the field are parsed leniently, as `meridian-proto` warns: a
 //! frame is read as loose JSON, and only what the contract allows comes out,
 //! value by value, so one bad line or number drops itself rather than the
-//! frame. What goes to pages is written as Go wrote it (keys sorted, Go's
-//! number forms), because the frontend was written against those bytes.
+//! frame. What goes to pages is written with its keys sorted.
 
 use std::collections::BTreeMap;
 
@@ -248,7 +247,7 @@ pub fn to_agent(message: &ServerMessage) -> Utf8Bytes {
 }
 
 fn encode<T: Serialize>(value: &T) -> Utf8Bytes {
-    match meridian_proto::json::to_string(value) {
+    match serde_json::to_string(value) {
         Ok(text) => Utf8Bytes::from(text),
         // Every message here is structs, strings and numbers, which always
         // serialize; an empty object is sent should that ever change.

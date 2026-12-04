@@ -1,14 +1,12 @@
 //! `POST /agent/join`, which `install.sh` calls with the join token from the
-//! line Meridian showed. Answers as JSON with a trailing newline: 200 with
-//! the server's place, 400 for a body that can't be read, 410 for a used or
-//! expired token, and 409 for a machine already joined with another key or
-//! a mesh with no room.
+//! line Meridian showed. Answers as JSON: 200 with the server's place, 400
+//! for a body that can't be read, 410 for a used or expired token, and 409
+//! for a machine already joined with another key or a mesh with no room.
 
 use axum::body::{Body, to_bytes};
 use axum::extract::State;
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use meridian_proto::json::null_as_default;
 use meridian_proto::node::JoinRequest;
 use serde::{Deserialize, Serialize};
 
@@ -19,19 +17,19 @@ use crate::report::report;
 /// The most of a join body that is read.
 const MAX_BODY: usize = 16 << 10;
 
-/// A join body as read: a missing or `null` field is empty, as the token
-/// check and the defaults below expect.
+/// A join body as read: a missing field is empty, as the token check and
+/// the defaults below expect.
 #[derive(Deserialize)]
 struct Submitted {
-    #[serde(default, deserialize_with = "null_as_default")]
+    #[serde(default)]
     token: String,
-    #[serde(default, deserialize_with = "null_as_default")]
+    #[serde(default)]
     hostname: String,
-    #[serde(default, deserialize_with = "null_as_default")]
+    #[serde(default)]
     machine_id: String,
-    #[serde(default, deserialize_with = "null_as_default")]
+    #[serde(default)]
     public_ip: String,
-    #[serde(default, deserialize_with = "null_as_default")]
+    #[serde(default)]
     wg_public_key: String,
 }
 
@@ -96,7 +94,7 @@ fn refuse(status: StatusCode, err: &JoinError) -> Response {
 
 /// `value` as JSON: how the agents' endpoints answer.
 pub fn answer<T: Serialize>(status: StatusCode, value: &T) -> Response {
-    match meridian_proto::json::to_vec(value) {
+    match serde_json::to_vec(value) {
         Ok(body) => (status, [(header::CONTENT_TYPE, "application/json")], body).into_response(),
         Err(err) => {
             tracing::error!(error = %err, "join: encode the answer");

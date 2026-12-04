@@ -8,7 +8,6 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use super::telemetry::{SourceHealth, Table};
-use crate::json::null_as_default;
 
 /// Where the agent posts its snapshots.
 pub const SNAPSHOTS_PATH: &str = "/agent/snapshots";
@@ -31,10 +30,8 @@ pub struct Snapshot {
     /// knows how long a silence means the agent is gone.
     pub interval_seconds: u64,
     /// `MERIDIAN_LABELS`, such as `region=sgp`.
-    #[serde(deserialize_with = "null_as_default")]
     pub labels: BTreeMap<String, String>,
     /// Meridian's containers on the server, by name.
-    #[serde(deserialize_with = "null_as_default")]
     pub containers: Vec<Container>,
     /// Containers were dropped to fit [`MAX_SNAPSHOT_BYTES`].
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

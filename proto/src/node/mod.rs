@@ -15,8 +15,6 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
-use crate::json::{null_as_default, null_values_as_default};
-
 /// Where a node pulls its desired state.
 pub const DESIRED_PATH: &str = "/agent/desired";
 /// Where a node sends its unit reports.
@@ -55,16 +53,10 @@ pub struct Desired {
     /// Where each domain served on another node goes: that node's proxy, at
     /// its mesh listener. A request for one can reach this node through the
     /// shared tunnel.
-    #[serde(
-        default,
-        deserialize_with = "null_values_as_default",
-        skip_serializing_if = "BTreeMap::is_empty"
-    )]
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub routes: BTreeMap<String, Vec<String>>,
-    #[serde(deserialize_with = "null_as_default")]
     pub units: Vec<Unit>,
     /// Keys of units this server should remove.
-    #[serde(deserialize_with = "null_as_default")]
     pub remove: Vec<String>,
 }
 
@@ -97,7 +89,6 @@ pub struct Mesh {
     /// Where WireGuard listens: 51820.
     pub listen_port: u16,
     /// Every other server on the mesh, in server order.
-    #[serde(deserialize_with = "null_as_default")]
     pub peers: Vec<Peer>,
 }
 
@@ -113,7 +104,6 @@ pub struct Peer {
     /// `<public ip>:51820`; empty when it has no public address.
     pub endpoint: String,
     /// Its `/32` mesh address, and its container subnet if it is a node.
-    #[serde(deserialize_with = "null_as_default")]
     pub allowed_ips: Vec<String>,
 }
 
@@ -145,11 +135,9 @@ pub struct Unit {
     pub command: Vec<String>,
     /// The container's environment, the service's variables included: its
     /// values are secrets, never logged.
-    #[serde(deserialize_with = "null_as_default")]
     pub env: BTreeMap<String, String>,
     pub port: u16,
     /// The domains the proxy routes to it; none for a private service.
-    #[serde(deserialize_with = "null_as_default")]
     pub domains: Vec<String>,
     /// The path the proxy's health check requests; empty means `/`.
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -210,7 +198,6 @@ impl RestartPolicy {
 /// What a node sends to `POST /agent/reports`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Report {
-    #[serde(deserialize_with = "null_as_default")]
     pub units: Vec<UnitReport>,
     /// This node's proxy mesh listener, `<ip>:8081` on its container subnet;
     /// empty while it has no proxy.
@@ -296,7 +283,6 @@ pub struct JoinResult {
     pub server_id: i64,
     /// The server's own agent token: a secret, never logged.
     pub agent_token: String,
-    #[serde(deserialize_with = "null_as_default")]
     pub roles: Vec<Role>,
     /// Its mesh address, without a prefix: `10.210.0.5`.
     pub mesh_address: String,

@@ -1,6 +1,6 @@
-//! The hashes that identify a unit and a desired state. Both are what the Go
-//! side computes, byte for byte, so a node never redeploys a unit only
-//! because the other end was rewritten.
+//! The hashes that identify a unit and a desired state. Meridian computes
+//! both and a node compares them, so the encoding below must stay as it is:
+//! changing it makes every node redeploy each unit whose bytes changed.
 
 use std::borrow::Cow;
 use std::fmt::Write as _;
@@ -8,7 +8,6 @@ use std::fmt::Write as _;
 use ring::digest::{SHA256, digest};
 
 use super::{Desired, Unit};
-use crate::json;
 
 impl Unit {
     /// The SHA-256, in hex, of this unit's JSON with its fingerprint empty.
@@ -72,10 +71,11 @@ impl Desired {
     }
 }
 
-/// `value`'s JSON as Go writes it. Units and meshes hold only strings,
-/// integers, and lists and maps of strings, which always encode.
+/// `value`'s compact JSON, map keys sorted (units and meshes keep maps as
+/// `BTreeMap`s). They hold only strings, integers, and lists and maps of
+/// strings, which always encode.
 fn encode<T: serde::Serialize>(value: &T) -> Vec<u8> {
-    json::to_vec(value).unwrap_or_default()
+    serde_json::to_vec(value).unwrap_or_default()
 }
 
 /// One entry of a revision's input: its fields joined by NUL, then a newline.

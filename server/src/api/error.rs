@@ -25,7 +25,6 @@ pub const MSG_UNREADABLE: &str = "That request couldn't be read.";
 pub const MSG_NOT_SIGNED_IN: &str = "Not signed in.";
 pub const MSG_NOT_FOUND: &str = "Not found.";
 pub const MSG_SOMETHING_WRONG: &str = "Something went wrong.";
-pub const MSG_TRY_LATER: &str = "Try again later.";
 
 /// A failed request. Build one with the constructors below.
 #[derive(Debug)]

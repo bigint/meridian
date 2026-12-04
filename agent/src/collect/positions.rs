@@ -2,8 +2,7 @@
 //! line Meridian took, so a restart resumes after it.
 //!
 //! They are kept in memory and saved to `<MERIDIAN_STATE_DIR>/ship.json`
-//! (`{"containers": {<id>: <RFC 3339 stamp>}}`, the Go agent's file, so an
-//! upgraded server resumes where it was) at most every two seconds,
+//! (`{"containers": {<id>: <RFC 3339 stamp>}}`) at most every two seconds,
 //! atomically: a temp file, synced, renamed over the old one. A state dir
 //! that can't be written costs a warning; positions are then kept only
 //! until the agent restarts.

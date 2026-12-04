@@ -50,11 +50,6 @@ impl State {
         Self::ALL.into_iter().find(|s| s.as_str() == word)
     }
 
-    /// Whether a person should look at it.
-    pub fn needs_attention(self) -> bool {
-        Self::ATTENTION.contains(&self)
-    }
-
     /// Where it sorts in the attention list: the urgent ones in their order,
     /// then everything else together.
     pub fn attention_rank(self) -> usize {

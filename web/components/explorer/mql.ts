@@ -1,4 +1,4 @@
-// The explorer's side of MQL (server/internal/mql): enough of its lexer to
+// The explorer's side of MQL (server/src/mql): enough of its lexer to
 // colour a query, find its source, filter and search words, and add a term
 // to it. The server parses and checks every query; nothing here decides
 // what a query means.

@@ -5,7 +5,7 @@ import { Icon } from "@/components/icon";
 import { cx } from "@/lib/cx";
 import { type Paint, paint } from "./mql";
 
-export const PAINT: Record<Paint, string> = {
+const PAINT: Record<Paint, string> = {
   source: "font-semibold text-chart-1",
   punct: "text-ink-faint",
   op: "text-ink-muted",

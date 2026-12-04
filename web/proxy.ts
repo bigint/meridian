@@ -18,7 +18,7 @@ export const proxy = (request: NextRequest) => {
     !request.cookies.has(sessionCookie)
   ) {
     // web/AGENTS.md forbids building an absolute URL from request.url, which
-    // behind the Go proxy is 127.0.0.1:3001. Here it is safe: Next.js sends a
+    // behind the Rust server is 127.0.0.1:3001. Here it is safe: Next.js sends a
     // redirect made in the proxy file as a path relative to the request, so
     // the browser never sees that host.
     const returnTo = encodeURIComponent(pathname + search);

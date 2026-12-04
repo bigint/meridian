@@ -6,8 +6,8 @@
 //! `meridian-node` calls [`Mesh::apply`] on every pass that has a mesh; `meridian-node
 //! mesh-key` prints [`public_key`] for the installer's join request.
 //!
-//! The mesh is Linux's: elsewhere [`Mesh::apply`] says so, as Go's
-//! `apply_other.go` did, and only the key works.
+//! The mesh is Linux's: elsewhere [`Mesh::apply`] says so, and only the key
+//! works.
 
 mod key;
 #[cfg(target_os = "linux")]

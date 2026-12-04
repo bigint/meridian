@@ -1,7 +1,7 @@
 import createClient from "openapi-fetch";
 import type { paths } from "./schema";
 
-// api is the browser's client for the Go API, on this same origin. The
+// api is the browser's client for the Rust API, on this same origin. The
 // session cookie rides along on its own, and a change sends an Origin header
 // the API checks. It never follows a redirect.
 export const api = createClient<paths>({

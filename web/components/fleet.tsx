@@ -3,7 +3,7 @@ import { Badge } from "@/components/page";
 type Labelled = { labels: Record<string, string> };
 
 // Labels that say where a server is, shown in a column of their own.
-export const PLACE_LABELS = ["city", "region", "lat", "lng"];
+const PLACE_LABELS = ["city", "region", "lat", "lng"];
 
 // Where a server is: its city, then its region.
 export const Place = ({ server }: { server: Labelled }) => {

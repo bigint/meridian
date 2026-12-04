@@ -1,5 +1,5 @@
-// A log line's level, the way Meridian stores it (server/internal/telemetry/
-// levels.go): a JSON line's level, severity or lvl field; else a leading
+// A log line's level, the way Meridian stores it (server/src/telemetry/
+// levels.rs): a JSON line's level, severity or lvl field; else a leading
 // DEBUG, INFO, WARN, ERROR, FATAL or PANIC word; else info for stdout and
 // error for stderr. Live lines carry no level, so the viewer works it out
 // the same way and a live line counts where its stored copy would.

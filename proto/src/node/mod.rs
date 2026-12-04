@@ -21,15 +21,11 @@ use crate::json::{null_as_default, null_values_as_default};
 pub const DESIRED_PATH: &str = "/agent/desired";
 /// Where a node sends its unit reports.
 pub const REPORTS_PATH: &str = "/agent/reports";
-/// Where a new server joins, with a join token. `install.sh` calls it.
-pub const JOIN_PATH: &str = "/agent/join";
 
 /// The largest desired state a node reads.
 pub const MAX_DESIRED_BYTES: usize = 8 << 20;
 /// The largest report Meridian reads.
 pub const MAX_REPORT_BYTES: usize = 1 << 20;
-/// The largest join request Meridian reads.
-pub const MAX_JOIN_BYTES: usize = 16 << 10;
 /// The longest unit key Meridian takes in a report.
 pub const MAX_KEY_BYTES: usize = 100;
 /// The most of a [`UnitReport::error`] a node sends and Meridian keeps;

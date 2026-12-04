@@ -7,7 +7,7 @@
 //!
 //! Interface others use: [`GitHub::set_config`] and [`GitHub::config`]
 //! (`github::use_github` points it at the current token), and
-//! [`GitHubConfig::mode`] and [`GitHubConfig::web_url`].
+//! [`GitHubConfig::mode`].
 
 mod cache;
 mod hold;
@@ -79,20 +79,6 @@ impl GitHubConfig {
             .ok()
             .filter(|u| u.host_str().is_some_and(|h| !h.is_empty()))
             .filter(|u| matches!(u.scheme(), "http" | "https"))
-    }
-
-    /// Where people browse the API's repositories: `api.github.com` and
-    /// `api.<name>.ghe.com` drop the `api.`. Empty when the API URL isn't one.
-    pub fn web_url(&self) -> String {
-        let Some(api) = self.api() else {
-            return String::new();
-        };
-        let host = api.host_str().unwrap_or_default();
-        let host = host.strip_prefix("api.").unwrap_or(host);
-        match api.port() {
-            Some(port) => format!("{}://{host}:{port}", api.scheme()),
-            None => format!("{}://{host}", api.scheme()),
-        }
     }
 }
 

@@ -11,7 +11,7 @@ type Pose = { hidden: Look; shown: Look };
 
 // Transforms are whole strings, so Motion runs them on the compositor and
 // the first frame is drawn the moment an animation starts.
-export const poses = {
+const poses = {
   // A menu or a list that drops from what opened it.
   menu: {
     hidden: { opacity: 0, transform: "translateY(-4px) scale(0.98)" },

@@ -1,8 +1,9 @@
 //! Owned by server-fleet: the world map.
 //!
-//! - `GET /api/map` (getMap): sites, arcs to the hub and labels.
+//! - `GET /api/map` (getMap): sites, links between them and flows to the hub,
+//!   by latitude and longitude for the page's globe.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use axum::Json;
@@ -11,18 +12,12 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use super::board::{apps_json, cell_json, echo, label_filters, servers_json};
-use super::model::{
-    GetMapParams, MapHub, MapLabel, MapPath, MapSite, NamedRef, ServiceCount, WorldMap,
-};
+use super::model::{GeoPoint, GetMapParams, MapHub, MapPath, MapSite, NamedRef, ServiceCount, WorldMap};
 use super::{ApiError, AppState, Query};
-use crate::fleet::{self, Board, Filters, Hub, MAP_WIDTH, Site, arc, map_height, map_point};
+use crate::fleet::{self, Board, Filters, Site};
 use crate::store;
 use crate::words;
 
-/// How far report and deploy flows bow towards the equator, and links
-/// towards the pole.
-const FLOW_BEND: f64 = -0.12;
-const LINK_BEND: f64 = 0.22;
 /// The hub's name when the account hasn't named its location.
 const HUB_NAME: &str = "Meridian";
 
@@ -76,31 +71,20 @@ async fn get_map(
         .map(str::trim)
         .filter(|n| !n.is_empty())
         .unwrap_or(HUB_NAME);
-    let hub = location.as_ref().map(|(lat, lng, _)| {
-        let (x, y) = map_point(*lat, *lng);
-        Hub {
-            x,
-            y,
-            name: hub_name,
-        }
+    let hub = location.as_ref().map(|(lat, lng, _)| MapHub {
+        lat: *lat,
+        lng: *lng,
+        name: hub_name.to_owned(),
     });
 
     let map = fleet::WorldMap::new(&board);
-    let (labels, hub_label) = map.labels(hub.as_ref());
-    let drawn = draw_sites(&board, &map, &labels, hub.as_ref());
+    let drawn = draw_sites(&board, &map, hub.as_ref());
     let links = links_json(&board, &map);
 
     let f = &board.filters;
     let filters = echo(f, &[("app", &f.app_query), ("service", &f.service)]);
     Ok(Json(WorldMap {
-        width: MAP_WIDTH,
-        height: map_height(),
-        hub: hub.as_ref().map(|hub| MapHub {
-            x: hub.x,
-            y: hub.y,
-            name: hub.name.to_owned(),
-            label: hub_label.as_ref().map(label_json),
-        }),
+        hub,
         sites: drawn.sites,
         links,
         flows: drawn.flows,
@@ -148,12 +132,7 @@ struct Drawn {
 /// Every place, in [`fleet::WorldMap::places`] order, with a report flow
 /// from each to the hub, then a deploy flow from the hub to each site being
 /// deployed to.
-fn draw_sites(
-    board: &Board,
-    map: &fleet::WorldMap,
-    labels: &HashMap<i64, fleet::MapLabel>,
-    hub: Option<&Hub>,
-) -> Drawn {
+fn draw_sites(board: &Board, map: &fleet::WorldMap, hub: Option<&MapHub>) -> Drawn {
     let mut drawn = Drawn {
         sites: Vec::new(),
         flows: Vec::new(),
@@ -163,14 +142,13 @@ fn draw_sites(
     for site in map.places() {
         drawn.servers.extend(site.servers.iter().map(|s| s.id()));
         drawn.apps.extend(site.cells.iter().map(|c| c.app_id));
-        drawn
-            .sites
-            .push(site_json(board, site, labels.get(&site.key)));
+        drawn.sites.push(site_json(board, site));
         if let Some(hub) = hub {
             let live = !site.stale();
             let heard = if live { "arriving" } else { "have stopped" };
             drawn.flows.push(MapPath {
-                d: arc(site.x, site.y, hub.x, hub.y, FLOW_BEND),
+                from: at(site),
+                to: hub_at(hub),
                 title: format!("{}: agent reports {heard}", site.name()),
                 weight: 0.0,
                 kind: "report".to_owned(),
@@ -184,7 +162,8 @@ fn draw_sites(
                 .iter()
                 .filter(|s| s.deploying)
                 .map(|site| MapPath {
-                    d: arc(hub.x, hub.y, site.x, site.y, FLOW_BEND),
+                    from: hub_at(hub),
+                    to: at(site),
                     title: format!("Deploying to {}", site.name()),
                     weight: 0.0,
                     kind: "deploy".to_owned(),
@@ -195,8 +174,24 @@ fn draw_sites(
     drawn
 }
 
+/// Where a site is.
+fn at(site: &Site) -> GeoPoint {
+    GeoPoint {
+        lat: site.lat,
+        lng: site.lng,
+    }
+}
+
+/// Where the hub is.
+fn hub_at(hub: &MapHub) -> GeoPoint {
+    GeoPoint {
+        lat: hub.lat,
+        lng: hub.lng,
+    }
+}
+
 /// A site, with its cells by app then server.
-fn site_json(board: &Board, site: &Site, label: Option<&fleet::MapLabel>) -> MapSite {
+fn site_json(board: &Board, site: &Site) -> MapSite {
     let mut cells = site.cells.clone();
     cells.sort_by(|a, b| {
         let (app_a, app_b) = (&board.apps[&a.app_id], &board.apps[&b.app_id]);
@@ -214,8 +209,8 @@ fn site_json(board: &Board, site: &Site, label: Option<&fleet::MapLabel>) -> Map
     }
     MapSite {
         key: site.key,
-        x: site.x,
-        y: site.y,
+        lat: site.lat,
+        lng: site.lng,
         radius: site.radius(),
         name: site.name().to_owned(),
         state: site.state().as_str().to_owned(),
@@ -224,7 +219,6 @@ fn site_json(board: &Board, site: &Site, label: Option<&fleet::MapLabel>) -> Map
         servers_count: site.servers.len(),
         regions: regions.join(", "),
         href: place_path(site),
-        label: label.map(label_json),
         cells: cells.into_iter().map(cell_json).collect(),
     }
 }
@@ -241,7 +235,8 @@ fn links_json(board: &Board, map: &fleet::WorldMap) -> Vec<MapPath> {
                 .map(|id| board.apps[id].service.as_str())
                 .collect();
             MapPath {
-                d: arc(from.x, from.y, to.x, to.y, LINK_BEND),
+                from: at(from),
+                to: at(to),
                 title: format!(
                     "{} ↔ {}: {}",
                     from.name(),
@@ -291,14 +286,4 @@ fn query_escape(s: &str) -> String {
         }
     }
     out
-}
-
-fn label_json(label: &fleet::MapLabel) -> MapLabel {
-    MapLabel {
-        text: label.text.clone(),
-        x: label.x,
-        y: label.y,
-        anchor: label.anchor.to_owned(),
-        leader: label.leader.map(Vec::from),
-    }
 }

@@ -11,6 +11,7 @@ import { DangerCard } from "@/components/settings/danger";
 import { SettingsTab } from "@/components/settings/layout";
 import { RetentionCard } from "@/components/settings/retention";
 import { StorageCard } from "@/components/settings/storage";
+import { Reveal } from "@/components/ui/reveal";
 import { queries } from "@/lib/api/queries";
 
 // Settings · Observability: the operator's own ClickHouse. Not connected,
@@ -48,15 +49,22 @@ export const ObservabilityView = () => {
           }
         />
       )}
-      {(!o.connected || changing) && (
-        <ConnectForm
-          key={changing ? "change" : "connect"}
-          o={o}
-          changing={changing}
-          onCancel={() => setChangeFor(null)}
-          onDone={() => setChangeFor(null)}
-        />
-      )}
+      {/* Change folds the form open under the connection; the gap above it
+          grows with it. */}
+      <Reveal
+        show={!o.connected || changing}
+        className={o.connected ? "-mt-4" : undefined}
+      >
+        <div className={o.connected ? "pt-4" : undefined}>
+          <ConnectForm
+            key={changing ? "change" : "connect"}
+            o={o}
+            changing={changing}
+            onCancel={() => setChangeFor(null)}
+            onDone={() => setChangeFor(null)}
+          />
+        </div>
+      </Reveal>
       {o.connected && (
         <>
           <StorageCard o={o} />

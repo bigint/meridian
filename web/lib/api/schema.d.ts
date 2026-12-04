@@ -1093,6 +1093,12 @@ export interface components {
                 [key: string]: string[];
             };
         };
+        GeoPoint: {
+            /** Format: double */
+            lat: number;
+            /** Format: double */
+            lng: number;
+        };
         GettingStarted: {
             projects: boolean;
             reports: boolean;
@@ -1341,23 +1347,14 @@ export interface components {
         };
         MapHub: {
             /** Format: double */
-            x: number;
+            lat: number;
             /** Format: double */
-            y: number;
+            lng: number;
             name: string;
-            label: components["schemas"]["MapLabel"] | null;
-        };
-        MapLabel: {
-            text: string;
-            /** Format: double */
-            x: number;
-            /** Format: double */
-            y: number;
-            anchor: string;
-            leader: number[] | null;
         };
         MapPath: {
-            d: string;
+            from: components["schemas"]["GeoPoint"];
+            to: components["schemas"]["GeoPoint"];
             title: string;
             /** Format: double */
             weight: number;
@@ -1368,9 +1365,9 @@ export interface components {
             /** Format: int64 */
             key: number;
             /** Format: double */
-            x: number;
+            lat: number;
             /** Format: double */
-            y: number;
+            lng: number;
             /** Format: double */
             radius: number;
             name: string;
@@ -1380,7 +1377,6 @@ export interface components {
             servers_count: number;
             regions: string;
             href: string;
-            label: components["schemas"]["MapLabel"] | null;
             cells: components["schemas"]["BoardCell"][];
         };
         NamedRef: {
@@ -1678,10 +1674,6 @@ export interface components {
             vars: components["schemas"]["StringMap"];
         };
         WorldMap: {
-            /** Format: double */
-            width: number;
-            /** Format: double */
-            height: number;
             hub: components["schemas"]["MapHub"] | null;
             sites: components["schemas"]["MapSite"][];
             links: components["schemas"]["MapPath"][];

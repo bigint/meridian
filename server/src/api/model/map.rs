@@ -1,4 +1,4 @@
-//! The world map: servers placed by what Meridian already knows.
+//! The world map: servers placed on the globe by what Meridian already knows.
 
 use std::collections::BTreeMap;
 
@@ -8,23 +8,18 @@ use utoipa::{IntoParams, ToSchema};
 use super::board::{BoardApp, BoardCell, BoardServer};
 use super::common::{NamedRef, StringMap};
 
-// A label on the map, and the line from it to its point when it was moved
-// off it.
-#[derive(Debug, Clone, Serialize, ToSchema)]
-pub struct MapLabel {
-    pub text: String,
-    pub x: f64,
-    pub y: f64,
-    pub anchor: String,
-    #[schema(required)]
-    pub leader: Option<Vec<f64>>,
+// A point on the globe, in degrees.
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+pub struct GeoPoint {
+    pub lat: f64,
+    pub lng: f64,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct MapSite {
     pub key: i64,
-    pub x: f64,
-    pub y: f64,
+    pub lat: f64,
+    pub lng: f64,
     pub radius: f64,
     pub name: String,
     pub state: String,
@@ -34,15 +29,15 @@ pub struct MapSite {
     pub servers_count: usize,
     pub regions: String,
     pub href: String,
-    #[schema(required)]
-    pub label: Option<MapLabel>,
     pub cells: Vec<BoardCell>,
 }
 
-// An SVG path: a mesh link or a flow of requests.
+// A great-circle line between two points: a mesh link or a flow to or from
+// the hub.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct MapPath {
-    pub d: String,
+    pub from: GeoPoint,
+    pub to: GeoPoint,
     pub title: String,
     pub weight: f64,
     pub kind: String,
@@ -52,11 +47,9 @@ pub struct MapPath {
 // Where Meridian itself is.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct MapHub {
-    pub x: f64,
-    pub y: f64,
+    pub lat: f64,
+    pub lng: f64,
     pub name: String,
-    #[schema(required)]
-    pub label: Option<MapLabel>,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -68,8 +61,6 @@ pub struct ServiceCount {
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct WorldMap {
-    pub width: f64,
-    pub height: f64,
     #[schema(required)]
     pub hub: Option<MapHub>,
     pub sites: Vec<MapSite>,

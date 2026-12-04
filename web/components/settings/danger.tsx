@@ -7,6 +7,7 @@ import { Icon } from "@/components/icon";
 import { AlertBox } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
+import { Reveal } from "@/components/ui/reveal";
 import { problemsOf, useAction } from "@/lib/api/action";
 import { deleteStoredData } from "@/lib/api/observability";
 import type { components } from "@/lib/api/schema";
@@ -138,7 +139,7 @@ export const DangerCard = ({ o }: { o: Observability }) => {
   };
   return (
     <SettingsCard id="danger" title="Danger" danger>
-      <div className="flex flex-col gap-3 px-4 py-3.5">
+      <div className="flex flex-col px-4 py-3.5">
         <div className="flex flex-wrap items-center gap-4">
           <div className="flex min-w-0 flex-[1_1_320px] flex-col gap-0.5">
             <span className="font-medium">Delete stored data</span>
@@ -160,7 +161,11 @@ export const DangerCard = ({ o }: { o: Observability }) => {
             </Button>
           )}
         </div>
-        {asking && <Confirm o={o} onCancel={close} />}
+        <Reveal show={asking}>
+          <div className="pt-3">
+            <Confirm o={o} onCancel={close} />
+          </div>
+        </Reveal>
       </div>
     </SettingsCard>
   );

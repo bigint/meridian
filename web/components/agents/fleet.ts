@@ -1,6 +1,7 @@
 import type { components } from "@/lib/api/schema";
 
 export type ServerSummary = components["schemas"]["ServerSummary"];
+export type Token = components["schemas"]["AgentTokenInfo"];
 
 // How a server's agent stands.
 export type AgentStatus = "reporting" | "silent" | "never";

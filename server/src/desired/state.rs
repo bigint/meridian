@@ -85,28 +85,44 @@ fn wire_mesh(mesh: join::Mesh) -> node::Mesh {
 }
 
 /// Where each domain served on another node goes: the Torii of every live
-/// node that reports its service's unit running. A service moving between
+/// node that serves its service. A node serves it once its unit succeeded,
+/// and keeps serving while a later deployment of the unit applies or fails:
+/// its Torii holds the old container until the new one is healthy, so the
+/// route stays as long as that container runs. A service moving between
 /// nodes is served by both until the old one removes it.
 async fn routes(
     conn: &mut SqliteConnection,
     server_id: i64,
 ) -> Result<BTreeMap<String, Vec<String>>, sqlx::Error> {
-    let served = sqlx::query!(
-        r#"SELECT unit_reports.unit_key, unit_reports.server_id,
+    let reported = sqlx::query!(
+        r#"SELECT unit_reports.unit_key, unit_reports.server_id, unit_reports.status,
              servers.torii_address AS "torii_address!"
            FROM unit_reports JOIN servers ON servers.id = unit_reports.server_id
-           WHERE unit_reports.status = 'succeeded' AND servers.deleted_at IS NULL
-             AND servers.torii_address IS NOT NULL
+           WHERE unit_reports.status IN ('succeeded', 'applying', 'failed')
+             AND servers.deleted_at IS NULL AND servers.torii_address IS NOT NULL
            ORDER BY unit_reports.server_id"#
     )
     .fetch_all(&mut *conn)
     .await?;
+    let running: HashSet<(i64, i64)> = sqlx::query!(
+        r#"SELECT DISTINCT server_id, service_id AS "service_id!"
+           FROM placements
+           WHERE kind = 'app' AND state = 'running' AND service_id IS NOT NULL"#
+    )
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .map(|p| (p.server_id, p.service_id))
+    .collect();
     let mut at: BTreeMap<i64, Vec<String>> = BTreeMap::new();
-    for unit in served {
+    for unit in reported {
         let Some(service) = service_of(&unit.unit_key) else {
             continue;
         };
         if unit.server_id == server_id {
+            continue;
+        }
+        if unit.status != "succeeded" && !running.contains(&(unit.server_id, service)) {
             continue;
         }
         let addrs = at.entry(service).or_default();

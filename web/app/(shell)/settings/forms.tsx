@@ -2,8 +2,8 @@
 
 import { useRef, useState } from "react";
 import { Avatar } from "@/components/avatar";
+import { degrees, MiniGlobe } from "@/components/map/mini-globe";
 import { AlertBox } from "@/components/page";
-import { HubMap } from "@/components/settings/hub-map";
 import { CardBody, CardFoot, SettingsCard } from "@/components/settings/layout";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
@@ -47,14 +47,6 @@ const OtherProblems = ({
       ))}
     </AlertBox>
   );
-};
-
-// degrees reads a typed coordinate for the map: null when blank or not a
-// number.
-const degrees = (text: string): number | null => {
-  if (text.trim() === "") return null;
-  const n = Number(text);
-  return Number.isFinite(n) ? n : null;
 };
 
 // GeneralCard is where Meridian runs: the place the map draws as the hub.
@@ -127,7 +119,11 @@ export const GeneralCard = ({ account }: { account: Account }) => {
                 </Field>
               </div>
             </div>
-            <HubMap latitude={degrees(lat)} longitude={degrees(long)} />
+            <MiniGlobe
+              latitude={degrees(lat)}
+              longitude={degrees(long)}
+              what="Hub"
+            />
           </div>
         </CardBody>
         <CardFoot>

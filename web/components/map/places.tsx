@@ -13,7 +13,7 @@ import { ink, stateTone } from "@/components/ui/tone";
 import { queries } from "@/lib/api/queries";
 import { cx } from "@/lib/cx";
 import { pluralize } from "@/lib/text";
-import type { WorldMap } from "./world";
+import type { WorldMap } from "./globe";
 
 // The servers of a place: those with containers there and, for a place of one
 // server, the server its link points at (the API names no others).

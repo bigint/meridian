@@ -14,6 +14,7 @@ import { Icon } from "@/components/icon";
 import { Spinner } from "@/components/pending";
 import { Button } from "@/components/ui/button";
 import { LivePill, type LiveTone } from "@/components/ui/live-pill";
+import { Appear } from "@/components/ui/reveal";
 import { Segmented, segmentClass } from "@/components/ui/segmented";
 import { queries } from "@/lib/api/queries";
 import type { components } from "@/lib/api/schema";
@@ -993,9 +994,9 @@ const Stream = ({
               </p>
             )}
           </div>
-          <div
+          <Appear
+            show={!(ledger.newerCut === 0 && (follow || unseen === 0))}
             className="absolute inset-x-0 bottom-3 mx-auto w-fit rounded-md shadow-lg"
-            hidden={ledger.newerCut === 0 && (follow || unseen === 0)}
           >
             <Button
               type="button"
@@ -1007,7 +1008,7 @@ const Stream = ({
                 ? `${number(ledger.newerCut)}${ledger.newerMore ? "+" : ""} newer line${ledger.newerCut === 1 && !ledger.newerMore ? "" : "s"} not shown · Jump to newest`
                 : `${number(unseen)} new line${unseen === 1 ? "" : "s"} · Jump to latest`}
             </Button>
-          </div>
+          </Appear>
         </div>
         <span className="text-xs text-ink-muted">
           {foot(

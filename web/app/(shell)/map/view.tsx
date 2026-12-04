@@ -3,17 +3,18 @@
 import { useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
 import { AutoRefresh } from "@/components/auto-refresh";
-import { Chip, Disclosure } from "@/components/board";
+import { Chip } from "@/components/board";
 import { useCrumbs } from "@/components/crumbs";
 import { Icon } from "@/components/icon";
+import { Globe } from "@/components/map/globe";
 import { MapLegend } from "@/components/map/legend";
 import { Places } from "@/components/map/places";
-import { World } from "@/components/map/world";
 import { Badge, PageHeader } from "@/components/page";
 import { Pending } from "@/components/pending";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Card, CardFooter, CardHeader } from "@/components/ui/card";
 import { Field, Filters } from "@/components/ui/field";
+import { Disclosure } from "@/components/ui/reveal";
 import { queries } from "@/lib/api/queries";
 import { LABELS, pathWith } from "@/lib/drift";
 import { pluralize } from "@/lib/text";
@@ -206,9 +207,12 @@ export const MapView = () => {
       <Card className="flex min-w-0 flex-col">
         <CardHeader>
           <span>Fleet</span>
+          <span className="text-xs font-normal text-ink-muted">
+            Drag to turn
+          </span>
         </CardHeader>
-        <div className="flex-1 bg-surface p-3 sm:px-4">
-          <World map={map} />
+        <div className="flex-1 overflow-hidden bg-surface px-3 py-8 sm:px-4">
+          <Globe map={map} />
         </div>
         <div className="border-t border-line px-4 py-2.5">
           <MapLegend hub={Boolean(map.hub)} />

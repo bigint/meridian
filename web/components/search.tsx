@@ -1,8 +1,11 @@
 "use client";
 
+import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { cx } from "@/lib/cx";
+import { usePose } from "@/lib/motion";
 import { Icon, type IconName } from "./icon";
 
 type Result = { kind: "app" | "server" | "project"; id: number; name: string };
@@ -19,10 +22,13 @@ const KINDS: Record<
 const href = (r: Result) => `${KINDS[r.kind].path}/${r.id}`;
 
 // The top bar's search: results appear as you type; Enter opens the first
-// match. Each answer says what it answers, so one to an older query is never
-// drawn, and Enter waits for the answer to what the box says now.
+// match. Each answer says what it answers, and Enter waits for the answer to
+// what the box says now. The list drops in with the first answer and stays
+// while you type, dimmed until the answer to the new query arrives, so it
+// doesn't flicker on every key.
 export const Search = () => {
   const router = useRouter();
+  const pose = usePose("menu");
   const [query, setQuery] = useState("");
   const [answer, setAnswer] = useState<{ q: string; results: Result[] } | null>(
     null
@@ -85,7 +91,8 @@ export const Search = () => {
     }
   };
 
-  const shown = answer && answer.q === query && query.trim() ? answer : null;
+  const shown = answer && query.trim() ? answer : null;
+  const stale = shown !== null && shown.q !== query;
 
   return (
     <search className="relative block w-full max-w-96">
@@ -109,31 +116,46 @@ export const Search = () => {
           className="h-8 max-w-none ps-8 text-xs"
         />
       </form>
-      <div className="absolute inset-x-0 top-full z-20 mt-1 empty:hidden">
-        {shown &&
-          (shown.results.length > 0 ? (
-            <ul className="overflow-hidden rounded-md border border-line bg-canvas py-1 shadow-lg">
-              {shown.results.map((r) => (
-                <li key={`${r.kind}-${r.id}`}>
-                  <Link
-                    href={href(r)}
-                    onClick={() => change("")}
-                    className="flex items-center gap-2 px-2.5 py-1.5 text-sm text-ink hover:bg-raised focus:bg-raised focus:outline-none icons:size-4 icons:text-ink-faint"
-                  >
-                    <Icon name={KINDS[r.kind].icon} />
-                    <span className="truncate">{r.name}</span>
-                    <span className="ms-auto text-xs text-ink-faint">
-                      {KINDS[r.kind].label}
-                    </span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="overflow-hidden rounded-md border border-line bg-canvas px-2.5 py-2 text-xs text-ink-muted shadow-lg">
-              Nothing called “{shown.q.trim()}”.
-            </p>
-          ))}
+      <div className="absolute inset-x-0 top-full z-20 mt-1">
+        <AnimatePresence>
+          {shown && (
+            <motion.div
+              key="results"
+              {...pose}
+              className={cx(
+                "origin-top",
+                // Its own opacity is the pose's; the dim is on what's inside.
+                "*:transition-opacity *:duration-150",
+                stale && "*:opacity-60"
+              )}
+              aria-busy={stale || undefined}
+            >
+              {shown.results.length > 0 ? (
+                <ul className="overflow-hidden rounded-md border border-line bg-canvas py-1 shadow-lg">
+                  {shown.results.map((r) => (
+                    <li key={`${r.kind}-${r.id}`}>
+                      <Link
+                        href={href(r)}
+                        onClick={() => change("")}
+                        className="flex items-center gap-2 px-2.5 py-1.5 text-sm text-ink hover:bg-raised focus:bg-raised focus:outline-none icons:size-4 icons:text-ink-faint"
+                      >
+                        <Icon name={KINDS[r.kind].icon} />
+                        <span className="truncate">{r.name}</span>
+                        <span className="ms-auto text-xs text-ink-faint">
+                          {KINDS[r.kind].label}
+                        </span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="overflow-hidden rounded-md border border-line bg-canvas px-2.5 py-2 text-xs text-ink-muted shadow-lg">
+                  Nothing called “{shown.q.trim()}”.
+                </p>
+              )}
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
     </search>
   );

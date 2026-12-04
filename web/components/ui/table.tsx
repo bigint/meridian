@@ -2,9 +2,22 @@ import { cx } from "@/lib/cx";
 
 // A table scrolls sideways inside its own box, so a wide one never makes the
 // page scroll. relative keeps screen-reader-only text inside the box.
-export const TableWrap = ({ children }: { children: React.ReactNode }) => {
+// flush drops the box's own border and corners, for a table that runs edge to
+// edge inside a card, the card's border framing it.
+export const TableWrap = ({
+  flush = false,
+  children
+}: {
+  flush?: boolean;
+  children: React.ReactNode;
+}) => {
   return (
-    <div className="relative overflow-x-auto rounded-lg border border-line">
+    <div
+      className={cx(
+        "relative overflow-x-auto",
+        !flush && "rounded-lg border border-line"
+      )}
+    >
       {children}
     </div>
   );

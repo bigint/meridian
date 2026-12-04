@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use super::board::{Board, Cell, Host};
-use super::geometry::{distance_km, map_point, round1};
+use super::geometry::{distance_km, round1};
 use super::state::{State, worst};
 
 /// Servers this close to a site's first server join it: one metro area.
@@ -15,8 +15,9 @@ const MERGE_WITHIN_KM: f64 = 60.0;
 pub struct Site<'a> {
     /// Its first server's id.
     pub key: i64,
-    pub x: f64,
-    pub y: f64,
+    /// Its first server's place, in degrees.
+    pub lat: f64,
+    pub lng: f64,
     /// By id.
     pub servers: Vec<&'a Host>,
     pub cells: Vec<&'a Cell>,
@@ -131,11 +132,10 @@ impl<'a> WorldMap<'a> {
                 distance_km(flat, flng, lat, lng) <= MERGE_WITHIN_KM
             });
             let index = near.unwrap_or_else(|| {
-                let (x, y) = map_point(lat, lng);
                 sites.push(Site {
                     key: host.id(),
-                    x,
-                    y,
+                    lat,
+                    lng,
                     servers: Vec::new(),
                     cells: Vec::new(),
                     deploying: false,
@@ -209,7 +209,7 @@ fn link(board: &Board, sites: &[Site], site_of: &HashMap<i64, usize>) -> Vec<Lin
 
     let mut links: Vec<Link> = Vec::new();
     for (app, mut app_sites) in by_app {
-        app_sites.sort_by(|a, b| sites[*a].x.total_cmp(&sites[*b].x));
+        app_sites.sort_by(|a, b| sites[*a].lng.total_cmp(&sites[*b].lng));
         for pair in app_sites.windows(2) {
             let (mut from, mut to) = (pair[0], pair[1]);
             if sites[from].key > sites[to].key {

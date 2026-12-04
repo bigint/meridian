@@ -3,11 +3,12 @@
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { api, done } from "@/lib/api/client";
 import { queries } from "@/lib/api/queries";
 import { startOver } from "@/lib/api/query-client";
+import { usePopover } from "@/lib/use-popover";
 import { Avatar } from "./avatar";
 import { useCurrentCrumbs } from "./crumbs";
 import { Icon } from "./icon";
@@ -107,11 +108,13 @@ const useSearchShortcut = () => {
 
 // The person on the right, and on phones the button that opens the
 // navigation drawer, with search on the left. The account button stays lit
-// while its menu is open; the menu's narrow-screen cap is the shell exception
-// in app.css.
+// while its menu is open; the menu drops in and out (lib/use-popover.ts), and
+// its narrow-screen cap is the shell exception in app.css.
 export const Topbar = ({ theme }: { theme: Theme }) => {
   const { data: session } = useQuery(queries.session());
   useSearchShortcut();
+  const opener = useRef<HTMLButtonElement>(null);
+  const menu = usePopover<HTMLDivElement>("menu", opener);
   return (
     <div
       id="topbar"
@@ -141,12 +144,15 @@ export const Topbar = ({ theme }: { theme: Theme }) => {
         </span>
       </div>
 
-      <div className="group/account">
+      <div>
         {session ? (
           <button
+            ref={opener}
             type="button"
-            popoverTarget="account"
-            className="flex cursor-pointer items-center gap-2 rounded-md border-0 bg-transparent py-1 ps-1 pe-2 text-ink-muted group-has-open/account:bg-raised group-has-open/account:text-ink hover:bg-raised hover:text-ink"
+            aria-expanded={menu.open}
+            aria-controls="account"
+            onClick={menu.toggle}
+            className="flex cursor-pointer items-center gap-2 rounded-md border-0 bg-transparent py-1 ps-1 pe-2 text-ink-muted hover:bg-raised hover:text-ink aria-expanded:bg-raised aria-expanded:text-ink"
             aria-label={`Account: ${session.user.display_name}`}
           >
             <Avatar name={session.user.display_name} small />
@@ -162,9 +168,10 @@ export const Topbar = ({ theme }: { theme: Theme }) => {
           />
         )}
         <div
+          ref={menu.ref}
           id="account"
-          popover="auto"
-          className="fixed end-4 top-13 w-68 overflow-hidden rounded-lg border border-line bg-canvas shadow-lg lg:end-8"
+          popover="manual"
+          className="fixed end-4 top-13 w-68 origin-top-right overflow-hidden rounded-lg border border-line bg-canvas shadow-lg lg:end-8"
         >
           {session && (
             <div className="flex items-center gap-2 border-line p-3 not-first:border-t">

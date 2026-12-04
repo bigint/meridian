@@ -9,6 +9,7 @@ import { Meter } from "@/components/charts/meter";
 import { useFleetNow } from "@/components/overview/fleet-now";
 import { queries } from "@/lib/api/queries";
 import { cx } from "@/lib/cx";
+import { usePopover } from "@/lib/use-popover";
 import { Icon } from "./icon";
 import { type Count, isCurrent, PLACES, type Place } from "./places";
 
@@ -124,7 +125,7 @@ const FleetFoot = () => {
   return (
     <div
       className="flex flex-col gap-2.5 border-t border-line px-2.5 pt-3 lg:collapsed:items-center lg:collapsed:px-0"
-      data-tooltip={`${title}: ${detail}`}
+      data-tooltip={total > 0 ? `${title}: ${detail}` : title}
     >
       <div className="flex items-center gap-2 text-sm font-medium">
         <span
@@ -136,7 +137,9 @@ const FleetFoot = () => {
         />
         <span className="lg:collapsed:sr-only">{title}</span>
       </div>
-      <p className="text-xs text-ink-muted lg:collapsed:sr-only">{detail}</p>
+      {total > 0 && (
+        <p className="text-xs text-ink-muted lg:collapsed:sr-only">{detail}</p>
+      )}
       {now && (now.cpu != null || now.memory) && (
         <div className="flex flex-col gap-1.5 lg:collapsed:hidden">
           {now.cpu != null && (
@@ -166,7 +169,8 @@ const saveCollapsed = (from: HTMLElement | null, collapsed: boolean) => {
   document.cookie = `sidebar=${collapsed ? "collapsed" : "expanded"}; path=/; max-age=31536000; SameSite=Lax`;
 };
 
-// The navigation. A drawer on phones (a popover); from 64rem up a sidebar that
+// The navigation. A drawer on phones (a popover that slides in and out, see
+// lib/use-popover.ts); from 64rem up a sidebar that
 // the toggle collapses to a rail of icons. The drawer's backdrop and the rail's
 // width are the shell exception in app.css. The choice is a cookie, so the server renders
 // the same width on the next page with no flicker.
@@ -176,14 +180,13 @@ export const Sidebar = ({ collapsed: initial }: { collapsed: boolean }) => {
   const { data: session } = useQuery(queries.session());
   const [collapsed, setCollapsed] = useState(initial);
   const toggle = useRef<HTMLButtonElement>(null);
-  const drawer = useRef<HTMLElement>(null);
+  const drawer = usePopover<HTMLElement>("drawer");
 
   // The sidebar outlives navigation, so the phone drawer has to be closed
   // by hand once a place has been picked.
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new pathname is what closes the drawer
   useEffect(() => {
-    const el = drawer.current;
-    if (el?.matches(":popover-open")) el.hidePopover();
+    drawer.close();
   }, [pathname]);
 
   const flip = () => {
@@ -198,10 +201,10 @@ export const Sidebar = ({ collapsed: initial }: { collapsed: boolean }) => {
 
   return (
     <aside
-      ref={drawer}
+      ref={drawer.ref}
       id="sidebar"
       className="fixed inset-y-0 start-0 z-40 h-svh w-64 overflow-y-auto border-e border-line bg-surface lg:sticky lg:top-0 lg:z-auto lg:block lg:w-auto lg:max-w-none"
-      popover="auto"
+      popover="manual"
       aria-label="Navigation"
     >
       <div className="flex h-full flex-col gap-1 p-3 lg:collapsed:items-center">

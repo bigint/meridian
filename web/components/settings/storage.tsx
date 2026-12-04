@@ -1,5 +1,5 @@
 import { formatValue } from "@/components/charts/format";
-import { EmptyRow, Table } from "@/components/ui/table";
+import { EmptyRow, Table, TableWrap } from "@/components/ui/table";
 import type { components } from "@/lib/api/schema";
 import { CardBody, CardFoot, SettingsCard } from "./layout";
 
@@ -61,7 +61,7 @@ export const StorageCard = ({ o }: { o: Observability }) => {
       }
     >
       {o.ready ? (
-        <div className="relative overflow-x-auto">
+        <TableWrap flush>
           <Table className="w-full">
             <thead>
               <tr>
@@ -93,7 +93,7 @@ export const StorageCard = ({ o }: { o: Observability }) => {
               ))}
             </tbody>
           </Table>
-        </div>
+        </TableWrap>
       ) : (
         <CardBody>
           <p className="text-ink-muted">

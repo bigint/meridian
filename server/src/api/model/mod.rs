@@ -76,7 +76,7 @@ pub use integrations::{
 };
 pub use jump::{JumpKind, JumpParams, JumpResult, JumpResults};
 pub use logs::{LogPlacement, LogSource, LogStream, LogView};
-pub use map::{GetMapParams, MapHub, MapLabel, MapPath, MapSite, ServiceCount, WorldMap};
+pub use map::{GeoPoint, GetMapParams, MapHub, MapPath, MapSite, ServiceCount, WorldMap};
 pub use observability::{
     ClickHouseConnectionInput, CollectServer, CollectSource, DeleteDataInput, Observability,
     ObservabilityRetention, ObservabilityTable,
@@ -139,7 +139,7 @@ pub use tokens::{
         AgentTokenList,
         AgentTokenInput,
         AgentTokenCreated,
-        MapLabel,
+        GeoPoint,
         MapSite,
         MapPath,
         WorldMap,

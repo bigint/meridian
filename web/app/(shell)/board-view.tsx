@@ -8,7 +8,6 @@ import {
   type AppRequests,
   Attention,
   CellKey,
-  Disclosure,
   Matrix,
   Pagination,
   type ServerCpu,
@@ -33,6 +32,7 @@ import { Pending } from "@/components/pending";
 import { averageRate } from "@/components/traffic/series";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Field, Filters } from "@/components/ui/field";
+import { Disclosure } from "@/components/ui/reveal";
 import { Segmented, segmentClass } from "@/components/ui/segmented";
 import { queries } from "@/lib/api/queries";
 import { cx } from "@/lib/cx";
@@ -287,7 +287,8 @@ export const BoardView = ({ path }: { path: string }) => {
         </Section>
       )}
 
-      {off ? (
+      {/* No stats until a server is added: there is nothing to measure. */}
+      {!fleet?.length ? null : off ? (
         <HistoryState query={summary}>{null}</HistoryState>
       ) : (
         <>

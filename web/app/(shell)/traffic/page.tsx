@@ -1,10 +1,15 @@
 import type { Metadata } from "next";
+import { ServersGate } from "@/components/no-servers";
 import { TrafficView } from "./view";
 
 export const metadata: Metadata = { title: "Traffic · Meridian" };
 
 const TrafficPage = () => {
-  return <TrafficView />;
+  return (
+    <ServersGate title="Traffic" href="/traffic">
+      <TrafficView />
+    </ServersGate>
+  );
 };
 
 export default TrafficPage;

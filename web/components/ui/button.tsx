@@ -11,12 +11,14 @@ type ButtonSize = "default" | "small" | "icon";
 
 // Every utility lives in exactly one map, so two classes never fight over a
 // property. Hover and disabled sit with the variant that owns the colour.
+// Every filled variant is a solid block to its edge, so buttons of one size
+// look one size side by side: a body in the page's own colour shows only
+// its border and reads smaller than a primary beside it.
 const variants: Record<ButtonVariant, string> = {
-  default:
-    "border-line bg-canvas text-ink hover:border-line-strong hover:bg-raised",
+  default: "border-line-strong bg-surface text-ink hover:bg-raised",
   primary:
     "border-transparent bg-accent text-accent-ink hover:bg-accent-strong",
-  danger: "border-line bg-canvas text-bad hover:bg-bad-soft",
+  danger: "border-line-strong bg-surface text-bad hover:bg-bad-soft",
   plain:
     "border-transparent bg-transparent text-ink-muted hover:bg-raised hover:text-ink",
   "plain-danger":

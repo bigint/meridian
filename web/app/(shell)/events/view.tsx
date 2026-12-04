@@ -8,7 +8,6 @@ import { Pagination } from "@/components/board";
 import { useCrumbs } from "@/components/crumbs";
 import { EmptyState, PageHeader } from "@/components/page";
 import { Pending } from "@/components/pending";
-import { type BadgeOption, BadgeSelect } from "@/components/ui/badge-select";
 import { Button } from "@/components/ui/button";
 import { Field, Filters } from "@/components/ui/field";
 import { queries } from "@/lib/api/queries";
@@ -36,7 +35,7 @@ export const EventsView = () => {
     picked && actionName === `${picked}.` && KINDS.includes(picked)
       ? `${picked}.`
       : "";
-  const options: BadgeOption[] = [
+  const options = [
     { value: "", label: "All" },
     ...KINDS.map((kind) => ({ value: `${kind}.`, label: kindLabel(kind) }))
   ];
@@ -51,17 +50,26 @@ export const EventsView = () => {
       <div className="flex flex-col gap-3">
         <Filters action="/events">
           <Field label="Kind" name="kind" htmlFor="kind">
-            <BadgeSelect
+            {/* No name: it navigates on its own and stays out of the query. */}
+            <select
               id="kind"
-              label="Kind"
               value={kindValue}
-              options={options}
-              onChange={(value) =>
+              onChange={(event) =>
                 router.push(
-                  pathWith("/events", {}, { action_name: value || undefined })
+                  pathWith(
+                    "/events",
+                    {},
+                    { action_name: event.target.value || undefined }
+                  )
                 )
               }
-            />
+            >
+              {options.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
           </Field>
           <Field
             label="Action starts with"
@@ -80,7 +88,7 @@ export const EventsView = () => {
             />
           </Field>
           <Button type="submit">Apply</Button>
-          <span className="pb-1.5 text-xs text-ink-muted">
+          <span className="flex h-8 items-center text-xs text-ink-muted">
             Page {data.page}
             {picked && ` · ${kindLabel(picked)}`}
           </span>

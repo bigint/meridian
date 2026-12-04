@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT DISTINCT server_id, service_id AS \"service_id!\"\n           FROM placements\n           WHERE kind = 'app' AND state = 'running' AND service_id IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "server_id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "placements",
+            "name": "server_id"
+          }
+        }
+      },
+      {
+        "name": "service_id!",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "placements",
+            "name": "service_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "3eda228b8e103f87c3954d8b26e3ab8d6c32fd676dbd8b497cccf9b047ca383f"
+}

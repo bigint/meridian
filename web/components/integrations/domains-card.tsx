@@ -35,7 +35,7 @@ export const DomainsCard = ({ domains }: { domains: Domain[] }) => {
           CNAMEs to the meridian tunnel, kept by Meridian
         </span>
       </CardHeader>
-      <TableWrap>
+      <TableWrap flush>
         <Table className="w-full">
           <thead>
             <tr>

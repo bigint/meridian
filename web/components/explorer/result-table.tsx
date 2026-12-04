@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { Icon } from "@/components/icon";
 import { Button } from "@/components/ui/button";
+import { Appear } from "@/components/ui/reveal";
 import { cx } from "@/lib/cx";
 import {
   groupOf,
@@ -169,19 +170,25 @@ export const ResultTable = ({
   const build = source === "build_logs";
   return (
     <div className="relative min-w-0 flex-[2_1_560px] border-line lg:border-r">
-      {pending && pending.count > 0 && (
-        <Button
-          type="button"
-          size="small"
-          onClick={pending.show}
-          className="absolute top-21 left-1/2 z-20 -translate-x-1/2 shadow-lg"
-        >
-          <Icon name="upload" size={14} />
-          {pending.count.toLocaleString("en-US")}
-          {pending.overflow ? "+" : ""} new{" "}
-          {pending.count === 1 && !pending.overflow ? "row" : "rows"}
-        </Button>
-      )}
+      {/* On its way out it keeps the count it last showed. */}
+      <Appear
+        show={Boolean(pending && pending.count > 0)}
+        className="absolute top-21 left-1/2 z-20 -translate-x-1/2"
+      >
+        {pending && (
+          <Button
+            type="button"
+            size="small"
+            onClick={pending.show}
+            className="shadow-lg"
+          >
+            <Icon name="upload" size={14} />
+            {pending.count.toLocaleString("en-US")}
+            {pending.overflow ? "+" : ""} new{" "}
+            {pending.count === 1 && !pending.overflow ? "row" : "rows"}
+          </Button>
+        )}
+      </Appear>
       <section
         ref={scroller}
         className="max-h-240 overflow-auto"

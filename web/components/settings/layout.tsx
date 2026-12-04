@@ -5,16 +5,20 @@ import { usePathname } from "next/navigation";
 import { Icon, type IconName } from "@/components/icon";
 import { cx } from "@/lib/cx";
 
+// A section of a settings area: its path under the area's base, its name
+// and its icon.
+export type SettingsSection = [string, string, IconName];
+
 // The Settings sections, in order, each a page of its own under /settings.
 // /settings opens the first.
 // The icons are the ones the sidebar and the cards use for the same things.
-const sections: [string, string, IconName][] = [
+const sections: SettingsSection[] = [
   ["account", "Account", "user"],
   ["hub", "Hub location", "pin"],
-  ["about", "About", "info"],
   ["github", "GitHub", "git_host"],
   ["cloudflare", "Cloudflare", "traffic"],
-  ["observability", "Observability", "database"]
+  ["observability", "Observability", "database"],
+  ["about", "About", "info"]
 ];
 
 // The main sidebar's link look: size, gap, colours and the current one.
@@ -23,16 +27,24 @@ const linkLook =
 
 // SettingsNav links the sections down the left, the one on screen marked
 // as the page. On a narrow screen it sits above the content.
-const SettingsNav = () => {
+const SettingsNav = ({
+  base,
+  sections,
+  label
+}: {
+  base: string;
+  sections: SettingsSection[];
+  label: string;
+}) => {
   const pathname = usePathname();
   return (
     <nav
-      aria-label="Settings sections"
+      aria-label={label}
       className="top-17 max-w-50 flex-[1_1_160px] lg:sticky"
     >
       <div className="flex flex-col gap-1">
         {sections.map(([id, label, icon]) => {
-          const href = `/settings/${id}`;
+          const href = `${base}/${id}`;
           const here = pathname === href || pathname.startsWith(`${href}/`);
           return (
             <Link
@@ -51,13 +63,24 @@ const SettingsNav = () => {
   );
 };
 
-// SettingsFrame is what every Settings page shares: the section nav on the
+// SettingsFrame is what every settings page shares: the section nav on the
 // left, and the page's content beside it. The breadcrumbs name the page, so
-// there is no visible title.
-export const SettingsFrame = ({ children }: { children: React.ReactNode }) => {
+// there is no visible title. Without sections it is Meridian's own Settings;
+// a server's settings pass theirs.
+export const SettingsFrame = ({
+  base = "/settings",
+  sections: own = sections,
+  label = "Settings sections",
+  children
+}: {
+  base?: string;
+  sections?: SettingsSection[];
+  label?: string;
+  children: React.ReactNode;
+}) => {
   return (
     <div className="flex flex-wrap items-start gap-8">
-      <SettingsNav />
+      <SettingsNav base={base} sections={own} label={label} />
       <div className="flex min-w-0 flex-[999_1_560px] flex-col gap-4">
         {children}
       </div>

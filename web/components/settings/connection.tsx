@@ -6,6 +6,7 @@ import { AlertBox, Badge } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { Facts } from "@/components/ui/facts";
 import { Field } from "@/components/ui/field";
+import { Reveal } from "@/components/ui/reveal";
 import { field, onSubmit, problemsOf, useAction } from "@/lib/api/action";
 import {
   connectObservability,
@@ -459,14 +460,14 @@ export const ConnectionCard = ({
           <dd>{since ? day(since) : "—"}</dd>
         </Facts>
       </CardBody>
-      {asking && (
+      <Reveal show={asking}>
         <DisconnectConfirm
           onCancel={() => {
             setAsking(false);
             opener.current?.focus();
           }}
         />
-      )}
+      </Reveal>
       <CardFoot>
         Change runs the same checks against the new ClickHouse. Disconnect stops
         collection and forgets the login; the data stays in your ClickHouse.

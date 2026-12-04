@@ -2335,6 +2335,18 @@ components:
               type: string
           propertyNames:
             type: string
+    GeoPoint:
+      type: object
+      required:
+      - lat
+      - lng
+      properties:
+        lat:
+          type: number
+          format: double
+        lng:
+          type: number
+          format: double
     GettingStarted:
       type: object
       required:
@@ -2964,60 +2976,32 @@ components:
     MapHub:
       type: object
       required:
-      - x
-      - y
+      - lat
+      - lng
       - name
-      - label
       properties:
-        x:
+        lat:
           type: number
           format: double
-        y:
+        lng:
           type: number
           format: double
         name:
           type: string
-        label:
-          oneOf:
-          - $ref: '#/components/schemas/MapLabel'
-          - type: 'null'
-    MapLabel:
-      type: object
-      required:
-      - text
-      - x
-      - y
-      - anchor
-      - leader
-      properties:
-        text:
-          type: string
-        x:
-          type: number
-          format: double
-        y:
-          type: number
-          format: double
-        anchor:
-          type: string
-        leader:
-          type:
-          - array
-          - 'null'
-          items:
-            type: number
-            format: double
     MapPath:
       type: object
       required:
-      - d
+      - from
+      - to
       - title
       - weight
       - kind
       - live
       properties:
-        d:
-          type: string
+        from:
+          $ref: '#/components/schemas/GeoPoint'
+        to:
+          $ref: '#/components/schemas/GeoPoint'
         title:
           type: string
         weight:
@@ -3031,8 +3015,8 @@ components:
       type: object
       required:
       - key
-      - x
-      - y
+      - lat
+      - lng
       - radius
       - name
       - state
@@ -3041,16 +3025,15 @@ components:
       - servers_count
       - regions
       - href
-      - label
       - cells
       properties:
         key:
           type: integer
           format: int64
-        x:
+        lat:
           type: number
           format: double
-        y:
+        lng:
           type: number
           format: double
         radius:
@@ -3070,10 +3053,6 @@ components:
           type: string
         href:
           type: string
-        label:
-          oneOf:
-          - $ref: '#/components/schemas/MapLabel'
-          - type: 'null'
         cells:
           type: array
           items:
@@ -3794,8 +3773,6 @@ components:
     WorldMap:
       type: object
       required:
-      - width
-      - height
       - hub
       - sites
       - links
@@ -3808,12 +3785,6 @@ components:
       - label_values
       - filters
       properties:
-        width:
-          type: number
-          format: double
-        height:
-          type: number
-          format: double
         hub:
           oneOf:
           - $ref: '#/components/schemas/MapHub'

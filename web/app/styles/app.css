@@ -123,6 +123,23 @@
     color: inherit;
   }
 
+  /* A modal's or the drawer's backdrop fades in, and fades out while the
+     overlay plays its way out (lib/motion.ts marks it data-closing). Motion
+     can't reach a pseudo-element, so this is CSS; the timings match. */
+  ::backdrop {
+    transition: opacity 180ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  [data-closing]::backdrop {
+    opacity: 0;
+    transition-duration: 120ms;
+    transition-timing-function: cubic-bezier(0.4, 0, 1, 1);
+  }
+  @starting-style {
+    :is(dialog[open], :popover-open)::backdrop {
+      opacity: 0;
+    }
+  }
+
   html,
   body {
     background: var(--color-canvas);
@@ -421,10 +438,19 @@
 }
 
 @layer components {
-  /* Exception: map — the world map's SVG paint (app/(shell)/map/page.tsx).
-     Stroke caps, dashes, opacity and paint order have no utilities, and a
+  /* Exception: map — the globe's SVG paint (components/map/globe.tsx).
+     Stroke caps, dashes, opacity and gradient stops have no utilities, and a
      site's fill follows its data-state. The text sizes are viewBox units, set
-     as fontSize attributes in the page, so they scale with the map. */
+     as fontSize attributes in the globe, so they scale with it. */
+  [data-globe-glow] stop {
+    stop-color: var(--color-accent);
+  }
+  [data-globe-sphere] {
+    fill: var(--color-canvas);
+    stroke: var(--color-line);
+    stroke-width: 1.5;
+  }
+
   [data-map-links] path,
   [data-map-link] {
     fill: none;
@@ -492,26 +518,6 @@
     }
     &:is(:hover, :focus-visible) circle {
       stroke: var(--color-ink);
-    }
-  }
-
-  [data-map-labels] {
-    pointer-events: none;
-
-    text {
-      fill: var(--color-ink);
-      font-weight: var(--font-weight-semibold);
-      paint-order: stroke;
-      stroke: var(--color-canvas);
-      stroke-width: 3;
-      stroke-linejoin: round;
-    }
-    text[data-hub] {
-      font-weight: var(--font-weight-bold);
-    }
-    line {
-      stroke: var(--color-ink-faint);
-      stroke-width: 0.8;
     }
   }
 

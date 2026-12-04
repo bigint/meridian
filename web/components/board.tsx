@@ -178,29 +178,6 @@ export const CellKey = () => {
   );
 };
 
-export const Disclosure = ({
-  summary,
-  open,
-  children
-}: {
-  summary: string;
-  open?: boolean;
-  children: React.ReactNode;
-}) => {
-  return (
-    <details className="group" open={open}>
-      <summary className="inline-flex items-center gap-1 text-xs font-medium text-ink-muted select-none hover:text-ink">
-        <Icon
-          name="chevron"
-          className="size-3.5 -rotate-90 transition-transform duration-150 group-open:rotate-0"
-        />
-        {summary}
-      </summary>
-      <div className="mt-3">{children}</div>
-    </details>
-  );
-};
-
 export const Pagination = ({
   label,
   previous,

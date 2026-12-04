@@ -1,7 +1,9 @@
 import { cx } from "@/lib/cx";
+import { Glide } from "./glide";
 
 // Views of the same thing, side by side in one box. Its items are buttons
-// (aria-pressed) or links (aria-current), styled by segmentClass.
+// (aria-pressed) or links (aria-current), styled by segmentClass. The chosen
+// one's fill slides from item to item (Glide).
 export const Segmented = ({
   as: Root = "div",
   className,
@@ -15,21 +17,24 @@ export const Segmented = ({
   return (
     <Root
       className={cx(
-        "inline-flex rounded-md border border-line bg-surface p-0.5",
+        "group/seg relative inline-flex rounded-md border border-line bg-surface p-0.5",
         className
       )}
       {...props}
     >
+      <Glide className="rounded-sm bg-canvas ring-1 ring-line ring-inset" />
       {children}
     </Root>
   );
 };
 
-// segmentClass is one item's look. The chosen one has a raised, ringed fill.
+// segmentClass is one item's look. The chosen one has a raised, ringed fill:
+// its own until the page runs, then the row's sliding Glide.
 export const segmentClass = (): string => {
   return cx(
-    "cursor-pointer rounded-sm border-0 bg-transparent px-2.5 py-1 text-xs font-medium text-ink-muted hover:text-ink",
+    "relative cursor-pointer rounded-sm border-0 bg-transparent px-2.5 py-1 text-xs font-medium text-ink-muted transition-colors duration-150 hover:text-ink",
     "aria-pressed:bg-canvas aria-pressed:text-ink aria-pressed:ring-1 aria-pressed:ring-line aria-pressed:ring-inset",
-    "aria-[current=true]:bg-canvas aria-[current=true]:text-ink aria-[current=true]:ring-1 aria-[current=true]:ring-line aria-[current=true]:ring-inset"
+    "aria-[current=true]:bg-canvas aria-[current=true]:text-ink aria-[current=true]:ring-1 aria-[current=true]:ring-line aria-[current=true]:ring-inset",
+    "group-data-glide/seg:bg-transparent! group-data-glide/seg:ring-0!"
   );
 };

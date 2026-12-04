@@ -56,6 +56,9 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           build-args: ${{ matrix.build-args }}
+          # CI's amd64 layers from main. A tag run can read main's cache but
+          # what it writes stays with the tag, so it writes nothing.
+          cache-from: type=gha,scope=${{ matrix.name }}
           tags: |
             ghcr.io/${{ github.repository_owner }}/${{ matrix.name }}:${{ github.ref_name }}
             ghcr.io/${{ github.repository_owner }}/${{ matrix.name }}:latest

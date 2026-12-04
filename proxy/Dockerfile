@@ -18,7 +18,6 @@ RUN cargo chef prepare --recipe-path recipe.json
 
 FROM chef AS build
 ARG TARGETARCH
-ARG VERSION=dev
 RUN case "$TARGETARCH" in \
       arm64) echo aarch64-unknown-linux-musl ;; \
       *) echo x86_64-unknown-linux-musl ;; \
@@ -29,6 +28,9 @@ RUN rustup toolchain install && rustup target add "$(cat /triple)"
 COPY --from=plan /src/recipe.json ./
 RUN cargo chef cook --release --zigbuild --target "$(cat /triple)" -p meridian-proxy --recipe-path recipe.json
 COPY . .
+# Only the last step sees the version, so a release reuses the cached
+# dependency build.
+ARG VERSION=dev
 RUN MERIDIAN_VERSION="$VERSION" cargo zigbuild --release --locked --target "$(cat /triple)" -p meridian-proxy \
  && cp "target/$(cat /triple)/release/meridian-proxy" /meridian-proxy
 

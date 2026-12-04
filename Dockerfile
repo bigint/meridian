@@ -49,7 +49,9 @@ RUN cargo zigbuild --release --locked --target "$(cat /triple)" -p meridian-serv
  && cp "target/$(cat /triple)/release/meridian" /meridian
 
 # The Next.js server, as its standalone output: only the modules it needs.
-FROM docker.io/library/node:24-slim AS web
+# Built on the build machine's own platform, since the output is JavaScript:
+# an arm64 image doesn't build it under emulation.
+FROM --platform=$BUILDPLATFORM docker.io/library/node:24-slim AS web
 ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
     NEXT_TELEMETRY_DISABLED=1
 RUN corepack enable
@@ -58,6 +60,10 @@ COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
 COPY web/ ./
 RUN pnpm build:standalone
+
+# Node for the image's own platform. Only copied from, so nothing runs
+# emulated.
+FROM docker.io/library/node:24-slim AS node
 
 # Final stage for the app image. Node is one binary.
 FROM docker.io/library/debian:trixie-slim
@@ -87,7 +93,7 @@ RUN groupadd --system --gid 1000 meridian && \
 WORKDIR /meridian
 
 # Owned by root, so the web user can't change the code it runs.
-COPY --from=web /usr/local/bin/node /usr/local/bin/node
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
 COPY --from=server /meridian /meridian/bin/meridian
 COPY --from=web /src/web/.next/standalone /meridian/web
 

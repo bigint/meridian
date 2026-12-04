@@ -33,9 +33,6 @@ deny = [
   # TLS is rustls everywhere: no system OpenSSL in any binary.
   { name = "openssl" },
   { name = "openssl-sys" },
-  # rustls runs on ring: aws-lc needs cmake and a C toolchain to build.
-  { name = "aws-lc-rs" },
-  { name = "aws-lc-sys" },
 ]
 
 [sources]

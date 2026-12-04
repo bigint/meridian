@@ -186,23 +186,40 @@ pub enum TlsError {
     Rustls(#[source] rustls::Error),
 }
 
-/// Makes ring the process's TLS provider, for anything that builds its own
-/// rustls config, such as a reqwest client without
+/// The TLS provider for everything Meridian runs: aws-lc-rs, offering the
+/// X25519MLKEM768 post-quantum hybrid first, so a peer that has it never
+/// agrees keys over a 256-bit curve alone.
+pub fn provider() -> CryptoProvider {
+    rustls::crypto::aws_lc_rs::default_provider()
+}
+
+/// [`provider`] narrowed to X25519MLKEM768: for connections between
+/// Meridian's own pieces, which all have it, so none falls back to a
+/// classical key exchange.
+pub fn post_quantum_provider() -> CryptoProvider {
+    CryptoProvider {
+        kx_groups: vec![rustls::crypto::aws_lc_rs::kx_group::X25519MLKEM768],
+        ..provider()
+    }
+}
+
+/// Makes [`provider`] the process's TLS provider, for anything that builds
+/// its own rustls config, such as a reqwest client without
 /// `use_preconfigured_tls`. Call it first thing in `main`; a second call
 /// changes nothing.
-pub fn install_ring() {
+pub fn install_provider() {
     // An error only means a provider is installed already.
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = provider().install_default();
 }
 
 /// The client TLS config for Meridian: with a pin, only that key; without
-/// one, the system's roots. TLS 1.2 and 1.3 over ring, no ALPN, so it works
-/// as is for reqwest's `use_preconfigured_tls` and for tokio-tungstenite's
-/// `Connector::Rustls`.
+/// one, the system's roots. TLS 1.3 only, as the post-quantum key exchange
+/// needs, with no ALPN, so it works as is for reqwest's
+/// `use_preconfigured_tls` and for tokio-tungstenite's `Connector::Rustls`.
 pub fn client_config(pin: Option<Pin>) -> Result<ClientConfig, TlsError> {
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(post_quantum_provider());
     let builder = ClientConfig::builder_with_provider(Arc::clone(&provider))
-        .with_safe_default_protocol_versions()
+        .with_protocol_versions(&[&rustls::version::TLS13])
         .map_err(TlsError::Rustls)?;
     let config = match pin {
         Some(pin) => builder

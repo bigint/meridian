@@ -4,10 +4,13 @@
 
 use std::collections::{BTreeMap, HashSet};
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use meridian_proto::node::{self, Desired, Restart, RestartPolicy, Tunnel, Unit};
 use sqlx::PgConnection;
 
 use super::{DesiredError, key, service_of};
+use crate::auth::keys::derive_key;
 use crate::cloudflare;
 use crate::deployments;
 use crate::join::{self, JoinError};
@@ -18,9 +21,12 @@ use crate::vault::Vault;
 
 /// Server `id`'s desired state, its revision filled in. `None` when the
 /// server isn't on the mesh, or is deleted: it is told nothing.
+/// `secret_key` is `MERIDIAN_SECRET_KEY`, the root of the mesh's preshared
+/// keys.
 pub async fn desired_for(
     store: &Store,
     vault: Option<&Vault>,
+    secret_key: &str,
     server_id: i64,
 ) -> Result<Option<Desired>, DesiredError> {
     let mesh = match join::mesh(store, server_id).await {
@@ -29,15 +35,16 @@ pub async fn desired_for(
         Err(err) => return Err(err.into()),
     };
     let mut conn = store.read().acquire().await?;
+    let Some(server) = servers::get(&mut *conn, server_id).await? else {
+        return Ok(None);
+    };
     let mut desired = Desired {
-        mesh: wire_mesh(mesh),
+        mesh: wire_mesh(mesh, server.wg_public_key.as_deref(), secret_key),
         ..Desired::default()
     };
     // Only a node serves: a builder on the mesh runs no connector, so
     // Cloudflare never sends a request its way.
-    let is_node = servers::get(&mut *conn, server_id)
-        .await?
-        .is_some_and(|s| s.is_live_node());
+    let is_node = server.is_live_node();
     if is_node {
         desired.tunnel = cloudflare::tunnel_token(&mut *conn, vault)
             .await?
@@ -66,8 +73,9 @@ pub async fn desired_for(
     Ok(Some(desired))
 }
 
-/// A server's place on the mesh, as the node reads it.
-fn wire_mesh(mesh: join::Mesh) -> node::Mesh {
+/// A server's place on the mesh, as the node reads it: `own_key` is its
+/// WireGuard public key, without which its peers get no preshared key.
+fn wire_mesh(mesh: join::Mesh, own_key: Option<&str>, secret_key: &str) -> node::Mesh {
     node::Mesh {
         address: mesh.address,
         subnet: mesh.subnet.unwrap_or_default(),
@@ -76,12 +84,25 @@ fn wire_mesh(mesh: join::Mesh) -> node::Mesh {
             .peers
             .into_iter()
             .map(|p| node::Peer {
+                preshared_key: own_key
+                    .map_or_default(|own| preshared_key(secret_key, own, &p.public_key)),
                 public_key: p.public_key,
                 endpoint: p.endpoint.unwrap_or_default(),
                 allowed_ips: p.allowed_ips,
             })
             .collect(),
     }
+}
+
+/// The preshared key of the WireGuard pair `a`, `b` (their public keys),
+/// base64: derived from the secret, so both ends get the same key without
+/// it being stored, and a server with a new key gets new ones.
+fn preshared_key(secret_key: &str, a: &str, b: &str) -> String {
+    let (low, high) = if a <= b { (a, b) } else { (b, a) };
+    STANDARD.encode(derive_key::<32>(
+        secret_key,
+        &format!("meridian mesh preshared key\0{low}\0{high}"),
+    ))
 }
 
 /// Where each domain served on another node goes: the Torii of every live

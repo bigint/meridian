@@ -73,6 +73,10 @@ fn peer(peer: &Peer) -> WireguardPeer {
         WireguardPeerAttribute::PersistentKeepalive(KEEPALIVE_SECS),
         WireguardPeerAttribute::Flags(WireguardPeerFlags::ReplaceAllowedIps),
     ];
+    // Always set, so a key Meridian stopped sending is cleared to zero.
+    attributes.push(WireguardPeerAttribute::PresharedKey(
+        peer.preshared_key.unwrap_or_default(),
+    ));
     if let Some(endpoint) = peer.endpoint {
         attributes.push(WireguardPeerAttribute::Endpoint(endpoint));
     }

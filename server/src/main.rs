@@ -146,8 +146,8 @@ fn serve_command() -> ExitCode {
         }
     };
     init_logging(config.log_level);
-    // reqwest is built without a crypto provider: ring is the process's.
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    // reqwest is built without a crypto provider: aws-lc-rs is the process's.
+    meridian_proto::pin::install_provider();
     match block_on(serve(config)).and_then(|served| served) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {

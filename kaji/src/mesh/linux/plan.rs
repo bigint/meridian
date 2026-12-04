@@ -1,6 +1,7 @@
 //! What `wg0` should be, read from Meridian's mesh and checked before
 //! anything on the server changes, so a malformed mesh changes nothing.
 
+use std::fmt;
 use std::net::SocketAddr;
 
 use base64::Engine as _;
@@ -28,12 +29,26 @@ pub(super) struct Wanted {
 }
 
 /// Another server, as WireGuard takes it.
-#[derive(Debug)]
 pub(super) struct Peer {
     pub public_key: [u8; 32],
+    /// Mixed into every handshake with this peer; none when Meridian sent
+    /// none.
+    pub preshared_key: Option<[u8; 32]>,
     pub endpoint: Option<SocketAddr>,
     /// Masked to their prefix, as WireGuard keeps them.
     pub allowed_ips: Vec<IpNet>,
+}
+
+/// Leaves the preshared key out.
+impl fmt::Debug for Peer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Peer")
+            .field("public_key", &STANDARD.encode(self.public_key))
+            .field("preshared_key", &self.preshared_key.map(|_| "<redacted>"))
+            .field("endpoint", &self.endpoint)
+            .field("allowed_ips", &self.allowed_ips)
+            .finish()
+    }
 }
 
 impl Wanted {
@@ -70,6 +85,17 @@ impl Peer {
             .ok()
             .and_then(|key| <[u8; 32]>::try_from(key).ok())
             .ok_or_else(|| ApplyError::PeerKey { peer: name() })?;
+        let preshared_key = if peer.preshared_key.is_empty() {
+            None
+        } else {
+            Some(
+                STANDARD
+                    .decode(peer.preshared_key.trim())
+                    .ok()
+                    .and_then(|key| <[u8; 32]>::try_from(key).ok())
+                    .ok_or_else(|| ApplyError::PresharedKey { peer: name() })?,
+            )
+        };
         let endpoint = if peer.endpoint.is_empty() {
             None
         } else {
@@ -103,6 +129,7 @@ impl Peer {
             .collect::<Result<_, _>>()?;
         Ok(Self {
             public_key,
+            preshared_key,
             endpoint,
             allowed_ips,
         })

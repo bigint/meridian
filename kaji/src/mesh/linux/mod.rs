@@ -30,6 +30,8 @@ pub enum ApplyError {
     },
     #[error("peer {peer}: not a WireGuard public key")]
     PeerKey { peer: String },
+    #[error("peer {peer}: not a WireGuard preshared key")]
+    PresharedKey { peer: String },
     #[error("peer {peer}: endpoint {endpoint:?}")]
     Endpoint {
         peer: String,

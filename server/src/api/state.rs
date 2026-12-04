@@ -38,7 +38,7 @@ pub struct AppState {
     /// then nothing secret can be kept.
     pub vault: Option<Vault>,
     pub auth: Auth,
-    /// The outbound HTTP client (rustls with ring), with [`HTTP_TIMEOUT`].
+    /// The outbound HTTP client (rustls with aws-lc-rs), with [`HTTP_TIMEOUT`].
     pub http: reqwest::Client,
     /// The live hub (server-live).
     pub live: Hub,

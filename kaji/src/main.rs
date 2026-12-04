@@ -92,7 +92,7 @@ fn failure(err: impl Into<anyhow::Error>) -> Exit {
 }
 
 fn main() -> ExitCode {
-    meridian_proto::pin::install_ring();
+    meridian_proto::pin::install_provider();
     match dispatch(Cli::parse()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(Exit::Usage(err)) => {

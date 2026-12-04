@@ -108,6 +108,12 @@ fn set_request(key: &PrivateKey, wanted: &Wanted) -> String {
     out.push_str("replace_peers=true\n");
     for peer in &wanted.peers {
         let _ = writeln!(out, "public_key={}", hex(&peer.public_key));
+        // Always set, so a key Meridian stopped sending is cleared to zero.
+        let _ = writeln!(
+            out,
+            "preshared_key={}",
+            hex(&peer.preshared_key.unwrap_or_default())
+        );
         if let Some(endpoint) = peer.endpoint {
             let _ = writeln!(out, "endpoint={endpoint}");
         }

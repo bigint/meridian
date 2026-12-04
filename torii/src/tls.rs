@@ -5,7 +5,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use rustls::ServerConfig;
-use rustls::crypto::ring;
 use rustls_pki_types::pem::{self, PemObject as _};
 use rustls_pki_types::{CertificateDer, PrivateKeyDer};
 
@@ -22,7 +21,8 @@ pub enum TlsError {
 }
 
 /// A server config for the PEM certificate chain at `cert` and its private
-/// key at `key`, offering HTTP/2 and HTTP/1.1.
+/// key at `key`, offering HTTP/2 and HTTP/1.1, and X25519MLKEM768 first
+/// for key exchange.
 pub fn server_config(cert: &Path, key: &Path) -> Result<Arc<ServerConfig>, TlsError> {
     let certificate = |source| TlsError::Certificate {
         path: cert.to_owned(),
@@ -42,7 +42,7 @@ pub fn server_config(cert: &Path, key: &Path) -> Result<Arc<ServerConfig>, TlsEr
         source,
     })?;
 
-    let mut config = ServerConfig::builder_with_provider(Arc::new(ring::default_provider()))
+    let mut config = ServerConfig::builder_with_provider(Arc::new(meridian_proto::pin::provider()))
         .with_safe_default_protocol_versions()?
         .with_no_client_auth()
         .with_single_cert(chain, key)?;

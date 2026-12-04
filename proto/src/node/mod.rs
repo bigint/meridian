@@ -106,15 +106,31 @@ pub struct Mesh {
 }
 
 /// Another server on the mesh.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Peer {
     /// Its WireGuard public key, base64.
     pub public_key: String,
+    /// The 32-byte key this pair of servers mixes into every handshake,
+    /// base64: WireGuard's own key exchange is X25519 alone, and this keeps
+    /// the tunnel's traffic safe if that curve falls.
+    pub preshared_key: String,
     /// `<public ip>:51820`; empty when it has no public address.
     pub endpoint: String,
     /// Its `/32` mesh address, and its container subnet if it is a node.
     #[serde(deserialize_with = "null_as_default")]
     pub allowed_ips: Vec<String>,
+}
+
+/// Leaves the preshared key out.
+impl fmt::Debug for Peer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Peer")
+            .field("public_key", &self.public_key)
+            .field("preshared_key", &"<redacted>")
+            .field("endpoint", &self.endpoint)
+            .field("allowed_ips", &self.allowed_ips)
+            .finish()
+    }
 }
 
 /// One replica of a service, resolved by Meridian: everything `kaji node`

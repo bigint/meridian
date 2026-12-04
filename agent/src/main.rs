@@ -65,7 +65,7 @@ fn main() -> ExitCode {
         )
         .with_writer(io::stderr)
         .init();
-    meridian_proto::pin::install_ring();
+    meridian_proto::pin::install_provider();
 
     let config = match Config::from_env(!cli.print) {
         Ok(config) => config,

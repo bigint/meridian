@@ -311,8 +311,16 @@ control() {
   [ -n "$(setting MERIDIAN_SECRET_KEY)" ] || save MERIDIAN_SECRET_KEY "$(openssl rand -hex 64)"
   [ -n "$(setting MERIDIAN_SECRETS_KEY)" ] || save MERIDIAN_SECRETS_KEY "$(openssl rand -base64 32)"
   mkdir -p "$TLS_DIR"
+  # P-384: 256-bit curves are no longer trusted for signatures. A certificate
+  # on any other curve is replaced, and every joined server needs the new
+  # pin (see the end of the install).
+  if [ -s "$TLS_DIR/cert.pem" ] && ! openssl x509 -in "$TLS_DIR/cert.pem" -noout -text | grep -q 'Public-Key: (384 bit)'; then
+    say "Replacing the certificate with a P-384 one; joined servers need the new pin."
+    rotated=yes
+    rm -f "$TLS_DIR/cert.pem" "$TLS_DIR/key.pem"
+  fi
   if [ ! -s "$TLS_DIR/cert.pem" ]; then
-    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -days 3650 -nodes \
+    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-384 -pkeyopt ec_param_enc:named_curve -sha384 -days 3650 -nodes \
       -subj "/CN=$public_ip" -addext "subjectAltName=IP:$public_ip" \
       -keyout "$TLS_DIR/key.pem" -out "$TLS_DIR/cert.pem" >/dev/null 2>&1
     chmod 0600 "$TLS_DIR/key.pem"
@@ -356,6 +364,8 @@ join() {
   step "Joining $join_url"
   if [ -n "$(setting MERIDIAN_TOKEN)" ] && [ -n "$(setting MERIDIAN_SERVER_ID)" ]; then
     say "Already joined as server $(setting MERIDIAN_SERVER_ID); keeping that identity."
+    # A new --pin is how a joined server follows Meridian's new certificate.
+    [ -z "$pin" ] || save MERIDIAN_PIN "$pin"
     return
   fi
   [ -n "$join_url" ] && [ -n "$token" ] || die "--join and --token are required to join"
@@ -452,6 +462,11 @@ if has_role control; then
   say ""
   say "Your browser will warn about the self-signed certificate. Check that its"
   say "SHA-256 fingerprint matches the one above, then sign in with the setup code."
+  if [ "${rotated:-}" = yes ]; then
+    say ""
+    say "The certificate changed. On every other server, run the installer again"
+    say "with its roles and --pin $(setting MERIDIAN_PIN)"
+  fi
 else
   say "This server joined $(setting MERIDIAN_URL) as $roles."
 fi

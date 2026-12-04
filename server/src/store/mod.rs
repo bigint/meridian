@@ -27,6 +27,21 @@ const WRITERS: u32 = 4;
 const OPEN_WAIT: Duration = Duration::from_mins(2);
 /// The advisory lock every write transaction holds: "meridian" in ASCII.
 const WRITE_LOCK: i64 = 0x6d65_7269_6469_616e;
+/// Postgres's bounds on a writer, so one that stalls can't hold the write
+/// lock, and with it every other writer, for good: how long it may wait for
+/// a lock, the write lock included, and how long it may sit idle in its
+/// transaction. A writer past either fails, and its transaction rolls back.
+const WRITER_LIMITS: [(&str, &str); 2] = [
+    ("lock_timeout", "30s"),
+    ("idle_in_transaction_session_timeout", "60s"),
+];
+/// How long a read may run: the pages' queries take milliseconds.
+const READER_LIMITS: [(&str, &str); 2] = [
+    ("default_transaction_read_only", "on"),
+    ("statement_timeout", "30s"),
+];
+/// Postgres's code for a lock not taken in time.
+pub const LOCK_NOT_AVAILABLE: &str = "55P03";
 
 /// A write transaction: commit it, or drop it to roll back.
 pub type Tx = Transaction<'static, Postgres>;
@@ -74,10 +89,11 @@ impl Store {
 
         let write = PgPoolOptions::new()
             .max_connections(WRITERS)
-            // A writer queues behind the others for the lock; a burst of
-            // snapshots may make that wait long, so it isn't cut short.
+            // A burst of snapshots can hold every writer connection for a
+            // while, so waiting for one gets a minute; waiting for the lock
+            // once connected is bounded by `WRITER_LIMITS`.
             .acquire_timeout(Duration::from_mins(1))
-            .connect_lazy_with(options.clone());
+            .connect_lazy_with(options.clone().options(WRITER_LIMITS));
         wait_for(&write).await?;
         sqlx::migrate!("./migrations")
             .run(&write)
@@ -86,7 +102,7 @@ impl Store {
 
         let read = PgPoolOptions::new()
             .max_connections(READERS)
-            .connect_lazy_with(options.options([("default_transaction_read_only", "on")]));
+            .connect_lazy_with(options.options(READER_LIMITS));
         Ok(Self {
             read,
             write,

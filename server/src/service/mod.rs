@@ -5,9 +5,9 @@
 mod row;
 mod variables;
 
-use std::fmt;
-
 use serde::{Deserialize, Serialize};
+
+use crate::form::FieldErrors;
 
 pub use self::row::{
     Service, auto_deploying, domains, get, on_server, pause_auto_deploy, set_head, set_settings,
@@ -20,7 +20,7 @@ pub use self::variables::{
 /// The default port a service listens on.
 pub const DEFAULT_PORT: i64 = 8080;
 
-/// The longest Dockerfile path kept, in bytes.
+/// The longest Dockerfile path or branch name kept, in bytes.
 const MAX_PATH: usize = 255;
 
 /// A service's settings, as the UI edits them and a deployment keeps them.
@@ -61,6 +61,14 @@ pub struct Source {
     /// A full image reference with a tag or a digest.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub image: String,
+}
+
+impl Source {
+    /// Whether `other` names the same repository and branch, so a head read
+    /// from one is the other's.
+    pub fn same_branch(&self, other: &Self) -> bool {
+        self.repo == other.repo && self.branch == other.branch
+    }
 }
 
 /// What Docker does when the service's container exits.
@@ -106,18 +114,6 @@ fn valid_repo(repo: &str) -> bool {
         .is_some_and(|(owner, name)| part(owner) && part(name))
 }
 
-/// What is wrong with settings: one problem per line.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Problems(pub Vec<&'static str>);
-
-impl fmt::Display for Problems {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0.join("\n"))
-    }
-}
-
-impl std::error::Error for Problems {}
-
 impl Settings {
     /// A new service's settings for a source of `kind`.
     pub fn defaults(kind: &str) -> Self {
@@ -142,65 +138,60 @@ impl Settings {
         }
     }
 
-    /// What, if anything, is wrong with these settings.
-    pub fn validate(&self) -> Result<(), Problems> {
-        let mut bad = Vec::new();
+    /// What, if anything, is wrong with these settings, keyed by the name
+    /// of the setting's field in the API (`repo`, `branch`, `root_dir`,
+    /// `dockerfile_path`, `image`, `port`, `health_path`, `max_retries`).
+    /// The source's kind and the restart policy are the API's words,
+    /// checked as it reads them.
+    pub fn validate(&self) -> Result<(), FieldErrors> {
+        let mut bad = FieldErrors::new();
         let source = &self.source;
-        match source.kind.as_str() {
-            KIND_REPO => {
-                if source.repo.is_empty() {
-                    bad.push("repository is required");
-                } else if !valid_repo(&source.repo) {
-                    bad.push("repository must be owner/name");
-                }
-                if source.branch.is_empty() {
-                    bad.push("branch is required");
-                }
-                let dir = source.root_dir.as_str();
-                if !dir.is_empty() {
-                    if dir.starts_with('/') || dir.ends_with('/') {
-                        bad.push("root directory has no leading or trailing slash");
-                    } else if leaves_root(dir) {
-                        bad.push("root directory can't leave the repository");
-                    }
-                }
-                let file = source.dockerfile_path.as_str();
-                if !file.is_empty() {
-                    if file.starts_with('/') || file.ends_with('/') {
-                        bad.push("Dockerfile path has no leading or trailing slash");
-                    } else if leaves_root(file) {
-                        bad.push("Dockerfile path can't leave the root directory");
-                    } else if file.len() > MAX_PATH {
-                        bad.push("Dockerfile path is at most 255 characters");
-                    }
+        if source.kind == KIND_IMAGE {
+            if source.image.is_empty() {
+                bad.add("image", "is required");
+            } else if !has_tag(&source.image) {
+                bad.add("image", "needs a tag, such as :latest, or a digest");
+            }
+        } else {
+            if source.repo.is_empty() {
+                bad.add("repo", "is required");
+            } else if !valid_repo(&source.repo) {
+                bad.add("repo", "must be owner/name");
+            }
+            if source.branch.is_empty() {
+                bad.add("branch", "is required");
+            } else if source.branch.len() > MAX_PATH {
+                bad.add("branch", "is at most 255 characters");
+            }
+            let dir = source.root_dir.as_str();
+            if !dir.is_empty() {
+                if dir.starts_with('/') || dir.ends_with('/') {
+                    bad.add("root_dir", "has no leading or trailing slash");
+                } else if leaves_root(dir) {
+                    bad.add("root_dir", "can't leave the repository");
                 }
             }
-            KIND_IMAGE => {
-                if source.image.is_empty() {
-                    bad.push("image is required");
-                } else if !has_tag(&source.image) {
-                    bad.push("image needs a tag, such as :latest, or a digest");
+            let file = source.dockerfile_path.as_str();
+            if !file.is_empty() {
+                if file.starts_with('/') || file.ends_with('/') {
+                    bad.add("dockerfile_path", "has no leading or trailing slash");
+                } else if leaves_root(file) {
+                    bad.add("dockerfile_path", "can't leave the root directory");
+                } else if file.len() > MAX_PATH {
+                    bad.add("dockerfile_path", "is at most 255 characters");
                 }
             }
-            _ => bad.push("source must be a repository or an image"),
         }
         if !(1..=65535).contains(&self.port) {
-            bad.push("port must be between 1 and 65535");
+            bad.add("port", "must be between 1 and 65535");
         }
         if !self.health_path.is_empty() && !self.health_path.starts_with('/') {
-            bad.push("health check path starts with /");
-        }
-        if !matches!(self.restart.policy.as_str(), "no" | "on-failure" | "always") {
-            bad.push("restart policy must be no, on-failure or always");
+            bad.add("health_path", "starts with /");
         }
         if self.restart.max_retries < 0 {
-            bad.push("max retries can't be negative");
+            bad.add("max_retries", "can't be negative");
         }
-        if bad.is_empty() {
-            Ok(())
-        } else {
-            Err(Problems(bad))
-        }
+        bad.into_result()
     }
 
     /// Whether going from `self` to `next` needs a new image, not only a new

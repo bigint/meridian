@@ -10,9 +10,9 @@ type LogView = components["schemas"]["LogView"];
 
 // Where the feed stands: streaming, on its way, or with nothing to stream.
 export type FeedStatus = "streaming" | "connecting" | "none";
-type Batch = { source: number; backlog?: boolean; lines?: { m: string }[] };
+type Batch = components["schemas"]["LiveBatch"];
 
-// meridian-node names an app svc-<id>: its containers svc-<id>-<role>-<version> and
+// meridian-node names a service svc-<id>: its containers svc-<id>-<role>-<version> and
 // the proxy's services svc-<id>-<role>.
 const serviceIdOf = (name: string): number | null => {
   const match = /^svc-(\d+)(?:-|\s|$)/.exec(name);

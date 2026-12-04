@@ -2,7 +2,7 @@
 //! one entity's rows aggregate to, how the entities combine, and how request
 //! groups are ranked for the top ten.
 
-use crate::api::model::{HistoryUnit, SeriesBy};
+use crate::api::model::{HistoryUnit, HistoryWarning, SeriesBy};
 use crate::clickhouse::{
     TABLE_CONTAINER_METRICS, TABLE_CONTAINER_METRICS_1M, TABLE_HOST_METRICS, TABLE_HOST_METRICS_1M,
     TABLE_HTTP, TABLE_HTTP_1M,
@@ -388,7 +388,7 @@ impl Metric {
         scope: Scope,
         by: Option<SeriesBy>,
         rollup: bool,
-    ) -> Result<&'static str, String> {
+    ) -> Result<&'static str, HistoryWarning> {
         let by_host = matches!(by, None | Some(SeriesBy::Server));
         if self.is_http() {
             let rolls = matches!(by, None | Some(SeriesBy::Service | SeriesBy::Server));
@@ -407,24 +407,21 @@ impl Metric {
         }
         let name = self.name();
         if self.host_only() {
-            return Err(if scope.per_host() {
-                format!(
-                    "W_METRIC_UNAVAILABLE: {name} can't be split by {}",
-                    by.map_or("", by_name)
-                )
-            } else {
-                format!(
-                    "W_METRIC_UNAVAILABLE: {name} is kept per server, not per {}",
-                    scope.name()
-                )
-            });
+            return Err(HistoryWarning::metric_unavailable(
+                name,
+                if scope.per_host() {
+                    format!("{name} can't be split by {}", by.map_or("", by_name))
+                } else {
+                    format!("{name} is kept per server, not per {}", scope.name())
+                },
+            ));
         }
         if let Some(by) = by
             && group(TABLE_CONTAINER_METRICS, by).is_none()
         {
-            return Err(format!(
-                "W_METRIC_UNAVAILABLE: {name} can't be split by {}",
-                by_name(by)
+            return Err(HistoryWarning::metric_unavailable(
+                name,
+                format!("{name} can't be split by {}", by_name(by)),
             ));
         }
         Ok(if rollup {

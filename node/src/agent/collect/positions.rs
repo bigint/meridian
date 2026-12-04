@@ -3,27 +3,25 @@
 //!
 //! They are kept in memory and saved to `<MERIDIAN_STATE_DIR>/ship.json`
 //! (`{"containers": {<id>: <RFC 3339 stamp>}}`) at most every two seconds,
-//! atomically: a temp file, synced, renamed over the old one. A state dir
-//! that can't be written costs a warning; positions are then kept only
-//! until the agent restarts.
+//! atomically. A state dir that can't be written costs a warning; positions
+//! are then kept only until the agent restarts.
 
 use std::collections::HashMap;
 use std::fs;
-use std::io::{self, Read as _, Write as _};
+use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use meridian_proto::fs::write_atomic;
+use meridian_proto::runtime::report;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 use tokio_util::sync::CancellationToken;
 
 use crate::agent::containers::is_container_id;
-use crate::report::report;
 
 const FILE: &str = "ship.json";
-/// What a temp file beside it starts with.
-const TEMP_PREFIX: &str = ".ship.json.";
 const SAVE_EVERY: Duration = Duration::from_secs(2);
 const MAX_FILE: u64 = 16 << 20;
 
@@ -52,13 +50,9 @@ impl Positions {
         let path = dir.join(FILE);
         let read = {
             let path = path.clone();
-            let dir = dir.to_owned();
-            tokio::task::spawn_blocking(move || {
-                remove_temps(&dir);
-                read_file(&path)
-            })
-            .await
-            .unwrap_or_else(|err| Err(io::Error::other(err)))
+            tokio::task::spawn_blocking(move || read_file(&path))
+                .await
+                .unwrap_or_else(|err| Err(io::Error::other(err)))
         };
         let stamps = match read {
             Ok(Some(text)) => match serde_json::from_str::<Saved<String>>(&text) {
@@ -212,39 +206,4 @@ fn read_file(path: &Path) -> io::Result<Option<String>> {
         return Err(io::Error::other(format!("larger than {MAX_FILE} bytes")));
     }
     Ok(Some(text))
-}
-
-/// Writes `data` to a temp file beside `path` and renames it over `path`,
-/// so a crash leaves either the old file or the new one.
-fn write_atomic(path: &Path, data: &[u8]) -> io::Result<()> {
-    let dir = path.parent().unwrap_or_else(|| Path::new("."));
-    let temp = dir.join(format!("{TEMP_PREFIX}{}", std::process::id()));
-    let written = (|| {
-        let mut file = fs::File::create(&temp)?;
-        file.write_all(data)?;
-        file.sync_all()?;
-        fs::rename(&temp, path)
-    })();
-    if written.is_err() {
-        let _ = fs::remove_file(&temp);
-        return written;
-    }
-    // The rename lives in the directory: sync it too, or a power cut can
-    // undo it. Not every filesystem lets a directory sync.
-    if let Ok(dir) = fs::File::open(dir) {
-        let _ = dir.sync_all();
-    }
-    Ok(())
-}
-
-/// Deletes the temp files a crash in the middle of a save left behind.
-fn remove_temps(dir: &Path) {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        if entry.file_name().to_string_lossy().starts_with(TEMP_PREFIX) {
-            let _ = fs::remove_file(entry.path());
-        }
-    }
 }

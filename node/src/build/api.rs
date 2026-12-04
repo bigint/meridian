@@ -8,7 +8,7 @@ use meridian_proto::build::{self, BuildJob, BuildResult, CLAIM_PATH};
 use reqwest::{Method, Response, StatusCode, header};
 use tokio_util::sync::CancellationToken;
 
-use crate::meridian::{Meridian, MeridianError};
+use crate::meridian::{BodyEnd, Meridian, MeridianError, read_body};
 
 /// Each call's whole time, the answer's body included.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
@@ -46,7 +46,8 @@ pub enum ApiError {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Appended {
     Yes,
-    /// 409: the build was cancelled or replaced, and should stop.
+    /// 409: the build was cancelled or replaced, and should stop; 404: it
+    /// is no longer this builder's (gone, or claimed again by another).
     Cancelled,
 }
 
@@ -54,7 +55,8 @@ pub(super) enum Appended {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Finished {
     Recorded,
-    /// 409: the build had already stopped building; nothing changed.
+    /// 409: the build had already stopped building, or 404: it is no
+    /// longer this builder's; nothing changed.
     AlreadyStopped,
 }
 
@@ -116,7 +118,7 @@ impl Api {
             )
             .await?;
         match status {
-            StatusCode::CONFLICT => Ok(Appended::Cancelled),
+            StatusCode::CONFLICT | StatusCode::NOT_FOUND => Ok(Appended::Cancelled),
             status if status.is_success() => Ok(Appended::Yes),
             status => Err(status_error(Method::POST, &path, status)),
         }
@@ -144,7 +146,9 @@ impl Api {
                 )
                 .await
             {
-                Ok((StatusCode::CONFLICT, _)) => return Ok(Finished::AlreadyStopped),
+                Ok((StatusCode::CONFLICT | StatusCode::NOT_FOUND, _)) => {
+                    return Ok(Finished::AlreadyStopped);
+                }
                 Ok((status, _)) if status.is_success() => return Ok(Finished::Recorded),
                 Ok((status, _)) if status.is_client_error() => {
                     return Err(status_error(Method::POST, &path, status));
@@ -182,24 +186,19 @@ impl Api {
         if let Some(body) = body {
             request = request.body(body);
         }
-        let mut response = request
+        let response = request
             .send()
             .await
             .map_err(|source| send_error(method.clone(), path, source))?;
         let status = response.status();
-        let mut answer = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(|source| ApiError::Read {
-            method: method.clone(),
-            path: path.to_owned(),
-            source,
-        })? {
-            let room = MAX_ANSWER_BYTES - answer.len();
-            answer.extend_from_slice(&chunk[..chunk.len().min(room)]);
-            if answer.len() == MAX_ANSWER_BYTES {
-                break;
-            }
+        match read_body(response, MAX_ANSWER_BYTES).await {
+            (answer, BodyEnd::Complete | BodyEnd::Cut) => Ok((status, answer)),
+            (_, BodyEnd::Broke(source)) => Err(ApiError::Read {
+                method,
+                path: path.to_owned(),
+                source,
+            }),
         }
-        Ok((status, answer))
     }
 }
 

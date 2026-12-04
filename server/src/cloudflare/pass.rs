@@ -1,15 +1,19 @@
-//! One pass of the reconciler: make or adopt the tunnel and read its status,
-//! then make, point and delete DNS records so that each of every service's
-//! domains is a CNAME to it. A record that fails is a problem of the pass,
-//! and the rest go on; only the record Meridian keeps failing to be read or
-//! written ends the pass early.
+//! One pass of the reconciler: make or adopt the tunnel, read its status and
+//! change its token once a node that had it is removed, then make, point and
+//! delete DNS records so that each of every service's domains is a CNAME to
+//! it. Records changed or deleted by hand at Cloudflare are put back. A
+//! record that fails is a problem of the pass, and the rest go on; only the
+//! record Meridian keeps failing to be read or written ends the pass early.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 
 use super::client::RECORD_COMMENT;
-use super::rows::{self, NewRecord, TunnelRow};
+use super::rows::{self, DnsRow, NewRecord, TunnelRow};
 use super::settings::Settings;
-use super::{Client, CloudflareError, ORIGIN, Zone, tunnel_target, zone_for};
+use super::{Client, CloudflareError, ORIGIN, Record, Zone, tunnel_target, zone_for};
 use crate::report::report;
 use crate::store::{self, Store};
 use crate::vault::{Binding, Vault};
@@ -121,7 +125,38 @@ impl<'a> Pass<'a> {
                 report(&err)
             )),
         }
+        if rows::rotation_due(self.store.read()).await? {
+            match self.rotate(&tunnel_id).await {
+                Ok(()) => self.moved = true,
+                Err(err) => self.problem(format!(
+                    "The tunnel's token wasn't changed after a node lost its access: {}",
+                    report(&err)
+                )),
+            }
+        }
         Ok(Some(tunnel_target(&tunnel_id)))
+    }
+
+    /// Gives the tunnel a new secret, so the token a removed node (or one
+    /// whose agent token was revoked) had stops working, and hangs up every
+    /// connector: the remaining nodes connect again with the new token from
+    /// their desired state. Only once the connections are cut is the token
+    /// kept, so a pass that fails part way starts over.
+    async fn rotate(&self, tunnel_id: &str) -> Result<(), CloudflareError> {
+        let account = &self.settings.account_id;
+        let mut secret = [0u8; 32];
+        rand::fill(&mut secret);
+        self.client
+            .set_tunnel_secret(account, tunnel_id, &STANDARD.encode(secret))
+            .await?;
+        let token = self.client.tunnel_token(account, tunnel_id).await?;
+        let sealed = self.vault.seal_str(Binding::TunnelToken, &token)?;
+        self.client.drop_connections(account, tunnel_id).await?;
+        let mut tx = self.store.write().await?;
+        rows::set_tunnel_made(&mut *tx, Some(tunnel_id), Some(&sealed), store::now()).await?;
+        tx.commit().await?;
+        tracing::info!("cloudflare: the tunnel's token changed after a node lost its access");
+        Ok(())
     }
 
     /// Names the tunnel before Cloudflare makes it, so a pass that crashes
@@ -157,15 +192,20 @@ impl<'a> Pass<'a> {
     }
 
     /// Reads the tunnel's status. A tunnel deleted at Cloudflare is
-    /// forgotten, so the next pass makes it again: `true` says so.
+    /// forgotten, so the next pass makes it again: `true` says so. A tunnel
+    /// Cloudflare says isn't there is looked for by name before it is
+    /// forgotten, since a new tunnel means a new token on every node.
     async fn check(&mut self, row: &TunnelRow, tunnel_id: &str) -> Result<bool, CloudflareError> {
-        let found = self
-            .client
-            .get_tunnel(&self.settings.account_id, tunnel_id)
-            .await;
+        let account = &self.settings.account_id;
+        let found = self.client.get_tunnel(account, tunnel_id).await;
         let gone = match &found {
             Ok(tunnel) => tunnel.deleted(),
-            Err(err) => err.is_not_found(),
+            Err(err) if err.is_not_found() => self
+                .client
+                .find_tunnel(account, &row.name)
+                .await
+                .is_ok_and(|named| named.is_none_or(|t| t.id != tunnel_id)),
+            Err(_) => false,
         };
         if gone {
             self.moved = true;
@@ -228,6 +268,91 @@ impl<'a> Pass<'a> {
     /// domains is a CNAME to `target`, in whichever zone the token sees it
     /// in.
     async fn records(&mut self, zones: &[Zone], target: &str) -> Result<(), CloudflareError> {
+        let wanted = self.wanted(zones).await?;
+        let visible: HashSet<&str> = zones.iter().map(|z| z.id.as_str()).collect();
+        let mut have = HashMap::new();
+        for row in rows::dns_records(self.store.read()).await? {
+            if !visible.contains(row.zone_id.as_str()) {
+                // Out of the token's reach (another account, or narrower
+                // permissions): deleting it would fail on every pass.
+                self.problem(format!(
+                    "{} is in a zone the token can no longer see: delete its record in Cloudflare by hand",
+                    row.name
+                ));
+                self.forget(&row).await?;
+                continue;
+            }
+            if wanted.get(&row.name).is_some_and(|w| w.zone == row.zone_id) {
+                have.insert(row.name.clone(), row);
+                continue;
+            }
+            if let Err(err) = self
+                .client
+                .delete_record(&row.zone_id, &row.record_id)
+                .await
+            {
+                let message = format!("{} wasn't deleted: {}", row.name, report(&err));
+                self.domain_problem(&row.name, message);
+                continue;
+            }
+            self.forget(&row).await?;
+        }
+        let drifted = self.drifted(&mut have, target).await?;
+
+        for (name, want) in &wanted {
+            let kept = have.get(name);
+            if kept.is_some_and(|r| {
+                r.content == target
+                    && r.service_id == Some(want.service)
+                    && !drifted.contains(&r.record_id)
+            }) {
+                continue;
+            }
+            let made = match kept {
+                Some(row) => {
+                    match self
+                        .client
+                        .put_cname(&want.zone, Some(&row.record_id), name, target)
+                        .await
+                    {
+                        // Deleted at Cloudflare since it was listed: make it
+                        // again.
+                        Err(err) if err.is_not_found() => {
+                            self.forget(row).await?;
+                            self.create(name, &want.zone, target).await
+                        }
+                        Err(err) => Err(format!("{name}: {}", report(&err))),
+                        Ok(made) => Ok(Some(made)),
+                    }
+                }
+                None => self.create(name, &want.zone, target).await,
+            };
+            let made = match made {
+                Ok(Some(made)) => made,
+                Ok(None) => continue,
+                Err(message) => {
+                    self.domain_problem(name, message);
+                    continue;
+                }
+            };
+            let record = NewRecord {
+                zone_id: &want.zone,
+                name,
+                record_id: &made.id,
+                content: target,
+                service_id: want.service,
+            };
+            let mut tx = self.store.write().await?;
+            rows::put_dns_record(&mut *tx, record, store::now()).await?;
+            tx.commit().await?;
+            self.moved = true;
+        }
+        Ok(())
+    }
+
+    /// Each domain's record as it should be: in the zone the token sees it
+    /// in, for its service. A domain with no such zone is a problem.
+    async fn wanted(&mut self, zones: &[Zone]) -> Result<BTreeMap<String, Want>, CloudflareError> {
         let mut wanted = BTreeMap::new();
         for domain in rows::domains(self.store.read()).await? {
             let name = domain.name;
@@ -253,76 +378,88 @@ impl<'a> Pass<'a> {
                 }
             }
         }
+        Ok(wanted)
+    }
 
-        let mut have = HashMap::new();
-        for row in rows::dns_records(self.store.read()).await? {
-            if wanted.get(&row.name).is_some_and(|w| w.zone == row.zone_id) {
-                have.insert(row.name.clone(), row);
-                continue;
+    /// Makes `name`'s CNAME to `target` in `zone`, or takes over the one
+    /// Meridian made before it kept it. `Ok(None)` when a record Meridian
+    /// didn't make is in the way (a problem of the pass); `Err` is the
+    /// problem when Cloudflare refused.
+    async fn create(
+        &mut self,
+        name: &str,
+        zone: &str,
+        target: &str,
+    ) -> Result<Option<Record>, String> {
+        let id = match self.client.find_record(zone, name).await {
+            Err(err) => return Err(format!("{name}: {}", report(&err))),
+            Ok(Some(found)) if found.kind != "CNAME" || found.comment != RECORD_COMMENT => {
+                self.domain_problem(
+                    name,
+                    format!(
+                        "{name} already has a {} record Meridian didn't make; delete it in Cloudflare to serve the service there",
+                        found.kind
+                    ),
+                );
+                return Ok(None);
             }
-            if let Err(err) = self
-                .client
-                .delete_record(&row.zone_id, &row.record_id)
-                .await
-            {
-                let message = format!("{} wasn't deleted: {}", row.name, report(&err));
-                self.domain_problem(&row.name, message);
-                continue;
-            }
-            let mut tx = self.store.write().await?;
-            rows::delete_dns_record(&mut *tx, row.id).await?;
-            tx.commit().await?;
-            self.moved = true;
-        }
+            Ok(found) => found.map(|r| r.id),
+        };
+        self.client
+            .put_cname(zone, id.as_deref(), name, target)
+            .await
+            .map(Some)
+            .map_err(|err| format!("{name}: {}", report(&err)))
+    }
 
-        for (name, want) in &wanted {
-            let kept = have.get(name);
-            if kept.is_some_and(|r| r.content == target && r.service_id == Some(want.service)) {
-                continue;
-            }
-            let id = match kept {
-                Some(row) => Some(row.record_id.clone()),
-                None => match self.client.find_record(&want.zone, name).await {
-                    Err(err) => {
-                        self.domain_problem(name, format!("{name}: {}", report(&err)));
-                        continue;
-                    }
-                    Ok(Some(found)) if found.kind != "CNAME" || found.comment != RECORD_COMMENT => {
-                        self.domain_problem(
-                            name,
-                            format!(
-                                "{name} already has a {} record Meridian didn't make; delete it in Cloudflare to serve the service there",
-                                found.kind
-                            ),
-                        );
-                        continue;
-                    }
-                    Ok(found) => found.map(|r| r.id),
-                },
-            };
-            let made = match self
-                .client
-                .put_cname(&want.zone, id.as_deref(), name, target)
-                .await
-            {
-                Ok(made) => made,
+    /// Compares the records Meridian keeps with Cloudflare's, one listing
+    /// per zone: a record deleted at Cloudflare is forgotten (and so made
+    /// again), and the ids of those changed there (pointed elsewhere, or no
+    /// longer proxied) are returned, to be put back. A zone that can't be
+    /// listed is a problem, and its records are taken as kept.
+    async fn drifted(
+        &mut self,
+        have: &mut HashMap<String, DnsRow>,
+        target: &str,
+    ) -> Result<HashSet<String>, CloudflareError> {
+        let zones: BTreeSet<String> = have.values().map(|r| r.zone_id.clone()).collect();
+        let mut drifted = HashSet::new();
+        let mut missing = Vec::new();
+        for zone in zones {
+            let listed: HashMap<String, Record> = match self.client.list_records(&zone).await {
+                Ok(records) => records.into_iter().map(|r| (r.id.clone(), r)).collect(),
                 Err(err) => {
-                    self.domain_problem(name, format!("{name}: {}", report(&err)));
+                    self.problem(format!(
+                        "The records in zone {zone} couldn't be read: {}",
+                        report(&err)
+                    ));
                     continue;
                 }
             };
-            let record = NewRecord {
-                zone_id: &want.zone,
-                name,
-                record_id: &made.id,
-                content: target,
-                service_id: want.service,
-            };
-            let mut tx = self.store.write().await?;
-            rows::put_dns_record(&mut *tx, record, store::now()).await?;
-            tx.commit().await?;
-            self.moved = true;
+            for row in have.values().filter(|r| r.zone_id == zone) {
+                match listed.get(&row.record_id) {
+                    None => missing.push(row.name.clone()),
+                    Some(r) if r.kind != "CNAME" || r.content != target || !r.proxied => {
+                        drifted.insert(row.record_id.clone());
+                    }
+                    Some(_) => {}
+                }
+            }
         }
+        for name in missing {
+            if let Some(row) = have.remove(&name) {
+                self.forget(&row).await?;
+            }
+        }
+        Ok(drifted)
+    }
+
+    /// Forgets a record Meridian kept.
+    async fn forget(&mut self, row: &DnsRow) -> Result<(), CloudflareError> {
+        let mut tx = self.store.write().await?;
+        rows::delete_dns_record(&mut *tx, row.id).await?;
+        tx.commit().await?;
+        self.moved = true;
         Ok(())
     }
 }

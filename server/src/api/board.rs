@@ -1,10 +1,11 @@
 //! Owned by server-fleet: the board.
 //!
-//! - `GET /api/board` (getBoard): apps by server, with states, labels,
+//! - `GET /api/board` (getBoard): services by server, with states, labels,
 //!   filters, attention items and the getting-started steps.
 //!
-//! The JSON of a board, its cells, apps and servers is built here for the
-//! map and the server page too.
+//! The JSON of a board, its cells, services and servers is built here for
+//! the map and the server page too. (`fleet` calls the board's rows apps;
+//! the API calls them services.)
 
 use std::collections::BTreeSet;
 
@@ -14,8 +15,8 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use super::model::{
-    self, AttentionItem, BoardApp, BoardCell, BoardGroup, BoardPage, BoardProject, BoardServer,
-    BoardView, GetBoardParams, GettingStarted, StringMap,
+    self, AttentionItem, BoardCell, BoardGroup, BoardPage, BoardServer, BoardService, BoardView,
+    GetBoardParams, GettingStarted, NamedRef, StringMap,
 };
 use super::{ApiError, AppState, Query};
 use crate::fleet::{Board, Cell, Filters, Host, LABELS, View};
@@ -26,7 +27,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new().routes(routes!(get_board))
 }
 
-/// The apps by servers grid, what needs attention, and the filters
+/// The services by servers grid, what needs attention, and the filters
 #[utoipa::path(
     get,
     path = "/api/board",
@@ -34,7 +35,6 @@ pub fn routes() -> OpenApiRouter<AppState> {
     params(GetBoardParams),
     responses(
         (status = 200, description = "The board.", body = BoardPage),
-        (status = 401, description = "Not signed in."),
     )
 )]
 async fn get_board(
@@ -43,7 +43,7 @@ async fn get_board(
 ) -> Result<Json<BoardPage>, ApiError> {
     let filters = Filters {
         project: params.project.filter(|id| *id != 0),
-        app_query: params.app.trim().to_owned(),
+        app_query: params.q.trim().to_owned(),
         state: params.state,
         group: params.group,
         view: params.view,
@@ -69,7 +69,7 @@ async fn get_board(
     let filters = echo(
         f,
         &[
-            ("app", &f.app_query),
+            ("q", &f.app_query),
             ("state", state_filter),
             ("group", &f.group),
             ("view", &f.view),
@@ -79,7 +79,7 @@ async fn get_board(
         projects: board
             .projects
             .iter()
-            .map(|p| BoardProject {
+            .map(|p| NamedRef {
                 id: p.id,
                 name: p.name.clone(),
             })
@@ -123,22 +123,22 @@ pub(super) fn echo(filters: &Filters, extra: &[(&str, &str)]) -> StringMap {
     )
 }
 
-/// The JSON of a loaded board: the page's groups, and only the apps and
+/// The JSON of a loaded board: the page's groups, and only the services and
 /// servers they or the attention list name.
 pub(super) fn board_json(board: &Board) -> model::Board {
     let page = board.page();
-    let mut apps = BTreeSet::new();
+    let mut services = BTreeSet::new();
     let mut servers = BTreeSet::new();
 
     let attention = board
         .attention()
         .into_iter()
         .map(|item| {
-            apps.extend(item.app_id);
+            services.extend(item.app_id);
             servers.extend(item.server_id);
             AttentionItem {
-                state: item.state.as_str().to_owned(),
-                app_id: item.app_id,
+                state: item.state,
+                service_id: item.app_id,
                 server_id: item.server_id,
                 count: item.count,
             }
@@ -152,7 +152,7 @@ pub(super) fn board_json(board: &Board) -> model::Board {
                 .cells
                 .iter()
                 .map(|cell| {
-                    apps.insert(cell.app_id);
+                    services.insert(cell.app_id);
                     servers.insert(cell.server_id);
                     cell_json(cell)
                 })
@@ -165,22 +165,18 @@ pub(super) fn board_json(board: &Board) -> model::Board {
 
     model::Board {
         view: match board.view() {
-            View::Apps => BoardView::Apps,
+            View::Apps => BoardView::Services,
             View::Servers => BoardView::Servers,
         },
         group_by: board.group_by().map(str::to_owned),
-        state: board.state_filter().map(|s| s.as_str().to_owned()),
+        state: board.state_filter(),
         page: count(page.number),
         pages: count(page.count),
         rows: page.rows,
-        summary: board
-            .summary()
-            .into_iter()
-            .map(|(state, n)| (state.as_str().to_owned(), n))
-            .collect(),
+        summary: board.summary(),
         attention,
         groups,
-        apps: apps_json(board, &apps),
+        services: services_json(board, &services),
         servers: servers_json(board.servers.values().filter(|s| servers.contains(&s.id()))),
     }
 }
@@ -190,19 +186,17 @@ fn count(n: usize) -> i64 {
     i64::try_from(n).unwrap_or(i64::MAX)
 }
 
-/// The board's apps with these ids, by name then id.
-pub(super) fn apps_json(board: &Board, ids: &BTreeSet<i64>) -> Vec<BoardApp> {
-    let mut out: Vec<BoardApp> = ids
+/// The board's services with these ids, by name then id.
+pub(super) fn services_json(board: &Board, ids: &BTreeSet<i64>) -> Vec<BoardService> {
+    let mut out: Vec<BoardService> = ids
         .iter()
         .filter_map(|id| board.apps.get(id))
-        .map(|app| BoardApp {
+        .map(|app| BoardService {
             id: app.id,
             name: app.service.clone(),
-            service: app.service.clone(),
             project_id: app.project_id,
             project_name: app.project_name.clone(),
             release: board.releases.get(&app.id).and_then(|v| optional(v)),
-            release_url: None,
         })
         .collect();
     out.sort_by(|a, b| a.name.cmp(&b.name).then(a.id.cmp(&b.id)));
@@ -231,19 +225,14 @@ fn server_json(host: &Host) -> BoardServer {
 
 pub(super) fn cell_json(cell: &Cell) -> BoardCell {
     BoardCell {
-        app_id: cell.app_id,
+        service_id: cell.app_id,
         server_id: cell.server_id,
-        state: cell.state.as_str().to_owned(),
+        state: cell.state,
         versions: cell.versions.clone(),
         version: optional(cell.version()),
         health: optional(&cell.health),
         release: optional(&cell.release),
-        role_states: StringMap(
-            cell.role_states
-                .iter()
-                .map(|(role, state)| (role.clone(), state.as_str().to_owned()))
-                .collect(),
-        ),
+        role_states: cell.role_states.clone(),
     }
 }
 

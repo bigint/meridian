@@ -28,11 +28,12 @@ export const Segmented = ({
   );
 };
 
-// segmentClass is one item's look. The chosen one has a raised, ringed fill:
-// its own until the page runs, then the row's sliding Glide.
+// segmentClass is one item's look, one size everywhere: the row is as tall
+// as a button (h-8). The chosen one has a raised, ringed fill: its own until
+// the page runs, then the row's sliding Glide. An icon in it is size-3.5.
 export const segmentClass = (): string => {
   return cx(
-    "relative cursor-pointer rounded-sm border-0 bg-transparent px-2.5 py-1 text-xs font-medium text-ink-muted transition-colors duration-150 hover:text-ink",
+    "relative inline-flex h-6.5 cursor-pointer items-center justify-center gap-1.5 rounded-sm border-0 bg-transparent px-2.5 text-xs font-medium whitespace-nowrap text-ink-muted transition-colors duration-150 hover:text-ink icons:size-3.5",
     "aria-pressed:bg-canvas aria-pressed:text-ink aria-pressed:ring-1 aria-pressed:ring-line aria-pressed:ring-inset",
     "aria-[current=true]:bg-canvas aria-[current=true]:text-ink aria-[current=true]:ring-1 aria-[current=true]:ring-line aria-[current=true]:ring-inset",
     "group-data-glide/seg:bg-transparent! group-data-glide/seg:ring-0!"

@@ -58,4 +58,14 @@ impl Budget {
         bucket.tokens -= wanted;
         Ok(())
     }
+
+    /// Returns `bytes` taken for a request that was refused for no fault
+    /// of the sender's, such as ClickHouse not answering.
+    #[allow(clippy::cast_precision_loss, reason = "byte counts are at most 8 MiB")]
+    pub fn give_back(&self, server: i64, bytes: usize) {
+        let mut buckets = self.buckets.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(bucket) = buckets.get_mut(&server) {
+            bucket.tokens = (bucket.tokens + bytes as f64).min(CAPACITY);
+        }
+    }
 }

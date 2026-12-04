@@ -12,7 +12,7 @@ On a fresh Ubuntu 22.04/24.04 or Debian 12/13 server, VM or Proxmox LXC containe
 curl -fsSL https://raw.githubusercontent.com/bigint/meridian/main/install.sh | sh -s -- --role control,builder,node
 ```
 
-That one server runs everything. The installer prints Meridian's URL and a setup code: open the URL, create your account, connect GitHub and Cloudflare under **Integrations**, and add a service from a repo. To add servers, press **Add server** under **Servers** and run the line it shows on each one.
+That one server runs everything. The installer prints Meridian's URL and a setup code: open the URL, create your account, connect GitHub and Cloudflare under **Settings → GitHub** and **Settings → Cloudflare**, and add a service from a repo. To add servers, press **Add server** under **Servers** and run the line it shows on each one.
 
 ## Principles
 
@@ -22,7 +22,7 @@ That one server runs everything. The installer prints Meridian's URL and a setup
 4. **Variables are encrypted at rest.** Only you, signed in, can read them. They never appear in logs, events or build output.
 5. **Generic.** Any provider, any VM or LXC container. Nodes need no open ports: Cloudflare reaches them through tunnels.
 6. **For one person.** One account, made at first run, does everything. There are no invites and no roles.
-7. **One line to install.** The control server runs three containers: Meridian (a Rust server and a Next.js app), Postgres for its records and ClickHouse for its history. The installer sets up all three.
+7. **One line to install.** The control server runs Meridian (a Rust server and a Next.js app), Postgres for its records, ClickHouse for its history and the proxy in front of them, each in its own container. The installer sets them all up.
 
 ## How it works
 
@@ -46,7 +46,7 @@ That one server runs everything. The installer prints Meridian's URL and a setup
 - **Services:** a project groups services. A service is a GitHub repo and branch, or an image.
 - **Builds:** `meridian-builder` on the builder builds each push with BuildKit: the repo's `Dockerfile` if it has one, otherwise a Railpack plan. Logs stream live. A newer commit replaces a queued build, and `[skip ci]` skips one.
 - **Deploys:** Meridian places each service on a node, and `meridian-node` starts the new container beside the old one. `meridian-proxy` switches traffic once it's healthy.
-- **Domains:** with `CLOUDFLARE_API_TOKEN` set under **Integrations**, a service is served on the domains you add to it, such as a client's, in any zone the token sees; the first is its public one. Every node runs a connector of one Cloudflare Tunnel beside its proxy, and each domain's DNS record points at that tunnel. A request can reach any node; the proxy sends it over the mesh to the node the service runs on. Cloudflare serves HTTPS.
+- **Domains:** with `CLOUDFLARE_API_TOKEN` set under **Settings → Cloudflare**, a service is served on the domains you add to it, such as a client's, in any zone the token sees; the first is its public one. Every node runs a connector of one Cloudflare Tunnel beside its proxy, and each domain's DNS record points at that tunnel. A request can reach any node; the proxy sends it over the mesh to the node the service runs on. Cloudflare serves HTTPS.
 - **Changes:** saving a setting stages it. **Deploy** applies the staged changes, building only when the source or build changed. Rollback restores an earlier deployment exactly and pauses auto-deploy.
 - **Board:** what needs attention first, in plain sentences; then services × servers, with each cell's drift state.
 

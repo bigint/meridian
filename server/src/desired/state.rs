@@ -1,67 +1,86 @@
-//! What a server should run: its mesh; on a node, the shared tunnel and the
-//! routes to services other nodes serve; a unit for each service placed on
-//! it; and the units it should remove.
+//! What a server should run: its mesh; on a node, the shared tunnel, the
+//! routes to services other nodes serve and the other nodes' proxy
+//! addresses; a unit for each service placed on it; and the units it
+//! should remove.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::net::{IpAddr, SocketAddr};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use meridian_proto::node::{self, Desired, Restart, RestartPolicy, Tunnel, Unit};
 use sqlx::PgConnection;
+use time::OffsetDateTime;
 
 use super::{DesiredError, key, service_of};
 use crate::auth::keys::derive_key;
 use crate::cloudflare;
 use crate::deployments;
+use crate::ingest;
 use crate::join::{self, JoinError};
-use crate::servers;
+use crate::report::report;
+use crate::servers::{self, Server};
 use crate::service::{self, Names, Service};
-use crate::store::Store;
+use crate::store::{self, Store};
 use crate::vault::Vault;
 
-/// Server `id`'s desired state, its revision filled in. `None` when the
+/// `server`'s desired state, its revision filled in. `None` when the
 /// server isn't on the mesh, or is deleted: it is told nothing.
 /// `secret_key` is `MERIDIAN_SECRET_KEY`, the root of the mesh's preshared
 /// keys.
+///
+/// A unit that can't be built (variables the vault can't open, settings
+/// that don't fit) is left out and kept off the removals, so the node keeps
+/// running what it has while the rest of its state still reaches it.
 pub async fn desired_for(
     store: &Store,
     vault: Option<&Vault>,
     secret_key: &str,
-    server_id: i64,
+    server: &Server,
 ) -> Result<Option<Desired>, DesiredError> {
-    let mesh = match join::mesh(store, server_id).await {
+    let mesh = match join::mesh(store, server).await {
         Ok(mesh) => mesh,
         Err(JoinError::NotFound) => return Ok(None),
         Err(err) => return Err(err.into()),
     };
     let mut conn = store.read().acquire().await?;
-    let Some(server) = servers::get(&mut *conn, server_id).await? else {
-        return Ok(None);
-    };
     let mut desired = Desired {
         mesh: wire_mesh(mesh, server.wg_public_key.as_deref(), secret_key),
         ..Desired::default()
     };
     // Only a node serves: a builder on the mesh runs no connector, so
     // Cloudflare never sends a request its way.
-    let is_node = server.is_live_node();
-    if is_node {
+    if server.is_live_node() {
         desired.tunnel = cloudflare::tunnel_token(&mut *conn, vault)
             .await?
             .map(|token| Tunnel { token });
-        desired.routes = routes(&mut conn, server_id).await?;
+        desired.routes = routes(&mut conn, server.id, store::now()).await?;
+        desired.proxy_peers = proxy_peers(&mut conn, server.id).await?;
     }
     let mut placed = HashSet::new();
-    for svc in service::on_server(&mut *conn, server_id).await? {
-        if let Some(unit) = unit(&mut conn, vault, &svc).await? {
-            placed.insert(unit.key.clone());
-            desired.units.push(unit);
+    for svc in service::on_server(&mut *conn, server.id).await? {
+        match unit(&mut conn, vault, &svc).await {
+            Ok(Some(unit)) => {
+                placed.insert(unit.key.clone());
+                desired.units.push(unit);
+            }
+            Ok(None) => {}
+            Err(DesiredError::Store(err)) => return Err(err.into()),
+            Err(err) => {
+                tracing::warn!(
+                    server_id = server.id,
+                    service_id = svc.id,
+                    error = report(&err),
+                    "desired state: the service's unit is left as it runs"
+                );
+                placed.insert(key(svc.id));
+            }
         }
     }
     let reported = sqlx::query_as::<_, (String, String)>(
         "SELECT unit_key, status FROM unit_reports WHERE server_id = $1 ORDER BY unit_key",
     )
-    .bind(server_id)
+    .bind(server.id)
     .fetch_all(&mut *conn)
     .await?;
     desired.remove = reported
@@ -105,26 +124,78 @@ fn preshared_key(secret_key: &str, a: &str, b: &str) -> String {
     ))
 }
 
+/// The addresses the other live nodes' proxies forward from, sorted: each
+/// node's mesh address, which its traffic leaves the mesh with, and its
+/// proxy's own.
+async fn proxy_peers(conn: &mut PgConnection, server_id: i64) -> Result<Vec<IpAddr>, sqlx::Error> {
+    let mut peers = BTreeSet::new();
+    for node in servers::live_nodes(&mut *conn).await? {
+        if node.id == server_id {
+            continue;
+        }
+        if let Some(index) = node.mesh_index
+            && let Ok(ip) = join::address(index).parse::<IpAddr>()
+        {
+            peers.insert(ip);
+        }
+        if let Some(addr) = node
+            .proxy_address
+            .as_deref()
+            .and_then(|addr| addr.parse::<SocketAddr>().ok())
+        {
+            peers.insert(addr.ip());
+        }
+    }
+    Ok(peers.into_iter().collect())
+}
+
+/// A unit report as [`routes`] reads it, with its server.
+#[derive(sqlx::FromRow)]
+struct Reported {
+    unit_key: String,
+    server_id: i64,
+    status: String,
+    proxy_address: String,
+    last_seen_at: Option<OffsetDateTime>,
+    interval_seconds: Option<i64>,
+}
+
 /// Where each domain served on another node goes: the proxy of every live
-/// node that serves its service. A node serves it once its unit succeeded,
-/// and keeps serving while a later deployment of the unit applies or fails:
-/// its proxy holds the old container until the new one is healthy, so the
-/// route stays as long as that container runs. A service moving between
-/// nodes is served by both until the old one removes it.
+/// node that serves its service. A node Meridian places the service on
+/// serves it once its unit succeeded, and keeps serving while a later
+/// deployment of the unit applies or fails: its proxy holds the old
+/// container until the new one is healthy, so the route stays as long as
+/// that container runs. A service moving between nodes is served by both
+/// until the old one removes it: the old one while its unit, which
+/// succeeded there, still runs. A node gone stale serves nothing, so
+/// traffic stops going to one that died.
 async fn routes(
     conn: &mut PgConnection,
     server_id: i64,
+    now: OffsetDateTime,
 ) -> Result<BTreeMap<String, Vec<String>>, sqlx::Error> {
-    let reported = sqlx::query_as::<_, (String, i64, String, String)>(
+    let reported = sqlx::query_as::<_, Reported>(
         "SELECT unit_reports.unit_key, unit_reports.server_id, unit_reports.status,
-             servers.proxy_address
+             servers.proxy_address, servers.last_seen_at, servers.interval_seconds
            FROM unit_reports JOIN servers ON servers.id = unit_reports.server_id
            WHERE unit_reports.status IN ('succeeded', 'applying', 'failed')
+             AND unit_reports.server_id <> $1
              AND servers.deleted_at IS NULL AND servers.proxy_address IS NOT NULL
            ORDER BY unit_reports.server_id",
     )
+    .bind(server_id)
     .fetch_all(&mut *conn)
     .await?;
+    if reported.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let placed: HashSet<(i64, i64)> = sqlx::query_as::<_, (i64, i64)>(
+        "SELECT server_id, id FROM services WHERE server_id IS NOT NULL",
+    )
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .collect();
     let running: HashSet<(i64, i64)> = sqlx::query_as::<_, (i64, i64)>(
         "SELECT DISTINCT server_id, service_id
            FROM placements
@@ -135,19 +206,23 @@ async fn routes(
     .into_iter()
     .collect();
     let mut at: BTreeMap<i64, Vec<String>> = BTreeMap::new();
-    for (unit_key, unit_server_id, status, proxy_address) in reported {
-        let Some(service) = service_of(&unit_key) else {
+    for r in reported {
+        let Some(service) = service_of(&r.unit_key) else {
             continue;
         };
-        if unit_server_id == server_id {
-            continue;
-        }
-        if status != "succeeded" && !running.contains(&(unit_server_id, service)) {
+        let here = (r.server_id, service);
+        let (succeeded, runs) = (r.status == "succeeded", running.contains(&here));
+        let serves = if placed.contains(&here) {
+            succeeded || runs
+        } else {
+            succeeded && runs
+        };
+        if !serves || ingest::stale_at(r.last_seen_at, r.interval_seconds, now) {
             continue;
         }
         let addrs = at.entry(service).or_default();
-        if !addrs.contains(&proxy_address) {
-            addrs.push(proxy_address);
+        if !addrs.contains(&r.proxy_address) {
+            addrs.push(r.proxy_address);
         }
     }
     let mut out = BTreeMap::new();
@@ -157,9 +232,12 @@ async fn routes(
     for addrs in at.values_mut() {
         addrs.sort();
     }
+    let services: Vec<i64> = at.keys().copied().collect();
     let domains = sqlx::query_as::<_, (i64, String)>(
-        "SELECT service_id, name FROM service_domains ORDER BY service_id, id",
+        "SELECT service_id, name FROM service_domains WHERE service_id = ANY($1)
+           ORDER BY service_id, id",
     )
+    .bind(services)
     .fetch_all(&mut *conn)
     .await?;
     for (service_id, name) in domains {

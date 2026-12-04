@@ -18,7 +18,7 @@ export const ServiceDangerView = () => {
   const remove = useAction({
     run: () => deleteService(service.id),
     done: () => ({
-      notice: "Service deleted. Meridian removes it from its node.",
+      notice: "Service deleted. Meridian removes it from its server.",
       to: `/projects/${service.project.id}`
     }),
     alert: true
@@ -43,7 +43,9 @@ export const ServiceDangerView = () => {
             , and deletes {toSentence(gone)}. This can&apos;t be undone.
           </>
         }
-        confirm={`Delete ${service.name}? Meridian removes it from its node, and its deployments and variables are gone.`}
+        confirm={`Delete ${service.name}?`}
+        confirmDetail="Meridian removes it from its server, and its deployments and variables are gone. This can't be undone."
+        typeToConfirm={service.name}
         button="Delete service"
         pending={remove.isPending || remove.isSuccess}
         onConfirm={() => remove.mutate()}

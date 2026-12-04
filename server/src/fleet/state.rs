@@ -4,7 +4,11 @@
 use std::fmt;
 
 /// A cell's drift state.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, utoipa::ToSchema,
+)]
+#[serde(rename_all = "snake_case")]
+#[schema(as = DriftState)]
 pub enum State {
     /// Runs the release Meridian deployed.
     InSync,
@@ -59,15 +63,14 @@ impl State {
             .unwrap_or(Self::ATTENTION.len())
     }
 
-    /// How much it needs attention among several, most first.
+    /// How much it needs attention among several, most first: the
+    /// [`State::ATTENTION`] states in their order, then unknown, then in
+    /// sync.
     fn severity(self) -> usize {
         match self {
-            Self::Missing => 0,
-            Self::Drifted => 1,
-            Self::Stray => 2,
-            Self::Stale => 3,
-            Self::Unknown => 4,
-            Self::InSync => 5,
+            Self::Unknown => Self::ATTENTION.len(),
+            Self::InSync => Self::ATTENTION.len() + 1,
+            other => other.attention_rank(),
         }
     }
 

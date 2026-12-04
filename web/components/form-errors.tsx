@@ -1,4 +1,4 @@
-import { AlertBox } from "@/components/page";
+import { Alert } from "@/components/ui/alert";
 import { pluralize, toSentence } from "@/lib/text";
 
 // ErrorSummary lists every field error above a form: "<label> <message>",
@@ -18,7 +18,7 @@ export const ErrorSummary = ({
   );
   if (messages.length === 0) return null;
   return (
-    <AlertBox
+    <Alert
       tone="bad"
       title={`Please fix ${pluralize(messages.length, "problem")}`}
     >
@@ -27,7 +27,7 @@ export const ErrorSummary = ({
           <li key={message}>{message}</li>
         ))}
       </ul>
-    </AlertBox>
+    </Alert>
   );
 };
 

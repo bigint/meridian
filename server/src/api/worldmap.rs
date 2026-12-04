@@ -11,7 +11,7 @@ use axum::extract::State;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
-use super::board::{apps_json, cell_json, echo, label_filters, servers_json};
+use super::board::{cell_json, echo, label_filters, servers_json, services_json};
 use super::model::{
     GeoPoint, GetMapParams, MapHub, MapPath, MapSite, NamedRef, ServiceCount, WorldMap,
 };
@@ -35,7 +35,6 @@ pub fn routes() -> OpenApiRouter<AppState> {
     params(GetMapParams),
     responses(
         (status = 200, description = "The map.", body = WorldMap),
-        (status = 401, description = "Not signed in."),
     )
 )]
 async fn get_map(
@@ -44,7 +43,7 @@ async fn get_map(
 ) -> Result<Json<WorldMap>, ApiError> {
     let filters = Filters {
         project: params.project.filter(|id| *id != 0),
-        app_query: params.app.trim().to_owned(),
+        app_query: params.q.trim().to_owned(),
         service: params.service,
         group: "none".to_owned(),
         labels: label_filters(params.region, params.provider, params.role),
@@ -87,20 +86,20 @@ async fn get_map(
     let links = links_json(&board, &map);
 
     let f = &board.filters;
-    let filters = echo(f, &[("app", &f.app_query), ("service", &f.service)]);
+    let filters = echo(f, &[("q", &f.app_query), ("service", &f.service)]);
     Ok(Json(WorldMap {
         hub,
         sites: drawn.sites,
         links,
         flows: drawn.flows,
-        apps: apps_json(&board, &drawn.apps),
+        services: services_json(&board, &drawn.services),
         servers: servers_json(
             board
                 .servers
                 .values()
                 .filter(|s| drawn.servers.contains(&s.id())),
         ),
-        services: services
+        service_names: services
             .into_iter()
             .map(|(service, count)| ServiceCount {
                 service,
@@ -126,11 +125,11 @@ async fn get_map(
 }
 
 /// The sites as the page draws them, with the flows to and from the hub,
-/// and the apps and servers they name.
+/// and the services and servers they name.
 struct Drawn {
     sites: Vec<MapSite>,
     flows: Vec<MapPath>,
-    apps: BTreeSet<i64>,
+    services: BTreeSet<i64>,
     servers: BTreeSet<i64>,
 }
 
@@ -141,12 +140,12 @@ fn draw_sites(board: &Board, map: &fleet::WorldMap, hub: Option<&MapHub>) -> Dra
     let mut drawn = Drawn {
         sites: Vec::new(),
         flows: Vec::new(),
-        apps: BTreeSet::new(),
+        services: BTreeSet::new(),
         servers: BTreeSet::new(),
     };
     for site in map.places() {
         drawn.servers.extend(site.servers.iter().map(|s| s.id()));
-        drawn.apps.extend(site.cells.iter().map(|c| c.app_id));
+        drawn.services.extend(site.cells.iter().map(|c| c.app_id));
         drawn.sites.push(site_json(board, site));
         if let Some(hub) = hub {
             let live = !site.stale();
@@ -195,7 +194,7 @@ fn hub_at(hub: &MapHub) -> GeoPoint {
     }
 }
 
-/// A site, with its cells by app then server.
+/// A site, with its cells by service then server.
 fn site_json(board: &Board, site: &Site) -> MapSite {
     let mut cells = site.cells.clone();
     cells.sort_by(|a, b| {
@@ -218,7 +217,7 @@ fn site_json(board: &Board, site: &Site) -> MapSite {
         lng: site.lng,
         radius: site.radius(),
         name: site.name().to_owned(),
-        state: site.state().as_str().to_owned(),
+        state: site.state(),
         stale: site.stale(),
         deploying: site.deploying,
         servers_count: site.servers.len(),

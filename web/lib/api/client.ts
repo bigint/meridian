@@ -26,6 +26,13 @@ export class ApiError extends Error {
     this.said = messageOf(body);
   }
 
+  // code is the machine-readable code history and the explorer answer
+  // with ("E_HISTORY_UNAVAILABLE"), or undefined.
+  get code(): string | undefined {
+    const code = objectOf(this.body)?.code;
+    return typeof code === "string" ? code : undefined;
+  }
+
   // fields are a 422's field errors, by field name, or undefined.
   get fields(): Record<string, string[]> | undefined {
     const errors = objectOf(this.body)?.errors;
@@ -46,10 +53,17 @@ const objectOf = (value: unknown): Record<string, unknown> | null => {
     : null;
 };
 
-// messageOf is the sentence an error body carries in "error", if any.
+// messageOf is the sentence an error body carries, if any. The API answers
+// one of four shapes (server/src/api/error.rs): {error}, {errors} for a
+// form, and {code, message} or {code, message, pos} for history and the
+// explorer. Only a form's has no sentence: its fields carry the messages.
 const messageOf = (body: unknown): string | undefined => {
-  const message = objectOf(body)?.error;
-  return typeof message === "string" && message !== "" ? message : undefined;
+  const object = objectOf(body);
+  for (const key of ["error", "message"]) {
+    const said = object?.[key];
+    if (typeof said === "string" && said !== "") return said;
+  }
+  return undefined;
 };
 
 type Answer<T> = { data?: T; error?: unknown; response: Response };

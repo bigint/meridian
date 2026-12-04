@@ -5,7 +5,7 @@ import { createToken } from "@/app/(shell)/agents/changes";
 import { CodeBlock } from "@/components/code-block";
 import { FieldErrors } from "@/components/form-errors";
 import { Icon } from "@/components/icon";
-import { AlertBox } from "@/components/page";
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { Modal } from "@/components/ui/modal";
@@ -49,10 +49,10 @@ const Steps = ({ install, tokens }: { install: string; tokens: Token[] }) => {
     <ol className="flex flex-col gap-6">
       <Step n={1}>
         {made ? (
-          <AlertBox tone="warn" title="Copy this token now">
+          <Alert tone="warn" title="Copy this token now">
             <p>Meridian keeps only a digest and can&apos;t show it again.</p>
             <CodeBlock code={made.token} label="MERIDIAN_TOKEN" />
-          </AlertBox>
+          </Alert>
         ) : (
           <form
             onSubmit={onSubmit((fields) => create.mutate(fields))}

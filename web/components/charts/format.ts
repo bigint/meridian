@@ -1,5 +1,14 @@
 // The chart kit's numbers, times and tones: pure, shared by every chart,
-// tile, meter and bar in components/charts/.
+// tile, meter and bar in components/charts/, and the one home of the app's
+// figure formatters (bytes, rates, deltas).
+
+import {
+  clock,
+  clockUtc,
+  SHORT_WEEKDAYS,
+  sameDay,
+  shortDate
+} from "@/lib/time";
 
 // A history range, as the history endpoints take it.
 export type Range = "1h" | "6h" | "24h" | "7d" | "30d";
@@ -162,6 +171,11 @@ const bytes = (v: number, whole: boolean): string => {
   return `${text} ${BYTE_UNITS[step]}`;
 };
 
+// formatBytes is a byte count in binary units: "512 B", "3.4 MB", "412 MB".
+export const formatBytes = (v: number): string => {
+  return bytes(v, false);
+};
+
 // 0.42%, 4.2%, 19%, 99.98%.
 const percent = (v: number): string => {
   const a = Math.abs(v);
@@ -283,32 +297,8 @@ export const toMs = (t: number | string | null | undefined): number | null => {
   return Math.abs(t) < 1e11 ? t * 1000 : t;
 };
 
-const two = (n: number) => String(n).padStart(2, "0");
-const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const MONTHS = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec"
-];
-
 // Times are UTC, like every time the app shows (lib/time.ts); the readout
 // says so.
-const clock = (d: Date) => `${two(d.getUTCHours())}:${two(d.getUTCMinutes())}`;
-const date = (d: Date) => `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}`;
-const sameDay = (a: Date, b: Date) =>
-  a.getUTCFullYear() === b.getUTCFullYear() &&
-  a.getUTCMonth() === b.getUTCMonth() &&
-  a.getUTCDate() === b.getUTCDate();
-
 const long = (range: Range) => range === "7d" || range === "30d";
 
 // xLabels are the five times under a chart, from its start to its end: a
@@ -326,11 +316,11 @@ export const xLabels = (
   const live = Math.abs(now - to) <= Math.max(span * 0.05, MINUTE);
   return times.map((d, i) => {
     if (i === 4 && live) return long(range) ? "today" : "now";
-    if (long(range)) return date(d);
+    if (long(range)) return shortDate(d);
     if (range !== "24h") return clock(d);
     const previous = times[i - 1];
     return i === 0 || (previous && !sameDay(previous, d))
-      ? `${DAYS[d.getUTCDay()]} ${clock(d)}`
+      ? `${SHORT_WEEKDAYS[d.getUTCDay()]} ${clock(d)}`
       : clock(d);
   });
 };
@@ -340,6 +330,52 @@ export const xLabels = (
 export const readoutTime = (t: number, range: Range): string => {
   const d = new Date(t);
   return long(range)
-    ? `${date(d)} ${clock(d)} UTC`
-    : `${DAYS[d.getUTCDay()]} ${clock(d)} UTC`;
+    ? `${shortDate(d)} ${clockUtc(d)}`
+    : `${SHORT_WEEKDAYS[d.getUTCDay()]} ${clockUtc(d)}`;
+};
+
+// Which way a change is good: up (requests), down (errors, latency) or
+// neither (load).
+export type Better = "up" | "down" | "none";
+export type DeltaTone = "good" | "bad" | "flat";
+export type Delta = { text: string; tone: DeltaTone };
+
+// deltaOf is a figure's change against the range before, as a tile shows
+// it: "+11%" as a share of the previous figure (relative), "+0.2 pt" for a
+// percentage, else the difference in the figure's own unit ("−18 ms").
+// "flat" when the change rounds to nothing in the text shown; undefined when
+// there is nothing to compare with.
+export const deltaOf = (
+  value: number | null | undefined,
+  previous: number | null | undefined,
+  {
+    unit,
+    better = "none",
+    relative = false
+  }: { unit: Unit; better?: Better; relative?: boolean }
+): Delta | undefined => {
+  if (value == null || previous == null) return undefined;
+  if (!Number.isFinite(value) || !Number.isFinite(previous)) return undefined;
+  const diff = value - previous;
+  const sign = diff < 0 ? "−" : "+";
+  let size: string;
+  if (relative) {
+    if (previous === 0) return undefined;
+    const share = Math.round((Math.abs(diff) / Math.abs(previous)) * 100);
+    size = share === 0 ? "" : `${share}%`;
+  } else if (unit === "percent") {
+    const points = trim(Math.abs(diff).toFixed(Math.abs(diff) < 10 ? 1 : 0));
+    size = Number(points) === 0 ? "" : `${points} pt`;
+  } else {
+    const shown = formatValue(Math.abs(diff), unit);
+    size = shown === formatValue(0, unit) ? "" : shown;
+  }
+  if (!size) return { text: "flat", tone: "flat" };
+  const tone: DeltaTone =
+    better === "none"
+      ? "flat"
+      : diff > 0 === (better === "up")
+        ? "good"
+        : "bad";
+  return { text: `${sign}${size}`, tone };
 };

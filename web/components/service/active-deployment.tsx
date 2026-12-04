@@ -4,20 +4,16 @@ import Link from "next/link";
 import { Avatar } from "@/components/avatar";
 import { Legend, StackBar } from "@/components/charts/stack-bar";
 import { ConfirmButton } from "@/components/confirm-button";
+import { DeploymentStatus } from "@/components/deployment-status";
 import { Icon } from "@/components/icon";
 import { Badge, TimeAgo } from "@/components/page";
 import { buttonClass } from "@/components/ui/button";
+import { Card, CardHeader } from "@/components/ui/card";
 import { Facts } from "@/components/ui/facts";
+import { dotClass } from "@/components/ui/status";
 import type { components } from "@/lib/api/schema";
-import { timeAgoInWords } from "@/lib/time";
-import {
-  clock,
-  type Deployment,
-  duration,
-  kindWords,
-  StatusBadge,
-  seconds
-} from "./deployment";
+import { clockUtc, timeAgoInWords } from "@/lib/time";
+import { type Deployment, duration, kindWords, seconds } from "./deployment";
 
 type Service = components["schemas"]["ServiceDetail"];
 
@@ -44,21 +40,22 @@ export const ActiveDeployment = ({
       ? service.settings.source.branch
       : null;
   return (
-    <section
-      className="rounded-tile border border-line bg-canvas"
-      aria-label="Active deployment"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3 font-medium">
-        <span className="inline-flex items-center gap-2">
-          Active deployment <StatusBadge status="active" />
-        </span>
+    <Card as="section" aria-labelledby="section-active">
+      <CardHeader
+        id="section-active"
+        title={
+          <>
+            Active deployment <DeploymentStatus status="active" />
+          </>
+        }
+      >
         {active.finished_at && (
           <span className="inline-flex items-center gap-2 text-xs font-normal text-ink-muted">
-            <span className="size-2 rounded-full bg-ok" aria-hidden="true" />
+            <span className={dotClass("ok")} aria-hidden="true" />
             Live for {timeAgoInWords(new Date(active.finished_at), new Date())}
           </span>
         )}
-      </div>
+      </CardHeader>
       <div className="flex flex-col gap-5 p-4">
         <div className="flex flex-wrap items-start gap-6">
           <div className="flex min-w-0 flex-1 basis-96 flex-col gap-2">
@@ -90,7 +87,7 @@ export const ActiveDeployment = ({
               )}
               <span>
                 made <TimeAgo time={active.created_at} />,{" "}
-                {clock(active.created_at)}
+                {clockUtc(active.created_at)}
               </span>
             </div>
           </div>
@@ -111,7 +108,8 @@ export const ActiveDeployment = ({
                   >
                     {service.server.name}
                   </Link>
-                  {active.finished_at && ` since ${clock(active.finished_at)}`}
+                  {active.finished_at &&
+                    ` since ${clockUtc(active.finished_at)}`}
                 </dd>
               </>
             )}
@@ -186,7 +184,8 @@ export const ActiveDeployment = ({
         </Link>
         {previous && (
           <ConfirmButton
-            message={`Roll ${service.name} back to deployment ${previous.id}? Its image, settings and variables come back, and auto-deploy turns off so the next push can't undo it.`}
+            message={`Roll ${service.name} back to deployment ${previous.id}?`}
+            detail="Its image, settings and variables come back, and auto-deploy turns off so the next push can't undo it."
             size="small"
             disabled={rollingBack}
             onConfirm={() => onRollback(previous.id)}
@@ -195,6 +194,6 @@ export const ActiveDeployment = ({
           </ConfirmButton>
         )}
       </div>
-    </section>
+    </Card>
   );
 };

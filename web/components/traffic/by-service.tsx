@@ -71,11 +71,17 @@ export const ByService = ({
               <Table>
                 <thead>
                   <tr>
-                    <th>Service</th>
-                    <th className="text-end">Avg/min</th>
-                    <th className="text-end">Errors</th>
-                    <th className="text-end">p95</th>
-                    <th>Trend</th>
+                    <th scope="col">Service</th>
+                    <th scope="col" className="text-end">
+                      Avg/min
+                    </th>
+                    <th scope="col" className="text-end">
+                      Errors
+                    </th>
+                    <th scope="col" className="text-end">
+                      p95
+                    </th>
+                    <th scope="col">Trend</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -111,12 +117,13 @@ export const ByService = ({
                         </td>
                         <td className="text-end">
                           {latency.loading ? (
-                            <span role="status" aria-label="Loading">
+                            <span role="status">
                               <Icon
                                 name="spinner"
                                 size={12}
-                                className="inline text-ink-faint motion-safe:animate-spin"
+                                className="inline text-ink-subtle motion-safe:animate-spin"
                               />
+                              <span className="sr-only">Loading…</span>
                             </span>
                           ) : (
                             formatValue(latency.value, "ms")

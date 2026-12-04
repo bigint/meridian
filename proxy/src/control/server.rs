@@ -1,8 +1,11 @@
-//! The control API's server side. Deploys, removes and remote-route changes
-//! are serialised, and each is saved before it is answered.
+//! The control API's server side. Deploys, removes, and changes to the
+//! remote routes and the mesh's peers are serialised, and each is saved
+//! before it is answered. A deploy's health check runs outside that: only
+//! deploys and removes of the same service wait for it.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 
 use axum::body::Body;
@@ -16,33 +19,39 @@ use serde_json::{Value, json};
 use tokio::sync::{Mutex, OwnedMutexGuard};
 use tokio::time::Instant;
 
-use crate::health::{HealthClient, wait_healthy};
+use crate::health::{HealthClient, HealthError, wait_healthy};
+use crate::proxy::clashes_with_access_line;
 use crate::remote::{Remote, Routes};
-use crate::report::report;
 use crate::service::{Service, valid_name};
 use crate::state::{self, StateError};
 use crate::table::{Table, Target, normalize_host};
+use crate::trust::MeshPeers;
 use meridian_proto::duration::{format_duration, parse_duration};
-use meridian_proto::proxy::{DeployRequest, ErrorBody};
+use meridian_proto::proxy::{DRAIN_TIMEOUT, DeployRequest, ErrorBody, Peers};
+use meridian_proto::runtime::report;
 
 const BODY_LIMIT: usize = 1 << 20;
 const DEFAULT_HEALTH_PATH: &str = "/up";
 const DEFAULT_HEALTH_TIMEOUT: Duration = Duration::from_secs(30);
-const DEFAULT_DRAIN_TIMEOUT: Duration = Duration::from_secs(30);
 const HEALTH_INTERVAL: Duration = Duration::from_secs(1);
-const REMOVE_DRAIN_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// What the control API works on.
 #[derive(Debug, Clone)]
 pub struct ControlState {
     pub table: Arc<Table>,
     pub remote: Arc<Remote>,
+    pub peers: Arc<MeshPeers>,
     pub state_path: PathBuf,
     pub remote_path: PathBuf,
+    pub peers_path: PathBuf,
     pub health: HealthClient,
-    /// Serialises deploys, removes and remote-route changes, with the saves
-    /// after them.
+    /// Serialises the changes to the table, the remote routes and the
+    /// peers, with the saves after them. Never held across a health check
+    /// or a drain.
     pub changes: Arc<Mutex<()>>,
+    /// Keeps each service's deploys and removes in the order they came,
+    /// health checks included.
+    pub services: Arc<ServiceLocks>,
 }
 
 impl ControlState {
@@ -58,6 +67,49 @@ impl ControlState {
             state::save_services(&path, &services).await
         })
         .await
+    }
+}
+
+/// One lock per service with a deploy or remove under way. Each is FIFO,
+/// and dropped from the map once nobody holds or waits for it.
+#[derive(Debug, Default)]
+pub struct ServiceLocks(std::sync::Mutex<HashMap<String, Arc<Mutex<()>>>>);
+
+/// A service's lock, held.
+struct ServiceGuard {
+    locks: Arc<ServiceLocks>,
+    name: String,
+    guard: Option<OwnedMutexGuard<()>>,
+}
+
+impl ServiceLocks {
+    async fn lock(self: &Arc<Self>, name: &str) -> ServiceGuard {
+        let lock = Arc::clone(
+            self.0
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .entry(name.to_owned())
+                .or_default(),
+        );
+        ServiceGuard {
+            locks: Arc::clone(self),
+            name: name.to_owned(),
+            guard: Some(lock.lock_owned().await),
+        }
+    }
+}
+
+impl Drop for ServiceGuard {
+    fn drop(&mut self) {
+        let mut locks = self.locks.0.lock().unwrap_or_else(PoisonError::into_inner);
+        drop(self.guard.take());
+        // Only the map's own reference left: nobody holds or waits for it.
+        if locks
+            .get(&self.name)
+            .is_some_and(|lock| Arc::strong_count(lock) == 1)
+        {
+            locks.remove(&self.name);
+        }
     }
 }
 
@@ -82,6 +134,7 @@ pub fn router(ctx: ControlState) -> Router {
         .route("/services", get(list))
         .route("/services/{name}", put(deploy).delete(remove))
         .route("/remote", get(get_remote).put(set_remote))
+        .route("/peers", put(set_peers))
         .with_state(ctx)
 }
 
@@ -168,10 +221,19 @@ async fn deploy(
     if req.hosts.iter().all(|host| normalize_host(host).is_empty()) {
         return Err(ApiError::bad_request("at least one host is required"));
     }
+    if let Some(header) = req
+        .log_request_headers
+        .iter()
+        .find(|header| clashes_with_access_line(header))
+    {
+        return Err(ApiError::bad_request(format!(
+            "request header {header:?} is always logged; leave it out"
+        )));
+    }
     let health_timeout = duration("health_timeout", req.health_timeout.as_deref())?
         .unwrap_or(DEFAULT_HEALTH_TIMEOUT);
     let drain_timeout =
-        duration("drain_timeout", req.drain_timeout.as_deref())?.unwrap_or(DEFAULT_DRAIN_TIMEOUT);
+        duration("drain_timeout", req.drain_timeout.as_deref())?.unwrap_or(DRAIN_TIMEOUT);
     let wait = duration("wait", req.wait.as_deref())?;
     let health_path = match req.health_path.as_deref() {
         None | Some("") => DEFAULT_HEALTH_PATH.to_owned(),
@@ -186,16 +248,15 @@ async fn deploy(
         log_request_headers: req.log_request_headers,
     };
 
-    // --wait bounds the queue and the health check together. Once it passes
-    // this target is never switched in: the caller discards its container
-    // next.
+    // --wait bounds the queues and the health check together. Once it
+    // passes this target is never switched in: the caller discards its
+    // container next.
     let not_switched = || ApiError::new(StatusCode::GATEWAY_TIMEOUT, "not switched: --wait passed");
     let deadline = wait.and_then(|wait| Instant::now().checked_add(wait));
     let ready = async {
-        let guard = ctx.lock().await;
-        wait_healthy(&ctx.health, &url, HEALTH_INTERVAL, health_timeout)
-            .await
-            .map(|()| guard)
+        let in_order = ctx.services.lock(&service.name).await;
+        wait_healthy(&ctx.health, &url, HEALTH_INTERVAL, health_timeout).await?;
+        Ok((in_order, ctx.lock().await))
     };
     let ready = match deadline {
         Some(deadline) => tokio::time::timeout_at(deadline, ready)
@@ -203,8 +264,9 @@ async fn deploy(
             .map_err(|_| not_switched())?,
         None => ready.await,
     };
-    let guard =
-        ready.map_err(|err| ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, err.to_string()))?;
+    let (in_order, guard) = ready.map_err(|err: HealthError| {
+        ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, err.to_string())
+    })?;
     // The deadline may pass between the last health check and here.
     if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
         return Err(not_switched());
@@ -213,6 +275,7 @@ async fn deploy(
     let name = service.name.clone();
     let old = ctx.table.swap(service);
     let saved = ctx.save_services(guard).await;
+    drop(in_order);
 
     // Drain outside the lock, so a slow drain doesn't hold up other changes,
     // and before answering, so a caller that stops the old container next
@@ -236,6 +299,7 @@ async fn remove(
     if !valid_name(&name) {
         return Err(ApiError::invalid_name(&name));
     }
+    let in_order = ctx.services.lock(&name).await;
     let guard = ctx.lock().await;
     let Some(old) = ctx.table.remove(&name) else {
         return Err(ApiError::new(
@@ -244,8 +308,9 @@ async fn remove(
         ));
     };
     let saved = ctx.save_services(guard).await;
+    drop(in_order);
 
-    drain(&name, &old, REMOVE_DRAIN_TIMEOUT).await;
+    drain(&name, &old, DRAIN_TIMEOUT).await;
     saved.map_err(|err| {
         ApiError::new(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -281,4 +346,20 @@ async fn set_remote(State(ctx): State<ControlState>, body: Body) -> ApiResult<St
 
 async fn get_remote(State(ctx): State<ControlState>) -> Json<Routes> {
     Json(ctx.remote.routes())
+}
+
+async fn set_peers(State(ctx): State<ControlState>, body: Body) -> ApiResult<StatusCode> {
+    let peers: Peers = read_json(body, "invalid peers").await?;
+    let guard = ctx.lock().await;
+    ctx.peers.set(peers);
+    let (path, peers) = (ctx.peers_path.clone(), ctx.peers.get());
+    persist(guard, async move { state::save_peers(&path, &peers).await })
+        .await
+        .map_err(|err| {
+            ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("peers set but not persisted: {}", report(&err)),
+            )
+        })?;
+    Ok(StatusCode::NO_CONTENT)
 }

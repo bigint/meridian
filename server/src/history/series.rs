@@ -8,8 +8,10 @@ use serde::Deserialize;
 
 use super::metrics::{Family, Metric, by_name, group};
 use super::ranges::{Scope, Window};
-use super::{Labeler, OTHER, ParamError, ReadError, deploys, retention, shorten_secs};
-use crate::api::model::{HistoryLine, HistoryPoint, HistoryRange, HistorySeries, SeriesBy};
+use super::{Labeler, OTHER, ParamError, ReadError, deploys, fill_in, retention, shorten_secs};
+use crate::api::model::{
+    HistoryLine, HistoryPoint, HistoryRange, HistorySeries, HistoryWarning, SeriesBy,
+};
 use crate::clickhouse::{
     Client, Params, TABLE_CONTAINER_METRICS, TABLE_CONTAINER_METRICS_1M, TABLE_HOST_METRICS,
     TABLE_HOST_METRICS_1M, set,
@@ -47,12 +49,12 @@ SELECT $group AS tg, intDiv(toInt64(toUnixTimestamp(ts)), {sub:Int64}) AS m, $en
 FROM $table
 WHERE ts >= toDateTime({from:Int64}) AND ts < toDateTime({to:Int64}) AND $filter
 GROUP BY tg, m, e)
-GROUP BY tg ORDER BY sum(x) DESC LIMIT 10)";
+GROUP BY tg ORDER BY sum(x) DESC, tg LIMIT 10)";
 
 /// True for the ten request groups ranked first over the range.
 const TOP_REQUEST_GROUPS: &str = "$group IN (SELECT $group FROM $table
 WHERE ts >= toDateTime({from:Int64}) AND ts < toDateTime({to:Int64}) AND $filter
-GROUP BY $group ORDER BY $rank DESC LIMIT 10)";
+GROUP BY $group ORDER BY $rank DESC, $group LIMIT 10)";
 
 /// Of the servers that sent rows in the last minutes, the oldest newest row:
 /// every reporting server has sent its rows up to then.
@@ -103,11 +105,16 @@ pub async fn series(
         }
         match metric.table(query.scope, query.by, window.rollup) {
             Err(warning) => warnings.push(warning),
-            Ok(table) if query.scope.filter(Family::of(table)).is_none() => warnings.push(format!(
-                "W_METRIC_UNAVAILABLE: {} is kept per server, not per {}",
-                metric.name(),
-                query.scope.name()
-            )),
+            Ok(table) if query.scope.filter(Family::of(table)).is_none() => {
+                warnings.push(HistoryWarning::metric_unavailable(
+                    metric.name(),
+                    format!(
+                        "{} is kept per server, not per {}",
+                        metric.name(),
+                        query.scope.name()
+                    ),
+                ));
+            }
             Ok(table) => plans.push((metric, table)),
         }
     }
@@ -352,28 +359,4 @@ fn fill(
             HistoryPoint(t, if counter { v.or(Some(0.0)) } else { v })
         })
         .collect()
-}
-
-/// `template` with each `$name` replaced by its value, in one pass, so a
-/// value is never read as a template.
-fn fill_in(template: &str, values: &[(&str, &str)]) -> String {
-    let mut out = String::with_capacity(template.len() * 2);
-    let mut rest = template;
-    while let Some(at) = rest.find('$') {
-        out.push_str(&rest[..at]);
-        let after = &rest[at + 1..];
-        let len = after
-            .find(|c: char| !(c.is_ascii_lowercase() || c == '_'))
-            .unwrap_or(after.len());
-        let name = &after[..len];
-        if let Some((_, value)) = values.iter().find(|(n, _)| *n == name) {
-            out.push_str(value);
-        } else {
-            out.push('$');
-            out.push_str(name);
-        }
-        rest = &after[len..];
-    }
-    out.push_str(rest);
-    out
 }

@@ -6,9 +6,9 @@ use std::fs;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use meridian_proto::agent::snapshot::{DEFAULT_INTERVAL, MAX_INTERVAL};
 use meridian_proto::duration::{format_duration, parse_duration};
 
-const DEFAULT_INTERVAL: Duration = Duration::from_secs(15);
 const DEFAULT_STATE_DIR: &str = "/var/lib/meridian-node";
 
 /// Host files come first: inside meridian-node's container, `/etc/machine-id`
@@ -42,6 +42,8 @@ pub enum ConfigError {
     Interval(String),
     #[error("MERIDIAN_INTERVAL must be at least 1s, got {0}")]
     IntervalTooShort(String),
+    #[error("MERIDIAN_INTERVAL must be at most 24h, got {0}")]
+    IntervalTooLong(String),
     #[error("{name}: {value:?} is not a boolean (use 1/true or 0/false)")]
     Switch { name: &'static str, value: String },
     #[error("MERIDIAN_LABELS: {0:?} is not key=value")]
@@ -94,7 +96,7 @@ fn env(name: &str) -> String {
     std::env::var(name).unwrap_or_default()
 }
 
-/// A duration (`30s`, `1m`) or bare seconds (`30`), at least a second.
+/// A duration (`30s`, `1m`) or bare seconds (`30`), from a second to a day.
 fn parse_interval(raw: &str) -> Result<Duration, ConfigError> {
     let interval = if let Ok(interval) = parse_duration(raw) {
         interval
@@ -109,6 +111,9 @@ fn parse_interval(raw: &str) -> Result<Duration, ConfigError> {
     };
     if interval < Duration::from_secs(1) {
         return Err(ConfigError::IntervalTooShort(format_duration(interval)));
+    }
+    if interval > MAX_INTERVAL {
+        return Err(ConfigError::IntervalTooLong(format_duration(interval)));
     }
     Ok(interval)
 }

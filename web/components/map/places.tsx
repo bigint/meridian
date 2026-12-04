@@ -2,16 +2,19 @@
 
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
-import { StateIcon, VersionCell } from "@/components/board";
+import { VersionCell } from "@/components/board/state";
 import { formatValue } from "@/components/charts/format";
 import { HistoryState } from "@/components/charts/history-state";
 import { Meter } from "@/components/charts/meter";
-import { Badge } from "@/components/page";
+import { Icon, iconOf } from "@/components/icon";
 import { Card, CardFooter, CardHeader } from "@/components/ui/card";
+import { StatusBadge } from "@/components/ui/status";
 import { EmptyRow, Table, TableWrap } from "@/components/ui/table";
-import { ink, stateTone } from "@/components/ui/tone";
+import { NoValue } from "@/components/ui/text";
+import { ink } from "@/components/ui/tone";
 import { queries } from "@/lib/api/queries";
 import { cx } from "@/lib/cx";
+import { driftLook } from "@/lib/states";
 import { pluralize } from "@/lib/text";
 import type { WorldMap } from "./globe";
 
@@ -87,7 +90,7 @@ const figures = (ids: number[], last: Map<string, number>): Figures => {
 // Every place: which servers are there, what runs on them and whether their
 // agents are heard.
 export const Places = ({ map }: { map: WorldMap }) => {
-  const apps = new Map(map.apps.map((a) => [a.id, a]));
+  const services = new Map(map.services.map((a) => [a.id, a]));
   const servers = new Map(map.servers.map((s) => [s.id, s]));
   const all = useQuery(queries.servers({}));
   const where = new Map((all.data?.servers ?? []).map((s) => [s.id, s]));
@@ -120,8 +123,7 @@ export const Places = ({ map }: { map: WorldMap }) => {
     f.cpu == null;
   return (
     <Card as="section" aria-label="Places">
-      <CardHeader>
-        <span>Places</span>
+      <CardHeader title="Places">
         <span className="text-xs font-normal text-ink-muted">
           {pluralize(map.sites.length, "place")}
         </span>
@@ -167,10 +169,13 @@ export const Places = ({ map }: { map: WorldMap }) => {
                       <span
                         className={cx(
                           "contents",
-                          ink[stateTone[site.state] ?? "mute"]
+                          ink[driftLook(site.state).tone]
                         )}
                       >
-                        <StateIcon state={site.state} />
+                        <Icon name={iconOf(site.state)} />
+                      </span>
+                      <span className="sr-only">
+                        {driftLook(site.state).label}:{" "}
                       </span>
                       {site.name}
                     </Link>
@@ -184,30 +189,32 @@ export const Places = ({ map }: { map: WorldMap }) => {
                     )}
                   </th>
                   <td className="font-mono text-xs whitespace-nowrap">
-                    {site.regions || "–"}
+                    {site.regions || <NoValue />}
                   </td>
                   <td className="whitespace-nowrap">
-                    {ids.length
-                      ? ids.map((id, i) => (
-                          <span key={id}>
-                            {i > 0 && ", "}
-                            <Link
-                              href={`/servers/${id}`}
-                              className="font-mono text-xs"
-                            >
-                              {servers.get(id)?.name ?? id}
-                            </Link>
-                          </span>
-                        ))
-                      : "–"}
+                    {ids.length ? (
+                      ids.map((id, i) => (
+                        <span key={id}>
+                          {i > 0 && ", "}
+                          <Link
+                            href={`/servers/${id}`}
+                            className="font-mono text-xs"
+                          >
+                            {servers.get(id)?.name ?? id}
+                          </Link>
+                        </span>
+                      ))
+                    ) : (
+                      <NoValue />
+                    )}
                   </td>
                   <td>
                     <div className="flex max-w-96 flex-wrap gap-1">
                       {site.cells.map((cell) => (
                         <VersionCell
-                          key={`${cell.app_id}-${cell.server_id}`}
+                          key={`${cell.service_id}-${cell.server_id}`}
                           cell={cell}
-                          app={apps.get(cell.app_id)}
+                          service={services.get(cell.service_id)}
                           server={servers.get(cell.server_id)}
                         />
                       ))}
@@ -215,15 +222,16 @@ export const Places = ({ map }: { map: WorldMap }) => {
                   </td>
                   <td className="whitespace-nowrap">
                     {site.stale ? (
-                      <Badge tone="warn">
-                        <StateIcon state="stale" />
-                        Silent
-                      </Badge>
+                      <StatusBadge
+                        {...driftLook("stale")}
+                        tone="warn"
+                        label="Silent"
+                      />
                     ) : (
-                      <Badge tone="ok">
-                        <StateIcon state="in_sync" />
-                        Reporting
-                      </Badge>
+                      <StatusBadge
+                        {...driftLook("in_sync")}
+                        label="Reporting"
+                      />
                     )}
                   </td>
                   <td
@@ -231,7 +239,7 @@ export const Places = ({ map }: { map: WorldMap }) => {
                     data-tooltip={hint}
                   >
                     {site.stale && f.requests == null && !hint ? (
-                      <span className="text-ink-faint">no data</span>
+                      <span className="text-ink-muted">no data</span>
                     ) : (
                       formatValue(f.requests, "per_min")
                     )}
@@ -241,7 +249,7 @@ export const Places = ({ map }: { map: WorldMap }) => {
                     data-tooltip={hint}
                   >
                     {site.stale && f.p95 == null && !hint ? (
-                      <span className="text-ink-faint">no data</span>
+                      <span className="text-ink-muted">no data</span>
                     ) : (
                       formatValue(f.p95, "ms")
                     )}

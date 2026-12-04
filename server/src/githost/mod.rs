@@ -1,6 +1,6 @@
 //! A service's source repository on GitHub, read through its API, never by
-//! cloning: the branch head, the newest commit, a tarball of a commit, and
-//! the repositories and branches there are to pick from.
+//! cloning: a branch's newest commit, a tarball of a commit, and the
+//! repositories and branches there are to pick from.
 //!
 //! One client per process, so a hold after GitHub says "too many requests"
 //! applies to every service on that token, and answers are cached by ETag.
@@ -138,7 +138,7 @@ pub struct RepoInfo {
     pub private: bool,
 }
 
-/// One commit on a branch.
+/// A branch's newest commit.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Commit {
     pub sha: String,
@@ -181,31 +181,15 @@ impl GitHub {
             .map_or_else(|_| GitHubConfig::default(), |c| c.clone())
     }
 
-    /// The newest commit on `branch` of `repo` (`owner/name`).
-    pub async fn head_sha(&self, repo: &str, branch: &str) -> Result<String, GitError> {
+    /// The newest commit on `branch` of `repo` (`owner/name`), with its
+    /// message, from one answer.
+    pub async fn head(&self, repo: &str, branch: &str) -> Result<Commit, GitError> {
         #[derive(Deserialize)]
         struct Branch {
             commit: BranchCommit,
         }
         #[derive(Deserialize)]
         struct BranchCommit {
-            sha: String,
-        }
-        let (owner, name) = split_repo(repo)?;
-        let url = self.endpoint(&["repos", owner, name, "branches", branch])?;
-        let (branch, _): (Branch, _) = self.get_json(url).await?;
-        Ok(branch.commit.sha)
-    }
-
-    /// The branch's newest `limit` commits, newest first.
-    pub async fn commits(
-        &self,
-        repo: &str,
-        branch: &str,
-        limit: usize,
-    ) -> Result<Vec<Commit>, GitError> {
-        #[derive(Deserialize)]
-        struct Listed {
             sha: String,
             commit: Details,
         }
@@ -215,18 +199,12 @@ impl GitHub {
             message: String,
         }
         let (owner, name) = split_repo(repo)?;
-        let mut url = self.endpoint(&["repos", owner, name, "commits"])?;
-        url.query_pairs_mut()
-            .append_pair("sha", branch)
-            .append_pair("per_page", &limit.to_string());
-        let (listed, _): (Vec<Listed>, _) = self.get_json(url).await?;
-        Ok(listed
-            .into_iter()
-            .map(|c| Commit {
-                sha: c.sha,
-                message: c.commit.message,
-            })
-            .collect())
+        let url = self.endpoint(&["repos", owner, name, "branches", branch])?;
+        let (branch, _): (Branch, _) = self.get_json(url).await?;
+        Ok(Commit {
+            sha: branch.commit.sha,
+            message: branch.commit.commit.message,
+        })
     }
 
     /// The repositories the token can read, by name, at most 1,000.

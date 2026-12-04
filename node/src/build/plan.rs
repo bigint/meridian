@@ -14,9 +14,10 @@ use meridian_proto::build::BuildJob;
 
 use super::path::inside;
 
-/// The BuildKit frontend that builds a Railpack plan. Its version matches
-/// the `railpack` binary in meridian-builder's image.
-pub(super) const RAILPACK_FRONTEND: &str = "ghcr.io/railwayapp/railpack-frontend:v0.45.0";
+/// The BuildKit frontend that builds a Railpack plan, by digest: it runs in
+/// privileged buildkitd. Its version matches the `railpack` binary in
+/// meridian-builder's image.
+pub(super) const RAILPACK_FRONTEND: &str = "ghcr.io/railwayapp/railpack-frontend:v0.45.0@sha256:3620d603951c274718afae19c23b6fb86cfa1b2a48b0b5e107b8c8e8d6a2ef01";
 
 /// A build's directory holds the checkout in `src`, the Railpack plan in
 /// `plan` and BuildKit's metadata in `metadata.json`.

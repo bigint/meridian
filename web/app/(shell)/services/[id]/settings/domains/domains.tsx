@@ -2,11 +2,10 @@
 
 import Link from "next/link";
 import { ConfirmButton } from "@/components/confirm-button";
-import { FieldErrors } from "@/components/form-errors";
 import { Badge } from "@/components/page";
 import { SettingsCard } from "@/components/settings/layout";
 import { Button } from "@/components/ui/button";
-import { Hint } from "@/components/ui/field";
+import { Field } from "@/components/ui/field";
 import { clear, onSubmit, problemsOf, useAction } from "@/lib/api/action";
 import type { components } from "@/lib/api/schema";
 import { cx } from "@/lib/cx";
@@ -47,7 +46,8 @@ const DomainRow = ({
       </div>
       {isPublic && <Badge tone="info">Public</Badge>}
       <ConfirmButton
-        message={`Stop serving the service on ${name}? Meridian deletes its DNS record.`}
+        message={`Stop serving on ${name}?`}
+        detail="Meridian deletes its DNS record."
         variant="plain-danger"
         size="small"
         disabled={remove.isPending}
@@ -69,6 +69,10 @@ export const Domains = ({ service }: { service: Service }) => {
     })
   });
   const state = problemsOf(add.error);
+  // A sentence the API answered with is the field's error too, so it is
+  // tied to the input and announced.
+  const errors =
+    state.errors ?? (state.error ? { name: [state.error] } : undefined);
   return (
     <SettingsCard
       id="domains"
@@ -76,8 +80,8 @@ export const Domains = ({ service }: { service: Service }) => {
       end="Served through the shared Cloudflare tunnel"
     >
       {service.domains.length === 0 ? (
-        <p className="px-4 pt-4 text-xs text-ink-faint">
-          Not on the web yet: add a domain to serve it.
+        <p className="px-4 pt-4 text-xs text-ink-muted">
+          No domains yet. Add one to serve it on the web.
         </p>
       ) : (
         <ul>
@@ -96,44 +100,44 @@ export const Domains = ({ service }: { service: Service }) => {
           add.mutate(fields, { onSuccess: () => clear(form, "name") })
         )}
         className={cx(
-          "flex flex-col gap-1 p-4",
+          "flex flex-wrap items-start gap-2 p-4",
           service.domains.length > 0 && "border-t border-line"
         )}
       >
-        <label
+        <Field
+          label="Add a domain"
+          name="name"
           htmlFor="domain-name"
-          className="text-xs font-medium text-ink-muted"
+          errors={errors}
+          className="flex-[1_1_240px]"
+          hint={
+            <>
+              In any zone the Cloudflare token sees. Every server serves it
+              through the shared tunnel; nothing to open on your servers.{" "}
+              <Link
+                className="text-accent hover:underline"
+                href="/settings/cloudflare"
+              >
+                Add a Cloudflare token in Settings
+              </Link>
+            </>
+          }
         >
-          Add a domain
-        </label>
-        <div className="flex flex-wrap gap-2">
           <input
             type="text"
             id="domain-name"
             name="name"
-            className="flex-[1_1_240px] font-mono"
+            className="font-mono"
             placeholder="shop.example.com"
             autoComplete="off"
             spellCheck={false}
             required
           />
-          <Button type="submit" disabled={add.isPending}>
-            Add domain
-          </Button>
-        </div>
-        {state.error && <p className="text-xs text-bad">{state.error}</p>}
-        <FieldErrors errors={state.errors} name="name" />
-        <Hint>
-          In any zone the{" "}
-          <Link
-            className="text-accent hover:underline"
-            href="/settings/cloudflare"
-          >
-            CLOUDFLARE_API_TOKEN
-          </Link>{" "}
-          sees. Every node serves it through the shared tunnel; nothing to open
-          on your servers.
-        </Hint>
+        </Field>
+        {/* Level with the input, under the label's line. */}
+        <Button type="submit" className="mt-5" disabled={add.isPending}>
+          Add domain
+        </Button>
       </form>
     </SettingsCard>
   );

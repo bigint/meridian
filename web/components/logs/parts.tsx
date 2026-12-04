@@ -1,17 +1,5 @@
 import { Icon } from "@/components/icon";
 import { ButtonLink } from "@/components/ui/button";
-import { cx } from "@/lib/cx";
-
-// A small rounded toggle: a level, a container, Wrap, Follow. Pressed, it
-// takes the accent.
-export const chipClass = cx(
-  "inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full border border-line bg-canvas px-2.5 text-control whitespace-nowrap text-ink-muted icons:size-3.5",
-  "hover:text-ink aria-pressed:border-accent/40 aria-pressed:bg-accent-soft aria-pressed:text-accent-strong"
-);
-
-// A chip that only says something: not a button.
-export const tagClass =
-  "inline-flex h-7 items-center gap-1.5 rounded-full border border-line bg-canvas px-2.5 text-control whitespace-nowrap text-ink-muted icons:size-3.5";
 
 // The explorer's address for a query: the project's Observability page with
 // the query and range in the URL. Only the query text goes in it.

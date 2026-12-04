@@ -26,6 +26,13 @@ export const useLive = (
     Object.entries(params).map(([k, v]) => [k, String(v)])
   ).toString();
 
+  // Another stream starts over at "connecting", not where the last one was.
+  const [streaming, setStreaming] = useState(key);
+  if (streaming !== key) {
+    setStreaming(key);
+    setStatus("connecting");
+  }
+
   useEffect(() => {
     const update = (next: LiveStatus) => {
       setStatus(next);

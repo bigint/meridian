@@ -24,14 +24,14 @@ export const ServiceSourceView = () => {
         title="Source"
         meta="Where the code comes from"
       >
-        {() =>
+        {(state) =>
           repo ? (
             <>
               <div className="flex flex-col gap-1">
                 <span className="text-xs font-medium text-ink-muted">
                   Repository
                 </span>
-                <div className="flex max-w-112 items-center gap-2 overflow-x-auto rounded-lg border border-line bg-surface px-3 py-2.5 font-mono text-xs whitespace-nowrap">
+                <div className="flex max-w-112 items-center gap-2 overflow-x-auto rounded-card border border-line bg-surface px-3 py-2.5 font-mono text-xs whitespace-nowrap">
                   <Icon name="repo" />
                   <span>{s.source.repo}</span>
                 </div>
@@ -44,11 +44,13 @@ export const ServiceSourceView = () => {
                 <Branch
                   repo={s.source.repo ?? ""}
                   value={s.source.branch ?? ""}
+                  errors={state.errors}
                 />
                 <Field
                   label="Root directory"
-                  hint="Where the app lives in the repository. Blank is its root."
+                  hint="Where the service's code lives in the repository. Blank is its root."
                   name="root_dir"
+                  errors={state.errors}
                 >
                   <input
                     type="text"
@@ -82,6 +84,7 @@ export const ServiceSourceView = () => {
               label="Image"
               hint="With a tag or a digest, such as nginx:1.27."
               name="image"
+              errors={state.errors}
             >
               <input
                 type="text"

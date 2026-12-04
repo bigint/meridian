@@ -1,9 +1,7 @@
 import { Children, Fragment, isValidElement } from "react";
 import { cx } from "@/lib/cx";
-import type { ChartTone } from "./format";
+import type { ChartTone, Delta, DeltaTone } from "./format";
 import { Sparkline, type SparkPoint } from "./sparkline";
-
-export type DeltaTone = "good" | "bad" | "flat";
 
 const deltaTone: Record<DeltaTone, string> = {
   good: "text-ok",
@@ -26,7 +24,7 @@ export const StatTile = ({
   value: React.ReactNode;
   // The change against the previous range; good is green whichever way it
   // went, so a falling error rate is good.
-  delta?: { text: string; tone: DeltaTone };
+  delta?: Delta;
   spark?: readonly SparkPoint[];
   note?: React.ReactNode;
   // The sparkline's colour.
@@ -36,7 +34,7 @@ export const StatTile = ({
   return (
     // biome-ignore lint/a11y/useSemanticElements: a tile of figures, not form controls, so not a fieldset
     <div
-      className="flex min-w-0 flex-col gap-1.5 rounded-tile border border-line bg-canvas px-4 pt-3.5 pb-3"
+      className="flex min-w-0 flex-col gap-1.5 rounded-card border border-line bg-canvas px-4 pt-3.5 pb-3"
       role="group"
       aria-label={label}
     >

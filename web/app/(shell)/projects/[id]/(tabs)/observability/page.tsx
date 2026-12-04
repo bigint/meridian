@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { RecordTitle } from "@/components/record-title";
 import { ObservabilityView } from "./view";
 
 export const metadata: Metadata = {
@@ -6,7 +7,12 @@ export const metadata: Metadata = {
 };
 
 const ProjectObservabilityPage = () => {
-  return <ObservabilityView />;
+  return (
+    <>
+      <RecordTitle kind="project" tab="Observability" />
+      <ObservabilityView />
+    </>
+  );
 };
 
 export default ProjectObservabilityPage;

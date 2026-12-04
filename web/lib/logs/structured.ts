@@ -48,7 +48,7 @@ const REQUEST_DRAWN = [
   "req_cf_ray"
 ];
 
-type JSONObject = Record<string, unknown>;
+export type JSONObject = Record<string, unknown>;
 
 // A JSON line as drawn: segments are the runs on the line, hidden is the
 // fields left off it (they still answer the filter), and pretty is the whole
@@ -59,12 +59,10 @@ type Structured = {
   pretty: string;
 };
 
-// A line as Structured, or null when it isn't one JSON object. targets names
-// the containers the proxy sends requests to, by short id.
-export const parseStructured = (
-  message: string,
-  targets: Record<string, string>
-): Structured | null => {
+// jsonObjectOf is a line that is one JSON object, parsed, or null for any
+// other line. A line is parsed once, and its level, look and fields are all
+// read from that.
+export const jsonObjectOf = (message: string): JSONObject | null => {
   const text = message.trim();
   if (!text.startsWith("{") || !text.endsWith("}")) return null;
   let parsed: unknown;
@@ -75,8 +73,15 @@ export const parseStructured = (
   }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
     return null;
-  const object = parsed as JSONObject;
+  return parsed as JSONObject;
+};
 
+// A JSON line (jsonObjectOf) as Structured. targets names the containers the
+// proxy sends requests to, by short id.
+export const parseStructured = (
+  object: JSONObject,
+  targets: Record<string, string>
+): Structured | null => {
   const present = (key: string) => object[key] !== "" && object[key] !== null;
   const fields = (keys: string[]) =>
     keys.map((key) => `${key}=${shown(object[key])}`).join(" ");

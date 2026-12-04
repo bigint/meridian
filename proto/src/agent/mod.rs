@@ -7,9 +7,6 @@
 //!   Meridian's history, while Meridian asks for them.
 //! - [`line`]: `GET /agent/live`, a WebSocket that carries live stats and
 //!   logs while someone watches them.
-//!
-//! Meridian parses what agents send leniently, so an agent in the field keeps
-//! working; these types are what an agent honestly sends.
 
 pub mod line;
 pub mod snapshot;

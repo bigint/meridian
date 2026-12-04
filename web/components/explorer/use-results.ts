@@ -1,8 +1,7 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, data } from "@/lib/api/client";
 import { type QueryResult, queries } from "@/lib/api/queries";
 import type { components } from "@/lib/api/schema";
 import { groupOf, type Row } from "./model";
@@ -256,17 +255,17 @@ export const useResults = (projectId: number, run: Run | null) => {
     []
   );
 
-  // Reads past the first page go straight to the API, not the cache: each
-  // has its own range, and none is read twice.
+  // Reads past the first page go through the query client, so a lapsed
+  // session sends the person to sign in like every other read; each has its
+  // own range and none is read twice, so none is kept (gcTime 0).
+  const client = useQueryClient();
   const read = useCallback(
     (request: QueryRequest) =>
-      data(
-        api.POST("/api/projects/{id}/query", {
-          params: { path: { id: projectId } },
-          body: request
-        })
-      ),
-    [projectId]
+      client.fetchQuery({
+        ...queries.runQuery(projectId, request),
+        gcTime: 0
+      }),
+    [client, projectId]
   );
 
   // While a new run loads, the last one's answer stays on screen (stale).

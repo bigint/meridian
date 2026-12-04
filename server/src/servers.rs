@@ -84,7 +84,7 @@ pub struct Server {
     /// Free memory in bytes at the last snapshot.
     pub memory_free: Option<i64>,
     /// The agent's report on what it ships, a JSON object as it sent it.
-    pub collect_health: Option<String>,
+    pub collect_health: Option<sqlx::types::Json<serde_json::Value>>,
     pub collect_reported_at: Option<OffsetDateTime>,
     pub deleted_at: Option<OffsetDateTime>,
     pub created_at: OffsetDateTime,

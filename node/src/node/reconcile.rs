@@ -1,32 +1,36 @@
 //! One pass of `meridian-node`: fetch the desired state, then make the host
 //! match it, in an order where each step has what it needs: the mesh and
 //! the units' network, the tunnel connector, each unit that changed, each
-//! unit to remove, and the proxy's remote routes.
+//! unit to remove, and the proxy's remote routes and mesh peers.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
 use meridian_proto::node::{self, Desired, MAX_ERROR_BYTES, PROXY_MESH_PORT, Unit, UnitStatus};
 use meridian_proto::proxy::client::ControlClient;
+use meridian_proto::runtime::report;
 use time::OffsetDateTime;
 use tokio_util::sync::CancellationToken;
 
-use super::api::{DesiredError, NodeApi, cut};
+use super::api::{DesiredError, NodeApi};
 use super::deploy::{self, Deployer, Target};
 use super::docker::{DockerError, Engine, State as ContainerState};
 use super::proxy::{NETWORK, Proxy, ProxyError};
 use super::state::{Lock, Outcome, State, StateError, Store, UnitRecord};
 use super::tunnel;
 use super::{Config, NodeError, user_agent};
-use crate::meridian::Meridian;
+use crate::meridian::{Meridian, cut};
 use crate::mesh::{Mesh, MeshError};
-use crate::report::report;
 
 /// How long a failed unit waits before it is tried again.
 const RETRY_AFTER: Duration = Duration::from_secs(60);
 /// Each request to Meridian's whole time.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+/// How often an unchanged mesh is applied again, so a peer or route lost
+/// on the host (an interface reset, a reboot of WireGuard) comes back.
+const MESH_REAPPLY: Duration = Duration::from_secs(60);
 
 /// Why a pass stopped short. The next pass starts over.
 #[derive(Debug, thiserror::Error)]
@@ -65,10 +69,12 @@ pub struct Node {
     pub(super) reports_paused_until: Option<tokio::time::Instant>,
     /// A report failed this pass: send no more in it.
     pub(super) reports_held: bool,
-    /// The mesh the last successful apply set up.
-    mesh_applied: Option<node::Mesh>,
+    /// The mesh the last successful apply set up, and when.
+    mesh_applied: Option<(node::Mesh, tokio::time::Instant)>,
     /// The remote routes the proxy last took from this process.
     routes_applied: Option<BTreeMap<String, Vec<String>>>,
+    /// The mesh peers the proxy last took from this process.
+    peers_applied: Option<Vec<IpAddr>>,
 }
 
 impl Node {
@@ -103,6 +109,7 @@ impl Node {
             reports_held: false,
             mesh_applied: None,
             routes_applied: None,
+            peers_applied: None,
         })
     }
 
@@ -111,6 +118,10 @@ impl Node {
             engine: &self.engine,
             image: &self.proxy_image,
             control: &self.proxy_control,
+            peers: self
+                .last
+                .as_deref()
+                .map(|desired| desired.proxy_peers.as_slice()),
         }
     }
 
@@ -144,6 +155,7 @@ impl Node {
             .run_until_cancelled(self.api.desired(revision.as_deref()))
             .await
             .ok_or(PassError::Cancelled)??;
+        let fresh = fetched.is_some();
         if let Some(desired) = fetched {
             self.last = Some(Arc::new(desired));
         }
@@ -176,19 +188,30 @@ impl Node {
         }
 
         let wanted: BTreeSet<&str> = units.iter().map(|unit| unit.key.as_str()).collect();
+        let wanted_services: BTreeSet<i64> = units.iter().map(|unit| unit.service).collect();
         let removes: BTreeSet<&str> = desired.remove.iter().map(String::as_str).collect();
         for key in removes {
-            let Some(record) = self.state.units.get(key) else {
-                continue;
-            };
-            if wanted.contains(key) || !retry_due(record) {
+            if wanted.contains(key) {
                 continue;
             }
-            self.remove(key, record.clone()).await?;
+            let record = match self.state.units.get(key) {
+                Some(record) => retry_due(record).then(|| record.clone()),
+                // Only on a fresh desired state: looking costs a Docker
+                // call per key, and an unchanged one was looked at.
+                None if fresh => self.orphan(key, &wanted_services).await,
+                None => None,
+            };
+            let Some(record) = record else {
+                continue;
+            };
+            self.remove(key, record).await?;
         }
 
         // Last: a first deploy may have just made the proxy.
-        if let Err(err) = self.apply_routes(&desired.routes).await {
+        if let Err(err) = self
+            .apply_routes(&desired.routes, &desired.proxy_peers)
+            .await
+        {
             self.check_cancelled()?;
             tracing::warn!("routes: {}", report(&err));
         }
@@ -218,20 +241,69 @@ impl Node {
         }
     }
 
-    /// Puts the server on the mesh when the mesh changed, then makes sure
-    /// the units' network is on this server's subnet. Units wait for both.
+    /// A record for unit `key` that Meridian listed for removal but this
+    /// node has none of, such as one whose state was lost, when a service's
+    /// containers for it are still on the host; none otherwise, and none
+    /// for a service a `wanted` unit still runs, whose containers they are.
+    async fn orphan(&self, key: &str, wanted: &BTreeSet<i64>) -> Option<UnitRecord> {
+        let (app, _replica) = key.rsplit_once('-')?;
+        let service = meridian_proto::container::service_of_app(app)
+            .filter(|service| !wanted.contains(service))?;
+        let containers = match self
+            .engine
+            .list(&[(meridian_proto::container::APP_LABEL, app)])
+            .await
+        {
+            Ok(containers) => containers,
+            Err(err) => {
+                tracing::warn!(unit = %key, "look for its containers: {}", report(&err));
+                return None;
+            }
+        };
+        let newest = containers.iter().max_by_key(|c| c.created)?;
+        let deployment = newest
+            .labels
+            .get(meridian_proto::container::DEPLOYMENT_ID_LABEL)
+            .and_then(|id| id.parse().ok())
+            .unwrap_or_default();
+        tracing::info!(unit = %key, "not in the state, but its containers are on the host");
+        Some(UnitRecord {
+            service,
+            deployment,
+            app: app.to_owned(),
+            fingerprint: String::new(),
+            outcome: Outcome::Succeeded,
+        })
+    }
+
+    /// Puts the server on the mesh when the mesh changed, and again every
+    /// [`MESH_REAPPLY`], then makes sure the units' network is on this
+    /// server's subnet. Units wait for both. Applying an unchanged mesh
+    /// again only logs a failure: it still stands as it was.
     async fn apply_mesh(&mut self, mesh: &node::Mesh) -> Result<(), PassError> {
         if mesh.address.is_empty() {
             return Ok(());
         }
-        if self.mesh_applied.as_ref() != Some(mesh) {
-            self.mesh.apply(mesh).await?;
-            self.mesh_applied = Some(mesh.clone());
-            tracing::info!(
-                "on the mesh as {} with {} peer(s)",
-                mesh.address,
-                mesh.peers.len()
-            );
+        match &self.mesh_applied {
+            Some((applied, at)) if applied == mesh => {
+                if at.elapsed() >= MESH_REAPPLY {
+                    if let Err(err) = self.mesh.apply(mesh).await {
+                        self.check_cancelled()?;
+                        tracing::warn!("mesh: {}", report(&err));
+                    } else {
+                        self.mesh_applied = Some((mesh.clone(), tokio::time::Instant::now()));
+                    }
+                }
+            }
+            _ => {
+                self.mesh.apply(mesh).await?;
+                self.mesh_applied = Some((mesh.clone(), tokio::time::Instant::now()));
+                tracing::info!(
+                    "on the mesh as {} with {} peer(s)",
+                    mesh.address,
+                    mesh.peers.len()
+                );
+            }
         }
         if mesh.subnet.is_empty() {
             return Ok(());
@@ -354,12 +426,14 @@ impl Node {
         Ok(())
     }
 
-    /// Gives the proxy the remote routes when they changed, and notes the proxy's
-    /// mesh listener for the next report. A node without a running proxy
-    /// has nothing to give them to: its first deploy makes one.
+    /// Gives the proxy the remote routes and the mesh peers when they
+    /// changed, and notes the proxy's mesh listener for the next report. A
+    /// node without a running proxy has nothing to give them to: its first
+    /// deploy makes one.
     async fn apply_routes(
         &mut self,
         routes: &BTreeMap<String, Vec<String>>,
+        peers: &[IpAddr],
     ) -> Result<(), ProxyError> {
         let Some(proxy) = self
             .engine
@@ -378,12 +452,19 @@ impl Node {
                 self.state.proxy_sent = false;
             }
         }
-        if self.routes_applied.as_ref() == Some(routes) {
-            return Ok(());
+        if self.peers_applied.as_deref() != Some(peers) {
+            self.proxy().set_peers(peers).await?;
+            self.peers_applied = Some(peers.to_vec());
+            tracing::info!(
+                "the proxy trusts {} address(es) of other nodes",
+                peers.len()
+            );
         }
-        self.proxy().set_remote(routes).await?;
-        self.routes_applied = Some(routes.clone());
-        tracing::info!("the proxy routes {} domain(s) to other nodes", routes.len());
+        if self.routes_applied.as_ref() != Some(routes) {
+            self.proxy().set_remote(routes).await?;
+            self.routes_applied = Some(routes.clone());
+            tracing::info!("the proxy routes {} domain(s) to other nodes", routes.len());
+        }
         Ok(())
     }
 }

@@ -2,21 +2,16 @@
 //! string the explorer hands back for the next page.
 
 use base64::Engine as _;
-use base64::alphabet::URL_SAFE;
-use base64::engine::DecodePaddingMode;
-use base64::engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig};
+use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
 
+use super::compile::MAX_LIMIT;
 use super::{Code, Error};
 
-/// URL-safe base64 without padding. Decoding forgives stray low bits in the
-/// last character, as cursors have always been read.
-const B64: GeneralPurpose = GeneralPurpose::new(
-    &URL_SAFE,
-    GeneralPurposeConfig::new()
-        .with_encode_padding(false)
-        .with_decode_padding_mode(DecodePaddingMode::RequireNone)
-        .with_decode_allow_trailing_bits(true),
-);
+/// The most rows identical to a cursor's that earlier pages may have
+/// returned. A page reads its limit and this many more, so a crafted cursor
+/// can't make it read tens of thousands of rows; rows identical to the
+/// nanosecond and in every column don't come in such numbers.
+const MAX_DUP: u16 = MAX_LIMIT;
 
 /// Rows are read newest first, and rows with the same timestamp by a hash of
 /// their contents. `dup` is how many rows with exactly this timestamp and
@@ -40,8 +35,8 @@ impl Cursor {
         B64.encode(b)
     }
 
-    /// Reads a cursor [`Cursor::encode`] wrote, sent as `name`. One without
-    /// a count (16 bytes) stands for its one row.
+    /// Reads a cursor [`Cursor::encode`] wrote, sent as `name`: exactly its
+    /// 18 bytes, with a count of 1 to [`MAX_DUP`].
     pub fn decode(name: &str, s: &str) -> Result<Self, Error> {
         let bad = || {
             Error::request(
@@ -49,13 +44,15 @@ impl Cursor {
                 format!("{name} isn't a cursor from an earlier page"),
             )
         };
-        let b = B64.decode(s).map_err(|_| bad())?;
-        let dup = match b.len() {
-            16 => 1,
-            18 => u16::from_be_bytes([b[16], b[17]]),
-            _ => return Err(bad()),
-        };
-        // The length is checked: both words are there.
+        let b: [u8; 18] = B64
+            .decode(s)
+            .ok()
+            .and_then(|b| b.try_into().ok())
+            .ok_or_else(bad)?;
+        let dup = u16::from_be_bytes([b[16], b[17]]);
+        if !(1..=MAX_DUP).contains(&dup) {
+            return Err(bad());
+        }
         let word = |at: usize| {
             let mut w = [0u8; 8];
             w.copy_from_slice(&b[at..at + 8]);

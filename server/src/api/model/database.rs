@@ -62,5 +62,6 @@ pub struct RetentionInput {
 #[derive(Debug, Clone, Deserialize, ToSchema)]
 pub struct DeleteHistoryInput {
     #[serde(default)]
+    #[schema(required)]
     pub confirm: String,
 }

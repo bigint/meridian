@@ -1,12 +1,13 @@
 //! Taking an app off the host: the proxy stops routing each of its roles,
-//! then its containers stop and go.
+//! then its containers stop and go, and their images once nothing uses
+//! them.
 
 use std::collections::BTreeSet;
 
 use meridian_proto::container::{APP_LABEL, ROLE_LABEL};
 
-use super::DeployError;
 use super::spec::service;
+use super::{DeployError, remove_images};
 use crate::node::docker::Engine;
 use crate::node::proxy::{Proxy, STOP_TIMEOUT};
 
@@ -24,16 +25,19 @@ pub async fn remove(engine: &Engine, proxy: Proxy<'_>, app: &str) -> Result<(), 
     for role in roles {
         proxy.remove(&service(app, role)).await?;
     }
-    for container in &containers {
-        if container
-            .labels
-            .get(ROLE_LABEL)
-            .is_none_or(String::is_empty)
-        {
-            continue;
-        }
+    let removed: Vec<_> = containers
+        .into_iter()
+        .filter(|container| {
+            container
+                .labels
+                .get(ROLE_LABEL)
+                .is_some_and(|role| !role.is_empty())
+        })
+        .collect();
+    for container in &removed {
         engine.stop(&container.id, STOP_TIMEOUT).await?;
         engine.remove(&container.id).await?;
     }
+    remove_images(engine, &removed, "").await;
     Ok(())
 }

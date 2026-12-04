@@ -4,8 +4,10 @@
 //! server with its machine id, then an unclaimed server it matches (made on
 //! a page before its agent ran), else a new one. A machine rebuilt under a
 //! new machine id takes back its old row once that row has been silent long
-//! enough. A token bound to one server can't report for another, and a
-//! fleet token can't report for a server with a token of its own.
+//! enough. A token bound to one server can't report for another, and no
+//! other token can report for a server with a token of its own (see
+//! [`speaks_for`]). A removed server stays removed: its snapshots are
+//! refused until it joins again.
 
 use sqlx::PgConnection;
 use sqlx::types::Json;
@@ -21,6 +23,8 @@ const BOUND_ELSEWHERE: &str =
     "This token belongs to another server. Give each server its own token, or use a fleet token";
 const OWN_TOKEN: &str =
     "This server has a token of its own. Use that token, or revoke it to report with a fleet token";
+const REVOKED: &str = "This token was revoked";
+const REMOVED: &str = "This server was removed from Meridian";
 
 #[derive(Debug, thiserror::Error)]
 pub enum IngestError {
@@ -52,13 +56,19 @@ pub async fn check(
     let token = agents::get(&mut *db, token.id)
         .await?
         .unwrap_or_else(|| token.clone());
+    if token.revoked_at.is_some() {
+        return Ok(vec![REVOKED.to_owned()]);
+    }
     if bound_elsewhere(&mut db, &token, &snapshot.machine_id, now).await? {
         return Ok(vec![BOUND_ELSEWHERE.to_owned()]);
     }
     let Some(server) = by_machine_id(&mut db, &snapshot.machine_id).await? else {
         return Ok(Vec::new());
     };
-    if !speaks_for(&mut db, server.id, &token).await? {
+    if server.deleted_at.is_some() {
+        return Ok(vec![REMOVED.to_owned()]);
+    }
+    if !speaks_for(&mut db, &server, &token, now).await? {
         return Ok(vec![OWN_TOKEN.to_owned()]);
     }
     Ok(Vec::new())
@@ -67,16 +77,17 @@ pub async fn check(
 /// Finds or claims the snapshot's server and records what it runs, in one
 /// write transaction. Says whether pages would now draw anything
 /// differently.
-pub async fn apply(
-    store: &Store,
-    snapshot: &Snapshot,
-    token_id: i64,
-    now: OffsetDateTime,
-) -> Result<bool, IngestError> {
+pub async fn apply(store: &Store, snapshot: &Snapshot, token_id: i64) -> Result<bool, IngestError> {
     let mut tx = store.write().await?;
+    // Taken once the write lock is held, so `last_seen_at` never lags a
+    // commit that waited for it.
+    let now = crate::store::now();
     let token = agents::get(&mut *tx, token_id)
         .await?
         .ok_or(IngestError::NoToken)?;
+    if token.revoked_at.is_some() {
+        return Err(IngestError::Rejected(REVOKED.to_owned()));
+    }
     agents::touch(&mut *tx, &token, now).await?;
     let server = claim(&mut tx, snapshot, &token, now).await?;
 
@@ -123,7 +134,7 @@ pub async fn apply(
         sqlx::query(
             "UPDATE servers SET collect_health = $1, collect_reported_at = $2 WHERE id = $3",
         )
-        .bind(collect)
+        .bind(Json(collect))
         .bind(now)
         .bind(server.id)
         .execute(&mut *tx)
@@ -153,6 +164,9 @@ async fn claim(
     } else {
         create(db, snapshot, now).await?
     };
+    if server.deleted_at.is_some() {
+        return Err(IngestError::Rejected(REMOVED.to_owned()));
+    }
 
     // A rebuild that reported before the old machine had been silent long
     // enough made a row of its own. Once it has, that row moves onto the
@@ -164,7 +178,7 @@ async fn claim(
         server = old;
     }
 
-    if !speaks_for(db, server.id, token).await? {
+    if !speaks_for(db, &server, token, now).await? {
         return Err(IngestError::Rejected(
             "This server has a token of its own".to_owned(),
         ));
@@ -232,21 +246,26 @@ async fn unclaimed(
 ) -> Result<Option<Server>, IngestError> {
     let host = snapshot.hostname.as_str();
     let by_host = sqlx::query_scalar::<_, i64>(
-        "SELECT id FROM servers WHERE machine_id IS NULL AND hostname = $1 ORDER BY id LIMIT 1",
+        "SELECT id FROM servers
+           WHERE machine_id IS NULL AND deleted_at IS NULL AND hostname = $1
+           ORDER BY id LIMIT 1",
     )
     .bind(host)
     .fetch_optional(&mut *db)
     .await?;
-    let by_name =
-        match by_host {
-            Some(id) => Some(id),
-            None => sqlx::query_scalar::<_, i64>(
-                "SELECT id FROM servers WHERE machine_id IS NULL AND name = $1 ORDER BY id LIMIT 1",
+    let by_name = match by_host {
+        Some(id) => Some(id),
+        None => {
+            sqlx::query_scalar::<_, i64>(
+                "SELECT id FROM servers
+                   WHERE machine_id IS NULL AND deleted_at IS NULL AND name = $1
+                   ORDER BY id LIMIT 1",
             )
             .bind(host)
             .fetch_optional(&mut *db)
-            .await?,
-        };
+            .await?
+        }
+    };
     if let Some(id) = by_name {
         return Ok(servers::get(&mut *db, id).await?);
     }
@@ -257,7 +276,8 @@ async fn unclaimed(
         return Ok(None);
     }
     let candidates = sqlx::query_as::<_, (i64, String, String)>(
-        "SELECT id, name, hostname FROM servers WHERE machine_id IS NULL ORDER BY id",
+        "SELECT id, name, hostname FROM servers
+           WHERE machine_id IS NULL AND deleted_at IS NULL ORDER BY id",
     )
     .fetch_all(&mut *db)
     .await?;
@@ -291,6 +311,7 @@ async fn reclaimable_named(
     let ids = sqlx::query_as::<_, (i64, bool)>(
         "SELECT id, hostname = $1 AS by_hostname FROM servers
            WHERE (hostname = $1 OR name = $1) AND machine_id IS NOT NULL AND machine_id != $2
+             AND deleted_at IS NULL
              AND EXISTS (SELECT 1 FROM services WHERE services.server_id = servers.id)
            ORDER BY id",
     )
@@ -304,7 +325,7 @@ async fn reclaimable_named(
         let Some(server) = servers::get(&mut *db, id).await? else {
             continue;
         };
-        if reclaimable(&server, now) && speaks_for(db, server.id, token).await? {
+        if reclaimable(&server, now) && speaks_for(db, &server, token, now).await? {
             return Ok(Some(server));
         }
     }
@@ -333,24 +354,37 @@ async fn bound_elsewhere(
         && !reclaimable(&bound, now))
 }
 
-/// Whether `token` may report for server `id`: a server with a token of its
-/// own is spoken for by that token only, since a fleet token is one secret
-/// on many machines.
+/// Whether `token` may report for `server`: the token bound to it may, and
+/// any token may while no other live token is the server's. Past that, a
+/// server's own token may take a server that has been silent long enough
+/// to reclaim, when the token was made since it fell silent: a rebuilt
+/// machine's new join. A token older than that silence belongs to another
+/// live machine, and a fleet token is one secret on many machines, so
+/// neither takes a server that has a token of its own.
 async fn speaks_for(
     db: &mut PgConnection,
-    id: i64,
+    server: &Server,
     token: &AgentToken,
+    now: OffsetDateTime,
 ) -> Result<bool, IngestError> {
-    if !token.fleet {
+    if token.server_id == Some(server.id) {
         return Ok(true);
     }
-    let own = sqlx::query_scalar::<_, i64>(
-        "SELECT COUNT(*) FROM agent_tokens WHERE server_id = $1 AND revoked_at IS NULL",
+    let others = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*) FROM agent_tokens WHERE server_id = $1 AND revoked_at IS NULL AND id <> $2",
     )
-    .bind(id)
+    .bind(server.id)
+    .bind(token.id)
     .fetch_one(&mut *db)
     .await?;
-    Ok(own == 0)
+    if others == 0 {
+        return Ok(true);
+    }
+    Ok(!token.fleet
+        && reclaimable(server, now)
+        && server
+            .last_seen_at
+            .is_some_and(|seen| token.created_at > seen))
 }
 
 /// Deletes the rows this machine made under its id that have no services,

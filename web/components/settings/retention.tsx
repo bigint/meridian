@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Icon } from "@/components/icon";
-import { AlertBox } from "@/components/page";
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { Modal } from "@/components/ui/modal";
@@ -101,9 +101,9 @@ const RetentionForm = ({
       )}
     >
       {state.error && (
-        <AlertBox tone="bad" title="Not saved.">
+        <Alert tone="bad" title="Not saved.">
           <p>{state.error}</p>
-        </AlertBox>
+        </Alert>
       )}
       <Field
         label="Events"

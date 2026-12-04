@@ -27,7 +27,7 @@ const PUBLIC: [(Method, &str); 5] = [
     (Method::POST, "/api/setup"),
 ];
 
-fn is_public(method: &Method, path: &str) -> bool {
+pub(super) fn is_public(method: &Method, path: &str) -> bool {
     PUBLIC.iter().any(|(m, p)| m == method && *p == path)
 }
 

@@ -1,10 +1,12 @@
 //! Keeps this server on Meridian's WireGuard mesh: interface [`INTERFACE`]
 //! with the server's mesh address, a peer for every other server, a route
 //! to each peer's container subnet, and the firewall rules that let
-//! containers on different servers reach each other. The kernel's WireGuard
-//! comes first, an in-process userspace device when the kernel has none.
-//! `meridian-node` calls [`Mesh::apply`] on every pass that has a mesh; `meridian-node
-//! mesh-key` prints [`public_key`] for the installer's join request.
+//! containers on different servers reach each other but not the builder's
+//! registry. The kernel's WireGuard comes first, an in-process userspace
+//! device when the kernel has none.
+//! `meridian-node` calls [`Mesh::apply`] when the mesh changes, and again
+//! every minute to repair what the host lost; `meridian-node mesh-key`
+//! prints [`public_key`] for the installer's join request.
 //!
 //! The mesh is Linux's: elsewhere [`Mesh::apply`] says so, and only the key
 //! works.
@@ -30,6 +32,8 @@ pub const INTERFACE: &str = "wg0";
 pub const MTU: u32 = 1420;
 /// Holds every node's container subnet.
 pub const CONTAINER_RANGE: &str = "10.211.0.0/16";
+/// Holds every server's mesh address.
+pub const SERVER_RANGE: &str = "10.210.0.0/16";
 /// Where the private key lives unless `MERIDIAN_MESH_KEY` says otherwise.
 pub const DEFAULT_KEY_PATH: &str = "/var/lib/meridian-node/wg.key";
 
@@ -95,7 +99,8 @@ impl Mesh {
 
     /// Makes [`INTERFACE`] match `mesh`: its key, address, MTU and peers,
     /// the routes to the peers' container subnets, and the firewall rules.
-    /// Idempotent: a pass with nothing changed changes nothing.
+    /// Applying the same mesh again only restores what the host lost: peers
+    /// that stay keep their sessions, and only departed ones are removed.
     #[cfg(target_os = "linux")]
     pub async fn apply(&mut self, mesh: &node::Mesh) -> Result<(), MeshError> {
         let path = self.key_path.clone();

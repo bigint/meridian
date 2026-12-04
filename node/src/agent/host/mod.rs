@@ -9,6 +9,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use meridian_proto::agent::line::HostStats;
+use meridian_proto::agent::snapshot::HostMemory;
 use tokio::io::AsyncReadExt as _;
 
 use crate::agent::docker::round_to;
@@ -108,6 +109,18 @@ impl HostMetrics {
     async fn read(&self, name: &str) -> Result<String, HostError> {
         read_limited(&self.proc.join(name)).await
     }
+}
+
+/// The host's memory now; none when `/proc` isn't mounted or can't be read.
+pub async fn memory() -> Option<HostMemory> {
+    let meminfo = read_limited(&Path::new(HOST_PROC).join("meminfo"))
+        .await
+        .ok()?;
+    let (memory_used, memory_total) = proc::parse_meminfo(&meminfo).ok()?;
+    Some(HostMemory {
+        memory_used,
+        memory_total,
+    })
 }
 
 /// The host's disk: the filesystem under the host's `/etc/hostname`, else

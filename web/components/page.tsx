@@ -5,17 +5,6 @@ import { cx } from "@/lib/cx";
 import { parameterize } from "@/lib/text";
 import { longTime, timeAgoInWords } from "@/lib/time";
 
-const alertTone = {
-  info: "border-accent/30 bg-accent-soft",
-  warn: "border-warn/30 bg-warn-soft",
-  bad: "border-bad/30 bg-bad-soft"
-};
-const alertIcon = {
-  info: "text-accent-strong",
-  warn: "text-warn",
-  bad: "text-bad"
-};
-
 // Every page's head, the same everywhere: a tile with the page's icon (pages
 // of one thing: a project, a service, a server), the title, badges beside
 // it, a line of facts under it, and the actions (the children) at the far
@@ -163,40 +152,8 @@ export const TitledSection = ({
   );
 };
 
-// A notice (no tone), a warning, or an error, with its icon.
-export const AlertBox = ({
-  tone,
-  title,
-  children
-}: {
-  tone?: "warn" | "bad";
-  title?: string;
-  children: React.ReactNode;
-}) => {
-  return (
-    <div
-      className={cx(
-        "flex gap-2.5 rounded-md border px-3 py-2.5 text-sm",
-        alertTone[tone ?? "info"]
-      )}
-      role={tone === "bad" ? "alert" : "status"}
-    >
-      <Icon
-        name={tone ?? "info"}
-        className={cx("mt-0.5 size-4", alertIcon[tone ?? "info"])}
-      />
-      <div className="flex min-w-0 flex-col gap-1">
-        {title && (
-          <p className="font-medium" data-testid="alert-title">
-            {title}
-          </p>
-        )}
-        {children}
-      </div>
-    </div>
-  );
-};
-
+// A small label: a kind, a role, a state. A tooltip carries information,
+// so a badge with one takes focus for the keyboard to read it.
 export const Badge = ({
   tone,
   mono,
@@ -211,8 +168,8 @@ export const Badge = ({
   return (
     <span
       className={badgeClass(tone, mono)}
-      data-testid="badge"
       data-tooltip={tooltip}
+      tabIndex={tooltip ? 0 : undefined}
     >
       {children}
     </span>
@@ -233,7 +190,7 @@ export const EmptyState = ({
   children?: React.ReactNode;
 }) => {
   return (
-    <div className="rounded-lg border border-dashed border-line px-6 py-10">
+    <div className="rounded-card border border-dashed border-line px-6 py-10">
       <Empty title={title} icon={icon} action={action}>
         {children}
       </Empty>
@@ -293,19 +250,24 @@ const Empty = ({
   );
 };
 
-// How long ago a time was, measured from the server's clock, with the time in
-// full as a tooltip. "never" when there is no time.
+// How long ago a time was, with the time in full (UTC) as a tooltip. It
+// takes focus, so the keyboard gets the tooltip, and screen readers hear
+// both. "never" when there is no time.
 export const TimeAgo = ({ time }: { time: string | null | undefined }) => {
   const date = time ? new Date(time) : null;
   if (!date || Number.isNaN(date.getTime())) {
-    return <span className="text-ink-faint">never</span>;
+    return <span className="text-ink-muted">never</span>;
   }
+  const ago = `${timeAgoInWords(date, new Date())} ago`;
+  const full = longTime(date);
   return (
     <time
       dateTime={date.toISOString().replace(/\.\d{3}Z$/, "Z")}
-      data-tooltip={longTime(date)}
+      data-tooltip={full}
+      // biome-ignore lint/a11y/noNoninteractiveTabindex: focus is how a keyboard reads the full time
+      tabIndex={0}
     >
-      {timeAgoInWords(date, new Date())} ago
+      {ago}
     </time>
   );
 };

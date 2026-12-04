@@ -35,17 +35,46 @@ pub struct Deployment {
     pub heard_at: Option<OffsetDateTime>,
 }
 
+/// Every column of [`Deployment`], for a `SELECT` or a `RETURNING`.
+macro_rules! columns {
+    () => {
+        "id, service_id, actor_id, kind, commit_sha, commit_message, image, settings, variables,
+         status, error, build_log_cut, builder_id, created_at, started_at, finished_at, heard_at"
+    };
+}
+
 /// The deployment with this id.
 pub async fn get(db: impl PgExecutor<'_>, id: i64) -> Result<Option<Deployment>, sqlx::Error> {
-    sqlx::query_as::<_, Deployment>(
-        "SELECT id, service_id, actor_id, kind, commit_sha, commit_message,
-             image, settings, variables, status,
-             error, build_log_cut, builder_id, created_at, started_at, finished_at, heard_at
-           FROM deployments WHERE id = $1",
-    )
+    sqlx::query_as::<_, Deployment>(concat!(
+        "SELECT ",
+        columns!(),
+        " FROM deployments WHERE id = $1"
+    ))
     .bind(id)
     .fetch_optional(db)
     .await
+}
+
+/// The deployment with this id, and its build log.
+pub async fn with_build_log(
+    db: impl PgExecutor<'_>,
+    id: i64,
+) -> Result<Option<(Deployment, String)>, sqlx::Error> {
+    #[derive(sqlx::FromRow)]
+    struct Row {
+        #[sqlx(flatten)]
+        deployment: Deployment,
+        build_log: String,
+    }
+    let row = sqlx::query_as::<_, Row>(concat!(
+        "SELECT ",
+        columns!(),
+        ", build_log FROM deployments WHERE id = $1"
+    ))
+    .bind(id)
+    .fetch_optional(db)
+    .await?;
+    Ok(row.map(|r| (r.deployment, r.build_log)))
 }
 
 /// The service's newest active deployment: what runs.
@@ -53,13 +82,12 @@ pub async fn active(
     db: impl PgExecutor<'_>,
     service_id: i64,
 ) -> Result<Option<Deployment>, sqlx::Error> {
-    sqlx::query_as::<_, Deployment>(
-        "SELECT id, service_id, actor_id, kind, commit_sha, commit_message,
-             image, settings, variables, status,
-             error, build_log_cut, builder_id, created_at, started_at, finished_at, heard_at
-           FROM deployments WHERE service_id = $1 AND status = 'active'
-           ORDER BY id DESC LIMIT 1",
-    )
+    sqlx::query_as::<_, Deployment>(concat!(
+        "SELECT ",
+        columns!(),
+        " FROM deployments WHERE service_id = $1 AND status = 'active'
+              ORDER BY id DESC LIMIT 1"
+    ))
     .bind(service_id)
     .fetch_optional(db)
     .await
@@ -71,13 +99,12 @@ pub async fn current(
     db: impl PgExecutor<'_>,
     service_id: i64,
 ) -> Result<Option<Deployment>, sqlx::Error> {
-    sqlx::query_as::<_, Deployment>(
-        "SELECT id, service_id, actor_id, kind, commit_sha, commit_message,
-             image, settings, variables, status,
-             error, build_log_cut, builder_id, created_at, started_at, finished_at, heard_at
-           FROM deployments WHERE service_id = $1 AND status IN ('deploying', 'active')
-           ORDER BY CASE status WHEN 'deploying' THEN 0 ELSE 1 END, id DESC LIMIT 1",
-    )
+    sqlx::query_as::<_, Deployment>(concat!(
+        "SELECT ",
+        columns!(),
+        " FROM deployments WHERE service_id = $1 AND status IN ('deploying', 'active')
+              ORDER BY CASE status WHEN 'deploying' THEN 0 ELSE 1 END, id DESC LIMIT 1"
+    ))
     .bind(service_id)
     .fetch_optional(db)
     .await
@@ -85,12 +112,11 @@ pub async fn current(
 
 /// The oldest queued deployment, the next a builder claims.
 pub async fn oldest_queued(db: impl PgExecutor<'_>) -> Result<Option<Deployment>, sqlx::Error> {
-    sqlx::query_as::<_, Deployment>(
-        "SELECT id, service_id, actor_id, kind, commit_sha, commit_message,
-             image, settings, variables, status,
-             error, build_log_cut, builder_id, created_at, started_at, finished_at, heard_at
-           FROM deployments WHERE status = 'queued' ORDER BY created_at, id LIMIT 1",
-    )
+    sqlx::query_as::<_, Deployment>(concat!(
+        "SELECT ",
+        columns!(),
+        " FROM deployments WHERE status = 'queued' ORDER BY created_at, id LIMIT 1"
+    ))
     .fetch_optional(db)
     .await
 }
@@ -129,27 +155,25 @@ pub(super) async fn create(
     conn: &mut PgConnection,
     new: New<'_>,
 ) -> Result<Deployment, sqlx::Error> {
-    let settings = Json(new.settings);
-    let at = new.created_at;
-    let id = sqlx::query_scalar::<_, i64>(
+    sqlx::query_as::<_, Deployment>(concat!(
         "INSERT INTO deployments (service_id, actor_id, kind, commit_sha, commit_message, image,
            settings, variables, status, created_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-         RETURNING id",
-    )
+         RETURNING ",
+        columns!()
+    ))
     .bind(new.service_id)
     .bind(new.actor_id)
     .bind(new.kind)
     .bind(new.commit_sha)
     .bind(new.commit_message)
     .bind(new.image)
-    .bind(settings)
+    .bind(Json(new.settings))
     .bind(new.variables)
     .bind(new.status)
-    .bind(at)
-    .fetch_one(&mut *conn)
-    .await?;
-    get(&mut *conn, id).await?.ok_or(sqlx::Error::RowNotFound)
+    .bind(new.created_at)
+    .fetch_one(conn)
+    .await
 }
 
 /// Cancels the service's queued deployments but `keep`.
@@ -169,6 +193,25 @@ pub(super) async fn cancel_queued(
     .execute(db)
     .await
     .map(drop)
+}
+
+/// Moves a queued or building deployment to cancelled, as finished at `now`,
+/// and returns it; `None` when it is past building, or isn't there.
+pub(super) async fn cancel(
+    db: impl PgExecutor<'_>,
+    id: i64,
+    now: OffsetDateTime,
+) -> Result<Option<Deployment>, sqlx::Error> {
+    sqlx::query_as::<_, Deployment>(concat!(
+        "UPDATE deployments SET status = 'cancelled', error = NULL, finished_at = $1
+         WHERE id = $2 AND status IN ('queued', 'building')
+         RETURNING ",
+        columns!()
+    ))
+    .bind(now)
+    .bind(id)
+    .fetch_optional(db)
+    .await
 }
 
 /// Moves a deployment to `status` with `error`, as finished at `now`.

@@ -4,6 +4,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { Chart, type ChartSeries } from "@/components/charts/chart";
 import {
+  type Better,
+  deltaOf,
   formatValue,
   RANGE_MS,
   RANGES,
@@ -12,9 +14,8 @@ import {
 } from "@/components/charts/format";
 import { HistoryState } from "@/components/charts/history-state";
 import { Sparkline } from "@/components/charts/sparkline";
-import type { DeltaTone } from "@/components/charts/stat-tile";
+import { Card, CardHeader } from "@/components/ui/card";
 import { queries } from "@/lib/api/queries";
-import type { components } from "@/lib/api/schema";
 import { cx } from "@/lib/cx";
 import { timeAgoInWords } from "@/lib/time";
 import {
@@ -24,10 +25,8 @@ import {
   seconds,
   wentLive
 } from "./deployment";
+import { type Summary, type Tile, tileOf } from "./metric-series";
 import { WindowNote, windowOf } from "./window";
-
-type Summary = components["schemas"]["HistorySummary"];
-type Tile = components["schemas"]["HistoryTile"];
 
 const DAY = 86_400_000;
 
@@ -145,6 +144,19 @@ const DurationChart = ({
     return { series, median: median ?? null, from: start };
   }, [deployments]);
   const took = active ? seconds(active.created_at, active.finished_at) : null;
+  const deploys = useMemo(
+    () =>
+      active?.finished_at
+        ? [
+            {
+              at: active.finished_at,
+              label: `#${active.id}`,
+              deployment_id: active.id
+            }
+          ]
+        : undefined,
+    [active]
+  );
   return (
     <Chart
       title="Deploy duration"
@@ -153,17 +165,7 @@ const DurationChart = ({
       kind="line"
       unit="ms"
       series={series}
-      deploys={
-        active?.finished_at
-          ? [
-              {
-                at: active.finished_at,
-                label: `#${active.id}`,
-                deployment_id: active.id
-              }
-            ]
-          : undefined
-      }
+      deploys={deploys}
       range="30d"
       from={from}
     />
@@ -176,9 +178,6 @@ const rangeSince = (time: string): Range => {
   return RANGES.find((r) => RANGE_MS[r] >= age) ?? "30d";
 };
 
-const tileOf = (summary: Summary | undefined, key: Tile["key"]) =>
-  summary?.tiles.find((t) => t.key === key);
-
 type Figure = {
   label: string;
   unit: Unit;
@@ -186,30 +185,10 @@ type Figure = {
   before: number | null;
   spark: Tile["spark"];
   tone: "bad" | "1" | "2" | "3";
-  // Whether less is better (errors, latency); else a change is neutral.
-  lowerIsBetter: boolean;
-};
-
-// The change from then to now, said in the figure's unit.
-const change = (f: Figure): { text: string; tone: DeltaTone } | null => {
-  if (f.now == null || f.before == null) return null;
-  const diff = f.now - f.before;
-  const tone: DeltaTone =
-    !f.lowerIsBetter || Math.abs(diff) < 1e-9
-      ? "flat"
-      : diff < 0
-        ? "good"
-        : "bad";
-  const sign = diff > 0 ? "+" : diff < 0 ? "−" : "±";
-  const size = Math.abs(diff);
-  if (f.unit === "percent") {
-    return { text: `${sign}${size.toFixed(2)} pt`, tone };
-  }
-  if (f.unit === "per_min") {
-    if (f.before === 0) return null;
-    return { text: `${sign}${Math.round((size / f.before) * 100)}%`, tone };
-  }
-  return { text: `${sign}${formatValue(size, f.unit)}`, tone };
+  // Which way a change is good: down for errors and latency, else none.
+  better: Better;
+  // A change as a share of before (traffic), not in the figure's unit.
+  relative?: boolean;
 };
 
 // The minutes a deployment's rows cover within a range: from when it went
@@ -264,17 +243,17 @@ const SinceDeploy = ({
     new Date()
   );
   return (
-    <section
-      className="flex min-w-0 flex-col rounded-tile border border-line bg-canvas"
-      aria-label="Since this deploy"
+    <Card
+      as="section"
+      className="flex min-w-0 flex-col"
+      aria-labelledby="since-deploy"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3 font-medium">
-        <span>Since this deploy</span>
+      <CardHeader id="since-deploy" title="Since this deploy">
         <span className="text-xs font-normal text-ink-muted">
           {age} of #{active.id}
           {previous && ` vs. #${previous.id} over its run`}
         </span>
-      </div>
+      </CardHeader>
       <div className="p-4">
         <HistoryState query={now}>
           {(summary) => {
@@ -298,7 +277,7 @@ const SinceDeploy = ({
                 before: tileOf(before, "error_rate")?.value ?? null,
                 spark: tileOf(summary, "error_rate")?.spark ?? [],
                 tone: "bad",
-                lowerIsBetter: true
+                better: "down"
               },
               {
                 label: "p95 latency",
@@ -307,7 +286,7 @@ const SinceDeploy = ({
                 before: tileOf(before, "p95")?.value ?? null,
                 spark: tileOf(summary, "p95")?.spark ?? [],
                 tone: "1",
-                lowerIsBetter: true
+                better: "down"
               },
               {
                 label: "Requests, avg while live",
@@ -316,7 +295,8 @@ const SinceDeploy = ({
                 before: perMin(before, previous),
                 spark: tileOf(summary, "requests")?.spark ?? [],
                 tone: "2",
-                lowerIsBetter: false
+                better: "none",
+                relative: true
               },
               {
                 label: "Memory",
@@ -325,7 +305,7 @@ const SinceDeploy = ({
                 before: tileOf(before, "memory")?.value ?? null,
                 spark: tileOf(summary, "memory")?.spark ?? [],
                 tone: "3",
-                lowerIsBetter: false
+                better: "none"
               }
             ];
             const notes = windowOf(activeRange, summary).notes;
@@ -336,7 +316,11 @@ const SinceDeploy = ({
               <div className="flex flex-col gap-3">
                 <div className="grid grid-cols-2 gap-4">
                   {figures.map((f) => {
-                    const delta = change(f);
+                    const delta = deltaOf(f.now, f.before, {
+                      unit: f.unit,
+                      better: f.better,
+                      relative: f.relative
+                    });
                     return (
                       <div
                         key={f.label}
@@ -384,7 +368,7 @@ const SinceDeploy = ({
           }}
         </HistoryState>
       </div>
-    </section>
+    </Card>
   );
 };
 
@@ -401,7 +385,7 @@ export const DeployTrends = ({
 }) => {
   return (
     <section
-      className="grid grid-cols-[repeat(auto-fit,minmax(min(320px,100%),1fr))] gap-4"
+      className="grid grid-cols-auto-md gap-4"
       aria-label="Deploy trends"
     >
       <DeploysChart deployments={deployments} />

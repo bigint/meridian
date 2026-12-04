@@ -55,18 +55,24 @@ pub async fn set_variables(
         .execute(&mut *conn)
         .await?;
     let Some(vault) = vault else { return Ok(()) };
-    for (name, value) in vars {
-        let sealed = service::seal_variable(vault, service_id, name, value)?;
-        sqlx::query(
-            "INSERT INTO variables (service_id, name, value, updated_at) VALUES ($1, $2, $3, $4)",
-        )
-        .bind(service_id)
-        .bind(name)
-        .bind(sealed)
-        .bind(now)
-        .execute(&mut *conn)
-        .await?;
+    if vars.is_empty() {
+        return Ok(());
     }
+    let names: Vec<&str> = vars.keys().map(String::as_str).collect();
+    let values = vars
+        .iter()
+        .map(|(name, value)| service::seal_variable(vault, service_id, name, value))
+        .collect::<Result<Vec<_>, _>>()?;
+    sqlx::query(
+        "INSERT INTO variables (service_id, name, value, updated_at)
+         SELECT $1, name, value, $4 FROM UNNEST($2::text[], $3::bytea[]) AS v(name, value)",
+    )
+    .bind(service_id)
+    .bind(&names)
+    .bind(&values)
+    .bind(now)
+    .execute(&mut *conn)
+    .await?;
     Ok(())
 }
 

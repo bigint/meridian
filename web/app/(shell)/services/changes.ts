@@ -153,7 +153,7 @@ export const saveVariables = (id: number, form: FormData): Promise<void> => {
   );
 };
 
-// deleteService deletes service id; Meridian removes it from its node.
+// deleteService deletes service id; Meridian removes it from its server.
 export const deleteService = (id: number): Promise<void> => {
   return done(api.DELETE("/api/services/{id}", at(id)));
 };

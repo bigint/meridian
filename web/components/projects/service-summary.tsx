@@ -1,4 +1,4 @@
-import { Icon } from "@/components/icon";
+import { Alert } from "@/components/ui/alert";
 import { Facts } from "@/components/ui/facts";
 import { Tile } from "./parts";
 
@@ -22,7 +22,7 @@ export const ServiceSummary = ({
   return (
     <aside
       aria-labelledby="sum-h"
-      className="flex min-w-0 flex-[1_1_300px] flex-col gap-4 rounded-tile border border-line bg-canvas p-4"
+      className="flex min-w-0 flex-[1_1_300px] flex-col gap-4 rounded-card border border-line bg-canvas p-4"
     >
       <h2 id="sum-h" className="text-sm font-semibold">
         What will be created
@@ -65,16 +65,12 @@ export const ServiceSummary = ({
         )}
       </Facts>
       {draft.kind === "repo" && sharing.length > 0 && (
-        <div className="flex gap-2.5 rounded-md border border-accent/30 bg-accent-soft px-3 py-2.5 text-xs">
-          <Icon
-            name="info"
-            className="mt-0.5 size-4 shrink-0 text-accent-strong"
-          />
-          <span>
+        <Alert tone="info" live={false}>
+          <p className="text-xs">
             A push to {draft.repo} will now redeploy {sharing.join(", ")} and{" "}
             {draft.name || "this service"}, each from its own root directory.
-          </span>
-        </div>
+          </p>
+        </Alert>
       )}
     </aside>
   );

@@ -56,12 +56,18 @@ export const AuthCard = ({
 };
 
 // Where the steps of getting started stand: the first is the one this page
-// does.
-const steps = ["Create account", "Add a server", "Deploy something"];
+// does; Overview's getting-started list goes on with the rest, in the same
+// words.
+const steps = [
+  "Create account",
+  "Add a server",
+  "Create a project",
+  "Deploy something"
+];
 
 export const Steps = ({ current }: { current: number }) => {
   return (
-    <ol className="grid grid-cols-3 gap-2" aria-label="Getting started">
+    <ol className="grid grid-cols-4 gap-2" aria-label="Getting started">
       {steps.map((label, i) => (
         <li
           key={label}
@@ -82,7 +88,7 @@ export const Steps = ({ current }: { current: number }) => {
           >
             <span
               className={cx(
-                "inline-flex size-4.5 shrink-0 items-center justify-center rounded-full text-[10px]",
+                "inline-flex size-4.5 shrink-0 items-center justify-center rounded-full text-2xs",
                 i === current
                   ? "bg-accent text-accent-ink"
                   : "bg-raised text-ink-muted"

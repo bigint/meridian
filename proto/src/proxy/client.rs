@@ -2,6 +2,7 @@
 //! CLI: one HTTP/1 connection over the Unix socket per call.
 
 use std::io;
+use std::net::IpAddr;
 use std::path::PathBuf;
 
 use bytes::Bytes;
@@ -76,6 +77,14 @@ impl ControlClient {
     /// Every remote route.
     pub async fn remote(&self) -> Result<Routes, ControlError> {
         decode(&self.call::<()>(Method::GET, "/remote", None).await?)
+    }
+
+    /// Replaces the addresses whose forwarding headers the mesh listener
+    /// believes.
+    pub async fn set_peers(&self, peers: &[IpAddr]) -> Result<(), ControlError> {
+        self.call(Method::PUT, "/peers", Some(peers))
+            .await
+            .map(drop)
     }
 
     /// Makes one call and returns the body of a 2xx answer.

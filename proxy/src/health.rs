@@ -10,15 +10,17 @@ use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::rt::TokioExecutor;
 use tokio::time::Instant;
 
-use crate::report::report;
 use meridian_proto::duration::format_duration;
+use meridian_proto::runtime::report;
 
 /// No single attempt waits longer than this, so a backend that accepts and
 /// never answers can't stall the loop.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// The client health checks use. It never follows redirects: a 3xx counts as
-/// healthy, wherever it points.
+/// healthy, wherever it points. It keeps no idle connections: checks are a
+/// second apart, and a pooled one would stay open, unreaped, for as long as
+/// its container runs.
 #[derive(Debug, Clone)]
 pub struct HealthClient(Client<HttpConnector, Empty<Bytes>>);
 
@@ -26,7 +28,11 @@ impl HealthClient {
     pub fn new() -> Self {
         let mut connector = HttpConnector::new();
         connector.set_nodelay(true);
-        Self(Client::builder(TokioExecutor::new()).build(connector))
+        Self(
+            Client::builder(TokioExecutor::new())
+                .pool_max_idle_per_host(0)
+                .build(connector),
+        )
     }
 
     /// One GET of `uri`, bounded by `limit`: `Ok` on a 2xx or 3xx, else what

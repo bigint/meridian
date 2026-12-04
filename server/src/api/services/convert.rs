@@ -6,6 +6,7 @@ use crate::api::model::{
     self, DeploymentKind, DeploymentStatus, RestartPolicy, ServiceRestart, ServiceSettings,
     ServiceSource, SourceKind,
 };
+use crate::auth::display_name;
 use crate::deployments::{Deployment, Kind, Status};
 use crate::service::{KIND_IMAGE, KIND_REPO, Restart, Settings, Source};
 
@@ -154,16 +155,6 @@ pub fn deployment_out(d: &Deployment, actor: Option<String>) -> model::Deploymen
     }
 }
 
-/// The name a user goes by: their name, or their email address when it is
-/// blank.
-pub fn display_name(name: &str, email: &str) -> String {
-    if name.trim().is_empty() {
-        email.to_owned()
-    } else {
-        name.to_owned()
-    }
-}
-
 /// The display name of the user with id `actor`, if any is left.
 pub async fn actor_name(
     db: impl PgExecutor<'_>,
@@ -177,7 +168,7 @@ pub async fn actor_name(
         .bind(id)
         .fetch_optional(db)
         .await?
-        .map(|(name, email_address)| display_name(&name, &email_address)),
+        .map(|(name, email_address)| display_name(&name, &email_address).to_owned()),
     )
 }
 

@@ -1,29 +1,45 @@
 //! A join: one use of a join token, which adds the server (or takes back
-//! its row when the same machine joined before) with its place on the mesh
-//! and a new agent token of its own.
+//! its live row when the same machine joined before) with its place on the
+//! mesh and a new agent token of its own.
 
 use std::collections::HashSet;
+use std::net::IpAddr;
 
 use meridian_proto::node::{JoinRequest, JoinResult, Role as WireRole};
 use sqlx::types::Json;
 use time::OffsetDateTime;
 
-use super::{JoinError, MAX_NODES, MAX_SERVERS, address, subnet};
+use super::{JoinError, MAX_NODES, MAX_SERVERS, address, subnet, wg_key};
 use crate::agents;
 use crate::events::{self, Event, Subject, SubjectType};
-use crate::servers::Role;
+use crate::ingest;
+use crate::servers::{self, Role, Server};
 use crate::store::{Store, Tx};
 
 /// Uses `request`'s token once to add its server. The server gets the
 /// lowest free mesh index, and the lowest free node index when it is a
 /// node; a machine joining again keeps its indexes, but only with the
 /// WireGuard key it kept on disk, since a machine id alone is the client's
-/// word.
+/// word, and only once its old agent has gone quiet. Every other server
+/// takes the address and key as a WireGuard peer, so both are checked
+/// before the token is spent.
 pub async fn join(
     store: &Store,
     request: &JoinRequest,
     now: OffsetDateTime,
 ) -> Result<JoinResult, JoinError> {
+    let public_ip = request
+        .public_ip
+        .trim()
+        .parse::<IpAddr>()
+        .map_err(|_| JoinError::Invalid("public_ip must be an IP address"))?
+        .to_string();
+    let key = request.wg_public_key.trim();
+    if wg_key(key).is_none() {
+        return Err(JoinError::Invalid(
+            "wg_public_key must be a WireGuard public key: 32 bytes in base64",
+        ));
+    }
     let mut tx = store.write().await?;
     let digest = agents::digest(&request.token).to_vec();
     let (token_id, Json(roles), expires_at, used_at) =
@@ -45,26 +61,16 @@ pub async fn join(
     let machine_id = Some(request.machine_id.as_str()).filter(|m| !m.is_empty());
 
     let existing = match machine_id {
-        Some(machine) => {
-            sqlx::query_as::<_, Existing>(
-                "SELECT id, wg_public_key, mesh_index, node_index,
-                   deleted_at IS NOT NULL AS deleted
-                 FROM servers WHERE machine_id = $1",
-            )
-            .bind(machine)
-            .fetch_optional(&mut *tx)
-            .await?
-        }
+        Some(machine) => rejoining(&mut tx, machine).await?,
         None => None,
     };
-    let (mesh_index, node_index) =
-        place(&mut tx, existing.as_ref(), &request.wg_public_key, is_node).await?;
+    let (mesh_index, node_index) = place(&mut tx, existing.as_ref(), key, is_node, now).await?;
     let server = Joined {
         host,
         machine_id,
         roles: &roles,
-        public_ip: Some(request.public_ip.as_str()).filter(|ip| !ip.is_empty()),
-        key: Some(request.wg_public_key.as_str()).filter(|k| !k.is_empty()),
+        public_ip: &public_ip,
+        key,
         mesh_index,
         node_index,
     };
@@ -112,43 +118,61 @@ pub async fn join(
     })
 }
 
-/// The server a machine id already names.
-#[derive(sqlx::FromRow)]
-struct Existing {
-    id: i64,
-    wg_public_key: Option<String>,
-    mesh_index: Option<i64>,
-    node_index: Option<i64>,
-    deleted: bool,
-}
-
 /// A joining server's row.
 struct Joined<'a> {
     host: &'a str,
     machine_id: Option<&'a str>,
     roles: &'a [Role],
-    public_ip: Option<&'a str>,
-    key: Option<&'a str>,
+    public_ip: &'a str,
+    key: &'a str,
     mesh_index: i64,
     node_index: Option<i64>,
 }
 
+/// The live row of the machine `machine`, which joins again. A removed
+/// server's row isn't taken back: it keeps the removed server's services and
+/// their variables, and its removal may still have to rotate the tunnel
+/// secret. It gives up the machine id instead, so the machine joins as a new
+/// server, and stays as it was for history.
+async fn rejoining(tx: &mut Tx, machine: &str) -> Result<Option<Server>, sqlx::Error> {
+    let Some(id) = sqlx::query_scalar::<_, i64>("SELECT id FROM servers WHERE machine_id = $1")
+        .bind(machine)
+        .fetch_optional(&mut **tx)
+        .await?
+    else {
+        return Ok(None);
+    };
+    let Some(server) = servers::get(&mut **tx, id).await? else {
+        return Ok(None);
+    };
+    if server.deleted_at.is_none() {
+        return Ok(Some(server));
+    }
+    sqlx::query("UPDATE servers SET machine_id = NULL WHERE id = $1")
+        .bind(id)
+        .execute(&mut **tx)
+        .await?;
+    Ok(None)
+}
+
 /// The server's mesh index, and its node index when it is a node. A
 /// machine joining again keeps its own, but only with the WireGuard key it
-/// kept; a removed server joins as new, since its old indexes may belong to
-/// someone else by now.
+/// kept, and only once its agent has stopped reporting: the key is public,
+/// and the row holds the server's services and their variables.
 async fn place(
     tx: &mut Tx,
-    existing: Option<&Existing>,
+    existing: Option<&Server>,
     key: &str,
     is_node: bool,
+    now: OffsetDateTime,
 ) -> Result<(i64, Option<i64>), JoinError> {
     let (mut mesh_index, mut node_index) = (None, None);
-    if let Some(server) = existing
-        && !server.deleted
-    {
+    if let Some(server) = existing {
         if server.wg_public_key.as_deref() != Some(key) {
             return Err(JoinError::Taken);
+        }
+        if server.last_seen_at.is_some() && !ingest::reclaimable(server, now) {
+            return Err(JoinError::Reporting);
         }
         (mesh_index, node_index) = (server.mesh_index, server.node_index);
     }
@@ -176,8 +200,7 @@ async fn save(
     if let Some(id) = existing {
         sqlx::query(
             "UPDATE servers SET name = $1, hostname = $2, roles = $3, public_ip = $4,
-               wg_public_key = $5, deleted_at = NULL, mesh_index = $6, node_index = $7,
-               updated_at = $8
+               wg_public_key = $5, mesh_index = $6, node_index = $7, updated_at = $8
              WHERE id = $9",
         )
         .bind(server.host)

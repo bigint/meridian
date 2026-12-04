@@ -1,14 +1,15 @@
 //! `POST /agent/join`, which `install.sh` calls with the join token from the
 //! line Meridian showed. Answers as JSON: 200 with the server's place, 400
-//! for a body that can't be read, 410 for a used or expired token, and 409
-//! for a machine already joined with another key or a mesh with no room.
+//! for a body that can't be read or an address or WireGuard key that doesn't
+//! parse, 410 for a used or expired token, and 409 for a machine already
+//! joined with another key or still reporting, or a mesh with no room.
 
 use axum::body::{Body, to_bytes};
 use axum::extract::State;
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use meridian_proto::node::JoinRequest;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use super::{JoinError, join};
 use crate::api::AppState;
@@ -16,22 +17,6 @@ use crate::report::report;
 
 /// The most of a join body that is read.
 const MAX_BODY: usize = 16 << 10;
-
-/// A join body as read: a missing field is empty, as the token check and
-/// the defaults below expect.
-#[derive(Deserialize)]
-struct Submitted {
-    #[serde(default)]
-    token: String,
-    #[serde(default)]
-    hostname: String,
-    #[serde(default)]
-    machine_id: String,
-    #[serde(default)]
-    public_ip: String,
-    #[serde(default)]
-    wg_public_key: String,
-}
 
 /// `POST /agent/join`.
 pub async fn serve(State(state): State<AppState>, body: Body) -> Response {
@@ -48,8 +33,11 @@ pub async fn serve(State(state): State<AppState>, body: Body) -> Response {
             state.live.changed();
             answer(StatusCode::OK, &joined)
         }
+        Err(err @ JoinError::Invalid(_)) => refuse(StatusCode::BAD_REQUEST, &err),
         Err(err @ JoinError::Gone) => refuse(StatusCode::GONE, &err),
-        Err(err @ (JoinError::Full | JoinError::Taken)) => refuse(StatusCode::CONFLICT, &err),
+        Err(err @ (JoinError::Full | JoinError::Taken | JoinError::Reporting)) => {
+            refuse(StatusCode::CONFLICT, &err)
+        }
         Err(err) => {
             tracing::error!(error = report(&err), "join failed");
             answer(
@@ -62,20 +50,12 @@ pub async fn serve(State(state): State<AppState>, body: Body) -> Response {
     }
 }
 
-/// The first JSON value of the body, when it names a token.
+/// The body as a join request, when it is one that names a token.
 async fn read(body: Body) -> Option<JoinRequest> {
     let bytes = to_bytes(body, MAX_BODY).await.ok()?;
-    let body: Submitted = serde_json::Deserializer::from_slice(&bytes)
-        .into_iter()
-        .next()?
-        .ok()?;
-    (!body.token.is_empty()).then_some(JoinRequest {
-        token: body.token,
-        hostname: body.hostname,
-        machine_id: body.machine_id,
-        public_ip: body.public_ip,
-        wg_public_key: body.wg_public_key,
-    })
+    serde_json::from_slice::<JoinRequest>(&bytes)
+        .ok()
+        .filter(|request| !request.token.is_empty())
 }
 
 #[derive(Serialize)]

@@ -23,7 +23,7 @@ use super::{ApiError, AppState, JsonBody, SignedIn};
 use crate::clickhouse::{ClickHouseError, Retention};
 use crate::events::{self, Event};
 use crate::form::FieldErrors;
-use crate::history;
+use crate::{history, store};
 
 /// Retention's bounds, in days.
 const RETENTION_DAYS: std::ops::RangeInclusive<i64> = 1..=365;
@@ -132,7 +132,7 @@ fn address_of(raw: &str) -> String {
 
 /// Records the change `action` with its summary, in `tx`.
 async fn record(
-    tx: &mut crate::store::Tx,
+    tx: &mut store::Tx,
     user: i64,
     action: &str,
     summary: String,
@@ -159,7 +159,6 @@ async fn record(
     operation_id = "getDatabase",
     responses(
         (status = 200, description = "The state.", body = Database),
-        (status = 401, description = "Not signed in."),
     )
 )]
 async fn get_database(
@@ -181,7 +180,6 @@ async fn get_database(
     request_body(content = RetentionInput, content_type = "application/json"),
     responses(
         (status = 204, description = "Saved."),
-        (status = 401, description = "Not signed in."),
         (status = 422, description = "The form has problems.", body = FormErrors),
     )
 )]
@@ -211,7 +209,7 @@ async fn update_retention(
         event_days: input.event_days,
         metrics_days: input.metrics_days,
     };
-    let now = OffsetDateTime::now_utc();
+    let now = store::now();
     let mut tx = state.store.write().await?;
     history::put_retention(&mut tx, retention, now).await?;
     let summary = format!(
@@ -221,7 +219,7 @@ async fn update_retention(
     record(
         &mut tx,
         signed_in.user.id,
-        "retention.updated",
+        "database.retention_updated",
         summary,
         now,
     )
@@ -245,7 +243,6 @@ async fn update_retention(
     request_body(content = DeleteHistoryInput, content_type = "application/json"),
     responses(
         (status = 204, description = "Deleted."),
-        (status = 401, description = "Not signed in."),
         (status = 422, description = "The confirmation doesn't match.", body = FormErrors),
         (status = 503, response = HistoryUnavailable),
     )
@@ -268,12 +265,12 @@ async fn delete_history(
         .truncate()
         .await
         .map_err(|err| HistoryFailure::of(clickhouse, err))?;
-    let now = OffsetDateTime::now_utc();
+    let now = store::now();
     let mut tx = state.store.write().await.map_err(ApiError::from)?;
     record(
         &mut tx,
         signed_in.user.id,
-        "history.deleted",
+        "database.history_deleted",
         "Deleted stored history".to_owned(),
         now,
     )

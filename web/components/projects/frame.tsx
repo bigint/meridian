@@ -13,7 +13,8 @@ import { useIdParam } from "@/lib/api/page";
 import { queries } from "@/lib/api/queries";
 import type { components } from "@/lib/api/schema";
 import { pluralize } from "@/lib/text";
-import { healthOf, shortDate } from "./data";
+import { shortDate } from "@/lib/time";
+import { healthOf } from "./data";
 import { HealthBadge } from "./parts";
 
 type Project = components["schemas"]["ProjectDetail"];
@@ -59,14 +60,11 @@ export const ProjectFrame = ({ children }: { children: React.ReactNode }) => {
   const services = project.services;
   const health = healthOf(services);
   // The servers that run one of its services, as the board places them.
-  const apps = (board.data?.apps ?? []).filter(
-    (a) => a.project_id === id && services.some((s) => s.name === a.name)
-  );
-  const appIds = new Set(apps.map((a) => a.id));
+  const serviceIds = new Set(services.map((s) => s.id));
   const serverIds = [
     ...new Set(
       (board.data?.groups.flatMap((g) => g.cells) ?? [])
-        .filter((c) => appIds.has(c.app_id) && c.state !== "missing")
+        .filter((c) => serviceIds.has(c.service_id) && c.state !== "missing")
         .map((c) => c.server_id)
     )
   ];

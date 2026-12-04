@@ -1,12 +1,13 @@
-//! Images: pulling them, and the id a reference resolves to.
+//! Images: pulling them, the id a reference resolves to, and removing
+//! one nothing uses.
 
 use std::time::Duration;
 
-use bollard::query_parameters::{CreateImageOptions, InspectImageOptions};
+use bollard::query_parameters::{CreateImageOptions, InspectImageOptions, RemoveImageOptions};
 use futures_util::StreamExt as _;
 use tokio_util::sync::CancellationToken;
 
-use super::{DockerError, Engine, api};
+use super::{DockerError, Engine, api, short, status};
 
 /// How long a pull may take.
 const PULL_TIMEOUT: Duration = Duration::from_mins(10);
@@ -90,5 +91,22 @@ impl Engine {
             .await
             .map_err(|err| api(format!("inspect image {reference}"), err))?;
         Ok(image.id.unwrap_or_default())
+    }
+
+    /// Removes image `id` unless a container, stopped ones included, still
+    /// uses it or another tag still names it; a missing one is fine.
+    pub async fn remove_image(&self, id: &str) -> Result<(), DockerError> {
+        match self
+            .docker
+            .remove_image(id, None::<RemoveImageOptions>, None)
+            .await
+        {
+            Ok(_) => Ok(()),
+            Err(err) if matches!(status(&err), Some(404 | 409)) => Ok(()),
+            Err(err) => {
+                let shown = short(id.strip_prefix("sha256:").unwrap_or(id));
+                Err(api(format!("remove image {shown}"), err))
+            }
+        }
     }
 }

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { connection } from "next/server";
+import { Announcer } from "@/components/announcer";
 import { Providers } from "@/components/providers";
 import { Tooltips } from "@/components/tooltips";
 import { themeFrom } from "@/lib/theme";
@@ -26,6 +27,7 @@ const RootLayout = async ({
       </head>
       <body>
         <Providers>{children}</Providers>
+        <Announcer />
         <Tooltips />
       </body>
     </html>

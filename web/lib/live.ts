@@ -42,7 +42,7 @@ export const openLive = (
         confirmed = true;
         retry = RETRY_FIRST;
         connected?.();
-      } else if (message.data) {
+      } else if (message.data !== undefined) {
         received(message.data, message.type ?? "");
       }
     };
@@ -51,9 +51,11 @@ export const openLive = (
       if (closed) return;
       disconnected?.();
       if (!confirmed && (await refused())) {
-        rejected?.();
+        if (!closed) rejected?.();
         return;
       }
+      // Closed while the probe was out: nobody listens any more.
+      if (closed) return;
       timer = setTimeout(open, retry);
       retry = Math.min(retry * 2, RETRY_MAX);
     };

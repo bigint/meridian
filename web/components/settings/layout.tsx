@@ -14,7 +14,7 @@ export type SettingsSection = [string, string, IconName];
 // The icons are the ones the sidebar and the cards use for the same things.
 const sections: SettingsSection[] = [
   ["account", "Account", "user"],
-  ["hub", "Hub location", "pin"],
+  ["hub", "Meridian's location", "pin"],
   ["github", "GitHub", "git_host"],
   ["cloudflare", "Cloudflare", "traffic"],
   ["database", "Database", "database"],
@@ -131,14 +131,14 @@ export const SettingsCard = ({
       id={id}
       aria-labelledby={`h-${id}`}
       className={cx(
-        "min-w-0 rounded-tile border bg-canvas",
+        "min-w-0 rounded-card border bg-canvas",
         danger ? "border-bad-line" : "border-line"
       )}
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
         <h2
           id={`h-${id}`}
-          className="inline-flex items-center gap-2 text-sm font-medium"
+          className="inline-flex items-center gap-2 text-sm font-semibold"
         >
           {title}
         </h2>
@@ -167,12 +167,22 @@ export const CardBody = ({
   );
 };
 
-// CardFoot is a card's quiet last line: a button and a sentence, or just
-// the sentence.
-export const CardFoot = ({ children }: { children: React.ReactNode }) => {
+// CardFoot is a card's quiet last line: a sentence, and the card's action
+// at the far end. A settings form's action is one primary small "Save" (the
+// card's title already names what it saves).
+export const CardFoot = ({
+  action,
+  children
+}: {
+  action?: React.ReactNode;
+  children?: React.ReactNode;
+}) => {
   return (
     <div className="flex flex-wrap items-center gap-3 border-t border-line px-4 py-2.5 text-xs text-ink-muted">
       {children}
+      {action && (
+        <div className="ms-auto flex items-center gap-2">{action}</div>
+      )}
     </div>
   );
 };

@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { TimeAgo } from "@/components/page";
-import { shortDate } from "@/components/projects/data";
 import { useProject, useProjectCrumbs } from "@/components/projects/frame";
 import {
   CardBody,
@@ -10,6 +9,7 @@ import {
   SettingsTab
 } from "@/components/settings/layout";
 import { Facts } from "@/components/ui/facts";
+import { shortDate } from "@/lib/time";
 import { NameCard } from "./name-form";
 
 // A project's settings · General: its name, and what it is.
@@ -39,7 +39,7 @@ export const ProjectGeneralView = () => {
             <dt>Services</dt>
             <dd>
               {project.services.length === 0 ? (
-                <span className="text-ink-faint">None yet</span>
+                <span className="text-ink-muted">None yet</span>
               ) : (
                 project.services.map((s, i) => (
                   <span key={s.id}>

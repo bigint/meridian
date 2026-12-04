@@ -23,7 +23,23 @@ step() {
   fi
 }
 
-step "Shell: shellcheck" "shellcheck install.sh"
+step "Shell: shellcheck" "shellcheck install.sh bin/ci bin/dev bin/setup"
+
+# Versions pinned in two places that must move together: buildkitd
+# (install.sh) and buildctl (node/Dockerfile) from one BuildKit, and the
+# railpack binary (node/Dockerfile) with its frontend (node/src/build/plan.rs).
+# shellcheck disable=SC2016 # expanded where step runs it
+step "Pins: one version of each" '
+  same() {
+    [ -n "$2" ] && [ "$2" = "$4" ] || { echo "$1: $2 in $3, but $4 in $5" >&2; return 1; }
+  }
+  same BuildKit \
+    "$(sed -n "s/^BUILDKIT_IMAGE=//p" install.sh)" install.sh \
+    "$(sed -n "s/^FROM \(moby\/buildkit:[^ ]*\) AS buildkit$/\1/p" node/Dockerfile)" node/Dockerfile
+  same Railpack \
+    "$(sed -n "s/^ARG RAILPACK_VERSION=//p" node/Dockerfile)" node/Dockerfile \
+    "$(sed -n "s/.*railpack-frontend:v\([0-9.]*\).*/\1/p" node/src/build/plan.rs)" node/src/build/plan.rs
+'
 
 step "Rust: format" "cargo fmt --all --check"
 step "Rust: clippy" "cargo clippy --workspace --all-targets --locked -- -D warnings"
@@ -33,7 +49,7 @@ step "Rust: deny" "cargo deny check"
 step "Server: openapi.yaml is current" 'cargo run -q -p meridian-server -- openapi > target/openapi.yaml && diff -u server/api/openapi.yaml target/openapi.yaml'
 
 step "Web: install" "cd web && pnpm install --frozen-lockfile"
-step "Web: audit" "cd web && pnpm audit --prod --audit-level high"
+step "Web: audit" "cd web && pnpm audit --prod --audit-level moderate"
 step "Web: generated types are current" "cd web && pnpm generate && git diff --exit-code -- lib/api"
 step "Web: lint" "cd web && pnpm lint"
 step "Web: types" "cd web && pnpm typecheck"

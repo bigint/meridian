@@ -64,7 +64,15 @@ macro_rules! display_param {
     };
 }
 
-display_param!(bool, i32, i64, u16, u32, u64, usize, f64);
+display_param!(bool, i32, i64, u16, u32, u64, usize);
+
+impl ToParam for f64 {
+    fn to_param(&self) -> String {
+        // Debug is the shortest text that reads back as the same number,
+        // with an exponent for very large or small ones.
+        format!("{self:?}")
+    }
+}
 
 impl ToParam for OffsetDateTime {
     fn to_param(&self) -> String {
@@ -104,6 +112,13 @@ impl ToParam for Vec<&str> {
 impl ToParam for [i64] {
     fn to_param(&self) -> String {
         let items: Vec<String> = self.iter().map(i64::to_string).collect();
+        format!("[{}]", items.join(","))
+    }
+}
+
+impl ToParam for [u64] {
+    fn to_param(&self) -> String {
+        let items: Vec<String> = self.iter().map(u64::to_string).collect();
         format!("[{}]", items.join(","))
     }
 }

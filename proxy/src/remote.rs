@@ -41,14 +41,16 @@ impl Remote {
         Routes::clone(&self.routes.load())
     }
 
-    /// One address for `host`, taking each in turn.
-    pub fn pick(&self, host: &str) -> Option<String> {
+    /// The address for `host`, taking each in turn, and the one after it to
+    /// fail over to when there is another.
+    pub fn pick(&self, host: &str) -> Option<(String, Option<String>)> {
         let routes = self.routes.load();
         let addrs = routes.get(&normalize_host(host))?;
         let turn = self.next.fetch_add(1, Ordering::Relaxed);
         // The modulo keeps the index below `addrs.len()`, a usize.
         #[allow(clippy::cast_possible_truncation)]
         let index = (turn % addrs.len() as u64) as usize;
-        addrs.get(index).cloned()
+        let next = (addrs.len() > 1).then(|| addrs[(index + 1) % addrs.len()].clone());
+        Some((addrs.get(index)?.clone(), next))
     }
 }

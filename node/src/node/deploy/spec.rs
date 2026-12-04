@@ -3,14 +3,14 @@
 //! later deploy whether anything in it changed.
 
 use std::collections::HashMap;
-use std::fmt::Write as _;
 use std::time::Duration;
 
 use meridian_proto::container::{
     self, APP_LABEL, DEPLOYMENT_ID_LABEL, PROJECT_ID_LABEL, ROLE_LABEL, SERVICE_ID_LABEL,
+    VERSION_LABEL,
 };
 use meridian_proto::node::{RestartPolicy, Unit};
-use ring::digest::{SHA256, digest};
+use meridian_proto::sha256_hex;
 use serde::Serialize;
 
 use crate::node::docker::{ImageRef, Restart, Spec};
@@ -18,8 +18,6 @@ use crate::node::proxy::NETWORK;
 
 /// The role every unit's container runs as.
 pub const ROLE: &str = "web";
-/// The label holding the image tag a container was made from.
-const VERSION_LABEL: &str = "meridian.version";
 /// The label holding [`spec_hash`] of the spec a container was made from.
 pub const SPEC_HASH_LABEL: &str = "meridian.spec.hash";
 /// How long the proxy gives a new container to answer its health check.
@@ -27,6 +25,10 @@ pub const HEALTH_TIMEOUT: Duration = Duration::from_secs(30);
 /// What the proxy checks when a unit with domains names no path: any answer
 /// below 400 at the root counts as healthy.
 const DEFAULT_HEALTH_PATH: &str = "/";
+/// Taken from every unit: with raw sockets an app could forge ARP and
+/// addresses on the shared bridge, posing as the tunnel connector or the
+/// proxy to the other.
+const CAP_DROP: [&str; 1] = ["NET_RAW"];
 
 /// How a unit's container is named, labelled and checked.
 #[derive(Debug, Clone)]
@@ -51,8 +53,7 @@ impl<'a> Target<'a> {
         }
     }
 
-    /// `<app>-<role>-<version>`, which the agent reads the version back
-    /// from.
+    /// `<app>-<role>-<version>`.
     pub fn container_name(&self) -> String {
         container::container_name(&self.app, ROLE, self.version)
     }
@@ -104,6 +105,8 @@ impl<'a> Target<'a> {
                 RestartPolicy::Always => Restart::Always,
                 RestartPolicy::OnFailure => Restart::OnFailure(unit.restart.max_retries),
             },
+            cap_drop: CAP_DROP.map(str::to_owned).to_vec(),
+            stop_timeout: None,
         };
         labels.insert(SPEC_HASH_LABEL.to_owned(), spec_hash(&spec, unit));
         Spec { labels, ..spec }
@@ -117,7 +120,8 @@ pub fn service(app: &str, role: &str) -> String {
 
 /// The SHA-256, in hex, of everything that makes a container what it is:
 /// image, command, environment (secret values included, so only the hash
-/// is kept), network, restart policy, and the ids telemetry files it under.
+/// is kept), network, restart policy, dropped capabilities, and the ids
+/// telemetry files it under.
 fn spec_hash(spec: &Spec, unit: &Unit) -> String {
     #[derive(Serialize)]
     struct Identity<'a> {
@@ -126,6 +130,7 @@ fn spec_hash(spec: &Spec, unit: &Unit) -> String {
         env: &'a [String],
         network: &'a str,
         restart: String,
+        cap_drop: &'a [String],
         project: i64,
         service: i64,
         deployment: i64,
@@ -136,16 +141,11 @@ fn spec_hash(spec: &Spec, unit: &Unit) -> String {
         env: &spec.env,
         network: &spec.network,
         restart: format!("{:?}", spec.restart),
+        cap_drop: &spec.cap_drop,
         project: unit.project,
         service: unit.service,
         deployment: unit.deployment,
     };
     // Strings, integers and lists of strings always encode.
-    let bytes = serde_json::to_vec(&identity).unwrap_or_default();
-    let mut out = String::with_capacity(64);
-    for byte in digest(&SHA256, &bytes).as_ref() {
-        // Writing to a String cannot fail.
-        let _ = write!(out, "{byte:02x}");
-    }
-    out
+    sha256_hex(&serde_json::to_vec(&identity).unwrap_or_default())
 }

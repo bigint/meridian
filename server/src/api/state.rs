@@ -15,7 +15,7 @@ use crate::ingest;
 use crate::live::Hub;
 use crate::store::Store;
 use crate::telemetry::BuildLogs;
-use crate::vault::{Vault, VaultError};
+use crate::vault::Vault;
 use crate::web::Web;
 
 /// How long an outbound HTTP request (GitHub, Cloudflare) may take in all.
@@ -23,8 +23,6 @@ pub const HTTP_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Debug, thiserror::Error)]
 pub enum StateError {
-    #[error("MERIDIAN_SECRETS_KEY")]
-    Vault(#[from] VaultError),
     #[error("make the HTTP client")]
     Http(#[source] reqwest::Error),
 }
@@ -59,11 +57,11 @@ pub struct AppState {
 impl AppState {
     /// The state for `config` over an open `store`.
     pub fn new(config: Config, store: Store) -> Result<Self, StateError> {
-        let vault = config.secrets_key.map(|key| Vault::new(&key)).transpose()?;
+        let vault = config.secrets_key.as_ref().map(Vault::new);
         let auth = Auth::new(store.clone(), &config.secret_key, config.https);
         // GitHub refuses requests without a User-Agent.
         let http = reqwest::Client::builder()
-            .user_agent(format!("Meridian/{}", config.version))
+            .user_agent(format!("meridian-server/{}", config.version))
             .timeout(HTTP_TIMEOUT)
             .build()
             .map_err(StateError::Http)?;

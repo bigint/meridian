@@ -2,27 +2,31 @@
 
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
+import { useState } from "react";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { ConfirmButton } from "@/components/confirm-button";
 import { type Crumb, useCrumbs } from "@/components/crumbs";
 import { BeforeAfter } from "@/components/deployment/before-after";
 import { RuntimeLogs } from "@/components/deployment/runtime-logs";
 import { FactsCard, TimelineCard } from "@/components/deployment/summary";
-import { cancellable } from "@/components/deployment-status";
+import { cancellable, DeploymentStatus } from "@/components/deployment-status";
 import { Badge, PageHeader, TimeAgo } from "@/components/page";
 import { Pending } from "@/components/pending";
 import {
   type Deployment,
   kindWords,
-  StatusBadge,
   shownStatus
 } from "@/components/service/deployment";
 import { Button } from "@/components/ui/button";
+import { Truncate } from "@/components/ui/text";
 import { useAction } from "@/lib/api/action";
 import { useIdParam } from "@/lib/api/page";
 import { queries } from "@/lib/api/queries";
 import { cancelDeployment, redeploy, rollback } from "../../services/changes";
 import { BuildLog } from "./build-log";
+
+// The statuses a deployment never leaves.
+const FINAL: ReadonlySet<string> = new Set(["failed", "cancelled", "removed"]);
 
 // The deployment that ran before this one: the newest older one that went
 // live with an image.
@@ -44,7 +48,16 @@ const before = (
 // after it went live, its build log, and its runtime logs.
 export const DeploymentView = () => {
   const id = useIdParam();
-  const read = useQuery(queries.buildLog(id));
+  // Once a deployment failed, was cancelled or was removed, neither its
+  // log (up to 1 MB) nor its status changes again: it is read once, not on
+  // every refresh of the page. An active one can still be removed.
+  const [settled, setSettled] = useState(false);
+  const read = useQuery({
+    ...queries.buildLog(id),
+    meta: settled ? { history: true } : undefined
+  });
+  const final = read.data != null && FINAL.has(read.data.deployment.status);
+  if (final !== settled) setSettled(final);
   const serviceId = read.data?.deployment.service_id;
   const owner = useQuery({
     ...queries.service(serviceId ?? 0),
@@ -54,7 +67,6 @@ export const DeploymentView = () => {
     ...queries.deployments(serviceId ?? 0),
     enabled: serviceId !== undefined
   });
-  const observability = useQuery(queries.observability());
   const isActive = owner.data?.active != null && owner.data.active.id === id;
   const logs = useQuery({
     ...queries.serviceLogs(serviceId ?? 0),
@@ -111,7 +123,7 @@ export const DeploymentView = () => {
         icon="deploying"
         badge={
           <>
-            <StatusBadge status={shownStatus(d, activeId)} />
+            <DeploymentStatus status={shownStatus(d, activeId)} />
             <Badge>{kindWords[d.kind]}</Badge>
           </>
         }
@@ -127,7 +139,11 @@ export const DeploymentView = () => {
               <span className="font-mono">{d.commit_sha.slice(0, 7)}</span>
             )}
             {d.commit_message && (
-              <span className="min-w-0 truncate">{d.commit_message}</span>
+              <Truncate
+                text={d.commit_message}
+                lines={2}
+                className="max-w-prose"
+              />
             )}
             <span>
               made <TimeAgo time={d.created_at} />
@@ -136,14 +152,16 @@ export const DeploymentView = () => {
         }
       >
         {cancellable(d.status) && (
-          <Button
-            type="button"
+          <ConfirmButton
+            message="Cancel this deployment?"
+            detail="The current deployment keeps serving."
+            confirmLabel="Cancel deployment"
             variant="danger"
             disabled={cancel.isPending}
-            onClick={() => cancel.mutate()}
+            onConfirm={() => cancel.mutate()}
           >
             Cancel
-          </Button>
+          </ConfirmButton>
         )}
         {isActive && previous && (
           <ConfirmButton
@@ -155,14 +173,14 @@ export const DeploymentView = () => {
           </ConfirmButton>
         )}
         {isActive && (
-          <ConfirmButton
-            message={`Deploy ${service.name} again as it is set?`}
+          <Button
+            type="button"
             variant="primary"
             disabled={busy}
-            onConfirm={() => again.mutate(service.id)}
+            onClick={() => again.mutate(service.id)}
           >
-            Redeploy this
-          </ConfirmButton>
+            Redeploy
+          </Button>
         )}
         {!isActive && wentLive && d.image !== "" && activeId != null && (
           <ConfirmButton
@@ -170,11 +188,11 @@ export const DeploymentView = () => {
             disabled={busy}
             onConfirm={() => back.mutate(d.id)}
           >
-            Roll back to this
+            Roll back to this deployment
           </ConfirmButton>
         )}
       </PageHeader>
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(420px,100%),1fr))] items-start gap-5">
+      <div className="grid grid-cols-auto-lg items-start gap-5">
         <FactsCard
           d={d}
           service={service}
@@ -197,7 +215,7 @@ export const DeploymentView = () => {
         d={d}
         service={service}
         live={live}
-        days={observability.data?.event_days}
+        days={read.data.log_days}
       />
     </div>
   );

@@ -1,4 +1,5 @@
 import type { components } from "@/lib/api/schema";
+import { duration } from "@/lib/time";
 
 export type RecentDeployment = components["schemas"]["RecentDeployment"];
 export type HistorySeries = components["schemas"]["HistorySeries"];
@@ -10,17 +11,10 @@ const WEEK = 7 * 24 * 3600 * 1000;
 export const ms = (time: string | null | undefined): number | null =>
   time ? new Date(time).getTime() : null;
 
-// span says how long, short: "47 s", "2 m 31 s", "1 h 4 m".
-export const span = (millis: number): string => {
-  const s = Math.max(Math.round(millis / 1000), 0);
-  if (s < 60) return `${s} s`;
-  if (s < 3600) {
-    const rest = s % 60;
-    return rest ? `${Math.floor(s / 60)} m ${rest} s` : `${s / 60} m`;
-  }
-  const m = Math.floor(s / 60);
-  return m % 60 ? `${Math.floor(m / 60)} h ${m % 60} m` : `${m / 60} h`;
-};
+// span says how long a stretch of milliseconds is, short: "47 s",
+// "2 m 31 s", "1 h 4 m".
+export const span = (millis: number): string =>
+  duration(Math.max(millis, 0) / 1000);
 
 // ago says how long ago, short: "40 s ago", "18 min ago", "3 h ago",
 // "yesterday", "4 days ago".
@@ -31,12 +25,6 @@ export const ago = (at: number, now: number): string => {
   if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
   if (s < 2 * 86400) return "yesterday";
   return `${Math.floor(s / 86400)} days ago`;
-};
-
-// clock is a time of day in UTC, as the rest of the app shows times: "14:30".
-export const clock = (at: number): string => {
-  const t = new Date(at);
-  return `${String(t.getUTCHours()).padStart(2, "0")}:${String(t.getUTCMinutes()).padStart(2, "0")}`;
 };
 
 // The deployment's tag, as the deploy markers write it: "api #42".
@@ -140,6 +128,8 @@ export const last = (vs: number[]) => vs[vs.length - 1] ?? null;
 const LOOKBACK = 4;
 
 export type FleetNow = {
+  // The step the figures are from (seconds), when memory picked it.
+  at: number | null;
   cpu: number | null;
   memory: { used: number; total: number } | null;
 };
@@ -171,12 +161,13 @@ export const fleetNow = (data: HistorySeries | undefined): FleetNow | null => {
     const kept = cpu
       .map((p) => p[1])
       .filter((v): v is number => typeof v === "number" && Number.isFinite(v));
-    return { cpu: last(kept), memory: null };
+    return { at: null, cpu: last(kept), memory: null };
   }
   const most = Math.max(...steps.map((s) => s.total));
   const whole = steps.find((s) => s.total >= most * 0.995) ?? steps[0];
   if (!whole) return null;
   return {
+    at: whole.t,
     cpu: at(cpu, whole.t),
     memory: { used: whole.used, total: whole.total }
   };

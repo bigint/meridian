@@ -59,8 +59,9 @@ impl<S: Send + Sync> OptionalFromRequestParts<S> for SignedIn {
 }
 
 /// A JSON request body. Every body the API takes is required: an empty or
-/// unreadable one, or one over [`MAX_BODY`], is 400. Fields the type doesn't
-/// name are ignored, and so is anything after the first JSON value.
+/// unreadable one, or one over [`MAX_BODY`], is 400, and so is one with a
+/// NUL (`\u0000`) in a string, which Postgres can't keep. Fields the type
+/// doesn't name are ignored, and so is anything after the first JSON value.
 #[derive(Clone, Debug)]
 pub struct JsonBody<T>(pub T);
 
@@ -71,6 +72,9 @@ impl<S: Send + Sync, T: DeserializeOwned> FromRequest<S> for JsonBody<T> {
         let bytes = axum::body::to_bytes(request.into_body(), MAX_BODY)
             .await
             .map_err(|_| ApiError::Unreadable)?;
+        if has_nul(&bytes) {
+            return Err(ApiError::Unreadable);
+        }
         match serde_json::Deserializer::from_slice(&bytes)
             .into_iter::<T>()
             .next()
@@ -79,6 +83,21 @@ impl<S: Send + Sync, T: DeserializeOwned> FromRequest<S> for JsonBody<T> {
             _ => Err(ApiError::Unreadable),
         }
     }
+}
+
+/// Whether JSON text escapes a NUL (`\u0000`) in a string. JSON has
+/// backslashes only in strings' escapes, so each one starts an escape.
+fn has_nul(json: &[u8]) -> bool {
+    let mut rest = json;
+    while let Some(at) = rest.iter().position(|&b| b == b'\\') {
+        let escape = &rest[at + 1..];
+        if escape.starts_with(b"u0000") {
+            return true;
+        }
+        // Past the escaped character, so `\\` doesn't start another.
+        rest = escape.get(1..).unwrap_or_default();
+    }
+    false
 }
 
 /// Path parameters, such as `{id}`. One of the wrong type is 400.

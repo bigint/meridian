@@ -3,11 +3,9 @@
 //! changing it makes every node redeploy each unit whose bytes changed.
 
 use std::borrow::Cow;
-use std::fmt::Write as _;
-
-use ring::digest::{SHA256, digest};
 
 use super::{Desired, Unit};
+use crate::sha256_hex;
 
 impl Unit {
     /// The SHA-256, in hex, of this unit's JSON with its fingerprint empty.
@@ -58,6 +56,9 @@ impl Desired {
         for (host, addrs) in &self.routes {
             push_line(&mut input, &["route", host, &addrs.join(",")]);
         }
+        for peer in &self.proxy_peers {
+            push_line(&mut input, &["proxy_peer", &peer.to_string()]);
+        }
         for unit in units {
             push_line(
                 &mut input,
@@ -87,14 +88,4 @@ fn push_line(input: &mut Vec<u8>, fields: &[&str]) {
         input.extend_from_slice(field.as_bytes());
     }
     input.push(b'\n');
-}
-
-fn sha256_hex(data: &[u8]) -> String {
-    let sum = digest(&SHA256, data);
-    let mut out = String::with_capacity(64);
-    for byte in sum.as_ref() {
-        // Writing to a String cannot fail.
-        let _ = write!(out, "{byte:02x}");
-    }
-    out
 }

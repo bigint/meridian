@@ -10,10 +10,11 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use super::model::{
-    ErrorBody, FirstRunRequest, FirstRunState, FormErrors, SessionInfo, SignInRequest, User,
+    ErrorBody, FirstRunRequest, FirstRunState, FormErrors, NotSignedIn, SessionInfo, SignInRequest,
+    User,
 };
 use super::{ApiError, AppState, ClientIp, JsonBody, SignedIn};
-use crate::auth::{self, AuthError, FirstUser, SIGN_IN_RETRY_AFTER};
+use crate::auth::{self, AuthError, FirstUser};
 
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -46,14 +47,14 @@ pub fn auth_failure(err: AuthError) -> ApiError {
     operation_id = "getSession",
     responses(
         (status = 200, description = "Signed in.", body = SessionInfo),
-        (status = 401, description = "Not signed in."),
+        (status = 401, response = NotSignedIn),
     )
 )]
 async fn get_session(
     State(state): State<AppState>,
     signed_in: Option<SignedIn>,
 ) -> Result<Json<SessionInfo>, ApiError> {
-    let SignedIn { user, .. } = signed_in.ok_or(ApiError::empty(StatusCode::UNAUTHORIZED))?;
+    let SignedIn { user, .. } = signed_in.ok_or(ApiError::NotSignedIn)?;
     Ok(Json(SessionInfo {
         user: user_json(&user),
         version: state.config.version.clone(),
@@ -79,8 +80,8 @@ async fn sign_in(
     ClientIp(client): ClientIp,
     JsonBody(form): JsonBody<SignInRequest>,
 ) -> Result<Response, ApiError> {
-    if !state.auth.sign_ins().allow(&client) {
-        return Err(ApiError::too_many("Try again later.", SIGN_IN_RETRY_AFTER));
+    if let Err(retry_after) = state.auth.password_attempt(&client) {
+        return Err(ApiError::too_many("Try again later.", retry_after));
     }
     let user = match state
         .auth
@@ -155,7 +156,7 @@ async fn get_first_run(State(state): State<AppState>) -> Result<Json<FirstRunSta
     responses(
         (status = 201, description = "User created; the session cookie is set.",
             headers(("Set-Cookie" = String))),
-        (status = 409, description = "A user already exists."),
+        (status = 409, description = "A user already exists.", body = ErrorBody),
         (status = 422, description = "The form has problems.", body = FormErrors),
     )
 )]
@@ -174,7 +175,12 @@ async fn create_first_user(
         .await;
     let user = match created {
         Ok(user) => user,
-        Err(AuthError::FirstRunClosed) => return Err(ApiError::empty(StatusCode::CONFLICT)),
+        Err(AuthError::FirstRunClosed) => {
+            return Err(ApiError::message(
+                StatusCode::CONFLICT,
+                "Meridian is already set up.",
+            ));
+        }
         Err(err) => return Err(auth_failure(err)),
     };
     signed_in(&state, user.id, StatusCode::CREATED).await

@@ -9,90 +9,118 @@
 # Every other server joins with the line Meridian shows under Servers → Add
 # server:
 #
-#   curl -fsSL …/install.sh | sh -s -- --role node --join https://203.0.113.5 --token meridian_join_… --pin sha256//…
+#   curl -fsSL …/install.sh | MERIDIAN_JOIN_TOKEN=meridian_join_… sh -s -- --role node --join https://203.0.113.5 --pin sha256//…
 #
 # Flags:
-#   --role R[,R…]     control, builder and node, in any mix
+#   --role R[,R…]     control, builder and node, in any mix, set when the
+#                     server joins
 #   --join URL        Meridian's address (not with --role control)
-#   --token T         the one-time join token
 #   --pin P           sha256//… of Meridian's certificate, when it is self-signed
-#   --version V       the release to run, default latest
-#   --public-ip IP    the address other servers reach this one at; default
-#                     the address the default route leaves from
-#   --database-url U  a control server: keep Meridian's records in this
-#                     Postgres instead of the one the installer runs
+#   --version V       the release to run, default latest; remembered, so a
+#                     later run without it stays on V
+#   --public-ip IP    the IPv4 address other servers reach this one at;
+#                     default the address the default route leaves from
+#
+# Secrets come in the environment, never as flags, so no other user sees
+# them in the process list:
+#   MERIDIAN_JOIN_TOKEN    the one-time join token, with --join
+#   MERIDIAN_DATABASE_URL  a control server: keep Meridian's records in this
+#                          Postgres instead of the one the installer runs
 #
 # Everything runs in Docker under systemd, one unit per container,
 # meridian-<what>.service. A control server runs Meridian, Postgres for its
 # records and ClickHouse for its history. Settings live in
-# /etc/meridian/meridian.env (0600). Running it again with the same flags
-# pulls the images and restarts them; it never makes new keys, passwords or a
-# new identity.
+# /etc/meridian/meridian.env (0600); meridian-node and meridian-builder get
+# only what they need to reach Meridian, in /etc/meridian/client.env.
+# Servers reach each other on UDP 51820.
+#
+# Running it again with the same flags pulls the images and restarts only the
+# containers whose image or settings changed; it never makes new keys,
+# passwords or a new identity. Before a new Meridian image starts on the
+# bundled Postgres, the records are dumped to /var/lib/meridian/backups.
 #
 # Back up the records with:
 #
 #   docker exec meridian-postgres pg_dump -U meridian meridian > meridian.sql
 set -eu
+# Every file the installer writes holds a secret or sits next to one: only
+# root reads them, unless a file says otherwise.
+umask 077
 
-ENV_FILE=/etc/meridian/meridian.env
-POSTGRES_ENV=/etc/meridian/postgres.env
-CLICKHOUSE_ENV=/etc/meridian/clickhouse.env
-TLS_DIR=/etc/meridian/tls
+ETC_DIR=/etc/meridian
+ENV_FILE=$ETC_DIR/meridian.env
+CLIENT_ENV=$ETC_DIR/client.env
+POSTGRES_ENV=$ETC_DIR/postgres.env
+CLICKHOUSE_ENV=$ETC_DIR/clickhouse.env
+TLS_DIR=$ETC_DIR/tls
 NODE_STATE=/var/lib/meridian-node
 REGISTRY_DIR=/var/lib/meridian/registry
-BUILDKIT_IMAGE=moby/buildkit:v0.35.1
-REGISTRY_IMAGE=registry:3
-POSTGRES_IMAGE=postgres:18
-CLICKHOUSE_IMAGE=clickhouse/clickhouse-server:25.8
+BACKUP_DIR=/var/lib/meridian/backups
+# Third-party images, by digest. bin/ci checks that node/Dockerfile's
+# buildctl comes from the same BuildKit; bin/dev runs the same Postgres and
+# ClickHouse.
+BUILDKIT_IMAGE=moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
+REGISTRY_IMAGE=registry:3@sha256:29172d09b5bc18e830ee72cb587f969766f6305b479daacab52575e1bbc27469
+POSTGRES_IMAGE=postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+CLICKHOUSE_IMAGE=clickhouse/clickhouse-server:25.8@sha256:0152dd511befe6a2c2ef53e930726179669b08116da78500b37c51c96ff5ee77
 IMAGES="${MERIDIAN_IMAGES:-ghcr.io/bigint}"
+# WireGuard's port, where every server reaches the others.
+MESH_PORT=51820
+# BuildKit's socket, in the volume buildkitd and meridian-builder share.
+BUILDKIT_HOST=unix:///run/buildkit/buildkitd.sock
 
-roles="" join_url="" token="" pin="" version=latest public_ip="" database_url=""
+roles="" join_url="" pin="" version="" public_ip=""
+token="${MERIDIAN_JOIN_TOKEN:-}" database_url="${MERIDIAN_DATABASE_URL:-}"
+# Read once: no command the installer runs needs them in its environment.
+unset MERIDIAN_JOIN_TOKEN MERIDIAN_DATABASE_URL
+in_lxc=no rotated=no bundled_postgres=no backup=""
 
 say() { printf '%s\n' "$*"; }
 step() { printf '\n== %s\n' "$*"; }
 die() { printf 'meridian install: %s\n' "$*" >&2; exit 1; }
 
 usage() {
-  die "usage: install.sh --role control[,builder][,node] | builder[,node] | node [--join URL --token T [--pin P]] [--version V] [--public-ip IP] [--database-url URL]"
+  die "usage: install.sh --role control[,builder][,node] | builder[,node] | node [--join URL [--pin P]] [--version V] [--public-ip IP], with MERIDIAN_JOIN_TOKEN to join and MERIDIAN_DATABASE_URL for an outside Postgres"
 }
-
-while [ $# -gt 0 ]; do
-  case "$1" in
-    --role) [ $# -ge 2 ] || usage; roles="$2"; shift 2 ;;
-    --join) [ $# -ge 2 ] || usage; join_url="${2%/}"; shift 2 ;;
-    --token) [ $# -ge 2 ] || usage; token="$2"; shift 2 ;;
-    --pin) [ $# -ge 2 ] || usage; pin="$2"; shift 2 ;;
-    --version) [ $# -ge 2 ] || usage; version="$2"; shift 2 ;;
-    --public-ip) [ $# -ge 2 ] || usage; public_ip="$2"; shift 2 ;;
-    --database-url) [ $# -ge 2 ] || usage; database_url="$2"; shift 2 ;;
-    -h | --help) usage ;;
-    *) die "unknown flag $1" ;;
-  esac
-done
 
 has_role() {
   case ",$roles," in *",$1,"*) return 0 ;; esac
   return 1
 }
 
-[ -n "$roles" ] || usage
-for r in $(printf '%s' "$roles" | tr ',' ' '); do
-  case "$r" in control | builder | node) ;; *) die "$r isn't a role: use control, builder or node" ;; esac
-done
-if has_role control; then
-  [ -z "$join_url" ] || die "a control server runs Meridian itself; leave out --join"
-else
-  [ -z "$database_url" ] || die "--database-url is for a control server"
-fi
-case "$database_url" in "" | postgres://* | postgresql://*) ;; *) die "--database-url must be a postgres:// URL" ;; esac
-[ "$(id -u)" = 0 ] || die "run it as root"
+# apt_get ARGS...: apt-get, quiet, waiting for another apt (cloud-init,
+# unattended-upgrades) to let go of its lock.
+apt_get() {
+  DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 -qq "$@"
+}
 
-MERIDIAN_IMAGE="$IMAGES/meridian:$version"
-PROXY_IMAGE="$IMAGES/meridian-proxy:$version"
-NODE_IMAGE="$IMAGES/meridian-node:$version"
-BUILDER_IMAGE="$IMAGES/meridian-builder:$version"
+# is_ipv4 ADDRESS: whether ADDRESS is a dotted-quad IPv4 address.
+is_ipv4() {
+  case "$1" in "" | *[!0-9.]* | .* | *. | *..*) return 1 ;; esac
+  old_ifs="$IFS"
+  IFS=.
+  # shellcheck disable=SC2086 # split on the dots
+  set -- $1
+  IFS="$old_ifs"
+  [ $# -eq 4 ] || return 1
+  for octet in "$@"; do
+    [ ${#octet} -le 3 ] && [ "$octet" -le 255 ] || return 1
+  done
+}
 
 # --- 1. the system ----------------------------------------------------------
+
+lxc_unfit() {
+  cat >&2 <<'EOF'
+meridian install: this LXC container can't run Docker or WireGuard yet.
+On the Proxmox host, add these to /etc/pve/lxc/<id>.conf, then restart it:
+
+  features: nesting=1,keyctl=1
+  lxc.cgroup2.devices.allow: c 10:200 rwm
+  lxc.mount.entry: /dev/net/tun dev/net/tun none bind,create=file
+EOF
+  exit 1
+}
 
 check_system() {
   [ -r /etc/os-release ] || die "can't tell which OS this is: no /etc/os-release"
@@ -103,52 +131,59 @@ check_system() {
     *) die "${PRETTY_NAME:-this OS} isn't supported: use Ubuntu 22.04 or 24.04, or Debian 12 or 13" ;;
   esac
   command -v systemctl >/dev/null || die "Meridian needs systemd"
+  # Whether Docker runs here is known once it's installed: see
+  # check_lxc_docker.
   if command -v systemd-detect-virt >/dev/null && [ "$(systemd-detect-virt -c 2>/dev/null || true)" = lxc ]; then
-    ok=yes
-    [ -c /dev/net/tun ] || ok=no
-    if command -v docker >/dev/null && ! docker run --rm hello-world >/dev/null 2>&1; then ok=no; fi
-    if [ "$ok" = no ]; then
-      cat >&2 <<'EOF'
-meridian install: this LXC container can't run Docker or WireGuard yet.
-On the Proxmox host, add these to /etc/pve/lxc/<id>.conf, then restart it:
-
-  features: nesting=1,keyctl=1
-  lxc.cgroup2.devices.allow: c 10:200 rwm
-  lxc.mount.entry: /dev/net/tun dev/net/tun none bind,create=file
-EOF
-      exit 1
-    fi
+    in_lxc=yes
+    [ -c /dev/net/tun ] || lxc_unfit
   fi
 }
 
 packages() {
   missing=""
-  for p in curl ca-certificates openssl jq; do
-    dpkg -s "$p" >/dev/null 2>&1 || missing="$missing $p"
-  done
+  command -v curl >/dev/null || missing="$missing curl"
+  command -v openssl >/dev/null || missing="$missing openssl"
+  command -v jq >/dev/null || missing="$missing jq"
+  command -v ss >/dev/null && command -v ip >/dev/null || missing="$missing iproute2"
+  [ -s /etc/ssl/certs/ca-certificates.crt ] || missing="$missing ca-certificates"
   if [ -n "$missing" ]; then
-    apt-get update -qq
+    apt_get update
     # shellcheck disable=SC2086
-    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends $missing >/dev/null
+    apt_get install -y --no-install-recommends $missing >/dev/null
   fi
 }
 
 # --- 2. Docker --------------------------------------------------------------
 
+docker_failed() {
+  [ "$in_lxc" = no ] || lxc_unfit
+  die "Docker won't start: journalctl -u docker"
+}
+
 install_docker() {
-  if ! command -v docker >/dev/null; then
+  if command -v snap >/dev/null && snap list docker >/dev/null 2>&1; then
+    die "Docker from snap isn't supported: snap remove docker, then run this again"
+  fi
+  if command -v docker >/dev/null; then
+    if docker --version 2>/dev/null | grep -qi podman; then
+      die "docker here is Podman, which isn't supported: install Docker Engine"
+    fi
+    installed=no
+  else
     # shellcheck disable=SC1091
     . /etc/os-release
     step "Installing Docker"
-    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends gnupg >/dev/null
     install -m 0755 -d /etc/apt/keyrings
     curl -fsSL "https://download.docker.com/linux/$ID/gpg" -o /etc/apt/keyrings/docker.asc
     chmod a+r /etc/apt/keyrings/docker.asc
     printf 'deb [arch=%s signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/%s %s stable\n' \
       "$(dpkg --print-architecture)" "$ID" "$VERSION_CODENAME" >/etc/apt/sources.list.d/docker.list
-    apt-get update -qq
-    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq docker-ce docker-ce-cli containerd.io >/dev/null
+    chmod 0644 /etc/apt/sources.list.d/docker.list
+    apt_get update
+    apt_get install -y docker-ce docker-ce-cli containerd.io >/dev/null
+    installed=yes
   fi
+  systemctl enable --now docker >/dev/null 2>&1 || docker_failed
   # The builders' registries listen on the mesh over plain HTTP: the mesh is
   # the encryption.
   mkdir -p /etc/docker
@@ -158,15 +193,48 @@ install_docker() {
     die "/etc/docker/daemon.json isn't valid JSON"
   if [ "$merged" != "$(printf '%s' "$current" | jq .)" ]; then
     printf '%s\n' "$merged" >/etc/docker/daemon.json
-    systemctl restart docker
+    chmod 0644 /etc/docker/daemon.json
+    # Docker reloads its registries in place, so a Docker that already runs
+    # other containers keeps them running.
+    if [ "$installed" = yes ]; then
+      systemctl restart docker || docker_failed
+    else
+      systemctl reload docker || die "Docker didn't reload /etc/docker/daemon.json: journalctl -u docker"
+    fi
   fi
-  systemctl enable --now docker >/dev/null 2>&1
   i=0
   until docker info >/dev/null 2>&1; do
     i=$((i + 1))
-    [ $i -lt 30 ] || die "Docker isn't running"
+    [ $i -lt 30 ] || docker_failed
     sleep 1
   done
+  DOCKER="$(command -v docker)"
+}
+
+# In an LXC container, Docker may install and still not run a container.
+check_lxc_docker() {
+  [ "$in_lxc" = yes ] || return 0
+  pull "$NODE_IMAGE"
+  docker run --rm "$NODE_IMAGE" version >/dev/null 2>&1 || lxc_unfit
+}
+
+# Ports a first install needs, before anything takes them.
+check_ports() {
+  if { has_role control || has_role node; } && [ -z "$(docker ps -aq --filter 'name=^meridian-proxy$')" ]; then
+    for port in 80 443; do
+      in_use="$(ss -Hltnp "sport = :$port")"
+      [ -z "$in_use" ] || die "port $port is taken, and Meridian's proxy serves it: $in_use"
+    done
+  fi
+  if [ -z "$(setting MERIDIAN_SERVER_ID)" ]; then
+    in_use="$(ss -Hlunp "sport = :$MESH_PORT")"
+    [ -z "$in_use" ] || die "UDP port $MESH_PORT is taken, and the mesh runs on it: $in_use"
+  fi
+  # Docker publishes its ports past ufw, but the mesh's UDP port needs a rule.
+  if command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q '^Status: active'; then
+    ufw allow "$MESH_PORT/udp" >/dev/null
+    say "ufw: allowed UDP $MESH_PORT for the mesh"
+  fi
 }
 
 # --- settings ---------------------------------------------------------------
@@ -186,10 +254,11 @@ save() {
   mkdir -p "$(dirname "$file")"
   touch "$file"
   chmod 0600 "$file"
+  # A new file, so it gets the umask's mode, never a leftover's.
   tmp="$file.tmp"
+  rm -f "$tmp"
   grep -v "^$1=" "$file" >"$tmp" || true
   printf '%s=%s\n' "$1" "$2" >>"$tmp"
-  chmod 0600 "$tmp"
   mv "$tmp" "$file"
 }
 
@@ -200,37 +269,104 @@ password() {
 }
 
 detect_ip() {
-  if [ -z "$public_ip" ]; then
-    public_ip="$(setting MERIDIAN_PUBLIC_IP)"
-  fi
+  [ -n "$public_ip" ] || public_ip="$(setting MERIDIAN_PUBLIC_IP)"
   if [ -z "$public_ip" ]; then
     public_ip="$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | head -1)"
+    [ -n "$public_ip" ] || die "can't tell this server's address; pass --public-ip"
+    case "$public_ip" in
+      10.* | 192.168.* | 172.1[6-9].* | 172.2[0-9].* | 172.3[01].* | 100.6[4-9].* | 100.[7-9][0-9].* | 100.1[01][0-9].* | 100.12[0-7].*)
+        say "$public_ip is a private address. If browsers or other servers reach this server at another, run this again with --public-ip."
+        ;;
+    esac
   fi
-  [ -n "$public_ip" ] || die "can't tell this server's address; pass --public-ip"
+  is_ipv4 "$public_ip" || die "--public-ip must be an IPv4 address, not $public_ip"
   save MERIDIAN_PUBLIC_IP "$public_ip"
+}
+
+# What meridian-node and meridian-builder need to reach Meridian, and
+# nothing else: never the control plane's keys or database passwords.
+write_client_env() {
+  rm -f "$CLIENT_ENV.tmp"
+  {
+    printf 'MERIDIAN_URL=%s\n' "$(setting MERIDIAN_URL)"
+    printf 'MERIDIAN_TOKEN=%s\n' "$(setting MERIDIAN_TOKEN)"
+    saved_pin="$(setting MERIDIAN_PIN)"
+    [ -z "$saved_pin" ] || printf 'MERIDIAN_PIN=%s\n' "$saved_pin"
+  } >"$CLIENT_ENV.tmp"
+  mv "$CLIENT_ENV.tmp" "$CLIENT_ENV"
 }
 
 # --- systemd units ----------------------------------------------------------
 
-# unit WHAT NAME [EXTRA_UNIT_LINES] -- DOCKER_RUN_ARGS...: writes and
-# (re)starts meridian-WHAT.service, which runs container NAME.
+# current NAME: whether container NAME runs the newest pulled copy of its
+# image.
+current() {
+  [ "$(docker inspect -f '{{.State.Running}}' "$1" 2>/dev/null)" = true ] || return 1
+  image="$(docker inspect -f '{{.Config.Image}}' "$1")"
+  [ "$(docker inspect -f '{{.Image}}' "$1")" = "$(docker image inspect -f '{{.Id}}' "$image" 2>/dev/null)" ]
+}
+
+# unit WHAT NAME [OPTION]... -- DOCKER_RUN_ARGS...: writes
+# meridian-WHAT.service, which runs container NAME, and starts it. It is
+# restarted only when its unit, its image or a file it reads at start
+# changed. Options:
+#   --after U    start after unit U
+#   --wants U    start U too, and after it
+#   --post CMD   an ExecStartPost line
+#   --stop S     seconds docker stop gives it to finish, default 15
+#   --watch F    restart it when file F changes; --env-file files always count
 unit() {
-  what="$1" name="$2" extra="$3"
-  shift 3
-  [ "$1" = -- ] && shift
-  file="/etc/systemd/system/meridian-$what.service"
-  {
-    printf '[Unit]\nDescription=Meridian: %s\nAfter=docker.service network-online.target\nRequires=docker.service\n\n' "$name"
-    printf '[Service]\nExecStartPre=-/usr/bin/docker rm -f %s\n' "$name"
-    printf 'ExecStart=/usr/bin/docker run --rm --name %s' "$name"
+  what="$1" name="$2"
+  shift 2
+  after="" wants="" post="" stop=15 watch=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --after) after="$after $2"; shift 2 ;;
+      --wants) wants="$wants $2"; after="$after $2"; shift 2 ;;
+      --post) post="$2"; shift 2 ;;
+      --stop) stop="$2"; shift 2 ;;
+      --watch) watch="$watch $2"; shift 2 ;;
+      --) shift; break ;;
+      *) die "unit $what: unknown option $1" ;;
+    esac
+  done
+  previous=""
+  for a in "$@"; do
+    [ "$previous" != --env-file ] || watch="$watch $a"
+    previous="$a"
+  done
+  service="meridian-$what.service"
+  file="/etc/systemd/system/$service"
+  text="$(
+    printf '[Unit]\nDescription=Meridian: %s\n' "$name"
+    printf 'Wants=network-online.target%s\n' "$wants"
+    printf 'After=docker.service network-online.target%s\nRequires=docker.service\n' "$after"
+    if [ -n "$watch" ]; then
+      # shellcheck disable=SC2086 # a list of paths
+      printf '# Files it reads at start, by digest: %s\n' "$(cat $watch | sha256sum | cut -d' ' -f1)"
+    fi
+    printf '\n[Service]\nExecStartPre=-%s rm -f %s\n' "$DOCKER" "$name"
+    printf 'ExecStart=%s run --rm --name %s --log-opt max-size=10m --log-opt max-file=3' "$DOCKER" "$name"
     for a in "$@"; do printf ' %s' "$a"; done
-    printf '\nExecStop=/usr/bin/docker stop %s\n' "$name"
-    [ -z "$extra" ] || printf '%s\n' "$extra"
-    printf 'Restart=always\nRestartSec=5\n\n[Install]\nWantedBy=multi-user.target\n'
-  } >"$file"
-  systemctl daemon-reload
-  systemctl enable "meridian-$what.service" >/dev/null 2>&1
-  systemctl restart "meridian-$what.service"
+    printf '\n'
+    [ -z "$post" ] || printf 'ExecStartPost=%s\n' "$post"
+    printf 'ExecStop=%s stop -t %s %s\nTimeoutStopSec=%s\n' "$DOCKER" "$stop" "$name" "$((stop + 15))"
+    # Meridian's binaries exit 78 (EX_CONFIG) on a setting a restart can't
+    # fix: the unit stops there.
+    printf 'Restart=always\nRestartSec=5\nRestartPreventExitStatus=78\n\n[Install]\nWantedBy=multi-user.target docker.service\n'
+  )"
+  if [ "$(cat "$file" 2>/dev/null || true)" != "$text" ]; then
+    # Stopped as it was defined, so a container it named before stops too.
+    [ ! -f "$file" ] || systemctl stop "$service" 2>/dev/null || true
+    printf '%s\n' "$text" >"$file"
+    chmod 0644 "$file"
+    systemctl daemon-reload
+    systemctl enable "$service" >/dev/null 2>&1 || die "can't enable $service: systemctl status $service"
+    systemctl restart "$service"
+  elif ! current "$name"; then
+    systemctl enable "$service" >/dev/null 2>&1 || die "can't enable $service: systemctl status $service"
+    systemctl restart "$service"
+  fi
 }
 
 pull() {
@@ -241,25 +377,36 @@ pull() {
 
 # --- 3. control -------------------------------------------------------------
 
-# The Postgres Meridian keeps its records in: --database-url's, or one this
-# server runs. A URL given once stays until another is given.
+# The Postgres Meridian keeps its records in: MERIDIAN_DATABASE_URL's, or one
+# this server runs. A URL given once stays until another is given.
 run_postgres() {
   [ -z "$database_url" ] || save MERIDIAN_DATABASE_URL "$database_url"
   case "$(setting MERIDIAN_DATABASE_URL)" in
     "" | *@meridian-postgres:5432/*) ;;
     *)
-      say "Records: the Postgres at --database-url"
+      say "Records: the Postgres at MERIDIAN_DATABASE_URL"
       return
       ;;
   esac
+  bundled_postgres=yes
   step "Postgres"
   pull "$POSTGRES_IMAGE"
+  if docker volume inspect meridian_postgres >/dev/null 2>&1; then
+    [ -n "$(setting POSTGRES_PASSWORD "$POSTGRES_ENV")" ] ||
+      die "the meridian_postgres volume holds the records, but its password in $POSTGRES_ENV is gone: restore that file, then run this again"
+    # The image keeps a cluster in a directory named for its major version:
+    # another major's data would be left behind for an empty cluster.
+    major="$(docker image inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$POSTGRES_IMAGE" | sed -n 's/^PG_MAJOR=//p')"
+    clusters="$(docker run --rm --entrypoint ls -v meridian_postgres:/v:ro "$POSTGRES_IMAGE" /v | grep -E '^[0-9]+$' || true)"
+    if [ -n "$clusters" ] && ! printf '%s\n' "$clusters" | grep -qx "$major"; then
+      die "the records in meridian_postgres are Postgres $(printf '%s' "$clusters" | paste -sd, -) data, and this installer runs Postgres $major: move them to $major with pg_upgrade first"
+    fi
+  fi
   save POSTGRES_USER meridian "$POSTGRES_ENV"
   save POSTGRES_DB meridian "$POSTGRES_ENV"
   save MERIDIAN_DATABASE_URL "postgres://meridian:$(password POSTGRES_PASSWORD "$POSTGRES_ENV")@meridian-postgres:5432/meridian"
-  unit postgres meridian-postgres "" -- --network meridian-control --env-file "$POSTGRES_ENV" \
-    --shm-size 256m --log-opt max-size=10m --log-opt max-file=3 \
-    -v meridian_postgres:/var/lib/postgresql "$POSTGRES_IMAGE"
+  unit postgres meridian-postgres --stop 60 -- --network meridian-control --env-file "$POSTGRES_ENV" \
+    --shm-size 256m -v meridian_postgres:/var/lib/postgresql "$POSTGRES_IMAGE"
   i=0
   until docker exec meridian-postgres pg_isready -q -U meridian -d meridian 2>/dev/null; do
     i=$((i + 1))
@@ -279,24 +426,34 @@ run_clickhouse() {
   save MERIDIAN_CLICKHOUSE_USER meridian
   save MERIDIAN_CLICKHOUSE_PASSWORD "$(password CLICKHOUSE_PASSWORD "$CLICKHOUSE_ENV")"
   save MERIDIAN_CLICKHOUSE_DB meridian
-  unit clickhouse meridian-clickhouse "" -- --network meridian-control --env-file "$CLICKHOUSE_ENV" \
-    --ulimit nofile=262144:262144 --log-opt max-size=10m --log-opt max-file=3 \
-    -v meridian_clickhouse:/var/lib/clickhouse "$CLICKHOUSE_IMAGE"
+  unit clickhouse meridian-clickhouse --stop 60 -- --network meridian-control --env-file "$CLICKHOUSE_ENV" \
+    --ulimit nofile=262144:262144 -v meridian_clickhouse:/var/lib/clickhouse "$CLICKHOUSE_IMAGE"
+  # /ping needs no password, so none shows in the host's process list.
   i=0
-  # shellcheck disable=SC2016 # expanded in the container, from its env file
-  until docker exec meridian-clickhouse sh -c 'clickhouse-client --user "$CLICKHOUSE_USER" --password "$CLICKHOUSE_PASSWORD" -q "SELECT 1"' >/dev/null 2>&1; do
+  until docker exec meridian-clickhouse wget -qO- http://127.0.0.1:8123/ping >/dev/null 2>&1; do
     i=$((i + 1))
     [ $i -lt 90 ] || die "ClickHouse didn't start: journalctl -u meridian-clickhouse"
     sleep 1
   done
 }
 
+# Dumps the bundled Postgres before a new Meridian image migrates it,
+# keeping the newest five dumps.
+dump_records() {
+  mkdir -p "$BACKUP_DIR"
+  backup="$BACKUP_DIR/meridian-$(date -u +%Y%m%dT%H%M%SZ).dump"
+  if ! docker exec meridian-postgres pg_dump -U meridian -Fc meridian >"$backup"; then
+    rm -f "$backup"
+    die "can't back up the records before the upgrade: journalctl -u meridian-postgres"
+  fi
+  # shellcheck disable=SC2012 # the installer names these files
+  ls -1t "$BACKUP_DIR"/meridian-*.dump | tail -n +6 | xargs -r rm -f --
+  say "Records backed up to $backup"
+}
+
 control() {
   step "Meridian: keys and certificate"
   detect_ip
-  # Servers installed before the rename keep their key, so sessions and the
-  # setup code survive the upgrade.
-  [ -n "$(setting MERIDIAN_SECRET_KEY)" ] || save MERIDIAN_SECRET_KEY "$(setting SECRET_KEY_BASE)"
   [ -n "$(setting MERIDIAN_SECRET_KEY)" ] || save MERIDIAN_SECRET_KEY "$(openssl rand -hex 64)"
   [ -n "$(setting MERIDIAN_SECRETS_KEY)" ] || save MERIDIAN_SECRETS_KEY "$(openssl rand -base64 32)"
   mkdir -p "$TLS_DIR"
@@ -311,8 +468,9 @@ control() {
   if [ ! -s "$TLS_DIR/cert.pem" ]; then
     openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-384 -pkeyopt ec_param_enc:named_curve -sha384 -days 3650 -nodes \
       -subj "/CN=$public_ip" -addext "subjectAltName=IP:$public_ip" \
-      -keyout "$TLS_DIR/key.pem" -out "$TLS_DIR/cert.pem" >/dev/null 2>&1
-    chmod 0600 "$TLS_DIR/key.pem"
+      -keyout "$TLS_DIR/key.pem" -out "$TLS_DIR/cert.pem" >/dev/null 2>"$TLS_DIR/openssl.err" ||
+      die "can't make the certificate: $(cat "$TLS_DIR/openssl.err")"
+    rm -f "$TLS_DIR/openssl.err"
   fi
   pin="sha256//$(openssl x509 -in "$TLS_DIR/cert.pem" -pubkey -noout | openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | openssl base64 -A)"
   save MERIDIAN_PIN "$pin"
@@ -324,12 +482,24 @@ control() {
   run_postgres
   run_clickhouse
   step "Meridian"
-  unit server meridian "" -- --network meridian-control --env-file "$ENV_FILE" "$MERIDIAN_IMAGE"
-  proxy_extra=""
-  # A control node's apps live on the meridian network too.
-  if has_role node; then proxy_extra="ExecStartPost=-/bin/sh -c 'sleep 2; docker network connect meridian meridian-proxy'"; fi
-  unit proxy meridian-proxy "$proxy_extra" -- --network meridian-control -p 80:80 -p 443:443 \
-    --log-opt max-size=10m --log-opt max-file=3 \
+  running="$(docker inspect -f '{{.Image}}' meridian 2>/dev/null || true)"
+  if [ "$bundled_postgres" = yes ] && [ -n "$running" ] && [ "$running" != "$(docker image inspect -f '{{.Id}}' "$MERIDIAN_IMAGE")" ]; then
+    dump_records
+  fi
+  needs="--wants meridian-clickhouse.service"
+  [ "$bundled_postgres" = no ] || needs="$needs --wants meridian-postgres.service"
+  # shellcheck disable=SC2086 # unit's options
+  unit server meridian $needs --stop 30 -- --network meridian-control --env-file "$ENV_FILE" "$MERIDIAN_IMAGE"
+
+  # A control node's apps live on the meridian network too. Once it exists,
+  # the proxy joins it on every start; the container may take a moment to
+  # appear.
+  proxy_post=""
+  if has_role node; then
+    proxy_post="-/bin/sh -c '$DOCKER network inspect meridian >/dev/null 2>&1 || exit 0; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do $DOCKER network connect meridian meridian-proxy 2>/dev/null && exit 0; $DOCKER inspect -f \"{{json .NetworkSettings.Networks.meridian}}\" meridian-proxy 2>/dev/null | grep -q IPAddress && exit 0; sleep 1; done; exit 1'"
+  fi
+  unit proxy meridian-proxy --post "$proxy_post" --stop 35 --watch "$TLS_DIR/cert.pem" -- \
+    --network meridian-control -p 80:80 -p 443:443 \
     -v meridian_proxy_state:/var/lib/meridian-proxy -v meridian_proxy_run:/run/meridian-proxy -v "$TLS_DIR:/etc/meridian/tls:ro" \
     "$PROXY_IMAGE" run --fallback-cert /etc/meridian/tls/cert.pem --fallback-key /etc/meridian/tls/key.pem
 
@@ -339,8 +509,13 @@ control() {
     [ $i -lt 60 ] || die "The proxy didn't start: journalctl -u meridian-proxy"
     sleep 1
   done
-  docker exec meridian-proxy meridian-proxy deploy meridian --target meridian:80 --host "$public_ip" --wait 120s >/dev/null ||
-    die "The proxy can't reach Meridian: journalctl -u meridian-server"
+  # Meridian answers at this server's address and at its URL's host, which
+  # differ once --public-ip changes or the URL names a domain.
+  url_host="$(printf '%s' "$join_url" | sed -e 's|^[a-z]*://||' -e 's|[/:].*||')"
+  set -- --host "$public_ip"
+  [ "$url_host" = "$public_ip" ] || set -- "$@" --host "$url_host"
+  docker exec meridian-proxy meridian-proxy deploy meridian --target meridian:80 "$@" --wait 120s >/dev/null ||
+    die "The proxy can't reach Meridian: journalctl -u meridian-server${backup:+. The records from before the upgrade are in $backup}"
 
   if [ -z "$(setting MERIDIAN_TOKEN)" ]; then
     token="$(docker exec meridian meridian join-token --roles "$roles")" || die "can't make this server's join token"
@@ -355,9 +530,10 @@ join() {
     say "Already joined as server $(setting MERIDIAN_SERVER_ID); keeping that identity."
     # A new --pin is how a joined server follows Meridian's new certificate.
     [ -z "$pin" ] || save MERIDIAN_PIN "$pin"
+    save MERIDIAN_ROLES "$role_set"
     return
   fi
-  [ -n "$join_url" ] && [ -n "$token" ] || die "--join and --token are required to join"
+  [ -n "$join_url" ] && [ -n "$token" ] || die "--join and MERIDIAN_JOIN_TOKEN are required to join"
   detect_ip
   pull "$NODE_IMAGE"
   mkdir -p "$NODE_STATE"
@@ -365,20 +541,30 @@ join() {
   wg_key="$(docker run --rm -v "$NODE_STATE:$NODE_STATE" -e MERIDIAN_MESH_KEY="$NODE_STATE/wg.key" "$NODE_IMAGE" mesh-key)" ||
     die "can't make this server's WireGuard key"
   machine_id="$(cat /etc/machine-id)"
-  body="$(jq -nc --arg t "$token" --arg h "$(hostname)" --arg m "$machine_id" --arg ip "$public_ip" --arg k "$wg_key" \
-    '{token: $t, hostname: $h, machine_id: $m, public_ip: $ip, wg_public_key: $k}')"
+  # The token reaches jq in its environment, never its arguments.
+  body="$(MERIDIAN_JOIN_TOKEN="$token" jq -nc --arg h "$(hostname)" --arg m "$machine_id" --arg ip "$public_ip" --arg k "$wg_key" \
+    '{token: env.MERIDIAN_JOIN_TOKEN, hostname: $h, machine_id: $m, public_ip: $ip, wg_public_key: $k}')"
   if [ -n "$pin" ]; then
     set -- -k --pinnedpubkey "$pin"
   else
     set --
   fi
-  result="$(curl -fsS "$@" -X POST -H 'Content-Type: application/json' --data "$body" "$join_url/agent/join")" ||
-    die "Meridian at $join_url refused to join this server; the join line works once, for an hour"
+  # The body, with the token, goes on stdin: never in the process list.
+  errors="$(mktemp)"
+  if ! result="$(printf '%s' "$body" | curl -sS --fail-with-body "$@" -X POST -H 'Content-Type: application/json' --data-binary @- "$join_url/agent/join" 2>"$errors")"; then
+    reason="$(printf '%s' "$result" | jq -r '.error // empty' 2>/dev/null || true)"
+    [ -n "$reason" ] || reason="$(cat "$errors")"
+    rm -f "$errors"
+    reason="${reason%.}"
+    die "Meridian at $join_url didn't take this server: ${reason:-no answer}. A join line works once, for an hour."
+  fi
+  rm -f "$errors"
   save MERIDIAN_URL "$join_url"
   [ -z "$pin" ] || save MERIDIAN_PIN "$pin"
   save MERIDIAN_TOKEN "$(printf '%s' "$result" | jq -r .agent_token)"
   save MERIDIAN_SERVER_ID "$(printf '%s' "$result" | jq -r .server_id)"
   save MERIDIAN_MESH_ADDRESS "$(printf '%s' "$result" | jq -r .mesh_address)"
+  save MERIDIAN_ROLES "$role_set"
   subnet="$(printf '%s' "$result" | jq -r '.subnet // ""')"
   [ -z "$subnet" ] || save MERIDIAN_SUBNET "$subnet"
   say "Joined as server $(setting MERIDIAN_SERVER_ID), $(printf '%s' "$result" | jq -r .mesh_address) on the mesh."
@@ -387,22 +573,21 @@ join() {
 run_on_every_server() {
   step "meridian-node"
   pull "$NODE_IMAGE"
+  write_client_env
   subnet="$(setting MERIDIAN_SUBNET)"
   if [ -n "$subnet" ] && ! docker network inspect meridian >/dev/null 2>&1; then
     docker network create --subnet "$subnet" meridian >/dev/null
   fi
-  # The agent was its own container before meridian-node took it in.
-  if [ -f /etc/systemd/system/meridian-agent.service ]; then
-    systemctl disable --now meridian-agent.service >/dev/null 2>&1 || true
-    rm -f /etc/systemd/system/meridian-agent.service
-    rm -rf /var/lib/meridian-agent
+  # The proxy started before the network existed on a first install.
+  if has_role control && has_role node && docker network inspect meridian >/dev/null 2>&1; then
+    docker network connect meridian meridian-proxy 2>/dev/null || true
   fi
   mkdir -p /var/run/wireguard
   # meridian-node also observes the server: it reads the host through /host.
   # It routes services through the proxy's control socket, in the volume
   # both mount.
-  unit node meridian-node "" -- --network host --cap-add NET_ADMIN --device /dev/net/tun \
-    --env-file "$ENV_FILE" -e MERIDIAN_LOGS=1 -e MERIDIAN_MESH_KEY="$NODE_STATE/wg.key" -e MERIDIAN_PROXY_IMAGE="$PROXY_IMAGE" \
+  unit node meridian-node --stop 30 -- --network host --cap-add NET_ADMIN --device /dev/net/tun \
+    --env-file "$CLIENT_ENV" -e MERIDIAN_LOGS=1 -e MERIDIAN_MESH_KEY="$NODE_STATE/wg.key" -e MERIDIAN_PROXY_IMAGE="$PROXY_IMAGE" \
     -v /var/run/docker.sock:/var/run/docker.sock -v "$NODE_STATE:$NODE_STATE" \
     -v meridian_proxy_run:/run/meridian-proxy \
     -v /var/run/wireguard:/var/run/wireguard -v /proc:/host/proc:ro \
@@ -417,41 +602,97 @@ builder() {
   pull "$BUILDKIT_IMAGE" "$REGISTRY_IMAGE" "$BUILDER_IMAGE"
   mesh_ip="$(setting MERIDIAN_MESH_ADDRESS)"
   mkdir -p "$REGISTRY_DIR"
-  # meridian-builder runs on the host's network, where the name buildkitd
-  # doesn't resolve: buildkitd also listens on TCP, published on loopback only.
-  unit buildkitd buildkitd "" -- --privileged -p 127.0.0.1:1234:1234 -v buildkit:/var/lib/buildkit "$BUILDKIT_IMAGE" \
-    --addr unix:///run/buildkit/buildkitd.sock --addr tcp://0.0.0.0:1234
+  # BuildKit listens only on its unix socket, which meridian-builder reaches
+  # through the volume they share. meridian-builder has no Docker socket: it
+  # only runs buildctl and railpack.
+  unit buildkitd meridian-buildkitd -- --privileged \
+    -v meridian_buildkit:/var/lib/buildkit -v meridian_buildkit_run:/run/buildkit \
+    "$BUILDKIT_IMAGE" --addr "$BUILDKIT_HOST"
   # The registry listens on the mesh address only, once wg0 has it.
-  unit registry registry "" -- -p "$mesh_ip:5000:5000" -v "$REGISTRY_DIR:/var/lib/registry" "$REGISTRY_IMAGE"
-  unit builder meridian-builder "" -- --network host --env-file "$ENV_FILE" -e BUILDKIT_HOST=tcp://127.0.0.1:1234 \
-    -v /var/run/docker.sock:/var/run/docker.sock "$BUILDER_IMAGE" run
+  unit registry meridian-registry --after meridian-node.service -- \
+    -p "$mesh_ip:5000:5000" -v "$REGISTRY_DIR:/var/lib/registry" "$REGISTRY_IMAGE"
+  unit builder meridian-builder --wants meridian-buildkitd.service --stop 30 -- --network host --env-file "$CLIENT_ENV" \
+    -e BUILDKIT_HOST="$BUILDKIT_HOST" -v meridian_buildkit_run:/run/buildkit "$BUILDER_IMAGE" run
 }
 
 # --- the run ----------------------------------------------------------------
 
-check_system
-packages
-install_docker
-if has_role control; then control; fi
-join
-run_on_every_server
-if has_role builder; then builder; fi
+# Everything runs from here, the last line: a download cut short runs
+# nothing.
+main() {
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --role) [ $# -ge 2 ] || usage; roles="$2"; shift 2 ;;
+      --join) [ $# -ge 2 ] || usage; join_url="${2%/}"; shift 2 ;;
+      --pin) [ $# -ge 2 ] || usage; pin="$2"; shift 2 ;;
+      --version) [ $# -ge 2 ] || usage; version="$2"; shift 2 ;;
+      --public-ip) [ $# -ge 2 ] || usage; public_ip="$2"; shift 2 ;;
+      -h | --help) usage ;;
+      *) die "unknown flag $1" ;;
+    esac
+  done
 
-step "Done"
-if has_role control; then
-  code="$(docker exec meridian meridian setup-code 2>/dev/null || true)"
-  say "Meridian:   $(setting MERIDIAN_URL)"
-  say "Setup code: $code"
-  say "Pin:        $(setting MERIDIAN_PIN)"
-  say "Fingerprint: $(openssl x509 -in "$TLS_DIR/cert.pem" -noout -fingerprint -sha256 | sed 's/^[^=]*=//')"
-  say ""
-  say "Your browser will warn about the self-signed certificate. Check that its"
-  say "SHA-256 fingerprint matches the one above, then sign in with the setup code."
-  if [ "${rotated:-}" = yes ]; then
-    say ""
-    say "The certificate changed. On every other server, run the installer again"
-    say "with its roles and --pin $(setting MERIDIAN_PIN)"
+  [ -n "$roles" ] || usage
+  for r in $(printf '%s' "$roles" | tr ',' ' '); do
+    case "$r" in control | builder | node) ;; *) die "$r isn't a role: use control, builder or node" ;; esac
+  done
+  if has_role control; then
+    [ -z "$join_url" ] || die "a control server runs Meridian itself; leave out --join"
+  else
+    [ -z "$database_url" ] || die "MERIDIAN_DATABASE_URL is for a control server"
   fi
-else
-  say "This server joined $(setting MERIDIAN_URL) as $roles."
-fi
+  case "$database_url" in "" | postgres://* | postgresql://*) ;; *) die "MERIDIAN_DATABASE_URL must be a postgres:// URL" ;; esac
+  [ -z "$public_ip" ] || is_ipv4 "$public_ip" || die "--public-ip must be an IPv4 address, not $public_ip"
+  [ "$(id -u)" = 0 ] || die "run it as root"
+
+  mkdir -p "$ETC_DIR"
+  chmod 0700 "$ETC_DIR"
+  # Meridian holds a server's roles from when it joined.
+  role_set="$(printf '%s' "$roles" | tr ',' '\n' | sort -u | paste -sd, -)"
+  joined_as="$(setting MERIDIAN_ROLES)"
+  if [ -n "$joined_as" ] && [ "$joined_as" != "$role_set" ]; then
+    die "this server joined as $joined_as, and roles are set when a server joins: run this again with --role $joined_as"
+  fi
+  if [ -n "$version" ]; then
+    save MERIDIAN_RELEASE "$version"
+  else
+    version="$(setting MERIDIAN_RELEASE)"
+    if [ -n "$version" ]; then say "Release $version, as an earlier --version chose"; else version=latest; fi
+  fi
+  MERIDIAN_IMAGE="$IMAGES/meridian:$version"
+  PROXY_IMAGE="$IMAGES/meridian-proxy:$version"
+  NODE_IMAGE="$IMAGES/meridian-node:$version"
+  BUILDER_IMAGE="$IMAGES/meridian-builder:$version"
+
+  check_system
+  packages
+  install_docker
+  check_lxc_docker
+  check_ports
+  if has_role control; then control; fi
+  join
+  run_on_every_server
+  if has_role builder; then builder; fi
+
+  step "Done"
+  if has_role control; then
+    code="$(docker exec meridian meridian setup-code 2>/dev/null || true)"
+    say "Meridian:   $(setting MERIDIAN_URL)"
+    say "Setup code: $code"
+    say "Pin:        $(setting MERIDIAN_PIN)"
+    say "Fingerprint: $(openssl x509 -in "$TLS_DIR/cert.pem" -noout -fingerprint -sha256 | sed 's/^[^=]*=//')"
+    say ""
+    say "Your browser will warn about the self-signed certificate. Check that its"
+    say "SHA-256 fingerprint matches the one above, then sign in with the setup code."
+    if [ "$rotated" = yes ]; then
+      say ""
+      say "The certificate changed. On every other server, run the installer again"
+      say "with its roles and --pin $(setting MERIDIAN_PIN)"
+    fi
+  else
+    say "This server joined $(setting MERIDIAN_URL) as $roles."
+  fi
+  say "Servers reach each other on UDP $MESH_PORT: open it between them."
+}
+
+main "$@"

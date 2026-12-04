@@ -8,13 +8,20 @@ import { CodeBlock } from "@/components/code-block";
 import { useCrumbs } from "@/components/crumbs";
 import { FieldErrors } from "@/components/form-errors";
 import { Icon } from "@/components/icon";
-import { AlertBox, Badge } from "@/components/page";
-import { Dot } from "@/components/servers/dot";
+import { Badge } from "@/components/page";
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
+import { dotClass } from "@/components/ui/status";
+import { Truncate } from "@/components/ui/text";
+import { announce } from "@/lib/announce";
 import { onSubmit, problemsOf } from "@/lib/api/action";
 import { queries } from "@/lib/api/queries";
-import { createJoinLine } from "../changes";
+import type { components } from "@/lib/api/schema";
+import { clockUtc, pad } from "@/lib/time";
+import { createJoinCommand } from "../changes";
+
+type Server = components["schemas"]["ServerSummary"];
 
 const roles = [
   {
@@ -29,37 +36,42 @@ const roles = [
   }
 ] as const;
 
-const clock = (date: Date) =>
-  date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-
-// JoinForm makes a join line, shown once: it lives only in this page's
+// JoinForm makes a join command, shown once: it lives only in this page's
 // memory, never in the query cache. Once it is made, the page watches for
 // the new server and opens it when its agent checks in.
 export const JoinForm = () => {
   useCrumbs([{ label: "Servers", href: "/servers" }, { label: "Add server" }]);
   const router = useRouter();
   const [made, setMade] = useState<{ at: Date; roles: string[] } | null>(null);
-  const servers = useQuery({
-    ...queries.servers({}),
-    // Watching for the new server starts with the command.
-    refetchInterval: made ? 3000 : false
-  });
   // The servers there were when the command was made.
   const known = useRef<Set<number> | null>(null);
+  const newcomer = (list: Server[] | undefined) =>
+    known.current ? list?.find((s) => !known.current?.has(s.id)) : undefined;
+  const servers = useQuery({
+    ...queries.servers({}),
+    // Watching for the new server starts with the command and stops once it
+    // is here.
+    refetchInterval: (query) =>
+      made && !newcomer(query.state.data?.servers) ? 3000 : false
+  });
   const create = useMutation({
-    mutationFn: createJoinLine,
+    mutationFn: createJoinCommand,
     onSuccess: (_, form) => {
       known.current = new Set(servers.data?.servers.map((s) => s.id));
       setMade({ at: new Date(), roles: form.getAll("role").map(String) });
+      announce("Join command made. Run it on the server as root.");
     }
   });
   const { error, errors } = problemsOf(create.error);
 
-  const arrived = known.current
-    ? servers.data?.servers.find((s) => !known.current?.has(s.id))
-    : undefined;
+  // Open the new server once, however often the list is read again.
+  const arrived = newcomer(servers.data?.servers);
+  const opened = useRef(false);
   useEffect(() => {
-    if (arrived) router.push(`/servers/${arrived.id}`);
+    if (!arrived || opened.current) return;
+    opened.current = true;
+    announce(`${arrived.name} joined.`);
+    router.push(`/servers/${arrived.id}`);
   }, [arrived, router]);
 
   // Seconds since the command was made.
@@ -92,11 +104,11 @@ export const JoinForm = () => {
             <p className="text-xs text-ink-muted">What this server is for.</p>
             <fieldset className="flex flex-col gap-1">
               <legend className="sr-only">Roles</legend>
-              <div className="grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-2.5">
+              <div className="grid grid-cols-auto-sm gap-2.5">
                 {roles.map((role) => (
                   <label
                     key={role.value}
-                    className="flex cursor-pointer gap-2.5 rounded-lg border border-line px-3.5 py-3 has-checked:border-accent/50 has-checked:bg-accent-soft"
+                    className="flex cursor-pointer gap-2.5 rounded-card border border-line px-3.5 py-3 has-checked:border-accent/50 has-checked:bg-accent-soft"
                   >
                     <input
                       type="checkbox"
@@ -132,22 +144,22 @@ export const JoinForm = () => {
               </Button>
               {made && (
                 <span className="text-xs text-ink-muted">
-                  Made at {clock(made.at)} for {made.roles.join(", ")}.
+                  Made at {clockUtc(made.at)} for {made.roles.join(", ")}.
                 </span>
               )}
             </div>
             {error && (
-              <AlertBox tone="bad">
+              <Alert tone="bad">
                 <p>{error}</p>
-              </AlertBox>
+              </Alert>
             )}
             {servers.error && !servers.data && (
-              <AlertBox tone="bad">
+              <Alert tone="bad">
                 <p>
                   Meridian couldn&apos;t read the server list, so it can&apos;t
                   watch for the new server. Reload the page to try again.
                 </p>
-              </AlertBox>
+              </Alert>
             )}
           </Step>
         </form>
@@ -157,17 +169,18 @@ export const JoinForm = () => {
             <>
               <p className="text-xs text-ink-muted">As root.</p>
               <CodeBlock code={create.data.command} label="Join command" />
-              <AlertBox
+              <Alert
                 tone="warn"
-                title={`Works once, for an hour (until ${clock(new Date(create.data.expires_at))}).`}
+                live={false}
+                title={`Works once, for an hour (until ${clockUtc(create.data.expires_at)}).`}
               >
                 <p>
                   Meridian can&apos;t show it again. After that, make a new
                   command. Anyone with it can join a server, so share it only
                   over a channel you trust.
                 </p>
-              </AlertBox>
-              <div className="flex items-center gap-3 rounded-lg border border-line bg-surface px-3.5 py-3">
+              </Alert>
+              <div className="flex items-center gap-3 rounded-card border border-line bg-surface px-3.5 py-3">
                 <span
                   className="size-2 shrink-0 rounded-full bg-info"
                   aria-hidden="true"
@@ -185,8 +198,7 @@ export const JoinForm = () => {
                   className="font-mono text-xs text-ink-muted"
                   aria-hidden="true"
                 >
-                  waiting {Math.floor(waited / 60)}:
-                  {String(waited % 60).padStart(2, "0")}
+                  waiting {Math.floor(waited / 60)}:{pad(waited % 60)}
                 </span>
               </div>
             </>
@@ -203,24 +215,27 @@ export const JoinForm = () => {
         aria-label="Fleet"
       >
         <Card>
-          <CardHeader>
-            <span>Fleet today</span>
+          <CardHeader title="Fleet today">
             <Link href="/servers" className="text-xs font-normal">
               All servers
             </Link>
           </CardHeader>
           <ul>
-            <FleetRow tone="ok" label={`${reporting.length} reporting`}>
-              {reporting.map((s) => s.short_name).join(", ")}
-            </FleetRow>
-            <FleetRow tone="warn" label={`${silent.length} silent`}>
-              {silent.map((s) => s.short_name).join(", ")}
-            </FleetRow>
+            <FleetRow
+              tone="ok"
+              label={`${reporting.length} reporting`}
+              names={reporting.map((s) => s.short_name).join(", ")}
+            />
+            <FleetRow
+              tone="warn"
+              label={`${silent.length} silent`}
+              names={silent.map((s) => s.short_name).join(", ")}
+            />
           </ul>
         </Card>
         {list.some((s) => s.agent_version) && (
           <Card>
-            <CardHeader>Agent versions</CardHeader>
+            <CardHeader title="Agent versions" />
             <div className="flex flex-wrap gap-1.5 p-4">
               {[...new Set(list.map((s) => s.agent_version).filter(Boolean))]
                 .sort()
@@ -268,22 +283,26 @@ const Step = ({
   );
 };
 
+// One line of the fleet card: a count beside its dot, then the servers'
+// names, cut to the line with all of them in the tooltip.
 const FleetRow = ({
   tone,
   label,
-  children
+  names
 }: {
   tone: "ok" | "warn";
   label: string;
-  children: React.ReactNode;
+  names: string;
 }) => {
   return (
     <li className="flex items-center gap-3 border-b border-line px-4 py-3 last:border-b-0">
-      <Dot tone={tone} />
+      <span className={dotClass(tone)} aria-hidden="true" />
       <span className="whitespace-nowrap">{label}</span>
-      <span className="min-w-0 flex-1 truncate text-end text-xs text-ink-muted">
-        {children}
-      </span>
+      {names && (
+        <span className="min-w-0 flex-1 text-end text-xs text-ink-muted">
+          <Truncate text={names} />
+        </span>
+      )}
     </li>
   );
 };

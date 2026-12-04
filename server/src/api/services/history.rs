@@ -2,13 +2,12 @@
 
 use axum::Json;
 use axum::extract::State;
-use axum::http::StatusCode;
 use time::OffsetDateTime;
 
-use super::convert::{deployment_with_actor, display_name};
-use super::{MSG_NO_DEPLOYMENT, MSG_NO_SERVICE};
+use super::convert::deployment_with_actor;
 use crate::api::model::{self, BuildLog, DeploymentList, ErrorBody, IdParams};
 use crate::api::{ApiError, AppState, Path};
+use crate::auth::display_name;
 use crate::deployments::{self, Kind, Status};
 use crate::service;
 
@@ -42,8 +41,7 @@ struct Row {
     params(IdParams),
     responses(
         (status = 200, description = "The deployments.", body = DeploymentList),
-        (status = 401, description = "Not signed in."),
-        (status = 404, description = "Not found.", body = ErrorBody),
+        (status = 404, description = "No such service.", body = ErrorBody),
     )
 )]
 pub(super) async fn list_service_deployments(
@@ -52,7 +50,7 @@ pub(super) async fn list_service_deployments(
 ) -> Result<Json<DeploymentList>, ApiError> {
     let mut conn = state.store.read().acquire().await?;
     if service::get(&mut *conn, id).await?.is_none() {
-        return Err(ApiError::message(StatusCode::NOT_FOUND, MSG_NO_SERVICE));
+        return Err(ApiError::not_found("service"));
     }
     let rows = sqlx::query_as::<_, Row>(
         "SELECT deployments.id, service_id, kind, commit_sha, commit_message,
@@ -76,9 +74,9 @@ pub(super) async fn list_service_deployments(
             image: r.image,
             status: r.status.into(),
             error: r.error,
-            actor: r
-                .actor_email
-                .map(|email| display_name(r.actor_name.as_deref().unwrap_or_default(), &email)),
+            actor: r.actor_email.map(|email| {
+                display_name(r.actor_name.as_deref().unwrap_or_default(), &email).to_owned()
+            }),
             created_at: r.created_at,
             started_at: r.started_at,
             finished_at: r.finished_at,
@@ -95,8 +93,7 @@ pub(super) async fn list_service_deployments(
     params(IdParams),
     responses(
         (status = 200, description = "The log.", body = BuildLog),
-        (status = 401, description = "Not signed in."),
-        (status = 404, description = "Not found.", body = ErrorBody),
+        (status = 404, description = "No such deployment.", body = ErrorBody),
     )
 )]
 pub(super) async fn get_build_log(
@@ -104,17 +101,14 @@ pub(super) async fn get_build_log(
     Path(IdParams { id }): Path<IdParams>,
 ) -> Result<Json<BuildLog>, ApiError> {
     let mut conn = state.store.read().acquire().await?;
-    let d = deployments::get(&mut *conn, id)
+    let (d, log) = deployments::with_build_log(&mut *conn, id)
         .await?
-        .ok_or_else(|| ApiError::message(StatusCode::NOT_FOUND, MSG_NO_DEPLOYMENT))?;
-    let log = sqlx::query_scalar::<_, String>("SELECT build_log FROM deployments WHERE id = $1")
-        .bind(d.id)
-        .fetch_one(&mut *conn)
-        .await?;
+        .ok_or_else(|| ApiError::not_found("deployment"))?;
     Ok(Json(BuildLog {
         log,
         truncated: d.build_log_cut,
         status: d.status.into(),
         deployment: deployment_with_actor(&mut *conn, &d).await?,
+        log_days: crate::history::retention(&state.store).await?.event_days,
     }))
 }

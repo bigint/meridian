@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use crate::api::AppState;
 use crate::deployments::{self, DeployError, Kind, Request};
-use crate::githost::GitError;
+use crate::githost::{Commit, GitError};
 use crate::report::report;
 use crate::service::{self, KIND_REPO, Service};
 use crate::store;
@@ -38,41 +38,35 @@ pub async fn poll(state: &AppState) -> Result<(), sqlx::Error> {
 
 async fn poll_one(state: &AppState, svc: &Service) -> Result<(), PollError> {
     let source = &svc.settings.source;
-    let sha = state.git.head_sha(&source.repo, &source.branch).await?;
-    if sha.is_empty() || svc.last_head.as_deref() == Some(sha.as_str()) {
+    let head = state.git.head(&source.repo, &source.branch).await?;
+    if head.sha.is_empty() || svc.last_head.as_deref() == Some(head.sha.as_str()) {
         return Ok(());
     }
-    let message = match state.git.commits(&source.repo, &source.branch, 1).await {
-        Ok(commits) => commits
-            .into_iter()
-            .next()
-            .filter(|c| c.sha == sha)
-            .map_or_default(|c| c.message),
-        Err(_) => String::new(),
-    };
-    consider(state, svc, &sha, &message).await
+    consider(state, svc, &head).await
 }
 
 /// One service's answer to a new head. The head is always recorded; it
 /// deploys only with auto-deploy on and not paused, unless the commit asks
 /// to skip. The service is read again in the write transaction: GitHub took
-/// a while to answer, and a rollback meanwhile pauses auto-deploy.
-async fn consider(
-    state: &AppState,
-    svc: &Service,
-    sha: &str,
-    message: &str,
-) -> Result<(), PollError> {
+/// a while to answer, and meanwhile a rollback may have paused auto-deploy,
+/// or the source moved to another branch, whose head this isn't.
+async fn consider(state: &AppState, polled: &Service, head: &Commit) -> Result<(), PollError> {
+    let sha = head.sha.as_str();
     let now = store::now();
     let mut tx = state.store.write().await?;
-    let Some(svc) = service::get(&mut *tx, svc.id).await? else {
+    let Some(svc) = service::get(&mut *tx, polled.id).await? else {
         return Ok(());
     };
     let settings = &svc.settings;
-    if settings.source.kind != KIND_REPO || svc.last_head.as_deref() == Some(sha) {
+    if settings.source.kind != KIND_REPO
+        || !settings.source.same_branch(&polled.settings.source)
+        || svc.last_head.as_deref() == Some(sha)
+    {
         return Ok(());
     }
-    if !settings.auto_deploy || svc.auto_deploy_paused_at.is_some() || deployments::skip_ci(message)
+    if !settings.auto_deploy
+        || svc.auto_deploy_paused_at.is_some()
+        || deployments::skip_ci(&head.message)
     {
         service::set_head(&mut *tx, svc.id, sha, now).await?;
         tx.commit().await?;
@@ -82,10 +76,26 @@ async fn consider(
         service_id: svc.id,
         kind: Kind::Push,
         sha,
-        message,
+        message: &head.message,
         actor: None,
     };
-    deployments::queue_tx(&mut tx, state.vault.as_ref(), &request, now).await?;
+    match deployments::queue_tx(&mut tx, state.vault.as_ref(), &request, now).await {
+        Ok(_) => {}
+        // It can't deploy until MERIDIAN_SECRETS_KEY is set: the head is
+        // recorded, so the next push tries again, not every poll. Nothing
+        // was written before the variables failed to open.
+        Err(DeployError::NoVault) => {
+            service::set_head(&mut *tx, svc.id, sha, now).await?;
+            tx.commit().await?;
+            tracing::warn!(
+                service = svc.id,
+                sha,
+                "a push can't deploy: the service's variables need MERIDIAN_SECRETS_KEY"
+            );
+            return Ok(());
+        }
+        Err(err) => return Err(err.into()),
+    }
     tx.commit().await?;
     state.live.changed();
     Ok(())

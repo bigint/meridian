@@ -1,16 +1,16 @@
 //! What `meridian-node` remembers across passes and restarts, and the lock
 //! that keeps it to one `meridian-node` per state file.
 //!
-//! The state file is JSON, written atomically: to a `.tmp` beside it (mode
-//! 0600), synced, renamed over the old one, and the directory synced, so a
-//! crash leaves either the old file or the new one. It holds no secrets.
+//! The state file is JSON, written atomically, so a crash leaves either the
+//! old file or the new one. It holds no secrets.
 
 use std::collections::BTreeMap;
-use std::fs::{self, DirBuilder, File, OpenOptions, TryLockError};
+use std::fs::{DirBuilder, File, OpenOptions, TryLockError};
 use std::io::{self, Read as _, Seek as _, Write as _};
 use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
 
+use meridian_proto::fs::write_atomic;
 use meridian_proto::node::{UnitReport, UnitStatus};
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
@@ -53,7 +53,7 @@ pub struct State {
     /// This node's proxy mesh listener, sent with every report.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub proxy: String,
-    /// Whether Meridian has [`State::meridian-proxy`].
+    /// Whether Meridian has [`State::proxy`].
     #[serde(default)]
     pub proxy_sent: bool,
 }
@@ -132,32 +132,6 @@ impl Store {
         self.saved = data;
         Ok(())
     }
-}
-
-fn write_atomic(path: &Path, data: &[u8]) -> io::Result<()> {
-    let dir = parent(path);
-    DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
-
-    let mut tmp = path.as_os_str().to_owned();
-    tmp.push(".tmp");
-    let tmp = PathBuf::from(tmp);
-    let written = (|| {
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(&tmp)?;
-        file.write_all(data)?;
-        file.sync_all()?;
-        fs::rename(&tmp, path)
-    })();
-    if written.is_err() {
-        // Best effort: the error that matters is the one being returned.
-        let _ = fs::remove_file(&tmp);
-    }
-    written?;
-    File::open(dir)?.sync_all()
 }
 
 fn parent(path: &Path) -> &Path {

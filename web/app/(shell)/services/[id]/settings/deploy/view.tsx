@@ -28,6 +28,7 @@ export const ServiceDeployView = () => {
               label="Health check path"
               hint="A new deploy takes traffic once this answers. Blank waits for the port to open."
               name="health_path"
+              errors={state.errors}
               className="max-w-160"
             >
               <input

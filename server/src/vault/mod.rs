@@ -27,10 +27,9 @@ pub const TAG_SIZE: usize = 16;
 
 #[derive(Debug, thiserror::Error)]
 pub enum VaultError {
-    #[error("vault key must be {KEY_SIZE} bytes, got {0}")]
-    KeySize(usize),
-    #[error("vault: bad nonce length")]
-    NonceLength,
+    /// Shorter than a nonce and a tag: nothing [`Vault::seal`] made.
+    #[error("vault: sealed value too short")]
+    TooShort,
     /// The key, the binding or the bytes differ from what was sealed.
     #[error("vault: value does not open")]
     DoesNotOpen,
@@ -78,12 +77,11 @@ impl fmt::Debug for Vault {
 }
 
 impl Vault {
-    /// A vault for `key`, which must be 32 bytes.
-    pub fn new(key: &[u8]) -> Result<Self, VaultError> {
-        let key: [u8; KEY_SIZE] = key.try_into().map_err(|_| VaultError::KeySize(key.len()))?;
-        Ok(Self {
-            cipher: Aes256Gcm::new(&Key::<Aes256Gcm>::from(key)),
-        })
+    /// A vault for `key`.
+    pub fn new(key: &[u8; KEY_SIZE]) -> Self {
+        Self {
+            cipher: Aes256Gcm::new(&Key::<Aes256Gcm>::from(*key)),
+        }
     }
 
     /// Encrypts `value` for `binding`: the nonce, then the ciphertext.
@@ -110,14 +108,15 @@ impl Vault {
     /// Decrypts a value [`Vault::seal`] sealed for the same binding.
     pub fn open(&self, binding: Binding<'_>, sealed: &[u8]) -> Result<Vec<u8>, VaultError> {
         if sealed.len() < NONCE_SIZE + TAG_SIZE {
-            return Err(VaultError::NonceLength);
+            return Err(VaultError::TooShort);
         }
-        let (nonce, ciphertext) = sealed.split_at(NONCE_SIZE);
-        let nonce: [u8; NONCE_SIZE] = nonce.try_into().map_err(|_| VaultError::NonceLength)?;
+        let (nonce, ciphertext) = sealed
+            .split_first_chunk::<NONCE_SIZE>()
+            .ok_or(VaultError::TooShort)?;
         let aad = binding.to_string();
         self.cipher
             .decrypt(
-                &Nonce::<Aes256Gcm>::from(nonce),
+                &Nonce::<Aes256Gcm>::from(*nonce),
                 Payload {
                     msg: ciphertext,
                     aad: aad.as_bytes(),

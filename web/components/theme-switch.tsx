@@ -62,10 +62,7 @@ export const ThemeSwitch = ({ theme: rendered }: { theme: Theme }) => {
           type="button"
           onClick={() => pick(option.value)}
           aria-pressed={theme === option.value}
-          className={cx(
-            segmentClass(),
-            "inline-flex h-7 flex-1 items-center justify-center gap-1.5 icons:size-3.5"
-          )}
+          className={cx(segmentClass(), "flex-1")}
         >
           <Icon name={option.icon} />
           {option.name}

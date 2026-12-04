@@ -5,7 +5,9 @@ import { Badge } from "@/components/page";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Row } from "@/components/ui/row";
 import type { components } from "@/lib/api/schema";
-import { kindIcon, kindLabel, kindOf, subjectHref } from "./kinds";
+import { pluralize } from "@/lib/text";
+import { clock, dayKey, longDate, weekday } from "@/lib/time";
+import { actionLabel, kindIcon, kindLabel, kindOf, subjectHref } from "./kinds";
 
 type EventInfo = components["schemas"]["EventInfo"];
 
@@ -13,16 +15,9 @@ const DAY = 24 * 60 * 60 * 1000;
 
 // A day's heading: Today, Yesterday, or the weekday and date, in UTC.
 const dayTitle = (day: string, now: Date): string => {
-  const today = now.toISOString().slice(0, 10);
-  const yesterday = new Date(now.getTime() - DAY).toISOString().slice(0, 10);
-  if (day === today) return "Today";
-  if (day === yesterday) return "Yesterday";
-  return new Date(`${day}T00:00:00Z`).toLocaleDateString("en-US", {
-    weekday: "long",
-    month: "long",
-    day: "numeric",
-    timeZone: "UTC"
-  });
+  if (day === dayKey(now)) return "Today";
+  if (day === dayKey(now.getTime() - DAY)) return "Yesterday";
+  return `${weekday(day)}, ${longDate(day)}`;
 };
 
 // One event: what kind it is, who did it, what they did (a link to its
@@ -30,11 +25,16 @@ const dayTitle = (day: string, now: Date): string => {
 const EventRow = ({ event }: { event: EventInfo }) => {
   const kind = kindOf(event.action);
   const href = subjectHref(event);
+  const label = kindLabel(kind);
   return (
     <Row align="start">
       <span
         className="grid size-8 shrink-0 place-items-center rounded-lg bg-raised text-ink-muted"
-        data-tooltip={kindLabel(kind)}
+        role="img"
+        aria-label={label}
+        data-tooltip={label}
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: focus is how a keyboard reads the kind's tooltip
+        tabIndex={0}
       >
         <Icon name={kindIcon(kind)} />
       </span>
@@ -50,44 +50,52 @@ const EventRow = ({ event }: { event: EventInfo }) => {
         </div>
       </div>
       <div className="flex shrink-0 flex-col items-end gap-0.5">
-        <Badge mono>{event.action}</Badge>
+        <Badge tooltip={event.action}>{actionLabel(event.action)}</Badge>
         <time
           dateTime={event.created_at}
           className="font-mono text-xs text-ink-muted"
         >
-          {event.created_at.slice(11, 16)}
+          {clock(event.created_at)}
         </time>
       </div>
     </Row>
   );
 };
 
-// The page's events, a card for each day, newest first.
+// The page's events, a card for each day, newest first. The day's times
+// are UTC, which its header says once.
 export const Days = ({ events }: { events: EventInfo[] }) => {
   const days = new Map<string, EventInfo[]>();
   for (const event of events) {
-    const day = event.created_at.slice(0, 10);
+    const day = dayKey(event.created_at);
     days.set(day, [...(days.get(day) ?? []), event]);
   }
   const now = new Date();
   return (
     <>
-      {[...days].map(([day, list]) => (
-        <Card key={day} as="section" aria-label={day}>
-          <CardHeader>
-            <span>{dayTitle(day, now)}</span>
-            <span className="text-xs font-normal text-ink-muted">
-              <span className="font-mono">{day}</span> · {list.length}{" "}
-              {list.length === 1 ? "event" : "events"}
-            </span>
-          </CardHeader>
-          <ul>
-            {list.map((event) => (
-              <EventRow key={event.id} event={event} />
-            ))}
-          </ul>
-        </Card>
-      ))}
+      {[...days].map(([day, list]) => {
+        const title = dayTitle(day, now);
+        const relative = title === "Today" || title === "Yesterday";
+        return (
+          <Card
+            key={day}
+            as="section"
+            aria-label={`${weekday(day)} ${longDate(day)}`}
+          >
+            <CardHeader title={title}>
+              <span className="text-xs font-normal text-ink-muted">
+                {relative && `${longDate(day)} · `}
+                {pluralize(list.length, "event")} · times in UTC
+              </span>
+            </CardHeader>
+            <ul>
+              {list.map((event) => (
+                <EventRow key={event.id} event={event} />
+              ))}
+            </ul>
+          </Card>
+        );
+      })}
     </>
   );
 };

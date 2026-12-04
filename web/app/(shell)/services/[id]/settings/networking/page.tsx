@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { RecordTitle } from "@/components/record-title";
 import { ServiceNetworkingView } from "./view";
 
 export const metadata: Metadata = {
@@ -6,7 +7,12 @@ export const metadata: Metadata = {
 };
 
 const Page = () => {
-  return <ServiceNetworkingView />;
+  return (
+    <>
+      <RecordTitle kind="service" tab="Networking" />
+      <ServiceNetworkingView />
+    </>
+  );
 };
 
 export default Page;

@@ -21,7 +21,6 @@ mod cursor;
 mod fields;
 mod lexer;
 mod parser;
-mod quote;
 mod regex;
 mod run;
 mod sql;

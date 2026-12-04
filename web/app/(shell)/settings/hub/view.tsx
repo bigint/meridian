@@ -7,17 +7,17 @@ import { SettingsTab } from "@/components/settings/layout";
 import { queries } from "@/lib/api/queries";
 import { GeneralCard } from "../forms";
 
-// Settings · Hub: where Meridian runs, the place the map draws as the hub.
+// Settings · Meridian's location: where Meridian runs, the place the map draws as the hub.
 export const HubView = () => {
   useCrumbs([
     { label: "Settings", href: "/settings" },
-    { label: "Hub location", href: "/settings/hub" }
+    { label: "Meridian's location", href: "/settings/hub" }
   ]);
   const settings = useQuery(queries.settings());
   return (
-    <SettingsTab title="Hub location">
+    <SettingsTab title="Meridian's location">
       {settings.data ? (
-        <GeneralCard account={settings.data.account} />
+        <GeneralCard location={settings.data.location} />
       ) : (
         <Pending queries={[settings]} />
       )}

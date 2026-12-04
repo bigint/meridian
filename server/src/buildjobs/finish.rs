@@ -1,6 +1,8 @@
 //! `POST /agent/builds/{id}/finish`: how a build ended. Its image deploys,
 //! or it failed, or a newer deployment already went out and it is removed.
 
+use std::borrow::Cow;
+
 use axum::body::Body;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
@@ -9,7 +11,7 @@ use meridian_proto::build::MAX_BUILD_LOG_BYTES;
 use meridian_proto::build::{BuildResult, MAX_ERROR_BYTES, MAX_FINISH_BYTES};
 
 use super::log::{read_capped, tail};
-use super::{Builder, claimed, image_ref, refuse};
+use super::{Builder, claimed, image_ref, refuse, without_nul};
 use crate::api::{ApiError, AppState};
 use crate::deployments::{self, Status, truncate};
 use crate::report::report;
@@ -65,8 +67,8 @@ pub(super) async fn finish(
     let outcome = if current.status != Status::Building {
         Outcome::Was(current.status)
     } else if !error.is_empty() {
-        let error = truncate(error, MAX_ERROR_BYTES);
-        deployments::set_status(&mut *tx, d.id, Status::Failed, Some(error), now).await?;
+        let error = without_nul(Cow::Borrowed(truncate(error, MAX_ERROR_BYTES)));
+        deployments::set_status(&mut *tx, d.id, Status::Failed, Some(&error), now).await?;
         Outcome::Failed
     } else {
         land(&mut tx, &current, builder.mesh_index, digest, now).await?

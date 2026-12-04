@@ -1,4 +1,5 @@
 import { Badge } from "@/components/page";
+import { NoValue } from "@/components/ui/text";
 
 type Labelled = { labels: Record<string, string> };
 
@@ -9,7 +10,7 @@ const PLACE_LABELS = ["city", "region", "lat", "lng"];
 export const Place = ({ server }: { server: Labelled }) => {
   const city = server.labels.city;
   const region = server.labels.region;
-  if (!city && !region) return <span className="text-ink-faint">–</span>;
+  if (!city && !region) return <NoValue />;
   return (
     <>
       {city}

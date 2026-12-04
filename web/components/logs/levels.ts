@@ -3,6 +3,8 @@
 // DEBUG, INFO, WARN, ERROR, FATAL or PANIC word; else info for stdout and
 // error for stderr. Live lines carry no level, so the viewer works it out
 // the same way and a live line counts where its stored copy would.
+import { type JSONObject, jsonObjectOf } from "@/lib/logs/structured";
+
 export type Level = "debug" | "info" | "warn" | "error";
 
 const LEADING = /^[[\s]*(debug|info|warn|warning|error|fatal|panic)\b/i;
@@ -28,24 +30,21 @@ const normalize = (raw: unknown): Level | null => {
   return null;
 };
 
-// levelOf is a line's level. stream is "out" or "err".
-export const levelOf = (message: string, stream: string | undefined): Level => {
-  const trimmed = message.trim();
-  if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
-    try {
-      const object: unknown = JSON.parse(trimmed);
-      if (object && typeof object === "object" && !Array.isArray(object)) {
-        const fields = object as Record<string, unknown>;
-        for (const key of ["level", "severity", "lvl"]) {
-          const level = normalize(fields[key]);
-          if (level) return level;
-        }
-      }
-    } catch {
-      // Not JSON after all: the words decide.
+// levelOf is a line's level. stream is "out" or "err"; object is the line
+// parsed, when it is one JSON object (jsonObjectOf), so a caller that has
+// parsed it already doesn't parse it again.
+export const levelOf = (
+  message: string,
+  stream: string | undefined,
+  object: JSONObject | null = jsonObjectOf(message)
+): Level => {
+  if (object) {
+    for (const key of ["level", "severity", "lvl"]) {
+      const level = normalize(object[key]);
+      if (level) return level;
     }
   }
-  const word = LEADING.exec(trimmed);
+  const word = LEADING.exec(message.trim());
   if (word) return normalize(word[1]) ?? "info";
   return stream === "err" ? "error" : "info";
 };

@@ -5,7 +5,7 @@ use serde::Deserialize;
 
 use super::metrics::Family;
 use super::ranges::{Scope, Window};
-use super::{ParamError, ReadError, retention, shorten_secs};
+use super::{ParamError, ReadError, fill_in, retention, shorten_secs};
 use crate::api::model::{HistoryRange, HistoryTop, HistoryTopRow, TopBy};
 use crate::clickhouse::{Client, Params, TABLE_HTTP, set};
 use crate::store::Store;
@@ -16,7 +16,7 @@ pub const MAX_TOP: i64 = 50;
 /// The groups ranked by requests.
 const TOP: &str = "SELECT $key AS key, count() AS requests, countIf(status >= 500) AS errors,
   quantile(0.95)(duration_us) / 1000 AS p95, sum(tx_bytes) AS bytes
-FROM http
+FROM $table
 WHERE ts >= toDateTime({from:Int64}) AND ts < toDateTime({to:Int64}) AND $filter
 GROUP BY key ORDER BY requests DESC, key LIMIT {limit:UInt32}";
 
@@ -54,7 +54,10 @@ pub async fn top(
     let retention = retention(store).await?;
     let (from, warnings) = shorten_secs(&[TABLE_HTTP], window.from, now, window.step, retention);
     let filter = scope.filter(Family::Http).unwrap_or("1");
-    let sql = TOP.replace("$key", key).replace("$filter", filter);
+    let sql = fill_in(
+        TOP,
+        &[("key", key), ("table", TABLE_HTTP), ("filter", filter)],
+    );
     let mut params = Params::new();
     set(&mut params, "from", from);
     set(&mut params, "to", window.to);

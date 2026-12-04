@@ -23,8 +23,10 @@ pub struct SessionInfo {
 #[derive(Clone, Deserialize, ToSchema)]
 pub struct SignInRequest {
     #[serde(default)]
+    #[schema(required)]
     pub email_address: String,
     #[serde(default)]
+    #[schema(required)]
     pub password: String,
 }
 
@@ -33,12 +35,16 @@ pub struct SignInRequest {
 #[derive(Clone, Deserialize, ToSchema)]
 pub struct FirstRunRequest {
     #[serde(default)]
+    #[schema(required)]
     pub setup_code: String,
     #[serde(default)]
+    #[schema(required)]
     pub name: String,
     #[serde(default)]
+    #[schema(required)]
     pub email_address: String,
     #[serde(default)]
+    #[schema(required)]
     pub password: String,
 }
 

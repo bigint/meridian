@@ -10,6 +10,7 @@ use futures_util::{SinkExt as _, StreamExt as _};
 use meridian_proto::agent::line::{Hello, LINE_PATH, LINE_PROTOCOL, ServerMessage};
 use meridian_proto::duration::format_duration;
 use meridian_proto::pin::{self, TlsError};
+use meridian_proto::runtime::report;
 use tokio::net::TcpStream;
 use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep, sleep_until, timeout};
@@ -25,12 +26,11 @@ use tokio_tungstenite::{Connector, MaybeTlsStream, WebSocketStream};
 use tokio_util::sync::CancellationToken;
 
 use super::outbox::Outbox;
-use crate::agent::backoff::{MAX_BACKOFF, doubled, jittered, unit};
 use crate::agent::config::Config;
 use crate::agent::containers::is_container_id;
+use crate::backoff::{MAX_BACKOFF, doubled, jittered, unit};
 use crate::meridian;
 use crate::node::user_agent;
-use crate::report::report;
 
 /// Meridian pings every 3 s, so this much silence means the line is dead.
 const READ_TIMEOUT: Duration = Duration::from_secs(10);

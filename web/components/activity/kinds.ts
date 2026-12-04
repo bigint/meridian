@@ -1,5 +1,6 @@
 import type { IconName } from "@/components/icon";
 import type { components } from "@/lib/api/schema";
+import { sentenceCase } from "@/lib/text";
 
 type EventInfo = components["schemas"]["EventInfo"];
 
@@ -14,10 +15,11 @@ const LABELS: Record<string, string> = {
   service: "Services",
   project: "Projects",
   server: "Servers",
+  join_token: "Join tokens",
   agent_token: "Agent tokens",
   variables: "Variables",
   integration: "Integrations",
-  observability: "Observability",
+  database: "Database",
   settings: "Settings",
   user: "Account"
 };
@@ -26,9 +28,13 @@ const LABELS: Record<string, string> = {
 export const KINDS = Object.keys(LABELS);
 
 export const kindLabel = (kind: string): string => {
-  if (LABELS[kind]) return LABELS[kind];
-  const words = kind.replaceAll("_", " ");
-  return words.charAt(0).toUpperCase() + words.slice(1);
+  return LABELS[kind] ?? sentenceCase(kind);
+};
+
+// actionLabel is an action as words: "deployment.rolled_back" is
+// "Deployment rolled back".
+export const actionLabel = (action: string): string => {
+  return sentenceCase(action.replaceAll(".", " "));
 };
 
 const ICONS: Record<string, IconName> = {
@@ -36,10 +42,11 @@ const ICONS: Record<string, IconName> = {
   service: "apps",
   project: "projects",
   server: "servers",
+  join_token: "servers",
   agent_token: "agents",
   variables: "secrets",
   integration: "integration",
-  observability: "logs",
+  database: "database",
   settings: "settings",
   user: "user"
 };
@@ -58,8 +65,6 @@ export const subjectHref = (event: EventInfo): string | null => {
       return id ? `/services/${id}` : null;
     case "Server":
       return id ? `/servers/${id}` : null;
-    case "Deployment":
-      return id ? `/deployments/${id}` : null;
     case "AgentToken":
       return "/agents";
     default:

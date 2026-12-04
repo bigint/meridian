@@ -35,6 +35,7 @@ use tokio::sync::Notify;
 
 pub use self::keeper::spawn;
 pub use self::params::{Params, ToParam, set};
+pub use self::schema::kept_days;
 pub use self::stats::TableStats;
 use crate::config::ClickHouseConfig;
 use crate::report::report;
@@ -78,9 +79,13 @@ pub enum ClickHouseError {
     /// An answer past the client's size limit.
     #[error("clickhouse: the answer is too large")]
     TooLarge,
-    /// The request didn't reach ClickHouse, or got no answer.
+    /// The request didn't reach ClickHouse, or the connection failed.
     #[error("can't reach ClickHouse")]
     Unreachable(#[source] reqwest::Error),
+    /// The request got no answer within the client's timeout: one slow
+    /// query, which says nothing of whether ClickHouse is up.
+    #[error("clickhouse: no answer in time")]
+    Timeout(#[source] reqwest::Error),
     /// A gateway in front of ClickHouse says it is down.
     #[error("clickhouse isn't answering: status {0}")]
     Gateway(u16),
@@ -217,6 +222,9 @@ struct Health {
     ready: bool,
     /// Whether it going down was logged since it was last ready.
     said_down: bool,
+    /// Whether the database, tables and retention were made once in this
+    /// process: coming back then needs only the migrations checked.
+    prepared: bool,
 }
 
 /// How long one request to ClickHouse may take in all.

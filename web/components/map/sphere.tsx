@@ -14,7 +14,7 @@ export const RADIUS = 440;
 export const RAD = Math.PI / 180;
 // A land dot's radius facing us, in the globe's units; it shrinks towards
 // the rim. A small globe wants bigger dots.
-export const DOT = 1.9;
+const DOT = 1.9;
 // How many shades of depth the dots come in.
 const SHADES = 10;
 

@@ -13,24 +13,55 @@ export const Card = ({
 } & React.ComponentProps<"div">) => {
   return (
     <Root
-      className={cx("rounded-lg border border-line bg-canvas", className)}
+      className={cx("rounded-card border border-line bg-canvas", className)}
       {...props}
     />
   );
 };
 
-// The card's title line, with room for actions on the right.
-export const CardHeader = ({ children }: { children: React.ReactNode }) => {
+// The card's title line: a real heading (h2 unless as says otherwise), so
+// screen readers can jump between cards, then whatever sits at the far end
+// (a note, a button). id lets the card's section point aria-labelledby at
+// it. Without a title it is a plain title line, for a header that is more
+// than a heading.
+export const CardHeader = ({
+  title,
+  as: Heading = "h2",
+  id,
+  children
+}: {
+  title?: React.ReactNode;
+  as?: "h2" | "h3";
+  id?: string;
+  children?: React.ReactNode;
+}) => {
   return (
-    <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-2.5 font-medium">
+    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-2.5 font-medium">
+      {title !== undefined && (
+        <Heading
+          id={id}
+          className="inline-flex min-w-0 items-center gap-2 text-sm font-semibold text-ink"
+        >
+          {title}
+        </Heading>
+      )}
       {children}
     </div>
   );
 };
 
 // The card's content, its parts spaced evenly.
-export const CardBody = ({ children }: { children: React.ReactNode }) => {
-  return <div className="flex flex-col gap-4 p-4">{children}</div>;
+export const CardBody = ({
+  className,
+  children
+}: {
+  // Layout only: gap, padding.
+  className?: string;
+  children: React.ReactNode;
+}) => {
+  return (
+    <div className={cx("flex flex-col gap-4 p-4", className)}>{children}</div>
+  );
 };
 
 // A quiet line at the bottom.

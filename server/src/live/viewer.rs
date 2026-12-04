@@ -1,7 +1,9 @@
 //! `GET /live`: a signed-in browser's stream. The query names what it
 //! reads; logs and traffic need a grant from the page's JSON. The page says
 //! `renew` every [`RENEW_EVERY`] while it is open, and its leases lapse
-//! after [`SILENCE`] without one.
+//! after [`SILENCE`] without one. The hub pings every [`RENEW_EVERY`], which
+//! browsers answer even in a hidden tab, so a stream that hears nothing at
+//! all for [`SILENCE`] is a dead connection and is closed.
 
 use axum::extract::ws::{
     Message, WebSocket, WebSocketUpgrade, rejection::WebSocketUpgradeRejection,
@@ -18,7 +20,7 @@ use tokio::time::Instant;
 use super::frames::{confirm, to_page};
 use super::registry::{Outbox, Reader};
 use super::traffic::FLEET;
-use super::{Hub, MAX_PLACEMENTS, Placement, RENEW_EVERY, SILENCE, socket};
+use super::{Hub, MAX_PLACEMENTS, Placement, RENEW_EVERY, SILENCE, placements_limit, socket};
 use crate::api::AppState;
 use crate::api::gate::session_token;
 use crate::report::report;
@@ -105,7 +107,8 @@ pub async fn serve(
         Ok(upgrade) => upgrade,
         Err(rejection) => return rejection.into_response(),
     };
-    if let Err(refused) = socket::check_origin(&headers) {
+    let origin = state.config.url.origin().ascii_serialization();
+    if let Err(refused) = socket::check_origin(&headers, &origin) {
         return refused;
     }
     let reader = (user.id, session.id);
@@ -196,8 +199,9 @@ impl Hub {
         }
         sqlx::query_as::<_, Placement>(
             "SELECT id, server_id, container_id FROM placements WHERE kind = 'proxy'
-             ORDER BY server_id, id LIMIT 20",
+             ORDER BY server_id, id LIMIT $1",
         )
+        .bind(placements_limit())
         .fetch_all(self.store().read())
         .await
     }
@@ -220,7 +224,10 @@ impl Hub {
         outbox.send(confirm());
         self.renew(&stream, BACKLOG);
 
+        // `heard` is the page's last renew, which keeps its leases; `read`
+        // anything at all, pongs included, which keeps the connection.
         let mut heard = Instant::now();
+        let mut read = heard;
         let mut renewals = tokio::time::interval_at(heard + RENEW_EVERY, RENEW_EVERY);
         let closed = outbox.closed().clone();
         loop {
@@ -240,6 +247,9 @@ impl Hub {
                     }
                 }
                 _ = renewals.tick() => {
+                    if read.elapsed() >= SILENCE {
+                        break;
+                    }
                     if heard.elapsed() < SILENCE {
                         self.renew(&stream, 0);
                     }
@@ -247,12 +257,13 @@ impl Hub {
                         break;
                     }
                 }
-                received = ws.recv() => match received {
-                    Some(Ok(Message::Text(text))) if text.as_str() == "renew" => {
-                        heard = Instant::now();
+                received = ws.recv() => {
+                    read = Instant::now();
+                    match received {
+                        Some(Ok(Message::Text(text))) if text.as_str() == "renew" => heard = read,
+                        Some(Ok(_)) => {}
+                        Some(Err(_)) | None => break,
                     }
-                    Some(Ok(_)) => {}
-                    Some(Err(_)) | None => break,
                 },
             }
         }

@@ -5,7 +5,7 @@ import { useState } from "react";
 import { Avatar } from "@/components/avatar";
 import { Meter } from "@/components/charts/meter";
 import { ConfirmButton } from "@/components/confirm-button";
-import { cancellable } from "@/components/deployment-status";
+import { cancellable, DeploymentStatus } from "@/components/deployment-status";
 import { Badge, TimeAgo } from "@/components/page";
 import { ActiveDeployment } from "@/components/service/active-deployment";
 import { DeployTrends } from "@/components/service/deploy-trends";
@@ -15,17 +15,17 @@ import {
   kindWords,
   liveAt,
   rollbackTarget,
-  StatusBadge,
   seconds,
   shownStatus,
   tookSeconds
 } from "@/components/service/deployment";
-import { Button, buttonClass } from "@/components/ui/button";
+import { buttonClass } from "@/components/ui/button";
+import { Card, CardFooter, CardHeader } from "@/components/ui/card";
 import { Segmented, segmentClass } from "@/components/ui/segmented";
 import { EmptyRow, Table } from "@/components/ui/table";
+import { NoValue, Truncate } from "@/components/ui/text";
 import { useAction } from "@/lib/api/action";
 import type { components } from "@/lib/api/schema";
-import { truncate } from "@/lib/text";
 import { cancelDeployment, rollback } from "../changes";
 
 type Service = components["schemas"]["ServiceDetail"];
@@ -33,7 +33,7 @@ type Service = components["schemas"]["ServiceDetail"];
 type Filter = "all" | "failed" | "rollback";
 const filters: [Filter, string][] = [
   ["all", "All"],
-  ["failed", "Failed"],
+  ["failed", "Failed or cancelled"],
   ["rollback", "Rollbacks"]
 ];
 
@@ -44,7 +44,7 @@ const keep: Record<Filter, (d: Deployment) => boolean> = {
 };
 
 // What a deployment ran: its commit, or for an image service its image. One
-// line, cut to the column; the whole text is its title.
+// line, cut to the column; the whole text is its tooltip.
 const What = ({ deployment }: { deployment: Deployment }) => {
   if (deployment.commit_sha) {
     const message = deployment.commit_message.split("\n")[0] ?? "";
@@ -55,21 +55,19 @@ const What = ({ deployment }: { deployment: Deployment }) => {
         </code>
         <span
           className="min-w-0 truncate text-ink"
-          title={deployment.commit_message}
+          data-tooltip={deployment.commit_message}
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: focus is how a keyboard reads the cut-off message
+          tabIndex={0}
         >
-          {truncate(message, 72)}
+          {message}
         </span>
       </div>
     );
   }
   if (deployment.image) {
-    return (
-      <code className="block truncate text-xs" title={deployment.image}>
-        {deployment.image}
-      </code>
-    );
+    return <Truncate text={deployment.image} mono className="text-xs" />;
   }
-  return <span className="text-ink-faint">–</span>;
+  return <NoValue />;
 };
 
 // The Deployments tab: the active deployment, deploy trends, and the last
@@ -121,14 +119,8 @@ export const Deployments = ({
         active={active}
         previous={previous}
       />
-      <section
-        className="rounded-tile border border-line bg-canvas"
-        aria-labelledby="section-deployments"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
-          <h2 id="section-deployments" className="font-medium">
-            Deployments
-          </h2>
+      <Card as="section" aria-labelledby="section-deployments">
+        <CardHeader title="Deployments" id="section-deployments">
           <div className="flex flex-wrap items-center gap-2">
             <Segmented role="group" aria-label="Show">
               {filters.map(([value, label]) => (
@@ -147,7 +139,7 @@ export const Deployments = ({
               {rows.length} of {deployments.length} shown
             </span>
           </div>
-        </div>
+        </CardHeader>
         <div className="relative overflow-x-auto">
           <Table className="w-full">
             <thead>
@@ -171,7 +163,7 @@ export const Deployments = ({
                 return (
                   <tr key={d.id}>
                     <td className="whitespace-nowrap">
-                      <StatusBadge status={shown} />
+                      <DeploymentStatus status={shown} />
                     </td>
                     <th scope="row" className="whitespace-nowrap">
                       <Link
@@ -191,7 +183,11 @@ export const Deployments = ({
                       )}
                     </td>
                     <td>
-                      <span title={actor}>
+                      <span
+                        data-tooltip={actor}
+                        // biome-ignore lint/a11y/noNoninteractiveTabindex: focus shows who made it as a tooltip
+                        tabIndex={0}
+                      >
                         <Avatar name={actor} small />
                         <span className="sr-only">{actor}</span>
                       </span>
@@ -202,11 +198,14 @@ export const Deployments = ({
                     <td className="whitespace-nowrap">
                       <div className="flex w-24 flex-col gap-1">
                         <span className="text-xs text-ink">
-                          {spent != null
-                            ? duration(spent)
-                            : cancellable(d.status) || d.status === "deploying"
-                              ? "running"
-                              : "—"}
+                          {spent != null ? (
+                            duration(spent)
+                          ) : cancellable(d.status) ||
+                            d.status === "deploying" ? (
+                            "Running"
+                          ) : (
+                            <NoValue />
+                          )}
                         </span>
                         <Meter
                           value={spent}
@@ -225,22 +224,26 @@ export const Deployments = ({
                     <td className="text-end whitespace-nowrap">
                       <div className="inline-flex gap-1.5">
                         {cancellable(d.status) && (
-                          <Button
-                            type="button"
+                          <ConfirmButton
+                            message="Cancel this build?"
+                            detail="The current deployment keeps serving."
+                            confirmLabel="Cancel build"
+                            cancelLabel="Keep it"
                             variant="danger"
                             size="small"
                             disabled={cancel.isPending}
-                            onClick={() => cancel.mutate(d.id)}
+                            onConfirm={() => cancel.mutate(d.id)}
                           >
                             Cancel
-                          </Button>
+                          </ConfirmButton>
                         )}
                         {d.image &&
                           d.id !== activeId &&
                           !cancellable(d.status) &&
                           d.status !== "deploying" && (
                             <ConfirmButton
-                              message={`Roll ${service.name} back to deployment ${d.id}? Its image, settings and variables come back, and auto-deploy turns off so the next push can't undo it.`}
+                              message={`Roll ${service.name} back to deployment ${d.id}?`}
+                              detail="Its image, settings and variables come back, and auto-deploy turns off so the next push can't undo it."
                               size="small"
                               disabled={back.isPending || back.isSuccess}
                               onConfirm={() => back.mutate(d.id)}
@@ -269,11 +272,11 @@ export const Deployments = ({
             </tbody>
           </Table>
         </div>
-        <div className="border-t border-line px-4 py-2.5 text-xs text-ink-muted">
+        <CardFooter>
           The newest 50. A rollback starts an older image again; a redeploy
           deploys the service again as it is set now.
-        </div>
-      </section>
+        </CardFooter>
+      </Card>
     </>
   );
 };

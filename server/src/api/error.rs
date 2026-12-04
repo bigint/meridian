@@ -1,7 +1,19 @@
-//! The API's failures, as the frontend expects them: a status and a JSON body
-//! of `{"error": "<sentence>"}`, or `{"errors": {"<field>": [...]}}` for a
-//! form with problems. A handler returns `Result<_, ApiError>`; anything
-//! unexpected becomes a 500 whose cause is logged, never shown.
+//! The API's failures, as the frontend expects them: a status and a JSON
+//! body, always one of the contract's four shapes:
+//!
+//! - `Error` `{"error": "<sentence>"}`: everything but the three below.
+//! - `FormErrors` `{"errors": {"<field>": ["<message>", ...]}}`: 422 for a
+//!   form with problems.
+//! - `HistoryError` `{"code", "message"}`: history's 422 and 503
+//!   (`api::history`).
+//! - `QueryError` `{"code", "message", "pos"}`: the explorer's 422
+//!   (`api::query`).
+//!
+//! Every one carries a sentence for people: `error`, or `message` (the web's
+//! `messageOf` reads both). The one exception is the plain-text 403 for a
+//! host, scheme or origin Meridian doesn't serve, which comes before any
+//! route. A handler returns `Result<_, ApiError>`; anything unexpected
+//! becomes a 500 whose cause is logged, never shown.
 
 use std::error::Error as StdError;
 use std::time::Duration;
@@ -15,6 +27,7 @@ use serde_json::json;
 
 use crate::form::FieldErrors;
 use crate::report::report;
+use crate::store::LOCK_NOT_AVAILABLE;
 
 /// The header a request id arrives in, set by the request log.
 pub const REQUEST_ID: &str = "x-request-id";
@@ -25,6 +38,10 @@ pub const MSG_UNREADABLE: &str = "That request couldn't be read.";
 pub const MSG_NOT_SIGNED_IN: &str = "Not signed in.";
 pub const MSG_NOT_FOUND: &str = "Not found.";
 pub const MSG_SOMETHING_WRONG: &str = "Something went wrong.";
+pub const MSG_BUSY: &str = "Meridian is busy; try again in a moment.";
+pub const MSG_WRONG_METHOD: &str = "That method isn't allowed here.";
+/// The `Retry-After` of a 503 for a busy write lock.
+const BUSY_RETRY_AFTER: Duration = Duration::from_secs(5);
 
 /// A failed request. Build one with the constructors below.
 #[derive(Debug)]
@@ -35,7 +52,7 @@ pub enum ApiError {
     NotSignedIn,
     /// 403, as plain text: the host, scheme or origin isn't allowed.
     Forbidden,
-    /// 404 `{"error": "Not found."}`.
+    /// 404 `{"error": "Not found."}`: no route takes the path.
     NotFound,
     /// 422 `{"errors": {...}}`.
     Invalid(FieldErrors),
@@ -45,8 +62,6 @@ pub enum ApiError {
         message: String,
         retry_after: Option<Duration>,
     },
-    /// A status with no body.
-    Empty(StatusCode),
     /// 500: something failed that the client can't fix. The cause is logged
     /// with the request, never sent.
     Internal(Box<dyn StdError + Send + Sync>),
@@ -68,9 +83,11 @@ impl ApiError {
         Self::Forbidden
     }
 
-    /// 404 `{"error": "Not found."}`.
-    pub fn not_found() -> Self {
-        Self::NotFound
+    /// 404 `{"error": "No such <kind>."}`, such as "No such service.": the
+    /// one answer for a record that isn't there. ([`ApiError::NotFound`] is
+    /// for a path no route takes.)
+    pub fn not_found(kind: &str) -> Self {
+        Self::message(StatusCode::NOT_FOUND, format!("No such {kind}."))
     }
 
     /// 422 `{"errors": {...}}`.
@@ -78,14 +95,20 @@ impl ApiError {
         Self::Invalid(errors)
     }
 
-    /// `status` with `{"error": message}`, such as 404 "No such service." or
-    /// 409 for a conflict.
+    /// `status` with `{"error": message}`, such as 409 for a conflict.
     pub fn message(status: StatusCode, message: impl Into<String>) -> Self {
         Self::Message {
             status,
             message: message.into(),
             retry_after: None,
         }
+    }
+
+    /// 503 `{"error": message}`: something Meridian depends on, such as
+    /// GitHub or Cloudflare, didn't answer. (History's 503 is its own
+    /// `HistoryError`.)
+    pub fn unavailable(message: impl Into<String>) -> Self {
+        Self::message(StatusCode::SERVICE_UNAVAILABLE, message)
     }
 
     /// 429 `{"error": message}` with `Retry-After` in whole seconds.
@@ -95,11 +118,6 @@ impl ApiError {
             message: message.into(),
             retry_after: Some(retry_after),
         }
-    }
-
-    /// `status` with an empty body, such as `GET /api/session` signed out.
-    pub fn empty(status: StatusCode) -> Self {
-        Self::Empty(status)
     }
 
     /// 500 `{"error": "Something went wrong."}`, logging `err`.
@@ -115,8 +133,20 @@ impl From<FieldErrors> for ApiError {
 }
 
 impl From<sqlx::Error> for ApiError {
+    /// A write that waited too long for the write lock is 503, to retry;
+    /// anything else is 500.
     fn from(err: sqlx::Error) -> Self {
-        Self::internal(err)
+        match &err {
+            sqlx::Error::Database(db) if db.code().as_deref() == Some(LOCK_NOT_AVAILABLE) => {
+                tracing::warn!(error = report(&err), "waited too long for the write lock");
+                Self::Message {
+                    status: StatusCode::SERVICE_UNAVAILABLE,
+                    message: MSG_BUSY.to_owned(),
+                    retry_after: Some(BUSY_RETRY_AFTER),
+                }
+            }
+            _ => Self::internal(err),
+        }
     }
 }
 
@@ -160,7 +190,6 @@ impl IntoResponse for ApiError {
                 }
                 response
             }
-            Self::Empty(status) => status.into_response(),
             Self::Internal(err) => {
                 let mut response =
                     error_body(StatusCode::INTERNAL_SERVER_ERROR, MSG_SOMETHING_WRONG);

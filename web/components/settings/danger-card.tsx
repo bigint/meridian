@@ -5,13 +5,17 @@ import { CardBody, SettingsCard } from "./layout";
 
 // DangerCard is a settings page's card for the one change that cannot be
 // taken back: what it does, and the button that asks before doing it.
-// Anything above the line, a warning, comes as children.
+// Anything above the line, a warning, comes as children. typeToConfirm,
+// the record's name, makes the yes wait for it to be typed: for deleting a
+// project, a service or a server.
 export const DangerCard = ({
   id,
   title,
   what,
   detail,
   confirm,
+  confirmDetail,
+  typeToConfirm,
   button,
   pending,
   onConfirm,
@@ -24,6 +28,9 @@ export const DangerCard = ({
   detail: React.ReactNode;
   // The question the button asks first.
   confirm: string;
+  // What follows from it, under the question.
+  confirmDetail?: React.ReactNode;
+  typeToConfirm?: string;
   button: string;
   pending: boolean;
   onConfirm: () => void;
@@ -40,6 +47,8 @@ export const DangerCard = ({
           </div>
           <ConfirmButton
             message={confirm}
+            detail={confirmDetail}
+            typeToConfirm={typeToConfirm}
             variant="danger"
             disabled={pending}
             onConfirm={onConfirm}

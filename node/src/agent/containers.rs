@@ -7,7 +7,7 @@ use meridian_proto::agent::snapshot::ContainerKind;
 use meridian_proto::agent::telemetry::Ids;
 use meridian_proto::container::{
     APP_LABEL, DEPLOYMENT_ID_LABEL, PROJECT_ID_LABEL, PROXY_NAME, ROLE_LABEL, SERVICE_ID_LABEL,
-    service_of_app,
+    VERSION_LABEL,
 };
 
 /// What a container's name and labels say it is to Meridian.
@@ -18,25 +18,23 @@ pub struct Class {
     pub service: String,
     /// Its `role` label; empty for the proxy.
     pub role: String,
-    /// What its name has after `<service>-<role>-`.
+    /// Its `meridian.version` label, which a container renamed out of a
+    /// new one's way still carries; empty for the proxy.
     pub version: String,
 }
 
 /// Whether a container is Meridian's. An app carries `service` and `role`
-/// labels and is named `<service>-<role>-<version>`, the way meridian-node names it;
-/// the proxy is recognised by its name. Nothing else is Meridian's.
+/// labels, the way meridian-node labels it; the proxy is recognised by its
+/// name. Nothing else is Meridian's.
 pub fn classify(name: &str, labels: &HashMap<String, String>) -> Option<Class> {
     let label = |key: &str| labels.get(key).map_or("", String::as_str);
     let (service, role) = (label(APP_LABEL), label(ROLE_LABEL));
     if !service.is_empty() && !role.is_empty() {
-        let version = name
-            .strip_prefix(&format!("{service}-{role}-"))
-            .unwrap_or_default();
         return Some(Class {
             kind: ContainerKind::App,
             service: service.to_owned(),
             role: role.to_owned(),
-            version: version.to_owned(),
+            version: label(VERSION_LABEL).to_owned(),
         });
     }
     (name == PROXY_NAME).then(|| Class {
@@ -47,8 +45,7 @@ pub fn classify(name: &str, labels: &HashMap<String, String>) -> Option<Class> {
     })
 }
 
-/// The Meridian ids in a container's labels. Containers from before meridian-node set
-/// them carry only `service=svc-<id>`: then project and deployment are 0.
+/// The Meridian ids in a container's labels; 0 for one it doesn't carry.
 pub fn label_ids(labels: &HashMap<String, String>) -> Ids {
     let id = |key: &str| {
         labels
@@ -57,18 +54,11 @@ pub fn label_ids(labels: &HashMap<String, String>) -> Ids {
             .filter(|id| *id >= 0)
             .unwrap_or_default()
     };
-    let mut ids = Ids {
+    Ids {
         project: id(PROJECT_ID_LABEL),
         service: id(SERVICE_ID_LABEL),
         deployment: id(DEPLOYMENT_ID_LABEL),
-    };
-    if ids.service == 0 {
-        ids.service = labels
-            .get(APP_LABEL)
-            .and_then(|app| service_of_app(app))
-            .unwrap_or_default();
     }
-    ids
 }
 
 /// A full container id: 64 lowercase hex digits.

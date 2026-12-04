@@ -10,7 +10,6 @@
 //! `meridian-node run` runs it with the rest; `meridian-node agent` runs it
 //! alone, for a server watched with an agent token but not joined.
 
-mod backoff;
 mod collect;
 mod config;
 mod containers;
@@ -26,6 +25,7 @@ use std::io::{self, Write as _};
 use std::time::Duration;
 
 use anyhow::Context as _;
+use meridian_proto::runtime::report;
 use tokio_util::sync::CancellationToken;
 
 pub use self::config::{Config, ConfigError};
@@ -33,7 +33,6 @@ use self::docker::Docker;
 use self::hub::StatsHub;
 use self::reporter::Reporter;
 use crate::meridian;
-use crate::report::report;
 
 /// The live line may take this long to say goodbye; shutdown never waits
 /// longer for it.

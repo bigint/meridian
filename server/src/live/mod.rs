@@ -60,7 +60,7 @@
 //! `openapi.yaml`.
 
 mod agent;
-mod frames;
+pub(crate) mod frames;
 mod pages;
 mod registry;
 mod socket;
@@ -81,13 +81,14 @@ use tokio_util::sync::CancellationToken;
 use self::frames::{to_agent, to_page};
 pub use self::pages::PagesError;
 use self::registry::{ConnId, LEASE, Registry, whole_seconds};
-pub use self::traffic::{FLEET, request_service};
+pub use self::traffic::FLEET;
 use crate::api::AppState;
 pub use crate::auth::grants::{GRANT_LASTS, Grants};
 use crate::store::Store;
 use crate::tasks::Tasks;
 
-/// How often a page says it is still open.
+/// How often a page says it is still open: `RENEW_EVERY` in
+/// `web/lib/live.ts` must match.
 pub const RENEW_EVERY: Duration = Duration::from_secs(10);
 /// How long a quiet page keeps its leases: a hidden tab's timers slow down.
 pub const SILENCE: Duration = Duration::from_secs(75);
@@ -95,6 +96,10 @@ pub const SILENCE: Duration = Duration::from_secs(75);
 pub const REFRESH_EVERY: Duration = Duration::from_secs(2);
 /// The most containers one page reads at once.
 pub const MAX_PLACEMENTS: usize = 20;
+/// [`MAX_PLACEMENTS`] as a query's `LIMIT` binds it.
+fn placements_limit() -> i64 {
+    i64::try_from(MAX_PLACEMENTS).unwrap_or(i64::MAX)
+}
 /// How often lapsed leases are forgotten.
 const SWEEP_EVERY: Duration = Duration::from_mins(1);
 

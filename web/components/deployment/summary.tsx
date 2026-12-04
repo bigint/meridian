@@ -5,44 +5,25 @@ import { Fragment } from "react";
 import { Avatar } from "@/components/avatar";
 import { StackBar } from "@/components/charts/stack-bar";
 import { Icon } from "@/components/icon";
-import {
-  type Deployment,
-  duration,
-  seconds
-} from "@/components/service/deployment";
+import { type Deployment, seconds } from "@/components/service/deployment";
+import { Alert } from "@/components/ui/alert";
+import { CardHeader } from "@/components/ui/card";
+import { NoValue } from "@/components/ui/text";
 import type { components } from "@/lib/api/schema";
 import { cx } from "@/lib/cx";
+import { clockSeconds, duration, SHORT_WEEKDAYS, shortDate } from "@/lib/time";
 
 type Service = components["schemas"]["ServiceDetail"];
 type LogSource = components["schemas"]["LogSource"];
 
-const two = (n: number) => String(n).padStart(2, "0");
-const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const months = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec"
-];
-
-// seconds of the day in UTC: "14:12:04".
-const utcTime = (time: string): string => {
-  const d = new Date(time);
-  return `${two(d.getUTCHours())}:${two(d.getUTCMinutes())}:${two(d.getUTCSeconds())}`;
+// The day and time in UTC: "Wed Dec 3, 14:12:04 UTC".
+const utcDay = (time: string): string => {
+  return `${SHORT_WEEKDAYS[new Date(time).getUTCDay()]} ${shortDate(time)}, ${clockSeconds(time)} UTC`;
 };
 
-// The day and time in UTC: "Wed 3 Dec, 14:12:04".
-const utcDay = (time: string): string => {
-  const d = new Date(time);
-  return `${days[d.getUTCDay()]} ${d.getUTCDate()} ${months[d.getUTCMonth()]}, ${utcTime(time)}`;
+// A span of seconds, or a dash when it isn't known.
+const Took = ({ s }: { s: number | null }) => {
+  return s == null ? <NoValue label="Unknown" /> : duration(s);
 };
 
 const via: Record<Deployment["kind"], string> = {
@@ -72,9 +53,7 @@ const median = (values: number[]): number | null => {
     : ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2;
 };
 
-export const card = "rounded-tile border border-line bg-canvas";
-export const cardHead =
-  "flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-2.5 font-medium";
+export const card = "rounded-card border border-line bg-canvas";
 
 // What a deployment is: its commit, who asked for it, its image, where it
 // runs, and its times.
@@ -169,11 +148,11 @@ export const FactsCard = ({
     ]);
   }
   rows.push(["Made", utcDay(d.created_at)]);
-  if (d.started_at) rows.push(["Started", utcTime(d.started_at)]);
+  if (d.started_at) rows.push(["Started", `${clockSeconds(d.started_at)} UTC`]);
   if (d.finished_at)
     rows.push([
       "Finished",
-      `${utcTime(d.finished_at)}${ending[d.status] ? `, ${ending[d.status]}` : ""}`
+      `${clockSeconds(d.finished_at)} UTC${ending[d.status] ? `, ${ending[d.status]}` : ""}`
     ]);
   if (took != null)
     rows.push([
@@ -191,12 +170,11 @@ export const FactsCard = ({
 
   return (
     <section className={card} aria-labelledby="h-facts">
-      <div className={cardHead}>
-        <span id="h-facts">Facts</span>
+      <CardHeader title="Facts" id="h-facts">
         <Link href="/events" className="text-xs font-normal">
           In activity
         </Link>
-      </div>
+      </CardHeader>
       <dl className="grid grid-cols-facts gap-x-6 gap-y-2 p-4 text-sm terms:text-ink-muted defs:min-w-0 defs:wrap-anywhere">
         {rows.map(([term, value]) => (
           <Fragment key={term}>
@@ -242,13 +220,12 @@ export const TimelineCard = ({ d }: { d: Deployment }) => {
   const failed = d.status === "failed";
   return (
     <section className={card} aria-labelledby="h-timeline">
-      <div className={cardHead}>
-        <span id="h-timeline">Timeline</span>
+      <CardHeader title="Timeline" id="h-timeline">
         <span className="text-xs font-normal text-ink-muted">
-          {utcTime(d.created_at)} →{" "}
-          {d.finished_at ? utcTime(d.finished_at) : "now"}
+          {clockSeconds(d.created_at)} →{" "}
+          {d.finished_at ? clockSeconds(d.finished_at) : "now"} UTC
         </span>
-      </div>
+      </CardHeader>
       <div className="flex flex-col gap-4 p-4">
         <StackBar
           className="h-2.5"
@@ -257,7 +234,12 @@ export const TimelineCard = ({ d }: { d: Deployment }) => {
             value: p.took ?? 0,
             tone: p.tone
           }))}
-          label={phases.map((p) => `${p.name} ${duration(p.took)}`).join(", ")}
+          label={phases
+            .map(
+              (p) =>
+                `${p.name} ${p.took == null ? "unknown" : duration(p.took)}`
+            )
+            .join(", ")}
         />
         <ol className="grid grid-cols-[repeat(auto-fit,minmax(min(96px,100%),1fr))] gap-2">
           {phases.map((p, i) => {
@@ -266,7 +248,7 @@ export const TimelineCard = ({ d }: { d: Deployment }) => {
             return (
               <li
                 key={p.name}
-                className="flex flex-col overflow-hidden rounded-tile border border-line bg-surface"
+                className="flex flex-col overflow-hidden rounded-card border border-line bg-surface"
               >
                 <i className={cx("block h-0.75", p.bar)} />
                 <div className="flex flex-col gap-0.5 px-2.5 py-2">
@@ -274,20 +256,23 @@ export const TimelineCard = ({ d }: { d: Deployment }) => {
                     {bad ? (
                       <Icon name="bad" className="text-bad" />
                     ) : p.done ? (
-                      <Icon name="copied" className="text-ok" />
+                      <Icon name="check" className="text-ok" />
                     ) : (
                       <Icon
                         name="spinner"
                         className="text-info motion-safe:animate-spin"
                       />
                     )}
+                    <span className="sr-only">
+                      {bad ? "Failed: " : p.done ? "Done: " : "In progress: "}
+                    </span>
                     {p.name}
                   </span>
                   <span className="text-base/6 font-semibold">
-                    {duration(p.took)}
+                    <Took s={p.took} />
                   </span>
                   <span className="font-mono text-xs text-ink-muted">
-                    {utcTime(p.at)}
+                    {clockSeconds(p.at)}
                   </span>
                 </div>
               </li>
@@ -305,38 +290,28 @@ const Outcome = ({ d }: { d: Deployment }) => {
   const live = d.status === "active" || d.status === "removed";
   if (live && d.finished_at) {
     return (
-      <div className="flex items-start gap-2.5 rounded-tile border border-ok-line bg-ok-soft px-3.5 py-3 text-sm">
-        <Icon name="copied" className="mt-0.5 size-4 shrink-0 text-ok" />
-        <div className="flex flex-col gap-0.5">
-          <span className="font-medium">Went live</span>
-          <span className="text-xs">
-            Live from {utcTime(d.finished_at)} UTC
-            {d.status === "removed"
-              ? " until a newer deployment replaced it."
-              : "."}
-          </span>
-        </div>
-      </div>
+      <Alert tone="ok" title="Went live" live={false}>
+        <span className="text-xs">
+          Live from {clockSeconds(d.finished_at)} UTC
+          {d.status === "removed"
+            ? " until a newer deployment replaced it."
+            : "."}
+        </span>
+      </Alert>
     );
   }
   if (d.status === "failed") {
     return (
-      <div
-        className="flex items-start gap-2.5 rounded-tile border border-bad-line bg-bad-soft px-3.5 py-3 text-sm"
-        role="alert"
-      >
-        <Icon name="bad" className="mt-0.5 size-4 shrink-0 text-bad" />
-        <div className="flex min-w-0 flex-col gap-0.5">
-          <span className="font-medium">It failed</span>
-          {d.error && <span className="text-xs wrap-anywhere">{d.error}</span>}
-        </div>
-      </div>
+      <Alert tone="bad" title="It failed">
+        {d.error && <span className="text-xs wrap-anywhere">{d.error}</span>}
+      </Alert>
     );
   }
   if (d.status === "cancelled") {
     return (
       <p className="text-xs text-ink-muted">
-        Cancelled{d.finished_at ? ` at ${utcTime(d.finished_at)} UTC` : ""}.
+        Cancelled{d.finished_at ? ` at ${clockSeconds(d.finished_at)} UTC` : ""}
+        .
       </p>
     );
   }

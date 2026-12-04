@@ -12,6 +12,7 @@ use time::OffsetDateTime;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
+use super::jointokens::release;
 use super::model::{
     AgentTokenCreated, AgentTokenInfo, AgentTokenInput, AgentTokenList, ErrorBody, FormErrors,
     IdParams, NamedRef,
@@ -37,7 +38,6 @@ pub fn routes() -> OpenApiRouter<AppState> {
     operation_id = "listAgentTokens",
     responses(
         (status = 200, description = "The tokens.", body = AgentTokenList),
-        (status = 401, description = "Not signed in."),
     )
 )]
 async fn list_agent_tokens(
@@ -97,21 +97,26 @@ struct TokenRow {
 }
 
 /// The command that runs an agent by hand with a token: `meridian-node
-/// agent`, which only observes. Servers join from Servers, Add server; a
-/// token here is for an agent run another way. It reads the host through
-/// /host, mounted as `install.sh` mounts it.
+/// agent`, which only reports what runs, from this release's image (the
+/// latest in development) and with Meridian's certificate pin when it has
+/// one. Servers join from Servers, Add server; a token here is for an agent
+/// run another way. It reads the host through /host, mounted as
+/// `install.sh` mounts it. Docker's socket has no read-only mode: whoever
+/// holds it has the whole Docker API, so it is mounted as it is.
 fn install_line(config: &Config) -> String {
-    let version = match config.version.as_str() {
-        "dev" => "latest",
-        version => version,
-    };
+    let image = release(config).unwrap_or("latest");
     let url = config.url.as_str().trim_end_matches('/');
+    let pin = if config.pin.is_empty() {
+        String::new()
+    } else {
+        format!(" -e MERIDIAN_PIN={}", config.pin)
+    };
     format!(
         r"docker run -d --name meridian-agent --restart unless-stopped \
-  -e MERIDIAN_URL={url} -e MERIDIAN_TOKEN=<token> \
-  -v /var/run/docker.sock:/var/run/docker.sock:ro -v /proc:/host/proc:ro \
+  -e MERIDIAN_URL={url} -e MERIDIAN_TOKEN=<token>{pin} \
+  -v /var/run/docker.sock:/var/run/docker.sock -v /proc:/host/proc:ro \
   -v /etc/machine-id:/host/etc/machine-id:ro -v /etc/hostname:/host/etc/hostname:ro \
-  ghcr.io/bigint/meridian-node:{version} agent"
+  ghcr.io/bigint/meridian-node:{image} agent"
     )
 }
 
@@ -123,7 +128,6 @@ fn install_line(config: &Config) -> String {
     request_body = AgentTokenInput,
     responses(
         (status = 201, description = "Created.", body = AgentTokenCreated),
-        (status = 401, description = "Not signed in."),
         (status = 422, description = "The form has problems.", body = FormErrors),
     )
 )]
@@ -181,7 +185,6 @@ async fn create_agent_token(
     params(IdParams),
     responses(
         (status = 204, description = "Revoked."),
-        (status = 401, description = "Not signed in."),
         (status = 404, description = "No such token.", body = ErrorBody),
     )
 )]
@@ -194,7 +197,7 @@ async fn revoke_agent_token(
     let mut tx = state.store.write().await?;
     let (row, revoked) = match agents::revoke(&mut tx, id, now).await {
         Ok(done) => done,
-        Err(AgentTokenError::NotFound) => return Err(ApiError::not_found()),
+        Err(AgentTokenError::NotFound) => return Err(ApiError::not_found("token")),
         Err(e) => return Err(ApiError::internal(e)),
     };
     // Revoking one already revoked changes nothing, so records nothing.

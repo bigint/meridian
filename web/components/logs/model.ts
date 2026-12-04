@@ -10,7 +10,13 @@
 import { PLAIN, parseAnsi, type Segment } from "@/lib/logs/ansi";
 import type { Batch, Notice } from "@/lib/logs/book";
 import { lowerOf } from "@/lib/logs/highlight";
-import { parseStructured } from "@/lib/logs/structured";
+import {
+  type JSONObject,
+  jsonObjectOf,
+  parseStructured
+} from "@/lib/logs/structured";
+import { TIMESTAMP } from "@/lib/logs/time";
+import { fnv1a, pluralize } from "@/lib/text";
 import { isLevel, type Level, levelOf } from "./levels";
 
 export const MAX_ROWS = 10_000; // rows held in the page
@@ -28,7 +34,7 @@ type SourceInfo = {
 
 // Where a row comes from: a container the live view streams, or a server
 // only stored rows name (a container that is gone).
-type Origin = {
+export type Origin = {
   key: string;
   label: string;
   title: string;
@@ -69,22 +75,11 @@ export type Row = {
 // A stored logs row, as runQuery answers it.
 type StoredRow = Record<string, unknown>;
 
-// FNV-1a over the text: the repeat check keeps this, not the line.
-const hash = (text: string): string => {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < text.length; i++) {
-    h ^= text.charCodeAt(i);
-    h = Math.imul(h, 0x01000193);
-  }
-  return (h >>> 0).toString(36);
+// A line's identity past its source: exact time (stamp), length and a hash
+// of the text, which the repeat check keeps instead of the line.
+export const lineIdentity = (exact: string, message: string): string => {
+  return `${exact}|${message.length}|${fnv1a(message)}`;
 };
-
-// A line's identity past its source: exact time, length and hash.
-const body = (exact: string, message: string) =>
-  `${exact}|${message.length}|${hash(message)}`;
-
-const TIMESTAMP =
-  /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d+))?(Z|[+-]\d\d:\d\d)$/;
 
 // stamp reads an RFC 3339 timestamp with up to nine fraction digits: the
 // sortable key (ms) and an exact text for the repeat check, the same for
@@ -101,27 +96,9 @@ export const stamp = (text: string): { key: number; exact: string } | null => {
   };
 };
 
-const two = (n: number) => String(n).padStart(2, "0");
-
-// utcClock is HH:MM:SS.mmm in UTC, as the charts beside the lines are.
-export const utcClock = (ms: number): string => {
-  const d = new Date(ms);
-  return `${two(d.getUTCHours())}:${two(d.getUTCMinutes())}:${two(d.getUTCSeconds())}.${String(d.getUTCMilliseconds()).padStart(3, "0")}`;
-};
-
 // fieldsOf is a JSON line's fields, nested keys joined with "." the way
-// stored attributes are, or undefined for any other line.
-const fieldsOf = (message: string): [string, string][] | undefined => {
-  const text = message.trim();
-  if (!text.startsWith("{") || !text.endsWith("}")) return undefined;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(text);
-  } catch {
-    return undefined;
-  }
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
-    return undefined;
+// stored attributes are.
+const fieldsOf = (object: JSONObject): [string, string][] => {
   const out: [string, string][] = [];
   const walk = (prefix: string, object: Record<string, unknown>) => {
     for (const [key, value] of Object.entries(object)) {
@@ -135,12 +112,9 @@ const fieldsOf = (message: string): [string, string][] | undefined => {
       }
     }
   };
-  walk("", parsed as Record<string, unknown>);
+  walk("", object);
   return out;
 };
-
-const plural = (count: number, word: string) =>
-  `${count.toLocaleString("en-US")} ${word}${count === 1 ? "" : "s"}`;
 
 export class Ledger {
   rows: Row[] = [];
@@ -265,7 +239,11 @@ export class Ledger {
       const server = typeof raw.server === "string" ? raw.server : "";
       const replica = typeof raw.replica === "string" ? raw.replica : "";
       const message = typeof raw.message === "string" ? raw.message : "";
-      const match = this.matchKey(server, replica, body(at.exact, message));
+      const match = this.matchKey(
+        server,
+        replica,
+        lineIdentity(at.exact, message)
+      );
       // Shown live already: that line stands for it.
       const twin = this.liveOpen.get(match)?.shift();
       if (twin) {
@@ -284,7 +262,7 @@ export class Ledger {
         ts,
         key: at.key,
         stream,
-        level: isLevel(raw.level) ? raw.level : levelOf(message, stream),
+        level: isLevel(raw.level) ? raw.level : undefined,
         stored: true,
         message
       });
@@ -342,7 +320,7 @@ export class Ledger {
     let arrived = false;
     for (const raw of batch.lines ?? []) {
       const at = stamp(raw.t);
-      const b = body(at?.exact ?? raw.t, raw.m);
+      const b = lineIdentity(at?.exact ?? raw.t, raw.m);
       const live = `${batch.source}|${b}`;
       if (this.lives.has(live) || this.repeats.has(`l:${live}`)) continue;
       arrived = true;
@@ -367,7 +345,6 @@ export class Ledger {
         ts: raw.t,
         key: at?.key ?? this.now(),
         stream,
-        level: levelOf(raw.m, stream),
         stored: false,
         message: raw.m
       });
@@ -386,7 +363,7 @@ export class Ledger {
         this.notice(
           origin,
           "dropped",
-          `${plural(batch.dropped, "line")} skipped: logged faster than the agent sends`,
+          `${pluralize(batch.dropped, "line")} skipped: logged faster than the agent sends`,
           lines[0]?.key
         )
       );
@@ -490,17 +467,21 @@ export class Ledger {
     ts: string;
     key: number;
     stream: "out" | "err";
-    level: Level;
+    // A stored row's own level; else it is read from the line.
+    level?: Level;
     stored: boolean;
     message: string;
   }): Row {
-    const { message, ...rest } = fields;
-    const structured = parseStructured(message, this.targets);
+    const { message, level, ...rest } = fields;
+    // Parsed once: the level, the look and the fields all read it.
+    const object = jsonObjectOf(message);
+    const structured = object && parseStructured(object, this.targets);
     return this.record({
       ...rest,
+      level: level ?? levelOf(message, rest.stream, object),
       segments: structured?.segments ?? parseAnsi(message),
       hidden: structured?.hidden,
-      fields: structured ? fieldsOf(message) : undefined
+      fields: object && structured ? fieldsOf(object) : undefined
     });
   }
 

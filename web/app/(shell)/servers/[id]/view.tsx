@@ -1,30 +1,29 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { RANGE_NOTE } from "@/components/charts/format";
 import { RangePicker, useRange } from "@/components/charts/range-picker";
-import { AlertBox, Badge, TimeAgo } from "@/components/page";
-import { Dot } from "@/components/servers/dot";
+import { Badge, TimeAgo } from "@/components/page";
 import {
   HostCharts,
   HostTiles,
   TrafficCard
 } from "@/components/servers/host-history";
+import { Alert } from "@/components/ui/alert";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Facts } from "@/components/ui/facts";
-import { queries } from "@/lib/api/queries";
 import type { components } from "@/lib/api/schema";
+import { formatNumber } from "@/lib/text";
 import { useServer, useServerCrumbs } from "./frame";
 
-type Source = components["schemas"]["CollectSource"];
+type Shipping = components["schemas"]["LogShipping"];
 
 // sourceTrouble says a source needs a look: it has an error, or dropped rows
 // in the last hour. One that never shipped is fine, and so is one that is
 // only quiet: logs come only when something prints.
-const sourceTrouble = (source: Source | undefined): boolean => {
+const sourceTrouble = (source: Shipping | null): boolean => {
   return (
-    source !== undefined &&
+    source !== null &&
     (Boolean(source.last_error) || source.rows_dropped_1h > 0)
   );
 };
@@ -34,42 +33,37 @@ export const ServerView = () => {
   const server = useServer();
   useServerCrumbs();
   const [range, setRange] = useRange();
-  const observability = useQuery(queries.observability());
   const located = server.latitude !== null && server.longitude !== null;
 
   // Logs not stored: the logs source needs a look.
-  const logsSource = observability.data?.servers.find(
-    (s) => s.server_id === server.id
-  )?.sources.logs;
+  const logsSource = server.log_shipping;
   const lastBatch = logsSource?.last_batch_at;
   const logsStale = sourceTrouble(logsSource);
-  const shipping = observability.data
-    ? lastBatch
-      ? { on: true, last: lastBatch }
-      : { on: false, last: null }
-    : null;
 
   return (
     <>
       {logsStale && (
-        <AlertBox
+        <Alert
           tone="warn"
           title="Logs aren't all being stored from this server."
         >
           <p>
             {logsSource?.last_error
               ? `${logsSource.last_error} `
-              : `${logsSource?.rows_dropped_1h.toLocaleString("en-US")} rows were dropped in the last hour. `}
+              : `${formatNumber(logsSource?.rows_dropped_1h ?? 0)} rows were dropped in the last hour. `}
             Its containers keep running and live logs still work.
           </p>
-        </AlertBox>
+        </Alert>
       )}
 
       <div className="flex flex-wrap items-center gap-3">
         <RangePicker value={range} onChange={setRange} />
         <span className="text-xs text-ink-muted">{RANGE_NOTE[range]}</span>
         <span className="ms-auto inline-flex items-center gap-2 text-xs text-ink-muted">
-          <Dot tone="ok" />
+          <span
+            aria-hidden="true"
+            className="inline-block size-2 shrink-0 rounded-full bg-accent"
+          />
           Deploys to this server are marked on every chart
         </span>
       </div>
@@ -85,8 +79,7 @@ export const ServerView = () => {
           aria-label="Server details"
         >
           <Card>
-            <CardHeader>
-              <span>Machine</span>
+            <CardHeader title="Machine">
               <span className="text-xs font-normal text-ink-muted">
                 from the agent
               </span>
@@ -129,29 +122,23 @@ export const ServerView = () => {
                     </span>
                   )}
                 </dd>
-                {shipping && (
-                  <>
-                    <dt>Log shipping</dt>
-                    <dd className="flex flex-wrap items-center gap-1.5">
-                      <Badge
-                        tone={logsStale ? "warn" : shipping.on ? "ok" : "mute"}
-                      >
-                        {shipping.on ? "On" : "Not yet"}
-                      </Badge>
-                      {shipping.last && (
-                        <span
-                          className={
-                            logsStale
-                              ? "text-xs text-warn"
-                              : "text-xs text-ink-muted"
-                          }
-                        >
-                          last batch <TimeAgo time={shipping.last} />
-                        </span>
-                      )}
-                    </dd>
-                  </>
-                )}
+                <dt>Log shipping</dt>
+                <dd className="flex flex-wrap items-center gap-1.5">
+                  <Badge tone={logsStale ? "warn" : lastBatch ? "ok" : "mute"}>
+                    {lastBatch ? "On" : "Not yet"}
+                  </Badge>
+                  {lastBatch && (
+                    <span
+                      className={
+                        logsStale
+                          ? "text-xs text-warn"
+                          : "text-xs text-ink-muted"
+                      }
+                    >
+                      last batch <TimeAgo time={lastBatch} />
+                    </span>
+                  )}
+                </dd>
                 <dt>Roles</dt>
                 <dd>
                   {server.roles.length > 0 ? server.roles.join(", ") : "None"}

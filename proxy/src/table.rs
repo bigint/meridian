@@ -142,7 +142,8 @@ impl Drop for Lease {
 
 #[derive(Debug, Clone)]
 struct Entry {
-    service: Service,
+    /// Shared with the requests routed to it, which only read it.
+    service: Arc<Service>,
     target: Arc<Target>,
 }
 
@@ -170,7 +171,7 @@ impl Table {
     /// that a change has already replaced is never handed out: after taking
     /// the lease the table is read again, and a replaced target's lease is
     /// let go and the lookup retried.
-    pub fn acquire(&self, host: &str) -> Option<(Service, Lease)> {
+    pub fn acquire(&self, host: &str) -> Option<(Arc<Service>, Lease)> {
         let host = normalize_host(host);
         loop {
             let snapshot = self.snapshot.load();
@@ -185,7 +186,7 @@ impl Table {
                 .get(name)
                 .is_some_and(|now| Arc::ptr_eq(&now.target, &entry.target))
             {
-                return Some((entry.service.clone(), lease));
+                return Some((Arc::clone(&entry.service), lease));
             }
             drop(lease);
         }
@@ -213,11 +214,17 @@ impl Table {
                 && owner != service.name
                 && let Some(entry) = services.get_mut(&owner)
             {
-                entry.service.hosts.retain(|h| h != host);
+                Arc::make_mut(&mut entry.service)
+                    .hosts
+                    .retain(|h| h != host);
             }
         }
         let target = Target::new(service.target.clone());
-        services.insert(service.name.clone(), Entry { service, target });
+        let entry = Entry {
+            service: Arc::new(service),
+            target,
+        };
+        services.insert(entry.service.name.clone(), entry);
 
         self.snapshot.store(Arc::new(next));
         old
@@ -248,7 +255,7 @@ impl Table {
             .load()
             .services
             .values()
-            .map(|entry| entry.service.clone())
+            .map(|entry| Service::clone(&entry.service))
             .collect();
         out.sort_by(|a, b| a.name.cmp(&b.name));
         out

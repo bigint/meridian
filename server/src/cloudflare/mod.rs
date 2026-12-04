@@ -69,9 +69,10 @@ pub enum CloudflareError {
 }
 
 impl CloudflareError {
-    /// Whether this is Cloudflare saying the thing isn't there.
+    /// Whether this is Cloudflare saying the thing isn't there: a 404 in
+    /// Cloudflare's own envelope, not one from anything on the way.
     pub fn is_not_found(&self) -> bool {
-        matches!(self, Self::Api(answer) if answer.status == 404)
+        matches!(self, Self::Api(answer) if answer.status == 404 && answer.code.is_some())
     }
 }
 

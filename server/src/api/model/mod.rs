@@ -35,7 +35,6 @@ mod integrations;
 mod jump;
 mod logs;
 mod map;
-mod observability;
 mod projects;
 mod schema;
 mod servers;
@@ -46,11 +45,17 @@ mod tokens;
 
 use utoipa::OpenApi;
 
-pub use board::{
-    AttentionItem, Board, BoardApp, BoardCell, BoardGroup, BoardPage, BoardProject, BoardServer,
-    BoardView, GetBoardParams, GettingStarted,
+use crate::fleet::State as DriftState;
+use crate::live::frames::{
+    Batch as LogBatch, ContainerStats, Host as LiveHost, Line as LiveLine, Sourced,
+    Stats as LiveStats,
 };
-pub use common::{ErrorBody, FormErrors, IdParams, NamedRef, StringMap};
+
+pub use board::{
+    AttentionItem, Board, BoardCell, BoardGroup, BoardPage, BoardServer, BoardService, BoardView,
+    GetBoardParams, GettingStarted,
+};
+pub use common::{ErrorBody, FormErrors, IdParams, NamedRef, NotSignedIn, StringMap, Unreadable};
 pub use database::{
     ClickHouseHealth, ClickHouseTable, Database, DeleteHistoryInput, PostgresHealth, RetentionInput,
 };
@@ -72,7 +77,7 @@ pub use history::{
     DeployMarker, HistoryError, HistoryErrorCode, HistoryInvalid, HistoryLine, HistoryPoint,
     HistoryRange, HistoryScope, HistorySeries, HistorySeriesParams, HistorySummary,
     HistorySummaryParams, HistoryTile, HistoryTop, HistoryTopParams, HistoryTopRow,
-    HistoryUnavailable, HistoryUnit, SeriesBy, TileKey, TopBy,
+    HistoryUnavailable, HistoryUnit, HistoryWarning, HistoryWarningCode, SeriesBy, TileKey, TopBy,
 };
 pub use integrations::{
     DnsState, Integration, IntegrationDomain, IntegrationKeyParams, IntegrationList,
@@ -81,10 +86,10 @@ pub use integrations::{
 pub use jump::{JumpKind, JumpParams, JumpResult, JumpResults};
 pub use logs::{LogPlacement, LogSource, LogStream, LogView};
 pub use map::{GeoPoint, GetMapParams, MapHub, MapPath, MapSite, ServiceCount, WorldMap};
-pub use observability::{CollectServer, CollectSource, Observability};
 pub use projects::{LastDeploy, Project, ProjectDetail, ProjectInput, ProjectList};
 pub use servers::{
-    ListServersParams, LocationRequest, PlacementInfo, ServerDetail, ServerList, ServerSummary,
+    ListServersParams, LocationRequest, LogShipping, PlacementInfo, ServerDetail, ServerList,
+    ServerSummary,
 };
 pub use services::{
     AutoDeployInput, DomainInput, DraftInput, RemoveServiceDomainParams, RestartPolicy,
@@ -92,15 +97,17 @@ pub use services::{
     ServiceSummary, SourceKind, Variables,
 };
 pub use session::{FirstRunRequest, FirstRunState, SessionInfo, SignInRequest, User};
-pub use settings::{AccountSettings, AccountSettingsRequest, Settings, UserSettingsRequest};
+pub use settings::{HubLocation, HubLocationRequest, Settings, UserSettingsRequest};
 pub use tokens::{
     AgentTokenCreated, AgentTokenInfo, AgentTokenInput, AgentTokenList, JoinRole, JoinTokenCreated,
     JoinTokenInput,
 };
 
 /// Every schema and shared response of the contract, so the API document
-/// carries them all, whether or not a route uses them yet. The API document
-/// merges this in; the routes add the paths and their parameters.
+/// carries them all, whether or not a route uses them yet: the live
+/// stream's frame data (`live::frames`) among them, which no route
+/// answers. The API document merges this in; the routes add the paths and
+/// their parameters.
 #[derive(OpenApi)]
 #[openapi(components(
     schemas(
@@ -114,23 +121,24 @@ pub use tokens::{
         ErrorBody,
         FormErrors,
         Settings,
-        AccountSettings,
-        AccountSettingsRequest,
+        HubLocation,
+        HubLocationRequest,
         UserSettingsRequest,
         StringMap,
-        BoardApp,
+        BoardService,
+        DriftState,
         BoardServer,
         BoardCell,
         BoardGroup,
         AttentionItem,
         Board,
         NamedRef,
-        BoardProject,
         BoardPage,
         ServerSummary,
         ServerList,
         PlacementInfo,
         ServerDetail,
+        LogShipping,
         LocationRequest,
         EventInfo,
         EventPage,
@@ -162,6 +170,7 @@ pub use tokens::{
         Variables,
         AutoDeployInput,
         Deployment,
+        DeploymentStatus,
         DeploymentList,
         BuildLog,
         GitHubStatus,
@@ -185,6 +194,7 @@ pub use tokens::{
         QueryBucket,
         QueryError,
         HistoryError,
+        HistoryWarning,
         HistoryPoint,
         HistoryUnit,
         HistoryLine,
@@ -194,9 +204,6 @@ pub use tokens::{
         HistorySummary,
         HistoryTopRow,
         HistoryTop,
-        CollectSource,
-        CollectServer,
-        Observability,
         Database,
         PostgresHealth,
         ClickHouseHealth,
@@ -205,7 +212,13 @@ pub use tokens::{
         DeleteHistoryInput,
         RecentDeployment,
         RecentDeploymentList,
+        LiveStats,
+        LiveHost,
+        ContainerStats,
+        LiveLine,
+        LogBatch,
+        Sourced<'static>,
     ),
-    responses(HistoryUnavailable, HistoryInvalid, QueryInvalid),
+    responses(Unreadable, NotSignedIn, HistoryUnavailable, HistoryInvalid, QueryInvalid),
 ))]
 pub struct ModelDoc;

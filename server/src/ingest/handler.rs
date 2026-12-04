@@ -1,9 +1,10 @@
 //! `POST /agent/snapshots`: authenticate, read, check, queue, and answer
 //! fast. The queue's task does the writing.
 //!
-//! Answers: 202, 401 or 413 with no body; 400 or 422
-//! `{"errors": ["…"]}`; 429 with `Retry-After` when the sender is past its
-//! limit or the queue is full. A body may be gzipped (`Content-Encoding: gzip`).
+//! Answers: 202, 401 or 413 with no body; 400 (not JSON) or 422 (not a
+//! snapshot, or one refused) with `{"errors": ["…"]}`; 429 with
+//! `Retry-After` when the sender is past its limit or the queue is full. A
+//! body may be gzipped (`Content-Encoding: gzip`).
 
 use std::io::Read as _;
 use std::time::Duration;
@@ -17,7 +18,7 @@ use meridian_proto::agent::snapshot::MAX_SNAPSHOT_BYTES;
 use serde::Serialize;
 
 use super::limit::{FLEET_CEILING, PER_SENDER, WINDOW};
-use super::snapshot::{NOT_JSON, Snapshot};
+use super::snapshot::{Snapshot, Unreadable};
 use super::{Job, check};
 use crate::agents;
 use crate::api::AppState;
@@ -65,24 +66,36 @@ pub async fn serve(State(state): State<AppState>, headers: HeaderMap, body: Body
             sender.push_str(&snapshot.machine_id);
         }
     }
-    // The fleet's ceiling first: a sender key holds a machine id from the
-    // body, and only requests under the ceiling may add one.
-    let allowed = (!token.fleet
-        || queue
+    // A sender key holds a machine id from the body, so a fleet token's
+    // senders are also held to the token's ceiling: only requests under it
+    // may add a key.
+    let sender = format!("sender:{sender}");
+    let fleet = format!("fleet:{}", token.id);
+    let allowed = if token.fleet {
+        queue
             .limits
-            .allow(&format!("fleet:{}", token.id), FLEET_CEILING))
-        && queue.limits.allow(&format!("sender:{sender}"), PER_SENDER);
+            .allow(&[(&fleet, FLEET_CEILING), (&sender, PER_SENDER)])
+    } else {
+        queue.limits.allow(&[(&sender, PER_SENDER)])
+    };
     if !allowed {
         return too_many(WINDOW);
     }
 
-    let Ok(snapshot) = snapshot else {
-        return json_line(
-            StatusCode::BAD_REQUEST,
-            &Problems {
-                errors: vec![NOT_JSON.to_owned()],
-            },
-        );
+    let snapshot = match snapshot {
+        Ok(snapshot) => snapshot,
+        Err(err) => {
+            let status = match err {
+                Unreadable::NotJson => StatusCode::BAD_REQUEST,
+                Unreadable::NotSnapshot(_) => StatusCode::UNPROCESSABLE_ENTITY,
+            };
+            return json_line(
+                status,
+                &Problems {
+                    errors: vec![err.message()],
+                },
+            );
+        }
     };
     let mut problems = snapshot.problems();
     if problems.is_empty() {

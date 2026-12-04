@@ -1692,6 +1692,7 @@ dependencies = [
  "httpdate",
  "ipnet",
  "meridian-proto",
+ "mimalloc",
  "netlink-packet-core",
  "netlink-packet-generic",
  "netlink-packet-route",
@@ -1699,7 +1700,6 @@ dependencies = [
  "nix 0.31.4",
  "rand 0.10.4",
  "reqwest",
- "ring",
  "rtnetlink",
  "serde",
  "serde_json",
@@ -1711,7 +1711,6 @@ dependencies = [
  "tokio-tungstenite 0.30.0",
  "tokio-util",
  "tracing",
- "tracing-subscriber",
  "url",
  "x25519-dalek",
 ]
@@ -1720,13 +1719,13 @@ dependencies = [
 name = "meridian-proto"
 version = "0.0.0"
 dependencies = [
+ "aws-lc-rs",
  "base64 0.23.1",
  "bytes",
  "http",
  "http-body-util",
  "hyper",
  "hyper-util",
- "ring",
  "rustls",
  "rustls-native-certs",
  "rustls-pki-types",
@@ -1735,6 +1734,8 @@ dependencies = [
  "thiserror",
  "time",
  "tokio",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]

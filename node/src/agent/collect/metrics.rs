@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use meridian_proto::agent::telemetry::{ContainerRow, HostRow, Ids};
+use meridian_proto::runtime::report;
 use time::OffsetDateTime;
 use tokio::time::{Instant, MissedTickBehavior};
 use tokio_util::sync::CancellationToken;
@@ -14,7 +15,6 @@ use crate::agent::containers::{label_ids, short};
 use crate::agent::docker::{Counters, Docker, DockerError};
 use crate::agent::host::HostMetrics;
 use crate::agent::hub::StatsHub;
-use crate::report::report;
 
 const COLLECT_EVERY: Duration = Duration::from_secs(10);
 

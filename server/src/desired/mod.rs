@@ -17,15 +17,16 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use meridian_proto::node::{self, DESIRED_PATH, MAX_REPORT_BYTES, REPORTS_PATH, Report};
+use serde::Serialize;
 
 use crate::api::{ApiError, AppState};
 use crate::cloudflare;
-use crate::join::{self, JoinError};
+use crate::join::{self, JoinError, json_line};
 use crate::report::report as chain;
 use crate::service::VariablesError;
 use crate::store;
 
-pub use self::report::record;
+pub use self::report::{ran_on, record};
 pub use self::state::desired_for;
 
 #[derive(Debug, thiserror::Error)]
@@ -75,7 +76,7 @@ async fn desired(State(state): State<AppState>, headers: HeaderMap) -> Response 
         &state.store,
         state.vault.as_ref(),
         &state.config.secret_key,
-        server.id,
+        &server,
     )
     .await
     {
@@ -98,7 +99,8 @@ async fn desired(State(state): State<AppState>, headers: HeaderMap) -> Response 
     response
 }
 
-/// Keeps a node's report: 204, or 400 as plain text when it can't be read.
+/// Keeps a node's report: 204, or 400 `{"errors": ["…"]}` when it can't be
+/// read.
 async fn reports(State(state): State<AppState>, headers: HeaderMap, body: Body) -> Response {
     let server = match join::server_for(&headers, &state.store).await {
         Ok(Some(server)) => server,
@@ -112,9 +114,9 @@ async fn reports(State(state): State<AppState>, headers: HeaderMap, body: Body) 
         .into_iter::<Report>()
         .next()
     else {
-        return plain(StatusCode::BAD_REQUEST, "The report couldn't be read.");
+        return refuse(StatusCode::BAD_REQUEST, "The report couldn't be read.");
     };
-    match record(&state.store, server.id, &report, store::now()).await {
+    match record(&state.store, &server, &report, store::now()).await {
         Ok(moved) => {
             if moved {
                 state.live.changed();
@@ -125,17 +127,17 @@ async fn reports(State(state): State<AppState>, headers: HeaderMap, body: Body) 
     }
 }
 
-/// A plain-text answer, as nodes read refusals of their reports.
-fn plain(status: StatusCode, text: &str) -> Response {
-    (
-        status,
-        [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
-        format!("{text}\n"),
-    )
-        .into_response()
+#[derive(Serialize)]
+struct Problems<'a> {
+    errors: [&'a str; 1],
+}
+
+/// A refusal as the agents' endpoints put it: `{"errors": ["…"]}`.
+fn refuse(status: StatusCode, message: &str) -> Response {
+    json_line(status, &Problems { errors: [message] })
 }
 
 fn failed(what: &'static str, err: &(dyn std::error::Error + 'static)) -> Response {
     tracing::error!(error = chain(err), "{what}");
-    plain(StatusCode::INTERNAL_SERVER_ERROR, "Something went wrong.")
+    refuse(StatusCode::INTERNAL_SERVER_ERROR, "Something went wrong.")
 }

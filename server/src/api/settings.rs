@@ -1,4 +1,5 @@
-//! Settings' account and user tabs: where the install is, and who signs in.
+//! Settings: where the hub is (Hub location), and the signed-in user's
+//! account (Account). The `account` table holds the hub's location.
 
 use axum::Json;
 use axum::extract::State;
@@ -7,26 +8,27 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use super::model::{
-    AccountSettings, AccountSettingsRequest, Field, FormErrors, Settings, UserSettingsRequest,
+    ErrorBody, Field, FormErrors, HubLocation, HubLocationRequest, Settings, UserSettingsRequest,
 };
+use super::servers::check_coordinates;
 use super::session::{auth_failure, user_json};
-use super::{ApiError, AppState, JsonBody, SignedIn};
+use super::{ApiError, AppState, ClientIp, JsonBody, SignedIn};
 use crate::auth::UserUpdate;
 use crate::events::{self, Event, Subject, SubjectType};
 use crate::form::FieldErrors;
 use crate::store;
 
-/// The account is the one row of `account`.
+/// The hub's location is the one row of `account`.
 const ACCOUNT_ID: i64 = 1;
 
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(get_settings))
-        .routes(routes!(update_account_settings))
+        .routes(routes!(update_hub_location))
         .routes(routes!(update_user_settings))
 }
 
-/// The install's place, the signed-in user and what Meridian is connected to
+/// The hub's location and the signed-in user
 #[utoipa::path(
     get,
     path = "/api/settings",
@@ -39,33 +41,33 @@ async fn get_settings(
     State(state): State<AppState>,
     SignedIn { user, .. }: SignedIn,
 ) -> Result<Json<Settings>, ApiError> {
-    let account = sqlx::query_as::<_, AccountSettings>(
+    let location = sqlx::query_as::<_, HubLocation>(
         "SELECT location_name, latitude, longitude FROM account WHERE id = $1",
     )
     .bind(ACCOUNT_ID)
     .fetch_one(state.store.read())
     .await?;
     Ok(Json(Settings {
-        account,
+        location,
         user: user_json(&user),
     }))
 }
 
-/// Save the install's location
+/// Save the hub's location
 #[utoipa::path(
     put,
-    path = "/api/settings/account",
-    operation_id = "updateAccountSettings",
-    request_body = AccountSettingsRequest,
+    path = "/api/settings/location",
+    operation_id = "updateHubLocation",
+    request_body = HubLocationRequest,
     responses(
         (status = 204, description = "Saved."),
         (status = 422, description = "The form has problems.", body = FormErrors),
     )
 )]
-async fn update_account_settings(
+async fn update_hub_location(
     State(state): State<AppState>,
     SignedIn { user, .. }: SignedIn,
-    JsonBody(form): JsonBody<AccountSettingsRequest>,
+    JsonBody(form): JsonBody<HubLocationRequest>,
 ) -> Result<StatusCode, ApiError> {
     // Every key must be sent; null is how a value is cleared.
     let mut invalid = FieldErrors::new();
@@ -83,12 +85,7 @@ async fn update_account_settings(
     }
     let latitude = form.latitude.into_value();
     let longitude = form.longitude.into_value();
-    if latitude.is_some_and(|l| !(-90.0..=90.0).contains(&l)) {
-        invalid.add("latitude", "must be in -90..90");
-    }
-    if longitude.is_some_and(|l| !(-180.0..=180.0).contains(&l)) {
-        invalid.add("longitude", "must be in -180..180");
-    }
+    check_coordinates(&mut invalid, latitude, longitude);
     invalid.into_result()?;
 
     // A blank name clears it, as a null does.
@@ -118,7 +115,7 @@ async fn update_account_settings(
                 kind: SubjectType::Account,
                 id: ACCOUNT_ID,
             }),
-            details: events::summary("Updated settings"),
+            details: events::summary("Updated the hub's location"),
             at: now,
         },
     )
@@ -136,12 +133,15 @@ async fn update_account_settings(
     request_body = UserSettingsRequest,
     responses(
         (status = 204, description = "Saved. A new password signs out every other session."),
-        (status = 422, description = "The form has problems.", body = FormErrors),
+        (status = 422, description = "The form has problems, current_password among them when it is missing or wrong.", body = FormErrors),
+        (status = 429, description = "Too many password attempts.", body = ErrorBody,
+            headers(("Retry-After" = String))),
     )
 )]
 async fn update_user_settings(
     State(state): State<AppState>,
     SignedIn { user, session }: SignedIn,
+    ClientIp(client): ClientIp,
     JsonBody(form): JsonBody<UserSettingsRequest>,
 ) -> Result<StatusCode, ApiError> {
     // Every key must carry a value; a blank password keeps the current one.
@@ -156,6 +156,13 @@ async fn update_user_settings(
         }
     }
     invalid.into_result()?;
+    // A password typed here is a guess at the account's, limited as a
+    // sign-in is.
+    if !form.current_password.is_empty()
+        && let Err(retry_after) = state.auth.password_attempt(&client)
+    {
+        return Err(ApiError::too_many("Try again later.", retry_after));
+    }
     let password = form.password.into_value().unwrap_or_default();
     let new_password = !password.trim().is_empty();
     state
@@ -167,6 +174,7 @@ async fn update_user_settings(
                 name: form.name.into_value().unwrap_or_default(),
                 email_address: form.email_address.into_value().unwrap_or_default(),
                 password,
+                current_password: form.current_password,
             },
         )
         .await

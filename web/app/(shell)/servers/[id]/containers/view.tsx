@@ -10,7 +10,9 @@ import { Badge, TimeAgo, TitledSection } from "@/components/page";
 import { ButtonLink } from "@/components/ui/button";
 import { Split } from "@/components/ui/split";
 import { EmptyRow, Table, TableWrap } from "@/components/ui/table";
+import { NoValue, Truncate } from "@/components/ui/text";
 import { queries } from "@/lib/api/queries";
+import { sentenceCase } from "@/lib/text";
 import { useServer, useServerCrumbs } from "../frame";
 
 // A server's containers, live: the host's figures now, then every
@@ -78,8 +80,8 @@ export const ServerContainersView = () => {
                   <tr key={p.id}>
                     <td>
                       <div>
-                        {p.app ? (
-                          <Link href={`/services/${p.app.id}`}>
+                        {p.service_id != null ? (
+                          <Link href={`/services/${p.service_id}`}>
                             {p.service}
                           </Link>
                         ) : (
@@ -97,11 +99,8 @@ export const ServerContainersView = () => {
                       </div>
                       {/* The long container name Meridian gives it, cut short with the
                           full name in its tooltip. */}
-                      <div
-                        className="max-w-56 truncate font-mono text-xs text-ink-faint"
-                        data-tooltip={p.name}
-                      >
-                        {p.name}
+                      <div className="text-xs text-ink-faint">
+                        <Truncate text={p.name} mono className="max-w-56" />
                       </div>
                     </td>
                     <td className="font-mono text-xs">
@@ -112,13 +111,13 @@ export const ServerContainersView = () => {
                       ) : p.version ? (
                         p.version.slice(0, 12)
                       ) : (
-                        <span className="text-ink-faint">—</span>
+                        <NoValue />
                       )}
                     </td>
                     <td className="whitespace-nowrap">
-                      {p.state}{" "}
+                      {p.state && sentenceCase(p.state)}{" "}
                       {p.health === "unhealthy" ? (
-                        <Badge tone="bad">unhealthy</Badge>
+                        <Badge tone="bad">Unhealthy</Badge>
                       ) : (
                         p.health && (
                           <span className="text-ink-faint">· {p.health}</span>

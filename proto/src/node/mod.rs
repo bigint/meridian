@@ -11,9 +11,9 @@ mod digest;
 
 use std::collections::BTreeMap;
 use std::fmt;
+use std::net::IpAddr;
 
 use serde::{Deserialize, Serialize};
-use time::OffsetDateTime;
 
 /// Where a node pulls its desired state.
 pub const DESIRED_PATH: &str = "/agent/desired";
@@ -55,6 +55,12 @@ pub struct Desired {
     /// shared tunnel.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub routes: BTreeMap<String, Vec<String>>,
+    /// The addresses other nodes' proxies forward from: each other live
+    /// node's mesh address, which Docker's masquerade gives its containers'
+    /// traffic over the mesh, and its proxy's own. This node's proxy
+    /// believes forwarding headers on its mesh listener only from these.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub proxy_peers: Vec<IpAddr>,
     pub units: Vec<Unit>,
     /// Keys of units this server should remove.
     pub remove: Vec<String>,
@@ -215,9 +221,6 @@ pub struct UnitReport {
     /// Why it failed: at most [`MAX_ERROR_BYTES`].
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub error: String,
-    /// When the node saw this status.
-    #[serde(with = "time::serde::rfc3339")]
-    pub at: OffsetDateTime,
 }
 
 /// Where a unit stands on its node.

@@ -7,9 +7,11 @@ use utoipa::{IntoParams, ToSchema};
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct EventInfo {
     pub id: i64,
+    /// `kind.what`, the kind one of `deployment`, `service`, `project`, `server`, `join_token`, `agent_token`, `variables`, `integration`, `database`, `settings` or `user`.
     pub action: String,
     pub summary: String,
     pub actor_name: String,
+    /// `Project`, `Service`, `Server`, `AgentToken`, `User` or `Account`. A deployment's events are its service's.
     #[schema(required)]
     pub subject_type: Option<String>,
     #[schema(required)]

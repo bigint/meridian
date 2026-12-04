@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/icon";
-import { AlertBox } from "@/components/page";
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { Modal } from "@/components/ui/modal";
@@ -54,7 +54,7 @@ const KeyForm = ({
       }}
     >
       {(state.error || others.length > 0) && (
-        <AlertBox tone="bad" title="Not saved.">
+        <Alert tone="bad" title="Not saved.">
           {state.error && <p>{state.error}</p>}
           {others.map(([name, messages]) => (
             <p key={name}>
@@ -62,7 +62,7 @@ const KeyForm = ({
               {toSentence(messages)}
             </p>
           ))}
-        </AlertBox>
+        </Alert>
       )}
       <Field
         label={<span className="font-mono">{it.key}</span>}

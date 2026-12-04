@@ -36,9 +36,10 @@ export const locateServer = async (
 type Role = "builder" | "node";
 const roleNames: Role[] = ["builder", "node"];
 
-// createJoinLine makes a one-time join token for the ticked roles: the line
-// that installs and joins a server with it, which the API shows only once.
-export const createJoinLine = async (form: FormData) => {
+// createJoinCommand makes a one-time join token for the ticked roles: the
+// command that installs and joins a server with it, which the API shows only
+// once.
+export const createJoinCommand = async (form: FormData) => {
   const roles = form
     .getAll("role")
     .filter((r): r is Role => roleNames.includes(r as Role));

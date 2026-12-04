@@ -1,6 +1,6 @@
 import { Section, SectionHeader, SectionTitle } from "@/components/page";
 import { parameterize } from "@/lib/text";
-import { shortenedMessages } from "./series";
+import { shortenedMessages, type Warning } from "./series";
 
 // A titled block of the page with a quiet note at the far end.
 export const Panel = ({
@@ -12,7 +12,7 @@ export const Panel = ({
   title: string;
   note?: string;
   // The answer's warnings; a range cut short is said under the title.
-  warnings?: readonly string[];
+  warnings?: readonly Warning[];
   children: React.ReactNode;
 }) => {
   const id = `traffic-${parameterize(title)}`;

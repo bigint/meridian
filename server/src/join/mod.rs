@@ -3,7 +3,7 @@
 //! `POST /agent/join` for the server's row, its place on the mesh (the
 //! lowest free mesh index, and node index when it is a node), and an agent
 //! token of its own. The mesh is 10.210.0.0/16 for servers and
-//! 10.211.<node>.0/24 for each node's containers, over WireGuard on 51820.
+//! `10.211.<node>.0/24` for each node's containers, over WireGuard on 51820.
 //!
 //! Interface others use, all implemented here already:
 //! - [`valid_roles`], [`valid_added_roles`], [`create_token`],
@@ -24,12 +24,16 @@
 mod admit;
 mod handler;
 
+use std::net::{IpAddr, SocketAddr};
 use std::time::Duration;
 
 use axum::Router;
 use axum::http::HeaderMap;
 use axum::http::header::AUTHORIZATION;
 use axum::routing::post;
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
+use sqlx::PgConnection;
 use sqlx::types::Json;
 use time::OffsetDateTime;
 
@@ -59,8 +63,14 @@ pub const REMOVED_BUILDER: &str = "The builder was removed.";
 pub enum JoinError {
     #[error("join: this join line has been used or has expired; make a new one")]
     Gone,
+    #[error("join: {0}")]
+    Invalid(&'static str),
     #[error("join: a server with this machine-id already joined with another key; remove it first")]
     Taken,
+    #[error(
+        "join: the server with this machine-id is still reporting; stop its agent for ten minutes, or remove it first"
+    )]
+    Reporting,
     #[error("join: Meridian has no room for another server of this kind")]
     Full,
     #[error("join: no such server")]
@@ -104,7 +114,8 @@ pub struct Mesh {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Peer {
     pub public_key: String,
-    /// `<public ip>:51820`, when the server has said its public address.
+    /// `<public ip>:51820` (`[<ip>]:51820` for IPv6), when the server has
+    /// said its public address.
     pub endpoint: Option<String>,
     /// Its mesh address as a /32, and its container subnet when a node.
     pub allowed_ips: Vec<String>,
@@ -115,7 +126,7 @@ pub fn address(n: i64) -> String {
     format!("10.210.{}.{}", n / 256, n % 256)
 }
 
-/// Node index `k`'s container subnet: 10.211.<k>.0/24.
+/// Node index `k`'s container subnet: `10.211.<k>.0/24`.
 pub fn subnet(k: i64) -> String {
     format!("10.211.{k}.0/24")
 }
@@ -153,9 +164,10 @@ pub fn valid_added_roles<S: AsRef<str>>(words: &[S]) -> Result<Vec<Role>, RoleEr
 }
 
 /// Makes a one-use join token for a server with `roles` (from
-/// [`valid_roles`]) and returns it. Only its digest is stored.
+/// [`valid_roles`]) and returns it. Only its digest is stored. Pass the
+/// write transaction that records it.
 pub async fn create_token(
-    store: &Store,
+    conn: &mut PgConnection,
     roles: &[Role],
     now: OffsetDateTime,
 ) -> Result<String, JoinError> {
@@ -165,7 +177,6 @@ pub async fn create_token(
     let digest = agents::digest(&token).to_vec();
     let roles = Json(roles);
     let expires = now + TOKEN_TTL;
-    let mut tx = store.write().await?;
     sqlx::query(
         "INSERT INTO join_tokens (digest, roles, expires_at, created_at) VALUES ($1, $2, $3, $4)",
     )
@@ -173,22 +184,26 @@ pub async fn create_token(
     .bind(roles)
     .bind(expires)
     .bind(now)
-    .execute(&mut *tx)
+    .execute(&mut *conn)
     .await?;
-    tx.commit().await?;
     Ok(token)
 }
 
 /// Takes a server out: it leaves the mesh and gives up its indexes, its
 /// agent tokens stop working, and the builds it claimed fail (its services'
-/// running deployments keep serving).
-pub async fn delete(store: &Store, id: i64, now: OffsetDateTime) -> Result<(), JoinError> {
-    let mut tx = store.write().await?;
+/// running deployments keep serving). Returns the ids of the agent tokens
+/// it revoked, whose open lines the caller hangs up once it commits. Pass
+/// the write transaction that records it.
+pub async fn delete(
+    conn: &mut PgConnection,
+    id: i64,
+    now: OffsetDateTime,
+) -> Result<Vec<i64>, JoinError> {
     let live = sqlx::query_scalar::<_, bool>(
         "SELECT deleted_at IS NULL AS live FROM servers WHERE id = $1",
     )
     .bind(id)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&mut *conn)
     .await?;
     if live != Some(true) {
         return Err(JoinError::NotFound);
@@ -200,7 +215,7 @@ pub async fn delete(store: &Store, id: i64, now: OffsetDateTime) -> Result<(), J
     .bind(now)
     .bind(now)
     .bind(id)
-    .execute(&mut *tx)
+    .execute(&mut *conn)
     .await?;
     let last_line = format!("{REMOVED_BUILDER}\n");
     sqlx::query(
@@ -212,52 +227,80 @@ pub async fn delete(store: &Store, id: i64, now: OffsetDateTime) -> Result<(), J
     .bind(last_line)
     .bind(now)
     .bind(id)
-    .execute(&mut *tx)
+    .execute(&mut *conn)
     .await?;
-    sqlx::query(
+    let revoked = sqlx::query_scalar::<_, i64>(
         "UPDATE agent_tokens SET revoked_at = $1, updated_at = $2
-         WHERE server_id = $3 AND revoked_at IS NULL",
+         WHERE server_id = $3 AND revoked_at IS NULL
+         RETURNING id",
     )
     .bind(now)
     .bind(now)
     .bind(id)
-    .execute(&mut *tx)
+    .fetch_all(&mut *conn)
     .await?;
-    tx.commit().await?;
-    Ok(())
+    Ok(revoked)
 }
 
-/// Server `id`'s place on the mesh: its address, its container subnet when
-/// it is a node, and every other live server with a key as a peer.
-pub async fn mesh(store: &Store, id: i64) -> Result<Mesh, JoinError> {
-    let me = servers::get(store.read(), id)
-        .await?
-        .filter(|s| s.deleted_at.is_none())
-        .ok_or(JoinError::NotFound)?;
+/// The 32 bytes of a WireGuard public key in base64, if `key` is one.
+pub(crate) fn wg_key(key: &str) -> Option<[u8; 32]> {
+    STANDARD.decode(key).ok()?.try_into().ok()
+}
+
+/// Server `me`'s place on the mesh: its address, its container subnet when
+/// it is a node, and every other live server with a key as a peer. A server
+/// whose key or address doesn't parse is left out, so it can't stop every
+/// other node's mesh.
+pub async fn mesh(store: &Store, me: &Server) -> Result<Mesh, JoinError> {
+    if me.deleted_at.is_some() {
+        return Err(JoinError::NotFound);
+    }
     let index = me.mesh_index.ok_or(JoinError::NotFound)?;
     let peers = servers::live(store.read())
         .await?
         .into_iter()
-        .filter(|s| s.id != id)
-        .filter_map(|s| {
-            let index = s.mesh_index?;
-            let public_key = s.wg_public_key?;
-            let mut allowed_ips = vec![format!("{}/32", address(index))];
-            if let Some(node) = s.node_index {
-                allowed_ips.push(subnet(node));
-            }
-            Some(Peer {
-                public_key,
-                endpoint: s.public_ip.map(|ip| format!("{ip}:{LISTEN_PORT}")),
-                allowed_ips,
-            })
-        })
+        .filter(|s| s.id != me.id)
+        .filter_map(peer)
         .collect();
     Ok(Mesh {
         address: format!("{}/16", address(index)),
         listen_port: LISTEN_PORT,
         subnet: me.node_index.map(subnet),
         peers,
+    })
+}
+
+/// Server `s` as a WireGuard peer: `None` off the mesh, without a key, or
+/// with a key or address that doesn't parse.
+fn peer(s: Server) -> Option<Peer> {
+    let index = s.mesh_index?;
+    let public_key = s.wg_public_key?;
+    if wg_key(&public_key).is_none() {
+        tracing::warn!(
+            server_id = s.id,
+            "mesh: left out a peer whose key isn't a WireGuard key"
+        );
+        return None;
+    }
+    let endpoint = match s.public_ip.as_deref().map(str::parse::<IpAddr>) {
+        None => None,
+        Some(Ok(ip)) => Some(SocketAddr::new(ip, LISTEN_PORT).to_string()),
+        Some(Err(_)) => {
+            tracing::warn!(
+                server_id = s.id,
+                "mesh: left out a peer whose address isn't an IP"
+            );
+            return None;
+        }
+    };
+    let mut allowed_ips = vec![format!("{}/32", address(index))];
+    if let Some(node) = s.node_index {
+        allowed_ips.push(subnet(node));
+    }
+    Some(Peer {
+        public_key,
+        endpoint,
+        allowed_ips,
     })
 }
 

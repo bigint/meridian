@@ -11,6 +11,9 @@ use url::Url;
 
 /// Where the Next.js server listens when `MERIDIAN_WEB_ADDR` is unset.
 pub const DEFAULT_WEB_ADDR: &str = "127.0.0.1:3001";
+/// The shortest `MERIDIAN_SECRET_KEY` taken, in bytes: it roots sessions,
+/// the setup code, live grants and the mesh's keys.
+pub const MIN_SECRET_KEY: usize = 32;
 
 /// What is wrong with the environment. The messages are the ones operators
 /// see in the log when Meridian refuses to start.
@@ -22,6 +25,11 @@ pub enum ConfigError {
     Url(String),
     #[error("MERIDIAN_SECRET_KEY is required")]
     NoSecretKey,
+    // The value is a secret, so the message doesn't echo it.
+    #[error(
+        "MERIDIAN_SECRET_KEY must be at least {MIN_SECRET_KEY} bytes, got {0} (make one with openssl rand -hex 64)"
+    )]
+    ShortSecretKey(usize),
     #[error(
         "MERIDIAN_DATABASE_URL is required: the Postgres Meridian keeps its records in, such as postgres://meridian:…@localhost/meridian"
     )]
@@ -32,7 +40,7 @@ pub enum ConfigError {
     NoClickHouseUrl,
     #[error("PORT must be a port number (got {0:?})")]
     Port(String),
-    #[error("unknown log level {0:?}")]
+    #[error("MERIDIAN_LOG_LEVEL must be trace, debug, info, warn or error (got {0:?})")]
     LogLevel(String),
     // The value is a secret, so neither message echoes it.
     #[error(
@@ -60,9 +68,10 @@ pub struct Config {
     pub database_url: String,
     /// `PORT`, default 3000.
     pub port: u16,
-    /// `MERIDIAN_LOG_LEVEL`: debug, info (the default), warn or error.
+    /// `MERIDIAN_LOG_LEVEL`: trace, debug, info (the default), warn or
+    /// error. `RUST_LOG` overrides it.
     pub log_level: LevelFilter,
-    /// `MERIDIAN_VERSION`, default `dev`.
+    /// `MERIDIAN_VERSION`, else the one the build had, else `dev`.
     pub version: String,
     /// `MERIDIAN_WEB_DIR`: the Next.js build to start; empty starts none.
     pub web_dir: String,
@@ -86,7 +95,7 @@ pub struct Config {
     pub secrets_key: Option<[u8; 32]>,
 }
 
-/// The `MERIDIAN_CLICKHOUSE_*` variables, each trimmed.
+/// The `MERIDIAN_CLICKHOUSE_*` variables.
 #[derive(Clone)]
 pub struct ClickHouseConfig {
     /// `MERIDIAN_CLICKHOUSE_URL`, required.
@@ -106,19 +115,14 @@ impl Config {
     }
 
     /// Reads the variables through `lookup`, which returns `None` for an
-    /// unset variable.
+    /// unset variable. Every value is trimmed, and a blank one is unset.
     pub fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
-        let get = |name: &str| lookup(name).unwrap_or_default();
+        let get = |name: &str| trimmed(&lookup, name).unwrap_or_default();
         let or = |name: &str, default: &str| {
-            let value = get(name);
-            if value.is_empty() {
-                default.to_owned()
-            } else {
-                value
-            }
+            trimmed(&lookup, name).unwrap_or_else(|| default.to_owned())
         };
 
-        let raw_url = get("MERIDIAN_URL").trim().to_owned();
+        let raw_url = get("MERIDIAN_URL");
         let url = Url::parse(&raw_url)
             .ok()
             .filter(|u| u.host_str().is_some_and(|h| !h.is_empty()))
@@ -126,10 +130,7 @@ impl Config {
             .ok_or_else(|| ConfigError::Url(raw_url.clone()))?;
         let https = url.scheme() == "https";
 
-        let secret_key = get("MERIDIAN_SECRET_KEY");
-        if secret_key.is_empty() {
-            return Err(ConfigError::NoSecretKey);
-        }
+        let secret_key = secret_key(&lookup)?;
 
         let raw_port = or("PORT", "3000");
         let port = raw_port
@@ -138,28 +139,21 @@ impl Config {
 
         let log_level = parse_level(&get("MERIDIAN_LOG_LEVEL"))?;
 
-        let database_url = get("MERIDIAN_DATABASE_URL").trim().to_owned();
-        if database_url.is_empty() {
-            return Err(ConfigError::NoDatabaseUrl);
-        }
+        let database_url = database_url(&lookup)?;
 
-        let trimmed = |name: &str| get(name).trim().to_owned();
         let clickhouse = ClickHouseConfig {
-            url: trimmed("MERIDIAN_CLICKHOUSE_URL"),
-            user: trimmed("MERIDIAN_CLICKHOUSE_USER"),
-            password: trimmed("MERIDIAN_CLICKHOUSE_PASSWORD"),
-            database: Some(trimmed("MERIDIAN_CLICKHOUSE_DB"))
-                .filter(|db| !db.is_empty())
-                .unwrap_or_else(|| "meridian".to_owned()),
+            url: get("MERIDIAN_CLICKHOUSE_URL"),
+            user: get("MERIDIAN_CLICKHOUSE_USER"),
+            password: get("MERIDIAN_CLICKHOUSE_PASSWORD"),
+            database: or("MERIDIAN_CLICKHOUSE_DB", "meridian"),
         };
         if clickhouse.url.is_empty() {
             return Err(ConfigError::NoClickHouseUrl);
         }
 
-        let vault_key = match get("MERIDIAN_SECRETS_KEY").trim() {
-            "" => None,
-            raw => Some(decode_secrets_key(raw)?),
-        };
+        let vault_key = trimmed(&lookup, "MERIDIAN_SECRETS_KEY")
+            .map(|raw| decode_secrets_key(&raw))
+            .transpose()?;
 
         Ok(Self {
             url,
@@ -168,11 +162,11 @@ impl Config {
             database_url,
             port,
             log_level,
-            version: or("MERIDIAN_VERSION", "dev"),
+            version: version(&lookup),
             web_dir: get("MERIDIAN_WEB_DIR"),
             web_user: get("MERIDIAN_WEB_USER"),
             web_addr: or("MERIDIAN_WEB_ADDR", DEFAULT_WEB_ADDR),
-            pin: get("MERIDIAN_PIN").trim().to_owned(),
+            pin: get("MERIDIAN_PIN"),
             github_token: get("GITHUB_PAT"),
             github_api_url: or("GITHUB_API_URL", "https://api.github.com/"),
             clickhouse,
@@ -181,18 +175,57 @@ impl Config {
     }
 }
 
+/// The variable `name` through `lookup`, trimmed; `None` when it is unset or
+/// blank. A trailing newline from an env file or a secret file is no part of
+/// a value.
+fn trimmed(lookup: impl Fn(&str) -> Option<String>, name: &str) -> Option<String> {
+    lookup(name)
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty())
+}
+
+/// `MERIDIAN_SECRET_KEY`, at least [`MIN_SECRET_KEY`] bytes.
+fn secret_key(lookup: impl Fn(&str) -> Option<String>) -> Result<String, ConfigError> {
+    let key = trimmed(lookup, "MERIDIAN_SECRET_KEY").ok_or(ConfigError::NoSecretKey)?;
+    if key.len() < MIN_SECRET_KEY {
+        return Err(ConfigError::ShortSecretKey(key.len()));
+    }
+    Ok(key)
+}
+
+/// `MERIDIAN_DATABASE_URL`, required.
+fn database_url(lookup: impl Fn(&str) -> Option<String>) -> Result<String, ConfigError> {
+    trimmed(lookup, "MERIDIAN_DATABASE_URL").ok_or(ConfigError::NoDatabaseUrl)
+}
+
+/// The release this is: `MERIDIAN_VERSION` as the process has it, else as
+/// the build had it, else `dev`.
+fn version(lookup: impl Fn(&str) -> Option<String>) -> String {
+    trimmed(lookup, "MERIDIAN_VERSION")
+        .unwrap_or_else(|| meridian_proto::runtime::VERSION.to_owned())
+}
+
+/// The secret key a command run beside the server uses, such as `meridian
+/// setup-code`: only it matters there.
+pub fn secret_key_from_env() -> Result<String, ConfigError> {
+    secret_key(|name| env::var(name).ok())
+}
+
 /// The database a command run beside the server uses: only
 /// `MERIDIAN_DATABASE_URL` matters there, so it works without the rest.
 pub fn database_url_from_env() -> Result<String, ConfigError> {
-    match env::var("MERIDIAN_DATABASE_URL") {
-        Ok(url) if !url.trim().is_empty() => Ok(url.trim().to_owned()),
-        _ => Err(ConfigError::NoDatabaseUrl),
-    }
+    database_url(|name| env::var(name).ok())
+}
+
+/// The release, for `meridian --version`.
+pub fn version_from_env() -> String {
+    version(|name| env::var(name).ok())
 }
 
 fn parse_level(raw: &str) -> Result<LevelFilter, ConfigError> {
     match raw.trim().to_lowercase().as_str() {
         "" | "info" => Ok(LevelFilter::INFO),
+        "trace" => Ok(LevelFilter::TRACE),
         "debug" => Ok(LevelFilter::DEBUG),
         "warn" => Ok(LevelFilter::WARN),
         "error" => Ok(LevelFilter::ERROR),

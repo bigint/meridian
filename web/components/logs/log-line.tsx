@@ -4,7 +4,8 @@ import { Fragment, memo } from "react";
 import { cx } from "@/lib/cx";
 import { markRuns, matchRanges } from "@/lib/logs/highlight";
 import { selecting } from "@/lib/selecting";
-import { type Row, utcClock } from "./model";
+import { clockMs } from "@/lib/time";
+import type { Row } from "./model";
 
 // One row: its time, its container, its stream and the line. Clicking a
 // JSON line opens it to its fields; nothing else in the row does.
@@ -44,7 +45,7 @@ export const LogLine = memo(
             dateTime={row.ts || undefined}
             data-tooltip={row.ts || undefined}
           >
-            {utcClock(row.key)}
+            {clockMs(row.key)}
           </time>
           {multi && !row.all && (
             <span

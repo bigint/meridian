@@ -54,6 +54,15 @@ export const queries = {
       queryKey: ["session"],
       queryFn: () => data(api.GET("/api/session"))
     }),
+  // The top bar's search. A miss isn't worth asking again: the next key
+  // asks anew.
+  jump: (q: string) =>
+    queryOptions({
+      queryKey: ["jump", q],
+      queryFn: () => data(api.GET("/api/jump", { params: { query: { q } } })),
+      retry: false,
+      staleTime: 30_000
+    }),
   firstRun: () =>
     queryOptions({
       queryKey: ["setup"],
@@ -93,11 +102,15 @@ export const queries = {
       queryFn: () =>
         data(api.GET("/api/services/{id}/deployments", path(serviceId)))
     }),
+  // Each read decrypts every value, so the page's live refresh leaves this
+  // one alone (as it does a history read): it is read when the page opens,
+  // when the tab comes back into focus, and after a save.
   variables: (serviceId: number) =>
     queryOptions({
       queryKey: ["services", serviceId, "variables"],
       queryFn: () =>
-        data(api.GET("/api/services/{id}/variables", path(serviceId)))
+        data(api.GET("/api/services/{id}/variables", path(serviceId))),
+      meta: { history: true }
     }),
   serviceLogs: (serviceId: number) =>
     queryOptions({
@@ -226,15 +239,6 @@ export const queries = {
       placeholderData: keepPreviousData,
       queryFn: () => data(api.GET("/api/history/top", { params: { query } })),
       ...polled
-    }),
-  // Whether ClickHouse is answering, its retention and what each server
-  // collects. Agents report every 15 s, so it asks again as often.
-  observability: () =>
-    queryOptions({
-      queryKey: ["observability"],
-      queryFn: () => data(api.GET("/api/observability")),
-      meta: { history: true },
-      refetchInterval: 15_000
     }),
   // Settings → Database: the health of Postgres and ClickHouse, retention
   // and ClickHouse's tables. The table stats cost ClickHouse queries, so the

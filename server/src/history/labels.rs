@@ -26,7 +26,9 @@ impl Labeler {
     }
 
     async fn names(&mut self) -> Result<&Names, sqlx::Error> {
-        if self.names.is_none() {
+        let names = if let Some(names) = self.names.take() {
+            names
+        } else {
             let services = sqlx::query_as::<_, (i64, String)>("SELECT id, name FROM services")
                 .fetch_all(self.store.read())
                 .await?
@@ -38,12 +40,9 @@ impl Labeler {
                 .await?
                 .into_iter()
                 .collect();
-            self.names = Some(Names { services, servers });
-        }
-        Ok(self.names.get_or_insert_with(|| Names {
-            services: BTreeMap::new(),
-            servers: BTreeMap::new(),
-        }))
+            Names { services, servers }
+        };
+        Ok(self.names.insert(names))
     }
 
     /// A service's name, or "deleted service <id>" when it is gone.

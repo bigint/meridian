@@ -5,7 +5,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use serde_json::json;
 
-use super::{MSG_NO_SERVICE, MSG_NO_VAULT};
+use super::MSG_NO_VAULT;
 use crate::api::model::{ErrorBody, FormErrors, IdParams, StringMap, Variables};
 use crate::api::{ApiError, AppState, JsonBody, Path, SignedIn};
 use crate::deployments::{self, DeployError};
@@ -22,9 +22,8 @@ use crate::store;
     params(IdParams),
     responses(
         (status = 200, description = "The variables.", body = Variables),
-        (status = 401, description = "Not signed in."),
-        (status = 404, description = "Not found.", body = ErrorBody),
-        (status = 409, description = "Not now; the error says why.", body = ErrorBody),
+        (status = 404, description = "No such service.", body = ErrorBody),
+        (status = 409, description = "Variables need MERIDIAN_SECRETS_KEY, which isn't set.", body = ErrorBody),
     )
 )]
 pub(super) async fn get_service_variables(
@@ -33,14 +32,22 @@ pub(super) async fn get_service_variables(
 ) -> Result<Json<Variables>, ApiError> {
     let mut conn = state.store.read().acquire().await?;
     if service::get(&mut *conn, id).await?.is_none() {
-        return Err(ApiError::message(StatusCode::NOT_FOUND, MSG_NO_SERVICE));
+        return Err(ApiError::not_found("service"));
     }
-    match deployments::variables(&mut conn, state.vault.as_ref(), id).await {
-        Ok(vars) => Ok(Json(Variables {
-            vars: StringMap(vars),
-        })),
-        Err(DeployError::NoVault) => Err(ApiError::message(StatusCode::CONFLICT, MSG_NO_VAULT)),
-        Err(err) => Err(ApiError::internal(err)),
+    let vars = deployments::variables(&mut conn, state.vault.as_ref(), id)
+        .await
+        .map_err(variables_error)?;
+    Ok(Json(Variables {
+        vars: StringMap(vars),
+    }))
+}
+
+/// Variables that can't be read or kept: 409 without a vault (no
+/// `MERIDIAN_SECRETS_KEY`), else 500.
+fn variables_error(err: DeployError) -> ApiError {
+    match err {
+        DeployError::NoVault => ApiError::message(StatusCode::CONFLICT, MSG_NO_VAULT),
+        err => ApiError::internal(err),
     }
 }
 
@@ -53,9 +60,9 @@ pub(super) async fn get_service_variables(
     request_body = Variables,
     responses(
         (status = 204, description = "Saved."),
-        (status = 401, description = "Not signed in."),
-        (status = 404, description = "Not found.", body = ErrorBody),
-        (status = 422, description = "The form has problems.", body = FormErrors),
+        (status = 404, description = "No such service.", body = ErrorBody),
+        (status = 409, description = "Variables need MERIDIAN_SECRETS_KEY, which isn't set.", body = ErrorBody),
+        (status = 422, description = "Names that aren't variable names, each under vars.<name>.", body = FormErrors),
     )
 )]
 pub(super) async fn put_service_variables(
@@ -65,36 +72,27 @@ pub(super) async fn put_service_variables(
     JsonBody(input): JsonBody<Variables>,
 ) -> Result<StatusCode, ApiError> {
     let vars = input.vars.0;
-    let mut bad: Vec<String> = vars
-        .keys()
-        .filter(|name| !valid_variable_name(name))
-        .map(|name| {
-            format!(
-                "{name} isn't a variable name: use letters, digits and _, not starting with a digit"
-            )
-        })
-        .collect();
-    if !vars.is_empty() && state.vault.is_none() {
-        bad.push("Variables need MERIDIAN_SECRETS_KEY".to_owned());
+    if state.vault.is_none() {
+        return Err(variables_error(DeployError::NoVault));
     }
-    if !bad.is_empty() {
-        bad.sort();
-        let mut invalid = FieldErrors::new();
-        for problem in bad {
-            invalid.add("vars", problem);
-        }
-        return Err(invalid.into());
+    let mut invalid = FieldErrors::new();
+    for name in vars.keys().filter(|name| !valid_variable_name(name)) {
+        invalid.add(
+            &format!("vars.{name}"),
+            "isn't a variable name: use letters, digits and _, not starting with a digit",
+        );
     }
+    invalid.into_result()?;
 
     let now = store::now();
     let mut tx = state.store.write().await?;
     let svc = service::get(&mut *tx, id)
         .await?
-        .ok_or_else(|| ApiError::message(StatusCode::NOT_FOUND, MSG_NO_SERVICE))?;
+        .ok_or_else(|| ApiError::not_found("service"))?;
     let vault = state.vault.as_ref();
     let old = deployments::variables(&mut tx, vault, svc.id)
         .await
-        .map_err(ApiError::internal)?;
+        .map_err(variables_error)?;
     let mut changed: Vec<&String> = vars
         .iter()
         .filter(|(name, value)| old.get(*name) != Some(value))
@@ -107,7 +105,7 @@ pub(super) async fn put_service_variables(
     changed.sort();
     deployments::set_variables(&mut tx, vault, svc.id, &vars, now)
         .await
-        .map_err(ApiError::internal)?;
+        .map_err(variables_error)?;
     sqlx::query("UPDATE services SET variables_changed_at = $1, updated_at = $2 WHERE id = $3")
         .bind(now)
         .bind(now)

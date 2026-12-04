@@ -7,13 +7,8 @@ use meridian_proto::node::{DESIRED_PATH, Desired, MAX_DESIRED_BYTES, REPORTS_PAT
 use reqwest::header::{IF_NONE_MATCH, RETRY_AFTER};
 use reqwest::{Method, Response, StatusCode};
 
-use crate::meridian::{Meridian, MeridianError};
-
-/// How much of a refusal's body goes in the error.
-const MAX_REFUSAL_BYTES: usize = 200;
-/// The longest pause a 429 may ask for: a wrong header can't stop reports
-/// for longer.
-const MAX_RETRY_AFTER: Duration = Duration::from_secs(300);
+use crate::backoff::retry_after;
+use crate::meridian::{BodyEnd, Meridian, MeridianError, read_answer, read_body, refusal_reason};
 
 #[derive(Debug, thiserror::Error)]
 pub enum DesiredError {
@@ -62,7 +57,11 @@ impl NodeApi {
             return Ok(None);
         }
         let response = success(response, Method::GET, DESIRED_PATH)?;
-        let body = read_limited(response, MAX_DESIRED_BYTES).await?;
+        let body = match read_body(response, MAX_DESIRED_BYTES).await {
+            (body, BodyEnd::Complete) => body,
+            (_, BodyEnd::Cut) => return Err(DesiredError::TooLarge),
+            (_, BodyEnd::Broke(err)) => return Err(DesiredError::Read(err)),
+        };
         serde_json::from_slice(&body)
             .map(Some)
             .map_err(DesiredError::Decode)
@@ -77,16 +76,16 @@ impl NodeApi {
         let response = send(request, Method::POST, REPORTS_PATH).await?;
         let status = response.status();
         if status == StatusCode::TOO_MANY_REQUESTS {
-            let after = response
-                .headers()
-                .get(RETRY_AFTER)
-                .and_then(|value| value.to_str().ok())
-                .and_then(|value| value.trim().parse::<u64>().ok())
-                .filter(|&secs| secs > 0);
-            if let Some(secs) = after {
-                return Err(ReportError::RetryAfter {
-                    after: Duration::from_secs(secs).min(MAX_RETRY_AFTER),
-                });
+            // A wrong header can't stop reports for longer than the most
+            // any backoff waits.
+            let after = retry_after(
+                response
+                    .headers()
+                    .get(RETRY_AFTER)
+                    .and_then(|value| value.to_str().ok()),
+            );
+            if !after.is_zero() {
+                return Err(ReportError::RetryAfter { after });
             }
         }
         if matches!(
@@ -97,11 +96,9 @@ impl NodeApi {
         ) {
             // The refusal's reason, when it can be read: the status alone
             // still says enough.
-            let body = head(response, MAX_REFUSAL_BYTES * 4).await;
-            let message = String::from_utf8_lossy(&body);
             return Err(ReportError::Rejected {
                 status: status.as_u16(),
-                message: cut(message.trim(), MAX_REFUSAL_BYTES).trim().to_owned(),
+                message: refusal_reason(&read_answer(response).await),
             });
         }
         success(response, Method::POST, REPORTS_PATH)?;
@@ -130,41 +127,4 @@ fn success(response: Response, method: Method, path: &str) -> Result<Response, M
         path: path.to_owned(),
         status: response.status().as_u16(),
     })
-}
-
-/// The body, failing once it passes `limit` bytes.
-async fn read_limited(mut response: Response, limit: usize) -> Result<Vec<u8>, DesiredError> {
-    let mut body = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(DesiredError::Read)? {
-        if body.len() + chunk.len() > limit {
-            return Err(DesiredError::TooLarge);
-        }
-        body.extend_from_slice(&chunk);
-    }
-    Ok(body)
-}
-
-/// About the first `limit` bytes of the body, or what arrived before it
-/// failed: enough for a refusal's reason without reading all of it.
-async fn head(mut response: Response, limit: usize) -> Vec<u8> {
-    let mut body = Vec::new();
-    while body.len() < limit {
-        match response.chunk().await {
-            Ok(Some(chunk)) => body.extend_from_slice(&chunk),
-            Ok(None) | Err(_) => break,
-        }
-    }
-    body
-}
-
-/// `text` cut to at most `limit` bytes, between characters.
-pub fn cut(text: &str, limit: usize) -> &str {
-    if text.len() <= limit {
-        return text;
-    }
-    let mut end = limit;
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    &text[..end]
 }

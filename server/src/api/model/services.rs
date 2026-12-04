@@ -69,15 +69,13 @@ pub struct ServiceSettings {
     pub auto_deploy: bool,
 }
 
-// `status` is the newest deployment's, which the contract leaves a plain
-// string.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct ServiceSummary {
     pub id: i64,
     pub name: String,
     pub source: ServiceSource,
-    /// The newest deployment's status
-    #[schema(value_type = Option<String>, required)]
+    /// The newest deployment's status; null before the first
+    #[schema(required)]
     pub status: Option<DeploymentStatus>,
     /// Its public domain: the first one added.
     #[schema(required)]
@@ -88,6 +86,7 @@ pub struct ServiceSummary {
 #[derive(Debug, Clone, Deserialize, ToSchema)]
 pub struct ServiceInput {
     #[serde(default)]
+    #[schema(required)]
     pub name: String,
     pub source: ServiceSource,
 }
@@ -112,6 +111,8 @@ pub struct ServiceDetail {
     /// How many settings the draft changes, plus one when the variables changed since the newest deployment.
     #[schema(value_type = isize)]
     pub pending_changes: usize,
+    /// Whether the variables changed since the newest deployment: one of the pending changes.
+    pub variables_changed: bool,
     #[schema(required)]
     pub active: Option<Deployment>,
     pub auto_deploy_paused: bool,

@@ -5,11 +5,10 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use clap::{Args, Parser, Subcommand};
-use meridian_node::cli::{
-    Exit, checked_interval, exit_code, init_tracing, print, until_signal, usage,
-};
+use meridian_node::cli::{Exit, checked_interval, config, exit_code, print, until_signal};
 use meridian_node::{VERSION, build};
 use meridian_proto::duration::{format_duration, parse_duration};
+use meridian_proto::runtime::init_tracing;
 
 const BINARY: &str = "meridian-builder";
 
@@ -41,6 +40,9 @@ struct RunArgs {
     interval: Duration,
 }
 
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 fn main() -> ExitCode {
     meridian_proto::pin::install_provider();
     exit_code(BINARY, dispatch(Cli::parse()))
@@ -51,20 +53,20 @@ fn dispatch(cli: Cli) -> Result<(), Exit> {
         Command::Version => print(VERSION),
         Command::Run(args) => {
             let interval = checked_interval(args.interval)?;
-            let config = build::Config::from_env(interval).map_err(usage)?;
-            init_tracing();
-            if config.meridian.is_plain_http() {
+            let settings = build::Config::from_env(interval).map_err(config)?;
+            init_tracing("info");
+            if settings.meridian.is_plain_http() {
                 tracing::warn!(
                     "MERIDIAN_URL is plain http: the token and every build log cross the network unencrypted. Use https://, or keep Meridian on a network you trust, such as a VPN or tailnet"
                 );
             }
             tracing::info!(
                 "meridian-builder: {VERSION} starting, BuildKit at {}, asking {} every {}",
-                config.buildkit_host,
-                config.meridian.url,
+                settings.buildkit_host,
+                settings.meridian.url,
                 format_duration(interval)
             );
-            until_signal(|shutdown| build::run(config, shutdown))
+            until_signal(|shutdown| build::run(settings, shutdown))
         }
     }
 }

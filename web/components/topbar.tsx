@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { api, done } from "@/lib/api/client";
 import { queries } from "@/lib/api/queries";
 import { startOver } from "@/lib/api/query-client";
+import { useMac } from "@/lib/use-mac";
 import { usePopover } from "@/lib/use-popover";
 import { Avatar } from "./avatar";
 import { useCurrentCrumbs } from "./crumbs";
@@ -71,7 +72,7 @@ const Crumbs = () => {
                 </span>
               )}
               {!last && (
-                <span aria-hidden="true" className="text-ink-faint">
+                <span aria-hidden="true" className="text-ink-subtle">
                   /
                 </span>
               )}
@@ -83,11 +84,12 @@ const Crumbs = () => {
   );
 };
 
-// ⌘K (Ctrl+K elsewhere) jumps to the search box.
+// ⌘K (Ctrl+K elsewhere) jumps to the search box. Some keydowns (autofill,
+// an input method) carry no key at all.
 const useSearchShortcut = () => {
   useEffect(() => {
     const down = (event: KeyboardEvent) => {
-      if (event.key.toLowerCase() !== "k" || !(event.metaKey || event.ctrlKey))
+      if (event.key?.toLowerCase() !== "k" || !(event.metaKey || event.ctrlKey))
         return;
       const box = document.getElementById("jump-q");
       if (!box || document.querySelector("dialog[open]")) return;
@@ -106,17 +108,31 @@ const useSearchShortcut = () => {
   }, []);
 };
 
+// The search shortcut's hint: ⌘K on a Mac, Ctrl K elsewhere.
+const ShortcutHint = () => {
+  const apple = useMac();
+  return (
+    <span
+      className="pointer-events-none absolute end-2 top-1/2 -translate-y-1/2 rounded border border-line bg-surface px-1.5 font-mono text-2xs text-ink-faint max-md:hidden group-has-[:focus]/search:hidden group-has-[:not(:placeholder-shown)]/search:hidden"
+      aria-hidden="true"
+    >
+      {apple ? "⌘K" : "Ctrl K"}
+    </span>
+  );
+};
+
 // The person on the right, and on phones the button that opens the
 // navigation drawer, with search on the left. The account button stays lit
 // while its menu is open; the menu drops in and out (lib/use-popover.ts), and
-// its narrow-screen cap is the shell exception in app.css.
+// its narrow-screen cap is the shell exception in app.css. It is the page's
+// banner landmark.
 export const Topbar = ({ theme }: { theme: Theme }) => {
   const { data: session } = useQuery(queries.session());
   useSearchShortcut();
   const opener = useRef<HTMLButtonElement>(null);
   const menu = usePopover<HTMLDivElement>("menu", opener);
   return (
-    <div
+    <header
       id="topbar"
       className="sticky top-0 z-30 flex h-12 items-center gap-3 border-b border-line bg-canvas/95 px-4 backdrop-blur-sm lg:px-8"
     >
@@ -136,12 +152,7 @@ export const Topbar = ({ theme }: { theme: Theme }) => {
 
       <div className="group/search relative ms-auto flex min-w-0 flex-1 justify-end">
         <Search />
-        <span
-          className="pointer-events-none absolute end-2 top-1/2 -translate-y-1/2 rounded border border-line bg-surface px-1.5 font-mono text-[0.6875rem] text-ink-faint max-md:hidden group-has-[:focus]/search:hidden group-has-[:not(:placeholder-shown)]/search:hidden"
-          aria-hidden="true"
-        >
-          ⌘K
-        </span>
+        <ShortcutHint />
       </div>
 
       <div>
@@ -150,7 +161,7 @@ export const Topbar = ({ theme }: { theme: Theme }) => {
             ref={opener}
             type="button"
             aria-expanded={menu.open}
-            aria-controls="account"
+            aria-controls="account-menu"
             onClick={menu.toggle}
             className="flex cursor-pointer items-center gap-2 rounded-md border-0 bg-transparent py-1 ps-1 pe-2 text-ink-muted hover:bg-raised hover:text-ink aria-expanded:bg-raised aria-expanded:text-ink"
             aria-label={`Account: ${session.user.display_name}`}
@@ -159,7 +170,7 @@ export const Topbar = ({ theme }: { theme: Theme }) => {
             <span className="text-sm max-sm:hidden">
               {session.user.display_name}
             </span>
-            <Icon name="chevron" className="size-3.5 text-ink-faint" />
+            <Icon name="chevron" className="size-3.5 text-ink-subtle" />
           </button>
         ) : (
           <span
@@ -169,7 +180,7 @@ export const Topbar = ({ theme }: { theme: Theme }) => {
         )}
         <div
           ref={menu.ref}
-          id="account"
+          id="account-menu"
           popover="manual"
           className="fixed end-4 top-13 w-68 origin-top-right overflow-hidden rounded-lg border border-line bg-canvas shadow-lg lg:end-8"
         >
@@ -213,6 +224,6 @@ export const Topbar = ({ theme }: { theme: Theme }) => {
           )}
         </div>
       </div>
-    </div>
+    </header>
   );
 };

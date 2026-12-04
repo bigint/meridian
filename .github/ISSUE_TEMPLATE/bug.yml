@@ -1,5 +1,5 @@
 name: Bug
-description: Something in Meridian or its agent doesn't work as documented.
+description: Something in Meridian doesn't work as documented.
 labels: [ bug ]
 body:
   - type: textarea
@@ -18,10 +18,17 @@ body:
   - type: input
     id: version
     attributes:
-      label: Meridian and agent versions
-      placeholder: "v0.1.8, agent v0.1.8"
+      label: Meridian version
+      description: Settings → About shows it, or the image tag install.sh ran.
+      placeholder: "v0.2.0"
     validations:
       required: true
+  - type: input
+    id: server
+    attributes:
+      label: Server
+      description: The OS and its version, Docker's version, and the server's roles.
+      placeholder: "Ubuntu 24.04, Docker 29.1, control,builder,node"
   - type: textarea
     id: logs
     attributes:

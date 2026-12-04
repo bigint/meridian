@@ -45,13 +45,13 @@ export const QueryInput = ({
         ? errorAt
         : value.length - ([...value].at(-1)?.length ?? 1);
   return (
-    <div className="relative h-10 min-w-0 flex-[1_1_420px] rounded-lg border border-line-strong bg-canvas focus-within:border-accent">
+    <div className="relative h-10 min-w-0 flex-[1_1_420px] rounded-lg border border-field-line bg-canvas focus-within:border-accent">
       <label htmlFor="mql" className="sr-only">
         MQL query
       </label>
       <Icon
         name="terminal"
-        className="pointer-events-none absolute top-3 left-3 text-ink-faint"
+        className="pointer-events-none absolute top-3 left-3 text-ink-subtle"
       />
       <div
         ref={mirror}

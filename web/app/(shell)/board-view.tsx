@@ -4,19 +4,24 @@ import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { AutoRefresh } from "@/components/auto-refresh";
+import { Attention } from "@/components/board/attention";
 import {
-  type AppRequests,
-  Attention,
-  CellKey,
+  SelectFilter,
+  TextFilter,
+  useFilter
+} from "@/components/board/filters";
+import {
   Matrix,
-  Pagination,
   type ServerCpu,
-  StateChips
-} from "@/components/board";
+  type ServiceRequests
+} from "@/components/board/matrix";
+import { Pagination } from "@/components/board/pagination";
+import { CellKey, StateChips } from "@/components/board/state";
 import { RANGE_NOTE } from "@/components/charts/format";
 import { HistoryState, historyCode } from "@/components/charts/history-state";
 import { RangePicker, useRange } from "@/components/charts/range-picker";
 import { useCrumbs } from "@/components/crumbs";
+import { Icon } from "@/components/icon";
 import { DeploysCard } from "@/components/overview/deploys-card";
 import { last, stillFailed, values } from "@/components/overview/figures";
 import { FleetCharts } from "@/components/overview/fleet-charts";
@@ -30,18 +35,18 @@ import {
 } from "@/components/page";
 import { Pending } from "@/components/pending";
 import { averageRate } from "@/components/traffic/series";
-import { Button, ButtonLink } from "@/components/ui/button";
-import { Field, Filters } from "@/components/ui/field";
+import { ButtonLink } from "@/components/ui/button";
+import { Filters } from "@/components/ui/field";
 import { Disclosure } from "@/components/ui/reveal";
 import { Segmented, segmentClass } from "@/components/ui/segmented";
 import { queries } from "@/lib/api/queries";
 import { cx } from "@/lib/cx";
 import { LABELS, pathWith } from "@/lib/drift";
-import { pluralize } from "@/lib/text";
+import { pluralize, sentenceCase } from "@/lib/text";
 
 const KEYS = [
   "project",
-  "app",
+  "q",
   "state",
   "group",
   "view",
@@ -56,7 +61,7 @@ const FLEET_METRICS =
   "requests,errors_4xx,errors_5xx,p50,p95,p99,cpu_percent,memory,memory_percent";
 
 // The overview: the fleet's figures and charts over a range, what needs
-// attention and what is deploying, then every app on every server.
+// attention and what is deploying, then every service on every server.
 export const BoardView = ({ path }: { path: string }) => {
   useCrumbs([{ label: "Overview" }]);
   const search = useSearchParams();
@@ -65,12 +70,13 @@ export const BoardView = ({ path }: { path: string }) => {
   const page = Number.parseInt(query.page ?? "", 10);
   const project = Number.parseInt(query.project ?? "", 10);
   const [range, setRange] = useRange("24h");
+  const filter = useFilter(query);
 
   const read = useQuery(
     queries.board({
       project:
         Number.isSafeInteger(project) && project > 0 ? project : undefined,
-      app: query.app,
+      q: query.q,
       state: query.state,
       group: query.group,
       view: query.view,
@@ -145,7 +151,7 @@ export const BoardView = ({ path }: { path: string }) => {
   const steps = [
     {
       title: "Add a server",
-      detail: "Run the join line on a box. Your services run on its nodes.",
+      detail: "Run the join command on a server. Your services run on it.",
       href: "/servers/add",
       done: board.getting_started.reports
     },
@@ -175,13 +181,13 @@ export const BoardView = ({ path }: { path: string }) => {
   const fleet = servers.data?.servers;
   const off = historyCode(summary.error);
 
-  // The board's Req, 24h column, from each service's requests; left out
+  // The board's "Requests, 24h" column, from each service's requests; left out
   // while history is off or the read failed.
-  let requests: AppRequests | null = null;
+  let requests: ServiceRequests | null = null;
   if (byService.data) {
     const lines = byService.data.series;
     requests = {
-      byApp: new Map(
+      byService: new Map(
         lines
           .filter((l) => l.group && l.group !== "other")
           .map((l) => [
@@ -195,7 +201,7 @@ export const BoardView = ({ path }: { path: string }) => {
       complete: !lines.some((l) => l.group === "other")
     };
   } else if (byService.isFetching) {
-    requests = { byApp: new Map(), complete: false };
+    requests = { byService: new Map(), complete: false };
   }
   // Each server's CPU now: its newest figure from the last few steps, so a
   // silent server has none. Past the top ten the API folds servers into
@@ -221,7 +227,7 @@ export const BoardView = ({ path }: { path: string }) => {
   const total = Object.values(board.summary).reduce((a, b) => a + b, 0);
   const inSync = board.summary.in_sync ?? 0;
   const look = total - inSync - (board.summary.unknown ?? 0);
-  const noun = board.view === "apps" ? "app" : "server";
+  const noun = board.view === "services" ? "service" : "server";
   const note = board.state
     ? `Showing ${pluralize(board.rows, noun)} with ${/^[aeiou]/i.test(LABELS[board.state] ?? "") ? "an" : "a"} ${(LABELS[board.state] ?? board.state).toLowerCase()} cell`
     : filtered.length
@@ -255,7 +261,7 @@ export const BoardView = ({ path }: { path: string }) => {
               <li
                 key={step.title}
                 className={cx(
-                  "flex gap-3 rounded-lg border p-3",
+                  "flex gap-3 rounded-card border p-3",
                   step.done ? "border-line bg-surface" : "border-accent/40"
                 )}
               >
@@ -267,11 +273,16 @@ export const BoardView = ({ path }: { path: string }) => {
                       : "bg-accent text-accent-ink"
                   )}
                 >
-                  {step.done ? "✓" : i + 1}
+                  {step.done ? (
+                    <Icon name="check" className="size-3.5" />
+                  ) : (
+                    i + 1
+                  )}
                 </span>
                 <div>
                   {step.done ? (
                     <span className="font-medium text-ink-muted line-through">
+                      <span className="sr-only">Done: </span>
                       {step.title}
                     </span>
                   ) : (
@@ -327,7 +338,7 @@ export const BoardView = ({ path }: { path: string }) => {
         </>
       )}
 
-      <section className="grid grid-cols-[repeat(auto-fit,minmax(min(28.75rem,100%),1fr))] items-start gap-4">
+      <section className="grid grid-cols-auto-lg items-start gap-4">
         <Attention board={board} failed={failed} />
         {recent.data && running.data ? (
           <DeploysCard
@@ -340,13 +351,13 @@ export const BoardView = ({ path }: { path: string }) => {
       </section>
 
       <section
-        className="min-w-0 rounded-tile border border-line bg-canvas"
+        className="min-w-0 rounded-card border border-line bg-canvas"
         aria-labelledby="everything"
       >
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
           <div className="flex flex-col gap-0.5">
-            <h2 id="everything" className="text-sm font-medium">
-              Every app on every server
+            <h2 id="everything" className="text-sm font-semibold">
+              Every service on every server
             </h2>
             <span className="text-xs text-ink-muted">
               {pluralize(total, "placement")} · {inSync} in sync · {look} need
@@ -356,17 +367,17 @@ export const BoardView = ({ path }: { path: string }) => {
           <Segmented as="nav" aria-label="Rows">
             <Link
               className={segmentClass()}
-              href={at({ view: "apps", page: undefined })}
-              aria-current={board.view === "apps" ? "true" : undefined}
+              href={at({ view: "services", page: undefined })}
+              aria-current={board.view === "services" ? "true" : undefined}
             >
-              Apps × servers
+              Services × servers
             </Link>
             <Link
               className={segmentClass()}
               href={at({ view: "servers", page: undefined })}
               aria-current={board.view === "servers" ? "true" : undefined}
             >
-              Servers × apps
+              Servers × services
             </Link>
           </Segmented>
         </div>
@@ -379,70 +390,51 @@ export const BoardView = ({ path }: { path: string }) => {
 
         <div className="border-b border-line px-4 py-2.5">
           <Disclosure summary="Filters" open={filtered.length > 0}>
-            <Filters key={search.toString()} action={path}>
-              <input type="hidden" name="view" value={board.view} />
-              {board.state && (
-                <input type="hidden" name="state" value={board.state} />
-              )}
-              {query.range && (
-                <input type="hidden" name="range" value={query.range} />
-              )}
-              <Field label="App" name="app">
-                <input
-                  type="search"
-                  id="app"
-                  name="app"
-                  defaultValue={query.app}
-                  placeholder="Service"
-                />
-              </Field>
-              <Field label="Project" name="project">
-                <select
-                  id="project"
-                  name="project"
-                  defaultValue={query.project ?? ""}
-                >
-                  <option value="">All</option>
-                  {board.projects.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
-              </Field>
+            <Filters onSubmit={(e) => e.preventDefault()}>
+              <TextFilter
+                id="q"
+                label="Service"
+                value={query.q ?? ""}
+                placeholder="Name"
+                onChange={(q) => filter({ q })}
+              />
+              <SelectFilter
+                id="project"
+                label="Project"
+                value={query.project ?? ""}
+                options={board.projects.map((p) => ({
+                  value: String(p.id),
+                  label: p.name
+                }))}
+                onChange={(project) => filter({ project })}
+              />
               {LABEL_KEYS.map((key) => (
-                <Field
+                <SelectFilter
                   key={key}
-                  label={key.charAt(0).toUpperCase() + key.slice(1)}
-                  htmlFor={key}
-                  name={key}
-                >
-                  <select id={key} name={key} defaultValue={query[key] ?? ""}>
-                    <option value="">All</option>
-                    {(board.label_values[key] ?? []).map((v) => (
-                      <option key={v} value={v}>
-                        {v}
-                      </option>
-                    ))}
-                  </select>
-                </Field>
+                  id={key}
+                  label={sentenceCase(key)}
+                  value={query[key] ?? ""}
+                  options={(board.label_values[key] ?? []).map((v) => ({
+                    value: v,
+                    label: v
+                  }))}
+                  onChange={(value) => filter({ [key]: value })}
+                />
               ))}
-              <Field label="Group by" name="group">
-                <select
-                  id="group"
-                  name="group"
-                  defaultValue={query.group ?? ""}
-                >
-                  <option value="">Automatic</option>
-                  <option value="none">Nothing</option>
-                  {LABEL_KEYS.map((key) => (
-                    <option key={key} value={key}>
-                      {key.charAt(0).toUpperCase() + key.slice(1)}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-              <Button type="submit">Apply</Button>
+              <SelectFilter
+                id="group"
+                label="Group by"
+                value={query.group ?? ""}
+                all="Automatic"
+                options={[
+                  { value: "none", label: "Nothing" },
+                  ...LABEL_KEYS.map((key) => ({
+                    value: key,
+                    label: sentenceCase(key)
+                  }))
+                ]}
+                onChange={(group) => filter({ group })}
+              />
               {Object.keys(board.filters).some((k) => k !== "view") && (
                 <ButtonLink
                   href={pathWith(
@@ -471,7 +463,7 @@ export const BoardView = ({ path }: { path: string }) => {
               icon="board"
               action={
                 board.projects.length === 0 ? (
-                  <ButtonLink href="/projects">Create a project</ButtonLink>
+                  <ButtonLink href="/projects/new">Create a project</ButtonLink>
                 ) : (
                   <ButtonLink
                     href={pathWith(

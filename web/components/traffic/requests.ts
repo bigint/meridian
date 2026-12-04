@@ -134,12 +134,60 @@ const same = (a: Incoming, b: Request): boolean => {
   );
 };
 
-// HH:MM:SS in UTC, as the rest of the page.
-export const clock = (ms: number) => new Date(ms).toISOString().slice(11, 19);
-
-// What merging new rows did: the list, and how many of the oldest were let
-// go to keep it at KEEP.
+// What merging new rows did: the list, and how many of the oldest shown
+// rows were let go to keep it at KEEP.
 type Merged = { rows: Request[]; dropped: number };
+
+// Where a row sits while a batch merges: in the list as it was, or among the
+// batch's new rows.
+type Slot = { rows: Request[]; i: number };
+
+// The first row of a list kept newest first that is older than at.
+const olderThan = (rows: readonly Request[], at: number): number => {
+  let lo = 0;
+  let hi = rows.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if ((rows[mid] as Request).at >= at) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+};
+
+// The other half of r among the rows near it in time: the newest one.
+const otherHalf = (
+  rows: readonly Request[],
+  fresh: readonly Request[],
+  r: Incoming
+): Slot | null => {
+  const fits = (o: Request) =>
+    o.forwarded !== r.forwarded &&
+    Math.abs(o.at - r.at) < PAIR_MS &&
+    same(r, o);
+  let held: number | null = null;
+  for (let i = olderThan(rows, r.at + PAIR_MS); i < rows.length; i++) {
+    const o = rows[i] as Request;
+    if (o.at <= r.at - PAIR_MS) break;
+    if (fits(o)) {
+      held = i;
+      break;
+    }
+  }
+  let added: number | null = null;
+  for (const [i, o] of fresh.entries()) {
+    if (fits(o) && (added === null || o.at > (fresh[added] as Request).at)) {
+      added = i;
+    }
+  }
+  // A held row comes before a new one of the same time.
+  if (
+    added !== null &&
+    (held === null || (fresh[added] as Request).at > (rows[held] as Request).at)
+  ) {
+    return { rows: fresh as Request[], i: added };
+  }
+  return held === null ? null : { rows: rows as Request[], i: held };
+};
 
 // mergeRequests puts new requests, live or stored, into a list kept newest
 // first, each request once:
@@ -148,61 +196,84 @@ type Merged = { rows: Request[]; dropped: number };
 // - a forward and the row of the node that served it become that row, with
 //   the forwarding node as via; a forward whose other half hasn't come
 //   shows on its own, marked forwarded.
-// ids numbers new rows. Past KEEP, the oldest rows go.
+// ids numbers new rows. shown says which rows the page shows (a service's,
+// when it is narrowed to one): past KEEP of those the oldest go, and rows it
+// doesn't show never push one out (they are kept up to KEEP of their own,
+// to pair with). A whole batch merges in one pass and one sort.
 export const mergeRequests = (
   list: Request[],
   incoming: Incoming[],
-  ids: { next: number }
+  ids: { next: number },
+  shown: (r: Request) => boolean = () => true
 ): Merged => {
-  let out = list;
-  let keys: Map<string, number> | null = null;
-  const index = () => {
-    if (!keys) {
-      keys = new Map();
-      for (const [i, r] of out.entries()) keys.set(r.key, i);
+  const rows = list.slice();
+  const fresh: Request[] = [];
+  let changed = false;
+  const slots = new Map<string, Slot>();
+  for (const [i, r] of rows.entries()) slots.set(r.key, { rows, i });
+  const put = (slot: Slot, row: Request, was: string) => {
+    slot.rows[slot.i] = row;
+    changed = true;
+    if (was !== row.key) {
+      slots.delete(was);
+      slots.set(row.key, slot);
     }
-    return keys;
   };
+
   for (const r of incoming) {
     const key = keyOf(r);
-    const held = index().get(key);
-    if (held !== undefined) {
-      const other = out[held] as Request;
+    const held = slots.get(key);
+    if (held) {
+      const other = held.rows[held.i] as Request;
       if (other.forwarded && !r.forwarded) {
         // The served row of a lone forward: it takes the forward's place.
-        out = out.slice();
-        out[held] = { ...r, id: other.id, key, via: other.server };
-        keys = null;
+        put(held, { ...r, id: other.id, key, via: other.server }, other.key);
       } else if (r.forwarded && !other.forwarded && !other.via) {
         // The forward of a served row (stored rows never have one).
-        out = out.slice();
-        out[held] = { ...other, via: r.server };
+        put(held, { ...other, via: r.server }, other.key);
       }
       continue;
     }
-    // Look among the rows near it in time for the other half.
-    const at = out.findIndex(
-      (o) =>
-        o.forwarded !== r.forwarded &&
-        Math.abs(o.at - r.at) < PAIR_MS &&
-        same(r, o)
-    );
-    if (at >= 0) {
-      const other = out[at] as Request;
-      out = out.slice();
-      out[at] = r.forwarded
-        ? { ...other, via: r.server }
-        : { ...r, id: other.id, key, via: other.server, forwarded: false };
-      keys = null;
+    const pair = otherHalf(rows, fresh, r);
+    if (pair) {
+      const other = pair.rows[pair.i] as Request;
+      put(
+        pair,
+        r.forwarded
+          ? { ...other, via: r.server }
+          : { ...r, id: other.id, key, via: other.server, forwarded: false },
+        other.key
+      );
       continue;
     }
-    const row: Request = { ...r, id: ids.next++, key };
-    // Newest first: from the end, as stored pages are the oldest.
-    let i = out.length;
-    while (i > 0 && (out[i - 1] as Request).at < row.at) i--;
-    out = [...out.slice(0, i), row, ...out.slice(i)];
-    keys = null;
+    slots.set(key, { rows: fresh, i: fresh.length });
+    fresh.push({ ...r, id: ids.next++, key });
+    changed = true;
   }
-  const dropped = Math.max(out.length - KEEP, 0);
-  return { rows: dropped ? out.slice(0, KEEP) : out, dropped };
+  if (!changed) return { rows: list, dropped: 0 };
+
+  // Newest first; of the same time, held rows before new ones, and new ones
+  // in the order they came (the sort is stable).
+  const merged = rows.concat(fresh).sort((a, b) => b.at - a.at);
+
+  const kept: Request[] = [];
+  let visible = 0;
+  let hidden = 0;
+  let dropped = 0;
+  for (const r of merged) {
+    if (shown(r)) {
+      if (visible === KEEP) dropped++;
+      else {
+        visible++;
+        kept.push(r);
+      }
+    } else if (visible < KEEP && hidden < KEEP) {
+      hidden++;
+      kept.push(r);
+    }
+  }
+  return {
+    rows: kept.length === merged.length ? merged : kept,
+    dropped
+  };
 };

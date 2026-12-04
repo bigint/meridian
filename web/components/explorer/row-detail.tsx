@@ -1,10 +1,12 @@
 "use client";
 
-import { useState } from "react";
 import { Icon } from "@/components/icon";
 import { useEscape } from "@/components/settings/escape";
 import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/icon-button";
 import { cx } from "@/lib/cx";
+import { clockMs, longDate } from "@/lib/time";
+import { useCopy } from "@/lib/use-copy";
 import {
   attributesOf,
   duration,
@@ -39,14 +41,14 @@ const SIGN: Record<string, string> = {
 // A row's fields, in the order the detail lists them. Only fields MQL can
 // filter on carry a value; the rest are shown.
 const fieldsOf = (row: Row, source: Source): Field[] => {
-  const at = stamp(text(row, "ts"));
-  const year = text(row, "ts").slice(0, 4);
+  const ts = text(row, "ts");
+  const valid = !Number.isNaN(Date.parse(ts));
   const look = lookOf(groupOf(row, source));
   const eq: [string, string] = ["=", "!="];
   const out: Field[] = [
     {
       name: "ts",
-      shown: `${at.day} ${year}, ${at.clock}`,
+      shown: valid ? `${longDate(ts)}, ${clockMs(ts)} UTC` : ts,
       note: "set by the range"
     }
   ];
@@ -172,7 +174,8 @@ export const RowDetail = ({
   onTerm: (name: string, op: string, value: string) => void;
   onClose: () => void;
 }) => {
-  return row ? <Detail row={row} {...rest} /> : null;
+  // Keyed by the row, so a copy of one row's JSON doesn't read as another's.
+  return row ? <Detail key={String(row.id)} row={row} {...rest} /> : null;
 };
 
 const Detail = ({
@@ -186,19 +189,10 @@ const Detail = ({
   onTerm: (name: string, op: string, value: string) => void;
   onClose: () => void;
 }) => {
-  const [copied, setCopied] = useState<string | null>(null);
+  const { copied, copy } = useCopy();
   useEscape(onClose);
-  const id = String(row.id);
   const json = jsonOf(row);
   const look = lookOf(groupOf(row, source));
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(json);
-      setCopied(id);
-    } catch {
-      setCopied(null);
-    }
-  };
   return (
     <aside
       id={DETAIL_ID}
@@ -220,21 +214,19 @@ const Detail = ({
           </span>
         </span>
         <span className="inline-flex shrink-0 items-center gap-1">
-          <Button type="button" size="small" onClick={copy}>
-            <Icon name={copied === id ? "copied" : "copy"} size={14} />
-            <span aria-live="polite">
-              {copied === id ? "Copied" : "Copy JSON"}
-            </span>
+          <Button type="button" size="small" onClick={() => copy(json)}>
+            <Icon name={copied ? "copied" : "copy"} size={14} />
+            {copied ? "Copied" : "Copy JSON"}
           </Button>
-          <button
-            type="button"
+          <span role="status" className="sr-only">
+            {copied ? "Copied" : ""}
+          </span>
+          <IconButton
+            icon="close"
+            label="Close"
+            aria-keyshortcuts="Escape"
             onClick={onClose}
-            aria-label="Close"
-            data-tooltip="Close (Esc)"
-            className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-ink-muted hover:bg-raised hover:text-ink icons:size-4"
-          >
-            <Icon name="missing" />
-          </button>
+          />
         </span>
       </div>
       <ul aria-label="Fields">
@@ -269,8 +261,8 @@ const Detail = ({
                       type="button"
                       onClick={() => onTerm(f.name, op, f.value ?? "")}
                       aria-label={`Add ${short(term)} to the query`}
-                      title={`Add ${short(term)} to the query`}
-                      className="grid size-6 cursor-pointer place-items-center rounded-md border-0 bg-transparent font-mono text-sm text-ink-muted hover:bg-raised hover:text-ink"
+                      data-tooltip={`Add ${short(term)} to the query`}
+                      className="grid size-7 cursor-pointer place-items-center rounded-md border-0 bg-transparent font-mono text-sm text-ink-muted hover:bg-raised hover:text-ink"
                     >
                       {SIGN[op]}
                     </button>
@@ -287,7 +279,7 @@ const Detail = ({
         <span className="text-2xs font-medium tracking-wider text-ink-muted uppercase">
           JSON
         </span>
-        <pre className="max-h-75 overflow-auto rounded-lg border border-line bg-surface px-3 py-2.5 text-xs/4.5 whitespace-pre text-ink">
+        <pre className="max-h-75 overflow-auto rounded-card border border-line bg-surface px-3 py-2.5 text-xs/4.5 whitespace-pre text-ink">
           {json}
         </pre>
       </div>

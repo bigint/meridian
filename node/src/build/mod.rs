@@ -2,7 +2,8 @@
 //! it claims the oldest queued build, fetches the commit's source through
 //! Meridian, builds it with its Dockerfile or Railpack on BuildKit, pushes
 //! the image to the builder's registry, streams the log as it goes and says
-//! how the build ended. A 409 on the log means the build was cancelled.
+//! how the build ended. A 409 or 404 on the log means the build was
+//! cancelled, or is no longer this builder's.
 //!
 //! Which build runs is Meridian's call: it skips a `[skip ci]` commit and
 //! replaces a queued build with a newer commit's before a builder claims it.
@@ -18,6 +19,7 @@ mod source;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use meridian_proto::runtime::report;
 use tokio_util::sync::CancellationToken;
 
 pub use self::api::ApiError;
@@ -27,12 +29,10 @@ pub use self::plan::PlanError;
 pub use self::source::SourceError;
 use crate::env_or;
 use crate::meridian::{self, Meridian, MeridianError};
-use crate::report::report;
 
-/// buildkitd as the installer runs it: its TCP port published on the
-/// builder's loopback. `meridian-builder` runs on the host's network, where
-/// Docker's names for containers don't resolve.
-pub const DEFAULT_BUILDKIT_HOST: &str = "tcp://127.0.0.1:1234";
+/// buildkitd as the installer runs it: its unix socket, in the volume the
+/// installer shares between `meridian-buildkitd` and `meridian-builder`.
+pub const DEFAULT_BUILDKIT_HOST: &str = "unix:///run/buildkit/buildkitd.sock";
 
 /// The User-Agent of a builder's requests.
 pub fn user_agent() -> String {

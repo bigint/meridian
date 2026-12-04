@@ -1,5 +1,5 @@
-//! Waiting between attempts: jitter, doubling backoff, and Meridian's
-//! `Retry-After`.
+//! Waiting between attempts, for everything that calls Meridian: jitter,
+//! doubling backoff, and Meridian's `Retry-After`.
 
 use std::time::{Duration, SystemTime};
 

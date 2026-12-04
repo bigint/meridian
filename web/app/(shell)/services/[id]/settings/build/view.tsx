@@ -23,7 +23,7 @@ export const ServiceBuildView = () => {
         title="Build"
         meta="How the image is made and started"
       >
-        {() => (
+        {(state) => (
           <>
             {repo && (
               <>
@@ -38,6 +38,7 @@ export const ServiceBuildView = () => {
                   label="Dockerfile path"
                   hint="From the root directory. Blank uses its Dockerfile."
                   name="dockerfile_path"
+                  errors={state.errors}
                 >
                   <input
                     type="text"
@@ -45,6 +46,7 @@ export const ServiceBuildView = () => {
                     name="dockerfile_path"
                     className="font-mono"
                     placeholder="apps/web/Dockerfile"
+                    maxLength={255}
                     defaultValue={s.source.dockerfile_path}
                   />
                 </Field>

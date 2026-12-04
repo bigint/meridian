@@ -5,13 +5,16 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
+use serde_json::json;
 
 use super::convert::{deployment_out, deployment_with_actor};
-use super::{MSG_NO_DEPLOYMENT, MSG_NO_SERVICE, deploy_error, deployed, head};
+use super::{deploy_error, deployed, head};
+use crate::api::github::github_failure;
 use crate::api::model::{AutoDeployInput, Deployment, ErrorBody, IdParams};
 use crate::api::{ApiError, AppState, ClientIp, JsonBody, Path, SignedIn};
-use crate::auth::User;
+use crate::auth::{DEPLOY_RETRY_AFTER, User};
 use crate::deployments::{self, DeployError, Head, Kind, Request};
+use crate::events::{self, Event, Subject, SubjectType};
 use crate::githost::GitError;
 use crate::report::report;
 use crate::service::{self, KIND_REPO};
@@ -24,10 +27,7 @@ fn check_limit(state: &AppState, ip: &ClientIp) -> Result<(), ApiError> {
     if state.auth.deploys().allow(&ip.0) {
         Ok(())
     } else {
-        Err(ApiError::message(
-            StatusCode::TOO_MANY_REQUESTS,
-            MSG_TOO_MANY,
-        ))
+        Err(ApiError::too_many(MSG_TOO_MANY, DEPLOY_RETRY_AFTER))
     }
 }
 
@@ -45,10 +45,10 @@ fn made(d: &deployments::Deployment, user: &User) -> Response {
     params(IdParams),
     responses(
         (status = 201, description = "Deploying.", body = Deployment),
-        (status = 401, description = "Not signed in."),
-        (status = 404, description = "Not found.", body = ErrorBody),
+        (status = 404, description = "No such service.", body = ErrorBody),
         (status = 409, description = "Not now; the error says why.", body = ErrorBody),
         (status = 429, description = "Too many deploys; try again in a minute.", body = ErrorBody),
+        (status = 503, description = "GitHub isn't connected or didn't answer.", body = ErrorBody),
     )
 )]
 pub(super) async fn apply_service(
@@ -63,14 +63,14 @@ pub(super) async fn apply_service(
     let mut conn = state.store.read().acquire().await?;
     let (source, build) = deployments::build_source(&mut conn, state.vault.as_ref(), id)
         .await
-        .map_err(|err| deploy_error(err, MSG_NO_SERVICE))?;
+        .map_err(|err| deploy_error(err, "service"))?;
     drop(conn);
     let head = if build {
         match head(&state, &source.repo, &source.branch).await {
             Ok(head) => Some(head),
             Err(err) => {
                 tracing::warn!(service = id, error = %err, "read a branch head");
-                return Err(ApiError::message(StatusCode::CONFLICT, err.message));
+                return Err(github_failure(err));
             }
         }
     } else {
@@ -81,12 +81,12 @@ pub(super) async fn apply_service(
         state.vault.as_ref(),
         id,
         user.id,
-        head.as_ref(),
+        head.as_ref().map(|head| (&source, head)),
         store::now(),
     )
     .await
-    .map_err(|err| deploy_error(err, MSG_NO_SERVICE))?;
-    deployed(&state, &d).await?;
+    .map_err(|err| deploy_error(err, "service"))?;
+    deployed(&state, &d).await;
     Ok(made(&d, &user))
 }
 
@@ -98,8 +98,7 @@ pub(super) async fn apply_service(
     params(IdParams),
     responses(
         (status = 201, description = "Deploying.", body = Deployment),
-        (status = 401, description = "Not signed in."),
-        (status = 404, description = "Not found.", body = ErrorBody),
+        (status = 404, description = "No such service.", body = ErrorBody),
         (status = 409, description = "Not now; the error says why.", body = ErrorBody),
         (status = 429, description = "Too many deploys; try again in a minute.", body = ErrorBody),
     )
@@ -122,8 +121,8 @@ pub(super) async fn redeploy_service(
         store::now(),
     )
     .await
-    .map_err(|err| deploy_error(err, MSG_NO_SERVICE))?;
-    deployed(&state, &d).await?;
+    .map_err(|err| deploy_error(err, "service"))?;
+    deployed(&state, &d).await;
     Ok(made(&d, &user))
 }
 
@@ -137,6 +136,7 @@ enum KnowHeadError {
 
 /// Makes sure a repository service has a last head to build: one read from
 /// GitHub when Meridian has none yet, such as after a failed first read.
+/// It is kept only while the service still builds that branch.
 async fn know_head(state: &AppState, id: i64) -> Result<(), KnowHeadError> {
     let Some(svc) = service::get(state.store.read(), id).await? else {
         return Ok(());
@@ -147,8 +147,13 @@ async fn know_head(state: &AppState, id: i64) -> Result<(), KnowHeadError> {
     }
     let head = head(state, &source.repo, &source.branch).await?;
     let mut tx = state.store.write().await?;
-    service::set_head(&mut *tx, id, &head.sha, store::now()).await?;
-    tx.commit().await?;
+    let unchanged = service::get(&mut *tx, id)
+        .await?
+        .is_some_and(|now| now.last_head.is_none() && now.settings.source.same_branch(source));
+    if unchanged {
+        service::set_head(&mut *tx, id, &head.sha, store::now()).await?;
+        tx.commit().await?;
+    }
     Ok(())
 }
 
@@ -160,8 +165,7 @@ async fn know_head(state: &AppState, id: i64) -> Result<(), KnowHeadError> {
     params(IdParams),
     responses(
         (status = 201, description = "Deploying.", body = Deployment),
-        (status = 401, description = "Not signed in."),
-        (status = 404, description = "Not found.", body = ErrorBody),
+        (status = 404, description = "No such deployment.", body = ErrorBody),
         (status = 409, description = "Not now; the error says why.", body = ErrorBody),
         (status = 429, description = "Too many deploys; try again in a minute.", body = ErrorBody),
     )
@@ -181,8 +185,8 @@ pub(super) async fn rollback_deployment(
         store::now(),
     )
     .await
-    .map_err(|err| deploy_error(err, MSG_NO_DEPLOYMENT))?;
-    deployed(&state, &d).await?;
+    .map_err(|err| deploy_error(err, "deployment"))?;
+    deployed(&state, &d).await;
     Ok(made(&d, &user))
 }
 
@@ -194,18 +198,20 @@ pub(super) async fn rollback_deployment(
     params(IdParams),
     responses(
         (status = 200, description = "Cancelled.", body = Deployment),
-        (status = 401, description = "Not signed in."),
-        (status = 404, description = "Not found.", body = ErrorBody),
+        (status = 404, description = "No such deployment.", body = ErrorBody),
         (status = 409, description = "Not now; the error says why.", body = ErrorBody),
     )
 )]
 pub(super) async fn cancel_deployment(
     State(state): State<AppState>,
+    SignedIn { user, .. }: SignedIn,
     Path(IdParams { id }): Path<IdParams>,
 ) -> Result<Json<Deployment>, ApiError> {
-    let d = deployments::cancel(&state.store, id, store::now())
+    let mut tx = state.store.write().await?;
+    let d = deployments::cancel(&mut tx, id, user.id, store::now())
         .await
-        .map_err(|err| deploy_error(err, MSG_NO_DEPLOYMENT))?;
+        .map_err(|err| deploy_error(err, "deployment"))?;
+    tx.commit().await?;
     state.changed();
     Ok(Json(deployment_with_actor(state.store.read(), &d).await?))
 }
@@ -219,8 +225,7 @@ pub(super) async fn cancel_deployment(
     request_body = AutoDeployInput,
     responses(
         (status = 204, description = "Saved."),
-        (status = 401, description = "Not signed in."),
-        (status = 404, description = "Not found.", body = ErrorBody),
+        (status = 404, description = "No such service.", body = ErrorBody),
     )
 )]
 pub(super) async fn set_service_auto_deploy(
@@ -229,7 +234,7 @@ pub(super) async fn set_service_auto_deploy(
     Path(IdParams { id }): Path<IdParams>,
     JsonBody(input): JsonBody<AutoDeployInput>,
 ) -> Result<StatusCode, ApiError> {
-    let not_found = || ApiError::message(StatusCode::NOT_FOUND, MSG_NO_SERVICE);
+    let not_found = || ApiError::not_found("service");
     let svc = service::get(state.store.read(), id)
         .await?
         .ok_or_else(not_found)?;
@@ -257,7 +262,8 @@ pub(super) async fn set_service_auto_deploy(
     };
     let now = store::now();
     let mut tx = state.store.write().await?;
-    service::get(&mut *tx, id).await?.ok_or_else(not_found)?;
+    let svc = service::get(&mut *tx, id).await?.ok_or_else(not_found)?;
+    let was_paused = svc.auto_deploy_paused_at.is_some();
     if input.paused {
         service::pause_auto_deploy(&mut *tx, id, now).await?;
     } else {
@@ -268,6 +274,27 @@ pub(super) async fn set_service_auto_deploy(
         .bind(id)
         .execute(&mut *tx)
         .await?;
+    }
+    // Saying again what is already so changes nothing, so records nothing.
+    if input.paused != was_paused {
+        let verb = if input.paused { "Paused" } else { "Resumed" };
+        let mut details = events::summary(format!("{verb} auto-deploy of {}", svc.name));
+        details.insert("paused".to_owned(), json!(input.paused));
+        events::record(
+            &mut *tx,
+            Event {
+                action: "service.auto_deploy",
+                actor: Some(user.id),
+                subject: Some(Subject {
+                    kind: SubjectType::Service,
+                    id,
+                }),
+                details,
+                at: now,
+            },
+        )
+        .await
+        .map_err(ApiError::internal)?;
     }
     tx.commit().await?;
     if let Some(head) = catch_up_to.filter(|h| !h.sha.is_empty()) {

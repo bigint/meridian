@@ -1,17 +1,18 @@
 //! What agents send, a table at a time, and the rows ClickHouse's columns
-//! take. Agents' rows are read leniently (a missing field is zero), but a
-//! row with no valid time, or naming a service that doesn't exist, is
-//! skipped and counted.
+//! take. Agents' rows are `meridian-proto`'s; a line that isn't one, or
+//! whose time ClickHouse can't hold, or that names a service that doesn't
+//! exist or that never ran on the sending server, is skipped and counted.
 //!
 //! The agent reads a container's ids from its labels, which anything on the
 //! node can set, so only the service is taken from a row: the project is the
 //! one the service belongs to in the store, and a deployment that isn't that
 //! service's is dropped to 0.
 
-use serde::{Deserialize, Serialize};
+use meridian_proto::agent::telemetry::{ContainerRow, HostRow, HttpRow, LogRow, LogStream};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
 use time::OffsetDateTime;
 use time::format_description::FormatItem;
-use time::format_description::well_known::Rfc3339;
 use time::macros::format_description;
 
 use super::levels::{Attributes, clip, level};
@@ -62,7 +63,7 @@ pub struct Converted {
 
 /// Why a line makes no row.
 enum RowError {
-    /// No valid time, or a service that doesn't exist: skipped.
+    /// A time out of range, or a service that doesn't exist: skipped.
     Bad,
     /// The store couldn't say: the batch fails.
     Store(sqlx::Error),
@@ -74,13 +75,9 @@ impl From<sqlx::Error> for RowError {
     }
 }
 
-/// A time as ClickHouse's `DateTime` can hold it, from the RFC 3339 the
-/// agent sent.
-fn timestamp(ts: Option<&str>) -> Result<OffsetDateTime, RowError> {
-    let ts = ts
-        .and_then(|ts| OffsetDateTime::parse(ts, &Rfc3339).ok())
-        .ok_or(RowError::Bad)?
-        .to_offset(time::UtcOffset::UTC);
+/// `ts` in UTC, when ClickHouse's `DateTime` can hold it.
+fn timestamp(ts: OffsetDateTime) -> Result<OffsetDateTime, RowError> {
+    let ts = ts.to_offset(time::UtcOffset::UTC);
     if (1970..=2105).contains(&ts.year()) {
         Ok(ts)
     } else {
@@ -99,14 +96,20 @@ fn replica(container: &str) -> String {
 
 impl Convert<'_> {
     /// The project and deployment a row of `service` is filed under. A row
-    /// with no service has no project; one whose service doesn't exist is
-    /// skipped.
+    /// with no service has no project; one whose service doesn't exist, or
+    /// never ran on this server, is skipped, so a node can't file rows
+    /// under another node's services.
     async fn ids(&self, service: i64, deployment: i64) -> Result<(i64, i64), RowError> {
         if service <= 0 {
             return Ok((0, 0));
         }
         let project = self.resolver.project(self.store, service).await?;
-        if project == 0 {
+        if project == 0
+            || !self
+                .resolver
+                .runs_on(self.store, self.server, service)
+                .await?
+        {
             return Err(RowError::Bad);
         }
         let deployment = if deployment > 0 {
@@ -119,9 +122,9 @@ impl Convert<'_> {
     }
 
     pub fn hosts(&self, body: &[u8]) -> Result<Converted, ConvertError> {
-        let (lines, mut out) = Lines::<HostIn>::parse(body);
+        let (lines, mut out) = Lines::<HostRow>::parse(body);
         for r in lines.rows {
-            out.push(timestamp(r.ts.as_deref()).map(|ts| HostOut {
+            out.push(timestamp(r.ts).map(|ts| HostOut {
                 ts: format(ts, SECONDS),
                 server_id: self.server,
                 cpu_cores: r.cpu_cores,
@@ -129,8 +132,8 @@ impl Convert<'_> {
                 mem_used: r.mem_used,
                 mem_total: r.mem_total,
                 load1: r.load1,
-                disk_used: r.disk_used,
-                disk_total: r.disk_total,
+                disk_used: r.disk_used.unwrap_or(0),
+                disk_total: r.disk_total.unwrap_or(0),
                 net_rx: r.net_rx,
                 net_tx: r.net_tx,
             }))?;
@@ -139,21 +142,21 @@ impl Convert<'_> {
     }
 
     pub async fn containers(&self, body: &[u8]) -> Result<Converted, ConvertError> {
-        let (lines, mut out) = Lines::<ContainerIn>::parse(body);
+        let (lines, mut out) = Lines::<ContainerRow>::parse(body);
         for r in lines.rows {
             out.push(self.container(r).await)?;
         }
         out.finish(lines.garbage)
     }
 
-    async fn container(&self, r: ContainerIn) -> Result<ContainerOut, RowError> {
-        let ts = timestamp(r.ts.as_deref())?;
-        let (project, deployment) = self.ids(r.service, r.deployment).await?;
+    async fn container(&self, r: ContainerRow) -> Result<ContainerOut, RowError> {
+        let ts = timestamp(r.ts)?;
+        let (project, deployment) = self.ids(r.ids.service, r.ids.deployment).await?;
         Ok(ContainerOut {
             ts: format(ts, SECONDS),
             server_id: self.server,
             project_id: project,
-            service_id: r.service.max(0),
+            service_id: r.ids.service.max(0),
             deployment_id: deployment,
             replica: replica(&r.container),
             cpu_cores: r.cpu_cores,
@@ -168,24 +171,27 @@ impl Convert<'_> {
     }
 
     pub async fn logs(&self, body: &[u8]) -> Result<Converted, ConvertError> {
-        let (lines, mut out) = Lines::<LogIn>::parse(body);
+        let (lines, mut out) = Lines::<LogRow>::parse(body);
         for r in lines.rows {
             out.push(self.log(r).await)?;
         }
         out.finish(lines.garbage)
     }
 
-    async fn log(&self, r: LogIn) -> Result<LogOut, RowError> {
-        let ts = timestamp(r.ts.as_deref())?;
-        let (project, deployment) = self.ids(r.service, r.deployment).await?;
+    async fn log(&self, r: LogRow) -> Result<LogOut, RowError> {
+        let ts = timestamp(r.ts)?;
+        let (project, deployment) = self.ids(r.ids.service, r.ids.deployment).await?;
         let message = clip(&r.message, MAX_MESSAGE);
-        let stream = clip(&r.stream, 16);
+        let stream = match r.stream {
+            LogStream::Stdout => "stdout",
+            LogStream::Stderr => "stderr",
+        };
         let (level, attributes) = level(message, stream);
         Ok(LogOut {
             ts: format(ts, NANOS),
             server_id: self.server,
             project_id: project,
-            service_id: r.service.max(0),
+            service_id: r.ids.service.max(0),
             deployment_id: deployment,
             replica: replica(&r.container),
             stream: stream.to_owned(),
@@ -196,21 +202,21 @@ impl Convert<'_> {
     }
 
     pub async fn requests(&self, body: &[u8]) -> Result<Converted, ConvertError> {
-        let (lines, mut out) = Lines::<HttpIn>::parse(body);
+        let (lines, mut out) = Lines::<HttpRow>::parse(body);
         for r in lines.rows {
             out.push(self.request(r).await)?;
         }
         out.finish(lines.garbage)
     }
 
-    async fn request(&self, r: HttpIn) -> Result<HttpOut, RowError> {
-        let ts = timestamp(r.ts.as_deref())?;
-        let (project, deployment) = self.ids(r.service, r.deployment).await?;
+    async fn request(&self, r: HttpRow) -> Result<HttpOut, RowError> {
+        let ts = timestamp(r.ts)?;
+        let (project, deployment) = self.ids(r.ids.service, r.ids.deployment).await?;
         Ok(HttpOut {
             ts: format(ts, MILLIS),
             server_id: self.server,
             project_id: project,
-            service_id: r.service.max(0),
+            service_id: r.ids.service.max(0),
             deployment_id: deployment,
             replica: replica(&r.container),
             method: clip(&r.method, 16).to_owned(),
@@ -237,7 +243,7 @@ struct Lines<T> {
     garbage: usize,
 }
 
-impl<T: for<'de> Deserialize<'de>> Lines<T> {
+impl<T: DeserializeOwned> Lines<T> {
     /// Parses `body`, counting the lines that aren't rows as skipped in the
     /// output it starts.
     fn parse(body: &[u8]) -> (Self, Output) {
@@ -332,21 +338,6 @@ impl BuildLogRow {
     }
 }
 
-#[derive(Deserialize, Default)]
-#[serde(default)]
-struct HostIn {
-    ts: Option<String>,
-    cpu_cores: f64,
-    cores: u32,
-    mem_used: u64,
-    mem_total: u64,
-    load1: f64,
-    disk_used: u64,
-    disk_total: u64,
-    net_rx: u64,
-    net_tx: u64,
-}
-
 #[derive(Serialize)]
 struct HostOut {
     ts: String,
@@ -360,23 +351,6 @@ struct HostOut {
     disk_total: u64,
     net_rx: u64,
     net_tx: u64,
-}
-
-#[derive(Deserialize, Default)]
-#[serde(default)]
-struct ContainerIn {
-    ts: Option<String>,
-    container: String,
-    service: i64,
-    deployment: i64,
-    cpu_cores: f64,
-    cpu_limit: f64,
-    mem_used: u64,
-    mem_limit: u64,
-    net_rx: u64,
-    net_tx: u64,
-    disk_read: u64,
-    disk_write: u64,
 }
 
 #[derive(Serialize)]
@@ -397,17 +371,6 @@ struct ContainerOut {
     disk_write: u64,
 }
 
-#[derive(Deserialize, Default)]
-#[serde(default)]
-struct LogIn {
-    ts: Option<String>,
-    container: String,
-    service: i64,
-    deployment: i64,
-    stream: String,
-    message: String,
-}
-
 #[derive(Serialize)]
 struct LogOut {
     ts: String,
@@ -420,28 +383,6 @@ struct LogOut {
     level: &'static str,
     message: String,
     attributes: Attributes,
-}
-
-#[derive(Deserialize, Default)]
-#[serde(default)]
-struct HttpIn {
-    ts: Option<String>,
-    container: String,
-    service: i64,
-    deployment: i64,
-    method: String,
-    host: String,
-    path: String,
-    query: String,
-    status: u16,
-    duration_us: u64,
-    rx_bytes: u64,
-    tx_bytes: u64,
-    client_ip: String,
-    country: String,
-    user_agent: String,
-    proto: String,
-    cf_ray: String,
 }
 
 #[derive(Serialize)]

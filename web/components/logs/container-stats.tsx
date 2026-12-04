@@ -3,21 +3,11 @@
 import { useState } from "react";
 import { formatValue } from "@/components/charts/format";
 import { StatGrid, StatTile } from "@/components/charts/stat-tile";
+import type { components } from "@/lib/api/schema";
 import { useLive } from "@/lib/use-live";
 
-// One container's numbers in a frame the server's agent streams on /live.
-type Stats = {
-  id: string;
-  cpu_cores?: number;
-  memory_used?: number;
-  memory_limit?: number;
-  net_rx?: number;
-  net_tx?: number;
-};
-type Frame = {
-  host?: { cores?: number } | null;
-  containers?: Stats[];
-};
+type Stats = components["schemas"]["LiveContainerStats"];
+type Frame = components["schemas"]["LiveStats"];
 
 const WINDOW = 60; // frames kept for the sparklines
 
@@ -36,7 +26,7 @@ export const ContainerStats = ({
   const [frames, setFrames] = useState<{ stats: Stats; cores?: number }[]>([]);
   useLive({ stream: "stats", server_id: serverId }, (data) => {
     const frame = data as Frame;
-    const stats = frame.containers?.find((c) => c.id === containerId);
+    const stats = frame.containers.find((c) => c.id === containerId);
     if (!stats) return;
     setFrames((was) =>
       [...was, { stats, cores: frame.host?.cores }].slice(-WINDOW)

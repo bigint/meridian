@@ -16,14 +16,9 @@ type Read<T> = {
 // answer: "unavailable" (503 E_HISTORY_UNAVAILABLE, ClickHouse not
 // answering), or null for any other failure.
 export const historyCode = (error: unknown): "unavailable" | null => {
-  if (!(error instanceof ApiError)) return null;
-  const body = error.body;
-  const code =
-    typeof body === "object" && body !== null && "code" in body
-      ? body.code
-      : undefined;
-  if (code === "E_HISTORY_UNAVAILABLE") return "unavailable";
-  return null;
+  return error instanceof ApiError && error.code === "E_HISTORY_UNAVAILABLE"
+    ? "unavailable"
+    : null;
 };
 
 // HistoryState stands in for a panel that reads history: a spinner while it

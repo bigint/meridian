@@ -2,10 +2,12 @@
 //!
 //! A deploy starts the new container beside the old one. A unit with
 //! domains then has the proxy health-check the new container and switch its
-//! traffic over; one without waits for its container to settle. Only then
-//! are the old containers stopped, so a failed deploy leaves the old
-//! version serving and discards the new container. Stopped containers stay
-//! for a rollback, the newest few of them.
+//! traffic over; one without waits for its container to settle, and the
+//! proxy stops routing it, in case it had domains before. Only then are the
+//! old containers stopped, so a failed deploy leaves the old version serving
+//! and discards the new container. Stopped containers stay for a rollback,
+//! the newest few of them; an older one's image goes with it once nothing
+//! uses it.
 
 mod plan;
 mod remove;
@@ -14,14 +16,14 @@ mod spec;
 use std::time::Duration;
 
 use meridian_proto::node::Unit;
+use meridian_proto::runtime::report;
 use time::OffsetDateTime;
 use tokio_util::sync::CancellationToken;
 
 pub use self::remove::remove;
 pub use self::spec::Target;
-use super::docker::{DockerError, Engine, Health, State, short};
+use super::docker::{DockerError, Engine, Health, State, Summary, short};
 use super::proxy::{NETWORK, Proxy, ProxyError, STOP_TIMEOUT, SwitchError};
-use crate::report::report;
 
 /// How long a container without domains must stay up after starting.
 const SETTLE: Duration = Duration::from_secs(5);
@@ -134,9 +136,17 @@ impl Deployer<'_> {
             id
         };
 
-        if let Some(health_path) = target.health_path()
-            && let Err(err) = self.switch(&id, &name, &target, health_path).await
-        {
+        let routed = match target.health_path() {
+            Some(health_path) => self.switch(&id, &name, &target, health_path).await,
+            // A unit whose domains were all taken away must not keep its
+            // route to the old containers, which are about to stop.
+            None => self
+                .proxy
+                .remove(&target.service())
+                .await
+                .map_err(DeployError::from),
+        };
+        if let Err(err) = routed {
             if !kept && !err.is_live() {
                 self.discard(&id).await;
             }
@@ -149,6 +159,7 @@ impl Deployer<'_> {
         for old in &plan.prune {
             engine.remove(&old.id).await?;
         }
+        remove_images(engine, &plan.prune, &image_id).await;
         Ok(())
     }
 
@@ -256,6 +267,24 @@ impl Deployer<'_> {
                 short(id),
                 DISCARD_TIMEOUT.as_secs()
             );
+        }
+    }
+}
+
+/// Removes the images of `removed` containers, other than `serving`, that
+/// no container uses any more. Best effort: Docker keeps one still in use,
+/// and a failure only leaves disk taken.
+async fn remove_images(engine: &Engine, removed: &[Summary], serving: &str) {
+    let mut images: Vec<&str> = removed
+        .iter()
+        .map(|old| old.image_id.as_str())
+        .filter(|image| !image.is_empty() && *image != serving)
+        .collect();
+    images.sort_unstable();
+    images.dedup();
+    for image in images {
+        if let Err(err) = engine.remove_image(image).await {
+            tracing::warn!("{}", report(&err));
         }
     }
 }

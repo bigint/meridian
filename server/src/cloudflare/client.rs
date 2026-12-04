@@ -21,6 +21,9 @@ const MAX_BODY: usize = 4 << 20;
 const ZONES_PAGE: usize = 50;
 /// The most zone pages read: 1,000 zones.
 const ZONE_PAGES: usize = 20;
+/// The most DNS records one zone's listing asks for: Cloudflare's own
+/// limit.
+const RECORDS_PAGE: usize = 5_000_000;
 /// Marks the DNS records Meridian made.
 pub const RECORD_COMMENT: &str = "Made by Meridian";
 
@@ -82,6 +85,8 @@ pub struct Record {
     pub content: String,
     #[serde(default, deserialize_with = "or_default")]
     pub comment: String,
+    #[serde(default, deserialize_with = "or_default")]
+    pub proxied: bool,
 }
 
 /// Every answer's wrapper.
@@ -165,7 +170,9 @@ impl Client {
         serde_json::from_value(result).map_err(CloudflareError::Result)
     }
 
-    /// Every zone the token can see, at most 1,000.
+    /// Every zone the token can see. More than 1,000 is refused rather
+    /// than cut: a domain in a zone past the cut would look unserved, and
+    /// its record be deleted.
     pub async fn list_zones(&self) -> Result<Vec<Zone>, CloudflareError> {
         let mut all = Vec::new();
         for page in 1..=ZONE_PAGES {
@@ -177,10 +184,13 @@ impl Client {
             let last = zones.len() < ZONES_PAGE;
             all.extend(zones);
             if last {
-                break;
+                return Ok(all);
             }
         }
-        Ok(all)
+        Err(CloudflareError::Api(ApiAnswer::refused(format!(
+            "the token sees more than {} zones: give it only the zones Meridian serves",
+            ZONES_PAGE * ZONE_PAGES
+        ))))
     }
 
     fn tunnels(&self, account: &str, rest: &[&str]) -> Url {
@@ -222,6 +232,32 @@ impl Client {
             .await
     }
 
+    /// Gives the tunnel a new secret, base64: connectors holding the old
+    /// token can't connect again.
+    pub async fn set_tunnel_secret(
+        &self,
+        account: &str,
+        id: &str,
+        secret: &str,
+    ) -> Result<(), CloudflareError> {
+        let body = json!({ "tunnel_secret": secret });
+        self.call(Method::PATCH, self.tunnels(account, &[id]), Some(body))
+            .await
+            .map(drop)
+    }
+
+    /// Cuts every connection the tunnel's connectors hold; each connects
+    /// again with the token it has.
+    pub async fn drop_connections(&self, account: &str, id: &str) -> Result<(), CloudflareError> {
+        self.call(
+            Method::DELETE,
+            self.tunnels(account, &[id, "connections"]),
+            None,
+        )
+        .await
+        .map(drop)
+    }
+
     /// The token a connector runs the tunnel with.
     pub async fn tunnel_token(&self, account: &str, id: &str) -> Result<String, CloudflareError> {
         self.fetch(Method::GET, self.tunnels(account, &[id, "token"]), None)
@@ -260,6 +296,15 @@ impl Client {
         let mut segments = vec!["zones", zone, "dns_records"];
         segments.extend_from_slice(rest);
         self.url(&segments)
+    }
+
+    /// The zone's records Meridian made.
+    pub async fn list_records(&self, zone: &str) -> Result<Vec<Record>, CloudflareError> {
+        let mut url = self.records(zone, &[]);
+        url.query_pairs_mut()
+            .append_pair("comment.exact", RECORD_COMMENT)
+            .append_pair("per_page", &RECORDS_PAGE.to_string());
+        self.fetch(Method::GET, url, None).await
     }
 
     /// The zone's record named `name`, of any type, if there is one.

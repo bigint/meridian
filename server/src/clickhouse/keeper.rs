@@ -44,8 +44,10 @@ pub fn spawn(state: &AppState, tasks: &mut Tasks) {
 impl Client {
     /// Keeps the connection ready until `cancel`: it pings, makes the
     /// database and tables and applies retention, trying every 10 s until
-    /// that works, then pings every 30 s. When ClickHouse went down it is
-    /// prepared again as it comes back.
+    /// that works, then pings every 30 s. When ClickHouse went down, coming
+    /// back needs the database and migrations checked, which remakes them if
+    /// they were lost; retention is applied again only then, so a blip
+    /// doesn't wait on Postgres or rewrite every table's TTL.
     pub async fn keep(&self, store: &Store, cancel: CancellationToken) {
         let conn = self.conn();
         let mut wait = Duration::ZERO;
@@ -71,7 +73,10 @@ impl Client {
                 continue;
             }
             if !self.ready() {
-                let Some(prepared) = cancel.run_until_cancelled(self.prepare(conn, store)).await
+                let again = self.health(|health| health.prepared);
+                let Some(prepared) = cancel
+                    .run_until_cancelled(self.prepare(conn, store, again))
+                    .await
                 else {
                     return;
                 };
@@ -82,6 +87,7 @@ impl Client {
                     }
                     continue;
                 }
+                self.health(|health| health.prepared = true);
                 self.mark_ready();
                 said_unprepared = false;
                 tracing::info!(database = conn.database, "ClickHouse is ready");
@@ -104,12 +110,16 @@ impl Client {
     }
 
     /// Makes the database and its tables, and applies the retention the
-    /// settings keep.
-    async fn prepare(&self, conn: &Conn, store: &Store) -> Result<(), PrepareError> {
+    /// settings keep: `again` once this process prepared it before, when
+    /// retention is applied only to tables just made.
+    async fn prepare(&self, conn: &Conn, store: &Store, again: bool) -> Result<(), PrepareError> {
         self.make_database(conn)
             .await
             .map_err(PrepareError::Database)?;
-        self.migrate(conn).await.map_err(PrepareError::Migrate)?;
+        let migrated = self.migrate(conn).await.map_err(PrepareError::Migrate)?;
+        if again && !migrated {
+            return Ok(());
+        }
         let retention = history::retention(store)
             .await
             .map_err(PrepareError::Retention)?;

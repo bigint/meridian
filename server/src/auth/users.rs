@@ -1,6 +1,8 @@
 //! The one user: made at first run with the setup code, then signing in and
 //! changing their account.
 
+use std::fmt;
+
 use subtle::ConstantTimeEq as _;
 
 use super::{Auth, AuthError, password};
@@ -19,16 +21,18 @@ pub struct User {
 impl User {
     /// The name, or the email address when the name is blank.
     pub fn display_name(&self) -> &str {
-        if self.name.trim().is_empty() {
-            &self.email_address
-        } else {
-            &self.name
-        }
+        display_name(&self.name, &self.email_address)
     }
 }
 
+/// The name a user goes by: their `name`, or their `email` address when the
+/// name is blank.
+pub fn display_name<'a>(name: &'a str, email: &'a str) -> &'a str {
+    if name.trim().is_empty() { email } else { name }
+}
+
 /// The form that creates the first user.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Default)]
 pub struct FirstUser {
     pub setup_code: String,
     pub name: String,
@@ -36,14 +40,43 @@ pub struct FirstUser {
     pub password: String,
 }
 
+// By hand, so the setup code and the password never reach a log line.
+impl fmt::Debug for FirstUser {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("FirstUser")
+            .field("setup_code", &REDACTED)
+            .field("name", &self.name)
+            .field("email_address", &self.email_address)
+            .field("password", &REDACTED)
+            .finish()
+    }
+}
+
 /// The form that changes the user. A blank password, or one of only
-/// whitespace, keeps the current one.
-#[derive(Clone, Debug, Default)]
+/// whitespace, keeps the current one. A new email address or password needs
+/// `current_password`, so a stolen session can't take the account over.
+#[derive(Clone, Default)]
 pub struct UserUpdate {
     pub name: String,
     pub email_address: String,
     pub password: String,
+    pub current_password: String,
 }
+
+// By hand, so the passwords never reach a log line.
+impl fmt::Debug for UserUpdate {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("UserUpdate")
+            .field("name", &self.name)
+            .field("email_address", &self.email_address)
+            .field("password", &REDACTED)
+            .field("current_password", &REDACTED)
+            .finish()
+    }
+}
+
+/// What a secret field's `Debug` shows.
+const REDACTED: &str = "<redacted>";
 
 fn normalize_email(email: &str) -> String {
     email.trim().to_lowercase()
@@ -157,7 +190,7 @@ impl Auth {
         if !bool::from(code.as_bytes().ct_eq(self.setup_code().as_bytes())) {
             return Err(AuthError::Invalid(FieldErrors::one(
                 "setup_code",
-                "doesn't match the one in Meridian's log",
+                "doesn't match this server's setup code",
             )));
         }
         let mut invalid = FieldErrors::new();
@@ -202,12 +235,49 @@ impl Auth {
         Ok(user)
     }
 
+    /// When the email address or the password changes, that `current` is
+    /// the user's password now; else [`AuthError::Invalid`] under
+    /// `current_password`.
+    async fn check_current_password(
+        &self,
+        user_id: i64,
+        email: &str,
+        new_password: bool,
+        current: String,
+    ) -> Result<(), AuthError> {
+        let (email_now, hash) = sqlx::query_as::<_, (String, String)>(
+            "SELECT email_address, password_hash FROM users WHERE id = $1",
+        )
+        .bind(user_id)
+        .fetch_one(self.store().read())
+        .await
+        .map_err(AuthError::store("find user"))?;
+        if !new_password && email == email_now {
+            return Ok(());
+        }
+        let problem = if current.is_empty() {
+            "is needed to change your email address or password"
+        } else if current.chars().count() <= password::MAX_LENGTH
+            && password::verify(current, Some(hash)).await?
+        {
+            return Ok(());
+        } else {
+            "is wrong"
+        };
+        Err(AuthError::Invalid(FieldErrors::one(
+            "current_password",
+            problem,
+        )))
+    }
+
     /// Changes the user's name and email address, and their password when
-    /// one is given, in one transaction. A new password also ends every other
-    /// session of the user's but `keep_session` (the caller also hangs up
-    /// those sessions' live streams). A form with problems is
-    /// [`AuthError::Invalid`] and changes nothing. The password is in no
-    /// event.
+    /// one is given, in one transaction. A new email address or password
+    /// needs the current password, checked as a sign-in checks it. A new
+    /// password also ends every other session of the user's but
+    /// `keep_session` (the caller also hangs up those sessions' live
+    /// streams). A form with problems, or a missing or wrong current
+    /// password, is [`AuthError::Invalid`] and changes nothing. The password
+    /// is in no event.
     pub async fn update_user(
         &self,
         user_id: i64,
@@ -224,6 +294,8 @@ impl Auth {
         if !invalid.is_empty() {
             return Err(AuthError::Invalid(invalid));
         }
+        self.check_current_password(user_id, &email, !password.is_empty(), form.current_password)
+            .await?;
         let hash = if password.is_empty() {
             None
         } else {

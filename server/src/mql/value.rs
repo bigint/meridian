@@ -4,7 +4,6 @@
 
 use super::fields::{Kind, LEVELS, STREAMS};
 use super::lexer::Op;
-use super::quote::quote;
 use super::{Code, Error, regex};
 
 /// A value as it is compared.
@@ -34,10 +33,7 @@ pub(super) fn convert(kind: Kind, op: Op, raw: &str, pos: usize) -> Result<Value
     if op.is_regex() {
         return match regex::check(raw) {
             Ok(()) => Ok(Value::Regex(raw.to_owned())),
-            Err(err) => Err(bad(format!(
-                "{} isn't a regular expression: {err}",
-                quote(raw)
-            ))),
+            Err(err) => Err(bad(format!("{raw:?} isn't a regular expression: {err}"))),
         };
     }
     match kind {
@@ -62,9 +58,8 @@ pub(super) fn convert(kind: Kind, op: Op, raw: &str, pos: usize) -> Result<Value
         }),
         Kind::Attr if op.is_ordering() => number(raw).map(Value::Number).ok_or_else(|| {
             bad(format!(
-                "{} compares attributes as numbers; {} isn't one",
-                op.as_str(),
-                quote(raw)
+                "{} compares attributes as numbers; {raw:?} isn't one",
+                op.as_str()
             ))
         }),
         _ => Ok(Value::Text(raw.to_owned())),

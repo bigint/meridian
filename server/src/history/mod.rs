@@ -25,15 +25,15 @@ use std::time::Duration;
 
 use time::OffsetDateTime;
 
+use crate::api::model::HistoryWarning;
+
 pub use self::labels::Labeler;
 pub use self::ranges::Scope;
 pub use self::series::{SeriesQuery, series};
 pub use self::summary::summary;
 pub use self::top::top;
-use crate::clickhouse::{
-    ClickHouseError, Retention, TABLE_BUILD_LOGS, TABLE_CONTAINER_METRICS, TABLE_HOST_METRICS,
-    TABLE_HTTP, TABLE_LOGS,
-};
+pub use crate::clickhouse::kept_days;
+use crate::clickhouse::{ClickHouseError, Retention};
 use crate::store::{Store, Tx};
 
 /// The group of the series past the top ten.
@@ -99,25 +99,15 @@ pub async fn put_retention(
     .map(drop)
 }
 
-/// How many days `table` keeps, as retention sets it: raw metrics a week at
-/// most, events their own days, rollups the metrics days.
-pub fn kept_days(table: &str, retention: Retention) -> i64 {
-    match table {
-        TABLE_HOST_METRICS | TABLE_CONTAINER_METRICS => retention.metrics_days.min(7),
-        TABLE_LOGS | TABLE_BUILD_LOGS | TABLE_HTTP => retention.event_days,
-        _ => retention.metrics_days,
-    }
-}
-
 /// Moves `from` up to the oldest whole `step` every table still keeps, and
-/// says so once a table: `W_RANGE_SHORTENED: <table> is kept for <n> days`.
+/// says so once a table (`W_RANGE_SHORTENED`).
 pub fn shorten(
     tables: &[&str],
     from: OffsetDateTime,
     now: OffsetDateTime,
     step: Duration,
     retention: Retention,
-) -> (OffsetDateTime, Vec<String>) {
+) -> (OffsetDateTime, Vec<HistoryWarning>) {
     let step = i64::try_from(step.as_secs()).unwrap_or(i64::MAX).max(1);
     let (from, warnings) = shorten_secs(
         tables,
@@ -139,7 +129,7 @@ fn shorten_secs(
     now: i64,
     step: i64,
     retention: Retention,
-) -> (i64, Vec<String>) {
+) -> (i64, Vec<HistoryWarning>) {
     let mut from = from;
     let mut warnings = Vec::new();
     let mut seen = HashSet::new();
@@ -158,19 +148,36 @@ fn shorten_secs(
             start += step;
         }
         from = from.max(start);
-        warnings.push(format!(
-            "W_RANGE_SHORTENED: {table} is kept for {days} days"
-        ));
+        warnings.push(HistoryWarning::range_shortened(table, days));
     }
     (from, warnings)
 }
 
-/// Seconds from 0001-01-01 to the Unix epoch: steps are whole multiples
-/// counted from there, as the pages' ranges always were, which differs from
-/// counting from 1970 only for steps that don't divide a day.
-const YEAR_ONE: i64 = 62_135_596_800;
-
-/// `secs` down to a whole multiple of `step` (counted from year one).
+/// `secs` down to a whole multiple of `step`.
 fn truncate(secs: i64, step: i64) -> i64 {
-    secs - (secs + YEAR_ONE).rem_euclid(step)
+    secs - secs.rem_euclid(step)
+}
+
+/// `template` with each `$name` replaced by its value, in one pass, so a
+/// value is never read as a template.
+fn fill_in(template: &str, values: &[(&str, &str)]) -> String {
+    let mut out = String::with_capacity(template.len() * 2);
+    let mut rest = template;
+    while let Some(at) = rest.find('$') {
+        out.push_str(&rest[..at]);
+        let after = &rest[at + 1..];
+        let len = after
+            .find(|c: char| !(c.is_ascii_lowercase() || c == '_'))
+            .unwrap_or(after.len());
+        let name = &after[..len];
+        if let Some((_, value)) = values.iter().find(|(n, _)| *n == name) {
+            out.push_str(value);
+        } else {
+            out.push('$');
+            out.push_str(name);
+        }
+        rest = &after[len..];
+    }
+    out.push_str(rest);
+    out
 }

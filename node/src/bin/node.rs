@@ -2,18 +2,18 @@
 //! containers as Meridian wants them, runs its part of the mesh, and
 //! observes the server for Meridian.
 
+use std::io;
 use std::process::ExitCode;
 use std::time::Duration;
 
 use anyhow::Context as _;
 use clap::{Args, Parser, Subcommand};
 use meridian_node::agent::{self, Agent};
-use meridian_node::cli::{
-    Exit, checked_interval, exit_code, failure, init_tracing, print, until_signal, usage,
-};
+use meridian_node::cli::{Exit, checked_interval, config, exit_code, failure, print, until_signal};
 use meridian_node::docker::{self, DockerHost};
 use meridian_node::{VERSION, meridian, mesh, node};
 use meridian_proto::duration::{format_duration, parse_duration};
+use meridian_proto::runtime::{LogFormat, init_tracing, init_tracing_to};
 use tokio_util::sync::CancellationToken;
 
 const BINARY: &str = "meridian-node";
@@ -64,6 +64,9 @@ struct AgentArgs {
     print: bool,
 }
 
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 fn main() -> ExitCode {
     meridian_proto::pin::install_provider();
     exit_code(BINARY, dispatch(Cli::parse()))
@@ -78,33 +81,34 @@ fn dispatch(cli: Cli) -> Result<(), Exit> {
         }
         Command::Run(args) => {
             let interval = checked_interval(args.interval)?;
-            let config = node::Config::from_env(interval).map_err(usage)?;
-            let agent = agent::Config::from_env().map_err(usage)?;
-            init_tracing();
-            warn_if_plain(&config.meridian);
+            let settings = node::Config::from_env(interval).map_err(config)?;
+            let agent = agent::Config::from_env().map_err(config)?;
+            init_tracing("info");
+            warn_if_plain(&settings.meridian);
             tracing::info!(
                 "meridian-node: {VERSION} starting, polling {} every {}",
-                config.meridian.url,
+                settings.meridian.url,
                 format_duration(interval)
             );
-            until_signal(|shutdown| run(config, agent, shutdown))
+            until_signal(|shutdown| run(settings, agent, shutdown))
         }
         Command::Agent(AgentArgs { print: print_only }) => {
-            let host = DockerHost::from_env().map_err(usage)?;
-            let config = agent::Config::from_env().map_err(usage)?;
+            let host = DockerHost::from_env().map_err(config)?;
+            let settings = agent::Config::from_env().map_err(config)?;
             if print_only {
-                init_tracing();
+                // Stdout is the snapshot's.
+                init_tracing_to(io::stderr, LogFormat::of(&io::stderr()), "info");
                 return until_signal(|_| async move {
-                    agent::print(config, docker::connect(&host).await?).await
+                    agent::print(settings, docker::connect(&host).await?).await
                 });
             }
-            let server = meridian::Config::from_env().map_err(usage)?;
-            init_tracing();
+            let server = meridian::Config::from_env().map_err(config)?;
+            init_tracing("info");
             warn_if_plain(&server);
             tracing::info!("meridian-node: {VERSION} starting, as the agent only");
             until_signal(|shutdown| async move {
                 let docker = docker::connect(&host).await?;
-                Agent::new(config, server, docker).run(shutdown).await
+                Agent::new(settings, server, docker).run(shutdown).await
             })
         }
     }

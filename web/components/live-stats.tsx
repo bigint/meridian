@@ -16,6 +16,7 @@ import {
   type Host,
   type MetricName,
   STATUS,
+  spark,
   status,
   tile,
   WINDOW
@@ -45,48 +46,6 @@ const SPARK: Record<string, ChartTone> = {
   none: "1",
   warn: "warn",
   bad: "bad"
-};
-
-// A tile's sparkline: each frame's value, newest on the right, against a
-// scale that tops out at 20% above the window's peak but never below a
-// tenth of capacity, so an idle machine reads as idle, not as a mountain
-// range. The same values as lib/live-stats.ts's tile figures.
-const SERIES: Record<
-  MetricName,
-  {
-    value: (host: Host) => number | null | undefined;
-    capacity: (host: Host) => number | undefined;
-  }
-> = {
-  cpu: {
-    value: (host) =>
-      host.cores ? ((host.cpu_cores ?? 0) / host.cores) * 100 : null,
-    capacity: () => 100
-  },
-  memory: {
-    value: (host) => host.memory_used,
-    capacity: (host) => host.memory_total
-  },
-  load: { value: (host) => host.load1, capacity: (host) => host.cores },
-  disk: { value: (host) => host.disk_used, capacity: (host) => host.disk_total }
-};
-
-const spark = (
-  metric: MetricName,
-  host: Host | null | undefined,
-  window: Host[]
-): { points: number[]; top: number } => {
-  const { value, capacity } = SERIES[metric];
-  const points =
-    host && value(host) != null
-      ? window.map(value).filter((v): v is number => v != null)
-      : [];
-  const top = Math.max(
-    Math.max(0, ...points) * 1.2,
-    ((host && capacity(host)) || 0) * 0.1,
-    Number.EPSILON
-  );
-  return { points, top };
 };
 
 type Stream = {
@@ -171,7 +130,7 @@ export const LiveServer = ({
               // biome-ignore lint/a11y/useSemanticElements: a tile of figures, not form controls, so not a fieldset
               <div
                 key={metric}
-                className="flex min-w-0 flex-col overflow-hidden rounded-lg border border-line bg-canvas pt-3"
+                className="flex min-w-0 flex-col overflow-hidden rounded-card border border-line bg-canvas pt-3"
                 role="group"
                 aria-label={
                   metric === "load" ? "Load, 1 minute average" : label
@@ -185,7 +144,9 @@ export const LiveServer = ({
                     {metric === "load" && (
                       <>
                         {" "}
-                        <span className="font-normal text-ink-faint">1m</span>
+                        <span className="font-normal text-ink-faint">
+                          1 min
+                        </span>
                       </>
                     )}
                   </span>
@@ -249,7 +210,7 @@ export const LiveContainer = ({
 }) => {
   const latest = useContext(Latest);
   const stats = containerId
-    ? latest?.containers?.find((c) => c.id === containerId)
+    ? latest?.containers.find((c) => c.id === containerId)
     : undefined;
   const view = container(stats, latest?.host);
 
@@ -304,4 +265,4 @@ export const LiveContainer = ({
 
 const statCell = "text-end whitespace-nowrap live-paused:opacity-50";
 const statValue =
-  "flex items-center justify-end gap-0.75 font-mono text-xs text-ink icons:text-ink-faint";
+  "flex items-center justify-end gap-0.75 font-mono text-xs text-ink icons:text-ink-subtle";

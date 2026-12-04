@@ -9,6 +9,7 @@ import { Meter } from "@/components/charts/meter";
 import { useFleetNow } from "@/components/overview/fleet-now";
 import { queries } from "@/lib/api/queries";
 import { cx } from "@/lib/cx";
+import { formatNumber, pluralize } from "@/lib/text";
 import { usePopover } from "@/lib/use-popover";
 import { Icon } from "./icon";
 import { type Count, isCurrent, PLACES, type Place } from "./places";
@@ -20,21 +21,43 @@ const item =
   "items-center gap-3 rounded-lg px-2.5 py-2 text-sm text-ink-muted icons:size-4.5 hover:bg-raised hover:text-ink lg:collapsed:size-10 lg:collapsed:justify-center lg:collapsed:p-0";
 const label = "min-w-0 flex-1 truncate lg:collapsed:sr-only";
 
+// The shell outlives every page, and not every page refreshes live (see
+// AutoRefresh), so the sidebar keeps its own slow pace.
 const REFRESH = { refetchInterval: 30_000 };
 
-// The figures beside the places, each from its own read. Until a read has
-// answered, its figure is left out.
+// The figures beside the places, each from its own read; each keeps only
+// its number, so a refetch with the same count doesn't redraw the sidebar.
+// Until a read has answered, its figure is left out.
 const useCounts = (): Partial<
   Record<Count, { text: string; warn?: boolean }>
 > => {
-  const projects = useQuery({ ...queries.projects(), ...REFRESH });
-  const servers = useQuery({ ...queries.servers({}), ...REFRESH });
-  const agents = useQuery({ ...queries.agentTokens(), ...REFRESH });
-  const silent = agents.data?.silent.length;
+  const projects = useQuery({
+    ...queries.projects(),
+    ...REFRESH,
+    select: (data) => data.projects.length
+  });
+  const servers = useQuery({
+    ...queries.servers({}),
+    ...REFRESH,
+    select: (data) => data.servers.length
+  });
+  const silent = useQuery({
+    ...queries.agentTokens(),
+    ...REFRESH,
+    select: (data) => data.silent.length
+  }).data;
   return {
-    projects: projects.data && { text: String(projects.data.projects.length) },
-    servers: servers.data && { text: String(servers.data.servers.length) },
-    silent: silent ? { text: `${silent} silent`, warn: true } : undefined
+    projects:
+      projects.data === undefined
+        ? undefined
+        : { text: formatNumber(projects.data) },
+    servers:
+      servers.data === undefined
+        ? undefined
+        : { text: formatNumber(servers.data) },
+    silent: silent
+      ? { text: `${formatNumber(silent)} silent`, warn: true }
+      : undefined
   };
 };
 
@@ -63,7 +86,7 @@ const PlaceLink = ({
         <span
           className={cx(
             "text-xs tabular-nums lg:collapsed:sr-only",
-            count.warn ? "text-warn" : "text-ink-faint"
+            count.warn ? "text-warn" : "text-ink-muted"
           )}
         >
           {count.text}
@@ -121,7 +144,7 @@ const FleetFoot = () => {
         : reporting === 0
           ? "No server reporting"
           : "Fleet degraded";
-  const detail = `${reporting} of ${total} server${total === 1 ? "" : "s"} reporting`;
+  const detail = `${formatNumber(reporting)} of ${pluralize(total, "server")} reporting`;
   return (
     <div
       className="flex flex-col gap-2.5 border-t border-line px-2.5 pt-3 lg:collapsed:items-center lg:collapsed:px-0"
@@ -131,7 +154,7 @@ const FleetFoot = () => {
         <span
           className={cx(
             "size-2 shrink-0 rounded-full",
-            healthy ? "bg-ok" : total === 0 ? "bg-ink-faint" : "bg-warn"
+            healthy ? "bg-ok" : total === 0 ? "bg-ink-subtle" : "bg-warn"
           )}
           aria-hidden="true"
         />
@@ -235,7 +258,7 @@ export const Sidebar = ({ collapsed: initial }: { collapsed: boolean }) => {
           ))}
         </nav>
 
-        <p className="mt-3 px-2.5 text-xs font-semibold tracking-wider text-ink-faint uppercase lg:collapsed:sr-only">
+        <p className="mt-3 px-2.5 text-xs font-semibold text-ink-muted lg:collapsed:sr-only">
           System
         </p>
         <nav className="flex flex-col gap-1" aria-label="System">

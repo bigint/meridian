@@ -3,6 +3,7 @@ import { Icon, type IconName } from "@/components/icon";
 import { Badge } from "@/components/page";
 import { Card, CardFooter, CardHeader } from "@/components/ui/card";
 import { EmptyRow, Table, TableWrap } from "@/components/ui/table";
+import { NoValue } from "@/components/ui/text";
 import type { Tone } from "@/components/ui/tone";
 import type { components } from "@/lib/api/schema";
 
@@ -18,7 +19,7 @@ const dnsLook: Record<
 };
 
 // The CNAME's content, cut in the middle so a long tunnel id fits; the whole
-// is its tooltip.
+// is its tooltip, which the keyboard reaches too.
 const shortTarget = (target: string): string => {
   const [id, ...rest] = target.split(".");
   return id && id.length > 12 ? `${id.slice(0, 8)}…${rest.join(".")}` : target;
@@ -28,9 +29,8 @@ const shortTarget = (target: string): string => {
 // state Meridian can't tell (no Cloudflare token) is a dash, never a guess.
 export const DomainsCard = ({ domains }: { domains: Domain[] }) => {
   return (
-    <Card as="section" aria-label="DNS records">
-      <CardHeader>
-        <span>DNS records</span>
+    <Card as="section" aria-labelledby="dns-records">
+      <CardHeader id="dns-records" title="DNS records">
         <span className="text-xs font-normal text-ink-muted">
           CNAMEs to the meridian tunnel, kept by Meridian
         </span>
@@ -54,12 +54,26 @@ export const DomainsCard = ({ domains }: { domains: Domain[] }) => {
               const look = d.dns ? dnsLook[d.dns] : null;
               return (
                 <tr key={`${d.service_id}-${d.name}`}>
-                  <td className="font-mono text-[13px]">{d.name}</td>
+                  <td className="font-mono text-sm">{d.name}</td>
                   <td>
                     <Badge mono>CNAME</Badge>
                   </td>
-                  <td className="font-mono" title={d.target ?? undefined}>
-                    {d.target ? shortTarget(d.target) : "—"}
+                  <td className="font-mono">
+                    {d.target ? (
+                      shortTarget(d.target) === d.target ? (
+                        d.target
+                      ) : (
+                        <span
+                          data-tooltip={d.target}
+                          // biome-ignore lint/a11y/noNoninteractiveTabindex: the full target is its tooltip, which the keyboard reaches here
+                          tabIndex={0}
+                        >
+                          {shortTarget(d.target)}
+                        </span>
+                      )
+                    ) : (
+                      <NoValue />
+                    )}
                   </td>
                   <td>
                     <Link
@@ -89,7 +103,7 @@ export const DomainsCard = ({ domains }: { domains: Domain[] }) => {
                         )}
                       </span>
                     ) : (
-                      "—"
+                      <NoValue label="Unknown" />
                     )}
                   </td>
                 </tr>

@@ -1,4 +1,4 @@
-//! Jump: apps, servers and projects by name.
+//! Jump: services, servers and projects by name.
 
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
@@ -6,7 +6,7 @@ use utoipa::{IntoParams, ToSchema};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum JumpKind {
-    App,
+    Service,
     Server,
     Project,
 }

@@ -1,4 +1,7 @@
-/.env*
+# Secrets, wherever they are.
+.env*
+*.pem
+# Local lab secrets live in storage/; only its placeholder is tracked.
 /storage/*
 !/storage/.keep
 /.claude

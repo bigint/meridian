@@ -1,49 +1,19 @@
+import { formatBytes } from "@/components/charts/format";
+import type { components } from "@/lib/api/schema";
+import { pluralize } from "@/lib/text";
+
 // What the live stats on a server's page show, worked out from the frames its
 // agent streams on /live. Pure: components/live-stats.tsx draws it.
 
 export const WINDOW = 120; // frames kept for the averages and sparklines
 const PAUSED_AFTER = 5_000; // ms without a frame
 export const HINT_AFTER = 15_000; // ms without ever getting one
-const WIDTH = 120,
-  HEIGHT = 32; // the sparkline's viewBox
 
-export type Host = {
-  cpu_cores?: number;
-  cores?: number;
-  memory_used?: number;
-  memory_total?: number;
-  load1?: number;
-  disk_used?: number;
-  disk_total?: number;
-};
-
-type ContainerStats = {
-  id: string;
-  cpu_cores?: number;
-  memory_used?: number;
-  memory_limit?: number;
-  net_rx?: number;
-  net_tx?: number;
-};
-
-export type Frame = { host?: Host | null; containers?: ContainerStats[] };
+export type Host = components["schemas"]["LiveHost"];
+type ContainerStats = components["schemas"]["LiveContainerStats"];
+export type Frame = components["schemas"]["LiveStats"];
 
 type Level = "warn" | "bad" | null;
-
-const UNITS = ["B", "KB", "MB", "GB", "TB"];
-
-// Bytes in binary units: 512 B, 3.4 MB.
-const formatBytes = (bytes: number): string => {
-  let value = bytes,
-    unit = 0;
-  while (value >= 1024 && unit < UNITS.length - 1) {
-    value /= 1024;
-    unit++;
-  }
-  return unit === 0
-    ? `${Math.round(value)} B`
-    : `${value.toFixed(1)} ${UNITS[unit]}`;
-};
 
 // Bytes per second: 14.7 B/s, 1.2 KB/s, 3.0 MB/s.
 const formatRate = (bytes: number): string => {
@@ -55,10 +25,8 @@ const formatRate = (bytes: number): string => {
 const percent = (value: number) => `${value.toFixed(1)}%`;
 const share = (part: number | undefined, whole: number | undefined) =>
   whole && whole > 0 ? ((part ?? 0) / whole) * 100 : null;
-const plural = (count: number, word: string) =>
-  `${count} ${word}${count === 1 ? "" : "s"}`;
 const ofCores = (host: Host) =>
-  host.cores ? `of ${plural(host.cores, "core")}` : "";
+  host.cores ? `of ${pluralize(host.cores, "core")}` : "";
 
 const level = (percentage: number | null): Level => {
   if (percentage == null) return null;
@@ -67,12 +35,12 @@ const level = (percentage: number | null): Level => {
 
 type Metric = {
   value: (host: Host) => number | null;
-  // The most the value can be, so the sparkline doesn't exaggerate noise.
-  capacity: (host: Host) => number | undefined;
   // How full the value makes it, in percent; null when it already is one.
   share: ((host: Host) => number | null) | null;
   format: (value: number) => string;
   caption: (host: Host) => string;
+  // The most the value can be, for the sparkline's scale.
+  capacity: (host: Host) => number | undefined;
 };
 
 // Memory and disk: bytes used out of a total.
@@ -81,27 +49,27 @@ const bytesUsed = (
   total: "memory_total" | "disk_total"
 ): Metric => ({
   value: (host) => host[used] ?? null,
-  capacity: (host) => host[total],
   share: (host) => share(host[used], host[total]),
   format: formatBytes,
-  caption: (host) => (host[total] ? `of ${formatBytes(host[total])}` : "")
+  caption: (host) => (host[total] ? `of ${formatBytes(host[total])}` : ""),
+  capacity: (host) => host[total]
 });
 
 const METRICS = {
   cpu: {
     value: (host) => share(host.cpu_cores, host.cores),
-    capacity: () => 100,
     share: null,
     format: percent,
-    caption: ofCores
+    caption: ofCores,
+    capacity: () => 100
   },
   memory: bytesUsed("memory_used", "memory_total"),
   load: {
     value: (host) => host.load1 ?? null,
-    capacity: (host) => host.cores,
     share: (host) => share(host.load1, host.cores),
     format: (value) => value.toFixed(2),
-    caption: ofCores
+    caption: ofCores,
+    capacity: (host) => host.cores
   },
   disk: bytesUsed("disk_used", "disk_total")
 } satisfies Record<string, Metric>;
@@ -114,8 +82,6 @@ type TileView = {
   share: string;
   range: string;
   level: Level;
-  trace: string;
-  area: string;
 };
 
 const EMPTY_TILE: TileView = {
@@ -123,9 +89,7 @@ const EMPTY_TILE: TileView = {
   capacity: "",
   share: "",
   range: "avg — · peak —",
-  level: null,
-  trace: "",
-  area: ""
+  level: null
 };
 
 // One host tile, from the latest host and the window of host frames before
@@ -152,37 +116,30 @@ export const tile = (
     // as the value changes width.
     share: metric.share && used != null ? ` ${percent(used)}` : "",
     range: `avg ${metric.format(average)} · peak ${metric.format(peak)}`,
-    level: level(used),
-    ...sparkline(series, metric.capacity(host))
+    level: level(used)
   };
 };
 
-// Newest on the right, so the line grows in from the edge. The scale tops
-// out at 20% above the window's peak, but never below a tenth of capacity:
-// an idle machine reads as idle, not as a mountain range.
-const sparkline = (
-  series: number[],
-  capacity: number | undefined
-): { trace: string; area: string } => {
-  if (series.length < 2) return { trace: "", area: "" };
-
+// A tile's sparkline: each frame's value, newest on the right, against a
+// scale that tops out at 20% above the window's peak but never below a
+// tenth of capacity, so an idle machine reads as idle, not as a mountain
+// range.
+export const spark = (
+  name: MetricName,
+  host: Host | null | undefined,
+  window: Host[]
+): { points: number[]; top: number } => {
+  const metric: Metric = METRICS[name];
+  const points =
+    host && metric.value(host) != null
+      ? window.map(metric.value).filter((v): v is number => v != null)
+      : [];
   const top = Math.max(
-    Math.max(...series) * 1.2,
-    (capacity || 0) * 0.1,
+    Math.max(0, ...points) * 1.2,
+    ((host && metric.capacity(host)) || 0) * 0.1,
     Number.EPSILON
   );
-  const x = (index: number) =>
-    ((WINDOW - series.length + index) / (WINDOW - 1)) * WIDTH;
-  const y = (value: number) =>
-    HEIGHT - 1 - (Math.min(value, top) / top) * (HEIGHT - 3);
-  const points = series.map(
-    (value, index) => `${x(index).toFixed(2)} ${y(value).toFixed(2)}`
-  );
-  const trace = `M${points.join(" L")}`;
-  return {
-    trace,
-    area: `${trace} L${x(series.length - 1).toFixed(2)} ${HEIGHT} L${x(0).toFixed(2)} ${HEIGHT} Z`
-  };
+  return { points, top };
 };
 
 type ContainerView = {

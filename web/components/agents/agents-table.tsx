@@ -5,40 +5,19 @@ import { revokeToken } from "@/app/(shell)/agents/changes";
 import { ConfirmButton } from "@/components/confirm-button";
 import { Badge, TimeAgo } from "@/components/page";
 import { Card, CardHeader } from "@/components/ui/card";
+import { StatusDot } from "@/components/ui/status";
 import { EmptyRow, Table, TableWrap } from "@/components/ui/table";
+import { NoValue } from "@/components/ui/text";
 import { useAction } from "@/lib/api/action";
-import { cx } from "@/lib/cx";
 import { longDate } from "@/lib/time";
 import {
   type AgentStatus,
+  agentLook,
   type ServerSummary,
   statusOf,
   type Token
 } from "./fleet";
-import { compareVersions, newest } from "./versions";
-
-const dot: Record<AgentStatus, string> = {
-  reporting: "bg-ok",
-  silent: "bg-warn",
-  never: "bg-ink-faint"
-};
-const said: Record<AgentStatus, string> = {
-  reporting: "Reporting",
-  silent: "Silent",
-  never: "Never reported"
-};
-
-// A status as a coloured dot, its word for screen readers and the tooltip.
-export const StatusDot = ({ status }: { status: AgentStatus }) => {
-  return (
-    <span
-      className={cx("inline-block size-2 shrink-0 rounded-full", dot[status])}
-      data-tooltip={said[status]}
-    >
-      <span className="sr-only">{said[status]}</span>
-    </span>
-  );
-};
+import { isBehind, newest } from "./versions";
 
 // Revoke one token, after asking.
 const Revoke = ({ token }: { token: Token }) => {
@@ -51,7 +30,8 @@ const Revoke = ({ token }: { token: Token }) => {
   });
   return (
     <ConfirmButton
-      message={`Revoke “${token.label}”? Agents using it stop reporting.`}
+      message={`Revoke “${token.label}”?`}
+      detail="Agents using it are refused from then on, so they stop reporting."
       variant="plain-danger"
       size="small"
       disabled={revoke.isPending}
@@ -108,10 +88,7 @@ export const AgentsTable = ({
           <tbody>
             {sorted.map((server) => {
               const state = statusOf(server);
-              const old =
-                latest &&
-                server.agent_version &&
-                compareVersions(server.agent_version, latest) < 0;
+              const old = isBehind(server.agent_version, latest);
               const active = activeTokensOf(server, tokens);
               const token = active[0];
               const revoked =
@@ -127,7 +104,7 @@ export const AgentsTable = ({
                 >
                   <th scope="row" className="whitespace-nowrap">
                     <div className="flex items-center gap-2.5">
-                      <StatusDot status={state} />
+                      <StatusDot {...agentLook[state]} />
                       <div className="flex flex-col">
                         <Link
                           href={`/servers/${server.id}`}
@@ -150,14 +127,14 @@ export const AgentsTable = ({
                         {old && " · update"}
                       </Badge>
                     ) : (
-                      <span className="text-ink-faint">–</span>
+                      <NoValue />
                     )}
                   </td>
                   <td className="text-end whitespace-nowrap">
                     {server.interval_seconds ? (
                       `${server.interval_seconds} s`
                     ) : (
-                      <span className="text-ink-faint">–</span>
+                      <NoValue />
                     )}
                   </td>
                   <td className="whitespace-nowrap">
@@ -192,10 +169,10 @@ export const AgentsTable = ({
                           </span>
                         )}
                       </>
+                    ) : revoked ? (
+                      <span className="text-ink-muted">revoked</span>
                     ) : (
-                      <span className="text-ink-faint">
-                        {revoked ? "revoked" : "–"}
-                      </span>
+                      <NoValue />
                     )}
                   </td>
                   <td className="text-end">
@@ -223,8 +200,7 @@ export const LooseTokens = ({ tokens }: { tokens: Token[] }) => {
   if (loose.length === 0) return null;
   return (
     <Card as="section" aria-label="Tokens without a server">
-      <CardHeader>
-        <span>Tokens without a server</span>
+      <CardHeader title="Tokens without a server">
         <span className="text-xs font-normal text-ink-muted">
           A server is bound to its token the first time it reports.
         </span>

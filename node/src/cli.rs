@@ -1,20 +1,25 @@
 //! What `meridian-node` and `meridian-builder` share as commands: usage
-//! errors exit 2, failures exit 1, both after `<binary>: <error>` on stderr.
+//! errors exit 2, configuration errors 78 and other failures 1, each said
+//! in the log once it runs, else as `<binary>: <error>` on stderr.
 
-use std::io::{self, IsTerminal as _, Write as _};
+use std::io::{self, Write as _};
 use std::process::ExitCode;
 use std::time::Duration;
 
 use meridian_proto::duration::format_duration;
-use tokio::signal::unix::{SignalKind, signal};
+use meridian_proto::runtime::{EXIT_CONFIG, report, shutdown_signal};
 use tokio_util::sync::CancellationToken;
-use tracing_subscriber::EnvFilter;
 
 const EXIT_USAGE: u8 = 2;
 
-/// How a command failed: a usage error exits 2, anything else 1.
+/// How a command failed.
 pub enum Exit {
+    /// The command line is wrong: exits 2.
     Usage(anyhow::Error),
+    /// A setting in the environment is wrong, which starting again won't
+    /// fix: exits 78.
+    Config(anyhow::Error),
+    /// Anything else: exits 1.
     Failure(anyhow::Error),
 }
 
@@ -22,24 +27,29 @@ pub fn usage(err: impl Into<anyhow::Error>) -> Exit {
     Exit::Usage(err.into())
 }
 
+pub fn config(err: impl Into<anyhow::Error>) -> Exit {
+    Exit::Config(err.into())
+}
+
 pub fn failure(err: impl Into<anyhow::Error>) -> Exit {
     Exit::Failure(err.into())
 }
 
-/// The process's exit code for `result`, after `<binary>: <error>` on
-/// stderr when it failed.
+/// The process's exit code for `result`, after its error, when it failed:
+/// in the log once one is set up, else on stderr as `<binary>: <error>`.
 pub fn exit_code(binary: &str, result: Result<(), Exit>) -> ExitCode {
-    match result {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(Exit::Usage(err)) => {
-            eprintln!("{binary}: {err:#}");
-            ExitCode::from(EXIT_USAGE)
-        }
-        Err(Exit::Failure(err)) => {
-            eprintln!("{binary}: {err:#}");
-            ExitCode::FAILURE
-        }
+    let (err, code) = match result {
+        Ok(()) => return ExitCode::SUCCESS,
+        Err(Exit::Usage(err)) => (err, ExitCode::from(EXIT_USAGE)),
+        Err(Exit::Config(err)) => (err, ExitCode::from(EXIT_CONFIG)),
+        Err(Exit::Failure(err)) => (err, ExitCode::FAILURE),
+    };
+    if tracing::dispatcher::has_been_set() {
+        tracing::error!(error = %report(err.as_ref()), "{binary} stopped");
+    } else {
+        eprintln!("{binary}: {err:#}");
     }
+    code
 }
 
 /// `line` and a newline on stdout.
@@ -58,21 +68,8 @@ pub fn checked_interval(interval: Duration) -> Result<Duration, Exit> {
     Ok(interval)
 }
 
-/// Logs go to stderr, as Docker collects them, in color only on a
-/// terminal; `RUST_LOG` filters them.
-pub fn init_tracing() {
-    tracing_subscriber::fmt()
-        .with_writer(io::stderr)
-        .with_ansi(io::stderr().is_terminal())
-        .with_target(false)
-        .with_env_filter(
-            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
-        )
-        .init();
-}
-
 /// Runs `command` on a multi-threaded runtime until it ends, cancelling its
-/// token on SIGINT or SIGTERM.
+/// token on SIGINT or SIGTERM; a second signal exits at once.
 pub fn until_signal<F, Fut, E>(command: F) -> Result<(), Exit>
 where
     F: FnOnce(CancellationToken) -> Fut,
@@ -85,17 +82,11 @@ where
         .map_err(|err| failure(anyhow::Error::new(err).context("start the async runtime")))?;
     runtime.block_on(async {
         let shutdown = CancellationToken::new();
-        let mut interrupt = signal(SignalKind::interrupt())
-            .map_err(|err| failure(anyhow::Error::new(err).context("listen for SIGINT")))?;
-        let mut terminate = signal(SignalKind::terminate())
-            .map_err(|err| failure(anyhow::Error::new(err).context("listen for SIGTERM")))?;
+        let signalled = shutdown_signal()
+            .map_err(|err| failure(anyhow::Error::new(err).context("listen for signals")))?;
         let on_signal = shutdown.clone();
         tokio::spawn(async move {
-            tokio::select! {
-                _ = interrupt.recv() => {}
-                _ = terminate.recv() => {}
-            }
-            tracing::info!("shutting down");
+            signalled.await;
             on_signal.cancel();
         });
         command(shutdown).await.map_err(failure)

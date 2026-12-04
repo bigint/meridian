@@ -36,7 +36,6 @@ pub struct Deployment {
     pub commit_sha: String,
     pub commit_message: String,
     pub image: String,
-    #[schema(inline)]
     pub status: DeploymentStatus,
     #[schema(required)]
     pub error: Option<String>,
@@ -59,15 +58,15 @@ pub struct DeploymentList {
     pub deployments: Vec<Deployment>,
 }
 
-// `status` is the deployment's, which the contract leaves a plain string.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct BuildLog {
     pub log: String,
     /// True when the log lost its start to the 1 MiB a deployment keeps: log is the end of it.
     pub truncated: bool,
-    #[schema(value_type = String)]
     pub status: DeploymentStatus,
     pub deployment: Deployment,
+    /// How many days ClickHouse keeps logs.
+    pub log_days: i64,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]

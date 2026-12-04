@@ -3,6 +3,7 @@
 //! `/dev/net/tun` for as long as meridian-node holds it, and takes its configuration
 //! on WireGuard's userspace socket, as `wg` would send it.
 
+use std::collections::HashMap;
 use std::fmt::{self, Write as _};
 use std::io;
 use std::time::Duration;
@@ -11,7 +12,7 @@ use defguard_boringtun::device::{DeviceConfig, DeviceHandle};
 use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 use tokio::net::UnixStream;
 
-use super::plan::{KEEPALIVE_SECS, Wanted};
+use super::plan::{KEEPALIVE_SECS, Peer, Wanted};
 use crate::mesh::INTERFACE;
 use crate::mesh::key::PrivateKey;
 
@@ -40,6 +41,16 @@ pub enum UserspaceError {
 /// it.
 pub struct Userspace {
     _device: DeviceHandle,
+    /// What the device was last given, when every request since it started
+    /// went through: only this process configures it. None makes the next
+    /// configuration start over from no peers.
+    applied: Option<Applied>,
+}
+
+/// A device's port and peers, by public key.
+struct Applied {
+    listen_port: u16,
+    peers: HashMap<[u8; 32], Peer>,
 }
 
 impl fmt::Debug for Userspace {
@@ -59,25 +70,75 @@ impl Userspace {
                 .await
                 .map_err(UserspaceError::StartTask)?
                 .map_err(UserspaceError::Start)?;
-        Ok(Self { _device: device })
+        Ok(Self {
+            _device: device,
+            applied: None,
+        })
     }
 
-    /// Gives the device the key, port and peers in `wanted`, replacing the
-    /// peers it had.
+    /// Gives the device the key, port and peers in `wanted`. Only what
+    /// changed is sent: boringtun rebinds its sockets on any port it is
+    /// given and can't update a peer in place, so an unchanged peer is left
+    /// alone, keeping its session, and a changed one is removed and added
+    /// again. Each peer goes in its own request, because boringtun carries
+    /// one peer's settings over to the next in the same request.
     pub(super) async fn configure(
-        &self,
+        &mut self,
         key: &PrivateKey,
         wanted: &Wanted,
     ) -> Result<(), UserspaceError> {
-        let request = set_request(key, wanted);
-        let errno = tokio::time::timeout(ANSWER_TIMEOUT, send(&request))
-            .await
-            .map_err(|_| UserspaceError::Timeout)?
-            .map_err(UserspaceError::Socket)?;
-        match errno.as_deref() {
-            Some("0") => Ok(()),
-            other => Err(UserspaceError::Refused(other.unwrap_or("none").to_owned())),
+        let applied = self.applied.take();
+        let mut device = String::from("set=1\n");
+        // The same key again is a no-op in boringtun.
+        let _ = writeln!(device, "private_key={}", hex(&key.to_bytes()));
+        if applied
+            .as_ref()
+            .is_none_or(|a| a.listen_port != wanted.listen_port)
+        {
+            let _ = writeln!(device, "listen_port={}", wanted.listen_port);
         }
+        let have = if let Some(applied) = applied {
+            applied.peers
+        } else {
+            device.push_str("replace_peers=true\n");
+            HashMap::new()
+        };
+        device.push('\n');
+        request(&device).await?;
+
+        let wanted_peers: HashMap<[u8; 32], &Peer> =
+            wanted.peers.iter().map(|p| (p.public_key, p)).collect();
+        for (public_key, had) in &have {
+            if wanted_peers.get(public_key).is_none_or(|want| *want != had) {
+                request(&remove_request(public_key)).await?;
+            }
+        }
+        for peer in &wanted.peers {
+            if have.get(&peer.public_key) != Some(peer) {
+                request(&add_request(peer)).await?;
+            }
+        }
+        self.applied = Some(Applied {
+            listen_port: wanted.listen_port,
+            peers: wanted
+                .peers
+                .iter()
+                .map(|peer| (peer.public_key, peer.clone()))
+                .collect(),
+        });
+        Ok(())
+    }
+}
+
+/// Sends one `set=1` request and checks the device took it.
+async fn request(request: &str) -> Result<(), UserspaceError> {
+    let errno = tokio::time::timeout(ANSWER_TIMEOUT, send(request))
+        .await
+        .map_err(|_| UserspaceError::Timeout)?
+        .map_err(UserspaceError::Socket)?;
+    match errno.as_deref() {
+        Some("0") => Ok(()),
+        other => Err(UserspaceError::Refused(other.unwrap_or("none").to_owned())),
     }
 }
 
@@ -98,30 +159,27 @@ async fn send(request: &str) -> io::Result<Option<String>> {
     Ok(errno)
 }
 
-/// A `set=1` request in WireGuard's cross-platform userspace protocol,
-/// ended by its blank line.
-fn set_request(key: &PrivateKey, wanted: &Wanted) -> String {
+/// A `set=1` request, in WireGuard's cross-platform userspace protocol,
+/// that removes the peer with `public_key`.
+fn remove_request(public_key: &[u8; 32]) -> String {
+    format!("set=1\npublic_key={}\nremove=true\n\n", hex(public_key))
+}
+
+/// A `set=1` request that adds `peer`, ended by its blank line.
+fn add_request(peer: &Peer) -> String {
     let mut out = String::from("set=1\n");
     // Writing to a String can't fail.
-    let _ = writeln!(out, "private_key={}", hex(&key.to_bytes()));
-    let _ = writeln!(out, "listen_port={}", wanted.listen_port);
-    out.push_str("replace_peers=true\n");
-    for peer in &wanted.peers {
-        let _ = writeln!(out, "public_key={}", hex(&peer.public_key));
-        // Always set, so a key Meridian stopped sending is cleared to zero.
-        let _ = writeln!(
-            out,
-            "preshared_key={}",
-            hex(&peer.preshared_key.unwrap_or_default())
-        );
-        if let Some(endpoint) = peer.endpoint {
-            let _ = writeln!(out, "endpoint={endpoint}");
-        }
-        let _ = writeln!(out, "persistent_keepalive_interval={KEEPALIVE_SECS}");
-        out.push_str("replace_allowed_ips=true\n");
-        for net in &peer.allowed_ips {
-            let _ = writeln!(out, "allowed_ip={net}");
-        }
+    let _ = writeln!(out, "public_key={}", hex(&peer.public_key));
+    if let Some(preshared_key) = &peer.preshared_key {
+        let _ = writeln!(out, "preshared_key={}", hex(preshared_key));
+    }
+    if let Some(endpoint) = peer.endpoint {
+        let _ = writeln!(out, "endpoint={endpoint}");
+    }
+    let _ = writeln!(out, "persistent_keepalive_interval={KEEPALIVE_SECS}");
+    out.push_str("replace_allowed_ips=true\n");
+    for net in &peer.allowed_ips {
+        let _ = writeln!(out, "allowed_ip={net}");
     }
     out.push('\n');
     out

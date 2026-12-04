@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useRouter, useSearchParams } from "next/navigation";
 import { KINDS, kindLabel, kindOf } from "@/components/activity/kinds";
 import { Days } from "@/components/activity/rows";
-import { Pagination } from "@/components/board";
+import { Pagination } from "@/components/board/pagination";
 import { useCrumbs } from "@/components/crumbs";
 import { EmptyState, PageHeader } from "@/components/page";
 import { Pending } from "@/components/pending";
@@ -54,12 +54,13 @@ export const EventsView = () => {
               id="kind"
               value={kindValue}
               onChange={(event) =>
-                router.push(
+                router.replace(
                   pathWith(
                     "/events",
                     {},
                     { action_name: event.target.value || undefined }
-                  )
+                  ),
+                  { scroll: false }
                 )
               }
             >

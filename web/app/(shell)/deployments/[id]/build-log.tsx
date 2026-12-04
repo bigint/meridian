@@ -1,32 +1,47 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState
+} from "react";
 import {
   HistoryUnavailable,
   historyCode
 } from "@/components/charts/history-state";
-import { card, cardHead } from "@/components/deployment/summary";
+import { card } from "@/components/deployment/summary";
 import { Icon } from "@/components/icon";
-import { stamp, utcClock } from "@/components/logs/model";
+import { stamp } from "@/components/logs/model";
+import { OlderBar, type OlderState } from "@/components/logs/older-bar";
 import { ExplorerLink, explorerHref } from "@/components/logs/parts";
 import { Spinner } from "@/components/pending";
 import type { Deployment } from "@/components/service/deployment";
 import { Button } from "@/components/ui/button";
+import { CardHeader } from "@/components/ui/card";
 import { LivePill } from "@/components/ui/live-pill";
 import { queries } from "@/lib/api/queries";
 import { cx } from "@/lib/cx";
+import { formatNumber, pluralize } from "@/lib/text";
+import { clockSeconds } from "@/lib/time";
+import { useCopy } from "@/lib/use-copy";
 import { useLive } from "@/lib/use-live";
 
 const PAGE = 1000; // stored lines a page
 const MAX_STORED = 10_000; // stored lines the page holds; the explorer has the rest
-const MAX_LIVE = 1 << 20; // characters a build's live log keeps, as Meridian keeps 1 MiB
+const MAX_LIVE = 1 << 20; // characters a build's live log keeps, as Meridian keeps 1 MB
+const NEAR_END = 24; // px from the end that still counts as the end
 const lineCount = (text: string) =>
   text ? text.split("\n").filter(Boolean).length : 0;
-const number = (n: number) => n.toLocaleString("en-US");
+
+// Which log the card shows: the live one while it builds, the stored copy
+// of one Meridian cut, or Meridian's own.
+type Mode = "live" | "stored" | "kept";
 
 // A build's log: what Meridian kept, live while it builds. When Meridian's
-// copy was cut, the stored rows from ClickHouse stand in for it.
+// copy was cut, the stored rows stand in for it.
 export const BuildLog = ({
   d,
   log,
@@ -36,53 +51,77 @@ export const BuildLog = ({
 }: {
   d: Deployment;
   log: string;
-  // Meridian kept only the log's last 1 MiB.
+  // Meridian kept only the log's last 1 MB.
   truncated: boolean;
   building: boolean;
   projectId: number;
 }) => {
   const cut = !building && truncated;
-  const [copied, setCopied] = useState(false);
-  const [text, setText] = useState(log);
-  const copy = () => {
-    void navigator.clipboard.writeText(text).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    });
-  };
+  const mode: Mode = building ? "live" : cut ? "stored" : "kept";
+  // The text the live or stored view shows, as it last said; Meridian's
+  // own log until it has. Copy and the count read the same text as the
+  // view, so they never lag behind it.
+  const [reported, setReported] = useState<{ mode: Mode; text: string }>({
+    mode,
+    text: log
+  });
+  const shown = reported.mode === mode ? reported.text : log;
+  const report = useCallback(
+    (text: string) => setReported({ mode, text }),
+    [mode]
+  );
+  const { copied, copy } = useCopy();
   return (
     <section className={card} aria-labelledby="h-build-log">
-      <div className={cardHead}>
-        <span id="h-build-log">Build log</span>
+      <CardHeader id="h-build-log" title="Build log">
         <span className="inline-flex items-center gap-2">
           <span className="text-xs font-normal text-ink-muted">
             {cut
-              ? "cut to its last 1 MiB here"
-              : `${number(lineCount(log))} lines`}
+              ? "cut to its last 1 MB here"
+              : pluralize(lineCount(shown), "line")}
           </span>
           <Button
             type="button"
             variant="plain"
             size="small"
-            onClick={copy}
-            disabled={!text}
+            onClick={() => void copy(shown)}
+            disabled={!shown}
           >
             <Icon name={copied ? "copied" : "copy"} />
             {copied ? "Copied" : "Copy log"}
           </Button>
+          <span role="status" className="sr-only">
+            {copied ? "Copied" : ""}
+          </span>
         </span>
-      </div>
+      </CardHeader>
       <div className="p-4">
-        {building ? (
-          <LiveLog deploymentId={d.id} log={log} onText={setText} />
-        ) : cut ? (
-          <Stored d={d} log={log} projectId={projectId} onText={setText} />
+        {mode === "live" ? (
+          <LiveLog deploymentId={d.id} log={log} onText={report} />
+        ) : mode === "stored" ? (
+          <Stored d={d} log={log} projectId={projectId} onText={report} />
         ) : (
           <Log text={log} />
         )}
       </div>
     </section>
   );
+};
+
+// The end of text past MAX_LIVE characters let go, at a line's start.
+const keepEnd = (text: string): { text: string; trimmed: boolean } => {
+  if (text.length <= MAX_LIVE) return { text, trimmed: false };
+  const keep = text.slice(-MAX_LIVE);
+  const line = keep.indexOf("\n");
+  return { text: line >= 0 ? keep.slice(line + 1) : keep, trimmed: true };
+};
+
+// How much of a chunk's start text already ends with: what was received
+// while the stored log was read again, and is in it already.
+const overlap = (text: string, chunks: readonly string[]): number => {
+  for (let n = chunks.length; n > 0; n--)
+    if (text.endsWith(chunks.slice(0, n).join(""))) return n;
+  return 0;
 };
 
 const LiveLog = ({
@@ -100,21 +139,62 @@ const LiveLog = ({
   // The whole text so far, its start let go past MAX_LIVE characters (at
   // a line's start), and whether that happened.
   const [built, setBuilt] = useState({ text: start, trimmed: false });
+  // A build stream sends no backlog: what was logged while it was down (or
+  // before it opened) is read from Meridian's copy on each connect. Chunks
+  // that come meanwhile wait here, so the read doesn't drop or repeat them.
+  const client = useQueryClient();
+  const reading = useRef<string[] | null>(null);
+  // A reconnect while a read is out: that read may predate the drop, so
+  // another follows it.
+  const again = useRef(false);
+  const readKept = () => {
+    const chunks: string[] = [];
+    reading.current = chunks;
+    again.current = false;
+    client
+      .fetchQuery({ ...queries.buildLog(deploymentId), staleTime: 0 })
+      .then(
+        (read) => {
+          const rest = chunks.slice(overlap(read.log, chunks)).join("");
+          setBuilt((was) => {
+            const next = keepEnd(read.log + rest);
+            return {
+              text: next.text,
+              trimmed: was.trimmed || read.truncated || next.trimmed
+            };
+          });
+        },
+        () => {
+          // Meridian's copy couldn't be read: the stream carries on.
+          setBuilt((was) => {
+            const next = keepEnd(was.text + chunks.join(""));
+            return { text: next.text, trimmed: was.trimmed || next.trimmed };
+          });
+        }
+      )
+      .finally(() => {
+        if (reading.current !== chunks) return;
+        reading.current = null;
+        if (again.current) readKept();
+      });
+  };
   const status = useLive(
     { stream: "build", deployment_id: deploymentId },
     (data, type) => {
-      if (type === "build" && typeof data === "string") {
-        setBuilt((was) => {
-          const next = was.text + data;
-          if (next.length <= MAX_LIVE) return { ...was, text: next };
-          const keep = next.slice(-MAX_LIVE);
-          const line = keep.indexOf("\n");
-          return {
-            text: line >= 0 ? keep.slice(line + 1) : keep,
-            trimmed: true
-          };
-        });
+      if (type !== "build" || typeof data !== "string") return;
+      if (reading.current) {
+        reading.current.push(data);
+        return;
       }
+      setBuilt((was) => {
+        const next = keepEnd(was.text + data);
+        return { text: next.text, trimmed: was.trimmed || next.trimmed };
+      });
+    },
+    (changed) => {
+      if (changed !== "connected") return;
+      if (reading.current) again.current = true;
+      else readKept();
     }
   );
   const { text, trimmed } = built;
@@ -132,7 +212,7 @@ const LiveLog = ({
       </div>
       {trimmed && (
         <p className="text-xs text-ink-muted">
-          The start of this log was let go: the page keeps its last 1 MiB while
+          The start of this log was let go: the page keeps its last 1 MB while
           it builds, as Meridian does.
         </p>
       )}
@@ -141,8 +221,11 @@ const LiveLog = ({
   );
 };
 
+// The log box: a log region screen readers don't read out line by line
+// (it would never stop while a build runs), that takes focus so the keyboard
+// can scroll it.
 const box =
-  "max-h-[36rem] overflow-auto rounded-tile border border-line bg-surface py-2 font-mono text-xs/5";
+  "max-h-[36rem] overflow-auto rounded-card border border-line bg-surface py-2 font-mono text-xs/5";
 
 // A line's colour: a WARN or an ERROR in it.
 const lineTone = (line: string): string | undefined => {
@@ -151,16 +234,33 @@ const lineTone = (line: string): string | undefined => {
   return undefined;
 };
 
+// The whole log as text. Following, it stays at its end as text comes,
+// unless the reader scrolled up to read.
 const Log = ({ text, follow = false }: { text: string; follow?: boolean }) => {
   const end = useRef<HTMLDivElement>(null);
+  const atEnd = useRef(true);
   // biome-ignore lint/correctness/useExhaustiveDependencies: new text is what scrolls the log to its end
   useEffect(() => {
-    if (follow) end.current?.scrollTo({ top: end.current.scrollHeight });
+    if (follow && atEnd.current)
+      end.current?.scrollTo({ top: end.current.scrollHeight });
   }, [text, follow]);
   if (!text)
     return <p className="text-sm text-ink-muted">Nothing logged yet.</p>;
   return (
-    <div ref={end} role="log" aria-label="Build log" className={box}>
+    <div
+      ref={end}
+      role="log"
+      aria-label="Build log"
+      aria-live="off"
+      // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling log must take focus so the keyboard can scroll it
+      tabIndex={0}
+      className={box}
+      onScroll={(e) => {
+        const el = e.currentTarget;
+        atEnd.current =
+          el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_END;
+      }}
+    >
       <pre className="px-3.5 wrap-anywhere whitespace-pre-wrap">{text}</pre>
     </div>
   );
@@ -216,7 +316,7 @@ const Stored = ({
   const [earlier, setEarlier] = useState<{
     rows: Row[];
     before?: string;
-    state: "idle" | "loading" | "failed";
+    state: OlderState;
   }>({ rows: [], state: "idle" });
   const client = useQueryClient();
   const before = earlier.rows.length ? earlier.before : first.data?.before;
@@ -246,7 +346,7 @@ const Stored = ({
     return (
       <div className="flex flex-col gap-2">
         <p className="text-xs text-ink-muted">
-          This log was longer than 1 MiB: Meridian keeps its end, below.
+          This log was longer than 1 MB: Meridian keeps its end, below.
         </p>
         {code === "unavailable" ? (
           <HistoryUnavailable />
@@ -264,8 +364,8 @@ const Stored = ({
     return (
       <div className="flex flex-col gap-2">
         <p className="text-xs text-ink-muted">
-          This log was longer than 1 MiB, and ClickHouse kept none of it:
-          Meridian keeps its end, below.
+          This log was longer than 1 MB, and none of it was stored: Meridian
+          keeps its end, below.
         </p>
         <Log text={log} follow />
       </div>
@@ -299,47 +399,34 @@ const Stored = ({
   return (
     <div className="flex flex-col gap-2">
       <p className="text-xs text-ink-muted">
-        This log was longer than 1 MiB, so Meridian kept only its end. These
-        lines are the stored copy from ClickHouse.
+        This log was longer than 1 MB, so Meridian kept only its end. These
+        lines are the stored copy.
       </p>
-      <div ref={scroller} role="log" aria-label="Build log" className={box}>
-        <div className="mb-1 flex flex-wrap items-center justify-center gap-2.5 border-b border-dashed border-line px-3.5 pb-2 font-sans">
-          {before && !full ? (
-            <Button
-              type="button"
-              variant="plain"
-              size="small"
-              disabled={earlier.state === "loading"}
-              onClick={() => void loadOlder()}
-            >
-              <Icon
-                name={earlier.state === "loading" ? "spinner" : "upload"}
-                className={cx(
-                  earlier.state === "loading" && "motion-safe:animate-spin"
-                )}
-              />
-              {earlier.state === "failed" ? "Try again" : "Load older"}
-            </Button>
-          ) : null}
-          <span className="text-xs text-ink-muted">
-            {earlier.state === "failed"
-              ? "Meridian couldn't load older lines."
-              : before && full
-                ? `The page stops at the last ${number(rows.length)} lines.`
-                : before
-                  ? `${number(rows.length)} lines shown, ${number(PAGE)} a page from the end`
-                  : `All ${number(rows.length)} stored lines`}
-          </span>
+      <div
+        ref={scroller}
+        role="log"
+        aria-label="Build log"
+        aria-live="off"
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling log must take focus so the keyboard can scroll it
+        tabIndex={0}
+        className={box}
+      >
+        <OlderBar
+          state={earlier.state}
+          more={before != null && !full}
+          onLoad={() => void loadOlder()}
+          note={
+            before && full
+              ? `The page stops at the last ${pluralize(rows.length, "line")}.`
+              : before
+                ? `${pluralize(rows.length, "line")} shown, ${formatNumber(PAGE)} a page from the end`
+                : `All ${pluralize(rows.length, "stored line")}`
+          }
+        >
           {before && full && (
-            <ExplorerLink
-              href={explorerHref(
-                projectId,
-                `build_logs{deployment=${d.id}}`,
-                "30d"
-              )}
-            />
+            <ExplorerLink href={explorerHref(projectId, query, "30d")} />
           )}
-        </div>
+        </OlderBar>
         {rows.map((r) => (
           <div
             key={r.key}
@@ -353,7 +440,7 @@ const Stored = ({
               dateTime={r.ts}
               data-tooltip={r.ts}
             >
-              {utcClock(r.ms).slice(0, 8)}
+              {clockSeconds(r.ms)}
             </time>
             <span className="min-w-0 wrap-anywhere whitespace-pre-wrap">
               {r.message}

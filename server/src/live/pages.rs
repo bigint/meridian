@@ -7,8 +7,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use sqlx::PgPool;
 
-use super::Hub;
 use super::traffic::FLEET;
+use super::{Hub, placements_limit};
 use crate::api::model::{LogPlacement, LogSource, LogStream, LogView, NamedRef, StringMap};
 use crate::servers::short_name;
 
@@ -36,14 +36,15 @@ struct Row {
 
 impl Hub {
     /// `GET /api/services/{id}/logs`: the service's current containers,
-    /// running ones first, the first 20. `None` for no such service.
+    /// running ones first, the first [`super::MAX_PLACEMENTS`]. `None` for no such
+    /// service.
     pub async fn service_logs(
         &self,
         user: i64,
         service: i64,
     ) -> Result<Option<LogView>, PagesError> {
         let db = self.store().read();
-        let Some(app) =
+        let Some(named) =
             sqlx::query_as::<_, NamedRef>("SELECT id, name FROM services WHERE id = $1")
                 .bind(service)
                 .fetch_optional(db)
@@ -65,13 +66,14 @@ impl Hub {
                      OR COALESCE(newer.started_at, '-infinity') > COALESCE(p.started_at, '-infinity')
                      OR (COALESCE(newer.started_at, '-infinity') = COALESCE(p.started_at, '-infinity')
                        AND newer.id > p.id))))
-               ORDER BY CASE WHEN p.state = 'running' THEN 0 ELSE 1 END, p.id LIMIT 20",
+               ORDER BY CASE WHEN p.state = 'running' THEN 0 ELSE 1 END, p.id LIMIT $2",
         )
         .bind(service)
+        .bind(placements_limit())
         .fetch_all(db)
         .await?;
         let mut view = self.logs_view(user, &rows).await?;
-        view.app = Some(app);
+        view.service = Some(named);
         Ok(Some(view))
     }
 
@@ -94,7 +96,7 @@ impl Hub {
         else {
             return Ok(None);
         };
-        let app = match row.service_id {
+        let service = match row.service_id {
             Some(id) => {
                 sqlx::query_as::<_, NamedRef>("SELECT id, name FROM services WHERE id = $1")
                     .bind(id)
@@ -113,7 +115,7 @@ impl Hub {
                 id: row.server_id,
                 name: row.server_name.clone(),
             },
-            app,
+            service,
         };
         let mut view = self.logs_view(user, std::slice::from_ref(&row)).await?;
         view.placement = Some(placement);
@@ -121,7 +123,8 @@ impl Hub {
     }
 
     /// `GET /api/projects/{id}/logs`: the running containers of the
-    /// project's services, the first 20. `None` for no such project.
+    /// project's services, the first [`super::MAX_PLACEMENTS`]. `None` for no such
+    /// project.
     pub async fn project_logs(
         &self,
         user: i64,
@@ -143,23 +146,26 @@ impl Hub {
                JOIN servers s ON s.id = p.server_id
                JOIN services sv ON sv.id = p.service_id
                WHERE sv.project_id = $1 AND p.state = 'running'
-               ORDER BY p.service_id, p.id LIMIT 20",
+               ORDER BY p.service_id, p.id LIMIT $2",
         )
         .bind(project)
+        .bind(placements_limit())
         .fetch_all(db)
         .await?;
         Ok(Some(self.logs_view(user, &rows).await?))
     }
 
-    /// `GET /api/traffic`: the proxy on every server, the first 20 by server.
+    /// `GET /api/traffic`: the proxy on every server, the first
+    /// [`super::MAX_PLACEMENTS`] by server.
     pub async fn fleet_traffic(&self, user: i64) -> Result<LogView, PagesError> {
         let db = self.store().read();
         let rows = sqlx::query_as::<_, Row>(
             "SELECT p.id, p.server_id, p.container_id, p.name, p.kind, p.role, p.state,
                  p.deployment_id, p.service_id, s.name AS server_name
                FROM placements p JOIN servers s ON s.id = p.server_id
-               WHERE p.kind = 'proxy' ORDER BY p.server_id, p.id LIMIT 20",
+               WHERE p.kind = 'proxy' ORDER BY p.server_id, p.id LIMIT $1",
         )
+        .bind(placements_limit())
         .fetch_all(db)
         .await?;
         let mut view = self
@@ -191,12 +197,13 @@ impl Hub {
         rows: &[Row],
     ) -> Result<LogView, PagesError> {
         let targets = targets(self.store().read(), rows).await?;
+        let log_days = crate::history::retention(self.store()).await?.event_days;
         Ok(LogView {
             stream,
             grant: self.grants().grant(user, subject, crate::store::now()),
             sources: sources(rows),
             targets,
-            app: None,
+            service: None,
             placement: None,
             servers_count: rows
                 .iter()
@@ -204,6 +211,7 @@ impl Hub {
                 .collect::<HashSet<_>>()
                 .len(),
             proxy_servers: 0,
+            log_days,
         })
     }
 }

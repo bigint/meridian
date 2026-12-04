@@ -3,9 +3,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { useCrumbs } from "@/components/crumbs";
-import { AlertBox } from "@/components/page";
 import { Pending } from "@/components/pending";
 import { SettingsTab } from "@/components/settings/layout";
+import { Alert } from "@/components/ui/alert";
 import { queries } from "@/lib/api/queries";
 import { DomainsCard } from "./domains-card";
 import { ServiceCard } from "./service-card";
@@ -14,7 +14,7 @@ import { TunnelFacts } from "./tunnel";
 // Without MERIDIAN_SECRETS_KEY Meridian can't read the tokens it stored.
 const NoSecretsKey = () => {
   return (
-    <AlertBox
+    <Alert
       tone="bad"
       title="MERIDIAN_SECRETS_KEY is not set, so Meridian can't read the tokens it stored"
     >
@@ -24,7 +24,7 @@ const NoSecretsKey = () => {
         container&apos;s environment, then restart it. If the key is lost, set a
         new one and set both tokens again.
       </p>
-    </AlertBox>
+    </Alert>
   );
 };
 

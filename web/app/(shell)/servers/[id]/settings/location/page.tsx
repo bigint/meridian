@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { RecordTitle } from "@/components/record-title";
 import { ServerLocationView } from "./view";
 
 export const metadata: Metadata = {
@@ -6,7 +7,12 @@ export const metadata: Metadata = {
 };
 
 const ServerLocationPage = () => {
-  return <ServerLocationView />;
+  return (
+    <>
+      <RecordTitle kind="server" tab="Location" />
+      <ServerLocationView />
+    </>
+  );
 };
 
 export default ServerLocationPage;

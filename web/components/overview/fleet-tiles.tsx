@@ -1,6 +1,11 @@
 "use client";
 
-import { formatValue, RANGE_MS, type Range } from "@/components/charts/format";
+import {
+  deltaOf,
+  formatValue,
+  RANGE_MS,
+  type Range
+} from "@/components/charts/format";
 import { StatGrid, StatTile } from "@/components/charts/stat-tile";
 import type { components } from "@/lib/api/schema";
 import {
@@ -17,42 +22,6 @@ import {
 import { useFleetNow } from "./fleet-now";
 
 type TopRow = components["schemas"]["HistoryTopRow"];
-type Delta = { text: string; tone: "good" | "bad" | "flat" };
-
-// A change as a share of the previous figure: "+11%", or "flat" within 1%.
-// up says which way is good, or null when neither is.
-const relative = (
-  value: number | null | undefined,
-  previous: number | null | undefined,
-  up: boolean | null
-): Delta | undefined => {
-  if (value == null || previous == null || previous === 0) return undefined;
-  const change = (value - previous) / previous;
-  if (Math.abs(change) < 0.01) return { text: "flat", tone: "flat" };
-  const text = `${change > 0 ? "+" : "−"}${Math.round(Math.abs(change) * 100)}%`;
-  if (up === null) return { text, tone: "flat" };
-  return { text, tone: change > 0 === up ? "good" : "bad" };
-};
-
-// A change in the figure's own unit: "+0.2 pt", "−18 ms". Lower is good.
-const absolute = (
-  value: number | null | undefined,
-  previous: number | null | undefined,
-  unit: "pt" | "ms"
-): Delta | undefined => {
-  if (value == null || previous == null) return undefined;
-  const change = value - previous;
-  const shown =
-    unit === "pt"
-      ? Math.round(Math.abs(change) * 10) / 10
-      : Math.round(Math.abs(change));
-  if (shown === 0) return { text: "flat", tone: "flat" };
-  return {
-    text: `${change > 0 ? "+" : "−"}${shown} ${unit}`,
-    tone: change > 0 ? "bad" : "good"
-  };
-};
-
 // The fleet's headline figures over the range, and the week's deploys.
 export const FleetTiles = ({
   range,
@@ -104,7 +73,11 @@ export const FleetTiles = ({
       <StatTile
         label="Requests"
         value={formatValue(perMin(requests?.value), "per_min")}
-        delta={relative(requests?.value, requests?.previous, true)}
+        delta={deltaOf(requests?.value, requests?.previous, {
+          unit: "per_min",
+          better: "up",
+          relative: true
+        })}
         note={`vs. previous ${range}`}
         spark={requests?.spark}
         tone="1"
@@ -112,7 +85,10 @@ export const FleetTiles = ({
       <StatTile
         label="Error rate"
         value={formatValue(errors?.value, "percent")}
-        delta={absolute(errors?.value, errors?.previous, "pt")}
+        delta={deltaOf(errors?.value, errors?.previous, {
+          unit: "percent",
+          better: "down"
+        })}
         note={errorNote}
         spark={errors?.spark}
         tone="bad"
@@ -120,7 +96,10 @@ export const FleetTiles = ({
       <StatTile
         label="p95 latency"
         value={formatValue(p95?.value, "ms")}
-        delta={absolute(p95?.value, p95?.previous, "ms")}
+        delta={deltaOf(p95?.value, p95?.previous, {
+          unit: "ms",
+          better: "down"
+        })}
         note={
           p50 != null && p99 != null
             ? `latest p50 ${formatValue(p50, "ms")} · p99 ${formatValue(p99, "ms")}`
@@ -149,7 +128,10 @@ export const FleetTiles = ({
       <StatTile
         label="Fleet CPU / memory"
         value={formatValue(fleet?.cpu, "percent")}
-        delta={relative(cpu?.value, cpu?.previous, null)}
+        delta={deltaOf(cpu?.value, cpu?.previous, {
+          unit: "percent",
+          relative: true
+        })}
         note={
           memory
             ? `${formatValue(memory.used, "bytes")} of ${formatValue(memory.total, "bytes")} memory in use`

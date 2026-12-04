@@ -6,12 +6,14 @@
 //!
 //! Each answers 503 `E_HISTORY_UNAVAILABLE` while ClickHouse isn't
 //! answering, and 422 `E_PARAM` with a message for a parameter history can't
-//! use.
+//! use, one it can't read among them (where other routes answer 400).
 
 use axum::Json;
-use axum::extract::State;
+use axum::extract::{FromRequestParts, State};
 use axum::http::StatusCode;
+use axum::http::request::Parts;
 use axum::response::{IntoResponse, Response};
+use serde::de::DeserializeOwned;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
@@ -19,7 +21,7 @@ use super::model::{
     HistoryError, HistoryErrorCode, HistoryInvalid, HistorySeries, HistorySeriesParams,
     HistorySummary, HistorySummaryParams, HistoryTop, HistoryTopParams, HistoryUnavailable,
 };
-use super::{ApiError, AppState, Query, SignedIn};
+use super::{ApiError, AppState, SignedIn};
 use crate::clickhouse::{ClickHouseError, Client};
 use crate::history::{self, ReadError, Scope, SeriesQuery};
 
@@ -29,6 +31,9 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(history_summary))
         .routes(routes!(history_top))
 }
+
+/// What a 503 `E_HISTORY_UNAVAILABLE` says.
+const MSG_UNAVAILABLE: &str = "History isn't available: ClickHouse isn't answering.";
 
 /// A history read that can't be answered, as the pages expect it.
 #[derive(Debug)]
@@ -52,10 +57,12 @@ impl HistoryFailure {
     }
 
     /// How a ClickHouse failure answers: down as such, including when it
-    /// went down meanwhile, anything else a 500.
+    /// went down meanwhile, or a query that got no answer in time (which
+    /// doesn't mark ClickHouse down, but can't be answered now either);
+    /// anything else a 500.
     pub fn of(clickhouse: &Client, err: ClickHouseError) -> Self {
         match err.root() {
-            ClickHouseError::Unavailable => Self::Unavailable,
+            ClickHouseError::Unavailable | ClickHouseError::Timeout(_) => Self::Unavailable,
             root if root.is_down() => Self::Unavailable,
             _ if !clickhouse.ready() => Self::Unavailable,
             _ => Self::Api(ApiError::internal(err)),
@@ -84,16 +91,31 @@ impl IntoResponse for HistoryFailure {
             Self::Unavailable => (
                 StatusCode::SERVICE_UNAVAILABLE,
                 HistoryErrorCode::Unavailable,
-                None,
+                MSG_UNAVAILABLE.to_owned(),
             ),
             Self::Invalid(message) => (
                 StatusCode::UNPROCESSABLE_ENTITY,
                 HistoryErrorCode::Param,
-                Some(message),
+                message,
             ),
             Self::Api(err) => return err.into_response(),
         };
         (status, Json(HistoryError { code, message })).into_response()
+    }
+}
+
+/// A history route's query parameters: one it can't read is 422 `E_PARAM`,
+/// as any other wrong parameter is.
+pub struct Params<T>(pub T);
+
+impl<S: Send + Sync, T: DeserializeOwned> FromRequestParts<S> for Params<T> {
+    type Rejection = HistoryFailure;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        <axum::extract::Query<T> as FromRequestParts<S>>::from_request_parts(parts, state)
+            .await
+            .map(|axum::extract::Query(value)| Self(value))
+            .map_err(|err| HistoryFailure::Invalid(err.body_text()))
     }
 }
 
@@ -110,7 +132,6 @@ fn scope(scope: super::model::HistoryScope, id: Option<i64>) -> Result<Scope, Hi
     params(HistorySeriesParams),
     responses(
         (status = 200, description = "The series. Times are Unix seconds.", body = HistorySeries),
-        (status = 401, description = "Not signed in."),
         (status = 422, response = HistoryInvalid),
         (status = 503, response = HistoryUnavailable),
     )
@@ -118,7 +139,7 @@ fn scope(scope: super::model::HistoryScope, id: Option<i64>) -> Result<Scope, Hi
 async fn history_series(
     State(state): State<AppState>,
     _: SignedIn,
-    Query(params): Query<HistorySeriesParams>,
+    Params(params): Params<HistorySeriesParams>,
 ) -> Result<Json<HistorySeries>, HistoryFailure> {
     HistoryFailure::check(&state.clickhouse)?;
     let metrics = params
@@ -148,7 +169,6 @@ async fn history_series(
     params(HistorySummaryParams),
     responses(
         (status = 200, description = "The tiles. Times are Unix seconds.", body = HistorySummary),
-        (status = 401, description = "Not signed in."),
         (status = 422, response = HistoryInvalid),
         (status = 503, response = HistoryUnavailable),
     )
@@ -156,7 +176,7 @@ async fn history_series(
 async fn history_summary(
     State(state): State<AppState>,
     _: SignedIn,
-    Query(params): Query<HistorySummaryParams>,
+    Params(params): Params<HistorySummaryParams>,
 ) -> Result<Json<HistorySummary>, HistoryFailure> {
     HistoryFailure::check(&state.clickhouse)?;
     let scope = scope(params.scope, params.id)?;
@@ -174,7 +194,6 @@ async fn history_summary(
     params(HistoryTopParams),
     responses(
         (status = 200, description = "The rows, busiest first.", body = HistoryTop),
-        (status = 401, description = "Not signed in."),
         (status = 422, response = HistoryInvalid),
         (status = 503, response = HistoryUnavailable),
     )
@@ -182,7 +201,7 @@ async fn history_summary(
 async fn history_top(
     State(state): State<AppState>,
     _: SignedIn,
-    Query(params): Query<HistoryTopParams>,
+    Params(params): Params<HistoryTopParams>,
 ) -> Result<Json<HistoryTop>, HistoryFailure> {
     HistoryFailure::check(&state.clickhouse)?;
     let scope = scope(params.scope, params.id)?;

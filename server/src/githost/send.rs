@@ -17,6 +17,7 @@ use super::cache::{Answer, ENTRY_LIMIT};
 use super::hold::{Limit, limit};
 use super::{GitError, GitErrorKind, GitHub, same_origin, split_repo};
 use crate::report::report;
+use meridian_proto::runtime::VERSION;
 
 /// How long a connection to GitHub may take.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
@@ -54,18 +55,20 @@ pub(super) struct Clients {
 
 impl Clients {
     pub(super) fn new() -> Result<Self, reqwest::Error> {
+        // GitHub requires a User-Agent.
+        let user_agent = format!("meridian-server/{VERSION}");
         let api = || {
             Client::builder()
                 .connect_timeout(CONNECT_TIMEOUT)
                 .timeout(REQUEST_TIMEOUT)
-                .user_agent("meridian")
+                .user_agent(&user_agent)
         };
         Ok(Self {
             api: api().redirect(Policy::custom(same_origin_only)).build()?,
             api_no_redirect: api().redirect(Policy::none()).build()?,
             download: Client::builder()
                 .connect_timeout(CONNECT_TIMEOUT)
-                .user_agent("meridian")
+                .user_agent(&user_agent)
                 .build()?,
         })
     }
@@ -127,7 +130,6 @@ fn rate_limited(until: OffsetDateTime) -> GitError {
     }
 }
 
-/// `GET <url>: <what went wrong>` for a request that got no answer.
 /// The most of one answer Meridian reads: a page of repositories or
 /// branches is far smaller, and anything bigger isn't an answer it wants.
 const MAX_BODY: usize = 16 << 20;
@@ -147,6 +149,7 @@ async fn read_capped(url: &Url, mut response: reqwest::Response) -> Result<Vec<u
     Ok(body)
 }
 
+/// `GET <url>: <what went wrong>` for a request that got no answer.
 fn unanswered(url: &Url, err: reqwest::Error) -> GitError {
     GitError::other(format!("GET {url}: {}", report(&err.without_url())))
 }
@@ -194,7 +197,7 @@ impl GitHub {
         {
             return Err(rate_limited(until));
         }
-        let key = format!("token {url}");
+        let key = format!("etag:{url}");
         let cached = self.inner.cache.lock().ok().and_then(|mut c| c.get(&key));
         let mut request = client
             .get(url.clone())

@@ -1,3 +1,6 @@
+# syntax=docker/dockerfile:1
+# check=error=true
+
 # The meridian-proxy image. Build it from the repository root, which holds
 # the Cargo workspace:
 #
@@ -6,7 +9,7 @@
 # The binary is cross-compiled to static musl on the build machine's own
 # platform with cargo-zigbuild, so a multi-platform build needs no emulation.
 
-FROM --platform=$BUILDPLATFORM ghcr.io/rust-cross/cargo-zigbuild:0.24.1 AS chef
+FROM --platform=$BUILDPLATFORM ghcr.io/rust-cross/cargo-zigbuild:0.24.1@sha256:3abe26afb5537ea225c223c6790c1bf056271ef51ea52d2c4e343c569c8f129a AS chef
 RUN cargo install --locked cargo-chef@0.1.78
 WORKDIR /src
 
@@ -26,7 +29,7 @@ RUN case "$TARGETARCH" in \
 COPY rust-toolchain.toml ./
 RUN rustup toolchain install && rustup target add "$(cat /triple)"
 COPY --from=plan /src/recipe.json ./
-RUN cargo chef cook --release --zigbuild --target "$(cat /triple)" -p meridian-proxy --recipe-path recipe.json
+RUN cargo chef cook --release --locked --zigbuild --target "$(cat /triple)" -p meridian-proxy --recipe-path recipe.json
 COPY . .
 # Only the last step sees the version, so a release reuses the cached
 # dependency build.
@@ -37,7 +40,12 @@ RUN MERIDIAN_VERSION="$VERSION" cargo zigbuild --release --locked --target "$(ca
  && cp "target/$(cat /triple)/release/meridian-proxy" /meridian-proxy \
  && rm -rf target
 
-FROM gcr.io/distroless/static-debian12
+FROM gcr.io/distroless/static-debian13@sha256:4c2cd1dee442c9a99924a378c7c126fac8fef14771579ef567c3f2bdd7a5122a
 COPY --from=build /meridian-proxy /usr/local/bin/meridian-proxy
+# A panic prints where it happened; errors don't pay for a backtrace.
+ENV RUST_BACKTRACE=1 \
+    RUST_LIB_BACKTRACE=0
 ENTRYPOINT ["meridian-proxy"]
 CMD ["run"]
+# Healthy while the control socket answers.
+HEALTHCHECK --interval=15s --timeout=5s CMD ["meridian-proxy", "list"]

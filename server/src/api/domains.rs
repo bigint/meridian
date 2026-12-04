@@ -10,9 +10,8 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use super::model::{DomainInput, ErrorBody, FormErrors, IdParams, RemoveServiceDomainParams};
-use super::services::MSG_NO_SERVICE;
 use super::{ApiError, AppState, JsonBody, Path, SignedIn};
-use crate::cloudflare::{self, CloudflareError};
+use crate::cloudflare;
 use crate::events::{self, Event, Subject, SubjectType};
 use crate::form::FieldErrors;
 use crate::report::report;
@@ -62,9 +61,9 @@ fn refused(message: &str) -> ApiError {
     request_body = DomainInput,
     responses(
         (status = 204, description = "Added; its record follows within a minute."),
-        (status = 401, description = "Not signed in."),
-        (status = 404, description = "Not found.", body = ErrorBody),
+        (status = 404, description = "No such service.", body = ErrorBody),
         (status = 422, description = "The domain isn't one, is taken, or isn't in a zone the token can see.", body = FormErrors),
+        (status = 503, description = "Cloudflare didn't answer.", body = ErrorBody),
     )
 )]
 async fn add_service_domain(
@@ -78,9 +77,19 @@ async fn add_service_domain(
     }
     let name = normal_domain(&input.name)
         .ok_or_else(|| refused("isn't a domain name, such as shop.example.com"))?;
+    // A service served on Meridian's own name would sit on its origin, beside
+    // the session cookie.
+    if state
+        .config
+        .url
+        .host_str()
+        .is_some_and(|host| host.eq_ignore_ascii_case(&name))
+    {
+        return Err(refused("is Meridian's own address"));
+    }
     let svc = service::get(state.store.read(), id)
         .await?
-        .ok_or_else(|| ApiError::message(StatusCode::NOT_FOUND, MSG_NO_SERVICE))?;
+        .ok_or_else(|| ApiError::not_found("service"))?;
     let taken = sqlx::query_scalar::<_, bool>(
         "SELECT EXISTS (SELECT 1 FROM service_domains WHERE name = $1)",
     )
@@ -90,12 +99,7 @@ async fn add_service_domain(
     if taken {
         return Err(refused("is already a service's domain"));
     }
-    if let Some(problem) = zone_problem(&state, &name)
-        .await
-        .map_err(ApiError::internal)?
-    {
-        return Err(refused(problem));
-    }
+    check_zone(&state, &name).await?;
 
     let now = store::now();
     let mut tx = state.store.write().await?;
@@ -112,9 +116,7 @@ async fn add_service_domain(
     if let Err(err) = inserted {
         return Err(match err.as_database_error() {
             Some(db) if db.is_unique_violation() => refused("is already a service's domain"),
-            Some(db) if db.is_foreign_key_violation() => {
-                ApiError::message(StatusCode::NOT_FOUND, MSG_NO_SERVICE)
-            }
+            Some(db) if db.is_foreign_key_violation() => ApiError::not_found("service"),
             _ => err.into(),
         });
     }
@@ -138,25 +140,31 @@ async fn add_service_domain(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Why Cloudflare can't serve `name`: `None` when it can, or isn't
-/// connected yet, so domains can be added before the token is.
-async fn zone_problem(
-    state: &AppState,
-    name: &str,
-) -> Result<Option<&'static str>, CloudflareError> {
-    let Some(token) = cloudflare::token(&state.store, state.vault.as_ref()).await? else {
-        return Ok(None);
+/// Whether Cloudflare can serve `name`: 422 when no zone its token sees
+/// has it, 503 when Cloudflare doesn't answer. Before Cloudflare is
+/// connected any name will do, so domains can be added before the token is.
+async fn check_zone(state: &AppState, name: &str) -> Result<(), ApiError> {
+    let token = cloudflare::token(&state.store, state.vault.as_ref())
+        .await
+        .map_err(ApiError::internal)?;
+    let Some(token) = token else {
+        return Ok(());
     };
-    let zones = match state.cloudflare.client(&token).list_zones().await {
-        Ok(zones) => zones,
-        Err(err) => {
+    let zones = state
+        .cloudflare
+        .client(&token)
+        .list_zones()
+        .await
+        .map_err(|err| {
             tracing::warn!(error = report(&err), "list Cloudflare zones");
-            return Ok(Some("Cloudflare didn't answer; try again in a minute"));
-        }
-    };
-    Ok(cloudflare::zone_for(&zones, name).is_none().then_some(
-        "isn't in a zone the Cloudflare token can see: add its domain to the Cloudflare account first",
-    ))
+            ApiError::unavailable("Cloudflare didn't answer; try again in a minute.")
+        })?;
+    if cloudflare::zone_for(&zones, name).is_none() {
+        return Err(refused(
+            "isn't in a zone the Cloudflare token can see: add its domain to the Cloudflare account first",
+        ));
+    }
+    Ok(())
 }
 
 /// Stop serving the service on one of its own domains
@@ -167,8 +175,7 @@ async fn zone_problem(
     params(RemoveServiceDomainParams),
     responses(
         (status = 204, description = "Removed; its record goes within a minute."),
-        (status = 401, description = "Not signed in."),
-        (status = 404, description = "Not found.", body = ErrorBody),
+        (status = 404, description = "No such domain.", body = ErrorBody),
     )
 )]
 async fn remove_service_domain(
@@ -176,12 +183,7 @@ async fn remove_service_domain(
     SignedIn { user, .. }: SignedIn,
     Path(RemoveServiceDomainParams { id, name }): Path<RemoveServiceDomainParams>,
 ) -> Result<StatusCode, ApiError> {
-    let not_found = || {
-        ApiError::message(
-            StatusCode::NOT_FOUND,
-            "That domain isn't one of the service's.",
-        )
-    };
+    let not_found = || ApiError::not_found("domain");
     // A name that isn't a domain matches no row.
     let name = normal_domain(&name).unwrap_or_default();
     let now = store::now();

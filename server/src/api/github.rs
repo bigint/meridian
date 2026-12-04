@@ -16,8 +16,8 @@ use super::model::{
     ListGitHubBranchesParams, ValueSource,
 };
 use super::{ApiError, AppState, Path};
-use crate::githost::GitError;
-use crate::github;
+use crate::githost::{GitError, GitErrorKind};
+use crate::github::{self, TokenFrom};
 
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -33,23 +33,13 @@ pub fn routes() -> OpenApiRouter<AppState> {
     operation_id = "getGitHub",
     responses(
         (status = 200, description = "The GitHub connection.", body = GitHubStatus),
-        (status = 401, description = "Not signed in."),
     )
 )]
-async fn get_github(State(state): State<AppState>) -> Result<Json<GitHubStatus>, ApiError> {
-    // One kept in Settings wins over the environment's GITHUB_PAT, as
-    // `github::use_github` sets the client up.
-    let kept = github::load_token(&state.store, state.vault.as_ref())
+async fn get_github(State(state): State<AppState>) -> Json<GitHubStatus> {
+    let token_from = github::token_from(&state.store, state.vault.as_ref(), &state.config)
         .await
-        .map_err(ApiError::internal)?;
-    let token_from = if kept.is_some_and(|t| !t.is_empty()) {
-        Some(ValueSource::Settings)
-    } else if !state.config.github_token.is_empty() {
-        Some(ValueSource::Environment)
-    } else {
-        None
-    };
-    Ok(Json(GitHubStatus {
+        .map(ValueSource::from);
+    Json(GitHubStatus {
         mode: if token_from.is_some() {
             GitHubMode::Token
         } else {
@@ -57,13 +47,27 @@ async fn get_github(State(state): State<AppState>) -> Result<Json<GitHubStatus>,
         },
         token_from,
         connected: token_from.is_some(),
-    }))
+    })
 }
 
-/// A GitHub failure for the browser: its message is written for people and
-/// holds no secret.
-fn refused(err: GitError) -> ApiError {
-    ApiError::message(StatusCode::BAD_GATEWAY, err.message)
+impl From<TokenFrom> for ValueSource {
+    fn from(from: TokenFrom) -> Self {
+        match from {
+            TokenFrom::Settings => Self::Settings,
+            TokenFrom::Environment => Self::Environment,
+        }
+    }
+}
+
+/// A GitHub failure for the browser, with its message, which is written for
+/// people and holds no secret: 409 when the repository or branch isn't
+/// there or the token can't read it, which a person can fix; else 503, as
+/// GitHub isn't connected, didn't answer or is rate limited.
+pub(super) fn github_failure(err: GitError) -> ApiError {
+    match err.kind {
+        GitErrorKind::NotFound => ApiError::message(StatusCode::CONFLICT, err.message),
+        GitErrorKind::Other | GitErrorKind::RateLimited => ApiError::unavailable(err.message),
+    }
 }
 
 /// The repositories the token can read
@@ -73,8 +77,8 @@ fn refused(err: GitError) -> ApiError {
     operation_id = "listGitHubRepos",
     responses(
         (status = 200, description = "The repositories, by name.", body = GitHubRepoList),
-        (status = 401, description = "Not signed in."),
-        (status = 502, description = "GitHub isn't connected or didn't answer.", body = ErrorBody),
+        (status = 409, description = "The token can't read the repository.", body = ErrorBody),
+        (status = 503, description = "GitHub isn't connected or didn't answer.", body = ErrorBody),
     )
 )]
 async fn list_github_repos(
@@ -82,7 +86,7 @@ async fn list_github_repos(
 ) -> Result<Json<GitHubRepoList>, ApiError> {
     let repos = state.git.repos().await.map_err(|err| {
         tracing::warn!(error = %err, "list GitHub repositories");
-        refused(err)
+        github_failure(err)
     })?;
     let repos = repos
         .into_iter()
@@ -103,8 +107,8 @@ async fn list_github_repos(
     params(ListGitHubBranchesParams),
     responses(
         (status = 200, description = "The branches.", body = GitHubBranchList),
-        (status = 401, description = "Not signed in."),
-        (status = 502, description = "GitHub isn't connected or didn't answer.", body = ErrorBody),
+        (status = 409, description = "The token can't read the repository.", body = ErrorBody),
+        (status = 503, description = "GitHub isn't connected or didn't answer.", body = ErrorBody),
     )
 )]
 async fn list_github_branches(
@@ -114,7 +118,7 @@ async fn list_github_branches(
     let repo = format!("{owner}/{repo}");
     let branches = state.git.branches(&repo).await.map_err(|err| {
         tracing::warn!(repo, error = %err, "list GitHub branches");
-        refused(err)
+        github_failure(err)
     })?;
     Ok(Json(GitHubBranchList { branches }))
 }

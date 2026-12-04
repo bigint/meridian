@@ -1,24 +1,39 @@
 version: 2
+# Minor and patch updates come as one pull request per ecosystem; a major
+# update comes on its own. Dependabot can't see install.sh's images or
+# Railpack's version and checksums in node/Dockerfile: bin/ci checks that
+# BuildKit's and Railpack's two pins each agree.
 updates:
 - package-ecosystem: github-actions
   directory: "/"
   schedule:
     interval: weekly
   open-pull-requests-limit: 10
+  groups:
+    actions:
+      patterns: [ "*" ]
+      update-types: [ minor, patch ]
 - package-ecosystem: cargo
   directory: "/"
   schedule:
     interval: weekly
   open-pull-requests-limit: 10
+  groups:
+    crates:
+      patterns: [ "*" ]
+      update-types: [ minor, patch ]
 - package-ecosystem: npm
   directory: "/web"
   schedule:
     interval: weekly
   open-pull-requests-limit: 10
+  groups:
+    packages:
+      patterns: [ "*" ]
+      update-types: [ minor, patch ]
 - package-ecosystem: docker
   directories:
     - "/"
-    - "/agent"
     - "/node"
     - "/proxy"
   schedule:

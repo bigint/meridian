@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use futures_util::{FutureExt as _, StreamExt as _};
 use meridian_proto::agent::line::{ContainerStats, MAX_LIVE_CONTAINERS};
+use meridian_proto::runtime::report;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, MissedTickBehavior};
@@ -15,7 +16,6 @@ use tokio_util::sync::{CancellationToken, DropGuard};
 
 use crate::agent::containers::classify;
 use crate::agent::docker::{Counters, Docker, DockerError, Listed};
-use crate::report::report;
 
 /// How often the streams are matched to Docker's running containers.
 const RECONCILE_EVERY: Duration = Duration::from_secs(5);

@@ -6,6 +6,7 @@ import { HistoryState } from "@/components/charts/history-state";
 import { Meter } from "@/components/charts/meter";
 import { Badge } from "@/components/page";
 import { EmptyRow, Table, TableWrap } from "@/components/ui/table";
+import { NoValue } from "@/components/ui/text";
 import type { components } from "@/lib/api/schema";
 import { Panel } from "./panel";
 import { statusTone } from "./requests";
@@ -18,7 +19,7 @@ type TopRead = UseQueryResult<Top>;
 // The share of requests that were server errors, in the badge tone it
 // deserves: quiet below 1%, warning from 1%, bad from 2%.
 const Errors = ({ row }: { row: Row }) => {
-  if (row.requests === 0) return <>—</>;
+  if (row.requests === 0) return <NoValue />;
   const share = (row.errors / row.requests) * 100;
   const text = formatValue(share, "percent");
   if (share >= 2) return <Badge tone="bad">{text}</Badge>;
@@ -56,10 +57,16 @@ export const TopPaths = ({ read, range }: { read: TopRead; range: string }) => {
             <Table>
               <thead>
                 <tr>
-                  <th>Path</th>
-                  <th className="text-end">Requests</th>
-                  <th className="text-end">p95</th>
-                  <th className="text-end">Errors</th>
+                  <th scope="col">Path</th>
+                  <th scope="col" className="text-end">
+                    Requests
+                  </th>
+                  <th scope="col" className="text-end">
+                    p95
+                  </th>
+                  <th scope="col" className="text-end">
+                    Errors
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -127,9 +134,13 @@ export const TopCountries = ({
               <Table>
                 <thead>
                   <tr>
-                    <th>Country</th>
-                    <th className="text-end">Requests</th>
-                    <th className="w-2/5">Share</th>
+                    <th scope="col">Country</th>
+                    <th scope="col" className="text-end">
+                      Requests
+                    </th>
+                    <th scope="col" className="w-2/5">
+                      Share
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
@@ -199,10 +210,16 @@ export const TopStatuses = ({
               <Table>
                 <thead>
                   <tr>
-                    <th>Status</th>
-                    <th className="text-end">Requests</th>
-                    <th className="text-end">p95</th>
-                    <th className="w-2/5">Share</th>
+                    <th scope="col">Status</th>
+                    <th scope="col" className="text-end">
+                      Requests
+                    </th>
+                    <th scope="col" className="text-end">
+                      p95
+                    </th>
+                    <th scope="col" className="w-2/5">
+                      Share
+                    </th>
                   </tr>
                 </thead>
                 <tbody>

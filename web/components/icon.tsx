@@ -11,12 +11,15 @@ import {
   ChevronLeft,
   ChevronRight,
   CircleMinus,
+  CircleSlash,
   CircleUser,
   CircleX,
+  Clock3,
   Container,
   Copy,
   Cpu,
   Database,
+  ExternalLink,
   FolderGit2,
   FolderPlus,
   Gauge,
@@ -86,6 +89,8 @@ const ICONS = {
   spinner: LoaderCircle,
   copy: Copy,
   copied: Check,
+  close: X,
+  external: ExternalLink,
   info: Info,
   warn: TriangleAlert,
   bad: CircleX,
@@ -110,6 +115,9 @@ const ICONS = {
   stale: RadioOff,
   unknown: Minus,
   deploying: ArrowUpRight,
+  // Deployment states beyond the drift ones (lib/states.ts).
+  queued: Clock3,
+  cancelled: CircleSlash,
   // Where a new service comes from.
   repo: GitBranch,
   image: Container,
@@ -133,8 +141,24 @@ const ICONS = {
 
 export type IconName = keyof typeof ICONS | "logo";
 
+// isIconName says whether a string from elsewhere (an API state, say) names
+// an icon, so it can be used as one without a cast.
+const isIconName = (name: string): name is IconName => {
+  return name === "logo" || Object.hasOwn(ICONS, name);
+};
+
+// iconOf is the icon a string names, or fallback when it names none: a state
+// the API added before the app knew it still draws.
+export const iconOf = (
+  name: string | null | undefined,
+  fallback: IconName = "unknown"
+): IconName => {
+  return name && isIconName(name) ? name : fallback;
+};
+
 // Lucide's own defaults: 24px viewBox, currentColor, round caps and joins.
-// 16px unless the surrounding CSS sizes it or a size is given.
+// 16px unless the surrounding CSS sizes it or a size is given. A name it
+// doesn't know draws nothing rather than throwing.
 export const Icon = ({
   name,
   className,
@@ -145,7 +169,8 @@ export const Icon = ({
   size?: number;
 }) => {
   if (name === "logo") return <Logo className={className} size={size} />;
-  const Glyph = ICONS[name];
+  const Glyph: LucideIcon | undefined = ICONS[name];
+  if (!Glyph) return null;
   return (
     <Glyph
       className={className}

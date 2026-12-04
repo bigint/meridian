@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { RecordTitle } from "@/components/record-title";
 import { ServiceDangerView } from "./view";
 
 export const metadata: Metadata = {
@@ -6,7 +7,12 @@ export const metadata: Metadata = {
 };
 
 const Page = () => {
-  return <ServiceDangerView />;
+  return (
+    <>
+      <RecordTitle kind="service" tab="Danger zone" />
+      <ServiceDangerView />
+    </>
+  );
 };
 
 export default Page;

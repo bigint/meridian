@@ -1,14 +1,19 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { useMemo } from "react";
 import { Chart, type ChartSeries } from "@/components/charts/chart";
-import { formatValue, type Range } from "@/components/charts/format";
+import { deltaOf, formatValue, type Range } from "@/components/charts/format";
 import { HistoryState, historyCode } from "@/components/charts/history-state";
 import { Sparkline } from "@/components/charts/sparkline";
 import { StatGrid, StatTile } from "@/components/charts/stat-tile";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { NoValue } from "@/components/ui/text";
 import { queries } from "@/lib/api/queries";
-import { change, hostNow, type Line, latest, lineOf } from "./stats";
+import type { components } from "@/lib/api/schema";
+import { hostNow, latest, lineOf } from "./stats";
+
+type Series = components["schemas"]["HistorySeries"];
 
 // What one server's page asks the history for: its host's lines.
 const HOST =
@@ -43,7 +48,7 @@ export const HostTiles = ({ id, range }: { id: number; range: Range }) => {
             <StatTile
               label="CPU"
               value={formatValue(h.cpuPercent, "percent")}
-              delta={change(cpu?.value ?? null, cpu?.previous ?? null, "cores")}
+              delta={deltaOf(cpu?.value, cpu?.previous, { unit: "cores" })}
               spark={h.cpuLine?.points}
               note={
                 h.cores != null && h.coresUsed != null
@@ -54,11 +59,9 @@ export const HostTiles = ({ id, range }: { id: number; range: Range }) => {
             <StatTile
               label="Memory"
               value={formatValue(h.memory, "bytes")}
-              delta={change(
-                memory?.value ?? null,
-                memory?.previous ?? null,
-                "bytes"
-              )}
+              delta={deltaOf(memory?.value, memory?.previous, {
+                unit: "bytes"
+              })}
               spark={lineOf(series, "memory_percent")?.points}
               tone="3"
               note={
@@ -69,10 +72,10 @@ export const HostTiles = ({ id, range }: { id: number; range: Range }) => {
             />
             <StatTile
               label="Load"
-              value={h.load != null ? h.load.toFixed(2) : "—"}
+              value={h.load != null ? h.load.toFixed(2) : <NoValue />}
               spark={lineOf(series, "load1")?.points}
               tone="2"
-              note={h.cores != null ? `1m · ≈${h.cores} cores` : "1m"}
+              note={h.cores != null ? `1 min · ≈${h.cores} cores` : "1 min"}
             />
             <StatTile
               label="Disk"
@@ -86,9 +89,11 @@ export const HostTiles = ({ id, range }: { id: number; range: Range }) => {
             <StatTile
               label="Network"
               value={
-                rx != null || tx != null
-                  ? formatValue((rx ?? 0) + (tx ?? 0), "bytes_per_s")
-                  : "—"
+                rx != null || tx != null ? (
+                  formatValue((rx ?? 0) + (tx ?? 0), "bytes_per_s")
+                ) : (
+                  <NoValue />
+                )
               }
               spark={lineOf(series, "network_tx")?.points}
               note={`${formatValue(tx, "bytes_per_s")} out · ${formatValue(rx, "bytes_per_s")} in`}
@@ -105,109 +110,122 @@ export const HostCharts = ({ id, range }: { id: number; range: Range }) => {
   const host = useHost(id, range);
   return (
     <HistoryState query={host}>
-      {(series) => {
-        const h = hostNow(series);
-        const pick = (...metrics: string[]): ChartSeries[] =>
-          metrics.flatMap((m) => {
-            const line = lineOf(series, m);
-            return line ? [line] : [];
-          });
-        const shared = {
-          deploys: series.deploys,
-          range,
-          from: series.from,
-          to: series.to
-        };
-        return (
-          <section
-            className="grid grid-cols-[repeat(auto-fit,minmax(min(340px,100%),1fr))] gap-4"
-            aria-label="Host charts"
-          >
-            <Chart
-              title="CPU"
-              value={formatValue(h.cpuPercent, "percent")}
-              sub={
-                h.cores != null && h.coresUsed != null
-                  ? `${h.coresUsed.toFixed(1)} of ≈${h.cores} cores`
-                  : undefined
-              }
-              kind="area"
-              unit="percent"
-              max={100}
-              series={pick("cpu_percent")}
-              {...shared}
-            />
-            <Chart
-              title="Memory"
-              value={formatValue(h.memory, "bytes")}
-              sub={
-                h.memoryTotal != null
-                  ? `of ≈${formatValue(h.memoryTotal, "bytes")}`
-                  : undefined
-              }
-              kind="area"
-              unit="bytes"
-              limit={
-                h.memoryTotal != null
-                  ? {
-                      value: h.memoryTotal,
-                      label: `≈${formatValue(h.memoryTotal, "bytes")} total`
-                    }
-                  : undefined
-              }
-              series={pick("memory").map((l) => ({ ...l, tone: "3" as const }))}
-              {...shared}
-            />
-            <Chart
-              title="Load"
-              value={h.load != null ? h.load.toFixed(2) : undefined}
-              sub={h.cores != null ? `1m · ≈${h.cores} cores` : "1m"}
-              kind="line"
-              unit="load"
-              series={pick("load1")}
-              {...shared}
-            />
-            <Chart
-              title="Container disk I/O"
-              value={`${formatValue(latest(lineOf(series, "disk_write")), "bytes_per_s")} write`}
-              sub={`${formatValue(latest(lineOf(series, "disk_read")), "bytes_per_s")} read`}
-              kind="line"
-              unit="bytes_per_s"
-              series={pick("disk_write", "disk_read")}
-              {...shared}
-            />
-            <Chart
-              title="Network"
-              value={`${formatValue(latest(lineOf(series, "network_tx")), "bytes_per_s")} out`}
-              sub={`${formatValue(latest(lineOf(series, "network_rx")), "bytes_per_s")} in`}
-              kind="line"
-              unit="bytes_per_s"
-              series={pick("network_tx", "network_rx")}
-              {...shared}
-            />
-            <Chart
-              title="Disk usage"
-              value={formatValue(h.disk, "bytes")}
-              kind="area"
-              unit="bytes"
-              series={
-                h.disk == null
-                  ? []
-                  : pick("disk_used").map((l) => ({
-                      ...l,
-                      tone: "2" as const
-                    }))
-              }
-              range={range}
-              from={series.from}
-              to={series.to}
-            />
-          </section>
-        );
-      }}
+      {(series) => <HostChartGrid series={series} range={range} />}
     </HistoryState>
   );
 };
+
+// The lines each chart draws, built once per read so the charts' own memo
+// holds across renders.
+const useHostLines = (series: Series) => {
+  return useMemo(() => {
+    const pick = (...metrics: string[]): ChartSeries[] =>
+      metrics.flatMap((m) => {
+        const line = lineOf(series, m);
+        return line ? [line] : [];
+      });
+    return {
+      cpu: pick("cpu_percent"),
+      memory: pick("memory").map((l) => ({ ...l, tone: "3" as const })),
+      load: pick("load1"),
+      io: pick("disk_write", "disk_read"),
+      network: pick("network_tx", "network_rx"),
+      disk: pick("disk_used").map((l) => ({ ...l, tone: "2" as const }))
+    };
+  }, [series]);
+};
+
+const HostChartGrid = ({ series, range }: { series: Series; range: Range }) => {
+  const h = hostNow(series);
+  const lines = useHostLines(series);
+  const memoryLimit = useMemo(
+    () =>
+      h.memoryTotal != null
+        ? {
+            value: h.memoryTotal,
+            label: `≈${formatValue(h.memoryTotal, "bytes")} total`
+          }
+        : undefined,
+    [h.memoryTotal]
+  );
+  const shared = {
+    deploys: series.deploys,
+    range,
+    from: series.from,
+    to: series.to
+  };
+  return (
+    <section className="grid grid-cols-auto-md gap-4" aria-label="Host charts">
+      <Chart
+        title="CPU"
+        value={formatValue(h.cpuPercent, "percent")}
+        sub={
+          h.cores != null && h.coresUsed != null
+            ? `${h.coresUsed.toFixed(1)} of ≈${h.cores} cores`
+            : undefined
+        }
+        kind="area"
+        unit="percent"
+        max={100}
+        series={lines.cpu}
+        {...shared}
+      />
+      <Chart
+        title="Memory"
+        value={formatValue(h.memory, "bytes")}
+        sub={
+          h.memoryTotal != null
+            ? `of ≈${formatValue(h.memoryTotal, "bytes")}`
+            : undefined
+        }
+        kind="area"
+        unit="bytes"
+        limit={memoryLimit}
+        series={lines.memory}
+        {...shared}
+      />
+      <Chart
+        title="Load"
+        value={h.load != null ? h.load.toFixed(2) : undefined}
+        sub={h.cores != null ? `1 min · ≈${h.cores} cores` : "1 min"}
+        kind="line"
+        unit="load"
+        series={lines.load}
+        {...shared}
+      />
+      <Chart
+        title="Container disk I/O"
+        value={`${formatValue(latest(lineOf(series, "disk_write")), "bytes_per_s")} write`}
+        sub={`${formatValue(latest(lineOf(series, "disk_read")), "bytes_per_s")} read`}
+        kind="line"
+        unit="bytes_per_s"
+        series={lines.io}
+        {...shared}
+      />
+      <Chart
+        title="Network"
+        value={`${formatValue(latest(lineOf(series, "network_tx")), "bytes_per_s")} out`}
+        sub={`${formatValue(latest(lineOf(series, "network_rx")), "bytes_per_s")} in`}
+        kind="line"
+        unit="bytes_per_s"
+        series={lines.network}
+        {...shared}
+      />
+      <Chart
+        title="Disk usage"
+        value={formatValue(h.disk, "bytes")}
+        kind="area"
+        unit="bytes"
+        series={h.disk == null ? NO_LINES : lines.disk}
+        range={range}
+        from={series.from}
+        to={series.to}
+      />
+    </section>
+  );
+};
+
+const NO_LINES: ChartSeries[] = [];
 
 // What the proxy on this server carried over the range.
 export const TrafficCard = ({ id, range }: { id: number; range: Range }) => {
@@ -217,8 +235,7 @@ export const TrafficCard = ({ id, range }: { id: number; range: Range }) => {
   );
   return (
     <Card>
-      <CardHeader>
-        <span>Traffic through this server</span>
+      <CardHeader title="Traffic through this server">
         <span className="text-xs font-normal text-ink-muted">{range}</span>
       </CardHeader>
       <CardBody>
@@ -228,7 +245,7 @@ export const TrafficCard = ({ id, range }: { id: number; range: Range }) => {
             const requests = lineOf(host.data, "requests");
             return (
               <>
-                <div className="grid grid-cols-[repeat(auto-fit,minmax(110px,1fr))] gap-4">
+                <div className="grid grid-cols-3 gap-4">
                   <Figure
                     label="Requests"
                     value={formatValue(
@@ -250,7 +267,7 @@ export const TrafficCard = ({ id, range }: { id: number; range: Range }) => {
                 </div>
                 {requests && (
                   <Sparkline
-                    points={(requests as Line).points}
+                    points={requests.points}
                     className="block h-10 w-full"
                     label="Requests per minute through this server over the selected range"
                   />

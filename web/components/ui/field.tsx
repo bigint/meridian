@@ -83,9 +83,21 @@ export const Filters = ({
   );
 };
 
-// Hint is quiet help text under a control, or under a group of them.
-export const Hint = ({ children }: { children: React.ReactNode }) => {
-  return <p className="text-xs text-ink-muted">{children}</p>;
+// Hint is quiet help text under a control, or under a group of them. Field
+// gives it an id and ties it to its control, so a screen reader reads it
+// with the control.
+export const Hint = ({
+  id,
+  children
+}: {
+  id?: string;
+  children: React.ReactNode;
+}) => {
+  return (
+    <p id={id} className="text-xs text-ink-muted">
+      {children}
+    </p>
+  );
 };
 
 // Field is a label, a control, a hint and its errors. name is the key in
@@ -113,19 +125,26 @@ export const Field = ({
 }) => {
   const Root = as;
   const errorId = `${htmlFor ?? name}-error`;
+  const hintId = `${htmlFor ?? name}-hint`;
   const failing = Boolean(errors?.[name]?.length);
-  // A single plain input, select or textarea gets the error tied to it, so a
-  // screen reader reads the message with the control.
-  const control =
-    failing &&
+  // A single plain input, select or textarea gets its hint and its errors
+  // tied to it, so a screen reader reads them with the control.
+  const plain =
     as === "div" &&
     isValidElement<Record<string, unknown>>(children) &&
-    typeof children.type === "string"
+    typeof children.type === "string";
+  const control =
+    plain && (hint || failing)
       ? cloneElement(children, {
-          "aria-invalid": children.props["aria-invalid"] ?? true,
-          "aria-describedby": children.props["aria-describedby"]
-            ? `${children.props["aria-describedby"]} ${errorId}`
-            : errorId
+          "aria-invalid": failing
+            ? (children.props["aria-invalid"] ?? true)
+            : children.props["aria-invalid"],
+          "aria-describedby":
+            cx(
+              children.props["aria-describedby"] as string | undefined,
+              hint ? hintId : null,
+              failing && errorId
+            ) || undefined
         })
       : children;
   return (
@@ -138,7 +157,7 @@ export const Field = ({
         </label>
       )}
       {control}
-      {hint && <Hint>{hint}</Hint>}
+      {hint && <Hint id={hintId}>{hint}</Hint>}
       <FieldErrors errors={errors} name={name} id={errorId} />
     </Root>
   );

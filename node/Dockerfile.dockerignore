@@ -1,16 +1,20 @@
 # node/Dockerfile's build context is the repository root, for the Cargo
-# workspace. Every crate stays in it: the workspace needs all of its members.
+# workspace: every crate, since the workspace needs all of its members, and
+# nothing else, so a change elsewhere doesn't rebuild the image.
+*
+!/Cargo.toml
+!/Cargo.lock
+!/rust-toolchain.toml
+!/proto/
+!/proxy/
+!/node/
+!/server/
 
 # Never in the context, wherever they are.
-/.git/
-/.github/
-/.claude/
-/.superpowers/
-/web/
-/storage/
-/log/
-/tmp/
-/target/
 **/.env*
-**/node_modules/
 **/.DS_Store
+
+# Not part of the build: the API contract and the images' own files.
+/server/api/
+/*/Dockerfile
+/*/Dockerfile.dockerignore

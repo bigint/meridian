@@ -38,8 +38,9 @@ pub struct LogPlacement {
     pub state: Option<String>,
     pub running: bool,
     pub server: NamedRef,
+    /// The Meridian service it runs, if any.
     #[schema(required)]
-    pub app: Option<NamedRef>,
+    pub service: Option<NamedRef>,
 }
 
 // `targets` names, by the 12-character container id the proxy's request lines
@@ -51,12 +52,15 @@ pub struct LogView {
     pub grant: String,
     pub sources: Vec<LogSource>,
     pub targets: StringMap,
+    /// The service a service's page is about.
     #[schema(required)]
-    pub app: Option<NamedRef>,
+    pub service: Option<NamedRef>,
     #[schema(required)]
     pub placement: Option<LogPlacement>,
     #[schema(value_type = isize)]
     pub servers_count: usize,
     #[schema(value_type = isize)]
     pub proxy_servers: usize,
+    /// How many days ClickHouse keeps logs.
+    pub log_days: i64,
 }

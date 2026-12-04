@@ -1,4 +1,4 @@
-import { StateBadge } from "@/components/board";
+import { StateBadge } from "@/components/board/state";
 
 const item = "inline-flex flex-wrap items-center gap-2";
 const swatch = "h-2 w-6 overflow-visible";
@@ -13,7 +13,7 @@ export const MapLegend = ({ hub }: { hub: boolean }) => {
         <svg viewBox="0 0 24 8" className={swatch} aria-hidden="true">
           <path d="M1 4 H23" data-map-link="" />
         </svg>
-        Runs the same app
+        Runs the same service
       </span>
       {hub && (
         <>

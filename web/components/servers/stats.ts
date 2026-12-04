@@ -1,4 +1,4 @@
-import { formatValue, type Unit } from "@/components/charts/format";
+import { fleetNow } from "@/components/overview/figures";
 import type { components } from "@/lib/api/schema";
 
 export type Line = components["schemas"]["HistoryLine"];
@@ -15,6 +15,11 @@ export const latest = (line: Line | undefined): number | null => {
   return null;
 };
 
+// The value a line holds at step t.
+const valueAt = (line: Line | undefined, t: number): number | null => {
+  return line?.points.find((p) => p[0] === t)?.[1] ?? null;
+};
+
 // The line of a metric: the one without a group, or one server's.
 export const lineOf = (
   series: Series | undefined,
@@ -28,27 +33,22 @@ export const lineOf = (
   );
 };
 
-// A host's figures as its newest points say. Cores and memory capacity are
-// not kept on their own: a percent line and the line it is a share of give
-// them (used / share).
-export type Host = {
-  cpuPercent: number | null;
-  cores: number | null;
-  coresUsed: number | null;
-  memory: number | null;
-  memoryTotal: number | null;
-  memoryPercent: number | null;
-  disk: number | null;
-  load: number | null;
-  cpuLine: Line | undefined;
-};
-
-export const hostNow = (series: Series | undefined, id?: number): Host => {
-  const at = (metric: string) => latest(lineOf(series, metric, id));
-  const cpuPercent = at("cpu_percent");
-  const coresUsed = at("cpu");
-  const memory = at("memory");
-  const memoryPercent = at("memory_percent");
+// A host's figures as its newest points say (or the points of step at).
+// Cores and memory capacity are not kept on their own: a percent line and
+// the line it is a share of give them (used / share).
+export const hostNow = (
+  series: Series | undefined,
+  id?: number,
+  at?: number
+) => {
+  const read = (metric: string) => {
+    const line = lineOf(series, metric, id);
+    return at === undefined ? latest(line) : valueAt(line, at);
+  };
+  const cpuPercent = read("cpu_percent");
+  const coresUsed = read("cpu");
+  const memory = read("memory");
+  const memoryPercent = read("memory_percent");
   return {
     cpuPercent,
     coresUsed,
@@ -62,22 +62,18 @@ export const hostNow = (series: Series | undefined, id?: number): Host => {
       memory != null && memoryPercent ? (memory * 100) / memoryPercent : null,
     // The agent stores 0 when it can't read the disk, and a disk never holds
     // 0 bytes, so 0 means unknown.
-    disk: at("disk_used") || null,
-    load: at("load1"),
+    disk: read("disk_used") || null,
+    load: read("load1"),
     cpuLine: lineOf(series, "cpu_percent", id)
   };
 };
 
-// The change from the previous range as a signed figure.
-export const change = (
-  value: number | null,
-  previous: number | null,
-  unit: Unit
-): { text: string; tone: "flat" } | undefined => {
-  if (value == null || previous == null) return undefined;
-  const diff = value - previous;
-  const sign = diff < 0 ? "−" : "+";
-  return { text: `${sign}${formatValue(Math.abs(diff), unit)}`, tone: "flat" };
+// The fleet's figures at its newest whole step. The newest step is often
+// still waiting for some servers' rows, so its sums read low; fleetNow
+// (components/overview/figures.ts) picks the step whose servers add up to
+// the most.
+export const fleetHost = (series: Series | undefined) => {
+  return hostNow(series, undefined, fleetNow(series)?.at ?? undefined);
 };
 
 // The name a server goes by in a chart's legend.

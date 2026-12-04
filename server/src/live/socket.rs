@@ -1,5 +1,5 @@
-//! What agent lines and page streams share: the Origin check before an
-//! upgrade, and writing an outbox to its socket.
+//! What agent lines and page streams share: refusals before an upgrade, and
+//! writing an outbox to its socket; and the pages' Origin check.
 
 use std::time::Duration;
 
@@ -23,33 +23,17 @@ pub fn plain(status: StatusCode, text: &'static str) -> Response {
         .into_response()
 }
 
-/// Refuses a cross-site upgrade: a browser's `Origin` must name this host,
-/// so another site can't open a stream with the user's cookie. Requests
-/// without an `Origin` (agents, tools) pass.
-pub fn check_origin(headers: &HeaderMap) -> Result<(), Response> {
-    let Some(origin) = headers.get(header::ORIGIN) else {
-        return Ok(());
-    };
-    let host = headers
-        .get(header::HOST)
-        .and_then(|h| h.to_str().ok())
-        .unwrap_or_default();
-    let allowed = origin
-        .to_str()
-        .ok()
-        .and_then(|o| url::Url::parse(o).ok())
-        .and_then(|url| {
-            let name = url.host_str()?.to_owned();
-            Some(match url.port() {
-                Some(port) => format!("{name}:{port}"),
-                None => name,
-            })
-        })
-        .is_some_and(|origin_host| origin_host.eq_ignore_ascii_case(host));
-    if allowed {
-        Ok(())
-    } else {
-        Err(plain(StatusCode::FORBIDDEN, "Forbidden\n"))
+/// Refuses a cross-site upgrade of a page's stream: a browser's `Origin`
+/// must be `allowed`, `MERIDIAN_URL`'s scheme, host and port, so another
+/// site (or this one over plain HTTP) can't open a stream with the user's
+/// cookie. A request without an `Origin` isn't a browser's, so carries no
+/// cookie a site could ride on, and passes.
+pub fn check_origin(headers: &HeaderMap, allowed: &str) -> Result<(), Response> {
+    match headers.get(header::ORIGIN) {
+        Some(origin) if !origin.as_bytes().eq_ignore_ascii_case(allowed.as_bytes()) => {
+            Err(plain(StatusCode::FORBIDDEN, "Forbidden\n"))
+        }
+        _ => Ok(()),
     }
 }
 

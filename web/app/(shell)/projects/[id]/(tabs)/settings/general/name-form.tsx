@@ -1,7 +1,7 @@
 "use client";
 
-import { AlertBox } from "@/components/page";
 import { CardBody, CardFoot, SettingsCard } from "@/components/settings/layout";
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { onSubmit, problemsOf, useAction } from "@/lib/api/action";
 import { renameProject } from "../../../../changes";
@@ -28,23 +28,26 @@ export const NameCard = ({
       <form onSubmit={onSubmit((fields) => save.mutate(fields))}>
         <CardBody>
           {error && (
-            <AlertBox tone="bad">
+            <Alert tone="bad">
               <p>{error}</p>
-            </AlertBox>
+            </Alert>
           )}
           <div className="max-w-112">
             <ProjectNameField errors={errors} defaultValue={name} />
           </div>
         </CardBody>
-        <CardFoot>
-          <Button
-            type="submit"
-            variant="primary"
-            size="small"
-            disabled={save.isPending}
-          >
-            Save
-          </Button>
+        <CardFoot
+          action={
+            <Button
+              type="submit"
+              variant="primary"
+              size="small"
+              disabled={save.isPending}
+            >
+              Save
+            </Button>
+          }
+        >
           {services > 0 && (
             <span>
               Its services restart to run with the new{" "}

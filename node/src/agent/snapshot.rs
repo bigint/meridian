@@ -9,6 +9,7 @@ use meridian_proto::agent::telemetry::{SourceHealth, Table};
 use crate::agent::config::Config;
 use crate::agent::containers::{classify, label_ids};
 use crate::agent::docker::{Docker, DockerError};
+use crate::agent::host;
 
 /// What Docker reports for a time never set.
 const DOCKER_ZERO_TIME: &str = "0001-01-01";
@@ -33,7 +34,8 @@ pub struct Encoded {
 }
 
 /// Lists every container, keeps Meridian's, and inspects each for its image,
-/// state, health and start time; then encodes the snapshot under the cap.
+/// state, health and start time; reads the host's memory; then encodes the
+/// snapshot under the cap.
 pub async fn take(
     docker: &Docker,
     config: &Config,
@@ -51,6 +53,7 @@ pub async fn take(
         containers,
         truncated: false,
         collect,
+        host: host::memory().await,
     };
     let (body, truncated) = encode_capped(snapshot, MAX_SNAPSHOT_BYTES)?;
     Ok(Encoded {

@@ -10,6 +10,7 @@ import {
 import type { ChartTone, Range } from "@/components/charts/format";
 import { HistoryState } from "@/components/charts/history-state";
 import { type QueryResult, queries } from "@/lib/api/queries";
+import { pluralize } from "@/lib/text";
 
 const LEVELS: { key: string; label: string; tone: ChartTone }[] = [
   { key: "info", label: "Info", tone: "1" },
@@ -17,10 +18,6 @@ const LEVELS: { key: string; label: string; tone: ChartTone }[] = [
   { key: "warn", label: "Warn", tone: "warn" },
   { key: "error", label: "Error", tone: "bad" }
 ];
-
-const number = (n: number) => n.toLocaleString("en-US");
-const plural = (n: number, word: string) =>
-  `${number(n)} ${word}${n === 1 ? "" : "s"}`;
 
 // The query's lines by level in each step of its histogram, the levels with
 // any lines in the range.
@@ -78,7 +75,7 @@ export const LogVolume = ({
   );
   return (
     <section
-      className="rounded-tile border border-line bg-canvas px-4 pb-3"
+      className="rounded-card border border-line bg-canvas px-4 pb-3"
       aria-label="Log volume"
     >
       <HistoryState query={read}>
@@ -91,15 +88,15 @@ export const LogVolume = ({
             return at >= result.from && at <= result.to;
           });
           const sub = [
-            plural(totals.error ?? 0, "error"),
-            plural(totals.warn ?? 0, "warning"),
+            pluralize(totals.error ?? 0, "error"),
+            pluralize(totals.warn ?? 0, "warning"),
             ...inRange.map((d) => `deploy ${d.label} marked`)
           ].join(" · ");
           const range: Range = "1h";
           return (
             <Chart
               title="Log lines per minute"
-              value={`${number(all)} lines in the last hour`}
+              value={`${pluralize(all, "line")} in the last hour`}
               sub={sub}
               kind="bars"
               unit="count"

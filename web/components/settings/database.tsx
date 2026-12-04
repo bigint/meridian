@@ -6,6 +6,7 @@ import { Icon } from "@/components/icon";
 import { Badge } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { Facts } from "@/components/ui/facts";
+import { NoValue } from "@/components/ui/text";
 import type { components } from "@/lib/api/schema";
 import { CardBody, CardFoot, SettingsCard } from "./layout";
 import { RetentionDialog } from "./retention";
@@ -33,7 +34,7 @@ const Health = ({ ready }: { ready: boolean }) => {
 };
 
 // What a fact shows before the database has answered it.
-const unknown = <span className="text-ink-faint">—</span>;
+const unknown = <NoValue label="Unknown" />;
 
 // PostgresCard is the Postgres Meridian keeps its records in: whether it
 // answers, its version and how big it is.

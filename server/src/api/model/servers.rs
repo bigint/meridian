@@ -6,7 +6,7 @@ use time::OffsetDateTime;
 use utoipa::{IntoParams, ToSchema};
 
 use super::board::Board;
-use super::common::{NamedRef, StringMap};
+use super::common::StringMap;
 use super::field::Field;
 
 // Fields are in the contract's order, which puts the three it explains
@@ -54,10 +54,13 @@ pub struct PlacementInfo {
     #[schema(required)]
     pub deployment_id: Option<i64>,
     pub id: i64,
+    /// The Meridian service it runs, if any.
     #[schema(required)]
-    pub app: Option<NamedRef>,
+    pub service_id: Option<i64>,
     pub name: String,
+    /// What runs in it: a service's container (app), or one of Meridian's own.
     pub kind: String,
+    /// The service name its labels give.
     #[schema(required)]
     pub service: Option<String>,
     #[schema(required)]
@@ -85,6 +88,20 @@ pub struct ServerDetail {
     pub public_ip: Option<String>,
     #[schema(required)]
     pub mesh_address: Option<String>,
+    /// How its logs are shipping to history, as its agent last reported; null before it has said.
+    #[schema(required)]
+    pub log_shipping: Option<LogShipping>,
+}
+
+// How a server's logs are shipping. A blank error is null.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct LogShipping {
+    #[serde(with = "time::serde::rfc3339::option")]
+    #[schema(required)]
+    pub last_batch_at: Option<OffsetDateTime>,
+    pub rows_dropped_1h: i64,
+    #[schema(required)]
+    pub last_error: Option<String>,
 }
 
 /// Both keys are required, so a missing key is a 422 and never a clear. Null latitude and longitude take the server off the map.

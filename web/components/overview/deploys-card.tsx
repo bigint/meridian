@@ -4,11 +4,12 @@ import Link from "next/link";
 import { toneBg } from "@/components/charts/format";
 import { Legend } from "@/components/charts/stack-bar";
 import { useVars } from "@/components/charts/vars";
-import { Icon, type IconName } from "@/components/icon";
-import { badgeClass } from "@/components/ui/badge";
+import { CardHeader } from "@/components/ui/card";
 import { LivePill } from "@/components/ui/live-pill";
-import type { Tone } from "@/components/ui/tone";
+import { StatusBadge } from "@/components/ui/status";
+import { Truncate } from "@/components/ui/text";
 import { cx } from "@/lib/cx";
+import { type DeploymentState, deploymentLook, isBusy } from "@/lib/states";
 import {
   ago,
   median,
@@ -20,23 +21,13 @@ import {
   week
 } from "./figures";
 
-const looks: Record<string, { tone: Tone; text: string; icon?: IconName }> = {
-  queued: { tone: "mute", text: "Queued", icon: "stale" },
-  building: { tone: "info", text: "Building", icon: "spinner" },
-  deploying: { tone: "info", text: "Deploying", icon: "deploying" },
-  active: { tone: "ok", text: "Active", icon: "in_sync" },
-  failed: { tone: "bad", text: "Failed", icon: "missing" },
-  cancelled: { tone: "mute", text: "Cancelled" },
-  removed: { tone: "mute", text: "Superseded" }
-};
-
-const Status = ({ status }: { status: string }) => {
-  const look = looks[status] ?? { tone: "mute" as Tone, text: status };
+// A deployment's status. One removed from its servers here was superseded
+// by the next deploy, so it says so.
+const Status = ({ status }: { status: DeploymentState }) => {
   return (
-    <span className={badgeClass(look.tone)}>
-      {look.icon && <Icon name={look.icon} />}
-      {look.text}
-    </span>
+    <StatusBadge
+      {...deploymentLook(status === "removed" ? "superseded" : status)}
+    />
   );
 };
 
@@ -101,11 +92,8 @@ const Line = ({
         >
           {tag(d)}
         </Link>
-        <span
-          className="min-w-0 flex-1 truncate font-mono text-xs text-ink-muted"
-          title={commit || d.image}
-        >
-          {commit || d.image}
+        <span className="min-w-0 flex-1 text-xs text-ink-muted">
+          <Truncate text={commit || d.image} mono />
         </span>
         <span className="shrink-0 text-xs text-ink-muted">{meta}</span>
       </div>
@@ -213,25 +201,24 @@ export const DeploysCard = ({
         .map(took)
         .filter((t): t is number => t != null)
     );
-  const done = recent
-    .filter((d) => !["queued", "building", "deploying"].includes(d.status))
-    .slice(0, 4);
+  const done = recent.filter((d) => !isBusy(d.status)).slice(0, 4);
   const w = week(recent, now);
   const live = running.filter((d) => d.status !== "queued").length;
 
   return (
     <section
-      className="min-w-0 rounded-tile border border-line bg-canvas"
+      className="min-w-0 rounded-card border border-line bg-canvas"
       aria-labelledby="deploying-now"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3 font-medium">
-        <h2
-          id="deploying-now"
-          className="inline-flex items-center gap-2 text-sm font-medium"
-        >
-          Deploying now
-          {live > 0 && <LivePill tone="live">{live} running</LivePill>}
-        </h2>
+      <CardHeader
+        id="deploying-now"
+        title={
+          <>
+            Deploying now
+            {live > 0 && <LivePill tone="live">{live} running</LivePill>}
+          </>
+        }
+      >
         <Legend
           items={[
             { label: "Queued", tone: "line" },
@@ -240,7 +227,7 @@ export const DeploysCard = ({
             { label: "Healthy", tone: "ok" }
           ]}
         />
-      </div>
+      </CardHeader>
       {running.length ? (
         <div>
           {running.map((d) => (
@@ -257,11 +244,15 @@ export const DeploysCard = ({
           Nothing is deploying.
         </p>
       )}
-      <div className="flex items-center justify-between gap-2 border-y border-line px-4 py-3 font-medium">
-        <h3 className="text-sm font-medium">Recent deploys</h3>
-        <Link href="/events" className="text-xs text-accent hover:underline">
-          All activity
-        </Link>
+      <div className="border-t border-line">
+        <CardHeader title="Recent deploys" as="h3">
+          <Link
+            href="/events"
+            className="text-xs font-normal text-accent hover:underline"
+          >
+            All activity
+          </Link>
+        </CardHeader>
       </div>
       {done.length ? (
         <div>

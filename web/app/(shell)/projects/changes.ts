@@ -26,7 +26,7 @@ export const renameProject = (id: number, form: FormData): Promise<void> => {
 };
 
 // deleteProject deletes project id and its services; Meridian removes them
-// from their nodes.
+// from their servers.
 export const deleteProject = (id: number): Promise<void> => {
   return done(api.DELETE("/api/projects/{id}", { params: { path: { id } } }));
 };

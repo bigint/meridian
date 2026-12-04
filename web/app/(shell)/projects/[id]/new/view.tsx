@@ -40,11 +40,7 @@ export const NewServiceView = () => {
               {project.services.length > 0 && ", next to"}
             </span>
             {project.services.map((s) => (
-              <StateWord
-                key={s.id}
-                tone={serviceLook(s.status).tone}
-                word={s.name}
-              />
+              <StateWord key={s.id} {...serviceLook(s.status)} name={s.name} />
             ))}
           </>
         }

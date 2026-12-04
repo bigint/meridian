@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { RecordTitle } from "@/components/record-title";
 import { ServiceView } from "./view";
 
 export const metadata: Metadata = { title: "Service · Meridian" };
@@ -19,7 +20,12 @@ const ServicePage = async ({
     const { id } = await params;
     redirect(`/services/${id}/${tab}`);
   }
-  return <ServiceView />;
+  return (
+    <>
+      <RecordTitle kind="service" />
+      <ServiceView />
+    </>
+  );
 };
 
 export default ServicePage;

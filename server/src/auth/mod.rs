@@ -18,13 +18,23 @@ pub use self::grants::Grants;
 pub use self::keys::setup_code;
 pub use self::limiter::Limiter;
 pub use self::sessions::{COOKIE, Session, SessionToken};
-pub use self::users::{FirstUser, User, UserUpdate};
+pub use self::users::{FirstUser, User, UserUpdate, display_name};
 use crate::events::EventError;
 use crate::form::FieldErrors;
 use crate::store::Store;
 
 /// How long a client refused sign-ins waits: the `Retry-After` of a 429.
-pub const SIGN_IN_RETRY_AFTER: Duration = Duration::from_mins(3);
+const SIGN_IN_RETRY_AFTER: Duration = Duration::from_mins(3);
+/// The window of the limit on password attempts from all clients together,
+/// and the `Retry-After` of a 429 it gives.
+const PASSWORD_ATTEMPTS_WINDOW: Duration = Duration::from_mins(15);
+/// Password attempts from all clients together in that window. There is one
+/// user, so this is one person's budget: far more than anyone mistypes in 15
+/// minutes, but under 3,000 guesses a day however many addresses an attacker
+/// forges or owns.
+const PASSWORD_ATTEMPTS: usize = 30;
+/// How long a client refused deploys waits: the `Retry-After` of a 429.
+pub const DEPLOY_RETRY_AFTER: Duration = Duration::from_mins(1);
 
 #[derive(Debug, thiserror::Error)]
 pub enum AuthError {
@@ -65,6 +75,7 @@ struct Inner {
     https: bool,
     grants: Grants,
     sign_ins: Limiter,
+    password_attempts: Limiter,
     deploys: Limiter,
     // Serializes first-run creation: racing requests cost one hash.
     first_run: Mutex<()>,
@@ -80,8 +91,9 @@ impl Auth {
                 setup_code: setup_code(secret_key),
                 https,
                 grants: Grants::new(secret_key),
-                sign_ins: Limiter::new(10, Duration::from_mins(3)),
-                deploys: Limiter::new(10, Duration::from_mins(1)),
+                sign_ins: Limiter::new(10, SIGN_IN_RETRY_AFTER),
+                password_attempts: Limiter::new(PASSWORD_ATTEMPTS, PASSWORD_ATTEMPTS_WINDOW),
+                deploys: Limiter::new(10, DEPLOY_RETRY_AFTER),
                 first_run: Mutex::new(()),
             }),
         }
@@ -109,9 +121,21 @@ impl Auth {
         &self.inner.grants
     }
 
-    /// Sign-ins per client address: 10 in 3 minutes.
-    pub fn sign_ins(&self) -> &Limiter {
-        &self.inner.sign_ins
+    /// Counts one password attempt, a sign-in or a current password, from
+    /// `client`: at most 10 per address in 3 minutes and 30 from everyone in
+    /// 15. The client address can be forged through a node's proxy, so the
+    /// global limit is what bounds guessing. A refusal carries its
+    /// `Retry-After`.
+    pub fn password_attempt(&self, client: &str) -> Result<(), Duration> {
+        if !self.inner.sign_ins.allow(client) {
+            return Err(SIGN_IN_RETRY_AFTER);
+        }
+        // Checked second, so a client already over its own limit doesn't
+        // spend everyone's.
+        if !self.inner.password_attempts.allow("all") {
+            return Err(PASSWORD_ATTEMPTS_WINDOW);
+        }
+        Ok(())
     }
 
     /// Deploys, applies and redeploys per client address: 10 a minute.

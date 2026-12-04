@@ -12,9 +12,16 @@ pub const PROJECT_ID_LABEL: &str = "meridian.project";
 pub const SERVICE_ID_LABEL: &str = "meridian.service";
 /// The label holding the Meridian deployment id.
 pub const DEPLOYMENT_ID_LABEL: &str = "meridian.deployment";
+/// The label holding the image tag a container was made from: the version
+/// the agent reports, which a renamed old container still carries.
+pub const VERSION_LABEL: &str = "meridian.version";
 
 /// The name of the proxy's container on every server.
 pub const PROXY_NAME: &str = "meridian-proxy";
+/// The name of the Cloudflare Tunnel connector's container: meridian-node
+/// runs it on the proxy's network, and the proxy trusts its tunnel listener
+/// only from the addresses Docker's DNS gives for this name.
+pub const CONNECTOR_NAME: &str = "cloudflared";
 
 /// What every service's app name starts with; anything else on a server is
 /// not a service's.
@@ -33,8 +40,7 @@ pub fn service_of_app(app: &str) -> Option<i64> {
         .filter(|id: &i64| *id > 0)
 }
 
-/// An app container's name, `<app>-<role>-<version>`. The agent reads the
-/// version back from after the `<app>-<role>-` prefix.
+/// An app container's name, `<app>-<role>-<version>`.
 pub fn container_name(app: &str, role: &str, version: &str) -> String {
     format!("{app}-{role}-{version}")
 }

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { formatValue } from "@/components/charts/format";
 import { historyCode } from "@/components/charts/history-state";
 import { Icon } from "@/components/icon";
-import { AlertBox } from "@/components/page";
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { Reveal } from "@/components/ui/reveal";
@@ -56,7 +56,7 @@ const Confirm = ({
   const size = ch.ready ? `${formatValue(totalOf(ch), "bytes")} of ` : "";
   return (
     <div
-      className="flex items-start gap-2.5 rounded-tile border border-bad-line bg-bad-soft px-3.5 py-3"
+      className="flex items-start gap-2.5 rounded-card border border-bad-line bg-bad-soft px-3.5 py-3"
       role="alertdialog"
       aria-label="Delete stored data"
       aria-describedby="delete-q"
@@ -73,9 +73,9 @@ const Confirm = ({
           Delete {size}metrics, logs and requests? This can&apos;t be undone.
         </span>
         {state.error && (
-          <AlertBox tone="bad">
+          <Alert tone="bad">
             <p>{state.error}</p>
-          </AlertBox>
+          </Alert>
         )}
         <Field
           label={`Type ${WORD} to confirm`}

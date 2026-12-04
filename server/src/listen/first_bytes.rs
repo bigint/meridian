@@ -1,7 +1,6 @@
-//! A deadline on a connection's first bytes. hyper's header-read timeout
-//! starts only once it has chosen HTTP/1 or HTTP/2, which takes up to the
-//! 24-byte HTTP/2 preface, so a peer that connects and sends nothing would
-//! otherwise hold its connection forever.
+//! A deadline on a connection's first bytes, so a peer that connects and
+//! sends nothing is dropped, whatever hyper's HTTP/1 header-read timeout
+//! does before a request begins.
 
 use std::future::Future;
 use std::io;
@@ -12,12 +11,12 @@ use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::time::{Instant, Sleep, sleep_until};
 
-/// The HTTP/2 connection preface's length: hyper has chosen a protocol by
-/// the time it has read this much.
-const PREFACE: usize = 24;
+/// How many bytes show the peer is sending a request: past these, hyper's
+/// header-read timeout holds it to the rest.
+const STARTED: usize = 24;
 
 /// IO whose reads fail with `TimedOut` when the peer hasn't sent the first
-/// `PREFACE` bytes by the deadline and nothing has been written back. Past
+/// `STARTED` bytes by the deadline and nothing has been written back. Past
 /// either, it is the IO itself.
 pub struct FirstBytes<IO> {
     io: IO,
@@ -48,7 +47,7 @@ impl<IO: AsyncRead + Unpin> AsyncRead for FirstBytes<IO> {
             match polled {
                 Poll::Ready(Ok(())) => {
                     this.read += buf.filled().len() - before;
-                    if this.read >= PREFACE {
+                    if this.read >= STARTED {
                         this.deadline = None;
                     }
                 }

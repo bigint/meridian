@@ -8,8 +8,10 @@
 //! meridian openapi                      print the API's openapi.yaml
 //! ```
 //!
-//! The log goes to stdout; a command's errors go to stderr, so
-//! `$(meridian setup-code)` never captures one as the code.
+//! The log goes to stdout, as every Meridian binary's does; a command's
+//! errors go to stderr, so `$(meridian setup-code)` never captures one as
+//! the code. A configuration error exits 78 (`EX_CONFIG`), which the
+//! installer's units don't restart.
 
 use std::io::{self, IsTerminal as _, Write as _};
 use std::net::{Ipv4Addr, Ipv6Addr};
@@ -17,37 +19,35 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use anyhow::Context as _;
-use clap::{Parser, Subcommand};
+use clap::{CommandFactory as _, FromArgMatches as _, Parser, Subcommand};
+use meridian_proto::runtime::{ANNOUNCE, EXIT_CONFIG, EXIT_INTERRUPTED, init_tracing};
 use meridian_server::api::{self, AppState};
 use meridian_server::config::{self, Config};
-use meridian_server::store::{self, Store};
+use meridian_server::store::{self, Store, StoreError};
 use meridian_server::tasks::Tasks;
 use meridian_server::{
     auth, clickhouse, cloudflare, github, ingest, join, live, scheduler, telemetry, web,
 };
 use tokio::net::TcpListener;
-use tokio::signal::unix::{SignalKind, signal};
+use tokio::signal::unix::{Signal, SignalKind, signal};
+use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use tracing::level_filters::LevelFilter;
-use tracing_subscriber::filter::Targets;
-use tracing_subscriber::prelude::*;
 
 mod listen;
 
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
-/// How long requests, and then each group of background tasks, get to
-/// finish at shutdown.
-const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(10);
-/// The log target that is written whatever the level: the setup code is how
-/// the owner gets in.
-const ANNOUNCE: &str = "announce";
+/// How long requests get to finish at shutdown.
+const DRAIN_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long the whole shutdown may take: the drain, then every group of
+/// background tasks, within the 30 seconds the container gets to stop.
+const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(25);
 
 #[derive(Parser)]
 #[command(
     name = "meridian",
-    version,
     about = "Meridian, a self-hosted platform for your apps"
 )]
 struct Cli {
@@ -73,7 +73,14 @@ enum Command {
 }
 
 fn main() -> ExitCode {
-    match Cli::parse().command.unwrap_or(Command::Serve) {
+    // The release is known only at run time; `--version` prints it once.
+    let version: &'static str = Box::leak(config::version_from_env().into_boxed_str());
+    let matches = Cli::command().version(version).get_matches();
+    let cli = match Cli::from_arg_matches(&matches) {
+        Ok(cli) => cli,
+        Err(err) => err.exit(),
+    };
+    match cli.command.unwrap_or(Command::Serve) {
         Command::Serve => serve_command(),
         Command::SetupCode => setup_code(),
         Command::JoinToken { roles } => join_token(&roles),
@@ -83,12 +90,13 @@ fn main() -> ExitCode {
 
 /// `meridian setup-code`: only `MERIDIAN_SECRET_KEY` matters.
 fn setup_code() -> ExitCode {
-    let secret = std::env::var("MERIDIAN_SECRET_KEY").unwrap_or_default();
-    if secret.is_empty() {
-        eprintln!("meridian: MERIDIAN_SECRET_KEY is required");
-        return ExitCode::FAILURE;
+    match config::secret_key_from_env() {
+        Ok(secret) => print_line(&auth::setup_code(&secret)),
+        Err(err) => {
+            eprintln!("meridian: {err}");
+            ExitCode::from(EXIT_CONFIG)
+        }
     }
-    print_line(&auth::setup_code(&secret))
 }
 
 /// `meridian join-token --roles R[,R...]`, beside the server: only
@@ -105,9 +113,15 @@ fn join_token(roles: &str) -> ExitCode {
     let made = block_on(async {
         let url = config::database_url_from_env()?;
         let store = Store::open(&url).await?;
-        let token = join::create_token(&store, &roles, store::now()).await;
+        let token = async {
+            let mut tx = store.write().await?;
+            let token = join::create_token(&mut tx, &roles, store::now()).await?;
+            tx.commit().await?;
+            anyhow::Ok(token)
+        }
+        .await;
         store.close().await;
-        anyhow::Ok(token?)
+        token
     });
     match made.and_then(|made| made) {
         Ok(token) => print_line(&token),
@@ -140,41 +154,36 @@ fn serve_command() -> ExitCode {
     let config = match Config::from_env() {
         Ok(config) => config,
         Err(err) => {
-            init_logging(LevelFilter::INFO);
-            tracing::error!(error = %err, "can't start");
-            return ExitCode::FAILURE;
+            init_tracing(&log_filter(LevelFilter::INFO));
+            tracing::error!(error = %err, "can't start: fix the configuration");
+            return ExitCode::from(EXIT_CONFIG);
         }
     };
-    init_logging(config.log_level);
+    init_tracing(&log_filter(config.log_level));
     // reqwest is built without a crypto provider: aws-lc-rs is the process's.
     meridian_proto::pin::install_provider();
     match block_on(serve(config)).and_then(|served| served) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
             tracing::error!(error = format!("{err:#}"), "stopped");
-            ExitCode::FAILURE
+            if matches!(err.downcast_ref(), Some(StoreError::Url(_))) {
+                ExitCode::from(EXIT_CONFIG)
+            } else {
+                ExitCode::FAILURE
+            }
         }
     }
 }
 
-/// Text lines on stdout at `level` for Meridian's own targets and at most
-/// info for its libraries'; the announce target always.
-fn init_logging(level: LevelFilter) {
-    let filter = Targets::new()
-        .with_default(level.min(LevelFilter::INFO))
-        .with_target("meridian", level)
-        .with_target(ANNOUNCE, LevelFilter::INFO);
-    tracing_subscriber::registry()
-        .with(
-            tracing_subscriber::fmt::layer()
-                .with_writer(io::stdout)
-                // Colour only for a person at a terminal, not journald or
-                // docker logs.
-                .with_ansi(io::stdout().is_terminal())
-                .with_target(false),
-        )
-        .with(filter)
-        .init();
+/// The log's filter unless `RUST_LOG` sets one: `level` for Meridian's own
+/// targets and at most info for its libraries'.
+fn log_filter(level: LevelFilter) -> String {
+    let lower = |level: LevelFilter| level.to_string().to_ascii_lowercase();
+    format!(
+        "{},meridian={}",
+        lower(level.min(LevelFilter::INFO)),
+        lower(level)
+    )
 }
 
 /// Opens the store, serves, and closes the store however serving ended.
@@ -185,20 +194,33 @@ async fn serve(config: Config) -> anyhow::Result<()> {
     served
 }
 
+/// Why serving stopped.
+enum Stopped {
+    /// SIGINT or SIGTERM.
+    Signal,
+    /// A background task panicked.
+    Panicked,
+    /// The HTTP server ended by itself.
+    Served(Result<(), tokio::task::JoinError>),
+}
+
 /// Runs until SIGINT or SIGTERM, then stops the scheduler, stops accepting,
-/// lets requests finish for up to [`SHUTDOWN_TIMEOUT`], and stops the
-/// background tasks, newest group first. While no user exists it announces
-/// the setup code.
+/// lets requests finish for up to [`DRAIN_TIMEOUT`], and stops the
+/// background tasks, newest group first, all within [`SHUTDOWN_TIMEOUT`]. A
+/// second signal exits at once. A background task that panics stops it the
+/// same way, as an error. While no user exists it says how to get the setup
+/// code.
 async fn serve_with(config: Config, store: Store) -> anyhow::Result<()> {
     let port = config.port;
     let version = config.version.clone();
     let state = AppState::new(config, store).context("start")?;
-    if !state.auth.has_user().await.context("look for a user")? {
-        tracing::info!(
-            target: ANNOUNCE,
-            "Meridian setup code: {}",
-            state.auth.setup_code()
+    if state.vault.is_none() {
+        tracing::warn!(
+            "MERIDIAN_SECRETS_KEY is unset: variables, tokens and Cloudflare can't be kept"
         );
+    }
+    if !state.auth.has_user().await.context("look for a user")? {
+        announce_setup(&state);
     }
     github::use_github(
         &state.store,
@@ -206,8 +228,7 @@ async fn serve_with(config: Config, store: Store) -> anyhow::Result<()> {
         &state.git,
         &state.config,
     )
-    .await
-    .context("read the GitHub token")?;
+    .await;
 
     // Groups stop in the reverse of this order: Next.js last.
     let mut tasks = Tasks::new();
@@ -228,20 +249,25 @@ async fn serve_with(config: Config, store: Store) -> anyhow::Result<()> {
         listener,
         api::router(&state),
         stop.clone(),
-        SHUTDOWN_TIMEOUT,
+        DRAIN_TIMEOUT,
     ));
     tracing::info!(port, version, "Meridian is listening");
 
-    tokio::select! {
-        result = &mut served => {
-            tasks.shutdown(SHUTDOWN_TIMEOUT).await;
-            return match result {
-                Ok(()) => Err(anyhow::anyhow!("the server stopped")),
-                Err(err) => Err(anyhow::Error::from(err).context("serve")),
-            };
-        }
-        _ = interrupt.recv() => {}
-        _ = terminate.recv() => {}
+    let failed = tasks.failed();
+    let stopped = tokio::select! {
+        result = &mut served => Stopped::Served(result),
+        () = failed.cancelled() => Stopped::Panicked,
+        _ = interrupt.recv() => Stopped::Signal,
+        _ = terminate.recv() => Stopped::Signal,
+    };
+    exit_on_second_signal(interrupt, terminate);
+    let deadline = Instant::now() + SHUTDOWN_TIMEOUT;
+    if let Stopped::Served(result) = stopped {
+        tasks.shutdown(deadline).await;
+        return match result {
+            Ok(()) => Err(anyhow::anyhow!("the server stopped")),
+            Err(err) => Err(anyhow::Error::from(err).context("serve")),
+        };
     }
     tracing::info!("shutting down");
     // The scheduler stops before requests drain, so no job starts while
@@ -251,8 +277,42 @@ async fn serve_with(config: Config, store: Store) -> anyhow::Result<()> {
     if let Err(err) = served.await {
         tracing::error!(error = %err, "shut down");
     }
-    tasks.shutdown(SHUTDOWN_TIMEOUT).await;
-    Ok(())
+    tasks.shutdown(deadline).await;
+    match stopped {
+        Stopped::Panicked => Err(anyhow::anyhow!("a background task panicked")),
+        Stopped::Signal | Stopped::Served(_) => Ok(()),
+    }
+}
+
+/// Says how to get the setup code that opens first run. A person at a
+/// terminal (`bin/dev`) sees the code itself; a log that others can read,
+/// such as the journal, gets only the command that prints it.
+fn announce_setup(state: &AppState) {
+    if io::stdout().is_terminal() {
+        tracing::info!(
+            target: ANNOUNCE,
+            "Meridian setup code: {}",
+            state.auth.setup_code()
+        );
+    } else {
+        tracing::info!(
+            target: ANNOUNCE,
+            "No account yet: print the setup code with docker exec meridian meridian setup-code"
+        );
+    }
+}
+
+/// Once shutdown has begun, exits at once with [`EXIT_INTERRUPTED`] on the
+/// next SIGINT or SIGTERM, for a shutdown that hangs.
+fn exit_on_second_signal(mut interrupt: Signal, mut terminate: Signal) {
+    tokio::spawn(async move {
+        tokio::select! {
+            _ = interrupt.recv() => {}
+            _ = terminate.recv() => {}
+        }
+        tracing::warn!("signalled again; exiting now");
+        std::process::exit(EXIT_INTERRUPTED);
+    });
 }
 
 /// Listens on every address on `port`: IPv6 and IPv4 where the host has

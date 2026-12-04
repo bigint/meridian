@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { RecordTitle } from "@/components/record-title";
 import { ServiceBuildView } from "./view";
 
 export const metadata: Metadata = {
@@ -6,7 +7,12 @@ export const metadata: Metadata = {
 };
 
 const Page = () => {
-  return <ServiceBuildView />;
+  return (
+    <>
+      <RecordTitle kind="service" tab="Build settings" />
+      <ServiceBuildView />
+    </>
+  );
 };
 
 export default Page;

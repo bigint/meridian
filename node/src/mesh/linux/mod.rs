@@ -119,7 +119,7 @@ pub(super) async fn apply(
     link.set_address(handle, wanted.address).await?;
     link.set_up(handle).await?;
     link.sync_routes(handle, &wanted.routes).await?;
-    firewall::allow_containers(shutdown).await?;
+    firewall::ensure_rules(shutdown).await?;
     Ok(())
 }
 

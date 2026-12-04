@@ -6,12 +6,11 @@
 use std::collections::VecDeque;
 
 use meridian_proto::node::{Report, UnitReport, UnitStatus};
-use time::OffsetDateTime;
+use meridian_proto::runtime::report;
 
 use super::api::ReportError;
 use super::reconcile::Node;
 use super::state::StateError;
-use crate::report::report;
 
 /// The most units in one post: each error is at most 4 KiB, so a post
 /// stays well under what Meridian reads.
@@ -36,7 +35,6 @@ impl Node {
                 fingerprint: fingerprint.to_owned(),
                 status,
                 error: error.to_owned(),
-                at: OffsetDateTime::now_utc(),
             },
         );
     }

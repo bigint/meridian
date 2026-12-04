@@ -11,12 +11,12 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use super::model::{ErrorBody, FormErrors, IdParams, JoinRole, JoinTokenCreated, JoinTokenInput};
-use super::{ApiError, AppState, JsonBody, Path};
+use super::{ApiError, AppState, JsonBody, Path, SignedIn};
 use crate::config::Config;
+use crate::events::{self, Event, Subject, SubjectType};
 use crate::form::FieldErrors;
 use crate::join::{self, JoinError};
-use crate::report::report;
-use crate::servers::Role;
+use crate::servers::{self, Role};
 use crate::store;
 
 /// Where the install script comes from, before its tag.
@@ -36,12 +36,12 @@ pub fn routes() -> OpenApiRouter<AppState> {
     request_body = JoinTokenInput,
     responses(
         (status = 201, description = "Created; the command is shown once.", body = JoinTokenCreated),
-        (status = 401, description = "Not signed in."),
         (status = 422, description = "The form has problems.", body = FormErrors),
     )
 )]
 async fn create_join_token(
     State(state): State<AppState>,
+    signed_in: SignedIn,
     JsonBody(body): JsonBody<JoinTokenInput>,
 ) -> Result<(StatusCode, Json<JoinTokenCreated>), ApiError> {
     let words: Vec<&str> = body
@@ -55,9 +55,23 @@ async fn create_join_token(
     let roles =
         join::valid_added_roles(&words).map_err(|e| FieldErrors::one("roles", e.to_string()))?;
     let now = store::now();
-    let token = join::create_token(&state.store, &roles, now)
+    let mut tx = state.store.write().await?;
+    let token = join::create_token(&mut tx, &roles, now)
         .await
         .map_err(ApiError::internal)?;
+    events::record(
+        &mut *tx,
+        Event {
+            action: "join_token.created",
+            actor: Some(signed_in.user.id),
+            subject: None,
+            details: events::summary(format!("Made a join line for a {}", words.join(" and "))),
+            at: now,
+        },
+    )
+    .await
+    .map_err(ApiError::internal)?;
+    tx.commit().await?;
     Ok((
         StatusCode::CREATED,
         Json(JoinTokenCreated {
@@ -67,22 +81,28 @@ async fn create_join_token(
     ))
 }
 
+/// This release's tag, such as `v0.2.0`; `None` in development, where
+/// installs take main's `install.sh` and the latest images.
+pub(super) fn release(config: &Config) -> Option<&str> {
+    Some(config.version.as_str()).filter(|v| !matches!(*v, "" | "dev"))
+}
+
 /// The copy-paste command that installs and joins a server: this release's
-/// `install.sh` (main's in development), and Meridian's certificate pin when
-/// it has one.
+/// `install.sh` and images (main's and the latest in development), and
+/// Meridian's certificate pin when it has one. The token goes in the
+/// environment, which only root can read, not in `sh`'s world-readable
+/// arguments.
 fn join_line(config: &Config, roles: &[&str], token: &str) -> String {
-    let tag = match config.version.as_str() {
-        "" | "dev" => "main",
-        version => version,
-    };
+    let release = release(config);
     let url = config.url.as_str().trim_end_matches('/');
     let mut line = format!(
-        "curl -fsSL {INSTALL_SCRIPT}/{tag}/install.sh | sh -s -- --role {} --join {url} --token {token}",
+        "curl -fsSL {INSTALL_SCRIPT}/{}/install.sh | MERIDIAN_JOIN_TOKEN={token} sh -s -- --role {} --join {url}",
+        release.unwrap_or("main"),
         roles.join(","),
     );
-    if tag != "main" {
+    if let Some(release) = release {
         line.push_str(" --version ");
-        line.push_str(tag);
+        line.push_str(release);
     }
     if !config.pin.is_empty() {
         line.push_str(" --pin ");
@@ -99,41 +119,46 @@ fn join_line(config: &Config, roles: &[&str], token: &str) -> String {
     params(IdParams),
     responses(
         (status = 204, description = "Removed."),
-        (status = 401, description = "Not signed in."),
         (status = 404, description = "No such server.", body = ErrorBody),
     )
 )]
 async fn delete_server(
     State(state): State<AppState>,
+    signed_in: SignedIn,
     Path(IdParams { id }): Path<IdParams>,
 ) -> Result<StatusCode, ApiError> {
     let now = store::now();
-    match join::delete(&state.store, id, now).await {
-        Ok(()) => {}
+    let mut tx = state.store.write().await?;
+    let name = servers::get(&mut *tx, id)
+        .await?
+        .map_or_default(|server| server.name);
+    let revoked = match join::delete(&mut tx, id, now).await {
+        Ok(revoked) => revoked,
         Err(JoinError::NotFound) => {
-            return Err(ApiError::message(StatusCode::NOT_FOUND, "No such server."));
+            return Err(ApiError::not_found("server"));
         }
         Err(e) => return Err(ApiError::internal(e)),
-    }
-    // The agent lines that authenticated with the tokens the delete just
-    // revoked hang up now, not at their next recheck. The server is gone
-    // either way, so a failure here only waits for that recheck.
-    match sqlx::query_scalar::<_, i64>(
-        "SELECT id FROM agent_tokens WHERE server_id = $1 AND revoked_at = $2",
+    };
+    events::record(
+        &mut *tx,
+        Event {
+            action: "server.removed",
+            actor: Some(signed_in.user.id),
+            subject: Some(Subject {
+                kind: SubjectType::Server,
+                id,
+            }),
+            details: events::summary(format!("Removed server {name}")),
+            at: now,
+        },
     )
-    .bind(id)
-    .bind(now)
-    .fetch_all(state.store.read())
     .await
-    {
-        Ok(revoked) => {
-            for token in revoked {
-                state.live.disconnect_token(token);
-            }
-        }
-        Err(e) => {
-            tracing::warn!(server_id = id, error = %report(&e), "delete server: find its tokens");
-        }
+    .map_err(ApiError::internal)?;
+    tx.commit().await?;
+    // The agent lines that authenticated with the tokens the delete just
+    // revoked hang up now, not at their next recheck.
+    for token in revoked {
+        state.live.disconnect_token(token);
     }
     state.changed();
     Ok(StatusCode::NO_CONTENT)

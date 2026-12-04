@@ -3,10 +3,9 @@
 //! ClickHouse side by side.
 
 use std::collections::{BTreeMap, HashMap};
-use std::str::FromStr;
 use std::time::Duration;
 
-use serde::{Deserialize, Deserializer};
+use serde::Deserialize;
 use serde_json::{Value as Json, json};
 use time::format_description::well_known::Rfc3339;
 use time::{OffsetDateTime, PrimitiveDateTime};
@@ -16,6 +15,7 @@ use super::cursor::Cursor;
 use super::fields::Source;
 use super::parser::parse;
 use super::{Code, Error};
+use crate::api::model::HistoryWarning;
 use crate::clickhouse::{self, ClickHouseError};
 use crate::history::{self, Labeler};
 use crate::report::report;
@@ -61,7 +61,7 @@ pub struct Answer {
     /// The histogram's step, in seconds.
     pub step: i64,
     pub buckets: Vec<Bucket>,
-    pub warnings: Vec<String>,
+    pub warnings: Vec<HistoryWarning>,
 }
 
 /// One step of the histogram: its start in Unix seconds and the rows in it
@@ -89,7 +89,6 @@ pub enum RunError {
 /// Parses and runs `req`.
 pub async fn run(ch: &clickhouse::Client, store: &Store, req: Request) -> Result<Answer, RunError> {
     let q = parse(&req.query)?;
-    req.page.check()?;
     let source = q.source();
     let (from, to, warnings) = range(store, source, req.from, req.to).await?;
     let scope = load_scope(store, req.project).await?;
@@ -140,7 +139,7 @@ async fn range(
     source: Source,
     from: i64,
     to: i64,
-) -> Result<(OffsetDateTime, OffsetDateTime, Vec<String>), RunError> {
+) -> Result<(OffsetDateTime, OffsetDateTime, Vec<HistoryWarning>), RunError> {
     let table = source.table();
     let now = OffsetDateTime::now_utc();
     let (from, to) = (unix(from), unix(to));
@@ -259,7 +258,6 @@ fn unix(secs: i64) -> OffsetDateTime {
 async fn read_page(ch: &clickhouse::Client, plan: &Plan) -> Result<Vec<Row>, ClickHouseError> {
     #[derive(Deserialize)]
     struct Cut {
-        #[serde(deserialize_with = "lenient")]
         t: i64,
     }
     let (sql, params) = plan.cutoff_sql();
@@ -370,10 +368,8 @@ async fn load_scope(store: &Store, project: Option<i64>) -> Result<Scope, sqlx::
 /// A histogram cell: step `b`, group `g`, `n` rows.
 #[derive(Deserialize)]
 struct Cell {
-    #[serde(deserialize_with = "lenient")]
     b: i64,
     g: String,
-    #[serde(deserialize_with = "lenient")]
     n: u64,
 }
 
@@ -381,15 +377,12 @@ struct Cell {
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
 struct Row {
-    #[serde(rename = "row_ts", deserialize_with = "lenient")]
+    #[serde(rename = "row_ts")]
     ts: i64,
-    #[serde(rename = "row_hash", deserialize_with = "lenient")]
+    #[serde(rename = "row_hash")]
     hash: u64,
-    #[serde(deserialize_with = "lenient")]
     server_id: i64,
-    #[serde(deserialize_with = "lenient")]
     service_id: i64,
-    #[serde(deserialize_with = "lenient")]
     deployment_id: i64,
     replica: String,
     stream: String,
@@ -400,13 +393,9 @@ struct Row {
     host: String,
     path: String,
     query: String,
-    #[serde(deserialize_with = "lenient")]
     status: u16,
-    #[serde(deserialize_with = "lenient")]
     duration_us: u64,
-    #[serde(deserialize_with = "lenient")]
     rx_bytes: u64,
-    #[serde(deserialize_with = "lenient")]
     tx_bytes: u64,
     client_ip: String,
     country: String,
@@ -480,26 +469,5 @@ impl Row {
             Source::BuildLogs => {}
         }
         Ok(out)
-    }
-}
-
-/// A number ClickHouse wrote as a JSON number, or as a string as it does
-/// 64-bit integers unless told otherwise.
-fn lenient<'de, D, T>(d: D) -> Result<T, D::Error>
-where
-    D: Deserializer<'de>,
-    T: FromStr + Deserialize<'de>,
-{
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum Either<T> {
-        Number(T),
-        Text(String),
-    }
-    match Either::<T>::deserialize(d)? {
-        Either::Number(n) => Ok(n),
-        Either::Text(s) => s
-            .parse()
-            .map_err(|_| serde::de::Error::custom(format!("{s:?} isn't a number"))),
     }
 }

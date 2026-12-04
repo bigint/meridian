@@ -7,8 +7,8 @@ const coordinate = (value: string): number | null => {
   return text === "" ? null : Number(text);
 };
 
-// saveAccount saves where Meridian runs.
-export const saveAccount = async (form: FormData): Promise<void> => {
+// saveLocation saves where Meridian runs.
+export const saveLocation = async (form: FormData): Promise<void> => {
   const latitude = coordinate(field(form, "latitude"));
   const longitude = coordinate(field(form, "longitude"));
   const errors: Record<string, string[]> = {};
@@ -20,7 +20,7 @@ export const saveAccount = async (form: FormData): Promise<void> => {
   }
   if (Object.keys(errors).length > 0) throw new Invalid(errors);
   await done(
-    api.PUT("/api/settings/account", {
+    api.PUT("/api/settings/location", {
       body: {
         location_name: field(form, "location_name"),
         latitude,
@@ -31,12 +31,14 @@ export const saveAccount = async (form: FormData): Promise<void> => {
 };
 
 // saveUser saves the signed-in person's name, email address and password
-// (blank keeps the current one). The password goes to the API and nowhere
-// else: the caller reads it from its input, never from mutation variables.
+// (blank keeps the current one). A new email address or password needs the
+// current password. The passwords go to the API and nowhere else: the caller
+// reads them from their inputs, never from mutation variables.
 export const saveUser = (user: {
   name: string;
   email_address: string;
   password: string;
+  current_password: string;
 }): Promise<void> => {
   return done(api.PUT("/api/settings/user", { body: user }));
 };

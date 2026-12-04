@@ -1,14 +1,12 @@
 "use client";
 
 import Link from "next/link";
+import { DeploymentStatus } from "@/components/deployment-status";
 import { Icon } from "@/components/icon";
 import { PageHeader } from "@/components/page";
-import {
-  type Deployment,
-  StatusBadge,
-  shownStatus
-} from "@/components/service/deployment";
+import { type Deployment, shownStatus } from "@/components/service/deployment";
 import { Button } from "@/components/ui/button";
+import { NoValue } from "@/components/ui/text";
 import { useAction } from "@/lib/api/action";
 import type { components } from "@/lib/api/schema";
 import { redeploy } from "../changes";
@@ -32,9 +30,8 @@ const Origin = ({
       <span className="font-mono">{parts.filter(Boolean).join(" · ")}</span>
     );
   }
-  return (
-    <span className="font-mono">{active?.image || source.image || "—"}</span>
-  );
+  const image = active?.image || source.image;
+  return image ? <span className="font-mono">{image}</span> : <NoValue />;
 };
 
 // A service's title line and its actions.
@@ -59,7 +56,7 @@ export const ServiceHeader = ({
     <PageHeader
       title={service.name}
       icon={service.settings.source.kind}
-      badge={<StatusBadge status={status} />}
+      badge={<DeploymentStatus status={status} />}
       meta={
         <>
           <span>

@@ -3,7 +3,8 @@
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { Icon, type IconName } from "@/components/icon";
-import { Dot, Tile } from "@/components/projects/parts";
+import { Tile } from "@/components/projects/parts";
+import { dotClass } from "@/components/ui/status";
 import type { Tone } from "@/components/ui/tone";
 import { queries } from "@/lib/api/queries";
 import { cx } from "@/lib/cx";
@@ -20,7 +21,7 @@ export const repoChoice: SourceChoice = {
   icon: "repo",
   title: "GitHub repository",
   description:
-    "Build from a branch with its Dockerfile or Nixpacks, then redeploy on every push."
+    "Build from a branch with its Dockerfile or Railpack, then redeploy on every push."
 };
 
 export const imageChoice: SourceChoice = {
@@ -78,14 +79,12 @@ export const SourcePicker = ({
   const foot = useFoot();
   const compact = current !== undefined;
   return (
-    <section
-      className="grid grid-cols-[repeat(auto-fit,minmax(min(220px,100%),1fr))] gap-3"
-      aria-label="Source"
-    >
+    <section className="grid grid-cols-auto-sm gap-3" aria-label="Source">
       {choices.map((c) => {
         const note = foot[c.value];
         const blocked = c.value === "repo" && note.tone === "warn";
         const on = current === c.value;
+        const reason = `source-${c.value}-note`;
         const body = (
           <>
             <Tile icon={c.icon} size={compact ? "md" : "lg"} />
@@ -93,8 +92,11 @@ export const SourcePicker = ({
               <span className="text-sm font-semibold">{c.title}</span>
               <span className="text-xs text-ink-muted">{c.description}</span>
               {!compact && (
-                <span className="mt-auto inline-flex items-center gap-1.5 pt-3 text-xs text-ink-muted">
-                  <Dot tone={note.tone} />
+                <span
+                  id={reason}
+                  className="mt-auto inline-flex items-center gap-1.5 pt-3 text-xs text-ink-muted"
+                >
+                  <span className={dotClass(note.tone)} aria-hidden="true" />
                   {note.text}
                 </span>
               )}
@@ -103,20 +105,26 @@ export const SourcePicker = ({
           </>
         );
         const look = cx(
-          "flex gap-3 rounded-tile border p-4 text-start",
+          "flex gap-3 rounded-card border p-4 text-start",
           compact ? "items-start" : "min-h-44 flex-col p-5",
           on
             ? "border-accent bg-accent-soft"
-            : "border-line bg-canvas hover:border-line-strong"
+            : blocked && !compact
+              ? "cursor-not-allowed border-line bg-surface"
+              : "border-line bg-canvas hover:border-line-strong"
         );
+        // A repository can't be picked until GitHub is connected: the card
+        // stays in the tab order, says why, and does nothing.
         return blocked && !compact ? (
-          <div
+          <button
             key={c.value}
+            type="button"
             aria-disabled="true"
-            className={cx(look, "opacity-60")}
+            aria-describedby={reason}
+            className={look}
           >
             {body}
-          </div>
+          </button>
         ) : (
           <Link
             key={c.value}

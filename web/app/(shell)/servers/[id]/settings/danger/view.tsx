@@ -1,8 +1,8 @@
 "use client";
 
-import { AlertBox } from "@/components/page";
 import { DangerCard } from "@/components/settings/danger-card";
 import { SettingsTab } from "@/components/settings/layout";
+import { Alert } from "@/components/ui/alert";
 import { useAction } from "@/lib/api/action";
 import { removeServer } from "../../../changes";
 import { useServer, useServerCrumbs } from "../../frame";
@@ -27,20 +27,22 @@ export const ServerDangerView = () => {
       <DangerCard
         id="remove"
         title="Remove server"
-        what={`Remove ${server.short_name}`}
+        what={`Remove ${server.name}`}
         detail="Its tokens stop working and it leaves the mesh. Its history stays."
-        confirm={`Remove ${server.name}? Its tokens stop working and it leaves the mesh. Its history stays.`}
+        confirm={`Remove ${server.name}?`}
+        confirmDetail="Its tokens stop working and it leaves the mesh. Its history stays. This can't be undone."
+        typeToConfirm={server.name}
         button="Remove server"
         pending={remove.isPending || remove.isSuccess}
         onConfirm={() => remove.mutate()}
       >
         {server.roles.includes("control") && (
-          <AlertBox tone="warn">
+          <Alert tone="warn">
             <p>
-              {server.short_name} runs Meridian itself (control role). Removing
-              it takes Meridian&apos;s own server off the mesh.
+              {server.name} runs Meridian itself (control role). Removing it
+              takes Meridian&apos;s own server off the mesh.
             </p>
-          </AlertBox>
+          </Alert>
         )}
       </DangerCard>
     </SettingsTab>

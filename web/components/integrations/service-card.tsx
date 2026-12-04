@@ -43,18 +43,24 @@ export const ServiceCard = ({
   const { tone, icon: stateIcon } = look(it);
   return (
     <Card className="flex flex-col">
-      <CardHeader>
-        <span className="flex items-center gap-2.5">
-          <span className="inline-flex size-8 items-center justify-center rounded-lg bg-raised">
-            <Icon name={icon} />
-          </span>
-          <span className="flex flex-col leading-tight">
-            {name}
-            <span className="text-xs font-normal text-ink-muted">
-              {purpose}
+      <CardHeader
+        title={
+          <>
+            <span
+              className="inline-flex size-8 items-center justify-center rounded-lg bg-raised"
+              aria-hidden="true"
+            >
+              <Icon name={icon} />
             </span>
-          </span>
-        </span>
+            <span className="flex flex-col leading-tight">
+              {name}
+              <span className="text-xs font-normal text-ink-muted">
+                {purpose}
+              </span>
+            </span>
+          </>
+        }
+      >
         <Badge tone={tone}>
           <Icon name={stateIcon} />
           {it.status ?? (it.set ? "Set" : "Not connected")}
@@ -112,7 +118,8 @@ export const ServiceCard = ({
           )}
           {it.removable && (
             <ConfirmButton
-              message={removing[it.key] ?? `Remove ${it.key}?`}
+              message={`Remove ${it.key}?`}
+              detail={removing[it.key]}
               variant="danger"
               size="small"
               disabled={remove.isPending}

@@ -2,7 +2,7 @@ import { Icon } from "@/components/icon";
 import { Badge, PageHeader } from "@/components/page";
 import { ButtonLink } from "@/components/ui/button";
 import { pluralize } from "@/lib/text";
-import { clock } from "./figures";
+import { clockUtc } from "@/lib/time";
 
 // The page's title, how many things need attention, the fleet in a line,
 // and what to add next.
@@ -47,7 +47,7 @@ export const OverviewHead = ({
               {reporting} of {pluralize(servers, "server")} reporting
             </span>
           )}
-          {updatedAt > 0 && <span>Updated {clock(updatedAt)}</span>}
+          {updatedAt > 0 && <span>Updated {clockUtc(updatedAt)}</span>}
         </>
       }
     >

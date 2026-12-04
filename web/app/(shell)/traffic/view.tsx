@@ -1,12 +1,9 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { RANGE_NOTE } from "@/components/charts/format";
 import { HistoryState, historyCode } from "@/components/charts/history-state";
-import {
-  RANGE_NOTE,
-  RangePicker,
-  useRange
-} from "@/components/charts/range-picker";
+import { RangePicker, useRange } from "@/components/charts/range-picker";
 import { useCrumbs } from "@/components/crumbs";
 import { PageHeader } from "@/components/page";
 import { ByService } from "@/components/traffic/by-service";
@@ -23,7 +20,7 @@ import {
 import { queries } from "@/lib/api/queries";
 import { pluralize } from "@/lib/text";
 
-// Every app's requests at once: the stored history (charts and tops) and
+// Every service's requests at once: the stored history (charts and tops) and
 // one list of requests, live from the proxy at the top and stored below.
 export const TrafficView = () => {
   useCrumbs([{ label: "Traffic" }]);
@@ -105,7 +102,7 @@ export const TrafficView = () => {
     <>
       <PageHeader
         title="Traffic"
-        meta={view ? `Every app, through the proxy on ${where}` : undefined}
+        meta={view ? `Every service, through the proxy on ${where}` : undefined}
       >
         <label className="flex items-center gap-2 text-xs font-medium text-ink-muted">
           Service
@@ -156,7 +153,7 @@ export const TrafficView = () => {
               summary.data?.tiles.find((t) => t.key === "p95")?.value ?? null
             }
           />
-          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(460px,100%),1fr))] items-start gap-4">
+          <div className="grid grid-cols-auto-lg items-start gap-4">
             {!serviceId && (
               <ByService
                 requests={byService}
@@ -178,6 +175,8 @@ export const TrafficView = () => {
       <RequestsView
         key={`${serviceId}:${range}`}
         view={view}
+        error={live.error}
+        onRetry={() => void live.refetch()}
         names={names}
         serviceId={serviceId}
         range={range}

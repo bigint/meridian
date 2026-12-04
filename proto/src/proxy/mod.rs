@@ -5,6 +5,8 @@
 pub mod client;
 
 use std::collections::HashMap;
+use std::net::IpAddr;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
@@ -12,13 +14,29 @@ use serde::{Deserialize, Serialize};
 /// shares the directory with the proxy's container through a volume.
 pub const DEFAULT_SOCKET: &str = "/run/meridian-proxy/control.sock";
 
+/// How long the proxy lets the requests on a target it no longer routes to
+/// finish: after a remove, and after a deploy that names no drain of its
+/// own. It answers only once they have.
+pub const DRAIN_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long a stopping proxy gives its connections to finish.
+pub const SHUTDOWN_GRACE: Duration = Duration::from_secs(30);
+/// How long whoever stops the proxy's container waits before Docker kills
+/// it: the grace, and a few seconds to write its last log lines. The
+/// installer's unit waits as long (`--stop 35`).
+pub const STOP_TIMEOUT: Duration = Duration::from_secs(35);
+
 /// Normalized host to the addresses of the other nodes' proxy that serve it.
 pub type Routes = HashMap<String, Vec<String>>;
+
+/// The body of `PUT /peers`: the addresses other nodes' proxies forward
+/// from, whose forwarding headers the mesh listener believes. Until a list
+/// has been set, it believes no peer's.
+pub type Peers = Vec<IpAddr>;
 
 /// One routed application: requests for any of its hosts go to its target.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Service {
-    /// `<app>-<role>[-<destination>]`.
+    /// `<app>-<role>`.
     pub name: String,
     /// The backend's `host:port`.
     pub target: String,

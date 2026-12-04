@@ -4,12 +4,15 @@
 //! both mount.
 
 use std::collections::{BTreeMap, HashMap};
+use std::net::IpAddr;
 use std::time::Duration;
 
 use meridian_proto::container::PROXY_NAME;
 use meridian_proto::duration::format_duration;
 use meridian_proto::proxy::client::{ControlClient, ControlError};
-use meridian_proto::proxy::{DeployRequest, Routes, Service};
+use meridian_proto::proxy::{
+    DRAIN_TIMEOUT as DRAIN, DeployRequest, Routes, STOP_TIMEOUT as PROXY_STOP_TIMEOUT, Service,
+};
 use reqwest::StatusCode;
 use tokio_util::sync::CancellationToken;
 
@@ -23,8 +26,8 @@ pub const STOP_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long a fresh proxy has to answer on its control socket.
 const READY_TIMEOUT: Duration = Duration::from_secs(15);
 const READY_INTERVAL: Duration = Duration::from_millis(500);
-/// How long a list, remove or remote-routes call may take: a proxy whose
-/// control socket accepts but never answers mustn't hold up the pass.
+/// How long a list or remote-routes call may take: a proxy whose control
+/// socket accepts but never answers mustn't hold up the pass.
 const CONTROL_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Debug, thiserror::Error)]
@@ -37,8 +40,8 @@ pub enum ProxyError {
         #[source]
         source: ControlError,
     },
-    #[error("{PROXY_NAME} {0}: no answer within {limit}", limit = format_duration(CONTROL_TIMEOUT))]
-    TimedOut(&'static str),
+    #[error("{PROXY_NAME} {call}: no answer within {}", format_duration(*after))]
+    TimedOut { call: &'static str, after: Duration },
     #[error("{PROXY_NAME} not ready after {}", format_duration(READY_TIMEOUT))]
     NotReady(#[source] Box<ProxyError>),
     #[error("interrupted")]
@@ -73,11 +76,12 @@ pub enum SwitchError {
     Cancelled { service: String },
 }
 
-/// Added to a deploy's health timeout to bound the call.
+/// Added to a deploy's health timeout and drain to bound the call.
 const CALL_SLACK: Duration = Duration::from_secs(60);
-/// How much sooner than meridian-node's bound the proxy's own wait ends, so
-/// the proxy gives up first and never switches to a container meridian-node
-/// is about to discard.
+/// How much sooner than meridian-node's bound, less the drain, the proxy's
+/// own wait for the lock and the health check ends, so the proxy gives up
+/// first and never switches to a container meridian-node is about to
+/// discard.
 const WAIT_MARGIN: Duration = Duration::from_secs(15);
 
 /// The proxy's container on this host, run from `image`, and its control
@@ -87,15 +91,27 @@ pub struct Proxy<'a> {
     pub engine: &'a Engine,
     pub image: &'a str,
     pub control: &'a ControlClient,
+    /// The mesh peers a proxy is given as soon as it is made, since a fresh
+    /// one trusts none; none before Meridian has said, when a new proxy
+    /// keeps those it saved.
+    pub peers: Option<&'a [IpAddr]>,
 }
 
 impl Proxy<'_> {
     /// Makes the proxy run: creates it when there is none, pulling its image
     /// first, and starts a stopped one. A running one is never replaced:
-    /// [`the proxy::upgrade`] does that.
+    /// [`Proxy::upgrade`] does that. One not on [`NETWORK`], such as the
+    /// installer's, is attached to it, so it reaches the units.
     pub async fn ensure(&self, shutdown: &CancellationToken) -> Result<(), ProxyError> {
         match self.engine.inspect(PROXY_NAME).await? {
-            Some(proxy) if proxy.state == State::Running => Ok(()),
+            Some(proxy) if proxy.state == State::Running => {
+                if !proxy.addresses.contains_key(NETWORK) {
+                    self.engine.ensure_network(NETWORK, None).await?;
+                    self.engine.connect_network(NETWORK, &proxy.id).await?;
+                    tracing::info!("attached {PROXY_NAME} to {NETWORK}");
+                }
+                Ok(())
+            }
             Some(proxy) => {
                 self.engine.start(&proxy.id).await?;
                 tracing::info!("started {PROXY_NAME}");
@@ -130,7 +146,7 @@ impl Proxy<'_> {
             self.image
         );
         if proxy.state == State::Running {
-            self.engine.stop(&proxy.id, STOP_TIMEOUT).await?;
+            self.engine.stop(&proxy.id, PROXY_STOP_TIMEOUT).await?;
         }
         self.engine.remove(&proxy.id).await?;
         self.create(shutdown).await
@@ -141,12 +157,16 @@ impl Proxy<'_> {
         let id = self.engine.create(PROXY_NAME, self.spec()).await?;
         self.engine.start(&id).await?;
         tracing::info!("started {PROXY_NAME} ({})", self.image);
-        self.wait_ready(shutdown).await
+        self.wait_ready(shutdown).await?;
+        if let Some(peers) = self.peers {
+            self.set_peers(peers).await?;
+        }
+        Ok(())
     }
 
     /// How meridian-node makes the proxy: on the units' network, serving the host's
     /// ports 80 and 443, its routes and control socket in volumes that
-    /// outlive the container.
+    /// outlive the container, given as long to stop as it drains for.
     fn spec(&self) -> Spec {
         Spec {
             image: self.image.to_owned(),
@@ -160,6 +180,8 @@ impl Proxy<'_> {
             ports: vec![80, 443],
             network: NETWORK.to_owned(),
             restart: Restart::UnlessStopped,
+            cap_drop: Vec::new(),
+            stop_timeout: Some(PROXY_STOP_TIMEOUT),
         }
     }
 
@@ -175,7 +197,10 @@ impl Proxy<'_> {
                     call: "list",
                     source,
                 },
-                Err(_) => ProxyError::TimedOut("list"),
+                Err(_) => ProxyError::TimedOut {
+                    call: "list",
+                    after: left,
+                },
             };
             if tokio::time::Instant::now() + READY_INTERVAL > deadline {
                 return Err(ProxyError::NotReady(Box::new(last)));
@@ -187,20 +212,22 @@ impl Proxy<'_> {
         }
     }
 
-    /// Health-checks `switch.target`, then points the service at it. The proxy
-    /// gives up on its own before meridian-node stops waiting for it.
+    /// Health-checks `switch.target`, then points the service at it and
+    /// drains the old target. The proxy's wait for the switch ends before
+    /// meridian-node stops waiting for it, which also covers the drain.
     pub async fn deploy(
         &self,
         switch: &Switch<'_>,
         shutdown: &CancellationToken,
     ) -> Result<(), SwitchError> {
-        let bound = switch.health_timeout + CALL_SLACK;
+        let bound = switch.health_timeout + DRAIN + CALL_SLACK;
         let request = DeployRequest {
             target: switch.target.to_owned(),
             hosts: switch.hosts.to_vec(),
             health_path: Some(switch.health_path.to_owned()),
             health_timeout: Some(format_duration(switch.health_timeout)),
-            wait: Some(format_duration(bound.saturating_sub(WAIT_MARGIN))),
+            drain_timeout: Some(format_duration(DRAIN)),
+            wait: Some(format_duration(bound.saturating_sub(DRAIN + WAIT_MARGIN))),
             ..DeployRequest::default()
         };
         let service = || switch.service.to_owned();
@@ -222,16 +249,23 @@ impl Proxy<'_> {
     /// The target the proxy routes `service` to; none when it doesn't know the
     /// service. Not cancellable: it runs after a deploy was interrupted.
     pub async fn target(&self, service: &str) -> Result<Option<String>, ProxyError> {
-        let services: Vec<Service> = self.control("list", self.control.list()).await?;
+        let services: Vec<Service> = self
+            .control("list", CONTROL_TIMEOUT, self.control.list())
+            .await?;
         Ok(services
             .into_iter()
             .find(|s| s.name == service)
             .map(|s| s.target))
     }
 
-    /// Stops routing `service`; one the proxy doesn't know is fine.
+    /// Stops routing `service`; one the proxy doesn't know is fine. The
+    /// proxy answers once the service's requests have drained.
     pub async fn remove(&self, service: &str) -> Result<(), ProxyError> {
-        match self.control("remove", self.control.remove(service)).await {
+        let answer = self.control.remove(service);
+        match self
+            .control("remove", CONTROL_TIMEOUT + DRAIN, answer)
+            .await
+        {
             Err(ProxyError::Control {
                 source: ControlError::Server { status, .. },
                 ..
@@ -249,19 +283,27 @@ impl Proxy<'_> {
             .iter()
             .map(|(host, addrs)| (host.clone(), addrs.clone()))
             .collect();
-        self.control("remote", self.control.set_remote(&routes))
+        self.control("remote", CONTROL_TIMEOUT, self.control.set_remote(&routes))
             .await
     }
 
-    /// One control call, within [`CONTROL_TIMEOUT`].
+    /// Replaces the addresses whose forwarding headers the proxy's mesh
+    /// listener believes.
+    pub async fn set_peers(&self, peers: &[IpAddr]) -> Result<(), ProxyError> {
+        self.control("peers", CONTROL_TIMEOUT, self.control.set_peers(peers))
+            .await
+    }
+
+    /// One control call, within `after`.
     async fn control<T>(
         &self,
         call: &'static str,
+        after: Duration,
         answer: impl Future<Output = Result<T, ControlError>>,
     ) -> Result<T, ProxyError> {
-        tokio::time::timeout(CONTROL_TIMEOUT, answer)
+        tokio::time::timeout(after, answer)
             .await
-            .map_err(|_| ProxyError::TimedOut(call))?
+            .map_err(|_| ProxyError::TimedOut { call, after })?
             .map_err(|source| ProxyError::Control { call, source })
     }
 }

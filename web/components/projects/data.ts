@@ -1,9 +1,18 @@
-import type { Unit } from "@/components/charts/format";
-import { formatValue } from "@/components/charts/format";
-import type { DeltaTone } from "@/components/charts/stat-tile";
-import type { IconName } from "@/components/icon";
+import {
+  type Better,
+  type Delta,
+  deltaOf,
+  type Unit
+} from "@/components/charts/format";
 import type { Tone } from "@/components/ui/tone";
 import type { components } from "@/lib/api/schema";
+import {
+  type DeploymentState,
+  isBusy,
+  isFailed,
+  type Look
+} from "@/lib/states";
+import { pluralize } from "@/lib/text";
 
 export type ServiceSummary = components["schemas"]["ServiceSummary"];
 type HistorySummary = components["schemas"]["HistorySummary"];
@@ -26,6 +35,15 @@ const unitOf = (unit: string): Unit => {
   return UNITS.has(unit) ? (unit as Unit) : "count";
 };
 
+// The units whose change reads in their own terms ("+12 ms", "+0.2 pt");
+// the rest read as a share of the figure before ("+11%").
+const ABSOLUTE: ReadonlySet<Unit> = new Set([
+  "percent",
+  "ms",
+  "bytes",
+  "cores"
+]);
+
 export const tileOf = (
   summary: HistorySummary | undefined,
   key: Tile["key"]
@@ -33,89 +51,83 @@ export const tileOf = (
   return summary?.tiles.find((t) => t.key === key);
 };
 
-// How far a figure moved against the range before. better says which way
-// is good: "up" (requests), "down" (errors, latency) or "none" (load).
+// How far a tile's figure moved against the range before. better says
+// which way is good: "up" (requests), "down" (errors, latency) or "none"
+// (load).
 export const change = (
   tile: Tile | undefined,
-  better: "up" | "down" | "none"
-): { text: string; tone: DeltaTone } | undefined => {
-  const value = tile?.value;
-  const before = tile?.previous;
-  if (!tile || value == null || before == null) return undefined;
-  const diff = value - before;
-  if (diff === 0) return { text: "flat", tone: "flat" };
+  better: Better
+): Delta | undefined => {
+  if (!tile) return undefined;
   const unit = unitOf(tile.unit);
-  const tone = (up: boolean): DeltaTone =>
-    better === "none" ? "flat" : up === (better === "up") ? "good" : "bad";
-  if (Math.abs(diff) < Math.max(Math.abs(before), Math.abs(value)) * 0.005) {
-    return { text: "flat", tone: "flat" };
-  }
-  const sign = diff > 0 ? "+" : "−";
-  let text: string;
-  if (unit === "percent") {
-    text = `${sign}${formatValue(Math.abs(diff), unit).replace("%", "")} pt`;
-  } else if (unit === "ms" || unit === "bytes" || unit === "cores") {
-    text = `${sign}${formatValue(Math.abs(diff), unit)}`;
-  } else if (before === 0) {
-    return undefined;
-  } else {
-    text = `${sign}${Math.round((Math.abs(diff) / Math.abs(before)) * 100)}%`;
-  }
-  return { text, tone: tone(diff > 0) };
+  return deltaOf(tile.value, tile.previous, {
+    unit,
+    better,
+    relative: !ABSOLUTE.has(unit)
+  });
 };
-
-const FAILED = new Set(["failed", "crashed"]);
-const BUSY = new Set(["queued", "building", "deploying"]);
-
-export type Health = { tone: Tone; icon: IconName; label: string };
 
 // A project's health in one badge, from its services' newest deployments.
 export const healthOf = (
   services: readonly Pick<ServiceSummary, "name" | "status">[]
-): Health => {
+): Look => {
   if (services.length === 0) {
     return { tone: "mute", icon: "empty", label: "No services" };
   }
-  const failed = services.filter((s) => s.status && FAILED.has(s.status));
+  const failed = services.filter((s) => isFailed(s.status));
   if (failed.length > 0) {
-    return { tone: "bad", icon: "bad", label: `${failed.length} failing` };
+    return { tone: "bad", icon: "bad", label: `${failed.length} failed` };
   }
-  const busy = services.filter((s) => s.status && BUSY.has(s.status));
+  const busy = services.filter((s) => isBusy(s.status));
   if (busy.length > 0) {
     const name = busy.length === 1 ? busy[0]?.name : `${busy.length} services`;
     return { tone: "info", icon: "spinner", label: `${name} deploying` };
   }
-  const up = services.filter((s) => s.status === "active").length;
-  if (up === 0) {
+  const active = services.filter((s) => s.status === "active").length;
+  if (active === 0) {
     return { tone: "mute", icon: "unknown", label: "Not deployed yet" };
   }
   return {
     tone: "ok",
-    icon: "copied",
-    label: `${up} ${up === 1 ? "service" : "services"} up`
+    icon: "check",
+    label: `${pluralize(active, "service")} active`
   };
+};
+
+// A project's health while its services are still being read: a spinner,
+// or a warning when they couldn't be, never "No services" for either.
+export const healthOfRead = (read: {
+  data: { services: readonly ServiceSummary[] } | undefined;
+  error: unknown;
+}): Look => {
+  if (read.data) return healthOf(read.data.services);
+  if (read.error) {
+    return { tone: "warn", icon: "warn", label: "Couldn't check" };
+  }
+  return { tone: "mute", icon: "spinner", label: "Checking" };
 };
 
 // A service's state for a dot and a word.
 export const serviceLook = (
-  status: string | null
+  status: DeploymentState | null
 ): {
   tone: Tone;
   word: string;
 } => {
-  if (status === "active") return { tone: "ok", word: "Up" };
-  if (status && FAILED.has(status)) return { tone: "bad", word: "Failed" };
-  if (status && BUSY.has(status)) return { tone: "info", word: "Deploying" };
+  if (status === "active") return { tone: "ok", word: "Active" };
+  if (isFailed(status)) return { tone: "bad", word: "Failed" };
+  if (isBusy(status)) return { tone: "info", word: "Deploying" };
   if (status === "cancelled") return { tone: "mute", word: "Cancelled" };
   return { tone: "mute", word: "No deploys" };
 };
 
-export const shortDate = (iso: string): string => {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleDateString("en-GB", {
-    day: "numeric",
-    month: "short",
-    timeZone: "UTC"
-  });
+// How many services are active, on their way, and failed.
+export const tally = (
+  services: readonly Pick<ServiceSummary, "status">[]
+): { active: number; busy: number; failed: number } => {
+  return {
+    active: services.filter((s) => s.status === "active").length,
+    busy: services.filter((s) => isBusy(s.status)).length,
+    failed: services.filter((s) => isFailed(s.status)).length
+  };
 };

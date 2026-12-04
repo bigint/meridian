@@ -6,10 +6,12 @@ use axum::extract::State;
 use time::OffsetDateTime;
 
 use crate::api::model::{
-    Deployment, DeploymentKind, DeploymentStatus, FormErrors, ListRecentDeploymentsParams,
-    NamedRef, RecentDeployment, RecentDeploymentList,
+    Deployment, FormErrors, ListRecentDeploymentsParams, NamedRef, RecentDeployment,
+    RecentDeploymentList,
 };
 use crate::api::{ApiError, AppState, Query};
+use crate::auth::display_name;
+use crate::deployments::{Kind, Status};
 use crate::form::FieldErrors;
 
 /// Every status a deployment moves through, which the filter may name.
@@ -25,27 +27,16 @@ const STATUSES: [&str; 7] = [
 const DEFAULT_LIMIT: i64 = 20;
 const MAX_LIMIT: i64 = 100;
 
-/// A row the database holds that the contract has no word for. The schema's
-/// checks keep it from happening.
-#[derive(Debug, thiserror::Error)]
-#[error("deployment {id} has an unknown {what} {value:?}")]
-struct UnknownWord {
-    id: i64,
-    what: &'static str,
-    value: String,
-}
-
 /// A deployment as the list reads it, with its service, project and actor.
 #[derive(sqlx::FromRow)]
 struct Row {
     id: i64,
     service_id: i64,
-    actor_id: Option<i64>,
-    kind: String,
+    kind: Kind,
     commit_sha: String,
     commit_message: String,
     image: String,
-    status: String,
+    status: Status,
     error: Option<String>,
     created_at: OffsetDateTime,
     started_at: Option<OffsetDateTime>,
@@ -65,7 +56,6 @@ struct Row {
     params(ListRecentDeploymentsParams),
     responses(
         (status = 200, description = "The deployments, newest first.", body = RecentDeploymentList),
-        (status = 401, description = "Not signed in."),
         (status = 422, description = "A parameter is wrong.", body = FormErrors),
     )
 )]
@@ -82,7 +72,7 @@ pub(super) async fn list_recent_deployments(
         }
     };
     let rows = sqlx::query_as::<_, Row>(
-        "SELECT d.id, d.service_id, d.actor_id, d.kind, d.commit_sha, d.commit_message, d.image,
+        "SELECT d.id, d.service_id, d.kind, d.commit_sha, d.commit_message, d.image,
              d.status, d.error, d.created_at, d.started_at, d.finished_at,
              s.name AS service_name, p.id AS project_id, p.name AS project_name,
              u.name AS actor_name, u.email_address AS actor_email
@@ -101,27 +91,18 @@ pub(super) async fn list_recent_deployments(
     let deployments = rows
         .into_iter()
         .map(|r| {
-            let unknown = |what, value: &str| UnknownWord {
-                id: r.id,
-                what,
-                value: value.to_owned(),
-            };
-            let kind = kind(&r.kind).ok_or_else(|| unknown("kind", &r.kind))?;
-            let status = status(&r.status).ok_or_else(|| unknown("status", &r.status))?;
-            // The actor's name, or their email address when it is blank.
-            let actor = r.actor_id.map(|_| match r.actor_name {
-                Some(name) if !name.trim().is_empty() => name,
-                _ => r.actor_email.unwrap_or_default(),
+            let actor = r.actor_email.as_deref().map(|email| {
+                display_name(r.actor_name.as_deref().unwrap_or_default(), email).to_owned()
             });
-            Ok(RecentDeployment {
+            RecentDeployment {
                 deployment: Deployment {
                     id: r.id,
                     service_id: r.service_id,
-                    kind,
+                    kind: r.kind.into(),
                     commit_sha: r.commit_sha,
                     commit_message: r.commit_message,
                     image: r.image,
-                    status,
+                    status: r.status.into(),
                     error: r.error,
                     actor,
                     created_at: r.created_at,
@@ -136,10 +117,9 @@ pub(super) async fn list_recent_deployments(
                     id: r.project_id,
                     name: r.project_name,
                 },
-            })
+            }
         })
-        .collect::<Result<_, UnknownWord>>()
-        .map_err(ApiError::internal)?;
+        .collect();
     Ok(Json(RecentDeploymentList { deployments }))
 }
 
@@ -159,27 +139,4 @@ fn statuses(raw: &str) -> Result<Vec<&str>, FieldErrors> {
                 .ok_or_else(|| FieldErrors::one("status", format!("{status:?} isn't a status")))
         })
         .collect()
-}
-
-fn kind(word: &str) -> Option<DeploymentKind> {
-    Some(match word {
-        "push" => DeploymentKind::Push,
-        "manual" => DeploymentKind::Manual,
-        "rollback" => DeploymentKind::Rollback,
-        "redeploy" => DeploymentKind::Redeploy,
-        _ => return None,
-    })
-}
-
-fn status(word: &str) -> Option<DeploymentStatus> {
-    Some(match word {
-        "queued" => DeploymentStatus::Queued,
-        "building" => DeploymentStatus::Building,
-        "deploying" => DeploymentStatus::Deploying,
-        "active" => DeploymentStatus::Active,
-        "failed" => DeploymentStatus::Failed,
-        "cancelled" => DeploymentStatus::Cancelled,
-        "removed" => DeploymentStatus::Removed,
-        _ => return None,
-    })
 }

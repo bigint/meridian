@@ -6,10 +6,9 @@
 //! ([`QUEUE_SIZE`]) answers 429, so a burst never blocks requests or grows
 //! memory.
 //!
-//! Interface others use: [`stale`], [`stale_after`], [`reclaimable`] and
-//! [`is_ip`], pure functions the fleet pages and `servers::short_name` read
-//! servers with; [`service_id`] for meridian-node's `svc-<id>` names. [`Queue`] is
-//! `AppState::ingest`.
+//! Interface others use: [`stale`], [`stale_at`], [`stale_after`],
+//! [`reclaimable`] and [`is_ip`], pure functions the fleet pages and
+//! `servers::short_name` read servers with. [`Queue`] is `AppState::ingest`.
 //!
 //! Routes: `POST /agent/snapshots` in [`routes`], outside
 //! `openapi.yaml`. Background: the queue's applier, in [`spawn`].
@@ -25,13 +24,12 @@ use std::time::Duration;
 
 use axum::Router;
 use axum::routing::post;
-use meridian_proto::agent::snapshot::SNAPSHOTS_PATH;
+use meridian_proto::agent::snapshot::{DEFAULT_INTERVAL, SNAPSHOTS_PATH};
 use time::OffsetDateTime;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 use self::apply::{IngestError, apply, check};
-pub use self::placements::service_id;
 use self::snapshot::Snapshot;
 use crate::api::AppState;
 use crate::live::Hub;
@@ -40,8 +38,6 @@ use crate::servers::Server;
 use crate::store::Store;
 use crate::tasks::Tasks;
 
-/// How often an agent reports when it hasn't said.
-pub const DEFAULT_INTERVAL: Duration = Duration::from_secs(15);
 /// The least silence that makes a server stale.
 pub const STALE_AFTER: Duration = Duration::from_secs(45);
 /// The silence after which a new machine may take a server's row.
@@ -61,12 +57,17 @@ pub fn stale_after(interval_seconds: Option<i64>) -> Duration {
 
 /// Whether a server that has reported has gone quiet.
 pub fn stale(server: &Server, now: OffsetDateTime) -> bool {
-    server.last_seen_at.is_some_and(|seen| {
-        time::Duration::try_from(stale_after(server.interval_seconds))
-            .ok()
-            .and_then(|quiet| now.checked_sub(quiet))
-            .is_some_and(|cutoff| seen < cutoff)
-    })
+    stale_at(server.last_seen_at, server.interval_seconds, now)
+}
+
+/// [`stale`] from the two columns it reads, for queries that select only
+/// those.
+pub fn stale_at(
+    last_seen_at: Option<OffsetDateTime>,
+    interval_seconds: Option<i64>,
+    now: OffsetDateTime,
+) -> bool {
+    silent_for(last_seen_at, stale_after(interval_seconds), now)
 }
 
 /// Whether a server with services on it has been silent long enough for a
@@ -74,7 +75,13 @@ pub fn stale(server: &Server, now: OffsetDateTime) -> bool {
 /// agent that reports every 15 minutes is alive between its snapshots.
 pub fn reclaimable(server: &Server, now: OffsetDateTime) -> bool {
     let quiet = RECLAIM_AFTER.max(stale_after(server.interval_seconds));
-    server.last_seen_at.is_some_and(|seen| {
+    silent_for(server.last_seen_at, quiet, now)
+}
+
+/// Whether a server last seen at `last_seen_at` has been silent for longer
+/// than `quiet`; one that never reported hasn't.
+fn silent_for(last_seen_at: Option<OffsetDateTime>, quiet: Duration, now: OffsetDateTime) -> bool {
+    last_seen_at.is_some_and(|seen| {
         time::Duration::try_from(quiet)
             .ok()
             .and_then(|quiet| now.checked_sub(quiet))
@@ -150,7 +157,7 @@ async fn run(store: Store, hub: Hub, mut jobs: mpsc::Receiver<Job>, cancel: Canc
             },
         };
         let machine_id = job.snapshot.machine_id.as_str();
-        match apply(&store, &job.snapshot, job.token_id, crate::store::now()).await {
+        match apply(&store, &job.snapshot, job.token_id).await {
             Ok(true) => hub.changed(),
             Ok(false) => {}
             Err(IngestError::Rejected(reason)) => {

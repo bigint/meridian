@@ -45,7 +45,7 @@ const ease = [0.16, 1, 0.3, 1] as const;
 const easeIn = [0.4, 0, 1, 1] as const;
 
 export const enter: Transition = { duration: 0.18, ease };
-export const leave: Transition = { duration: 0.12, ease: easeIn };
+const leave: Transition = { duration: 0.12, ease: easeIn };
 const slide: Transition = { duration: 0.24, ease };
 
 const transitionFor = (name: PoseName, coming: boolean): Transition =>

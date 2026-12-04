@@ -10,6 +10,7 @@ use utoipa_axum::routes;
 
 use super::model::{EventInfo, EventPage, ListEventsParams};
 use super::{ApiError, AppState, Query};
+use crate::auth::display_name;
 use crate::events::Details;
 use crate::words;
 
@@ -41,7 +42,6 @@ struct Row {
     params(ListEventsParams),
     responses(
         (status = 200, description = "A page of events.", body = EventPage),
-        (status = 401, description = "Not signed in."),
     )
 )]
 async fn list_events(
@@ -114,11 +114,11 @@ async fn list_events(
 
 /// Who asked for it: a person, or else Meridian itself.
 fn actor_name(name: Option<&str>, email: Option<&str>) -> String {
-    match (name, email) {
-        (Some(name), _) if !name.trim().is_empty() => name.to_owned(),
-        (_, Some(email)) => email.to_owned(),
-        _ => "Meridian".to_owned(),
-    }
+    email
+        .map_or("Meridian", |email| {
+            display_name(name.unwrap_or_default(), email)
+        })
+        .to_owned()
 }
 
 /// The event's own summary, or its action made readable: `project.created`
@@ -126,7 +126,7 @@ fn actor_name(name: Option<&str>, email: Option<&str>) -> String {
 fn summary(action: &str, details: &Details) -> String {
     match details.get("summary").and_then(|s| s.as_str()) {
         Some(summary) if !summary.is_empty() => summary.to_owned(),
-        _ => words::humanize(action.strip_suffix("_id").unwrap_or(action)),
+        _ => words::humanize(action),
     }
 }
 

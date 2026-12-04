@@ -1,9 +1,9 @@
 //! The bridge network units share.
 
-use bollard::models::{Ipam, IpamConfig, NetworkCreateRequest};
+use bollard::models::{Ipam, IpamConfig, NetworkConnectRequest, NetworkCreateRequest};
 use bollard::query_parameters::InspectNetworkOptions;
 
-use super::{DockerError, Engine, api, status};
+use super::{DockerError, Engine, api, short, status};
 
 impl Engine {
     /// Makes bridge network `name` unless it exists. With a subnet the
@@ -58,5 +58,18 @@ impl Engine {
             Err(err) if status(&err) == Some(409) => Ok(()),
             Err(err) => Err(api(format!("create network {name}"), err)),
         }
+    }
+
+    /// Attaches container `id` to network `name`, as `docker network
+    /// connect` does.
+    pub async fn connect_network(&self, name: &str, id: &str) -> Result<(), DockerError> {
+        let request = NetworkConnectRequest {
+            container: id.to_owned(),
+            endpoint_config: None,
+        };
+        self.docker
+            .connect_network(name, request)
+            .await
+            .map_err(|err| api(format!("connect {} to {name}", short(id)), err))
     }
 }

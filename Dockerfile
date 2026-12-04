@@ -12,7 +12,7 @@
 # The server is cross-compiled to static musl on the build machine's own
 # platform with cargo-zigbuild, so a multi-platform build needs no emulation.
 
-FROM --platform=$BUILDPLATFORM ghcr.io/rust-cross/cargo-zigbuild:0.24.1 AS chef
+FROM --platform=$BUILDPLATFORM ghcr.io/rust-cross/cargo-zigbuild:0.24.1@sha256:3abe26afb5537ea225c223c6790c1bf056271ef51ea52d2c4e343c569c8f129a AS chef
 RUN cargo install --locked cargo-chef@0.1.78
 WORKDIR /src
 
@@ -37,22 +37,25 @@ RUN case "$TARGETARCH" in \
 COPY rust-toolchain.toml ./
 RUN rustup toolchain install && rustup target add "$(cat /triple)"
 COPY --from=plan /src/recipe.json ./
-RUN cargo chef cook --release --zigbuild --target "$(cat /triple)" -p meridian-server --recipe-path recipe.json
+RUN cargo chef cook --release --locked --zigbuild --target "$(cat /triple)" -p meridian-server --recipe-path recipe.json
 COPY Cargo.toml Cargo.lock ./
 COPY proto/ proto/
 COPY proxy/ proxy/
 COPY node/ node/
 COPY server/ server/
+# Only the last step sees the version, so a release reuses the cached
+# dependency build.
+ARG VERSION=dev
 # The target directory goes in the same step: this layer changes with every
 # commit, so caching the build output in it would only cost upload time.
-RUN cargo zigbuild --release --locked --target "$(cat /triple)" -p meridian-server \
+RUN MERIDIAN_VERSION="$VERSION" cargo zigbuild --release --locked --target "$(cat /triple)" -p meridian-server \
  && cp "target/$(cat /triple)/release/meridian" /meridian \
  && rm -rf target
 
 # The Next.js server, as its standalone output: only the modules it needs.
 # Built on the build machine's own platform, since the output is JavaScript:
 # an arm64 image doesn't build it under emulation.
-FROM --platform=$BUILDPLATFORM docker.io/library/node:24-slim AS web
+FROM --platform=$BUILDPLATFORM docker.io/library/node:24-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f AS web
 ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
     NEXT_TELEMETRY_DISABLED=1
 RUN corepack enable
@@ -64,16 +67,16 @@ RUN pnpm build:standalone
 
 # Node for the image's own platform. Only copied from, so nothing runs
 # emulated.
-FROM docker.io/library/node:24-slim AS node
+FROM docker.io/library/node:24-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f AS node
 
 # Final stage for the app image. Node is one binary.
-FROM docker.io/library/debian:trixie-slim
+FROM docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 
 # The release tag, shown in the account menu. Releases pass it as a build arg.
 ARG VERSION=dev
 
 RUN apt-get update -qq && \
-    apt-get install --no-install-recommends -y procps sudo tini ca-certificates && \
+    apt-get install --no-install-recommends -y sudo tini ca-certificates && \
     rm -rf /var/lib/apt/lists /var/cache/apt/archives
 
 # Meridian runs as meridian, uid 1000. The web server runs as meridian-web: it
@@ -102,12 +105,15 @@ COPY --from=web /src/web/.next/standalone /meridian/web
 RUN chmod 0755 /var/tmp /run/lock
 
 # /meridian/bin on PATH, so `docker exec <container> meridian setup-code` works,
-# as the first-run page says.
+# as the first-run page says. A panic prints where it happened; errors don't
+# pay for a backtrace.
 ENV PORT=80 \
     PATH="/meridian/bin:$PATH" \
     MERIDIAN_WEB_DIR=/meridian/web \
     MERIDIAN_WEB_USER=meridian-web \
-    MERIDIAN_VERSION=$VERSION
+    MERIDIAN_VERSION=$VERSION \
+    RUST_BACKTRACE=1 \
+    RUST_LIB_BACKTRACE=0
 USER 1000:1000
 
 # tini is PID 1 and reaps any process orphaned in the container; its only
@@ -116,3 +122,9 @@ USER 1000:1000
 ENTRYPOINT ["/usr/bin/tini", "--"]
 EXPOSE 80
 CMD ["/meridian/bin/meridian"]
+
+# /up answers 200 once Postgres answers and the web server is ready. The host
+# check and the HTTPS redirect leave it out, so a plain local request reaches
+# it.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=2m \
+  CMD ["node", "-e", "fetch('http://127.0.0.1:' + process.env.PORT + '/up').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]

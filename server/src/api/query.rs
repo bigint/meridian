@@ -13,13 +13,12 @@ use utoipa_axum::routes;
 
 use super::error::ApiError;
 use super::extract::{JsonBody, Path};
+use super::history::HistoryFailure;
 use super::model::{
-    ErrorBody, HistoryError, HistoryErrorCode, HistoryUnavailable, IdParams, QueryBucket,
-    QueryError, QueryErrorCode, QueryHistogram, QueryInvalid, QueryRequest, QueryResult,
-    QuerySource,
+    ErrorBody, HistoryUnavailable, IdParams, QueryBucket, QueryError, QueryErrorCode,
+    QueryHistogram, QueryInvalid, QueryRequest, QueryResult, QuerySource,
 };
 use super::state::AppState;
-use crate::clickhouse::ClickHouseError;
 use crate::mql::{self, Code, Page, Request, RunError, Source};
 
 pub fn routes() -> OpenApiRouter<AppState> {
@@ -36,7 +35,6 @@ pub fn routes() -> OpenApiRouter<AppState> {
     request_body = QueryRequest,
     responses(
         (status = 200, description = "A page of rows, newest first, and the histogram of every row the query keeps.", body = QueryResult),
-        (status = 401, description = "Not signed in."),
         (status = 422, response = QueryInvalid),
         (status = 503, response = HistoryUnavailable),
     )
@@ -57,7 +55,6 @@ async fn run_fleet_query(
     request_body = QueryRequest,
     responses(
         (status = 200, description = "A page of rows, newest first, and the histogram of every row the query keeps.", body = QueryResult),
-        (status = 401, description = "Not signed in."),
         (status = 404, description = "No such project.", body = ErrorBody),
         (status = 422, response = QueryInvalid),
         (status = 503, response = HistoryUnavailable),
@@ -73,7 +70,7 @@ async fn run_project_query(
         .fetch_optional(state.store.read())
         .await?;
     if project.is_none() {
-        return Err(ApiError::message(StatusCode::NOT_FOUND, "No such project."));
+        return Err(ApiError::not_found("project"));
     }
     answer(&state, Some(id), body).await
 }
@@ -86,8 +83,8 @@ async fn answer(
     body: Option<QueryRequest>,
 ) -> Result<Response, ApiError> {
     let ch = &state.clickhouse;
-    if !ch.ready() {
-        return Ok(unavailable());
+    if let Err(down) = HistoryFailure::check(ch) {
+        return Ok(down.into_response());
     }
     // A body of `null` reads as the zero request, so it gets the same
     // answer: from must be before to.
@@ -113,26 +110,13 @@ async fn answer(
             histogram: true,
         },
     };
+    // A ClickHouse failure answers as history's do.
     match mql::run(ch, &state.store, req).await {
         Ok(answer) => Ok(Json(result(answer)).into_response()),
         Err(RunError::Query(err)) => Ok(invalid(&err)),
-        Err(RunError::ClickHouse(ClickHouseError::Unavailable)) => Ok(unavailable()),
-        // A failure while the connection went down is the connection's.
-        Err(RunError::ClickHouse(_)) if !ch.ready() => Ok(unavailable()),
+        Err(RunError::ClickHouse(err)) => Ok(HistoryFailure::of(ch, err).into_response()),
         Err(err) => Err(ApiError::internal(err)),
     }
-}
-
-/// 503 history unavailable.
-fn unavailable() -> Response {
-    (
-        StatusCode::SERVICE_UNAVAILABLE,
-        Json(HistoryError {
-            code: HistoryErrorCode::Unavailable,
-            message: None,
-        }),
-    )
-        .into_response()
 }
 
 /// 422 with what is wrong with the query or request.

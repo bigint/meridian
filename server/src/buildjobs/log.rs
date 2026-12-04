@@ -9,8 +9,9 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use futures_util::StreamExt as _;
 use meridian_proto::build::{MAX_BUILD_LOG_BYTES, MAX_LOG_POST};
+use sqlx::PgConnection;
 
-use super::{Builder, claimed, refuse};
+use super::{Builder, claimed, refuse, without_nul};
 use crate::api::{ApiError, AppState};
 use crate::deployments::Status;
 use crate::store;
@@ -41,6 +42,11 @@ pub(super) async fn read_capped(body: Body, max: usize) -> Result<Bytes, Unread>
 
 /// Appends to the build's log. 409 once the build stopped building, which
 /// tells the builder to stop: it was cancelled or replaced.
+///
+/// Builders post every second, so the global write lock is taken only for a
+/// write, and held for one statement: a heartbeat writes only every
+/// [`HEAR_EVERY`], and an append is done in SQL, the log read back only when
+/// it outgrew what is kept.
 pub(super) async fn log(
     State(state): State<AppState>,
     builder: Builder,
@@ -63,50 +69,71 @@ pub(super) async fn log(
             return Ok(refuse(StatusCode::BAD_REQUEST, "The log couldn't be read."));
         }
     };
-    let text = String::from_utf8_lossy(&chunk);
-    let now = store::now();
-    let mut tx = state.store.write().await?;
-    let (status, build_log, build_log_cut, heard_at) =
-        sqlx::query_as::<_, (Status, String, bool, Option<time::OffsetDateTime>)>(
-            "SELECT status, build_log, build_log_cut, heard_at FROM deployments WHERE id = $1",
-        )
-        .bind(d.id)
-        .fetch_one(&mut *tx)
-        .await?;
-    if status != Status::Building {
-        return Ok(refuse(
-            StatusCode::CONFLICT,
-            &format!("This build is {status}."),
-        ));
+    if d.status != Status::Building {
+        return Ok(stopped(d.status));
     }
+    let text = without_nul(String::from_utf8_lossy(&chunk));
+    let now = store::now();
     if text.is_empty() {
-        let due = heard_at.is_none_or(|heard| now - heard >= HEAR_EVERY);
+        let due = d.heard_at.is_none_or(|heard| now - heard >= HEAR_EVERY);
         if due {
-            sqlx::query("UPDATE deployments SET heard_at = $1 WHERE id = $2")
-                .bind(now)
-                .bind(d.id)
-                .execute(&mut *tx)
-                .await?;
+            let mut tx = state.store.write().await?;
+            let heard = sqlx::query(
+                "UPDATE deployments SET heard_at = $1 WHERE id = $2 AND status = 'building'",
+            )
+            .bind(now)
+            .bind(d.id)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+            if heard == 0 {
+                return Ok(stopped(status(&mut tx, d.id).await?));
+            }
             tx.commit().await?;
         }
         return Ok(StatusCode::OK.into_response());
     }
-    let full = build_log + &text;
-    let cut = build_log_cut || full.len() > MAX_BUILD_LOG_BYTES;
-    let kept = tail(&full, MAX_BUILD_LOG_BYTES);
-    sqlx::query(
-        "UPDATE deployments SET build_log = $1, build_log_cut = $2, heard_at = $3 WHERE id = $4",
+
+    let mut tx = state.store.write().await?;
+    // The whole log comes back only when it is past what is kept.
+    let appended = sqlx::query_scalar::<_, Option<String>>(
+        "UPDATE deployments SET build_log = build_log || $1, heard_at = $2
+         WHERE id = $3 AND status = 'building'
+         RETURNING CASE WHEN octet_length(build_log) > $4 THEN build_log END",
     )
-    .bind(kept)
-    .bind(cut)
+    .bind(text.as_ref())
     .bind(now)
     .bind(d.id)
-    .execute(&mut *tx)
+    .bind(i64::try_from(MAX_BUILD_LOG_BYTES).unwrap_or(i64::MAX))
+    .fetch_optional(&mut *tx)
     .await?;
+    let Some(too_long) = appended else {
+        return Ok(stopped(status(&mut tx, d.id).await?));
+    };
+    if let Some(full) = too_long {
+        sqlx::query("UPDATE deployments SET build_log = $1, build_log_cut = true WHERE id = $2")
+            .bind(tail(&full, MAX_BUILD_LOG_BYTES))
+            .bind(d.id)
+            .execute(&mut *tx)
+            .await?;
+    }
     tx.commit().await?;
     state.live.build_log(d.id, &text);
-    state.build_logs.append(d.id, &chunk);
+    state.build_logs.append(d.id, text.as_bytes());
     Ok(StatusCode::OK.into_response())
+}
+
+/// The build's status now.
+async fn status(conn: &mut PgConnection, id: i64) -> Result<Status, sqlx::Error> {
+    sqlx::query_scalar::<_, Status>("SELECT status FROM deployments WHERE id = $1")
+        .bind(id)
+        .fetch_one(conn)
+        .await
+}
+
+/// 409 for a build that stopped building.
+fn stopped(status: Status) -> Response {
+    refuse(StatusCode::CONFLICT, &format!("This build is {status}."))
 }
 
 /// The last `max` bytes of `text`, from a line's start when it had to cut,

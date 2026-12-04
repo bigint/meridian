@@ -6,27 +6,40 @@ import { type Crumb, useCrumbs } from "@/components/crumbs";
 import { Icon } from "@/components/icon";
 import { ContainerStats } from "@/components/logs/container-stats";
 import { LogStream } from "@/components/logs/log-stream";
-import { Badge, PageHeader, TimeAgo } from "@/components/page";
+import { PageHeader, TimeAgo } from "@/components/page";
 import { Pending } from "@/components/pending";
-import { clock } from "@/components/service/deployment";
 import { ButtonLink } from "@/components/ui/button";
-import type { Tone } from "@/components/ui/tone";
+import { StatusBadge } from "@/components/ui/status";
+import { NoValue } from "@/components/ui/text";
 import { useIdParam } from "@/lib/api/page";
 import { queries } from "@/lib/api/queries";
 import type { components } from "@/lib/api/schema";
+import type { Look } from "@/lib/states";
+import { formatNumber, sentenceCase } from "@/lib/text";
+import { clockUtc } from "@/lib/time";
 
-const stateTone: Record<string, Tone> = {
-  running: "ok",
-  restarting: "warn",
-  exited: "bad",
-  dead: "bad"
+// How a container's Docker state and health check show: a tone, an icon and
+// a word. One Docker doesn't name here shows as its own word, quietly.
+const CONTAINER: Record<string, Look> = {
+  running: { tone: "ok", icon: "check", label: "Running" },
+  restarting: { tone: "warn", icon: "deploying", label: "Restarting" },
+  exited: { tone: "bad", icon: "off", label: "Exited" },
+  dead: { tone: "bad", icon: "bad", label: "Dead" },
+  healthy: { tone: "ok", icon: "check", label: "Healthy" },
+  starting: { tone: "info", icon: "queued", label: "Starting" },
+  unhealthy: { tone: "bad", icon: "bad", label: "Unhealthy" }
 };
-const healthTone: Record<string, Tone> = {
-  healthy: "ok",
-  starting: "info",
-  unhealthy: "bad"
+
+const containerLook = (state: string | null): Look => {
+  if (!state) return { tone: "mute", icon: "unknown", label: "Unknown" };
+  return (
+    CONTAINER[state] ?? {
+      tone: "mute",
+      icon: "unknown",
+      label: sentenceCase(state)
+    }
+  );
 };
-const word = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 type Deployment = components["schemas"]["Deployment"];
 
@@ -59,7 +72,7 @@ export const PlacementLogsView = () => {
     ...queries.server(p?.server.id ?? 0),
     enabled: p != null
   });
-  const serviceId = p?.app?.id;
+  const serviceId = p?.service?.id;
   const service = useQuery({
     ...queries.service(serviceId ?? 0),
     enabled: serviceId != null
@@ -96,14 +109,8 @@ export const PlacementLogsView = () => {
         mono
         badge={
           <>
-            <Badge tone={stateTone[state ?? ""] ?? "mute"}>
-              {state ? word(state) : "Unknown"}
-            </Badge>
-            {info?.health && (
-              <Badge tone={healthTone[info.health] ?? "mute"}>
-                {word(info.health)}
-              </Badge>
-            )}
+            <StatusBadge {...containerLook(state)} />
+            {info?.health && <StatusBadge {...containerLook(info.health)} />}
           </>
         }
         meta={
@@ -111,9 +118,9 @@ export const PlacementLogsView = () => {
             <span>
               on <Link href={`/servers/${p.server.id}`}>{p.server.name}</Link>
             </span>
-            {p.app && (
+            {p.service && (
               <span>
-                <Link href={`/services/${p.app.id}`}>{p.app.name}</Link>
+                <Link href={`/services/${p.service.id}`}>{p.service.name}</Link>
                 {service.data && <> in {service.data.project.name}</>}
                 {deploymentId != null ? (
                   <>
@@ -123,8 +130,12 @@ export const PlacementLogsView = () => {
                     </Link>
                   </>
                 ) : guess === "unclear" ? (
-                  <span data-tooltip="Several deployments built this image">
-                    {" · "}built by deployment —
+                  <span
+                    data-tooltip="Several deployments built this image"
+                    // biome-ignore lint/a11y/noNoninteractiveTabindex: focus is how a keyboard reads the tooltip
+                    tabIndex={0}
+                  >
+                    {" · "}built by deployment <NoValue label="unclear" />
                   </span>
                 ) : (
                   guess && (
@@ -142,7 +153,7 @@ export const PlacementLogsView = () => {
             {info?.image && <span className="font-mono">{info.image}</span>}
             {info?.started_at && (
               <span>
-                started {clock(info.started_at)},{" "}
+                started {clockUtc(info.started_at)},{" "}
                 <TimeAgo time={info.started_at} />
               </span>
             )}
@@ -153,10 +164,10 @@ export const PlacementLogsView = () => {
           <Icon name="servers" />
           Server
         </ButtonLink>
-        {p.app && (
-          <ButtonLink href={`/services/${p.app.id}/logs`} prefetch={false}>
+        {p.service && (
+          <ButtonLink href={`/services/${p.service.id}/logs`} prefetch={false}>
             <Icon name="logs" />
-            All of {p.app.name}
+            All of {p.service.name}
           </ButtonLink>
         )}
       </PageHeader>
@@ -171,7 +182,7 @@ export const PlacementLogsView = () => {
         name={p.name}
         history={null}
         foot={(c) =>
-          `${c.shown.toLocaleString("en-US")} of ${c.total.toLocaleString("en-US")} lines. Streamed from the agent on ${p.server.name}.`
+          `${formatNumber(c.shown)} of ${formatNumber(c.total)} lines. Streamed from the agent on ${p.server.name}.`
         }
       />
     </div>

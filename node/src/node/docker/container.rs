@@ -126,6 +126,11 @@ pub struct Spec {
     pub ports: Vec<u16>,
     pub network: String,
     pub restart: Restart,
+    /// Capabilities taken from Docker's default set.
+    pub cap_drop: Vec<String>,
+    /// How long a plain `docker stop`, or Docker shutting down, gives it
+    /// before killing it; none keeps Docker's 10 seconds.
+    pub stop_timeout: Option<Duration>,
 }
 
 impl Engine {
@@ -245,8 +250,12 @@ impl Engine {
             env: Some(spec.env),
             labels: Some(spec.labels),
             exposed_ports: Some(spec.ports.iter().map(|&port| port_key(port)).collect()),
+            stop_timeout: spec
+                .stop_timeout
+                .map(|timeout| i64::try_from(timeout.as_secs()).unwrap_or(i64::MAX)),
             host_config: Some(HostConfig {
                 binds: Some(spec.binds),
+                cap_drop: (!spec.cap_drop.is_empty()).then_some(spec.cap_drop),
                 port_bindings: Some(port_bindings),
                 restart_policy: Some(RestartPolicy {
                     name: Some(restart.0),

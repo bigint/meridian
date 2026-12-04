@@ -3,7 +3,7 @@ import type { components } from "@/lib/api/schema";
 type Settings = components["schemas"]["ServiceSettings"];
 
 // staged names the settings a draft changes, in the order of the Settings
-// tab.
+// tab. Each name is one of the API's pending_changes.
 export const staged = (
   settings: Settings,
   draft: Settings | null
@@ -14,6 +14,7 @@ export const staged = (
   // A blank setting and a missing one are the same, as the API counts them.
   const differ = (x?: string, y?: string) => (x ?? "") !== (y ?? "");
   const names: [boolean, string][] = [
+    [a.source.kind !== b.source.kind, "source"],
     [differ(a.source.repo, b.source.repo), "repository"],
     [differ(a.source.branch, b.source.branch), "branch"],
     [differ(a.source.root_dir, b.source.root_dir), "root directory"],

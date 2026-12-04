@@ -7,7 +7,8 @@ use axum::response::{IntoResponse, Response};
 use sqlx::types::Json as Stored;
 
 use super::convert::{changes, deployment_with_actor, settings_out, source_in};
-use super::{MSG_BAD_NAME, MSG_NO_SERVICE, deployed, head, is_unique};
+use super::{MSG_BAD_NAME, deployed, head, is_foreign_key, is_unique};
+use crate::api::github::github_failure;
 use crate::api::model::{
     ErrorBody, FormErrors, IdParams, NamedRef, ServiceCreated, ServiceDetail, ServiceInput,
 };
@@ -27,10 +28,10 @@ use crate::{servers, store};
     request_body = ServiceInput,
     responses(
         (status = 201, description = "Made.", body = ServiceCreated),
-        (status = 401, description = "Not signed in."),
-        (status = 404, description = "Not found.", body = ErrorBody),
-        (status = 422, description = "The form has problems.", body = FormErrors),
-        (status = 502, description = "GitHub didn't answer.", body = ErrorBody),
+        (status = 404, description = "No such project.", body = ErrorBody),
+        (status = 422, description = "The form has problems, by field: name, repo, branch, root_dir, dockerfile_path or image.", body = FormErrors),
+        (status = 409, description = "The branch isn't there, or the token can't read it.", body = ErrorBody),
+        (status = 503, description = "GitHub isn't connected or didn't answer.", body = ErrorBody),
     )
 )]
 pub(super) async fn create_service(
@@ -44,20 +45,15 @@ pub(super) async fn create_service(
         .fetch_optional(state.store.read())
         .await?;
     if project.is_none() {
-        return Err(ApiError::message(StatusCode::NOT_FOUND, "No such project."));
+        return Err(ApiError::not_found("project"));
     }
     let name = input.name.trim().to_owned();
     let source = source_in(input.source);
     let mut settings = Settings::defaults(&source.kind);
     settings.source = source;
-    let mut invalid = FieldErrors::new();
+    let mut invalid = settings.validate().err().unwrap_or_default();
     if !valid_name(&name) {
         invalid.add("name", MSG_BAD_NAME);
-    }
-    if let Err(problems) = settings.validate() {
-        for problem in problems.0 {
-            invalid.add("source", problem);
-        }
     }
     invalid.into_result()?;
 
@@ -67,7 +63,7 @@ pub(super) async fn create_service(
             Ok(head) => head,
             Err(err) => {
                 tracing::warn!(repo = source.repo, error = %err, "read a branch head");
-                return Err(ApiError::message(StatusCode::BAD_GATEWAY, err.message));
+                return Err(github_failure(err));
             }
         }
     } else {
@@ -88,11 +84,14 @@ pub(super) async fn create_service(
     .bind(now)
     .fetch_one(&mut *tx)
     .await;
+    // The project was looked for before GitHub was asked: it may be gone
+    // since.
     let service_id = match inserted {
         Ok(id) => id,
         Err(err) if is_unique(&err) => {
             return Err(FieldErrors::one("name", "is taken in this project").into());
         }
+        Err(err) if is_foreign_key(&err) => return Err(ApiError::not_found("project")),
         Err(err) => return Err(err.into()),
     };
     events::record(
@@ -121,7 +120,7 @@ pub(super) async fn create_service(
         .await
         .map_err(ApiError::internal)?;
     tx.commit().await?;
-    deployed(&state, &d).await?;
+    deployed(&state, &d).await;
     let created = ServiceCreated {
         id: service_id,
         deployment_id: d.id,
@@ -137,8 +136,7 @@ pub(super) async fn create_service(
     params(IdParams),
     responses(
         (status = 200, description = "The service.", body = ServiceDetail),
-        (status = 401, description = "Not signed in."),
-        (status = 404, description = "Not found.", body = ErrorBody),
+        (status = 404, description = "No such service.", body = ErrorBody),
     )
 )]
 pub(super) async fn get_service(
@@ -148,7 +146,7 @@ pub(super) async fn get_service(
     let mut conn = state.store.read().acquire().await?;
     let svc = service::get(&mut *conn, id)
         .await?
-        .ok_or_else(|| ApiError::message(StatusCode::NOT_FOUND, MSG_NO_SERVICE))?;
+        .ok_or_else(|| ApiError::not_found("service"))?;
     let settings = settings_out(&svc.settings).map_err(ApiError::internal)?;
     let domains = service::domains(&mut *conn, svc.id).await?;
     let variables_count =
@@ -164,10 +162,10 @@ pub(super) async fn get_service(
         }
         None => None,
     };
-    if deployments::pending_variables(&mut conn, state.vault.as_ref(), &svc)
+    let variables_changed = deployments::pending_variables(&mut conn, state.vault.as_ref(), &svc)
         .await
-        .map_err(ApiError::internal)?
-    {
+        .map_err(ApiError::internal)?;
+    if variables_changed {
         pending_changes += 1;
     }
     let active = match deployments::active(&mut *conn, svc.id).await? {
@@ -194,6 +192,7 @@ pub(super) async fn get_service(
         settings,
         draft,
         pending_changes,
+        variables_changed,
         active,
         auto_deploy_paused: svc.auto_deploy_paused_at.is_some(),
         domain: domains.first().cloned(),
@@ -210,8 +209,7 @@ pub(super) async fn get_service(
     params(IdParams),
     responses(
         (status = 204, description = "Deleted."),
-        (status = 401, description = "Not signed in."),
-        (status = 404, description = "Not found.", body = ErrorBody),
+        (status = 404, description = "No such service.", body = ErrorBody),
     )
 )]
 pub(super) async fn delete_service(
@@ -223,7 +221,7 @@ pub(super) async fn delete_service(
     let mut tx = state.store.write().await?;
     let svc = service::get(&mut *tx, id)
         .await?
-        .ok_or_else(|| ApiError::message(StatusCode::NOT_FOUND, MSG_NO_SERVICE))?;
+        .ok_or_else(|| ApiError::not_found("service"))?;
     sqlx::query("DELETE FROM services WHERE id = $1")
         .bind(svc.id)
         .execute(&mut *tx)

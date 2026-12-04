@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { memo, useCallback, useEffect, useRef } from "react";
 import { Icon } from "@/components/icon";
 import { Button } from "@/components/ui/button";
 import { Appear } from "@/components/ui/reveal";
 import { cx } from "@/lib/cx";
 import { selecting } from "@/lib/selecting";
+import { formatNumber, pluralize } from "@/lib/text";
 import {
   groupOf,
   lineOf,
@@ -143,33 +144,48 @@ export const ResultTable = ({
   const ids = rows.map((r) => String(r.id));
   const stop = picked !== null && ids.includes(picked) ? picked : ids[0];
 
-  const keyDown = (e: React.KeyboardEvent, id: string) => {
-    if (e.key === "Enter") {
+  // The rows' handlers read the latest rows and callbacks through a ref, so
+  // they stay the same from render to render and a row only draws again
+  // when its own props change.
+  const latest = useRef({ ids, onPick, onOpen });
+  useEffect(() => {
+    latest.current = { ids, onPick, onOpen };
+  });
+
+  const keyDown = useCallback(
+    (e: React.KeyboardEvent, id: string) => {
+      const { ids, onPick, onOpen } = latest.current;
+      if (e.key === "Enter") {
+        e.preventDefault();
+        onPick(id);
+        onOpen();
+        return;
+      }
+      const at = ids.indexOf(id);
+      const next =
+        e.key === "ArrowDown"
+          ? Math.min(at + 1, ids.length - 1)
+          : e.key === "ArrowUp"
+            ? Math.max(at - 1, 0)
+            : e.key === "Home"
+              ? 0
+              : e.key === "End"
+                ? ids.length - 1
+                : null;
+      if (next === null) return;
       e.preventDefault();
-      onPick(id);
-      onOpen();
-      return;
-    }
-    const at = ids.indexOf(id);
-    const next =
-      e.key === "ArrowDown"
-        ? Math.min(at + 1, ids.length - 1)
-        : e.key === "ArrowUp"
-          ? Math.max(at - 1, 0)
-          : e.key === "Home"
-            ? 0
-            : e.key === "End"
-              ? ids.length - 1
-              : null;
-    if (next === null) return;
-    e.preventDefault();
-    const to = ids[next];
-    if (to === undefined) return;
-    onPick(to);
-    scroller.current
-      ?.querySelector<HTMLButtonElement>(`[data-row="${CSS.escape(to)}"]`)
-      ?.focus();
-  };
+      const to = ids[next];
+      if (to === undefined) return;
+      onPick(to);
+      scroller.current
+        ?.querySelector<HTMLButtonElement>(`[data-row="${CSS.escape(to)}"]`)
+        ?.focus();
+    },
+    [scroller]
+  );
+  const toggle = useCallback((id: string, on: boolean) => {
+    if (!selecting()) latest.current.onPick(on ? null : id);
+  }, []);
 
   const build = source === "build_logs";
   return (
@@ -187,7 +203,7 @@ export const ResultTable = ({
             className="shadow-lg"
           >
             <Icon name="upload" size={14} />
-            {pending.count.toLocaleString("en-US")}
+            {formatNumber(pending.count)}
             {pending.overflow ? "+" : ""} new{" "}
             {pending.count === 1 && !pending.overflow ? "row" : "rows"}
           </Button>
@@ -201,9 +217,13 @@ export const ResultTable = ({
         <table className="w-full table-fixed border-collapse text-sm">
           <thead>
             <tr className="cells:sticky cells:top-0 cells:z-10 cells:border-b cells:border-line cells:bg-surface cells:px-3 cells:py-2 cells:text-start cells:text-2xs cells:font-medium cells:tracking-wider cells:text-ink-muted cells:uppercase">
-              <th className="w-44 ps-4!">Timestamp</th>
-              <th className="w-26">{build ? "Deployment" : "Service"}</th>
-              <th className="pe-4!">
+              <th scope="col" className="w-44 ps-4!">
+                Timestamp (UTC)
+              </th>
+              <th scope="col" className="w-26">
+                {build ? "Deployment" : "Service"}
+              </th>
+              <th scope="col" className="pe-4!">
                 {source === "http" ? "Request" : "Message"}
               </th>
             </tr>
@@ -246,82 +266,19 @@ export const ResultTable = ({
             </tr>
             {keyed(rows).map(([key, row]) => {
               const id = String(row.id);
-              const group = groupOf(row, source);
-              const look = lookOf(group);
-              const at = stamp(text(row, "ts"));
-              const on = id === picked && key.endsWith(":0");
-              const tabbable = id === stop && key.endsWith(":0");
-              const said = source === "http" ? text(row, "status") : group;
-              const service = build
-                ? `deployment ${num(row, "deployment") ?? ""} of ${text(row, "service")}`
-                : text(row, "service");
+              const first = key.endsWith(":0");
               return (
-                <tr
+                <ResultRow
                   key={key}
-                  className={cx(
-                    "cells:border-b cells:border-line cells:py-1.5",
-                    on ? "cells:bg-accent-soft" : "hover:cells:bg-raised/50"
-                  )}
-                >
-                  <td
-                    className={cx(
-                      "ps-4 pe-3 font-mono text-xs whitespace-nowrap text-ink-muted",
-                      on && "shadow-[inset_2px_0_0_var(--color-accent)]"
-                    )}
-                  >
-                    {at.day} {at.clock}
-                  </td>
-                  <td className="overflow-hidden px-3 whitespace-nowrap">
-                    <span
-                      className={cx(
-                        "rounded-sm px-1.25 py-0.5 font-mono text-xs",
-                        serviceTone(row.service_id)
-                      )}
-                    >
-                      {build
-                        ? `#${num(row, "deployment") ?? ""}`
-                        : text(row, "service")}
-                    </span>
-                    {build && (
-                      <span className="ms-1.5 text-xs text-ink-muted">
-                        {text(row, "service")}
-                      </span>
-                    )}
-                  </td>
-                  <td className="overflow-hidden pe-4 ps-3">
-                    <div className="flex min-w-0 items-center gap-2">
-                      <span
-                        className={cx("size-2 shrink-0 rounded-full", look.dot)}
-                        aria-hidden="true"
-                      />
-                      <span
-                        className={cx(
-                          "w-10 shrink-0 font-mono text-xs",
-                          look.word
-                        )}
-                      >
-                        {source === "http" ? text(row, "status") : group}
-                      </span>
-                      <button
-                        type="button"
-                        data-row={key.endsWith(":0") ? id : undefined}
-                        tabIndex={tabbable ? 0 : -1}
-                        aria-current={on || undefined}
-                        aria-label={`${at.day} ${at.clock}, ${said}, ${service}: ${short(lineOf(row, source), 120)}`}
-                        onKeyDown={(e) => keyDown(e, id)}
-                        onClick={() => {
-                          if (!selecting()) onPick(on ? null : id);
-                        }}
-                        className={cx(
-                          "min-w-0 cursor-pointer truncate border-0 bg-transparent p-0 text-start font-mono text-xs hover:underline",
-                          look.text
-                        )}
-                      >
-                        <Marked line={lineOf(row, source)} words={words} />
-                      </button>
-                    </div>
-                  </td>
-                </tr>
+                  row={row}
+                  source={source}
+                  words={words}
+                  first={first}
+                  on={first && id === picked}
+                  tabbable={first && id === stop}
+                  onKeyDown={keyDown}
+                  onToggle={toggle}
+                />
               );
             })}
             {rows.length === 0 && (
@@ -352,8 +309,7 @@ export const ResultTable = ({
                 >
                   {dropped > 0 && state === "idle" ? (
                     <span className="inline-flex items-center gap-2">
-                      {dropped.toLocaleString("en-US")} older{" "}
-                      {dropped === 1 ? "row" : "rows"} not kept ·
+                      {pluralize(dropped, "older row")} not kept ·
                       <Button type="button" size="small" onClick={load}>
                         Load again
                       </Button>
@@ -384,3 +340,97 @@ export const ResultTable = ({
     </div>
   );
 };
+
+// One row. Memoised: a pick, a key press or a new page draws again only
+// the rows whose props changed. first is the first of identical rows, the
+// one the keyboard and the pick reach.
+const ResultRow = memo(
+  ({
+    row,
+    source,
+    words,
+    first,
+    on,
+    tabbable,
+    onKeyDown,
+    onToggle
+  }: {
+    row: Row;
+    source: Source;
+    words: string[];
+    first: boolean;
+    on: boolean;
+    tabbable: boolean;
+    onKeyDown: (e: React.KeyboardEvent, id: string) => void;
+    onToggle: (id: string, on: boolean) => void;
+  }) => {
+    const id = String(row.id);
+    const build = source === "build_logs";
+    const group = groupOf(row, source);
+    const look = lookOf(group);
+    const at = stamp(text(row, "ts"));
+    const said = source === "http" ? text(row, "status") : group;
+    const service = build
+      ? `deployment ${num(row, "deployment") ?? ""} of ${text(row, "service")}`
+      : text(row, "service");
+    const line = lineOf(row, source);
+    return (
+      <tr
+        className={cx(
+          "cells:border-b cells:border-line cells:py-1.5",
+          on ? "cells:bg-accent-soft" : "hover:cells:bg-raised/50"
+        )}
+      >
+        <td
+          className={cx(
+            "ps-4 pe-3 font-mono text-xs whitespace-nowrap text-ink-muted",
+            on && "shadow-[inset_2px_0_0_var(--color-accent)]"
+          )}
+        >
+          {at.day} {at.clock}
+        </td>
+        <td className="overflow-hidden px-3 whitespace-nowrap">
+          <span
+            className={cx(
+              "rounded-sm px-1.25 py-0.5 font-mono text-xs",
+              serviceTone(row.service_id)
+            )}
+          >
+            {build ? `#${num(row, "deployment") ?? ""}` : text(row, "service")}
+          </span>
+          {build && (
+            <span className="ms-1.5 text-xs text-ink-muted">
+              {text(row, "service")}
+            </span>
+          )}
+        </td>
+        <td className="overflow-hidden pe-4 ps-3">
+          <div className="flex min-w-0 items-center gap-2">
+            <span
+              className={cx("size-2 shrink-0 rounded-full", look.dot)}
+              aria-hidden="true"
+            />
+            <span className={cx("w-10 shrink-0 font-mono text-xs", look.word)}>
+              {said}
+            </span>
+            <button
+              type="button"
+              data-row={first ? id : undefined}
+              tabIndex={tabbable ? 0 : -1}
+              aria-current={on || undefined}
+              aria-label={`${at.day} ${at.clock}, ${said}, ${service}: ${short(line, 120)}`}
+              onKeyDown={(e) => onKeyDown(e, id)}
+              onClick={() => onToggle(id, on)}
+              className={cx(
+                "min-w-0 cursor-pointer truncate border-0 bg-transparent p-0 text-start font-mono text-xs hover:underline",
+                look.text
+              )}
+            >
+              <Marked line={line} words={words} />
+            </button>
+          </div>
+        </td>
+      </tr>
+    );
+  }
+);

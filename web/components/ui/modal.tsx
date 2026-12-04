@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { Icon } from "@/components/icon";
+import { IconButton } from "@/components/ui/icon-button";
 import { cx } from "@/lib/cx";
 import { play, settle } from "@/lib/motion";
 
@@ -113,7 +113,7 @@ export const Modal = ({
         "bg-canvas p-0 text-ink shadow-lg backdrop:bg-backdrop",
         side
           ? "ms-auto me-0 my-0 h-dvh max-h-dvh w-full max-w-lg overflow-y-auto border-0 border-s border-line"
-          : "m-auto w-[calc(100%-2rem)] max-w-md rounded-lg border border-line"
+          : "m-auto w-[calc(100%-2rem)] max-w-md rounded-card border border-line"
       )}
     >
       {present && (
@@ -124,16 +124,14 @@ export const Modal = ({
                 {title}
               </h2>
               {side && (
-                <button
-                  type="button"
+                <IconButton
+                  icon="close"
+                  label="Close"
+                  className="-me-2 -mt-1.5"
                   onClick={() => {
                     if (!busy) dismiss();
                   }}
-                  aria-label="Close"
-                  className="-me-1.5 -mt-1 inline-flex size-7 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-ink-muted hover:bg-raised hover:text-ink icons:size-4"
-                >
-                  <Icon name="missing" />
-                </button>
+                />
               )}
             </div>
             {description && (

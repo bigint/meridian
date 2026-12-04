@@ -3,15 +3,16 @@
 import { useQuery } from "@tanstack/react-query";
 import { createContext, use } from "react";
 import { AutoRefresh } from "@/components/auto-refresh";
-import { StateIcon } from "@/components/board";
 import { useCrumbs } from "@/components/crumbs";
 import { Labels } from "@/components/fleet";
 import { Badge, PageHeader } from "@/components/page";
 import { Pending } from "@/components/pending";
 import { type PathTab, PathTabs } from "@/components/ui/path-tabs";
+import { StatusBadge } from "@/components/ui/status";
 import { useIdParam } from "@/lib/api/page";
 import { queries } from "@/lib/api/queries";
 import type { components } from "@/lib/api/schema";
+import { driftLook } from "@/lib/states";
 
 type Server = components["schemas"]["ServerDetail"];
 
@@ -37,7 +38,8 @@ export const useServerCrumbs = (
 };
 
 // ServerFrame is what every page of one server shares: its name and state,
-// its labels, where it is, and the tabs. The pages under it come once the server is read.
+// its labels, where it is, and the tabs. The pages under it come once the
+// server is read.
 export const ServerFrame = ({ children }: { children: React.ReactNode }) => {
   const id = useIdParam();
   const read = useQuery(queries.server(id));
@@ -55,7 +57,7 @@ export const ServerFrame = ({ children }: { children: React.ReactNode }) => {
     { path: "", label: "Overview" },
     {
       path: "apps",
-      label: "Apps",
+      label: "Services",
       count: server.board.groups.flatMap((g) => g.cells).length
     },
     {
@@ -82,10 +84,7 @@ export const ServerFrame = ({ children }: { children: React.ReactNode }) => {
         badge={
           <>
             {server.stale ? (
-              <Badge>
-                <StateIcon state="stale" />
-                Silent
-              </Badge>
+              <StatusBadge {...driftLook("stale")} tone="warn" label="Silent" />
             ) : !server.reporting ? (
               <Badge>No agent yet</Badge>
             ) : (

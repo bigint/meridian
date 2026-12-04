@@ -28,18 +28,23 @@ up() {
     docker run -d --name "$name" "$@" >/dev/null
 }
 
-command -v docker >/dev/null && docker info >/dev/null 2>&1 ||
-  { echo "bin/dev: Meridian keeps its records in Postgres and its history in ClickHouse, which bin/dev runs in Docker: start Docker" >&2; exit 1; }
+if ! command -v docker >/dev/null || ! docker info >/dev/null 2>&1; then
+  echo "bin/dev: Meridian keeps its records in Postgres and its history in ClickHouse, which bin/dev runs in Docker: start Docker" >&2
+  exit 1
+fi
+
+# The Postgres and ClickHouse a control server runs, as install.sh pins them.
+image() { sed -n "s/^$1=//p" "$root/install.sh"; }
 
 # The records: a Postgres the server migrates on start.
 up meridian-dev-postgres -p 127.0.0.1:5432:5432 -e POSTGRES_USER=meridian -e POSTGRES_PASSWORD=meridian -e POSTGRES_DB=meridian \
-  -v meridian-dev-postgres:/var/lib/postgresql postgres:18 ||
+  -v meridian-dev-postgres:/var/lib/postgresql "$(image POSTGRES_IMAGE)" ||
   { echo "bin/dev: couldn't start meridian-dev-postgres" >&2; exit 1; }
 export MERIDIAN_DATABASE_URL=postgres://meridian:meridian@127.0.0.1:5432/meridian
 
 # History: a ClickHouse the server reads and writes.
 up meridian-dev-clickhouse -p 127.0.0.1:8123:8123 -e CLICKHOUSE_DB=meridian -e CLICKHOUSE_USER=meridian -e CLICKHOUSE_PASSWORD=meridian \
-  -v meridian-dev-clickhouse:/var/lib/clickhouse clickhouse/clickhouse-server:25.8 ||
+  -v meridian-dev-clickhouse:/var/lib/clickhouse "$(image CLICKHOUSE_IMAGE)" ||
   { echo "bin/dev: couldn't start meridian-dev-clickhouse" >&2; exit 1; }
 export MERIDIAN_CLICKHOUSE_URL=http://127.0.0.1:8123
 export MERIDIAN_CLICKHOUSE_USER=meridian
@@ -47,6 +52,7 @@ export MERIDIAN_CLICKHOUSE_PASSWORD=meridian
 export MERIDIAN_CLICKHOUSE_DB=meridian
 
 pids=()
+# shellcheck disable=SC2329 # the EXIT trap runs it
 stop() {
   trap - INT TERM EXIT
   for pid in "${pids[@]}"; do
@@ -56,7 +62,9 @@ stop() {
   done
   wait
 }
-trap stop INT TERM EXIT
+trap stop EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 set -m
 (cd "$root" && exec cargo run -p meridian-server) &
@@ -69,3 +77,12 @@ set +m
 while kill -0 "${pids[0]}" 2>/dev/null && kill -0 "${pids[1]}" 2>/dev/null; do
   sleep 1
 done
+# Exit as the one that stopped did, so a crash isn't a success.
+status=0
+for pid in "${pids[@]}"; do
+  if ! kill -0 "$pid" 2>/dev/null; then
+    wait "$pid" || status=$?
+    break
+  fi
+done
+exit "$status"

@@ -29,7 +29,7 @@ export const DatabaseView = () => {
   const { postgres, clickhouse } = read.data;
   return (
     <SettingsTab title="Database">
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(300px,1fr))] items-start gap-4">
+      <div className="grid grid-cols-auto-md items-start gap-4">
         <PostgresCard pg={postgres} />
         <ClickHouseCard ch={clickhouse} />
       </div>

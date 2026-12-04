@@ -1,16 +1,9 @@
 import { formatAxis, niceMax } from "@/components/charts/format";
 import type { QueryResult } from "@/lib/api/queries";
 import { cx } from "@/lib/cx";
-import {
-  clock,
-  day,
-  GROUPS,
-  lookOf,
-  STACK,
-  span,
-  stepWords,
-  ticks
-} from "./model";
+import { formatNumber } from "@/lib/text";
+import { clock, shortDate } from "@/lib/time";
+import { GROUPS, lookOf, STACK, span, stepWords, ticks } from "./model";
 import type { Source } from "./mql";
 
 const W = 600;
@@ -74,12 +67,12 @@ export const Histogram = ({
             key={g}
             type="button"
             onClick={() => onTerm(g)}
-            aria-label={`Add ${field}=${g} to the query, ${(totals[g] ?? 0).toLocaleString("en-US")} in range`}
-            title={`Add ${field}=${g} to the query`}
+            aria-label={`Add ${field}=${g} to the query, ${formatNumber(totals[g] ?? 0)} in range`}
+            data-tooltip={`Add ${field}=${g} to the query`}
             className="inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-md border border-line-strong bg-transparent px-2 text-xs text-ink-muted hover:bg-raised hover:text-ink"
           >
             <i
-              className={cx("size-2.5 rounded-[3px]", keyOf(g))}
+              className={cx("size-2.5 rounded-sm", keyOf(g))}
               aria-hidden="true"
             />
             {g}{" "}
@@ -110,7 +103,7 @@ export const Histogram = ({
               .join(", ");
             return (
               <g key={b.t}>
-                <title>{`${day(at)} ${clock(at)} UTC${said ? ` · ${said}` : " · none"}`}</title>
+                <title>{`${shortDate(at)} ${clock(at)} UTC${said ? ` · ${said}` : " · none"}`}</title>
                 <rect
                   x={i * slot}
                   y={0}

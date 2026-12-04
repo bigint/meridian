@@ -10,7 +10,6 @@ use super::cursor::Cursor;
 use super::fields::{COL_ATTRIBUTES, COL_PROJECT, Kind, LEVELS, Source};
 use super::lexer::Op;
 use super::parser::{Cmp, Expr, Query, Target};
-use super::quote::quote;
 use super::regex;
 use super::sql::Binds;
 use super::value::{Value, digits};
@@ -352,7 +351,7 @@ fn resolve(kind: Kind, scope: &Scope, c: &Cmp) -> Result<Vec<u64>, Error> {
             Error::at(
                 Code::BadValue,
                 c.value_pos,
-                format!("{} isn't a regular expression: {err}", quote(&c.raw)),
+                format!("{:?} isn't a regular expression: {err}", c.raw),
             )
         })?;
         names
@@ -376,7 +375,7 @@ fn resolve(kind: Kind, scope: &Scope, c: &Cmp) -> Result<Vec<u64>, Error> {
         return Err(Error::at(
             Code::BadValue,
             c.value_pos,
-            format!("there's no {what} named {}{place}", quote(&c.raw)),
+            format!("there's no {what} named {:?}{place}", c.raw),
         ));
     };
     ids.sort_unstable();

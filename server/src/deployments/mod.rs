@@ -27,7 +27,7 @@ pub use self::apply::{Head, apply, build_source, redeploy};
 pub use self::cancel::cancel;
 pub use self::queue::{Request, queue, queue_tx};
 pub use self::rollback::rollback;
-pub use self::row::{Deployment, active, current, get, oldest_queued, set_status};
+pub use self::row::{Deployment, active, current, get, oldest_queued, set_status, with_build_log};
 pub use self::variables::{pending_variables, set_variables, variables};
 
 /// Why a deployment was made.
@@ -107,6 +107,9 @@ pub enum DeployError {
     /// A cancel once a deployment is past building.
     #[error("deployments: not cancellable")]
     NotCancellable,
+    /// The repository or branch changed after its head was read.
+    #[error("deployments: the source changed")]
+    SourceChanged,
     #[error("deployments")]
     Store(#[from] sqlx::Error),
     #[error("deployments")]

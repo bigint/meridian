@@ -2,13 +2,13 @@
 
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
-import { AlertBox } from "@/components/page";
 import { Pending, Spinner } from "@/components/pending";
 import type { Draft } from "@/components/projects/service-summary";
 import { useRepoUsage } from "@/components/projects/usage";
+import { ImageForm, RepoForm } from "@/components/service/service-form";
+import { Alert } from "@/components/ui/alert";
 import { ApiError } from "@/lib/api/client";
 import { queries } from "@/lib/api/queries";
-import { ImageForm, RepoForm } from "./[id]/new/service-form";
 
 // SourceStep is the second step of making a service: the form for the
 // source picked, for project projectId or, with none, for a new project.
@@ -42,12 +42,12 @@ const RepoStep = ({
   if (repos.isPending) return <Spinner />;
   if (!repos.data) {
     return github.data.connected ? (
-      <AlertBox tone="bad" title="GitHub didn't list the repositories">
+      <Alert tone="bad" title="GitHub didn't list the repositories">
         <p>
           {(repos.error instanceof ApiError && repos.error.said) ||
             "Try again in a minute."}
         </p>
-      </AlertBox>
+      </Alert>
     ) : (
       <NoGithub />
     );
@@ -75,13 +75,13 @@ const RepoStep = ({
 // NoGithub is the warning that a repository needs GitHub connected first.
 const NoGithub = () => {
   return (
-    <AlertBox tone="warn" title="Connect GitHub first">
+    <Alert tone="warn" title="Connect GitHub first">
       <p>
         Meridian reads your repositories with a GitHub personal access token,
         and there isn&apos;t one yet.{" "}
         <Link href="/settings/github">Set GITHUB_PAT in Settings</Link>, then
         come back. Docker images and empty projects work without it.
       </p>
-    </AlertBox>
+    </Alert>
   );
 };

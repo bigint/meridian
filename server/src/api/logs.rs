@@ -29,7 +29,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(fleet_traffic))
 }
 
-/// An app's logs, merged across every server it runs on
+/// A service's logs, merged across every server it runs on
 #[utoipa::path(
     get,
     path = "/api/services/{id}/logs",
@@ -37,8 +37,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
     params(IdParams),
     responses(
         (status = 200, description = "What the page streams, and the grant to stream it.", body = LogView),
-        (status = 401, description = "Not signed in."),
-        (status = 404, description = "Not found.", body = ErrorBody),
+        (status = 404, description = "No such service.", body = ErrorBody),
     )
 )]
 async fn service_logs(
@@ -52,7 +51,7 @@ async fn service_logs(
         .await
         .map_err(ApiError::internal)?
         .map(Json)
-        .ok_or_else(ApiError::not_found)
+        .ok_or_else(|| ApiError::not_found("service"))
 }
 
 /// One container's logs
@@ -63,8 +62,7 @@ async fn service_logs(
     params(IdParams),
     responses(
         (status = 200, description = "What the page streams, and the grant to stream it.", body = LogView),
-        (status = 401, description = "Not signed in."),
-        (status = 404, description = "Not found.", body = ErrorBody),
+        (status = 404, description = "No such container.", body = ErrorBody),
     )
 )]
 async fn placement_logs(
@@ -78,7 +76,7 @@ async fn placement_logs(
         .await
         .map_err(ApiError::internal)?
         .map(Json)
-        .ok_or_else(ApiError::not_found)
+        .ok_or_else(|| ApiError::not_found("container"))
 }
 
 /// A project's logs, merged across every running container of its services
@@ -89,8 +87,7 @@ async fn placement_logs(
     params(IdParams),
     responses(
         (status = 200, description = "What the page streams, and the grant to stream it.", body = LogView),
-        (status = 401, description = "Not signed in."),
-        (status = 404, description = "Not found.", body = ErrorBody),
+        (status = 404, description = "No such project.", body = ErrorBody),
     )
 )]
 async fn project_logs(
@@ -104,18 +101,16 @@ async fn project_logs(
         .await
         .map_err(ApiError::internal)?
         .map(Json)
-        .ok_or_else(ApiError::not_found)
+        .ok_or_else(|| ApiError::not_found("project"))
 }
 
-/// Every app's requests at once
+/// Every service's requests at once
 #[utoipa::path(
     get,
     path = "/api/traffic",
     operation_id = "fleetTraffic",
     responses(
         (status = 200, description = "What the page streams, and the grant to stream it.", body = LogView),
-        (status = 401, description = "Not signed in."),
-        (status = 404, description = "Not found.", body = ErrorBody),
     )
 )]
 async fn fleet_traffic(

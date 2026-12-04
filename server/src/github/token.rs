@@ -2,11 +2,13 @@
 //! one the process's GitHub client uses.
 
 use serde::Deserialize;
+use sqlx::PgConnection;
 
 use crate::config::Config;
 use crate::githost::{GitHub, GitHubConfig};
+use crate::report::report;
 use crate::store::{self, Store};
-use crate::vault::{self, Secret, Vault, secrets};
+use crate::vault::{Secret, Vault, secrets};
 
 #[derive(Debug, thiserror::Error)]
 pub enum GitHubError {
@@ -23,8 +25,6 @@ pub enum GitHubError {
     NoVault,
     #[error("github")]
     Secret(#[from] secrets::SecretError),
-    #[error("github")]
-    Store(#[from] sqlx::Error),
 }
 
 /// Asks GitHub whose `token` it is: their login, or an error a person can
@@ -66,16 +66,14 @@ pub async fn check_token(
     }
 }
 
-/// Keeps `token` as the one in Settings.
+/// Keeps `token` as the one in Settings. Pass a write transaction.
 pub async fn save_token(
-    store: &Store,
+    conn: &mut PgConnection,
     vault: Option<&Vault>,
     token: &str,
 ) -> Result<(), GitHubError> {
     let vault = vault.ok_or(GitHubError::NoVault)?;
-    let mut tx = store.write().await?;
-    secrets::put(&mut *tx, vault, Secret::GitHubToken, token, store::now()).await?;
-    tx.commit().await?;
+    secrets::put(conn, vault, Secret::GitHubToken, token, store::now()).await?;
     Ok(())
 }
 
@@ -89,38 +87,67 @@ pub async fn load_token(
     Ok(secrets::get(store.read(), vault, Secret::GitHubToken).await?)
 }
 
-/// Forgets the token kept in Settings.
-pub async fn delete_token(store: &Store) -> Result<(), GitHubError> {
-    let mut tx = store.write().await?;
-    secrets::delete(&mut *tx, Secret::GitHubToken).await?;
-    tx.commit().await?;
+/// Forgets the token kept in Settings. Pass a write transaction.
+pub async fn delete_token(conn: &mut PgConnection) -> Result<(), GitHubError> {
+    secrets::delete(conn, Secret::GitHubToken).await?;
     Ok(())
+}
+
+/// Where the token the GitHub client uses comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TokenFrom {
+    /// The one kept in Settings.
+    Settings,
+    /// `GITHUB_PAT`.
+    Environment,
+}
+
+/// The token Meridian uses: the one kept in Settings, else the
+/// environment's `GITHUB_PAT`, else none. A kept token that can't be opened,
+/// such as after `MERIDIAN_SECRETS_KEY` changed, is logged and passed over,
+/// so Meridian still starts and Settings can replace it.
+async fn token(
+    store: &Store,
+    vault: Option<&Vault>,
+    config: &Config,
+) -> Option<(String, TokenFrom)> {
+    match load_token(store, vault).await {
+        Ok(Some(token)) if !token.is_empty() => return Some((token, TokenFrom::Settings)),
+        Ok(_) => {}
+        Err(err) => tracing::error!(
+            error = report(&err),
+            "open the GitHub token kept in Settings; replace it there"
+        ),
+    }
+    (!config.github_token.is_empty()).then(|| (config.github_token.clone(), TokenFrom::Environment))
+}
+
+/// Where the token Meridian uses comes from, as [`use_github`] picks it.
+pub async fn token_from(
+    store: &Store,
+    vault: Option<&Vault>,
+    config: &Config,
+) -> Option<TokenFrom> {
+    token(store, vault, config).await.map(|(_, from)| from)
 }
 
 /// Points `git` at the credentials Meridian has now: the token kept in
 /// Settings, else the environment's `GITHUB_PAT`.
-pub async fn use_github(
-    store: &Store,
-    vault: Option<&vault::Vault>,
-    git: &GitHub,
-    config: &Config,
-) -> Result<(), GitHubError> {
-    match load_token(store, vault).await? {
-        Some(token) if !token.is_empty() => {
-            git.set_config(GitHubConfig {
-                token,
-                api_url: config.github_api_url.clone(),
-            });
+pub async fn use_github(store: &Store, vault: Option<&Vault>, git: &GitHub, config: &Config) {
+    let (token, from) = token(store, vault, config)
+        .await
+        .map_or((String::new(), None), |(token, from)| (token, Some(from)));
+    let github = GitHubConfig {
+        token,
+        api_url: config.github_api_url.clone(),
+    };
+    match from {
+        Some(TokenFrom::Settings) => {
             tracing::info!(github = "token", token = "settings", "Git host");
         }
-        _ => {
-            let from_env = GitHubConfig {
-                token: config.github_token.clone(),
-                api_url: config.github_api_url.clone(),
-            };
-            tracing::info!(github = from_env.mode().as_str(), "Git host");
-            git.set_config(from_env);
+        Some(TokenFrom::Environment) | None => {
+            tracing::info!(github = github.mode().as_str(), "Git host");
         }
     }
-    Ok(())
+    git.set_config(github);
 }

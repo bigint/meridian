@@ -2,10 +2,11 @@
 //! retried until Meridian takes it, refuses it, or the agent stops.
 //!
 //! A 429, a 5xx or a network failure retries the same batch (so a retry
-//! Meridian already took is a no-op) after `Retry-After` or a backoff of 1 s
-//! doubling to a minute. A 401, 403 or 404 retries too: it is a setup
-//! problem, not bad rows. Any other 4xx drops the batch and counts its
-//! rows.
+//! Meridian already took is a no-op) after `Retry-After` or a jittered
+//! backoff of 1 s doubling to a minute. A 401, 404, or a 403 other than
+//! `E_WRONG_SERVER`, retries too: it is a setup problem, not bad rows. Any
+//! other 4xx drops the batch and counts its rows; its rows' log positions
+//! still move on, as reading them again would only be refused again.
 
 use std::fmt::Write as _;
 use std::io::Write as _;
@@ -15,8 +16,9 @@ use flate2::Compression;
 use flate2::write::GzEncoder;
 use meridian_proto::agent::telemetry::{
     BATCH_HEADER, MACHINE_HEADER, NDJSON_CONTENT_TYPE, SKIPPED_HEADER, TELEMETRY_PATH, Table,
-    TelemetryRefusal,
+    TelemetryCode, TelemetryRefusal,
 };
+use meridian_proto::runtime::report;
 use reqwest::header::{CONTENT_ENCODING, CONTENT_TYPE, RETRY_AFTER};
 use reqwest::{Method, StatusCode};
 use tokio::sync::mpsc;
@@ -25,11 +27,10 @@ use url::Url;
 
 use super::positions::Positions;
 use super::shipper::{Event, Queued};
-use crate::agent::backoff::retry_after;
 use crate::agent::config::Config;
+use crate::backoff::{jittered, retry_after, unit};
 use crate::meridian::{self, Meridian, MeridianError, read_answer};
 use crate::node::user_agent;
-use crate::report::report;
 
 const TELEMETRY_TIMEOUT: Duration = Duration::from_secs(30);
 const BACKOFF_MIN: Duration = Duration::from_secs(1);
@@ -51,8 +52,16 @@ struct Answer {
     status: StatusCode,
     after: Duration,
     skipped: u64,
-    /// `: <code>` from a refusal's body, or empty.
-    detail: String,
+    /// The code in a refusal's body, when it has one.
+    code: Option<TelemetryCode>,
+}
+
+impl Answer {
+    /// `: <code>` for a refusal with a code, else empty.
+    fn detail(&self) -> String {
+        self.code
+            .map_or_else(String::new, |code| format!(": {}", code.as_str()))
+    }
 }
 
 /// Posts batches to `/agent/telemetry`.
@@ -115,22 +124,25 @@ impl Sender {
                 attempt = self.post(table, &id, body.clone()) => attempt,
                 () = abort.cancelled() => return Outcome::Aborted,
             };
+            let advance = || {
+                for row in &batch {
+                    if let Some((container, at)) = &row.position {
+                        positions.advance(container, *at);
+                    }
+                }
+            };
             let error = match attempt {
                 Ok(answer) if answer.status.is_success() => {
-                    for row in &batch {
-                        if let Some((container, at)) = &row.position {
-                            positions.advance(container, *at);
-                        }
-                    }
+                    advance();
                     return Outcome::Taken {
                         skipped: answer.skipped,
                     };
                 }
-                Ok(answer) if retries(answer.status) => {
+                Ok(answer) if retries(answer.status, answer.code) => {
                     let error = format!(
                         "Meridian answered {}{}",
                         answer.status.as_u16(),
-                        answer.detail
+                        answer.detail()
                     );
                     (error, answer.after)
                 }
@@ -139,14 +151,15 @@ impl Sender {
                         table = %table,
                         rows,
                         status = answer.status.as_u16(),
-                        detail = answer.detail.trim_start_matches(": "),
+                        code = answer.code.map_or("", TelemetryCode::as_str),
                         "telemetry: batch dropped"
                     );
+                    advance();
                     return Outcome::Refused {
                         error: format!(
                             "Meridian refused a batch: {}{}",
                             answer.status.as_u16(),
-                            answer.detail
+                            answer.detail()
                         ),
                         rows,
                     };
@@ -154,7 +167,11 @@ impl Sender {
                 Err(err) => (format!("post telemetry: {}", report(&err)), Duration::ZERO),
             };
             let (error, after) = error;
-            let wait = if after.is_zero() { backoff } else { after };
+            let wait = if after.is_zero() {
+                jittered(backoff, unit())
+            } else {
+                after
+            };
             backoff = (backoff * 2).min(BACKOFF_MAX);
             let _ = events.send(Event::Retrying { table, error });
             tokio::select! {
@@ -191,31 +208,31 @@ impl Sender {
             .filter(|_| status.is_success())
             .unwrap_or(0);
         let raw = read_answer(response).await;
-        let detail = if status.is_success() {
-            String::new()
+        let code = if status.is_success() {
+            None
         } else {
             serde_json::from_slice::<TelemetryRefusal>(&raw)
-                .map_or_else(|_| String::new(), |refusal| format!(": {}", refusal.code))
+                .ok()
+                .map(|refusal| refusal.code)
         };
         Ok(Answer {
             status,
             after,
             skipped,
-            detail,
+            code,
         })
     }
 }
 
-/// Statuses that keep the batch for another try: Meridian busy or down, or
+/// Answers that keep the batch for another try: Meridian busy or down, or
 /// set up wrong (a lapsed token, a host check, an old server), none of which
-/// is the rows' fault.
-fn retries(status: StatusCode) -> bool {
-    status == StatusCode::TOO_MANY_REQUESTS
-        || status.is_server_error()
-        || matches!(
-            status,
-            StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN | StatusCode::NOT_FOUND
-        )
+/// is the rows' fault. A machine that is another server's never gets in.
+fn retries(status: StatusCode, code: Option<TelemetryCode>) -> bool {
+    match status {
+        StatusCode::FORBIDDEN => code != Some(TelemetryCode::WrongServer),
+        StatusCode::TOO_MANY_REQUESTS | StatusCode::UNAUTHORIZED | StatusCode::NOT_FOUND => true,
+        status => status.is_server_error(),
+    }
 }
 
 fn gzip(rows: &[Queued]) -> std::io::Result<Vec<u8>> {

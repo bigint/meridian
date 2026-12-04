@@ -15,6 +15,8 @@ mod log;
 mod source;
 mod sweep;
 
+use std::borrow::Cow;
+
 use axum::Router;
 use axum::extract::FromRequestParts;
 use axum::http::StatusCode;
@@ -53,6 +55,16 @@ pub fn image_ref(builder_mesh_index: i64, project: i64, service: i64, deployment
         "{}:{REGISTRY_PORT}/{project}-{service}:d{deployment}",
         join::address(builder_mesh_index)
     )
+}
+
+/// `text` with each NUL, which Postgres text can't hold, made U+FFFD; invalid
+/// UTF-8 already is.
+fn without_nul(text: Cow<'_, str>) -> Cow<'_, str> {
+    if text.contains('\0') {
+        Cow::Owned(text.replace('\0', "\u{FFFD}"))
+    } else {
+        text
+    }
 }
 
 /// `{"error": message}` with `status`, as builders read refusals.

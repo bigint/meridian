@@ -4,8 +4,8 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { redirect, useSearchParams } from "next/navigation";
 import { AuthCard, AuthPage, Steps } from "@/components/auth/auth-page";
 import { ErrorSummary } from "@/components/form-errors";
-import { AlertBox } from "@/components/page";
 import { Pending } from "@/components/pending";
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Field, Fields } from "@/components/ui/field";
 import { clear, onSubmit, problemsOf } from "@/lib/api/action";
@@ -52,9 +52,9 @@ const SignInForm = ({ returnTo }: { returnTo: string }) => {
     <>
       {error && (
         <div id="sign-in-error">
-          <AlertBox tone="bad">
+          <Alert tone="bad">
             <p>{error}</p>
-          </AlertBox>
+          </Alert>
         </div>
       )}
       <AuthCard label="Sign in">
@@ -107,7 +107,7 @@ const SignInForm = ({ returnTo }: { returnTo: string }) => {
 };
 
 // The first-run page: it makes the one account, once. When there is one
-// already, it goes to the Board.
+// already, it goes to Overview.
 export const FirstRun = () => {
   const opening = useQuery(queries.firstRun());
   if (opening.data && !opening.data.open) redirect("/");
@@ -129,7 +129,8 @@ const FirstRunForm = () => {
   const create = useMutation({
     mutationFn: firstRun,
     meta: { signingIn: true },
-    onSuccess: () => startOver("/projects"),
+    // Overview, where the getting-started steps go on.
+    onSuccess: () => startOver("/"),
     // 409: someone else got there first, and first run is closed.
     onError: (error) => {
       if (isStatus(error, 409)) startOver("/");
@@ -139,9 +140,9 @@ const FirstRunForm = () => {
   return (
     <>
       {error && (
-        <AlertBox tone="bad">
+        <Alert tone="bad">
           <p>{error}</p>
-        </AlertBox>
+        </Alert>
       )}
       <AuthCard label="Create account">
         <form
@@ -158,7 +159,7 @@ const FirstRunForm = () => {
               label="Setup code"
               hint={
                 <>
-                  It proves you run this server. Print it on the host with{" "}
+                  It proves you run this server. Print it on the server with{" "}
                   <code>docker exec meridian meridian setup-code</code>
                 </>
               }
@@ -175,7 +176,7 @@ const FirstRunForm = () => {
                 className="font-mono"
               />
             </Field>
-            <Field label="Name" name="name" errors={errors}>
+            <Field label="Name (optional)" name="name" errors={errors}>
               <input type="text" name="name" id="name" />
             </Field>
             <Field label="Email" name="email_address" errors={errors}>

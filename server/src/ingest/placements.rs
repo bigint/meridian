@@ -3,9 +3,12 @@
 
 use std::collections::{HashMap, HashSet};
 
+use meridian_proto::agent::snapshot::ContainerKind;
+use meridian_proto::container::service_of_app;
 use sqlx::PgConnection;
 
-use super::snapshot::{Container, Kind, Snapshot};
+use super::snapshot::{Container, Snapshot};
+use crate::desired;
 
 /// The columns pages show, compared to decide which rows a snapshot
 /// changes. Absent text compares as empty, as it reads on a page.
@@ -49,7 +52,7 @@ pub async fn record(
     snapshot: &Snapshot,
     server: i64,
 ) -> Result<bool, sqlx::Error> {
-    let services = service_ids(db, snapshot).await?;
+    let services = service_ids(db, snapshot, server).await?;
     let before: HashMap<String, Shown> = sqlx::query_as::<_, Stored>(
         "SELECT container_id, name, kind, service_id, service, role, image, version, state,
            health, started_at, deployment_id
@@ -83,7 +86,7 @@ pub async fn record(
         if container.id.is_empty() || !seen.insert(container.id.as_str()) {
             continue;
         }
-        let service_id = (container.kind == Kind::App)
+        let service_id = (container.kind == ContainerKind::App)
             .then(|| services.get(&container.service).copied())
             .flatten();
         let next = Shown {
@@ -166,18 +169,22 @@ async fn upsert(
 }
 
 /// For each app container of one of Meridian's services (meridian-node names it
-/// `svc-<id>`) whose service still exists, that service's id, by the
-/// container's service label.
+/// `svc-<id>`) whose service still exists and runs on `server`, or did (see
+/// [`desired::ran_on`]), that service's id, by the container's service label.
+/// The label is the node's word only: a container claiming a service placed
+/// elsewhere is kept with no service, so it never shows, or streams logs,
+/// under that service.
 async fn service_ids(
     db: &mut PgConnection,
     snapshot: &Snapshot,
+    server: i64,
 ) -> Result<HashMap<String, i64>, sqlx::Error> {
     let mut out = HashMap::new();
     for container in &snapshot.containers {
-        if container.kind != Kind::App || out.contains_key(&container.service) {
+        if container.kind != ContainerKind::App || out.contains_key(&container.service) {
             continue;
         }
-        let Some(id) = service_id(&container.service) else {
+        let Some(id) = service_of_app(&container.service) else {
             continue;
         };
         let exists =
@@ -185,19 +192,11 @@ async fn service_ids(
                 .bind(id)
                 .fetch_one(&mut *db)
                 .await?;
-        if exists {
+        if exists && desired::ran_on(&mut *db, server, id).await? {
             out.insert(container.service.clone(), id);
         }
     }
     Ok(out)
-}
-
-/// The id in a meridian-node app name `svc-<id>`.
-pub fn service_id(app: &str) -> Option<i64> {
-    app.strip_prefix("svc-")?
-        .parse::<i64>()
-        .ok()
-        .filter(|id| *id > 0)
 }
 
 /// Text worth keeping: blank text is kept as absent.

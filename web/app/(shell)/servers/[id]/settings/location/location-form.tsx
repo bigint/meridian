@@ -2,8 +2,8 @@
 
 import { useState } from "react";
 import { degrees, MiniGlobe } from "@/components/map/mini-globe";
-import { AlertBox } from "@/components/page";
 import { CardBody, CardFoot, SettingsCard } from "@/components/settings/layout";
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { onSubmit, problemsOf, useAction } from "@/lib/api/action";
@@ -33,13 +33,13 @@ export const LocationCard = ({
       <form onSubmit={onSubmit((fields) => save.mutate(fields))}>
         <CardBody>
           {error && (
-            <AlertBox tone="bad">
+            <Alert tone="bad">
               <p>{error}</p>
-            </AlertBox>
+            </Alert>
           )}
           <div className="flex flex-wrap items-start gap-5">
             <div className="flex flex-[1_1_320px] flex-col gap-3">
-              <div className="grid max-w-112 grid-cols-[repeat(auto-fit,minmax(140px,1fr))] gap-3">
+              <div className="grid max-w-112 grid-cols-2 gap-3">
                 <Field label="Latitude" name="latitude" errors={errors}>
                   <input
                     type="number"
@@ -84,16 +84,18 @@ export const LocationCard = ({
             />
           </div>
         </CardBody>
-        <CardFoot>
-          <Button
-            type="submit"
-            variant="primary"
-            size="small"
-            disabled={save.isPending}
-          >
-            Save
-          </Button>
-        </CardFoot>
+        <CardFoot
+          action={
+            <Button
+              type="submit"
+              variant="primary"
+              size="small"
+              disabled={save.isPending}
+            >
+              Save
+            </Button>
+          }
+        />
       </form>
     </SettingsCard>
   );

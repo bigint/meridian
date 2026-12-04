@@ -1,4 +1,4 @@
-//! Settings: the install's place and the signed-in user.
+//! Settings: where the hub is, and the signed-in user's account.
 
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -8,12 +8,13 @@ use super::session::User;
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct Settings {
-    pub account: AccountSettings,
+    pub location: HubLocation,
     pub user: User,
 }
 
+// Where Meridian itself is, for the map.
 #[derive(Debug, Clone, Serialize, ToSchema, sqlx::FromRow)]
-pub struct AccountSettings {
+pub struct HubLocation {
     #[schema(required)]
     pub location_name: Option<String>,
     #[schema(required)]
@@ -22,13 +23,13 @@ pub struct AccountSettings {
     pub longitude: Option<f64>,
 }
 
-/// Every key is required, so a missing key is a 422 and never a clear. A blank location_name or a null latitude or longitude clears it.
+/// Every key is required, so a missing key is a 422 and never a clear. A blank location_name clears it; null latitude and longitude take the hub off the map.
 #[allow(
     clippy::doc_markdown,
     reason = "the doc comment is the contract's description, word for word"
 )]
 #[derive(Debug, Clone, Deserialize, ToSchema)]
-pub struct AccountSettingsRequest {
+pub struct HubLocationRequest {
     #[serde(default)]
     #[schema(value_type = Option<String>, required)]
     pub location_name: Field<String>,
@@ -40,8 +41,12 @@ pub struct AccountSettingsRequest {
     pub longitude: Field<f64>,
 }
 
-/// Every key is required, so a missing key is a 422. A blank password keeps the current one.
-// No `Debug`: it carries a password.
+/// Every key but current_password is required, so a missing key is a 422. A blank password keeps the current one. Changing email_address or password needs current_password.
+// No `Debug`: it carries passwords.
+#[allow(
+    clippy::doc_markdown,
+    reason = "the doc comment is the contract's description, word for word"
+)]
 #[derive(Clone, Deserialize, ToSchema)]
 pub struct UserSettingsRequest {
     #[serde(default)]
@@ -53,4 +58,7 @@ pub struct UserSettingsRequest {
     #[serde(default)]
     #[schema(value_type = String, required)]
     pub password: Field<String>,
+    /// The password now: checked, and rate limited as a sign-in is, when the email address or the password changes.
+    #[serde(default)]
+    pub current_password: String,
 }

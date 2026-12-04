@@ -7,8 +7,8 @@ use time::OffsetDateTime;
 
 use crate::store::Store;
 
-/// How long a claimed build may go without a log line before Meridian,
-/// starting up, gives it back to the queue.
+/// How long a claimed build may go without a log line or a heartbeat
+/// before Meridian, starting up, gives it back to the queue.
 pub const STALE_AFTER: Duration = Duration::from_mins(2);
 /// How long a build may go without a log line or a heartbeat from its
 /// builder before it fails. A builder posts every second, so this is a
@@ -46,15 +46,17 @@ pub async fn fail_quiet_builds(store: &Store, now: OffsetDateTime) -> Result<u64
 }
 
 /// Gives back to the queue every build a builder claimed more than
-/// [`STALE_AFTER`] before `now` and never wrote a line for. Meridian runs it
-/// as it starts, before any quiet build can fail.
+/// [`STALE_AFTER`] before `now`, never wrote a line for, and hasn't sent a
+/// heartbeat for in as long: a builder still pulling or cloning keeps its
+/// build. Meridian runs it as it starts, before any quiet build can fail.
 pub async fn requeue_stale(store: &Store, now: OffsetDateTime) -> Result<u64, sqlx::Error> {
     let before = now - STALE_AFTER;
     let mut tx = store.write().await?;
     let requeued = sqlx::query(
         "UPDATE deployments SET status = 'queued', started_at = NULL, builder_id = NULL,
            build_log = '', build_log_cut = false, heard_at = NULL
-         WHERE status = 'building' AND started_at < $1 AND build_log = ''",
+         WHERE status = 'building' AND started_at < $1 AND build_log = ''
+           AND (heard_at IS NULL OR heard_at < $1)",
     )
     .bind(before)
     .execute(&mut *tx)

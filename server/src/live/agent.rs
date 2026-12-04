@@ -5,9 +5,14 @@
 //! reading them. Only containers on the agent's own server are relayed.
 //!
 //! A request with an `Authorization` header is an agent and nothing else:
-//! there is no fallback to a session cookie.
+//! there is no fallback to a session cookie. So no Origin is checked: the
+//! agent sends one, but a site can't make a browser send the token.
+//!
+//! Besides the line's own pings, the hub sends WebSocket pings, which the
+//! agent's socket answers by itself; a line that has heard nothing for
+//! [`SILENT_FOR`] is dead, and is closed.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
 
 use axum::extract::State;
@@ -16,17 +21,17 @@ use axum::extract::ws::{
 };
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
+use bytes::Bytes;
 use meridian_proto::agent::line::{
-    BACKLOG, LINE_PROTOCOL, MAX_FRAME_BYTES, PING_INTERVAL, ServerMessage,
+    AgentFrame, BACKLOG, Hello, LINE_PROTOCOL, MAX_FRAME_BYTES, PING_INTERVAL, ServerMessage,
 };
-use serde::Deserialize;
-use serde_json::{Map, Value};
 use sqlx::PgPool;
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
-use super::frames::{parse_logs, parse_stats, to_agent, to_page};
+use super::frames::{Sourced, parse_logs, parse_stats, to_agent, to_page};
 use super::registry::{ConnId, Outbox};
+use super::traffic::FLEET;
 use super::{Hub, refuse, socket, tail_message, watch_message};
 use crate::agents::{self, AgentToken};
 use crate::api::AppState;
@@ -42,6 +47,12 @@ const MAX_LOG_FRAMES: usize = 100;
 const RECHECK_TOKEN: Duration = Duration::from_mins(1);
 /// The longest machine id a hello may name, in characters.
 const MAX_MACHINE_ID: usize = 128;
+/// How long a line may stay silent, pongs included, before it is dead.
+const SILENT_FOR: Duration = PING_INTERVAL.saturating_mul(10);
+/// How long a container's placement is taken as looked up.
+const KNOWN_FOR: Duration = Duration::from_secs(10);
+/// The most containers a line remembers: an agent tails at most 20.
+const MAX_KNOWN: usize = 64;
 
 /// `GET /agent/live`.
 pub async fn serve(
@@ -65,22 +76,11 @@ pub async fn serve(
         Ok(upgrade) => upgrade,
         Err(rejection) => return rejection.into_response(),
     };
-    if let Err(refused) = socket::check_origin(&headers) {
-        return refused;
-    }
     upgrade
         .protocols([LINE_PROTOCOL])
         .max_message_size(MAX_FRAME_BYTES)
         .max_frame_size(MAX_FRAME_BYTES)
         .on_upgrade(move |ws| AgentLine::open(hub, token).run(ws))
-}
-
-/// The agent's first message.
-#[derive(Deserialize)]
-struct Hello {
-    #[serde(rename = "type")]
-    kind: Option<String>,
-    machine_id: Option<String>,
 }
 
 /// One agent's line, run by its own task.
@@ -95,6 +95,9 @@ struct AgentLine {
     last_stats: Option<Instant>,
     /// When each log frame of the last second came.
     log_frames: VecDeque<Instant>,
+    /// Each container's placement and kind (`None`: not Meridian's), as
+    /// looked up when, so log frames don't each ask Postgres.
+    known: HashMap<String, (Instant, Option<(i64, String)>)>,
 }
 
 impl AgentLine {
@@ -111,6 +114,7 @@ impl AgentLine {
             server: None,
             last_stats: None,
             log_frames: VecDeque::new(),
+            known: HashMap::new(),
         }
     }
 
@@ -119,6 +123,7 @@ impl AgentLine {
         let mut ping = tokio::time::interval_at(start + PING_INTERVAL, PING_INTERVAL);
         let mut recheck = tokio::time::interval_at(start + RECHECK_TOKEN, RECHECK_TOKEN);
         let mut rechecking = true;
+        let mut heard = start;
         let closed = self.outbox.closed().clone();
         loop {
             tokio::select! {
@@ -132,8 +137,13 @@ impl AgentLine {
                     }
                 }
                 _ = ping.tick() => {
+                    if heard.elapsed() >= SILENT_FOR {
+                        break;
+                    }
                     let message = to_agent(&ServerMessage::Ping);
-                    if !socket::write(&mut ws, Message::Text(message)).await {
+                    if !socket::write(&mut ws, Message::Text(message)).await
+                        || !socket::write(&mut ws, Message::Ping(Bytes::new())).await
+                    {
                         break;
                     }
                 }
@@ -143,11 +153,14 @@ impl AgentLine {
                         refuse(self.outbox.clone());
                     }
                 }
-                received = ws.recv() => match received {
-                    Some(Ok(Message::Text(text))) => self.receive(text.as_bytes()).await,
-                    Some(Ok(Message::Binary(bytes))) => self.receive(&bytes).await,
-                    Some(Ok(_)) => {}
-                    Some(Err(_)) | None => break,
+                received = ws.recv() => {
+                    heard = Instant::now();
+                    match received {
+                        Some(Ok(Message::Text(text))) => self.receive(text.as_bytes()).await,
+                        Some(Ok(Message::Binary(bytes))) => self.receive(&bytes).await,
+                        Some(Ok(_)) => {}
+                        Some(Err(_)) | None => break,
+                    }
                 },
             }
         }
@@ -167,13 +180,8 @@ impl AgentLine {
         match self.server {
             Some(server) => self.frame(server, raw).await,
             None => {
-                if let Ok(Hello {
-                    kind: Some(kind),
-                    machine_id,
-                }) = serde_json::from_slice::<Hello>(raw)
-                    && kind == "hello"
-                {
-                    self.hello(machine_id.as_deref().unwrap_or_default()).await;
+                if let Ok(Hello { machine_id }) = serde_json::from_slice(raw) {
+                    self.hello(&machine_id).await;
                 }
             }
         }
@@ -217,10 +225,10 @@ impl AgentLine {
         }
     }
 
-    /// The server `machine` is, when this line's token speaks for it: the
-    /// token's own server, or for a token with none the server with that
-    /// machine id; a fleet token only for a server without a token of its
-    /// own.
+    /// The live server `machine` is, when this line's token speaks for it:
+    /// the token's own server, or for a token with none the server with that
+    /// machine id, when it has no token of its own (as a snapshot's
+    /// `speaks_for` rules).
     async fn find_server(&self, machine: &str) -> Result<Option<i64>, sqlx::Error> {
         if machine.is_empty() {
             return Ok(None);
@@ -234,7 +242,7 @@ impl AgentLine {
         let server = match token.server_id {
             Some(id) => {
                 sqlx::query_as::<_, (i64, Option<String>)>(
-                    "SELECT id, machine_id FROM servers WHERE id = $1",
+                    "SELECT id, machine_id FROM servers WHERE id = $1 AND deleted_at IS NULL",
                 )
                 .bind(id)
                 .fetch_optional(self.db())
@@ -242,7 +250,8 @@ impl AgentLine {
             }
             None => {
                 sqlx::query_as::<_, (i64, Option<String>)>(
-                    "SELECT id, machine_id FROM servers WHERE machine_id = $1",
+                    "SELECT id, machine_id FROM servers
+                     WHERE machine_id = $1 AND deleted_at IS NULL",
                 )
                 .bind(machine)
                 .fetch_optional(self.db())
@@ -255,11 +264,13 @@ impl AgentLine {
         if found != machine {
             return Ok(None);
         }
-        if token.fleet {
+        if token.server_id.is_none() {
             let own = sqlx::query_scalar::<_, i64>(
-                "SELECT COUNT(*) FROM agent_tokens WHERE server_id = $1 AND revoked_at IS NULL",
+                "SELECT COUNT(*) FROM agent_tokens
+                 WHERE server_id = $1 AND revoked_at IS NULL AND id <> $2",
             )
             .bind(id)
+            .bind(token.id)
             .fetch_one(self.db())
             .await?;
             if own > 0 {
@@ -272,12 +283,12 @@ impl AgentLine {
     /// One frame from a ready agent: stats for its watchers, a log batch for
     /// its readers.
     async fn frame(&mut self, server: i64, raw: &[u8]) {
-        let Ok(frame) = serde_json::from_slice::<Map<String, Value>>(raw) else {
+        let Ok(frame) = serde_json::from_slice::<AgentFrame>(raw) else {
             return;
         };
         let now = Instant::now();
-        match frame.get("action").and_then(Value::as_str) {
-            Some("stats") => {
+        match frame {
+            AgentFrame::Stats(stats) => {
                 if self
                     .last_stats
                     .is_some_and(|last| now - last < MIN_FRAME_GAP)
@@ -289,10 +300,10 @@ impl AgentLine {
                 if registry.stats.any(&server) {
                     registry
                         .stats
-                        .send(&server, &to_page("stats", parse_stats(&frame)));
+                        .send(&server, &to_page("stats", parse_stats(stats)));
                 }
             }
-            Some("logs") => {
+            AgentFrame::Logs(logs) => {
                 // A chatty or broken agent can't flood the hub: past this,
                 // frames are dropped.
                 while self
@@ -306,16 +317,18 @@ impl AgentLine {
                     return;
                 }
                 self.log_frames.push_back(now);
-                let Some(batch) = parse_logs(&frame) else {
+                let Some(batch) = parse_logs(logs) else {
                     return;
                 };
-                let Ok(Some((placement, kind))) = sqlx::query_as::<_, (i64, String)>(
-                    "SELECT id, kind FROM placements WHERE server_id = $1 AND container_id = $2",
-                )
-                .bind(server)
-                .bind(&batch.container)
-                .fetch_optional(self.db())
-                .await
+                {
+                    // Nobody reads it: no need to know whose it is.
+                    let registry = self.hub.registry();
+                    if registry.logs.is_empty() && !registry.leases.traffic_read(FLEET, server, now)
+                    {
+                        return;
+                    }
+                }
+                let Some((placement, kind)) = self.placement(server, &batch.container, now).await
                 else {
                     return;
                 };
@@ -333,11 +346,43 @@ impl AgentLine {
                     }
                 }
                 if kind == "proxy" {
-                    self.hub.relay_traffic(server, placement, &batch);
+                    self.hub.relay_traffic(server, placement, batch);
                 }
             }
-            _ => {}
         }
+    }
+
+    /// The placement id and kind of container `container` on `server`,
+    /// looked up at most once per [`KNOWN_FOR`]; `None` when it isn't one of
+    /// the server's, or the lookup failed.
+    async fn placement(
+        &mut self,
+        server: i64,
+        container: &str,
+        now: Instant,
+    ) -> Option<(i64, String)> {
+        if let Some((at, known)) = self.known.get(container)
+            && now - *at < KNOWN_FOR
+        {
+            return known.clone();
+        }
+        let found = sqlx::query_as::<_, (i64, String)>(
+            "SELECT id, kind FROM placements WHERE server_id = $1 AND container_id = $2",
+        )
+        .bind(server)
+        .bind(container)
+        .fetch_optional(self.db())
+        .await
+        .ok()?;
+        if self.known.len() >= MAX_KNOWN {
+            self.known.retain(|_, (at, _)| now - *at < KNOWN_FOR);
+            if self.known.len() >= MAX_KNOWN {
+                self.known.clear();
+            }
+        }
+        self.known
+            .insert(container.to_owned(), (now, found.clone()));
+        found
     }
 
     fn db(&self) -> &PgPool {
@@ -354,12 +399,4 @@ impl AgentLine {
         }
         self.outbox.close();
     }
-}
-
-/// A log batch with the placement it came from, as pages read it.
-#[derive(serde::Serialize)]
-struct Sourced<'a> {
-    #[serde(flatten)]
-    batch: &'a super::frames::Batch,
-    source: i64,
 }

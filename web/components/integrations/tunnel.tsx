@@ -1,13 +1,14 @@
-import { Icon, type IconName } from "@/components/icon";
-import { Badge, TimeAgo } from "@/components/page";
-import type { Tone } from "@/components/ui/tone";
+import { TimeAgo } from "@/components/page";
+import { StatusBadge } from "@/components/ui/status";
 import type { components } from "@/lib/api/schema";
+import type { Look } from "@/lib/states";
+import { formatNumber, sentenceCase } from "@/lib/text";
 
 type Tunnel = components["schemas"]["IntegrationTunnel"];
 
 // How Cloudflare's word for a tunnel looks. A word we don't know, or none yet,
 // is quiet.
-const states: Record<string, { tone: Tone; icon: IconName }> = {
+const states: Record<string, Omit<Look, "label">> = {
   healthy: { tone: "ok", icon: "in_sync" },
   degraded: { tone: "warn", icon: "warn" },
   down: { tone: "bad", icon: "bad" },
@@ -27,24 +28,26 @@ export const TunnelFacts = ({ tunnels }: { tunnels: Tunnel[] }) => {
     );
   }
   const state = (tunnel.status && states[tunnel.status]) || {
-    tone: "mute" as Tone,
-    icon: "unknown" as IconName
+    tone: "mute",
+    icon: "unknown"
   };
   return (
     <>
       <dt>Tunnel</dt>
       <dd className="flex flex-wrap items-center gap-2">
         <span className="font-mono">{tunnel.name}</span>
-        <Badge tone={state.tone}>
-          <Icon name={state.icon} />
-          {tunnel.status ?? "Not checked yet"}
-        </Badge>
+        <StatusBadge
+          {...state}
+          label={
+            tunnel.status ? sentenceCase(tunnel.status) : "Not checked yet"
+          }
+        />
       </dd>
       <dt>Connections</dt>
       <dd>
-        {tunnel.connections}{" "}
+        {formatNumber(tunnel.connections)}{" "}
         <span className="text-xs text-ink-muted">
-          open from the nodes&apos; connectors
+          open from the servers&apos; connectors
         </span>
       </dd>
       <dt>Checked</dt>

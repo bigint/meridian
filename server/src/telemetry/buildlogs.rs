@@ -27,6 +27,10 @@ const FLUSH_EVERY: Duration = Duration::from_secs(2);
 const MAX_LINES: usize = 20_000;
 /// The most lines in one insert.
 const BATCH_LINES: usize = 5_000;
+/// The longest line kept whole, in bytes. A build that redraws a progress
+/// bar with `\r` and no newline would otherwise grow one line without end;
+/// past this it is cut into lines of this length.
+const MAX_LINE_BYTES: usize = 64 << 10;
 /// The most chunks waiting for the shipper.
 const CHUNKS: usize = 4_096;
 /// How long the last flush at shutdown may take.
@@ -120,6 +124,8 @@ impl BuildLogs {
             partial: HashMap::new(),
             queue: Vec::new(),
             pending: VecDeque::new(),
+            dropped: 0,
+            down: false,
         };
         let mut tick = tokio::time::interval(FLUSH_EVERY);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -179,6 +185,12 @@ struct Shipper {
     partial: HashMap<i64, Line>,
     queue: Vec<Line>,
     pending: VecDeque<Batch>,
+    /// Lines dropped for want of room since the shipper last said so.
+    dropped: u64,
+    /// Whether the last insert failed or ClickHouse wasn't ready: a failure
+    /// is said once when it starts, and the lines dropped meanwhile when
+    /// shipping works again.
+    down: bool,
 }
 
 impl Shipper {
@@ -193,18 +205,29 @@ impl Shipper {
             None => (chunk.bytes, chunk.at),
         };
         while !text.is_empty() {
-            let Some(end) = text.iter().position(|b| *b == b'\n') else {
-                self.partial.insert(
-                    chunk.deployment,
-                    Line {
-                        deployment: chunk.deployment,
-                        at,
-                        text,
-                    },
-                );
-                return;
+            let newline = text
+                .iter()
+                .take(MAX_LINE_BYTES + 1)
+                .position(|b| *b == b'\n');
+            let (end, next) = match newline {
+                Some(end) => (end, end + 1),
+                None if text.len() > MAX_LINE_BYTES => {
+                    let cut = char_start(&text, MAX_LINE_BYTES);
+                    (cut, cut)
+                }
+                None => {
+                    self.partial.insert(
+                        chunk.deployment,
+                        Line {
+                            deployment: chunk.deployment,
+                            at,
+                            text,
+                        },
+                    );
+                    return;
+                }
             };
-            let rest = text.split_off(end + 1);
+            let rest = text.split_off(next);
             text.truncate(end);
             self.push(Line {
                 deployment: chunk.deployment,
@@ -221,7 +244,11 @@ impl Shipper {
         while line.text.last() == Some(&b'\r') {
             line.text.pop();
         }
-        if line.text.iter().all(u8::is_ascii_whitespace) || self.queue.len() >= MAX_LINES {
+        if line.text.iter().all(u8::is_ascii_whitespace) {
+            return;
+        }
+        if self.queue.len() >= MAX_LINES {
+            self.dropped += 1;
             return;
         }
         self.queue.push(line);
@@ -260,23 +287,48 @@ impl Shipper {
         while total > MAX_LINES && self.pending.len() > 1 {
             if let Some(dropped) = self.pending.pop_front() {
                 total -= dropped.lines.len();
+                self.dropped += u64::try_from(dropped.lines.len()).unwrap_or(u64::MAX);
             }
         }
+        // While ClickHouse isn't ready an insert can only fail; the lines
+        // wait for it, and the keeper already says why it isn't.
+        if !self.clickhouse.ready() {
+            self.down = true;
+            return;
+        }
         while let Some(batch) = self.pending.front_mut() {
-            if !Self::insert(&self.clickhouse, &self.store, &self.resolver, batch).await {
+            if !Self::insert(
+                &self.clickhouse,
+                &self.store,
+                &self.resolver,
+                batch,
+                !self.down,
+            )
+            .await
+            {
+                self.down = true;
                 return;
             }
             self.pending.pop_front();
         }
+        self.down = false;
+        if self.dropped > 0 {
+            tracing::warn!(
+                lines = self.dropped,
+                "build logs: dropped lines while ClickHouse was behind or away"
+            );
+            self.dropped = 0;
+        }
     }
 
     /// Sends a batch. True when it is done with: stored, or refused for
-    /// good.
+    /// good. A failure is logged when `say` is set: the first of a run.
     async fn insert(
         clickhouse: &Client,
         store: &Store,
         resolver: &Resolver,
         batch: &mut Batch,
+        say: bool,
     ) -> bool {
         let body = if let Some(body) = &batch.body {
             body.clone()
@@ -286,7 +338,12 @@ impl Shipper {
                 let (project, service) = match resolver.deployment(store, line.deployment).await {
                     Ok(ids) => ids,
                     Err(err) => {
-                        tracing::warn!(error = report(&err), "build logs: resolve a deployment");
+                        if say {
+                            tracing::warn!(
+                                error = report(&err),
+                                "build logs: resolve a deployment"
+                            );
+                        }
                         return false;
                     }
                 };
@@ -314,9 +371,21 @@ impl Shipper {
                 true
             }
             Err(err) => {
-                tracing::warn!(error = report(&err), "build logs: insert");
+                if say {
+                    tracing::warn!(error = report(&err), "build logs: insert");
+                }
                 false
             }
         }
     }
+}
+
+/// Where the UTF-8 character holding byte `at` of `text` starts, so a cut
+/// there splits no character; `at` itself when that would be the start.
+fn char_start(text: &[u8], at: usize) -> usize {
+    let mut cut = at;
+    while cut > 0 && text.get(cut).is_some_and(|b| b & 0xC0 == 0x80) {
+        cut -= 1;
+    }
+    if cut == 0 { at } else { cut }
 }

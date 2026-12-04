@@ -1,4 +1,4 @@
-//! The board: apps by servers, what needs attention, and the filters.
+//! The board: services by servers, what needs attention, and the filters.
 
 use std::collections::BTreeMap;
 
@@ -6,19 +6,19 @@ use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use utoipa::{IntoParams, ToSchema};
 
-use super::common::StringMap;
+use super::common::{NamedRef, StringMap};
+use crate::fleet::State;
 
+// A service as the board and the map show it: its release is the image tag
+// of its newest active deployment.
 #[derive(Debug, Clone, Serialize, ToSchema)]
-pub struct BoardApp {
+pub struct BoardService {
     pub id: i64,
     pub name: String,
-    pub service: String,
     pub project_id: i64,
     pub project_name: String,
     #[schema(required)]
     pub release: Option<String>,
-    #[schema(required)]
-    pub release_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -35,12 +35,12 @@ pub struct BoardServer {
     pub last_seen_at: Option<OffsetDateTime>,
 }
 
-// One app on one server. Blank health, release and version are null.
+// One service on one server. Blank health, release and version are null.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct BoardCell {
-    pub app_id: i64,
+    pub service_id: i64,
     pub server_id: i64,
-    pub state: String,
+    pub state: State,
     pub versions: Vec<String>,
     #[schema(required)]
     pub version: Option<String>,
@@ -48,10 +48,12 @@ pub struct BoardCell {
     pub health: Option<String>,
     #[schema(required)]
     pub release: Option<String>,
-    pub role_states: StringMap,
+    /// Each role's state, for a server with more than one role.
+    pub role_states: BTreeMap<String, State>,
 }
 
-// `rows` and `columns` are app and server ids.
+// `rows` and `columns` are service and server ids, or server and service
+// ids in the servers view.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct BoardGroup {
     pub name: String,
@@ -62,9 +64,9 @@ pub struct BoardGroup {
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct AttentionItem {
-    pub state: String,
+    pub state: State,
     #[schema(required)]
-    pub app_id: Option<i64>,
+    pub service_id: Option<i64>,
     #[schema(required)]
     pub server_id: Option<i64>,
     #[schema(value_type = isize)]
@@ -74,7 +76,7 @@ pub struct AttentionItem {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum BoardView {
-    Apps,
+    Services,
     Servers,
 }
 
@@ -86,25 +88,19 @@ pub struct Board {
     #[schema(required)]
     pub group_by: Option<String>,
     #[schema(required)]
-    pub state: Option<String>,
+    pub state: Option<State>,
     #[schema(value_type = isize)]
     pub page: i64,
     #[schema(value_type = isize)]
     pub pages: i64,
     #[schema(value_type = isize)]
     pub rows: usize,
-    #[schema(value_type = BTreeMap<String, isize>)]
-    pub summary: BTreeMap<String, usize>,
+    #[schema(value_type = BTreeMap<State, isize>)]
+    pub summary: BTreeMap<State, usize>,
     pub attention: Vec<AttentionItem>,
     pub groups: Vec<BoardGroup>,
-    pub apps: Vec<BoardApp>,
+    pub services: Vec<BoardService>,
     pub servers: Vec<BoardServer>,
-}
-
-#[derive(Debug, Clone, Serialize, ToSchema)]
-pub struct BoardProject {
-    pub id: i64,
-    pub name: String,
 }
 
 // What the empty board's first steps have done.
@@ -120,8 +116,9 @@ pub struct GettingStarted {
 pub struct BoardPage {
     #[serde(flatten)]
     pub board: Board,
-    pub projects: Vec<BoardProject>,
+    pub projects: Vec<NamedRef>,
     pub getting_started: GettingStarted,
+    /// Each server label's values, by label, for the label filters.
     pub label_values: BTreeMap<String, Vec<String>>,
     pub filters: StringMap,
 }
@@ -131,8 +128,9 @@ pub struct BoardPage {
 #[into_params(parameter_in = Query)]
 pub struct GetBoardParams {
     pub project: Option<i64>,
+    /// Part of a service's name, any case.
     #[serde(default)]
-    pub app: String,
+    pub q: String,
     #[serde(default)]
     pub state: String,
     #[serde(default)]

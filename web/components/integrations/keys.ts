@@ -30,12 +30,13 @@ export const examples: Record<string, string> = {
   CLOUDFLARE_API_TOKEN: "Cloudflare API token"
 };
 
-// What removing a key does, by key.
+// What removing a key does, by key: the confirm's detail under "Remove
+// KEY?".
 export const removing: Record<string, string> = {
   GITHUB_PAT:
-    "Remove GITHUB_PAT? Meridian can't read repositories until it is set again, unless GITHUB_PAT is set in the environment.",
+    "Meridian can't read repositories until it is set again, unless GITHUB_PAT is set in the environment.",
   CLOUDFLARE_API_TOKEN:
-    "Remove CLOUDFLARE_API_TOKEN? Meridian deletes the tunnel and DNS records it made, and services lose their domains."
+    "Meridian deletes the tunnel and DNS records it made, and services lose their domains."
 };
 
 // The tone and icon a key's state wears. A key that isn't set is quiet.

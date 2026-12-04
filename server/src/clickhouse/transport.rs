@@ -19,15 +19,22 @@ const MAX_ANSWER: usize = 64 << 20;
 const MAX_MESSAGE: usize = 16 << 10;
 
 /// What every read runs with: read-only, bounded in time, memory and rows,
-/// and 64-bit integers as JSON numbers.
+/// and 64-bit integers as JSON numbers. A result past the row limit is
+/// refused (`TOO_MANY_ROWS`) rather than cut, which would chart a part as
+/// the whole; reads that mean to cap their rows say `LIMIT`.
 const READ_SETTINGS: [(&str, &str); 6] = [
     ("readonly", "2"),
     ("max_execution_time", "15"),
     ("max_memory_usage", "1073741824"),
     ("max_result_rows", "100000"),
-    ("result_overflow_mode", "break"),
+    ("result_overflow_mode", "throw"),
     ("output_format_json_quote_64bit_integers", "0"),
 ];
+
+/// What every request runs with: times are written and read as UTC
+/// whatever ClickHouse's own time zone, since Meridian sends them without
+/// one.
+const SESSION_SETTINGS: [(&str, &str); 1] = [("session_timezone", "UTC")];
 
 /// A `FORMAT JSON` answer: its rows, under `data`.
 #[derive(Deserialize)]
@@ -93,7 +100,8 @@ impl Client {
     }
 
     /// Posts `body` and returns the answer once it is 200. A failure to
-    /// reach ClickHouse, or a gateway's, says it is down.
+    /// reach ClickHouse, or a gateway's, says it is down; running out of
+    /// time doesn't.
     async fn post(
         &self,
         conn: &Conn,
@@ -108,6 +116,7 @@ impl Client {
             if !conn.database.is_empty() {
                 query.append_pair("database", &conn.database);
             }
+            query.extend_pairs(SESSION_SETTINGS);
             query.extend_pairs(pairs);
         }
         let mut request = http.post(url).body(body);
@@ -118,11 +127,15 @@ impl Client {
             request = request.header("X-ClickHouse-Key", &conn.password);
         }
         // Without the URL: it carries the parameters, which may be what
-        // someone searched for.
-        let response = request
-            .send()
-            .await
-            .map_err(|e| ClickHouseError::Unreachable(e.without_url()))?;
+        // someone searched for. A request that ran out of time reached a
+        // ClickHouse that is slow, not down.
+        let response = request.send().await.map_err(|e| {
+            if e.is_timeout() {
+                ClickHouseError::Timeout(e.without_url())
+            } else {
+                ClickHouseError::Unreachable(e.without_url())
+            }
+        })?;
         let status = response.status();
         if status == StatusCode::OK {
             return Ok(response);

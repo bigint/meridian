@@ -20,7 +20,6 @@
 
 use super::fields::{Field, Kind as FieldKind, Named, Source};
 use super::lexer::{Kind, Op, Token, lex};
-use super::quote::quote;
 use super::value::{Value, convert};
 use super::{Code, Error};
 
@@ -200,7 +199,7 @@ impl<'a> Parser<'a> {
                 return Err(Error::at(
                     Code::Parse,
                     t.pos,
-                    format!("unexpected {} in the filter", quote(&t.text)),
+                    format!("unexpected {:?} in the filter", t.text),
                 ));
             }
         }
@@ -275,7 +274,7 @@ impl<'a> Parser<'a> {
                     return Err(Error::at(
                         Code::Parse,
                         t.pos,
-                        format!("unexpected {}", quote(&t.text)),
+                        format!("unexpected {:?}", t.text),
                     ));
                 }
             }
@@ -341,7 +340,7 @@ impl<'a> Parser<'a> {
                         return Err(Error::at(
                             Code::Parse,
                             close.pos,
-                            format!("unexpected {}", quote(&close.text)),
+                            format!("unexpected {:?}", close.text),
                         ));
                     }
                 }
@@ -355,7 +354,7 @@ impl<'a> Parser<'a> {
             _ => Err(Error::at(
                 Code::Parse,
                 t.pos,
-                format!("expected a field name, not {}", quote(&t.text)),
+                format!("expected a field name, not {:?}", t.text),
             )),
         }
     }

@@ -4,6 +4,7 @@
 //! `Retry-After` when the agent should slow down.
 
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
@@ -15,6 +16,13 @@ pub const SNAPSHOTS_PATH: &str = "/agent/snapshots";
 /// The largest snapshot Meridian takes. An agent drops containers from the
 /// end until its snapshot fits, and says so with [`Snapshot::truncated`].
 pub const MAX_SNAPSHOT_BYTES: usize = 1 << 20;
+
+/// How often an agent snapshots unless told otherwise.
+pub const DEFAULT_INTERVAL: Duration = Duration::from_secs(15);
+
+/// The longest interval Meridian takes from a snapshot: past a day the
+/// server shows as down long before it reports.
+pub const MAX_INTERVAL: Duration = Duration::from_hours(24);
 
 /// The most containers Meridian keeps from one snapshot.
 pub const MAX_CONTAINERS: usize = 2000;
@@ -39,6 +47,18 @@ pub struct Snapshot {
     /// Each telemetry table's health, while the agent collects.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub collect: BTreeMap<Table, SourceHealth>,
+    /// The host's memory, which placement reads; none when it can't be
+    /// read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host: Option<HostMemory>,
+}
+
+/// The host's memory, in bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HostMemory {
+    /// `MemTotal - MemAvailable`.
+    pub memory_used: u64,
+    pub memory_total: u64,
 }
 
 /// One of Meridian's containers, as Docker inspects it.
@@ -53,7 +73,8 @@ pub struct Container {
     pub service: String,
     /// Its `role` label; empty for the proxy.
     pub role: String,
-    /// What its name has after `<service>-<role>-`; empty for the proxy.
+    /// Its `meridian.version` label: the image tag it was made from; empty
+    /// for the proxy.
     pub version: String,
     pub kind: ContainerKind,
     /// Docker's state: `running`, `exited` and so on.
@@ -76,6 +97,15 @@ pub enum ContainerKind {
     App,
     /// The proxy.
     Proxy,
+}
+
+impl ContainerKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::App => "app",
+            Self::Proxy => "proxy",
+        }
+    }
 }
 
 #[expect(

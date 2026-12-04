@@ -1,27 +1,9 @@
 import { Icon, type IconName } from "@/components/icon";
 import { Badge } from "@/components/page";
+import { StatusDot } from "@/components/ui/status";
 import type { Tone } from "@/components/ui/tone";
 import { cx } from "@/lib/cx";
-import type { Health } from "./data";
-
-const dotTone: Record<Tone, string> = {
-  ok: "bg-ok",
-  warn: "bg-warn",
-  bad: "bg-bad",
-  info: "bg-info",
-  mute: "bg-mute",
-  accent: "bg-accent"
-};
-
-// A small round state marker; the word beside it carries the meaning.
-export const Dot = ({ tone }: { tone: Tone }) => {
-  return (
-    <span
-      aria-hidden="true"
-      className={cx("inline-block size-2 shrink-0 rounded-full", dotTone[tone])}
-    />
-  );
-};
+import type { Look } from "@/lib/states";
 
 // The square tile a project, service or source wears for a picture.
 export const Tile = ({
@@ -46,7 +28,8 @@ export const Tile = ({
   );
 };
 
-export const HealthBadge = ({ health }: { health: Health }) => {
+// A project's health as a badge: an icon and a word as well as a tint.
+export const HealthBadge = ({ health }: { health: Look }) => {
   return (
     <Badge tone={health.tone}>
       <Icon
@@ -58,12 +41,32 @@ export const HealthBadge = ({ health }: { health: Health }) => {
   );
 };
 
-// A service's state as a dot and a word.
-export const StateWord = ({ tone, word }: { tone: Tone; word: string }) => {
+// A service's name with its state's dot; the dot says the state's word to
+// screen readers and as its tooltip.
+export const StateWord = ({
+  tone,
+  word,
+  name
+}: {
+  tone: Tone;
+  word: string;
+  name: string;
+}) => {
   return (
     <span className="inline-flex items-center gap-1.5">
-      <Dot tone={tone} />
-      {word}
+      <StatusDot tone={tone} label={word} />
+      {name}
     </span>
+  );
+};
+
+// A commit or image version cut to 7, with the whole of it as a tooltip
+// the keyboard reaches too.
+export const ShortSha = ({ sha }: { sha: string }) => {
+  return (
+    // biome-ignore lint/a11y/noNoninteractiveTabindex: focus is how a keyboard reads the full version
+    <code data-tooltip={sha} tabIndex={0}>
+      {sha.slice(0, 7)}
+    </code>
   );
 };

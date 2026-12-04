@@ -3,9 +3,11 @@
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { Fragment } from "react";
+import { Icon } from "@/components/icon";
 import { Facts } from "@/components/ui/facts";
 import { queries } from "@/lib/api/queries";
 import type { components } from "@/lib/api/schema";
+import { formatNumber } from "@/lib/text";
 import { CardBody, SettingsCard } from "./layout";
 
 type Server = components["schemas"]["ServerSummary"];
@@ -33,7 +35,8 @@ const Agents = ({ servers }: { servers: Server[] }) => {
       {groups.map(([version, list], i) => (
         <Fragment key={version}>
           {i > 0 && " · "}
-          {list.length} {version ? "on " : "with no version reported"}
+          {formatNumber(list.length)}{" "}
+          {version ? "on " : "with no version reported"}
           {version && <span className="font-mono">{version}</span>}
           {i > 0 && list.length <= NAMED && (
             <>
@@ -71,7 +74,13 @@ export const AboutCard = ({ version }: { version: string }) => {
             ) : servers.error ? (
               <span className="text-bad">Couldn&apos;t load servers</span>
             ) : (
-              <span className="text-ink-faint">—</span>
+              <span role="status">
+                <Icon
+                  name="spinner"
+                  className="size-3.5 text-ink-subtle motion-safe:animate-spin"
+                />
+                <span className="sr-only">Loading…</span>
+              </span>
             )}
           </dd>
         </Facts>

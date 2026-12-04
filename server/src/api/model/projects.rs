@@ -26,7 +26,6 @@ pub struct Project {
 pub struct LastDeploy {
     pub id: i64,
     pub service: NamedRef,
-    #[schema(inline)]
     pub status: DeploymentStatus,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
@@ -41,6 +40,7 @@ pub struct ProjectList {
 #[derive(Debug, Clone, Deserialize, ToSchema)]
 pub struct ProjectInput {
     #[serde(default)]
+    #[schema(required)]
     pub name: String,
 }
 

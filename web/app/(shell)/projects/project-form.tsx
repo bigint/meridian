@@ -1,9 +1,14 @@
 "use client";
 
 import { Icon } from "@/components/icon";
-import { AlertBox } from "@/components/page";
+import {
+  NAME_MAX,
+  NAME_PATTERN
+} from "@/components/service/service-form-parts";
+import { CardFoot } from "@/components/settings/layout";
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { CardFooter } from "@/components/ui/card";
+import { CardHeader } from "@/components/ui/card";
 import { Field } from "@/components/ui/field";
 import { onSubmit, problemsOf, useAction } from "@/lib/api/action";
 import { createProject } from "./changes";
@@ -19,16 +24,19 @@ export const ProjectNameField = ({
 }) => {
   return (
     <Field
-      label="Name"
-      hint="Lower case letters, digits and dashes, such as payments."
+      label="Project name"
+      hint={`Lower case letters, digits and dashes, starting with a letter, at most ${NAME_MAX}, such as payments.`}
       name="name"
+      htmlFor="project-name"
       errors={errors}
     >
       <input
         type="text"
-        id="name"
+        id="project-name"
         name="name"
         required
+        maxLength={NAME_MAX}
+        pattern={NAME_PATTERN}
         placeholder="payments"
         defaultValue={defaultValue}
       />
@@ -49,33 +57,37 @@ export const ProjectForm = () => {
   return (
     <form
       onSubmit={onSubmit((fields) => create.mutate(fields))}
-      className="min-w-0 flex-[2_1_520px] rounded-tile border border-line bg-canvas"
+      className="min-w-0 flex-[2_1_520px] rounded-card border border-line bg-canvas"
     >
-      <div className="flex items-center gap-2 border-b border-line px-4 py-2.5 font-medium">
-        <Icon name="empty" />
-        Create an empty project
-      </div>
+      <CardHeader
+        title={
+          <>
+            <Icon name="empty" />
+            Create an empty project
+          </>
+        }
+      />
       <div className="flex flex-col gap-4 p-4">
         <ProjectNameField errors={errors} />
         {error && (
-          <AlertBox tone="bad">
+          <Alert tone="bad">
             <p>{error}</p>
-          </AlertBox>
+          </Alert>
         )}
       </div>
-      <CardFooter>
-        <div className="flex flex-wrap items-center gap-3">
-          <span>Nothing runs until you add a service.</span>
+      <CardFoot
+        action={
           <Button
             type="submit"
             variant="primary"
-            className="ms-auto"
             disabled={create.isPending || create.isSuccess}
           >
             Create project
           </Button>
-        </div>
-      </CardFooter>
+        }
+      >
+        <span>Nothing runs until you add a service.</span>
+      </CardFoot>
     </form>
   );
 };

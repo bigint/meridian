@@ -31,8 +31,6 @@ use crate::form::FieldErrors;
 use crate::service::{Settings, valid_name};
 use crate::store;
 
-const MSG_NO_PROJECT: &str = "No such project.";
-
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(list_projects, create_project))
@@ -46,7 +44,6 @@ pub fn routes() -> OpenApiRouter<AppState> {
     operation_id = "listProjects",
     responses(
         (status = 200, description = "The projects.", body = ProjectList),
-        (status = 401, description = "Not signed in."),
     )
 )]
 async fn list_projects(State(state): State<AppState>) -> Result<Json<ProjectList>, ApiError> {
@@ -112,7 +109,6 @@ async fn list_projects(State(state): State<AppState>) -> Result<Json<ProjectList
     request_body = ProjectInput,
     responses(
         (status = 201, description = "Made.", body = Project),
-        (status = 401, description = "Not signed in."),
         (status = 422, description = "The form has problems.", body = FormErrors),
     )
 )]
@@ -175,8 +171,7 @@ async fn create_project(
     params(IdParams),
     responses(
         (status = 200, description = "The project.", body = ProjectDetail),
-        (status = 401, description = "Not signed in."),
-        (status = 404, description = "Not found.", body = ErrorBody),
+        (status = 404, description = "No such project.", body = ErrorBody),
     )
 )]
 async fn get_project(
@@ -191,7 +186,7 @@ async fn get_project(
         .bind(id)
         .fetch_optional(&mut *conn)
         .await?
-        .ok_or_else(|| ApiError::message(StatusCode::NOT_FOUND, MSG_NO_PROJECT))?;
+        .ok_or_else(|| ApiError::not_found("project"))?;
     // Each service's newest deployment and first domain, read only for this
     // project's services.
     let rows = sqlx::query_as::<
@@ -241,8 +236,7 @@ async fn get_project(
     request_body = ProjectInput,
     responses(
         (status = 204, description = "Renamed."),
-        (status = 401, description = "Not signed in."),
-        (status = 404, description = "Not found.", body = ErrorBody),
+        (status = 404, description = "No such project.", body = ErrorBody),
         (status = 422, description = "The form has problems.", body = FormErrors),
     )
 )]
@@ -262,7 +256,7 @@ async fn rename_project(
         .bind(id)
         .fetch_optional(&mut *tx)
         .await?
-        .ok_or_else(|| ApiError::message(StatusCode::NOT_FOUND, MSG_NO_PROJECT))?;
+        .ok_or_else(|| ApiError::not_found("project"))?;
     if was == name {
         return Ok(StatusCode::NO_CONTENT);
     }
@@ -306,8 +300,7 @@ async fn rename_project(
     params(IdParams),
     responses(
         (status = 204, description = "Deleted."),
-        (status = 401, description = "Not signed in."),
-        (status = 404, description = "Not found.", body = ErrorBody),
+        (status = 404, description = "No such project.", body = ErrorBody),
     )
 )]
 async fn delete_project(
@@ -323,7 +316,7 @@ async fn delete_project(
         .bind(id)
         .fetch_optional(&mut *tx)
         .await?
-        .ok_or_else(|| ApiError::message(StatusCode::NOT_FOUND, MSG_NO_PROJECT))?;
+        .ok_or_else(|| ApiError::not_found("project"))?;
     events::record(
         &mut *tx,
         Event {

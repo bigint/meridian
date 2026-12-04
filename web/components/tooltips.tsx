@@ -45,10 +45,11 @@ export const Tooltips = () => {
       return found;
     };
 
-    // Screen readers hear the tooltip as a description, unless it only repeats
-    // the element's name.
+    // Screen readers hear the tooltip as a description, unless the element's
+    // name already says it.
     const describe = (on: Trigger, add: boolean) => {
-      if (add && on.getAttribute("aria-label") === on.dataset.tooltip) return;
+      const tooltip = on.dataset.tooltip ?? "";
+      if (add && on.getAttribute("aria-label")?.includes(tooltip)) return;
       const ids = (on.getAttribute("aria-describedby") ?? "")
         .split(" ")
         .filter((id) => id && id !== el.id);

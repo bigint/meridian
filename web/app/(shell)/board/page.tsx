@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { ServersGate } from "@/components/no-servers";
 import { BoardView } from "../board-view";
 
-export const metadata: Metadata = { title: "Board · Meridian" };
+export const metadata: Metadata = { title: "Overview · Meridian" };
 
 const BoardPage = () => {
   return (

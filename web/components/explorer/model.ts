@@ -1,6 +1,15 @@
 // What the explorer knows about its sources, ranges and rows, apart from
 // how it draws them. Times are UTC, like every chart.
 import type { QueryResult } from "@/lib/api/queries";
+import {
+  clock,
+  clockMs,
+  clockSeconds,
+  dayKey,
+  SHORT_WEEKDAYS,
+  sameDay,
+  shortDate
+} from "@/lib/time";
 import type { Source } from "./mql";
 
 export type Row = QueryResult["rows"][number];
@@ -169,54 +178,26 @@ export const lineOf = (row: Row, source: Source): string => {
   return `${text(row, "method")} ${text(row, "path")}${query ? `?${query}` : ""} · ${duration(num(row, "duration_us"))}`;
 };
 
-const two = (n: number) => String(n).padStart(2, "0");
-const MONTHS = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec"
-];
-const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-
-export const day = (d: Date) => `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`;
-export const clock = (d: Date) =>
-  `${two(d.getUTCHours())}:${two(d.getUTCMinutes())}`;
-const weekday = (d: Date) => DAYS[d.getUTCDay()];
-
-// A row's time to the millisecond: 3 Dec 14:29:58.412.
+// A row's time to the millisecond: Dec 3 14:29:58.412.
 export const stamp = (iso: string): { day: string; clock: string } => {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return { day: "", clock: iso };
-  const ms = String(d.getUTCMilliseconds()).padStart(3, "0");
-  return {
-    day: day(d),
-    clock: `${clock(d)}:${two(d.getUTCSeconds())}.${ms}`
-  };
+  return { day: shortDate(d), clock: clockMs(d) };
 };
 
-const sameDay = (a: Date, b: Date) => day(a) === day(b);
-
-// A range in words: 3 Dec, 14:15 – 14:30, or 2 Dec, 14:30 – 3 Dec, 14:30.
+// A range in words: Dec 3, 14:15 – 14:30, or Dec 2, 14:30 – Dec 3, 14:30.
 export const span = (fromS: number, toS: number): string => {
   const a = new Date(fromS * 1000);
   const b = new Date(toS * 1000);
   return sameDay(a, b)
-    ? `${day(a)}, ${clock(a)} – ${clock(b)}`
-    : `${day(a)}, ${clock(a)} – ${day(b)}, ${clock(b)}`;
+    ? `${shortDate(a)}, ${clock(a)} – ${clock(b)}`
+    : `${shortDate(a)}, ${clock(a)} – ${shortDate(b)}, ${clock(b)}`;
 };
 
-// A time as Oldest in range says it: 3 Dec, 14:15:00.
+// A time as Oldest in range says it: Dec 3, 14:15:00.
 export const moment = (s: number): string => {
   const d = new Date(s * 1000);
-  return `${day(d)}, ${clock(d)}:${two(d.getUTCSeconds())}`;
+  return `${shortDate(d)}, ${clockSeconds(d)}`;
 };
 
 // A histogram step: 15 s, 1 min, 2 h 48 min.
@@ -237,11 +218,11 @@ export const ticks = (fromS: number, toS: number): string[] => {
   const times = [0, 0.25, 0.5, 0.75, 1].map(
     (f) => new Date((fromS + f * length) * 1000)
   );
-  if (length > 2 * 86_400) return times.map(day);
+  if (length > 2 * 86_400) return times.map((d) => shortDate(d));
   return times.map((d, i) => {
     const prev = times[i - 1];
     if (length > 6 * 3600 && (i === 0 || (prev && !sameDay(prev, d))))
-      return `${weekday(d)} ${clock(d)}`;
+      return `${SHORT_WEEKDAYS[d.getUTCDay()]} ${clock(d)}`;
     return clock(d);
   });
 };
@@ -249,7 +230,7 @@ export const ticks = (fromS: number, toS: number): string[] => {
 // A datetime-local input's value in UTC, and back.
 export const toInput = (s: number): string => {
   const d = new Date(s * 1000);
-  return `${d.getUTCFullYear()}-${two(d.getUTCMonth() + 1)}-${two(d.getUTCDate())}T${two(d.getUTCHours())}:${two(d.getUTCMinutes())}`;
+  return `${dayKey(d)}T${clock(d)}`;
 };
 export const fromInput = (value: string): number | null => {
   const t = Date.parse(`${value}:00Z`);

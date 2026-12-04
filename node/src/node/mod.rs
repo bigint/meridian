@@ -21,6 +21,7 @@ mod tunnel;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use meridian_proto::runtime::report;
 use tokio::time::MissedTickBehavior;
 use tokio_util::sync::CancellationToken;
 
@@ -30,7 +31,6 @@ use meridian_proto::proxy::DEFAULT_SOCKET;
 
 use crate::docker::{DockerHost, DockerHostError};
 use crate::meridian::{self, MeridianError};
-use crate::report::report;
 use crate::{env_or, mesh};
 
 pub const DEFAULT_STATE_PATH: &str = "/var/lib/meridian-node/state.json";

@@ -1,6 +1,6 @@
 "use client";
 
-import { duration } from "./duration";
+import { duration } from "@/lib/time";
 import { useTypicalDeploy } from "./usage";
 
 const steps = {
@@ -64,7 +64,7 @@ export const NextSteps = ({
   return (
     <aside
       aria-labelledby="next-h"
-      className="flex min-w-0 flex-[1_1_300px] flex-col gap-4 rounded-tile border border-line bg-surface p-4"
+      className="flex min-w-0 flex-[1_1_300px] flex-col gap-4 rounded-card border border-line bg-surface p-4"
     >
       <div className="flex flex-col gap-0.5">
         <h2 id="next-h" className="text-sm font-semibold">
@@ -85,7 +85,10 @@ export const NextSteps = ({
             </div>
             <div className="flex min-w-0 flex-col gap-0.5 pb-4">
               <span className="flex items-center gap-2 text-sm font-medium">
-                <i className={`block h-1 w-2.5 rounded-full ${colors[i]}`} />
+                <i
+                  aria-hidden="true"
+                  className={`block h-1 w-2.5 rounded-full ${colors[i]}`}
+                />
                 {title}
               </span>
               <span className="text-xs text-ink-muted">{body}</span>

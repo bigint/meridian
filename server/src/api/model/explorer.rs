@@ -5,6 +5,8 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use utoipa::{ToResponse, ToSchema};
 
+use super::history::HistoryWarning;
+
 // Blank cursors and a missing limit or histogram are left out.
 #[derive(Debug, Clone, Deserialize, ToSchema)]
 pub struct QueryRequest {
@@ -66,8 +68,7 @@ pub struct QueryResult {
     /// Unix seconds
     pub to: i64,
     pub histogram: QueryHistogram,
-    /// Such as W_RANGE_SHORTENED: logs is kept for 14 days
-    pub warnings: Vec<String>,
+    pub warnings: Vec<HistoryWarning>,
 }
 
 /// Every row the query keeps in the range, about 60 steps, by level (logs, build_logs) or status class (http).

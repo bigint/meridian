@@ -13,15 +13,19 @@ use reqwest::{Method, RequestBuilder};
 use url::{Host, Url};
 
 pub const URL_ENV: &str = "MERIDIAN_URL";
-pub const TOKEN_ENV: &str = "MERIDIAN_TOKEN";
+const TOKEN_ENV: &str = "MERIDIAN_TOKEN";
 
 /// How long a connection may take to open.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 const KEEPALIVE: Duration = Duration::from_secs(30);
-/// How long an idle connection is kept for the next request.
-const IDLE_TIMEOUT: Duration = Duration::from_secs(90);
+/// How long an idle connection is kept for the next request: well under
+/// the 10 s Meridian keeps one, so no request goes out on a connection
+/// Meridian is closing.
+const IDLE_TIMEOUT: Duration = Duration::from_secs(5);
 /// The most of an answer's body [`read_answer`] reads.
 pub const MAX_ANSWER: usize = 64 << 10;
+/// The most of a refusal's reason [`refusal_reason`] keeps.
+const MAX_REASON: usize = 200;
 
 /// Where Meridian is and how to reach it, from the environment.
 #[derive(Clone)]
@@ -210,18 +214,58 @@ impl Meridian {
     }
 }
 
-/// Up to [`MAX_ANSWER`] bytes of `response`'s body; the rest is left unread,
-/// and a body that breaks off is whatever arrived.
-pub async fn read_answer(mut response: reqwest::Response) -> Vec<u8> {
+/// How reading a body ended.
+#[derive(Debug)]
+pub enum BodyEnd {
+    /// All of it arrived.
+    Complete,
+    /// It was longer than the limit: the rest is left unread.
+    Cut,
+    /// It broke off.
+    Broke(reqwest::Error),
+}
+
+/// Up to `limit` bytes of `response`'s body, and how reading it ended.
+pub async fn read_body(mut response: reqwest::Response, limit: usize) -> (Vec<u8>, BodyEnd) {
     let mut body = Vec::new();
-    while body.len() < MAX_ANSWER {
+    loop {
         match response.chunk().await {
             Ok(Some(chunk)) => {
-                let room = MAX_ANSWER - body.len();
-                body.extend_from_slice(&chunk[..chunk.len().min(room)]);
+                let room = limit - body.len();
+                if chunk.len() > room {
+                    body.extend_from_slice(&chunk[..room]);
+                    return (body, BodyEnd::Cut);
+                }
+                body.extend_from_slice(&chunk);
             }
-            Ok(None) | Err(_) => break,
+            Ok(None) => return (body, BodyEnd::Complete),
+            Err(err) => return (body, BodyEnd::Broke(err)),
         }
     }
-    body
+}
+
+/// Up to [`MAX_ANSWER`] bytes of `response`'s body: whatever arrived, for a
+/// short answer or a refusal's reason.
+pub async fn read_answer(response: reqwest::Response) -> Vec<u8> {
+    read_body(response, MAX_ANSWER).await.0
+}
+
+/// Why Meridian refused a request, from its answer's `body`, for an error
+/// or a log line: the `errors` of a `{"errors": [...]}` body, else the text
+/// itself, at most [`MAX_REASON`] bytes.
+pub fn refusal_reason(body: &[u8]) -> String {
+    #[derive(serde::Deserialize)]
+    struct Errors {
+        errors: Vec<String>,
+    }
+    let reason = match serde_json::from_slice::<Errors>(body) {
+        Ok(Errors { errors }) => errors.join("; "),
+        Err(_) => String::from_utf8_lossy(body).into_owned(),
+    };
+    cut(reason.trim(), MAX_REASON).trim().to_owned()
+}
+
+/// `text` cut to at most `limit` bytes, between characters.
+pub fn cut(text: &str, limit: usize) -> &str {
+    &text[..text.floor_char_boundary(limit)]
 }

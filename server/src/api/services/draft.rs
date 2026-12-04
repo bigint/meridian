@@ -4,11 +4,9 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use sqlx::types::Json as Stored;
 
-use super::MSG_NO_SERVICE;
 use super::convert::{changes, settings_in};
 use crate::api::model::{DraftInput, ErrorBody, FormErrors, IdParams};
 use crate::api::{ApiError, AppState, JsonBody, Path};
-use crate::form::FieldErrors;
 use crate::{service, store};
 
 /// Stage settings; nothing deploys until they are applied
@@ -20,9 +18,8 @@ use crate::{service, store};
     request_body = DraftInput,
     responses(
         (status = 204, description = "Staged."),
-        (status = 401, description = "Not signed in."),
-        (status = 404, description = "Not found.", body = ErrorBody),
-        (status = 422, description = "The form has problems.", body = FormErrors),
+        (status = 404, description = "No such service.", body = ErrorBody),
+        (status = 422, description = "The settings have problems, by field: repo, branch, root_dir, dockerfile_path, image, port, health_path or max_retries.", body = FormErrors),
     )
 )]
 pub(super) async fn update_service_draft(
@@ -31,17 +28,11 @@ pub(super) async fn update_service_draft(
     JsonBody(input): JsonBody<DraftInput>,
 ) -> Result<StatusCode, ApiError> {
     let next = settings_in(input.settings);
-    if let Err(problems) = next.validate() {
-        let mut invalid = FieldErrors::new();
-        for problem in problems.0 {
-            invalid.add("settings", problem);
-        }
-        return Err(invalid.into());
-    }
+    next.validate()?;
     let mut tx = state.store.write().await?;
     let svc = service::get(&mut *tx, id)
         .await?
-        .ok_or_else(|| ApiError::message(StatusCode::NOT_FOUND, MSG_NO_SERVICE))?;
+        .ok_or_else(|| ApiError::not_found("service"))?;
     // A draft equal to the settings is no draft.
     let draft = (changes(&svc.settings, &next) > 0).then_some(Stored(&next));
     set_draft(&mut tx, svc.id, draft).await?;
@@ -58,8 +49,7 @@ pub(super) async fn update_service_draft(
     params(IdParams),
     responses(
         (status = 204, description = "Dropped."),
-        (status = 401, description = "Not signed in."),
-        (status = 404, description = "Not found.", body = ErrorBody),
+        (status = 404, description = "No such service.", body = ErrorBody),
     )
 )]
 pub(super) async fn discard_service_draft(
@@ -69,7 +59,7 @@ pub(super) async fn discard_service_draft(
     let mut tx = state.store.write().await?;
     let svc = service::get(&mut *tx, id)
         .await?
-        .ok_or_else(|| ApiError::message(StatusCode::NOT_FOUND, MSG_NO_SERVICE))?;
+        .ok_or_else(|| ApiError::not_found("service"))?;
     set_draft(&mut tx, svc.id, None).await?;
     tx.commit().await?;
     state.changed();

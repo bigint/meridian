@@ -13,6 +13,7 @@ use std::collections::BTreeMap;
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
+use sqlx::PgConnection;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
@@ -28,6 +29,7 @@ use crate::form::FieldErrors;
 use crate::github;
 use crate::report::report;
 use crate::store;
+use crate::vault::{Secret, secrets};
 
 /// The key of the GitHub token.
 const GITHUB: &str = "GITHUB_PAT";
@@ -47,7 +49,6 @@ pub fn routes() -> OpenApiRouter<AppState> {
     operation_id = "listIntegrations",
     responses(
         (status = 200, description = "The keys, in a fixed order.", body = IntegrationList),
-        (status = 401, description = "Not signed in."),
     )
 )]
 async fn list_integrations(
@@ -133,19 +134,18 @@ fn secret_key(key: &str) -> Integration {
 }
 
 /// The GitHub token: kept in Settings, else `GITHUB_PAT` from the
-/// environment; only the one in Settings can be removed here.
+/// environment; only the one in Settings can be removed here, even when it
+/// no longer opens.
 async fn github_integration(state: &AppState) -> Result<Integration, ApiError> {
-    let kept = github::load_token(&state.store, state.vault.as_ref())
+    let from = github::token_from(&state.store, state.vault.as_ref(), &state.config)
+        .await
+        .map(ValueSource::from);
+    let kept = secrets::exists(state.store.read(), Secret::GitHubToken)
         .await
         .map_err(ApiError::internal)?;
-    let from = match kept {
-        Some(token) if !token.is_empty() => Some(ValueSource::Settings),
-        _ if !state.config.github_token.is_empty() => Some(ValueSource::Environment),
-        _ => None,
-    };
     Ok(Integration {
         set: from.is_some(),
-        removable: from == Some(ValueSource::Settings),
+        removable: kept,
         from,
         ..secret_key(GITHUB)
     })
@@ -209,7 +209,6 @@ fn value_error(message: impl Into<String>) -> ApiError {
     request_body(content = IntegrationValue, content_type = "application/json"),
     responses(
         (status = 204, description = "Checked and kept."),
-        (status = 401, description = "Not signed in."),
         (status = 404, description = "No such key.", body = ErrorBody),
         (status = 422, description = "The value is missing, or the service refused it.", body = FormErrors),
     )
@@ -222,7 +221,7 @@ async fn set_integration(
 ) -> Result<StatusCode, ApiError> {
     let value = body.value.trim();
     if key != GITHUB && key != CLOUDFLARE {
-        return Err(ApiError::message(StatusCode::NOT_FOUND, "No such key."));
+        return Err(ApiError::not_found("key"));
     }
     if value.is_empty() {
         return Err(value_error("can't be blank"));
@@ -230,24 +229,28 @@ async fn set_integration(
     if state.vault.is_none() {
         return Err(value_error("can't be kept without MERIDIAN_SECRETS_KEY"));
     }
-    let summary = if key == GITHUB {
+    let actor = signed_in.user.id;
+    if key == GITHUB {
         let login = github::check_token(&state.http, &state.config.github_api_url, value)
             .await
             .map_err(|err| value_error(err.to_string()))?;
-        github::save_token(&state.store, state.vault.as_ref(), value)
+        let mut tx = state.store.write().await?;
+        github::save_token(&mut tx, state.vault.as_ref(), value)
             .await
             .map_err(ApiError::internal)?;
-        use_github(&state).await?;
-        format!("Saved {GITHUB} for {login}")
+        let summary = format!("Saved {GITHUB} for {login}");
+        record(&mut tx, actor, "integration.set", summary).await?;
+        tx.commit().await?;
+        use_github(&state).await;
     } else {
         let account = state
             .cloudflare
             .save_token(value)
             .await
             .map_err(|err| refused(&err))?;
-        format!("Saved {CLOUDFLARE} for {account}")
-    };
-    record(&state, signed_in.user.id, "integration.set", summary).await?;
+        let summary = format!("Saved {CLOUDFLARE} for {account}");
+        record_after(&state, actor, "integration.set", summary).await;
+    }
     state.changed();
     Ok(StatusCode::NO_CONTENT)
 }
@@ -292,7 +295,6 @@ fn refusal(err: &CloudflareError) -> Option<String> {
     params(IntegrationKeyParams),
     responses(
         (status = 200, description = "Forgotten; left lists what Cloudflare refused to delete.", body = IntegrationRemoved),
-        (status = 401, description = "Not signed in."),
         (status = 404, description = "No such key, or it can't be removed.", body = ErrorBody),
     )
 )]
@@ -301,59 +303,55 @@ async fn delete_integration(
     signed_in: SignedIn,
     Path(IntegrationKeyParams { key }): Path<IntegrationKeyParams>,
 ) -> Result<Json<IntegrationRemoved>, ApiError> {
+    let actor = signed_in.user.id;
+    let summary = format!("Removed {key}");
     let left = match key.as_str() {
         GITHUB => {
-            github::delete_token(&state.store)
+            let mut tx = state.store.write().await?;
+            github::delete_token(&mut tx)
                 .await
                 .map_err(ApiError::internal)?;
-            use_github(&state).await?;
+            record(&mut tx, actor, "integration.removed", summary).await?;
+            tx.commit().await?;
+            use_github(&state).await;
             Vec::new()
         }
-        CLOUDFLARE => state
-            .cloudflare
-            .disconnect()
-            .await
-            .map_err(ApiError::internal)?,
-        _ => {
-            return Err(ApiError::message(
-                StatusCode::NOT_FOUND,
-                "That key can't be removed.",
-            ));
+        CLOUDFLARE => {
+            let left = state
+                .cloudflare
+                .disconnect()
+                .await
+                .map_err(ApiError::internal)?;
+            record_after(&state, actor, "integration.removed", summary).await;
+            left
         }
+        _ => return Err(ApiError::not_found("key")),
     };
-    record(
-        &state,
-        signed_in.user.id,
-        "integration.removed",
-        format!("Removed {key}"),
-    )
-    .await?;
     state.changed();
     Ok(Json(IntegrationRemoved { left }))
 }
 
 /// Points the process's GitHub client at the token in use now.
-async fn use_github(state: &AppState) -> Result<(), ApiError> {
+async fn use_github(state: &AppState) {
     github::use_github(
         &state.store,
         state.vault.as_ref(),
         &state.git,
         &state.config,
     )
-    .await
-    .map_err(ApiError::internal)
+    .await;
 }
 
-/// Keeps an event about Meridian's own settings.
+/// Keeps an event about Meridian's own settings, in the write transaction
+/// that makes the change.
 async fn record(
-    state: &AppState,
+    conn: &mut PgConnection,
     actor: i64,
     action: &str,
     summary: String,
 ) -> Result<(), ApiError> {
-    let mut tx = state.store.write().await?;
     events::record(
-        &mut *tx,
+        conn,
         Event {
             action,
             actor: Some(actor),
@@ -363,7 +361,20 @@ async fn record(
         },
     )
     .await
-    .map_err(ApiError::internal)?;
-    tx.commit().await?;
-    Ok(())
+    .map_err(ApiError::internal)
+}
+
+/// [`record`] for a change the Cloudflare reconciler already committed in a
+/// transaction of its own. The change stands either way, so a failure here
+/// is logged, not answered.
+async fn record_after(state: &AppState, actor: i64, action: &str, summary: String) {
+    let recorded = async {
+        let mut tx = state.store.write().await?;
+        record(&mut tx, actor, action, summary).await?;
+        tx.commit().await?;
+        Ok::<_, ApiError>(())
+    };
+    if let Err(err) = recorded.await {
+        tracing::warn!(action, error = ?err, "record an integration event");
+    }
 }

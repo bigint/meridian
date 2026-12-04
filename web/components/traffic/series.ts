@@ -1,6 +1,7 @@
 import type { components } from "@/lib/api/schema";
 
 export type Series = components["schemas"]["HistorySeries"];
+export type Warning = components["schemas"]["HistoryWarning"];
 type Line = Series["series"][number];
 
 type Points = Line["points"];
@@ -65,18 +66,16 @@ export const divide = (
   return points.map(([t, v]) => [t ?? 0, v == null ? null : v / by]);
 };
 
-const SHORTENED = /^W_RANGE_SHORTENED: (.*)$/;
-
-// The messages of the warnings that say a range was cut to what is kept,
-// without their code: "http is kept for 14 days".
+// The messages of the warnings that say a range was cut to what is kept:
+// "http is kept for 14 days".
 export const shortenedMessages = (
-  warnings: readonly string[] | undefined
+  warnings: readonly Warning[] | undefined
 ): string[] => {
   const out: string[] = [];
   for (const w of warnings ?? []) {
-    const m = SHORTENED.exec(w);
-    const message = m?.[1];
-    if (message && !out.includes(message)) out.push(message);
+    if (w.code === "W_RANGE_SHORTENED" && !out.includes(w.message)) {
+      out.push(w.message);
+    }
   }
   return out;
 };
@@ -85,11 +84,11 @@ export const shortenedMessages = (
 // answer says only that much is kept.
 export const windowLabel = (
   range: string,
-  warnings: readonly string[] | undefined
+  warnings: readonly Warning[] | undefined
 ): string => {
-  const days = shortenedMessages(warnings)
-    .map((m) => /kept for (\d+) days?/.exec(m)?.[1])
-    .filter((d): d is string => d !== undefined)
-    .map(Number);
+  const days = (warnings ?? [])
+    .filter((w) => w.code === "W_RANGE_SHORTENED")
+    .map((w) => w.days)
+    .filter((d): d is number => d !== undefined);
   return days.length > 0 ? `last ${Math.min(...days)} days` : range;
 };

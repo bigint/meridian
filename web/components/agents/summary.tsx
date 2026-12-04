@@ -1,8 +1,13 @@
 import { Fragment } from "react";
+import { dotClass } from "@/components/ui/status";
 import { cx } from "@/lib/cx";
-import { StatusDot } from "./agents-table";
-import { type AgentStatus, type ServerSummary, statusOf } from "./fleet";
-import { compareVersions, newest } from "./versions";
+import {
+  type AgentStatus,
+  agentLook,
+  type ServerSummary,
+  statusOf
+} from "./fleet";
+import { isBehind, newest } from "./versions";
 
 const words: Record<AgentStatus, string> = {
   reporting: "reporting",
@@ -19,9 +24,8 @@ export const Summary = ({ servers }: { servers: ServerSummary[] }) => {
   const count = (status: AgentStatus) =>
     servers.filter((s) => statusOf(s) === status).length;
   const latest = newest(servers.map((s) => s.agent_version));
-  const behind = servers.filter(
-    (s) =>
-      latest && s.agent_version && compareVersions(s.agent_version, latest) < 0
+  const behind = servers.filter((s) =>
+    isBehind(s.agent_version, latest)
   ).length;
   const intervals = servers.flatMap((s) =>
     s.interval_seconds ? [s.interval_seconds] : []
@@ -44,7 +48,10 @@ export const Summary = ({ servers }: { servers: ServerSummary[] }) => {
               status === "silent" && "text-warn"
             )}
           >
-            <StatusDot status={status} />
+            <span
+              className={dotClass(agentLook[status].tone)}
+              aria-hidden="true"
+            />
             {n} {words[status]}
           </span>
         )

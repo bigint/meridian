@@ -1,6 +1,5 @@
-import { Badge } from "@/components/page";
-import type { Tone } from "@/components/ui/tone";
 import type { components } from "@/lib/api/schema";
+import { duration as span } from "@/lib/time";
 
 export type Deployment = components["schemas"]["Deployment"];
 
@@ -11,25 +10,6 @@ type Shown = Deployment["status"] | "superseded";
 
 export const shownStatus = (d: Deployment, activeId: number | null): Shown => {
   return d.status === "active" && d.id !== activeId ? "superseded" : d.status;
-};
-
-// Each status is a symbol and a word as well as a tint, so colour is never
-// the only cue.
-const looks: Record<Shown, { tone: Tone; text: string }> = {
-  queued: { tone: "info", text: "… Queued" },
-  building: { tone: "info", text: "↻ Building" },
-  deploying: { tone: "info", text: "↑ Deploying" },
-  active: { tone: "ok", text: "✓ Active" },
-  superseded: { tone: "mute", text: "– Superseded" },
-  failed: { tone: "bad", text: "✕ Failed" },
-  cancelled: { tone: "mute", text: "⊘ Cancelled" },
-  removed: { tone: "mute", text: "Removed" }
-};
-
-export const StatusBadge = ({ status }: { status: Shown | null }) => {
-  if (!status) return <Badge>No deploys yet</Badge>;
-  const look = looks[status];
-  return <Badge tone={look.tone}>{look.text}</Badge>;
 };
 
 export const kindWords: Record<Deployment["kind"], string> = {
@@ -49,28 +29,16 @@ export const seconds = (
   return Number.isFinite(s) && s >= 0 ? s : null;
 };
 
-// duration is a span as the deploy pages say it: "41 s", "2 m 31 s",
-// "1 h 4 m".
+// duration is a span as the deploy pages say it (lib/time duration), or a
+// dash without one.
 export const duration = (s: number | null): string => {
-  if (s == null) return "—";
-  const whole = Math.round(s);
-  if (whole < 60) return `${whole} s`;
-  const m = Math.floor(whole / 60);
-  if (m < 60) return `${m} m ${String(whole % 60).padStart(2, "0")} s`;
-  return `${Math.floor(m / 60)} h ${m % 60} m`;
+  return s == null ? "—" : span(s);
 };
 
 // tookSeconds is how long a deployment took from being asked for to being
 // done (live, failed or cancelled); null while it runs.
 export const tookSeconds = (d: Deployment): number | null => {
   return seconds(d.created_at, d.finished_at);
-};
-
-// clock is a time of day in UTC, "14:12", for "made 18 min ago, 14:12".
-export const clock = (time: string): string => {
-  const d = new Date(time);
-  const two = (n: number) => String(n).padStart(2, "0");
-  return `${two(d.getUTCHours())}:${two(d.getUTCMinutes())}`;
 };
 
 // wentLive says whether a deployment went live: it is active, or it was

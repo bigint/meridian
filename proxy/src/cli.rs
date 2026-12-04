@@ -12,16 +12,11 @@ use std::time::Duration;
 use clap::{Args, Parser, Subcommand};
 use http::StatusCode;
 
-use crate::report::report;
 use meridian_proto::duration::{format_duration, parse_duration};
 use meridian_proto::proxy::DeployRequest;
 use meridian_proto::proxy::client::{ControlClient, ControlError};
+use meridian_proto::runtime::{VERSION, report};
 
-/// `MERIDIAN_VERSION` at build time, else `dev`.
-pub const VERSION: &str = match option_env!("MERIDIAN_VERSION") {
-    Some(version) => version,
-    None => "dev",
-};
 pub use meridian_proto::proxy::DEFAULT_SOCKET;
 pub const DEFAULT_STATE: &str = "/var/lib/meridian-proxy/state.json";
 
@@ -34,6 +29,7 @@ const LIST_TIMEOUT: Duration = Duration::from_secs(5);
 #[derive(Debug, Parser)]
 #[command(
     name = "meridian-proxy",
+    version = VERSION,
     about = "Meridian's reverse proxy, and the CLI that controls it"
 )]
 pub struct Cli {
@@ -74,7 +70,8 @@ pub struct RunArgs {
     /// The control socket.
     #[arg(long, default_value = DEFAULT_SOCKET)]
     pub socket: PathBuf,
-    /// Where the services are saved; `remote.json` sits beside it.
+    /// Where the services are saved; `remote.json` and `peers.json` sit
+    /// beside it.
     #[arg(long, default_value = DEFAULT_STATE)]
     pub state: PathBuf,
     /// The certificate served on the HTTPS listener (PEM).

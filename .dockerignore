@@ -7,19 +7,11 @@
 !/rust-toolchain.toml
 !/proto/
 !/proxy/
-!/agent/
 !/node/
 !/server/
 !/web/
 
 # Never in the context, wherever they are.
-/.git/
-/.superpowers/
-/.claude/
-/storage/
-/log/
-/tmp/
-/target/
 **/.env*
 **/node_modules/
 **/.DS_Store

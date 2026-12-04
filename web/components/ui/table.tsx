@@ -18,8 +18,8 @@ export const TableWrap = ({
       className={cx(
         "relative overflow-x-auto",
         flush
-          ? "first:rounded-t-[calc(var(--radius-lg)-1px)] last:rounded-b-[calc(var(--radius-lg)-1px)]"
-          : "rounded-lg border border-line"
+          ? "first:rounded-t-[calc(var(--radius-card)-1px)] last:rounded-b-[calc(var(--radius-card)-1px)]"
+          : "rounded-card border border-line"
       )}
     >
       {children}
@@ -59,7 +59,7 @@ export const EmptyRow = ({
   return (
     <tr>
       <td colSpan={columns}>
-        <div className="py-4 text-center text-ink-faint">{children}</div>
+        <div className="py-4 text-center text-ink-muted">{children}</div>
       </td>
     </tr>
   );

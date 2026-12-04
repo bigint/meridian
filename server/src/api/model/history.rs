@@ -18,15 +18,13 @@ pub enum HistoryErrorCode {
     Param,
 }
 
-// Every history answer's error body; `message` says what is wrong with a
-// parameter.
+// Every history answer's error body; `message` says, for people, what is
+// wrong: that ClickHouse isn't answering, or what is wrong with a parameter.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct HistoryError {
     #[schema(inline)]
     pub code: HistoryErrorCode,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[schema(nullable = false)]
-    pub message: Option<String>,
+    pub message: String,
 }
 
 /// ClickHouse isn't answering (E_HISTORY_UNAVAILABLE).
@@ -107,6 +105,60 @@ pub struct DeployMarker {
     pub label: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+pub enum HistoryWarningCode {
+    #[serde(rename = "W_RANGE_SHORTENED")]
+    RangeShortened,
+    #[serde(rename = "W_METRIC_UNAVAILABLE")]
+    MetricUnavailable,
+}
+
+/// What an answer left out, said for people in message: W_RANGE_SHORTENED when table keeps only days of data, so the range starts later; W_METRIC_UNAVAILABLE when metric can't be read as asked.
+#[allow(
+    clippy::doc_markdown,
+    reason = "the doc comment is the contract's description, word for word"
+)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct HistoryWarning {
+    #[schema(inline)]
+    pub code: HistoryWarningCode,
+    /// Such as "http is kept for 14 days"
+    pub message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub table: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<isize>, nullable = false)]
+    pub days: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub metric: Option<String>,
+}
+
+impl HistoryWarning {
+    /// `table` keeps only `days` days, so the range starts later.
+    pub fn range_shortened(table: &str, days: i64) -> Self {
+        Self {
+            code: HistoryWarningCode::RangeShortened,
+            message: format!("{table} is kept for {days} days"),
+            table: Some(table.to_owned()),
+            days: Some(days),
+            metric: None,
+        }
+    }
+
+    /// `metric` can't be read as asked; `message` says why.
+    pub fn metric_unavailable(metric: &str, message: String) -> Self {
+        Self {
+            code: HistoryWarningCode::MetricUnavailable,
+            message,
+            table: None,
+            days: None,
+            metric: Some(metric.to_owned()),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct HistorySeries {
     /// Unix seconds
@@ -118,7 +170,7 @@ pub struct HistorySeries {
     pub step: i64,
     pub series: Vec<HistoryLine>,
     pub deploys: Vec<DeployMarker>,
-    pub warnings: Vec<String>,
+    pub warnings: Vec<HistoryWarning>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
@@ -150,7 +202,7 @@ pub struct HistorySummary {
     pub from: i64,
     pub to: i64,
     pub tiles: Vec<HistoryTile>,
-    pub warnings: Vec<String>,
+    pub warnings: Vec<HistoryWarning>,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -170,7 +222,7 @@ pub struct HistoryTopRow {
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct HistoryTop {
     pub rows: Vec<HistoryTopRow>,
-    pub warnings: Vec<String>,
+    pub warnings: Vec<HistoryWarning>,
 }
 
 // What a history read is about. Every scope but the fleet names one row by

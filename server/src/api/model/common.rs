@@ -1,10 +1,10 @@
-//! What every area shares: the error bodies, references by id and name, the
-//! string map, and the `{id}` path.
+//! What every area shares: the error bodies and the answers built on them,
+//! references by id and name, the string map, and the `{id}` path.
 
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
-use utoipa::{IntoParams, ToSchema};
+use utoipa::{IntoParams, ToResponse, ToSchema};
 
 // Every error answer's body, but a form's and history's. `Error` is the
 // contract's name; in Rust that name belongs to error types.
@@ -14,14 +14,6 @@ pub struct ErrorBody {
     pub error: String,
 }
 
-impl ErrorBody {
-    pub fn new(error: impl Into<String>) -> Self {
-        Self {
-            error: error.into(),
-        }
-    }
-}
-
 // A form's problems, by key; the 422 answer of every form. Keys are written
 // sorted.
 #[derive(Debug, Clone, Default, Serialize, ToSchema)]
@@ -29,28 +21,15 @@ pub struct FormErrors {
     pub errors: BTreeMap<String, Vec<String>>,
 }
 
-impl FormErrors {
-    /// The errors with one problem under one key.
-    pub fn one(key: impl Into<String>, message: impl Into<String>) -> Self {
-        let mut errors = Self::default();
-        errors.add(key, message);
-        errors
-    }
+/// The request can't be read: its JSON body, or a path or query parameter, is missing or of the wrong type.
+#[derive(ToResponse)]
+pub struct Unreadable(pub ErrorBody);
 
-    /// Adds a problem under a key, after any it has.
-    pub fn add(&mut self, key: impl Into<String>, message: impl Into<String>) {
-        self.errors
-            .entry(key.into())
-            .or_default()
-            .push(message.into());
-    }
+/// Not signed in.
+#[derive(ToResponse)]
+pub struct NotSignedIn(pub ErrorBody);
 
-    pub fn is_empty(&self) -> bool {
-        self.errors.is_empty()
-    }
-}
-
-// Something the page links to: an app, a server, a project, a service.
+// Something the page links to: a server, a project, a service.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema, sqlx::FromRow)]
 pub struct NamedRef {
     pub id: i64,

@@ -95,6 +95,11 @@ impl<K: Eq + Hash> Sets<K> {
         }
     }
 
+    /// Whether nobody is in any set.
+    pub fn is_empty(&self) -> bool {
+        self.by_key.is_empty()
+    }
+
     /// Whether anyone is in `key`'s set.
     pub fn any<Q>(&self, key: &Q) -> bool
     where

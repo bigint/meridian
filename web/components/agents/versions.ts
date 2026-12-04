@@ -7,7 +7,7 @@ const parts = (version: string): number[] | null => {
 };
 
 // compareVersions orders two versions, newest last.
-export const compareVersions = (a: string, b: string): number => {
+const compareVersions = (a: string, b: string): number => {
   const x = parts(a);
   const y = parts(b);
   if (!x || !y) return x ? 1 : y ? -1 : a.localeCompare(b);
@@ -25,4 +25,12 @@ export const newest = (versions: readonly (string | null)[]): string | null => {
     if (v && (best === null || compareVersions(v, best) > 0)) best = v;
   }
   return best;
+};
+
+// isBehind says a version is older than the newest reported.
+export const isBehind = (
+  version: string | null | undefined,
+  latest: string | null
+): boolean => {
+  return Boolean(version && latest && compareVersions(version, latest) < 0);
 };

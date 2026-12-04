@@ -19,8 +19,9 @@ use std::time::Duration;
 use futures_util::FutureExt as _;
 use meridian_proto::agent::line::LineStream;
 use meridian_proto::agent::telemetry::{Ids, LogRow, LogStream, Row, Table};
-use meridian_proto::container::{APP_LABEL, APP_PREFIX, PROXY_NAME, ROLE_LABEL, SERVICE_ID_LABEL};
+use meridian_proto::container::PROXY_NAME;
 use meridian_proto::duration::format_duration;
+use meridian_proto::runtime::report;
 use time::format_description::well_known::Rfc3339;
 use time::{OffsetDateTime, UtcOffset};
 use tokio::sync::watch;
@@ -38,7 +39,6 @@ use crate::agent::docker::{
     Docker, DockerError, Inspected, Listed, LogError, LogsFrom, fit_message,
 };
 use crate::agent::live::LINE_OVERHEAD;
-use crate::report::report;
 
 const FOLLOW_EVERY: Duration = Duration::from_secs(5);
 /// A container never followed is read from its start, but no further back.
@@ -74,18 +74,12 @@ impl Source {
         }
     }
 
-    /// The source of a container's lines: the proxy's go to http, a meridian-node app's
-    /// (a `svc-` app with a role) or any container carrying
-    /// `meridian.service` to logs. Anything else, and an app whose service
-    /// id can't be read, isn't followed.
+    /// The source of a container's lines: the proxy's go to http, and any
+    /// container carrying a `meridian.service` id, as every unit meridian-node
+    /// runs does, to logs. Anything else isn't followed.
     fn of(name: &str, labels: &HashMap<String, String>) -> Option<Self> {
         if name == PROXY_NAME {
             return Some(Self::Http);
-        }
-        let label = |key: &str| labels.get(key).map_or("", String::as_str);
-        let app = label(APP_LABEL).starts_with(APP_PREFIX) && !label(ROLE_LABEL).is_empty();
-        if !app && label(SERVICE_ID_LABEL).is_empty() {
-            return None;
         }
         let ids = label_ids(labels);
         (ids.service != 0).then_some(Self::Logs(ids))

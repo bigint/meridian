@@ -30,9 +30,23 @@ const MIGRATIONS: [Migration; 1] = [Migration {
 /// keep them longer.
 const RAW_METRICS_DAYS: i64 = 7;
 
+/// How many days `table` keeps, as retention sets it: events their days,
+/// raw metrics the lesser of a week and the metrics days, the `_1m` tables
+/// the metrics days.
+pub fn kept_days(table: &str, retention: Retention) -> i64 {
+    match table {
+        TABLE_LOGS | TABLE_BUILD_LOGS | TABLE_HTTP => retention.event_days,
+        TABLE_HOST_METRICS | TABLE_CONTAINER_METRICS => {
+            retention.metrics_days.min(RAW_METRICS_DAYS)
+        }
+        _ => retention.metrics_days,
+    }
+}
+
 impl Client {
-    /// Applies the migrations `conn`'s database hasn't had.
-    pub(super) async fn migrate(&self, conn: &Conn) -> Result<(), ClickHouseError> {
+    /// Applies the migrations `conn`'s database hasn't had, and says
+    /// whether there were any.
+    pub(super) async fn migrate(&self, conn: &Conn) -> Result<bool, ClickHouseError> {
         #[derive(Deserialize)]
         struct Applied {
             version: u32,
@@ -53,7 +67,9 @@ impl Client {
             .into_iter()
             .map(|row| row.version)
             .collect();
+        let mut migrated = false;
         for migration in MIGRATIONS.iter().filter(|m| !applied.contains(&m.version)) {
+            migrated = true;
             let failed =
                 |e: ClickHouseError| ClickHouseError::Migration(migration.name, Box::new(e));
             for statement in migration.sql.split(";\n").filter(|s| !s.trim().is_empty()) {
@@ -70,13 +86,11 @@ impl Client {
             .map_err(failed)?;
             tracing::info!(migration = migration.name, "ClickHouse migrated");
         }
-        Ok(())
+        Ok(migrated)
     }
 
-    /// Sets each table's TTL: events their days, raw metrics the lesser of
-    /// a week and the metrics days, the `_1m` tables the metrics days.
-    /// ClickHouse drops what expired as it merges, without rewriting parts
-    /// now.
+    /// Sets each table's TTL to its [`kept_days`]. ClickHouse drops what
+    /// expired as it merges, without rewriting parts now.
     pub(super) async fn retain(
         &self,
         conn: &Conn,
@@ -86,15 +100,8 @@ impl Client {
             return Err(ClickHouseError::Retention);
         }
         for table in TABLES {
-            let days = match table {
-                TABLE_LOGS | TABLE_BUILD_LOGS | TABLE_HTTP => retention.event_days,
-                TABLE_HOST_METRICS | TABLE_CONTAINER_METRICS => {
-                    retention.metrics_days.min(RAW_METRICS_DAYS)
-                }
-                _ => retention.metrics_days,
-            };
             let mut params = Params::new();
-            set(&mut params, "days", days);
+            set(&mut params, "days", kept_days(table, retention));
             let sql = format!(
                 "ALTER TABLE {table} MODIFY TTL toDateTime(ts) + INTERVAL {{days:UInt32}} DAY \
                  SETTINGS materialize_ttl_after_modify = 0"

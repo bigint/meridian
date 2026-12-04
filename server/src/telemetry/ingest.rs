@@ -27,6 +27,7 @@ use super::rows::{Convert, ConvertError};
 use crate::agents::{self, AgentToken};
 use crate::api::AppState;
 use crate::clickhouse::ClickHouseError;
+use crate::join::bearer;
 use crate::report::report;
 
 /// What the endpoint keeps between requests: each server's byte budget and
@@ -160,10 +161,12 @@ async fn take(
         .take(server, declared)
         .map_err(Refusal::Busy)?;
     let body = read_body(headers, body).await?;
-    ingest
-        .budget
-        .take(server, body.len().saturating_sub(declared))
-        .map_err(Refusal::Busy)?;
+    let extra = body.len().saturating_sub(declared);
+    if let Err(wait) = ingest.budget.take(server, extra) {
+        // Refused whole: the agent sends it all again later.
+        ingest.budget.give_back(server, declared);
+        return Err(Refusal::Busy(wait));
+    }
 
     let convert = Convert {
         server,
@@ -194,6 +197,9 @@ async fn take(
             .insert(table.as_str(), &dedup, Bytes::from(converted.rows))
             .await
         {
+            // Nothing was stored, and the agent sends the batch again: it
+            // is charged then, not twice.
+            ingest.budget.give_back(server, declared + extra);
             return Err(insert_failed(table, &err));
         }
     }
@@ -308,15 +314,6 @@ async fn read_body(headers: &HeaderMap, body: Body) -> Result<Vec<u8>, Refusal> 
         Ok(Err(_)) => Err(Refusal::bad_body()),
         Err(err) => Err(Refusal::failed("telemetry: unpack the body", &err)),
     }
-}
-
-/// The bearer token of `Authorization`, the scheme in any case.
-fn bearer(headers: &HeaderMap) -> Option<&str> {
-    let value = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
-    let (scheme, token) = value.split_once(' ').unwrap_or((value, ""));
-    scheme
-        .eq_ignore_ascii_case("bearer")
-        .then_some(token.trim())
 }
 
 fn header_str<'a>(headers: &'a HeaderMap, name: &str) -> &'a str {

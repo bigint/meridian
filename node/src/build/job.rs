@@ -5,8 +5,10 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use meridian_proto::build::{BuildJob, BuildResult, MAX_ERROR_BYTES};
+use meridian_proto::runtime::report;
 use tempfile::TempDir;
 use tokio_util::sync::CancellationToken;
 
@@ -16,7 +18,11 @@ use super::command::{self, StepError};
 use super::log::{self, BuildLog};
 use super::plan::{self, PlanError};
 use super::source::{self, SourceError};
-use crate::report::report;
+use crate::meridian::cut;
+
+/// The longest a build may take, from fetching its source to pushing its
+/// image: one that hangs mustn't hold the builder forever.
+const BUILD_TIMEOUT: Duration = Duration::from_mins(60);
 
 /// Why a build failed, as its log and its result say.
 #[derive(Debug, thiserror::Error)]
@@ -37,6 +43,8 @@ pub enum JobError {
     Metadata(#[source] serde_json::Error),
     #[error("buildctl metadata has no containerimage.digest")]
     NoDigest,
+    #[error("the build took longer than {} minutes", BUILD_TIMEOUT.as_secs() / 60)]
+    TimedOut,
 }
 
 /// Builds `job` and tells Meridian how it went. Returns an error only when
@@ -54,13 +62,14 @@ pub(super) async fn run(
         job.commit,
         job.image
     );
-    // Cancelled when meridian-builder stops, or when Meridian answers a log post with
-    // 409 because the build was cancelled or replaced.
+    // Cancelled when meridian-builder stops, or when Meridian answers a log
+    // post with 409 or 404 because the build was cancelled or replaced.
     let cancel = shutdown.child_token();
     let cancelled_by_meridian = || cancel.is_cancelled() && !shutdown.is_cancelled();
     let (log, shipper) = log::start(api.clone(), id, cancel.clone());
 
-    let built = build_image(api, config, &job, &log, &cancel).await;
+    let deadline = cancel.child_token();
+    let built = within_timeout(build_image(api, config, &job, &log, &deadline), &deadline).await;
     if let Err(err) = &built
         && !cancelled_by_meridian()
     {
@@ -81,7 +90,7 @@ pub(super) async fn run(
             BuildResult::failed("meridian-builder stopped before the build finished")
         }
         Ok(digest) => BuildResult::pushed(digest),
-        Err(err) => BuildResult::failed(truncate(report(&err), MAX_ERROR_BYTES)),
+        Err(err) => BuildResult::failed(cut(&report(&err), MAX_ERROR_BYTES)),
     };
     if result.error.is_empty() {
         tracing::info!("build {id}: pushed {}@{}", job.image, result.digest);
@@ -98,6 +107,24 @@ pub(super) async fn run(
         tracing::info!("build {id}: cancelled before it finished");
     }
     Ok(())
+}
+
+/// `build`, unless it takes longer than [`BUILD_TIMEOUT`]: then the
+/// build's token, the one `build` was given, is cancelled, which stops
+/// its step and removes its directory, and the build has timed out.
+async fn within_timeout(
+    build: impl Future<Output = Result<String, JobError>>,
+    token: &CancellationToken,
+) -> Result<String, JobError> {
+    tokio::pin!(build);
+    tokio::select! {
+        result = &mut build => result,
+        () = tokio::time::sleep(BUILD_TIMEOUT) => {
+            token.cancel();
+            let _ = build.await;
+            Err(JobError::TimedOut)
+        }
+    }
 }
 
 /// Checks out the job's source, runs its steps and returns the pushed
@@ -167,11 +194,4 @@ async fn read_digest(path: &Path) -> Result<String, JobError> {
         .filter(|digest| digest.starts_with("sha256:"))
         .map(str::to_owned)
         .ok_or(JobError::NoDigest)
-}
-
-/// `text` cut to at most `limit` bytes, between characters.
-fn truncate(mut text: String, limit: usize) -> String {
-    let end = text.floor_char_boundary(limit);
-    text.truncate(end);
-    text
 }

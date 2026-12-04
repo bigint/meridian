@@ -12,8 +12,6 @@ const TABLES: Record<string, string> = {
   logs: "Logs"
 };
 
-const SHORTENED = /^W_RANGE_SHORTENED: (\S+) is kept for (\d+) days?$/;
-
 // A span in words: "last 14 days", "last 6 hours".
 const spanWords = (ms: number): string => {
   const hours = Math.round(ms / 3_600_000);
@@ -37,20 +35,28 @@ export type Window = {
 // from); the panel is then labelled with the real window.
 export const windowOf = (
   range: Range,
-  answer: { warnings: string[]; from?: number; to?: number } | undefined | null
+  answer:
+    | {
+        warnings: components["schemas"]["HistoryWarning"][];
+        from?: number;
+        to?: number;
+      }
+    | undefined
+    | null
 ): Window => {
   let span = RANGE_MS[range];
   const notes: string[] = [];
   for (const w of answer?.warnings ?? []) {
-    const m = SHORTENED.exec(w);
-    if (m) {
-      const days = Number(m[2]);
+    const { days, table } = w;
+    if (w.code === "W_RANGE_SHORTENED" && days !== undefined) {
       span = Math.min(span, days * 86_400_000);
       notes.push(
-        `${TABLES[m[1] ?? ""] ?? m[1]} are kept for ${days} ${days === 1 ? "day" : "days"}, so this covers the last ${days === 1 ? "day" : `${days} days`}.`
+        table
+          ? `${TABLES[table] ?? table} are kept for ${days} ${days === 1 ? "day" : "days"}, so this covers the last ${days === 1 ? "day" : `${days} days`}.`
+          : w.message
       );
     } else {
-      notes.push(w.replace(/^W_[A-Z_]+:\s*/, ""));
+      notes.push(w.message);
     }
   }
   if (answer?.from != null && answer.to != null) {

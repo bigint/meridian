@@ -49,29 +49,43 @@ impl Default for Windows {
 }
 
 impl Windows {
-    /// Counts a request for `key` and says whether it is within `limit`. A
-    /// refused request isn't counted.
-    pub fn allow(&self, key: &str, limit: u32) -> bool {
+    /// Counts a request against every `(key, limit)` in `limits` and says
+    /// whether it is within all of them. A request refused by any limit is
+    /// counted against none, so one sender past its own limit never uses up
+    /// a budget it shares with others.
+    pub fn allow(&self, limits: &[(&str, u32)]) -> bool {
         let now = Instant::now();
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         if now - state.swept > WINDOW {
             state.counts.retain(|_, w| now - w.start < WINDOW);
             state.swept = now;
         }
-        let window = state.counts.entry(key.to_owned()).or_insert(Window {
-            start: now,
-            count: 0,
-        });
-        if now - window.start >= WINDOW {
-            *window = Window {
-                start: now,
-                count: 0,
-            };
-        }
-        if window.count >= limit {
+        let used = |state: &State, key: &str| {
+            state
+                .counts
+                .get(key)
+                .filter(|w| now - w.start < WINDOW)
+                .map_or(0, |w| w.count)
+        };
+        if limits
+            .iter()
+            .any(|&(key, limit)| used(&state, key) >= limit)
+        {
             return false;
         }
-        window.count += 1;
+        for &(key, _) in limits {
+            let window = state.counts.entry(key.to_owned()).or_insert(Window {
+                start: now,
+                count: 0,
+            });
+            if now - window.start >= WINDOW {
+                *window = Window {
+                    start: now,
+                    count: 0,
+                };
+            }
+            window.count += 1;
+        }
         true
     }
 }

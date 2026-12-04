@@ -1,6 +1,21 @@
 //! Meridian's HTTP surface: the JSON API the frontend calls, the agents'
 //! endpoints, `/up`, `/live`, and everything else proxied to Next.js.
 //!
+//! # Words
+//!
+//! - A *server* is a machine Meridian knows, joined with a join token. It
+//!   has one or more roles.
+//! - *node* and *builder* are roles, and the programs that play them:
+//!   `meridian-node` runs services' containers, `meridian-builder` builds
+//!   their images. (`control` is the server Meridian itself runs on.)
+//! - The *agent* is the part of `meridian-node` that reports what a server
+//!   runs (`/agent/*`); an agent token lets one report without joining.
+//! - A *service* is what a person deploys: a repository's branch or an
+//!   image, with its settings and variables, in a project. (`fleet` and the
+//!   wire call a service's container an app.)
+//! - A *deployment* is one attempt to run a service as it was set then:
+//!   built, placed on a node, active, then superseded or failed.
+//!
 //! # Adding routes
 //!
 //! Each owner has a file here (or a module for `/agent/*`) with a
@@ -9,10 +24,14 @@
 //! `server/api/openapi.yaml` has them; a handler's doc comment becomes the
 //! summary, so keep it to that line) added with
 //! `OpenApiRouter::new().routes(routes!(handler))`; its schemas come from
-//! `api::model`. Handlers take [`AppState`] and the extractors in
-//! [`extract`] ([`SignedIn`], [`JsonBody`], [`Path`], [`Query`],
-//! [`ClientIp`]) and return `Result<_, ApiError>`. `/agent/*` and `/live`
-//! routes are plain axum routes, outside `openapi.yaml`.
+//! `api::model`. A handler documents its own answers; [`openapi`] adds the
+//! ones every route shares: 400 (`Unreadable`) where there is a parameter or
+//! a body to read, and 401 (`NotSignedIn`) where the gate asks for a
+//! session. Each module's operations carry its tag. Handlers take
+//! [`AppState`] and the extractors in [`extract`] ([`SignedIn`],
+//! [`JsonBody`], [`Path`], [`Query`], [`ClientIp`]) and return
+//! `Result<_, ApiError>`. `/agent/*` and `/live` routes are plain axum
+//! routes, outside `openapi.yaml`.
 //!
 //! # Routes and owners
 //!
@@ -25,7 +44,7 @@
 //! | `GET /api/setup` | getFirstRun | `api::session` | server-core |
 //! | `POST /api/setup` | createFirstUser | `api::session` | server-core |
 //! | `GET /api/settings` | getSettings | `api::settings` | server-core |
-//! | `PUT /api/settings/account` | updateAccountSettings | `api::settings` | server-core |
+//! | `PUT /api/settings/location` | updateHubLocation | `api::settings` | server-core |
 //! | `PUT /api/settings/user` | updateUserSettings | `api::settings` | server-core |
 //! | `GET /api/events` | listEvents | `api::events` | server-core |
 //! | `GET /api/jump` | jump | `api::jump` | server-core |
@@ -47,7 +66,6 @@
 //! | `GET /api/history/series` | historySeries | `api::history` | server-obs |
 //! | `GET /api/history/summary` | historySummary | `api::history` | server-obs |
 //! | `GET /api/history/top` | historyTop | `api::history` | server-obs |
-//! | `GET /api/observability` | getObservability | `api::observability` | server-obs |
 //! | `GET /api/database` | getDatabase | `api::database` | server-obs |
 //! | `PUT /api/database/retention` | updateRetention | `api::database` | server-obs |
 //! | `DELETE /api/database/history` | deleteHistory | `api::database` | server-obs |
@@ -112,7 +130,6 @@ pub mod jointokens;
 pub mod jump;
 pub mod logs;
 pub mod model;
-pub mod observability;
 pub mod projects;
 pub mod query;
 pub mod servers;
@@ -125,11 +142,12 @@ pub mod worldmap;
 
 use axum::Router;
 use axum::extract::{Request, State};
-use axum::http::StatusCode;
+use axum::http::{Method, StatusCode};
 use axum::middleware::{from_fn, from_fn_with_state};
 use axum::response::{IntoResponse, Response};
 use utoipa::OpenApi as _;
-use utoipa::openapi::{InfoBuilder, OpenApi};
+use utoipa::openapi::path::Operation;
+use utoipa::openapi::{InfoBuilder, OpenApi, Ref, RefOr};
 use utoipa_axum::router::OpenApiRouter;
 
 pub use self::error::ApiError;
@@ -143,29 +161,52 @@ use crate::{buildjobs, desired, ingest, join, live, telemetry, web};
 #[openapi()]
 struct ApiDoc;
 
-/// The routes in `openapi.yaml`: `/up` and `/api/*`.
+/// The routes in `openapi.yaml`: `/up` and `/api/*`, each module's under
+/// its tag.
 pub fn documented() -> OpenApiRouter<AppState> {
     OpenApiRouter::with_openapi(ApiDoc::openapi())
-        .merge(up::routes())
-        .merge(session::routes())
-        .merge(settings::routes())
-        .merge(events::routes())
-        .merge(jump::routes())
-        .merge(board::routes())
-        .merge(worldmap::routes())
-        .merge(servers::routes())
-        .merge(jointokens::routes())
-        .merge(agenttokens::routes())
-        .merge(logs::routes())
-        .merge(history::routes())
-        .merge(observability::routes())
-        .merge(database::routes())
-        .merge(github::routes())
-        .merge(projects::routes())
-        .merge(services::routes())
-        .merge(domains::routes())
-        .merge(integrations::routes())
-        .merge(query::routes())
+        .merge(tagged("Health", up::routes()))
+        .merge(tagged("Session", session::routes()))
+        .merge(tagged("Settings", settings::routes()))
+        .merge(tagged("Activity", events::routes()))
+        .merge(tagged("Search", jump::routes()))
+        .merge(tagged("Fleet", board::routes()))
+        .merge(tagged("Fleet", worldmap::routes()))
+        .merge(tagged("Servers", servers::routes()))
+        .merge(tagged("Servers", jointokens::routes()))
+        .merge(tagged("Agents", agenttokens::routes()))
+        .merge(tagged("Logs", logs::routes()))
+        .merge(tagged("History", history::routes()))
+        .merge(tagged("Database", database::routes()))
+        .merge(tagged("GitHub", github::routes()))
+        .merge(tagged("Projects", projects::routes()))
+        .merge(tagged("Services", services::routes()))
+        .merge(tagged("Services", domains::routes()))
+        .merge(tagged("Integrations", integrations::routes()))
+        .merge(tagged("Query", query::routes()))
+}
+
+/// `routes` with each operation under `tag`.
+fn tagged(tag: &str, mut routes: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
+    for (_, _, operation) in operations(routes.get_openapi_mut()) {
+        operation.tags = Some(vec![tag.to_owned()]);
+    }
+    routes
+}
+
+/// Every operation of a document, with its path and method.
+fn operations(doc: &mut OpenApi) -> impl Iterator<Item = (&str, Method, &mut Operation)> {
+    doc.paths.paths.iter_mut().flat_map(|(path, item)| {
+        [
+            (Method::GET, &mut item.get),
+            (Method::PUT, &mut item.put),
+            (Method::POST, &mut item.post),
+            (Method::DELETE, &mut item.delete),
+            (Method::PATCH, &mut item.patch),
+        ]
+        .into_iter()
+        .filter_map(move |(method, operation)| Some((path.as_str(), method, operation.as_mut()?)))
+    })
 }
 
 /// The routes outside the document: `/live`, and the agents' `/agent/*`.
@@ -185,7 +226,33 @@ pub fn openapi() -> OpenApi {
     let (_, mut doc) = documented().split_for_parts();
     doc.merge(model::ModelDoc::openapi());
     doc.info = InfoBuilder::new().title("Meridian").version("1").build();
+    for (path, method, operation) in operations(&mut doc) {
+        shared_answers(operation, &method, path);
+    }
     doc
+}
+
+/// Adds the answers an operation shares with others, unless it documents
+/// its own: 400 where the extractors read a parameter or a body, 401 where
+/// the gate asks for a session. History reads its parameters itself, and
+/// answers one it can't read with its own 422.
+fn shared_answers(operation: &mut Operation, method: &Method, path: &str) {
+    let own_params = operation.responses.responses.get("422").is_some_and(
+        |answer| matches!(answer, RefOr::Ref(r) if *r == Ref::from_response_name("HistoryInvalid")),
+    );
+    let reads = !own_params
+        && (operation.request_body.is_some()
+            || operation.parameters.as_ref().is_some_and(|p| !p.is_empty()));
+    let gated = path.starts_with("/api/") && !gate::is_public(method, path);
+    let responses = &mut operation.responses.responses;
+    for (status, shared, applies) in [("400", "Unreadable", reads), ("401", "NotSignedIn", gated)] {
+        if applies && !responses.contains_key(status) {
+            responses.insert(
+                status.to_owned(),
+                RefOr::Ref(Ref::from_response_name(shared)),
+            );
+        }
+    }
 }
 
 /// The whole HTTP surface, wrapped in the middleware.
@@ -206,7 +273,7 @@ pub fn router(state: &AppState) -> Router {
 /// routes; elsewhere the same as an unknown path.
 async fn wrong_method(state: State<AppState>, request: Request) -> Response {
     if request.uri().path().starts_with("/agent/") {
-        ApiError::empty(StatusCode::METHOD_NOT_ALLOWED).into_response()
+        ApiError::message(StatusCode::METHOD_NOT_ALLOWED, error::MSG_WRONG_METHOD).into_response()
     } else {
         unrouted(state, request).await
     }
@@ -215,7 +282,7 @@ async fn wrong_method(state: State<AppState>, request: Request) -> Response {
 /// A request no route took: 404 under `/api/`, else Next.js's.
 async fn unrouted(state: State<AppState>, request: Request) -> Response {
     if request.uri().path().starts_with("/api/") {
-        ApiError::not_found().into_response()
+        ApiError::NotFound.into_response()
     } else {
         web::proxy(state, request).await
     }

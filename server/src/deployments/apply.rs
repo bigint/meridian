@@ -64,16 +64,18 @@ pub async fn build_source(
 }
 
 /// Promotes the service's staged settings. When they need a new image it
-/// queues a build of `head`, which becomes the service's last head, or of
-/// the last head when `head` is `None`. Otherwise, variables included, it
-/// deploys the active image again with the new settings, since a build never
-/// sees the variables.
+/// queues a build of `head`, read from `source` by [`build_source`], which
+/// becomes the service's last head, or of the last head when `head` is
+/// `None`. Otherwise, variables included, it deploys the active image again
+/// with the new settings, since a build never sees the variables. When the
+/// staged repository or branch is no longer `source`'s,
+/// [`DeployError::SourceChanged`].
 pub async fn apply(
     store: &Store,
     vault: Option<&Vault>,
     service_id: i64,
     actor: i64,
-    head: Option<&Head>,
+    head: Option<(&Source, &Head)>,
     now: OffsetDateTime,
 ) -> Result<Deployment, DeployError> {
     let mut tx = store.write().await?;
@@ -81,11 +83,32 @@ pub async fn apply(
         .await?
         .ok_or(DeployError::NotFound)?;
     let staged = stage(&mut tx, vault, &svc).await?;
+    let head = match head {
+        Some((source, head)) if staged.build => {
+            if !staged.next.source.same_branch(source) {
+                return Err(DeployError::SourceChanged);
+            }
+            Some(head)
+        }
+        _ => None,
+    };
     if let Some(draft) = svc.draft.take() {
         service::set_settings(&mut *tx, svc.id, &draft, now).await?;
         svc.settings = draft;
     }
-    let deployment = redeploy_tx(&mut tx, vault, &svc, actor, staged.build, head, now).await?;
+    let deployment = redeploy_tx(
+        &mut tx,
+        vault,
+        &svc,
+        Redeploy {
+            kind: Kind::Manual,
+            actor,
+            build: staged.build,
+            head,
+        },
+        now,
+    )
+    .await?;
     tx.commit().await?;
     Ok(deployment)
 }
@@ -104,23 +127,50 @@ pub async fn redeploy(
     let svc = service::get(&mut *tx, service_id)
         .await?
         .ok_or(DeployError::NotFound)?;
-    let deployment = redeploy_tx(&mut tx, vault, &svc, actor, false, None, now).await?;
+    let deployment = redeploy_tx(
+        &mut tx,
+        vault,
+        &svc,
+        Redeploy {
+            kind: Kind::Redeploy,
+            actor,
+            build: false,
+            head: None,
+        },
+        now,
+    )
+    .await?;
     tx.commit().await?;
     Ok(deployment)
 }
 
-/// Deploys `svc`'s settings as stored. A repository service builds `head`,
-/// or its last head, when `build` says so or it has no active image; an
+/// How [`redeploy_tx`] deploys.
+struct Redeploy<'a> {
+    /// What the deployment is recorded as, whether it builds or not.
+    kind: Kind,
+    actor: i64,
+    /// Whether a repository service builds, even with an active image.
+    build: bool,
+    /// The commit to build; `None` is the service's last head.
+    head: Option<&'a Head>,
+}
+
+/// Deploys `svc`'s settings as stored. A repository service builds the
+/// head, or its last head, when asked to or when it has no active image; an
 /// image service always takes its settings' image.
 async fn redeploy_tx(
     conn: &mut PgConnection,
     vault: Option<&Vault>,
     svc: &Service,
-    actor: i64,
-    build: bool,
-    head: Option<&Head>,
+    how: Redeploy<'_>,
     now: OffsetDateTime,
 ) -> Result<Deployment, DeployError> {
+    let Redeploy {
+        kind,
+        actor,
+        build,
+        head,
+    } = how;
     let active = row::active(&mut *conn, svc.id).await?;
     let is_repo = svc.settings.source.kind == KIND_REPO;
     let running = active
@@ -140,7 +190,7 @@ async fn redeploy_tx(
         };
         let request = Request {
             service_id: svc.id,
-            kind: Kind::Manual,
+            kind,
             sha,
             message,
             actor: Some(actor),
@@ -154,7 +204,7 @@ async fn redeploy_tx(
         New {
             service_id: svc.id,
             actor_id: Some(actor),
-            kind: Kind::Redeploy,
+            kind,
             commit_sha: &running.commit_sha,
             commit_message: &running.commit_message,
             image: &running.image,
@@ -167,7 +217,7 @@ async fn redeploy_tx(
     .await?;
     let mut details = events::summary(format!("Redeployed {}", svc.name));
     details.insert("deployment_id".to_owned(), json!(deployment.id));
-    details.insert("kind".to_owned(), json!(Kind::Redeploy.as_str()));
+    details.insert("kind".to_owned(), json!(kind.as_str()));
     events::record(
         &mut *conn,
         Event {

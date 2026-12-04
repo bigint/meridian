@@ -1,8 +1,11 @@
 //! What `wg0` should be, read from Meridian's mesh and checked before
-//! anything on the server changes, so a malformed mesh changes nothing.
+//! anything on the server changes. A malformed address changes nothing; a
+//! malformed peer is left out, so the other servers stay reachable.
 
 use std::fmt;
+use std::io;
 use std::net::SocketAddr;
+use std::time::Duration;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
@@ -13,6 +16,8 @@ use super::ApplyError;
 
 /// Holds NAT mappings open between servers behind NAT.
 pub(super) const KEEPALIVE_SECS: u16 = 25;
+/// How long resolving one peer's endpoint may take.
+const RESOLVE_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// `wg0` as Meridian wants it.
 #[derive(Debug)]
@@ -20,8 +25,8 @@ pub(super) struct Wanted {
     /// This server's mesh address with the mesh's prefix.
     pub address: IpNet,
     pub listen_port: u16,
-    /// Every peer: the device's whole set, so one Meridian no longer lists
-    /// is dropped.
+    /// Every peer that resolved: the device's whole set, so one Meridian no
+    /// longer lists is dropped.
     pub peers: Vec<Peer>,
     /// The peers' container subnets, routed through `wg0`. A peer's own
     /// `/32` needs no route: `wg0`'s `/16` address covers it.
@@ -29,6 +34,7 @@ pub(super) struct Wanted {
 }
 
 /// Another server, as WireGuard takes it.
+#[derive(Clone, PartialEq, Eq)]
 pub(super) struct Peer {
     pub public_key: [u8; 32],
     /// Mixed into every handshake with this peer; none when Meridian sent
@@ -52,15 +58,28 @@ impl fmt::Debug for Peer {
 }
 
 impl Wanted {
-    /// Checks `mesh` and resolves the peers' endpoints.
+    /// Checks `mesh` and resolves the peers' endpoints. A peer that is
+    /// malformed or whose endpoint doesn't resolve is logged and left out:
+    /// one bad server mustn't cut this one off from the rest.
     pub(super) async fn resolve(mesh: &node::Mesh) -> Result<Self, ApplyError> {
         let address: IpNet = mesh.address.parse().map_err(|source| ApplyError::Address {
             address: mesh.address.clone(),
             source,
         })?;
-        let mut peers = Vec::with_capacity(mesh.peers.len());
+        let mut peers: Vec<Peer> = Vec::with_capacity(mesh.peers.len());
         for peer in &mesh.peers {
-            peers.push(Peer::resolve(peer).await?);
+            match Peer::resolve(peer).await {
+                Ok(peer) if peers.iter().any(|p| p.public_key == peer.public_key) => {
+                    tracing::warn!(
+                        "mesh: peer {} listed twice; the first kept",
+                        STANDARD.encode(peer.public_key)
+                    );
+                }
+                Ok(peer) => peers.push(peer),
+                Err(err) => {
+                    tracing::warn!("mesh: left out {}", meridian_proto::runtime::report(&err));
+                }
+            }
         }
         let routes = peers
             .iter()
@@ -104,15 +123,16 @@ impl Peer {
                 endpoint: peer.endpoint.clone(),
                 source,
             };
-            let mut found = tokio::net::lookup_host(peer.endpoint.as_str())
+            let lookup = tokio::net::lookup_host(peer.endpoint.as_str());
+            let mut found = tokio::time::timeout(RESOLVE_TIMEOUT, lookup)
                 .await
+                .map_err(|_| failed(io::Error::new(io::ErrorKind::TimedOut, "no answer")))?
                 .map_err(failed)?;
-            Some(found.next().ok_or_else(|| {
-                failed(std::io::Error::new(
-                    std::io::ErrorKind::NotFound,
-                    "no address",
-                ))
-            })?)
+            Some(
+                found
+                    .next()
+                    .ok_or_else(|| failed(io::Error::new(io::ErrorKind::NotFound, "no address")))?,
+            )
         };
         let allowed_ips = peer
             .allowed_ips

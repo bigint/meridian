@@ -3,19 +3,17 @@
 //! configuration, which sends every request to the proxy's tunnel listener on
 //! whichever node it reached.
 
-use std::fmt::Write as _;
-
+use meridian_proto::container::CONNECTOR_NAME as NAME;
 use meridian_proto::node::Tunnel;
-use ring::digest::{SHA256, digest};
+use meridian_proto::sha256_hex;
 use tokio_util::sync::CancellationToken;
 
-use super::docker::{Details, DockerError, Engine, Restart, Spec, State};
+use super::docker::{Details, DockerError, Engine, ImageRef, Restart, Spec, State};
 use super::proxy::{NETWORK, Proxy, ProxyError, STOP_TIMEOUT};
 
-/// The connector run without `MERIDIAN_CLOUDFLARED_IMAGE`.
-pub const DEFAULT_IMAGE: &str = "cloudflare/cloudflared:2026.11.2";
-/// The connector's container.
-const NAME: &str = "cloudflared";
+/// The connector run without `MERIDIAN_CLOUDFLARED_IMAGE`, by digest: it
+/// holds the tunnel's token.
+pub const DEFAULT_IMAGE: &str = "cloudflare/cloudflared:2026.11.2@sha256:55c7e3e8d89d5e8d20b75a82f3602cbf98e06db406e73e282073cfdc5a9a3af6";
 /// Holds a hash of what the connector was made with, so a new token or
 /// image replaces it. Only a container carrying it is meridian-node's to remove.
 const HASH_LABEL: &str = "meridian.tunnel.hash";
@@ -78,7 +76,7 @@ pub async fn apply(
     }
     engine.ensure_network(NETWORK, None).await?;
     let spec = Spec {
-        image: image.to_owned(),
+        image: ImageRef::parse(image).pinned(),
         cmd: COMMAND.map(str::to_owned).to_vec(),
         env: vec![format!("TUNNEL_TOKEN={}", tunnel.token)],
         labels: [(HASH_LABEL.to_owned(), want)].into(),
@@ -86,6 +84,8 @@ pub async fn apply(
         ports: Vec::new(),
         network: NETWORK.to_owned(),
         restart: Restart::Always,
+        cap_drop: Vec::new(),
+        stop_timeout: None,
     };
     let id = engine.create(NAME, spec).await?;
     engine.start(&id).await?;
@@ -104,10 +104,7 @@ async fn drop_connector(engine: &Engine, container: &Details) -> Result<(), Dock
 /// command and token: the token itself is never put in a label.
 fn hash(image: &str, token: &str) -> String {
     let input = format!("{image}\0{}\0{token}", COMMAND.join(" "));
-    let mut out = String::with_capacity(32);
-    for byte in &digest(&SHA256, input.as_bytes()).as_ref()[..16] {
-        // Writing to a String cannot fail.
-        let _ = write!(out, "{byte:02x}");
-    }
-    out
+    let mut hash = sha256_hex(input.as_bytes());
+    hash.truncate(32);
+    hash
 }

@@ -19,7 +19,11 @@ export const ServiceVariablesView = () => {
       {isStatus(variables.error, 409) ? (
         <VariablesNeedKey />
       ) : variables.data ? (
-        <Variables service={service} vars={variables.data.vars} />
+        <Variables
+          service={service}
+          vars={variables.data.vars}
+          readAt={variables.dataUpdatedAt}
+        />
       ) : (
         <Pending queries={[variables]} />
       )}

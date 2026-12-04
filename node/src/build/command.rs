@@ -1,7 +1,8 @@
 //! Runs a build's steps (`railpack`, `buildctl`) with their output in the
 //! build's log. Each runs in its own process group, so a cancel kills
-//! everything it started; and without meridian-builder's token, since the steps run code
-//! from the repository.
+//! everything it started; and with only the environment it needs, since
+//! the steps run code from the repository: meridian-builder's token and
+//! anything else in its environment stay out.
 
 use std::io;
 use std::path::Path;
@@ -19,11 +20,30 @@ use tokio_util::sync::CancellationToken;
 
 use super::log::BuildLog;
 use super::plan::Step;
-use crate::meridian::TOKEN_ENV;
 
 /// How long a finished or killed step's output may keep coming: a process
 /// it left behind can hold the pipes open.
 const OUTPUT_GRACE: Duration = Duration::from_secs(5);
+
+/// The variables a step gets from meridian-builder's environment, when set:
+/// where programs and the registry credentials are, temporary files,
+/// certificates and proxies.
+const PASSED_ENV: [&str; 12] = [
+    "PATH",
+    "HOME",
+    "TMPDIR",
+    "DOCKER_CONFIG",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "NO_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "no_proxy",
+];
+/// And every variable that starts with this: Railpack's own settings.
+const PASSED_PREFIX: &str = "RAILPACK_";
 
 /// A step didn't run or didn't succeed.
 #[derive(Debug, thiserror::Error)]
@@ -47,10 +67,15 @@ pub(super) async fn run(
     log: &BuildLog,
     cancel: &CancellationToken,
 ) -> Result<(), StepError> {
+    let passed = std::env::vars_os().filter(|(name, _)| {
+        name.to_str()
+            .is_some_and(|name| PASSED_ENV.contains(&name) || name.starts_with(PASSED_PREFIX))
+    });
     let mut child = Command::new(step.program)
         .args(&step.args)
         .current_dir(dir)
-        .env_remove(TOKEN_ENV)
+        .env_clear()
+        .envs(passed)
         .env("BUILDKIT_HOST", buildkit_host)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

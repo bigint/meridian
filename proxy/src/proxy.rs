@@ -17,8 +17,10 @@ use http::header::{
     HeaderValue, PROXY_AUTHENTICATE, PROXY_AUTHORIZATION, TE, TRAILER, TRANSFER_ENCODING, UPGRADE,
     USER_AGENT,
 };
+use http::request::Parts;
 use http::uri::PathAndQuery;
 use http::{Extensions, Request, Response, StatusCode, Uri, Version};
+use http_body_util::{Either, Empty};
 use hyper::body::{Body, Frame, Incoming, SizeHint};
 use hyper::upgrade::OnUpgrade;
 use hyper_util::client::legacy::Client;
@@ -28,12 +30,19 @@ use meridian_proto::access::{ACCESS_LEVEL, ACCESS_MSG, AccessLine};
 
 use crate::access_log::{self, AccessLog};
 use crate::remote::Remote;
-use crate::report::report;
+use crate::service::Service;
 use crate::table::{Lease, Table, host_only};
+use crate::trust::Trust;
+use meridian_proto::runtime::report;
 
 /// nginx's status for a client that went away before its response was
 /// sent. It is only ever logged: nobody is left to read it.
 const CLIENT_CLOSED: u16 = 499;
+/// The access line's service for a request sent on to another node's proxy.
+const REMOTE_SERVICE: &str = "remote";
+/// The one fixed access-line field a logged request header's key could
+/// take: `Content-Length` logged as a header would repeat it.
+const FIXED_REQUEST_KEY: &str = "req_content_length";
 
 const X_FORWARDED_FOR: HeaderName = HeaderName::from_static("x-forwarded-for");
 const X_FORWARDED_HOST: HeaderName = HeaderName::from_static("x-forwarded-host");
@@ -56,8 +65,18 @@ const HOP_BY_HOP: [HeaderName; 9] = [
     UPGRADE,
 ];
 
+/// What the proxy sends a backend: the client's body, or none for a request
+/// that may go to a second address, which an [`Incoming`] can't.
+type UpstreamBody = Either<Incoming, Empty<Bytes>>;
+
 /// The client for backends: HTTP/1.1, pooled.
-pub type UpstreamClient = Client<HttpConnector, Incoming>;
+pub type UpstreamClient = Client<HttpConnector, UpstreamBody>;
+
+/// How long an idle connection to a backend is kept for the next request:
+/// under the 5s Node.js servers keep one and the 10s Meridian and another
+/// node's proxy keep one, so no request goes out on a connection the
+/// backend is closing.
+const UPSTREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(4);
 
 pub fn upstream_client() -> UpstreamClient {
     let mut connector = HttpConnector::new();
@@ -66,7 +85,7 @@ pub fn upstream_client() -> UpstreamClient {
     connector.set_nodelay(true);
     Client::builder(TokioExecutor::new())
         .pool_timer(TokioTimer::new())
-        .pool_idle_timeout(Duration::from_secs(90))
+        .pool_idle_timeout(UPSTREAM_IDLE_TIMEOUT)
         .pool_max_idle_per_host(64)
         .build(connector)
 }
@@ -77,12 +96,20 @@ pub struct Proxy {
     table: Arc<Table>,
     /// Where hosts this node doesn't serve go: only on the tunnel listener.
     remote: Option<Arc<Remote>>,
-    /// Whether the peer is a proxy the proxy trusts, a Cloudflare Tunnel
+    /// Which peers are a proxy the proxy trusts, a Cloudflare Tunnel
     /// connector or another node's proxy, whose forwarding headers count.
-    trusted: bool,
+    trust: Arc<Trust>,
     tls: bool,
     log: AccessLog,
     client: UpstreamClient,
+}
+
+/// Who a connection came from.
+#[derive(Debug, Clone, Copy)]
+pub struct Peer {
+    pub addr: SocketAddr,
+    /// Whether its forwarding headers count.
+    pub trusted: bool,
 }
 
 impl Proxy {
@@ -91,7 +118,7 @@ impl Proxy {
         Self {
             table,
             remote: None,
-            trusted: false,
+            trust: Arc::new(Trust::Nobody),
             tls: false,
             log,
             client,
@@ -99,8 +126,8 @@ impl Proxy {
     }
 
     #[must_use]
-    pub fn trusted(mut self) -> Self {
-        self.trusted = true;
+    pub fn trusting(mut self, trust: Trust) -> Self {
+        self.trust = Arc::new(trust);
         self
     }
 
@@ -116,12 +143,16 @@ impl Proxy {
         self
     }
 
+    /// The peer at `addr`, and whether this listener trusts it.
+    pub async fn peer(&self, addr: SocketAddr) -> Peer {
+        Peer {
+            addr,
+            trusted: self.trust.trusts(addr.ip()).await,
+        }
+    }
+
     /// Proxies one request from `peer`.
-    pub async fn handle(
-        &self,
-        mut req: Request<Incoming>,
-        peer: SocketAddr,
-    ) -> Response<ProxyBody> {
+    pub async fn handle(&self, mut req: Request<Incoming>, peer: Peer) -> Response<ProxyBody> {
         let start = Instant::now();
         // Two Host headers would let the backend read a host other than the
         // one routed by.
@@ -129,21 +160,25 @@ impl Proxy {
             return bad_request();
         }
         let host = request_host(&req).to_owned();
-        let Some(route) = self.route(&host) else {
+        let Some(mut route) = self.route(&host) else {
             return not_found();
         };
         let line = self.access_line(&req, &host, peer, &route);
         // Logs 499 if the client goes away before the response is ready,
         // which drops this future.
-        let pending = Guard(Some(Pending {
+        let mut pending = Guard(Some(Pending {
             log: self.log.clone(),
             line,
             start,
-            lease: route.lease,
+            lease: route.lease.take(),
         }));
 
         let upgrade = upgrade_protocol(&req);
         let client_upgrade = upgrade.is_some().then(|| hyper::upgrade::on(&mut req));
+        // Only a request with no body can be sent twice.
+        if !req.body().is_end_stream() {
+            route.fallback = None;
+        }
         let outgoing = match self.outgoing(req, &route.target, &host, peer, upgrade) {
             Ok(outgoing) => outgoing,
             Err(err) => {
@@ -151,17 +186,8 @@ impl Proxy {
                 return pending.respond_empty(StatusCode::BAD_GATEWAY);
             }
         };
-        let response = match self.client.request(outgoing).await {
-            Ok(response) => response,
-            Err(err) => {
-                tracing::warn!(
-                    service = route.service,
-                    target = route.target,
-                    error = %report(&err),
-                    "proxy error",
-                );
-                return pending.respond_empty(StatusCode::BAD_GATEWAY);
-            }
+        let Some(response) = self.send(outgoing, &route, &mut pending).await else {
+            return pending.respond_empty(StatusCode::BAD_GATEWAY);
         };
         match client_upgrade {
             Some(client) if response.status() == StatusCode::SWITCHING_PROTOCOLS => {
@@ -175,18 +201,68 @@ impl Proxy {
         if let Some((service, lease)) = self.table.acquire(host) {
             return Some(Route {
                 target: lease.target().addr().to_owned(),
-                service: service.name,
-                log_request_headers: service.log_request_headers,
+                fallback: None,
+                service: Some(service),
                 lease: Some(lease),
             });
         }
-        let target = self.remote.as_ref()?.pick(host)?;
+        let (target, fallback) = self.remote.as_ref()?.pick(host)?;
         Some(Route {
-            service: "remote".to_owned(),
             target,
-            log_request_headers: Vec::new(),
+            fallback,
+            service: None,
             lease: None,
         })
+    }
+
+    /// Sends `outgoing` to the route's target and, when that can't be
+    /// reached and the route has a fallback, once more to the fallback: a
+    /// request that never connected never left. Failures are logged; `None`
+    /// is a 502.
+    async fn send(
+        &self,
+        outgoing: Request<Incoming>,
+        route: &Route,
+        pending: &mut Guard,
+    ) -> Option<Response<Incoming>> {
+        let failed = |target: &str, err: &hyper_util::client::legacy::Error| {
+            tracing::warn!(
+                service = route.service_name(),
+                target,
+                error = %report(err),
+                "proxy error",
+            );
+        };
+        let Some(fallback) = &route.fallback else {
+            return self
+                .client
+                .request(outgoing.map(Either::Left))
+                .await
+                .inspect_err(|err| failed(&route.target, err))
+                .ok();
+        };
+        // The body is empty: send none, so the request can go again.
+        let (parts, _) = outgoing.into_parts();
+        let retry = match retargeted(&parts, fallback) {
+            Ok(retry) => Some(retry),
+            Err(err) => {
+                tracing::warn!(target = fallback, error = %report(&err), "invalid target");
+                None
+            }
+        };
+        let first = Request::from_parts(parts, Either::Right(Empty::new()));
+        let err = match self.client.request(first).await {
+            Ok(response) => return Some(response),
+            Err(err) => err,
+        };
+        failed(&route.target, &err);
+        let retry = retry.filter(|_| err.is_connect())?;
+        pending.retarget(fallback);
+        self.client
+            .request(retry)
+            .await
+            .inspect_err(|err| failed(fallback, err))
+            .ok()
     }
 
     /// The request to send to `target`: same method, path and body, Host set
@@ -197,16 +273,11 @@ impl Proxy {
         req: Request<Incoming>,
         target: &str,
         host: &str,
-        peer: SocketAddr,
+        peer: Peer,
         upgrade: Option<HeaderValue>,
     ) -> Result<Request<Incoming>, http::Error> {
         let (mut parts, body) = req.into_parts();
-        let path = parts.uri.path_and_query().map_or("/", PathAndQuery::as_str);
-        parts.uri = Uri::builder()
-            .scheme("http")
-            .authority(target)
-            .path_and_query(path)
-            .build()?;
+        parts.uri = upstream_uri(&parts.uri, target)?;
         let from_h2 = parts.version == Version::HTTP_2;
         parts.version = Version::HTTP_11;
         parts.extensions = Extensions::new();
@@ -232,14 +303,14 @@ impl Proxy {
             headers.insert(HOST, value);
         }
 
-        let prior_for = self
+        let prior_for = peer
             .trusted
             .then(|| joined(headers, &X_FORWARDED_FOR))
             .flatten();
         // A trusted proxy's scheme stands: the visitor's, not the hop's.
         let proto = match header(headers, &X_FORWARDED_PROTO) {
-            "https" if self.trusted => "https",
-            "http" if self.trusted => "http",
+            "https" if peer.trusted => "https",
+            "http" if peer.trusted => "http",
             _ if self.tls => "https",
             _ => "http",
         };
@@ -251,7 +322,14 @@ impl Proxy {
         ] {
             headers.remove(name);
         }
-        let peer_ip = peer.ip().to_string();
+        // Cloudflare's say about the visitor stands only when Cloudflare
+        // said it: anyone else's would reach the backend as if it had.
+        if !peer.trusted {
+            for name in [CF_CONNECTING_IP, CF_IPCOUNTRY, CF_RAY] {
+                headers.remove(name);
+            }
+        }
+        let peer_ip = peer.addr.ip().to_string();
         let forwarded_for = match prior_for {
             Some(prior) => format!("{prior}, {peer_ip}"),
             None => peer_ip,
@@ -274,12 +352,12 @@ impl Proxy {
         &self,
         req: &Request<Incoming>,
         host: &str,
-        peer: SocketAddr,
+        peer: Peer,
         route: &Route,
     ) -> AccessLine {
         let headers = req.headers();
-        let peer_ip = peer.ip().to_string();
-        let (client_ip, country, cf_ray) = if self.trusted {
+        let peer_ip = peer.addr.ip().to_string();
+        let (client_ip, country, cf_ray) = if peer.trusted {
             let first_for = header(headers, &X_FORWARDED_FOR)
                 .split(',')
                 .next()
@@ -304,12 +382,11 @@ impl Proxy {
             (peer_ip.clone(), String::new(), String::new())
         };
         let request_headers = route
-            .log_request_headers
+            .log_request_headers()
             .iter()
             .filter_map(|name| {
                 let value = headers.get(name.as_str())?.to_str().ok()?;
-                let key = format!("req_{}", name.to_ascii_lowercase().replace('-', "_"));
-                (!value.is_empty()).then(|| (key, value.to_owned()))
+                (!value.is_empty()).then(|| (request_header_key(name), value.to_owned()))
             })
             .collect();
 
@@ -317,7 +394,7 @@ impl Proxy {
             time: String::new(),
             level: ACCESS_LEVEL.to_owned(),
             msg: ACCESS_MSG.to_owned(),
-            service: route.service.clone(),
+            service: route.service_name().to_owned(),
             target: route.target.clone(),
             host: host_only(host).to_owned(),
             path: req.uri().path().to_owned(),
@@ -341,11 +418,39 @@ impl Proxy {
 
 /// Where one request goes.
 struct Route {
-    service: String,
     target: String,
-    log_request_headers: Vec<String>,
+    /// Where a remote route's request goes when `target` can't be reached.
+    fallback: Option<String>,
+    /// `None` for a remote route.
+    service: Option<Arc<Service>>,
     /// `None` for a remote route: another node's proxy drains its own.
     lease: Option<Lease>,
+}
+
+impl Route {
+    fn service_name(&self) -> &str {
+        self.service
+            .as_ref()
+            .map_or(REMOTE_SERVICE, |service| &service.name)
+    }
+
+    fn log_request_headers(&self) -> &[String] {
+        self.service
+            .as_ref()
+            .map_or(&[], |service| &service.log_request_headers)
+    }
+}
+
+/// The key a logged request header goes under in the access line: `req_`
+/// and its name lowercased, with `-` as `_`.
+fn request_header_key(name: &str) -> String {
+    format!("req_{}", name.to_ascii_lowercase().replace('-', "_"))
+}
+
+/// Whether logging the request header `name` would repeat one of the access
+/// line's own fields, which makes the line unreadable.
+pub fn clashes_with_access_line(name: &str) -> bool {
+    request_header_key(name) == FIXED_REQUEST_KEY
 }
 
 /// A request's access line waiting for its outcome, and its hold on the
@@ -373,6 +478,13 @@ impl Pending {
 struct Guard(Option<Pending>);
 
 impl Guard {
+    /// Logs the request as sent to `target`.
+    fn retarget(&mut self, target: &str) {
+        if let Some(pending) = &mut self.0 {
+            target.clone_into(&mut pending.line.target);
+        }
+    }
+
     fn respond(mut self, response: Response<Incoming>) -> Response<ProxyBody> {
         let (mut parts, body) = response.into_parts();
         remove_hop_by_hop(&mut parts.headers);
@@ -567,6 +679,28 @@ fn request_host<B>(req: &Request<B>) -> &str {
         || header(req.headers(), &HOST),
         http::uri::Authority::as_str,
     )
+}
+
+/// `uri`'s path and query at `target`, over plain HTTP.
+fn upstream_uri(uri: &Uri, target: &str) -> Result<Uri, http::Error> {
+    let path = uri.path_and_query().map_or("/", PathAndQuery::as_str);
+    Uri::builder()
+        .scheme("http")
+        .authority(target)
+        .path_and_query(path)
+        .build()
+}
+
+/// A bodiless copy of the request `parts` describe, sent to `target`
+/// instead.
+fn retargeted(parts: &Parts, target: &str) -> Result<Request<UpstreamBody>, http::Error> {
+    let mut req = Request::builder()
+        .method(parts.method.clone())
+        .version(parts.version)
+        .uri(upstream_uri(&parts.uri, target)?)
+        .body(Either::Right(Empty::new()))?;
+    *req.headers_mut() = parts.headers.clone();
+    Ok(req)
 }
 
 /// The protocol an HTTP/1.1 request asks to switch to, when it asks.

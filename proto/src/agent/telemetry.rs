@@ -8,8 +8,10 @@
 //!
 //! - 204: taken; [`SKIPPED_HEADER`] counts rows it skipped as invalid.
 //! - 429, or 503 with `Retry-After`: send the same batch again later.
-//! - 401, 403 or 404: a setup problem, not bad rows; retry.
-//! - any other 4xx: the batch is refused; drop it.
+//! - 401, 404, or 403 for any other reason than [`TelemetryCode::WrongServer`]:
+//!   a setup problem, not bad rows; retry.
+//! - any other 4xx: the batch is refused; drop it. A 403 with
+//!   [`TelemetryCode::WrongServer`] is too: no retry will ever be taken.
 //!
 //! Refusals carry a [`TelemetryRefusal`].
 
@@ -94,9 +96,8 @@ pub trait Row: Serialize + DeserializeOwned {
     const TABLE: Table;
 }
 
-/// The Meridian ids a container carries in its labels. Containers started
-/// before meridian-node set them carry only `service=svc-<id>`: then the project and
-/// deployment are 0, and Meridian fills in the project.
+/// The Meridian ids a container carries in its labels; 0 for one it
+/// doesn't carry.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Ids {
     pub project: i64,

@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use meridian_proto::agent::line::{AgentFrame, LogBatch, LogReply, LogsFrame};
+use meridian_proto::runtime::report;
 use time::OffsetDateTime;
 use tokio::sync::{mpsc, watch};
 use tokio::time::{MissedTickBehavior, timeout};
@@ -17,7 +18,6 @@ use super::outbox::Outbox;
 use super::pacer::Pacer;
 use crate::agent::containers::{classify, short};
 use crate::agent::docker::{Docker, DockerError, Inspected, Line, LogError, LogReader, LogsFrom};
-use crate::report::report;
 
 /// A stream Docker closed while the container still runs (a socket proxy
 /// cuts streams idle for 10 minutes) is reopened after this pause.

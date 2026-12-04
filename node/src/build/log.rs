@@ -8,16 +8,21 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use meridian_proto::build::{MAX_BUILD_LOG_BYTES, MAX_LOG_POST};
+use meridian_proto::runtime::report;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, MissedTickBehavior};
 use tokio_util::sync::CancellationToken;
 
 use super::api::{Api, ApiError, Appended};
-use crate::report::report;
+use crate::backoff::{doubled, jittered, unit};
 
 /// How often the log is sent, and the build checked for cancellation.
 const SEND_EVERY: Duration = Duration::from_secs(1);
+/// How often the last of the log is tried once the build is over, and the
+/// longest wait between tries: its last lines say why a build failed.
+const LAST_ATTEMPTS: u32 = 5;
+const LAST_BACKOFF_CEILING: Duration = Duration::from_secs(8);
 
 /// Where a build's output goes. Cheap to clone; the log is sent for the
 /// last time once every clone is dropped.
@@ -40,7 +45,8 @@ impl BuildLog {
     }
 }
 
-/// Starts shipping build `id`'s log. A 409 from Meridian cancels `build`.
+/// Starts shipping build `id`'s log. A 409 or 404 from Meridian cancels
+/// `build`.
 /// The task ends once every [`BuildLog`] is dropped and the rest is sent.
 pub(super) fn start(api: Api, id: i64, build: CancellationToken) -> (BuildLog, JoinHandle<()>) {
     let (text, incoming) = mpsc::unbounded_channel();
@@ -94,8 +100,26 @@ impl Shipper {
                 }
             }
         }
-        // The build is over: send what is left.
-        self.flush(&mut incoming, true).await;
+        // The build is over: send what is left, trying again a while if
+        // Meridian can't take it, unless meridian-builder is stopping.
+        for attempt in 1..=LAST_ATTEMPTS {
+            if self.flush(&mut incoming, true).await || !self.failing {
+                return;
+            }
+            if attempt == LAST_ATTEMPTS || self.build.is_cancelled() {
+                break;
+            }
+            let wait = doubled(SEND_EVERY, LAST_BACKOFF_CEILING, attempt - 1);
+            tokio::select! {
+                () = tokio::time::sleep(jittered(wait, unit())) => {}
+                () = self.build.cancelled() => break,
+            }
+        }
+        tracing::warn!(
+            "build {}: log: gave up on its last {} bytes",
+            self.id,
+            self.pending.len()
+        );
     }
 
     fn keep(&mut self, text: &[u8]) {

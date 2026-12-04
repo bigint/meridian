@@ -5,8 +5,9 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
-use super::board::{BoardApp, BoardCell, BoardServer};
+use super::board::{BoardCell, BoardServer, BoardService};
 use super::common::{NamedRef, StringMap};
+use crate::fleet::State;
 
 // A point on the globe, in degrees.
 #[derive(Debug, Clone, Copy, Serialize, ToSchema)]
@@ -22,7 +23,7 @@ pub struct MapSite {
     pub lng: f64,
     pub radius: f64,
     pub name: String,
-    pub state: String,
+    pub state: State,
     pub stale: bool,
     pub deploying: bool,
     #[schema(value_type = isize)]
@@ -52,6 +53,7 @@ pub struct MapHub {
     pub name: String,
 }
 
+// How many services, across projects, have this name.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct ServiceCount {
     pub service: String,
@@ -66,11 +68,13 @@ pub struct WorldMap {
     pub sites: Vec<MapSite>,
     pub links: Vec<MapPath>,
     pub flows: Vec<MapPath>,
-    pub apps: Vec<BoardApp>,
+    pub services: Vec<BoardService>,
     pub servers: Vec<BoardServer>,
-    pub services: Vec<ServiceCount>,
+    /// Every service name, whatever the filters, for the service filter.
+    pub service_names: Vec<ServiceCount>,
     pub unlocated: Vec<String>,
     pub projects: Vec<NamedRef>,
+    /// Each server label's values, by label, for the label filters.
     pub label_values: BTreeMap<String, Vec<String>>,
     pub filters: StringMap,
 }
@@ -80,8 +84,10 @@ pub struct WorldMap {
 #[into_params(parameter_in = Query)]
 pub struct GetMapParams {
     pub project: Option<i64>,
+    /// Part of a service's name, any case.
     #[serde(default)]
-    pub app: String,
+    pub q: String,
+    /// A service's whole name.
     #[serde(default)]
     pub service: String,
     #[serde(default)]

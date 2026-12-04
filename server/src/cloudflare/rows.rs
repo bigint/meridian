@@ -111,7 +111,9 @@ pub async fn create_tunnel(
 }
 
 /// Keeps the id Cloudflare gave the tunnel and its sealed connector token,
-/// clearing its error; both `None` forget a tunnel Cloudflare deleted.
+/// clearing its error; both `None` forget a tunnel Cloudflare deleted. Only
+/// this moves the row's `updated_at`, so that is when its token was last
+/// set (see [`rotation_due`]).
 pub async fn set_tunnel_made(
     db: impl PgExecutor<'_>,
     tunnel_id: Option<&str>,
@@ -127,6 +129,26 @@ pub async fn set_tunnel_made(
     .execute(db)
     .await
     .map(drop)
+}
+
+/// Whether a node was removed, or one of its agent tokens revoked, since the
+/// tunnel's token was last set: the node had the token, and with it could
+/// serve the tunnel's traffic, so the token must change. (A re-join revokes
+/// the old install's tokens too, so it changes the token as well.)
+pub async fn rotation_due(db: impl PgExecutor<'_>) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (
+           SELECT 1 FROM servers, tunnel
+           WHERE tunnel.id = 1 AND tunnel.token IS NOT NULL
+             AND servers.roles @> '[\"node\"]'
+             AND (servers.deleted_at > tunnel.updated_at
+                  OR EXISTS (SELECT 1 FROM agent_tokens
+                             WHERE agent_tokens.server_id = servers.id
+                               AND agent_tokens.revoked_at > tunnel.updated_at))
+         )",
+    )
+    .fetch_one(db)
+    .await
 }
 
 /// Keeps what the last check found.
@@ -175,6 +197,9 @@ pub struct NewRecord<'a> {
     pub service_id: i64,
 }
 
+/// Keeps a record Meridian made. A service deleted since the pass read it
+/// is kept as none, so the next pass deletes the record rather than losing
+/// it.
 pub async fn put_dns_record(
     db: impl PgExecutor<'_>,
     record: NewRecord<'_>,
@@ -182,7 +207,7 @@ pub async fn put_dns_record(
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
         "INSERT INTO dns_records (zone_id, name, record_id, content, service_id, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6)
+         VALUES ($1, $2, $3, $4, (SELECT id FROM services WHERE id = $5), $6)
          ON CONFLICT (zone_id, name) DO UPDATE SET record_id = excluded.record_id,
            content = excluded.content, service_id = excluded.service_id,
            updated_at = excluded.updated_at",

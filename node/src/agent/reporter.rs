@@ -6,20 +6,20 @@ use std::time::Duration;
 
 use meridian_proto::agent::snapshot::{MAX_SNAPSHOT_BYTES, SNAPSHOTS_PATH};
 use meridian_proto::agent::telemetry::{SourceHealth, Table};
+use meridian_proto::runtime::report;
 use reqwest::header::{CONTENT_TYPE, RETRY_AFTER};
 use reqwest::{Method, StatusCode};
 use tokio_util::sync::CancellationToken;
 use url::Url;
 
 use crate::VERSION;
-use crate::agent::backoff::{MAX_BACKOFF, next_delay, retry_after, unit};
 use crate::agent::collect::Collection;
 use crate::agent::config::Config;
 use crate::agent::docker::Docker;
 use crate::agent::snapshot::{self, Encoded, SnapshotError};
-use crate::meridian::{self, Meridian, MeridianError};
+use crate::backoff::{MAX_BACKOFF, next_delay, retry_after, unit};
+use crate::meridian::{self, Meridian, MeridianError, read_answer, refusal_reason};
 use crate::node::user_agent;
-use crate::report::report;
 
 /// One snapshot, taken and posted, may take this long.
 const TICK_TIMEOUT: Duration = Duration::from_secs(30);
@@ -31,8 +31,8 @@ pub enum TickError {
     Snapshot(#[from] SnapshotError),
     #[error("post snapshot")]
     Send(#[source] reqwest::Error),
-    #[error("post snapshot: unexpected status {0}")]
-    Status(StatusCode),
+    #[error("post snapshot: Meridian answered {status}{}", if reason.is_empty() { String::new() } else { format!(": {reason}") })]
+    Status { status: StatusCode, reason: String },
     #[error("post snapshot: unexpected status {status} (retry after {}s)", after.as_secs())]
     Busy { status: StatusCode, after: Duration },
     #[error("no snapshot within {}s", TICK_TIMEOUT.as_secs())]
@@ -148,7 +148,8 @@ impl Reporter {
             return Err(TickError::Busy { status, after });
         }
         if !status.is_success() {
-            return Err(TickError::Status(status));
+            let reason = refusal_reason(&read_answer(response).await);
+            return Err(TickError::Status { status, reason });
         }
         Ok(())
     }

@@ -38,6 +38,28 @@
   grid-template-columns: max-content 1fr;
 }
 
+/* Cards as many across as fit: small at 220px (a field pair, a figure),
+   medium at 320px (a settings card), large at 460px (a chart, a panel). Never
+   wider than their container. */
+@utility grid-cols-auto-sm {
+  grid-template-columns: repeat(
+      auto-fit,
+      minmax(min(--spacing(55), 100%), 1fr)
+    );
+}
+@utility grid-cols-auto-md {
+  grid-template-columns: repeat(
+      auto-fit,
+      minmax(min(--spacing(80), 100%), 1fr)
+    );
+}
+@utility grid-cols-auto-lg {
+  grid-template-columns: repeat(
+      auto-fit,
+      minmax(min(--spacing(115), 100%), 1fr)
+    );
+}
+
 /* One palette for both themes. light-dark() picks a side from the page's
    color-scheme: the system's by default, or the person's choice
    (html[data-theme], set by components/theme-switch.tsx and a cookie). Each
@@ -48,9 +70,24 @@
   --color-raised: light-dark(var(--color-zinc-100), var(--color-zinc-800));
   --color-ink: light-dark(var(--color-zinc-900), var(--color-zinc-100));
   --color-ink-muted: light-dark(var(--color-zinc-600), var(--color-zinc-400));
-  --color-ink-faint: light-dark(var(--color-zinc-400), var(--color-zinc-500));
+  /* Quiet text: still 4.5:1 on canvas and surface in both themes. */
+  --color-ink-faint: light-dark(
+    var(--color-zinc-500),
+    color-mix(in oklab, var(--color-zinc-400) 60%, var(--color-zinc-500))
+  );
+  /* Decoration only, never text: icons beside a label, rules, separators. */
+  --color-ink-subtle: light-dark(var(--color-zinc-400), var(--color-zinc-500));
   --color-line: light-dark(var(--color-zinc-200), var(--color-zinc-800));
   --color-line-strong: light-dark(var(--color-zinc-300), var(--color-zinc-700));
+  /* A form field's edge: 3:1 against canvas, surface and raised, so an empty
+     field still shows where to type. */
+  --color-field-line: light-dark(
+    color-mix(in oklab, var(--color-zinc-400) 50%, var(--color-zinc-500)),
+    var(--color-zinc-500)
+  );
+
+  /* Every card, table box, code block, dialog and empty state. */
+  --radius-card: var(--radius-lg);
 
   /* One accent: indigo. */
   --color-accent: light-dark(var(--color-indigo-700), var(--color-indigo-400));
@@ -208,7 +245,7 @@
     max-inline-size: --spacing(112);
     block-size: --spacing(9);
     padding: 0 --spacing(2.5);
-    border: thin solid var(--color-line);
+    border: thin solid var(--color-field-line);
     border-radius: var(--radius-md);
     background: var(--color-canvas);
     color: var(--color-ink);
@@ -268,7 +305,7 @@
       cursor: default;
     }
     &:hover:not(:focus, :disabled) {
-      border-color: var(--color-line-strong);
+      border-color: var(--color-ink-muted);
     }
   }
 
@@ -432,7 +469,7 @@
     }
   }
 
-  #account {
+  #account-menu {
     max-inline-size: calc(100vw - --spacing(8));
   }
 }
@@ -464,7 +501,7 @@
 
   [data-flow] {
     fill: none;
-    stroke: var(--color-ink-faint);
+    stroke: var(--color-ink-subtle);
     stroke-width: 1.2;
     stroke-linecap: round;
     stroke-dasharray: 1 5;
@@ -640,15 +677,13 @@
    Owned by the chart kit; other blocks go above or below, not in it. */
 
 /* The chart hues: the accent first, then three borrowed from the log tones.
-   Charts, sparklines, meters and stacked bars only. A tile and a chart card
-   round at 10px; axis ticks and deploy tags are 11px, the range picker's
-   buttons 13px. */
+   Charts, sparklines, meters and stacked bars only. Axis ticks and deploy
+   tags are 11px, the range picker's buttons 13px. */
 @theme {
   --color-chart-1: light-dark(var(--color-indigo-600), var(--color-indigo-400));
   --color-chart-2: light-dark(var(--color-teal-600), var(--color-teal-400));
   --color-chart-3: light-dark(var(--color-amber-600), var(--color-amber-400));
   --color-chart-4: light-dark(var(--color-rose-600), var(--color-rose-400));
-  --radius-tile: 0.625rem;
   --text-2xs: 0.6875rem;
   --text-2xs--line-height: 1rem;
   --text-control: 0.8125rem;
@@ -710,7 +745,7 @@
   /* A limit (memory, say) and the deploys. */
   [data-chart="limit"] {
     fill: none;
-    stroke: var(--color-ink-faint);
+    stroke: var(--color-ink-subtle);
     stroke-width: 1;
     stroke-dasharray: 2 3;
   }
@@ -723,7 +758,7 @@
   /* The hovered time. */
   [data-chart="cursor"] {
     fill: none;
-    stroke: var(--color-ink-faint);
+    stroke: var(--color-ink-subtle);
     stroke-width: 1;
   }
   /* A live sparkline's whole window, before it fills: a dotted floor the

@@ -28,7 +28,8 @@ pub struct AgentTokenInfo {
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct AgentTokenList {
-    /// The config that runs the agent, with SERVER for the reader to fill in.
+    /// The command that runs the agent, with `<token>` for the reader to fill
+    /// in. The agent gets full access to Docker on that host.
     pub install: String,
     pub tokens: Vec<AgentTokenInfo>,
     pub silent: Vec<ServerSummary>,

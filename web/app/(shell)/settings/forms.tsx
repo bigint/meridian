@@ -3,8 +3,8 @@
 import { useRef, useState } from "react";
 import { Avatar } from "@/components/avatar";
 import { degrees, MiniGlobe } from "@/components/map/mini-globe";
-import { AlertBox } from "@/components/page";
 import { CardBody, CardFoot, SettingsCard } from "@/components/settings/layout";
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import {
@@ -15,9 +15,9 @@ import {
   useAction
 } from "@/lib/api/action";
 import { toSentence } from "@/lib/text";
-import { saveAccount, saveUser } from "./changes";
+import { saveLocation, saveUser } from "./changes";
 
-type Account = {
+type HubLocation = {
   location_name: string | null;
   latitude: number | null;
   longitude: number | null;
@@ -37,7 +37,7 @@ const OtherProblems = ({
   );
   if (!state.error && others.length === 0) return null;
   return (
-    <AlertBox tone="bad">
+    <Alert tone="bad">
       {state.error && <p>{state.error}</p>}
       {others.map(([name, messages]) => (
         <p key={name}>
@@ -45,23 +45,23 @@ const OtherProblems = ({
           {toSentence(messages)}
         </p>
       ))}
-    </AlertBox>
+    </Alert>
   );
 };
 
 // GeneralCard is where Meridian runs: the place the map draws as the hub.
-export const GeneralCard = ({ account }: { account: Account }) => {
+export const GeneralCard = ({ location }: { location: HubLocation }) => {
   const save = useAction({
-    run: saveAccount,
+    run: saveLocation,
     done: () => ({ notice: "Settings saved." })
   });
   const state = problemsOf(save.error);
-  const [lat, setLat] = useState(account.latitude?.toString() ?? "");
-  const [long, setLong] = useState(account.longitude?.toString() ?? "");
+  const [lat, setLat] = useState(location.latitude?.toString() ?? "");
+  const [long, setLong] = useState(location.longitude?.toString() ?? "");
   return (
     <SettingsCard
       id="general"
-      title="Where Meridian runs"
+      title="Meridian's location"
       end="the hub on the map"
     >
       <form onSubmit={onSubmit((fields) => save.mutate(fields))}>
@@ -73,7 +73,7 @@ export const GeneralCard = ({ account }: { account: Account }) => {
           <div className="flex flex-wrap items-start gap-5">
             <div className="flex flex-[1_1_320px] flex-col gap-3">
               <Field
-                label="Place"
+                label="Location"
                 hint="Shown as the hub on the map."
                 name="location_name"
                 errors={state.errors}
@@ -83,10 +83,10 @@ export const GeneralCard = ({ account }: { account: Account }) => {
                   name="location_name"
                   id="location_name"
                   placeholder="Frankfurt"
-                  defaultValue={account.location_name ?? ""}
+                  defaultValue={location.location_name ?? ""}
                 />
               </Field>
-              <div className="grid max-w-112 grid-cols-[repeat(auto-fit,minmax(140px,1fr))] gap-3">
+              <div className="grid max-w-112 grid-cols-2 gap-3">
                 <Field label="Latitude" name="latitude" errors={state.errors}>
                   <input
                     type="number"
@@ -126,16 +126,19 @@ export const GeneralCard = ({ account }: { account: Account }) => {
             />
           </div>
         </CardBody>
-        <CardFoot>
-          <Button
-            type="submit"
-            variant="primary"
-            size="small"
-            disabled={save.isPending}
-          >
-            Save
-          </Button>
-          <span>Servers set their own place in their settings.</span>
+        <CardFoot
+          action={
+            <Button
+              type="submit"
+              variant="primary"
+              size="small"
+              disabled={save.isPending}
+            >
+              Save
+            </Button>
+          }
+        >
+          Servers set their own location in their settings.
         </CardFoot>
       </form>
     </SettingsCard>
@@ -149,17 +152,24 @@ export const AccountCard = ({
   user: { name: string; email_address: string; display_name: string };
 }) => {
   // Saving refreshes every read, the top bar's name with them.
-  // The new password never rides in the mutation's variables (React Query
-  // keeps those): run reads it from the input and empties the input once
-  // the answer is in, success or not.
+  // The passwords never ride in the mutation's variables (React Query keeps
+  // those): run reads them from their inputs and empties the inputs once the
+  // answer is in, success or not.
   const password = useRef<HTMLInputElement>(null);
+  const current = useRef<HTMLInputElement>(null);
   const save = useAction({
     run: async (user: { name: string; email_address: string }) => {
       const input = password.current;
+      const now = current.current;
       try {
-        await saveUser({ ...user, password: input?.value ?? "" });
+        await saveUser({
+          ...user,
+          password: input?.value ?? "",
+          current_password: now?.value ?? ""
+        });
       } finally {
         if (input) input.value = "";
+        if (now) now.value = "";
       }
     },
     done: () => ({ notice: "Account saved." })
@@ -167,7 +177,7 @@ export const AccountCard = ({
   const state = problemsOf(save.error);
   return (
     <SettingsCard
-      id="account"
+      id="settings-account"
       title="Your account"
       end="the only account on this Meridian"
     >
@@ -185,7 +195,12 @@ export const AccountCard = ({
         <CardBody>
           <OtherProblems
             state={state}
-            fields={{ name: "", email_address: "", password: "" }}
+            fields={{
+              name: "",
+              email_address: "",
+              password: "",
+              current_password: ""
+            }}
           />
           <div className="flex items-center gap-3">
             <Avatar name={user.display_name || user.name} />
@@ -222,7 +237,7 @@ export const AccountCard = ({
           </Field>
           <Field
             label="New password"
-            hint="12–72 characters. Changing it signs you out everywhere else."
+            hint="Leave empty to keep your current password. A new one is 12–72 characters, and signs you out everywhere else."
             name="password"
             errors={state.errors}
           >
@@ -232,22 +247,37 @@ export const AccountCard = ({
               name="password"
               id="password"
               autoComplete="new-password"
-              placeholder="Leave empty to keep the current one"
               minLength={12}
               maxLength={72}
             />
           </Field>
-        </CardBody>
-        <CardFoot>
-          <Button
-            type="submit"
-            variant="primary"
-            size="small"
-            disabled={save.isPending}
+          <Field
+            label="Current password"
+            hint="Needed to change your email or password."
+            name="current_password"
+            errors={state.errors}
           >
-            Save account
-          </Button>
-        </CardFoot>
+            <input
+              ref={current}
+              type="password"
+              name="current_password"
+              id="current_password"
+              autoComplete="current-password"
+            />
+          </Field>
+        </CardBody>
+        <CardFoot
+          action={
+            <Button
+              type="submit"
+              variant="primary"
+              size="small"
+              disabled={save.isPending}
+            >
+              Save
+            </Button>
+          }
+        />
       </form>
     </SettingsCard>
   );

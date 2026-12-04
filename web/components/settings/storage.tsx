@@ -1,5 +1,6 @@
 import { formatValue } from "@/components/charts/format";
 import { EmptyRow, Table, TableWrap } from "@/components/ui/table";
+import { NoValue } from "@/components/ui/text";
 import type { components } from "@/lib/api/schema";
 import { CardBody, SettingsCard } from "./layout";
 
@@ -27,12 +28,12 @@ const tables: Record<
 
 const RAW_DAYS = 7;
 
-const keptFor = (ch: ClickHouse, table: string): string => {
+const keptFor = (ch: ClickHouse, table: string): React.ReactNode => {
   const kept = tables[table]?.kept;
   if (kept === "raw") return `${RAW_DAYS} d`;
   if (kept === "metrics") return `${ch.metrics_days} d`;
   if (kept === "events") return `${ch.event_days} d`;
-  return "—";
+  return <NoValue label="Unknown" />;
 };
 
 // totalOf is what Meridian keeps in ClickHouse, in bytes on disk.

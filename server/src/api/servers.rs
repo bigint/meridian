@@ -6,11 +6,12 @@
 //! - `GET /api/deployments` (listRecentDeployments): the fleet's recent
 //!   deployments.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
+use meridian_proto::agent::telemetry::{SourceHealth, Table};
 use sqlx::PgConnection;
 use time::OffsetDateTime;
 use utoipa_axum::router::OpenApiRouter;
@@ -18,8 +19,8 @@ use utoipa_axum::routes;
 
 use super::board::board_json;
 use super::model::{
-    ErrorBody, FormErrors, IdParams, ListServersParams, LocationRequest, NamedRef, PlacementInfo,
-    ServerDetail, ServerList, ServerSummary, StringMap,
+    ErrorBody, FormErrors, IdParams, ListServersParams, LocationRequest, LogShipping,
+    PlacementInfo, ServerDetail, ServerList, ServerSummary, StringMap,
 };
 use super::{ApiError, AppState, JsonBody, Path, Query, SignedIn};
 use crate::events::{self, Event, Subject, SubjectType};
@@ -48,7 +49,6 @@ pub fn routes() -> OpenApiRouter<AppState> {
     params(ListServersParams),
     responses(
         (status = 200, description = "The servers.", body = ServerList),
-        (status = 401, description = "Not signed in."),
     )
 )]
 async fn list_servers(
@@ -79,7 +79,6 @@ async fn list_servers(
     params(IdParams),
     responses(
         (status = 200, description = "The server.", body = ServerDetail),
-        (status = 401, description = "Not signed in."),
         (status = 404, description = "No such server.", body = ErrorBody),
     )
 )]
@@ -91,7 +90,7 @@ async fn get_server(
     let mut db = state.store.read().begin().await?;
     let server = servers::get(&mut *db, id)
         .await?
-        .ok_or_else(ApiError::not_found)?;
+        .ok_or_else(|| ApiError::not_found("server"))?;
     // What runs now: every running container, else the newest stopped one
     // per service and role. A container that never said when it started is
     // the oldest.
@@ -130,13 +129,7 @@ async fn get_server(
                 running += 1;
             }
             PlacementInfo {
-                app: p
-                    .service_id
-                    .and_then(|sid| board.apps.get(&sid))
-                    .map(|a| NamedRef {
-                        id: a.id,
-                        name: a.service.clone(),
-                    }),
+                service_id: p.service_id.filter(|sid| board.apps.contains_key(sid)),
                 container_id: p.container_id,
                 deployment_id: p.deployment_id,
                 id: p.id,
@@ -155,13 +148,33 @@ async fn get_server(
     let stray = board.stray_counts().get(&id).copied().unwrap_or_default();
     let public_ip = server.public_ip.clone();
     let mesh_address = server.mesh_index.map(join::address);
+    let log_shipping = log_shipping(&server);
     Ok(Json(ServerDetail {
         server: summary(&Host::new(server, now), running, stray),
         placements,
         board: board_json(&board),
         public_ip,
         mesh_address,
+        log_shipping,
     }))
+}
+
+/// How the server's logs are shipping, as its agent last reported; `None`
+/// before it has said.
+fn log_shipping(server: &servers::Server) -> Option<LogShipping> {
+    let health = server.collect_health.as_ref()?;
+    let mut sources =
+        serde_json::from_value::<BTreeMap<String, SourceHealth>>(health.0.clone())
+            .inspect_err(|err| {
+                tracing::warn!(server_id = server.id, error = %err, "read a server's collection health");
+            })
+            .ok()?;
+    let logs = sources.remove(Table::Logs.as_str())?;
+    Some(LogShipping {
+        last_batch_at: logs.last_batch_at,
+        rows_dropped_1h: i64::try_from(logs.rows_dropped_1h).unwrap_or(i64::MAX),
+        last_error: Some(logs.last_error).filter(|e| !e.is_empty()),
+    })
 }
 
 /// A placement as `get_server` reads it.
@@ -191,7 +204,6 @@ struct PlacementRow {
     request_body = LocationRequest,
     responses(
         (status = 204, description = "Saved."),
-        (status = 401, description = "Not signed in."),
         (status = 404, description = "No such server.", body = ErrorBody),
         (status = 422, description = "The form has problems.", body = FormErrors),
     )
@@ -215,19 +227,14 @@ async fn update_server_location(
         return Err(errors.into());
     }
     let (latitude, longitude) = (body.latitude.into_value(), body.longitude.into_value());
-    if latitude.is_some_and(|v| !(-90.0..=90.0).contains(&v)) {
-        errors.add("latitude", "must be in -90..90");
-    }
-    if longitude.is_some_and(|v| !(-180.0..=180.0).contains(&v)) {
-        errors.add("longitude", "must be in -180..180");
-    }
+    check_coordinates(&mut errors, latitude, longitude);
     errors.into_result()?;
 
     let now = store::now();
     let mut tx = state.store.write().await?;
     let server = servers::get(&mut *tx, id)
         .await?
-        .ok_or_else(ApiError::not_found)?;
+        .ok_or_else(|| ApiError::not_found("server"))?;
     sqlx::query("UPDATE servers SET latitude = $1, longitude = $2, updated_at = $3 WHERE id = $4")
         .bind(latitude)
         .bind(longitude)
@@ -253,6 +260,26 @@ async fn update_server_location(
     tx.commit().await?;
     state.changed();
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Adds what is wrong with a place on the map to `errors`: each coordinate in
+/// range, and both or neither, never half a place.
+pub(super) fn check_coordinates(
+    errors: &mut FieldErrors,
+    latitude: Option<f64>,
+    longitude: Option<f64>,
+) {
+    if latitude.is_some_and(|v| !(-90.0..=90.0).contains(&v)) {
+        errors.add("latitude", "must be in -90..90");
+    }
+    if longitude.is_some_and(|v| !(-180.0..=180.0).contains(&v)) {
+        errors.add("longitude", "must be in -180..180");
+    }
+    match (latitude, longitude) {
+        (Some(_), None) => errors.add("longitude", "is required with a latitude"),
+        (None, Some(_)) => errors.add("latitude", "is required with a longitude"),
+        _ => {}
+    }
 }
 
 /// A search as typed: trimmed, and its first [`MAX_QUERY`] characters.

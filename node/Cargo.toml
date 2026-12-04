@@ -34,10 +34,10 @@ clap.workspace = true
 flate2.workspace = true
 futures-util = { workspace = true, features = ["sink"] }
 httpdate.workspace = true
+mimalloc.workspace = true
 nix = { workspace = true, features = ["fs"] }
 rand.workspace = true
 reqwest = { workspace = true, features = ["json", "stream"] }
-ring.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tar.workspace = true
@@ -48,7 +48,6 @@ tokio = { workspace = true, features = ["process"] }
 tokio-tungstenite.workspace = true
 tokio-util = { workspace = true, features = ["io", "io-util", "rt"] }
 tracing.workspace = true
-tracing-subscriber.workspace = true
 url.workspace = true
 x25519-dalek.workspace = true
 

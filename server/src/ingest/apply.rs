@@ -7,7 +7,7 @@
 //! enough. A token bound to one server can't report for another, and a
 //! fleet token can't report for a server with a token of its own.
 
-use sqlx::SqliteConnection;
+use sqlx::PgConnection;
 use sqlx::types::Json;
 use time::OffsetDateTime;
 
@@ -95,27 +95,26 @@ pub async fn apply(
         || server.interval_seconds != snapshot.interval
         || server.latitude != latitude
         || server.longitude != longitude;
-    let at = now.unix_timestamp();
     let labels = Json(labels);
     sqlx::query!(
-        "UPDATE servers SET machine_id = ?, labels = ?, agent_version = ?, interval_seconds = ?,
-           latitude = ?, longitude = ?, last_seen_at = ?, updated_at = ?
-         WHERE id = ?",
+        "UPDATE servers SET machine_id = $1, labels = $2, agent_version = $3, interval_seconds = $4,
+           latitude = $5, longitude = $6, last_seen_at = $7, updated_at = $8
+         WHERE id = $9",
         machine_id,
-        labels,
+        labels as _,
         agent_version,
         snapshot.interval,
         latitude,
         longitude,
-        at,
-        at,
+        now,
+        now,
         server.id
     )
     .execute(&mut *tx)
     .await?;
     if let Some(free) = snapshot.memory_free {
         sqlx::query!(
-            "UPDATE servers SET memory_free = ? WHERE id = ?",
+            "UPDATE servers SET memory_free = $1 WHERE id = $2",
             free,
             server.id
         )
@@ -124,9 +123,9 @@ pub async fn apply(
     }
     if let Some(collect) = &snapshot.collect {
         sqlx::query!(
-            "UPDATE servers SET collect_health = ?, collect_reported_at = ? WHERE id = ?",
+            "UPDATE servers SET collect_health = $1, collect_reported_at = $2 WHERE id = $3",
             collect,
-            at,
+            now,
             server.id
         )
         .execute(&mut *tx)
@@ -139,7 +138,7 @@ pub async fn apply(
 
 /// The server this snapshot speaks for, made if there is none.
 async fn claim(
-    db: &mut SqliteConnection,
+    db: &mut PgConnection,
     snapshot: &Snapshot,
     token: &AgentToken,
     now: OffsetDateTime,
@@ -174,11 +173,10 @@ async fn claim(
     }
     release_machine_id(db, machine, server.id, now).await?;
     if !token.fleet && token.server_id != Some(server.id) {
-        let at = now.unix_timestamp();
         sqlx::query!(
-            "UPDATE agent_tokens SET server_id = ?, updated_at = ? WHERE id = ?",
+            "UPDATE agent_tokens SET server_id = $1, updated_at = $2 WHERE id = $3",
             server.id,
-            at,
+            now,
             token.id
         )
         .execute(&mut *db)
@@ -189,18 +187,17 @@ async fn claim(
 
 /// A new server for the snapshot, named by its host.
 async fn create(
-    db: &mut SqliteConnection,
+    db: &mut PgConnection,
     snapshot: &Snapshot,
     now: OffsetDateTime,
 ) -> Result<Server, sqlx::Error> {
-    let at = now.unix_timestamp();
     let id = sqlx::query_scalar!(
         "INSERT INTO servers (name, hostname, labels, created_at, updated_at)
-         VALUES (?, ?, '{}', ?, ?) RETURNING id",
+         VALUES ($1, $2, '{}', $3, $4) RETURNING id",
         snapshot.hostname,
         snapshot.hostname,
-        at,
-        at
+        now,
+        now
     )
     .fetch_one(&mut *db)
     .await?;
@@ -212,7 +209,7 @@ async fn create(
 /// The token's server, else the server with this machine id, else an
 /// unclaimed one.
 async fn find(
-    db: &mut SqliteConnection,
+    db: &mut PgConnection,
     snapshot: &Snapshot,
     token: &AgentToken,
     now: OffsetDateTime,
@@ -232,14 +229,14 @@ async fn find(
 /// this name; then a silent server with services known by this host; then
 /// the one unclaimed server whose name shares the host's first DNS label.
 async fn unclaimed(
-    db: &mut SqliteConnection,
+    db: &mut PgConnection,
     snapshot: &Snapshot,
     token: &AgentToken,
     now: OffsetDateTime,
 ) -> Result<Option<Server>, IngestError> {
     let host = snapshot.hostname.as_str();
     let by_host = sqlx::query_scalar!(
-        "SELECT id FROM servers WHERE machine_id IS NULL AND hostname = ? ORDER BY id LIMIT 1",
+        "SELECT id FROM servers WHERE machine_id IS NULL AND hostname = $1 ORDER BY id LIMIT 1",
         host
     )
     .fetch_optional(&mut *db)
@@ -248,7 +245,7 @@ async fn unclaimed(
         match by_host {
             Some(id) => Some(id),
             None => sqlx::query_scalar!(
-                "SELECT id FROM servers WHERE machine_id IS NULL AND name = ? ORDER BY id LIMIT 1",
+                "SELECT id FROM servers WHERE machine_id IS NULL AND name = $1 ORDER BY id LIMIT 1",
                 host
             )
             .fetch_optional(&mut *db)
@@ -288,15 +285,15 @@ fn first_label(host: &str) -> &str {
 /// first, then name), whose agent has gone silent and that this token may
 /// speak for: a rebuilt machine takes it back.
 async fn reclaimable_named(
-    db: &mut SqliteConnection,
+    db: &mut PgConnection,
     snapshot: &Snapshot,
     token: &AgentToken,
     now: OffsetDateTime,
 ) -> Result<Option<Server>, IngestError> {
     let host = snapshot.hostname.as_str();
     let ids = sqlx::query!(
-        r#"SELECT id, hostname = ?1 AS "by_hostname!: bool" FROM servers
-           WHERE (hostname = ?1 OR name = ?1) AND machine_id IS NOT NULL AND machine_id != ?2
+        r#"SELECT id, hostname = $1 AS "by_hostname!: bool" FROM servers
+           WHERE (hostname = $1 OR name = $1) AND machine_id IS NOT NULL AND machine_id != $2
              AND EXISTS (SELECT 1 FROM services WHERE services.server_id = servers.id)
            ORDER BY id"#,
         host,
@@ -320,7 +317,7 @@ async fn reclaimable_named(
 /// Once its server is reclaimable, the token's new machine (a rebuild,
 /// booted with the same secret) takes the server back.
 async fn bound_elsewhere(
-    db: &mut SqliteConnection,
+    db: &mut PgConnection,
     token: &AgentToken,
     machine: &str,
     now: OffsetDateTime,
@@ -342,7 +339,7 @@ async fn bound_elsewhere(
 /// own is spoken for by that token only, since a fleet token is one secret
 /// on many machines.
 async fn speaks_for(
-    db: &mut SqliteConnection,
+    db: &mut PgConnection,
     id: i64,
     token: &AgentToken,
 ) -> Result<bool, IngestError> {
@@ -350,7 +347,7 @@ async fn speaks_for(
         return Ok(true);
     }
     let own = sqlx::query_scalar!(
-        "SELECT COUNT(*) FROM agent_tokens WHERE server_id = ? AND revoked_at IS NULL",
+        "SELECT COUNT(*) AS \"count!\" FROM agent_tokens WHERE server_id = $1 AND revoked_at IS NULL",
         id
     )
     .fetch_one(&mut *db)
@@ -361,19 +358,18 @@ async fn speaks_for(
 /// Deletes the rows this machine made under its id that have no services,
 /// since machine ids are unique and it now reports as `server`.
 async fn release_machine_id(
-    db: &mut SqliteConnection,
+    db: &mut PgConnection,
     machine: &str,
     server: i64,
     now: OffsetDateTime,
 ) -> Result<(), IngestError> {
     let others = sqlx::query!(
-        "SELECT id, name FROM servers WHERE machine_id = ? AND id != ?",
+        "SELECT id, name FROM servers WHERE machine_id = $1 AND id != $2",
         machine,
         server
     )
     .fetch_all(&mut *db)
     .await?;
-    let at = now.unix_timestamp();
     for other in others {
         if has_services(db, other.id).await? {
             return Err(IngestError::Rejected(format!(
@@ -381,26 +377,26 @@ async fn release_machine_id(
                 other.name
             )));
         }
-        sqlx::query!("DELETE FROM placements WHERE server_id = ?", other.id)
+        sqlx::query!("DELETE FROM placements WHERE server_id = $1", other.id)
             .execute(&mut *db)
             .await?;
         sqlx::query!(
-            "UPDATE agent_tokens SET server_id = NULL, updated_at = ? WHERE server_id = ?",
-            at,
+            "UPDATE agent_tokens SET server_id = NULL, updated_at = $1 WHERE server_id = $2",
+            now,
             other.id
         )
         .execute(&mut *db)
         .await?;
-        sqlx::query!("DELETE FROM servers WHERE id = ?", other.id)
+        sqlx::query!("DELETE FROM servers WHERE id = $1", other.id)
             .execute(&mut *db)
             .await?;
     }
     Ok(())
 }
 
-async fn has_services(db: &mut SqliteConnection, server: i64) -> Result<bool, sqlx::Error> {
+async fn has_services(db: &mut PgConnection, server: i64) -> Result<bool, sqlx::Error> {
     sqlx::query_scalar!(
-        r#"SELECT EXISTS (SELECT 1 FROM services WHERE server_id = ?) AS "has!: bool""#,
+        r#"SELECT EXISTS (SELECT 1 FROM services WHERE server_id = $1) AS "has!: bool""#,
         server
     )
     .fetch_one(db)
@@ -408,13 +404,13 @@ async fn has_services(db: &mut SqliteConnection, server: i64) -> Result<bool, sq
 }
 
 async fn by_machine_id(
-    db: &mut SqliteConnection,
+    db: &mut PgConnection,
     machine: &str,
 ) -> Result<Option<Server>, sqlx::Error> {
     if machine.is_empty() {
         return Ok(None);
     }
-    let id = sqlx::query_scalar!("SELECT id FROM servers WHERE machine_id = ?", machine)
+    let id = sqlx::query_scalar!("SELECT id FROM servers WHERE machine_id = $1", machine)
         .fetch_optional(&mut *db)
         .await?;
     match id {

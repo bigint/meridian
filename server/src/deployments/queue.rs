@@ -1,7 +1,7 @@
 //! Queueing a deployment of a service as it is set now.
 
 use serde_json::json;
-use sqlx::SqliteConnection;
+use sqlx::PgConnection;
 use time::OffsetDateTime;
 
 use super::row::{self, Deployment, New};
@@ -43,7 +43,7 @@ pub async fn queue(
 /// last head; an image service's goes straight to deploying, with the
 /// settings' image. Pass a write transaction.
 pub async fn queue_tx(
-    conn: &mut SqliteConnection,
+    conn: &mut PgConnection,
     vault: Option<&Vault>,
     request: &Request<'_>,
     now: OffsetDateTime,

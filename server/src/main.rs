@@ -11,10 +11,8 @@
 //! The log goes to stdout; a command's errors go to stderr, so
 //! `$(meridian setup-code)` never captures one as the code.
 
-use std::fs::Permissions;
 use std::io::{self, IsTerminal as _, Write as _};
 use std::net::{Ipv4Addr, Ipv6Addr};
-use std::os::unix::fs::PermissionsExt as _;
 use std::process::ExitCode;
 use std::time::Duration;
 
@@ -94,7 +92,7 @@ fn setup_code() -> ExitCode {
 }
 
 /// `meridian join-token --roles R[,R...]`, beside the server: only
-/// `MERIDIAN_DATA_DIR` matters.
+/// `MERIDIAN_DATABASE_URL` matters.
 fn join_token(roles: &str) -> ExitCode {
     let words: Vec<&str> = roles.split(',').collect();
     let roles = match join::valid_roles(&words) {
@@ -105,8 +103,8 @@ fn join_token(roles: &str) -> ExitCode {
         }
     };
     let made = block_on(async {
-        let path = config::data_dir_from_env().join(config::DATABASE_FILE);
-        let store = Store::open(&path).await?;
+        let url = config::database_url_from_env()?;
+        let store = Store::open(&url).await?;
         let token = join::create_token(&store, &roles, store::now()).await;
         store.close().await;
         anyhow::Ok(token?)
@@ -181,13 +179,7 @@ fn init_logging(level: LevelFilter) {
 
 /// Opens the store, serves, and closes the store however serving ended.
 async fn serve(config: Config) -> anyhow::Result<()> {
-    tokio::fs::create_dir_all(&config.data_dir)
-        .await
-        .context("create data directory")?;
-    tokio::fs::set_permissions(&config.data_dir, Permissions::from_mode(0o700))
-        .await
-        .context("restrict data directory")?;
-    let store = Store::open(&config.database_path()).await?;
+    let store = Store::open(&config.database_url).await?;
     let served = serve_with(config, store.clone()).await;
     store.close().await;
     served

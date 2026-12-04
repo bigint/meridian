@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO cloudflare (id, account_id, updated_at) VALUES (1, $1, $2)\n         ON CONFLICT (id) DO UPDATE SET account_id = excluded.account_id, updated_at = excluded.updated_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fbbf623c2ec75bd78ca9ea78f13fb4da3efc6299bd5e32fb94919cb23a69e25d"
+}

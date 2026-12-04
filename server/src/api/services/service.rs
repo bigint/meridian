@@ -39,7 +39,7 @@ pub(super) async fn create_service(
     Path(IdParams { id: project_id }): Path<IdParams>,
     JsonBody(input): JsonBody<ServiceInput>,
 ) -> Result<Response, ApiError> {
-    let project = sqlx::query_scalar!("SELECT id FROM projects WHERE id = ?", project_id)
+    let project = sqlx::query_scalar!("SELECT id FROM projects WHERE id = $1", project_id)
         .fetch_optional(state.store.read())
         .await?;
     if project.is_none() {
@@ -74,17 +74,16 @@ pub(super) async fn create_service(
     };
 
     let now = store::now();
-    let at = now.unix_timestamp();
     let mut tx = state.store.write().await?;
     let stored = Stored(&settings);
     let inserted = sqlx::query_scalar!(
         r#"INSERT INTO services (project_id, name, settings, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?) RETURNING id AS "id!""#,
+           VALUES ($1, $2, $3, $4, $5) RETURNING id AS "id!""#,
         project_id,
         name,
-        stored,
-        at,
-        at
+        stored as _,
+        now,
+        now
     )
     .fetch_one(&mut *tx)
     .await;
@@ -152,7 +151,7 @@ pub(super) async fn get_service(
     let settings = settings_out(&svc.settings).map_err(ApiError::internal)?;
     let domains = service::domains(&mut *conn, svc.id).await?;
     let variables_count = sqlx::query_scalar!(
-        "SELECT COUNT(*) FROM variables WHERE service_id = ?",
+        "SELECT COUNT(*) AS \"count!\" FROM variables WHERE service_id = $1",
         svc.id
     )
     .fetch_one(&mut *conn)
@@ -225,7 +224,7 @@ pub(super) async fn delete_service(
     let svc = service::get(&mut *tx, id)
         .await?
         .ok_or_else(|| ApiError::message(StatusCode::NOT_FOUND, MSG_NO_SERVICE))?;
-    sqlx::query!("DELETE FROM services WHERE id = ?", svc.id)
+    sqlx::query!("DELETE FROM services WHERE id = $1", svc.id)
         .execute(&mut *tx)
         .await?;
     events::record(

@@ -6,7 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use sqlx::SqliteConnection;
+use sqlx::PgConnection;
 use sqlx::types::Json;
 use time::OffsetDateTime;
 
@@ -157,7 +157,7 @@ impl Board {
     /// Reads the board. Pass a read transaction, so every query sees the
     /// same moment.
     pub async fn load(
-        db: &mut SqliteConnection,
+        db: &mut PgConnection,
         filters: Filters,
         now: OffsetDateTime,
     ) -> Result<Self, FleetError> {
@@ -268,7 +268,7 @@ impl Board {
 /// The services the filters keep, as apps, and the (app, server) pairs
 /// Meridian placed among the board's servers.
 async fn apps(
-    db: &mut SqliteConnection,
+    db: &mut PgConnection,
     filters: &Filters,
     servers: &HashMap<i64, Host>,
 ) -> Result<(HashMap<i64, App>, HashSet<(i64, i64)>), FleetError> {
@@ -310,7 +310,7 @@ async fn apps(
 
 /// Each app's release: the tag of its newest active deployment's image.
 async fn releases(
-    db: &mut SqliteConnection,
+    db: &mut PgConnection,
     apps: &HashMap<i64, App>,
 ) -> Result<HashMap<i64, String>, FleetError> {
     Ok(sqlx::query!(
@@ -330,7 +330,7 @@ async fn releases(
 
 /// The containers running each app on each server, as agents last reported.
 async fn running(
-    db: &mut SqliteConnection,
+    db: &mut PgConnection,
     apps: &HashMap<i64, App>,
     servers: &HashMap<i64, Host>,
 ) -> Result<HashMap<(i64, i64), Vec<Container>>, FleetError> {
@@ -359,7 +359,7 @@ async fn running(
 }
 
 /// Every server, deleted ones too, by name.
-async fn all_servers(db: &mut SqliteConnection) -> Result<Vec<Server>, FleetError> {
+async fn all_servers(db: &mut PgConnection) -> Result<Vec<Server>, FleetError> {
     sqlx::query_as!(
         Server,
         r#"SELECT id, machine_id, name, hostname, labels AS "labels: Json<Labels>",

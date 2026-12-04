@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE servers SET deleted_at = $1, mesh_index = NULL, node_index = NULL, updated_at = $2\n         WHERE id = $3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Timestamptz",
+        "Timestamptz",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6b60feda0ccd6aced88b88af9d8dac069ff5b0cbb4fe1b25348b0009e1887292"
+}

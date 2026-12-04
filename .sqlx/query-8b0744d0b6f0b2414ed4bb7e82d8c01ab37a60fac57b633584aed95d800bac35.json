@@ -1,12 +1,12 @@
 {
-  "db_name": "SQLite",
+  "db_name": "PostgreSQL",
   "query": "SELECT t.id, t.label, t.fleet, t.server_id, s.name AS \"server_name?\",\n             t.last_used_at, t.revoked_at, t.created_at\n           FROM agent_tokens t LEFT JOIN servers s ON s.id = t.server_id\n           ORDER BY t.revoked_at IS NOT NULL, t.revoked_at DESC, t.created_at DESC, t.id DESC",
   "describe": {
     "columns": [
       {
-        "name": "id",
         "ordinal": 0,
-        "type_info": "Integer",
+        "name": "id",
+        "type_info": "Int8",
         "origin": {
           "Table": {
             "table": "agent_tokens",
@@ -15,8 +15,8 @@
         }
       },
       {
-        "name": "label",
         "ordinal": 1,
+        "name": "label",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -26,8 +26,8 @@
         }
       },
       {
-        "name": "fleet",
         "ordinal": 2,
+        "name": "fleet",
         "type_info": "Bool",
         "origin": {
           "Table": {
@@ -37,9 +37,9 @@
         }
       },
       {
-        "name": "server_id",
         "ordinal": 3,
-        "type_info": "Integer",
+        "name": "server_id",
+        "type_info": "Int8",
         "origin": {
           "Table": {
             "table": "agent_tokens",
@@ -48,8 +48,8 @@
         }
       },
       {
-        "name": "server_name?",
         "ordinal": 4,
+        "name": "server_name?",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -59,9 +59,9 @@
         }
       },
       {
-        "name": "last_used_at",
         "ordinal": 5,
-        "type_info": "Datetime",
+        "name": "last_used_at",
+        "type_info": "Timestamptz",
         "origin": {
           "Table": {
             "table": "agent_tokens",
@@ -70,9 +70,9 @@
         }
       },
       {
-        "name": "revoked_at",
         "ordinal": 6,
-        "type_info": "Datetime",
+        "name": "revoked_at",
+        "type_info": "Timestamptz",
         "origin": {
           "Table": {
             "table": "agent_tokens",
@@ -81,9 +81,9 @@
         }
       },
       {
-        "name": "created_at",
         "ordinal": 7,
-        "type_info": "Datetime",
+        "name": "created_at",
+        "type_info": "Timestamptz",
         "origin": {
           "Table": {
             "table": "agent_tokens",
@@ -93,14 +93,14 @@
       }
     ],
     "parameters": {
-      "Right": 0
+      "Left": []
     },
     "nullable": [
       false,
       false,
       false,
       true,
-      true,
+      false,
       true,
       true,
       false

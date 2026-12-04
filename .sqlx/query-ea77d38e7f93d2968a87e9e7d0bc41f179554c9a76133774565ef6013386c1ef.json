@@ -1,12 +1,12 @@
 {
-  "db_name": "SQLite",
+  "db_name": "PostgreSQL",
   "query": "SELECT token FROM tunnel WHERE id = 1 AND tunnel_id IS NOT NULL AND token IS NOT NULL",
   "describe": {
     "columns": [
       {
-        "name": "token",
         "ordinal": 0,
-        "type_info": "Blob",
+        "name": "token",
+        "type_info": "Bytea",
         "origin": {
           "Table": {
             "table": "tunnel",
@@ -16,7 +16,7 @@
       }
     ],
     "parameters": {
-      "Right": 0
+      "Left": []
     },
     "nullable": [
       true

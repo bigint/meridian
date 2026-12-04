@@ -1,4 +1,4 @@
-//! Meridian's control plane: the API, the live hub, the record in SQLite,
+//! Meridian's control plane: the API, the live hub, the record in Postgres,
 //! and the background work. The `meridian` binary (`main.rs`) is its CLI.
 //!
 //! Each module's doc names its owner in the port. Shared pieces: [`config`],

@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
-use sqlx::SqliteConnection;
+use sqlx::PgConnection;
 use time::OffsetDateTime;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -99,13 +99,13 @@ async fn get_server(
         "SELECT p.id, p.service_id, p.container_id, p.name, p.kind, p.service, p.role, p.image,
            p.version, p.state, p.health, p.started_at, p.deployment_id
          FROM placements p
-         WHERE p.server_id = ? AND (p.state = 'running' OR NOT EXISTS (
+         WHERE p.server_id = $1 AND (p.state = 'running' OR NOT EXISTS (
            SELECT 1 FROM placements newer
            WHERE newer.server_id = p.server_id AND newer.kind = p.kind
-             AND newer.service IS p.service AND newer.role IS p.role AND newer.id != p.id
+             AND newer.service IS NOT DISTINCT FROM p.service AND newer.role IS NOT DISTINCT FROM p.role AND newer.id != p.id
              AND (newer.state = 'running'
-               OR COALESCE(newer.started_at, 0) > COALESCE(p.started_at, 0)
-               OR (COALESCE(newer.started_at, 0) = COALESCE(p.started_at, 0)
+               OR COALESCE(newer.started_at, '-infinity') > COALESCE(p.started_at, '-infinity')
+               OR (COALESCE(newer.started_at, '-infinity') = COALESCE(p.started_at, '-infinity')
                  AND newer.id > p.id))))
          ORDER BY p.service, p.role, p.name",
         id
@@ -206,16 +206,15 @@ async fn update_server_location(
     errors.into_result()?;
 
     let now = store::now();
-    let at = now.unix_timestamp();
     let mut tx = state.store.write().await?;
     let server = servers::get(&mut *tx, id)
         .await?
         .ok_or_else(ApiError::not_found)?;
     sqlx::query!(
-        "UPDATE servers SET latitude = ?, longitude = ?, updated_at = ? WHERE id = ?",
+        "UPDATE servers SET latitude = $1, longitude = $2, updated_at = $3 WHERE id = $4",
         latitude,
         longitude,
-        at,
+        now,
         id
     )
     .execute(&mut *tx)
@@ -258,12 +257,9 @@ pub(super) struct Fleet {
 
 impl Fleet {
     /// Reads it. Pass a read transaction.
-    pub(super) async fn load(
-        db: &mut SqliteConnection,
-        now: OffsetDateTime,
-    ) -> Result<Self, ApiError> {
+    pub(super) async fn load(db: &mut PgConnection, now: OffsetDateTime) -> Result<Self, ApiError> {
         let running = sqlx::query!(
-            "SELECT server_id, COUNT(*) AS running FROM placements
+            "SELECT server_id, COUNT(*) AS \"running!\" FROM placements
              WHERE state = 'running' GROUP BY server_id"
         )
         .fetch_all(&mut *db)

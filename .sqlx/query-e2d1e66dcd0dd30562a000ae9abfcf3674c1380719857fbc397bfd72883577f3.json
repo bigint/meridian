@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM placements WHERE server_id = $1 AND container_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e2d1e66dcd0dd30562a000ae9abfcf3674c1380719857fbc397bfd72883577f3"
+}

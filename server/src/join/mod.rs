@@ -164,15 +164,14 @@ pub async fn create_token(
     let token = agents::generate(TOKEN_PREFIX);
     let digest = agents::digest(&token).to_vec();
     let roles = Json(roles);
-    let expires = (now + TOKEN_TTL).unix_timestamp();
-    let at = now.unix_timestamp();
+    let expires = now + TOKEN_TTL;
     let mut tx = store.write().await?;
     sqlx::query!(
-        "INSERT INTO join_tokens (digest, roles, expires_at, created_at) VALUES (?, ?, ?, ?)",
+        "INSERT INTO join_tokens (digest, roles, expires_at, created_at) VALUES ($1, $2, $3, $4)",
         digest,
-        roles,
+        roles as _,
         expires,
-        at
+        now
     )
     .execute(&mut *tx)
     .await?;
@@ -184,10 +183,9 @@ pub async fn create_token(
 /// agent tokens stop working, and the builds it claimed fail (its services'
 /// running deployments keep serving).
 pub async fn delete(store: &Store, id: i64, now: OffsetDateTime) -> Result<(), JoinError> {
-    let at = now.unix_timestamp();
     let mut tx = store.write().await?;
     let live = sqlx::query_scalar!(
-        r#"SELECT deleted_at IS NULL AS "live: bool" FROM servers WHERE id = ?"#,
+        r#"SELECT deleted_at IS NULL AS "live!: bool" FROM servers WHERE id = $1"#,
         id
     )
     .fetch_optional(&mut *tx)
@@ -196,31 +194,31 @@ pub async fn delete(store: &Store, id: i64, now: OffsetDateTime) -> Result<(), J
         return Err(JoinError::NotFound);
     }
     sqlx::query!(
-        "UPDATE servers SET deleted_at = ?, mesh_index = NULL, node_index = NULL, updated_at = ?
-         WHERE id = ?",
-        at,
-        at,
+        "UPDATE servers SET deleted_at = $1, mesh_index = NULL, node_index = NULL, updated_at = $2
+         WHERE id = $3",
+        now,
+        now,
         id
     )
     .execute(&mut *tx)
     .await?;
     let last_line = format!("{REMOVED_BUILDER}\n");
     sqlx::query!(
-        "UPDATE deployments SET status = 'failed', error = ?, build_log = build_log || ?,
-           finished_at = ?
-         WHERE status = 'building' AND builder_id = ?",
+        "UPDATE deployments SET status = 'failed', error = $1, build_log = build_log || $2,
+           finished_at = $3
+         WHERE status = 'building' AND builder_id = $4",
         REMOVED_BUILDER,
         last_line,
-        at,
+        now,
         id
     )
     .execute(&mut *tx)
     .await?;
     sqlx::query!(
-        "UPDATE agent_tokens SET revoked_at = ?, updated_at = ?
-         WHERE server_id = ? AND revoked_at IS NULL",
-        at,
-        at,
+        "UPDATE agent_tokens SET revoked_at = $1, updated_at = $2
+         WHERE server_id = $3 AND revoked_at IS NULL",
+        now,
+        now,
         id
     )
     .execute(&mut *tx)

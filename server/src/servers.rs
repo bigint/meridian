@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
-use sqlx::SqliteExecutor;
+use sqlx::PgExecutor;
 use sqlx::types::Json;
 use time::OffsetDateTime;
 
@@ -117,7 +117,7 @@ pub fn short_name(name: &str) -> &str {
 }
 
 /// The server with this id, deleted or not.
-pub async fn get(db: impl SqliteExecutor<'_>, id: i64) -> Result<Option<Server>, sqlx::Error> {
+pub async fn get(db: impl PgExecutor<'_>, id: i64) -> Result<Option<Server>, sqlx::Error> {
     sqlx::query_as!(
         Server,
         r#"SELECT id, machine_id, name, hostname, labels AS "labels: Json<Labels>",
@@ -125,7 +125,7 @@ pub async fn get(db: impl SqliteExecutor<'_>, id: i64) -> Result<Option<Server>,
              roles AS "roles: Json<Vec<Role>>", public_ip, mesh_index, node_index,
              wg_public_key, torii_address, memory_free, collect_health,
              collect_reported_at, deleted_at, created_at, updated_at
-           FROM servers WHERE id = ?"#,
+           FROM servers WHERE id = $1"#,
         id
     )
     .fetch_optional(db)
@@ -133,7 +133,7 @@ pub async fn get(db: impl SqliteExecutor<'_>, id: i64) -> Result<Option<Server>,
 }
 
 /// The servers that aren't deleted, in id order.
-pub async fn live(db: impl SqliteExecutor<'_>) -> Result<Vec<Server>, sqlx::Error> {
+pub async fn live(db: impl PgExecutor<'_>) -> Result<Vec<Server>, sqlx::Error> {
     sqlx::query_as!(
         Server,
         r#"SELECT id, machine_id, name, hostname, labels AS "labels: Json<Labels>",
@@ -149,7 +149,7 @@ pub async fn live(db: impl SqliteExecutor<'_>) -> Result<Vec<Server>, sqlx::Erro
 
 /// The nodes that can take a service: not deleted, with a node index, in id
 /// order.
-pub async fn live_nodes(db: impl SqliteExecutor<'_>) -> Result<Vec<Server>, sqlx::Error> {
+pub async fn live_nodes(db: impl PgExecutor<'_>) -> Result<Vec<Server>, sqlx::Error> {
     sqlx::query_as!(
         Server,
         r#"SELECT id, machine_id, name, hostname, labels AS "labels: Json<Labels>",

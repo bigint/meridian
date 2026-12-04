@@ -1,0 +1,280 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, machine_id, name, hostname, labels AS \"labels: Json<Labels>\",\n             latitude, longitude, agent_version, interval_seconds, last_seen_at,\n             roles AS \"roles: Json<Vec<Role>>\", public_ip, mesh_index, node_index,\n             wg_public_key, torii_address, memory_free, collect_health,\n             collect_reported_at, deleted_at, created_at, updated_at\n           FROM servers WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "servers",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "machine_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "servers",
+            "name": "machine_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "servers",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "hostname",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "servers",
+            "name": "hostname"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "labels: Json<Labels>",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "servers",
+            "name": "labels"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "latitude",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "servers",
+            "name": "latitude"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "longitude",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "servers",
+            "name": "longitude"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "agent_version",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "servers",
+            "name": "agent_version"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "interval_seconds",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "servers",
+            "name": "interval_seconds"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "last_seen_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "servers",
+            "name": "last_seen_at"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "roles: Json<Vec<Role>>",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "servers",
+            "name": "roles"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "public_ip",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "servers",
+            "name": "public_ip"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "mesh_index",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "servers",
+            "name": "mesh_index"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "node_index",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "servers",
+            "name": "node_index"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "wg_public_key",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "servers",
+            "name": "wg_public_key"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "torii_address",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "servers",
+            "name": "torii_address"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "memory_free",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "servers",
+            "name": "memory_free"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "collect_health",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "servers",
+            "name": "collect_health"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "collect_reported_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "servers",
+            "name": "collect_reported_at"
+          }
+        }
+      },
+      {
+        "ordinal": 19,
+        "name": "deleted_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "servers",
+            "name": "deleted_at"
+          }
+        }
+      },
+      {
+        "ordinal": 20,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "servers",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 21,
+        "name": "updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "servers",
+            "name": "updated_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "31f84e1ac33d3b886c151946386fddf8ad0599e78a5a2231e23a7ffd80bd0943"
+}

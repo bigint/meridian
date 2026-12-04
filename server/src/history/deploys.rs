@@ -43,7 +43,7 @@ pub(super) async fn deploys(
         Scope::Service(id) => service = id,
         Scope::Deployment(id) => {
             // Its service's, to find when it went live.
-            let of = sqlx::query_scalar!("SELECT service_id FROM deployments WHERE id = ?", id)
+            let of = sqlx::query_scalar!("SELECT service_id FROM deployments WHERE id = $1", id)
                 .fetch_optional(store.read())
                 .await?;
             let Some(of) = of else {
@@ -59,17 +59,14 @@ pub(super) async fn deploys(
              deployments.finished_at AS "finished_at!: OffsetDateTime",
              services.name AS service_name
            FROM deployments JOIN services ON services.id = deployments.service_id
-           WHERE deployments.status IN ('active', 'removed') AND deployments.finished_at >= ?
-             AND (? = 0 OR deployments.service_id = ?)
-             AND (? = 0 OR services.project_id = ?)
-             AND (? = 0 OR services.server_id = ?)
+           WHERE deployments.status IN ('active', 'removed') AND deployments.finished_at >= to_timestamp($1::bigint)
+             AND ($2::bigint = 0 OR deployments.service_id = $2)
+             AND ($3::bigint = 0 OR services.project_id = $3)
+             AND ($4::bigint = 0 OR services.server_id = $4)
            ORDER BY deployments.id DESC LIMIT 2000"#,
         from,
         service,
-        service,
         project,
-        project,
-        server,
         server
     )
     .fetch_all(store.read())

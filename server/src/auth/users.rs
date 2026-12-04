@@ -100,7 +100,7 @@ fn check_login(
 impl Auth {
     /// Whether first run is over.
     pub async fn has_user(&self) -> Result<bool, AuthError> {
-        sqlx::query_scalar!(r#"SELECT EXISTS (SELECT 1 FROM users) AS "any: bool""#)
+        sqlx::query_scalar!(r#"SELECT EXISTS (SELECT 1 FROM users) AS "any!: bool""#)
             .fetch_one(self.store().read())
             .await
             .map_err(AuthError::store("count users"))
@@ -110,7 +110,7 @@ impl Auth {
     pub async fn user(&self, id: i64) -> Result<Option<User>, AuthError> {
         sqlx::query_as!(
             User,
-            "SELECT id, name, email_address FROM users WHERE id = ?",
+            "SELECT id, name, email_address FROM users WHERE id = $1",
             id
         )
         .fetch_optional(self.store().read())
@@ -130,7 +130,7 @@ impl Auth {
             return Err(AuthError::InvalidCredentials);
         }
         let row = sqlx::query!(
-            "SELECT id, name, email_address, password_hash FROM users WHERE email_address = ?",
+            "SELECT id, name, email_address, password_hash FROM users WHERE email_address = $1",
             email
         )
         .fetch_optional(self.store().read())
@@ -174,13 +174,13 @@ impl Auth {
         }
         let hash = password::hash(form.password).await?;
         let name = form.name.trim().to_owned();
-        let at = store::now().unix_timestamp();
+        let at = store::now();
         let mut tx = self
             .store()
             .write()
             .await
             .map_err(AuthError::store("create user"))?;
-        let exists = sqlx::query_scalar!(r#"SELECT EXISTS (SELECT 1 FROM users) AS "any: bool""#)
+        let exists = sqlx::query_scalar!(r#"SELECT EXISTS (SELECT 1 FROM users) AS "any!: bool""#)
             .fetch_one(&mut *tx)
             .await
             .map_err(AuthError::store("count users"))?;
@@ -190,7 +190,7 @@ impl Auth {
         let user = sqlx::query_as!(
             User,
             "INSERT INTO users (name, email_address, password_hash, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?) RETURNING id, name, email_address",
+             VALUES ($1, $2, $3, $4, $5) RETURNING id, name, email_address",
             name,
             email,
             hash,
@@ -233,14 +233,13 @@ impl Auth {
         };
 
         let now = store::now();
-        let at = now.unix_timestamp();
         let name = form.name.trim().to_owned();
         let mut tx = self
             .store()
             .write()
             .await
             .map_err(AuthError::store("update user"))?;
-        let other = sqlx::query_scalar!("SELECT id FROM users WHERE email_address = ?", email)
+        let other = sqlx::query_scalar!("SELECT id FROM users WHERE email_address = $1", email)
             .fetch_optional(&mut *tx)
             .await
             .map_err(AuthError::store("find user by email"))?;
@@ -252,11 +251,11 @@ impl Auth {
         }
         let user = sqlx::query_as!(
             User,
-            "UPDATE users SET name = ?, email_address = ?, updated_at = ? WHERE id = ?
+            "UPDATE users SET name = $1, email_address = $2, updated_at = $3 WHERE id = $4
              RETURNING id, name, email_address",
             name,
             email,
-            at,
+            now,
             user_id
         )
         .fetch_one(&mut *tx)
@@ -264,16 +263,16 @@ impl Auth {
         .map_err(AuthError::store("update user"))?;
         if let Some(hash) = hash {
             sqlx::query!(
-                "UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?",
+                "UPDATE users SET password_hash = $1, updated_at = $2 WHERE id = $3",
                 hash,
-                at,
+                now,
                 user_id
             )
             .execute(&mut *tx)
             .await
             .map_err(AuthError::store("update password"))?;
             sqlx::query!(
-                "DELETE FROM sessions WHERE user_id = ? AND id <> ?",
+                "DELETE FROM sessions WHERE user_id = $1 AND id <> $2",
                 user_id,
                 keep_session
             )

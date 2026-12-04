@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE deployments SET status = 'deploying', image = $1\n             WHERE id = $2 AND status = 'building'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b1d0e6074a1e7a410507f7373d6f98604aead0aa6382d970c57623a2dc2b53df"
+}

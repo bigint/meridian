@@ -31,7 +31,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use serde::{Deserialize, Deserializer};
-use sqlx::SqliteExecutor;
+use sqlx::PgExecutor;
 use time::OffsetDateTime;
 
 pub use self::client::{Client, Record, Tunnel};
@@ -167,14 +167,14 @@ pub async fn token(
 }
 
 /// Whether an API token is kept, without opening it.
-pub async fn has_token(db: impl SqliteExecutor<'_>) -> Result<bool, CloudflareError> {
+pub async fn has_token(db: impl PgExecutor<'_>) -> Result<bool, CloudflareError> {
     Ok(secrets::exists(db, Secret::CloudflareApiToken).await?)
 }
 
 /// The token every node's connector runs the tunnel with: `None` while the
 /// tunnel isn't made, or with no vault.
 pub async fn tunnel_token(
-    db: impl SqliteExecutor<'_>,
+    db: impl PgExecutor<'_>,
     vault: Option<&Vault>,
 ) -> Result<Option<String>, CloudflareError> {
     let Some(vault) = vault else { return Ok(None) };

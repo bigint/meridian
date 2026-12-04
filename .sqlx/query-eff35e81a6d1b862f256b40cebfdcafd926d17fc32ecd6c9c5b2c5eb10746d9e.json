@@ -1,11 +1,11 @@
 {
-  "db_name": "SQLite",
+  "db_name": "PostgreSQL",
   "query": "SELECT account_id, name, tunnel_id, status, connections, error,\n                  checked_at AS \"checked_at: OffsetDateTime\"\n           FROM tunnel WHERE id = 1",
   "describe": {
     "columns": [
       {
-        "name": "account_id",
         "ordinal": 0,
+        "name": "account_id",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -15,8 +15,8 @@
         }
       },
       {
-        "name": "name",
         "ordinal": 1,
+        "name": "name",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -26,8 +26,8 @@
         }
       },
       {
-        "name": "tunnel_id",
         "ordinal": 2,
+        "name": "tunnel_id",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -37,8 +37,8 @@
         }
       },
       {
-        "name": "status",
         "ordinal": 3,
+        "name": "status",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -48,9 +48,9 @@
         }
       },
       {
-        "name": "connections",
         "ordinal": 4,
-        "type_info": "Integer",
+        "name": "connections",
+        "type_info": "Int8",
         "origin": {
           "Table": {
             "table": "tunnel",
@@ -59,8 +59,8 @@
         }
       },
       {
-        "name": "error",
         "ordinal": 5,
+        "name": "error",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -70,9 +70,9 @@
         }
       },
       {
-        "name": "checked_at: OffsetDateTime",
         "ordinal": 6,
-        "type_info": "Datetime",
+        "name": "checked_at: OffsetDateTime",
+        "type_info": "Timestamptz",
         "origin": {
           "Table": {
             "table": "tunnel",
@@ -82,7 +82,7 @@
       }
     ],
     "parameters": {
-      "Right": 0
+      "Left": []
     },
     "nullable": [
       false,

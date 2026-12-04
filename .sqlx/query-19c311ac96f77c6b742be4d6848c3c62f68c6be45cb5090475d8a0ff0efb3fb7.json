@@ -1,12 +1,12 @@
 {
-  "db_name": "SQLite",
+  "db_name": "PostgreSQL",
   "query": "SELECT event_days, metrics_days FROM observability WHERE id = 1",
   "describe": {
     "columns": [
       {
-        "name": "event_days",
         "ordinal": 0,
-        "type_info": "Integer",
+        "name": "event_days",
+        "type_info": "Int8",
         "origin": {
           "Table": {
             "table": "observability",
@@ -15,9 +15,9 @@
         }
       },
       {
-        "name": "metrics_days",
         "ordinal": 1,
-        "type_info": "Integer",
+        "name": "metrics_days",
+        "type_info": "Int8",
         "origin": {
           "Table": {
             "table": "observability",
@@ -27,7 +27,7 @@
       }
     ],
     "parameters": {
-      "Right": 0
+      "Left": []
     },
     "nullable": [
       false,

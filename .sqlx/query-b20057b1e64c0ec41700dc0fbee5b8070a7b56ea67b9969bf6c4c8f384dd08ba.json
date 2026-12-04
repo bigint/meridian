@@ -1,12 +1,12 @@
 {
-  "db_name": "SQLite",
+  "db_name": "PostgreSQL",
   "query": "SELECT p.id, p.server_id, p.container_id, p.name, p.kind, p.role, p.state,\n                 p.deployment_id, p.service_id, s.name AS server_name\n               FROM placements p JOIN servers s ON s.id = p.server_id\n               WHERE p.kind = 'proxy' ORDER BY p.server_id, p.id LIMIT 20",
   "describe": {
     "columns": [
       {
-        "name": "id",
         "ordinal": 0,
-        "type_info": "Integer",
+        "name": "id",
+        "type_info": "Int8",
         "origin": {
           "Table": {
             "table": "placements",
@@ -15,9 +15,9 @@
         }
       },
       {
-        "name": "server_id",
         "ordinal": 1,
-        "type_info": "Integer",
+        "name": "server_id",
+        "type_info": "Int8",
         "origin": {
           "Table": {
             "table": "placements",
@@ -26,8 +26,8 @@
         }
       },
       {
-        "name": "container_id",
         "ordinal": 2,
+        "name": "container_id",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -37,8 +37,8 @@
         }
       },
       {
-        "name": "name",
         "ordinal": 3,
+        "name": "name",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -48,8 +48,8 @@
         }
       },
       {
-        "name": "kind",
         "ordinal": 4,
+        "name": "kind",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -59,8 +59,8 @@
         }
       },
       {
-        "name": "role",
         "ordinal": 5,
+        "name": "role",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -70,8 +70,8 @@
         }
       },
       {
-        "name": "state",
         "ordinal": 6,
+        "name": "state",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -81,9 +81,9 @@
         }
       },
       {
-        "name": "deployment_id",
         "ordinal": 7,
-        "type_info": "Integer",
+        "name": "deployment_id",
+        "type_info": "Int8",
         "origin": {
           "Table": {
             "table": "placements",
@@ -92,9 +92,9 @@
         }
       },
       {
-        "name": "service_id",
         "ordinal": 8,
-        "type_info": "Integer",
+        "name": "service_id",
+        "type_info": "Int8",
         "origin": {
           "Table": {
             "table": "placements",
@@ -103,8 +103,8 @@
         }
       },
       {
-        "name": "server_name",
         "ordinal": 9,
+        "name": "server_name",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -115,7 +115,7 @@
       }
     ],
     "parameters": {
-      "Right": 0
+      "Left": []
     },
     "nullable": [
       false,

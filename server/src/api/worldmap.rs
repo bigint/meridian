@@ -12,7 +12,9 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use super::board::{apps_json, cell_json, echo, label_filters, servers_json};
-use super::model::{GeoPoint, GetMapParams, MapHub, MapPath, MapSite, NamedRef, ServiceCount, WorldMap};
+use super::model::{
+    GeoPoint, GetMapParams, MapHub, MapPath, MapSite, NamedRef, ServiceCount, WorldMap,
+};
 use super::{ApiError, AppState, Query};
 use crate::fleet::{self, Board, Filters, Site};
 use crate::store;
@@ -58,7 +60,7 @@ async fn get_map(
             .await?;
     // Every service's name, whatever the filters, for the service picker.
     let services = sqlx::query!(
-        r#"SELECT name, COUNT(*) AS "count: i64" FROM services GROUP BY name ORDER BY name"#
+        r#"SELECT name, COUNT(*) AS "count!: i64" FROM services GROUP BY name ORDER BY name"#
     )
     .fetch_all(&mut *db)
     .await?;

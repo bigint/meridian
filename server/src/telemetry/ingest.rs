@@ -242,7 +242,7 @@ async fn server_for(
     }
     let Some(server) = sqlx::query!(
         r#"SELECT id AS "id!", deleted_at IS NOT NULL AS "deleted!: bool"
-           FROM servers WHERE machine_id = ?"#,
+           FROM servers WHERE machine_id = $1"#,
         machine
     )
     .fetch_optional(db)
@@ -254,7 +254,7 @@ async fn server_for(
         return Ok(Err(wrong()));
     }
     let own = sqlx::query_scalar!(
-        "SELECT COUNT(*) FROM agent_tokens WHERE server_id = ? AND revoked_at IS NULL",
+        "SELECT COUNT(*) AS \"count!\" FROM agent_tokens WHERE server_id = $1 AND revoked_at IS NULL",
         server.id
     )
     .fetch_one(db)

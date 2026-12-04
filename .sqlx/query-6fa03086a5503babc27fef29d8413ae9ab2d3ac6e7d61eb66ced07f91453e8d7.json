@@ -1,12 +1,12 @@
 {
-  "db_name": "SQLite",
+  "db_name": "PostgreSQL",
   "query": "SELECT service_id, name FROM service_domains ORDER BY service_id, id",
   "describe": {
     "columns": [
       {
-        "name": "service_id",
         "ordinal": 0,
-        "type_info": "Integer",
+        "name": "service_id",
+        "type_info": "Int8",
         "origin": {
           "Table": {
             "table": "service_domains",
@@ -15,8 +15,8 @@
         }
       },
       {
-        "name": "name",
         "ordinal": 1,
+        "name": "name",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -27,7 +27,7 @@
       }
     ],
     "parameters": {
-      "Right": 0
+      "Left": []
     },
     "nullable": [
       false,

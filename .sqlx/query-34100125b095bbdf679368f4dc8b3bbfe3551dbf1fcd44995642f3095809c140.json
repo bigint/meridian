@@ -1,12 +1,12 @@
 {
-  "db_name": "SQLite",
+  "db_name": "PostgreSQL",
   "query": "SELECT services.id, services.project_id, services.name, services.server_id,\n           projects.name AS project_name\n         FROM services JOIN projects ON projects.id = services.project_id\n         ORDER BY projects.name, services.name, services.id",
   "describe": {
     "columns": [
       {
-        "name": "id",
         "ordinal": 0,
-        "type_info": "Integer",
+        "name": "id",
+        "type_info": "Int8",
         "origin": {
           "Table": {
             "table": "services",
@@ -15,9 +15,9 @@
         }
       },
       {
-        "name": "project_id",
         "ordinal": 1,
-        "type_info": "Integer",
+        "name": "project_id",
+        "type_info": "Int8",
         "origin": {
           "Table": {
             "table": "services",
@@ -26,8 +26,8 @@
         }
       },
       {
-        "name": "name",
         "ordinal": 2,
+        "name": "name",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -37,9 +37,9 @@
         }
       },
       {
-        "name": "server_id",
         "ordinal": 3,
-        "type_info": "Integer",
+        "name": "server_id",
+        "type_info": "Int8",
         "origin": {
           "Table": {
             "table": "services",
@@ -48,8 +48,8 @@
         }
       },
       {
-        "name": "project_name",
         "ordinal": 4,
+        "name": "project_name",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -60,7 +60,7 @@
       }
     ],
     "parameters": {
-      "Right": 0
+      "Left": []
     },
     "nullable": [
       false,

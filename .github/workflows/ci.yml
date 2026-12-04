@@ -11,6 +11,22 @@ permissions:
 jobs:
   ci:
     runs-on: ubuntu-latest
+    # bin/ci checks the server's queries against a database made from the
+    # migrations.
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: meridian
+          POSTGRES_PASSWORD: meridian
+          POSTGRES_DB: meridian
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U meridian"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
     steps:
       - uses: actions/checkout@v7
 
@@ -32,6 +48,8 @@ jobs:
 
       - name: bin/ci
         run: bin/ci
+        env:
+          DATABASE_URL: postgres://meridian:meridian@127.0.0.1:5432/meridian
 
       - name: The Meridian image builds
         run: docker build --tag meridian:ci .

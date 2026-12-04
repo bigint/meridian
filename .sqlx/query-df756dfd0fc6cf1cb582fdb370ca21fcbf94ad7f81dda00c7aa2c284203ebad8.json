@@ -1,12 +1,12 @@
 {
-  "db_name": "SQLite",
+  "db_name": "PostgreSQL",
   "query": "SELECT project_id, COUNT(*) AS \"services!: i64\" FROM services GROUP BY project_id",
   "describe": {
     "columns": [
       {
-        "name": "project_id",
         "ordinal": 0,
-        "type_info": "Integer",
+        "name": "project_id",
+        "type_info": "Int8",
         "origin": {
           "Table": {
             "table": "services",
@@ -15,18 +15,18 @@
         }
       },
       {
-        "name": "services!: i64",
         "ordinal": 1,
-        "type_info": "Integer",
+        "name": "services!: i64",
+        "type_info": "Int8",
         "origin": "Expression"
       }
     ],
     "parameters": {
-      "Right": 0
+      "Left": []
     },
     "nullable": [
       false,
-      false
+      null
     ]
   },
   "hash": "df756dfd0fc6cf1cb582fdb370ca21fcbf94ad7f81dda00c7aa2c284203ebad8"

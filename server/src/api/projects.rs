@@ -124,14 +124,13 @@ async fn create_project(
         return Err(FieldErrors::one("name", MSG_BAD_NAME).into());
     }
     let now = store::now();
-    let at = now.unix_timestamp();
     let mut tx = state.store.write().await?;
     let inserted = sqlx::query_scalar!(
-        r#"INSERT INTO projects (name, created_at, updated_at) VALUES (?, ?, ?)
+        r#"INSERT INTO projects (name, created_at, updated_at) VALUES ($1, $2, $3)
            RETURNING id AS "id!""#,
         name,
-        at,
-        at
+        now,
+        now
     )
     .fetch_one(&mut *tx)
     .await;
@@ -186,7 +185,7 @@ async fn get_project(
     let mut conn = state.store.read().acquire().await?;
     let project = sqlx::query!(
         r#"SELECT id AS "id!", name, created_at AS "created_at: OffsetDateTime"
-           FROM projects WHERE id = ?"#,
+           FROM projects WHERE id = $1"#,
         id
     )
     .fetch_optional(&mut *conn)
@@ -200,7 +199,7 @@ async fn get_project(
                ORDER BY d.id DESC LIMIT 1) AS "status?: Status",
              (SELECT sd.name FROM service_domains sd WHERE sd.service_id = services.id
                ORDER BY sd.id LIMIT 1) AS "domain?: String"
-           FROM services WHERE project_id = ? ORDER BY services.name, services.id"#,
+           FROM services WHERE project_id = $1 ORDER BY services.name, services.id"#,
         project.id
     )
     .fetch_all(&mut *conn)
@@ -244,7 +243,7 @@ async fn delete_project(
     let mut tx = state.store.write().await?;
     // The services, their variables and deployments go with the project;
     // nodes drop the units at their next poll, since nothing places them.
-    let name = sqlx::query_scalar!("DELETE FROM projects WHERE id = ? RETURNING name", id)
+    let name = sqlx::query_scalar!("DELETE FROM projects WHERE id = $1 RETURNING name", id)
         .fetch_optional(&mut *tx)
         .await?
         .ok_or_else(|| ApiError::message(StatusCode::NOT_FOUND, MSG_NO_PROJECT))?;

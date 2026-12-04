@@ -118,11 +118,10 @@ async fn delete_server(
     // The agent lines that authenticated with the tokens the delete just
     // revoked hang up now, not at their next recheck. The server is gone
     // either way, so a failure here only waits for that recheck.
-    let at = now.unix_timestamp();
     match sqlx::query_scalar!(
-        "SELECT id FROM agent_tokens WHERE server_id = ? AND revoked_at = ?",
+        "SELECT id FROM agent_tokens WHERE server_id = $1 AND revoked_at = $2",
         id,
-        at
+        now
     )
     .fetch_all(state.store.read())
     .await

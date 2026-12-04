@@ -65,11 +65,10 @@ pub(super) async fn log(
     };
     let text = String::from_utf8_lossy(&chunk);
     let now = store::now();
-    let at = now.unix_timestamp();
     let mut tx = state.store.write().await?;
     let current = sqlx::query!(
         r#"SELECT status AS "status: Status", build_log, build_log_cut, heard_at
-           FROM deployments WHERE id = ?"#,
+           FROM deployments WHERE id = $1"#,
         d.id
     )
     .fetch_one(&mut *tx)
@@ -85,9 +84,13 @@ pub(super) async fn log(
             .heard_at
             .is_none_or(|heard| now - heard >= HEAR_EVERY);
         if due {
-            sqlx::query!("UPDATE deployments SET heard_at = ? WHERE id = ?", at, d.id)
-                .execute(&mut *tx)
-                .await?;
+            sqlx::query!(
+                "UPDATE deployments SET heard_at = $1 WHERE id = $2",
+                now,
+                d.id
+            )
+            .execute(&mut *tx)
+            .await?;
             tx.commit().await?;
         }
         return Ok(StatusCode::OK.into_response());
@@ -96,10 +99,10 @@ pub(super) async fn log(
     let cut = current.build_log_cut || full.len() > MAX_BUILD_LOG_BYTES;
     let kept = tail(&full, MAX_BUILD_LOG_BYTES);
     sqlx::query!(
-        "UPDATE deployments SET build_log = ?, build_log_cut = ?, heard_at = ? WHERE id = ?",
+        "UPDATE deployments SET build_log = $1, build_log_cut = $2, heard_at = $3 WHERE id = $4",
         kept,
         cut,
-        at,
+        now,
         d.id
     )
     .execute(&mut *tx)

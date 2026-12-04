@@ -21,7 +21,7 @@ use meridian_proto::agent::line::{
 };
 use serde::Deserialize;
 use serde_json::{Map, Value};
-use sqlx::SqlitePool;
+use sqlx::PgPool;
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
@@ -199,7 +199,7 @@ impl AgentLine {
             }
         }
         let Ok(containers) = sqlx::query!(
-            "SELECT id, container_id FROM placements WHERE server_id = ?",
+            "SELECT id, container_id FROM placements WHERE server_id = $1",
             server
         )
         .fetch_all(self.db())
@@ -232,12 +232,12 @@ impl AgentLine {
             return Ok(None);
         }
         let server = match token.server_id {
-            Some(id) => sqlx::query!("SELECT id, machine_id FROM servers WHERE id = ?", id)
+            Some(id) => sqlx::query!("SELECT id, machine_id FROM servers WHERE id = $1", id)
                 .fetch_optional(self.db())
                 .await?
                 .map(|s| (s.id, s.machine_id)),
             None => sqlx::query!(
-                "SELECT id, machine_id FROM servers WHERE machine_id = ?",
+                "SELECT id, machine_id FROM servers WHERE machine_id = $1",
                 machine
             )
             .fetch_optional(self.db())
@@ -252,7 +252,7 @@ impl AgentLine {
         }
         if token.fleet {
             let own = sqlx::query_scalar!(
-                "SELECT COUNT(*) FROM agent_tokens WHERE server_id = ? AND revoked_at IS NULL",
+                "SELECT COUNT(*) AS \"count!\" FROM agent_tokens WHERE server_id = $1 AND revoked_at IS NULL",
                 id
             )
             .fetch_one(self.db())
@@ -305,7 +305,7 @@ impl AgentLine {
                     return;
                 };
                 let Ok(Some(placement)) = sqlx::query!(
-                    "SELECT id, kind FROM placements WHERE server_id = ? AND container_id = ?",
+                    "SELECT id, kind FROM placements WHERE server_id = $1 AND container_id = $2",
                     server,
                     batch.container
                 )
@@ -335,7 +335,7 @@ impl AgentLine {
         }
     }
 
-    fn db(&self) -> &SqlitePool {
+    fn db(&self) -> &PgPool {
         self.hub.store().read()
     }
 

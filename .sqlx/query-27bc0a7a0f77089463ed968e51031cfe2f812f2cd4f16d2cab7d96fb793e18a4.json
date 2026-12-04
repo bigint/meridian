@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE agent_tokens SET server_id = NULL, updated_at = $1 WHERE server_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Timestamptz",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "27bc0a7a0f77089463ed968e51031cfe2f812f2cd4f16d2cab7d96fb793e18a4"
+}

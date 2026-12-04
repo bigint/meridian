@@ -11,7 +11,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use bytes::Bytes;
 use meridian_proto::agent::line::BACKLOG;
-use sqlx::SqlitePool;
+use sqlx::PgPool;
 use tokio::sync::watch::{self, error::RecvError};
 use tokio::time::Instant;
 
@@ -132,7 +132,7 @@ impl Hub {
             Some("build") => {
                 // A build's log, to anyone signed in, as the API serves it.
                 let id = id("deployment_id").ok_or(Refusal::NotFound)?;
-                sqlx::query_scalar!("SELECT id FROM deployments WHERE id = ?", id)
+                sqlx::query_scalar!("SELECT id FROM deployments WHERE id = $1", id)
                     .fetch_optional(db)
                     .await?
                     .ok_or(Refusal::NotFound)?;
@@ -140,7 +140,7 @@ impl Hub {
             }
             Some("stats") => {
                 let id = id("server_id").ok_or(Refusal::NotFound)?;
-                sqlx::query_scalar!("SELECT id FROM servers WHERE id = ?", id)
+                sqlx::query_scalar!("SELECT id FROM servers WHERE id = $1", id)
                     .fetch_optional(db)
                     .await?
                     .ok_or(Refusal::NotFound)?;
@@ -323,12 +323,11 @@ async fn next_refresh(refreshes: &mut Option<watch::Receiver<u64>>) -> Result<()
 }
 
 /// The placements with these ids that exist.
-async fn placements(db: &SqlitePool, ids: &[i64]) -> Result<Vec<Placement>, sqlx::Error> {
-    let ids = sqlx::types::Json(ids);
+async fn placements(db: &PgPool, ids: &[i64]) -> Result<Vec<Placement>, sqlx::Error> {
     sqlx::query_as!(
         Placement,
         "SELECT id, server_id, container_id FROM placements
-         WHERE id IN (SELECT value FROM json_each(?)) ORDER BY id",
+         WHERE id = ANY($1) ORDER BY id",
         ids
     )
     .fetch_all(db)

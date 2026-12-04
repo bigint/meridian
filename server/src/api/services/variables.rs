@@ -108,11 +108,10 @@ pub(super) async fn put_service_variables(
     deployments::set_variables(&mut tx, vault, svc.id, &vars, now)
         .await
         .map_err(ApiError::internal)?;
-    let at = now.unix_timestamp();
     sqlx::query!(
-        "UPDATE services SET variables_changed_at = ?, updated_at = ? WHERE id = ?",
-        at,
-        at,
+        "UPDATE services SET variables_changed_at = $1, updated_at = $2 WHERE id = $3",
+        now,
+        now,
         svc.id
     )
     .execute(&mut *tx)

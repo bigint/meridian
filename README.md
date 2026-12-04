@@ -22,14 +22,14 @@ That one server runs everything. The installer prints Meridian's URL and a setup
 4. **Variables are encrypted at rest.** Only you, signed in, can read them. They never appear in logs, events or build output.
 5. **Generic.** Any provider, any VM or LXC container. Nodes need no open ports: Cloudflare reaches them through tunnels.
 6. **For one person.** One account, made at first run, does everything. There are no invites and no roles.
-7. **Small.** Meridian itself is one container: a Rust server, a Next.js app and SQLite.
+7. **One line to install.** The control server runs three containers: Meridian (a Rust server and a Next.js app), Postgres for its records and ClickHouse for its history. The installer sets up all three.
 
 ## How it works
 
 ```
                      ┌───────────────────────┐
-  browser ─────────▶ │  control plane        │  Meridian: Go, Next.js, SQLite
-  GitHub ◀───poll─── │                       │  holds every setting, schedules
+  browser ─────────▶ │  control plane        │  Meridian: Rust, Next.js, Postgres,
+  GitHub ◀───poll─── │                       │  ClickHouse; holds every setting, schedules
                      └──────────┬────────────┘
              WireGuard mesh     │   every server polls the control plane
         ┌───────────────────────┼─────────────────────────┐

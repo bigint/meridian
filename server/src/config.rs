@@ -3,17 +3,12 @@
 //! `bin/dev` and the image already set and document.
 
 use std::env;
-use std::path::PathBuf;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use tracing::level_filters::LevelFilter;
 use url::Url;
 
-/// The data directory when `MERIDIAN_DATA_DIR` is unset.
-pub const DEFAULT_DATA_DIR: &str = "storage";
-/// The SQLite file inside the data directory.
-pub const DATABASE_FILE: &str = "production.sqlite3";
 /// Where the Next.js server listens when `MERIDIAN_WEB_ADDR` is unset.
 pub const DEFAULT_WEB_ADDR: &str = "127.0.0.1:3001";
 
@@ -27,6 +22,10 @@ pub enum ConfigError {
     Url(String),
     #[error("MERIDIAN_SECRET_KEY is required")]
     NoSecretKey,
+    #[error(
+        "MERIDIAN_DATABASE_URL is required: the Postgres Meridian keeps its records in, such as postgres://meridian:…@localhost/meridian"
+    )]
+    NoDatabaseUrl,
     #[error("PORT must be a port number (got {0:?})")]
     Port(String),
     #[error("unknown log level {0:?}")]
@@ -42,8 +41,8 @@ pub enum ConfigError {
     SecretsKeyLength(usize),
 }
 
-/// The process configuration. Only `MERIDIAN_URL` and `MERIDIAN_SECRET_KEY`
-/// are required.
+/// The process configuration. Only `MERIDIAN_URL`, `MERIDIAN_SECRET_KEY` and
+/// `MERIDIAN_DATABASE_URL` are required.
 #[derive(Clone)]
 pub struct Config {
     /// `MERIDIAN_URL`: where people reach Meridian.
@@ -53,8 +52,8 @@ pub struct Config {
     /// `MERIDIAN_SECRET_KEY`: the root of the setup code and the live-grant
     /// key.
     pub secret_key: String,
-    /// `MERIDIAN_DATA_DIR`, default `storage`.
-    pub data_dir: PathBuf,
+    /// `MERIDIAN_DATABASE_URL`: the Postgres Meridian keeps its records in.
+    pub database_url: String,
     /// `PORT`, default 3000.
     pub port: u16,
     /// `MERIDIAN_LOG_LEVEL`: debug, info (the default), warn or error.
@@ -75,8 +74,9 @@ pub struct Config {
     pub github_token: String,
     /// `GITHUB_API_URL`, default `https://api.github.com/`.
     pub github_api_url: String,
-    /// `MERIDIAN_CLICKHOUSE_*`: a development seed, connected and saved on
-    /// first start when nothing is connected. An empty URL means no seed.
+    /// `MERIDIAN_CLICKHOUSE_*`: the ClickHouse the installer (or `bin/dev`)
+    /// runs, connected and saved on start while nothing is connected. An
+    /// empty URL means no seed.
     pub clickhouse: ClickHouseSeed,
     /// `MERIDIAN_SECRETS_KEY`, 32 bytes; `None` when unset, and then nothing
     /// can be sealed.
@@ -131,6 +131,11 @@ impl Config {
 
         let log_level = parse_level(&get("MERIDIAN_LOG_LEVEL"))?;
 
+        let database_url = get("MERIDIAN_DATABASE_URL").trim().to_owned();
+        if database_url.is_empty() {
+            return Err(ConfigError::NoDatabaseUrl);
+        }
+
         let trimmed = |name: &str| get(name).trim().to_owned();
         let clickhouse = ClickHouseSeed {
             url: trimmed("MERIDIAN_CLICKHOUSE_URL"),
@@ -148,7 +153,7 @@ impl Config {
             url,
             https,
             secret_key,
-            data_dir: PathBuf::from(or("MERIDIAN_DATA_DIR", DEFAULT_DATA_DIR)),
+            database_url,
             port,
             log_level,
             version: or("MERIDIAN_VERSION", "dev"),
@@ -162,19 +167,14 @@ impl Config {
             secrets_key: vault_key,
         })
     }
-
-    /// The SQLite file: `production.sqlite3` in the data directory.
-    pub fn database_path(&self) -> PathBuf {
-        self.data_dir.join(DATABASE_FILE)
-    }
 }
 
-/// The data directory a command run beside the server uses: only
-/// `MERIDIAN_DATA_DIR` matters there, so it works without the rest.
-pub fn data_dir_from_env() -> PathBuf {
-    match env::var("MERIDIAN_DATA_DIR") {
-        Ok(dir) if !dir.is_empty() => PathBuf::from(dir),
-        _ => PathBuf::from(DEFAULT_DATA_DIR),
+/// The database a command run beside the server uses: only
+/// `MERIDIAN_DATABASE_URL` matters there, so it works without the rest.
+pub fn database_url_from_env() -> Result<String, ConfigError> {
+    match env::var("MERIDIAN_DATABASE_URL") {
+        Ok(url) if !url.trim().is_empty() => Ok(url.trim().to_owned()),
+        _ => Err(ConfigError::NoDatabaseUrl),
     }
 }
 

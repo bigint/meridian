@@ -81,10 +81,10 @@ async fn set_draft(
     id: i64,
     draft: Option<Stored<&service::Settings>>,
 ) -> Result<(), sqlx::Error> {
-    let at = store::now().unix_timestamp();
+    let at = store::now();
     sqlx::query!(
-        "UPDATE services SET draft = ?, updated_at = ? WHERE id = ?",
-        draft,
+        "UPDATE services SET draft = $1, updated_at = $2 WHERE id = $3",
+        draft as _,
         at,
         id
     )

@@ -1,12 +1,12 @@
 {
-  "db_name": "SQLite",
+  "db_name": "PostgreSQL",
   "query": "SELECT id, service_id, actor_id, kind AS \"kind: Kind\", commit_sha, commit_message,\n             image, settings AS \"settings: Json<Settings>\", variables, status AS \"status: Status\",\n             error, build_log_cut, builder_id, created_at, started_at, finished_at, heard_at\n           FROM deployments WHERE status = 'queued' ORDER BY created_at, id LIMIT 1",
   "describe": {
     "columns": [
       {
-        "name": "id",
         "ordinal": 0,
-        "type_info": "Integer",
+        "name": "id",
+        "type_info": "Int8",
         "origin": {
           "Table": {
             "table": "deployments",
@@ -15,9 +15,9 @@
         }
       },
       {
-        "name": "service_id",
         "ordinal": 1,
-        "type_info": "Integer",
+        "name": "service_id",
+        "type_info": "Int8",
         "origin": {
           "Table": {
             "table": "deployments",
@@ -26,9 +26,9 @@
         }
       },
       {
-        "name": "actor_id",
         "ordinal": 2,
-        "type_info": "Integer",
+        "name": "actor_id",
+        "type_info": "Int8",
         "origin": {
           "Table": {
             "table": "deployments",
@@ -37,8 +37,8 @@
         }
       },
       {
-        "name": "kind: Kind",
         "ordinal": 3,
+        "name": "kind: Kind",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -48,8 +48,8 @@
         }
       },
       {
-        "name": "commit_sha",
         "ordinal": 4,
+        "name": "commit_sha",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -59,8 +59,8 @@
         }
       },
       {
-        "name": "commit_message",
         "ordinal": 5,
+        "name": "commit_message",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -70,8 +70,8 @@
         }
       },
       {
-        "name": "image",
         "ordinal": 6,
+        "name": "image",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -81,9 +81,9 @@
         }
       },
       {
-        "name": "settings: Json<Settings>",
         "ordinal": 7,
-        "type_info": "Text",
+        "name": "settings: Json<Settings>",
+        "type_info": "Jsonb",
         "origin": {
           "Table": {
             "table": "deployments",
@@ -92,9 +92,9 @@
         }
       },
       {
-        "name": "variables",
         "ordinal": 8,
-        "type_info": "Blob",
+        "name": "variables",
+        "type_info": "Bytea",
         "origin": {
           "Table": {
             "table": "deployments",
@@ -103,8 +103,8 @@
         }
       },
       {
-        "name": "status: Status",
         "ordinal": 9,
+        "name": "status: Status",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -114,8 +114,8 @@
         }
       },
       {
-        "name": "error",
         "ordinal": 10,
+        "name": "error",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -125,8 +125,8 @@
         }
       },
       {
-        "name": "build_log_cut",
         "ordinal": 11,
+        "name": "build_log_cut",
         "type_info": "Bool",
         "origin": {
           "Table": {
@@ -136,9 +136,9 @@
         }
       },
       {
-        "name": "builder_id",
         "ordinal": 12,
-        "type_info": "Integer",
+        "name": "builder_id",
+        "type_info": "Int8",
         "origin": {
           "Table": {
             "table": "deployments",
@@ -147,9 +147,9 @@
         }
       },
       {
-        "name": "created_at",
         "ordinal": 13,
-        "type_info": "Datetime",
+        "name": "created_at",
+        "type_info": "Timestamptz",
         "origin": {
           "Table": {
             "table": "deployments",
@@ -158,9 +158,9 @@
         }
       },
       {
-        "name": "started_at",
         "ordinal": 14,
-        "type_info": "Datetime",
+        "name": "started_at",
+        "type_info": "Timestamptz",
         "origin": {
           "Table": {
             "table": "deployments",
@@ -169,9 +169,9 @@
         }
       },
       {
-        "name": "finished_at",
         "ordinal": 15,
-        "type_info": "Datetime",
+        "name": "finished_at",
+        "type_info": "Timestamptz",
         "origin": {
           "Table": {
             "table": "deployments",
@@ -180,9 +180,9 @@
         }
       },
       {
-        "name": "heard_at",
         "ordinal": 16,
-        "type_info": "Datetime",
+        "name": "heard_at",
+        "type_info": "Timestamptz",
         "origin": {
           "Table": {
             "table": "deployments",
@@ -192,7 +192,7 @@
       }
     ],
     "parameters": {
-      "Right": 0
+      "Left": []
     },
     "nullable": [
       false,

@@ -1,12 +1,12 @@
 {
-  "db_name": "SQLite",
+  "db_name": "PostgreSQL",
   "query": "SELECT node_index AS \"node_index!\" FROM servers\n           WHERE deleted_at IS NULL AND node_index IS NOT NULL",
   "describe": {
     "columns": [
       {
-        "name": "node_index!",
         "ordinal": 0,
-        "type_info": "Integer",
+        "name": "node_index!",
+        "type_info": "Int8",
         "origin": {
           "Table": {
             "table": "servers",
@@ -16,7 +16,7 @@
       }
     ],
     "parameters": {
-      "Right": 0
+      "Left": []
     },
     "nullable": [
       true

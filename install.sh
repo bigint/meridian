@@ -19,30 +19,44 @@
 #   --version V       the release to run, default latest
 #   --public-ip IP    the address other servers reach this one at; default
 #                     the address the default route leaves from
+#   --database-url U  a control server: keep Meridian's records in this
+#                     Postgres instead of the one the installer runs
+#   --no-clickhouse   a control server: run no ClickHouse, so no history
+#                     until one is connected in Settings → Observability
 #
 # Everything runs in Docker under systemd, one unit per container,
-# meridian-<what>.service. Settings live in /etc/meridian/meridian.env (0600).
-# Running it again with the same flags pulls the images and restarts them; it
-# never makes new keys or a new identity.
+# meridian-<what>.service. A control server runs Meridian, Postgres for its
+# records and ClickHouse for its history. Settings live in
+# /etc/meridian/meridian.env (0600). Running it again with the same flags
+# pulls the images and restarts them; it never makes new keys, passwords or a
+# new identity.
+#
+# Back up the records with:
+#
+#   docker exec meridian-postgres pg_dump -U meridian meridian > meridian.sql
 set -eu
 
 ENV_FILE=/etc/meridian/meridian.env
+POSTGRES_ENV=/etc/meridian/postgres.env
+CLICKHOUSE_ENV=/etc/meridian/clickhouse.env
 TLS_DIR=/etc/meridian/tls
 KAJI_STATE=/var/lib/kaji-node
 REGISTRY_DIR=/var/lib/meridian/registry
 BUILDKIT_IMAGE=moby/buildkit:v0.35.1
 REGISTRY_IMAGE=registry:3
+POSTGRES_IMAGE=postgres:18
+CLICKHOUSE_IMAGE=clickhouse/clickhouse-server:25.8
 AGENT_STATE=/var/lib/meridian-agent
 IMAGES="${MERIDIAN_IMAGES:-ghcr.io/bigint}"
 
-roles="" join_url="" token="" pin="" version=latest public_ip=""
+roles="" join_url="" token="" pin="" version=latest public_ip="" database_url="" clickhouse=yes
 
 say() { printf '%s\n' "$*"; }
 step() { printf '\n== %s\n' "$*"; }
 die() { printf 'meridian install: %s\n' "$*" >&2; exit 1; }
 
 usage() {
-  die "usage: install.sh --role control[,builder][,node] | builder[,node] | node [--join URL --token T [--pin P]] [--version V] [--public-ip IP]"
+  die "usage: install.sh --role control[,builder][,node] | builder[,node] | node [--join URL --token T [--pin P]] [--version V] [--public-ip IP] [--database-url URL] [--no-clickhouse]"
 }
 
 while [ $# -gt 0 ]; do
@@ -53,6 +67,8 @@ while [ $# -gt 0 ]; do
     --pin) [ $# -ge 2 ] || usage; pin="$2"; shift 2 ;;
     --version) [ $# -ge 2 ] || usage; version="$2"; shift 2 ;;
     --public-ip) [ $# -ge 2 ] || usage; public_ip="$2"; shift 2 ;;
+    --database-url) [ $# -ge 2 ] || usage; database_url="$2"; shift 2 ;;
+    --no-clickhouse) clickhouse=no; shift ;;
     -h | --help) usage ;;
     *) die "unknown flag $1" ;;
   esac
@@ -69,7 +85,10 @@ for r in $(printf '%s' "$roles" | tr ',' ' '); do
 done
 if has_role control; then
   [ -z "$join_url" ] || die "a control server runs Meridian itself; leave out --join"
+else
+  [ -z "$database_url" ] && [ "$clickhouse" = yes ] || die "--database-url and --no-clickhouse are for a control server"
 fi
+case "$database_url" in "" | postgres://* | postgresql://*) ;; *) die "--database-url must be a postgres:// URL" ;; esac
 [ "$(id -u)" = 0 ] || die "run it as root"
 
 MERIDIAN_IMAGE="$IMAGES/meridian:$version"
@@ -156,23 +175,32 @@ install_docker() {
 
 # --- settings ---------------------------------------------------------------
 
-# setting NAME: its value in the env file, or nothing.
+# setting NAME [FILE]: its value in the env file (or FILE), or nothing.
 setting() {
-  [ -f "$ENV_FILE" ] || return 0
-  sed -n "s/^$1=//p" "$ENV_FILE" | tail -1
+  file="${2:-$ENV_FILE}"
+  [ -f "$file" ] || return 0
+  sed -n "s/^$1=//p" "$file" | tail -1
 }
 
-# save NAME VALUE: sets NAME in the env file, keeping the rest.
+# save NAME VALUE [FILE]: sets NAME in the env file (or FILE), keeping the
+# rest.
 save() {
-  [ "$(setting "$1")" != "$2" ] || return 0
-  mkdir -p "$(dirname "$ENV_FILE")"
-  touch "$ENV_FILE"
-  chmod 0600 "$ENV_FILE"
-  tmp="$ENV_FILE.tmp"
-  grep -v "^$1=" "$ENV_FILE" >"$tmp" || true
+  file="${3:-$ENV_FILE}"
+  [ "$(setting "$1" "$file")" != "$2" ] || return 0
+  mkdir -p "$(dirname "$file")"
+  touch "$file"
+  chmod 0600 "$file"
+  tmp="$file.tmp"
+  grep -v "^$1=" "$file" >"$tmp" || true
   printf '%s=%s\n' "$1" "$2" >>"$tmp"
   chmod 0600 "$tmp"
-  mv "$tmp" "$ENV_FILE"
+  mv "$tmp" "$file"
+}
+
+# password NAME [FILE]: NAME's value, made and saved the first time.
+password() {
+  [ -n "$(setting "$1" "${2:-}")" ] || save "$1" "$(openssl rand -hex 24)" "${2:-}"
+  setting "$1" "${2:-}"
 }
 
 detect_ip() {
@@ -217,8 +245,65 @@ pull() {
 
 # --- 3. control -------------------------------------------------------------
 
+# The Postgres Meridian keeps its records in: --database-url's, or one this
+# server runs. A URL given once stays until another is given.
+run_postgres() {
+  [ -z "$database_url" ] || save MERIDIAN_DATABASE_URL "$database_url"
+  case "$(setting MERIDIAN_DATABASE_URL)" in
+    "" | *@meridian-postgres:5432/*) ;;
+    *)
+      say "Records: the Postgres at --database-url"
+      return
+      ;;
+  esac
+  step "Postgres"
+  pull "$POSTGRES_IMAGE"
+  save POSTGRES_USER meridian "$POSTGRES_ENV"
+  save POSTGRES_DB meridian "$POSTGRES_ENV"
+  save MERIDIAN_DATABASE_URL "postgres://meridian:$(password POSTGRES_PASSWORD "$POSTGRES_ENV")@meridian-postgres:5432/meridian"
+  unit postgres meridian-postgres "" -- --network meridian-control --env-file "$POSTGRES_ENV" \
+    --shm-size 256m --log-opt max-size=10m --log-opt max-file=3 \
+    -v meridian_postgres:/var/lib/postgresql "$POSTGRES_IMAGE"
+  i=0
+  until docker exec meridian-postgres pg_isready -q -U meridian -d meridian 2>/dev/null; do
+    i=$((i + 1))
+    [ $i -lt 60 ] || die "Postgres didn't start: journalctl -u meridian-postgres"
+    sleep 1
+  done
+}
+
+# The ClickHouse Meridian keeps its history in, connected on Meridian's first
+# start. Settings → Observability can point Meridian at another one.
+run_clickhouse() {
+  if [ "$clickhouse" = no ]; then
+    if [ -f /etc/systemd/system/meridian-clickhouse.service ]; then
+      systemctl disable --now meridian-clickhouse.service >/dev/null 2>&1 || true
+    fi
+    save MERIDIAN_CLICKHOUSE_URL ""
+    return
+  fi
+  step "ClickHouse"
+  pull "$CLICKHOUSE_IMAGE"
+  save CLICKHOUSE_USER meridian "$CLICKHOUSE_ENV"
+  save CLICKHOUSE_DB meridian "$CLICKHOUSE_ENV"
+  save MERIDIAN_CLICKHOUSE_URL http://meridian-clickhouse:8123
+  save MERIDIAN_CLICKHOUSE_USER meridian
+  save MERIDIAN_CLICKHOUSE_PASSWORD "$(password CLICKHOUSE_PASSWORD "$CLICKHOUSE_ENV")"
+  save MERIDIAN_CLICKHOUSE_DB meridian
+  unit clickhouse meridian-clickhouse "" -- --network meridian-control --env-file "$CLICKHOUSE_ENV" \
+    --ulimit nofile=262144:262144 --log-opt max-size=10m --log-opt max-file=3 \
+    -v meridian_clickhouse:/var/lib/clickhouse "$CLICKHOUSE_IMAGE"
+  i=0
+  # shellcheck disable=SC2016 # expanded in the container, from its env file
+  until docker exec meridian-clickhouse sh -c 'clickhouse-client --user "$CLICKHOUSE_USER" --password "$CLICKHOUSE_PASSWORD" -q "SELECT 1"' >/dev/null 2>&1; do
+    i=$((i + 1))
+    [ $i -lt 90 ] || die "ClickHouse didn't start: journalctl -u meridian-clickhouse"
+    sleep 1
+  done
+}
+
 control() {
-  step "Meridian"
+  step "Meridian: keys and certificate"
   detect_ip
   # Servers installed before the rename keep their key, so sessions and the
   # setup code survive the upgrade.
@@ -239,8 +324,10 @@ control() {
 
   pull "$MERIDIAN_IMAGE" "$TORII_IMAGE"
   docker network inspect meridian-control >/dev/null 2>&1 || docker network create meridian-control >/dev/null
-  unit server meridian "" -- --network meridian-control --env-file "$ENV_FILE" \
-    -v meridian_data:/meridian/storage "$MERIDIAN_IMAGE"
+  run_postgres
+  run_clickhouse
+  step "Meridian"
+  unit server meridian "" -- --network meridian-control --env-file "$ENV_FILE" "$MERIDIAN_IMAGE"
   torii_extra=""
   # A control node's apps live on the meridian network too.
   if has_role node; then torii_extra="ExecStartPost=-/bin/sh -c 'sleep 2; docker network connect meridian torii'"; fi
@@ -355,6 +442,11 @@ if has_role control; then
   code="$(docker exec meridian meridian setup-code 2>/dev/null || true)"
   say "Meridian:   $(setting MERIDIAN_URL)"
   say "Setup code: $code"
+  if [ "$clickhouse" = yes ]; then
+    say "History:    ClickHouse on this server"
+  else
+    say "History:    off; connect a ClickHouse in Settings → Observability"
+  fi
   say "Pin:        $(setting MERIDIAN_PIN)"
   say "Fingerprint: $(openssl x509 -in "$TLS_DIR/cert.pem" -noout -fingerprint -sha256 | sed 's/^[^=]*=//')"
   say ""

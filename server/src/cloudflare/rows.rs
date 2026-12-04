@@ -2,7 +2,7 @@
 //! (`cloudflare`), the tunnel (`tunnel`), and the DNS records it made
 //! (`dns_records`), with the domains those records are for.
 
-use sqlx::SqliteExecutor;
+use sqlx::PgExecutor;
 use time::OffsetDateTime;
 
 /// The tunnel as Meridian last knew it.
@@ -51,7 +51,7 @@ pub struct OwnedDomain {
 }
 
 /// The account the token works in, once one is kept.
-pub async fn account(db: impl SqliteExecutor<'_>) -> Result<Option<String>, sqlx::Error> {
+pub async fn account(db: impl PgExecutor<'_>) -> Result<Option<String>, sqlx::Error> {
     sqlx::query_scalar!("SELECT account_id FROM cloudflare WHERE id = 1")
         .fetch_optional(db)
         .await
@@ -59,23 +59,22 @@ pub async fn account(db: impl SqliteExecutor<'_>) -> Result<Option<String>, sqlx
 
 /// Keeps `account_id` as the account the token works in.
 pub async fn put_account(
-    db: impl SqliteExecutor<'_>,
+    db: impl PgExecutor<'_>,
     account_id: &str,
     now: OffsetDateTime,
 ) -> Result<(), sqlx::Error> {
-    let at = now.unix_timestamp();
     sqlx::query!(
-        "INSERT INTO cloudflare (id, account_id, updated_at) VALUES (1, ?, ?)
+        "INSERT INTO cloudflare (id, account_id, updated_at) VALUES (1, $1, $2)
          ON CONFLICT (id) DO UPDATE SET account_id = excluded.account_id, updated_at = excluded.updated_at",
         account_id,
-        at
+        now
     )
     .execute(db)
     .await
     .map(drop)
 }
 
-pub async fn delete_account(db: impl SqliteExecutor<'_>) -> Result<(), sqlx::Error> {
+pub async fn delete_account(db: impl PgExecutor<'_>) -> Result<(), sqlx::Error> {
     sqlx::query!("DELETE FROM cloudflare")
         .execute(db)
         .await
@@ -83,7 +82,7 @@ pub async fn delete_account(db: impl SqliteExecutor<'_>) -> Result<(), sqlx::Err
 }
 
 /// The tunnel, if Meridian has named one.
-pub async fn tunnel(db: impl SqliteExecutor<'_>) -> Result<Option<TunnelRow>, sqlx::Error> {
+pub async fn tunnel(db: impl PgExecutor<'_>) -> Result<Option<TunnelRow>, sqlx::Error> {
     sqlx::query_as!(
         TunnelRow,
         r#"SELECT account_id, name, tunnel_id, status, connections, error,
@@ -96,21 +95,20 @@ pub async fn tunnel(db: impl SqliteExecutor<'_>) -> Result<Option<TunnelRow>, sq
 
 /// Names a tunnel in `account_id` before Cloudflare makes it.
 pub async fn create_tunnel(
-    db: impl SqliteExecutor<'_>,
+    db: impl PgExecutor<'_>,
     account_id: &str,
     name: &str,
     now: OffsetDateTime,
 ) -> Result<TunnelRow, sqlx::Error> {
-    let at = now.unix_timestamp();
     sqlx::query_as!(
         TunnelRow,
-        r#"INSERT INTO tunnel (id, account_id, name, created_at, updated_at) VALUES (1, ?, ?, ?, ?)
+        r#"INSERT INTO tunnel (id, account_id, name, created_at, updated_at) VALUES (1, $1, $2, $3, $4)
            RETURNING account_id, name, tunnel_id, status, connections, error,
                      checked_at AS "checked_at: OffsetDateTime""#,
         account_id,
         name,
-        at,
-        at
+        now,
+        now
     )
     .fetch_one(db)
     .await
@@ -119,17 +117,16 @@ pub async fn create_tunnel(
 /// Keeps the id Cloudflare gave the tunnel and its sealed connector token,
 /// clearing its error; both `None` forget a tunnel Cloudflare deleted.
 pub async fn set_tunnel_made(
-    db: impl SqliteExecutor<'_>,
+    db: impl PgExecutor<'_>,
     tunnel_id: Option<&str>,
     token: Option<&[u8]>,
     now: OffsetDateTime,
 ) -> Result<(), sqlx::Error> {
-    let at = now.unix_timestamp();
     sqlx::query!(
-        "UPDATE tunnel SET tunnel_id = ?, token = ?, error = NULL, updated_at = ? WHERE id = 1",
+        "UPDATE tunnel SET tunnel_id = $1, token = $2, error = NULL, updated_at = $3 WHERE id = 1",
         tunnel_id,
         token,
-        at
+        now
     )
     .execute(db)
     .await
@@ -138,15 +135,15 @@ pub async fn set_tunnel_made(
 
 /// Keeps what the last check found.
 pub async fn set_tunnel_status(
-    db: impl SqliteExecutor<'_>,
+    db: impl PgExecutor<'_>,
     status: Option<&str>,
     connections: i64,
     error: Option<&str>,
     checked_at: OffsetDateTime,
 ) -> Result<(), sqlx::Error> {
-    let at = checked_at.unix_timestamp();
+    let at = checked_at;
     sqlx::query!(
-        "UPDATE tunnel SET status = ?, connections = ?, error = ?, checked_at = ? WHERE id = 1",
+        "UPDATE tunnel SET status = $1, connections = $2, error = $3, checked_at = $4 WHERE id = 1",
         status,
         connections,
         error,
@@ -157,7 +154,7 @@ pub async fn set_tunnel_status(
     .map(drop)
 }
 
-pub async fn delete_tunnel(db: impl SqliteExecutor<'_>) -> Result<(), sqlx::Error> {
+pub async fn delete_tunnel(db: impl PgExecutor<'_>) -> Result<(), sqlx::Error> {
     sqlx::query!("DELETE FROM tunnel")
         .execute(db)
         .await
@@ -165,7 +162,7 @@ pub async fn delete_tunnel(db: impl SqliteExecutor<'_>) -> Result<(), sqlx::Erro
 }
 
 /// Every record Meridian made, by name.
-pub async fn dns_records(db: impl SqliteExecutor<'_>) -> Result<Vec<DnsRow>, sqlx::Error> {
+pub async fn dns_records(db: impl PgExecutor<'_>) -> Result<Vec<DnsRow>, sqlx::Error> {
     sqlx::query_as!(
         DnsRow,
         "SELECT id, zone_id, name, record_id, content, service_id FROM dns_records ORDER BY name"
@@ -184,14 +181,13 @@ pub struct NewRecord<'a> {
 }
 
 pub async fn put_dns_record(
-    db: impl SqliteExecutor<'_>,
+    db: impl PgExecutor<'_>,
     record: NewRecord<'_>,
     now: OffsetDateTime,
 ) -> Result<(), sqlx::Error> {
-    let at = now.unix_timestamp();
     sqlx::query!(
         "INSERT INTO dns_records (zone_id, name, record_id, content, service_id, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?)
+         VALUES ($1, $2, $3, $4, $5, $6)
          ON CONFLICT (zone_id, name) DO UPDATE SET record_id = excluded.record_id,
            content = excluded.content, service_id = excluded.service_id,
            updated_at = excluded.updated_at",
@@ -200,21 +196,21 @@ pub async fn put_dns_record(
         record.record_id,
         record.content,
         record.service_id,
-        at
+        now
     )
     .execute(db)
     .await
     .map(drop)
 }
 
-pub async fn delete_dns_record(db: impl SqliteExecutor<'_>, id: i64) -> Result<(), sqlx::Error> {
-    sqlx::query!("DELETE FROM dns_records WHERE id = ?", id)
+pub async fn delete_dns_record(db: impl PgExecutor<'_>, id: i64) -> Result<(), sqlx::Error> {
+    sqlx::query!("DELETE FROM dns_records WHERE id = $1", id)
         .execute(db)
         .await
         .map(drop)
 }
 
-pub async fn delete_dns_records(db: impl SqliteExecutor<'_>) -> Result<(), sqlx::Error> {
+pub async fn delete_dns_records(db: impl PgExecutor<'_>) -> Result<(), sqlx::Error> {
     sqlx::query!("DELETE FROM dns_records")
         .execute(db)
         .await
@@ -222,7 +218,7 @@ pub async fn delete_dns_records(db: impl SqliteExecutor<'_>) -> Result<(), sqlx:
 }
 
 /// Every service's domains, each service's in the order they were added.
-pub async fn domains(db: impl SqliteExecutor<'_>) -> Result<Vec<DomainRow>, sqlx::Error> {
+pub async fn domains(db: impl PgExecutor<'_>) -> Result<Vec<DomainRow>, sqlx::Error> {
     sqlx::query_as!(
         DomainRow,
         "SELECT service_id, name FROM service_domains ORDER BY service_id, id"
@@ -233,7 +229,7 @@ pub async fn domains(db: impl SqliteExecutor<'_>) -> Result<Vec<DomainRow>, sqlx
 
 /// Every service's domains with the service and project they serve, by
 /// name.
-pub async fn owned_domains(db: impl SqliteExecutor<'_>) -> Result<Vec<OwnedDomain>, sqlx::Error> {
+pub async fn owned_domains(db: impl PgExecutor<'_>) -> Result<Vec<OwnedDomain>, sqlx::Error> {
     sqlx::query_as!(
         OwnedDomain,
         "SELECT service_domains.name, services.id AS service_id, services.name AS service_name,

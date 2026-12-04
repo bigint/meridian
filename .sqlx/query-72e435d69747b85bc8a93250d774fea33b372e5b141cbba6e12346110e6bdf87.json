@@ -1,12 +1,12 @@
 {
-  "db_name": "SQLite",
+  "db_name": "PostgreSQL",
   "query": "SELECT id, machine_id, name, hostname, labels AS \"labels: Json<Labels>\",\n             latitude, longitude, agent_version, interval_seconds, last_seen_at,\n             roles AS \"roles: Json<Vec<Role>>\", public_ip, mesh_index, node_index,\n             wg_public_key, torii_address, memory_free, collect_health,\n             collect_reported_at, deleted_at, created_at, updated_at\n           FROM servers WHERE deleted_at IS NULL ORDER BY id",
   "describe": {
     "columns": [
       {
-        "name": "id",
         "ordinal": 0,
-        "type_info": "Integer",
+        "name": "id",
+        "type_info": "Int8",
         "origin": {
           "Table": {
             "table": "servers",
@@ -15,8 +15,8 @@
         }
       },
       {
-        "name": "machine_id",
         "ordinal": 1,
+        "name": "machine_id",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -26,8 +26,8 @@
         }
       },
       {
-        "name": "name",
         "ordinal": 2,
+        "name": "name",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -37,8 +37,8 @@
         }
       },
       {
-        "name": "hostname",
         "ordinal": 3,
+        "name": "hostname",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -48,9 +48,9 @@
         }
       },
       {
-        "name": "labels: Json<Labels>",
         "ordinal": 4,
-        "type_info": "Text",
+        "name": "labels: Json<Labels>",
+        "type_info": "Jsonb",
         "origin": {
           "Table": {
             "table": "servers",
@@ -59,9 +59,9 @@
         }
       },
       {
-        "name": "latitude",
         "ordinal": 5,
-        "type_info": "Float",
+        "name": "latitude",
+        "type_info": "Float8",
         "origin": {
           "Table": {
             "table": "servers",
@@ -70,9 +70,9 @@
         }
       },
       {
-        "name": "longitude",
         "ordinal": 6,
-        "type_info": "Float",
+        "name": "longitude",
+        "type_info": "Float8",
         "origin": {
           "Table": {
             "table": "servers",
@@ -81,8 +81,8 @@
         }
       },
       {
-        "name": "agent_version",
         "ordinal": 7,
+        "name": "agent_version",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -92,9 +92,9 @@
         }
       },
       {
-        "name": "interval_seconds",
         "ordinal": 8,
-        "type_info": "Integer",
+        "name": "interval_seconds",
+        "type_info": "Int8",
         "origin": {
           "Table": {
             "table": "servers",
@@ -103,9 +103,9 @@
         }
       },
       {
-        "name": "last_seen_at",
         "ordinal": 9,
-        "type_info": "Datetime",
+        "name": "last_seen_at",
+        "type_info": "Timestamptz",
         "origin": {
           "Table": {
             "table": "servers",
@@ -114,9 +114,9 @@
         }
       },
       {
-        "name": "roles: Json<Vec<Role>>",
         "ordinal": 10,
-        "type_info": "Text",
+        "name": "roles: Json<Vec<Role>>",
+        "type_info": "Jsonb",
         "origin": {
           "Table": {
             "table": "servers",
@@ -125,8 +125,8 @@
         }
       },
       {
-        "name": "public_ip",
         "ordinal": 11,
+        "name": "public_ip",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -136,9 +136,9 @@
         }
       },
       {
-        "name": "mesh_index",
         "ordinal": 12,
-        "type_info": "Integer",
+        "name": "mesh_index",
+        "type_info": "Int8",
         "origin": {
           "Table": {
             "table": "servers",
@@ -147,9 +147,9 @@
         }
       },
       {
-        "name": "node_index",
         "ordinal": 13,
-        "type_info": "Integer",
+        "name": "node_index",
+        "type_info": "Int8",
         "origin": {
           "Table": {
             "table": "servers",
@@ -158,8 +158,8 @@
         }
       },
       {
-        "name": "wg_public_key",
         "ordinal": 14,
+        "name": "wg_public_key",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -169,8 +169,8 @@
         }
       },
       {
-        "name": "torii_address",
         "ordinal": 15,
+        "name": "torii_address",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -180,9 +180,9 @@
         }
       },
       {
-        "name": "memory_free",
         "ordinal": 16,
-        "type_info": "Integer",
+        "name": "memory_free",
+        "type_info": "Int8",
         "origin": {
           "Table": {
             "table": "servers",
@@ -191,8 +191,8 @@
         }
       },
       {
-        "name": "collect_health",
         "ordinal": 17,
+        "name": "collect_health",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -202,9 +202,9 @@
         }
       },
       {
-        "name": "collect_reported_at",
         "ordinal": 18,
-        "type_info": "Datetime",
+        "name": "collect_reported_at",
+        "type_info": "Timestamptz",
         "origin": {
           "Table": {
             "table": "servers",
@@ -213,9 +213,9 @@
         }
       },
       {
-        "name": "deleted_at",
         "ordinal": 19,
-        "type_info": "Datetime",
+        "name": "deleted_at",
+        "type_info": "Timestamptz",
         "origin": {
           "Table": {
             "table": "servers",
@@ -224,9 +224,9 @@
         }
       },
       {
-        "name": "created_at",
         "ordinal": 20,
-        "type_info": "Datetime",
+        "name": "created_at",
+        "type_info": "Timestamptz",
         "origin": {
           "Table": {
             "table": "servers",
@@ -235,9 +235,9 @@
         }
       },
       {
-        "name": "updated_at",
         "ordinal": 21,
-        "type_info": "Datetime",
+        "name": "updated_at",
+        "type_info": "Timestamptz",
         "origin": {
           "Table": {
             "table": "servers",
@@ -247,7 +247,7 @@
       }
     ],
     "parameters": {
-      "Right": 0
+      "Left": []
     },
     "nullable": [
       false,

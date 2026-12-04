@@ -32,7 +32,7 @@ pub use self::variables::{pending_variables, set_variables, variables};
 
 /// Why a deployment was made.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, sqlx::Type)]
-#[sqlx(rename_all = "lowercase")]
+#[sqlx(type_name = "text", rename_all = "lowercase")]
 pub enum Kind {
     /// A new commit on the branch.
     Push,
@@ -55,7 +55,7 @@ impl Kind {
 
 /// Where a deployment stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, sqlx::Type)]
-#[sqlx(rename_all = "lowercase")]
+#[sqlx(type_name = "text", rename_all = "lowercase")]
 pub enum Status {
     /// Waiting for a builder.
     Queued,

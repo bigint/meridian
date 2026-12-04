@@ -25,11 +25,10 @@ pub(super) async fn claim(
     let svc = service::get(&mut *tx, d.service_id)
         .await?
         .ok_or(sqlx::Error::RowNotFound)?;
-    let at = now.unix_timestamp();
     sqlx::query!(
-        "UPDATE deployments SET status = 'building', started_at = ?, builder_id = ?
-         WHERE id = ? AND status = 'queued'",
-        at,
+        "UPDATE deployments SET status = 'building', started_at = $1, builder_id = $2
+         WHERE id = $3 AND status = 'queued'",
+        now,
         builder.server.id,
         d.id
     )

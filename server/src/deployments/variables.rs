@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use sqlx::SqliteConnection;
+use sqlx::PgConnection;
 use time::OffsetDateTime;
 
 use super::DeployError;
@@ -14,12 +14,12 @@ use crate::vault::Vault;
 /// A service's variables, opened. Without a vault, a service with none has
 /// none, and one with any can't be read.
 pub async fn variables(
-    conn: &mut SqliteConnection,
+    conn: &mut PgConnection,
     vault: Option<&Vault>,
     service_id: i64,
 ) -> Result<BTreeMap<String, String>, DeployError> {
     let rows = sqlx::query!(
-        "SELECT name, value FROM variables WHERE service_id = ? ORDER BY name",
+        "SELECT name, value FROM variables WHERE service_id = $1 ORDER BY name",
         service_id
     )
     .fetch_all(&mut *conn)
@@ -39,7 +39,7 @@ pub async fn variables(
 /// Replaces a service's variables, without marking them changed. Pass a
 /// write transaction.
 pub async fn set_variables(
-    conn: &mut SqliteConnection,
+    conn: &mut PgConnection,
     vault: Option<&Vault>,
     service_id: i64,
     vars: &BTreeMap<String, String>,
@@ -50,19 +50,18 @@ pub async fn set_variables(
         None if vars.is_empty() => None,
         None => return Err(DeployError::NoVault),
     };
-    sqlx::query!("DELETE FROM variables WHERE service_id = ?", service_id)
+    sqlx::query!("DELETE FROM variables WHERE service_id = $1", service_id)
         .execute(&mut *conn)
         .await?;
     let Some(vault) = vault else { return Ok(()) };
-    let at = now.unix_timestamp();
     for (name, value) in vars {
         let sealed = service::seal_variable(vault, service_id, name, value)?;
         sqlx::query!(
-            "INSERT INTO variables (service_id, name, value, updated_at) VALUES (?, ?, ?, ?)",
+            "INSERT INTO variables (service_id, name, value, updated_at) VALUES ($1, $2, $3, $4)",
             service_id,
             name,
             sealed,
-            at
+            now
         )
         .execute(&mut *conn)
         .await?;
@@ -73,7 +72,7 @@ pub async fn set_variables(
 /// Seals the service's variables, as they are now, for a deployment.
 /// Without a vault, a service with no variables has none.
 pub(super) async fn snapshot(
-    conn: &mut SqliteConnection,
+    conn: &mut PgConnection,
     vault: Option<&Vault>,
     service_id: i64,
 ) -> Result<Option<Vec<u8>>, DeployError> {
@@ -89,7 +88,7 @@ pub(super) async fn snapshot(
 /// made are compared with what it sealed: by time alone, a quick edit right
 /// after a deploy would be lost, or one just before it shown twice.
 pub async fn pending_variables(
-    conn: &mut SqliteConnection,
+    conn: &mut PgConnection,
     vault: Option<&Vault>,
     svc: &Service,
 ) -> Result<bool, DeployError> {

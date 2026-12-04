@@ -2,7 +2,7 @@
 //! stored; the token itself is shown once, when it is made.
 
 use sha2::{Digest as _, Sha256};
-use sqlx::SqliteExecutor;
+use sqlx::PgExecutor;
 use time::{Duration, OffsetDateTime};
 
 /// Starts every token, so one found in a file or a log is recognisable.
@@ -58,24 +58,23 @@ pub fn generate(prefix: &str) -> String {
 /// Stores a new token's digest and returns the row and the token, which is
 /// never stored and can't be shown again. Pass a write transaction.
 pub async fn create(
-    db: impl SqliteExecutor<'_>,
+    db: impl PgExecutor<'_>,
     label: &str,
     fleet: bool,
     now: OffsetDateTime,
 ) -> Result<(AgentToken, String), AgentTokenError> {
     let token = generate(PREFIX);
     let digest = digest(&token).to_vec();
-    let at = now.unix_timestamp();
     let row = sqlx::query_as!(
         AgentToken,
         "INSERT INTO agent_tokens (label, digest, fleet, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?)
+         VALUES ($1, $2, $3, $4, $5)
          RETURNING id, server_id, label, fleet, last_used_at, revoked_at, created_at, updated_at",
         label,
         digest,
         fleet,
-        at,
-        at
+        now,
+        now
     )
     .fetch_one(db)
     .await
@@ -85,9 +84,9 @@ pub async fn create(
 
 /// The active (unrevoked) token a bearer value names. It only reads:
 /// `last_used_at` moves when the snapshot is applied, so a request never
-/// waits for the one writer to authenticate.
+/// waits behind the write lock to authenticate.
 pub async fn find(
-    db: impl SqliteExecutor<'_>,
+    db: impl PgExecutor<'_>,
     token: &str,
 ) -> Result<Option<AgentToken>, AgentTokenError> {
     if token.is_empty() {
@@ -97,7 +96,7 @@ pub async fn find(
     sqlx::query_as!(
         AgentToken,
         "SELECT id, server_id, label, fleet, last_used_at, revoked_at, created_at, updated_at
-         FROM agent_tokens WHERE digest = ? AND revoked_at IS NULL",
+         FROM agent_tokens WHERE digest = $1 AND revoked_at IS NULL",
         digest
     )
     .fetch_optional(db)
@@ -106,14 +105,11 @@ pub async fn find(
 }
 
 /// The token with this id, revoked or not.
-pub async fn get(
-    db: impl SqliteExecutor<'_>,
-    id: i64,
-) -> Result<Option<AgentToken>, AgentTokenError> {
+pub async fn get(db: impl PgExecutor<'_>, id: i64) -> Result<Option<AgentToken>, AgentTokenError> {
     sqlx::query_as!(
         AgentToken,
         "SELECT id, server_id, label, fleet, last_used_at, revoked_at, created_at, updated_at
-         FROM agent_tokens WHERE id = ?",
+         FROM agent_tokens WHERE id = $1",
         id
     )
     .fetch_optional(db)
@@ -124,18 +120,17 @@ pub async fn get(
 /// Moves `last_used_at` to `now` when it is unset or older than
 /// [`TOUCH_EVERY`]. Pass a write transaction.
 pub async fn touch(
-    db: impl SqliteExecutor<'_>,
+    db: impl PgExecutor<'_>,
     token: &AgentToken,
     now: OffsetDateTime,
 ) -> Result<(), AgentTokenError> {
     if token.last_used_at.is_some_and(|at| now - at < TOUCH_EVERY) {
         return Ok(());
     }
-    let at = now.unix_timestamp();
     sqlx::query!(
-        "UPDATE agent_tokens SET last_used_at = ?, updated_at = ? WHERE id = ?",
-        at,
-        at,
+        "UPDATE agent_tokens SET last_used_at = $1, updated_at = $2 WHERE id = $3",
+        now,
+        now,
         token.id
     )
     .execute(db)
@@ -147,16 +142,15 @@ pub async fn touch(
 /// Revokes a token. Returns the row as it was and whether this call revoked
 /// it (`false`: it already was). Pass a write transaction.
 pub async fn revoke(
-    db: &mut sqlx::SqliteConnection,
+    db: &mut sqlx::PgConnection,
     id: i64,
     now: OffsetDateTime,
 ) -> Result<(AgentToken, bool), AgentTokenError> {
     let row = get(&mut *db, id).await?.ok_or(AgentTokenError::NotFound)?;
-    let at = now.unix_timestamp();
     let done = sqlx::query!(
-        "UPDATE agent_tokens SET revoked_at = ?, updated_at = ? WHERE id = ? AND revoked_at IS NULL",
-        at,
-        at,
+        "UPDATE agent_tokens SET revoked_at = $1, updated_at = $2 WHERE id = $3 AND revoked_at IS NULL",
+        now,
+        now,
         id
     )
     .execute(db)

@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, HashSet};
 
 use meridian_proto::node::{self, Desired, Restart, RestartPolicy, Tunnel, Unit};
-use sqlx::SqliteConnection;
+use sqlx::PgConnection;
 
 use super::{DesiredError, key, service_of};
 use crate::cloudflare;
@@ -52,7 +52,7 @@ pub async fn desired_for(
         }
     }
     let reported = sqlx::query!(
-        "SELECT unit_key, status FROM unit_reports WHERE server_id = ? ORDER BY unit_key",
+        "SELECT unit_key, status FROM unit_reports WHERE server_id = $1 ORDER BY unit_key",
         server_id
     )
     .fetch_all(&mut *conn)
@@ -91,7 +91,7 @@ fn wire_mesh(mesh: join::Mesh) -> node::Mesh {
 /// route stays as long as that container runs. A service moving between
 /// nodes is served by both until the old one removes it.
 async fn routes(
-    conn: &mut SqliteConnection,
+    conn: &mut PgConnection,
     server_id: i64,
 ) -> Result<BTreeMap<String, Vec<String>>, sqlx::Error> {
     let reported = sqlx::query!(
@@ -152,7 +152,7 @@ async fn routes(
 /// A service's unit from its current deployment; `None` while it has no
 /// image to run.
 async fn unit(
-    conn: &mut SqliteConnection,
+    conn: &mut PgConnection,
     vault: Option<&Vault>,
     svc: &Service,
 ) -> Result<Option<Unit>, DesiredError> {

@@ -1,12 +1,12 @@
 {
-  "db_name": "SQLite",
+  "db_name": "PostgreSQL",
   "query": "SELECT mesh_index AS \"mesh_index!\" FROM servers\n           WHERE deleted_at IS NULL AND mesh_index IS NOT NULL",
   "describe": {
     "columns": [
       {
-        "name": "mesh_index!",
         "ordinal": 0,
-        "type_info": "Integer",
+        "name": "mesh_index!",
+        "type_info": "Int8",
         "origin": {
           "Table": {
             "table": "servers",
@@ -16,7 +16,7 @@
       }
     ],
     "parameters": {
-      "Right": 0
+      "Left": []
     },
     "nullable": [
       true

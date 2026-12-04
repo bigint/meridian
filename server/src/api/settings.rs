@@ -41,7 +41,7 @@ async fn get_settings(
 ) -> Result<Json<Settings>, ApiError> {
     let account = sqlx::query_as!(
         AccountSettings,
-        "SELECT location_name, latitude, longitude FROM account WHERE id = ?",
+        "SELECT location_name, latitude, longitude FROM account WHERE id = $1",
         ACCOUNT_ID
     )
     .fetch_one(state.store.read())
@@ -98,15 +98,14 @@ async fn update_account_settings(
         Field::Missing | Field::Null => None,
     };
     let now = store::now();
-    let at = now.unix_timestamp();
     let mut tx = state.store.write().await?;
     sqlx::query!(
-        "UPDATE account SET location_name = ?, latitude = ?, longitude = ?, updated_at = ?
-         WHERE id = ?",
+        "UPDATE account SET location_name = $1, latitude = $2, longitude = $3, updated_at = $4
+         WHERE id = $5",
         location_name,
         latitude,
         longitude,
-        at,
+        now,
         ACCOUNT_ID
     )
     .execute(&mut *tx)

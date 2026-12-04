@@ -335,7 +335,7 @@ fn read_error(err: ClickHouseError) -> RunError {
 async fn load_scope(store: &Store, project: Option<i64>) -> Result<Scope, sqlx::Error> {
     let mut services: HashMap<String, Vec<i64>> = HashMap::new();
     let named: Vec<(i64, String)> = match project {
-        Some(id) => sqlx::query!("SELECT id, name FROM services WHERE project_id = ?", id)
+        Some(id) => sqlx::query!("SELECT id, name FROM services WHERE project_id = $1", id)
             .fetch_all(store.read())
             .await?
             .into_iter()

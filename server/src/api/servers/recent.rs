@@ -3,7 +3,6 @@
 
 use axum::Json;
 use axum::extract::State;
-use sqlx::types::Json as SqlJson;
 
 use crate::api::model::{
     Deployment, DeploymentKind, DeploymentStatus, FormErrors, ListRecentDeploymentsParams,
@@ -59,7 +58,6 @@ pub(super) async fn list_recent_deployments(
             return Err(FieldErrors::one("limit", format!("must be 1–{MAX_LIMIT}")).into());
         }
     };
-    let statuses = SqlJson(statuses);
     let rows = sqlx::query!(
         r#"SELECT d.id, d.service_id, d.actor_id, d.kind, d.commit_sha, d.commit_message, d.image,
              d.status, d.error, d.created_at, d.started_at, d.finished_at,
@@ -69,9 +67,9 @@ pub(super) async fn list_recent_deployments(
            JOIN services s ON s.id = d.service_id
            JOIN projects p ON p.id = s.project_id
            LEFT JOIN users u ON u.id = d.actor_id
-           WHERE d.status IN (SELECT value FROM json_each(?))
-           ORDER BY d.id DESC LIMIT ?"#,
-        statuses,
+           WHERE d.status = ANY($1)
+           ORDER BY d.id DESC LIMIT $2"#,
+        &statuses[..] as _,
         limit
     )
     .fetch_all(state.store.read())

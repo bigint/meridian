@@ -24,12 +24,11 @@ pub async fn join(
     request: &JoinRequest,
     now: OffsetDateTime,
 ) -> Result<JoinResult, JoinError> {
-    let at = now.unix_timestamp();
     let mut tx = store.write().await?;
     let digest = agents::digest(&request.token).to_vec();
     let token = sqlx::query!(
         r#"SELECT id, roles AS "roles: Json<Vec<Role>>", expires_at, used_at
-           FROM join_tokens WHERE digest = ?"#,
+           FROM join_tokens WHERE digest = $1"#,
         digest
     )
     .fetch_optional(&mut *tx)
@@ -52,7 +51,7 @@ pub async fn join(
                 Existing,
                 r#"SELECT id, wg_public_key, mesh_index, node_index,
                  deleted_at IS NOT NULL AS "deleted!: bool"
-               FROM servers WHERE machine_id = ?"#,
+               FROM servers WHERE machine_id = $1"#,
                 machine
             )
             .fetch_optional(&mut *tx)
@@ -71,10 +70,10 @@ pub async fn join(
         mesh_index,
         node_index,
     };
-    let id = save(&mut tx, existing.map(|e| e.id), &server, at).await?;
+    let id = save(&mut tx, existing.map(|e| e.id), &server, now).await?;
     let used = sqlx::query!(
-        "UPDATE join_tokens SET used_at = ?, server_id = ? WHERE id = ? AND used_at IS NULL",
-        at,
+        "UPDATE join_tokens SET used_at = $1, server_id = $2 WHERE id = $3 AND used_at IS NULL",
+        now,
         id,
         token.id
     )
@@ -85,9 +84,9 @@ pub async fn join(
     }
     let (agent, agent_token) = agents::create(&mut *tx, host, false, now).await?;
     sqlx::query!(
-        "UPDATE agent_tokens SET server_id = ?, updated_at = ? WHERE id = ?",
+        "UPDATE agent_tokens SET server_id = $1, updated_at = $2 WHERE id = $3",
         id,
-        at,
+        now,
         agent.id
     )
     .execute(&mut *tx)
@@ -174,18 +173,18 @@ async fn save(
     tx: &mut Tx,
     existing: Option<i64>,
     server: &Joined<'_>,
-    at: i64,
+    at: OffsetDateTime,
 ) -> Result<i64, sqlx::Error> {
     let roles = Json(server.roles);
     if let Some(id) = existing {
         sqlx::query!(
-            "UPDATE servers SET name = ?, hostname = ?, roles = ?, public_ip = ?,
-               wg_public_key = ?, deleted_at = NULL, mesh_index = ?, node_index = ?,
-               updated_at = ?
-             WHERE id = ?",
+            "UPDATE servers SET name = $1, hostname = $2, roles = $3, public_ip = $4,
+               wg_public_key = $5, deleted_at = NULL, mesh_index = $6, node_index = $7,
+               updated_at = $8
+             WHERE id = $9",
             server.host,
             server.host,
-            roles,
+            roles as _,
             server.public_ip,
             server.key,
             server.mesh_index,
@@ -196,8 +195,8 @@ async fn save(
         .execute(&mut **tx)
         .await?;
         sqlx::query!(
-            "UPDATE agent_tokens SET revoked_at = ?, updated_at = ?
-             WHERE server_id = ? AND revoked_at IS NULL",
+            "UPDATE agent_tokens SET revoked_at = $1, updated_at = $2
+             WHERE server_id = $3 AND revoked_at IS NULL",
             at,
             at,
             id
@@ -209,12 +208,12 @@ async fn save(
     sqlx::query_scalar!(
         "INSERT INTO servers (name, hostname, machine_id, roles, public_ip, mesh_index,
            node_index, wg_public_key, labels, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, '{}', ?, ?)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, '{}', $9, $10)
          RETURNING id",
         server.host,
         server.host,
         server.machine_id,
-        roles,
+        roles as _,
         server.public_ip,
         server.mesh_index,
         server.node_index,

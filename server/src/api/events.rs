@@ -46,11 +46,11 @@ async fn list_events(
     if page > 1 {
         let count = sqlx::query_scalar!(
             r#"SELECT COUNT(*) AS "count!: i64" FROM events
-            WHERE (?1 = '' OR events.action LIKE ?1 ESCAPE '!')
-              AND (?2 = 0
-                OR (events.subject_type = 'Project' AND events.subject_id = ?2)
+            WHERE ($1 = '' OR events.action ILIKE $1 ESCAPE '!')
+              AND ($2::bigint = 0
+                OR (events.subject_type = 'Project' AND events.subject_id = $2)
                 OR (events.subject_type = 'Service' AND events.subject_id IN (
-                  SELECT services.id FROM services WHERE services.project_id = ?2)))"#,
+                  SELECT services.id FROM services WHERE services.project_id = $2)))"#,
             pattern,
             project
         )
@@ -66,13 +66,13 @@ async fn list_events(
               events.details AS "details: JsonColumn<Details>", events.created_at,
               users.name AS "actor_name?", users.email_address AS "actor_email?"
             FROM events LEFT JOIN users ON users.id = events.actor_id
-            WHERE (?1 = '' OR events.action LIKE ?1 ESCAPE '!')
-              AND (?2 = 0
-                OR (events.subject_type = 'Project' AND events.subject_id = ?2)
+            WHERE ($1 = '' OR events.action ILIKE $1 ESCAPE '!')
+              AND ($2::bigint = 0
+                OR (events.subject_type = 'Project' AND events.subject_id = $2)
                 OR (events.subject_type = 'Service' AND events.subject_id IN (
-                  SELECT services.id FROM services WHERE services.project_id = ?2)))
+                  SELECT services.id FROM services WHERE services.project_id = $2)))
             ORDER BY events.created_at DESC, events.id DESC
-            LIMIT ?3 OFFSET ?4"#,
+            LIMIT $3 OFFSET $4"#,
         pattern,
         project,
         limit,

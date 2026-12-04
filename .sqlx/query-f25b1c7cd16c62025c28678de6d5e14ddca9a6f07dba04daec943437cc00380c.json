@@ -1,11 +1,11 @@
 {
-  "db_name": "SQLite",
+  "db_name": "PostgreSQL",
   "query": "SELECT unit_reports.unit_key, unit_reports.server_id, unit_reports.status,\n             servers.torii_address AS \"torii_address!\"\n           FROM unit_reports JOIN servers ON servers.id = unit_reports.server_id\n           WHERE unit_reports.status IN ('succeeded', 'applying', 'failed')\n             AND servers.deleted_at IS NULL AND servers.torii_address IS NOT NULL\n           ORDER BY unit_reports.server_id",
   "describe": {
     "columns": [
       {
-        "name": "unit_key",
         "ordinal": 0,
+        "name": "unit_key",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -15,9 +15,9 @@
         }
       },
       {
-        "name": "server_id",
         "ordinal": 1,
-        "type_info": "Integer",
+        "name": "server_id",
+        "type_info": "Int8",
         "origin": {
           "Table": {
             "table": "unit_reports",
@@ -26,8 +26,8 @@
         }
       },
       {
-        "name": "status",
         "ordinal": 2,
+        "name": "status",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -37,8 +37,8 @@
         }
       },
       {
-        "name": "torii_address!",
         "ordinal": 3,
+        "name": "torii_address!",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -49,7 +49,7 @@
       }
     ],
     "parameters": {
-      "Right": 0
+      "Left": []
     },
     "nullable": [
       false,

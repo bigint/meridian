@@ -1,6 +1,6 @@
 //! A service's settings and its deployments as the API shows them, and back.
 
-use sqlx::SqliteExecutor;
+use sqlx::PgExecutor;
 
 use crate::api::model::{
     self, DeploymentKind, DeploymentStatus, RestartPolicy, ServiceRestart, ServiceSettings,
@@ -163,12 +163,12 @@ pub fn display_name(name: &str, email: &str) -> String {
 
 /// The display name of the user with id `actor`, if any is left.
 pub async fn actor_name(
-    db: impl SqliteExecutor<'_>,
+    db: impl PgExecutor<'_>,
     actor: Option<i64>,
 ) -> Result<Option<String>, sqlx::Error> {
     let Some(id) = actor else { return Ok(None) };
     Ok(
-        sqlx::query!("SELECT name, email_address FROM users WHERE id = ?", id)
+        sqlx::query!("SELECT name, email_address FROM users WHERE id = $1", id)
             .fetch_optional(db)
             .await?
             .map(|u| display_name(&u.name, &u.email_address)),
@@ -177,7 +177,7 @@ pub async fn actor_name(
 
 /// `d` as the API shows it, with the name of who asked for it.
 pub async fn deployment_with_actor(
-    db: impl SqliteExecutor<'_>,
+    db: impl PgExecutor<'_>,
     d: &Deployment,
 ) -> Result<model::Deployment, sqlx::Error> {
     Ok(deployment_out(d, actor_name(db, d.actor_id).await?))

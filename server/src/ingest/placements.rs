@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use sqlx::SqliteConnection;
+use sqlx::PgConnection;
 
 use super::snapshot::{Container, Kind, Snapshot};
 
@@ -28,7 +28,7 @@ struct Shown {
 /// no longer has unless the snapshot was cut short. Says whether any row
 /// changed.
 pub async fn record(
-    db: &mut SqliteConnection,
+    db: &mut PgConnection,
     snapshot: &Snapshot,
     server: i64,
 ) -> Result<bool, sqlx::Error> {
@@ -36,7 +36,7 @@ pub async fn record(
     let before: HashMap<String, Shown> = sqlx::query!(
         "SELECT container_id, name, kind, service_id, service, role, image, version, state,
            health, started_at, deployment_id
-         FROM placements WHERE server_id = ?",
+         FROM placements WHERE server_id = $1",
         server
     )
     .fetch_all(&mut *db)
@@ -94,7 +94,7 @@ pub async fn record(
     if !snapshot.truncated {
         for gone in before.keys().filter(|id| !seen.contains(id.as_str())) {
             sqlx::query!(
-                "DELETE FROM placements WHERE server_id = ? AND container_id = ?",
+                "DELETE FROM placements WHERE server_id = $1 AND container_id = $2",
                 server,
                 gone
             )
@@ -107,7 +107,7 @@ pub async fn record(
 }
 
 async fn upsert(
-    db: &mut SqliteConnection,
+    db: &mut PgConnection,
     server: i64,
     container: &Container,
     service_id: Option<i64>,
@@ -118,13 +118,14 @@ async fn upsert(
     let version = present(&container.version);
     let state = present(&container.state);
     let health = present(&container.health);
+    // Whole seconds, as the comparison in record reads them.
     let started_at = container
         .started_at
-        .map(time::OffsetDateTime::unix_timestamp);
+        .map(|t| t.replace_nanosecond(0).unwrap_or(t));
     sqlx::query!(
         "INSERT INTO placements (server_id, container_id, name, kind, service_id, service, role,
            image, version, state, health, started_at, deployment_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
          ON CONFLICT (server_id, container_id) DO UPDATE SET
            name = excluded.name, kind = excluded.kind, service_id = excluded.service_id,
            service = excluded.service, role = excluded.role, image = excluded.image,
@@ -153,7 +154,7 @@ async fn upsert(
 /// `svc-<id>`) whose service still exists, that service's id, by the
 /// container's service label.
 async fn service_ids(
-    db: &mut SqliteConnection,
+    db: &mut PgConnection,
     snapshot: &Snapshot,
 ) -> Result<HashMap<String, i64>, sqlx::Error> {
     let mut out = HashMap::new();
@@ -165,7 +166,7 @@ async fn service_ids(
             continue;
         };
         let exists = sqlx::query_scalar!(
-            r#"SELECT EXISTS (SELECT 1 FROM services WHERE id = ?) AS "exists!: bool""#,
+            r#"SELECT EXISTS (SELECT 1 FROM services WHERE id = $1) AS "exists!: bool""#,
             id
         )
         .fetch_one(&mut *db)

@@ -2,10 +2,12 @@
 # check=error=true
 
 # Meridian: the Rust server and the Next.js server it runs. Production only.
-# Build it from the repository root, which holds the Cargo workspace:
+# It keeps no data of its own: its records are in Postgres, its history in
+# ClickHouse. Build it from the repository root, which holds the Cargo
+# workspace:
 #
 #   docker build -t meridian .
-#   docker run -d -p 127.0.0.1:3000:80 -v meridian:/meridian/storage -e MERIDIAN_SECRET_KEY=$(openssl rand -hex 64) -e MERIDIAN_URL=http://localhost:3000 meridian
+#   docker run -d -p 127.0.0.1:3000:80 -e MERIDIAN_DATABASE_URL=postgres://… -e MERIDIAN_SECRET_KEY=$(openssl rand -hex 64) -e MERIDIAN_URL=http://localhost:3000 meridian
 #
 # The server is cross-compiled to static musl on the build machine's own
 # platform with cargo-zigbuild, so a multi-platform build needs no emulation.
@@ -67,13 +69,12 @@ FROM docker.io/library/debian:trixie-slim
 # The release tag, shown in the account menu. Releases pass it as a build arg.
 ARG VERSION=dev
 
-# sqlite3 is for one-off backups; nothing runs it.
 RUN apt-get update -qq && \
-    apt-get install --no-install-recommends -y procps sqlite3 sudo tini ca-certificates && \
+    apt-get install --no-install-recommends -y procps sudo tini ca-certificates && \
     rm -rf /var/lib/apt/lists /var/cache/apt/archives
 
-# Meridian runs as meridian, uid 1000, which owns the data. The web server runs
-# as meridian-web: it can't read the database or Meridian's environment.
+# Meridian runs as meridian, uid 1000. The web server runs as meridian-web: it
+# can't read Meridian's environment, which holds the database's password.
 # meridian may run only env, and only as that user, which can do less than it
 # can. Without a pty, sudo hands the web server's stdin straight through, so
 # closing it stops the web server.
@@ -94,16 +95,13 @@ COPY --from=web /usr/local/bin/node /usr/local/bin/node
 COPY --from=server /meridian /meridian/bin/meridian
 COPY --from=web /src/web/.next/standalone /meridian/web
 
-# A fresh named volume takes the owner of the directory it is mounted on. Only
-# /tmp and /dev/shm stay writable by every user.
-RUN install --directory --owner=meridian --group=meridian --mode=0700 /meridian/storage && \
-    chmod 0755 /var/tmp /run/lock
+# Only /tmp and /dev/shm stay writable by every user.
+RUN chmod 0755 /var/tmp /run/lock
 
 # /meridian/bin on PATH, so `docker exec <container> meridian setup-code` works,
 # as the first-run page says.
 ENV PORT=80 \
     PATH="/meridian/bin:$PATH" \
-    MERIDIAN_DATA_DIR=/meridian/storage \
     MERIDIAN_WEB_DIR=/meridian/web \
     MERIDIAN_WEB_USER=meridian-web \
     MERIDIAN_VERSION=$VERSION

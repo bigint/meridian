@@ -1,12 +1,12 @@
 {
-  "db_name": "SQLite",
+  "db_name": "PostgreSQL",
   "query": "SELECT DISTINCT service_id FROM deployments\n             WHERE status IN ('queued', 'building', 'deploying')",
   "describe": {
     "columns": [
       {
-        "name": "service_id",
         "ordinal": 0,
-        "type_info": "Integer",
+        "name": "service_id",
+        "type_info": "Int8",
         "origin": {
           "Table": {
             "table": "deployments",
@@ -16,7 +16,7 @@
       }
     ],
     "parameters": {
-      "Right": 0
+      "Left": []
     },
     "nullable": [
       false

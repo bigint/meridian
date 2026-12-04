@@ -3,7 +3,7 @@
 //! that rolled back nor misses one that stuck.
 
 use serde_json::{Map, Value};
-use sqlx::SqliteExecutor;
+use sqlx::PgExecutor;
 use sqlx::types::Json;
 use time::OffsetDateTime;
 
@@ -71,19 +71,19 @@ pub struct EventError {
 }
 
 /// Writes `event`. Pass the write transaction that makes the change.
-pub async fn record(db: impl SqliteExecutor<'_>, event: Event<'_>) -> Result<(), EventError> {
+pub async fn record(db: impl PgExecutor<'_>, event: Event<'_>) -> Result<(), EventError> {
     let subject_type = event.subject.map(|s| s.kind.as_str());
     let subject_id = event.subject.map(|s| s.id);
     let details = Json(&event.details);
-    let at = event.at.unix_timestamp();
+    let at = event.at;
     sqlx::query!(
         "INSERT INTO events (actor_id, action, subject_type, subject_id, details, created_at)
-         VALUES (?, ?, ?, ?, ?, ?)",
+         VALUES ($1, $2, $3, $4, $5, $6)",
         event.actor,
         event.action,
         subject_type,
         subject_id,
-        details,
+        details as _,
         at
     )
     .execute(db)

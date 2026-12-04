@@ -4,7 +4,7 @@
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 
 use meridian_proto::node::{MAX_ERROR_BYTES, MAX_KEY_BYTES, Report, TORII_MESH_PORT, UnitStatus};
-use sqlx::SqliteConnection;
+use sqlx::PgConnection;
 use time::OffsetDateTime;
 
 use super::{DesiredError, key};
@@ -30,8 +30,8 @@ pub async fn record(
     let mut tx = store.write().await?;
     if let Some(torii) = torii {
         let changed = sqlx::query!(
-            "UPDATE servers SET torii_address = ?
-             WHERE id = ? AND torii_address IS NOT ?",
+            "UPDATE servers SET torii_address = $1
+             WHERE id = $2 AND torii_address IS DISTINCT FROM $3",
             torii,
             server_id,
             torii
@@ -49,7 +49,7 @@ pub async fn record(
         let status = unit.status.as_str();
         sqlx::query!(
             "INSERT INTO unit_reports (server_id, unit_key, deployment_id, fingerprint, status, error)
-             VALUES (?, ?, ?, ?, ?, ?)
+             VALUES ($1, $2, $3, $4, $5, $6)
              ON CONFLICT (server_id, unit_key) DO UPDATE SET deployment_id = excluded.deployment_id,
                fingerprint = excluded.fingerprint, status = excluded.status, error = excluded.error",
             server_id,
@@ -81,7 +81,7 @@ pub async fn record(
 /// Moves a deploying deployment on from its node's word. Only the node the
 /// service is placed on settles it, and only for the service's own unit.
 async fn settle(
-    conn: &mut SqliteConnection,
+    conn: &mut PgConnection,
     server_id: i64,
     unit_key: &str,
     deployment_id: i64,
@@ -105,7 +105,7 @@ async fn settle(
     }
     // A newer active deployment wins: one service, one active.
     let newer = sqlx::query_scalar!(
-        "SELECT COUNT(*) FROM deployments WHERE service_id = ? AND id > ? AND status = 'active'",
+        "SELECT COUNT(*) AS \"count!\" FROM deployments WHERE service_id = $1 AND id > $2 AND status = 'active'",
         svc.id,
         d.id
     )
@@ -115,18 +115,17 @@ async fn settle(
         deployments::set_status(&mut *conn, d.id, Status::Removed, None, now).await?;
         return Ok(true);
     }
-    let at = now.unix_timestamp();
     sqlx::query!(
-        "UPDATE deployments SET status = 'active', finished_at = ? WHERE id = ? AND status = 'deploying'",
-        at,
+        "UPDATE deployments SET status = 'active', finished_at = $1 WHERE id = $2 AND status = 'deploying'",
+        now,
         d.id
     )
     .execute(&mut *conn)
     .await?;
     sqlx::query!(
-        "UPDATE deployments SET status = 'removed', finished_at = ?
-         WHERE service_id = ? AND status IN ('active', 'deploying') AND id < ?",
-        at,
+        "UPDATE deployments SET status = 'removed', finished_at = $1
+         WHERE service_id = $2 AND status IN ('active', 'deploying') AND id < $3",
+        now,
         svc.id,
         d.id
     )

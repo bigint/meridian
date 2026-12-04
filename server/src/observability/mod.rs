@@ -95,7 +95,6 @@ pub async fn save(
     conn: &Conn,
     now: OffsetDateTime,
 ) -> Result<(), ObservabilityError> {
-    let at = now.unix_timestamp();
     secrets::put(
         &mut **tx,
         vault,
@@ -105,14 +104,14 @@ pub async fn save(
     )
     .await?;
     sqlx::query!(
-        "UPDATE observability SET clickhouse_url = ?, clickhouse_user = ?, clickhouse_database = ?,
-           connected_at = ?, updated_at = ?
+        "UPDATE observability SET clickhouse_url = $1, clickhouse_user = $2, clickhouse_database = $3,
+           connected_at = $4, updated_at = $5
          WHERE id = 1",
         conn.url,
         conn.user,
         conn.database,
-        at,
-        at
+        now,
+        now
     )
     .execute(&mut **tx)
     .await?;
@@ -122,13 +121,12 @@ pub async fn save(
 /// Forgets the saved connection and its password; retention stays. Pass a
 /// write transaction.
 pub async fn clear(tx: &mut Tx, now: OffsetDateTime) -> Result<(), ObservabilityError> {
-    let at = now.unix_timestamp();
     secrets::delete(&mut **tx, Secret::ClickHousePassword).await?;
     sqlx::query!(
         "UPDATE observability SET clickhouse_url = NULL, clickhouse_user = NULL,
-           clickhouse_database = NULL, connected_at = NULL, updated_at = ?
+           clickhouse_database = NULL, connected_at = NULL, updated_at = $1
          WHERE id = 1",
-        at
+        now
     )
     .execute(&mut **tx)
     .await?;
@@ -141,12 +139,11 @@ pub async fn put_retention(
     retention: Retention,
     now: OffsetDateTime,
 ) -> Result<(), sqlx::Error> {
-    let at = now.unix_timestamp();
     sqlx::query!(
-        "UPDATE observability SET event_days = ?, metrics_days = ?, updated_at = ? WHERE id = 1",
+        "UPDATE observability SET event_days = $1, metrics_days = $2, updated_at = $3 WHERE id = 1",
         retention.event_days,
         retention.metrics_days,
-        at
+        now
     )
     .execute(&mut **tx)
     .await

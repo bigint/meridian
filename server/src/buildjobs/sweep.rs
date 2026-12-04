@@ -24,18 +24,17 @@ const QUIET: &str = "The builder stopped answering.";
 /// for [`BUILDER_QUIET_AFTER`] before `now`, and says how many. The
 /// service's active deployment keeps serving.
 pub async fn fail_quiet_builds(store: &Store, now: OffsetDateTime) -> Result<u64, sqlx::Error> {
-    let at = now.unix_timestamp();
-    let before = (now - BUILDER_QUIET_AFTER).unix_timestamp();
+    let before = now - BUILDER_QUIET_AFTER;
     let line = format!("{QUIET}\n");
     let mut tx = store.write().await?;
     let failed = sqlx::query!(
-        "UPDATE deployments SET status = 'failed', error = ?, build_log = build_log || ?,
-           finished_at = ?
+        "UPDATE deployments SET status = 'failed', error = $1, build_log = build_log || $2,
+           finished_at = $3
          WHERE status = 'building'
-           AND (heard_at < ? OR (heard_at IS NULL AND started_at < ?))",
+           AND (heard_at < $4 OR (heard_at IS NULL AND started_at < $5))",
         QUIET,
         line,
-        at,
+        now,
         before,
         before
     )
@@ -50,12 +49,12 @@ pub async fn fail_quiet_builds(store: &Store, now: OffsetDateTime) -> Result<u64
 /// [`STALE_AFTER`] before `now` and never wrote a line for. Meridian runs it
 /// as it starts, before any quiet build can fail.
 pub async fn requeue_stale(store: &Store, now: OffsetDateTime) -> Result<u64, sqlx::Error> {
-    let before = (now - STALE_AFTER).unix_timestamp();
+    let before = now - STALE_AFTER;
     let mut tx = store.write().await?;
     let requeued = sqlx::query!(
         "UPDATE deployments SET status = 'queued', started_at = NULL, builder_id = NULL,
-           build_log = '', build_log_cut = 0, heard_at = NULL
-         WHERE status = 'building' AND started_at < ? AND build_log = ''",
+           build_log = '', build_log_cut = false, heard_at = NULL
+         WHERE status = 'building' AND started_at < $1 AND build_log = ''",
         before
     )
     .execute(&mut *tx)

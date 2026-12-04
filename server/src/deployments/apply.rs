@@ -1,7 +1,7 @@
 //! Applying a service's staged changes, and redeploying it as it is set.
 
 use serde_json::json;
-use sqlx::SqliteConnection;
+use sqlx::PgConnection;
 use time::OffsetDateTime;
 
 use super::queue::{Request, queue_tx};
@@ -30,7 +30,7 @@ struct Staged {
 /// Reads what applying `svc`'s staged changes would do:
 /// [`DeployError::NothingToApply`] when nothing is staged.
 async fn stage(
-    conn: &mut SqliteConnection,
+    conn: &mut PgConnection,
     vault: Option<&Vault>,
     svc: &Service,
 ) -> Result<Staged, DeployError> {
@@ -52,7 +52,7 @@ async fn stage(
 /// from which source, so the caller can read that head from GitHub for
 /// [`apply`].
 pub async fn build_source(
-    conn: &mut SqliteConnection,
+    conn: &mut PgConnection,
     vault: Option<&Vault>,
     service_id: i64,
 ) -> Result<(Source, bool), DeployError> {
@@ -113,7 +113,7 @@ pub async fn redeploy(
 /// or its last head, when `build` says so or it has no active image; an
 /// image service always takes its settings' image.
 async fn redeploy_tx(
-    conn: &mut SqliteConnection,
+    conn: &mut PgConnection,
     vault: Option<&Vault>,
     svc: &Service,
     actor: i64,

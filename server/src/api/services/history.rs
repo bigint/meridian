@@ -39,7 +39,7 @@ pub(super) async fn list_service_deployments(
              image, status AS "status: Status", error, deployments.created_at, started_at,
              finished_at, users.name AS "actor_name?", users.email_address AS "actor_email?"
            FROM deployments LEFT JOIN users ON users.id = deployments.actor_id
-           WHERE service_id = ? ORDER BY deployments.id DESC LIMIT ?"#,
+           WHERE service_id = $1 ORDER BY deployments.id DESC LIMIT $2"#,
         id,
         LIST_LIMIT
     )
@@ -87,7 +87,7 @@ pub(super) async fn get_build_log(
     let d = deployments::get(&mut *conn, id)
         .await?
         .ok_or_else(|| ApiError::message(StatusCode::NOT_FOUND, MSG_NO_DEPLOYMENT))?;
-    let log = sqlx::query_scalar!("SELECT build_log FROM deployments WHERE id = ?", d.id)
+    let log = sqlx::query_scalar!("SELECT build_log FROM deployments WHERE id = $1", d.id)
         .fetch_one(&mut *conn)
         .await?;
     Ok(Json(BuildLog {

@@ -5,8 +5,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use sqlx::SqlitePool;
-use sqlx::types::Json;
+use sqlx::PgPool;
 
 use super::Hub;
 use super::traffic::FLEET;
@@ -46,7 +45,7 @@ impl Hub {
         let db = self.store().read();
         let Some(app) = sqlx::query_as!(
             NamedRef,
-            "SELECT id, name FROM services WHERE id = ?",
+            "SELECT id, name FROM services WHERE id = $1",
             service
         )
         .fetch_optional(db)
@@ -61,13 +60,13 @@ impl Hub {
             r#"SELECT p.id, p.server_id, p.container_id, p.name, p.kind, p.role, p.state,
                  p.deployment_id, p.service_id, s.name AS server_name
                FROM placements p JOIN servers s ON s.id = p.server_id
-               WHERE p.service_id = ?1 AND (p.state = 'running' OR NOT EXISTS (
+               WHERE p.service_id = $1 AND (p.state = 'running' OR NOT EXISTS (
                  SELECT 1 FROM placements newer
                  WHERE newer.server_id = p.server_id AND newer.kind = p.kind
-                   AND newer.service IS p.service AND newer.role IS p.role AND newer.id != p.id
+                   AND newer.service IS NOT DISTINCT FROM p.service AND newer.role IS NOT DISTINCT FROM p.role AND newer.id != p.id
                    AND (newer.state = 'running'
-                     OR COALESCE(newer.started_at, 0) > COALESCE(p.started_at, 0)
-                     OR (COALESCE(newer.started_at, 0) = COALESCE(p.started_at, 0)
+                     OR COALESCE(newer.started_at, '-infinity') > COALESCE(p.started_at, '-infinity')
+                     OR (COALESCE(newer.started_at, '-infinity') = COALESCE(p.started_at, '-infinity')
                        AND newer.id > p.id))))
                ORDER BY CASE WHEN p.state = 'running' THEN 0 ELSE 1 END, p.id LIMIT 20"#,
             service
@@ -91,7 +90,7 @@ impl Hub {
             Row,
             r#"SELECT p.id, p.server_id, p.container_id, p.name, p.kind, p.role, p.state,
                  p.deployment_id, p.service_id, s.name AS server_name
-               FROM placements p JOIN servers s ON s.id = p.server_id WHERE p.id = ?"#,
+               FROM placements p JOIN servers s ON s.id = p.server_id WHERE p.id = $1"#,
             placement
         )
         .fetch_optional(db)
@@ -101,7 +100,7 @@ impl Hub {
         };
         let app = match row.service_id {
             Some(id) => {
-                sqlx::query_as!(NamedRef, "SELECT id, name FROM services WHERE id = ?", id)
+                sqlx::query_as!(NamedRef, "SELECT id, name FROM services WHERE id = $1", id)
                     .fetch_optional(db)
                     .await?
             }
@@ -132,7 +131,7 @@ impl Hub {
         project: i64,
     ) -> Result<Option<LogView>, PagesError> {
         let db = self.store().read();
-        if sqlx::query_scalar!("SELECT id FROM projects WHERE id = ?", project)
+        if sqlx::query_scalar!("SELECT id FROM projects WHERE id = $1", project)
             .fetch_optional(db)
             .await?
             .is_none()
@@ -146,7 +145,7 @@ impl Hub {
                FROM placements p
                JOIN servers s ON s.id = p.server_id
                JOIN services sv ON sv.id = p.service_id
-               WHERE sv.project_id = ? AND p.state = 'running'
+               WHERE sv.project_id = $1 AND p.state = 'running'
                ORDER BY p.service_id, p.id LIMIT 20"#,
             project
         )
@@ -171,7 +170,7 @@ impl Hub {
             .log_view(user, LogStream::Traffic, &["traffic", FLEET], &rows)
             .await?;
         let proxy_servers = sqlx::query_scalar!(
-            "SELECT COUNT(DISTINCT server_id) FROM placements WHERE kind = 'proxy'"
+            "SELECT COUNT(DISTINCT server_id) AS \"count!\" FROM placements WHERE kind = 'proxy'"
         )
         .fetch_one(db)
         .await?;
@@ -255,7 +254,7 @@ fn sources(rows: &[Row]) -> Vec<LogSource> {
 /// For Torii's request lines: the containers a proxy among `rows` can send
 /// a request to, by the 12-character id Kaji deploys them with, named with
 /// a short version.
-async fn targets(db: &SqlitePool, rows: &[Row]) -> Result<StringMap, sqlx::Error> {
+async fn targets(db: &PgPool, rows: &[Row]) -> Result<StringMap, sqlx::Error> {
     let servers: Vec<i64> = rows
         .iter()
         .filter(|r| r.kind == "proxy")
@@ -264,11 +263,10 @@ async fn targets(db: &SqlitePool, rows: &[Row]) -> Result<StringMap, sqlx::Error
     if servers.is_empty() {
         return Ok(StringMap::default());
     }
-    let servers = Json(servers);
     let apps = sqlx::query!(
         "SELECT container_id, name, version FROM placements
-         WHERE kind = 'app' AND server_id IN (SELECT value FROM json_each(?)) ORDER BY id",
-        servers
+         WHERE kind = 'app' AND server_id = ANY($1) ORDER BY id",
+        &servers[..]
     )
     .fetch_all(db)
     .await?;

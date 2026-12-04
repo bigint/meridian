@@ -1,7 +1,7 @@
 //! Keeping the connection ready in the background. A saved connection is
-//! used at start and retried until it answers; with none saved, the dev seed
-//! from `MERIDIAN_CLICKHOUSE_*` is connected and saved, as if submitted in
-//! Settings. Meridian serves without either: history is then off, or
+//! used at start and retried until it answers; with none saved, the seed
+//! from `MERIDIAN_CLICKHOUSE_*` (the ClickHouse the installer or `bin/dev`
+//! runs) is connected and saved, as if submitted in Settings. Meridian serves without either: history is then off, or
 //! unavailable until ClickHouse answers.
 
 use std::time::Duration;
@@ -20,8 +20,9 @@ use crate::tasks::Tasks;
 const RETRY_EVERY: Duration = Duration::from_secs(10);
 /// How often a ready connection is pinged.
 const PING_EVERY: Duration = Duration::from_secs(30);
-/// How often, and how many more times, the dev seed is tried: `bin/dev`
-/// starts ClickHouse just before Meridian, so it may take a while to accept.
+/// How often, and how many more times, the seed is tried: the installer and
+/// `bin/dev` start ClickHouse just before Meridian, so it may take a while to
+/// accept.
 const SEED_EVERY: Duration = Duration::from_secs(5);
 const SEED_RETRIES: u32 = 12;
 
@@ -36,7 +37,7 @@ enum PrepareError {
     Apply(#[source] ClickHouseError),
 }
 
-/// Loads the saved connection, connects the dev seed when nothing is saved,
+/// Loads the saved connection, connects the seed when nothing is saved,
 /// and keeps the connection ready, in the "clickhouse" group.
 pub fn spawn(state: &AppState, tasks: &mut Tasks) {
     let group = tasks.group("clickhouse");
@@ -83,7 +84,7 @@ pub fn spawn(state: &AppState, tasks: &mut Tasks) {
     });
 }
 
-/// Why the dev seed couldn't be connected and saved.
+/// Why the seed couldn't be connected and saved.
 #[derive(Debug, thiserror::Error)]
 enum SeedError {
     #[error("read retention")]
@@ -96,7 +97,7 @@ enum SeedError {
     Save(#[source] observability::ObservabilityError),
 }
 
-/// Connects and saves the dev seed, trying for about a minute and logging
+/// Connects and saves the seed, trying for about a minute and logging
 /// only the last failure.
 async fn connect_seed(state: &AppState, conn: Conn, cancel: CancellationToken) {
     let mut attempt = 0;

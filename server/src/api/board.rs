@@ -56,9 +56,9 @@ async fn get_board(
         .await
         .map_err(ApiError::internal)?;
     let started = sqlx::query!(
-        r#"SELECT EXISTS (SELECT 1 FROM projects) AS "projects: bool",
-             EXISTS (SELECT 1 FROM servers WHERE last_seen_at IS NOT NULL) AS "reports: bool",
-             EXISTS (SELECT 1 FROM deployments) AS "deploys: bool""#
+        r#"SELECT EXISTS (SELECT 1 FROM projects) AS "projects!: bool",
+             EXISTS (SELECT 1 FROM servers WHERE last_seen_at IS NOT NULL) AS "reports!: bool",
+             EXISTS (SELECT 1 FROM deployments) AS "deploys!: bool""#
     )
     .fetch_one(&mut *db)
     .await?;

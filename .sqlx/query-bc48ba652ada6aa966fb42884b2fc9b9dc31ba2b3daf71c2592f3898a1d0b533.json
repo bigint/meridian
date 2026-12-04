@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE observability SET clickhouse_url = NULL, clickhouse_user = NULL,\n           clickhouse_database = NULL, connected_at = NULL, updated_at = $1\n         WHERE id = 1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "bc48ba652ada6aa966fb42884b2fc9b9dc31ba2b3daf71c2592f3898a1d0b533"
+}

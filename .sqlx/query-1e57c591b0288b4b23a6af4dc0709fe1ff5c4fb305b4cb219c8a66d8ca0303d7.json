@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE deployments SET status = 'failed', error = $1, build_log = build_log || $2,\n           finished_at = $3\n         WHERE status = 'building'\n           AND (heard_at < $4 OR (heard_at IS NULL AND started_at < $5))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Timestamptz",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1e57c591b0288b4b23a6af4dc0709fe1ff5c4fb305b4cb219c8a66d8ca0303d7"
+}

@@ -109,7 +109,6 @@ async fn land(
     digest: &str,
     now: time::OffsetDateTime,
 ) -> Result<Outcome, sqlx::Error> {
-    let at = now.unix_timestamp();
     let svc = service::get(&mut **tx, current.service_id)
         .await?
         .ok_or(sqlx::Error::RowNotFound)?;
@@ -120,29 +119,32 @@ async fn land(
     // A rollback, a redeploy or another build went out while this one
     // built: it is older, so it never deploys over them.
     let newer = sqlx::query_scalar!(
-        "SELECT COUNT(*) FROM deployments
-         WHERE service_id = ? AND id > ? AND status IN ('deploying', 'active')",
+        "SELECT COUNT(*) AS \"count!\" FROM deployments
+         WHERE service_id = $1 AND id > $2 AND status IN ('deploying', 'active')",
         svc.id,
         current.id
     )
     .fetch_one(&mut **tx)
     .await?;
     if newer > 0 {
-        let log = sqlx::query_scalar!("SELECT build_log FROM deployments WHERE id = ?", current.id)
-            .fetch_one(&mut **tx)
-            .await?;
+        let log = sqlx::query_scalar!(
+            "SELECT build_log FROM deployments WHERE id = $1",
+            current.id
+        )
+        .fetch_one(&mut **tx)
+        .await?;
         let full = log + REPLACED_LINE;
         let cut = current.build_log_cut || full.len() > MAX_BUILD_LOG_BYTES;
         let kept = tail(&full, MAX_BUILD_LOG_BYTES);
         // Its image is kept, to roll back to.
         sqlx::query!(
-            "UPDATE deployments SET status = 'removed', image = ?, build_log = ?,
-               build_log_cut = ?, finished_at = ?
-             WHERE id = ? AND status = 'building'",
+            "UPDATE deployments SET status = 'removed', image = $1, build_log = $2,
+               build_log_cut = $3, finished_at = $4
+             WHERE id = $5 AND status = 'building'",
             image,
             kept,
             cut,
-            at,
+            now,
             current.id
         )
         .execute(&mut **tx)
@@ -150,8 +152,8 @@ async fn land(
         Ok(Outcome::Replaced)
     } else {
         sqlx::query!(
-            "UPDATE deployments SET status = 'deploying', image = ?
-             WHERE id = ? AND status = 'building'",
+            "UPDATE deployments SET status = 'deploying', image = $1
+             WHERE id = $2 AND status = 'building'",
             image,
             current.id
         )
@@ -159,9 +161,9 @@ async fn land(
         .await?;
         // A newer image replaces older ones not yet running.
         sqlx::query!(
-            "UPDATE deployments SET status = 'removed', finished_at = ?
-             WHERE service_id = ? AND status = 'deploying' AND id < ?",
-            at,
+            "UPDATE deployments SET status = 'removed', finished_at = $1
+             WHERE service_id = $2 AND status = 'deploying' AND id < $3",
+            now,
             svc.id,
             current.id
         )

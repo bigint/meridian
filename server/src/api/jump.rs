@@ -50,8 +50,8 @@ async fn jump(
     // Each query already orders its own matches; the merge below orders
     // them all the same way.
     let apps = sqlx::query!(
-        r#"SELECT id AS "id!", name FROM services WHERE name LIKE ?1 ESCAPE '!'
-           ORDER BY (name LIKE ?2 ESCAPE '!') DESC, length(name), name LIMIT 8"#,
+        r#"SELECT id AS "id!", name FROM services WHERE name ILIKE $1 ESCAPE '!'
+           ORDER BY (name ILIKE $2 ESCAPE '!') DESC, length(name), name LIMIT 8"#,
         pattern,
         prefix
     )
@@ -59,16 +59,16 @@ async fn jump(
     .await?;
     let servers = sqlx::query!(
         r#"SELECT id AS "id!", name FROM servers
-           WHERE name LIKE ?1 ESCAPE '!' OR hostname LIKE ?1 ESCAPE '!'
-           ORDER BY (name LIKE ?2 ESCAPE '!') DESC, length(name), name LIMIT 8"#,
+           WHERE name ILIKE $1 ESCAPE '!' OR hostname ILIKE $1 ESCAPE '!'
+           ORDER BY (name ILIKE $2 ESCAPE '!') DESC, length(name), name LIMIT 8"#,
         pattern,
         prefix
     )
     .fetch_all(read)
     .await?;
     let projects = sqlx::query!(
-        r#"SELECT id AS "id!", name FROM projects WHERE name LIKE ?1 ESCAPE '!'
-           ORDER BY (name LIKE ?2 ESCAPE '!') DESC, length(name), name LIMIT 8"#,
+        r#"SELECT id AS "id!", name FROM projects WHERE name ILIKE $1 ESCAPE '!'
+           ORDER BY (name ILIKE $2 ESCAPE '!') DESC, length(name), name LIMIT 8"#,
         pattern,
         prefix
     )

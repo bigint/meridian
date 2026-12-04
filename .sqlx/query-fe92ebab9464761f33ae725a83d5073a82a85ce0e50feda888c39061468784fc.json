@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE observability SET event_days = $1, metrics_days = $2, updated_at = $3 WHERE id = 1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fe92ebab9464761f33ae725a83d5073a82a85ce0e50feda888c39061468784fc"
+}

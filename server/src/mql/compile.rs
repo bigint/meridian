@@ -225,14 +225,30 @@ fn condition(
         // In parentheses, so an OR can't reach past the scope and range.
         parts.push(format!("({})", expr(b, scope, filter)?));
     }
+    // Ignoring case, both sides lowered by ClickHouse, in the shape the
+    // column's n-gram index serves: words of three characters or more skip
+    // the granules that can't hold them.
     for word in &q.words {
         parts.push(format!(
-            "positionCaseInsensitiveUTF8({}, {}) > 0",
+            "lowerUTF8({}) LIKE concat('%', lowerUTF8({}), '%')",
             q.source.search_col(),
-            b.string(word)
+            b.string(&escape_like(word))
         ));
     }
     Ok(parts.join("\n  AND "))
+}
+
+/// `word` matched as written inside a `LIKE` pattern: its `\`, `%` and `_`
+/// escaped with a backslash.
+fn escape_like(word: &str) -> String {
+    let mut out = String::with_capacity(word.len());
+    for c in word.chars() {
+        if matches!(c, '\\' | '%' | '_') {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
 }
 
 /// `t` in Unix nanoseconds; ranges are checked to be near now first.

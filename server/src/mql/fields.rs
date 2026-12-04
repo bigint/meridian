@@ -186,7 +186,8 @@ impl Source {
         names.join(", ")
     }
 
-    /// The column search words look in.
+    /// The column search words look in. Each has an n-gram index on its
+    /// lowercased text in the schema, which the search's SQL is shaped for.
     pub(super) fn search_col(self) -> &'static str {
         match self {
             Self::Logs | Self::BuildLogs => "message",

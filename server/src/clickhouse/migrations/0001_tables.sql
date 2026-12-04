@@ -1,16 +1,22 @@
+-- Compression: time columns store their differences (DoubleDelta where
+-- rows come at a steady interval, Delta where they don't), gauges their
+-- floats as Gorilla and their integers as T64, text ZSTD; each then ZSTD.
+-- Search: each searched column has an n-gram bloom filter on its lowercased
+-- text, which MQL's `lowerUTF8(col) LIKE '%word%'` uses to skip granules.
+
 CREATE TABLE IF NOT EXISTS host_metrics
 (
-    ts DateTime,
+    ts DateTime CODEC(DoubleDelta, ZSTD(1)),
     server_id UInt64,
-    cpu_cores Float64,
-    cores UInt32,
-    mem_used UInt64,
-    mem_total UInt64,
-    load1 Float64,
-    disk_used UInt64,
-    disk_total UInt64,
-    net_rx UInt64,
-    net_tx UInt64
+    cpu_cores Float64 CODEC(Gorilla, ZSTD(1)),
+    cores UInt32 CODEC(T64, ZSTD(1)),
+    mem_used UInt64 CODEC(T64, ZSTD(1)),
+    mem_total UInt64 CODEC(T64, ZSTD(1)),
+    load1 Float64 CODEC(Gorilla, ZSTD(1)),
+    disk_used UInt64 CODEC(T64, ZSTD(1)),
+    disk_total UInt64 CODEC(T64, ZSTD(1)),
+    net_rx UInt64 CODEC(T64, ZSTD(1)),
+    net_tx UInt64 CODEC(T64, ZSTD(1))
 )
 ENGINE = MergeTree
 PARTITION BY toDate(ts)
@@ -20,20 +26,20 @@ SETTINGS non_replicated_deduplication_window = 1000;
 
 CREATE TABLE IF NOT EXISTS container_metrics
 (
-    ts DateTime,
+    ts DateTime CODEC(DoubleDelta, ZSTD(1)),
     server_id UInt64,
     project_id UInt64,
     service_id UInt64,
     deployment_id UInt64,
     replica LowCardinality(String),
-    cpu_cores Float64,
-    cpu_limit Float64,
-    mem_used UInt64,
-    mem_limit UInt64,
-    net_rx UInt64,
-    net_tx UInt64,
-    disk_read UInt64,
-    disk_write UInt64
+    cpu_cores Float64 CODEC(Gorilla, ZSTD(1)),
+    cpu_limit Float64 CODEC(Gorilla, ZSTD(1)),
+    mem_used UInt64 CODEC(T64, ZSTD(1)),
+    mem_limit UInt64 CODEC(T64, ZSTD(1)),
+    net_rx UInt64 CODEC(T64, ZSTD(1)),
+    net_tx UInt64 CODEC(T64, ZSTD(1)),
+    disk_read UInt64 CODEC(T64, ZSTD(1)),
+    disk_write UInt64 CODEC(T64, ZSTD(1))
 )
 ENGINE = MergeTree
 PARTITION BY toDate(ts)
@@ -43,7 +49,7 @@ SETTINGS non_replicated_deduplication_window = 1000;
 
 CREATE TABLE IF NOT EXISTS logs
 (
-    ts DateTime64(9),
+    ts DateTime64(9) CODEC(Delta, ZSTD(1)),
     server_id UInt64,
     project_id UInt64,
     service_id UInt64,
@@ -51,9 +57,9 @@ CREATE TABLE IF NOT EXISTS logs
     replica LowCardinality(String),
     stream LowCardinality(String),
     level LowCardinality(String),
-    message String,
-    attributes Map(LowCardinality(String), String),
-    INDEX message_tokens message TYPE tokenbf_v1(32768, 3, 0) GRANULARITY 4
+    message String CODEC(ZSTD(3)),
+    attributes Map(LowCardinality(String), String) CODEC(ZSTD(3)),
+    INDEX message_ngrams lowerUTF8(message) TYPE ngrambf_v1(3, 32768, 3, 0) GRANULARITY 1
 )
 ENGINE = MergeTree
 PARTITION BY toDate(ts)
@@ -63,12 +69,13 @@ SETTINGS non_replicated_deduplication_window = 1000;
 
 CREATE TABLE IF NOT EXISTS build_logs
 (
-    ts DateTime64(9),
+    ts DateTime64(9) CODEC(Delta, ZSTD(1)),
     project_id UInt64,
     service_id UInt64,
     deployment_id UInt64,
     level LowCardinality(String),
-    message String
+    message String CODEC(ZSTD(3)),
+    INDEX message_ngrams lowerUTF8(message) TYPE ngrambf_v1(3, 32768, 3, 0) GRANULARITY 1
 )
 ENGINE = MergeTree
 PARTITION BY toDate(ts)
@@ -78,25 +85,26 @@ SETTINGS non_replicated_deduplication_window = 1000;
 
 CREATE TABLE IF NOT EXISTS http
 (
-    ts DateTime64(3),
+    ts DateTime64(3) CODEC(Delta, ZSTD(1)),
     server_id UInt64,
     project_id UInt64,
     service_id UInt64,
     deployment_id UInt64,
     replica LowCardinality(String),
     method LowCardinality(String),
-    host String,
-    path String,
-    query String,
-    status UInt16,
-    duration_us UInt64,
-    rx_bytes UInt64,
-    tx_bytes UInt64,
-    client_ip String,
+    host String CODEC(ZSTD(3)),
+    path String CODEC(ZSTD(3)),
+    query String CODEC(ZSTD(3)),
+    status UInt16 CODEC(T64, ZSTD(1)),
+    duration_us UInt64 CODEC(T64, ZSTD(1)),
+    rx_bytes UInt64 CODEC(T64, ZSTD(1)),
+    tx_bytes UInt64 CODEC(T64, ZSTD(1)),
+    client_ip String CODEC(ZSTD(3)),
     country LowCardinality(String),
-    user_agent String,
-    proto String,
-    cf_ray String
+    user_agent String CODEC(ZSTD(3)),
+    proto String CODEC(ZSTD(3)),
+    cf_ray String CODEC(ZSTD(3)),
+    INDEX path_ngrams lowerUTF8(path) TYPE ngrambf_v1(3, 32768, 3, 0) GRANULARITY 1
 )
 ENGINE = MergeTree
 PARTITION BY toDate(ts)
@@ -106,7 +114,7 @@ SETTINGS non_replicated_deduplication_window = 1000;
 
 CREATE TABLE IF NOT EXISTS host_metrics_1m
 (
-    ts DateTime,
+    ts DateTime CODEC(DoubleDelta, ZSTD(1)),
     server_id UInt64,
     cpu_cores_avg AggregateFunction(avg, Float64),
     cpu_cores_max AggregateFunction(max, Float64),
@@ -152,7 +160,7 @@ GROUP BY ts, server_id;
 
 CREATE TABLE IF NOT EXISTS container_metrics_1m
 (
-    ts DateTime,
+    ts DateTime CODEC(DoubleDelta, ZSTD(1)),
     server_id UInt64,
     project_id UInt64,
     service_id UInt64,
@@ -206,7 +214,7 @@ GROUP BY ts, server_id, project_id, service_id, deployment_id, replica;
 
 CREATE TABLE IF NOT EXISTS http_1m
 (
-    ts DateTime,
+    ts DateTime CODEC(DoubleDelta, ZSTD(1)),
     server_id UInt64,
     project_id UInt64,
     service_id UInt64,

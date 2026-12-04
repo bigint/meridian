@@ -33,9 +33,11 @@ use super::budget::ByteBudget;
 use super::positions::Positions;
 use super::requests::{Requests, Target, Targets, Verdict};
 use super::shipper::Shipper;
-use crate::containers::{label_ids, short};
-use crate::docker::{Docker, DockerError, Inspected, Listed, LogError, LogsFrom, fit_message};
-use crate::live::LINE_OVERHEAD;
+use crate::agent::containers::{label_ids, short};
+use crate::agent::docker::{
+    Docker, DockerError, Inspected, Listed, LogError, LogsFrom, fit_message,
+};
+use crate::agent::live::LINE_OVERHEAD;
 use crate::report::report;
 
 const FOLLOW_EVERY: Duration = Duration::from_secs(5);

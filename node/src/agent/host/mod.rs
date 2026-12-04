@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use meridian_proto::agent::line::HostStats;
 use tokio::io::AsyncReadExt as _;
 
-use crate::docker::round_to;
+use crate::agent::docker::round_to;
 use proc::{CpuTimes, Malformed};
 
 const HOST_PROC: &str = "/host/proc";

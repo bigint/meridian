@@ -1,4 +1,4 @@
-# Builds and publishes the app, agent, proxy, node and builder images when a version tag is pushed.
+# Builds and publishes the app, proxy, node and builder images when a version tag is pushed.
 name: Release
 
 on:
@@ -17,10 +17,6 @@ jobs:
         include:
           - name: meridian
             context: .
-            build-args: VERSION=${{ github.ref_name }}
-          - name: meridian-agent
-            context: .
-            file: agent/Dockerfile
             build-args: VERSION=${{ github.ref_name }}
           # The GHCR package must be public: meridian-node pulls this image on
           # every host without registry credentials. Making it public is a

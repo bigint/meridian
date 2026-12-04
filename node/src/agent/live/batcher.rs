@@ -19,7 +19,7 @@ use std::time::Duration;
 use meridian_proto::agent::line::{ELLIPSIS, LogBatch, LogLine, MAX_MESSAGE_BYTES};
 use tokio::time::Instant;
 
-use crate::docker::Line;
+use crate::agent::docker::Line;
 
 /// A batch goes out at most this long after its first line.
 pub const BATCH_EVERY: Duration = Duration::from_millis(250);

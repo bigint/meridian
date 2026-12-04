@@ -1,4 +1,4 @@
-//! The agent's settings, read once from the environment.
+//! The agent's settings (meridian-node's observer), read once from the environment.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -12,10 +12,10 @@ use meridian_proto::pin::{self, InvalidPin, Pin};
 use url::{Host, Url};
 
 const DEFAULT_INTERVAL: Duration = Duration::from_secs(15);
-const DEFAULT_STATE_DIR: &str = "/var/lib/meridian-agent";
+const DEFAULT_STATE_DIR: &str = "/var/lib/meridian-node";
 const DEFAULT_DOCKER_HOST: &str = "unix:///var/run/docker.sock";
 
-/// Host files come first: inside the agent's container, `/etc/machine-id`
+/// Host files come first: inside meridian-node's container, `/etc/machine-id`
 /// and the hostname are the container's own.
 const MACHINE_ID_PATHS: [&str; 2] = ["/host/etc/machine-id", "/etc/machine-id"];
 const HOSTNAME_PATHS: [&str; 1] = ["/host/etc/hostname"];

@@ -6,9 +6,9 @@ use std::collections::BTreeMap;
 use meridian_proto::agent::snapshot::{Container, MAX_SNAPSHOT_BYTES, Snapshot};
 use meridian_proto::agent::telemetry::{SourceHealth, Table};
 
-use crate::config::Config;
-use crate::containers::{classify, label_ids};
-use crate::docker::{Docker, DockerError};
+use crate::agent::config::Config;
+use crate::agent::containers::{classify, label_ids};
+use crate::agent::docker::{Docker, DockerError};
 
 /// What Docker reports for a time never set.
 const DOCKER_ZERO_TIME: &str = "0001-01-01";

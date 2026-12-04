@@ -16,10 +16,10 @@ use meridian_proto::agent::telemetry::{SourceHealth, Table};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
-use crate::config::Config;
-use crate::docker::Docker;
-use crate::http::ClientError;
-use crate::hub::StatsHub;
+use crate::agent::config::Config;
+use crate::agent::docker::Docker;
+use crate::agent::http::ClientError;
+use crate::agent::hub::StatsHub;
 use follow::Follower;
 use metrics::Metrics;
 use positions::Positions;

@@ -105,7 +105,7 @@ pub fn until_signal<F, Fut, E>(command: F) -> Result<(), Exit>
 where
     F: FnOnce(CancellationToken) -> Fut,
     Fut: Future<Output = Result<(), E>>,
-    E: std::error::Error + Send + Sync + 'static,
+    E: Into<anyhow::Error>,
 {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()

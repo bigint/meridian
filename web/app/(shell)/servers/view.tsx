@@ -194,7 +194,7 @@ export const ServersView = () => {
                 Has not reported for <TimeAgo time={s.last_seen_at} />
               </>
             ),
-            meta: "Check the agent with systemctl status meridian-agent."
+            meta: "Check it with systemctl status meridian-node."
           }
         ]
       : []),

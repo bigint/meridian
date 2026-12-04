@@ -10,13 +10,13 @@ use reqwest::header::{CONTENT_TYPE, RETRY_AFTER};
 use tokio_util::sync::CancellationToken;
 
 use crate::VERSION;
-use crate::backoff::{MAX_BACKOFF, next_delay, retry_after, unit};
-use crate::collect::Collection;
-use crate::config::Config;
-use crate::docker::Docker;
-use crate::http::{self, ClientError};
+use crate::agent::backoff::{MAX_BACKOFF, next_delay, retry_after, unit};
+use crate::agent::collect::Collection;
+use crate::agent::config::Config;
+use crate::agent::docker::Docker;
+use crate::agent::http::{self, ClientError};
+use crate::agent::snapshot::{self, Encoded, SnapshotError};
 use crate::report::report;
-use crate::snapshot::{self, Encoded, SnapshotError};
 
 /// One snapshot, taken and posted, may take this long.
 const TICK_TIMEOUT: Duration = Duration::from_secs(30);

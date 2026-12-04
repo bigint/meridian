@@ -13,8 +13,8 @@ use tokio::task::JoinHandle;
 use tokio::time::{Instant, MissedTickBehavior};
 use tokio_util::sync::{CancellationToken, DropGuard};
 
-use crate::containers::classify;
-use crate::docker::{Counters, Docker, DockerError, Listed};
+use crate::agent::containers::classify;
+use crate::agent::docker::{Counters, Docker, DockerError, Listed};
 use crate::report::report;
 
 /// How often the streams are matched to Docker's running containers.

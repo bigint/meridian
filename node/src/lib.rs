@@ -1,8 +1,10 @@
-//! Runs on Meridian's servers: `meridian-node` keeps a node's containers as
-//! Meridian wants them, and `meridian-builder` builds Meridian's deployments
-//! on a builder. The binaries are in `src/bin`; this library is everything
-//! they run, so each command's module stands on its own.
+//! Runs on Meridian's servers: `meridian-node` keeps a server's containers
+//! as Meridian wants them and observes the server for it, and
+//! `meridian-builder` builds Meridian's deployments on a builder.
+//! The binaries are in `src/bin`; this library is everything they run, so
+//! each command's module stands on its own.
 
+pub mod agent;
 pub mod build;
 pub mod cli;
 pub mod meridian;

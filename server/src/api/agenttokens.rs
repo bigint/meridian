@@ -96,10 +96,10 @@ struct TokenRow {
     created_at: OffsetDateTime,
 }
 
-/// The command that runs an agent by hand with a token. Servers join from
-/// Servers, Add server; a token here is for an agent run another way. The
-/// mounts and the socket's group are `install.sh`'s: the agent runs as a
-/// non-root user and reads the host through /host.
+/// The command that runs an agent by hand with a token: `meridian-node
+/// agent`, which only observes. Servers join from Servers, Add server; a
+/// token here is for an agent run another way. It reads the host through
+/// /host, mounted as `install.sh` mounts it.
 fn install_line(config: &Config) -> String {
     let version = match config.version.as_str() {
         "dev" => "latest",
@@ -107,12 +107,11 @@ fn install_line(config: &Config) -> String {
     };
     let url = config.url.as_str().trim_end_matches('/');
     format!(
-        r#"docker run -d --name meridian-agent --restart unless-stopped \
+        r"docker run -d --name meridian-agent --restart unless-stopped \
   -e MERIDIAN_URL={url} -e MERIDIAN_TOKEN=<token> \
-  --group-add "$(stat -c %g /var/run/docker.sock)" \
   -v /var/run/docker.sock:/var/run/docker.sock:ro -v /proc:/host/proc:ro \
   -v /etc/machine-id:/host/etc/machine-id:ro -v /etc/hostname:/host/etc/hostname:ro \
-  ghcr.io/bigint/meridian-agent:{version}"#
+  ghcr.io/bigint/meridian-node:{version} agent"
     )
 }
 

@@ -5,8 +5,6 @@ use std::time::Duration;
 use meridian_proto::pin::{self, Pin, TlsError};
 use reqwest::redirect::Policy;
 
-use crate::VERSION;
-
 /// The most of an answer's body the agent reads.
 pub const MAX_ANSWER: usize = 64 << 10;
 
@@ -32,9 +30,9 @@ pub fn client(pin: Option<Pin>, timeout: Duration) -> Result<reqwest::Client, Cl
         .map_err(ClientError::Build)
 }
 
-/// `meridian-agent/<version>`.
+/// `meridian-node/<version>`, as the rest of meridian-node says.
 pub fn user_agent() -> String {
-    format!("meridian-agent/{VERSION}")
+    crate::node::user_agent()
 }
 
 /// Up to [`MAX_ANSWER`] bytes of `response`'s body; the rest is left unread,

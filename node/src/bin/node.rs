@@ -1,17 +1,21 @@
-//! The `meridian-node` command on every node: keeps the server's containers
-//! as Meridian wants them and runs its part of the mesh.
+//! The `meridian-node` command on every server: keeps the server's
+//! containers as Meridian wants them, runs its part of the mesh, and
+//! observes the server for Meridian.
 
 use std::ffi::OsString;
 use std::process::ExitCode;
 use std::time::Duration;
 
+use anyhow::Context as _;
 use clap::{Args, Parser, Subcommand};
+use meridian_node::agent::Agent;
 use meridian_node::cli::{
     Exit, Rest, checked_interval, exit_code, failure, init_tracing, no_command, print,
     unknown_command, until_signal, usage,
 };
 use meridian_node::{VERSION, mesh, node};
 use meridian_proto::duration::{format_duration, parse_go_duration};
+use tokio_util::sync::CancellationToken;
 
 const BINARY: &str = "meridian-node";
 
@@ -21,7 +25,8 @@ const USAGE: &str = "\
 usage: meridian-node <command> [flags]
 
 commands:
-  run [--interval 5s]  (env: MERIDIAN_URL, MERIDIAN_TOKEN, MERIDIAN_PIN, MERIDIAN_PROXY_IMAGE, MERIDIAN_CLOUDFLARED_IMAGE, DOCKER_HOST, MERIDIAN_NODE_STATE, MERIDIAN_MESH_KEY) keep this server's containers as Meridian wants them
+  run [--interval 5s]  (env: MERIDIAN_URL, MERIDIAN_TOKEN, MERIDIAN_PIN, MERIDIAN_PROXY_IMAGE, MERIDIAN_CLOUDFLARED_IMAGE, DOCKER_HOST, MERIDIAN_NODE_STATE, MERIDIAN_MESH_KEY, and the agent's) keep this server's containers as Meridian wants them, and run the agent
+  agent [--print]      (env: MERIDIAN_URL, MERIDIAN_TOKEN, MERIDIAN_PIN, DOCKER_HOST, MERIDIAN_INTERVAL, MERIDIAN_LABELS, MERIDIAN_LIVE, MERIDIAN_LOGS, MERIDIAN_STATE_DIR) only observe this server for Meridian; --print prints one snapshot
   mesh-key             (env: MERIDIAN_MESH_KEY) print this server's WireGuard public key, making the key once
   version
 ";
@@ -42,6 +47,8 @@ struct Cli {
 enum Command {
     /// Keep this server's containers as Meridian wants them.
     Run(RunArgs),
+    /// Only observe this server for Meridian.
+    Agent(AgentArgs),
     /// Print this server's WireGuard public key, making the key once.
     MeshKey(Rest),
     /// Print the version.
@@ -55,6 +62,15 @@ struct RunArgs {
     /// How often to poll Meridian.
     #[arg(long, default_value = "5s", value_parser = parse_go_duration)]
     interval: Duration,
+    #[command(flatten)]
+    rest: Rest,
+}
+
+#[derive(Debug, Args)]
+struct AgentArgs {
+    /// Print one snapshot to stdout and exit without posting.
+    #[arg(long)]
+    print: bool,
     #[command(flatten)]
     rest: Rest,
 }
@@ -81,6 +97,7 @@ fn dispatch(cli: Cli) -> Result<(), Exit> {
         Command::Run(args) => {
             let interval = checked_interval(args.interval, &args.rest)?;
             let config = node::Config::from_env(interval).map_err(usage)?;
+            let agent = Agent::from_env(true).map_err(usage)?;
             init_tracing();
             if config.meridian.is_plain_http() {
                 tracing::warn!(
@@ -92,7 +109,53 @@ fn dispatch(cli: Cli) -> Result<(), Exit> {
                 config.meridian.url,
                 format_duration(interval)
             );
-            until_signal(|shutdown| node::run(config, shutdown))
+            until_signal(|shutdown| run(config, agent, shutdown))
+        }
+        Command::Agent(AgentArgs {
+            print: print_only,
+            rest,
+        }) => {
+            if let Some(arg) = rest.rest.first() {
+                return Err(usage(anyhow::anyhow!("unexpected argument {arg:?}")));
+            }
+            let agent = Agent::from_env(!print_only).map_err(usage)?;
+            init_tracing();
+            if print_only {
+                return until_signal(|_| agent.print());
+            }
+            if agent.is_plain_http() {
+                tracing::warn!(
+                    "MERIDIAN_URL is plain http: the token and every report cross the network unencrypted. Use https://, or keep Meridian on a network you trust, such as a VPN or tailnet"
+                );
+            }
+            tracing::info!("meridian-node: {VERSION} starting, as the agent only");
+            until_signal(|shutdown| agent.run(shutdown))
         }
     }
+}
+
+/// The node and the agent side by side until `shutdown`. Whichever stops
+/// first stops the other, so a failure in either ends the process and
+/// systemd starts both again.
+async fn run(
+    config: node::Config,
+    agent: Agent,
+    shutdown: CancellationToken,
+) -> anyhow::Result<()> {
+    let stop = shutdown.child_token();
+    let mut observing = tokio::spawn(agent.run(stop.clone()));
+    let deploying = node::run(config, stop.clone());
+    tokio::pin!(deploying);
+    let (deployed, observed) = tokio::select! {
+        deployed = &mut deploying => {
+            stop.cancel();
+            (deployed, observing.await)
+        }
+        observed = &mut observing => {
+            stop.cancel();
+            (deploying.await, observed)
+        }
+    };
+    deployed?;
+    observed.context("the agent panicked")?
 }

@@ -21,7 +21,7 @@ use super::line::TailRequest;
 use super::outbox::Outbox;
 use super::pacer::Pacer;
 use super::tail::{self, TailContext};
-use crate::docker::Docker;
+use crate::agent::docker::Docker;
 
 /// Containers followed at once.
 const MAX_TAILED: usize = 20;

@@ -10,10 +10,10 @@ use tokio::time::{Instant, MissedTickBehavior};
 use tokio_util::sync::CancellationToken;
 
 use super::shipper::Shipper;
-use crate::containers::{label_ids, short};
-use crate::docker::{Counters, Docker, DockerError};
-use crate::host::HostMetrics;
-use crate::hub::StatsHub;
+use crate::agent::containers::{label_ids, short};
+use crate::agent::docker::{Counters, Docker, DockerError};
+use crate::agent::host::HostMetrics;
+use crate::agent::hub::StatsHub;
 use crate::report::report;
 
 const COLLECT_EVERY: Duration = Duration::from_secs(10);

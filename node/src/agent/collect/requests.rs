@@ -9,8 +9,8 @@ use meridian_proto::agent::telemetry::{HttpRow, Ids};
 use time::OffsetDateTime;
 use tokio::sync::watch;
 
-use crate::containers::{is_hex, label_ids};
-use crate::docker::{Docker, DockerError};
+use crate::agent::containers::{is_hex, label_ids};
+use crate::agent::docker::{Docker, DockerError};
 
 /// The most targets one proxy stream looks up itself.
 const MAX_CACHE: usize = 1024;

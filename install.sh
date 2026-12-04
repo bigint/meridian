@@ -44,7 +44,6 @@ BUILDKIT_IMAGE=moby/buildkit:v0.35.1
 REGISTRY_IMAGE=registry:3
 POSTGRES_IMAGE=postgres:18
 CLICKHOUSE_IMAGE=clickhouse/clickhouse-server:25.8
-AGENT_STATE=/var/lib/meridian-agent
 IMAGES="${MERIDIAN_IMAGES:-ghcr.io/bigint}"
 
 roles="" join_url="" token="" pin="" version=latest public_ip="" database_url=""
@@ -89,7 +88,6 @@ case "$database_url" in "" | postgres://* | postgresql://*) ;; *) die "--databas
 [ "$(id -u)" = 0 ] || die "run it as root"
 
 MERIDIAN_IMAGE="$IMAGES/meridian:$version"
-AGENT_IMAGE="$IMAGES/meridian-agent:$version"
 PROXY_IMAGE="$IMAGES/meridian-proxy:$version"
 NODE_IMAGE="$IMAGES/meridian-node:$version"
 BUILDER_IMAGE="$IMAGES/meridian-builder:$version"
@@ -387,27 +385,25 @@ join() {
 }
 
 run_on_every_server() {
-  step "Agent and meridian-node"
-  pull "$AGENT_IMAGE" "$NODE_IMAGE"
+  step "meridian-node"
+  pull "$NODE_IMAGE"
   subnet="$(setting MERIDIAN_SUBNET)"
   if [ -n "$subnet" ] && ! docker network inspect meridian >/dev/null 2>&1; then
     docker network create --subnet "$subnet" meridian >/dev/null
   fi
-  # The agent runs as a non-root user: it reads Docker through the socket's
-  # group.
-  docker_gid="$(stat -c %g /var/run/docker.sock)"
-  mkdir -p "$AGENT_STATE"
-  chown 65532:65532 "$AGENT_STATE"
-  unit agent meridian-agent "" -- --env-file "$ENV_FILE" -e MERIDIAN_LOGS=1 --group-add "$docker_gid" \
-    -v /var/run/docker.sock:/var/run/docker.sock:ro -v /proc:/host/proc:ro \
-    -v /etc/machine-id:/host/etc/machine-id:ro -v /etc/hostname:/host/etc/hostname:ro \
-    -v "$AGENT_STATE:$AGENT_STATE" \
-    "$AGENT_IMAGE"
+  # The agent was its own container before meridian-node took it in.
+  if [ -f /etc/systemd/system/meridian-agent.service ]; then
+    systemctl disable --now meridian-agent.service >/dev/null 2>&1 || true
+    rm -f /etc/systemd/system/meridian-agent.service
+    rm -rf /var/lib/meridian-agent
+  fi
   mkdir -p /var/run/wireguard
+  # meridian-node also observes the server: it reads the host through /host.
   unit node meridian-node "" -- --network host --cap-add NET_ADMIN --device /dev/net/tun \
-    --env-file "$ENV_FILE" -e MERIDIAN_MESH_KEY="$NODE_STATE/wg.key" -e MERIDIAN_PROXY_IMAGE="$PROXY_IMAGE" \
+    --env-file "$ENV_FILE" -e MERIDIAN_LOGS=1 -e MERIDIAN_MESH_KEY="$NODE_STATE/wg.key" -e MERIDIAN_PROXY_IMAGE="$PROXY_IMAGE" \
     -v /var/run/docker.sock:/var/run/docker.sock -v "$NODE_STATE:$NODE_STATE" \
-    -v /var/run/wireguard:/var/run/wireguard -v /etc/hostname:/host/etc/hostname:ro \
+    -v /var/run/wireguard:/var/run/wireguard -v /proc:/host/proc:ro \
+    -v /etc/machine-id:/host/etc/machine-id:ro -v /etc/hostname:/host/etc/hostname:ro \
     "$NODE_IMAGE" run
 }
 

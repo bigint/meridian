@@ -18,7 +18,7 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 use tokio_util::sync::CancellationToken;
 
-use crate::containers::is_container_id;
+use crate::agent::containers::is_container_id;
 use crate::report::report;
 
 const FILE: &str = "ship.json";

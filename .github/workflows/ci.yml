@@ -43,8 +43,6 @@ jobs:
       matrix:
         include:
           - name: meridian
-          - name: meridian-agent
-            file: agent/Dockerfile
           - name: meridian-proxy
             file: proxy/Dockerfile
           - name: meridian-node

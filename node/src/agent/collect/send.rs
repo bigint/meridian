@@ -24,9 +24,9 @@ use tokio_util::sync::CancellationToken;
 
 use super::positions::Positions;
 use super::shipper::{Event, Queued};
-use crate::backoff::retry_after;
-use crate::config::Config;
-use crate::http::{self, ClientError, read_answer};
+use crate::agent::backoff::retry_after;
+use crate::agent::config::Config;
+use crate::agent::http::{self, ClientError, read_answer};
 use crate::report::report;
 
 const TELEMETRY_TIMEOUT: Duration = Duration::from_secs(30);

@@ -1676,32 +1676,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
-name = "meridian-agent"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "bollard",
- "clap",
- "flate2",
- "futures-util",
- "httpdate",
- "meridian-proto",
- "nix 0.31.4",
- "rand 0.10.4",
- "reqwest",
- "serde",
- "serde_json",
- "thiserror",
- "time",
- "tokio",
- "tokio-tungstenite 0.30.0",
- "tokio-util",
- "tracing",
- "tracing-subscriber",
- "url",
-]
-
-[[package]]
 name = "meridian-node"
 version = "0.0.0"
 dependencies = [
@@ -1715,6 +1689,7 @@ dependencies = [
  "flate2",
  "futures-util",
  "genetlink",
+ "httpdate",
  "ipnet",
  "meridian-proto",
  "netlink-packet-core",
@@ -1722,6 +1697,7 @@ dependencies = [
  "netlink-packet-route",
  "netlink-packet-wireguard",
  "nix 0.31.4",
+ "rand 0.10.4",
  "reqwest",
  "ring",
  "rtnetlink",
@@ -1732,6 +1708,7 @@ dependencies = [
  "thiserror",
  "time",
  "tokio",
+ "tokio-tungstenite 0.30.0",
  "tokio-util",
  "tracing",
  "tracing-subscriber",

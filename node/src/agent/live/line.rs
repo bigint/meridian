@@ -26,10 +26,10 @@ use tokio_util::sync::CancellationToken;
 use url::Url;
 
 use super::outbox::Outbox;
-use crate::backoff::{MAX_BACKOFF, doubled, jittered, unit};
-use crate::config::Config;
-use crate::containers::is_container_id;
-use crate::http::user_agent;
+use crate::agent::backoff::{MAX_BACKOFF, doubled, jittered, unit};
+use crate::agent::config::Config;
+use crate::agent::containers::is_container_id;
+use crate::agent::http::user_agent;
 use crate::report::report;
 
 /// Meridian pings every 3 s, so this much silence means the line is dead.

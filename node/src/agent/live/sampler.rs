@@ -11,8 +11,8 @@ use tokio_util::sync::CancellationToken;
 
 use super::lease::Lease;
 use super::outbox::Outbox;
-use crate::host::HostMetrics;
-use crate::hub::{HubLease, StatsHub};
+use crate::agent::host::HostMetrics;
+use crate::agent::hub::{HubLease, StatsHub};
 
 const FRAME_EVERY: Duration = Duration::from_secs(1);
 

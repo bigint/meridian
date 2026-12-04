@@ -15,8 +15,8 @@ use tokio_util::sync::CancellationToken;
 use super::batcher::{BATCH_EVERY, Batcher};
 use super::outbox::Outbox;
 use super::pacer::Pacer;
-use crate::containers::{classify, short};
-use crate::docker::{Docker, DockerError, Inspected, Line, LogError, LogReader, LogsFrom};
+use crate::agent::containers::{classify, short};
+use crate::agent::docker::{Docker, DockerError, Inspected, Line, LogError, LogReader, LogsFrom};
 use crate::report::report;
 
 /// A stream Docker closed while the container still runs (a socket proxy

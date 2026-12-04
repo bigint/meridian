@@ -7,6 +7,7 @@ import { Appear } from "@/components/ui/reveal";
 import { cx } from "@/lib/cx";
 import { selecting } from "@/lib/selecting";
 import { formatNumber, pluralize } from "@/lib/text";
+import type { Source } from "./filters";
 import {
   groupOf,
   lineOf,
@@ -17,7 +18,6 @@ import {
   stamp,
   text
 } from "./model";
-import type { Source } from "./mql";
 
 // The line with every search word marked.
 const Marked = ({ line, words }: { line: string; words: string[] }) => {
@@ -110,7 +110,7 @@ export const ResultTable = ({
     cut: boolean;
     load: () => void;
   };
-  // overflow: more came than are held, and show runs the query again.
+  // overflow: more came than are held, and show runs the read again.
   pending: { count: number; overflow: boolean; show: () => void } | null;
   // dropped: older rows let go at the end, read again with load.
   older: {

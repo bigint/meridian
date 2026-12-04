@@ -10,9 +10,9 @@ import {
 } from "@/components/board/filters";
 import { useCrumbs } from "@/components/crumbs";
 import { Icon } from "@/components/icon";
-import { Globe } from "@/components/map/globe";
 import { MapLegend } from "@/components/map/legend";
 import { Places } from "@/components/map/places";
+import { World } from "@/components/map/world";
 import { Badge, PageHeader } from "@/components/page";
 import { Pending } from "@/components/pending";
 import { ButtonLink } from "@/components/ui/button";
@@ -197,13 +197,9 @@ export const MapView = () => {
       </Disclosure>
 
       <Card className="flex min-w-0 flex-col">
-        <CardHeader title="Fleet">
-          <span className="text-xs font-normal text-ink-muted">
-            Drag or use the arrow keys to turn.
-          </span>
-        </CardHeader>
-        <div className="flex-1 overflow-hidden bg-surface px-3 py-8 sm:px-4">
-          <Globe map={map} />
+        <CardHeader title="Fleet" />
+        <div className="flex-1 overflow-hidden bg-surface px-3 py-6 sm:px-4">
+          <World map={map} />
         </div>
         <div className="border-t border-line px-4 py-2.5">
           <MapLegend hub={Boolean(map.hub)} />

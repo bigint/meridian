@@ -65,8 +65,8 @@ pub use deployments::{
 };
 pub use events::{EventInfo, EventPage, ListEventsParams};
 pub use explorer::{
-    QueryBucket, QueryError, QueryErrorCode, QueryHistogram, QueryInvalid, QueryRequest,
-    QueryResult, QuerySource,
+    QueryBucket, QueryError, QueryErrorCode, QueryHistogram, QueryInvalid, QueryLevel,
+    QueryRequest, QueryResult, QuerySource, QueryStatus, QueryStream,
 };
 pub use field::Field;
 pub use github::{
@@ -189,6 +189,9 @@ pub use tokens::{
         MapHub,
         ServiceCount,
         QueryRequest,
+        QueryLevel,
+        QueryStatus,
+        QueryStream,
         QueryResult,
         QueryHistogram,
         QueryBucket,

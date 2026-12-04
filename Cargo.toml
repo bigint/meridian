@@ -55,7 +55,6 @@ netlink-packet-wireguard = "0.5.1"
 # The version rtnetlink uses (boringtun brings its own).
 nix = { version = "0.31.4", default-features = false, features = ["signal"] }
 rand = "0.10.4"
-regex = "1.13.2"
 # TLS is rustls with aws-lc-rs, for the X25519MLKEM768 post-quantum key
 # exchange, which ring lacks: the provider is ours to install.
 reqwest = { version = "0.13.5", default-features = false, features = ["charset", "http2", "json", "rustls-no-provider", "stream"] }

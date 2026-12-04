@@ -7,10 +7,10 @@ import { IconButton } from "@/components/ui/icon-button";
 import { cx } from "@/lib/cx";
 import { clockMs, longDate } from "@/lib/time";
 import { useCopy } from "@/lib/use-copy";
+import type { Filters, Level, Source, Status, Stream } from "./filters";
 import {
   attributesOf,
   duration,
-  durationTerm,
   groupOf,
   lookOf,
   num,
@@ -18,33 +18,22 @@ import {
   stamp,
   text
 } from "./model";
-import { nameable, type Source } from "./mql";
 
 type Field = {
   name: string;
   shown: string;
-  // The value a term takes, for a field the query language filters on.
-  value?: string;
-  // The two operators its buttons add: = and != , or >= and < for a time.
-  ops?: [string, string];
+  // The filters its button sets, for a field the explorer filters on.
+  filter?: Partial<Filters>;
   note?: string;
   tone?: string;
 };
 
-const SIGN: Record<string, string> = {
-  "=": "=",
-  "!=": "≠",
-  ">=": "≥",
-  "<": "<"
-};
-
-// A row's fields, in the order the detail lists them. Only fields MQL can
-// filter on carry a value; the rest are shown.
+// A row's fields, in the order the detail lists them. Only fields the
+// explorer filters on carry a filter; the rest are shown.
 const fieldsOf = (row: Row, source: Source): Field[] => {
   const ts = text(row, "ts");
   const valid = !Number.isNaN(Date.parse(ts));
   const look = lookOf(groupOf(row, source));
-  const eq: [string, string] = ["=", "!="];
   const out: Field[] = [
     {
       name: "ts",
@@ -52,56 +41,53 @@ const fieldsOf = (row: Row, source: Source): Field[] => {
       note: "set by the range"
     }
   ];
-  const plain = (name: string, filter: boolean) => {
+  const plain = (name: string) => {
     const v = text(row, name);
-    if (v === "" && !filter) return;
-    out.push({ name, shown: v, ...(filter && v ? { value: v, ops: eq } : {}) });
+    if (v !== "") out.push({ name, shown: v });
   };
   if (source === "http") {
     out.push({
       name: "status",
       shown: text(row, "status"),
-      value: text(row, "status"),
-      ops: eq,
+      filter: { status: [groupOf(row, source) as Status] },
       tone: look.word
     });
-    plain("method", true);
-    plain("host", true);
-    plain("path", true);
-    plain("query", false);
+    plain("method");
+    plain("host");
+    plain("path");
+    plain("query");
     const us = num(row, "duration_us");
-    if (us != null)
-      out.push({
-        name: "duration",
-        shown: duration(us),
-        value: durationTerm(us),
-        ops: [">=", "<"]
-      });
+    if (us != null) out.push({ name: "duration", shown: duration(us) });
   } else {
+    const level = text(row, "level");
     out.push({
       name: "level",
-      shown: text(row, "level"),
-      value: text(row, "level"),
-      ops: eq,
+      shown: level,
+      filter: { levels: [level as Level] },
       tone: look.text
     });
-    if (source === "logs") plain("stream", true);
+    if (source === "logs") {
+      const stream = text(row, "stream");
+      if (stream)
+        out.push({
+          name: "stream",
+          shown: stream,
+          filter: { stream: stream as Stream }
+        });
+    }
   }
-  const service = text(row, "service");
-  const deleted = service.startsWith("deleted service ");
+  const serviceId = num(row, "service_id");
   out.push({
     name: "service",
-    shown: service,
-    value: deleted ? text(row, "service_id") : service,
-    ops: eq
+    shown: text(row, "service"),
+    filter: serviceId ? { service: serviceId } : undefined
   });
   const deployment = num(row, "deployment");
   if (deployment != null && deployment > 0)
     out.push({
       name: "deployment",
       shown: `#${deployment}`,
-      value: String(deployment),
-      ops: eq
+      filter: { deployment }
     });
   if (source !== "build_logs") {
     const replica = text(row, "replica");
@@ -109,40 +95,33 @@ const fieldsOf = (row: Row, source: Source): Field[] => {
       out.push({
         name: "replica",
         shown: `${text(row, "server")} · ${replica.slice(0, 12)}`,
-        value: replica.slice(0, 12),
-        ops: eq
+        filter: { replica: replica.slice(0, 12) }
       });
-    // A server the API can't name reads "server <id>": its term takes the id.
     const server = text(row, "server");
-    const unnamed = /^server \d+$/.test(server);
+    const serverId = num(row, "server_id");
     if (server)
       out.push({
         name: "server",
         shown: server,
-        value: unnamed ? String(num(row, "server_id") ?? "") : server,
-        ops: eq
+        filter: serverId ? { server: serverId } : undefined
       });
   }
   if (source === "http") {
-    plain("client_ip", true);
-    plain("country", true);
     for (const name of [
+      "client_ip",
+      "country",
       "user_agent",
       "proto",
       "rx_bytes",
       "tx_bytes",
       "cf_ray"
     ])
-      plain(name, false);
+      plain(name);
   } else {
     out.push({ name: "message", shown: text(row, "message"), tone: look.text });
     if (source === "logs")
       for (const [k, v] of Object.entries(attributesOf(row)))
-        out.push({
-          name: `@${k}`,
-          shown: v,
-          ...(nameable(k) ? { value: v, ops: eq } : {})
-        });
+        out.push({ name: `@${k}`, shown: v });
   }
   return out;
 };
@@ -156,14 +135,8 @@ const jsonOf = (row: Row): string => {
 
 export const DETAIL_ID = "row-detail";
 
-const short = (s: string) => (s.length > 40 ? `${s.slice(0, 40)}…` : s);
-
-// A value the query field can carry: one line (the field drops line breaks).
-const termable = (value: string | undefined): value is string =>
-  value !== undefined && value !== "" && !/[\r\n]/.test(value);
-
-// The picked row: every field, with = and ≠ to add it to the query, and its
-// JSON. Nothing until a line is clicked; Close or Escape shuts it. Enter on a
+// The picked row: every field, with a button to filter by the ones the
+// explorer filters on, and its JSON. Nothing until a line is clicked; Close or Escape shuts it. Enter on a
 // row moves focus here (DETAIL_ID).
 export const RowDetail = ({
   row,
@@ -171,7 +144,7 @@ export const RowDetail = ({
 }: {
   row: Row | null;
   source: Source;
-  onTerm: (name: string, op: string, value: string) => void;
+  onFilter: (patch: Partial<Filters>) => void;
   onClose: () => void;
 }) => {
   // Keyed by the row, so a copy of one row's JSON doesn't read as another's.
@@ -181,12 +154,12 @@ export const RowDetail = ({
 const Detail = ({
   row,
   source,
-  onTerm,
+  onFilter,
   onClose
 }: {
   row: Row;
   source: Source;
-  onTerm: (name: string, op: string, value: string) => void;
+  onFilter: (patch: Partial<Filters>) => void;
   onClose: () => void;
 }) => {
   const { copied, copy } = useCopy();
@@ -252,22 +225,12 @@ const Detail = ({
               {f.shown}
             </span>
             <span className="inline-flex gap-0.5">
-              {termable(f.value) && f.ops ? (
-                f.ops.map((op) => {
-                  const term = `${f.name}${op}${f.value}`;
-                  return (
-                    <button
-                      key={op}
-                      type="button"
-                      onClick={() => onTerm(f.name, op, f.value ?? "")}
-                      aria-label={`Add ${short(term)} to the query`}
-                      data-tooltip={`Add ${short(term)} to the query`}
-                      className="grid size-7 cursor-pointer place-items-center rounded-md border-0 bg-transparent font-mono text-sm text-ink-muted hover:bg-raised hover:text-ink"
-                    >
-                      {SIGN[op]}
-                    </button>
-                  );
-                })
+              {f.filter ? (
+                <IconButton
+                  icon="filter"
+                  label={`Only ${f.name} ${f.shown}`}
+                  onClick={() => f.filter && onFilter(f.filter)}
+                />
               ) : f.note ? (
                 <span className="pe-2 text-xs text-ink-muted">{f.note}</span>
               ) : null}

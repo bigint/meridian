@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { degrees, MiniGlobe } from "@/components/map/mini-globe";
+import { degrees, MiniMap } from "@/components/map/world";
 import { CardBody, CardFoot, SettingsCard } from "@/components/settings/layout";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -25,7 +25,7 @@ export const LocationCard = ({
   });
   const { error, errors } = problemsOf(save.error);
   const value = (saved: number | null) => (saved === null ? "" : String(saved));
-  // What is typed, for the globe to follow before it is saved.
+  // What is typed, for the map to follow before it is saved.
   const [lat, setLat] = useState(value(latitude));
   const [lng, setLng] = useState(value(longitude));
   return (
@@ -77,7 +77,7 @@ export const LocationCard = ({
                 its next snapshot.
               </p>
             </div>
-            <MiniGlobe
+            <MiniMap
               latitude={degrees(lat)}
               longitude={degrees(lng)}
               what="Server"

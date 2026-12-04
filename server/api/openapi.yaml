@@ -1880,7 +1880,7 @@ paths:
     post:
       tags:
       - Query
-      summary: 'Run an MQL query across the fleet: a page of rows and a histogram'
+      summary: 'Read rows across the fleet: a page of rows and a histogram'
       operationId: runFleetQuery
       requestBody:
         content:
@@ -1890,7 +1890,7 @@ paths:
         required: true
       responses:
         '200':
-          description: A page of rows, newest first, and the histogram of every row the query keeps.
+          description: A page of rows, newest first, and the histogram of every row the filters keep.
           content:
             application/json:
               schema:
@@ -1907,7 +1907,7 @@ paths:
     post:
       tags:
       - Query
-      summary: 'Run an MQL query in a project: a page of rows and a histogram'
+      summary: 'Read rows in a project: a page of rows and a histogram'
       operationId: runProjectQuery
       parameters:
       - name: id
@@ -1924,7 +1924,7 @@ paths:
         required: true
       responses:
         '200':
-          description: A page of rows, newest first, and the histogram of every row the query keeps.
+          description: A page of rows, newest first, and the histogram of every row the filters keep.
           content:
             application/json:
               schema:
@@ -3703,22 +3703,14 @@ components:
         code:
           type: string
           enum:
-          - E_PARSE
-          - E_UNKNOWN_SOURCE
-          - E_UNKNOWN_FIELD
-          - E_BAD_VALUE
-          - E_NOT_SUPPORTED_YET
           - E_RANGE
           - E_PAGE
           - E_LIMIT
         message:
           type: string
-        pos:
-          type: integer
-          description: The byte offset in the query the error is about
     QueryHistogram:
       type: object
-      description: Every row the query keeps in the range, about 60 steps, by level (logs, build_logs) or status class (http).
+      description: Every row the filters keep in the range, about 60 steps, by level (logs, build_logs) or status class (http).
       required:
       - step
       - buckets
@@ -3731,16 +3723,51 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/QueryBucket'
+    QueryLevel:
+      type: string
+      enum:
+      - debug
+      - info
+      - warn
+      - error
     QueryRequest:
       type: object
       required:
-      - query
+      - source
       - from
       - to
       properties:
-        query:
+        source:
           type: string
-          description: An MQL query, such as logs{level=error} checkout. Words with no source search logs.
+          enum:
+          - logs
+          - build_logs
+          - http
+        service:
+          type: integer
+        server:
+          type: integer
+          description: logs and http only
+        deployment:
+          type: integer
+        replica:
+          type: string
+          description: 'logs and http only: the start of a container id'
+        levels:
+          type: array
+          items:
+            $ref: '#/components/schemas/QueryLevel'
+          description: 'logs and build_logs: any of these levels; every level when empty or left out'
+        stream:
+          $ref: '#/components/schemas/QueryStream'
+        status:
+          type: array
+          items:
+            $ref: '#/components/schemas/QueryStatus'
+          description: 'http only: any of these classes; every status when empty or left out'
+        search:
+          type: string
+          description: Text the message (logs, build_logs) or path (http) holds, any case
         from:
           type: integer
           format: int64
@@ -3817,6 +3844,18 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/HistoryWarning'
+    QueryStatus:
+      type: string
+      enum:
+      - 2xx
+      - 3xx
+      - 4xx
+      - 5xx
+    QueryStream:
+      type: string
+      enum:
+      - stdout
+      - stderr
     RecentDeployment:
       allOf:
       - $ref: '#/components/schemas/Deployment'
@@ -4292,7 +4331,7 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
     QueryInvalid:
-      description: The query can't be run as written (E_PARSE, E_UNKNOWN_SOURCE, E_UNKNOWN_FIELD, E_BAD_VALUE, E_NOT_SUPPORTED_YET), the range is wrong (E_RANGE), the cursor or limit is wrong (E_PAGE), or the query hit a limit (E_LIMIT).
+      description: The range is wrong (E_RANGE), the cursor or limit is wrong (E_PAGE), or the read hit a limit (E_LIMIT).
       content:
         application/json:
           schema:

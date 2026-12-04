@@ -2,7 +2,7 @@
 //! environment names (`MERIDIAN_CLICKHOUSE_*`, set by the installer and
 //! `bin/dev`). The client talks to ClickHouse's HTTP interface with `reqwest`
 //! alone: every read is `FORMAT JSON` decoded through serde, every write
-//! `JSONEachRow`, so `Map` columns and the SQL MQL compiles need no row
+//! `JSONEachRow`, so `Map` columns and the SQL the explorer writes need no row
 //! types of their own.
 //!
 //! Every value reaches ClickHouse as a query parameter (`{name:Type}` in the
@@ -12,7 +12,7 @@
 //! Interface others use:
 //! - [`Client`]: [`Client::ready`] (it answers and its tables are made),
 //!   [`Client::conn`], and [`Client::query`], rows of any `DeserializeOwned`
-//!   type, for history and MQL, with [`Params`] filled by [`set`].
+//!   type, for history and the explorer, with [`Params`] filled by [`set`].
 //! - [`Conn`], [`Retention`], the `TABLE_*` names.
 //! - [`ClickHouseError::Unavailable`] and [`ClickHouseError::TooLarge`],
 //!   which pages turn into their own errors.

@@ -12,6 +12,7 @@ import {
   useState
 } from "react";
 import { historyCode } from "@/components/charts/history-state";
+import type { Filters } from "@/components/explorer/filters";
 import { Icon } from "@/components/icon";
 import { Spinner } from "@/components/pending";
 import { Button } from "@/components/ui/button";
@@ -56,7 +57,7 @@ const NEAR_TOP = 48; // px from the start that loads older rows
 export const LogStream = (props: {
   view: LogView;
   name: string;
-  history: { projectId: number; query: string } | null;
+  history: { projectId: number; filters: Filters } | null;
   containers?: boolean;
   explorer?: string;
   chart?: React.ReactNode;
@@ -86,7 +87,7 @@ const Stream = ({
 }: {
   view: LogView;
   name: string;
-  history: { projectId: number; query: string } | null;
+  history: { projectId: number; filters: Filters } | null;
   containers?: boolean;
   explorer?: string;
   chart?: React.ReactNode;
@@ -125,10 +126,10 @@ const Stream = ({
   );
 
   const projectId = history?.projectId ?? 0;
-  const mql = history?.query ?? "";
+  const filters: Filters = history?.filters ?? { source: "logs" };
   const first = useQuery({
     ...queries.runQuery(projectId, {
-      query: mql,
+      ...filters,
       from: range.from,
       to: range.to,
       limit: PAGE,
@@ -307,7 +308,7 @@ const Stream = ({
       const read = (before: string | undefined) =>
         client.fetchQuery({
           ...queries.runQuery(history.projectId, {
-            query: history.query,
+            ...history.filters,
             from: range.from,
             // The oldest line's time, not the window's end: the lines held
             // run past the window the page opened with.

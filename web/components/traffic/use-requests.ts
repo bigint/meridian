@@ -167,7 +167,8 @@ export const useRequests = ({
     try {
       const result = await client.fetchQuery({
         ...queries.runQuery(null, {
-          query: serviceId ? `http{service=${serviceId}}` : "http",
+          source: "http",
+          service: serviceId ?? undefined,
           from,
           to: Math.min(next.to, Math.floor(Date.now() / 1000)),
           before: next.before,

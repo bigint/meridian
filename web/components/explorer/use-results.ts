@@ -4,16 +4,17 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { type QueryResult, queries } from "@/lib/api/queries";
 import type { components } from "@/lib/api/schema";
+import type { Filters } from "./filters";
 import { groupOf, type Row } from "./model";
 
 type QueryRequest = components["schemas"]["QueryRequest"];
 
-// A run of a query: the text and the range it reads, in Unix seconds.
+// A run: the filters and the range it reads, in Unix seconds.
 // relative is the preset's length when the range ends now, so newer rows
 // slide the window along; a custom range stays put. at is when it was asked
 // for (in milliseconds): asking again is a new run, even over the same range.
 export type Run = {
-  query: string;
+  filters: Filters;
   from: number;
   to: number;
   relative: number | null;
@@ -25,7 +26,7 @@ const PAGE = 100;
 // says so); scrolling down lets the newest go, and the top offers them back.
 const MAX_ROWS = 2000;
 // New rows held behind the pill while the table is scrolled down. Past it,
-// live stops reading rows and the pill runs the query again.
+// live stops reading rows and the pill runs the read again.
 const MAX_PENDING = 1000;
 // How far before the newest row shown a newer read looks again, for rows a
 // slower agent ships after newer ones from another server.
@@ -38,7 +39,7 @@ type Extra = {
   // Newer rows held back while the table is scrolled down.
   pending: Row[];
   // More new rows came than are held, or than two pages read: the rows
-  // between are not read, and showing them runs the query again.
+  // between are not read, and showing them runs the read again.
   overflow: boolean;
   // The newest rows were let go while scrolling down: the top isn't the
   // newest, and live stops adding to it.
@@ -208,10 +209,10 @@ const trim = (e: Extra): Extra => {
 // again only when asked (refreshHistogram).
 export const useResults = (projectId: number, run: Run | null) => {
   const body = run
-    ? { query: run.query, from: run.from, to: run.to, limit: PAGE }
-    : { query: "", from: 0, to: 0, limit: PAGE };
+    ? { ...run.filters, from: run.from, to: run.to, limit: PAGE }
+    : { source: "logs" as const, from: 0, to: 0, limit: PAGE };
   const asked = JSON.stringify(body);
-  // The run's key takes in when it was asked for, so the same query over
+  // The run's key takes in when it was asked for, so the same filters over
   // the same range, run again, starts over: its pages, held rows and cut
   // are let go. The request itself is the same, so the cache has its key
   // already and is told to read again.
@@ -286,7 +287,7 @@ export const useResults = (projectId: number, run: Run | null) => {
     update(k, (x) => ({ ...x, olderState: "loading" }));
     try {
       const page = await read({
-        query: r.query,
+        ...r.filters,
         from: span.from,
         to: span.to,
         before: o.cursor,
@@ -337,7 +338,7 @@ export const useResults = (projectId: number, run: Run | null) => {
           : { from: r.from, to: r.to };
         const top = e.pending[0] ?? (e.rows ?? c.rows)[0];
         const topS = top ? secondsOf(top) : null;
-        const ask = { query: r.query, to: window.to, histogram: false };
+        const ask = { ...r.filters, to: window.to, histogram: false };
         // The last few seconds before the newest row, and everything since.
         const recent = await read({
           ...ask,
@@ -440,7 +441,7 @@ export const useResults = (projectId: number, run: Run | null) => {
       : { from: r.from, to: r.to };
     try {
       // The newest rows come with it, to tell which rows it counts.
-      const page = await read({ query: r.query, ...window, limit: PAGE });
+      const page = await read({ ...r.filters, ...window, limit: PAGE });
       update(k, (x) =>
         slide(
           {

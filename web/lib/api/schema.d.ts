@@ -824,7 +824,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Run an MQL query across the fleet: a page of rows and a histogram */
+        /** Read rows across the fleet: a page of rows and a histogram */
         post: operations["runFleetQuery"];
         delete?: never;
         options?: never;
@@ -841,7 +841,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Run an MQL query in a project: a page of rows and a histogram */
+        /** Read rows in a project: a page of rows and a histogram */
         post: operations["runProjectQuery"];
         delete?: never;
         options?: never;
@@ -1602,12 +1602,10 @@ export interface components {
         };
         QueryError: {
             /** @enum {string} */
-            code: "E_PARSE" | "E_UNKNOWN_SOURCE" | "E_UNKNOWN_FIELD" | "E_BAD_VALUE" | "E_NOT_SUPPORTED_YET" | "E_RANGE" | "E_PAGE" | "E_LIMIT";
+            code: "E_RANGE" | "E_PAGE" | "E_LIMIT";
             message: string;
-            /** @description The byte offset in the query the error is about */
-            pos?: number;
         };
-        /** @description Every row the query keeps in the range, about 60 steps, by level (logs, build_logs) or status class (http). */
+        /** @description Every row the filters keep in the range, about 60 steps, by level (logs, build_logs) or status class (http). */
         QueryHistogram: {
             /**
              * Format: int64
@@ -1616,9 +1614,24 @@ export interface components {
             step: number;
             buckets: components["schemas"]["QueryBucket"][];
         };
+        /** @enum {string} */
+        QueryLevel: "debug" | "info" | "warn" | "error";
         QueryRequest: {
-            /** @description An MQL query, such as logs{level=error} checkout. Words with no source search logs. */
-            query: string;
+            /** @enum {string} */
+            source: "logs" | "build_logs" | "http";
+            service?: number;
+            /** @description logs and http only */
+            server?: number;
+            deployment?: number;
+            /** @description logs and http only: the start of a container id */
+            replica?: string;
+            /** @description logs and build_logs: any of these levels; every level when empty or left out */
+            levels?: components["schemas"]["QueryLevel"][];
+            stream?: components["schemas"]["QueryStream"];
+            /** @description http only: any of these classes; every status when empty or left out */
+            status?: components["schemas"]["QueryStatus"][];
+            /** @description Text the message (logs, build_logs) or path (http) holds, any case */
+            search?: string;
             /**
              * Format: int64
              * @description Unix seconds
@@ -1669,6 +1682,10 @@ export interface components {
             histogram: components["schemas"]["QueryHistogram"];
             warnings: components["schemas"]["HistoryWarning"][];
         };
+        /** @enum {string} */
+        QueryStatus: "2xx" | "3xx" | "4xx" | "5xx";
+        /** @enum {string} */
+        QueryStream: "stdout" | "stderr";
         RecentDeployment: components["schemas"]["Deployment"] & {
             service: components["schemas"]["NamedRef"];
             project: components["schemas"]["NamedRef"];
@@ -1865,7 +1882,7 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description The query can't be run as written (E_PARSE, E_UNKNOWN_SOURCE, E_UNKNOWN_FIELD, E_BAD_VALUE, E_NOT_SUPPORTED_YET), the range is wrong (E_RANGE), the cursor or limit is wrong (E_PAGE), or the query hit a limit (E_LIMIT). */
+        /** @description The range is wrong (E_RANGE), the cursor or limit is wrong (E_PAGE), or the read hit a limit (E_LIMIT). */
         QueryInvalid: {
             headers: {
                 [name: string]: unknown;
@@ -3931,7 +3948,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description A page of rows, newest first, and the histogram of every row the query keeps. */
+            /** @description A page of rows, newest first, and the histogram of every row the filters keep. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -3961,7 +3978,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description A page of rows, newest first, and the histogram of every row the query keeps. */
+            /** @description A page of rows, newest first, and the histogram of every row the filters keep. */
             200: {
                 headers: {
                     [name: string]: unknown;

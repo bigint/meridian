@@ -40,14 +40,6 @@ impl Binds {
         self.add("UInt16", &n)
     }
 
-    pub fn float64(&mut self, n: f64) -> String {
-        self.add("Float64", &n)
-    }
-
-    pub fn ids(&mut self, ids: &[u64]) -> String {
-        self.add("Array(UInt64)", ids)
-    }
-
     pub fn strings(&mut self, items: &[&str]) -> String {
         self.add("Array(String)", items)
     }

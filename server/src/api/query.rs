@@ -1,5 +1,5 @@
-//! Owned by server-mql: the explorer, which runs an MQL query over a range
-//! and answers a page of rows and a histogram.
+//! The explorer: a source and filters over a range, answered as a page of
+//! rows and a histogram.
 //!
 //! - `POST /api/query` (runFleetQuery)
 //! - `POST /api/projects/{id}/query` (runProjectQuery)
@@ -16,10 +16,13 @@ use super::extract::{JsonBody, Path};
 use super::history::HistoryFailure;
 use super::model::{
     ErrorBody, HistoryUnavailable, IdParams, QueryBucket, QueryError, QueryErrorCode,
-    QueryHistogram, QueryInvalid, QueryRequest, QueryResult, QuerySource,
+    QueryHistogram, QueryInvalid, QueryLevel, QueryRequest, QueryResult, QuerySource, QueryStatus,
+    QueryStream,
 };
 use super::state::AppState;
-use crate::mql::{self, Code, Page, Request, RunError, Source};
+use crate::explore::{
+    self, Code, Filters, Level, Page, Request, RunError, Source, StatusClass, Stream,
+};
 
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -27,26 +30,26 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(run_project_query))
 }
 
-/// Run an MQL query across the fleet: a page of rows and a histogram
+/// Read rows across the fleet: a page of rows and a histogram
 #[utoipa::path(
     post,
     path = "/api/query",
     operation_id = "runFleetQuery",
     request_body = QueryRequest,
     responses(
-        (status = 200, description = "A page of rows, newest first, and the histogram of every row the query keeps.", body = QueryResult),
+        (status = 200, description = "A page of rows, newest first, and the histogram of every row the filters keep.", body = QueryResult),
         (status = 422, response = QueryInvalid),
         (status = 503, response = HistoryUnavailable),
     )
 )]
 async fn run_fleet_query(
     State(state): State<AppState>,
-    JsonBody(body): JsonBody<Option<QueryRequest>>,
+    JsonBody(body): JsonBody<QueryRequest>,
 ) -> Result<Response, ApiError> {
     answer(&state, None, body).await
 }
 
-/// Run an MQL query in a project: a page of rows and a histogram
+/// Read rows in a project: a page of rows and a histogram
 #[utoipa::path(
     post,
     path = "/api/projects/{id}/query",
@@ -54,7 +57,7 @@ async fn run_fleet_query(
     params(IdParams),
     request_body = QueryRequest,
     responses(
-        (status = 200, description = "A page of rows, newest first, and the histogram of every row the query keeps.", body = QueryResult),
+        (status = 200, description = "A page of rows, newest first, and the histogram of every row the filters keep.", body = QueryResult),
         (status = 404, description = "No such project.", body = ErrorBody),
         (status = 422, response = QueryInvalid),
         (status = 503, response = HistoryUnavailable),
@@ -63,7 +66,7 @@ async fn run_fleet_query(
 async fn run_project_query(
     State(state): State<AppState>,
     Path(IdParams { id }): Path<IdParams>,
-    JsonBody(body): JsonBody<Option<QueryRequest>>,
+    JsonBody(body): JsonBody<QueryRequest>,
 ) -> Result<Response, ApiError> {
     let project = sqlx::query_scalar::<_, i64>("SELECT id FROM projects WHERE id = $1")
         .bind(id)
@@ -75,43 +78,31 @@ async fn run_project_query(
     answer(&state, Some(id), body).await
 }
 
-/// Runs `body`'s query in `project`, or the fleet, and answers it: the page,
-/// history down (503), or what is wrong with the query (422).
+/// Runs `body`'s read in `project`, or the fleet, and answers it: the page,
+/// history down (503), or what is wrong with the request (422).
 async fn answer(
     state: &AppState,
     project: Option<i64>,
-    body: Option<QueryRequest>,
+    body: QueryRequest,
 ) -> Result<Response, ApiError> {
     let ch = &state.clickhouse;
     if let Err(down) = HistoryFailure::check(ch) {
         return Ok(down.into_response());
     }
-    // A body of `null` reads as the zero request, so it gets the same
-    // answer: from must be before to.
-    let req = match body {
-        Some(body) => Request {
-            project,
-            query: body.query,
-            from: body.from,
-            to: body.to,
-            page: Page {
-                before: body.before,
-                after: body.after,
-                limit: body.limit,
-            },
-            histogram: body.histogram.unwrap_or(true),
+    let req = Request {
+        project,
+        filters: filters(&body),
+        from: body.from,
+        to: body.to,
+        page: Page {
+            before: body.before,
+            after: body.after,
+            limit: body.limit,
         },
-        None => Request {
-            project,
-            query: String::new(),
-            from: 0,
-            to: 0,
-            page: Page::default(),
-            histogram: true,
-        },
+        histogram: body.histogram.unwrap_or(true),
     };
     // A ClickHouse failure answers as history's do.
-    match mql::run(ch, &state.store, req).await {
+    match explore::run(ch, &state.store, req).await {
         Ok(answer) => Ok(Json(result(answer)).into_response()),
         Err(RunError::Query(err)) => Ok(invalid(&err)),
         Err(RunError::ClickHouse(err)) => Ok(HistoryFailure::of(ch, err).into_response()),
@@ -119,14 +110,48 @@ async fn answer(
     }
 }
 
-/// 422 with what is wrong with the query or request.
-fn invalid(err: &mql::Error) -> Response {
+fn filters(body: &QueryRequest) -> Filters {
+    Filters {
+        source: match body.source {
+            QuerySource::Logs => Source::Logs,
+            QuerySource::BuildLogs => Source::BuildLogs,
+            QuerySource::Http => Source::Http,
+        },
+        service: body.service,
+        server: body.server,
+        deployment: body.deployment,
+        replica: body.replica.clone(),
+        levels: body
+            .levels
+            .iter()
+            .map(|l| match l {
+                QueryLevel::Debug => Level::Debug,
+                QueryLevel::Info => Level::Info,
+                QueryLevel::Warn => Level::Warn,
+                QueryLevel::Error => Level::Error,
+            })
+            .collect(),
+        stream: body.stream.map(|s| match s {
+            QueryStream::Stdout => Stream::Stdout,
+            QueryStream::Stderr => Stream::Stderr,
+        }),
+        status: body
+            .status
+            .iter()
+            .map(|c| match c {
+                QueryStatus::S2xx => StatusClass::S2xx,
+                QueryStatus::S3xx => StatusClass::S3xx,
+                QueryStatus::S4xx => StatusClass::S4xx,
+                QueryStatus::S5xx => StatusClass::S5xx,
+            })
+            .collect(),
+        search: body.search.clone(),
+    }
+}
+
+/// 422 with what is wrong with the request.
+fn invalid(err: &explore::Error) -> Response {
     let code = match err.code {
-        Code::Parse => QueryErrorCode::Parse,
-        Code::UnknownSource => QueryErrorCode::UnknownSource,
-        Code::UnknownField => QueryErrorCode::UnknownField,
-        Code::BadValue => QueryErrorCode::BadValue,
-        Code::NotSupportedYet => QueryErrorCode::NotSupportedYet,
         Code::Range => QueryErrorCode::Range,
         Code::Page => QueryErrorCode::Page,
         Code::Limit => QueryErrorCode::Limit,
@@ -134,12 +159,11 @@ fn invalid(err: &mql::Error) -> Response {
     let body = QueryError {
         code,
         message: err.message.clone(),
-        pos: err.pos,
     };
     (StatusCode::UNPROCESSABLE_ENTITY, Json(body)).into_response()
 }
 
-fn result(answer: mql::Answer) -> QueryResult {
+fn result(answer: explore::Answer) -> QueryResult {
     QueryResult {
         source: match answer.source {
             Source::Logs => QuerySource::Logs,

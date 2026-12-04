@@ -15,6 +15,11 @@ type HistorySummaryQuery = QueryOf<"/api/history/summary">;
 type HistoryTopQuery = QueryOf<"/api/history/top">;
 type RecentDeploymentsQuery = QueryOf<"/api/deployments">;
 type QueryRequest = components["schemas"]["QueryRequest"];
+// What rows to read, apart from the range and the page.
+export type QueryFilters = Omit<
+  QueryRequest,
+  "from" | "to" | "before" | "after" | "limit" | "histogram"
+>;
 export type QueryResult = components["schemas"]["QueryResult"];
 
 const path = (id: number) => ({ params: { path: { id } } });
@@ -256,7 +261,7 @@ export const queries = {
       placeholderData: keepPreviousData,
       queryFn: () => data(api.GET("/api/deployments", { params: { query } }))
     }),
-  // An MQL query's page of rows and its histogram, in a project or, with a
+  // A filtered page of rows and its histogram, in a project or, with a
   // null projectId, across the fleet. Like the history reads it is never
   // retried; a 422's {code, message, pos} (E_PARSE, E_UNKNOWN_SOURCE, ...)
   // stays in the ApiError's body, as does 503 E_HISTORY_UNAVAILABLE.

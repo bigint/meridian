@@ -2,8 +2,8 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
+import { explorerHref, type Filters } from "@/components/explorer/filters";
 import { LogStream } from "@/components/logs/log-stream";
-import { explorerHref, quoted } from "@/components/logs/parts";
 import { LogVolume } from "@/components/logs/volume";
 import { EmptyState } from "@/components/page";
 import { Pending } from "@/components/pending";
@@ -35,7 +35,7 @@ export const ServiceLogsView = () => {
   if (!logs.data) return <Pending queries={[logs]} />;
   const view = logs.data;
   const projectId = detail.project.id;
-  const query = `logs{service=${quoted(detail.name)}}`;
+  const filters: Filters = { source: "logs", service: detail.id };
   const days = view.log_days;
   return (
     <>
@@ -43,11 +43,15 @@ export const ServiceLogsView = () => {
         <LogStream
           view={view}
           name={detail.name}
-          history={{ projectId, query }}
+          history={{ projectId, filters }}
           containers
-          explorer={explorerHref(projectId, query, "30d")}
+          explorer={explorerHref(projectId, filters, "30d")}
           chart={
-            <LogVolume projectId={projectId} query={query} deploys={deploys} />
+            <LogVolume
+              projectId={projectId}
+              filters={filters}
+              deploys={deploys}
+            />
           }
           foot={(_, mode) => {
             const merged = `Merged from every ${detail.name} container, newest at the bottom.`;

@@ -1,18 +1,12 @@
-//! The compiler: a parsed query, a range, a scope and a page into the
-//! ClickHouse queries that read them. The condition is written once; the
-//! cutoff, rows and histogram reads are made from it.
-
-use std::collections::HashMap;
+//! Filters, a range and a page into the ClickHouse queries that read them.
+//! The condition is written once; the cutoff, rows and histogram reads are
+//! made from it.
 
 use time::OffsetDateTime;
 
 use super::cursor::Cursor;
-use super::fields::{COL_ATTRIBUTES, COL_PROJECT, Kind, LEVELS, Source};
-use super::lexer::Op;
-use super::parser::{Cmp, Expr, Query, Target};
-use super::regex;
+use super::fields::{Filters, Source};
 use super::sql::Binds;
-use super::value::{Value, digits};
 use super::{Code, Error};
 use crate::clickhouse::Params;
 
@@ -20,16 +14,6 @@ use crate::clickhouse::Params;
 pub const DEFAULT_LIMIT: u16 = 100;
 /// The most rows a page.
 pub const MAX_LIMIT: u16 = 1000;
-
-/// Whose rows a query reads, and the names its service and server values
-/// may use: name to ids, since in the fleet two projects may share a name.
-#[derive(Clone, Debug, Default)]
-pub struct Scope {
-    /// The project, or `None` for the fleet.
-    pub project: Option<i64>,
-    pub services: HashMap<String, Vec<i64>>,
-    pub servers: HashMap<String, Vec<i64>>,
-}
 
 /// Which page of rows to read: those older than `before`, those newer than
 /// `after`, or the newest; at most `limit` of them.
@@ -79,7 +63,7 @@ impl Page {
     }
 }
 
-/// A query compiled for a range, a scope and a page.
+/// Filters compiled for a range, a project and a page.
 #[derive(Clone, Debug)]
 pub struct Plan {
     source: Source,
@@ -94,17 +78,17 @@ pub struct Plan {
 }
 
 impl Plan {
-    /// Compiles `q` for `from..to` in `scope` and `page`.
+    /// Compiles `f` for `from..to` in `project` (or the fleet) and `page`.
     pub fn prepare(
-        q: &Query,
-        scope: &Scope,
+        f: &Filters,
+        project: Option<i64>,
         from: OffsetDateTime,
         to: OffsetDateTime,
         page: &Page,
     ) -> Result<Self, Error> {
         let page = page.check()?;
         let mut binds = Binds::default();
-        let cond = condition(&mut binds, q, scope, from, to)?;
+        let cond = condition(&mut binds, f, project, from, to);
         let mut paged = cond.clone();
         if let Some(cur) = page.cursor {
             // From the cursor's row on, its own timestamp included: the rows
@@ -116,11 +100,11 @@ impl Plan {
             paged = format!(
                 "{paged}\n  AND ts {cmp} fromUnixTimestamp64Nano({ts})\
                  \n  AND (ts {bound} fromUnixTimestamp64Nano({ts}) OR {} {cmp} {hash})",
-                q.source.hash()
+                f.source.hash()
             );
         }
         Ok(Self {
-            source: q.source,
+            source: f.source,
             binds,
             cond,
             paged,
@@ -205,36 +189,70 @@ impl Plan {
     }
 }
 
-/// The condition that keeps `q`'s rows from `from` to `to` in `scope`.
+/// The condition that keeps `f`'s rows from `from` to `to` in `project`.
 fn condition(
     b: &mut Binds,
-    q: &Query,
-    scope: &Scope,
+    f: &Filters,
+    project: Option<i64>,
     from: OffsetDateTime,
     to: OffsetDateTime,
-) -> Result<String, Error> {
+) -> String {
     let mut parts = vec![
         format!("ts >= fromUnixTimestamp64Nano({})", b.int64(nanos(from))),
         format!("ts < fromUnixTimestamp64Nano({})", b.int64(nanos(to))),
     ];
-    if let Some(project) = scope.project.and_then(|id| u64::try_from(id).ok()) {
-        parts.push(format!("{COL_PROJECT} = {}", b.uint64(project)));
+    let id = |n: Option<i64>| n.and_then(|n| u64::try_from(n).ok());
+    if let Some(project) = id(project) {
+        parts.push(format!("project_id = {}", b.uint64(project)));
     }
-    if let Some(filter) = &q.filter {
-        // In parentheses, so an OR can't reach past the scope and range.
-        parts.push(format!("({})", expr(b, scope, filter)?));
+    if let Some(service) = id(f.service) {
+        parts.push(format!("service_id = {}", b.uint64(service)));
+    }
+    if let Some(deployment) = id(f.deployment) {
+        parts.push(format!("deployment_id = {}", b.uint64(deployment)));
+    }
+    let logs = matches!(f.source, Source::Logs | Source::BuildLogs);
+    if f.source != Source::BuildLogs {
+        if let Some(server) = id(f.server) {
+            parts.push(format!("server_id = {}", b.uint64(server)));
+        }
+        let replica = f.replica.trim();
+        if !replica.is_empty() {
+            parts.push(format!("startsWith(replica, {})", b.string(replica)));
+        }
+    }
+    if logs && !f.levels.is_empty() {
+        let levels: Vec<&str> = f.levels.iter().map(|l| l.as_str()).collect();
+        parts.push(format!("has({}, level)", b.strings(&levels)));
+    }
+    if f.source == Source::Logs
+        && let Some(stream) = f.stream
+    {
+        parts.push(format!("stream = {}", b.string(stream.as_str())));
+    }
+    if f.source == Source::Http && !f.status.is_empty() {
+        let any: Vec<String> = f
+            .status
+            .iter()
+            .map(|c| {
+                let lo = b.uint16(c.low());
+                let hi = b.uint16(c.low() + 100);
+                format!("(status >= {lo} AND status < {hi})")
+            })
+            .collect();
+        parts.push(format!("({})", any.join(" OR ")));
     }
     // Ignoring case, both sides lowered by ClickHouse, in the shape the
-    // column's n-gram index serves: words of three characters or more skip
-    // the granules that can't hold them.
-    for word in &q.words {
+    // column's n-gram index serves.
+    let search = f.search.trim();
+    if !search.is_empty() {
         parts.push(format!(
             "lowerUTF8({}) LIKE concat('%', lowerUTF8({}), '%')",
-            q.source.search_col(),
-            b.string(&escape_like(word))
+            f.source.search_col(),
+            b.string(&escape_like(search))
         ));
     }
-    Ok(parts.join("\n  AND "))
+    parts.join("\n  AND ")
 }
 
 /// `word` matched as written inside a `LIKE` pattern: its `\`, `%` and `_`
@@ -253,147 +271,4 @@ fn escape_like(word: &str) -> String {
 /// `t` in Unix nanoseconds; ranges are checked to be near now first.
 fn nanos(t: OffsetDateTime) -> i64 {
     i64::try_from(t.unix_timestamp_nanos()).unwrap_or(i64::MAX)
-}
-
-fn expr(b: &mut Binds, scope: &Scope, e: &Expr) -> Result<String, Error> {
-    match e {
-        Expr::And(terms) => join(b, scope, terms, " AND "),
-        Expr::Or(terms) => join(b, scope, terms, " OR "),
-        Expr::Not(inner) => Ok(format!("NOT ({})", expr(b, scope, inner)?)),
-        Expr::Cmp(c) => cmp(b, scope, c),
-    }
-}
-
-fn join(b: &mut Binds, scope: &Scope, terms: &[Expr], sep: &str) -> Result<String, Error> {
-    let parts = terms
-        .iter()
-        .map(|t| expr(b, scope, t).map(|sql| format!("({sql})")))
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(parts.join(sep))
-}
-
-/// One comparison. The column comes from the field table and the operator
-/// from the parsed [`Op`]; the value is always a parameter.
-fn cmp(b: &mut Binds, scope: &Scope, c: &Cmp) -> Result<String, Error> {
-    let col = match &c.target {
-        Target::Field(f) => f.col.to_owned(),
-        Target::Attr(name) => format!("{COL_ATTRIBUTES}[{}]", b.string(name)),
-    };
-    let kind = c.target.kind();
-    let op = c.op.as_str();
-    let negate = |sql: String| {
-        if c.op.is_negated() {
-            format!("NOT {sql}")
-        } else {
-            sql
-        }
-    };
-    Ok(match (kind, &c.value) {
-        (Kind::Service | Kind::Server, _) => {
-            let ids = resolve(kind, scope, c)?;
-            negate(format!("has({}, {col})", b.ids(&ids)))
-        }
-        (_, Value::Regex(re)) => negate(format!("match({col}, {})", b.string(re))),
-        (Kind::Replica, Value::Text(prefix)) => {
-            negate(format!("startsWith({col}, {})", b.string(prefix)))
-        }
-        (Kind::Level, Value::Text(level)) if c.op.is_ordering() => {
-            let keep = levels(c.op, level);
-            format!("has({}, {col})", b.strings(&keep))
-        }
-        (_, Value::Id(n) | Value::Micros(n)) => format!("{col} {op} {}", b.uint64(*n)),
-        (_, Value::StatusClass(class)) => {
-            let (lo, hi) = (class * 100, (class + 1) * 100);
-            match c.op {
-                Op::Gt => format!("{col} >= {}", b.uint16(hi)),
-                Op::Ge => format!("{col} >= {}", b.uint16(lo)),
-                Op::Lt => format!("{col} < {}", b.uint16(lo)),
-                Op::Le => format!("{col} < {}", b.uint16(hi)),
-                _ => {
-                    let (lo, hi) = (b.uint16(lo), b.uint16(hi));
-                    negate(format!("({col} >= {lo} AND {col} < {hi})"))
-                }
-            }
-        }
-        (_, Value::Status(n)) => format!("{col} {op} {}", b.uint16(*n)),
-        (_, Value::Number(n)) => format!("toFloat64OrNull({col}) {op} {}", b.float64(*n)),
-        (_, Value::Text(v)) => format!("{col} {op} {}", b.string(v)),
-    })
-}
-
-/// The levels `op level` keeps, least severe first.
-fn levels(op: Op, level: &str) -> Vec<&'static str> {
-    let r = LEVELS.iter().position(|l| *l == level).unwrap_or(0);
-    LEVELS
-        .iter()
-        .enumerate()
-        .filter(|&(i, _)| match op {
-            Op::Gt => i > r,
-            Op::Ge => i >= r,
-            Op::Lt => i < r,
-            Op::Le => i <= r,
-            _ => false,
-        })
-        .map(|(_, l)| *l)
-        .collect()
-}
-
-/// The ids a service or server value means: the names in scope it matches
-/// (all that match, for a regular expression), else an id.
-fn resolve(kind: Kind, scope: &Scope, c: &Cmp) -> Result<Vec<u64>, Error> {
-    let (names, what) = if kind == Kind::Server {
-        (&scope.servers, "server")
-    } else {
-        (&scope.services, "service")
-    };
-    let mut ids: Vec<u64> = if c.op.is_regex() {
-        let re = name_matcher(&c.raw).map_err(|err| {
-            Error::at(
-                Code::BadValue,
-                c.value_pos,
-                format!("{:?} isn't a regular expression: {err}", c.raw),
-            )
-        })?;
-        names
-            .iter()
-            .filter(|(name, _)| re.is_match(name))
-            .flat_map(|(_, list)| list)
-            .filter_map(|&id| u64::try_from(id).ok())
-            .collect()
-    } else if let Some(list) = names.get(&c.raw) {
-        list.iter()
-            .filter_map(|&id| u64::try_from(id).ok())
-            .collect()
-    } else if let Some(id) = digits(&c.raw).filter(|&id| i64::try_from(id).is_ok()) {
-        vec![id]
-    } else {
-        let place = if kind == Kind::Service && scope.project.is_some() {
-            " in this project"
-        } else {
-            ""
-        };
-        return Err(Error::at(
-            Code::BadValue,
-            c.value_pos,
-            format!("there's no {what} named {:?}{place}", c.raw),
-        ));
-    };
-    ids.sort_unstable();
-    ids.dedup();
-    Ok(ids)
-}
-
-/// The matcher for names `pattern`, an RE2 pattern the parser checked,
-/// matches. The `regex` crate can still refuse one RE2 reads, such as a
-/// script newer than its Unicode tables; it says why in its last line.
-fn name_matcher(pattern: &str) -> Result<::regex::Regex, String> {
-    let rust = regex::translate(pattern).map_err(|err| err.to_string())?;
-    ::regex::RegexBuilder::new(&rust)
-        .nest_limit(2 * regex::MAX_HEIGHT)
-        .build()
-        .map_err(|err| {
-            let text = err.to_string();
-            let last = text.lines().last().unwrap_or_default();
-            last.strip_prefix("error: ").unwrap_or(last).to_owned()
-        })
 }

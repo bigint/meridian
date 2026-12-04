@@ -1,8 +1,7 @@
-//! Running a query: the range checked and shortened to what is kept, the
-//! scope's names loaded, then a page of rows and the histogram read from
-//! ClickHouse side by side.
+//! Running a read: the range checked and shortened to what is kept, then a
+//! page of rows and the histogram read from ClickHouse side by side.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 use serde::Deserialize;
@@ -10,10 +9,9 @@ use serde_json::{Value as Json, json};
 use time::format_description::well_known::Rfc3339;
 use time::{OffsetDateTime, PrimitiveDateTime};
 
-use super::compile::{Page, Plan, Scope};
+use super::compile::{Page, Plan};
 use super::cursor::Cursor;
-use super::fields::Source;
-use super::parser::parse;
+use super::fields::{Filters, Source};
 use super::{Code, Error};
 use crate::api::model::HistoryWarning;
 use crate::clickhouse::{self, ClickHouseError};
@@ -26,12 +24,12 @@ pub const HISTOGRAM_BARS: i64 = 60;
 /// How far past now a range may end.
 pub const MAX_AHEAD: time::Duration = time::Duration::HOUR;
 
-/// A query to run over a range, in a project or the fleet.
+/// Filters to read over a range, in a project or the fleet.
 #[derive(Clone, Debug)]
 pub struct Request {
     /// The project, or `None` for the fleet.
     pub project: Option<i64>,
-    pub query: String,
+    pub filters: Filters,
     /// Unix seconds.
     pub from: i64,
     /// Unix seconds; rows before it.
@@ -42,8 +40,8 @@ pub struct Request {
     pub histogram: bool,
 }
 
-/// A page of rows, newest first, and the histogram of every row the query
-/// keeps in the range.
+/// A page of rows, newest first, and the histogram of every row the filters
+/// keep in the range.
 #[derive(Clone, Debug)]
 pub struct Answer {
     pub source: Source,
@@ -75,8 +73,7 @@ pub struct Bucket {
 /// Why a run has no answer.
 #[derive(Debug, thiserror::Error)]
 pub enum RunError {
-    /// The query or request can't be answered as written; the explorer
-    /// shows it.
+    /// The request can't be answered as written; the explorer shows it.
     #[error(transparent)]
     Query(#[from] Error),
     #[error("read the store")]
@@ -86,13 +83,11 @@ pub enum RunError {
     ClickHouse(#[source] ClickHouseError),
 }
 
-/// Parses and runs `req`.
+/// Runs `req`.
 pub async fn run(ch: &clickhouse::Client, store: &Store, req: Request) -> Result<Answer, RunError> {
-    let q = parse(&req.query)?;
-    let source = q.source();
+    let source = req.filters.source;
     let (from, to, warnings) = range(store, source, req.from, req.to).await?;
-    let scope = load_scope(store, req.project).await?;
-    let plan = Plan::prepare(&q, &scope, from, to, &req.page)?;
+    let plan = Plan::prepare(&req.filters, req.project, from, to, &req.page)?;
     let span = (to - from).whole_seconds();
     let step = ((span + HISTOGRAM_BARS - 1) / HISTOGRAM_BARS).max(1);
 
@@ -285,12 +280,11 @@ fn cursor_at(rows: &[Row], i: usize, cur: Option<Cursor>) -> String {
     .encode()
 }
 
-/// A read's failure as the run answers it. A limit ClickHouse hit, or a
-/// query it refused, is an [`Error`] that says what to change; ClickHouse's
-/// own words aren't passed on. Anything else, such as ClickHouse not
-/// answering, comes back as it is.
+/// A read's failure as the run answers it. A limit ClickHouse hit is an
+/// [`Error`] that says what to change; ClickHouse's own words aren't passed
+/// on. Anything else, such as ClickHouse not answering, comes back as it is.
 fn read_error(err: ClickHouseError) -> RunError {
-    const NARROW: &str = "Narrow the range or add a filter, such as service=…";
+    const NARROW: &str = "Narrow the range or pick a service.";
     let limit = |message: String| RunError::Query(Error::request(Code::Limit, message));
     if matches!(err, ClickHouseError::TooLarge) {
         return limit(format!("The page is too large to read. {NARROW}"));
@@ -298,15 +292,10 @@ fn read_error(err: ClickHouseError) -> RunError {
     let msg = report(&err);
     let has = |code: &str| msg.contains(code);
     if has("TIMEOUT_EXCEEDED") {
-        limit(format!("The query ran past 15 seconds. {NARROW}"))
+        limit(format!("The read ran past 15 seconds. {NARROW}"))
     } else if has("MEMORY_LIMIT_EXCEEDED") {
         limit(format!(
-            "The query needed more than 1 GiB of memory. {NARROW}"
-        ))
-    } else if has("CANNOT_COMPILE_REGEXP") {
-        RunError::Query(Error::request(
-            Code::BadValue,
-            "ClickHouse can't use one of this query's regular expressions. Simplify it.",
+            "The read needed more than 1 GiB of memory. {NARROW}"
         ))
     } else if [
         "TOO_MANY_ROWS",
@@ -319,50 +308,10 @@ fn read_error(err: ClickHouseError) -> RunError {
     .into_iter()
     .any(has)
     {
-        limit(
-            "The query is too large for ClickHouse. Narrow the range or use fewer terms."
-                .to_owned(),
-        )
+        limit("The read is too large for ClickHouse. Narrow the range.".to_owned())
     } else {
         RunError::ClickHouse(err)
     }
-}
-
-/// The scope of a project, or of the fleet: the names its service and
-/// server values may use.
-async fn load_scope(store: &Store, project: Option<i64>) -> Result<Scope, sqlx::Error> {
-    let mut services: HashMap<String, Vec<i64>> = HashMap::new();
-    let named: Vec<(i64, String)> = match project {
-        Some(id) => {
-            sqlx::query_as::<_, (i64, String)>(
-                "SELECT id, name FROM services WHERE project_id = $1",
-            )
-            .bind(id)
-            .fetch_all(store.read())
-            .await?
-        }
-        None => {
-            sqlx::query_as::<_, (i64, String)>("SELECT id, name FROM services")
-                .fetch_all(store.read())
-                .await?
-        }
-    };
-    for (id, name) in named {
-        services.entry(name).or_default().push(id);
-    }
-    // Every server, deleted ones too: history outlives them.
-    let mut servers: HashMap<String, Vec<i64>> = HashMap::new();
-    for (id, name) in sqlx::query_as::<_, (i64, String)>("SELECT id, name FROM servers")
-        .fetch_all(store.read())
-        .await?
-    {
-        servers.entry(name).or_default().push(id);
-    }
-    Ok(Scope {
-        project,
-        services,
-        servers,
-    })
 }
 
 /// A histogram cell: step `b`, group `g`, `n` rows.

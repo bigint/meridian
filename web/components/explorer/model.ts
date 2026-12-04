@@ -10,7 +10,7 @@ import {
   sameDay,
   shortDate
 } from "@/lib/time";
-import type { Source } from "./mql";
+import type { Source } from "./filters";
 
 export type Row = QueryResult["rows"][number];
 
@@ -36,31 +36,6 @@ export const isRangeKey = (v: unknown): v is RangeKey =>
 const FIRST = { key: "15m" as RangeKey, label: "15 min", seconds: 900 };
 export const rangeOf = (key: RangeKey) =>
   RANGES.find((r) => r.key === key) ?? FIRST;
-
-// The chips above the result, and what each source's histogram groups by,
-// bottom of the stack first.
-export const CHIPS: { source: Source; label: string; query: string }[] = [
-  { source: "logs", label: "Logs", query: "logs" },
-  { source: "build_logs", label: "Build logs", query: "build_logs" },
-  { source: "http", label: "HTTP", query: "http" }
-];
-
-export const SUGGESTIONS: Record<Source, { label: string; query: string }[]> = {
-  logs: [
-    { label: "Only errors", query: "logs{level=error}" },
-    {
-      label: "Warnings and errors",
-      query: "logs{(level=warn or level=error)}"
-    },
-    { label: "Only stderr", query: "logs{stream=stderr}" }
-  ],
-  build_logs: [{ label: "Only errors", query: "build_logs{level=error}" }],
-  http: [
-    { label: "Only 5xx", query: "http{status=5xx}" },
-    { label: "Only 4xx", query: "http{status=4xx}" },
-    { label: "Slower than 1 s", query: "http{duration>=1s}" }
-  ]
-};
 
 // The groups a source's histogram stacks, in the legend's order, and the
 // order they stack from the bottom.
@@ -162,13 +137,6 @@ export const duration = (us: number | null): string => {
   if (us >= 1_000_000) return `${(us / 1_000_000).toFixed(2)} s`;
   if (us >= 1000) return `${Math.round(us / 1000)} ms`;
   return `${us} µs`;
-};
-
-// A duration as a term's value: 2s, 412ms, 250us.
-export const durationTerm = (us: number): string => {
-  if (us % 1_000_000 === 0) return `${us / 1_000_000}s`;
-  if (us % 1000 === 0) return `${us / 1000}ms`;
-  return `${us}us`;
 };
 
 // The line a row shows: its message, or the request.

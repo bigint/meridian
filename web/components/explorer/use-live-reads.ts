@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
-import type { Source } from "./mql";
+import type { Source } from "./filters";
 
 // Whether the tab is hidden: live waits while it is.
 const onVisibility = (changed: () => void) => {
@@ -16,7 +16,7 @@ export const usePageHidden = () =>
   );
 
 // useLiveReads reads a following run's newer rows and its histogram again
-// while on. nudge says the agents streamed a line the query may keep.
+// while on. nudge says the agents streamed a line the filters may keep.
 export const useLiveReads = ({
   on,
   source,

@@ -1,4 +1,5 @@
-//! The explorer: an MQL query's page of rows and its histogram.
+//! The explorer: a source and filters, answered as a page of rows and a
+//! histogram.
 
 use std::collections::BTreeMap;
 
@@ -7,11 +8,41 @@ use utoipa::{ToResponse, ToSchema};
 
 use super::history::HistoryWarning;
 
-// Blank cursors and a missing limit or histogram are left out.
+// Blank cursors, missing filters and a missing limit or histogram are left out.
+#[allow(
+    clippy::doc_markdown,
+    reason = "the doc comments are the contract's descriptions, word for word"
+)]
 #[derive(Debug, Clone, Deserialize, ToSchema)]
 pub struct QueryRequest {
-    /// An MQL query, such as logs{level=error} checkout. Words with no source search logs.
-    pub query: String,
+    #[schema(inline)]
+    pub source: QuerySource,
+    #[serde(default)]
+    #[schema(value_type = Option<isize>, nullable = false)]
+    pub service: Option<i64>,
+    /// logs and http only
+    #[serde(default)]
+    #[schema(value_type = Option<isize>, nullable = false)]
+    pub server: Option<i64>,
+    #[serde(default)]
+    #[schema(value_type = Option<isize>, nullable = false)]
+    pub deployment: Option<i64>,
+    /// logs and http only: the start of a container id
+    #[serde(default)]
+    pub replica: String,
+    /// logs and build_logs: any of these levels; every level when empty or left out
+    #[serde(default)]
+    pub levels: Vec<QueryLevel>,
+    // logs only
+    #[serde(default)]
+    #[schema(nullable = false)]
+    pub stream: Option<QueryStream>,
+    /// http only: any of these classes; every status when empty or left out
+    #[serde(default)]
+    pub status: Vec<QueryStatus>,
+    /// Text the message (logs, build_logs) or path (http) holds, any case
+    #[serde(default)]
+    pub search: String,
     /// Unix seconds
     pub from: i64,
     /// Unix seconds; rows before it
@@ -30,12 +61,40 @@ pub struct QueryRequest {
     pub histogram: Option<bool>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum QuerySource {
     Logs,
     BuildLogs,
     Http,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum QueryLevel {
+    Debug,
+    Info,
+    Warn,
+    Error,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum QueryStream {
+    Stdout,
+    Stderr,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, ToSchema)]
+pub enum QueryStatus {
+    #[serde(rename = "2xx")]
+    S2xx,
+    #[serde(rename = "3xx")]
+    S3xx,
+    #[serde(rename = "4xx")]
+    S4xx,
+    #[serde(rename = "5xx")]
+    S5xx,
 }
 
 // Each row is the source's own columns; keys are written sorted.
@@ -71,7 +130,7 @@ pub struct QueryResult {
     pub warnings: Vec<HistoryWarning>,
 }
 
-/// Every row the query keeps in the range, about 60 steps, by level (logs, build_logs) or status class (http).
+/// Every row the filters keep in the range, about 60 steps, by level (logs, build_logs) or status class (http).
 #[allow(
     clippy::doc_markdown,
     reason = "the doc comment is the contract's description, word for word"
@@ -93,16 +152,6 @@ pub struct QueryBucket {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 pub enum QueryErrorCode {
-    #[serde(rename = "E_PARSE")]
-    Parse,
-    #[serde(rename = "E_UNKNOWN_SOURCE")]
-    UnknownSource,
-    #[serde(rename = "E_UNKNOWN_FIELD")]
-    UnknownField,
-    #[serde(rename = "E_BAD_VALUE")]
-    BadValue,
-    #[serde(rename = "E_NOT_SUPPORTED_YET")]
-    NotSupportedYet,
     #[serde(rename = "E_RANGE")]
     Range,
     #[serde(rename = "E_PAGE")]
@@ -116,13 +165,9 @@ pub struct QueryError {
     #[schema(inline)]
     pub code: QueryErrorCode,
     pub message: String,
-    /// The byte offset in the query the error is about
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[schema(value_type = Option<isize>, nullable = false)]
-    pub pos: Option<usize>,
 }
 
-/// The query can't be run as written (E_PARSE, E_UNKNOWN_SOURCE, E_UNKNOWN_FIELD, E_BAD_VALUE, E_NOT_SUPPORTED_YET), the range is wrong (E_RANGE), the cursor or limit is wrong (E_PAGE), or the query hit a limit (E_LIMIT).
+/// The range is wrong (E_RANGE), the cursor or limit is wrong (E_PAGE), or the read hit a limit (E_LIMIT).
 #[allow(
     clippy::doc_markdown,
     reason = "the doc comment is the contract's description, word for word"

@@ -475,18 +475,10 @@
 }
 
 @layer components {
-  /* Exception: map — the globe's SVG paint (components/map/globe.tsx).
-     Stroke caps, dashes, opacity and gradient stops have no utilities, and a
-     site's fill follows its data-state. The text sizes are viewBox units, set
-     as fontSize attributes in the globe, so they scale with it. */
-  [data-globe-glow] stop {
-    stop-color: var(--color-accent);
-  }
-  [data-globe-sphere] {
-    fill: var(--color-canvas);
-    stroke: var(--color-line);
-    stroke-width: 1.5;
-  }
+  /* Exception: map — the world map's SVG paint (components/map/world.tsx).
+     Stroke caps, dashes and opacity have no utilities, and a site's fill
+     follows its data-state. The text sizes are viewBox units, set as
+     fontSize attributes in the map, so they scale with it. */
 
   [data-map-links] path,
   [data-map-link] {
@@ -536,6 +528,14 @@
       fill: var(--color-canvas);
       font-weight: var(--font-weight-extrabold);
       text-anchor: middle;
+    }
+    [data-label] {
+      fill: var(--color-ink);
+      font-weight: var(--font-weight-medium);
+      text-anchor: start;
+      paint-order: stroke;
+      stroke: var(--color-canvas);
+      stroke-width: 3;
     }
     svg {
       color: var(--color-canvas);

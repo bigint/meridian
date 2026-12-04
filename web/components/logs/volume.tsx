@@ -9,6 +9,7 @@ import {
 } from "@/components/charts/chart";
 import type { ChartTone, Range } from "@/components/charts/format";
 import { HistoryState } from "@/components/charts/history-state";
+import type { Filters } from "@/components/explorer/filters";
 import { type QueryResult, queries } from "@/lib/api/queries";
 import { pluralize } from "@/lib/text";
 
@@ -57,21 +58,26 @@ const useMinute = (): number => {
   return minute;
 };
 
-// Log lines per minute over the last hour, by level, from the query's
+// Log lines per minute over the last hour, by level, from the filters'
 // histogram, with the service's deploys in that hour marked.
 export const LogVolume = ({
   projectId,
-  query,
+  filters,
   deploys
 }: {
   projectId: number;
-  query: string;
+  filters: Filters;
   deploys: readonly ChartDeploy[];
 }) => {
   const minute = useMinute();
   const to = (minute + 1) * 60;
   const read = useQuery(
-    queries.runQuery(projectId, { query, from: to - 3600, to, limit: 1 })
+    queries.runQuery(projectId, {
+      ...filters,
+      from: to - 3600,
+      to,
+      limit: 1
+    })
   );
   return (
     <section

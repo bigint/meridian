@@ -96,8 +96,8 @@
 //! | `GET /api/integrations` | listIntegrations | `api::integrations` | server-cloudflare |
 //! | `PUT /api/integrations/{key}` | setIntegration | `api::integrations` | server-cloudflare |
 //! | `DELETE /api/integrations/{key}` | deleteIntegration | `api::integrations` | server-cloudflare |
-//! | `POST /api/query` | runFleetQuery | `api::query` | server-mql |
-//! | `POST /api/projects/{id}/query` | runProjectQuery | `api::query` | server-mql |
+//! | `POST /api/query` | runFleetQuery | `api::query` | server-explore |
+//! | `POST /api/projects/{id}/query` | runProjectQuery | `api::query` | server-explore |
 //! | `GET /live` | (WebSocket) | `live` | server-live |
 //! | `GET /agent/live` | (WebSocket) | `live` | server-live |
 //! | `POST /agent/snapshots` | | `ingest` | server-live |

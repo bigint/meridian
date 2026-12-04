@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import { Avatar } from "@/components/avatar";
-import { degrees, MiniGlobe } from "@/components/map/mini-globe";
+import { degrees, MiniMap } from "@/components/map/world";
 import { CardBody, CardFoot, SettingsCard } from "@/components/settings/layout";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -119,7 +119,7 @@ export const GeneralCard = ({ location }: { location: HubLocation }) => {
                 </Field>
               </div>
             </div>
-            <MiniGlobe
+            <MiniMap
               latitude={degrees(lat)}
               longitude={degrees(long)}
               what="Hub"

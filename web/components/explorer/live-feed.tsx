@@ -21,9 +21,9 @@ const serviceIdOf = (name: string): number | null => {
 
 // LiveFeed listens to the project's live stream: its containers' lines for
 // logs, the proxy's request lines for HTTP. A line from one of services (the
-// ones the query can keep) only says something happened; the explorer then
+// ones the filters keep) only says something happened; the explorer then
 // reads the rows newer than its newest from history, so every row on screen
-// is one the query keeps.
+// is one the filters keep.
 export const LiveFeed = ({
   projectId,
   source,
@@ -51,7 +51,7 @@ export const LiveFeed = ({
   useEffect(() => {
     if (none) onStatus("none");
   }, [none, onStatus]);
-  // No container to follow, no proxy, or no service the query keeps:
+  // No container to follow, no proxy, or no service the filters keep:
   // nothing to stream.
   if (!view || none) return null;
   return (
@@ -85,7 +85,7 @@ const Stream = ({
     { stream: view.stream, grant: view.grant },
     (raw) => {
       const batch = raw as Batch;
-      // A container's backlog is history the query already has.
+      // A container's backlog is history the explorer already has.
       if (batch.backlog || !batch.lines?.length) return;
       if (view.stream === "logs") {
         const id = serviceOf.get(batch.source);

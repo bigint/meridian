@@ -4,9 +4,10 @@ import { useMemo, useState } from "react";
 import { Chart } from "@/components/charts/chart";
 import type { Range } from "@/components/charts/format";
 import { HistoryState } from "@/components/charts/history-state";
+import { explorerHref, type Filters } from "@/components/explorer/filters";
 import { Icon } from "@/components/icon";
 import type { Level } from "@/components/logs/levels";
-import { ExplorerLink, explorerHref } from "@/components/logs/parts";
+import { ExplorerLink } from "@/components/logs/parts";
 import { levelSeries } from "@/components/logs/volume";
 import type { Deployment } from "@/components/service/deployment";
 import { Button } from "@/components/ui/button";
@@ -61,12 +62,12 @@ export const RuntimeLogs = ({
   live: LogView | null;
   days: number | undefined;
 }) => {
-  const query = `logs{deployment=${d.id}}`;
+  const filters: Filters = { source: "logs", deployment: d.id };
   const [hide, setHide] = useState<ReadonlySet<Level>>(new Set());
   const lines = useRuntimeLines({
     d,
     projectId: service.project.id,
-    query,
+    filters,
     live
   });
   const { span, first, total, before, full, older, following, dropped, gap } =
@@ -116,7 +117,7 @@ export const RuntimeLogs = ({
                 Refresh
               </Button>
               <ExplorerLink
-                href={explorerHref(service.project.id, query, span)}
+                href={explorerHref(service.project.id, filters, span)}
               />
             </span>
           )}
@@ -130,7 +131,7 @@ export const RuntimeLogs = ({
               tabIndex={0}
             >
               <Icon name="logs" className="text-ink-subtle" />
-              {query}
+              Deployment #{d.id}
             </span>
             <Segmented role="group" aria-label="Time range">
               {SPANS.map(([value, label]) => (

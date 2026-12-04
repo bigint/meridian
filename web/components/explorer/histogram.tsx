@@ -3,8 +3,8 @@ import type { QueryResult } from "@/lib/api/queries";
 import { cx } from "@/lib/cx";
 import { formatNumber } from "@/lib/text";
 import { clock, shortDate } from "@/lib/time";
+import type { Source } from "./filters";
 import { GROUPS, lookOf, STACK, span, stepWords, ticks } from "./model";
-import type { Source } from "./mql";
 
 const W = 600;
 const H = 88;
@@ -12,8 +12,8 @@ const H = 88;
 const keyOf = (group: string) =>
   group === "debug" ? "bg-mute/55" : lookOf(group).dot;
 
-// Every row the query keeps in the range, one bar per step, stacked by
-// level or by status class. A legend entry adds its term to the query.
+// Every row the filters keep in the range, one bar per step, stacked by
+// level or by status class. A legend entry narrows the filters to it.
 export const Histogram = ({
   histogram,
   source,
@@ -34,7 +34,6 @@ export const Histogram = ({
   const extra = [...seen].filter((g) => !GROUPS[source].includes(g)).sort();
   const groups = [...GROUPS[source], ...extra];
   const stack = [...STACK[source], ...extra];
-  const field = source === "http" ? "status" : "level";
   const totals = Object.fromEntries(
     groups.map((g) => [
       g,
@@ -67,8 +66,8 @@ export const Histogram = ({
             key={g}
             type="button"
             onClick={() => onTerm(g)}
-            aria-label={`Add ${field}=${g} to the query, ${formatNumber(totals[g] ?? 0)} in range`}
-            data-tooltip={`Add ${field}=${g} to the query`}
+            aria-label={`Only ${g}, ${formatNumber(totals[g] ?? 0)} in range`}
+            data-tooltip={`Only ${g}`}
             className="inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-md border border-line-strong bg-transparent px-2 text-xs text-ink-muted hover:bg-raised hover:text-ink"
           >
             <i

@@ -15,7 +15,7 @@ use super::{ClickHouseError, Client, Conn, Params};
 const MAX_ANSWER: usize = 64 << 20;
 /// The most of a refusal's message kept: enough that the code name
 /// ClickHouse ends its message with, such as `(TIMEOUT_EXCEEDED)`, which
-/// MQL answers by, survives a message that quotes a long query.
+/// the explorer answers by, survives a message that quotes a long query.
 const MAX_MESSAGE: usize = 16 << 10;
 
 /// What every read runs with: read-only, bounded in time, memory and rows,

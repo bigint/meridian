@@ -16,7 +16,7 @@ import { queries } from "@/lib/api/queries";
 import { cx } from "@/lib/cx";
 import { driftLook } from "@/lib/states";
 import { pluralize } from "@/lib/text";
-import type { WorldMap } from "./globe";
+import type { WorldMap } from "./world";
 
 // The servers of a place: those with containers there and, for a place of one
 // server, the server its link points at (the API names no others).

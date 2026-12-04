@@ -2,6 +2,7 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { Filters } from "@/components/explorer/filters";
 import { isLevel, type Level, levelOf } from "@/components/logs/levels";
 import { lineIdentity, stamp } from "@/components/logs/model";
 import type { OlderState } from "@/components/logs/older-bar";
@@ -65,17 +66,17 @@ const windowOf = (span: Span): { from: number; to: number } => {
 };
 
 // A deployment's runtime lines, newest first: its stored rows over a span
-// (query), older pages as the reader scrolls, and while it runs, its
+// (filters), older pages as the reader scrolls, and while it runs, its
 // containers' lines live on top (live), with a catch-up between the two.
 export const useRuntimeLines = ({
   d,
   projectId,
-  query,
+  filters,
   live
 }: {
   d: Deployment;
   projectId: number;
-  query: string;
+  filters: Filters;
   live: LogView | null;
 }) => {
   const [span, setSpan] = useState<Span>(() => spanFor(d));
@@ -114,7 +115,7 @@ export const useRuntimeLines = ({
   const first = useQuery(
     pinned(
       queries.runQuery(projectId, {
-        query,
+        ...filters,
         from: pageWindow.from,
         to: pageWindow.to,
         limit: PAGE
@@ -160,7 +161,7 @@ export const useRuntimeLines = ({
       const page = await client.fetchQuery(
         pinned(
           queries.runQuery(projectId, {
-            query,
+            ...filters,
             from: pageWindow.from,
             to: pageWindow.to,
             before,
@@ -339,7 +340,7 @@ export const useRuntimeLines = ({
       for (let i = 0; i < CATCH_PAGES; i++) {
         const page = await client.fetchQuery({
           ...queries.runQuery(projectId, {
-            query,
+            ...filters,
             from,
             to,
             before: cursor,

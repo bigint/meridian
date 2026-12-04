@@ -7,7 +7,7 @@
 //! Every value reaches ClickHouse as a query parameter. The SQL is put
 //! together only from constants in this module, chosen by enums.
 //!
-//! Interface others use (MQL, owned by server-mql): [`retention`],
+//! Interface others use (the explorer): [`retention`],
 //! [`kept_days`], [`shorten`], [`Labeler`] and [`ParamError`]. The API
 //! (`api::history`) calls [`series`], [`summary`] and [`top`]; Settings
 //! (`api::database`) saves retention with [`put_retention`].

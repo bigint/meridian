@@ -13,10 +13,11 @@ import {
   historyCode
 } from "@/components/charts/history-state";
 import { card } from "@/components/deployment/summary";
+import { explorerHref, type Filters } from "@/components/explorer/filters";
 import { Icon } from "@/components/icon";
 import { stamp } from "@/components/logs/model";
 import { OlderBar, type OlderState } from "@/components/logs/older-bar";
-import { ExplorerLink, explorerHref } from "@/components/logs/parts";
+import { ExplorerLink } from "@/components/logs/parts";
 import { Spinner } from "@/components/pending";
 import type { Deployment } from "@/components/service/deployment";
 import { Button } from "@/components/ui/button";
@@ -298,7 +299,7 @@ const Stored = ({
   projectId: number;
   onText: (text: string) => void;
 }) => {
-  const query = `build_logs{deployment=${d.id}}`;
+  const filters: Filters = { source: "build_logs", deployment: d.id };
   const [range] = useState(() => {
     const from = Math.floor(Date.parse(d.created_at) / 1000) - 60;
     const end = d.finished_at ? Date.parse(d.finished_at) : Date.now();
@@ -306,7 +307,7 @@ const Stored = ({
   });
   const first = useQuery({
     ...queries.runQuery(projectId, {
-      query,
+      ...filters,
       from: range.from,
       to: range.to,
       limit: PAGE
@@ -378,7 +379,7 @@ const Stored = ({
     try {
       const page = await client.fetchQuery({
         ...queries.runQuery(projectId, {
-          query,
+          ...filters,
           from: range.from,
           to: range.to,
           before,
@@ -424,7 +425,7 @@ const Stored = ({
           }
         >
           {before && full && (
-            <ExplorerLink href={explorerHref(projectId, query, "30d")} />
+            <ExplorerLink href={explorerHref(projectId, filters, "30d")} />
           )}
         </OlderBar>
         {rows.map((r) => (

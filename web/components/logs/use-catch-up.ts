@@ -2,10 +2,10 @@
 
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
+import type { Filters } from "@/components/explorer/filters";
 import { queries } from "@/lib/api/queries";
 import { clockMs } from "@/lib/time";
 import { type Ledger, type Row, stamp } from "./model";
-import { quoted } from "./parts";
 
 const CATCH_UP = 1000; // stored rows a catch-up page reads
 const CATCH_UP_PAGES = 10; // at most, before live lines carry on
@@ -13,7 +13,7 @@ const SKEW = 5000; // ms a catch-up reads before the newest line held, for serve
 const FOLLOW_UP = 5000; // ms before a catch-up runs again, while stored rows lag
 const FOLLOW_UPS = 6;
 
-type History = { projectId: number; query: string };
+type History = { projectId: number; filters: Filters };
 
 // What a follow-up reads alone: a server's rows, or one container's
 // (replica) when the sources name theirs. name is how a note calls it.
@@ -107,7 +107,7 @@ const catchUpOf = (client: QueryClient, host: { current: Host }) => {
     for (let i = 0; i < CATCH_UP_PAGES; i++) {
       const page = await client.fetchQuery({
         ...queries.runQuery(history.projectId, {
-          query: how.only ? narrow(history.query, how.only) : history.query,
+          ...(how.only ? narrow(history.filters, how.only) : history.filters),
           from: Math.floor(from / 1000),
           to:
             to == null
@@ -353,12 +353,6 @@ const keyOf = (row: Record<string, unknown>): number => {
   return stamp(typeof row.ts === "string" ? row.ts : "")?.key ?? 0;
 };
 
-// The query narrowed to one track's rows: logs{service=x} becomes
-// logs{service=x, server="name"}, with replica="id" after it for a
-// container. A query without a selector stays whole.
-const narrow = (query: string, only: Track): string => {
-  const at = query.lastIndexOf("}");
-  if (at < 0) return query;
-  const replica = only.replica ? `, replica=${quoted(only.replica)}` : "";
-  return `${query.slice(0, at)}, server=${quoted(only.server)}${replica}${query.slice(at)}`;
-};
+// The filters narrowed to one track's rows: its container, when known.
+const narrow = (filters: Filters, only: Track): Filters =>
+  only.replica ? { ...filters, replica: only.replica } : filters;

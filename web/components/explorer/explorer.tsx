@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { HistoryState, historyCode } from "@/components/charts/history-state";
 import { Icon } from "@/components/icon";
 import { Button } from "@/components/ui/button";
@@ -10,22 +10,20 @@ import { cx } from "@/lib/cx";
 import { pluralize } from "@/lib/text";
 import { shortDate } from "@/lib/time";
 import { useCopy } from "@/lib/use-copy";
+import { FilterBar } from "./filter-bar";
+import {
+  type Filters,
+  filtersKey,
+  type Level,
+  type Source,
+  type Status
+} from "./filters";
 import { Histogram } from "./histogram";
 import { type FeedStatus, LiveFeed } from "./live-feed";
 import { moment, type RangeKey, rangeOf, span } from "./model";
-import {
-  charIndex,
-  filterOf,
-  isSource,
-  type Source,
-  shape,
-  withTerm
-} from "./mql";
-import { QueryBar } from "./query-bar";
-import { QUERY_ERROR_ID, QueryErrorBox, queryErrorOf } from "./query-error";
+import { QueryErrorBox, queryErrorOf } from "./query-error";
 import { ResultTable } from "./result-table";
 import { DETAIL_ID, RowDetail } from "./row-detail";
-import { SourceChips } from "./source-chips";
 import { useLiveReads, usePageHidden } from "./use-live-reads";
 import { type Run, useResults } from "./use-results";
 import { useView, writeView } from "./use-view";
@@ -36,27 +34,8 @@ const TITLE: Record<Source, string> = {
   http: "HTTP requests"
 };
 
-// The services a query can keep: its top service terms (=, !=) narrow the
-// project's; with an or at the top, any.
-const watchedOf = (
-  query: string,
-  services: { id: number; name: string }[]
-): Set<number> => {
-  const { terms, or } = filterOf(query);
-  let kept = services;
-  if (!or)
-    for (const t of terms) {
-      if (t.name !== "service") continue;
-      const is = (s: { id: number; name: string }) =>
-        s.name === t.value || String(s.id) === t.value;
-      if (t.op === "=") kept = kept.filter(is);
-      else if (t.op === "!=") kept = kept.filter((s) => !is(s));
-    }
-  return new Set(kept.map((s) => s.id));
-};
-
-// The explorer: a query bar, the range, the sources and suggestions, then
-// the result's histogram, rows and the picked row's detail. Live reads the
+// The explorer: the filter bar and the range, then the result's histogram,
+// rows and the picked row's detail. Live reads the
 // rows newer than the newest shown whenever the agents stream a line.
 export const Explorer = ({
   projectId,
@@ -66,8 +45,9 @@ export const Explorer = ({
   services: { id: number; name: string }[];
 }) => {
   const view = useView();
-  const { q, range } = view;
-  const viewKey = `${q}\n${range}\n${view.from}\n${view.to}`;
+  const { filters, range } = view;
+  const fkey = filtersKey(filters);
+  const viewKey = `${fkey}\n${range}\n${view.from}\n${view.to}`;
 
   // When the view last ran: a new view runs at once, and Run runs the same
   // view again. Null until the page is in the browser, so the server's
@@ -84,14 +64,14 @@ export const Explorer = ({
       ? null
       : range === "custom" && view.from !== null && view.to !== null
         ? {
-            query: q,
+            filters,
             from: view.from,
             to: view.to,
             relative: null,
             at: asked
           }
         : {
-            query: q,
+            filters,
             from: at - preset.seconds,
             to: at,
             relative: preset.seconds,
@@ -102,23 +82,14 @@ export const Explorer = ({
   const { first, answer } = results;
   const problem = queryErrorOf(first.error);
 
-  // The field holds the draft; a new view in the URL starts it over.
-  const [draft, setDraft] = useState(q);
-  const [draftFor, setDraftFor] = useState(q);
-  if (draftFor !== q) {
-    setDraftFor(q);
-    setDraft(q);
-  }
-
-  // A new query goes into the URL, as a step Back undoes; the same one runs
+  // New filters go into the URL, as a step Back undoes; the same ones run
   // again.
-  const runQuery = useCallback(
-    (text: string) => {
-      const next = text.trim() === "" ? "" : text;
-      if (next !== q) writeView({ q: next }, true);
+  const setFilters = useCallback(
+    (next: Filters) => {
+      if (filtersKey(next) !== fkey) writeView({ filters: next }, true);
       else setRan({ key: viewKey, at: Date.now() });
     },
-    [q, viewKey]
+    [fkey, viewKey]
   );
   const setRange = (key: RangeKey) => {
     if (key === "custom") {
@@ -129,17 +100,9 @@ export const Explorer = ({
     } else writeView({ range: key }, false);
   };
 
-  const shaped = useMemo(() => shape(q), [q]);
-  const source: Source =
-    answer?.source ?? (isSource(shaped.source) ? shaped.source : "logs");
-  // Puts text in the field and runs it.
-  const runText = (text: string) => {
-    setDraft(text);
-    runQuery(text);
-  };
-  const addTerm = (name: string, op: string, value: string) => {
-    runText(withTerm(q, source, name, op, value));
-  };
+  const source = answer?.source ?? filters.source;
+  const narrow = (patch: Partial<Filters>) =>
+    setFilters({ ...filters, ...patch });
 
   // The row whose line was clicked; a new run picks none.
   const [pick, setPick] = useState<{ key: string; id: string } | null>(null);
@@ -173,11 +136,11 @@ export const Explorer = ({
     scroller.current?.scrollTo({ top: 0 });
   };
 
-  const watched = watchedOf(q, services);
+  const watched = new Set(
+    filters.service ? [filters.service] : services.map((s) => s.id)
+  );
   const { copied: linkCopied, copy } = useCopy(2000);
 
-  const errorAt =
-    problem?.pos != null && draft === q ? charIndex(q, problem.pos) : null;
   const total = answer
     ? answer.histogram.buckets.reduce(
         (sum, b) => sum + Object.values(b.counts).reduce((a, n) => a + n, 0),
@@ -200,13 +163,11 @@ export const Explorer = ({
 
   return (
     <div className="flex flex-col gap-4">
-      <section className="flex flex-col gap-3" aria-label="Query">
-        <QueryBar
-          draft={draft}
-          onDraft={setDraft}
-          onRun={() => runQuery(draft)}
-          errorAt={errorAt}
-          describedBy={problem ? QUERY_ERROR_ID : undefined}
+      <section className="flex flex-col gap-3" aria-label="Filters">
+        <FilterBar
+          filters={filters}
+          onFilters={setFilters}
+          services={services}
           range={range}
           onRange={setRange}
           custom={
@@ -218,7 +179,6 @@ export const Explorer = ({
           following={following}
           onLive={() => setLive((v) => !v)}
         />
-        <SourceChips query={q} source={shaped.source} onQuery={runText} />
       </section>
 
       <section
@@ -281,7 +241,7 @@ export const Explorer = ({
         </div>
 
         {problem ? (
-          <QueryErrorBox query={q} problem={problem} />
+          <QueryErrorBox problem={problem} />
         ) : !answer || first.error ? (
           // Loading, history unavailable, or another failure.
           <div className="flex flex-col gap-1.5 p-4">
@@ -308,10 +268,10 @@ export const Explorer = ({
               to={answer.to}
               rangeLabel={rangeLabel}
               onTerm={(group) =>
-                addTerm(
-                  answer.source === "http" ? "status" : "level",
-                  "=",
-                  group
+                narrow(
+                  answer.source === "http"
+                    ? { status: [group as Status] }
+                    : { levels: [group as Level] }
                 )
               }
             />
@@ -324,7 +284,7 @@ export const Explorer = ({
               <ResultTable
                 rows={results.rows}
                 source={answer.source}
-                words={shaped.words}
+                words={filters.search ? [filters.search] : []}
                 picked={picked}
                 onPick={(id) =>
                   setPick(id === null ? null : { key: results.key, id })
@@ -371,12 +331,12 @@ export const Explorer = ({
                     ? moment(results.older.oldest ?? answer.from)
                     : null
                 }
-                empty={`No ${answer.source === "http" ? "requests" : "lines"} match this query between ${span(answer.from, answer.to)} UTC.`}
+                empty={`No ${answer.source === "http" ? "requests" : "lines"} match these filters between ${span(answer.from, answer.to)} UTC.`}
               />
               <RowDetail
                 row={pickedRow}
                 source={answer.source}
-                onTerm={addTerm}
+                onFilter={narrow}
                 onClose={() => {
                   // Back to the line that opened it.
                   if (picked)

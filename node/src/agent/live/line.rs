@@ -23,13 +23,13 @@ use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 use tokio_tungstenite::tungstenite::{self, Message};
 use tokio_tungstenite::{Connector, MaybeTlsStream, WebSocketStream};
 use tokio_util::sync::CancellationToken;
-use url::Url;
 
 use super::outbox::Outbox;
 use crate::agent::backoff::{MAX_BACKOFF, doubled, jittered, unit};
 use crate::agent::config::Config;
 use crate::agent::containers::is_container_id;
-use crate::agent::http::user_agent;
+use crate::meridian;
+use crate::node::user_agent;
 use crate::report::report;
 
 /// Meridian pings every 3 s, so this much silence means the line is dead.
@@ -133,19 +133,17 @@ pub struct Leases {
 }
 
 impl Line {
-    pub fn new(config: &Config) -> Result<(Self, Leases), TlsError> {
-        let connector = Connector::Rustls(Arc::new(pin::client_config(config.pin)?));
-        // The URL was checked when the configuration was read.
-        let origin = Url::parse(&config.url).map_or_else(
-            |_| String::new(),
-            |url| {
-                let host = url.host_str().unwrap_or_default();
-                match url.port() {
-                    Some(port) => format!("{}://{host}:{port}", url.scheme()),
-                    None => format!("{}://{host}", url.scheme()),
-                }
-            },
-        );
+    pub fn new(config: &Config, server: &meridian::Config) -> Result<(Self, Leases), TlsError> {
+        let connector = Connector::Rustls(Arc::new(pin::client_config(server.pin)?));
+        let url = &server.url;
+        let origin = {
+            let host = url.host_str().unwrap_or_default();
+            match url.port() {
+                Some(port) => format!("{}://{host}:{port}", url.scheme()),
+                None => format!("{}://{host}", url.scheme()),
+            }
+        };
+        let base = url.as_str().trim_end_matches('/');
         // Strings only: it always serializes.
         let hello = serde_json::to_string(&Hello {
             machine_id: config.machine_id.clone(),
@@ -156,9 +154,9 @@ impl Line {
         let (watches, watches_rx) = mpsc::channel(WATCHES_WAITING);
         let (tails, tails_rx) = mpsc::channel(TAILS_WAITING);
         let line = Self {
-            endpoint: format!("ws{}{LINE_PATH}", config.url.trim_start_matches("http")),
+            endpoint: format!("ws{}{LINE_PATH}", base.trim_start_matches("http")),
             origin,
-            token: config.token.clone(),
+            token: server.token.clone(),
             hello,
             connector,
             ready,

@@ -17,7 +17,6 @@ use meridian_proto::duration::format_duration;
 pub use self::container::{Details, Health, Restart, Spec, State, Summary};
 pub use self::exec::ExecOutput;
 pub use self::image::ImageRef;
-use super::DockerHost;
 
 /// How long Docker has to answer a call before it fails. A pull's or an
 /// exec's stream is not bounded by it, only the wait for its first answer.
@@ -26,12 +25,6 @@ const CALL_TIMEOUT: Duration = Duration::from_secs(120);
 /// A Docker call failed.
 #[derive(Debug, thiserror::Error)]
 pub enum DockerError {
-    #[error("connect to Docker at {host}")]
-    Connect {
-        host: String,
-        #[source]
-        source: BollardError,
-    },
     #[error("{action}")]
     Api {
         action: String,
@@ -75,29 +68,13 @@ pub struct Engine {
 }
 
 impl Engine {
-    /// Connects to `host` and settles on the API version both sides speak:
-    /// daemons refuse a version above their own, and new ones any below
-    /// 1.44.
-    pub async fn connect(host: &DockerHost) -> Result<Self, DockerError> {
-        let connect = |source| DockerError::Connect {
-            host: host.to_string(),
-            source,
-        };
-        let version = bollard::API_DEFAULT_VERSION;
-        let timeout = CALL_TIMEOUT.as_secs();
-        let docker = match host {
-            DockerHost::Unix(path) => {
-                Docker::connect_with_unix(&path.to_string_lossy(), timeout, version)
-            }
-            DockerHost::Tcp(addr) => Docker::connect_with_http(addr, timeout, version),
+    /// The deploys' calls on the shared connection, each bounded by
+    /// [`CALL_TIMEOUT`].
+    pub fn new(docker: Docker) -> Self {
+        Self {
+            docker: docker.with_timeout(CALL_TIMEOUT),
         }
-        .map_err(connect)?;
-        let docker = docker.negotiate_version().await.map_err(connect)?;
-        Ok(Self { docker })
     }
 }
 
-/// A container id cut to Docker's short form, for messages.
-pub fn short(id: &str) -> &str {
-    id.get(..12).unwrap_or(id)
-}
+pub use crate::docker::short;

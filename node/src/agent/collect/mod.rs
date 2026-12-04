@@ -18,8 +18,8 @@ use tokio_util::sync::CancellationToken;
 
 use crate::agent::config::Config;
 use crate::agent::docker::Docker;
-use crate::agent::http::ClientError;
 use crate::agent::hub::StatsHub;
+use crate::meridian::{self, MeridianError};
 use follow::Follower;
 use metrics::Metrics;
 use positions::Positions;
@@ -43,11 +43,12 @@ impl Collection {
 /// once all have stopped after `shutdown`, the positions saved a last time.
 pub async fn start(
     config: &Config,
+    server: &meridian::Config,
     docker: Docker,
     hub: StatsHub,
     shutdown: CancellationToken,
-) -> Result<(Collection, JoinHandle<()>), ClientError> {
-    let sender = Sender::new(config)?;
+) -> Result<(Collection, JoinHandle<()>), MeridianError> {
+    let sender = Sender::new(config, server)?;
     let positions = Positions::load(&config.state_dir).await;
     let (shipper, shipping) = shipper::shipper(sender, positions.clone(), shutdown.clone());
     let metrics = Metrics::new(docker.clone(), hub, shipper.clone());

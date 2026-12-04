@@ -7,6 +7,7 @@
 pub mod agent;
 pub mod build;
 pub mod cli;
+pub mod docker;
 pub mod meridian;
 pub mod mesh;
 pub mod node;

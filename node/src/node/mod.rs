@@ -18,21 +18,19 @@ mod reports;
 mod state;
 mod tunnel;
 
-use std::fmt;
 use std::path::PathBuf;
 use std::time::Duration;
 
 use tokio::time::MissedTickBehavior;
 use tokio_util::sync::CancellationToken;
 
-use self::docker::DockerError;
 use self::reconcile::{Node, PassError};
 use self::state::StateError;
+use crate::docker::{DockerHost, DockerHostError};
 use crate::meridian::{self, MeridianError};
 use crate::report::report;
 use crate::{env_or, mesh};
 
-pub const DEFAULT_DOCKER_HOST: &str = "unix:///var/run/docker.sock";
 pub const DEFAULT_STATE_PATH: &str = "/var/lib/meridian-node/state.json";
 /// The proxy's image without a tag; a release runs the proxy of its own version.
 pub const PROXY_REPO: &str = "ghcr.io/bigint/meridian-proxy";
@@ -78,7 +76,7 @@ pub enum ConfigError {
 impl Config {
     pub fn from_env(interval: Duration) -> Result<Self, ConfigError> {
         let meridian = meridian::Config::from_env()?;
-        let docker = DockerHost::parse(&env_or("DOCKER_HOST", DEFAULT_DOCKER_HOST))?;
+        let docker = DockerHost::from_env()?;
         Ok(Self {
             meridian,
             interval,
@@ -95,70 +93,26 @@ impl Config {
     }
 }
 
-/// Where the Docker daemon listens, as `DOCKER_HOST` names it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum DockerHost {
-    /// `unix://<path>`.
-    Unix(PathBuf),
-    /// `tcp://<host:port>`, plain HTTP.
-    Tcp(String),
-}
-
-/// A `DOCKER_HOST` meridian-node can't dial.
-#[derive(Debug, thiserror::Error)]
-pub enum DockerHostError {
-    #[error("DOCKER_HOST must start with unix:// or tcp:// (got {0:?})")]
-    Scheme(String),
-    #[error("DOCKER_HOST {0:?} has no address")]
-    NoAddress(String),
-}
-
-impl DockerHost {
-    pub fn parse(value: &str) -> Result<Self, DockerHostError> {
-        let host = if let Some(path) = value.strip_prefix("unix://") {
-            Self::Unix(path.into())
-        } else if let Some(addr) = value.strip_prefix("tcp://") {
-            Self::Tcp(addr.to_owned())
-        } else {
-            return Err(DockerHostError::Scheme(value.to_owned()));
-        };
-        let empty = match &host {
-            Self::Unix(path) => path.as_os_str().is_empty(),
-            Self::Tcp(addr) => addr.is_empty(),
-        };
-        if empty {
-            return Err(DockerHostError::NoAddress(value.to_owned()));
-        }
-        Ok(host)
-    }
-}
-
-impl fmt::Display for DockerHost {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Unix(path) => write!(f, "unix://{}", path.display()),
-            Self::Tcp(addr) => write!(f, "tcp://{addr}"),
-        }
-    }
-}
-
 /// Why `meridian-node` stopped.
 #[derive(Debug, thiserror::Error)]
 pub enum NodeError {
     #[error("setting up the Meridian client")]
     Meridian(#[from] MeridianError),
     #[error(transparent)]
-    Docker(#[from] DockerError),
-    #[error(transparent)]
     State(#[from] StateError),
 }
 
 /// Runs `meridian-node` until `shutdown`: polls, applies and reports every
 /// `config.interval`. A failed pass is logged and the next runs on time.
-/// Returns an error only for what retrying can't fix.
-pub async fn run(config: Config, shutdown: CancellationToken) -> Result<(), NodeError> {
+/// Returns an error only for what retrying can't fix. `docker` is the
+/// shared connection to the host's Docker.
+pub async fn run(
+    config: Config,
+    docker: bollard::Docker,
+    shutdown: CancellationToken,
+) -> Result<(), NodeError> {
     let interval = config.interval;
-    let mut node = Node::open(config, shutdown.clone()).await?;
+    let mut node = Node::open(config, docker, shutdown.clone()).await?;
     node.start().await;
 
     let mut ticks = tokio::time::interval(interval);

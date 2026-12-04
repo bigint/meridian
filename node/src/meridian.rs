@@ -1,13 +1,14 @@
-//! The HTTP client `meridian-node` and `meridian-builder` share for Meridian's
-//! `/agent` endpoints: Meridian's URL, the agent token as a bearer token,
-//! and TLS that trusts the system roots or only the key `MERIDIAN_PIN`
-//! names. Each command keeps its own endpoints and their errors.
+//! The HTTP client `meridian-node`, its agent and `meridian-builder` share
+//! for Meridian's `/agent` endpoints: Meridian's URL, the agent token as a
+//! bearer token, and TLS that trusts the system roots or only the key
+//! `MERIDIAN_PIN` names. Each user keeps its own endpoints and their errors.
 
 use std::fmt;
 use std::net::IpAddr;
 use std::time::Duration;
 
 use meridian_proto::pin::{self, InvalidPin, Pin, TlsError};
+use reqwest::redirect::Policy;
 use reqwest::{Method, RequestBuilder};
 use url::{Host, Url};
 
@@ -19,6 +20,8 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 const KEEPALIVE: Duration = Duration::from_secs(30);
 /// How long an idle connection is kept for the next request.
 const IDLE_TIMEOUT: Duration = Duration::from_secs(90);
+/// The most of an answer's body [`read_answer`] reads.
+pub const MAX_ANSWER: usize = 64 << 10;
 
 /// Where Meridian is and how to reach it, from the environment.
 #[derive(Clone)]
@@ -150,8 +153,9 @@ impl fmt::Debug for Meridian {
 impl Meridian {
     /// A client that says it is `user_agent` (`meridian-node/<version>`) and
     /// gives each request `timeout` overall; none for requests that set
-    /// their own, such as a source download. Redirects are followed, and
-    /// drop the token when they leave Meridian's host.
+    /// their own, such as a source download. Redirects are never followed:
+    /// that would send the token to wherever the redirect points, and turn
+    /// a POST into a GET. A redirect is the unexpected status it is.
     pub fn new(
         config: &Config,
         user_agent: &str,
@@ -163,7 +167,8 @@ impl Meridian {
             .user_agent(user_agent)
             .connect_timeout(CONNECT_TIMEOUT)
             .tcp_keepalive(KEEPALIVE)
-            .pool_idle_timeout(IDLE_TIMEOUT);
+            .pool_idle_timeout(IDLE_TIMEOUT)
+            .redirect(Policy::none());
         if let Some(timeout) = timeout {
             builder = builder.timeout(timeout);
         }
@@ -189,8 +194,13 @@ impl Meridian {
 
     /// A request for `path` carrying the agent token.
     pub fn request(&self, method: Method, path: &str) -> Result<RequestBuilder, MeridianError> {
-        let url = self.url(path)?;
-        Ok(self.client.request(method, url).bearer_auth(&self.token))
+        Ok(self.request_to(method, self.url(path)?))
+    }
+
+    /// A request for `url`, made once with [`Meridian::url`], carrying the
+    /// agent token.
+    pub fn request_to(&self, method: Method, url: Url) -> RequestBuilder {
+        self.client.request(method, url).bearer_auth(&self.token)
     }
 
     /// The underlying client, for a request [`Meridian::request`] doesn't
@@ -198,4 +208,20 @@ impl Meridian {
     pub fn client(&self) -> &reqwest::Client {
         &self.client
     }
+}
+
+/// Up to [`MAX_ANSWER`] bytes of `response`'s body; the rest is left unread,
+/// and a body that breaks off is whatever arrived.
+pub async fn read_answer(mut response: reqwest::Response) -> Vec<u8> {
+    let mut body = Vec::new();
+    while body.len() < MAX_ANSWER {
+        match response.chunk().await {
+            Ok(Some(chunk)) => {
+                let room = MAX_ANSWER - body.len();
+                body.extend_from_slice(&chunk[..chunk.len().min(room)]);
+            }
+            Ok(None) | Err(_) => break,
+        }
+    }
+    body
 }

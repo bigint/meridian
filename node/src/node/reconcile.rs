@@ -69,8 +69,12 @@ pub struct Node {
 }
 
 impl Node {
-    /// Takes the state's lock, loads the state and connects to Docker.
-    pub async fn open(config: Config, shutdown: CancellationToken) -> Result<Self, NodeError> {
+    /// Takes the state's lock and loads the state.
+    pub async fn open(
+        config: Config,
+        docker: bollard::Docker,
+        shutdown: CancellationToken,
+    ) -> Result<Self, NodeError> {
         let meridian = Meridian::new(&config.meridian, &user_agent(), Some(REQUEST_TIMEOUT))?;
         let holder = format!(
             "meridian-node@{} pid {}",
@@ -79,7 +83,7 @@ impl Node {
         );
         let lock = Lock::take(&config.state_path, holder).await?;
         let (store, state) = Store::load(config.state_path).await?;
-        let engine = Engine::connect(&config.docker).await?;
+        let engine = Engine::new(docker);
         Ok(Self {
             api: NodeApi::new(meridian),
             engine,

@@ -17,16 +17,18 @@ use meridian_proto::agent::telemetry::{
     BATCH_HEADER, MACHINE_HEADER, NDJSON_CONTENT_TYPE, SKIPPED_HEADER, TELEMETRY_PATH, Table,
     TelemetryRefusal,
 };
-use reqwest::StatusCode;
 use reqwest::header::{CONTENT_ENCODING, CONTENT_TYPE, RETRY_AFTER};
+use reqwest::{Method, StatusCode};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
+use url::Url;
 
 use super::positions::Positions;
 use super::shipper::{Event, Queued};
 use crate::agent::backoff::retry_after;
 use crate::agent::config::Config;
-use crate::agent::http::{self, ClientError, read_answer};
+use crate::meridian::{self, Meridian, MeridianError, read_answer};
+use crate::node::user_agent;
 use crate::report::report;
 
 const TELEMETRY_TIMEOUT: Duration = Duration::from_secs(30);
@@ -56,18 +58,17 @@ struct Answer {
 /// Posts batches to `/agent/telemetry`.
 #[derive(Debug)]
 pub struct Sender {
-    client: reqwest::Client,
-    endpoint: String,
-    token: String,
+    meridian: Meridian,
+    endpoint: Url,
     machine: String,
 }
 
 impl Sender {
-    pub fn new(config: &Config) -> Result<Self, ClientError> {
+    pub fn new(config: &Config, server: &meridian::Config) -> Result<Self, MeridianError> {
+        let meridian = Meridian::new(server, &user_agent(), Some(TELEMETRY_TIMEOUT))?;
         Ok(Self {
-            client: http::client(config.pin, TELEMETRY_TIMEOUT)?,
-            endpoint: format!("{}{TELEMETRY_PATH}", config.url),
-            token: config.token.clone(),
+            endpoint: meridian.url(TELEMETRY_PATH)?,
+            meridian,
             machine: config.machine_id.clone(),
         })
     }
@@ -164,11 +165,11 @@ impl Sender {
     }
 
     async fn post(&self, table: Table, id: &str, body: Vec<u8>) -> Result<Answer, reqwest::Error> {
+        let mut url = self.endpoint.clone();
+        url.query_pairs_mut().append_pair("table", table.as_str());
         let response = self
-            .client
-            // Table names are plain words: nothing to escape.
-            .post(format!("{}?table={}", self.endpoint, table.as_str()))
-            .bearer_auth(&self.token)
+            .meridian
+            .request_to(Method::POST, url)
             .header(CONTENT_ENCODING, "gzip")
             .header(CONTENT_TYPE, NDJSON_CONTENT_TYPE)
             .header(BATCH_HEADER, id)

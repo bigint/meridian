@@ -4,18 +4,21 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use meridian_proto::agent::snapshot::SNAPSHOTS_PATH;
-use reqwest::StatusCode;
+use meridian_proto::agent::snapshot::{MAX_SNAPSHOT_BYTES, SNAPSHOTS_PATH};
+use meridian_proto::agent::telemetry::{SourceHealth, Table};
 use reqwest::header::{CONTENT_TYPE, RETRY_AFTER};
+use reqwest::{Method, StatusCode};
 use tokio_util::sync::CancellationToken;
+use url::Url;
 
 use crate::VERSION;
 use crate::agent::backoff::{MAX_BACKOFF, next_delay, retry_after, unit};
 use crate::agent::collect::Collection;
 use crate::agent::config::Config;
 use crate::agent::docker::Docker;
-use crate::agent::http::{self, ClientError};
 use crate::agent::snapshot::{self, Encoded, SnapshotError};
+use crate::meridian::{self, Meridian, MeridianError};
+use crate::node::user_agent;
 use crate::report::report;
 
 /// One snapshot, taken and posted, may take this long.
@@ -39,8 +42,8 @@ pub enum TickError {
 pub struct Reporter {
     config: Config,
     docker: Docker,
-    client: reqwest::Client,
-    endpoint: String,
+    meridian: Meridian,
+    endpoint: Url,
     /// None with `MERIDIAN_LOGS` off: then the agent never collects.
     collection: Option<Collection>,
 }
@@ -48,23 +51,19 @@ pub struct Reporter {
 impl Reporter {
     pub fn new(
         config: Config,
+        server: &meridian::Config,
         docker: Docker,
         collection: Option<Collection>,
-    ) -> Result<Self, ClientError> {
-        let client = http::client(config.pin, POST_TIMEOUT)?;
-        let endpoint = format!("{}{SNAPSHOTS_PATH}", config.url);
+    ) -> Result<Self, MeridianError> {
+        let meridian = Meridian::new(server, &user_agent(), Some(POST_TIMEOUT))?;
+        let endpoint = meridian.url(SNAPSHOTS_PATH)?;
         Ok(Self {
             config,
             docker,
-            client,
+            meridian,
             endpoint,
             collection,
         })
-    }
-
-    /// One snapshot, for `--print`.
-    pub async fn snapshot(&self) -> Result<Vec<u8>, SnapshotError> {
-        Ok(self.take().await?.body)
     }
 
     /// Sends a snapshot now, then once per jittered interval, backing off
@@ -125,23 +124,14 @@ impl Reporter {
             Some(collection) => collection.health().await,
             None => BTreeMap::new(),
         };
-        let encoded = snapshot::take(&self.docker, &self.config, VERSION, health).await?;
-        if encoded.truncated {
-            tracing::warn!(
-                limit_bytes = meridian_proto::agent::snapshot::MAX_SNAPSHOT_BYTES,
-                containers_total = encoded.containers,
-                "snapshot truncated to fit payload cap"
-            );
-        }
-        Ok(encoded)
+        snapshot(&self.docker, &self.config, health).await
     }
 
     /// Posts one snapshot; any 2xx means Meridian took it.
     async fn post(&self, body: Vec<u8>) -> Result<(), TickError> {
         let response = self
-            .client
-            .post(&self.endpoint)
-            .bearer_auth(&self.config.token)
+            .meridian
+            .request_to(Method::POST, self.endpoint.clone())
             .header(CONTENT_TYPE, "application/json")
             .body(body)
             .send()
@@ -162,4 +152,22 @@ impl Reporter {
         }
         Ok(())
     }
+}
+
+/// One snapshot of `docker`'s containers, with each history source's
+/// `health`.
+pub async fn snapshot(
+    docker: &Docker,
+    config: &Config,
+    health: BTreeMap<Table, SourceHealth>,
+) -> Result<Encoded, SnapshotError> {
+    let encoded = snapshot::take(docker, config, VERSION, health).await?;
+    if encoded.truncated {
+        tracing::warn!(
+            limit_bytes = MAX_SNAPSHOT_BYTES,
+            containers_total = encoded.containers,
+            "snapshot truncated to fit payload cap"
+        );
+    }
+    Ok(encoded)
 }

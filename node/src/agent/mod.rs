@@ -16,12 +16,12 @@ mod config;
 mod containers;
 mod docker;
 mod host;
-mod http;
 mod hub;
 mod live;
 mod reporter;
 mod snapshot;
 
+use std::collections::BTreeMap;
 use std::io::{self, Write as _};
 use std::time::Duration;
 
@@ -29,63 +29,41 @@ use anyhow::Context as _;
 use tokio_util::sync::CancellationToken;
 
 pub use self::config::{Config, ConfigError};
-use self::docker::{ConnectError, Docker};
+use self::docker::Docker;
 use self::hub::StatsHub;
 use self::reporter::Reporter;
+use crate::meridian;
 use crate::report::report;
 
 /// The live line may take this long to say goodbye; shutdown never waits
 /// longer for it.
 const LIVE_GOODBYE: Duration = Duration::from_secs(2);
 
-/// The agent's settings were wrong: a usage error.
-#[derive(Debug, thiserror::Error)]
-pub enum SetupError {
-    #[error(transparent)]
-    Config(#[from] ConfigError),
-    #[error("invalid DOCKER_HOST")]
-    Docker(#[from] ConnectError),
-}
-
-/// The agent, set up from the environment and ready to run.
+/// The agent, ready to run.
 pub struct Agent {
     config: Config,
+    server: meridian::Config,
     docker: Docker,
 }
 
 impl Agent {
-    /// Reads the environment. `require_server` asks for Meridian's URL and
-    /// token, which [`Agent::print`] does without.
-    pub fn from_env(require_server: bool) -> Result<Self, SetupError> {
-        let config = Config::from_env(require_server)?;
-        let docker = Docker::connect(&config.docker_host)?;
-        Ok(Self { config, docker })
-    }
-
-    /// Whether the token and every report would cross the network in the
-    /// clear.
-    pub fn is_plain_http(&self) -> bool {
-        self.config.is_plain_http()
-    }
-
-    /// Takes one snapshot and writes it to stdout, posting nothing.
-    pub async fn print(self) -> anyhow::Result<()> {
-        let reporter =
-            Reporter::new(self.config, self.docker, None).context("build the HTTP client")?;
-        let mut body = reporter
-            .snapshot()
-            .await
-            .map_err(|err| anyhow::anyhow!("snapshot failed: {}", report(&err)))?;
-        body.push(b'\n');
-        io::stdout()
-            .write_all(&body)
-            .context("write the snapshot")?;
-        Ok(())
+    /// The agent with its own settings, Meridian's, and the connection to
+    /// Docker it shares with the rest of meridian-node.
+    pub fn new(config: Config, server: meridian::Config, docker: bollard::Docker) -> Self {
+        Self {
+            config,
+            server,
+            docker: Docker::new(docker),
+        }
     }
 
     /// Reports, streams and collects until `shutdown`.
     pub async fn run(self, shutdown: CancellationToken) -> anyhow::Result<()> {
-        let Self { config, docker } = self;
+        let Self {
+            config,
+            server,
+            docker,
+        } = self;
         tracing::info!(
             interval = meridian_proto::duration::format_duration(config.interval),
             machine_id = config.machine_id,
@@ -98,8 +76,14 @@ impl Agent {
         let hub = StatsHub::new(docker.clone());
         let live = if config.live {
             Some(
-                live::start(&config, docker.clone(), hub.clone(), shutdown.clone())
-                    .context("start the live line")?,
+                live::start(
+                    &config,
+                    &server,
+                    docker.clone(),
+                    hub.clone(),
+                    shutdown.clone(),
+                )
+                .context("start the live line")?,
             )
         } else {
             if config.logs {
@@ -110,15 +94,16 @@ impl Agent {
             None
         };
         let (collection, collecting) = if config.logs {
-            let (collection, task) = collect::start(&config, docker.clone(), hub, shutdown.clone())
-                .await
-                .context("start collection")?;
+            let (collection, task) =
+                collect::start(&config, &server, docker.clone(), hub, shutdown.clone())
+                    .await
+                    .context("start collection")?;
             (Some(collection), Some(task))
         } else {
             (None, None)
         };
 
-        Reporter::new(config, docker, collection)
+        Reporter::new(config, &server, docker, collection)
             .context("build the HTTP client")?
             .run(shutdown)
             .await;
@@ -134,4 +119,17 @@ impl Agent {
         tracing::info!("agent stopped");
         Ok(())
     }
+}
+
+/// Takes one snapshot and writes it to stdout, posting nothing.
+pub async fn print(config: Config, docker: bollard::Docker) -> anyhow::Result<()> {
+    let mut body = reporter::snapshot(&Docker::new(docker), &config, BTreeMap::new())
+        .await
+        .map_err(|err| anyhow::anyhow!("snapshot failed: {}", report(&err)))?
+        .body;
+    body.push(b'\n');
+    io::stdout()
+        .write_all(&body)
+        .context("write the snapshot")?;
+    Ok(())
 }

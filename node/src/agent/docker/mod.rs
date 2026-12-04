@@ -1,5 +1,6 @@
-//! The Docker Engine API, as the agent uses it: it only ever reads. Docker's
-//! answers are reduced at once to the few fields the agent reports.
+//! The Docker Engine API, as the agent uses it: it only ever reads, on the
+//! connection it shares with the rest of meridian-node. Docker's answers are
+//! reduced at once to the few fields the agent reports.
 
 mod logs;
 mod stats;
@@ -19,21 +20,10 @@ pub use stats::{Counters, round_to};
 /// How long a one-shot call may take, and a stream to answer.
 pub const DOCKER_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// What a `DOCKER_HOST` may start with.
-const SCHEMES: [&str; 3] = ["unix://", "tcp://", "http://"];
-
 /// The Docker client. Cheap to clone.
 #[derive(Debug, Clone)]
 pub struct Docker {
     api: bollard::Docker,
-}
-
-#[derive(Debug, thiserror::Error)]
-pub enum ConnectError {
-    #[error("unsupported scheme in {0:?} (want unix:// or tcp://)")]
-    Scheme(String),
-    #[error("cannot use {0:?}")]
-    Host(String, #[source] BollardError),
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -110,18 +100,13 @@ impl Inspected {
 }
 
 impl Docker {
-    /// A client for `host`, which the first call reaches; nothing is dialed
-    /// here. Requests go unversioned, so any Docker answers in its own API.
-    pub fn connect(host: &str) -> Result<Self, ConnectError> {
-        if !SCHEMES.iter().any(|scheme| host.starts_with(scheme)) {
-            return Err(ConnectError::Scheme(host.to_owned()));
+    /// The agent's reads on the shared connection. Its timeout bounds
+    /// the time to the response headers, which is also what a stream may
+    /// take to start.
+    pub fn new(api: bollard::Docker) -> Self {
+        Self {
+            api: api.with_timeout(DOCKER_TIMEOUT),
         }
-        // bollard's timeout bounds the time to the response headers, which
-        // is also what a stream may take to start.
-        let api = bollard::Docker::connect_with_host(host)
-            .map_err(|err| ConnectError::Host(host.to_owned(), err))?
-            .with_timeout(DOCKER_TIMEOUT);
-        Ok(Self { api })
     }
 
     /// Every container, running or not.

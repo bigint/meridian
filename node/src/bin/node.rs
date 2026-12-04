@@ -8,12 +8,13 @@ use std::time::Duration;
 
 use anyhow::Context as _;
 use clap::{Args, Parser, Subcommand};
-use meridian_node::agent::Agent;
+use meridian_node::agent::{self, Agent};
 use meridian_node::cli::{
     Exit, Rest, checked_interval, exit_code, failure, init_tracing, no_command, print,
     unknown_command, until_signal, usage,
 };
-use meridian_node::{VERSION, mesh, node};
+use meridian_node::docker::{self, DockerHost};
+use meridian_node::{VERSION, meridian, mesh, node};
 use meridian_proto::duration::{format_duration, parse_go_duration};
 use tokio_util::sync::CancellationToken;
 
@@ -97,13 +98,9 @@ fn dispatch(cli: Cli) -> Result<(), Exit> {
         Command::Run(args) => {
             let interval = checked_interval(args.interval, &args.rest)?;
             let config = node::Config::from_env(interval).map_err(usage)?;
-            let agent = Agent::from_env(true).map_err(usage)?;
+            let agent = agent::Config::from_env().map_err(usage)?;
             init_tracing();
-            if config.meridian.is_plain_http() {
-                tracing::warn!(
-                    "MERIDIAN_URL is plain http: the token and every report cross the network unencrypted. Use https://, or keep Meridian on a network you trust, such as a VPN or tailnet"
-                );
-            }
+            warn_if_plain(&config.meridian);
             tracing::info!(
                 "meridian-node: {VERSION} starting, polling {} every {}",
                 config.meridian.url,
@@ -118,33 +115,49 @@ fn dispatch(cli: Cli) -> Result<(), Exit> {
             if let Some(arg) = rest.rest.first() {
                 return Err(usage(anyhow::anyhow!("unexpected argument {arg:?}")));
             }
-            let agent = Agent::from_env(!print_only).map_err(usage)?;
-            init_tracing();
+            let host = DockerHost::from_env().map_err(usage)?;
+            let config = agent::Config::from_env().map_err(usage)?;
             if print_only {
-                return until_signal(|_| agent.print());
+                init_tracing();
+                return until_signal(|_| async move {
+                    agent::print(config, docker::connect(&host).await?).await
+                });
             }
-            if agent.is_plain_http() {
-                tracing::warn!(
-                    "MERIDIAN_URL is plain http: the token and every report cross the network unencrypted. Use https://, or keep Meridian on a network you trust, such as a VPN or tailnet"
-                );
-            }
+            let server = meridian::Config::from_env().map_err(usage)?;
+            init_tracing();
+            warn_if_plain(&server);
             tracing::info!("meridian-node: {VERSION} starting, as the agent only");
-            until_signal(|shutdown| agent.run(shutdown))
+            until_signal(|shutdown| async move {
+                let docker = docker::connect(&host).await?;
+                Agent::new(config, server, docker).run(shutdown).await
+            })
         }
     }
 }
 
-/// The node and the agent side by side until `shutdown`. Whichever stops
-/// first stops the other, so a failure in either ends the process and
-/// systemd starts both again.
+/// A warning when the token and every report would cross the network in
+/// the clear.
+fn warn_if_plain(server: &meridian::Config) {
+    if server.is_plain_http() {
+        tracing::warn!(
+            "MERIDIAN_URL is plain http: the token and every report cross the network unencrypted. Use https://, or keep Meridian on a network you trust, such as a VPN or tailnet"
+        );
+    }
+}
+
+/// The node and the agent side by side until `shutdown`, on one connection
+/// to Docker. Whichever stops first stops the other, so a failure in either
+/// ends the process and systemd starts both again.
 async fn run(
     config: node::Config,
-    agent: Agent,
+    agent: agent::Config,
     shutdown: CancellationToken,
 ) -> anyhow::Result<()> {
+    let docker = docker::connect(&config.docker).await?;
+    let agent = Agent::new(agent, config.meridian.clone(), docker.clone());
     let stop = shutdown.child_token();
     let mut observing = tokio::spawn(agent.run(stop.clone()));
-    let deploying = node::run(config, stop.clone());
+    let deploying = node::run(config, docker, stop.clone());
     tokio::pin!(deploying);
     let (deployed, observed) = tokio::select! {
         deployed = &mut deploying => {

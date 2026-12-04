@@ -80,10 +80,7 @@ pub fn is_hex(s: &str) -> bool {
     s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
-/// A container id as the docker CLI shows it, for log lines.
-pub fn short(id: &str) -> &str {
-    id.get(..12).unwrap_or(id)
-}
+pub use crate::docker::short;
 
 /// The id of the container the agent runs in, never to be tailed: the full
 /// id when the mounts show it (Docker bind-mounts `hostname`, `hosts` and

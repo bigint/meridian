@@ -28,11 +28,12 @@ pub use batcher::LINE_OVERHEAD;
 /// three have stopped after `shutdown`.
 pub fn start(
     config: &Config,
+    server: &crate::meridian::Config,
     docker: Docker,
     hub: StatsHub,
     shutdown: CancellationToken,
 ) -> Result<JoinHandle<()>, TlsError> {
-    let (line, leases) = Line::new(config)?;
+    let (line, leases) = Line::new(config, server)?;
     let sampler = Sampler::new(hub, leases.outbox.clone());
     let tailer = Tailer::new(docker, leases.outbox, config.logs, own_container_id());
     Ok(tokio::spawn(async move {

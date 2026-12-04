@@ -24,7 +24,7 @@ pub const MAX_MESSAGE: usize = 8 << 10;
 const MAX_PATH: usize = 2 << 10;
 const MAX_USER_AGENT: usize = 512;
 const MAX_SHORT: usize = 1 << 10;
-/// Containers are kept by the first 12 characters of their id, as Torii
+/// Containers are kept by the first 12 characters of their id, as the proxy
 /// and `docker ps` show them.
 const REPLICA_LEN: usize = 12;
 

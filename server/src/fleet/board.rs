@@ -13,7 +13,7 @@ use super::state::{State, health_rank, worst};
 use crate::ingest;
 use crate::servers::{Labels, Server};
 
-/// The one role a service runs as: Kaji's role name for it.
+/// The one role a service runs as: meridian-node's role name for it.
 pub const WEB_ROLE: &str = "web";
 /// The server labels the board filters and groups by.
 pub const LABELS: [&str; 3] = ["region", "provider", "role"];
@@ -380,7 +380,7 @@ async fn all_servers(db: &mut PgConnection) -> Result<Vec<Server>, FleetError> {
         "SELECT id, machine_id, name, hostname, labels,
              latitude, longitude, agent_version, interval_seconds, last_seen_at,
              roles, public_ip, mesh_index, node_index,
-             wg_public_key, torii_address, memory_free, collect_health,
+             wg_public_key, proxy_address, memory_free, collect_health,
              collect_reported_at, deleted_at, created_at, updated_at
            FROM servers ORDER BY name, id",
     )

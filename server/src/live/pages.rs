@@ -1,5 +1,5 @@
 //! The logs and traffic pages' JSON: the containers a page merges, each
-//! with a label and a tone, the names Torii's request lines can be read
+//! with a label and a tone, the names the proxy's request lines can be read
 //! with, and the grant the page's `/live` stream opens with. The endpoints
 //! (`api::logs`) answer with these.
 
@@ -151,7 +151,7 @@ impl Hub {
         Ok(Some(self.logs_view(user, &rows).await?))
     }
 
-    /// `GET /api/traffic`: Torii on every server, the first 20 by server.
+    /// `GET /api/traffic`: the proxy on every server, the first 20 by server.
     pub async fn fleet_traffic(&self, user: i64) -> Result<LogView, PagesError> {
         let db = self.store().read();
         let rows = sqlx::query_as::<_, Row>(
@@ -247,8 +247,8 @@ fn sources(rows: &[Row]) -> Vec<LogSource> {
         .collect()
 }
 
-/// For Torii's request lines: the containers a proxy among `rows` can send
-/// a request to, by the 12-character id Kaji deploys them with, named with
+/// For the proxy's request lines: the containers a proxy among `rows` can send
+/// a request to, by the 12-character id meridian-node deploys them with, named with
 /// a short version.
 async fn targets(db: &PgPool, rows: &[Row]) -> Result<StringMap, sqlx::Error> {
     let servers: Vec<i64> = rows

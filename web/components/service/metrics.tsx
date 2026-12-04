@@ -619,7 +619,7 @@ const StatusCodes = ({
         </Facts>
       </div>
       <div className="mt-auto border-t border-line px-4 py-2.5 text-xs text-ink-muted">
-        Counted by Torii from every request it proxied.
+        Counted by the proxy from every request it served.
       </div>
     </>
   );

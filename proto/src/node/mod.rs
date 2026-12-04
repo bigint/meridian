@@ -1,4 +1,4 @@
-//! The contract between Meridian and `kaji node`: the desired state a server
+//! The contract between Meridian and `meridian-node`: the desired state a server
 //! pulls from `GET /agent/desired`, the reports it sends to
 //! `POST /agent/reports`, and the join a new server makes at
 //! `POST /agent/join`.
@@ -36,9 +36,9 @@ pub const MAX_KEY_BYTES: usize = 100;
 /// longer errors are cut between characters.
 pub const MAX_ERROR_BYTES: usize = 4 << 10;
 
-/// Torii's mesh listener: other nodes' Torii send the requests for this
+/// The proxy's mesh listener: other nodes' proxies send the requests for this
 /// node's services here, and it serves only this node's own.
-pub const TORII_MESH_PORT: u16 = 8081;
+pub const PROXY_MESH_PORT: u16 = 8081;
 
 /// The ETag of a desired state: its revision, quoted. A node keeps the bare
 /// revision and sends this in `If-None-Match`.
@@ -56,7 +56,7 @@ pub struct Desired {
     /// no traffic.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tunnel: Option<Tunnel>,
-    /// Where each domain served on another node goes: that node's Torii, at
+    /// Where each domain served on another node goes: that node's proxy, at
     /// its mesh listener. A request for one can reach this node through the
     /// shared tunnel.
     #[serde(
@@ -72,8 +72,8 @@ pub struct Desired {
     pub remove: Vec<String>,
 }
 
-/// The Cloudflare Tunnel every node runs a connector of, beside Torii.
-/// Cloudflare holds its configuration, which sends every request to Torii's
+/// The Cloudflare Tunnel every node runs a connector of, beside the proxy.
+/// Cloudflare holds its configuration, which sends every request to the proxy's
 /// tunnel listener on whichever node it reached.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Tunnel {
@@ -133,7 +133,7 @@ impl fmt::Debug for Peer {
     }
 }
 
-/// One replica of a service, resolved by Meridian: everything `kaji node`
+/// One replica of a service, resolved by Meridian: everything `meridian-node`
 /// needs to run it.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Unit {
@@ -152,10 +152,10 @@ pub struct Unit {
     #[serde(deserialize_with = "null_as_default")]
     pub env: BTreeMap<String, String>,
     pub port: u16,
-    /// The domains Torii routes to it; none for a private service.
+    /// The domains the proxy routes to it; none for a private service.
     #[serde(deserialize_with = "null_as_default")]
     pub domains: Vec<String>,
-    /// The path Torii's health check requests; empty means `/`.
+    /// The path the proxy's health check requests; empty means `/`.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub health_path: String,
     pub restart: Restart,
@@ -216,10 +216,10 @@ impl RestartPolicy {
 pub struct Report {
     #[serde(deserialize_with = "null_as_default")]
     pub units: Vec<UnitReport>,
-    /// This node's Torii mesh listener, `<ip>:8081` on its container subnet;
-    /// empty while it has no Torii.
+    /// This node's proxy mesh listener, `<ip>:8081` on its container subnet;
+    /// empty while it has no proxy.
     #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub torii: String,
+    pub proxy: String,
 }
 
 /// A node's status for one unit.
@@ -277,7 +277,7 @@ pub struct JoinRequest {
     pub hostname: String,
     pub machine_id: String,
     pub public_ip: String,
-    /// The WireGuard public key `kaji mesh-key` printed.
+    /// The WireGuard public key `meridian-node mesh-key` printed.
     pub wg_public_key: String,
 }
 

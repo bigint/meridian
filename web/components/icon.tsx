@@ -99,7 +99,7 @@ const ICONS = {
   download: ArrowDown,
   upload: ArrowUp,
   git_host: FolderGit2,
-  kaji: Ship,
+  integration: Ship,
   logs: ScrollText,
   traffic: ArrowLeftRight,
   // Drift states, and a deploy going out.

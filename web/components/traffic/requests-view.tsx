@@ -81,7 +81,7 @@ const problemOf = (error: unknown): string | null => {
   return typeof body?.message === "string" ? body.message : error.message;
 };
 
-// Requests: one list, newest first. Each request Torii proxies streams in
+// Requests: one list, newest first. Each request the proxy serves streams in
 // at the top as it happens; the requests ClickHouse keeps page in below,
 // back to the range's start. A request shows once, whichever way it came,
 // and a forwarded one shows as the node that served it. The parent keys
@@ -94,7 +94,7 @@ export const RequestsView = ({
 }: {
   // The live stream's grant and sources; undefined while it loads.
   view: LogView | undefined;
-  // Service names by id, to say "web" for Torii's "svc-1-web".
+  // Service names by id, to say "web" for the proxy's "svc-1-web".
   names: ReadonlyMap<number, string>;
   serviceId: number | null;
   range: Range;
@@ -286,7 +286,7 @@ export const RequestsView = ({
   const said = !view
     ? "Connecting…"
     : n === 0
-      ? "No Torii reported"
+      ? "No proxy reported"
       : paused != null
         ? `Paused at ${clock(paused)}`
         : live === "connected"
@@ -356,7 +356,7 @@ export const RequestsView = ({
       {off.size > 0 && (
         <p className="text-xs text-ink-faint">
           Not streaming from {[...off].join(", ")}: its agent doesn&apos;t send
-          Torii&apos;s lines.
+          the proxy&apos;s lines.
         </p>
       )}
       {code && (

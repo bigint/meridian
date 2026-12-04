@@ -24,7 +24,7 @@ import { queries } from "@/lib/api/queries";
 import { pluralize } from "@/lib/text";
 
 // Every app's requests at once: the stored history (charts and tops) and
-// one list of requests, live from Torii at the top and stored below.
+// one list of requests, live from the proxy at the top and stored below.
 export const TrafficView = () => {
   useCrumbs([{ label: "Traffic" }]);
   const [range, setRange] = useRange();
@@ -105,7 +105,7 @@ export const TrafficView = () => {
     <>
       <PageHeader
         title="Traffic"
-        meta={view ? `Every app, through Torii on ${where}` : undefined}
+        meta={view ? `Every app, through the proxy on ${where}` : undefined}
       >
         <label className="flex items-center gap-2 text-xs font-medium text-ink-muted">
           Service

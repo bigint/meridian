@@ -19,8 +19,8 @@ updates:
   directories:
     - "/"
     - "/agent"
-    - "/kaji"
-    - "/torii"
+    - "/node"
+    - "/proxy"
   schedule:
     interval: weekly
   open-pull-requests-limit: 10

@@ -1,5 +1,5 @@
-//! Build jobs: the control plane's side of building. A builder's `kaji
-//! build` claims the oldest queued deployment, fetches its source through
+//! Build jobs: the control plane's side of building. A builder's
+//! `meridian-builder` claims the oldest queued deployment, fetches its source through
 //! Meridian, streams its log, and says how it ended; then the image deploys.
 //! The paths and bodies are `meridian_proto::build`'s.
 //!

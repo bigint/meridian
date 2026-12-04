@@ -6,9 +6,9 @@
 !/Cargo.lock
 !/rust-toolchain.toml
 !/proto/
-!/torii/
+!/proxy/
 !/agent/
-!/kaji/
+!/node/
 !/server/
 !/web/
 

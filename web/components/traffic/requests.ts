@@ -2,7 +2,7 @@ import type { Tone } from "@/components/ui/tone";
 import type { QueryResult } from "@/lib/api/queries";
 import { parseTime } from "@/lib/logs/time";
 
-// How requests read on the Traffic page, live from Torii's lines and stored
+// How requests read on the Traffic page, live from the proxy's lines and stored
 // from ClickHouse's http rows, in one list: newest first, each request once.
 
 // The most rows the list holds; past it, the oldest go.
@@ -12,7 +12,7 @@ export const KEEP = 2_000;
 const PAIR_MS = 5_000;
 
 // One request. A request for a service on another node is logged twice by
-// Torii: by the node it reached, which forwards it ("remote"), and by the
+// the proxy: by the node it reached, which forwards it ("remote"), and by the
 // node that served it. The list shows it once, as the node that served it,
 // with the forwarding node as via. ClickHouse keeps only the served row.
 export type Request = {
@@ -25,7 +25,7 @@ export type Request = {
   path: string;
   status: number;
   took: number; // ms
-  // Torii's name live ("svc-12-web"), the service's name stored.
+  // The proxy's name live ("svc-12-web"), the service's name stored.
   service: string;
   serviceId: number | null;
   country: string;
@@ -55,7 +55,7 @@ export const statusTone = (status: number): Tone => {
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 const num = (v: unknown) => (typeof v === "number" ? v : 0);
 
-// Torii names a service "svc-<id>-…": its id.
+// The proxy names a service "svc-<id>-…": its id.
 const serviceId = (name: string) => {
   const m = /^svc-(\d+)-/.exec(name);
   return m ? Number(m[1]) : null;
@@ -68,8 +68,8 @@ const keyOf = (r: Incoming): string => {
   return `${r.server}|${Math.floor(r.at)}|${r.method}|${r.host}|${r.path}|${r.status}`;
 };
 
-// A Torii access-log line as a request; null for anything else. server is
-// the node whose Torii logged it.
+// A proxy access-log line as a request; null for anything else. server is
+// the node whose proxy logged it.
 export const parseRequest = (
   line: { t: string; m: string },
   server: string

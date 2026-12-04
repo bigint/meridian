@@ -55,7 +55,7 @@ impl fmt::Display for Role {
 /// SELECT id, machine_id, name, hostname, labels,
 ///   latitude, longitude, agent_version, interval_seconds, last_seen_at,
 ///   roles, public_ip, mesh_index, node_index,
-///   wg_public_key, torii_address, memory_free, collect_health,
+///   wg_public_key, proxy_address, memory_free, collect_health,
 ///   collect_reported_at, deleted_at, created_at, updated_at
 /// FROM servers ...
 /// ```
@@ -80,7 +80,7 @@ pub struct Server {
     /// Its container subnet 10.211.k.0/24 when it is a node.
     pub node_index: Option<i64>,
     pub wg_public_key: Option<String>,
-    pub torii_address: Option<String>,
+    pub proxy_address: Option<String>,
     /// Free memory in bytes at the last snapshot.
     pub memory_free: Option<i64>,
     /// The agent's report on what it ships, a JSON object as it sent it.
@@ -122,7 +122,7 @@ pub async fn get(db: impl PgExecutor<'_>, id: i64) -> Result<Option<Server>, sql
         "SELECT id, machine_id, name, hostname, labels,
              latitude, longitude, agent_version, interval_seconds, last_seen_at,
              roles, public_ip, mesh_index, node_index,
-             wg_public_key, torii_address, memory_free, collect_health,
+             wg_public_key, proxy_address, memory_free, collect_health,
              collect_reported_at, deleted_at, created_at, updated_at
            FROM servers WHERE id = $1",
     )
@@ -137,7 +137,7 @@ pub async fn live(db: impl PgExecutor<'_>) -> Result<Vec<Server>, sqlx::Error> {
         "SELECT id, machine_id, name, hostname, labels,
              latitude, longitude, agent_version, interval_seconds, last_seen_at,
              roles, public_ip, mesh_index, node_index,
-             wg_public_key, torii_address, memory_free, collect_health,
+             wg_public_key, proxy_address, memory_free, collect_health,
              collect_reported_at, deleted_at, created_at, updated_at
            FROM servers WHERE deleted_at IS NULL ORDER BY id",
     )
@@ -152,7 +152,7 @@ pub async fn live_nodes(db: impl PgExecutor<'_>) -> Result<Vec<Server>, sqlx::Er
         "SELECT id, machine_id, name, hostname, labels,
              latitude, longitude, agent_version, interval_seconds, last_seen_at,
              roles, public_ip, mesh_index, node_index,
-             wg_public_key, torii_address, memory_free, collect_health,
+             wg_public_key, proxy_address, memory_free, collect_health,
              collect_reported_at, deleted_at, created_at, updated_at
            FROM servers WHERE deleted_at IS NULL AND node_index IS NOT NULL ORDER BY id",
     )

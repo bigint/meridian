@@ -1,5 +1,5 @@
 //! The follower: the logs of every Meridian container on this server to the
-//! logs table, and the requests Torii logs to the http table, while
+//! logs table, and the requests the proxy logs to the http table, while
 //! collection runs.
 //!
 //! Every five seconds it matches Docker's container list: a running
@@ -50,7 +50,7 @@ const FOLLOW_RETRY: Duration = Duration::from_secs(60);
 /// A stream that broke sooner than this broke quickly.
 const QUICK_BREAK: Duration = Duration::from_secs(10);
 const MAX_QUICK_BREAKS: u32 = 3;
-/// Torii's targets of containers that are gone are kept this long, so lines
+/// The proxy's targets of containers that are gone are kept this long, so lines
 /// read late still find them, and at most this many.
 const GONE_TARGET_TTL: Duration = Duration::from_hours(1);
 const MAX_GONE_TARGETS: usize = 4096;
@@ -60,7 +60,7 @@ const MAX_GONE_TARGETS: usize = 4096;
 enum Source {
     /// Rows of the logs table, each carrying the container's ids.
     Logs(Ids),
-    /// Torii's: rows of the http table.
+    /// The proxy's: rows of the http table.
     Http,
 }
 
@@ -72,7 +72,7 @@ impl Source {
         }
     }
 
-    /// The source of a container's lines: Torii's go to http, a Kaji app's
+    /// The source of a container's lines: the proxy's go to http, a meridian-node app's
     /// (a `svc-` app with a role) or any container carrying
     /// `meridian.service` to logs. Anything else, and an app whose service
     /// id can't be read, isn't followed.
@@ -164,7 +164,7 @@ pub struct Follower {
     docker: Docker,
     shipper: Shipper,
     positions: Positions,
-    /// Every container's 12-digit id, with its full id and ids: what Torii's
+    /// Every container's 12-digit id, with its full id and ids: what the proxy's
     /// targets name.
     targets: watch::Sender<Arc<Targets>>,
     /// Targets the list stopped showing, and since when.
@@ -292,7 +292,7 @@ impl Follower {
         }
     }
 
-    /// Publishes what Torii's lines are filed by: every listed container,
+    /// Publishes what the proxy's lines are filed by: every listed container,
     /// and the ones gone within the hour.
     fn publish_targets(&mut self, listed: &[Listed]) {
         let now = Instant::now();

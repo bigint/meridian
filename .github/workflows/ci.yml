@@ -39,8 +39,11 @@ jobs:
       - name: The agent image builds
         run: docker build --tag meridian-agent:ci --file agent/Dockerfile .
 
-      - name: The Kaji image builds
-        run: docker build --tag meridian-kaji:ci --file kaji/Dockerfile .
+      - name: The node image builds
+        run: docker build --tag meridian-node:ci --file node/Dockerfile --target node .
 
-      - name: The Torii image builds
-        run: docker build --tag meridian-torii:ci --file torii/Dockerfile .
+      - name: The builder image builds
+        run: docker build --tag meridian-builder:ci --file node/Dockerfile --target builder .
+
+      - name: The proxy image builds
+        run: docker build --tag meridian-proxy:ci --file proxy/Dockerfile .

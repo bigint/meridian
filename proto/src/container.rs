@@ -1,4 +1,4 @@
-//! How Kaji names and labels the containers it runs, which the agent reads
+//! How meridian-node names and labels the containers it runs, which the agent reads
 //! back from Docker to tell Meridian's containers from the rest and file
 //! their telemetry under the right service.
 
@@ -14,13 +14,13 @@ pub const SERVICE_ID_LABEL: &str = "meridian.service";
 pub const DEPLOYMENT_ID_LABEL: &str = "meridian.deployment";
 
 /// The name of the proxy's container on every server.
-pub const PROXY_NAME: &str = "torii";
+pub const PROXY_NAME: &str = "meridian-proxy";
 
 /// What every service's app name starts with; anything else on a server is
 /// not a service's.
 pub const APP_PREFIX: &str = "svc-";
 
-/// The app name, and so the Torii service prefix, of service `id`.
+/// The app name, and so the proxy service prefix, of service `id`.
 pub fn app_name(id: i64) -> String {
     format!("{APP_PREFIX}{id}")
 }

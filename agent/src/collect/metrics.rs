@@ -113,7 +113,7 @@ impl Metrics {
                 () = stop.cancelled() => return,
                 meta = self.meta_for(&id) => meta,
             };
-            // Not a service's container (Torii): no row to file it under.
+            // Not a service's container (the proxy): no row to file it under.
             let Some(meta) = meta.filter(|meta| meta.ids.service != 0) else {
                 continue;
             };

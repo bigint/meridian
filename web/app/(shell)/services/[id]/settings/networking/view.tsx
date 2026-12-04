@@ -20,7 +20,7 @@ export const ServiceNetworkingView = () => {
         service={service}
         section="networking"
         title="Networking"
-        meta="Where Torii sends its requests"
+        meta="Where the proxy sends its requests"
       >
         {(state) => (
           <Pair>

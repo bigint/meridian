@@ -30,7 +30,7 @@ pub enum LogStream {
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct LogPlacement {
     pub id: i64,
-    /// The deployment it runs, from the meridian.deployment label Kaji sets; null when the container has none or its agent doesn't send it.
+    /// The deployment it runs, from the meridian.deployment label meridian-node sets; null when the container has none or its agent doesn't send it.
     #[schema(required)]
     pub deployment_id: Option<i64>,
     pub name: String,
@@ -42,7 +42,7 @@ pub struct LogPlacement {
     pub app: Option<NamedRef>,
 }
 
-// `targets` names, by the 12-character container id Torii's request lines
+// `targets` names, by the 12-character container id the proxy's request lines
 // carry, the containers a proxy among the sources can send to.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct LogView {

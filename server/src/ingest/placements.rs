@@ -165,7 +165,7 @@ async fn upsert(
     Ok(())
 }
 
-/// For each app container of one of Meridian's services (Kaji names it
+/// For each app container of one of Meridian's services (meridian-node names it
 /// `svc-<id>`) whose service still exists, that service's id, by the
 /// container's service label.
 async fn service_ids(
@@ -192,7 +192,7 @@ async fn service_ids(
     Ok(out)
 }
 
-/// The id in a Kaji app name `svc-<id>`.
+/// The id in a meridian-node app name `svc-<id>`.
 pub fn service_id(app: &str) -> Option<i64> {
     app.strip_prefix("svc-")?
         .parse::<i64>()

@@ -50,7 +50,7 @@ pub struct ServerList {
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct PlacementInfo {
     pub container_id: String,
-    /// The deployment it runs, from the meridian.deployment label Kaji sets; null when the container has none or its agent doesn't send it.
+    /// The deployment it runs, from the meridian.deployment label meridian-node sets; null when the container has none or its agent doesn't send it.
     #[schema(required)]
     pub deployment_id: Option<i64>,
     pub id: i64,

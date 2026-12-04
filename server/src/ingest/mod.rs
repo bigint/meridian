@@ -8,7 +8,7 @@
 //!
 //! Interface others use: [`stale`], [`stale_after`], [`reclaimable`] and
 //! [`is_ip`], pure functions the fleet pages and `servers::short_name` read
-//! servers with; [`service_id`] for Kaji's `svc-<id>` names. [`Queue`] is
+//! servers with; [`service_id`] for meridian-node's `svc-<id>` names. [`Queue`] is
 //! `AppState::ingest`.
 //!
 //! Routes: `POST /agent/snapshots` in [`routes`], outside

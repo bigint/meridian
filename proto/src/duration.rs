@@ -1,6 +1,6 @@
 //! Durations in Go's `time.ParseDuration` syntax, such as `1m25s`, `30s` or
-//! `1.5h`: how Kaji's and the agent's flags and environment take a duration,
-//! and how Kaji passes one to Torii's CLI.
+//! `1.5h`: how meridian-node's and the agent's flags and environment take a duration,
+//! and how meridian-node passes one to the proxy's CLI.
 
 use std::time::Duration;
 

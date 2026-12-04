@@ -75,9 +75,9 @@ pub struct Container {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ContainerKind {
-    /// A service's container, named and labelled by Kaji.
+    /// A service's container, named and labelled by meridian-node.
     App,
-    /// Torii.
+    /// The proxy.
     Proxy,
 }
 

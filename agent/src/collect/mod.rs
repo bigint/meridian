@@ -1,5 +1,5 @@
 //! Telemetry for Meridian's history, with `MERIDIAN_LOGS` on: host and
-//! container metrics every 10 seconds, container logs and Torii's requests.
+//! container metrics every 10 seconds, container logs and the proxy's requests.
 
 mod budget;
 mod drops;

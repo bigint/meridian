@@ -12,15 +12,15 @@ type LogView = components["schemas"]["LogView"];
 export type FeedStatus = "streaming" | "connecting" | "none";
 type Batch = { source: number; backlog?: boolean; lines?: { m: string }[] };
 
-// Kaji names an app svc-<id>: its containers svc-<id>-<role>-<version> and
-// Torii's services svc-<id>-<role>.
+// meridian-node names an app svc-<id>: its containers svc-<id>-<role>-<version> and
+// the proxy's services svc-<id>-<role>.
 const serviceIdOf = (name: string): number | null => {
   const match = /^svc-(\d+)(?:-|\s|$)/.exec(name);
   return match ? Number(match[1]) : null;
 };
 
 // LiveFeed listens to the project's live stream: its containers' lines for
-// logs, Torii's request lines for HTTP. A line from one of services (the
+// logs, the proxy's request lines for HTTP. A line from one of services (the
 // ones the query can keep) only says something happened; the explorer then
 // reads the rows newer than its newest from history, so every row on screen
 // is one the query keeps.
@@ -51,7 +51,7 @@ export const LiveFeed = ({
   useEffect(() => {
     if (none) onStatus("none");
   }, [none, onStatus]);
-  // No container to follow, no Torii, or no service the query keeps:
+  // No container to follow, no proxy, or no service the query keeps:
   // nothing to stream.
   if (!view || none) return null;
   return (
@@ -92,7 +92,7 @@ const Stream = ({
         if (id != null && services.has(id)) onLines();
         return;
       }
-      // Torii serves every project: keep the requests to the services asked.
+      // The proxy serves every project: keep the requests to the services asked.
       const ours = batch.lines.some((line) => {
         try {
           const parsed = JSON.parse(line.m) as { service?: unknown };

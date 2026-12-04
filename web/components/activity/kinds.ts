@@ -38,7 +38,7 @@ const ICONS: Record<string, IconName> = {
   server: "servers",
   agent_token: "agents",
   variables: "secrets",
-  integration: "kaji",
+  integration: "integration",
   observability: "logs",
   settings: "settings",
   user: "user"

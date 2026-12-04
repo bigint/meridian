@@ -909,7 +909,7 @@ export interface components {
             fleet: boolean;
         };
         AgentTokenList: {
-            /** @description The Kaji config that runs the agent, with SERVER for the reader to fill in. */
+            /** @description The config that runs the agent, with SERVER for the reader to fill in. */
             install: string;
             tokens: components["schemas"]["AgentTokenInfo"][];
             silent: components["schemas"]["ServerSummary"][];
@@ -1348,7 +1348,7 @@ export interface components {
             id: number;
             /**
              * Format: int64
-             * @description The deployment it runs, from the meridian.deployment label Kaji sets; null when the container has none or its agent doesn't send it.
+             * @description The deployment it runs, from the meridian.deployment label meridian-node sets; null when the container has none or its agent doesn't send it.
              */
             deployment_id: number | null;
             name: string;
@@ -1427,7 +1427,7 @@ export interface components {
             container_id: string;
             /**
              * Format: int64
-             * @description The deployment it runs, from the meridian.deployment label Kaji sets; null when the container has none or its agent doesn't send it.
+             * @description The deployment it runs, from the meridian.deployment label meridian-node sets; null when the container has none or its agent doesn't send it.
              */
             deployment_id: number | null;
             /** Format: int64 */

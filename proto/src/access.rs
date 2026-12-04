@@ -1,5 +1,5 @@
-//! Torii's access log: one JSON object per proxied request, written by Torii
-//! on stdout and read back by the agent from Torii's container logs.
+//! The proxy's access log: one JSON object per proxied request, written by the proxy
+//! on stdout and read back by the agent from the proxy's container logs.
 
 use std::collections::BTreeMap;
 
@@ -20,7 +20,7 @@ pub struct AccessLine {
     pub level: String,
     pub msg: String,
     /// The service the request was routed to, or `remote` when it went on
-    /// to another node's Torii.
+    /// to another node's proxy.
     pub service: String,
     /// The address the request was proxied to.
     pub target: String,

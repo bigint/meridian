@@ -2,10 +2,10 @@
 //!
 //! A type lives here when one component writes it and another reads it, so
 //! both sides compile against the same definition. Each module is one
-//! contract: [`node`] between Meridian and `kaji node`, [`build`] between
-//! Meridian and `kaji build`, [`agent`] between Meridian and the agent,
-//! [`access`] between Torii and the agent. [`container`] is how Kaji names
-//! the containers the agent reads back, [`pin`] how Kaji and the agent trust
+//! contract: [`node`] between Meridian and `meridian-node`, [`build`] between
+//! Meridian and `meridian-builder`, [`agent`] between Meridian and the agent,
+//! [`access`] between the proxy and the agent. [`container`] is how meridian-node names
+//! the containers the agent reads back, [`pin`] how meridian-node and the agent trust
 //! Meridian's certificate, and [`json`] writes JSON byte for byte as Go did,
 //! for the hashes taken over it.
 

@@ -1,4 +1,4 @@
-//! The Traffic page's live feed: Torii's request lines, picked out of its
+//! The Traffic page's live feed: the proxy's request lines, picked out of its
 //! proxies' log batches. Traffic is live only: a backlog's lines stop here.
 
 use std::fmt;
@@ -13,7 +13,7 @@ use super::frames::{Batch, Line, to_page};
 /// The Traffic page's subject: every service's requests.
 pub const FLEET: &str = "fleet";
 
-/// The service a Torii request line was logged under: its lines are one
+/// The service a proxy request line was logged under: its lines are one
 /// JSON object whose `msg` is `"Request"`. `None` for any other line.
 pub fn request_service(message: &str) -> Option<String> {
     if !message.starts_with('{') || !message.contains("\"Request\"") {
@@ -23,7 +23,7 @@ pub fn request_service(message: &str) -> Option<String> {
     (line.msg.as_deref() == Some("Request")).then(|| line.service.unwrap_or_default())
 }
 
-/// The two keys of a request line that matter. Torii repeats keys for the
+/// The two keys of a request line that matter. The proxy repeats keys for the
 /// headers it logs, so the last of each wins, as Go's decoder has it.
 #[derive(Default)]
 struct RequestLine {

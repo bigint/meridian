@@ -23,7 +23,7 @@ pub struct Class {
 }
 
 /// Whether a container is Meridian's. An app carries `service` and `role`
-/// labels and is named `<service>-<role>-<version>`, the way Kaji names it;
+/// labels and is named `<service>-<role>-<version>`, the way meridian-node names it;
 /// the proxy is recognised by its name. Nothing else is Meridian's.
 pub fn classify(name: &str, labels: &HashMap<String, String>) -> Option<Class> {
     let label = |key: &str| labels.get(key).map_or("", String::as_str);
@@ -47,7 +47,7 @@ pub fn classify(name: &str, labels: &HashMap<String, String>) -> Option<Class> {
     })
 }
 
-/// The Meridian ids in a container's labels. Containers from before Kaji set
+/// The Meridian ids in a container's labels. Containers from before meridian-node set
 /// them carry only `service=svc-<id>`: then project and deployment are 0.
 pub fn label_ids(labels: &HashMap<String, String>) -> Ids {
     let id = |key: &str| {

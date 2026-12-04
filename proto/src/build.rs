@@ -1,4 +1,4 @@
-//! The contract between Meridian and `kaji build`: a builder claims the oldest
+//! The contract between Meridian and `meridian-builder`: a builder claims the oldest
 //! queued deployment, fetches its source through Meridian, streams its log
 //! and says how it ended. Every call carries the builder's agent token.
 //!

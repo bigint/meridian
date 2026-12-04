@@ -270,7 +270,7 @@ export const Places = ({ map }: { map: WorldMap }) => {
       </TableWrap>
       <CardFooter>
         Req/min, p95 and CPU are each server&apos;s mean over the last 5
-        completed minutes, counted by Torii and the agents; a place sums its
+        completed minutes, counted by the proxies and agents; a place sums its
         requests, shows its slowest p95 and averages its CPU. {FIGURES_HINT}.
         Open <Link href="/agents">Agents</Link> to see why a place went silent.
       </CardFooter>

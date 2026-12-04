@@ -1,12 +1,12 @@
 //! Owned by server-obs: the logs and traffic pages' JSON. The live hub
 //! (server-live, `live::Hub`) builds each view: the containers the page
-//! merges, their labels and tones, the names Torii's request lines are read
+//! merges, their labels and tones, the names the proxy's request lines are read
 //! with, and the grant the page's `/live` stream opens with. The grant's
 //! subject is exactly what the page shows, as in Go:
 //!
 //! - `["logs", "<placement id>", …]`: the service's, placement's or
 //!   project's containers, in decimal.
-//! - `["traffic", "fleet"]`: every server's Torii.
+//! - `["traffic", "fleet"]`: every server's proxy.
 //!
 //! - `GET /api/services/{id}/logs` (serviceLogs)
 //! - `GET /api/placements/{id}/logs` (placementLogs)

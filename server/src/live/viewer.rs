@@ -188,7 +188,7 @@ impl Hub {
         self.grants().verify(&grant, user, crate::store::now())
     }
 
-    /// The proxies a traffic subject reads: Torii on every server, the
+    /// The proxies a traffic subject reads: the proxy on every server, the
     /// first [`MAX_PLACEMENTS`] of them, for [`FLEET`]; none for any other.
     pub(super) async fn proxies(&self, subject: &str) -> Result<Vec<Placement>, sqlx::Error> {
         if subject != FLEET {

@@ -1,6 +1,6 @@
 import { CONTROLS, type Segment } from "./ansi";
 
-// Structured logs: a line that is one JSON object (Torii, slog, pino,
+// Structured logs: a line that is one JSON object (the proxy, slog, pino,
 // zap and other JSON loggers…) reads as its level, its message and
 // then key=value fields, most useful first. Empty fields and a timestamp
 // that only repeats Docker's are left out; the whole object is one click away.
@@ -27,7 +27,7 @@ const NUMERIC_LEVELS: Record<number, string> = {
   60: "fatal"
 }; // pino and bunyan
 
-// Torii's request lines (proto/src/access.rs) read as what happened: the
+// The proxy's request lines (proto/src/access.rs) read as what happened: the
 // status, the request, how long it took, the container that answered and who
 // asked. Behind Cloudflare, "who" is the visitor, their country and the
 // Cloudflare location, when the app's config logs those headers. A query
@@ -60,7 +60,7 @@ type Structured = {
 };
 
 // A line as Structured, or null when it isn't one JSON object. targets names
-// the containers Torii sends requests to, by short id.
+// the containers the proxy sends requests to, by short id.
 export const parseStructured = (
   message: string,
   targets: Record<string, string>
@@ -236,7 +236,7 @@ const requestSegments = (
   return segments;
 };
 
-// Torii logs nanoseconds.
+// The proxy logs nanoseconds.
 const took = (nanoseconds: number): string => {
   const milliseconds = nanoseconds / 1e6;
   if (milliseconds < 10) return `${milliseconds.toFixed(1)} ms`;

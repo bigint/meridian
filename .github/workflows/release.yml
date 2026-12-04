@@ -1,4 +1,4 @@
-# Builds and publishes the app, agent, Torii and Kaji images when a version tag is pushed.
+# Builds and publishes the app, agent, proxy, node and builder images when a version tag is pushed.
 name: Release
 
 on:
@@ -22,16 +22,22 @@ jobs:
             context: .
             file: agent/Dockerfile
             build-args: VERSION=${{ github.ref_name }}
-          # The GHCR package must be public: Kaji pulls this image on every host
-          # without registry credentials. Making it public is a one-time manual
-          # step in the package settings.
-          - name: meridian-torii
+          # The GHCR package must be public: meridian-node pulls this image on
+          # every host without registry credentials. Making it public is a
+          # one-time manual step in the package settings.
+          - name: meridian-proxy
             context: .
-            file: torii/Dockerfile
+            file: proxy/Dockerfile
             build-args: VERSION=${{ github.ref_name }}
-          - name: meridian-kaji
+          - name: meridian-node
             context: .
-            file: kaji/Dockerfile
+            file: node/Dockerfile
+            target: node
+            build-args: VERSION=${{ github.ref_name }}
+          - name: meridian-builder
+            context: .
+            file: node/Dockerfile
+            target: builder
             build-args: VERSION=${{ github.ref_name }}
     steps:
       - uses: actions/checkout@v7
@@ -46,6 +52,7 @@ jobs:
         with:
           context: ${{ matrix.context }}
           file: ${{ matrix.file }}
+          target: ${{ matrix.target }}
           platforms: linux/amd64,linux/arm64
           push: true
           build-args: ${{ matrix.build-args }}
@@ -54,7 +61,7 @@ jobs:
             ghcr.io/${{ github.repository_owner }}/${{ matrix.name }}:latest
 
   # The release page, with notes, once its images are out. install.sh runs
-  # Kaji from its image, so no binaries are attached.
+  # everything from images, so no binaries are attached.
   release:
     needs: images
     runs-on: ubuntu-latest

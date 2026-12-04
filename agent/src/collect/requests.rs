@@ -1,4 +1,4 @@
-//! Torii's access lines as rows of the http table, filed under the
+//! The proxy's access lines as rows of the http table, filed under the
 //! container each request was proxied to.
 
 use std::collections::HashMap;
@@ -12,13 +12,13 @@ use tokio::sync::watch;
 use crate::containers::{is_hex, label_ids};
 use crate::docker::{Docker, DockerError};
 
-/// The most targets one Torii stream looks up itself.
+/// The most targets one proxy stream looks up itself.
 const MAX_CACHE: usize = 1024;
-/// The `service` of a request Torii forwarded to another node's Torii,
+/// The `service` of a request the proxy forwarded to another node's proxy,
 /// which logs it there.
 const REMOTE: &str = "remote";
 
-/// A container Torii routes to.
+/// A container the proxy routes to.
 #[derive(Debug, Clone, Default)]
 pub struct Target {
     /// The full container id; empty for one that doesn't exist.
@@ -26,7 +26,7 @@ pub struct Target {
     pub ids: Ids,
 }
 
-/// What Torii's targets name: every container by its 12-digit id.
+/// What the proxy's targets name: every container by its 12-digit id.
 pub type Targets = HashMap<String, Target>;
 
 /// What becomes of one line.
@@ -38,7 +38,7 @@ pub enum Verdict<R> {
     Drop,
 }
 
-/// Turns one Torii stream's lines into http rows.
+/// Turns one proxy stream's lines into http rows.
 pub struct Requests {
     docker: Docker,
     targets: watch::Receiver<Arc<Targets>>,
@@ -55,8 +55,8 @@ impl Requests {
         }
     }
 
-    /// `message`, stamped `ts`, as a row when it is a request Torii proxied
-    /// to one of this node's service containers. Torii's own lines, requests
+    /// `message`, stamped `ts`, as a row when it is a request the proxy forwarded
+    /// to one of this node's service containers. The proxy's own lines, requests
     /// forwarded to another node, and requests to a target that isn't a
     /// service's container are skipped. A request line that can't be read,
     /// or whose container can't be found, is dropped.

@@ -1,7 +1,7 @@
 //! Cloudflare, kept in step with Meridian's record. One tunnel that every
 //! node's connector serves (its token sealed for `vault::Binding::TunnelToken`),
 //! and a proxied CNAME to it for each of every service's domains, made and
-//! removed only by Meridian (`dns_records`). Torii on the node a request
+//! removed only by Meridian (`dns_records`). The proxy on the node a request
 //! lands on sends it on, over the mesh, to the node its service runs on;
 //! Cloudflare terminates TLS at its edge.
 //!
@@ -39,10 +39,10 @@ pub use self::reconciler::{Reconciler, spawn};
 use crate::store::Store;
 use crate::vault::{Binding, Secret, Vault, VaultError, secrets};
 
-/// Where the tunnel sends every request: Torii's tunnel listener on the
+/// Where the tunnel sends every request: the proxy's tunnel listener on the
 /// node's network, which trusts the connector's forwarded headers and routes
 /// by Host.
-pub const ORIGIN: &str = "http://torii:8080";
+pub const ORIGIN: &str = "http://meridian-proxy:8080";
 /// How often the reconciler makes a pass unkicked.
 pub const EVERY: std::time::Duration = std::time::Duration::from_secs(30);
 

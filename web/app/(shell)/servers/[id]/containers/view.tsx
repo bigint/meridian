@@ -13,8 +13,8 @@ import { EmptyRow, Table, TableWrap } from "@/components/ui/table";
 import { queries } from "@/lib/api/queries";
 import { useServer, useServerCrumbs } from "../frame";
 
-// A server's containers, live: the host's figures now, then every Kaji
-// container with its own and its CPU over the range.
+// A server's containers, live: the host's figures now, then every
+// container Meridian deployed, with its own and its CPU over the range.
 export const ServerContainersView = () => {
   const server = useServer();
   useServerCrumbs({ label: "Containers" });
@@ -41,8 +41,8 @@ export const ServerContainersView = () => {
         <TitledSection title="Containers" count={server.placements.length}>
           <div className="flex flex-wrap items-center gap-3">
             <p className="text-xs text-ink-muted">
-              What runs with Kaji labels, as the agent last reported it. Stopped
-              containers Kaji keeps from earlier deploys are left out.
+              What Meridian deployed, as the agent last reported it. Stopped
+              containers Meridian keeps from earlier deploys are left out.
             </p>
             <span className="ms-auto inline-flex items-center gap-3">
               <span className="text-xs text-ink-muted">CPU trend over</span>
@@ -95,7 +95,7 @@ export const ServerContainersView = () => {
                           <span className="text-ink-faint"> · {p.role}</span>
                         )}
                       </div>
-                      {/* The long Kaji container name, cut short with the
+                      {/* The long container name Meridian gives it, cut short with the
                           full name in its tooltip. */}
                       <div
                         className="max-w-56 truncate font-mono text-xs text-ink-faint"

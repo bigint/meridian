@@ -82,7 +82,7 @@ pub async fn serve(listener: TcpListener, app: Router, stop: CancellationToken, 
     }
 }
 
-/// HTTP/1 only, as Go's server was: Torii and the probes speak it, and
+/// HTTP/1 only, as Go's server was: the proxy and the probes speak it, and
 /// HTTP/2 without TLS has no header-read deadline to hold a silent peer to.
 fn builder() -> auto::Builder<TokioExecutor> {
     let mut builder = auto::Builder::new(TokioExecutor::new()).http1_only();

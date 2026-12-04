@@ -95,7 +95,7 @@ pub trait Row: Serialize + DeserializeOwned {
 }
 
 /// The Meridian ids a container carries in its labels. Containers started
-/// before Kaji set them carry only `service=svc-<id>`: then the project and
+/// before meridian-node set them carry only `service=svc-<id>`: then the project and
 /// deployment are 0, and Meridian fills in the project.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Ids {
@@ -182,8 +182,8 @@ pub enum LogStream {
     Stderr,
 }
 
-/// One request Torii proxied to a service container on this server, from
-/// Torii's access log.
+/// One request the proxy forwarded to a service container on this server, from
+/// the proxy's access log.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HttpRow {
     #[serde(with = "time::serde::rfc3339")]

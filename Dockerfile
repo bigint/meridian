@@ -22,9 +22,9 @@ WORKDIR /src
 FROM chef AS plan
 COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
 COPY proto/ proto/
-COPY torii/ torii/
+COPY proxy/ proxy/
 COPY agent/ agent/
-COPY kaji/ kaji/
+COPY node/ node/
 COPY server/ server/
 RUN cargo chef prepare --recipe-path recipe.json
 
@@ -41,9 +41,9 @@ COPY --from=plan /src/recipe.json ./
 RUN cargo chef cook --release --zigbuild --target "$(cat /triple)" -p meridian-server --recipe-path recipe.json
 COPY Cargo.toml Cargo.lock ./
 COPY proto/ proto/
-COPY torii/ torii/
+COPY proxy/ proxy/
 COPY agent/ agent/
-COPY kaji/ kaji/
+COPY node/ node/
 COPY server/ server/
 RUN cargo zigbuild --release --locked --target "$(cat /triple)" -p meridian-server \
  && cp "target/$(cat /triple)/release/meridian" /meridian

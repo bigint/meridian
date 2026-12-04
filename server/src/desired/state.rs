@@ -105,10 +105,10 @@ fn preshared_key(secret_key: &str, a: &str, b: &str) -> String {
     ))
 }
 
-/// Where each domain served on another node goes: the Torii of every live
+/// Where each domain served on another node goes: the proxy of every live
 /// node that serves its service. A node serves it once its unit succeeded,
 /// and keeps serving while a later deployment of the unit applies or fails:
-/// its Torii holds the old container until the new one is healthy, so the
+/// its proxy holds the old container until the new one is healthy, so the
 /// route stays as long as that container runs. A service moving between
 /// nodes is served by both until the old one removes it.
 async fn routes(
@@ -117,10 +117,10 @@ async fn routes(
 ) -> Result<BTreeMap<String, Vec<String>>, sqlx::Error> {
     let reported = sqlx::query_as::<_, (String, i64, String, String)>(
         "SELECT unit_reports.unit_key, unit_reports.server_id, unit_reports.status,
-             servers.torii_address
+             servers.proxy_address
            FROM unit_reports JOIN servers ON servers.id = unit_reports.server_id
            WHERE unit_reports.status IN ('succeeded', 'applying', 'failed')
-             AND servers.deleted_at IS NULL AND servers.torii_address IS NOT NULL
+             AND servers.deleted_at IS NULL AND servers.proxy_address IS NOT NULL
            ORDER BY unit_reports.server_id",
     )
     .fetch_all(&mut *conn)
@@ -135,7 +135,7 @@ async fn routes(
     .into_iter()
     .collect();
     let mut at: BTreeMap<i64, Vec<String>> = BTreeMap::new();
-    for (unit_key, unit_server_id, status, torii_address) in reported {
+    for (unit_key, unit_server_id, status, proxy_address) in reported {
         let Some(service) = service_of(&unit_key) else {
             continue;
         };
@@ -146,8 +146,8 @@ async fn routes(
             continue;
         }
         let addrs = at.entry(service).or_default();
-        if !addrs.contains(&torii_address) {
-            addrs.push(torii_address);
+        if !addrs.contains(&proxy_address) {
+            addrs.push(proxy_address);
         }
     }
     let mut out = BTreeMap::new();

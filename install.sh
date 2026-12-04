@@ -38,7 +38,7 @@ ENV_FILE=/etc/meridian/meridian.env
 POSTGRES_ENV=/etc/meridian/postgres.env
 CLICKHOUSE_ENV=/etc/meridian/clickhouse.env
 TLS_DIR=/etc/meridian/tls
-KAJI_STATE=/var/lib/kaji-node
+NODE_STATE=/var/lib/meridian-node
 REGISTRY_DIR=/var/lib/meridian/registry
 BUILDKIT_IMAGE=moby/buildkit:v0.35.1
 REGISTRY_IMAGE=registry:3
@@ -90,8 +90,9 @@ case "$database_url" in "" | postgres://* | postgresql://*) ;; *) die "--databas
 
 MERIDIAN_IMAGE="$IMAGES/meridian:$version"
 AGENT_IMAGE="$IMAGES/meridian-agent:$version"
-TORII_IMAGE="$IMAGES/meridian-torii:$version"
-KAJI_IMAGE="$IMAGES/meridian-kaji:$version"
+PROXY_IMAGE="$IMAGES/meridian-proxy:$version"
+NODE_IMAGE="$IMAGES/meridian-node:$version"
+BUILDER_IMAGE="$IMAGES/meridian-builder:$version"
 
 # --- 1. the system ----------------------------------------------------------
 
@@ -320,28 +321,28 @@ control() {
   [ -n "$(setting MERIDIAN_URL)" ] || save MERIDIAN_URL "https://$public_ip"
   join_url="$(setting MERIDIAN_URL)"
 
-  pull "$MERIDIAN_IMAGE" "$TORII_IMAGE"
+  pull "$MERIDIAN_IMAGE" "$PROXY_IMAGE"
   docker network inspect meridian-control >/dev/null 2>&1 || docker network create meridian-control >/dev/null
   run_postgres
   run_clickhouse
   step "Meridian"
   unit server meridian "" -- --network meridian-control --env-file "$ENV_FILE" "$MERIDIAN_IMAGE"
-  torii_extra=""
+  proxy_extra=""
   # A control node's apps live on the meridian network too.
-  if has_role node; then torii_extra="ExecStartPost=-/bin/sh -c 'sleep 2; docker network connect meridian torii'"; fi
-  unit torii torii "$torii_extra" -- --network meridian-control -p 80:80 -p 443:443 \
+  if has_role node; then proxy_extra="ExecStartPost=-/bin/sh -c 'sleep 2; docker network connect meridian meridian-proxy'"; fi
+  unit proxy meridian-proxy "$proxy_extra" -- --network meridian-control -p 80:80 -p 443:443 \
     --log-opt max-size=10m --log-opt max-file=3 \
-    -v torii_state:/var/lib/torii -v torii_run:/run/torii -v "$TLS_DIR:/etc/meridian/tls:ro" \
-    "$TORII_IMAGE" run --fallback-cert /etc/meridian/tls/cert.pem --fallback-key /etc/meridian/tls/key.pem
+    -v meridian_proxy_state:/var/lib/meridian-proxy -v meridian_proxy_run:/run/meridian-proxy -v "$TLS_DIR:/etc/meridian/tls:ro" \
+    "$PROXY_IMAGE" run --fallback-cert /etc/meridian/tls/cert.pem --fallback-key /etc/meridian/tls/key.pem
 
   i=0
-  until docker exec torii torii list >/dev/null 2>&1; do
+  until docker exec meridian-proxy meridian-proxy list >/dev/null 2>&1; do
     i=$((i + 1))
-    [ $i -lt 60 ] || die "Torii didn't start: journalctl -u meridian-torii"
+    [ $i -lt 60 ] || die "The proxy didn't start: journalctl -u meridian-proxy"
     sleep 1
   done
-  docker exec torii torii deploy meridian --target meridian:80 --host "$public_ip" --wait 120s >/dev/null ||
-    die "Torii can't reach Meridian: journalctl -u meridian-server"
+  docker exec meridian-proxy meridian-proxy deploy meridian --target meridian:80 --host "$public_ip" --wait 120s >/dev/null ||
+    die "The proxy can't reach Meridian: journalctl -u meridian-server"
 
   if [ -z "$(setting MERIDIAN_TOKEN)" ]; then
     token="$(docker exec meridian meridian join-token --roles "$roles")" || die "can't make this server's join token"
@@ -360,10 +361,10 @@ join() {
   fi
   [ -n "$join_url" ] && [ -n "$token" ] || die "--join and --token are required to join"
   detect_ip
-  pull "$KAJI_IMAGE"
-  mkdir -p "$KAJI_STATE"
-  chmod 0700 "$KAJI_STATE"
-  wg_key="$(docker run --rm -v "$KAJI_STATE:$KAJI_STATE" -e KAJI_MESH_KEY="$KAJI_STATE/wg.key" "$KAJI_IMAGE" mesh-key)" ||
+  pull "$NODE_IMAGE"
+  mkdir -p "$NODE_STATE"
+  chmod 0700 "$NODE_STATE"
+  wg_key="$(docker run --rm -v "$NODE_STATE:$NODE_STATE" -e MERIDIAN_MESH_KEY="$NODE_STATE/wg.key" "$NODE_IMAGE" mesh-key)" ||
     die "can't make this server's WireGuard key"
   machine_id="$(cat /etc/machine-id)"
   body="$(jq -nc --arg t "$token" --arg h "$(hostname)" --arg m "$machine_id" --arg ip "$public_ip" --arg k "$wg_key" \
@@ -386,8 +387,8 @@ join() {
 }
 
 run_on_every_server() {
-  step "Agent and kaji node"
-  pull "$AGENT_IMAGE" "$KAJI_IMAGE"
+  step "Agent and meridian-node"
+  pull "$AGENT_IMAGE" "$NODE_IMAGE"
   subnet="$(setting MERIDIAN_SUBNET)"
   if [ -n "$subnet" ] && ! docker network inspect meridian >/dev/null 2>&1; then
     docker network create --subnet "$subnet" meridian >/dev/null
@@ -403,28 +404,28 @@ run_on_every_server() {
     -v "$AGENT_STATE:$AGENT_STATE" \
     "$AGENT_IMAGE"
   mkdir -p /var/run/wireguard
-  unit kaji-node kaji-node "" -- --network host --cap-add NET_ADMIN --device /dev/net/tun \
-    --env-file "$ENV_FILE" -e KAJI_MESH_KEY="$KAJI_STATE/wg.key" -e KAJI_TORII_IMAGE="$TORII_IMAGE" \
-    -v /var/run/docker.sock:/var/run/docker.sock -v "$KAJI_STATE:$KAJI_STATE" \
+  unit node meridian-node "" -- --network host --cap-add NET_ADMIN --device /dev/net/tun \
+    --env-file "$ENV_FILE" -e MERIDIAN_MESH_KEY="$NODE_STATE/wg.key" -e MERIDIAN_PROXY_IMAGE="$PROXY_IMAGE" \
+    -v /var/run/docker.sock:/var/run/docker.sock -v "$NODE_STATE:$NODE_STATE" \
     -v /var/run/wireguard:/var/run/wireguard -v /etc/hostname:/host/etc/hostname:ro \
-    "$KAJI_IMAGE" node
+    "$NODE_IMAGE" run
 }
 
 # --- 5. builder -------------------------------------------------------------
 
 builder() {
   step "Builder"
-  pull "$BUILDKIT_IMAGE" "$REGISTRY_IMAGE"
+  pull "$BUILDKIT_IMAGE" "$REGISTRY_IMAGE" "$BUILDER_IMAGE"
   mesh_ip="$(setting MERIDIAN_MESH_ADDRESS)"
   mkdir -p "$REGISTRY_DIR"
-  # kaji build runs on the host's network, where the name buildkitd doesn't
-  # resolve: buildkitd also listens on TCP, published on loopback only.
+  # meridian-builder runs on the host's network, where the name buildkitd
+  # doesn't resolve: buildkitd also listens on TCP, published on loopback only.
   unit buildkitd buildkitd "" -- --privileged -p 127.0.0.1:1234:1234 -v buildkit:/var/lib/buildkit "$BUILDKIT_IMAGE" \
     --addr unix:///run/buildkit/buildkitd.sock --addr tcp://0.0.0.0:1234
   # The registry listens on the mesh address only, once wg0 has it.
   unit registry registry "" -- -p "$mesh_ip:5000:5000" -v "$REGISTRY_DIR:/var/lib/registry" "$REGISTRY_IMAGE"
-  unit kaji-build kaji-build "" -- --network host --env-file "$ENV_FILE" -e BUILDKIT_HOST=tcp://127.0.0.1:1234 \
-    -v /var/run/docker.sock:/var/run/docker.sock "$KAJI_IMAGE" build
+  unit builder meridian-builder "" -- --network host --env-file "$ENV_FILE" -e BUILDKIT_HOST=tcp://127.0.0.1:1234 \
+    -v /var/run/docker.sock:/var/run/docker.sock "$BUILDER_IMAGE" run
 }
 
 # --- the run ----------------------------------------------------------------

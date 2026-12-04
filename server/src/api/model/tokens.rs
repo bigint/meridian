@@ -28,7 +28,7 @@ pub struct AgentTokenInfo {
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct AgentTokenList {
-    /// The Kaji config that runs the agent, with SERVER for the reader to fill in.
+    /// The config that runs the agent, with SERVER for the reader to fill in.
     pub install: String,
     pub tokens: Vec<AgentTokenInfo>,
     pub silent: Vec<ServerSummary>,

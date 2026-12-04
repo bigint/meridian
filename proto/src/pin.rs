@@ -1,4 +1,4 @@
-//! TLS to Meridian for Kaji and the agent: the system roots, or only the one
+//! TLS to Meridian for meridian-node and the agent: the system roots, or only the one
 //! certificate key `MERIDIAN_PIN` names, so a server can reach a Meridian on
 //! a bare IP or a self-signed certificate without trusting anyone else.
 //!
@@ -32,7 +32,7 @@ use rustls_pki_types::{CertificateDer, ServerName, UnixTime};
 /// What every pin starts with.
 pub const PIN_PREFIX: &str = "sha256//";
 
-/// The environment variable Kaji and the agent read a pin from.
+/// The environment variable meridian-node and the agent read a pin from.
 pub const PIN_ENV: &str = "MERIDIAN_PIN";
 
 /// The SHA-256 of a certificate's `SubjectPublicKeyInfo`.

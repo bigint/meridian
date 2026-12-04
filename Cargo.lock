@@ -1557,44 +1557,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "kaji"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "base64 0.23.1",
- "bollard",
- "bytes",
- "cap-std",
- "clap",
- "defguard_boringtun",
- "flate2",
- "futures-util",
- "genetlink",
- "ipnet",
- "meridian-proto",
- "netlink-packet-core",
- "netlink-packet-generic",
- "netlink-packet-route",
- "netlink-packet-wireguard",
- "nix 0.31.4",
- "reqwest",
- "ring",
- "rtnetlink",
- "serde",
- "serde_json",
- "tar",
- "tempfile",
- "thiserror",
- "time",
- "tokio",
- "tokio-util",
- "tracing",
- "tracing-subscriber",
- "url",
- "x25519-dalek",
-]
-
-[[package]]
 name = "lazy_static"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1740,6 +1702,44 @@ dependencies = [
 ]
 
 [[package]]
+name = "meridian-node"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "base64 0.23.1",
+ "bollard",
+ "bytes",
+ "cap-std",
+ "clap",
+ "defguard_boringtun",
+ "flate2",
+ "futures-util",
+ "genetlink",
+ "ipnet",
+ "meridian-proto",
+ "netlink-packet-core",
+ "netlink-packet-generic",
+ "netlink-packet-route",
+ "netlink-packet-wireguard",
+ "nix 0.31.4",
+ "reqwest",
+ "ring",
+ "rtnetlink",
+ "serde",
+ "serde_json",
+ "tar",
+ "tempfile",
+ "thiserror",
+ "time",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "tracing-subscriber",
+ "url",
+ "x25519-dalek",
+]
+
+[[package]]
 name = "meridian-proto"
 version = "0.0.0"
 dependencies = [
@@ -1752,6 +1752,34 @@ dependencies = [
  "serde_json",
  "thiserror",
  "time",
+]
+
+[[package]]
+name = "meridian-proxy"
+version = "0.0.0"
+dependencies = [
+ "anyhow",
+ "arc-swap",
+ "axum",
+ "bytes",
+ "clap",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "meridian-proto",
+ "mimalloc",
+ "rustls",
+ "rustls-pki-types",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "time",
+ "tokio",
+ "tokio-rustls",
+ "tokio-util",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -3127,34 +3155,6 @@ dependencies = [
  "libc",
  "pin-project-lite",
  "tokio",
-]
-
-[[package]]
-name = "torii"
-version = "0.0.0"
-dependencies = [
- "anyhow",
- "arc-swap",
- "axum",
- "bytes",
- "clap",
- "http",
- "http-body-util",
- "hyper",
- "hyper-util",
- "meridian-proto",
- "mimalloc",
- "rustls",
- "rustls-pki-types",
- "serde",
- "serde_json",
- "thiserror",
- "time",
- "tokio",
- "tokio-rustls",
- "tokio-util",
- "tracing",
- "tracing-subscriber",
 ]
 
 [[package]]

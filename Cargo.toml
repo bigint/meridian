@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["proto", "torii", "agent", "kaji", "server"]
+members = ["proto", "proxy", "agent", "node", "server"]
 
 [workspace.package]
 edition = "2024"
@@ -33,7 +33,7 @@ bytes = "1.12.2"
 cap-std = "4.0.3"
 clap = { version = "4.6.10", features = ["derive", "env"] }
 # The userspace WireGuard device for kernels without the module, run in
-# Kaji's own process; ring and RustCrypto underneath, no C.
+# meridian-node's own process; ring and RustCrypto underneath, no C.
 defguard_boringtun = { version = "0.7.2", default-features = false, features = ["device"] }
 flate2 = "1.1.11"
 futures-util = "0.3.34"

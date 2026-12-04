@@ -151,7 +151,7 @@ fn outgoing(
         headers.insert(HOST, value);
     }
 
-    // What a proxy in front (Torii) already put in X-Forwarded-For stays,
+    // What a proxy in front (meridian-proxy) already put in X-Forwarded-For stays,
     // with this connection's address after it. Its scheme stands too.
     let prior_for = joined(headers, &X_FORWARDED_FOR);
     let proto = match headers.get(X_FORWARDED_PROTO) {

@@ -3,7 +3,7 @@
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 
-use meridian_proto::node::{MAX_ERROR_BYTES, MAX_KEY_BYTES, Report, TORII_MESH_PORT, UnitStatus};
+use meridian_proto::node::{MAX_ERROR_BYTES, MAX_KEY_BYTES, PROXY_MESH_PORT, Report, UnitStatus};
 use sqlx::PgConnection;
 use time::OffsetDateTime;
 
@@ -17,7 +17,7 @@ use crate::store::Store;
 /// deployments on: succeeded makes a deploying deployment active and removes
 /// the service's earlier ones, or is itself removed under a newer active
 /// one; failed fails it, and the previous active deployment keeps serving.
-/// It also keeps where the node's Torii is, when that is on the node's own
+/// It also keeps where the node's proxy is, when that is on the node's own
 /// container subnet. It says whether anything moved.
 pub async fn record(
     store: &Store,
@@ -25,17 +25,17 @@ pub async fn record(
     report: &Report,
     now: OffsetDateTime,
 ) -> Result<bool, DesiredError> {
-    let torii = torii_address(store, server_id, &report.torii).await?;
+    let proxy = proxy_address(store, server_id, &report.proxy).await?;
     let mut moved = false;
     let mut tx = store.write().await?;
-    if let Some(torii) = torii {
+    if let Some(proxy) = proxy {
         let changed = sqlx::query(
-            "UPDATE servers SET torii_address = $1
-             WHERE id = $2 AND torii_address IS DISTINCT FROM $3",
+            "UPDATE servers SET proxy_address = $1
+             WHERE id = $2 AND proxy_address IS DISTINCT FROM $3",
         )
-        .bind(&torii)
+        .bind(&proxy)
         .bind(server_id)
-        .bind(&torii)
+        .bind(&proxy)
         .execute(&mut *tx)
         .await?
         .rows_affected();
@@ -134,9 +134,9 @@ async fn settle(
     Ok(true)
 }
 
-/// The reported Torii address when it is an address on the node's own
-/// container subnet, at Torii's mesh port; else none.
-async fn torii_address(
+/// The reported proxy address when it is an address on the node's own
+/// container subnet, at the proxy's mesh port; else none.
+async fn proxy_address(
     store: &Store,
     server_id: i64,
     reported: &str,
@@ -156,7 +156,7 @@ async fn torii_address(
         .subnet
         .as_deref()
         .is_some_and(|subnet| contains(subnet, addr.ip()));
-    Ok((on_subnet && addr.port() == TORII_MESH_PORT).then(|| addr.to_string()))
+    Ok((on_subnet && addr.port() == PROXY_MESH_PORT).then(|| addr.to_string()))
 }
 
 /// Whether the IPv4 prefix `subnet`, such as `10.211.2.0/24`, holds `ip`.

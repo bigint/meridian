@@ -140,7 +140,7 @@ export const TrafficCharts = ({
             <Chart
               title="Bandwidth"
               value={`${formatValue(lines[0] ? mean(lines[0].points) : null, "bytes_per_s")} out`}
-              sub="bytes Torii sent to clients, per second"
+              sub="bytes the proxy sent to clients, per second"
               kind="area"
               unit="bytes_per_s"
               range={range}

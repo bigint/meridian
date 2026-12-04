@@ -36,17 +36,17 @@ That one server runs everything. The installer prints Meridian's URL and a setup
         ▼                       ▼                         ▼
  ┌──────────────┐      ┌──────────────┐          ┌──────────────┐
  │ builder      │      │ node 1       │   ...    │ node n       │
- │ BuildKit     │─push▶│ kaji node    │          │ kaji node    │
- │ Railpack     │ reg  │ Torii :80/443│          │ Torii        │
+ │ BuildKit     │─push▶│ meridian-node│          │ meridian-node│
+ │ Railpack     │ reg  │ proxy :80/443│          │ proxy        │
  │ registry     │◀pull─│ services     │          │ services     │
  └──────────────┘      └──────────────┘          └──────────────┘
 ```
 
 - **Install:** one `install.sh` with three roles, `control`, `builder` and `node`, in any mix. A server joins with a one-time line from **Servers → Add server**, and gets a mesh address and a token of its own.
 - **Services:** a project groups services. A service is a GitHub repo and branch, or an image.
-- **Builds:** `kaji build` on the builder builds each push with BuildKit: the repo's `Dockerfile` if it has one, otherwise a Railpack plan. Logs stream live. A newer commit replaces a queued build, and `[skip ci]` skips one.
-- **Deploys:** Meridian places each service on a node, and `kaji node` starts the new container beside the old one. Torii switches traffic once it's healthy.
-- **Domains:** with `CLOUDFLARE_API_TOKEN` set under **Integrations**, a service is served on the domains you add to it, such as a client's, in any zone the token sees; the first is its public one. Every node runs a connector of one Cloudflare Tunnel beside Torii, and each domain's DNS record points at that tunnel. A request can reach any node; Torii sends it over the mesh to the node the service runs on. Cloudflare serves HTTPS.
+- **Builds:** `meridian-builder` on the builder builds each push with BuildKit: the repo's `Dockerfile` if it has one, otherwise a Railpack plan. Logs stream live. A newer commit replaces a queued build, and `[skip ci]` skips one.
+- **Deploys:** Meridian places each service on a node, and `meridian-node` starts the new container beside the old one. `meridian-proxy` switches traffic once it's healthy.
+- **Domains:** with `CLOUDFLARE_API_TOKEN` set under **Integrations**, a service is served on the domains you add to it, such as a client's, in any zone the token sees; the first is its public one. Every node runs a connector of one Cloudflare Tunnel beside its proxy, and each domain's DNS record points at that tunnel. A request can reach any node; the proxy sends it over the mesh to the node the service runs on. Cloudflare serves HTTPS.
 - **Changes:** saving a setting stages it. **Deploy** applies the staged changes, building only when the source or build changed. Rollback restores an earlier deployment exactly and pauses auto-deploy.
 - **Board:** what needs attention first, in plain sentences; then services × servers, with each cell's drift state.
 

@@ -7,8 +7,7 @@
 //! [`MAX_METRICS_BUFFER`] the oldest are dropped and counted. Log and HTTP
 //! rows wait, which pauses their source instead of losing lines, while their
 //! table's batch is being retried or [`MAX_EVENTS_PENDING`] is pending: the
-//! task simply stops taking them. Rows are taken only between resume and
-//! pause; pausing empties every queue and drops the batches in flight.
+//! task simply stops taking them.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
@@ -16,7 +15,7 @@ use std::time::Duration;
 
 use meridian_proto::agent::telemetry::{Row, SourceHealth, Table};
 use time::OffsetDateTime;
-use tokio::sync::{mpsc, oneshot, watch};
+use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
@@ -48,8 +47,6 @@ pub struct Queued {
 }
 
 enum Control {
-    Resume,
-    Pause,
     Dropped(Table, u64),
     Health(oneshot::Sender<BTreeMap<Table, SourceHealth>>),
 }
@@ -59,12 +56,10 @@ pub enum Event {
     /// It is being retried: its sources wait.
     Retrying {
         table: Table,
-        epoch: u64,
         error: String,
     },
     Done {
         table: Table,
-        epoch: u64,
         outcome: Outcome,
     },
 }
@@ -112,14 +107,6 @@ impl Shipper {
     /// Counts rows a source couldn't ship, for the health's drops.
     pub fn dropped(&self, table: Table, rows: u64) {
         let _ = self.control.send(Control::Dropped(table, rows));
-    }
-
-    pub fn resume(&self) {
-        let _ = self.control.send(Control::Resume);
-    }
-
-    pub fn pause(&self) {
-        let _ = self.control.send(Control::Pause);
     }
 
     /// Each table's last batch taken, drops in the last hour and last error.
@@ -187,13 +174,6 @@ impl Queue {
         self.first = (!self.rows.is_empty()).then(Instant::now);
         batch
     }
-
-    fn clear(&mut self) {
-        self.rows.clear();
-        self.bytes = 0;
-        self.first = None;
-        self.retrying = false;
-    }
 }
 
 /// The task that owns the queues.
@@ -206,22 +186,15 @@ pub struct ShipperTask {
     events: mpsc::UnboundedReceiver<Event>,
     sender: Arc<Sender>,
     positions: Positions,
-    /// Where a 409 says Meridian's history is off.
-    wish: watch::Sender<bool>,
     queues: BTreeMap<Table, Queue>,
-    active: bool,
-    /// Each pause starts a new epoch and stops the old one's batches.
-    epoch: u64,
+    /// Stops the shipper and the batches in flight.
     shutdown: CancellationToken,
-    /// Cancelled by a pause or the shutdown: the epoch's batches stop.
-    abort: CancellationToken,
 }
 
 /// The shipper's handle and the task to run.
 pub fn shipper(
     sender: Sender,
     positions: Positions,
-    wish: watch::Sender<bool>,
     shutdown: CancellationToken,
 ) -> (Shipper, ShipperTask) {
     let (metrics_tx, metrics) = mpsc::unbounded_channel();
@@ -244,14 +217,10 @@ pub fn shipper(
         events,
         sender: Arc::new(sender),
         positions,
-        wish,
         queues: Table::ALL
             .into_iter()
             .map(|table| (table, Queue::default()))
             .collect(),
-        active: false,
-        epoch: 0,
-        abort: shutdown.child_token(),
         shutdown,
     };
     (handle, task)
@@ -281,34 +250,15 @@ impl ShipperTask {
         batches.wait().await;
     }
 
-    /// Whether a log or HTTP source may hand over a row now. While paused,
-    /// rows are taken only to be thrown away.
+    /// Whether a log or HTTP source may hand over a row now.
     fn takes(&self, table: Table) -> bool {
-        !self.active
-            || self
-                .queues
-                .get(&table)
-                .is_some_and(|queue| !queue.retrying && queue.bytes < MAX_EVENTS_PENDING)
+        self.queues
+            .get(&table)
+            .is_some_and(|queue| !queue.retrying && queue.bytes < MAX_EVENTS_PENDING)
     }
 
     fn control(&mut self, control: Control) {
         match control {
-            Control::Resume => {
-                self.active = true;
-                for queue in self.queues.values_mut() {
-                    // What went wrong before the stop is history.
-                    queue.last_error.clear();
-                }
-            }
-            Control::Pause => {
-                self.active = false;
-                for queue in self.queues.values_mut() {
-                    queue.clear();
-                }
-                self.abort.cancel();
-                self.abort = self.shutdown.child_token();
-                self.epoch += 1;
-            }
             Control::Dropped(table, rows) => {
                 if let Some(queue) = self.queues.get_mut(&table) {
                     queue.drops.count(rows);
@@ -334,32 +284,18 @@ impl ShipperTask {
 
     fn event(&mut self, event: Event) {
         match event {
-            Event::Retrying {
-                table,
-                epoch,
-                error,
-            } => {
-                let current = self.active && epoch == self.epoch;
-                if let Some(queue) = self.queues.get_mut(&table)
-                    && current
-                {
+            Event::Retrying { table, error } => {
+                if let Some(queue) = self.queues.get_mut(&table) {
                     queue.last_error = error;
                     queue.retrying = true;
                 }
             }
-            Event::Done {
-                table,
-                epoch,
-                outcome,
-            } => {
-                let current = epoch == self.epoch;
+            Event::Done { table, outcome } => {
                 let Some(queue) = self.queues.get_mut(&table) else {
                     return;
                 };
                 queue.in_flight = false;
-                if current {
-                    queue.retrying = false;
-                }
+                queue.retrying = false;
                 match outcome {
                     Outcome::Taken { skipped } => {
                         queue.drops.count(skipped);
@@ -370,14 +306,6 @@ impl ShipperTask {
                         queue.last_error = error;
                         queue.drops.count(rows);
                     }
-                    Outcome::HistoryOff => {
-                        "Meridian's history is off".clone_into(&mut queue.last_error);
-                        tracing::info!(
-                            table = %table,
-                            "telemetry: Meridian's history is off; collection stops until Meridian asks for it again"
-                        );
-                        self.wish.send_replace(false);
-                    }
                     Outcome::Aborted => {}
                 }
             }
@@ -385,9 +313,6 @@ impl ShipperTask {
     }
 
     fn add_metric(&mut self, table: Table, row: Queued) {
-        if !self.active {
-            return;
-        }
         let Some(queue) = self.queues.get_mut(&table) else {
             return;
         };
@@ -396,11 +321,6 @@ impl ShipperTask {
     }
 
     fn add(&mut self, table: Table, row: Queued) {
-        // Rows that arrive while paused are dropped without a count:
-        // Meridian asked for none.
-        if !self.active {
-            return;
-        }
         if let Some(queue) = self.queues.get_mut(&table) {
             queue.push(row);
         }
@@ -452,16 +372,10 @@ impl ShipperTask {
             let sender = Arc::clone(&self.sender);
             let positions = self.positions.clone();
             let events = self.events_tx.clone();
-            let (table, epoch, abort) = (*table, self.epoch, self.abort.clone());
+            let (table, abort) = (*table, self.shutdown.clone());
             batches.spawn(async move {
-                let outcome = sender
-                    .send(table, batch, &positions, &events, epoch, &abort)
-                    .await;
-                let _ = events.send(Event::Done {
-                    table,
-                    epoch,
-                    outcome,
-                });
+                let outcome = sender.send(table, batch, &positions, &events, &abort).await;
+                let _ = events.send(Event::Done { table, outcome });
             });
         }
     }

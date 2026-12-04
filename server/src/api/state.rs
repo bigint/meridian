@@ -69,7 +69,7 @@ impl AppState {
             .map_err(StateError::Http)?;
         let live = Hub::new(store.clone(), auth.grants().clone());
         let cloudflare = Reconciler::new(store.clone(), vault.clone(), http.clone());
-        let clickhouse = clickhouse::Client::new();
+        let clickhouse = clickhouse::Client::new(clickhouse::Conn::from(&config.clickhouse));
         let git = GitHub::new(GitHubConfig {
             token: config.github_token.clone(),
             api_url: config.github_api_url.clone(),

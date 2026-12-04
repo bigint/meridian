@@ -8,7 +8,7 @@ import { HistoryState } from "@/components/charts/history-state";
 import { Meter } from "@/components/charts/meter";
 import { Badge } from "@/components/page";
 import { Card, CardFooter, CardHeader } from "@/components/ui/card";
-import { EmptyRow, Table } from "@/components/ui/table";
+import { EmptyRow, Table, TableWrap } from "@/components/ui/table";
 import { ink, stateTone } from "@/components/ui/tone";
 import { queries } from "@/lib/api/queries";
 import { cx } from "@/lib/cx";
@@ -131,7 +131,7 @@ export const Places = ({ map }: { map: WorldMap }) => {
           <HistoryState query={history}>{() => null}</HistoryState>
         </div>
       )}
-      <div className="overflow-x-auto">
+      <TableWrap flush>
         <Table>
           <thead>
             <tr>
@@ -267,7 +267,7 @@ export const Places = ({ map }: { map: WorldMap }) => {
             )}
           </tbody>
         </Table>
-      </div>
+      </TableWrap>
       <CardFooter>
         Req/min, p95 and CPU are each server&apos;s mean over the last 5
         completed minutes, counted by Torii and the agents; a place sums its

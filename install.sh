@@ -21,8 +21,6 @@
 #                     the address the default route leaves from
 #   --database-url U  a control server: keep Meridian's records in this
 #                     Postgres instead of the one the installer runs
-#   --no-clickhouse   a control server: run no ClickHouse, so no history
-#                     until one is connected in Settings → Observability
 #
 # Everything runs in Docker under systemd, one unit per container,
 # meridian-<what>.service. A control server runs Meridian, Postgres for its
@@ -49,14 +47,14 @@ CLICKHOUSE_IMAGE=clickhouse/clickhouse-server:25.8
 AGENT_STATE=/var/lib/meridian-agent
 IMAGES="${MERIDIAN_IMAGES:-ghcr.io/bigint}"
 
-roles="" join_url="" token="" pin="" version=latest public_ip="" database_url="" clickhouse=yes
+roles="" join_url="" token="" pin="" version=latest public_ip="" database_url=""
 
 say() { printf '%s\n' "$*"; }
 step() { printf '\n== %s\n' "$*"; }
 die() { printf 'meridian install: %s\n' "$*" >&2; exit 1; }
 
 usage() {
-  die "usage: install.sh --role control[,builder][,node] | builder[,node] | node [--join URL --token T [--pin P]] [--version V] [--public-ip IP] [--database-url URL] [--no-clickhouse]"
+  die "usage: install.sh --role control[,builder][,node] | builder[,node] | node [--join URL --token T [--pin P]] [--version V] [--public-ip IP] [--database-url URL]"
 }
 
 while [ $# -gt 0 ]; do
@@ -68,7 +66,6 @@ while [ $# -gt 0 ]; do
     --version) [ $# -ge 2 ] || usage; version="$2"; shift 2 ;;
     --public-ip) [ $# -ge 2 ] || usage; public_ip="$2"; shift 2 ;;
     --database-url) [ $# -ge 2 ] || usage; database_url="$2"; shift 2 ;;
-    --no-clickhouse) clickhouse=no; shift ;;
     -h | --help) usage ;;
     *) die "unknown flag $1" ;;
   esac
@@ -86,7 +83,7 @@ done
 if has_role control; then
   [ -z "$join_url" ] || die "a control server runs Meridian itself; leave out --join"
 else
-  [ -z "$database_url" ] && [ "$clickhouse" = yes ] || die "--database-url and --no-clickhouse are for a control server"
+  [ -z "$database_url" ] || die "--database-url is for a control server"
 fi
 case "$database_url" in "" | postgres://* | postgresql://*) ;; *) die "--database-url must be a postgres:// URL" ;; esac
 [ "$(id -u)" = 0 ] || die "run it as root"
@@ -272,16 +269,9 @@ run_postgres() {
   done
 }
 
-# The ClickHouse Meridian keeps its history in, connected on Meridian's first
-# start. Settings → Observability can point Meridian at another one.
+# The ClickHouse Meridian keeps its history in, named in Meridian's
+# environment (MERIDIAN_CLICKHOUSE_*) and connected on every start.
 run_clickhouse() {
-  if [ "$clickhouse" = no ]; then
-    if [ -f /etc/systemd/system/meridian-clickhouse.service ]; then
-      systemctl disable --now meridian-clickhouse.service >/dev/null 2>&1 || true
-    fi
-    save MERIDIAN_CLICKHOUSE_URL ""
-    return
-  fi
   step "ClickHouse"
   pull "$CLICKHOUSE_IMAGE"
   save CLICKHOUSE_USER meridian "$CLICKHOUSE_ENV"
@@ -452,11 +442,6 @@ if has_role control; then
   code="$(docker exec meridian meridian setup-code 2>/dev/null || true)"
   say "Meridian:   $(setting MERIDIAN_URL)"
   say "Setup code: $code"
-  if [ "$clickhouse" = yes ]; then
-    say "History:    ClickHouse on this server"
-  else
-    say "History:    off; connect a ClickHouse in Settings → Observability"
-  fi
   say "Pin:        $(setting MERIDIAN_PIN)"
   say "Fingerprint: $(openssl x509 -in "$TLS_DIR/cert.pem" -noout -fingerprint -sha256 | sed 's/^[^=]*=//')"
   say ""

@@ -1,11 +1,11 @@
 //! One batch's way to Meridian: gzipped, posted under one batch id, and
-//! retried until Meridian takes it, refuses it, or the epoch ends.
+//! retried until Meridian takes it, refuses it, or the agent stops.
 //!
 //! A 429, a 5xx or a network failure retries the same batch (so a retry
 //! Meridian already took is a no-op) after `Retry-After` or a backoff of 1 s
 //! doubling to a minute. A 401, 403 or 404 retries too: it is a setup
-//! problem, not bad rows. A 409 means Meridian's history is off. Any other
-//! 4xx drops the batch and counts its rows.
+//! problem, not bad rows. Any other 4xx drops the batch and counts its
+//! rows.
 
 use std::fmt::Write as _;
 use std::io::Write as _;
@@ -40,9 +40,7 @@ pub enum Outcome {
     Taken { skipped: u64 },
     /// It can't be delivered: `rows` rows are lost.
     Refused { error: String, rows: u64 },
-    /// 409: Meridian's history is off.
-    HistoryOff,
-    /// A pause or the shutdown stopped it.
+    /// The shutdown stopped it.
     Aborted,
 }
 
@@ -83,7 +81,6 @@ impl Sender {
         batch: Vec<Queued>,
         positions: &Positions,
         events: &mpsc::UnboundedSender<Event>,
-        epoch: u64,
         abort: &CancellationToken,
     ) -> Outcome {
         let rows = batch.len() as u64;
@@ -128,7 +125,6 @@ impl Sender {
                         skipped: answer.skipped,
                     };
                 }
-                Ok(answer) if answer.status == StatusCode::CONFLICT => return Outcome::HistoryOff,
                 Ok(answer) if retries(answer.status) => {
                     let error = format!(
                         "Meridian answered {}{}",
@@ -159,11 +155,7 @@ impl Sender {
             let (error, after) = error;
             let wait = if after.is_zero() { backoff } else { after };
             backoff = (backoff * 2).min(BACKOFF_MAX);
-            let _ = events.send(Event::Retrying {
-                table,
-                epoch,
-                error,
-            });
+            let _ = events.send(Event::Retrying { table, error });
             tokio::select! {
                 () = abort.cancelled() => return Outcome::Aborted,
                 () = tokio::time::sleep(wait) => {}

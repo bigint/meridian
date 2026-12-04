@@ -29,7 +29,7 @@ export const AuthPage = ({
         <span className="inline-flex items-center gap-2.5 font-semibold">
           <Icon name="logo" className="text-accent" size={32} /> Meridian
         </span>
-        <h1 className="text-xl font-bold tracking-tight">{title}</h1>
+        <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
         <p className="text-xs text-ink-muted">{intro}</p>
       </div>
       {children}

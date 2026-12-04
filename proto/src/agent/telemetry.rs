@@ -1,6 +1,4 @@
-//! `POST /agent/telemetry?table=<table>`: rows for Meridian's history, which
-//! the agent collects only while Meridian's answer to its snapshots says
-//! [`collect`](super::snapshot::SnapshotAnswer::collect).
+//! `POST /agent/telemetry?table=<table>`: rows for Meridian's history.
 //!
 //! A batch is one table's rows as NDJSON (one JSON object a line), gzipped
 //! (`Content-Encoding: gzip`, `Content-Type: application/x-ndjson`), with a
@@ -9,8 +7,6 @@
 //! [`MACHINE_HEADER`]. Meridian answers:
 //!
 //! - 204: taken; [`SKIPPED_HEADER`] counts rows it skipped as invalid.
-//! - 409 [`TelemetryCode::HistoryOff`]: stop collecting until a snapshot's
-//!   answer asks again.
 //! - 429, or 503 with `Retry-After`: send the same batch again later.
 //! - 401, 403 or 404: a setup problem, not bad rows; retry.
 //! - any other 4xx: the batch is refused; drop it.
@@ -246,9 +242,6 @@ pub enum TelemetryCode {
     /// 403: the machine is another server's, or its server was deleted.
     #[serde(rename = "E_WRONG_SERVER")]
     WrongServer,
-    /// 409: Meridian's history is off.
-    #[serde(rename = "E_HISTORY_OFF")]
-    HistoryOff,
     /// 503: the history store is down for now.
     #[serde(rename = "E_HISTORY_UNAVAILABLE")]
     HistoryUnavailable,
@@ -271,7 +264,6 @@ impl TelemetryCode {
         match self {
             Self::ServerUnknown => "E_SERVER_UNKNOWN",
             Self::WrongServer => "E_WRONG_SERVER",
-            Self::HistoryOff => "E_HISTORY_OFF",
             Self::HistoryUnavailable => "E_HISTORY_UNAVAILABLE",
             Self::BadTable => "E_BAD_TABLE",
             Self::BadBatch => "E_BAD_BATCH",

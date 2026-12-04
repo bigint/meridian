@@ -30,25 +30,13 @@ import {
   stamp,
   utcClock
 } from "./model";
-import {
-  chipClass,
-  ExplorerLink,
-  LiveOnlyNote,
-  quoted,
-  tagClass
-} from "./parts";
+import { chipClass, ExplorerLink, quoted, tagClass } from "./parts";
 
 type LogView = components["schemas"]["LogView"];
 
 // Where the stored rows stand: none asked for, on their way, read, or not
-// to be had (history off, ClickHouse not answering, another failure).
-type HistoryMode =
-  | "none"
-  | "loading"
-  | "stored"
-  | "off"
-  | "unavailable"
-  | "error";
+// to be had (ClickHouse not answering, another failure).
+type HistoryMode = "none" | "loading" | "stored" | "unavailable" | "error";
 
 type Counts = {
   shown: number;
@@ -186,18 +174,15 @@ const Stream = ({
     staleTime: Infinity,
     refetchOnWindowFocus: false
   });
-  const code = historyCode(first.error);
   const mode: HistoryMode = !history
     ? "none"
-    : code === "off"
-      ? "off"
-      : code === "unavailable"
-        ? "unavailable"
-        : first.error
-          ? "error"
-          : first.data
-            ? "stored"
-            : "loading";
+    : historyCode(first.error) === "unavailable"
+      ? "unavailable"
+      : first.error
+        ? "error"
+        : first.data
+          ? "stored"
+          : "loading";
 
   const scroller = useRef<HTMLDivElement>(null);
   // What the batch handler, outside render, needs of the latest render.
@@ -854,7 +839,6 @@ const Stream = ({
         </span>
       </div>
 
-      {mode === "off" && <LiveOnlyNote />}
       {skipped > 0 && (
         <p className="text-xs text-ink-muted">
           {number(skipped)} live line{skipped === 1 ? "" : "s"} came in while
@@ -865,7 +849,7 @@ const Stream = ({
             : ""}
         </p>
       )}
-      {history && mode !== "off" && chart}
+      {history && chart}
 
       <div className="flex flex-col gap-2.5">
         {containers && (

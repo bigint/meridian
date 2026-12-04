@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { Icon } from "@/components/icon";
 import { ButtonLink } from "@/components/ui/button";
 import { cx } from "@/lib/cx";
@@ -28,21 +27,6 @@ export const explorerHref = (
 // MQL's quoted value: only " and \ are escaped.
 export const quoted = (value: string): string => {
   return `"${value.replace(/[\\"]/g, (c) => `\\${c}`)}"`;
-};
-
-// The line a logs view shows while no ClickHouse is connected: it keeps
-// only live lines.
-export const LiveOnlyNote = () => {
-  return (
-    <p className="flex items-center gap-2 text-xs text-ink-muted">
-      <Icon name="info" className="shrink-0 text-info" />
-      <span>
-        Only live lines. Connect ClickHouse in{" "}
-        <Link href="/settings/observability">Settings → Observability</Link> to
-        keep history.
-      </span>
-    </p>
-  );
 };
 
 // The explorer link, as the logs views show it.

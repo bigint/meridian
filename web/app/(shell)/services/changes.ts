@@ -15,7 +15,7 @@ const at = (id: number) => ({ params: { path: { id } } });
 // own, so saving one section never undoes what another one staged.
 const sections = {
   source: ["branch", "root_dir", "image", "auto_deploy"],
-  build: ["build_command", "start_command"],
+  build: ["dockerfile_path", "build_command", "start_command"],
   networking: ["port"],
   deploy: ["health_path", "restart_policy", "max_retries"]
 } as const;
@@ -54,6 +54,8 @@ const edited = (
       }
       return next;
     case "build":
+      next.source.dockerfile_path =
+        text("dockerfile_path") ?? next.source.dockerfile_path;
       next.build_command = text("build_command") ?? next.build_command;
       next.start_command = text("start_command") ?? next.start_command;
       return next;

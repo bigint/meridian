@@ -19,6 +19,10 @@ export const staged = (
     [differ(a.source.root_dir, b.source.root_dir), "root directory"],
     [differ(a.source.image, b.source.image), "image"],
     [a.auto_deploy !== b.auto_deploy, "auto-deploy"],
+    [
+      differ(a.source.dockerfile_path, b.source.dockerfile_path),
+      "Dockerfile path"
+    ],
     [differ(a.build_command, b.build_command), "build command"],
     [differ(a.start_command, b.start_command), "start command"],
     [a.port !== b.port, "port"],

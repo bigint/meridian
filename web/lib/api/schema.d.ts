@@ -424,10 +424,9 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The ClickHouse connection, its health and tables, retention, and each server's collection */
+        /** Whether ClickHouse is answering, retention, and each server's collection */
         get: operations["getObservability"];
-        /** Save retention; applied at once while connected */
-        put: operations["updateObservability"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -435,7 +434,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/observability/connection": {
+    "/api/database": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The health of Postgres and ClickHouse, ClickHouse's retention and its tables */
+        get: operations["getDatabase"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/database/retention": {
         parameters: {
             query?: never;
             header?: never;
@@ -443,17 +459,16 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Connect ClickHouse (or change it); a blank password keeps the saved one for the same scheme, host and port */
-        put: operations["connectObservability"];
+        /** Save how long history keeps data; applied at once while ClickHouse answers */
+        put: operations["updateRetention"];
         post?: never;
-        /** Stop keeping history and forget the login; the data stays in ClickHouse */
-        delete: operations["disconnectObservability"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/observability/data": {
+    "/api/database/history": {
         parameters: {
             query?: never;
             header?: never;
@@ -464,7 +479,7 @@ export interface paths {
         put?: never;
         post?: never;
         /** Empty every history table, keeping the schema */
-        delete: operations["deleteObservabilityData"];
+        delete: operations["deleteHistory"];
         options?: never;
         head?: never;
         patch?: never;
@@ -554,7 +569,8 @@ export interface paths {
         delete: operations["deleteProject"];
         options?: never;
         head?: never;
-        patch?: never;
+        /** Rename a project; its services restart with the new name in their variables */
+        patch: operations["renameProject"];
         trace?: never;
     };
     "/api/projects/{id}/services": {
@@ -987,11 +1003,24 @@ export interface components {
             status: string;
             deployment: components["schemas"]["Deployment"];
         };
-        ClickHouseConnectionInput: {
-            url?: string;
-            user?: string;
-            password?: string;
-            database?: string;
+        ClickHouseHealth: {
+            ready: boolean;
+            version: string;
+            address: string;
+            database: string;
+            user: string;
+            event_days: number;
+            metrics_days: number;
+            tables: components["schemas"]["ClickHouseTable"][];
+        };
+        ClickHouseTable: {
+            table: string;
+            /** Format: int64 */
+            rows: number;
+            /** Format: int64 */
+            bytes: number;
+            /** Format: date-time */
+            oldest: string | null;
         };
         CollectServer: {
             /** Format: int64 */
@@ -1010,7 +1039,11 @@ export interface components {
             rows_dropped_1h: number;
             last_error: string | null;
         };
-        DeleteDataInput: {
+        Database: {
+            postgres: components["schemas"]["PostgresHealth"];
+            clickhouse: components["schemas"]["ClickHouseHealth"];
+        };
+        DeleteHistoryInput: {
             confirm?: string;
         };
         DeployMarker: {
@@ -1130,7 +1163,7 @@ export interface components {
         };
         HistoryError: {
             /** @enum {string} */
-            code: "E_HISTORY_OFF" | "E_HISTORY_UNAVAILABLE" | "E_PARAM";
+            code: "E_HISTORY_UNAVAILABLE" | "E_PARAM";
             message?: string;
         };
         HistoryLine: {
@@ -1385,31 +1418,10 @@ export interface components {
             name: string;
         };
         Observability: {
-            connected: boolean;
-            url: string | null;
-            user: string | null;
-            database: string | null;
-            /** Format: date-time */
-            connected_at: string | null;
             ready: boolean;
-            version: string;
             event_days: number;
             metrics_days: number;
-            tables: components["schemas"]["ObservabilityTable"][];
             servers: components["schemas"]["CollectServer"][];
-        };
-        ObservabilityRetention: {
-            event_days: number;
-            metrics_days: number;
-        };
-        ObservabilityTable: {
-            table: string;
-            /** Format: int64 */
-            rows: number;
-            /** Format: int64 */
-            bytes: number;
-            /** Format: date-time */
-            oldest: string | null;
         };
         PlacementInfo: {
             container_id: string;
@@ -1431,6 +1443,15 @@ export interface components {
             health: string | null;
             /** Format: date-time */
             started_at: string | null;
+        };
+        PostgresHealth: {
+            ready: boolean;
+            version: string;
+            address: string;
+            database: string;
+            user: string;
+            /** Format: int64 */
+            bytes: number | null;
         };
         Project: {
             /** Format: int64 */
@@ -1544,6 +1565,10 @@ export interface components {
         RecentDeploymentList: {
             deployments: components["schemas"]["RecentDeployment"][];
         };
+        RetentionInput: {
+            event_days: number;
+            metrics_days: number;
+        };
         ServerDetail: components["schemas"]["ServerSummary"] & {
             placements: components["schemas"]["PlacementInfo"][];
             board: components["schemas"]["Board"];
@@ -1630,6 +1655,12 @@ export interface components {
             repo?: string;
             branch?: string;
             root_dir?: string;
+            /**
+             * @description The Dockerfile to build with, relative to the root directory, which
+             *     stays the build's context. Blank uses the root directory's
+             *     `Dockerfile` when it has one, else Railpack.
+             */
+            dockerfile_path?: string;
             image?: string;
         };
         ServiceSummary: {
@@ -1692,15 +1723,6 @@ export interface components {
     responses: {
         /** @description A parameter is wrong (E_PARAM). */
         HistoryInvalid: {
-            headers: {
-                [name: string]: unknown;
-            };
-            content: {
-                "application/json": components["schemas"]["HistoryError"];
-            };
-        };
-        /** @description History is off; ClickHouse isn't connected (E_HISTORY_OFF). */
-        HistoryOff: {
             headers: {
                 [name: string]: unknown;
             };
@@ -2644,7 +2666,6 @@ export interface operations {
                 };
                 content?: never;
             };
-            409: components["responses"]["HistoryOff"];
             422: components["responses"]["HistoryInvalid"];
             503: components["responses"]["HistoryUnavailable"];
         };
@@ -2679,7 +2700,6 @@ export interface operations {
                 };
                 content?: never;
             };
-            409: components["responses"]["HistoryOff"];
             422: components["responses"]["HistoryInvalid"];
             503: components["responses"]["HistoryUnavailable"];
         };
@@ -2716,7 +2736,6 @@ export interface operations {
                 };
                 content?: never;
             };
-            409: components["responses"]["HistoryOff"];
             422: components["responses"]["HistoryInvalid"];
             503: components["responses"]["HistoryUnavailable"];
         };
@@ -2748,7 +2767,34 @@ export interface operations {
             };
         };
     };
-    updateObservability: {
+    getDatabase: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The state. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Database"];
+                };
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    updateRetention: {
         parameters: {
             query?: never;
             header?: never;
@@ -2757,7 +2803,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ObservabilityRetention"];
+                "application/json": components["schemas"]["RetentionInput"];
             };
         };
         responses: {
@@ -2786,7 +2832,7 @@ export interface operations {
             };
         };
     };
-    connectObservability: {
+    deleteHistory: {
         parameters: {
             query?: never;
             header?: never;
@@ -2795,72 +2841,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ClickHouseConnectionInput"];
-            };
-        };
-        responses: {
-            /** @description Connected and saved. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Observability"];
-                };
-            };
-            /** @description Not signed in. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description The form has problems, or ClickHouse refused; its message is under "connection". */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FormErrors"];
-                };
-            };
-        };
-    };
-    disconnectObservability: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Disconnected. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Not signed in. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    deleteObservabilityData: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["DeleteDataInput"];
+                "application/json": components["schemas"]["DeleteHistoryInput"];
             };
         };
         responses: {
@@ -2878,7 +2859,6 @@ export interface operations {
                 };
                 content?: never;
             };
-            409: components["responses"]["HistoryOff"];
             /** @description The confirmation doesn't match. */
             422: {
                 headers: {
@@ -3130,6 +3110,55 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    renameProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectInput"];
+            };
+        };
+        responses: {
+            /** @description Renamed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not signed in. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description The form has problems. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FormErrors"];
                 };
             };
         };
@@ -4009,7 +4038,6 @@ export interface operations {
                 };
                 content?: never;
             };
-            409: components["responses"]["HistoryOff"];
             422: components["responses"]["QueryInvalid"];
             503: components["responses"]["HistoryUnavailable"];
         };
@@ -4054,7 +4082,6 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            409: components["responses"]["HistoryOff"];
             422: components["responses"]["QueryInvalid"];
             503: components["responses"]["HistoryUnavailable"];
         };

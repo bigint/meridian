@@ -4,9 +4,10 @@ import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCrumbs } from "@/components/crumbs";
+import { PageHeader } from "@/components/page";
 import { Pending } from "@/components/pending";
 import { serviceLook } from "@/components/projects/data";
-import { PageHead, StateWord } from "@/components/projects/parts";
+import { StateWord } from "@/components/projects/parts";
 import { ServiceSummary } from "@/components/projects/service-summary";
 import { useIdParam } from "@/lib/api/page";
 import { queries } from "@/lib/api/queries";
@@ -30,7 +31,7 @@ export const NewServiceView = () => {
   if (!project) return <Pending queries={[read]} />;
   return (
     <div className="flex flex-col gap-5">
-      <PageHead
+      <PageHeader
         title="Add service"
         meta={
           <>

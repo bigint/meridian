@@ -8,6 +8,34 @@ import { Field } from "@/components/ui/field";
 import { onSubmit, problemsOf, useAction } from "@/lib/api/action";
 import { createProject } from "./changes";
 
+// ProjectNameField is a project's name, as making one and renaming one
+// ask for it.
+export const ProjectNameField = ({
+  errors,
+  defaultValue
+}: {
+  errors: Record<string, string[]> | undefined;
+  defaultValue?: string;
+}) => {
+  return (
+    <Field
+      label="Name"
+      hint="Lower case letters, digits and dashes, such as payments."
+      name="name"
+      errors={errors}
+    >
+      <input
+        type="text"
+        id="name"
+        name="name"
+        required
+        placeholder="payments"
+        defaultValue={defaultValue}
+      />
+    </Field>
+  );
+};
+
 // ProjectForm makes an empty project and opens it.
 export const ProjectForm = () => {
   const create = useAction({
@@ -28,20 +56,7 @@ export const ProjectForm = () => {
         Create an empty project
       </div>
       <div className="flex flex-col gap-4 p-4">
-        <Field
-          label="Name"
-          hint="Lower case letters, digits and dashes, such as payments."
-          name="name"
-          errors={errors}
-        >
-          <input
-            type="text"
-            id="name"
-            name="name"
-            required
-            placeholder="payments"
-          />
-        </Field>
+        <ProjectNameField errors={errors} />
         {error && (
           <AlertBox tone="bad">
             <p>{error}</p>

@@ -130,12 +130,6 @@ async fn take(
         .await
         .map_err(|e| Refusal::failed("telemetry server lookup failed", &e))??;
 
-    if !state.clickhouse.connected() {
-        return Err(Refusal::code(
-            StatusCode::CONFLICT,
-            TelemetryCode::HistoryOff,
-        ));
-    }
     if !state.clickhouse.ready() {
         return Err(Refusal::unavailable());
     }
@@ -269,9 +263,6 @@ async fn server_for(
 /// How a failed insert is answered.
 fn insert_failed(table: Table, err: &ClickHouseError) -> Refusal {
     match err.root() {
-        ClickHouseError::NotConnected => {
-            Refusal::code(StatusCode::CONFLICT, TelemetryCode::HistoryOff)
-        }
         ClickHouseError::Unavailable => Refusal::unavailable(),
         _ if err.is_refused() => {
             // ClickHouse took the request and refused its rows: retrying

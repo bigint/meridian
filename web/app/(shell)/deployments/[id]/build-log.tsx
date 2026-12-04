@@ -3,7 +3,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
-  HistoryOff,
   HistoryUnavailable,
   historyCode
 } from "@/components/charts/history-state";
@@ -249,9 +248,7 @@ const Stored = ({
         <p className="text-xs text-ink-muted">
           This log was longer than 1 MiB: Meridian keeps its end, below.
         </p>
-        {code === "off" ? (
-          <HistoryOff />
-        ) : code === "unavailable" ? (
+        {code === "unavailable" ? (
           <HistoryUnavailable />
         ) : (
           <p className="text-xs text-ink-muted">

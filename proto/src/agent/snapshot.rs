@@ -1,5 +1,5 @@
 //! `POST /agent/snapshots`: what the agent sees on its server, sent every
-//! interval. Meridian answers 202 with a [`SnapshotAnswer`], 422 or 400 with
+//! interval. Meridian answers 202 when it took it, 422 or 400 with
 //! `{"errors": ["…"]}` for a snapshot it refuses, and 429 with
 //! `Retry-After` when the agent should slow down.
 
@@ -79,15 +79,6 @@ pub enum ContainerKind {
     App,
     /// Torii.
     Proxy,
-}
-
-/// Meridian's answer to a snapshot it took.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SnapshotAnswer {
-    /// Whether the agent should collect telemetry: whether Meridian's history
-    /// is connected.
-    #[serde(default)]
-    pub collect: bool,
 }
 
 #[expect(

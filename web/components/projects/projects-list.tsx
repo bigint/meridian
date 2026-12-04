@@ -10,7 +10,7 @@ import { Sparkline } from "@/components/charts/sparkline";
 import { StatGrid, StatTile } from "@/components/charts/stat-tile";
 import { useCrumbs } from "@/components/crumbs";
 import { Icon } from "@/components/icon";
-import { Badge, TimeAgo } from "@/components/page";
+import { Badge, EmptyPage, PageHeader, TimeAgo } from "@/components/page";
 import { Pending } from "@/components/pending";
 import { wentLive } from "@/components/service/deployment";
 import { ButtonLink } from "@/components/ui/button";
@@ -28,7 +28,7 @@ import {
   shortDate,
   tileOf
 } from "./data";
-import { Dot, HealthBadge, PageHead, Tile } from "./parts";
+import { Dot, HealthBadge, Tile } from "./parts";
 
 type Project = components["schemas"]["Project"];
 type Last = components["schemas"]["LastDeploy"];
@@ -170,9 +170,9 @@ export const ProjectsList = () => {
   const errors = tileOf(fleet.data, "error_rate");
 
   return (
-    <div className="flex flex-col gap-5">
+    <div data-wide="" className="flex flex-col gap-5">
       <AutoRefresh />
-      <PageHead
+      <PageHeader
         title="Projects"
         badge={<Badge>{projects.length}</Badge>}
         meta={
@@ -189,7 +189,7 @@ export const ProjectsList = () => {
         <ButtonLink href="/projects/new" variant="primary">
           <Icon name="plus" /> New project
         </ButtonLink>
-      </PageHead>
+      </PageHeader>
 
       <StatGrid label="Summary">
         <StatTile
@@ -542,20 +542,17 @@ const ProjectCard = ({ row, off }: { row: Row; off: boolean }) => {
 
 const NoProjects = () => {
   return (
-    <div className="mx-auto flex max-w-md flex-col items-center gap-4 pt-16 text-center">
-      <span className="grid size-12 place-items-center rounded-lg border border-line text-ink-muted">
-        <Icon name="projects" size={22} />
-      </span>
-      <div className="flex flex-col gap-1">
-        <h1 className="text-lg font-semibold">No projects yet</h1>
-        <p className="text-ink-muted">
-          A project holds the services that make up one thing you run. Deploy a
-          GitHub repo or a Docker image to start one.
-        </p>
-      </div>
-      <ButtonLink href="/projects/new" variant="primary">
-        <Icon name="plus" /> New project
-      </ButtonLink>
-    </div>
+    <EmptyPage
+      title="No projects yet"
+      icon="projects"
+      action={
+        <ButtonLink href="/projects/new" variant="primary">
+          <Icon name="plus" /> New project
+        </ButtonLink>
+      }
+    >
+      A project holds the services that make up one thing you run. Deploy a
+      GitHub repo or a Docker image to start one.
+    </EmptyPage>
   );
 };

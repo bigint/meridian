@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE retention SET event_days = $1, metrics_days = $2, updated_at = $3 WHERE id = 1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ca7d0267e4c5cb81e0b56f800c3062987d47434738e8689ad24a6bdd4c754cbe"
+}

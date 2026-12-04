@@ -9,7 +9,8 @@
 //!
 //! Interface others use (MQL, owned by server-mql): [`retention`],
 //! [`kept_days`], [`shorten`], [`Labeler`] and [`ParamError`]. The API
-//! (`api::history`) calls [`series`], [`summary`] and [`top`].
+//! (`api::history`) calls [`series`], [`summary`] and [`top`]; Settings
+//! (`api::database`) saves retention with [`put_retention`].
 
 mod deploys;
 mod labels;
@@ -33,7 +34,7 @@ use crate::clickhouse::{
     ClickHouseError, Retention, TABLE_BUILD_LOGS, TABLE_CONTAINER_METRICS, TABLE_HOST_METRICS,
     TABLE_HTTP, TABLE_LOGS,
 };
-use crate::store::Store;
+use crate::store::{Store, Tx};
 
 /// The group of the series past the top ten.
 pub const OTHER: &str = "other";
@@ -67,13 +68,30 @@ pub enum ReadError {
 
 /// How long the settings keep each kind of data.
 pub async fn retention(store: &Store) -> Result<Retention, sqlx::Error> {
-    let row = sqlx::query!("SELECT event_days, metrics_days FROM observability WHERE id = 1")
+    let row = sqlx::query!("SELECT event_days, metrics_days FROM retention WHERE id = 1")
         .fetch_optional(store.read())
         .await?;
     Ok(row.map_or_else(Retention::default, |r| Retention {
         event_days: r.event_days,
         metrics_days: r.metrics_days,
     }))
+}
+
+/// Keeps `retention` as the settings. Pass a write transaction.
+pub async fn put_retention(
+    tx: &mut Tx,
+    retention: Retention,
+    now: OffsetDateTime,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "UPDATE retention SET event_days = $1, metrics_days = $2, updated_at = $3 WHERE id = 1",
+        retention.event_days,
+        retention.metrics_days,
+        now
+    )
+    .execute(&mut **tx)
+    .await
+    .map(drop)
 }
 
 /// How many days `table` keeps, as retention sets it: raw metrics a week at

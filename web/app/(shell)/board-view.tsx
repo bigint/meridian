@@ -469,21 +469,22 @@ export const BoardView = ({ path }: { path: string }) => {
                   : "Nothing matches these filters"
               }
               icon="board"
-            >
-              {board.projects.length === 0 ? (
-                <ButtonLink href="/projects">Create a project</ButtonLink>
-              ) : (
-                <ButtonLink
-                  href={pathWith(
-                    path,
-                    {},
-                    { view: board.view, range: query.range }
-                  )}
-                >
-                  Clear filters
-                </ButtonLink>
-              )}
-            </EmptyState>
+              action={
+                board.projects.length === 0 ? (
+                  <ButtonLink href="/projects">Create a project</ButtonLink>
+                ) : (
+                  <ButtonLink
+                    href={pathWith(
+                      path,
+                      {},
+                      { view: board.view, range: query.range }
+                    )}
+                  >
+                    Clear filters
+                  </ButtonLink>
+                )
+              }
+            />
           </div>
         ) : (
           <Matrix

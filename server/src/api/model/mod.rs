@@ -24,6 +24,7 @@
 
 mod board;
 mod common;
+mod database;
 mod deployments;
 mod events;
 mod explorer;
@@ -50,6 +51,9 @@ pub use board::{
     BoardView, GetBoardParams, GettingStarted,
 };
 pub use common::{ErrorBody, FormErrors, IdParams, NamedRef, StringMap};
+pub use database::{
+    ClickHouseHealth, ClickHouseTable, Database, DeleteHistoryInput, PostgresHealth, RetentionInput,
+};
 pub use deployments::{
     BuildLog, Deployment, DeploymentKind, DeploymentList, DeploymentStatus,
     ListRecentDeploymentsParams, RecentDeployment, RecentDeploymentList,
@@ -65,8 +69,8 @@ pub use github::{
     ListGitHubBranchesParams,
 };
 pub use history::{
-    DeployMarker, HistoryError, HistoryErrorCode, HistoryInvalid, HistoryLine, HistoryOff,
-    HistoryPoint, HistoryRange, HistoryScope, HistorySeries, HistorySeriesParams, HistorySummary,
+    DeployMarker, HistoryError, HistoryErrorCode, HistoryInvalid, HistoryLine, HistoryPoint,
+    HistoryRange, HistoryScope, HistorySeries, HistorySeriesParams, HistorySummary,
     HistorySummaryParams, HistoryTile, HistoryTop, HistoryTopParams, HistoryTopRow,
     HistoryUnavailable, HistoryUnit, SeriesBy, TileKey, TopBy,
 };
@@ -77,10 +81,7 @@ pub use integrations::{
 pub use jump::{JumpKind, JumpParams, JumpResult, JumpResults};
 pub use logs::{LogPlacement, LogSource, LogStream, LogView};
 pub use map::{GeoPoint, GetMapParams, MapHub, MapPath, MapSite, ServiceCount, WorldMap};
-pub use observability::{
-    ClickHouseConnectionInput, CollectServer, CollectSource, DeleteDataInput, Observability,
-    ObservabilityRetention, ObservabilityTable,
-};
+pub use observability::{CollectServer, CollectSource, Observability};
 pub use projects::{LastDeploy, Project, ProjectDetail, ProjectInput, ProjectList};
 pub use servers::{
     ListServersParams, LocationRequest, PlacementInfo, ServerDetail, ServerList, ServerSummary,
@@ -193,16 +194,18 @@ pub use tokens::{
         HistorySummary,
         HistoryTopRow,
         HistoryTop,
-        ObservabilityTable,
         CollectSource,
         CollectServer,
         Observability,
-        ObservabilityRetention,
-        ClickHouseConnectionInput,
-        DeleteDataInput,
+        Database,
+        PostgresHealth,
+        ClickHouseHealth,
+        ClickHouseTable,
+        RetentionInput,
+        DeleteHistoryInput,
         RecentDeployment,
         RecentDeploymentList,
     ),
-    responses(HistoryOff, HistoryUnavailable, HistoryInvalid, QueryInvalid),
+    responses(HistoryUnavailable, HistoryInvalid, QueryInvalid),
 ))]
 pub struct ModelDoc;

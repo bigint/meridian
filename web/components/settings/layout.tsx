@@ -17,7 +17,7 @@ const sections: SettingsSection[] = [
   ["hub", "Hub location", "pin"],
   ["github", "GitHub", "git_host"],
   ["cloudflare", "Cloudflare", "traffic"],
-  ["observability", "Observability", "database"],
+  ["database", "Database", "database"],
   ["about", "About", "info"]
 ];
 
@@ -30,11 +30,13 @@ const linkLook =
 const SettingsNav = ({
   base,
   sections,
-  label
+  label,
+  note
 }: {
   base: string;
   sections: SettingsSection[];
   label: string;
+  note?: React.ReactNode;
 }) => {
   const pathname = usePathname();
   return (
@@ -59,6 +61,7 @@ const SettingsNav = ({
           );
         })}
       </div>
+      {note && <p className="px-2.5 pt-3 text-xs text-ink-muted">{note}</p>}
     </nav>
   );
 };
@@ -66,21 +69,24 @@ const SettingsNav = ({
 // SettingsFrame is what every settings page shares: the section nav on the
 // left, and the page's content beside it. The breadcrumbs name the page, so
 // there is no visible title. Without sections it is Meridian's own Settings;
-// a server's settings pass theirs.
+// a server's, a project's or a service's settings pass theirs, and a note
+// under the nav if they have one.
 export const SettingsFrame = ({
   base = "/settings",
   sections: own = sections,
   label = "Settings sections",
+  note,
   children
 }: {
   base?: string;
   sections?: SettingsSection[];
   label?: string;
+  note?: React.ReactNode;
   children: React.ReactNode;
 }) => {
   return (
     <div className="flex flex-wrap items-start gap-8">
-      <SettingsNav base={base} sections={own} label={label} />
+      <SettingsNav base={base} sections={own} label={label} note={note} />
       <div className="flex min-w-0 flex-[999_1_560px] flex-col gap-4">
         {children}
       </div>

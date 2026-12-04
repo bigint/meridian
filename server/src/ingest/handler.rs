@@ -1,7 +1,7 @@
 //! `POST /agent/snapshots`: authenticate, read, check, queue, and answer
 //! fast. The queue's task does the writing.
 //!
-//! Answers: 202 `{"collect": bool}`; 401 or 413 with no body; 400 or 422
+//! Answers: 202, 401 or 413 with no body; 400 or 422
 //! `{"errors": ["…"]}`; 429 with `Retry-After` when the sender is past its
 //! limit or the queue is full. JSON bodies end with a newline, as Go's
 //! encoder wrote them. A body may be gzipped (`Content-Encoding: gzip`).
@@ -14,7 +14,7 @@ use axum::extract::State;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use flate2::read::GzDecoder;
-use meridian_proto::agent::snapshot::{MAX_SNAPSHOT_BYTES, SnapshotAnswer};
+use meridian_proto::agent::snapshot::MAX_SNAPSHOT_BYTES;
 use serde::Serialize;
 
 use super::limit::{FLEET_CEILING, PER_SENDER, WINDOW};
@@ -109,12 +109,7 @@ pub async fn serve(State(state): State<AppState>, headers: HeaderMap, body: Body
         tracing::warn!("snapshot queue full");
         return too_many(QUEUE_RETRY_AFTER);
     }
-    json_line(
-        StatusCode::ACCEPTED,
-        &SnapshotAnswer {
-            collect: state.clickhouse.connected(),
-        },
-    )
+    StatusCode::ACCEPTED.into_response()
 }
 
 /// The body, gunzipped when it says it is gzipped, at most

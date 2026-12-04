@@ -29,7 +29,7 @@ up() {
 }
 
 command -v docker >/dev/null && docker info >/dev/null 2>&1 ||
-  { echo "bin/dev: Meridian keeps its records in Postgres, which bin/dev runs in Docker: start Docker" >&2; exit 1; }
+  { echo "bin/dev: Meridian keeps its records in Postgres and its history in ClickHouse, which bin/dev runs in Docker: start Docker" >&2; exit 1; }
 
 # The records: a Postgres the server migrates on start.
 up meridian-dev-postgres -p 127.0.0.1:5432:5432 -e POSTGRES_USER=meridian -e POSTGRES_PASSWORD=meridian -e POSTGRES_DB=meridian \
@@ -39,17 +39,14 @@ export MERIDIAN_DATABASE_URL=postgres://meridian:meridian@127.0.0.1:5432/meridia
 # The same database checks the server's queries as it compiles.
 export DATABASE_URL="$MERIDIAN_DATABASE_URL"
 
-# History: a ClickHouse the server reads and writes. Optional: without it
-# Meridian still starts, only without history.
-if up meridian-dev-clickhouse -p 127.0.0.1:8123:8123 -e CLICKHOUSE_DB=meridian -e CLICKHOUSE_USER=meridian -e CLICKHOUSE_PASSWORD=meridian \
-  -v meridian-dev-clickhouse:/var/lib/clickhouse clickhouse/clickhouse-server:25.8; then
-  export MERIDIAN_CLICKHOUSE_URL=http://127.0.0.1:8123
-  export MERIDIAN_CLICKHOUSE_USER=meridian
-  export MERIDIAN_CLICKHOUSE_PASSWORD=meridian
-  export MERIDIAN_CLICKHOUSE_DB=meridian
-else
-  echo "bin/dev: couldn't start meridian-dev-clickhouse; running without history" >&2
-fi
+# History: a ClickHouse the server reads and writes.
+up meridian-dev-clickhouse -p 127.0.0.1:8123:8123 -e CLICKHOUSE_DB=meridian -e CLICKHOUSE_USER=meridian -e CLICKHOUSE_PASSWORD=meridian \
+  -v meridian-dev-clickhouse:/var/lib/clickhouse clickhouse/clickhouse-server:25.8 ||
+  { echo "bin/dev: couldn't start meridian-dev-clickhouse" >&2; exit 1; }
+export MERIDIAN_CLICKHOUSE_URL=http://127.0.0.1:8123
+export MERIDIAN_CLICKHOUSE_USER=meridian
+export MERIDIAN_CLICKHOUSE_PASSWORD=meridian
+export MERIDIAN_CLICKHOUSE_DB=meridian
 
 pids=()
 stop() {

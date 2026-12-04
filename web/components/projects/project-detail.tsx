@@ -2,7 +2,6 @@
 
 import { useQueries, useQuery } from "@tanstack/react-query";
 import Link from "next/link";
-import { deleteProject } from "@/app/(shell)/projects/changes";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { Chart } from "@/components/charts/chart";
 import { formatValue, RANGE_NOTE } from "@/components/charts/format";
@@ -10,36 +9,24 @@ import { HistoryState, historyCode } from "@/components/charts/history-state";
 import { RangePicker, useRange } from "@/components/charts/range-picker";
 import { Sparkline } from "@/components/charts/sparkline";
 import { ChartGrid, StatGrid, StatTile } from "@/components/charts/stat-tile";
-import { ConfirmButton } from "@/components/confirm-button";
-import { useCrumbs } from "@/components/crumbs";
 import { DeploymentStatus } from "@/components/deployment-status";
 import { Icon } from "@/components/icon";
 import { EmptyState, TimeAgo } from "@/components/page";
-import { Pending } from "@/components/pending";
 import {
   averagePerMinute,
   avgNote,
   nowOf,
   windowOf
 } from "@/components/service/window";
-import { ButtonLink } from "@/components/ui/button";
-import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { Card, CardHeader } from "@/components/ui/card";
 import { Facts } from "@/components/ui/facts";
-import { useAction } from "@/lib/api/action";
-import { useIdParam } from "@/lib/api/page";
 import { queries } from "@/lib/api/queries";
 import type { components } from "@/lib/api/schema";
 import { cx } from "@/lib/cx";
 import { pluralize } from "@/lib/text";
-import {
-  change,
-  type HistoryLine,
-  healthOf,
-  type ServiceSummary,
-  shortDate,
-  tileOf
-} from "./data";
-import { Dot, HealthBadge, PageHead, ProjectTabs, Tile } from "./parts";
+import { change, type HistoryLine, type ServiceSummary, tileOf } from "./data";
+import { useProject, useProjectCrumbs } from "./frame";
+import { Dot, Tile } from "./parts";
 
 type Deployment = components["schemas"]["Deployment"];
 type Cell = components["schemas"]["BoardCell"];
@@ -51,15 +38,12 @@ const eventTone = (action: string) =>
       ? "info"
       : "mute";
 
-// A project: its services with what each is doing, and its charts.
+// A project's Services tab: its services with what each is doing, and its
+// charts. The frame around it has the header and tabs.
 export const ProjectDetail = () => {
-  const id = useIdParam();
-  const read = useQuery(queries.project(id));
-  const project = read.data;
-  useCrumbs([
-    { label: "Projects", href: "/projects" },
-    { label: project?.name ?? "Project", href: `/projects/${id}` }
-  ]);
+  const project = useProject();
+  const id = project.id;
+  useProjectCrumbs();
   const [range, setRange] = useRange("24h");
   const summary = useQuery(
     queries.historySummary({ scope: "project", id, range })
@@ -75,28 +59,14 @@ export const ProjectDetail = () => {
   );
   const board = useQuery(queries.board({ project: id }));
   const events = useQuery(queries.projectEvents(id));
-  const services = project?.services ?? [];
+  const services = project.services;
   const deploys = useQueries({
     queries: services.map((s) => queries.deployments(s.id))
   });
 
-  // Meridian removes the services from their nodes.
-  const remove = useAction({
-    run: () => deleteProject(id),
-    done: () => ({
-      notice: "Project deleted, with its services.",
-      to: "/projects"
-    }),
-    alert: true
-  });
-  if (!project) return <Pending queries={[read]} />;
-
-  const health = healthOf(services);
   const apps = board.data?.apps.filter((a) => a.project_id === id) ?? [];
   const appOf = (s: ServiceSummary) => apps.find((a) => a.name === s.name);
   const cells = board.data?.groups.flatMap((g) => g.cells) ?? [];
-  const serverName = (sid: number) =>
-    board.data?.servers.find((s) => s.id === sid);
   const cellsOf = (s: ServiceSummary): Cell[] => {
     const app = appOf(s);
     return app ? cells.filter((c) => c.app_id === app.id) : [];
@@ -110,9 +80,6 @@ export const ProjectDetail = () => {
       )
     )
   ];
-  const domains = new Set(
-    services.flatMap((s) => (s.domain ? [s.domain] : []))
-  );
   const busy = services.filter(
     (s) =>
       s.status === "queued" ||
@@ -148,46 +115,6 @@ export const ProjectDetail = () => {
   return (
     <div className="flex flex-col gap-5">
       <AutoRefresh />
-      <PageHead
-        title={project.name}
-        lead={<Tile icon="projects" />}
-        badge={
-          services.length > 0 && health.tone !== "ok" ? (
-            <HealthBadge health={health} />
-          ) : undefined
-        }
-        meta={
-          <>
-            <span>
-              {pluralize(services.length, "service")} · created{" "}
-              {shortDate(project.created_at)}
-            </span>
-            {serverIds.length > 0 && (
-              <span>
-                on{" "}
-                {serverIds.map((sid, i) => (
-                  <span key={sid}>
-                    {i > 0 && ", "}
-                    <Link href={`/servers/${sid}`}>
-                      {serverName(sid)?.short_name ?? `server ${sid}`}
-                    </Link>
-                  </span>
-                ))}
-              </span>
-            )}
-            {domains.size > 0 && (
-              <span>{pluralize(domains.size, "domain")}</span>
-            )}
-          </>
-        }
-      >
-        <ButtonLink href={`/projects/${project.id}/new`} variant="primary">
-          <Icon name="plus" /> Add service
-        </ButtonLink>
-      </PageHead>
-
-      <ProjectTabs id={id} current="services" count={services.length} />
-
       <div className="flex flex-wrap items-center gap-3">
         <RangePicker value={range} onChange={setRange} />
         <span className="text-xs text-ink-muted">{RANGE_NOTE[range]}</span>
@@ -349,67 +276,37 @@ export const ProjectDetail = () => {
         </ChartGrid>
       )}
 
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(420px,100%),1fr))] items-start gap-4">
-        <Card>
-          <CardHeader>
-            <span>Recent activity</span>
-            <Link href="/events" className="text-xs font-normal">
-              All activity
-            </Link>
-          </CardHeader>
-          {activity.length === 0 ? (
-            <p className="p-4 text-sm text-ink-muted">
-              Nothing has happened in this project lately.
-            </p>
-          ) : (
-            <ul>
-              {activity.map((e) => (
-                <li
-                  key={e.id}
-                  className="flex items-center gap-3 border-b border-line px-4 py-2.5 text-sm last:border-b-0"
-                >
-                  <Dot tone={eventTone(e.action)} />
-                  <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                    <span className="truncate">{e.summary}</span>
-                    <span className="text-xs text-ink-muted">
-                      {e.actor_name}
-                    </span>
-                  </div>
-                  <span className="text-xs whitespace-nowrap text-ink-muted">
-                    <TimeAgo time={e.created_at} />
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Card>
-
-        <Card className="border-bad/30">
-          <CardHeader>
-            <span className="text-bad">Danger zone</span>
-          </CardHeader>
-          <CardBody>
-            <div className="flex flex-col gap-1">
-              <span className="font-medium">Delete project</span>
-              <p className="text-xs text-ink-muted">
-                Stops its {pluralize(services.length, "service")} and removes
-                their containers from their nodes. Deploy history and variables
-                go too.
-              </p>
-            </div>
-            <div>
-              <ConfirmButton
-                message={`Delete ${project.name} and its ${pluralize(services.length, "service")}? Meridian removes them from their nodes.`}
-                variant="danger"
-                disabled={remove.isPending || remove.isSuccess}
-                onConfirm={() => remove.mutate()}
+      <Card>
+        <CardHeader>
+          <span>Recent activity</span>
+          <Link href="/events" className="text-xs font-normal">
+            All activity
+          </Link>
+        </CardHeader>
+        {activity.length === 0 ? (
+          <p className="p-4 text-sm text-ink-muted">
+            Nothing has happened in this project lately.
+          </p>
+        ) : (
+          <ul>
+            {activity.map((e) => (
+              <li
+                key={e.id}
+                className="flex items-center gap-3 border-b border-line px-4 py-2.5 text-sm last:border-b-0"
               >
-                Delete project
-              </ConfirmButton>
-            </div>
-          </CardBody>
-        </Card>
-      </div>
+                <Dot tone={eventTone(e.action)} />
+                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <span className="truncate">{e.summary}</span>
+                  <span className="text-xs text-ink-muted">{e.actor_name}</span>
+                </div>
+                <span className="text-xs whitespace-nowrap text-ink-muted">
+                  <TimeAgo time={e.created_at} />
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
     </div>
   );
 };
@@ -433,7 +330,7 @@ const ServiceCard = ({
   history: Parameters<typeof HistoryState>[0]["query"];
   // The series' step, seconds: "now" is the newest complete one.
   step: number | undefined;
-  // The page says once that history is off; a card stays quiet.
+  // The page says once that history is unavailable; a card stays quiet.
   quiet: boolean;
   range: string;
 }) => {

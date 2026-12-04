@@ -4,7 +4,6 @@ import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { RANGE_NOTE } from "@/components/charts/format";
 import { RangePicker, useRange } from "@/components/charts/range-picker";
-import { Labels, PLACE_LABELS } from "@/components/fleet";
 import { AlertBox, Badge, TimeAgo } from "@/components/page";
 import { Dot } from "@/components/servers/dot";
 import {
@@ -12,33 +11,39 @@ import {
   HostTiles,
   TrafficCard
 } from "@/components/servers/host-history";
-import { sourceTrouble } from "@/components/settings/collection";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { Facts } from "@/components/ui/facts";
 import { queries } from "@/lib/api/queries";
+import type { components } from "@/lib/api/schema";
 import { useServer, useServerCrumbs } from "./frame";
 
-// A server's overview: its host's history, the machine and its labels.
+type Source = components["schemas"]["CollectSource"];
+
+// sourceTrouble says a source needs a look: it has an error, or dropped rows
+// in the last hour. One that never shipped is fine, and so is one that is
+// only quiet: logs come only when something prints.
+const sourceTrouble = (source: Source | undefined): boolean => {
+  return (
+    source !== undefined &&
+    (Boolean(source.last_error) || source.rows_dropped_1h > 0)
+  );
+};
+
+// A server's overview: its host's history, and the machine.
 export const ServerView = () => {
   const server = useServer();
   useServerCrumbs();
   const [range, setRange] = useRange();
   const observability = useQuery(queries.observability());
   const located = server.latitude !== null && server.longitude !== null;
-  const hasLabels = Object.keys(server.labels).some(
-    (k) => !PLACE_LABELS.includes(k)
-  );
 
-  // Logs not stored: ClickHouse is connected and the logs source has an error
-  // or dropped rows, by the rule Settings → Observability uses. A source that
-  // never shipped, or one that is only quiet, is not a problem.
+  // Logs not stored: the logs source needs a look.
   const logsSource = observability.data?.servers.find(
     (s) => s.server_id === server.id
   )?.sources.logs;
   const lastBatch = logsSource?.last_batch_at;
-  const logsStale =
-    observability.data?.connected === true && sourceTrouble(logsSource);
-  const shipping = observability.data?.connected
+  const logsStale = sourceTrouble(logsSource);
+  const shipping = observability.data
     ? lastBatch
       ? { on: true, last: lastBatch }
       : { on: false, last: null }
@@ -55,10 +60,7 @@ export const ServerView = () => {
             {logsSource?.last_error
               ? `${logsSource.last_error} `
               : `${logsSource?.rows_dropped_1h.toLocaleString("en-US")} rows were dropped in the last hour. `}
-            Its containers keep running and live logs still work.{" "}
-            <Link href="/settings/observability">
-              See Settings → Observability
-            </Link>
+            Its containers keep running and live logs still work.
           </p>
         </AlertBox>
       )}
@@ -171,17 +173,6 @@ export const ServerView = () => {
               </Facts>
             </CardBody>
           </Card>
-
-          {hasLabels && (
-            <Card>
-              <CardHeader>Labels</CardHeader>
-              <CardBody>
-                <div className="flex flex-wrap gap-1.5">
-                  <Labels labels={server.labels} />
-                </div>
-              </CardBody>
-            </Card>
-          )}
         </aside>
       </div>
 

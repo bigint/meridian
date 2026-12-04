@@ -16,34 +16,72 @@ const alertIcon = {
   bad: "text-bad"
 };
 
-// A page's title, a line of context, and its actions (the children).
+// Every page's head, the same everywhere: a tile with the page's icon (pages
+// of one thing: a project, a service, a server), the title, badges beside
+// it, a line of facts under it, and the actions (the children) at the far
+// end.
 export const PageHeader = ({
   title,
+  icon,
+  mono = false,
+  badge,
   meta,
   children
 }: {
   title: string;
+  icon?: IconName;
+  // For names that are identifiers, such as a container's.
+  mono?: boolean;
+  badge?: React.ReactNode;
   meta?: React.ReactNode;
   children?: React.ReactNode;
 }) => {
   return (
-    <header className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <PageTitle>{title}</PageTitle>
-        {meta && <span className="text-ink-muted">{meta}</span>}
-        {children && (
-          <div className="ms-auto flex flex-wrap items-center gap-2">
-            {children}
+    <header className="flex flex-wrap items-start gap-x-4 gap-y-3">
+      <div className="flex min-w-0 flex-1 basis-80 flex-col gap-1.5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          {icon && (
+            <span
+              className="grid size-9 shrink-0 place-items-center rounded-lg bg-raised text-ink-muted"
+              aria-hidden="true"
+            >
+              <Icon name={icon} size={18} />
+            </span>
+          )}
+          <PageTitle mono={mono}>{title}</PageTitle>
+          {badge}
+        </div>
+        {meta && (
+          <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 text-ink-muted [&_a]:text-accent [&_a:hover]:underline">
+            {meta}
           </div>
         )}
       </div>
+      {children && (
+        <div className="flex flex-wrap items-center gap-2">{children}</div>
+      )}
     </header>
   );
 };
 
 // A page's h1, as PageHeader and the pages outside the shell show it.
-export const PageTitle = ({ children }: { children: React.ReactNode }) => {
-  return <h1 className="text-lg font-bold tracking-tight">{children}</h1>;
+export const PageTitle = ({
+  mono = false,
+  children
+}: {
+  mono?: boolean;
+  children: React.ReactNode;
+}) => {
+  return (
+    <h1
+      className={cx(
+        "text-lg/7 font-semibold tracking-tight",
+        mono && "font-mono wrap-anywhere"
+      )}
+    >
+      {children}
+    </h1>
+  );
 };
 
 // A block of a page: a SectionHeader, then its content.
@@ -181,21 +219,76 @@ export const Badge = ({
   );
 };
 
-// What a list shows when it has nothing to list.
+// What a list or a section shows when it has nothing to show: a dashed box
+// around the same icon, title, text and action as EmptyPage.
 export const EmptyState = ({
   title,
   icon,
+  action,
   children
 }: {
   title: string;
   icon?: IconName;
+  action?: React.ReactNode;
   children?: React.ReactNode;
 }) => {
   return (
-    <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed border-line px-6 py-10 text-center text-ink-muted">
-      {icon && <Icon name={icon} className="size-6 text-ink-faint" />}
-      <p className="font-medium text-ink">{title}</p>
-      {children && <div className="max-w-md">{children}</div>}
+    <div className="rounded-lg border border-dashed border-line px-6 py-10">
+      <Empty title={title} icon={icon} action={action}>
+        {children}
+      </Empty>
+    </div>
+  );
+};
+
+// What a whole page shows when there is nothing yet for it, such as no
+// projects or no servers. It stands in for the page's header too.
+export const EmptyPage = ({
+  title,
+  icon,
+  action,
+  children
+}: {
+  title: string;
+  icon: IconName;
+  action?: React.ReactNode;
+  children?: React.ReactNode;
+}) => {
+  return (
+    <div className="pt-16">
+      <Empty title={title} icon={icon} action={action} heading>
+        {children}
+      </Empty>
+    </div>
+  );
+};
+
+const Empty = ({
+  title,
+  icon,
+  action,
+  heading = false,
+  children
+}: {
+  title: string;
+  icon?: IconName;
+  action?: React.ReactNode;
+  heading?: boolean;
+  children?: React.ReactNode;
+}) => {
+  const Title = heading ? "h1" : "p";
+  return (
+    <div className="mx-auto flex max-w-md flex-col items-center gap-4 text-center">
+      {icon && (
+        <span className="grid size-12 place-items-center rounded-lg border border-line text-ink-muted">
+          <Icon name={icon} size={22} />
+        </span>
+      )}
+      <div className="flex flex-col gap-1">
+        <Title className="text-lg font-semibold text-ink">{title}</Title>
+        {children && <div className="text-ink-muted">{children}</div>}
+      </div>
+      {action}
     </div>
   );
 };

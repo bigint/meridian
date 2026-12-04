@@ -14,7 +14,7 @@ const words: Record<AgentStatus, string> = {
 // run the newest version, and how often they report.
 export const Summary = ({ servers }: { servers: ServerSummary[] }) => {
   if (servers.length === 0) {
-    return <p className="text-ink-muted">No agent has reported yet.</p>;
+    return <span>No agent has reported yet.</span>;
   }
   const count = (status: AgentStatus) =>
     servers.filter((s) => statusOf(s) === status).length;
@@ -58,7 +58,7 @@ export const Summary = ({ servers }: { servers: ServerSummary[] }) => {
         <span className="text-warn">{behind} on an old version</span>
       ) : (
         <span>
-          all on <span className="font-mono text-xs">{latest}</span>
+          all on <span className="font-mono">{latest}</span>
         </span>
       )
     });
@@ -70,17 +70,10 @@ export const Summary = ({ servers }: { servers: ServerSummary[] }) => {
     });
   }
   return (
-    <p className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-ink-muted">
-      {parts.map((part, i) => (
-        <Fragment key={part.key}>
-          {i > 0 && (
-            <span className="text-ink-faint" aria-hidden="true">
-              ·
-            </span>
-          )}
-          {part.node}
-        </Fragment>
+    <>
+      {parts.map((part) => (
+        <Fragment key={part.key}>{part.node}</Fragment>
       ))}
-    </p>
+    </>
   );
 };

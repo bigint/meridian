@@ -48,16 +48,16 @@
 //! | `GET /api/history/summary` | historySummary | `api::history` | server-obs |
 //! | `GET /api/history/top` | historyTop | `api::history` | server-obs |
 //! | `GET /api/observability` | getObservability | `api::observability` | server-obs |
-//! | `PUT /api/observability` | updateObservability | `api::observability` | server-obs |
-//! | `PUT /api/observability/connection` | connectObservability | `api::observability` | server-obs |
-//! | `DELETE /api/observability/connection` | disconnectObservability | `api::observability` | server-obs |
-//! | `DELETE /api/observability/data` | deleteObservabilityData | `api::observability` | server-obs |
+//! | `GET /api/database` | getDatabase | `api::database` | server-obs |
+//! | `PUT /api/database/retention` | updateRetention | `api::database` | server-obs |
+//! | `DELETE /api/database/history` | deleteHistory | `api::database` | server-obs |
 //! | `GET /api/github` | getGitHub | `api::github` | server-deploy |
 //! | `GET /api/github/repos` | listGitHubRepos | `api::github` | server-deploy |
 //! | `GET /api/github/repos/{owner}/{repo}/branches` | listGitHubBranches | `api::github` | server-deploy |
 //! | `GET /api/projects` | listProjects | `api::projects` | server-deploy |
 //! | `POST /api/projects` | createProject | `api::projects` | server-deploy |
 //! | `GET /api/projects/{id}` | getProject | `api::projects` | server-deploy |
+//! | `PATCH /api/projects/{id}` | renameProject | `api::projects` | server-deploy |
 //! | `DELETE /api/projects/{id}` | deleteProject | `api::projects` | server-deploy |
 //! | `POST /api/projects/{id}/services` | createService | `api::services` | server-deploy |
 //! | `GET /api/services/{id}` | getService | `api::services` | server-deploy |
@@ -99,6 +99,7 @@
 
 pub mod agenttokens;
 pub mod board;
+pub mod database;
 pub mod domains;
 pub mod error;
 pub mod events;
@@ -158,6 +159,7 @@ pub fn documented() -> OpenApiRouter<AppState> {
         .merge(logs::routes())
         .merge(history::routes())
         .merge(observability::routes())
+        .merge(database::routes())
         .merge(github::routes())
         .merge(projects::routes())
         .merge(services::routes())

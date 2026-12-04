@@ -34,6 +34,11 @@ pub struct ServiceSource {
     pub branch: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub root_dir: String,
+    /// The Dockerfile to build with, relative to the root directory, which
+    /// stays the build's context. Blank uses the root directory's
+    /// `Dockerfile` when it has one, else Railpack.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub dockerfile_path: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub image: String,
 }

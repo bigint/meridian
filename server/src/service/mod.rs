@@ -20,6 +20,9 @@ pub use self::variables::{
 /// The default port a service listens on.
 pub const DEFAULT_PORT: i64 = 8080;
 
+/// The longest Dockerfile path kept, in bytes.
+const MAX_PATH: usize = 255;
+
 /// A service's settings, as the UI edits them and a deployment keeps them.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Settings {
@@ -50,6 +53,11 @@ pub struct Source {
     /// The directory to build in; empty is the repository's root.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub root_dir: String,
+    /// The Dockerfile to build with, relative to `root_dir`, which stays the
+    /// build's context; empty is `Dockerfile` there when it has one, else
+    /// Railpack.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub dockerfile_path: String,
     /// A full image reference with a tag or a digest.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub image: String,
@@ -119,6 +127,7 @@ impl Settings {
                 repo: String::new(),
                 branch: String::new(),
                 root_dir: String::new(),
+                dockerfile_path: String::new(),
                 image: String::new(),
             },
             build_command: String::new(),
@@ -153,6 +162,16 @@ impl Settings {
                         bad.push("root directory has no leading or trailing slash");
                     } else if leaves_root(dir) {
                         bad.push("root directory can't leave the repository");
+                    }
+                }
+                let file = source.dockerfile_path.as_str();
+                if !file.is_empty() {
+                    if file.starts_with('/') || file.ends_with('/') {
+                        bad.push("Dockerfile path has no leading or trailing slash");
+                    } else if leaves_root(file) {
+                        bad.push("Dockerfile path can't leave the root directory");
+                    } else if file.len() > MAX_PATH {
+                        bad.push("Dockerfile path is at most 255 characters");
                     }
                 }
             }

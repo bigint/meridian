@@ -26,6 +26,10 @@ pub enum ConfigError {
         "MERIDIAN_DATABASE_URL is required: the Postgres Meridian keeps its records in, such as postgres://meridian:…@localhost/meridian"
     )]
     NoDatabaseUrl,
+    #[error(
+        "MERIDIAN_CLICKHOUSE_URL is required: the ClickHouse Meridian keeps its history in, such as http://localhost:8123"
+    )]
+    NoClickHouseUrl,
     #[error("PORT must be a port number (got {0:?})")]
     Port(String),
     #[error("unknown log level {0:?}")]
@@ -41,8 +45,8 @@ pub enum ConfigError {
     SecretsKeyLength(usize),
 }
 
-/// The process configuration. Only `MERIDIAN_URL`, `MERIDIAN_SECRET_KEY` and
-/// `MERIDIAN_DATABASE_URL` are required.
+/// The process configuration. Only `MERIDIAN_URL`, `MERIDIAN_SECRET_KEY`,
+/// `MERIDIAN_DATABASE_URL` and `MERIDIAN_CLICKHOUSE_URL` are required.
 #[derive(Clone)]
 pub struct Config {
     /// `MERIDIAN_URL`: where people reach Meridian.
@@ -75,20 +79,23 @@ pub struct Config {
     /// `GITHUB_API_URL`, default `https://api.github.com/`.
     pub github_api_url: String,
     /// `MERIDIAN_CLICKHOUSE_*`: the ClickHouse the installer (or `bin/dev`)
-    /// runs, connected and saved on start while nothing is connected. An
-    /// empty URL means no seed.
-    pub clickhouse: ClickHouseSeed,
+    /// runs beside Meridian, which keeps history in it.
+    pub clickhouse: ClickHouseConfig,
     /// `MERIDIAN_SECRETS_KEY`, 32 bytes; `None` when unset, and then nothing
     /// can be sealed.
     pub secrets_key: Option<[u8; 32]>,
 }
 
 /// The `MERIDIAN_CLICKHOUSE_*` variables, each trimmed.
-#[derive(Clone, Default)]
-pub struct ClickHouseSeed {
+#[derive(Clone)]
+pub struct ClickHouseConfig {
+    /// `MERIDIAN_CLICKHOUSE_URL`, required.
     pub url: String,
+    /// `MERIDIAN_CLICKHOUSE_USER`; empty is ClickHouse's `default`.
     pub user: String,
+    /// `MERIDIAN_CLICKHOUSE_PASSWORD`.
     pub password: String,
+    /// `MERIDIAN_CLICKHOUSE_DB`, default `meridian`.
     pub database: String,
 }
 
@@ -137,12 +144,17 @@ impl Config {
         }
 
         let trimmed = |name: &str| get(name).trim().to_owned();
-        let clickhouse = ClickHouseSeed {
+        let clickhouse = ClickHouseConfig {
             url: trimmed("MERIDIAN_CLICKHOUSE_URL"),
             user: trimmed("MERIDIAN_CLICKHOUSE_USER"),
             password: trimmed("MERIDIAN_CLICKHOUSE_PASSWORD"),
-            database: trimmed("MERIDIAN_CLICKHOUSE_DB"),
+            database: Some(trimmed("MERIDIAN_CLICKHOUSE_DB"))
+                .filter(|db| !db.is_empty())
+                .unwrap_or_else(|| "meridian".to_owned()),
         };
+        if clickhouse.url.is_empty() {
+            return Err(ConfigError::NoClickHouseUrl);
+        }
 
         let vault_key = match get("MERIDIAN_SECRETS_KEY").trim() {
             "" => None,

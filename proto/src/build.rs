@@ -16,6 +16,9 @@
 //! Refusals carry `{"error": "<message>"}`; 401 is a bad token, 403 a server
 //! that isn't a builder, 404 a build this builder didn't claim.
 
+use std::collections::BTreeMap;
+use std::fmt;
+
 use serde::{Deserialize, Serialize};
 
 /// Where a builder claims its next build.
@@ -54,7 +57,7 @@ pub const MAX_ERROR_BYTES: usize = 4 << 10;
 
 /// One build a builder claimed: a deployment's commit to build and push as
 /// `image`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BuildJob {
     /// The deployment's id, which the build paths take.
     pub id: i64,
@@ -63,13 +66,40 @@ pub struct BuildJob {
     /// The commit to build, a full SHA.
     pub commit: String,
     /// The directory inside the repository to build from; empty for its root.
+    /// It is the build's context.
     pub root_dir: String,
+    /// The Dockerfile to build with, relative to `root_dir`; empty for
+    /// `root_dir`'s own `Dockerfile` when it has one, else Railpack.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub dockerfile_path: String,
     /// Railpack's build command; empty for its own.
     pub build_command: String,
     /// Railpack's start command; empty for its own.
     pub start_command: String,
     /// Where to push: `<builder mesh ip>:5000/<project>-<service>:d<id>`.
     pub image: String,
+    /// A Dockerfile build's arguments: the deployment's variables and
+    /// Meridian's own names for the build. A Dockerfile sees those it
+    /// declares with `ARG`. Values may be secrets: never log them.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub build_args: BTreeMap<String, String>,
+}
+
+/// Leaves the build arguments' values out.
+impl fmt::Debug for BuildJob {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("BuildJob")
+            .field("id", &self.id)
+            .field("repo", &self.repo)
+            .field("commit", &self.commit)
+            .field("root_dir", &self.root_dir)
+            .field("dockerfile_path", &self.dockerfile_path)
+            .field("build_command", &self.build_command)
+            .field("start_command", &self.start_command)
+            .field("image", &self.image)
+            .field("build_args", &self.build_args.keys().collect::<Vec<_>>())
+            .finish()
+    }
 }
 
 /// How a build ended: the pushed image's digest, or why it failed.

@@ -1,5 +1,5 @@
-//! Meridian's own secrets (the GitHub token, the Cloudflare API token, the
-//! ClickHouse password), kept sealed in `global_secrets`, one row per name.
+//! Meridian's own secrets (the GitHub token, the Cloudflare API token), kept
+//! sealed in `global_secrets`, one row per name.
 
 use sqlx::PgExecutor;
 use time::OffsetDateTime;
@@ -13,8 +13,6 @@ pub enum Secret {
     GitHubToken,
     /// The Cloudflare API token the tunnel and DNS are managed with.
     CloudflareApiToken,
-    /// The password of the ClickHouse history is kept in.
-    ClickHousePassword,
 }
 
 impl Secret {
@@ -23,7 +21,6 @@ impl Secret {
         match self {
             Self::GitHubToken => "github_token",
             Self::CloudflareApiToken => "cloudflare_api_token",
-            Self::ClickHousePassword => "clickhouse_password",
         }
     }
 }

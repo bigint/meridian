@@ -6,7 +6,7 @@ import { type Crumb, useCrumbs } from "@/components/crumbs";
 import { Icon } from "@/components/icon";
 import { ContainerStats } from "@/components/logs/container-stats";
 import { LogStream } from "@/components/logs/log-stream";
-import { Badge, TimeAgo } from "@/components/page";
+import { Badge, PageHeader, TimeAgo } from "@/components/page";
 import { Pending } from "@/components/pending";
 import { clock } from "@/components/service/deployment";
 import { ButtonLink } from "@/components/ui/button";
@@ -90,18 +90,12 @@ export const PlacementLogsView = () => {
   const state = p.state ?? info?.state ?? null;
   return (
     <div className="flex flex-col gap-5">
-      <header className="flex flex-wrap items-start gap-4">
-        <div className="flex min-w-0 flex-1 basis-80 flex-col gap-1">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <span
-              className="inline-grid size-8 shrink-0 place-items-center rounded-lg bg-raised text-ink-muted"
-              aria-hidden="true"
-            >
-              <Icon name="apps" />
-            </span>
-            <h1 className="font-mono text-lg/7 font-semibold tracking-tight wrap-anywhere">
-              {p.name}
-            </h1>
+      <PageHeader
+        title={p.name}
+        icon="apps"
+        mono
+        badge={
+          <>
             <Badge tone={stateTone[state ?? ""] ?? "mute"}>
               {state ? word(state) : "Unknown"}
             </Badge>
@@ -110,8 +104,10 @@ export const PlacementLogsView = () => {
                 {word(info.health)}
               </Badge>
             )}
-          </div>
-          <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 text-sm text-ink-muted">
+          </>
+        }
+        meta={
+          <>
             <span>
               on <Link href={`/servers/${p.server.id}`}>{p.server.name}</Link>
             </span>
@@ -143,30 +139,27 @@ export const PlacementLogsView = () => {
                 )}
               </span>
             )}
-            {info?.image && (
-              <span className="font-mono text-xs">{info.image}</span>
-            )}
+            {info?.image && <span className="font-mono">{info.image}</span>}
             {info?.started_at && (
               <span>
                 started {clock(info.started_at)},{" "}
                 <TimeAgo time={info.started_at} />
               </span>
             )}
-          </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <ButtonLink href={`/servers/${p.server.id}`}>
-            <Icon name="servers" />
-            Server
+          </>
+        }
+      >
+        <ButtonLink href={`/servers/${p.server.id}`}>
+          <Icon name="servers" />
+          Server
+        </ButtonLink>
+        {p.app && (
+          <ButtonLink href={`/services/${p.app.id}/logs`} prefetch={false}>
+            <Icon name="logs" />
+            All of {p.app.name}
           </ButtonLink>
-          {p.app && (
-            <ButtonLink href={`/services/${p.app.id}/logs`} prefetch={false}>
-              <Icon name="logs" />
-              All of {p.app.name}
-            </ButtonLink>
-          )}
-        </div>
-      </header>
+        )}
+      </PageHeader>
       {info?.container_id && p.running && (
         <ContainerStats
           serverId={p.server.id}

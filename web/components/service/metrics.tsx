@@ -1,7 +1,6 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import Link from "next/link";
 import { useMemo } from "react";
 import {
   Chart,
@@ -14,11 +13,7 @@ import {
   type Range,
   type Unit
 } from "@/components/charts/format";
-import {
-  HistoryOff,
-  HistoryState,
-  historyCode
-} from "@/components/charts/history-state";
+import { HistoryState } from "@/components/charts/history-state";
 import {
   RANGE_NOTE,
   RangePicker,
@@ -31,7 +26,6 @@ import {
   StatGrid,
   StatTile
 } from "@/components/charts/stat-tile";
-import { Icon } from "@/components/icon";
 import { Badge } from "@/components/page";
 import { Facts } from "@/components/ui/facts";
 import { EmptyRow, Table } from "@/components/ui/table";
@@ -632,8 +626,7 @@ const StatusCodes = ({
 };
 
 // The Metrics tab: the service's traffic, latency and resources over a
-// range, with its deploys marked, from history. With history off it says
-// so, and the live views elsewhere keep working.
+// range, with its deploys marked, from history.
 export const ServiceMetrics = ({ serviceId }: { serviceId: number }) => {
   const [range, setRange] = useRange("24h");
   const scope = { scope: "service" as const, id: serviceId, range };
@@ -656,28 +649,6 @@ export const ServiceMetrics = ({ serviceId }: { serviceId: number }) => {
   );
   const pathsWindow = windowOf(range, paths.data);
   const statusWindow = windowOf(range, statuses.data);
-
-  if (historyCode(summary.error) === "off") {
-    return (
-      <section
-        className="flex flex-col items-center gap-2 rounded-tile border border-line bg-canvas px-4 py-10 text-center"
-        aria-label="History"
-      >
-        <Icon name="disk" size={24} className="text-ink-muted" />
-        <HistoryOff />
-        <p className="text-xs text-ink-muted">
-          Live stats and{" "}
-          <Link
-            href={`/services/${serviceId}/logs`}
-            className="text-accent hover:underline"
-          >
-            live logs
-          </Link>{" "}
-          work without it.
-        </p>
-      </section>
-    );
-  }
 
   return (
     <>

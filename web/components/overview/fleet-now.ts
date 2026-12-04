@@ -6,8 +6,7 @@ import { type FleetNow, fleetNow } from "./figures";
 
 // The fleet's CPU and memory now, from the last hour of history (fleetNow):
 // the one read the sidebar and the Overview share, so they show the same
-// figures. Null while it loads, and while history is off or ClickHouse
-// isn't answering.
+// figures. Null while it loads, and while ClickHouse isn't answering.
 export const useFleetNow = (): FleetNow | null => {
   const { data } = useQuery(
     queries.historySeries({

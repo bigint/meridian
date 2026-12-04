@@ -1,0 +1,100 @@
+"use client";
+
+import { Icon } from "@/components/icon";
+import { SettingsTab } from "@/components/settings/layout";
+import { Check, Field, Hint } from "@/components/ui/field";
+import { useService, useServiceCrumbs } from "../../frame";
+import { Branch, Pair, SectionForm } from "../section-form";
+
+// A service's settings · Source: where its code or image comes from.
+// Saving stages it for the next deploy.
+export const ServiceSourceView = () => {
+  const service = useService();
+  useServiceCrumbs(
+    { label: "Settings", href: `/services/${service.id}/settings` },
+    { label: "Source" }
+  );
+  const s = service.draft ?? service.settings;
+  const repo = s.source.kind === "repo";
+  return (
+    <SettingsTab title="Source">
+      <SectionForm
+        service={service}
+        section="source"
+        title="Source"
+        meta="Where the code comes from"
+      >
+        {() =>
+          repo ? (
+            <>
+              <div className="flex flex-col gap-1">
+                <span className="text-xs font-medium text-ink-muted">
+                  Repository
+                </span>
+                <div className="flex max-w-112 items-center gap-2 overflow-x-auto rounded-lg border border-line bg-surface px-3 py-2.5 font-mono text-xs whitespace-nowrap">
+                  <Icon name="repo" />
+                  <span>{s.source.repo}</span>
+                </div>
+                <Hint>
+                  Fixed when the service was made. To deploy another repository,
+                  add a new service.
+                </Hint>
+              </div>
+              <Pair>
+                <Branch
+                  repo={s.source.repo ?? ""}
+                  value={s.source.branch ?? ""}
+                />
+                <Field
+                  label="Root directory"
+                  hint="Where the app lives in the repository. Blank is its root."
+                  name="root_dir"
+                >
+                  <input
+                    type="text"
+                    id="root_dir"
+                    name="root_dir"
+                    className="font-mono"
+                    placeholder="apps/web"
+                    defaultValue={s.source.root_dir}
+                  />
+                </Field>
+              </Pair>
+              <Check>
+                <input
+                  type="checkbox"
+                  name="auto_deploy"
+                  value="1"
+                  defaultChecked={s.auto_deploy}
+                />
+                <span className="flex flex-col gap-0.5">
+                  <span>Deploy on every push</span>
+                  <span className="text-xs text-ink-muted">
+                    Pushes to{" "}
+                    <span className="font-mono">{s.source.branch}</span> start a
+                    deploy.
+                  </span>
+                </span>
+              </Check>
+            </>
+          ) : (
+            <Field
+              label="Image"
+              hint="With a tag or a digest, such as nginx:1.27."
+              name="image"
+            >
+              <input
+                type="text"
+                id="image"
+                name="image"
+                className="font-mono"
+                required
+                defaultValue={s.source.image}
+              />
+            </Field>
+          )
+        }
+      </SectionForm>
+    </SettingsTab>
+  );
+};

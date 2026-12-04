@@ -79,10 +79,9 @@ impl BuildLogs {
 
     /// Queues a chunk of a deployment's build log, split into lines; a
     /// partial last line waits for the rest. It never blocks: lines are
-    /// dropped while history isn't connected, and counted when the shipper
-    /// is behind.
+    /// dropped, and counted, when the shipper is behind.
     pub fn append(&self, deployment_id: i64, chunk: &[u8]) {
-        if chunk.is_empty() || !self.inner.clickhouse.connected() {
+        if chunk.is_empty() {
             return;
         }
         let chunk = Chunk {
@@ -264,11 +263,6 @@ impl Shipper {
             }
         }
         while let Some(batch) = self.pending.front_mut() {
-            if !self.clickhouse.connected() {
-                // History was turned off: the rows aren't wanted.
-                self.pending.clear();
-                return;
-            }
             if !Self::insert(&self.clickhouse, &self.store, &self.resolver, batch).await {
                 return;
             }

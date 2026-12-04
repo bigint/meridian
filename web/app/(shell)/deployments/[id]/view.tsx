@@ -9,8 +9,7 @@ import { BeforeAfter } from "@/components/deployment/before-after";
 import { RuntimeLogs } from "@/components/deployment/runtime-logs";
 import { FactsCard, TimelineCard } from "@/components/deployment/summary";
 import { cancellable } from "@/components/deployment-status";
-import { Icon } from "@/components/icon";
-import { Badge, TimeAgo } from "@/components/page";
+import { Badge, PageHeader, TimeAgo } from "@/components/page";
 import { Pending } from "@/components/pending";
 import {
   type Deployment,
@@ -107,22 +106,17 @@ export const DeploymentView = () => {
   return (
     <div className="flex flex-col gap-5">
       <AutoRefresh />
-      <header className="flex flex-wrap items-start gap-4">
-        <div className="flex min-w-0 flex-1 basis-80 flex-col gap-1">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <span
-              className="inline-grid size-8 shrink-0 place-items-center rounded-lg bg-raised text-ink-muted"
-              aria-hidden="true"
-            >
-              <Icon name="deploying" />
-            </span>
-            <h1 className="text-lg/7 font-semibold tracking-tight">
-              Deployment #{d.id}
-            </h1>
+      <PageHeader
+        title={`Deployment #${d.id}`}
+        icon="deploying"
+        badge={
+          <>
             <StatusBadge status={shownStatus(d, activeId)} />
             <Badge>{kindWords[d.kind]}</Badge>
-          </div>
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-ink-muted">
+          </>
+        }
+        meta={
+          <>
             <span>
               of <Link href={`/services/${service.id}`}>{service.name}</Link> in{" "}
               <Link href={`/projects/${service.project.id}`}>
@@ -130,66 +124,56 @@ export const DeploymentView = () => {
               </Link>
             </span>
             {d.commit_sha && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="font-mono text-xs">
-                  {d.commit_sha.slice(0, 7)}
-                </span>
-              </>
+              <span className="font-mono">{d.commit_sha.slice(0, 7)}</span>
             )}
             {d.commit_message && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="min-w-0 truncate">{d.commit_message}</span>
-              </>
+              <span className="min-w-0 truncate">{d.commit_message}</span>
             )}
-            <span aria-hidden="true">·</span>
             <span>
               made <TimeAgo time={d.created_at} />
             </span>
-          </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {cancellable(d.status) && (
-            <Button
-              type="button"
-              variant="danger"
-              disabled={cancel.isPending}
-              onClick={() => cancel.mutate()}
-            >
-              Cancel
-            </Button>
-          )}
-          {isActive && previous && (
-            <ConfirmButton
-              message={`Roll ${service.name} back to deployment ${previous.id}? Its image, settings and variables come back, and auto-deploy turns off so the next push can't undo it.`}
-              disabled={busy}
-              onConfirm={() => back.mutate(previous.id)}
-            >
-              Roll back to #{previous.id}
-            </ConfirmButton>
-          )}
-          {isActive && (
-            <ConfirmButton
-              message={`Deploy ${service.name} again as it is set?`}
-              variant="primary"
-              disabled={busy}
-              onConfirm={() => again.mutate(service.id)}
-            >
-              Redeploy this
-            </ConfirmButton>
-          )}
-          {!isActive && wentLive && d.image !== "" && activeId != null && (
-            <ConfirmButton
-              message={`Roll ${service.name} back to deployment ${d.id}? Its image, settings and variables come back, and auto-deploy turns off so the next push can't undo it.`}
-              disabled={busy}
-              onConfirm={() => back.mutate(d.id)}
-            >
-              Roll back to this
-            </ConfirmButton>
-          )}
-        </div>
-      </header>
+          </>
+        }
+      >
+        {cancellable(d.status) && (
+          <Button
+            type="button"
+            variant="danger"
+            disabled={cancel.isPending}
+            onClick={() => cancel.mutate()}
+          >
+            Cancel
+          </Button>
+        )}
+        {isActive && previous && (
+          <ConfirmButton
+            message={`Roll ${service.name} back to deployment ${previous.id}? Its image, settings and variables come back, and auto-deploy turns off so the next push can't undo it.`}
+            disabled={busy}
+            onConfirm={() => back.mutate(previous.id)}
+          >
+            Roll back to #{previous.id}
+          </ConfirmButton>
+        )}
+        {isActive && (
+          <ConfirmButton
+            message={`Deploy ${service.name} again as it is set?`}
+            variant="primary"
+            disabled={busy}
+            onConfirm={() => again.mutate(service.id)}
+          >
+            Redeploy this
+          </ConfirmButton>
+        )}
+        {!isActive && wentLive && d.image !== "" && activeId != null && (
+          <ConfirmButton
+            message={`Roll ${service.name} back to deployment ${d.id}? Its image, settings and variables come back, and auto-deploy turns off so the next push can't undo it.`}
+            disabled={busy}
+            onConfirm={() => back.mutate(d.id)}
+          >
+            Roll back to this
+          </ConfirmButton>
+        )}
+      </PageHeader>
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(420px,100%),1fr))] items-start gap-5">
         <FactsCard
           d={d}

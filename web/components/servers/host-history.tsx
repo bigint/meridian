@@ -26,7 +26,7 @@ export const HostTiles = ({ id, range }: { id: number; range: Range }) => {
   const summary = useQuery(
     queries.historySummary({ scope: "server", id, range })
   );
-  // The charts say when history is off; the tiles stay quiet then.
+  // The charts say when history is unavailable; the tiles stay quiet then.
   if (historyCode(host.error)) return null;
   return (
     <HistoryState query={host}>

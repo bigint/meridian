@@ -1,7 +1,9 @@
-//! How a checkout is built: BuildKit's Dockerfile frontend when the
-//! service's root directory has a `Dockerfile`, else a Railpack plan with
-//! the service's own build and start commands. Either way the image is
-//! pushed to the builder's registry and its digest left in a metadata file.
+//! How a checkout is built: BuildKit's Dockerfile frontend with the
+//! service's Dockerfile path, or its root directory's `Dockerfile`, else a
+//! Railpack plan with the service's own build and start commands. The root
+//! directory is the build's context either way, and a Dockerfile build gets
+//! the job's build arguments. The image is pushed to the builder's registry
+//! and its digest left in a metadata file.
 
 use std::ffi::{OsStr, OsString};
 use std::fmt;
@@ -30,11 +32,14 @@ pub(super) fn metadata_path(work: &Path) -> PathBuf {
     work.join("metadata.json")
 }
 
-/// The service's root directory isn't a directory of the repository.
+/// The service's root directory isn't a directory of the repository, or
+/// its Dockerfile path isn't a file in it.
 #[derive(Debug, thiserror::Error)]
 pub enum PlanError {
     #[error("root directory {0:?} isn't in the repository")]
     RootDir(String),
+    #[error("Dockerfile {0:?} isn't a file in the root directory")]
+    Dockerfile(String),
     #[error("reading the checkout")]
     Checkout(#[source] io::Error),
 }
@@ -68,15 +73,25 @@ impl Step {
     }
 }
 
+/// The command as the build log shows it: a build argument's value may be
+/// a secret, so only its name shows.
 impl fmt::Display for Step {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.program)?;
         for arg in &self.args {
-            write!(f, " {}", arg.to_string_lossy())?;
+            let arg = arg.to_string_lossy();
+            match arg.strip_prefix(BUILD_ARG).and_then(|a| a.split_once('=')) {
+                Some((name, _)) => write!(f, " {BUILD_ARG}{name}=…")?,
+                None => write!(f, " {arg}")?,
+            }
         }
         Ok(())
     }
 }
+
+/// How BuildKit's Dockerfile frontend takes a build argument:
+/// `--opt build-arg:NAME=value`.
+const BUILD_ARG: &str = "build-arg:";
 
 /// The steps that build `job` from the checkout in `work` and push it as
 /// `job.image`.
@@ -97,18 +112,28 @@ pub(super) async fn plan(work: &Path, job: &BuildJob) -> Result<Vec<Step>, PlanE
         arg
     };
 
-    let dockerfile = tokio::fs::metadata(root.join("Dockerfile")).await;
-    if dockerfile.is_ok_and(|meta| meta.is_file()) {
-        return Ok(vec![push(
-            Step::new("buildctl")
-                .arg("build")
-                .arg("--frontend")
-                .arg("dockerfile.v0")
-                .arg("--local")
-                .arg(local("context", &root))
-                .arg("--local")
-                .arg(local("dockerfile", &root)),
-        )]);
+    if let Some(file) = dockerfile(&root, &job.dockerfile_path).await? {
+        let (Some(dir), Some(name)) = (file.parent(), file.file_name()) else {
+            return Err(PlanError::Dockerfile(job.dockerfile_path.clone()));
+        };
+        let mut step = Step::new("buildctl")
+            .arg("build")
+            .arg("--frontend")
+            .arg("dockerfile.v0")
+            .arg("--local")
+            .arg(local("context", &root))
+            .arg("--local")
+            .arg(local("dockerfile", dir))
+            .arg("--opt")
+            .arg({
+                let mut opt = OsString::from("filename=");
+                opt.push(name);
+                opt
+            });
+        for (key, value) in &job.build_args {
+            step = step.arg("--opt").arg(format!("{BUILD_ARG}{key}={value}"));
+        }
+        return Ok(vec![push(step)]);
     }
 
     let plan = plan_dir(work);
@@ -140,6 +165,36 @@ pub(super) async fn plan(work: &Path, job: &BuildJob) -> Result<Vec<Step>, PlanE
                 .arg("filename=railpack-plan.json"),
         ),
     ])
+}
+
+/// The Dockerfile to build with: `relative` inside `root` when it is set,
+/// a file reached without leaving `root`, even through a symlink; else
+/// `root`'s own `Dockerfile` when it has one, and `None` for Railpack.
+async fn dockerfile(root: &Path, relative: &str) -> Result<Option<PathBuf>, PlanError> {
+    let trimmed = relative.trim_matches('/');
+    if trimmed.is_empty() {
+        let file = root.join("Dockerfile");
+        let found = tokio::fs::metadata(&file)
+            .await
+            .is_ok_and(|meta| meta.is_file());
+        return Ok(found.then_some(file));
+    }
+    let missing = || PlanError::Dockerfile(relative.to_owned());
+    let clean = inside(Path::new(""), Path::new(trimmed)).ok_or_else(missing)?;
+    let file = root.join(clean);
+    let real = tokio::fs::canonicalize(&file)
+        .await
+        .map_err(|_| missing())?;
+    let base = tokio::fs::canonicalize(root)
+        .await
+        .map_err(PlanError::Checkout)?;
+    if !real.starts_with(&base) {
+        return Err(missing());
+    }
+    match tokio::fs::metadata(&real).await {
+        Ok(meta) if meta.is_file() => Ok(Some(file)),
+        _ => Err(missing()),
+    }
 }
 
 /// The service's root directory inside the checkout `src`: a directory that

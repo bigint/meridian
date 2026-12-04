@@ -8,7 +8,6 @@ import { Pagination } from "@/components/board";
 import { useCrumbs } from "@/components/crumbs";
 import { EmptyState, PageHeader } from "@/components/page";
 import { Pending } from "@/components/pending";
-import { Button } from "@/components/ui/button";
 import { Field, Filters } from "@/components/ui/field";
 import { queries } from "@/lib/api/queries";
 import { pathWith } from "@/lib/drift";
@@ -71,23 +70,6 @@ export const EventsView = () => {
               ))}
             </select>
           </Field>
-          <Field
-            label="Action starts with"
-            name="action_name"
-            className="w-80 max-w-full"
-          >
-            {/* Keyed so it reads the URL again when the filter changes; the
-                rest of the form stays, so focus stays on the Kind button. */}
-            <input
-              key={actionName ?? ""}
-              type="search"
-              id="action_name"
-              name="action_name"
-              defaultValue={actionName}
-              placeholder="deployment.queued"
-            />
-          </Field>
-          <Button type="submit">Apply</Button>
           <span className="flex h-8 items-center text-xs text-ink-muted">
             Page {data.page}
             {picked && ` · ${kindLabel(picked)}`}
@@ -99,8 +81,8 @@ export const EventsView = () => {
         {data.events.length === 0 && (
           <EmptyState
             title={
-              actionName
-                ? `No action starts with ${actionName}`
+              picked
+                ? `Nothing in ${kindLabel(picked)} yet`
                 : "Nothing has happened yet"
             }
             icon="activity"

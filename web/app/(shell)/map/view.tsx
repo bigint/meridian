@@ -73,14 +73,16 @@ export const MapView = () => {
       <AutoRefresh />
       <PageHeader
         title="Map"
+        badge={
+          deploying > 0 && (
+            <Badge tone="info">
+              <Icon name="spinner" className="motion-safe:animate-spin" />
+              {deploying} {deploying === 1 ? "deploy" : "deploys"} rolling out
+            </Badge>
+          )
+        }
         meta={
-          <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            {deploying > 0 && (
-              <Badge tone="info">
-                <Icon name="spinner" className="motion-safe:animate-spin" />
-                {deploying} {deploying === 1 ? "deploy" : "deploys"} rolling out
-              </Badge>
-            )}
+          <>
             <span>
               {pluralize(serverCount, "server")} in{" "}
               {pluralize(map.sites.length, "place")}
@@ -89,7 +91,7 @@ export const MapView = () => {
             {silentPlaces.length > 0 && (
               <span>{silentPlaces.map((s) => s.name).join(", ")} silent</span>
             )}
-          </span>
+          </>
         }
       >
         <ButtonLink href="/settings/hub">

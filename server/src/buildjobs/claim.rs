@@ -1,6 +1,8 @@
 //! `POST /agent/builds/claim`: the oldest queued deployment, for this
 //! builder.
 
+use std::collections::BTreeMap;
+
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -9,6 +11,9 @@ use meridian_proto::build::BuildJob;
 
 use super::{Builder, image_ref};
 use crate::api::{ApiError, AppState};
+use crate::deployments::{Deployment, Status};
+use crate::service::Service;
+use crate::vault::Vault;
 use crate::{deployments, service, store};
 
 /// Moves the oldest queued deployment to building, for this builder: 200
@@ -25,6 +30,18 @@ pub(super) async fn claim(
     let svc = service::get(&mut *tx, d.service_id)
         .await?
         .ok_or(sqlx::Error::RowNotFound)?;
+    let build_args = match build_args(state.vault.as_ref(), &d, &svc) {
+        Ok(args) => args,
+        Err(why) => {
+            // It can't build as made, and claiming it again won't change
+            // that: it fails, and the next claim takes the next one.
+            tracing::warn!(deployment = d.id, error = %why, "build arguments");
+            deployments::set_status(&mut *tx, d.id, Status::Failed, Some(&why), now).await?;
+            tx.commit().await?;
+            state.live.changed();
+            return Ok(StatusCode::NO_CONTENT.into_response());
+        }
+    };
     sqlx::query!(
         "UPDATE deployments SET status = 'building', started_at = $1, builder_id = $2
          WHERE id = $3 AND status = 'queued'",
@@ -41,10 +58,43 @@ pub(super) async fn claim(
         repo: settings.source.repo.clone(),
         commit: d.commit_sha.clone(),
         root_dir: settings.source.root_dir.clone(),
+        dockerfile_path: settings.source.dockerfile_path.clone(),
         build_command: settings.build_command.clone(),
         start_command: settings.start_command.clone(),
         image: image_ref(builder.mesh_index, svc.project_id, svc.id, d.id),
+        build_args,
     };
     state.live.changed();
     Ok(Json(job).into_response())
+}
+
+/// A Dockerfile build's arguments: the variables the deployment was made
+/// with, and Meridian's names for the build on top of any the user set, as
+/// the container's environment has them. Says why when the variables can't
+/// be opened.
+fn build_args(
+    vault: Option<&Vault>,
+    d: &Deployment,
+    svc: &Service,
+) -> Result<BTreeMap<String, String>, String> {
+    let mut args = match &d.variables {
+        Some(sealed) => {
+            let vault = vault.ok_or("its variables are sealed and MERIDIAN_SECRETS_KEY isn't set")?;
+            service::open_deployment_variables(vault, svc.id, sealed)
+                .map_err(|_| "its variables can't be opened with this MERIDIAN_SECRETS_KEY")?
+        }
+        None => BTreeMap::new(),
+    };
+    let source = &d.settings.source;
+    for (name, value) in [
+        ("MERIDIAN_GIT_COMMIT_SHA", d.commit_sha.clone()),
+        ("MERIDIAN_GIT_BRANCH", source.branch.clone()),
+        ("MERIDIAN_GIT_REPO", source.repo.clone()),
+        ("MERIDIAN_DEPLOYMENT_ID", d.id.to_string()),
+        ("MERIDIAN_SERVICE_NAME", svc.name.clone()),
+        ("MERIDIAN_PROJECT_NAME", svc.project_name.clone()),
+    ] {
+        args.insert(name.to_owned(), value);
+    }
+    Ok(args)
 }

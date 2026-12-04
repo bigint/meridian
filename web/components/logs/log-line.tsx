@@ -3,10 +3,12 @@
 import { Fragment, memo } from "react";
 import { cx } from "@/lib/cx";
 import { markRuns, matchRanges } from "@/lib/logs/highlight";
+import { selecting } from "@/lib/selecting";
 import { type Row, utcClock } from "./model";
 
-// One row: its time, its container, its stream and the line. A JSON line
-// opens to its fields. Memoized: new lines draw only themselves.
+// One row: its time, its container, its stream and the line. Clicking a
+// JSON line opens it to its fields; nothing else in the row does.
+// Memoized: new lines draw only themselves.
 export const LogLine = memo(
   ({
     row,
@@ -56,23 +58,25 @@ export const LogLine = memo(
           <span className="w-12 shrink-0 text-ink-faint select-none">
             {row.stream === "err" ? "stderr" : row.stream ? "stdout" : ""}
           </span>
-          <span
-            className={cx(
-              "min-w-0 flex-1 whitespace-pre group-data-wrap:wrap-anywhere group-data-wrap:whitespace-pre-wrap",
-              tone
-            )}
-          >
-            <Text row={row} query={query} />
-          </span>
-          {row.fields && (
+          {row.fields ? (
             <button
               type="button"
-              className="h-5 shrink-0 self-start rounded-sm px-1.5 font-sans text-2xs font-medium text-ink-muted hover:bg-surface hover:text-ink"
+              className={cx(
+                line,
+                "cursor-pointer border-0 bg-transparent p-0 text-start hover:underline",
+                tone
+              )}
               aria-expanded={open}
-              onClick={() => onToggle(row.id)}
+              onClick={() => {
+                if (!selecting()) onToggle(row.id);
+              }}
             >
-              {open ? "Collapse" : "Expand"}
+              <Text row={row} query={query} />
             </button>
+          ) : (
+            <span className={cx(line, tone)}>
+              <Text row={row} query={query} />
+            </span>
           )}
         </div>
         {row.fields && open && (
@@ -89,6 +93,10 @@ export const LogLine = memo(
     );
   }
 );
+
+// The line's own column: as wide as the row lets it be.
+const line =
+  "min-w-0 flex-1 whitespace-pre group-data-wrap:wrap-anywhere group-data-wrap:whitespace-pre-wrap";
 
 // What the viewer says itself is quieter than the container's own lines.
 const notices: Record<NonNullable<Row["notice"]>, string> = {

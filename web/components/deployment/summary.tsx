@@ -137,6 +137,7 @@ export const FactsCard = ({
       <span key="branch" className="font-mono">
         {source.branch}
         {source.root_dir ? ` · root ${source.root_dir}` : ""}
+        {source.dockerfile_path ? ` · ${source.dockerfile_path}` : ""}
       </span>
     ]);
   }

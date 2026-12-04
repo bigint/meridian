@@ -696,8 +696,6 @@ paths:
                 $ref: '#/components/schemas/HistorySeries'
         '401':
           description: Not signed in.
-        '409':
-          $ref: '#/components/responses/HistoryOff'
         '422':
           $ref: '#/components/responses/HistoryInvalid'
         '503':
@@ -746,8 +744,6 @@ paths:
                 $ref: '#/components/schemas/HistorySummary'
         '401':
           description: Not signed in.
-        '409':
-          $ref: '#/components/responses/HistoryOff'
         '422':
           $ref: '#/components/responses/HistoryInvalid'
         '503':
@@ -813,15 +809,13 @@ paths:
                 $ref: '#/components/schemas/HistoryTop'
         '401':
           description: Not signed in.
-        '409':
-          $ref: '#/components/responses/HistoryOff'
         '422':
           $ref: '#/components/responses/HistoryInvalid'
         '503':
           $ref: '#/components/responses/HistoryUnavailable'
   /api/observability:
     get:
-      summary: The ClickHouse connection, its health and tables, retention, and each server's collection
+      summary: Whether ClickHouse is answering, retention, and each server's collection
       operationId: getObservability
       responses:
         '200':
@@ -832,14 +826,28 @@ paths:
                 $ref: '#/components/schemas/Observability'
         '401':
           description: Not signed in.
+  /api/database:
+    get:
+      summary: The health of Postgres and ClickHouse, ClickHouse's retention and its tables
+      operationId: getDatabase
+      responses:
+        '200':
+          description: The state.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Database'
+        '401':
+          description: Not signed in.
+  /api/database/retention:
     put:
-      summary: Save retention; applied at once while connected
-      operationId: updateObservability
+      summary: Save how long history keeps data; applied at once while ClickHouse answers
+      operationId: updateRetention
       requestBody:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/ObservabilityRetention'
+              $ref: '#/components/schemas/RetentionInput'
         required: true
       responses:
         '204':
@@ -852,56 +860,21 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/FormErrors'
-  /api/observability/connection:
-    put:
-      summary: Connect ClickHouse (or change it); a blank password keeps the saved one for the same scheme, host and port
-      operationId: connectObservability
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ClickHouseConnectionInput'
-        required: true
-      responses:
-        '200':
-          description: Connected and saved.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Observability'
-        '401':
-          description: Not signed in.
-        '422':
-          description: The form has problems, or ClickHouse refused; its message is under "connection".
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/FormErrors'
-    delete:
-      summary: Stop keeping history and forget the login; the data stays in ClickHouse
-      operationId: disconnectObservability
-      responses:
-        '204':
-          description: Disconnected.
-        '401':
-          description: Not signed in.
-  /api/observability/data:
+  /api/database/history:
     delete:
       summary: Empty every history table, keeping the schema
-      operationId: deleteObservabilityData
+      operationId: deleteHistory
       requestBody:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/DeleteDataInput'
+              $ref: '#/components/schemas/DeleteHistoryInput'
         required: true
       responses:
         '204':
           description: Deleted.
         '401':
           description: Not signed in.
-        '409':
-          $ref: '#/components/responses/HistoryOff'
         '422':
           description: The confirmation doesn't match.
           content:
@@ -1056,6 +1029,39 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+    patch:
+      summary: Rename a project; its services restart with the new name in their variables
+      operationId: renameProject
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProjectInput'
+        required: true
+      responses:
+        '204':
+          description: Renamed.
+        '401':
+          description: Not signed in.
+        '404':
+          description: Not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: The form has problems.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FormErrors'
   /api/projects/{id}/services:
     post:
       summary: Make a service and queue its first deployment
@@ -1643,8 +1649,6 @@ paths:
                 $ref: '#/components/schemas/QueryResult'
         '401':
           description: Not signed in.
-        '409':
-          $ref: '#/components/responses/HistoryOff'
         '422':
           $ref: '#/components/responses/QueryInvalid'
         '503':
@@ -1681,8 +1685,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
-        '409':
-          $ref: '#/components/responses/HistoryOff'
         '422':
           $ref: '#/components/responses/QueryInvalid'
         '503':
@@ -2076,17 +2078,57 @@ components:
           type: string
         deployment:
           $ref: '#/components/schemas/Deployment'
-    ClickHouseConnectionInput:
+    ClickHouseHealth:
       type: object
+      required:
+      - ready
+      - version
+      - address
+      - database
+      - user
+      - event_days
+      - metrics_days
+      - tables
       properties:
-        url:
+        ready:
+          type: boolean
+        version:
           type: string
-        user:
-          type: string
-        password:
+        address:
           type: string
         database:
           type: string
+        user:
+          type: string
+        event_days:
+          type: integer
+        metrics_days:
+          type: integer
+        tables:
+          type: array
+          items:
+            $ref: '#/components/schemas/ClickHouseTable'
+    ClickHouseTable:
+      type: object
+      required:
+      - table
+      - rows
+      - bytes
+      - oldest
+      properties:
+        table:
+          type: string
+        rows:
+          type: integer
+          format: int64
+        bytes:
+          type: integer
+          format: int64
+        oldest:
+          type:
+          - string
+          - 'null'
+          format: date-time
     CollectServer:
       type: object
       required:
@@ -2130,7 +2172,17 @@ components:
           type:
           - string
           - 'null'
-    DeleteDataInput:
+    Database:
+      type: object
+      required:
+      - postgres
+      - clickhouse
+      properties:
+        postgres:
+          $ref: '#/components/schemas/PostgresHealth'
+        clickhouse:
+          $ref: '#/components/schemas/ClickHouseHealth'
+    DeleteHistoryInput:
       type: object
       properties:
         confirm:
@@ -2423,7 +2475,6 @@ components:
         code:
           type: string
           enum:
-          - E_HISTORY_OFF
           - E_HISTORY_UNAVAILABLE
           - E_PARAM
         message:
@@ -3071,84 +3122,21 @@ components:
     Observability:
       type: object
       required:
-      - connected
-      - url
-      - user
-      - database
-      - connected_at
       - ready
-      - version
       - event_days
       - metrics_days
-      - tables
       - servers
       properties:
-        connected:
-          type: boolean
-        url:
-          type:
-          - string
-          - 'null'
-        user:
-          type:
-          - string
-          - 'null'
-        database:
-          type:
-          - string
-          - 'null'
-        connected_at:
-          type:
-          - string
-          - 'null'
-          format: date-time
         ready:
           type: boolean
-        version:
-          type: string
         event_days:
           type: integer
         metrics_days:
           type: integer
-        tables:
-          type: array
-          items:
-            $ref: '#/components/schemas/ObservabilityTable'
         servers:
           type: array
           items:
             $ref: '#/components/schemas/CollectServer'
-    ObservabilityRetention:
-      type: object
-      required:
-      - event_days
-      - metrics_days
-      properties:
-        event_days:
-          type: integer
-        metrics_days:
-          type: integer
-    ObservabilityTable:
-      type: object
-      required:
-      - table
-      - rows
-      - bytes
-      - oldest
-      properties:
-        table:
-          type: string
-        rows:
-          type: integer
-          format: int64
-        bytes:
-          type: integer
-          format: int64
-        oldest:
-          type:
-          - string
-          - 'null'
-          format: date-time
     PlacementInfo:
       type: object
       required:
@@ -3214,6 +3202,31 @@ components:
           - string
           - 'null'
           format: date-time
+    PostgresHealth:
+      type: object
+      required:
+      - ready
+      - version
+      - address
+      - database
+      - user
+      - bytes
+      properties:
+        ready:
+          type: boolean
+        version:
+          type: string
+        address:
+          type: string
+        database:
+          type: string
+        user:
+          type: string
+        bytes:
+          type:
+          - integer
+          - 'null'
+          format: int64
     Project:
       type: object
       required:
@@ -3432,6 +3445,16 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/RecentDeployment'
+    RetentionInput:
+      type: object
+      required:
+      - event_days
+      - metrics_days
+      properties:
+        event_days:
+          type: integer
+        metrics_days:
+          type: integer
     ServerDetail:
       allOf:
       - $ref: '#/components/schemas/ServerSummary'
@@ -3671,6 +3694,12 @@ components:
           type: string
         root_dir:
           type: string
+        dockerfile_path:
+          type: string
+          description: |-
+            The Dockerfile to build with, relative to the root directory, which
+            stays the build's context. Blank uses the root directory's
+            `Dockerfile` when it has one, else Railpack.
         image:
           type: string
     ServiceSummary:
@@ -3834,12 +3863,6 @@ components:
   responses:
     HistoryInvalid:
       description: A parameter is wrong (E_PARAM).
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/HistoryError'
-    HistoryOff:
-      description: History is off; ClickHouse isn't connected (E_HISTORY_OFF).
       content:
         application/json:
           schema:

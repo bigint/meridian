@@ -9,13 +9,13 @@ import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { Reveal } from "@/components/ui/reveal";
 import { problemsOf, useAction } from "@/lib/api/action";
-import { deleteStoredData } from "@/lib/api/observability";
+import { deleteHistory } from "@/lib/api/database";
 import type { components } from "@/lib/api/schema";
 import { useEscape } from "./escape";
 import { SettingsCard } from "./layout";
 import { totalOf } from "./storage";
 
-type Observability = components["schemas"]["Observability"];
+type ClickHouse = components["schemas"]["ClickHouseHealth"];
 
 // The word the API wants typed before it empties the tables.
 const WORD = "meridian";
@@ -28,13 +28,7 @@ const failure = (
   error?: string;
   errors?: Record<string, string[]>;
 } => {
-  const code = historyCode(error);
-  if (code === "off") {
-    return {
-      error: "History is off: there is no ClickHouse connected to empty."
-    };
-  }
-  if (code === "unavailable") {
+  if (historyCode(error) === "unavailable") {
     return {
       error: "ClickHouse isn't answering, so nothing was deleted. Try again."
     };
@@ -43,10 +37,10 @@ const failure = (
 };
 
 const Confirm = ({
-  o,
+  ch,
   onCancel
 }: {
-  o: Observability;
+  ch: ClickHouse;
   onCancel: () => void;
 }) => {
   const [typed, setTyped] = useState("");
@@ -54,12 +48,12 @@ const Confirm = ({
   useEscape(onCancel);
   useEffect(() => input.current?.focus(), []);
   const remove = useAction({
-    run: () => deleteStoredData(typed.trim()),
+    run: () => deleteHistory(typed.trim()),
     done: () => ({ notice: "Stored data deleted. Collection goes on." })
   });
   const state = failure(remove.error);
   const matches = typed.trim() === WORD;
-  const size = o.ready ? `${formatValue(totalOf(o), "bytes")} of ` : "";
+  const size = ch.ready ? `${formatValue(totalOf(ch), "bytes")} of ` : "";
   return (
     <div
       className="flex items-start gap-2.5 rounded-tile border border-bad-line bg-bad-soft px-3.5 py-3"
@@ -121,7 +115,7 @@ const Confirm = ({
 
 // DangerCard empties Meridian's tables in ClickHouse, once meridian is
 // typed to confirm.
-export const DangerCard = ({ o }: { o: Observability }) => {
+export const DangerCard = ({ ch }: { ch: ClickHouse }) => {
   const [asking, setAsking] = useState(false);
   // The opener is gone while the confirm is open (as on the board), so
   // closing it hands focus back once the button is there again.
@@ -163,7 +157,7 @@ export const DangerCard = ({ o }: { o: Observability }) => {
         </div>
         <Reveal show={asking}>
           <div className="pt-3">
-            <Confirm o={o} onCancel={close} />
+            <Confirm ch={ch} onCancel={close} />
           </div>
         </Reveal>
       </div>

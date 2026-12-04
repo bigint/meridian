@@ -25,7 +25,6 @@ pub mod join;
 pub mod live;
 pub mod middleware;
 pub mod mql;
-pub mod observability;
 pub mod placement;
 pub mod report;
 pub mod scheduler;

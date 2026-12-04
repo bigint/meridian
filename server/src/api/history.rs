@@ -4,9 +4,9 @@
 //! - `GET /api/history/summary` (historySummary)
 //! - `GET /api/history/top` (historyTop)
 //!
-//! Each answers 409 `E_HISTORY_OFF` while no ClickHouse is connected, 503
-//! `E_HISTORY_UNAVAILABLE` while it isn't answering, and 422 `E_PARAM` with
-//! a message for a parameter history can't use.
+//! Each answers 503 `E_HISTORY_UNAVAILABLE` while ClickHouse isn't
+//! answering, and 422 `E_PARAM` with a message for a parameter history can't
+//! use.
 
 use axum::Json;
 use axum::extract::State;
@@ -16,7 +16,7 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use super::model::{
-    HistoryError, HistoryErrorCode, HistoryInvalid, HistoryOff, HistorySeries, HistorySeriesParams,
+    HistoryError, HistoryErrorCode, HistoryInvalid, HistorySeries, HistorySeriesParams,
     HistorySummary, HistorySummaryParams, HistoryTop, HistoryTopParams, HistoryUnavailable,
 };
 use super::{ApiError, AppState, Query, SignedIn};
@@ -33,8 +33,6 @@ pub fn routes() -> OpenApiRouter<AppState> {
 /// A history read that can't be answered, as the pages expect it.
 #[derive(Debug)]
 pub enum HistoryFailure {
-    /// 409 `E_HISTORY_OFF`.
-    Off,
     /// 503 `E_HISTORY_UNAVAILABLE`.
     Unavailable,
     /// 422 `E_PARAM` with what is wrong.
@@ -44,25 +42,22 @@ pub enum HistoryFailure {
 }
 
 impl HistoryFailure {
-    /// History can't be read at all now: off, or down.
+    /// History can't be read now: ClickHouse is down.
     pub fn check(clickhouse: &Client) -> Result<(), Self> {
-        if !clickhouse.connected() {
-            Err(Self::Off)
-        } else if !clickhouse.ready() {
-            Err(Self::Unavailable)
-        } else {
+        if clickhouse.ready() {
             Ok(())
+        } else {
+            Err(Self::Unavailable)
         }
     }
 
-    /// How a ClickHouse failure answers: off and down as such, a connection
-    /// that went down meanwhile as down, anything else a 500.
+    /// How a ClickHouse failure answers: down as such, including when it
+    /// went down meanwhile, anything else a 500.
     pub fn of(clickhouse: &Client, err: ClickHouseError) -> Self {
         match err.root() {
-            ClickHouseError::NotConnected => Self::Off,
             ClickHouseError::Unavailable => Self::Unavailable,
             root if root.is_down() => Self::Unavailable,
-            _ if clickhouse.connected() && !clickhouse.ready() => Self::Unavailable,
+            _ if !clickhouse.ready() => Self::Unavailable,
             _ => Self::Api(ApiError::internal(err)),
         }
     }
@@ -71,9 +66,7 @@ impl HistoryFailure {
         match err {
             ReadError::Param(param) => Self::Invalid(param.message),
             ReadError::ClickHouse(err) => Self::of(clickhouse, err),
-            ReadError::Store(_) if clickhouse.connected() && !clickhouse.ready() => {
-                Self::Unavailable
-            }
+            ReadError::Store(_) if !clickhouse.ready() => Self::Unavailable,
             ReadError::Store(err) => Self::Api(ApiError::internal(err)),
         }
     }
@@ -88,7 +81,6 @@ impl From<ApiError> for HistoryFailure {
 impl IntoResponse for HistoryFailure {
     fn into_response(self) -> Response {
         let (status, code, message) = match self {
-            Self::Off => (StatusCode::CONFLICT, HistoryErrorCode::Off, None),
             Self::Unavailable => (
                 StatusCode::SERVICE_UNAVAILABLE,
                 HistoryErrorCode::Unavailable,
@@ -119,7 +111,6 @@ fn scope(scope: super::model::HistoryScope, id: Option<i64>) -> Result<Scope, Hi
     responses(
         (status = 200, description = "The series. Times are Unix seconds.", body = HistorySeries),
         (status = 401, description = "Not signed in."),
-        (status = 409, response = HistoryOff),
         (status = 422, response = HistoryInvalid),
         (status = 503, response = HistoryUnavailable),
     )
@@ -158,7 +149,6 @@ async fn history_series(
     responses(
         (status = 200, description = "The tiles. Times are Unix seconds.", body = HistorySummary),
         (status = 401, description = "Not signed in."),
-        (status = 409, response = HistoryOff),
         (status = 422, response = HistoryInvalid),
         (status = 503, response = HistoryUnavailable),
     )
@@ -185,7 +175,6 @@ async fn history_summary(
     responses(
         (status = 200, description = "The rows, busiest first.", body = HistoryTop),
         (status = 401, description = "Not signed in."),
-        (status = 409, response = HistoryOff),
         (status = 422, response = HistoryInvalid),
         (status = 503, response = HistoryUnavailable),
     )

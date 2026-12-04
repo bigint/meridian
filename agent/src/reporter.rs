@@ -1,11 +1,10 @@
 //! The snapshot loop: one snapshot at once, then one per jittered interval,
-//! backing off while Meridian can't be reached. Meridian's answer to each
-//! says whether to collect telemetry.
+//! backing off while Meridian can't be reached.
 
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use meridian_proto::agent::snapshot::{SNAPSHOTS_PATH, SnapshotAnswer};
+use meridian_proto::agent::snapshot::SNAPSHOTS_PATH;
 use reqwest::StatusCode;
 use reqwest::header::{CONTENT_TYPE, RETRY_AFTER};
 use tokio_util::sync::CancellationToken;
@@ -15,7 +14,7 @@ use crate::backoff::{MAX_BACKOFF, next_delay, retry_after, unit};
 use crate::collect::Collection;
 use crate::config::Config;
 use crate::docker::Docker;
-use crate::http::{self, ClientError, read_answer};
+use crate::http::{self, ClientError};
 use crate::report::report;
 use crate::snapshot::{self, Encoded, SnapshotError};
 
@@ -118,17 +117,13 @@ impl Reporter {
 
     async fn tick(&self) -> Result<(), TickError> {
         let encoded = self.take().await?;
-        let collect = self.post(encoded.body).await?;
-        if let Some(collection) = &self.collection {
-            collection.want(collect);
-        }
-        Ok(())
+        self.post(encoded.body).await
     }
 
     async fn take(&self) -> Result<Encoded, SnapshotError> {
         let health = match &self.collection {
-            Some(collection) if collection.collecting() => collection.health().await,
-            _ => BTreeMap::new(),
+            Some(collection) => collection.health().await,
+            None => BTreeMap::new(),
         };
         let encoded = snapshot::take(&self.docker, &self.config, VERSION, health).await?;
         if encoded.truncated {
@@ -141,10 +136,8 @@ impl Reporter {
         Ok(encoded)
     }
 
-    /// Posts one snapshot and reports whether Meridian's answer asks the
-    /// agent to collect: a 2xx whose body is `{"collect": true}`. An empty
-    /// answer, or any other, means no.
-    async fn post(&self, body: Vec<u8>) -> Result<bool, TickError> {
+    /// Posts one snapshot; any 2xx means Meridian took it.
+    async fn post(&self, body: Vec<u8>) -> Result<(), TickError> {
         let response = self
             .client
             .post(&self.endpoint)
@@ -161,16 +154,12 @@ impl Reporter {
                 .get(RETRY_AFTER)
                 .and_then(|value| value.to_str().ok()),
         );
-        let answer = read_answer(response).await;
         if status == StatusCode::TOO_MANY_REQUESTS {
             return Err(TickError::Busy { status, after });
         }
         if !status.is_success() {
             return Err(TickError::Status(status));
         }
-        Ok(
-            serde_json::from_slice::<SnapshotAnswer>(answer.trim_ascii())
-                .is_ok_and(|answer| answer.collect),
-        )
+        Ok(())
     }
 }

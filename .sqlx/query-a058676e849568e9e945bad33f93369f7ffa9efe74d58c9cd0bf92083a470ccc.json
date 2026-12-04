@@ -1,0 +1,42 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT current_setting('server_version') AS \"version!\",\n                 current_database() AS \"database!\", current_user AS \"user!\",\n                 pg_database_size(current_database()) AS \"bytes!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "version!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "database!",
+        "type_info": "Name",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "user!",
+        "type_info": "Name",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "bytes!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "a058676e849568e9e945bad33f93369f7ffa9efe74d58c9cd0bf92083a470ccc"
+}

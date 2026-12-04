@@ -1,6 +1,6 @@
-//! Owned by server-obs: the ClickHouse history is kept in, which Meridian is
-//! given (Settings, or the `MERIDIAN_CLICKHOUSE_*` dev seed) and serves
-//! without. The client talks to ClickHouse's HTTP interface with `reqwest`
+//! Owned by server-obs: the ClickHouse history is kept in, which the
+//! environment names (`MERIDIAN_CLICKHOUSE_*`, set by the installer and
+//! `bin/dev`). The client talks to ClickHouse's HTTP interface with `reqwest`
 //! alone: every read is `FORMAT JSON` decoded through serde, every write
 //! `JSONEachRow`, so `Map` columns and the SQL MQL compiles need no row
 //! types of their own.
@@ -9,21 +9,15 @@
 //! SQL, `param_<name>` in the request, formatted by [`ToParam`]), never as
 //! SQL text. Table names come only from the `TABLE_*` constants.
 //!
-//! The connection has a generation that moves whenever it is set or
-//! forgotten, so a ping or a failed request about an older connection never
-//! marks the current one ready or down.
-//!
 //! Interface others use:
-//! - [`Client`]: [`Client::connected`] (a connection is set: agents collect
-//!   telemetry), [`Client::ready`] (it answers), [`Client::conn`],
-//!   [`Client::use_conn`], [`Client::disconnect`], and [`Client::query`],
-//!   rows of any `DeserializeOwned` type, for history and MQL, with
-//!   [`Params`] filled by [`set`].
+//! - [`Client`]: [`Client::ready`] (it answers and its tables are made),
+//!   [`Client::conn`], and [`Client::query`], rows of any `DeserializeOwned`
+//!   type, for history and MQL, with [`Params`] filled by [`set`].
 //! - [`Conn`], [`Retention`], the `TABLE_*` names.
-//! - [`ClickHouseError::NotConnected`], [`ClickHouseError::Unavailable`] and
-//!   [`ClickHouseError::TooLarge`], which pages turn into their own errors.
+//! - [`ClickHouseError::Unavailable`] and [`ClickHouseError::TooLarge`],
+//!   which pages turn into their own errors.
 //!
-//! Background: connect-and-retry and the dev seed, in [`spawn`].
+//! Background: keeping the connection ready, in [`spawn`].
 
 mod keeper;
 mod params;
@@ -32,17 +26,17 @@ mod stats;
 mod transport;
 
 use std::fmt;
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use bytes::Bytes;
-use serde::Deserialize;
 use serde::de::DeserializeOwned;
-use tokio::sync::{Mutex, MutexGuard, Notify};
+use tokio::sync::Notify;
 
 pub use self::keeper::spawn;
 pub use self::params::{Params, ToParam, set};
 pub use self::stats::TableStats;
+use crate::config::ClickHouseConfig;
 use crate::report::report;
 
 pub const TABLE_HOST_METRICS: &str = "host_metrics";
@@ -78,10 +72,7 @@ const RAW: [&str; 5] = [
 
 #[derive(Debug, thiserror::Error)]
 pub enum ClickHouseError {
-    /// No connection is set.
-    #[error("clickhouse not connected")]
-    NotConnected,
-    /// A connection is set and it isn't answering.
+    /// It isn't answering, or its tables aren't made yet.
     #[error("clickhouse unavailable")]
     Unavailable,
     /// An answer past the client's size limit.
@@ -103,8 +94,6 @@ pub enum ClickHouseError {
     Decode(#[source] serde_json::Error),
     #[error("clickhouse: {0:?} isn't a URL")]
     BadUrl(String),
-    #[error("clickhouse: no version")]
-    NoVersion,
     #[error("clickhouse: {0:?} is not a table to insert into")]
     NotRaw(String),
     #[error("clickhouse: the HTTP client couldn't be made")]
@@ -153,12 +142,6 @@ impl ClickHouseError {
     }
 }
 
-/// ClickHouse refused a connection: the first line of why, without the
-/// password. The Settings form shows it under "connection".
-#[derive(Debug, thiserror::Error)]
-#[error("{0}")]
-pub struct ConnectError(pub String);
-
 /// Where ClickHouse is and how to sign in.
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct Conn {
@@ -166,6 +149,17 @@ pub struct Conn {
     pub user: String,
     pub password: String,
     pub database: String,
+}
+
+impl From<&ClickHouseConfig> for Conn {
+    fn from(given: &ClickHouseConfig) -> Self {
+        Self {
+            url: given.url.clone(),
+            user: given.user.clone(),
+            password: given.password.clone(),
+            database: given.database.clone(),
+        }
+    }
 }
 
 impl fmt::Debug for Conn {
@@ -196,7 +190,7 @@ impl Default for Retention {
 }
 
 /// The process's ClickHouse client. Cloning it is cheap: clones share the
-/// connection.
+/// connection and whether it is ready.
 #[derive(Clone, Debug)]
 pub struct Client {
     inner: Arc<Inner>,
@@ -208,42 +202,30 @@ struct Inner {
     /// redirects, which would carry the login's headers to another host.
     /// `None` only if TLS couldn't be set up, and then every request fails.
     http: Option<reqwest::Client>,
-    /// The connection. A lock, not a channel: every request reads it, for a
-    /// moment, and only connecting, disconnecting and the keeper write it.
-    slot: RwLock<Slot>,
-    /// Wakes the keeper: a connection was set, or a request found it down.
+    /// Where ClickHouse is, fixed at start.
+    conn: Conn,
+    /// Whether it is ready. Every request reads it, for a moment; the
+    /// keeper and a request that finds ClickHouse down write it.
+    health: Mutex<Health>,
+    /// Wakes the keeper: a request found ClickHouse down.
     kick: Notify,
-    /// Held while the connection is changed through Settings, so what is
-    /// saved is what is in use.
-    changing: Mutex<()>,
 }
 
-/// The connection, its generation and whether it is ready. The ready flag
-/// only changes with the generation in hand, so it never says ready for a
-/// connection that isn't the one set.
 #[derive(Debug, Default)]
-struct Slot {
-    conn: Option<Conn>,
-    generation: u64,
+struct Health {
+    /// It answers and its tables are made.
     ready: bool,
-    /// Whether it going down was logged since it was last ready (or set).
+    /// Whether it going down was logged since it was last ready.
     said_down: bool,
 }
 
 /// How long one request to ClickHouse may take in all.
 const TIMEOUT: Duration = Duration::from_mins(1);
 
-impl Default for Client {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl Client {
-    /// A client with no connection: [`Client::use_conn`] or
-    /// [`Client::connect`] sets one, and the keeper keeps it ready. It makes
+    /// A client for `conn`, not ready until the keeper makes it so. It makes
     /// no request.
-    pub fn new() -> Self {
+    pub fn new(conn: Conn) -> Self {
         let http = reqwest::Client::builder()
             .timeout(TIMEOUT)
             .redirect(reqwest::redirect::Policy::none())
@@ -255,109 +237,22 @@ impl Client {
         Self {
             inner: Arc::new(Inner {
                 http,
-                slot: RwLock::new(Slot::default()),
+                conn,
+                health: Mutex::new(Health::default()),
                 kick: Notify::new(),
-                changing: Mutex::new(()),
             }),
         }
     }
 
-    /// Whether a connection is set, answering or not.
-    pub fn connected(&self) -> bool {
-        self.read(|slot| slot.conn.is_some())
-    }
-
-    /// Whether the connection answers and its tables are made. A request
-    /// that finds it down flips it false, and the keeper brings it back.
+    /// Whether ClickHouse answers and its tables are made. A request that
+    /// finds it down flips it false, and the keeper brings it back.
     pub fn ready(&self) -> bool {
-        self.read(|slot| slot.conn.is_some() && slot.ready)
+        self.health(|health| health.ready)
     }
 
-    /// The connection set, if any.
-    pub fn conn(&self) -> Option<Conn> {
-        self.read(|slot| slot.conn.clone())
-    }
-
-    /// Sets a saved connection without testing it; the keeper brings it
-    /// ready in the background.
-    pub fn use_conn(&self, conn: Conn) {
-        self.swap(Some(conn), false);
-        self.inner.kick.notify_one();
-    }
-
-    /// Forgets the connection. What it stored stays in ClickHouse.
-    pub fn disconnect(&self) {
-        self.swap(None, false);
-    }
-
-    /// Waits for, then holds, the right to change the connection through
-    /// Settings: one change at a time.
-    pub async fn changing(&self) -> MutexGuard<'_, ()> {
-        self.inner.changing.lock().await
-    }
-
-    /// Tests `conn` and, if it works, makes it the connection, ready: it
-    /// reads the version with the login, makes the database when it isn't
-    /// there, makes the tables and applies `retention`. A failure leaves the
-    /// connection as it was. Returns ClickHouse's version.
-    pub async fn connect(&self, conn: Conn, retention: Retention) -> Result<String, ConnectError> {
-        match self.prepare_new(&conn, retention).await {
-            Ok(version) => {
-                tracing::info!(version, database = conn.database, "ClickHouse is ready");
-                self.swap(Some(conn), true);
-                Ok(version)
-            }
-            Err(err) => Err(ConnectError(first_line(&err, &conn.password))),
-        }
-    }
-
-    async fn prepare_new(
-        &self,
-        conn: &Conn,
-        retention: Retention,
-    ) -> Result<String, ClickHouseError> {
-        #[derive(Deserialize)]
-        struct Version {
-            version: String,
-        }
-        #[derive(Deserialize)]
-        struct Count {
-            n: u64,
-        }
-        // Before the database is known to exist, requests name none.
-        let bare = Conn {
-            database: String::new(),
-            ..conn.clone()
-        };
-        let version = self
-            .read_rows::<Version>(&bare, "SELECT version() AS version", &Params::new())
-            .await?
-            .into_iter()
-            .next()
-            .ok_or(ClickHouseError::NoVersion)?
-            .version;
-        let mut db = Params::new();
-        set(&mut db, "db", conn.database.as_str());
-        if let Err(err) = self
-            .run(&bare, "CREATE DATABASE IF NOT EXISTS {db:Identifier}", &db)
-            .await
-        {
-            // A login that can't create it is fine when it is there.
-            let there = self
-                .read_rows::<Count>(
-                    &bare,
-                    "SELECT count() AS n FROM system.databases WHERE name = {db:String}",
-                    &db,
-                )
-                .await
-                .is_ok_and(|rows| rows.first().is_some_and(|c| c.n > 0));
-            if !there {
-                return Err(err);
-            }
-        }
-        self.migrate(conn).await?;
-        self.retain(conn, retention).await?;
-        Ok(version)
+    /// Where ClickHouse is.
+    pub fn conn(&self) -> &Conn {
+        &self.inner.conn
     }
 
     /// Runs a read-only query with the read settings and decodes its rows.
@@ -366,16 +261,16 @@ impl Client {
         sql: &str,
         params: &Params,
     ) -> Result<Vec<T>, ClickHouseError> {
-        let (conn, generation) = self.active()?;
-        let rows = self.read_rows(&conn, sql, params).await;
-        self.note(generation, rows)
+        self.active()?;
+        let rows = self.read_rows(self.conn(), sql, params).await;
+        self.note(rows)
     }
 
     /// Runs a statement that returns no rows, without the read settings.
     pub async fn exec(&self, sql: &str, params: &Params) -> Result<(), ClickHouseError> {
-        let (conn, generation) = self.active()?;
-        let done = self.run(&conn, sql, params).await;
-        self.note(generation, done)
+        self.active()?;
+        let done = self.run(self.conn(), sql, params).await;
+        self.note(done)
     }
 
     /// Adds rows, newline-delimited JSON objects, to a raw table. The write
@@ -391,39 +286,34 @@ impl Client {
         if !RAW.contains(&table) {
             return Err(ClickHouseError::NotRaw(table.to_owned()));
         }
-        let (conn, generation) = self.active()?;
-        let done = self.put_rows(&conn, table, token, rows).await;
-        self.note(generation, done)
+        self.active()?;
+        let done = self.put_rows(self.conn(), table, token, rows).await;
+        self.note(done)
     }
 
     /// Sets each table's TTL from `retention`, on the connection in use.
     pub async fn apply_retention(&self, retention: Retention) -> Result<(), ClickHouseError> {
-        let (conn, generation) = self.active()?;
-        let done = self.retain(&conn, retention).await;
-        self.note(generation, done)
+        self.active()?;
+        let done = self.retain(self.conn(), retention).await;
+        self.note(done)
     }
 
-    /// The connection to use and its generation: `NotConnected` without one,
-    /// `Unavailable` while it isn't ready.
-    fn active(&self) -> Result<(Conn, u64), ClickHouseError> {
-        self.read(|slot| match (&slot.conn, slot.ready) {
-            (None, _) => Err(ClickHouseError::NotConnected),
-            (Some(_), false) => Err(ClickHouseError::Unavailable),
-            (Some(conn), true) => Ok((conn.clone(), slot.generation)),
-        })
+    /// `Unavailable` while ClickHouse isn't ready.
+    fn active(&self) -> Result<(), ClickHouseError> {
+        if self.ready() {
+            Ok(())
+        } else {
+            Err(ClickHouseError::Unavailable)
+        }
     }
 
-    /// Passes `result` on, marking the connection of `generation` down when
-    /// it says ClickHouse can't be reached, and waking the keeper so one
-    /// lost request on a healthy ClickHouse is back at its next ping.
-    fn note<T>(
-        &self,
-        generation: u64,
-        result: Result<T, ClickHouseError>,
-    ) -> Result<T, ClickHouseError> {
+    /// Passes `result` on, marking ClickHouse down when it says it can't be
+    /// reached, and waking the keeper so one lost request on a healthy
+    /// ClickHouse is back at its next ping.
+    fn note<T>(&self, result: Result<T, ClickHouseError>) -> Result<T, ClickHouseError> {
         if let Err(err) = &result
             && err.is_down()
-            && self.say_down(generation)
+            && self.say_down()
         {
             tracing::warn!(
                 error = report(err),
@@ -434,71 +324,34 @@ impl Client {
         result
     }
 
-    fn read<T>(&self, f: impl FnOnce(&Slot) -> T) -> T {
-        f(&self
-            .inner
-            .slot
-            .read()
-            .unwrap_or_else(PoisonError::into_inner))
-    }
-
-    fn write<T>(&self, f: impl FnOnce(&mut Slot) -> T) -> T {
+    fn health<T>(&self, f: impl FnOnce(&mut Health) -> T) -> T {
         f(&mut self
             .inner
-            .slot
-            .write()
+            .health
+            .lock()
             .unwrap_or_else(PoisonError::into_inner))
     }
 
-    /// Makes `conn` the connection, a new generation, ready or not.
-    fn swap(&self, conn: Option<Conn>, ready: bool) {
-        self.write(|slot| {
-            slot.conn = conn;
-            slot.generation += 1;
-            slot.ready = ready;
-            slot.said_down = false;
+    /// Says ClickHouse is ready.
+    fn mark_ready(&self) {
+        self.health(|health| {
+            health.ready = true;
+            health.said_down = false;
         });
     }
 
-    /// Says the connection of `generation` is ready, if it is still the one
-    /// set.
-    fn mark_ready(&self, generation: u64) -> bool {
-        self.write(|slot| {
-            let current = slot.generation == generation && slot.conn.is_some();
-            if current {
-                slot.ready = true;
-                slot.said_down = false;
-            }
-            current
-        })
-    }
-
-    /// Says the connection of `generation` isn't answering, if it is still
-    /// the one set. True for the first caller since it was set or last
-    /// ready, who logs it: once an outage, whoever finds it.
-    fn say_down(&self, generation: u64) -> bool {
-        self.write(|slot| {
-            if slot.generation != generation {
-                return false;
-            }
-            slot.ready = false;
-            !std::mem::replace(&mut slot.said_down, true)
-        })
-    }
-
-    /// The connection, its generation and whether it is ready, if one is
-    /// set.
-    fn current(&self) -> Option<(Conn, u64, bool)> {
-        self.read(|slot| {
-            slot.conn
-                .clone()
-                .map(|conn| (conn, slot.generation, slot.ready))
+    /// Says ClickHouse isn't answering. True for the first caller since it
+    /// was last ready (or since start), who logs it: once an outage,
+    /// whoever finds it.
+    fn say_down(&self) -> bool {
+        self.health(|health| {
+            health.ready = false;
+            !std::mem::replace(&mut health.said_down, true)
         })
     }
 }
 
-/// `err`'s first line, with the password taken out: what the Settings form
-/// and the log say. A request that didn't reach ClickHouse says why in its
+/// `err`'s first line, with the password taken out: what the log says. A request that didn't reach ClickHouse says why in its
 /// deepest cause.
 pub(crate) fn first_line(err: &ClickHouseError, password: &str) -> String {
     let message = match err.root() {

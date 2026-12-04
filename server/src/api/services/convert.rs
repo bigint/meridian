@@ -27,6 +27,7 @@ pub fn source_out(source: &Source) -> Result<ServiceSource, Unknown> {
         repo: source.repo.clone(),
         branch: source.branch.clone(),
         root_dir: source.root_dir.clone(),
+        dockerfile_path: source.dockerfile_path.clone(),
         image: source.image.clone(),
     })
 }
@@ -41,6 +42,7 @@ pub fn source_in(source: ServiceSource) -> Source {
         repo: source.repo,
         branch: source.branch,
         root_dir: source.root_dir,
+        dockerfile_path: source.dockerfile_path,
         image: source.image,
     }
 }
@@ -95,6 +97,7 @@ pub fn changes(old: &Settings, new: &Settings) -> usize {
         o.repo != n.repo,
         o.branch != n.branch,
         o.root_dir != n.root_dir,
+        o.dockerfile_path != n.dockerfile_path,
         o.image != n.image,
         old.build_command != new.build_command,
         old.start_command != new.start_command,

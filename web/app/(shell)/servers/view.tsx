@@ -3,11 +3,11 @@
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { useState } from "react";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { Chart, type ChartSeries } from "@/components/charts/chart";
-import { formatValue, toneAt } from "@/components/charts/format";
+import { formatValue } from "@/components/charts/format";
 import {
-  HistoryOff,
   HistoryState,
   HistoryUnavailable,
   historyCode
@@ -15,7 +15,6 @@ import {
 import { Meter } from "@/components/charts/meter";
 import { RangePicker, useRange } from "@/components/charts/range-picker";
 import { Sparkline } from "@/components/charts/sparkline";
-import { Legend, StackBar } from "@/components/charts/stack-bar";
 import { ChartGrid, StatGrid, StatTile } from "@/components/charts/stat-tile";
 import { useCrumbs } from "@/components/crumbs";
 import { Labels, Place } from "@/components/fleet";
@@ -25,7 +24,6 @@ import { Pending } from "@/components/pending";
 import { Dot } from "@/components/servers/dot";
 import {
   change,
-  type Host,
   hostNow,
   type Line,
   lineOf,
@@ -34,11 +32,20 @@ import {
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Card, CardFooter, CardHeader } from "@/components/ui/card";
 import { Filters } from "@/components/ui/field";
+import { Modal } from "@/components/ui/modal";
 import { EmptyRow, Table } from "@/components/ui/table";
 import { queries } from "@/lib/api/queries";
 import { cx } from "@/lib/cx";
 
 const FLEET = "fleet" as const;
+
+type Issue = {
+  key: string;
+  badge: string;
+  tone: "warn" | "info";
+  title: React.ReactNode;
+  meta: string;
+};
 
 // How many servers a history split by server keeps.
 const TOP_SERVERS = 10;
@@ -56,6 +63,7 @@ export const ServersView = () => {
   const role = search.get("role") ?? "";
   const silentOnly = search.get("silent") === "1";
   const [range, setRange] = useRange();
+  const [issuesFor, setIssuesFor] = useState<number | null>(null);
 
   const list = useQuery(queries.servers({}));
   const servers = list.data?.servers ?? [];
@@ -172,104 +180,81 @@ export const ServersView = () => {
       .slice(0, 3)
       .map((l: Line) => ({ ...l, label: names.get(l.group ?? "") ?? l.label }));
 
-  const attention = [
-    ...silent.map((s) => ({
-      key: `silent-${s.id}`,
-      badge: "Silent",
-      tone: "warn" as const,
-      title: (
-        <>
-          <Link href={`/servers/${s.id}`}>{s.short_name}</Link> has not reported
-          for <TimeAgo time={s.last_seen_at} />
-        </>
-      ),
-      meta: "Check the agent with systemctl status meridian-agent."
-    })),
-    ...behind.map((s) => ({
-      key: `behind-${s.id}`,
-      badge: "Behind",
-      tone: "warn" as const,
-      title: (
-        <>
-          <Link href={`/servers/${s.id}`}>{s.short_name}</Link> runs agent{" "}
-          {s.agent_version}; the newest seen is {newest}
-        </>
-      ),
-      meta: "It updates itself on its next report."
-    })),
-    ...servers.flatMap((s) => {
-      const strays = s.stray;
-      return strays > 0
-        ? [
-            {
-              key: `stray-${s.id}`,
-              badge: "Stray",
-              tone: "info" as const,
-              title: (
-                <>
-                  <Link href={`/servers/${s.id}`}>{s.short_name}</Link> runs{" "}
-                  {strays} {strays === 1 ? "service" : "services"} Meridian did
-                  not place
-                </>
-              ),
-              meta: "Remove it or leave it be."
-            }
-          ]
-        : [];
-    })
+  // What is wrong with one server, if anything: its row shows a mark that
+  // opens these.
+  const issuesOf = (s: (typeof servers)[number]): Issue[] => [
+    ...(s.stale
+      ? [
+          {
+            key: "silent",
+            badge: "Silent",
+            tone: "warn" as const,
+            title: (
+              <>
+                Has not reported for <TimeAgo time={s.last_seen_at} />
+              </>
+            ),
+            meta: "Check the agent with systemctl status meridian-agent."
+          }
+        ]
+      : []),
+    ...(s.agent_version && newest && s.agent_version !== newest
+      ? [
+          {
+            key: "behind",
+            badge: "Behind",
+            tone: "warn" as const,
+            title: (
+              <>
+                Runs agent {s.agent_version}; the newest seen is {newest}
+              </>
+            ),
+            meta: "It updates itself on its next report."
+          }
+        ]
+      : []),
+    ...(s.stray > 0
+      ? [
+          {
+            key: "stray",
+            badge: "Stray",
+            tone: "info" as const,
+            title: (
+              <>
+                Runs {s.stray} {s.stray === 1 ? "service" : "services"} Meridian
+                did not place
+              </>
+            ),
+            meta: "Remove it or leave it be."
+          }
+        ]
+      : [])
   ];
-
-  const byRegion = regions.map((name, i) => {
-    const members = servers.filter((s) => s.labels.region === name);
-    const ids = members.map((s) => s.id);
-    const h = members.map((s) => hostNow(now.data, s.id));
-    // A sum over every member, or nothing: a missing one would understate it.
-    const part = (pick: (x: Host) => number | null) => {
-      const v = h.map(pick);
-      return v.length > 0 && v.every((x) => x != null)
-        ? (v as number[]).reduce((a, b) => a + b, 0)
-        : null;
-    };
-    const cores = part((x) => x.cores);
-    const used = cores != null ? part((x) => x.coresUsed) : null;
-    const first = members[0];
-    return {
-      name,
-      tone: i,
-      where: [first?.labels.city, first?.labels.provider]
-        .filter(Boolean)
-        .join(" · "),
-      members,
-      containers: ids.reduce((n, id) => n + running(id), 0),
-      cpuShare: cores && used != null ? (used / cores) * 100 : null,
-      memUsed: part((x) => x.memory),
-      memTotal: part((x) => x.memoryTotal),
-      silent: members.some((s) => s.stale)
-    };
-  });
+  const opened = servers.find((s) => s.id === issuesFor);
+  const openedIssues = opened ? issuesOf(opened) : [];
 
   return (
     <div data-wide="" className="flex flex-col gap-5">
       <AutoRefresh />
       <PageHeader
         title="Servers"
+        badge={
+          silent.length > 0 && (
+            <Badge tone="warn">
+              <Icon name="warn" />
+              {silent.length} silent
+            </Badge>
+          )
+        }
         meta={
-          <>
-            {silent.length > 0 && (
-              <>
-                <Badge tone="warn">
-                  <Icon name="warn" />
-                  {silent.length} silent
-                </Badge>{" "}
-              </>
-            )}
+          <span>
             {servers.length} {servers.length === 1 ? "server" : "servers"}
             {regions.length > 0 &&
               ` in ${regions.length} ${regions.length === 1 ? "region" : "regions"}`}
             {providers.length > 0 &&
               ` on ${providers.length} ${providers.length === 1 ? "provider" : "providers"}`}
             . A server that stops reporting is marked silent.
-          </>
+          </span>
         }
       >
         <ButtonLink href="/agents">Agents</ButtonLink>
@@ -529,6 +514,8 @@ export const ServersView = () => {
               {shown.map((s) => {
                 const h = hostNow(now.data, s.id);
                 const dim = s.stale ? "opacity-55" : undefined;
+                const issues = issuesOf(s);
+                const warn = issues.some((i) => i.tone === "warn");
                 return (
                   <tr key={s.id} className={cx(s.stale && "bg-warn-soft")}>
                     <th scope="row">
@@ -537,7 +524,27 @@ export const ServersView = () => {
                           tone={s.stale ? "warn" : s.reporting ? "ok" : "mute"}
                         />
                         <div className="flex min-w-0 flex-col">
-                          <Link href={`/servers/${s.id}`}>{s.short_name}</Link>
+                          <div className="flex items-center gap-1.5">
+                            <Link href={`/servers/${s.id}`}>
+                              {s.short_name}
+                            </Link>
+                            {issues.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => setIssuesFor(s.id)}
+                                aria-label={`${s.short_name}: ${issues.length} ${issues.length === 1 ? "thing needs" : "things need"} attention`}
+                                data-tooltip={issues
+                                  .map((i) => i.badge)
+                                  .join(", ")}
+                                className={cx(
+                                  "inline-flex size-5 cursor-pointer items-center justify-center rounded border-0 bg-transparent hover:bg-raised icons:size-3.5",
+                                  warn ? "text-warn" : "text-info"
+                                )}
+                              >
+                                <Icon name="warn" />
+                              </button>
+                            )}
+                          </div>
                           {s.hostname !== s.short_name && (
                             <span className="font-mono text-2xs font-normal whitespace-nowrap text-ink-muted">
                               {s.hostname}
@@ -659,136 +666,55 @@ export const ServersView = () => {
             </tbody>
           </Table>
         </div>
-        <CardFooter>
-          Meters show the newest point of the last hour; they turn amber above
-          75% and red above 90%. ≈ marks a total worked out from used and share.
-          {capped && " — means only the 10 busiest servers have figures."}
-          {silent.length > 0 &&
-            " Dimmed rows: the last figure before the server went quiet."}
-          {historyCode(now.error) === "off" && <HistoryOff />}
-          {historyCode(now.error) === "unavailable" && <HistoryUnavailable />}
-        </CardFooter>
+        {(capped || silent.length > 0 || historyCode(now.error)) && (
+          <CardFooter>
+            {capped && "— means only the 10 busiest servers have figures. "}
+            {silent.length > 0 &&
+              "Dimmed rows: the last figure before the server went quiet."}
+            {historyCode(now.error) === "unavailable" && <HistoryUnavailable />}
+          </CardFooter>
+        )}
       </Card>
 
-      <ChartGrid label="Regions and attention">
-        <Card>
-          <CardHeader>
-            <span>By region</span>
-            <Link href="/map" className="text-xs font-normal">
-              Open map
-            </Link>
-          </CardHeader>
-          <div className="relative overflow-x-auto">
-            <Table>
-              <thead>
-                <tr>
-                  <th scope="col">Region</th>
-                  <th scope="col">Servers</th>
-                  <th scope="col" className="text-end">
-                    Containers
-                  </th>
-                  <th scope="col">CPU</th>
-                  <th scope="col" className="text-end">
-                    Memory
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {byRegion.map((g) => (
-                  <tr key={g.name}>
-                    <th scope="row">
-                      <div className="flex items-center gap-2">
-                        <Dot tone={g.silent ? "warn" : "ok"} />
-                        {g.name}
-                      </div>
-                      <div className="text-xs font-normal text-ink-muted">
-                        {g.where}
-                      </div>
-                    </th>
-                    <td className="text-xs">
-                      {g.members.map((s) => s.short_name).join(", ")}
-                      {g.silent && " (silent)"}
-                    </td>
-                    <td className="text-end">{g.containers}</td>
-                    <td>
-                      {g.cpuShare != null ? (
-                        <div className="flex items-center gap-2">
-                          <Meter
-                            value={g.cpuShare}
-                            max={100}
-                            className="w-16"
-                          />
-                          <span className="text-xs text-ink-muted">
-                            {formatValue(g.cpuShare, "percent")}
-                          </span>
-                        </div>
-                      ) : (
-                        <span className="text-ink-faint">no data</span>
-                      )}
-                    </td>
-                    <td className="text-end whitespace-nowrap">
-                      {g.memUsed != null
-                        ? `${formatValue(g.memUsed, "bytes")}${g.memTotal != null ? ` / ≈${formatValue(g.memTotal, "bytes")}` : ""}`
-                        : "no data"}
-                    </td>
-                  </tr>
-                ))}
-                {byRegion.length === 0 && (
-                  <EmptyRow columns={5}>No server has a region label.</EmptyRow>
-                )}
-              </tbody>
-            </Table>
-          </div>
-          {containers > 0 && byRegion.length > 0 && (
-            <div className="flex flex-col gap-2 border-t border-line p-4">
-              <span className="text-xs text-ink-muted">
-                Where the {containers} containers run
-              </span>
-              <StackBar
-                parts={byRegion.map((g, i) => ({
-                  label: g.name,
-                  value: g.containers,
-                  tone: toneAt(i)
-                }))}
-              />
-              <Legend
-                items={byRegion.map((g, i) => ({
-                  label: `${g.name} ${g.containers}`,
-                  tone: toneAt(i)
-                }))}
-              />
-            </div>
+      <Modal
+        open={opened != null && openedIssues.length > 0}
+        onClose={() => setIssuesFor(null)}
+        title={opened ? `${opened.short_name} needs attention` : ""}
+      >
+        <ul className="-mx-5 border-y border-line">
+          {openedIssues.map((a) => (
+            <li
+              key={a.key}
+              className="flex items-start gap-3 border-b border-line px-5 py-3 last:border-b-0"
+            >
+              <Badge tone={a.tone}>{a.badge}</Badge>
+              <div className="min-w-0 flex-1">
+                <div>{a.title}</div>
+                <div className="text-xs text-ink-muted">{a.meta}</div>
+              </div>
+            </li>
+          ))}
+        </ul>
+        <div className="flex justify-end gap-2">
+          <Button
+            variant="plain"
+            size="small"
+            onClick={() => setIssuesFor(null)}
+          >
+            Close
+          </Button>
+          {opened && (
+            <ButtonLink
+              href={`/servers/${opened.id}`}
+              variant="primary"
+              size="small"
+              data-autofocus=""
+            >
+              Open server
+            </ButtonLink>
           )}
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <span>Needs attention</span>
-            <span className="text-xs font-normal text-ink-muted">
-              {attention.length} {attention.length === 1 ? "item" : "items"}
-            </span>
-          </CardHeader>
-          <ul>
-            {attention.map((a) => (
-              <li
-                key={a.key}
-                className="flex items-start gap-3 border-b border-line px-4 py-3 last:border-b-0"
-              >
-                <Badge tone={a.tone}>{a.badge}</Badge>
-                <div className="min-w-0 flex-1">
-                  <div>{a.title}</div>
-                  <div className="text-xs text-ink-muted">{a.meta}</div>
-                </div>
-              </li>
-            ))}
-            {attention.length === 0 && (
-              <li className="px-4 py-6 text-center text-ink-faint">
-                Nothing needs attention.
-              </li>
-            )}
-          </ul>
-        </Card>
-      </ChartGrid>
+        </div>
+      </Modal>
     </div>
   );
 };

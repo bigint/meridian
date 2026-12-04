@@ -1,8 +1,10 @@
-//! Projects: the list, making one, one with its services, and deleting one.
+//! Projects: the list, making one, one with its services, renaming one and
+//! deleting one.
 //!
 //! - `GET /api/projects` (listProjects)
 //! - `POST /api/projects` (createProject)
 //! - `GET /api/projects/{id}` (getProject)
+//! - `PATCH /api/projects/{id}` (renameProject)
 //! - `DELETE /api/projects/{id}` (deleteProject)
 
 use std::collections::HashMap;
@@ -34,7 +36,7 @@ const MSG_NO_PROJECT: &str = "No such project.";
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(list_projects, create_project))
-        .routes(routes!(get_project, delete_project))
+        .routes(routes!(get_project, rename_project, delete_project))
 }
 
 /// Every project, by name
@@ -220,6 +222,73 @@ async fn get_project(
         created_at: project.created_at,
         services,
     }))
+}
+
+/// Rename a project; its services restart with the new name in their variables
+#[utoipa::path(
+    patch,
+    path = "/api/projects/{id}",
+    operation_id = "renameProject",
+    params(IdParams),
+    request_body = ProjectInput,
+    responses(
+        (status = 204, description = "Renamed."),
+        (status = 401, description = "Not signed in."),
+        (status = 404, description = "Not found.", body = ErrorBody),
+        (status = 422, description = "The form has problems.", body = FormErrors),
+    )
+)]
+async fn rename_project(
+    State(state): State<AppState>,
+    SignedIn { user, .. }: SignedIn,
+    Path(IdParams { id }): Path<IdParams>,
+    JsonBody(input): JsonBody<ProjectInput>,
+) -> Result<StatusCode, ApiError> {
+    let name = input.name.trim();
+    if !valid_name(name) {
+        return Err(FieldErrors::one("name", MSG_BAD_NAME).into());
+    }
+    let now = store::now();
+    let mut tx = state.store.write().await?;
+    let was = sqlx::query_scalar!("SELECT name FROM projects WHERE id = $1 FOR UPDATE", id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(|| ApiError::message(StatusCode::NOT_FOUND, MSG_NO_PROJECT))?;
+    if was == name {
+        return Ok(StatusCode::NO_CONTENT);
+    }
+    let updated = sqlx::query!(
+        "UPDATE projects SET name = $1, updated_at = $2 WHERE id = $3",
+        name,
+        now,
+        id
+    )
+    .execute(&mut *tx)
+    .await;
+    match updated {
+        Ok(_) => {}
+        Err(err) if is_unique(&err) => return Err(FieldErrors::one("name", "is taken").into()),
+        Err(err) => return Err(err.into()),
+    }
+    events::record(
+        &mut *tx,
+        Event {
+            action: "project.renamed",
+            actor: Some(user.id),
+            subject: Some(Subject {
+                kind: SubjectType::Project,
+                id,
+            }),
+            details: events::summary(format!("Renamed project {was} to {name}")),
+            at: now,
+        },
+    )
+    .await
+    .map_err(ApiError::internal)?;
+    tx.commit().await?;
+    // Every service's desired state carries the project's name.
+    state.changed();
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Delete a project and its services; their units are removed from the nodes

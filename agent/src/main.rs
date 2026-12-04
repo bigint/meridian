@@ -160,7 +160,7 @@ async fn serve(config: Config, docker: Docker, shutdown: CancellationToken) -> a
     } else {
         if config.logs {
             tracing::warn!(
-                "MERIDIAN_LOGS is on but MERIDIAN_LIVE is off: live log tailing rides the live line, so it is off; logs are still collected for history while Meridian asks"
+                "MERIDIAN_LOGS is on but MERIDIAN_LIVE is off: live log tailing rides the live line, so it is off; logs are still collected for history"
             );
         }
         None

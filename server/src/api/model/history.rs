@@ -12,8 +12,6 @@ use super::schema::enum_with_default;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 pub enum HistoryErrorCode {
-    #[serde(rename = "E_HISTORY_OFF")]
-    Off,
     #[serde(rename = "E_HISTORY_UNAVAILABLE")]
     Unavailable,
     #[serde(rename = "E_PARAM")]
@@ -30,14 +28,6 @@ pub struct HistoryError {
     #[schema(nullable = false)]
     pub message: Option<String>,
 }
-
-/// History is off; ClickHouse isn't connected (E_HISTORY_OFF).
-#[allow(
-    clippy::doc_markdown,
-    reason = "the doc comment is the contract's description, word for word"
-)]
-#[derive(ToResponse)]
-pub struct HistoryOff(pub HistoryError);
 
 /// ClickHouse isn't answering (E_HISTORY_UNAVAILABLE).
 #[allow(

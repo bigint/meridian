@@ -3,7 +3,9 @@ import { cx } from "@/lib/cx";
 // A table scrolls sideways inside its own box, so a wide one never makes the
 // page scroll. relative keeps screen-reader-only text inside the box.
 // flush drops the box's own border and corners, for a table that runs edge to
-// edge inside a card, the card's border framing it.
+// edge inside a card, the card's border framing it. At the card's top or
+// bottom edge it takes the card's inner corners, so the header's fill and a
+// hovered row stay inside them.
 export const TableWrap = ({
   flush = false,
   children
@@ -15,7 +17,9 @@ export const TableWrap = ({
     <div
       className={cx(
         "relative overflow-x-auto",
-        !flush && "rounded-lg border border-line"
+        flush
+          ? "first:rounded-t-[calc(var(--radius-lg)-1px)] last:rounded-b-[calc(var(--radius-lg)-1px)]"
+          : "rounded-lg border border-line"
       )}
     >
       {children}

@@ -1,6 +1,5 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
@@ -15,7 +14,7 @@ import { Icon, type IconName } from "@/components/icon";
 import { Button } from "@/components/ui/button";
 import { LivePill } from "@/components/ui/live-pill";
 import { ApiError } from "@/lib/api/client";
-import { type QueryResult, queries } from "@/lib/api/queries";
+import type { QueryResult } from "@/lib/api/queries";
 import type { components } from "@/lib/api/schema";
 import { cx } from "@/lib/cx";
 import { Histogram } from "./histogram";
@@ -44,7 +43,6 @@ import {
   shape,
   withTerm
 } from "./mql";
-import { ExplorerOff } from "./off";
 import { QueryInput } from "./query-input";
 import { ResultTable } from "./result-table";
 import { DETAIL_ID, RowDetail } from "./row-detail";
@@ -165,11 +163,9 @@ const queryErrorOf = (error: unknown): QueryError | null => {
 // rows newer than the newest shown whenever the agents stream a line.
 export const Explorer = ({
   projectId,
-  projectName,
   services
 }: {
   projectId: number;
-  projectName: string;
   services: { id: number; name: string }[];
 }) => {
   const view = useView();
@@ -207,9 +203,7 @@ export const Explorer = ({
 
   const results = useResults(projectId, run);
   const { first, answer } = results;
-  const off = historyCode(first.error) === "off";
   const problem = queryErrorOf(first.error);
-  const observability = useQuery({ ...queries.observability(), enabled: off });
 
   // The field holds the draft; a new view in the URL starts it over.
   const [draft, setDraft] = useState(q);
@@ -247,14 +241,9 @@ export const Explorer = ({
     runQuery(next);
   };
 
-  // Picking a row; a new run picks its newest.
+  // The row whose line was clicked; a new run picks none.
   const [pick, setPick] = useState<{ key: string; id: string } | null>(null);
-  const picked =
-    pick?.key === results.key
-      ? pick.id
-      : typeof results.current?.rows[0]?.id === "string"
-        ? (results.current.rows[0].id as string)
-        : null;
+  const picked = pick?.key === results.key ? pick.id : null;
   const pickedRow = results.rows.find((r) => r.id === picked) ?? null;
 
   // Live: on while the range ends now, the result is in and the tab shows.
@@ -333,25 +322,6 @@ export const Explorer = ({
       setLinkCopied(false);
     }
   };
-
-  if (off) {
-    return (
-      <ExplorerOff
-        project={projectName}
-        services={services}
-        eventDays={observability.data?.event_days ?? null}
-        metricsDays={observability.data?.metrics_days ?? null}
-        query={q}
-        range={
-          range === "custom" && run
-            ? span(run.from, run.to)
-            : range === "1h"
-              ? "last hour"
-              : `last ${preset.label.replace("min", "minutes")}`
-        }
-      />
-    );
-  }
 
   const errorAt =
     problem?.pos != null && draft === q ? charIndex(q, problem.pos) : null;
@@ -591,10 +561,10 @@ export const Explorer = ({
               <p className="text-xs text-ink-muted">
                 See{" "}
                 <Link
-                  href="/settings/observability"
+                  href="/settings/database"
                   className="text-accent hover:underline"
                 >
-                  Settings → Observability
+                  Settings → Database
                 </Link>
                 .
               </p>
@@ -629,8 +599,15 @@ export const Explorer = ({
                     source={data.source}
                     words={shaped.words}
                     picked={picked}
-                    onPick={(id) => setPick({ key: results.key, id })}
-                    onOpen={() => document.getElementById(DETAIL_ID)?.focus()}
+                    onPick={(id) =>
+                      setPick(id === null ? null : { key: results.key, id })
+                    }
+                    // The detail draws once the pick is in.
+                    onOpen={() =>
+                      requestAnimationFrame(() =>
+                        document.getElementById(DETAIL_ID)?.focus()
+                      )
+                    }
                     scroller={scroller}
                     newer={{
                       state: results.newerState,
@@ -673,6 +650,16 @@ export const Explorer = ({
                     row={pickedRow}
                     source={data.source}
                     onTerm={addTerm}
+                    onClose={() => {
+                      // Back to the line that opened it.
+                      if (picked)
+                        scroller.current
+                          ?.querySelector<HTMLButtonElement>(
+                            `[data-row="${CSS.escape(picked)}"]`
+                          )
+                          ?.focus();
+                      setPick(null);
+                    }}
                   />
                 </div>
               </>

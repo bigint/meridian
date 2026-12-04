@@ -8,7 +8,7 @@ import { Summary } from "@/components/agents/summary";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { useCrumbs } from "@/components/crumbs";
 import { Icon } from "@/components/icon";
-import { PageTitle } from "@/components/page";
+import { PageHeader } from "@/components/page";
 import { Pending } from "@/components/pending";
 import { Button } from "@/components/ui/button";
 import { queries } from "@/lib/api/queries";
@@ -28,11 +28,7 @@ export const AgentsView = () => {
   return (
     <>
       <AutoRefresh />
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex flex-col gap-1.5">
-          <PageTitle>Agents</PageTitle>
-          <Summary servers={all} />
-        </div>
+      <PageHeader title="Agents" meta={<Summary servers={all} />}>
         <Button
           type="button"
           variant="primary"
@@ -41,7 +37,7 @@ export const AgentsView = () => {
           <Icon name="plus" />
           Connect an agent
         </Button>
-      </header>
+      </PageHeader>
 
       <AgentsTable servers={all} tokens={list} />
       <LooseTokens tokens={list} />

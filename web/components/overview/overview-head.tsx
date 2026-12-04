@@ -1,5 +1,5 @@
 import { Icon } from "@/components/icon";
-import { badgeClass } from "@/components/ui/badge";
+import { Badge, PageHeader } from "@/components/page";
 import { ButtonLink } from "@/components/ui/button";
 import { pluralize } from "@/lib/text";
 import { clock } from "./figures";
@@ -22,18 +22,18 @@ export const OverviewHead = ({
   updatedAt: number;
 }) => {
   return (
-    <header className="flex flex-wrap items-start gap-4">
-      <div className="flex min-w-0 flex-[1_1_20rem] flex-col gap-1">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <h1 className="text-xl font-semibold tracking-tight">Overview</h1>
-          {attention > 0 && (
-            <span className={badgeClass("warn")}>
-              <Icon name="warn" />
-              {attention} need{attention === 1 ? "s" : ""} attention
-            </span>
-          )}
-        </div>
-        <p className="flex flex-wrap items-center gap-x-3.5 gap-y-1 text-xs text-ink-muted">
+    <PageHeader
+      title="Overview"
+      badge={
+        attention > 0 && (
+          <Badge tone="warn">
+            <Icon name="warn" />
+            {attention} need{attention === 1 ? "s" : ""} attention
+          </Badge>
+        )
+      }
+      meta={
+        <>
           {services !== undefined && servers !== undefined && (
             <span>
               {pluralize(services, "service")} on {pluralize(servers, "server")}
@@ -48,16 +48,15 @@ export const OverviewHead = ({
             </span>
           )}
           {updatedAt > 0 && <span>Updated {clock(updatedAt)}</span>}
-        </p>
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <ButtonLink href="/servers/add">
-          <Icon name="servers" /> Add server
-        </ButtonLink>
-        <ButtonLink href="/projects/new" variant="primary">
-          <Icon name="plus" /> New project
-        </ButtonLink>
-      </div>
-    </header>
+        </>
+      }
+    >
+      <ButtonLink href="/servers/add">
+        <Icon name="servers" /> Add server
+      </ButtonLink>
+      <ButtonLink href="/projects/new" variant="primary">
+        <Icon name="plus" /> New project
+      </ButtonLink>
+    </PageHeader>
   );
 };

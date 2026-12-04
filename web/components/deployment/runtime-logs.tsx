@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Chart } from "@/components/charts/chart";
 import type { Range } from "@/components/charts/format";
-import { HistoryState, historyCode } from "@/components/charts/history-state";
+import { HistoryState } from "@/components/charts/history-state";
 import { Icon } from "@/components/icon";
 import { isLevel, type Level, levelOf } from "@/components/logs/levels";
 import { stamp } from "@/components/logs/model";
@@ -13,7 +13,6 @@ import {
   chipClass,
   ExplorerLink,
   explorerHref,
-  LiveOnlyNote,
   tagClass
 } from "@/components/logs/parts";
 import { levelSeries } from "@/components/logs/volume";
@@ -105,7 +104,7 @@ const number = (n: number) => n.toLocaleString("en-US");
 
 // A deployment's runtime logs, newest first: its stored lines over a span
 // (logs{deployment=<id>}), and while it runs, its containers' lines live on
-// top. Without ClickHouse, the live lines only.
+// top.
 export const RuntimeLogs = ({
   d,
   service,
@@ -161,9 +160,6 @@ export const RuntimeLogs = ({
       window.generation
     )
   );
-  const code = historyCode(first.error);
-  const off = code === "off";
-
   const paged = (first.data?.rows ?? []).map(lineOf).filter(isLine);
 
   const reset = (next: Span, generation: number) => {
@@ -452,7 +448,7 @@ export const RuntimeLogs = ({
             Runtime logs
             <span className="text-xs font-normal text-ink-muted">
               ·{" "}
-              {off || total == null
+              {total == null
                 ? "live"
                 : `${number(total)} row${total === 1 ? "" : "s"}`}
             </span>
@@ -476,32 +472,26 @@ export const RuntimeLogs = ({
         </div>
         <div className="flex flex-col gap-3 p-4">
           <div className="flex flex-wrap items-center gap-2">
-            {off ? (
-              <LiveOnlyNote />
-            ) : (
-              <>
-                <span
-                  className={cx(tagClass, "font-mono text-xs text-ink")}
-                  data-tooltip="Fixed to this deployment"
+            <span
+              className={cx(tagClass, "font-mono text-xs text-ink")}
+              data-tooltip="Fixed to this deployment"
+            >
+              <Icon name="logs" className="text-ink-muted" />
+              {query}
+            </span>
+            <Segmented role="group" aria-label="Time range">
+              {SPANS.map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  className={segmentClass()}
+                  aria-pressed={span === value}
+                  onClick={() => pick(value)}
                 >
-                  <Icon name="logs" className="text-ink-muted" />
-                  {query}
-                </span>
-                <Segmented role="group" aria-label="Time range">
-                  {SPANS.map(([value, label]) => (
-                    <button
-                      key={value}
-                      type="button"
-                      className={segmentClass()}
-                      aria-pressed={span === value}
-                      onClick={() => pick(value)}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </Segmented>
-              </>
-            )}
+                  {label}
+                </button>
+              ))}
+            </Segmented>
             {live && (
               <button
                 type="button"
@@ -525,63 +515,61 @@ export const RuntimeLogs = ({
               </button>
             )}
           </div>
-          {!off && (
-            <HistoryState query={first}>
-              {(result) => {
-                const { series, totals } = levelSeries(result);
-                return (
-                  <div className="flex flex-col gap-2">
-                    <Chart
-                      title="Log lines by level"
-                      kind="bars"
-                      unit="count"
-                      series={series.filter((s) => !hide.has(s.key as Level))}
-                      range={chartRange[span]}
-                      from={result.from}
-                      to={result.to}
-                      height={56}
-                      bare
-                    />
-                    {/* biome-ignore lint/a11y/useSemanticElements: a group of toggle buttons outside any form, so not a fieldset */}
-                    <div
-                      className="flex flex-wrap gap-1.5"
-                      role="group"
-                      aria-label="Levels"
-                    >
-                      {series.map((s) => (
-                        <button
-                          key={s.key}
-                          type="button"
-                          className={cx(chipClass, "h-6 text-xs")}
-                          aria-pressed={!hide.has(s.key as Level)}
-                          onClick={() =>
-                            setHide((was) => {
-                              const next = new Set(was);
-                              if (!next.delete(s.key as Level))
-                                next.add(s.key as Level);
-                              return next;
-                            })
-                          }
-                        >
-                          <span
-                            className={cx(
-                              "h-1 w-2.5 rounded-full",
-                              keyTone[s.key] ?? "bg-chart-1"
-                            )}
-                            aria-hidden="true"
-                          />
-                          {s.key}{" "}
-                          <b className="font-semibold text-ink">
-                            {number(totals[s.key] ?? 0)}
-                          </b>
-                        </button>
-                      ))}
-                    </div>
+          <HistoryState query={first}>
+            {(result) => {
+              const { series, totals } = levelSeries(result);
+              return (
+                <div className="flex flex-col gap-2">
+                  <Chart
+                    title="Log lines by level"
+                    kind="bars"
+                    unit="count"
+                    series={series.filter((s) => !hide.has(s.key as Level))}
+                    range={chartRange[span]}
+                    from={result.from}
+                    to={result.to}
+                    height={56}
+                    bare
+                  />
+                  {/* biome-ignore lint/a11y/useSemanticElements: a group of toggle buttons outside any form, so not a fieldset */}
+                  <div
+                    className="flex flex-wrap gap-1.5"
+                    role="group"
+                    aria-label="Levels"
+                  >
+                    {series.map((s) => (
+                      <button
+                        key={s.key}
+                        type="button"
+                        className={cx(chipClass, "h-6 text-xs")}
+                        aria-pressed={!hide.has(s.key as Level)}
+                        onClick={() =>
+                          setHide((was) => {
+                            const next = new Set(was);
+                            if (!next.delete(s.key as Level))
+                              next.add(s.key as Level);
+                            return next;
+                          })
+                        }
+                      >
+                        <span
+                          className={cx(
+                            "h-1 w-2.5 rounded-full",
+                            keyTone[s.key] ?? "bg-chart-1"
+                          )}
+                          aria-hidden="true"
+                        />
+                        {s.key}{" "}
+                        <b className="font-semibold text-ink">
+                          {number(totals[s.key] ?? 0)}
+                        </b>
+                      </button>
+                    ))}
                   </div>
-                );
-              }}
-            </HistoryState>
-          )}
+                </div>
+              );
+            }}
+          </HistoryState>
         </div>
         {!following && waiting.length > 0 && (
           <div className="flex justify-center border-t border-line p-2">
@@ -639,13 +627,11 @@ export const RuntimeLogs = ({
                     colSpan={3}
                     className="px-4 py-8 text-center text-ink-muted"
                   >
-                    {first.isPending && !off
+                    {first.isPending
                       ? "Reading the stored lines…"
                       : live
                         ? "No lines in this range yet. New lines show here as they come."
-                        : off
-                          ? "No live lines: this deployment isn't running."
-                          : "No lines in this range."}
+                        : "No lines in this range."}
                   </td>
                 </tr>
               )}
@@ -691,26 +677,21 @@ export const RuntimeLogs = ({
         </div>
         <div className="flex flex-wrap items-center gap-3 border-t border-line px-4 py-2.5 text-xs text-ink-muted">
           <span>
-            {off
-              ? "Lines as they arrive. Nothing is kept after you leave the page."
-              : `Showing the newest ${number(shown.length)}${total != null ? ` of ${number(total)}` : ""} rows.${before && !full ? " Scrolling to the end loads older rows." : ""}`}
+            {`Showing the newest ${number(shown.length)}${total != null ? ` of ${number(total)}` : ""} rows.${before && !full ? " Scrolling to the end loads older rows." : ""}`}
           </span>
           <span className="ms-auto">
             {live
               ? `Live from every running container of ${service.name}: ${live.sources.map((s) => s.title).join(", ")}`
               : `Deployment #${d.id}`}{" "}
-            ·{" "}
-            {off
-              ? "live from the agent"
-              : `stored in ClickHouse${days ? ` for ${days} days` : ""}`}
+            · {`stored in ClickHouse${days ? ` for ${days} days` : ""}`}
           </span>
         </div>
       </section>
       <p className="text-xs text-ink-muted">
-        Runtime logs always show. Live lines come straight from the agent; with
-        ClickHouse connected, stored lines go back{" "}
-        {days ? `${days} days` : "as far as it keeps them"}. The build log above
-        stays either way: Meridian keeps its last 1 MiB in its own database.
+        Live lines come straight from the agent; stored lines go back{" "}
+        {days ? `${days} days` : "as far as ClickHouse keeps them"}. The build
+        log above is kept apart: Meridian keeps its last 1 MiB in its own
+        database.
       </p>
     </div>
   );

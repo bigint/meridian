@@ -2,8 +2,8 @@
 
 import { useSearchParams } from "next/navigation";
 import { useCrumbs } from "@/components/crumbs";
+import { PageHeader } from "@/components/page";
 import { NextSteps } from "@/components/projects/next-steps";
-import { PageHead } from "@/components/projects/parts";
 import { ButtonLink } from "@/components/ui/button";
 import { cx } from "@/lib/cx";
 import { ProjectForm } from "../project-form";
@@ -60,7 +60,7 @@ export const NewProjectView = () => {
   const base = "/projects/new";
   return (
     <div className="flex flex-col gap-5">
-      <PageHead
+      <PageHeader
         title="New project"
         meta={
           <span>
@@ -72,7 +72,7 @@ export const NewProjectView = () => {
         <ButtonLink href="/projects" variant="plain">
           Cancel
         </ButtonLink>
-      </PageHead>
+      </PageHeader>
       <Steps source={source} />
       {!source && (
         <SourcePicker

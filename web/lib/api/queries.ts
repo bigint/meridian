@@ -30,8 +30,8 @@ const stream = {
   meta: { stream: true }
 } as const;
 
-// A history read is never retried, so the 409 E_HISTORY_OFF and 503
-// E_HISTORY_UNAVAILABLE answers show at once. Their code is in the
+// A history read is never retried, so the 503 E_HISTORY_UNAVAILABLE answer
+// shows at once. Its code is in the
 // ApiError's body, which historyCode (components/charts/history-state.tsx)
 // reads. Each one costs ClickHouse queries, so the page's live refresh
 // leaves it alone (meta.history, see AutoRefresh): the charts, tiles and
@@ -227,14 +227,22 @@ export const queries = {
       queryFn: () => data(api.GET("/api/history/top", { params: { query } })),
       ...polled
     }),
-  // The ClickHouse connection, its retention and what each node collects.
-  // Never an error for "off": it answers connected: false. Its table stats
-  // cost ClickHouse queries, so the live refresh leaves it alone and it asks
-  // again every 15 s instead.
+  // Whether ClickHouse is answering, its retention and what each server
+  // collects. Agents report every 15 s, so it asks again as often.
   observability: () =>
     queryOptions({
       queryKey: ["observability"],
       queryFn: () => data(api.GET("/api/observability")),
+      meta: { history: true },
+      refetchInterval: 15_000
+    }),
+  // Settings → Database: the health of Postgres and ClickHouse, retention
+  // and ClickHouse's tables. The table stats cost ClickHouse queries, so the
+  // live refresh leaves it alone and it asks again every 15 s instead.
+  database: () =>
+    queryOptions({
+      queryKey: ["database"],
+      queryFn: () => data(api.GET("/api/database")),
       meta: { history: true },
       refetchInterval: 15_000
     }),
@@ -247,8 +255,7 @@ export const queries = {
   // An MQL query's page of rows and its histogram, in a project or, with a
   // null projectId, across the fleet. Like the history reads it is never
   // retried; a 422's {code, message, pos} (E_PARSE, E_UNKNOWN_SOURCE, ...)
-  // stays in the ApiError's body, as do 409 E_HISTORY_OFF and 503
-  // E_HISTORY_UNAVAILABLE.
+  // stays in the ApiError's body, as does 503 E_HISTORY_UNAVAILABLE.
   runQuery: (projectId: number | null, body: QueryRequest) =>
     queryOptions({
       queryKey: ["history", "query", projectId, body],

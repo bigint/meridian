@@ -361,9 +361,8 @@ export const RequestsView = ({
       )}
       {code && (
         <p className="text-xs text-ink-faint">
-          {code === "off"
-            ? "Stored requests aren't kept: history is off. Live requests still show."
-            : "Stored requests aren't available: ClickHouse isn't answering. Live requests still show."}
+          Stored requests aren&apos;t available: ClickHouse isn&apos;t
+          answering. Live requests still show.
         </p>
       )}
       {shortened.map((m) => (

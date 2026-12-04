@@ -1,14 +1,14 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { usePathname } from "next/navigation";
 import { createContext, use } from "react";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { StateIcon } from "@/components/board";
 import { useCrumbs } from "@/components/crumbs";
+import { Labels } from "@/components/fleet";
 import { Badge, PageHeader } from "@/components/page";
 import { Pending } from "@/components/pending";
-import { Tabs } from "@/components/ui/tabs";
+import { type PathTab, PathTabs } from "@/components/ui/path-tabs";
 import { useIdParam } from "@/lib/api/page";
 import { queries } from "@/lib/api/queries";
 import type { components } from "@/lib/api/schema";
@@ -36,20 +36,10 @@ export const useServerCrumbs = (
   ]);
 };
 
-// The server pages' tabs, by the path under /servers/[id]: Overview is the
-// server page itself.
-const TABS = [
-  ["", "Overview"],
-  ["apps", "Apps"],
-  ["containers", "Containers"],
-  ["settings", "Settings"]
-] as const;
-
 // ServerFrame is what every page of one server shares: its name and state,
-// where it is, and the tabs. The pages under it come once the server is read.
+// its labels, where it is, and the tabs. The pages under it come once the server is read.
 export const ServerFrame = ({ children }: { children: React.ReactNode }) => {
   const id = useIdParam();
-  const pathname = usePathname();
   const read = useQuery(queries.server(id));
   const server = read.data;
   if (!server) {
@@ -59,12 +49,22 @@ export const ServerFrame = ({ children }: { children: React.ReactNode }) => {
       </div>
     );
   }
-  const base = `/servers/${server.id}`;
-  const here = pathname === base ? "" : pathname.slice(base.length + 1);
-  const counts: Partial<Record<(typeof TABS)[number][0], number>> = {
-    apps: server.board.groups.flatMap((g) => g.cells).length,
-    containers: server.placements.length
-  };
+  // The server pages' tabs, by the path under /servers/[id]: Overview is
+  // the server page itself.
+  const tabs: PathTab[] = [
+    { path: "", label: "Overview" },
+    {
+      path: "apps",
+      label: "Apps",
+      count: server.board.groups.flatMap((g) => g.cells).length
+    },
+    {
+      path: "containers",
+      label: "Containers",
+      count: server.placements.length
+    },
+    { path: "settings", label: "Settings" }
+  ];
   const place = [
     server.labels.city,
     server.labels.region,
@@ -78,7 +78,8 @@ export const ServerFrame = ({ children }: { children: React.ReactNode }) => {
       <AutoRefresh />
       <PageHeader
         title={server.short_name}
-        meta={
+        icon="servers"
+        badge={
           <>
             {server.stale ? (
               <Badge>
@@ -89,29 +90,24 @@ export const ServerFrame = ({ children }: { children: React.ReactNode }) => {
               <Badge>No agent yet</Badge>
             ) : (
               <Badge tone="ok">Reporting</Badge>
-            )}{" "}
+            )}
             {server.roles.map((r) => (
               <Badge key={r}>{r}</Badge>
             ))}
+            <Labels labels={server.labels} />
+          </>
+        }
+        meta={
+          <>
+            {place && <span>{place}</span>}
+            <span className="font-mono">{server.hostname}</span>
+            {server.roles.includes("control") && (
+              <span>Runs Meridian itself</span>
+            )}
           </>
         }
       />
-      <div className="-mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-muted">
-        {place && <span>{place}</span>}
-        <span className="font-mono">{server.hostname}</span>
-        {server.roles.includes("control") && <span>Runs Meridian itself</span>}
-      </div>
-      <Tabs
-        label="Server"
-        tabs={TABS.map(([path, label]) => ({
-          href: path ? `${base}/${path}` : base,
-          label,
-          current: path
-            ? here === path || here.startsWith(`${path}/`)
-            : here === "",
-          count: counts[path]
-        }))}
-      />
+      <PathTabs label="Server" base={`/servers/${server.id}`} tabs={tabs} />
       <ServerContext value={server}>{children}</ServerContext>
     </div>
   );

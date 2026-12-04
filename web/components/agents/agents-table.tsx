@@ -4,8 +4,8 @@ import Link from "next/link";
 import { revokeToken } from "@/app/(shell)/agents/changes";
 import { ConfirmButton } from "@/components/confirm-button";
 import { Badge, TimeAgo } from "@/components/page";
-import { Card, CardFooter, CardHeader } from "@/components/ui/card";
-import { EmptyRow, Table } from "@/components/ui/table";
+import { Card, CardHeader } from "@/components/ui/card";
+import { EmptyRow, Table, TableWrap } from "@/components/ui/table";
 import { useAction } from "@/lib/api/action";
 import { cx } from "@/lib/cx";
 import { longDate } from "@/lib/time";
@@ -89,7 +89,7 @@ export const AgentsTable = ({
   );
   return (
     <Card as="section" aria-label="Agents">
-      <div className="overflow-x-auto">
+      <TableWrap flush>
         <Table>
           <thead>
             <tr>
@@ -211,12 +211,7 @@ export const AgentsTable = ({
             )}
           </tbody>
         </Table>
-      </div>
-      <CardFooter>
-        An agent counts as silent after three of its intervals without a report,
-        and at least 45 seconds. Containers on a silent server show as stale,
-        and deploys skip it.
-      </CardFooter>
+      </TableWrap>
     </Card>
   );
 };
@@ -234,7 +229,7 @@ export const LooseTokens = ({ tokens }: { tokens: Token[] }) => {
           A server is bound to its token the first time it reports.
         </span>
       </CardHeader>
-      <div className="overflow-x-auto">
+      <TableWrap flush>
         <Table>
           <thead>
             <tr>
@@ -279,7 +274,7 @@ export const LooseTokens = ({ tokens }: { tokens: Token[] }) => {
             ))}
           </tbody>
         </Table>
-      </div>
+      </TableWrap>
     </Card>
   );
 };

@@ -1,9 +1,9 @@
 import { formatValue } from "@/components/charts/format";
 import { EmptyRow, Table, TableWrap } from "@/components/ui/table";
 import type { components } from "@/lib/api/schema";
-import { CardBody, CardFoot, SettingsCard } from "./layout";
+import { CardBody, SettingsCard } from "./layout";
 
-type Observability = components["schemas"]["Observability"];
+type ClickHouse = components["schemas"]["ClickHouseHealth"];
 
 // What each of Meridian's tables holds, and which retention keeps it: raw
 // 10-second samples for 7 days, per-minute rows for the metrics days, and
@@ -27,40 +27,40 @@ const tables: Record<
 
 const RAW_DAYS = 7;
 
-const keptFor = (o: Observability, table: string): string => {
+const keptFor = (ch: ClickHouse, table: string): string => {
   const kept = tables[table]?.kept;
   if (kept === "raw") return `${RAW_DAYS} d`;
-  if (kept === "metrics") return `${o.metrics_days} d`;
-  if (kept === "events") return `${o.event_days} d`;
+  if (kept === "metrics") return `${ch.metrics_days} d`;
+  if (kept === "events") return `${ch.event_days} d`;
   return "—";
 };
 
-// totalOf is what Meridian keeps in ClickHouse, on disk: "3.4 GB".
-export const totalOf = (o: Observability): number => {
-  return o.tables.reduce((sum, t) => sum + t.bytes, 0);
+// totalOf is what Meridian keeps in ClickHouse, in bytes on disk.
+export const totalOf = (ch: ClickHouse): number => {
+  return ch.tables.reduce((sum, t) => sum + t.bytes, 0);
 };
 
 // StorageCard lists Meridian's tables in ClickHouse: rows, size on disk and
 // how long each is kept.
-export const StorageCard = ({ o }: { o: Observability }) => {
-  const rows = o.tables.reduce((sum, t) => sum + t.rows, 0);
+export const StorageCard = ({ ch }: { ch: ClickHouse }) => {
+  const rows = ch.tables.reduce((sum, t) => sum + t.rows, 0);
   // The boards' order: each family's raw table, then its per-minute one.
   // A table this page doesn't know goes last.
   const order = Object.keys(tables);
   const rank = (name: string) =>
     order.includes(name) ? order.indexOf(name) : order.length;
-  const list = [...o.tables].sort((a, b) => rank(a.table) - rank(b.table));
+  const list = [...ch.tables].sort((a, b) => rank(a.table) - rank(b.table));
   return (
     <SettingsCard
       id="storage"
       title="Storage"
       end={
-        o.ready
-          ? `${formatValue(totalOf(o), "bytes")} on disk · ${formatValue(rows, "count")} rows`
+        ch.ready
+          ? `${formatValue(totalOf(ch), "bytes")} on disk · ${formatValue(rows, "count")} rows`
           : undefined
       }
     >
-      {o.ready ? (
+      {ch.ready ? (
         <TableWrap flush>
           <Table className="w-full">
             <thead>
@@ -87,7 +87,7 @@ export const StorageCard = ({ o }: { o: Observability }) => {
                     {formatValue(t.bytes, "bytes")}
                   </td>
                   <td className="text-end text-ink tabular-nums">
-                    {keptFor(o, t.table)}
+                    {keptFor(ch, t.table)}
                   </td>
                 </tr>
               ))}
@@ -101,12 +101,6 @@ export const StorageCard = ({ o }: { o: Observability }) => {
           </p>
         </CardBody>
       )}
-      <CardFoot>
-        <span>
-          Read from ClickHouse&apos;s{" "}
-          <span className="font-mono">system.parts</span>, compressed size.
-        </span>
-      </CardFoot>
     </SettingsCard>
   );
 };

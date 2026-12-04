@@ -1,34 +1,30 @@
-//! Keeping the connection ready in the background. A saved connection is
-//! used at start and retried until it answers; with none saved, the seed
-//! from `MERIDIAN_CLICKHOUSE_*` (the ClickHouse the installer or `bin/dev`
-//! runs) is connected and saved, as if submitted in Settings. Meridian serves without either: history is then off, or
-//! unavailable until ClickHouse answers.
+//! Keeping the connection ready in the background. The ClickHouse is the
+//! one `MERIDIAN_CLICKHOUSE_*` names (the installer and `bin/dev` run it
+//! beside Meridian), tried until it answers; until then, and while it
+//! doesn't answer, history is unavailable.
 
 use std::time::Duration;
 
+use serde::Deserialize;
 use tokio_util::sync::CancellationToken;
 
-use super::{ClickHouseError, Client, Conn, Params, first_line, scrub};
+use super::{ClickHouseError, Client, Conn, Params, first_line, scrub, set};
 use crate::api::AppState;
 use crate::history;
-use crate::observability;
 use crate::report::report;
-use crate::store::{self, Store};
+use crate::store::Store;
 use crate::tasks::Tasks;
 
 /// How often a connection that isn't ready is tried.
 const RETRY_EVERY: Duration = Duration::from_secs(10);
 /// How often a ready connection is pinged.
 const PING_EVERY: Duration = Duration::from_secs(30);
-/// How often, and how many more times, the seed is tried: the installer and
-/// `bin/dev` start ClickHouse just before Meridian, so it may take a while to
-/// accept.
-const SEED_EVERY: Duration = Duration::from_secs(5);
-const SEED_RETRIES: u32 = 12;
 
 /// Why a connection that answers couldn't be made ready.
 #[derive(Debug, thiserror::Error)]
 enum PrepareError {
+    #[error("make the database")]
+    Database(#[source] ClickHouseError),
     #[error("migrate")]
     Migrate(#[source] ClickHouseError),
     #[error("read retention")]
@@ -37,126 +33,24 @@ enum PrepareError {
     Apply(#[source] ClickHouseError),
 }
 
-/// Loads the saved connection, connects the seed when nothing is saved,
-/// and keeps the connection ready, in the "clickhouse" group.
+/// Keeps ClickHouse ready, in the "clickhouse" group.
 pub fn spawn(state: &AppState, tasks: &mut Tasks) {
     let group = tasks.group("clickhouse");
     let cancel = group.token();
     let state = state.clone();
-    group.spawn(async move {
-        let client = &state.clickhouse;
-        let saved = match observability::load(&state.store, state.vault.as_ref()).await {
-            Ok(saved) => saved,
-            Err(err) => {
-                tracing::warn!(
-                    error = report(&err),
-                    "read the saved ClickHouse connection; history is off"
-                );
-                // Not the seed either: it would replace what is saved.
-                client.keep(&state.store, cancel).await;
-                return;
-            }
-        };
-        let seed = state.config.clickhouse.clone();
-        match saved {
-            Some(conn) => {
-                client.use_conn(conn);
-                client.keep(&state.store, cancel).await;
-            }
-            None if !seed.url.is_empty() => {
-                let conn = Conn {
-                    url: seed.url,
-                    user: seed.user,
-                    password: seed.password,
-                    database: if seed.database.is_empty() {
-                        "meridian".to_owned()
-                    } else {
-                        seed.database
-                    },
-                };
-                tokio::join!(
-                    client.keep(&state.store, cancel.clone()),
-                    connect_seed(&state, conn, cancel.clone()),
-                );
-            }
-            None => client.keep(&state.store, cancel).await,
-        }
-    });
-}
-
-/// Why the seed couldn't be connected and saved.
-#[derive(Debug, thiserror::Error)]
-enum SeedError {
-    #[error("read retention")]
-    Retention(#[source] sqlx::Error),
-    #[error(transparent)]
-    Connect(super::ConnectError),
-    #[error("save it")]
-    Store(#[source] sqlx::Error),
-    #[error("save it")]
-    Save(#[source] observability::ObservabilityError),
-}
-
-/// Connects and saves the seed, trying for about a minute and logging
-/// only the last failure.
-async fn connect_seed(state: &AppState, conn: Conn, cancel: CancellationToken) {
-    let mut attempt = 0;
-    let failure = loop {
-        let tried = async {
-            let retention = history::retention(&state.store)
-                .await
-                .map_err(SeedError::Retention)?;
-            state
-                .clickhouse
-                .connect(conn.clone(), retention)
-                .await
-                .map_err(SeedError::Connect)
-        };
-        match cancel.run_until_cancelled(tried).await {
-            None => return,
-            Some(Ok(_)) => break save_seed(state, &conn).await.err(),
-            Some(Err(err)) if attempt >= SEED_RETRIES => break Some(err),
-            Some(Err(_)) => {}
-        }
-        attempt += 1;
-        if cancel
-            .run_until_cancelled(tokio::time::sleep(SEED_EVERY))
-            .await
-            .is_none()
-        {
-            return;
-        }
-    };
-    if let Some(err) = failure {
-        tracing::warn!(
-            error = report(&err),
-            "connect the ClickHouse given in the environment"
-        );
-    }
-}
-
-/// Saves the seed as Settings would, so the next start uses it.
-async fn save_seed(state: &AppState, conn: &Conn) -> Result<(), SeedError> {
-    let vault = state
-        .vault
-        .as_ref()
-        .ok_or(SeedError::Save(observability::ObservabilityError::NoVault))?;
-    let mut tx = state.store.write().await.map_err(SeedError::Store)?;
-    observability::save(&mut tx, vault, conn, store::now())
-        .await
-        .map_err(SeedError::Save)?;
-    tx.commit().await.map_err(SeedError::Store)
+    group.spawn(async move { state.clickhouse.keep(&state.store, cancel).await });
 }
 
 impl Client {
-    /// Keeps the connection ready until `cancel`: while one is set it pings,
-    /// makes the tables and applies retention, trying every 10 s until that
-    /// works, then pings every 30 s. A connection that went down is migrated
-    /// again when it comes back.
+    /// Keeps the connection ready until `cancel`: it pings, makes the
+    /// database and tables and applies retention, trying every 10 s until
+    /// that works, then pings every 30 s. When ClickHouse went down it is
+    /// prepared again as it comes back.
     pub async fn keep(&self, store: &Store, cancel: CancellationToken) {
+        let conn = self.conn();
         let mut wait = Duration::ZERO;
-        // The generation whose failed preparing was last logged.
-        let mut unprepared = 0;
+        // Whether a failed preparing was logged since it was last ready.
+        let mut said_unprepared = false;
         loop {
             tokio::select! {
                 () = cancel.cancelled() => return,
@@ -164,14 +58,11 @@ impl Client {
                 () = tokio::time::sleep(wait) => {}
             }
             wait = RETRY_EVERY;
-            let Some((conn, generation, ready)) = self.current() else {
-                continue;
-            };
-            let Some(pinged) = cancel.run_until_cancelled(self.ping(&conn)).await else {
+            let Some(pinged) = cancel.run_until_cancelled(self.ping(conn)).await else {
                 return;
             };
             if let Err(err) = pinged {
-                if self.say_down(generation) {
+                if self.say_down() {
                     tracing::warn!(
                         error = first_line(&err, &conn.password),
                         "ClickHouse isn't answering; history is unavailable"
@@ -179,42 +70,45 @@ impl Client {
                 }
                 continue;
             }
-            if !ready {
-                let Some(prepared) = cancel.run_until_cancelled(self.prepare(&conn, store)).await
+            if !self.ready() {
+                let Some(prepared) = cancel.run_until_cancelled(self.prepare(conn, store)).await
                 else {
                     return;
                 };
                 if let Err(err) = prepared {
-                    if unprepared != generation {
+                    if !std::mem::replace(&mut said_unprepared, true) {
                         let error = scrub(&report(&err), &conn.password);
                         tracing::warn!(error, "ClickHouse: prepare history");
-                        unprepared = generation;
                     }
                     continue;
                 }
-                if !self.mark_ready(generation) {
-                    // Changed meanwhile: go around for the new one.
-                    continue;
-                }
+                self.mark_ready();
+                said_unprepared = false;
                 tracing::info!(database = conn.database, "ClickHouse is ready");
             }
             wait = PING_EVERY;
         }
     }
 
+    /// Whether ClickHouse answers, naming no database: it may not be made
+    /// yet.
     async fn ping(&self, conn: &Conn) -> Result<(), ClickHouseError> {
-        #[derive(serde::Deserialize)]
+        #[derive(Deserialize)]
         struct One {
             #[allow(dead_code, reason = "decoded to check the answer's shape")]
             one: u8,
         }
-        self.read_rows::<One>(conn, "SELECT 1 AS one", &Params::new())
+        self.read_rows::<One>(&bare(conn), "SELECT 1 AS one", &Params::new())
             .await
             .map(drop)
     }
 
-    /// Makes the tables and applies the retention the settings keep.
+    /// Makes the database and its tables, and applies the retention the
+    /// settings keep.
     async fn prepare(&self, conn: &Conn, store: &Store) -> Result<(), PrepareError> {
+        self.make_database(conn)
+            .await
+            .map_err(PrepareError::Database)?;
         self.migrate(conn).await.map_err(PrepareError::Migrate)?;
         let retention = history::retention(store)
             .await
@@ -222,5 +116,41 @@ impl Client {
         self.retain(conn, retention)
             .await
             .map_err(PrepareError::Apply)
+    }
+
+    /// Makes `conn`'s database when it isn't there. A login that can't make
+    /// one is fine when it is.
+    async fn make_database(&self, conn: &Conn) -> Result<(), ClickHouseError> {
+        #[derive(Deserialize)]
+        struct Count {
+            n: u64,
+        }
+        let bare = bare(conn);
+        let mut db = Params::new();
+        set(&mut db, "db", conn.database.as_str());
+        let Err(err) = self
+            .run(&bare, "CREATE DATABASE IF NOT EXISTS {db:Identifier}", &db)
+            .await
+        else {
+            return Ok(());
+        };
+        let there = self
+            .read_rows::<Count>(
+                &bare,
+                "SELECT count() AS n FROM system.databases WHERE name = {db:String}",
+                &db,
+            )
+            .await
+            .is_ok_and(|rows| rows.first().is_some_and(|c| c.n > 0));
+        if there { Ok(()) } else { Err(err) }
+    }
+}
+
+/// `conn` naming no database, for the requests made before it is known to
+/// exist.
+fn bare(conn: &Conn) -> Conn {
+    Conn {
+        database: String::new(),
+        ..conn.clone()
     }
 }

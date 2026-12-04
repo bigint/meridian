@@ -5,6 +5,7 @@ import { Icon } from "@/components/icon";
 import { Button } from "@/components/ui/button";
 import { Appear } from "@/components/ui/reveal";
 import { cx } from "@/lib/cx";
+import { selecting } from "@/lib/selecting";
 import {
   groupOf,
   lineOf,
@@ -76,8 +77,10 @@ const short = (s: string, n: number) =>
 
 // The rows, newest first: Load newer at the top, the next older page read
 // as the end scrolls into view, and Oldest in range once the start is
-// reached. The picked row is the table's one stop for Tab; up and down
-// (Home, End) move the pick, and Enter opens its detail.
+// reached. Only a row's line picks it, so the rest of the row reads and
+// selects as text, and the picked line closes its detail again. The picked
+// row's line is the table's one stop for Tab; up and down (Home, End) move
+// the pick, and Enter opens its detail.
 export const ResultTable = ({
   rows,
   source,
@@ -96,7 +99,8 @@ export const ResultTable = ({
   source: Source;
   words: string[];
   picked: string | null;
-  onPick: (id: string) => void;
+  // null closes the detail.
+  onPick: (id: string | null) => void;
   onOpen: () => void;
   scroller: React.RefObject<HTMLElement | null>;
   // cut: the newest rows were let go, and load reads them again.
@@ -169,7 +173,7 @@ export const ResultTable = ({
 
   const build = source === "build_logs";
   return (
-    <div className="relative min-w-0 flex-[2_1_560px] border-line lg:border-r">
+    <div className="relative min-w-0 flex-[2_1_560px]">
       {/* On its way out it keeps the count it last showed. */}
       <Appear
         show={Boolean(pending && pending.count > 0)}
@@ -254,33 +258,18 @@ export const ResultTable = ({
               return (
                 <tr
                   key={key}
-                  onClick={() => onPick(id)}
                   className={cx(
-                    "cursor-pointer cells:border-b cells:border-line cells:py-1.5",
+                    "cells:border-b cells:border-line cells:py-1.5",
                     on ? "cells:bg-accent-soft" : "hover:cells:bg-raised/50"
                   )}
                 >
                   <td
                     className={cx(
-                      "ps-4 pe-3",
+                      "ps-4 pe-3 font-mono text-xs whitespace-nowrap text-ink-muted",
                       on && "shadow-[inset_2px_0_0_var(--color-accent)]"
                     )}
                   >
-                    <button
-                      type="button"
-                      data-row={key.endsWith(":0") ? id : undefined}
-                      tabIndex={tabbable ? 0 : -1}
-                      aria-current={on || undefined}
-                      aria-label={`${at.day} ${at.clock}, ${said}, ${service}: ${short(lineOf(row, source), 120)}`}
-                      onKeyDown={(e) => keyDown(e, id)}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onPick(id);
-                      }}
-                      className="cursor-pointer border-0 bg-transparent p-0 font-mono text-xs whitespace-nowrap text-ink-muted"
-                    >
-                      {at.day} {at.clock}
-                    </button>
+                    {at.day} {at.clock}
                   </td>
                   <td className="overflow-hidden px-3 whitespace-nowrap">
                     <span
@@ -313,14 +302,23 @@ export const ResultTable = ({
                       >
                         {source === "http" ? text(row, "status") : group}
                       </span>
-                      <span
+                      <button
+                        type="button"
+                        data-row={key.endsWith(":0") ? id : undefined}
+                        tabIndex={tabbable ? 0 : -1}
+                        aria-current={on || undefined}
+                        aria-label={`${at.day} ${at.clock}, ${said}, ${service}: ${short(lineOf(row, source), 120)}`}
+                        onKeyDown={(e) => keyDown(e, id)}
+                        onClick={() => {
+                          if (!selecting()) onPick(on ? null : id);
+                        }}
                         className={cx(
-                          "min-w-0 truncate font-mono text-xs",
+                          "min-w-0 cursor-pointer truncate border-0 bg-transparent p-0 text-start font-mono text-xs hover:underline",
                           look.text
                         )}
                       >
                         <Marked line={lineOf(row, source)} words={words} />
-                      </span>
+                      </button>
                     </div>
                   </td>
                 </tr>

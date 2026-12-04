@@ -14,6 +14,17 @@ export const createProject = (form: FormData) => {
   );
 };
 
+// renameProject gives project id a new name; its services restart to see
+// it as MERIDIAN_PROJECT_NAME.
+export const renameProject = (id: number, form: FormData): Promise<void> => {
+  return done(
+    api.PATCH("/api/projects/{id}", {
+      params: { path: { id } },
+      body: { name: field(form, "name").trim() }
+    })
+  );
+};
+
 // deleteProject deletes project id and its services; Meridian removes them
 // from their nodes.
 export const deleteProject = (id: number): Promise<void> => {
@@ -35,7 +46,8 @@ const inputOf = (form: FormData): Input => {
       kind: "repo",
       repo: field(form, "repo"),
       branch: field(form, "branch").trim(),
-      root_dir: field(form, "root_dir").trim()
+      root_dir: field(form, "root_dir").trim(),
+      dockerfile_path: field(form, "dockerfile_path").trim()
     }
   };
 };

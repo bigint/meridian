@@ -382,6 +382,19 @@ export const RepoForm = ({
               onChange={(e) => setRoot(e.target.value)}
             />
           </Field>
+          <Field
+            label="Dockerfile path"
+            hint="From the root directory. Blank uses its Dockerfile, else Railpack."
+            name="dockerfile_path"
+          >
+            <input
+              type="text"
+              id="dockerfile_path"
+              name="dockerfile_path"
+              className="font-mono"
+              placeholder="apps/web/Dockerfile"
+            />
+          </Field>
         </Fields>
         <NameField
           errors={problems.errors}

@@ -46,6 +46,19 @@ pub enum StoreError {
 pub struct Store {
     read: PgPool,
     write: PgPool,
+    /// Where it connects: `host:port`, or the socket's path.
+    address: String,
+}
+
+/// What Postgres says about itself, for Settings → Database.
+#[derive(Clone, Debug)]
+pub struct About {
+    /// Its version, such as `18.1`.
+    pub version: String,
+    pub database: String,
+    pub user: String,
+    /// The database's size on disk.
+    pub bytes: i64,
 }
 
 impl Store {
@@ -54,6 +67,10 @@ impl Store {
     pub async fn open(url: &str) -> Result<Self, StoreError> {
         let options: PgConnectOptions = url.parse().map_err(StoreError::Url)?;
         let options = options.application_name("meridian");
+        let address = options.get_socket().map_or_else(
+            || format!("{}:{}", options.get_host(), options.get_port()),
+            |socket| socket.display().to_string(),
+        );
 
         let write = PgPoolOptions::new()
             .max_connections(WRITERS)
@@ -70,7 +87,11 @@ impl Store {
         let read = PgPoolOptions::new()
             .max_connections(READERS)
             .connect_lazy_with(options.options([("default_transaction_read_only", "on")]));
-        Ok(Self { read, write })
+        Ok(Self {
+            read,
+            write,
+            address,
+        })
     }
 
     /// The read pool. A query that changes anything fails here: writes go
@@ -93,6 +114,35 @@ impl Store {
     /// Whether the database answers, for the health check.
     pub async fn ping(&self) -> Result<(), sqlx::Error> {
         sqlx::query("SELECT 1").execute(&self.read).await.map(drop)
+    }
+
+    /// Where the store connects: `host:port`, or the socket's path.
+    pub fn address(&self) -> &str {
+        &self.address
+    }
+
+    /// Asks Postgres its version, the database, the user and its size.
+    pub async fn about(&self) -> Result<About, sqlx::Error> {
+        let row = sqlx::query!(
+            r#"SELECT current_setting('server_version') AS "version!",
+                 current_database() AS "database!", current_user AS "user!",
+                 pg_database_size(current_database()) AS "bytes!""#
+        )
+        .fetch_one(&self.read)
+        .await?;
+        // Packagers add their own build after a space: "18.1 (Debian …)".
+        let version = row
+            .version
+            .split_whitespace()
+            .next()
+            .unwrap_or_default()
+            .to_owned();
+        Ok(About {
+            version,
+            database: row.database,
+            user: row.user,
+            bytes: row.bytes,
+        })
     }
 
     /// Closes every connection, waiting for the ones in use.

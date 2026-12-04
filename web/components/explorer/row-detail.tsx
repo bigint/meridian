@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Icon } from "@/components/icon";
+import { useEscape } from "@/components/settings/escape";
 import { Button } from "@/components/ui/button";
 import { cx } from "@/lib/cx";
 import {
@@ -160,26 +161,33 @@ const termable = (value: string | undefined): value is string =>
   value !== undefined && value !== "" && !/[\r\n]/.test(value);
 
 // The picked row: every field, with = and ≠ to add it to the query, and its
-// JSON. Enter on a row moves focus here (DETAIL_ID).
+// JSON. Nothing until a line is clicked; Close or Escape shuts it. Enter on a
+// row moves focus here (DETAIL_ID).
 export const RowDetail = ({
   row,
-  source,
-  onTerm
+  ...rest
 }: {
   row: Row | null;
   source: Source;
   onTerm: (name: string, op: string, value: string) => void;
+  onClose: () => void;
+}) => {
+  return row ? <Detail row={row} {...rest} /> : null;
+};
+
+const Detail = ({
+  row,
+  source,
+  onTerm,
+  onClose
+}: {
+  row: Row;
+  source: Source;
+  onTerm: (name: string, op: string, value: string) => void;
+  onClose: () => void;
 }) => {
   const [copied, setCopied] = useState<string | null>(null);
-  if (!row)
-    return (
-      <aside
-        className="flex min-w-0 flex-[1_1_320px] items-center justify-center px-4 py-10 text-ink-muted"
-        aria-labelledby="detail-h"
-      >
-        <span id="detail-h">Pick a row to see every field.</span>
-      </aside>
-    );
+  useEscape(onClose);
   const id = String(row.id);
   const json = jsonOf(row);
   const look = lookOf(groupOf(row, source));
@@ -195,10 +203,10 @@ export const RowDetail = ({
     <aside
       id={DETAIL_ID}
       tabIndex={-1}
-      className="flex max-h-250 min-w-0 flex-[1_1_320px] flex-col overflow-auto outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+      className="flex max-h-250 min-w-0 flex-[1_1_320px] flex-col overflow-auto border-line outline-none focus-visible:ring-2 focus-visible:ring-accent/40 lg:border-l"
       aria-labelledby="detail-h"
     >
-      <div className="flex items-center justify-between gap-2 border-b border-line px-4 py-2.5">
+      <div className="flex items-center justify-between gap-2 border-b border-line ps-4 pe-2.5 py-2.5">
         <span className="inline-flex min-w-0 items-center gap-2">
           <span
             className={cx("size-2 shrink-0 rounded-full", look.dot)}
@@ -211,12 +219,23 @@ export const RowDetail = ({
             {stamp(text(row, "ts")).clock}
           </span>
         </span>
-        <Button type="button" size="small" onClick={copy}>
-          <Icon name={copied === id ? "copied" : "copy"} size={14} />
-          <span aria-live="polite">
-            {copied === id ? "Copied" : "Copy JSON"}
-          </span>
-        </Button>
+        <span className="inline-flex shrink-0 items-center gap-1">
+          <Button type="button" size="small" onClick={copy}>
+            <Icon name={copied === id ? "copied" : "copy"} size={14} />
+            <span aria-live="polite">
+              {copied === id ? "Copied" : "Copy JSON"}
+            </span>
+          </Button>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            data-tooltip="Close (Esc)"
+            className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-ink-muted hover:bg-raised hover:text-ink icons:size-4"
+          >
+            <Icon name="missing" />
+          </button>
+        </span>
       </div>
       <ul aria-label="Fields">
         {fieldsOf(row, source).map((f) => (

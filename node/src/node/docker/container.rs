@@ -5,8 +5,8 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use bollard::models::{
-    ContainerCreateBody, EndpointSettings, HealthStatusEnum, HostConfig, HostConfigLogConfig,
-    NetworkingConfig, PortBinding, RestartPolicy, RestartPolicyNameEnum,
+    ContainerCreateBody, ContainerUpdateBody, EndpointSettings, HealthStatusEnum, HostConfig,
+    HostConfigLogConfig, NetworkingConfig, PortBinding, RestartPolicy, RestartPolicyNameEnum,
 };
 use bollard::query_parameters::{
     CreateContainerOptions, InspectContainerOptions, ListContainersOptions, RemoveContainerOptions,
@@ -320,6 +320,31 @@ impl Engine {
                 after,
             }),
         }
+    }
+
+    /// Turns a container's restart policy off, for one that stays on the
+    /// host stopped: Docker restarts an `on-failure` container that exited
+    /// non-zero when the daemon starts again, which would bring an old
+    /// version back beside the new one after a reboot.
+    pub async fn no_restart(&self, id: &str) -> Result<(), DockerError> {
+        let update = ContainerUpdateBody {
+            restart_policy: Some(RestartPolicy {
+                name: Some(RestartPolicyNameEnum::NO),
+                maximum_retry_count: None,
+            }),
+            ..Default::default()
+        };
+        self.docker
+            .update_container(id, update)
+            .await
+            .map_err(|err| api(format!("update {}", short(id)), err))
+    }
+
+    /// Stops a container that stays on the host, its restart policy off
+    /// first (see [`Engine::no_restart`]).
+    pub async fn retire(&self, id: &str, timeout: Duration) -> Result<(), DockerError> {
+        self.no_restart(id).await?;
+        self.stop(id, timeout).await
     }
 
     /// Removes a container by force, keeping its volumes; a missing one is

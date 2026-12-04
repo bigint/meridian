@@ -154,7 +154,12 @@ impl Deployer<'_> {
         }
 
         for old in &plan.stop {
-            engine.stop(&old.id, STOP_TIMEOUT).await?;
+            engine.retire(&old.id, STOP_TIMEOUT).await?;
+        }
+        // The container renamed out of the way already stopped, maybe by
+        // failing: it stays, so it mustn't come back on a reboot either.
+        if let Some(old) = plan.rename.as_ref().filter(|c| c.state != State::Running) {
+            engine.no_restart(&old.id).await?;
         }
         for old in &plan.prune {
             engine.remove(&old.id).await?;

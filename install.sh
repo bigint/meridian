@@ -524,14 +524,36 @@ control() {
 
 # --- 4. any role: join ------------------------------------------------------
 
+# revoked: whether Meridian turns this server's saved identity away, as it
+# does once the server is deleted there. Anything but a 401 (no answer
+# included) keeps the identity. The token reaches curl on stdin, never in
+# its arguments.
+revoked() {
+  check_pin="${pin:-$(setting MERIDIAN_PIN)}"
+  if [ -n "$check_pin" ]; then
+    set -- -k --pinnedpubkey "$check_pin"
+  else
+    set --
+  fi
+  status="$(printf 'header = "Authorization: Bearer %s"\n' "$(setting MERIDIAN_TOKEN)" |
+    curl -sS -o /dev/null -w '%{http_code}' --max-time 15 -K - "$@" "$join_url/agent/desired" 2>/dev/null || true)"
+  [ "$status" = 401 ]
+}
+
 join() {
   step "Joining $join_url"
   if [ -n "$(setting MERIDIAN_TOKEN)" ] && [ -n "$(setting MERIDIAN_SERVER_ID)" ]; then
-    say "Already joined as server $(setting MERIDIAN_SERVER_ID); keeping that identity."
-    # A new --pin is how a joined server follows Meridian's new certificate.
-    [ -z "$pin" ] || save MERIDIAN_PIN "$pin"
-    save MERIDIAN_ROLES "$role_set"
-    return
+    # A new join line on a server Meridian deleted joins it again; any other
+    # run keeps the identity it has.
+    if [ -n "$token" ] && revoked; then
+      say "Meridian no longer knows server $(setting MERIDIAN_SERVER_ID); joining again."
+    else
+      say "Already joined as server $(setting MERIDIAN_SERVER_ID); keeping that identity."
+      # A new --pin is how a joined server follows Meridian's new certificate.
+      [ -z "$pin" ] || save MERIDIAN_PIN "$pin"
+      save MERIDIAN_ROLES "$role_set"
+      return
+    fi
   fi
   [ -n "$join_url" ] && [ -n "$token" ] || die "--join and MERIDIAN_JOIN_TOKEN are required to join"
   detect_ip

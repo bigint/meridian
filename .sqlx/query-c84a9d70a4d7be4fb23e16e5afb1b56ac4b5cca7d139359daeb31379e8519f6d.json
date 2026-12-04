@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE deployments SET status = 'cancelled', finished_at = ?\n         WHERE service_id = ? AND status IN ('queued', 'building')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "c84a9d70a4d7be4fb23e16e5afb1b56ac4b5cca7d139359daeb31379e8519f6d"
+}

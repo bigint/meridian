@@ -1,0 +1,147 @@
+//! Deployments: a service's settings and variables as they were when someone
+//! pushed, deployed or rolled back, on their way to running.
+//!
+//! A repository service's deployment is queued for a builder, which moves it
+//! to building and, with an image, to deploying; an image service's goes
+//! straight to deploying. A node's report then makes it active, or failed.
+//! Each deployment seals the service's variables as they were, so a rollback
+//! runs exactly what ran before.
+//!
+//! The endpoints are in `api::projects`, `api::services` and `api::domains`;
+//! the deploy rate limit is `Auth::deploys`, keyed by `api::ClientIp`.
+//! Placing a deployment on a node is `placement::place`.
+
+mod apply;
+mod cancel;
+mod queue;
+mod rollback;
+mod row;
+mod variables;
+
+use std::fmt;
+
+use crate::events::EventError;
+use crate::service::VariablesError;
+
+pub use self::apply::{Head, apply, build_source, redeploy};
+pub use self::cancel::cancel;
+pub use self::queue::{Request, queue, queue_tx};
+pub use self::rollback::rollback;
+pub use self::row::{Deployment, active, current, get, oldest_queued, set_status};
+pub use self::variables::{pending_variables, set_variables, variables};
+
+/// Why a deployment was made.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, sqlx::Type)]
+#[sqlx(rename_all = "lowercase")]
+pub enum Kind {
+    /// A new commit on the branch.
+    Push,
+    /// Someone made the service, applied changes, or resumed auto-deploy.
+    Manual,
+    Rollback,
+    Redeploy,
+}
+
+impl Kind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Push => "push",
+            Self::Manual => "manual",
+            Self::Rollback => "rollback",
+            Self::Redeploy => "redeploy",
+        }
+    }
+}
+
+/// Where a deployment stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, sqlx::Type)]
+#[sqlx(rename_all = "lowercase")]
+pub enum Status {
+    /// Waiting for a builder.
+    Queued,
+    Building,
+    /// It has an image, and its node is starting it.
+    Deploying,
+    /// It runs.
+    Active,
+    Failed,
+    Cancelled,
+    /// A newer deployment replaced it.
+    Removed,
+}
+
+impl Status {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Queued => "queued",
+            Self::Building => "building",
+            Self::Deploying => "deploying",
+            Self::Active => "active",
+            Self::Failed => "failed",
+            Self::Cancelled => "cancelled",
+            Self::Removed => "removed",
+        }
+    }
+}
+
+impl fmt::Display for Status {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum DeployError {
+    #[error("deployments: no such deployment or service")]
+    NotFound,
+    /// The service has variables, but Meridian has no `MERIDIAN_SECRETS_KEY`
+    /// to open them.
+    #[error("deployments: variables need MERIDIAN_SECRETS_KEY")]
+    NoVault,
+    /// A rollback to a deployment that never built.
+    #[error("deployments: no image to roll back to")]
+    NoImage,
+    /// An apply with nothing staged.
+    #[error("deployments: nothing to apply")]
+    NothingToApply,
+    /// A cancel once a deployment is past building.
+    #[error("deployments: not cancellable")]
+    NotCancellable,
+    #[error("deployments")]
+    Store(#[from] sqlx::Error),
+    #[error("deployments")]
+    Event(#[from] EventError),
+    #[error("deployments")]
+    Variables(#[from] VariablesError),
+}
+
+/// Whether a commit message asks not to deploy.
+pub fn skip_ci(message: &str) -> bool {
+    let m = message.to_lowercase();
+    ["[skip ci]", "[ci skip]", "[skip deploy]"]
+        .iter()
+        .any(|tag| m.contains(tag))
+}
+
+/// A commit message's first line, trimmed: what a deployment keeps.
+fn first_line(message: &str) -> &str {
+    message.lines().next().unwrap_or_default().trim()
+}
+
+/// A commit's short form, as people quote it.
+fn short(sha: &str) -> &str {
+    sha.get(..7).unwrap_or(sha)
+}
+
+/// The first `max` bytes of `text`, cut between characters: how much of an
+/// error a deployment or a unit report keeps.
+pub fn truncate(text: &str, max: usize) -> &str {
+    if text.len() <= max {
+        return text;
+    }
+    let mut end = max;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
+}

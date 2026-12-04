@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT event_days, metrics_days FROM observability WHERE id = 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "event_days",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "observability",
+            "name": "event_days"
+          }
+        }
+      },
+      {
+        "name": "metrics_days",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "observability",
+            "name": "metrics_days"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "19c311ac96f77c6b742be4d6848c3c62f68c6be45cb5090475d8a0ff0efb3fb7"
+}

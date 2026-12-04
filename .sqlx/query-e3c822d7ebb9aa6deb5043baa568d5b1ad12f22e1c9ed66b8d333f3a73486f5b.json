@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT location_name, latitude, longitude FROM account WHERE id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "location_name",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "account",
+            "name": "location_name"
+          }
+        }
+      },
+      {
+        "name": "latitude",
+        "ordinal": 1,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "account",
+            "name": "latitude"
+          }
+        }
+      },
+      {
+        "name": "longitude",
+        "ordinal": 2,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "account",
+            "name": "longitude"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "e3c822d7ebb9aa6deb5043baa568d5b1ad12f22e1c9ed66b8d333f3a73486f5b"
+}

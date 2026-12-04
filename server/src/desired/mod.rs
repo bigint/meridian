@@ -1,0 +1,134 @@
+//! Desired state. `GET /agent/desired` tells a server, by its agent token,
+//! what it should run: its mesh, the Cloudflare tunnel's token, the routes,
+//! a unit for each service placed on it with its variables opened, and what
+//! to remove, with its revision as the ETag so an unchanged answer is a 304.
+//! `POST /agent/reports` keeps how each unit went and settles deployments.
+//!
+//! Routes: both in [`routes`], outside `openapi.yaml`. The bodies are
+//! `meridian_proto::node`'s.
+
+mod report;
+mod state;
+
+use axum::body::{self, Body};
+use axum::extract::State;
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use meridian_proto::node::{self, DESIRED_PATH, MAX_REPORT_BYTES, REPORTS_PATH, Report};
+
+use crate::api::{ApiError, AppState};
+use crate::cloudflare;
+use crate::join::{self, JoinError};
+use crate::report::report as chain;
+use crate::service::VariablesError;
+use crate::store;
+
+pub use self::report::record;
+pub use self::state::desired_for;
+
+#[derive(Debug, thiserror::Error)]
+pub enum DesiredError {
+    #[error("deployment {0}: its variables need MERIDIAN_SECRETS_KEY")]
+    NoVault(i64),
+    #[error("deployment {0}: its settings don't fit a unit")]
+    Settings(i64),
+    #[error("desired state")]
+    Variables(#[from] VariablesError),
+    #[error("desired state")]
+    Join(#[from] JoinError),
+    #[error("desired state")]
+    Tunnel(#[from] cloudflare::CloudflareError),
+    #[error("desired state")]
+    Store(#[from] sqlx::Error),
+}
+
+/// A service's unit key: replica 0 is the only one for now.
+pub fn key(service_id: i64) -> String {
+    format!("svc-{service_id}-0")
+}
+
+/// The service a unit key names: `svc-<id>-0`.
+fn service_of(key: &str) -> Option<i64> {
+    let rest = key.strip_prefix("svc-")?;
+    let (id, _) = rest.split_once('-')?;
+    id.parse().ok()
+}
+
+/// `GET /agent/desired` and `POST /agent/reports`.
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route(DESIRED_PATH, get(desired))
+        .route(REPORTS_PATH, post(reports))
+}
+
+/// The server's desired state, with its revision as the ETag, and 304 when
+/// the node already has it. 401 for a token of no server on the mesh.
+async fn desired(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let server = match join::server_for(&headers, &state.store).await {
+        Ok(Some(server)) => server,
+        Ok(None) => return StatusCode::UNAUTHORIZED.into_response(),
+        Err(err) => return ApiError::internal(err).into_response(),
+    };
+    let desired = match desired_for(&state.store, state.vault.as_ref(), server.id).await {
+        Ok(Some(desired)) => desired,
+        Ok(None) => return StatusCode::UNAUTHORIZED.into_response(),
+        Err(err) => return ApiError::internal(err).into_response(),
+    };
+    let etag = node::etag(&desired.revision);
+    let unchanged = headers
+        .get(header::IF_NONE_MATCH)
+        .is_some_and(|v| v.as_bytes() == etag.as_bytes());
+    let mut response = if unchanged {
+        StatusCode::NOT_MODIFIED.into_response()
+    } else {
+        Json(desired).into_response()
+    };
+    if let Ok(value) = etag.parse() {
+        response.headers_mut().insert(header::ETAG, value);
+    }
+    response
+}
+
+/// Keeps a node's report: 204, or 400 as plain text when it can't be read.
+async fn reports(State(state): State<AppState>, headers: HeaderMap, body: Body) -> Response {
+    let server = match join::server_for(&headers, &state.store).await {
+        Ok(Some(server)) => server,
+        Ok(None) => return StatusCode::UNAUTHORIZED.into_response(),
+        Err(err) => return failed("reports: token check failed", &err),
+    };
+    let body = body::to_bytes(body, MAX_REPORT_BYTES)
+        .await
+        .unwrap_or_default();
+    let Some(Ok(report)) = serde_json::Deserializer::from_slice(&body)
+        .into_iter::<Report>()
+        .next()
+    else {
+        return plain(StatusCode::BAD_REQUEST, "The report couldn't be read.");
+    };
+    match record(&state.store, server.id, &report, store::now()).await {
+        Ok(moved) => {
+            if moved {
+                state.live.changed();
+            }
+            StatusCode::NO_CONTENT.into_response()
+        }
+        Err(err) => failed("reports: record", &err),
+    }
+}
+
+/// A plain-text answer, as nodes read refusals of their reports.
+fn plain(status: StatusCode, text: &str) -> Response {
+    (
+        status,
+        [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
+        format!("{text}\n"),
+    )
+        .into_response()
+}
+
+fn failed(what: &'static str, err: &(dyn std::error::Error + 'static)) -> Response {
+    tracing::error!(error = chain(err), "{what}");
+    plain(StatusCode::INTERNAL_SERVER_ERROR, "Something went wrong.")
+}

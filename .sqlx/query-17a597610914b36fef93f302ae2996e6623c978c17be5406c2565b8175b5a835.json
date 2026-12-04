@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO deployments (service_id, actor_id, kind, commit_sha, commit_message, image,\n           settings, variables, status, created_at)\n         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)\n         RETURNING id AS \"id!\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "deployments",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 10
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "17a597610914b36fef93f302ae2996e6623c978c17be5406c2565b8175b5a835"
+}

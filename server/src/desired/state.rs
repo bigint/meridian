@@ -1,0 +1,199 @@
+//! What a server should run: its mesh; on a node, the shared tunnel and the
+//! routes to services other nodes serve; a unit for each service placed on
+//! it; and the units it should remove.
+
+use std::collections::{BTreeMap, HashSet};
+
+use meridian_proto::node::{self, Desired, Restart, RestartPolicy, Tunnel, Unit};
+use sqlx::SqliteConnection;
+
+use super::{DesiredError, key, service_of};
+use crate::cloudflare;
+use crate::deployments;
+use crate::join::{self, JoinError};
+use crate::servers;
+use crate::service::{self, Names, Service};
+use crate::store::Store;
+use crate::vault::Vault;
+
+/// Server `id`'s desired state, its revision filled in. `None` when the
+/// server isn't on the mesh, or is deleted: it is told nothing.
+pub async fn desired_for(
+    store: &Store,
+    vault: Option<&Vault>,
+    server_id: i64,
+) -> Result<Option<Desired>, DesiredError> {
+    let mesh = match join::mesh(store, server_id).await {
+        Ok(mesh) => mesh,
+        Err(JoinError::NotFound) => return Ok(None),
+        Err(err) => return Err(err.into()),
+    };
+    let mut conn = store.read().acquire().await?;
+    let mut desired = Desired {
+        mesh: wire_mesh(mesh),
+        ..Desired::default()
+    };
+    // Only a node serves: a builder on the mesh runs no connector, so
+    // Cloudflare never sends a request its way.
+    let is_node = servers::get(&mut *conn, server_id)
+        .await?
+        .is_some_and(|s| s.is_live_node());
+    if is_node {
+        desired.tunnel = cloudflare::tunnel_token(&mut *conn, vault)
+            .await?
+            .map(|token| Tunnel { token });
+        desired.routes = routes(&mut conn, server_id).await?;
+    }
+    let mut placed = HashSet::new();
+    for svc in service::on_server(&mut *conn, server_id).await? {
+        if let Some(unit) = unit(&mut conn, vault, &svc).await? {
+            placed.insert(unit.key.clone());
+            desired.units.push(unit);
+        }
+    }
+    let reported = sqlx::query!(
+        "SELECT unit_key, status FROM unit_reports WHERE server_id = ? ORDER BY unit_key",
+        server_id
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    desired.remove = reported
+        .into_iter()
+        .filter(|r| !placed.contains(&r.unit_key) && r.status != "removed")
+        .map(|r| r.unit_key)
+        .collect();
+    desired.revision = desired.compute_revision();
+    Ok(Some(desired))
+}
+
+/// A server's place on the mesh, as the node reads it.
+fn wire_mesh(mesh: join::Mesh) -> node::Mesh {
+    node::Mesh {
+        address: mesh.address,
+        subnet: mesh.subnet.unwrap_or_default(),
+        listen_port: mesh.listen_port,
+        peers: mesh
+            .peers
+            .into_iter()
+            .map(|p| node::Peer {
+                public_key: p.public_key,
+                endpoint: p.endpoint.unwrap_or_default(),
+                allowed_ips: p.allowed_ips,
+            })
+            .collect(),
+    }
+}
+
+/// Where each domain served on another node goes: the Torii of every live
+/// node that reports its service's unit running. A service moving between
+/// nodes is served by both until the old one removes it.
+async fn routes(
+    conn: &mut SqliteConnection,
+    server_id: i64,
+) -> Result<BTreeMap<String, Vec<String>>, sqlx::Error> {
+    let served = sqlx::query!(
+        r#"SELECT unit_reports.unit_key, unit_reports.server_id,
+             servers.torii_address AS "torii_address!"
+           FROM unit_reports JOIN servers ON servers.id = unit_reports.server_id
+           WHERE unit_reports.status = 'succeeded' AND servers.deleted_at IS NULL
+             AND servers.torii_address IS NOT NULL
+           ORDER BY unit_reports.server_id"#
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut at: BTreeMap<i64, Vec<String>> = BTreeMap::new();
+    for unit in served {
+        let Some(service) = service_of(&unit.unit_key) else {
+            continue;
+        };
+        if unit.server_id == server_id {
+            continue;
+        }
+        let addrs = at.entry(service).or_default();
+        if !addrs.contains(&unit.torii_address) {
+            addrs.push(unit.torii_address);
+        }
+    }
+    let mut out = BTreeMap::new();
+    if at.is_empty() {
+        return Ok(out);
+    }
+    for addrs in at.values_mut() {
+        addrs.sort();
+    }
+    let domains =
+        sqlx::query!("SELECT service_id, name FROM service_domains ORDER BY service_id, id")
+            .fetch_all(&mut *conn)
+            .await?;
+    for domain in domains {
+        if let Some(addrs) = at.get(&domain.service_id) {
+            out.insert(domain.name, addrs.clone());
+        }
+    }
+    Ok(out)
+}
+
+/// A service's unit from its current deployment; `None` while it has no
+/// image to run.
+async fn unit(
+    conn: &mut SqliteConnection,
+    vault: Option<&Vault>,
+    svc: &Service,
+) -> Result<Option<Unit>, DesiredError> {
+    let Some(d) = deployments::current(&mut *conn, svc.id)
+        .await?
+        .filter(|d| !d.image.is_empty())
+    else {
+        return Ok(None);
+    };
+    let vars = match &d.variables {
+        Some(sealed) => {
+            let vault = vault.ok_or(DesiredError::NoVault(d.id))?;
+            service::open_deployment_variables(vault, svc.id, sealed)?
+        }
+        None => BTreeMap::new(),
+    };
+    let domains = service::domains(&mut *conn, svc.id).await?;
+    let settings = &d.settings;
+    let names = Names {
+        service: svc.name.clone(),
+        project: svc.project_name.clone(),
+        // The first domain added is the service's public one.
+        public_domain: domains.first().cloned().unwrap_or_default(),
+    };
+    let policy = match settings.restart.policy.as_str() {
+        "no" => RestartPolicy::No,
+        "on-failure" => RestartPolicy::OnFailure,
+        "always" => RestartPolicy::Always,
+        _ => return Err(DesiredError::Settings(d.id)),
+    };
+    let command = if settings.start_command.is_empty() {
+        Vec::new()
+    } else {
+        vec![
+            "sh".to_owned(),
+            "-c".to_owned(),
+            settings.start_command.clone(),
+        ]
+    };
+    let mut unit = Unit {
+        key: key(svc.id),
+        project: svc.project_id,
+        service: svc.id,
+        deployment: d.id,
+        image: d.image.clone(),
+        command,
+        env: service::env(settings, &vars, &names),
+        port: u16::try_from(settings.port).map_err(|_| DesiredError::Settings(d.id))?,
+        domains,
+        health_path: settings.health_path.clone(),
+        restart: Restart {
+            policy,
+            max_retries: u32::try_from(settings.restart.max_retries)
+                .map_err(|_| DesiredError::Settings(d.id))?,
+        },
+        fingerprint: String::new(),
+    };
+    unit.fingerprint = unit.compute_fingerprint();
+    Ok(Some(unit))
+}

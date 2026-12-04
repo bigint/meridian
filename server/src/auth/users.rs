@@ -1,0 +1,301 @@
+//! The one user: made at first run with the setup code, then signing in and
+//! changing their account.
+
+use subtle::ConstantTimeEq as _;
+
+use super::{Auth, AuthError, password};
+use crate::events::{self, Event, Subject, SubjectType};
+use crate::form::FieldErrors;
+use crate::store;
+
+/// A person who can sign in.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct User {
+    pub id: i64,
+    pub name: String,
+    pub email_address: String,
+}
+
+impl User {
+    /// The name, or the email address when the name is blank.
+    pub fn display_name(&self) -> &str {
+        if self.name.trim().is_empty() {
+            &self.email_address
+        } else {
+            &self.name
+        }
+    }
+}
+
+/// The form that creates the first user.
+#[derive(Clone, Debug, Default)]
+pub struct FirstUser {
+    pub setup_code: String,
+    pub name: String,
+    pub email_address: String,
+    pub password: String,
+}
+
+/// The form that changes the user. A blank password, or one of only
+/// whitespace, keeps the current one.
+#[derive(Clone, Debug, Default)]
+pub struct UserUpdate {
+    pub name: String,
+    pub email_address: String,
+    pub password: String,
+}
+
+fn normalize_email(email: &str) -> String {
+    email.trim().to_lowercase()
+}
+
+/// Whether `email` is a valid email address as the HTML standard defines it:
+/// the check an `<input type=email>` makes in the browser.
+fn valid_email(email: &str) -> bool {
+    const LOCAL_EXTRA: &str = ".!#$%&'*+/=?^_`{|}~-";
+    let Some((local, domain)) = email.split_once('@') else {
+        return false;
+    };
+    let local_ok = !local.is_empty()
+        && local
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || LOCAL_EXTRA.contains(c));
+    let label_ok = |label: &str| {
+        let bytes = label.as_bytes();
+        (1..=63).contains(&bytes.len())
+            && bytes
+                .iter()
+                .all(|b| b.is_ascii_alphanumeric() || *b == b'-')
+            && bytes.first().is_some_and(u8::is_ascii_alphanumeric)
+            && bytes.last().is_some_and(u8::is_ascii_alphanumeric)
+    };
+    local_ok && domain.split('.').all(label_ok)
+}
+
+/// Adds what is wrong with an email address and a password to `invalid`,
+/// and returns the normalized address. A blank password is a problem unless
+/// `blank_keeps` says it means "keep the current one".
+fn check_login(
+    invalid: &mut FieldErrors,
+    email_address: &str,
+    password: &str,
+    blank_keeps: bool,
+) -> String {
+    let email = normalize_email(email_address);
+    if email.is_empty() {
+        invalid.add("email_address", "can't be blank");
+    } else if !valid_email(&email) {
+        invalid.add("email_address", "is invalid");
+    }
+    if password.is_empty() {
+        if !blank_keeps {
+            invalid.add("password", "can't be blank");
+        }
+    } else if let Some(problem) = password::length_problem(password) {
+        invalid.add("password", problem);
+    }
+    email
+}
+
+impl Auth {
+    /// Whether first run is over.
+    pub async fn has_user(&self) -> Result<bool, AuthError> {
+        sqlx::query_scalar!(r#"SELECT EXISTS (SELECT 1 FROM users) AS "any: bool""#)
+            .fetch_one(self.store().read())
+            .await
+            .map_err(AuthError::store("count users"))
+    }
+
+    /// The user with this id.
+    pub async fn user(&self, id: i64) -> Result<Option<User>, AuthError> {
+        sqlx::query_as!(
+            User,
+            "SELECT id, name, email_address FROM users WHERE id = ?",
+            id
+        )
+        .fetch_optional(self.store().read())
+        .await
+        .map_err(AuthError::store("find user"))
+    }
+
+    /// The user with this email address and password. Any failure is
+    /// [`AuthError::InvalidCredentials`], and costs about the same time
+    /// whatever the cause.
+    pub async fn authenticate(&self, email: &str, password: &str) -> Result<User, AuthError> {
+        let email = normalize_email(email);
+        if email.is_empty()
+            || password.is_empty()
+            || password.chars().count() > password::MAX_LENGTH
+        {
+            return Err(AuthError::InvalidCredentials);
+        }
+        let row = sqlx::query!(
+            "SELECT id, name, email_address, password_hash FROM users WHERE email_address = ?",
+            email
+        )
+        .fetch_optional(self.store().read())
+        .await
+        .map_err(AuthError::store("find user"))?;
+        let hash = row.as_ref().map(|r| r.password_hash.clone());
+        let matches = password::verify(password.to_owned(), hash).await?;
+        match row {
+            Some(row) if matches => Ok(User {
+                id: row.id,
+                name: row.name,
+                email_address: row.email_address,
+            }),
+            _ => Err(AuthError::InvalidCredentials),
+        }
+    }
+
+    /// Creates the one user, if there is none and the setup code is right.
+    /// A form with problems is [`AuthError::Invalid`].
+    pub async fn create_first_user(&self, form: FirstUser) -> Result<User, AuthError> {
+        if self.has_user().await? {
+            return Err(AuthError::FirstRunClosed);
+        }
+        let code = form.setup_code.trim().to_lowercase();
+        if !bool::from(code.as_bytes().ct_eq(self.setup_code().as_bytes())) {
+            return Err(AuthError::Invalid(FieldErrors::one(
+                "setup_code",
+                "doesn't match the one in Meridian's log",
+            )));
+        }
+        let mut invalid = FieldErrors::new();
+        let email = check_login(&mut invalid, &form.email_address, &form.password, false);
+        if !invalid.is_empty() {
+            return Err(AuthError::Invalid(invalid));
+        }
+
+        // Racing first runs wait here, so they cost one hash, not one each.
+        let _first = self.first_run_lock().await;
+        if self.has_user().await? {
+            return Err(AuthError::FirstRunClosed);
+        }
+        let hash = password::hash(form.password).await?;
+        let name = form.name.trim().to_owned();
+        let at = store::now().unix_timestamp();
+        let mut tx = self
+            .store()
+            .write()
+            .await
+            .map_err(AuthError::store("create user"))?;
+        let exists = sqlx::query_scalar!(r#"SELECT EXISTS (SELECT 1 FROM users) AS "any: bool""#)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(AuthError::store("count users"))?;
+        if exists {
+            return Err(AuthError::FirstRunClosed);
+        }
+        let user = sqlx::query_as!(
+            User,
+            "INSERT INTO users (name, email_address, password_hash, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?) RETURNING id, name, email_address",
+            name,
+            email,
+            hash,
+            at,
+            at
+        )
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(AuthError::store("create user"))?;
+        tx.commit().await.map_err(AuthError::store("create user"))?;
+        Ok(user)
+    }
+
+    /// Changes the user's name and email address, and their password when
+    /// one is given, in one transaction. A new password also ends every other
+    /// session of the user's but `keep_session` (the caller also hangs up
+    /// those sessions' live streams). A form with problems is
+    /// [`AuthError::Invalid`] and changes nothing. The password is in no
+    /// event.
+    pub async fn update_user(
+        &self,
+        user_id: i64,
+        keep_session: i64,
+        form: UserUpdate,
+    ) -> Result<User, AuthError> {
+        let password = if form.password.trim().is_empty() {
+            String::new()
+        } else {
+            form.password
+        };
+        let mut invalid = FieldErrors::new();
+        let email = check_login(&mut invalid, &form.email_address, &password, true);
+        if !invalid.is_empty() {
+            return Err(AuthError::Invalid(invalid));
+        }
+        let hash = if password.is_empty() {
+            None
+        } else {
+            Some(password::hash(password).await?)
+        };
+
+        let now = store::now();
+        let at = now.unix_timestamp();
+        let name = form.name.trim().to_owned();
+        let mut tx = self
+            .store()
+            .write()
+            .await
+            .map_err(AuthError::store("update user"))?;
+        let other = sqlx::query_scalar!("SELECT id FROM users WHERE email_address = ?", email)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(AuthError::store("find user by email"))?;
+        if other.is_some_and(|id| id != user_id) {
+            return Err(AuthError::Invalid(FieldErrors::one(
+                "email_address",
+                "has already been taken",
+            )));
+        }
+        let user = sqlx::query_as!(
+            User,
+            "UPDATE users SET name = ?, email_address = ?, updated_at = ? WHERE id = ?
+             RETURNING id, name, email_address",
+            name,
+            email,
+            at,
+            user_id
+        )
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(AuthError::store("update user"))?;
+        if let Some(hash) = hash {
+            sqlx::query!(
+                "UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?",
+                hash,
+                at,
+                user_id
+            )
+            .execute(&mut *tx)
+            .await
+            .map_err(AuthError::store("update password"))?;
+            sqlx::query!(
+                "DELETE FROM sessions WHERE user_id = ? AND id <> ?",
+                user_id,
+                keep_session
+            )
+            .execute(&mut *tx)
+            .await
+            .map_err(AuthError::store("end other sessions"))?;
+        }
+        events::record(
+            &mut *tx,
+            Event {
+                action: "user.updated",
+                actor: Some(user_id),
+                subject: Some(Subject {
+                    kind: SubjectType::User,
+                    id: user_id,
+                }),
+                details: events::summary("Updated your account"),
+                at: now,
+            },
+        )
+        .await?;
+        tx.commit().await.map_err(AuthError::store("update user"))?;
+        Ok(user)
+    }
+}

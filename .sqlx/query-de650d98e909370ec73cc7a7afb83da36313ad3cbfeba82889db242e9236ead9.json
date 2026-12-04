@@ -1,0 +1,35 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT EXISTS (SELECT 1 FROM projects) AS \"projects: bool\",\n             EXISTS (SELECT 1 FROM servers WHERE last_seen_at IS NOT NULL) AS \"reports: bool\",\n             EXISTS (SELECT 1 FROM deployments) AS \"deploys: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "projects: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "reports: bool",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "deploys: bool",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "de650d98e909370ec73cc7a7afb83da36313ad3cbfeba82889db242e9236ead9"
+}

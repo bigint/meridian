@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT created_at AS \"created_at: OffsetDateTime\", variables\n           FROM deployments WHERE service_id = ? ORDER BY id DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "created_at: OffsetDateTime",
+        "ordinal": 0,
+        "type_info": "Datetime",
+        "origin": {
+          "Table": {
+            "table": "deployments",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "name": "variables",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "deployments",
+            "name": "variables"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "e9becfa2ff1e7743d904c64ad3665d5736dbd465bd243174fcaf7f53789c8dfd"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE deployments SET status = 'building', started_at = ?, builder_id = ?\n         WHERE id = ? AND status = 'queued'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "771b18bc55ca227ebb29c03b9aabd7951f9551d625b34d9320a8aaffdba6db17"
+}

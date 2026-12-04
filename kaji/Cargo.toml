@@ -1,0 +1,56 @@
+[package]
+name = "kaji"
+description = "Meridian's node and builder: deploys units, runs the mesh, builds images"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "kaji"
+path = "src/main.rs"
+
+[dependencies]
+meridian-proto.workspace = true
+
+anyhow.workspace = true
+base64.workspace = true
+bollard.workspace = true
+bytes.workspace = true
+cap-std.workspace = true
+clap.workspace = true
+flate2.workspace = true
+futures-util.workspace = true
+nix.workspace = true
+reqwest = { workspace = true, features = ["json", "stream"] }
+ring.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tar.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true
+time.workspace = true
+tokio = { workspace = true, features = ["process"] }
+tokio-util = { workspace = true, features = ["io", "io-util"] }
+tracing.workspace = true
+tracing-subscriber.workspace = true
+url.workspace = true
+x25519-dalek.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+defguard_boringtun.workspace = true
+genetlink.workspace = true
+ipnet.workspace = true
+netlink-packet-core.workspace = true
+netlink-packet-generic.workspace = true
+netlink-packet-route.workspace = true
+netlink-packet-wireguard.workspace = true
+rtnetlink.workspace = true

@@ -14,27 +14,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # The agent has no dependencies, so no go.sum: key the cache on go.mod
-      # for it, and on go.sum for the others.
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: agent/go.mod
-          cache-dependency-path: |
-            agent/go.mod
-            server/go.sum
-            server/tools/go.sum
-            kaji/go.sum
-
-      - run: go install honnef.co/go/tools/cmd/staticcheck@2026.2.2
-      - run: go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
-
       # Rust: rustup installs the toolchain rust-toolchain.toml pins.
       - name: Install the Rust toolchain
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
       - uses: taiki-e/install-action@v2
         with:
-          tool: cargo-deny
+          tool: cargo-deny,sqlx-cli
 
       # The web app: pnpm comes from corepack, at the version package.json pins.
       - uses: actions/setup-node@v7
@@ -47,8 +33,14 @@ jobs:
       - name: bin/ci
         run: bin/ci
 
+      - name: The Meridian image builds
+        run: docker build --tag meridian:ci .
+
       - name: The agent image builds
-        run: docker build --tag meridian-agent:ci agent
+        run: docker build --tag meridian-agent:ci --file agent/Dockerfile .
+
+      - name: The Kaji image builds
+        run: docker build --tag meridian-kaji:ci --file kaji/Dockerfile .
 
       - name: The Torii image builds
         run: docker build --tag meridian-torii:ci --file torii/Dockerfile .

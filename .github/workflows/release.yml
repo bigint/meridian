@@ -19,7 +19,8 @@ jobs:
             context: .
             build-args: VERSION=${{ github.ref_name }}
           - name: meridian-agent
-            context: agent
+            context: .
+            file: agent/Dockerfile
             build-args: VERSION=${{ github.ref_name }}
           # The GHCR package must be public: Kaji pulls this image on every host
           # without registry credentials. Making it public is a one-time manual
@@ -29,7 +30,8 @@ jobs:
             file: torii/Dockerfile
             build-args: VERSION=${{ github.ref_name }}
           - name: meridian-kaji
-            context: kaji
+            context: .
+            file: kaji/Dockerfile
             build-args: VERSION=${{ github.ref_name }}
     steps:
       - uses: actions/checkout@v7

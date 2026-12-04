@@ -1,0 +1,74 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT service_domains.name, services.id AS service_id, services.name AS service_name,\n                projects.id AS project_id, projects.name AS project_name\n         FROM service_domains\n         JOIN services ON services.id = service_domains.service_id\n         JOIN projects ON projects.id = services.project_id\n         ORDER BY service_domains.name",
+  "describe": {
+    "columns": [
+      {
+        "name": "name",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "service_domains",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "service_id",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "services",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "service_name",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "services",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "project_id",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "projects",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "project_name",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "projects",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "ec38de9dc51febde09153064b97550df3666a0595e505e148363ae2e466350d9"
+}

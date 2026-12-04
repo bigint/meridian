@@ -1,0 +1,98 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT deployments.id AS \"id!\", deployments.service_id, deployments.status,\n             deployments.created_at, deployments.started_at,\n             deployments.finished_at AS \"finished_at!: OffsetDateTime\",\n             services.name AS service_name\n           FROM deployments JOIN services ON services.id = deployments.service_id\n           WHERE deployments.status IN ('active', 'removed') AND deployments.finished_at >= ?\n             AND (? = 0 OR deployments.service_id = ?)\n             AND (? = 0 OR services.project_id = ?)\n             AND (? = 0 OR services.server_id = ?)\n           ORDER BY deployments.id DESC LIMIT 2000",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "deployments",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "service_id",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "deployments",
+            "name": "service_id"
+          }
+        }
+      },
+      {
+        "name": "status",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "deployments",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "name": "created_at",
+        "ordinal": 3,
+        "type_info": "Datetime",
+        "origin": {
+          "Table": {
+            "table": "deployments",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "name": "started_at",
+        "ordinal": 4,
+        "type_info": "Datetime",
+        "origin": {
+          "Table": {
+            "table": "deployments",
+            "name": "started_at"
+          }
+        }
+      },
+      {
+        "name": "finished_at!: OffsetDateTime",
+        "ordinal": 5,
+        "type_info": "Datetime",
+        "origin": {
+          "Table": {
+            "table": "deployments",
+            "name": "finished_at"
+          }
+        }
+      },
+      {
+        "name": "service_name",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "services",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 7
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "592e9856c52504277fdb7e3414c843b37286701dc5dd76d1723ba6c895c8bddf"
+}

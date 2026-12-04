@@ -1,8 +1,6 @@
 /.env*
 /storage/*
 !/storage/.keep
-/agent/meridian-agent
-/server/meridian
 /.claude
 /.superpowers
 .DS_Store

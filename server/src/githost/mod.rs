@@ -1,0 +1,332 @@
+//! A service's source repository on GitHub, read through its API, never by
+//! cloning: the branch head, the newest commit, a tarball of a commit, and
+//! the repositories and branches there are to pick from.
+//!
+//! One client per process, so a hold after GitHub says "too many requests"
+//! applies to every service on that token, and answers are cached by ETag.
+//!
+//! Interface others use: [`GitHub::set_config`] and [`GitHub::config`]
+//! (`github::use_github` points it at the current token), and
+//! [`GitHubConfig::mode`] and [`GitHubConfig::web_url`].
+
+mod cache;
+mod hold;
+mod send;
+
+use std::sync::{Arc, Mutex, RwLock};
+
+use serde::Deserialize;
+use url::Url;
+
+use self::cache::Cache;
+use self::hold::Hold;
+use self::send::Clients;
+
+/// GitHub's own API, used when none is configured.
+pub const DEFAULT_API_URL: &str = "https://api.github.com/";
+
+/// How Meridian reaches GitHub: one personal access token.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct GitHubConfig {
+    pub token: String,
+    /// `GITHUB_API_URL`; empty is [`DEFAULT_API_URL`].
+    pub api_url: String,
+}
+
+// By hand, so the token never reaches a log line.
+impl std::fmt::Debug for GitHubConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GitHubConfig")
+            .field("token", &if self.token.is_empty() { "" } else { "…" })
+            .field("api_url", &self.api_url)
+            .finish()
+    }
+}
+
+/// Whether Meridian has a token for GitHub.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    Token,
+    None,
+}
+
+impl Mode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Token => "token",
+            Self::None => "none",
+        }
+    }
+}
+
+impl GitHubConfig {
+    pub fn mode(&self) -> Mode {
+        if self.token.is_empty() {
+            Mode::None
+        } else {
+            Mode::Token
+        }
+    }
+
+    /// The API's address, if it is one.
+    pub fn api(&self) -> Option<Url> {
+        let raw = if self.api_url.is_empty() {
+            DEFAULT_API_URL
+        } else {
+            &self.api_url
+        };
+        Url::parse(raw)
+            .ok()
+            .filter(|u| u.host_str().is_some_and(|h| !h.is_empty()))
+            .filter(|u| matches!(u.scheme(), "http" | "https"))
+    }
+
+    /// Where people browse the API's repositories: `api.github.com` and
+    /// `api.<name>.ghe.com` drop the `api.`. Empty when the API URL isn't one.
+    pub fn web_url(&self) -> String {
+        let Some(api) = self.api() else {
+            return String::new();
+        };
+        let host = api.host_str().unwrap_or_default();
+        let host = host.strip_prefix("api.").unwrap_or(host);
+        match api.port() {
+            Some(port) => format!("{}://{host}:{port}", api.scheme()),
+            None => format!("{}://{host}", api.scheme()),
+        }
+    }
+}
+
+/// The process's GitHub client. Cloning it is cheap: clones share the
+/// configuration, the rate-limit hold and the cache.
+#[derive(Clone, Debug)]
+pub struct GitHub {
+    inner: Arc<Inner>,
+}
+
+#[derive(Debug)]
+struct Inner {
+    config: RwLock<GitHubConfig>,
+    // Plain locks: each is held for a few field reads or writes, never across
+    // an await.
+    hold: Mutex<Hold>,
+    cache: Mutex<Cache>,
+    /// `None` when the HTTP clients couldn't be made; every call then says
+    /// so.
+    clients: Option<Clients>,
+}
+
+/// A failed call, with a message written for people that never carries a
+/// credential: the project's page shows it as it is.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("{message}")]
+pub struct GitError {
+    pub message: String,
+    pub kind: GitErrorKind,
+}
+
+/// What kind of failure a [`GitError`] is, where it matters.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GitErrorKind {
+    Other,
+    /// The repository, branch or commit isn't there, or the token may not
+    /// read it.
+    NotFound,
+    /// GitHub's rate limit is used up; nothing is sent until it resets.
+    RateLimited,
+}
+
+impl GitError {
+    fn other(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            kind: GitErrorKind::Other,
+        }
+    }
+}
+
+/// A repository Meridian can read, for picking a service's source.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RepoInfo {
+    pub full_name: String,
+    pub default_branch: String,
+    pub private: bool,
+}
+
+/// One commit on a branch.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Commit {
+    pub sha: String,
+    pub message: String,
+}
+
+/// The most pages a listing reads: 100 entries a page.
+const MAX_PAGES: usize = 10;
+
+impl GitHub {
+    pub fn new(config: GitHubConfig) -> Self {
+        let clients = Clients::new()
+            .inspect_err(|err| {
+                tracing::error!(error = crate::report::report(err), "make the GitHub client");
+            })
+            .ok();
+        Self {
+            inner: Arc::new(Inner {
+                config: RwLock::new(config),
+                hold: Mutex::new(Hold::default()),
+                cache: Mutex::new(Cache::default()),
+                clients,
+            }),
+        }
+    }
+
+    /// Points the client at other credentials, such as a token just saved
+    /// in Settings: later calls use them.
+    pub fn set_config(&self, config: GitHubConfig) {
+        if let Ok(mut current) = self.inner.config.write() {
+            *current = config;
+        }
+    }
+
+    /// The credentials in use.
+    pub fn config(&self) -> GitHubConfig {
+        self.inner
+            .config
+            .read()
+            .map_or_else(|_| GitHubConfig::default(), |c| c.clone())
+    }
+
+    /// The newest commit on `branch` of `repo` (`owner/name`).
+    pub async fn head_sha(&self, repo: &str, branch: &str) -> Result<String, GitError> {
+        #[derive(Deserialize)]
+        struct Branch {
+            commit: BranchCommit,
+        }
+        #[derive(Deserialize)]
+        struct BranchCommit {
+            sha: String,
+        }
+        let (owner, name) = split_repo(repo)?;
+        let url = self.endpoint(&["repos", owner, name, "branches", branch])?;
+        let (branch, _): (Branch, _) = self.get_json(url).await?;
+        Ok(branch.commit.sha)
+    }
+
+    /// The branch's newest `limit` commits, newest first.
+    pub async fn commits(
+        &self,
+        repo: &str,
+        branch: &str,
+        limit: usize,
+    ) -> Result<Vec<Commit>, GitError> {
+        #[derive(Deserialize)]
+        struct Listed {
+            sha: String,
+            commit: Details,
+        }
+        #[derive(Deserialize)]
+        struct Details {
+            #[serde(default)]
+            message: String,
+        }
+        let (owner, name) = split_repo(repo)?;
+        let mut url = self.endpoint(&["repos", owner, name, "commits"])?;
+        url.query_pairs_mut()
+            .append_pair("sha", branch)
+            .append_pair("per_page", &limit.to_string());
+        let (listed, _): (Vec<Listed>, _) = self.get_json(url).await?;
+        Ok(listed
+            .into_iter()
+            .map(|c| Commit {
+                sha: c.sha,
+                message: c.commit.message,
+            })
+            .collect())
+    }
+
+    /// The repositories the token can read, by name, at most 1,000.
+    pub async fn repos(&self) -> Result<Vec<RepoInfo>, GitError> {
+        #[derive(Deserialize)]
+        struct Listed {
+            full_name: String,
+            #[serde(default)]
+            default_branch: String,
+            #[serde(default)]
+            private: bool,
+        }
+        let mut url = self.endpoint(&["user", "repos"])?;
+        url.query_pairs_mut().append_pair("per_page", "100");
+        let listed: Vec<Listed> = self.get_pages(url).await?;
+        let mut repos: Vec<RepoInfo> = listed
+            .into_iter()
+            .map(|r| RepoInfo {
+                full_name: r.full_name,
+                default_branch: r.default_branch,
+                private: r.private,
+            })
+            .collect();
+        repos.sort_by(|a, b| a.full_name.cmp(&b.full_name));
+        Ok(repos)
+    }
+
+    /// The branches of `repo` (`owner/name`), at most 1,000.
+    pub async fn branches(&self, repo: &str) -> Result<Vec<String>, GitError> {
+        #[derive(Deserialize)]
+        struct Listed {
+            name: String,
+        }
+        let (owner, name) = split_repo(repo)?;
+        let mut url = self.endpoint(&["repos", owner, name, "branches"])?;
+        url.query_pairs_mut().append_pair("per_page", "100");
+        let listed: Vec<Listed> = self.get_pages(url).await?;
+        Ok(listed.into_iter().map(|b| b.name).collect())
+    }
+
+    /// `segments` under the API's address.
+    fn endpoint(&self, segments: &[&str]) -> Result<Url, GitError> {
+        let mut url = self.config().api().ok_or_else(|| {
+            GitError::other("GITHUB_API_URL isn't a URL such as https://api.github.com/")
+        })?;
+        url.path_segments_mut()
+            .map_err(|()| GitError::other("GITHUB_API_URL can't have paths under it"))?
+            .pop_if_empty()
+            .extend(segments);
+        Ok(url)
+    }
+
+    /// Every page of a listing from `url`, following each answer's next
+    /// link, up to [`MAX_PAGES`].
+    async fn get_pages<T: serde::de::DeserializeOwned>(
+        &self,
+        url: Url,
+    ) -> Result<Vec<T>, GitError> {
+        let mut out = Vec::new();
+        let mut next = Some(url);
+        for _ in 0..MAX_PAGES {
+            let Some(url) = next.take() else { break };
+            let (page, link): (Vec<T>, _) = self.get_json(url.clone()).await?;
+            out.extend(page);
+            next = link
+                .as_deref()
+                .and_then(send::next_page)
+                .filter(|n| same_origin(n, &url));
+        }
+        Ok(out)
+    }
+}
+
+/// `owner` and `name` of `owner/name`.
+fn split_repo(repo: &str) -> Result<(&str, &str), GitError> {
+    match repo.split_once('/') {
+        Some((owner, name)) if !owner.is_empty() && !name.is_empty() && !name.contains('/') => {
+            Ok((owner, name))
+        }
+        _ => Err(GitError::other(format!(
+            "{repo:?} isn't a repository's owner/name"
+        ))),
+    }
+}
+
+/// Whether two addresses share a scheme, host and port.
+fn same_origin(a: &Url, b: &Url) -> bool {
+    a.scheme() == b.scheme() && a.host_str() == b.host_str() && a.port() == b.port()
+}

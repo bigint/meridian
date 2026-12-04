@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT service_id FROM deployments WHERE id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "service_id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "deployments",
+            "name": "service_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "6079632a3f8043797b8575bf844b0778c0228212d9da0022471f378d5bfa39d6"
+}

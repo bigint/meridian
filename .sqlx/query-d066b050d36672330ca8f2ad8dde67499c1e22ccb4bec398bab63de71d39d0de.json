@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT COUNT(*) AS \"count!: i64\" FROM events\n            WHERE (?1 = '' OR events.action LIKE ?1 ESCAPE '!')\n              AND (?2 = 0\n                OR (events.subject_type = 'Project' AND events.subject_id = ?2)\n                OR (events.subject_type = 'Service' AND events.subject_id IN (\n                  SELECT services.id FROM services WHERE services.project_id = ?2)))",
+  "describe": {
+    "columns": [
+      {
+        "name": "count!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "d066b050d36672330ca8f2ad8dde67499c1e22ccb4bec398bab63de71d39d0de"
+}

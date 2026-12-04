@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO global_secrets (name, value, updated_at) VALUES (?, ?, ?)\n         ON CONFLICT (name) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "5a1c1b8e417e6a08578da429541733e910214b34db64fb41bd80cf75a0a0e2d6"
+}

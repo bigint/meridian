@@ -1,0 +1,218 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id, service_id, actor_id, kind AS \"kind: Kind\", commit_sha, commit_message,\n             image, settings AS \"settings: Json<Settings>\", variables, status AS \"status: Status\",\n             error, build_log_cut, builder_id, created_at, started_at, finished_at, heard_at\n           FROM deployments WHERE status = 'queued' ORDER BY created_at, id LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "deployments",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "service_id",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "deployments",
+            "name": "service_id"
+          }
+        }
+      },
+      {
+        "name": "actor_id",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "deployments",
+            "name": "actor_id"
+          }
+        }
+      },
+      {
+        "name": "kind: Kind",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "deployments",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "commit_sha",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "deployments",
+            "name": "commit_sha"
+          }
+        }
+      },
+      {
+        "name": "commit_message",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "deployments",
+            "name": "commit_message"
+          }
+        }
+      },
+      {
+        "name": "image",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "deployments",
+            "name": "image"
+          }
+        }
+      },
+      {
+        "name": "settings: Json<Settings>",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "deployments",
+            "name": "settings"
+          }
+        }
+      },
+      {
+        "name": "variables",
+        "ordinal": 8,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "deployments",
+            "name": "variables"
+          }
+        }
+      },
+      {
+        "name": "status: Status",
+        "ordinal": 9,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "deployments",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "name": "error",
+        "ordinal": 10,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "deployments",
+            "name": "error"
+          }
+        }
+      },
+      {
+        "name": "build_log_cut",
+        "ordinal": 11,
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "deployments",
+            "name": "build_log_cut"
+          }
+        }
+      },
+      {
+        "name": "builder_id",
+        "ordinal": 12,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "deployments",
+            "name": "builder_id"
+          }
+        }
+      },
+      {
+        "name": "created_at",
+        "ordinal": 13,
+        "type_info": "Datetime",
+        "origin": {
+          "Table": {
+            "table": "deployments",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "name": "started_at",
+        "ordinal": 14,
+        "type_info": "Datetime",
+        "origin": {
+          "Table": {
+            "table": "deployments",
+            "name": "started_at"
+          }
+        }
+      },
+      {
+        "name": "finished_at",
+        "ordinal": 15,
+        "type_info": "Datetime",
+        "origin": {
+          "Table": {
+            "table": "deployments",
+            "name": "finished_at"
+          }
+        }
+      },
+      {
+        "name": "heard_at",
+        "ordinal": 16,
+        "type_info": "Datetime",
+        "origin": {
+          "Table": {
+            "table": "deployments",
+            "name": "heard_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      false,
+      true,
+      false,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "65a993021d29d4e350c850abadf392d427ca8f616b3cfc10196f9b5acb7e9503"
+}

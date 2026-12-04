@@ -1,0 +1,96 @@
+//! Deployments: one, a service's list, the fleet's newest, and a build log.
+
+use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
+use utoipa::{IntoParams, ToSchema};
+
+use super::common::NamedRef;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum DeploymentKind {
+    Push,
+    Manual,
+    Rollback,
+    Redeploy,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum DeploymentStatus {
+    Queued,
+    Building,
+    Deploying,
+    Active,
+    Failed,
+    Cancelled,
+    Removed,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct Deployment {
+    pub id: i64,
+    pub service_id: i64,
+    #[schema(inline)]
+    pub kind: DeploymentKind,
+    pub commit_sha: String,
+    pub commit_message: String,
+    pub image: String,
+    #[schema(inline)]
+    pub status: DeploymentStatus,
+    #[schema(required)]
+    pub error: Option<String>,
+    /// Who asked for it; null for Meridian itself
+    #[schema(required)]
+    pub actor: Option<String>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "time::serde::rfc3339::option")]
+    #[schema(required)]
+    pub started_at: Option<OffsetDateTime>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    #[schema(required)]
+    pub finished_at: Option<OffsetDateTime>,
+}
+
+// The service's last 50, newest first.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct DeploymentList {
+    pub deployments: Vec<Deployment>,
+}
+
+// `status` is the deployment's, which the contract leaves a plain string.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct BuildLog {
+    pub log: String,
+    /// True when the log lost its start to the 1 MiB a deployment keeps: log is the end of it.
+    pub truncated: bool,
+    #[schema(value_type = String)]
+    pub status: DeploymentStatus,
+    pub deployment: Deployment,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct RecentDeployment {
+    #[serde(flatten)]
+    pub deployment: Deployment,
+    pub service: NamedRef,
+    pub project: NamedRef,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct RecentDeploymentList {
+    pub deployments: Vec<RecentDeployment>,
+}
+
+// `GET /api/deployments`. The handler checks both, so a wrong status or
+// limit is a form error under its name.
+#[derive(Debug, Clone, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct ListRecentDeploymentsParams {
+    /// Comma list of statuses
+    #[serde(default)]
+    pub status: String,
+    #[param(value_type = Option<isize>, minimum = 1, maximum = 100)]
+    pub limit: Option<i64>,
+}

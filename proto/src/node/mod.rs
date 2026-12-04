@@ -1,0 +1,335 @@
+//! The contract between Meridian and `kaji node`: the desired state a server
+//! pulls from `GET /agent/desired`, the reports it sends to
+//! `POST /agent/reports`, and the join a new server makes at
+//! `POST /agent/join`.
+//!
+//! The desired state is served with its [`Desired::revision`] as the ETag,
+//! quoted ([`etag`]); a node sends back the one it has in `If-None-Match` and
+//! gets a 304 while nothing changed.
+
+mod digest;
+
+use std::collections::BTreeMap;
+use std::fmt;
+
+use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
+
+use crate::json::{null_as_default, null_values_as_default};
+
+/// Where a node pulls its desired state.
+pub const DESIRED_PATH: &str = "/agent/desired";
+/// Where a node sends its unit reports.
+pub const REPORTS_PATH: &str = "/agent/reports";
+/// Where a new server joins, with a join token. `install.sh` calls it.
+pub const JOIN_PATH: &str = "/agent/join";
+
+/// The largest desired state a node reads.
+pub const MAX_DESIRED_BYTES: usize = 8 << 20;
+/// The largest report Meridian reads.
+pub const MAX_REPORT_BYTES: usize = 1 << 20;
+/// The largest join request Meridian reads.
+pub const MAX_JOIN_BYTES: usize = 16 << 10;
+/// The longest unit key Meridian takes in a report.
+pub const MAX_KEY_BYTES: usize = 100;
+/// The most of a [`UnitReport::error`] a node sends and Meridian keeps;
+/// longer errors are cut between characters.
+pub const MAX_ERROR_BYTES: usize = 4 << 10;
+
+/// Torii's mesh listener: other nodes' Torii send the requests for this
+/// node's services here, and it serves only this node's own.
+pub const TORII_MESH_PORT: u16 = 8081;
+
+/// The ETag of a desired state: its revision, quoted. A node keeps the bare
+/// revision and sends this in `If-None-Match`.
+pub fn etag(revision: &str) -> String {
+    format!("\"{revision}\"")
+}
+
+/// What a server should be running, as `GET /agent/desired` serves it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Desired {
+    /// [`Desired::compute_revision`] of the rest; also the ETag.
+    pub revision: String,
+    pub mesh: Mesh,
+    /// The tunnel connector this server runs; none on a server that serves
+    /// no traffic.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tunnel: Option<Tunnel>,
+    /// Where each domain served on another node goes: that node's Torii, at
+    /// its mesh listener. A request for one can reach this node through the
+    /// shared tunnel.
+    #[serde(
+        default,
+        deserialize_with = "null_values_as_default",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub routes: BTreeMap<String, Vec<String>>,
+    #[serde(deserialize_with = "null_as_default")]
+    pub units: Vec<Unit>,
+    /// Keys of units this server should remove.
+    #[serde(deserialize_with = "null_as_default")]
+    pub remove: Vec<String>,
+}
+
+/// The Cloudflare Tunnel every node runs a connector of, beside Torii.
+/// Cloudflare holds its configuration, which sends every request to Torii's
+/// tunnel listener on whichever node it reached.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Tunnel {
+    /// The connector's token: a secret, never logged.
+    pub token: String,
+}
+
+impl fmt::Debug for Tunnel {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Tunnel")
+            .field("token", &"<redacted>")
+            .finish()
+    }
+}
+
+/// This server's place on Meridian's WireGuard mesh.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Mesh {
+    /// This server's mesh address with the mesh's prefix: `10.210.0.5/16`.
+    /// Empty for a server that is no longer on the mesh.
+    pub address: String,
+    /// This node's container subnet, `10.211.3.0/24`; empty on a server that
+    /// runs no units.
+    pub subnet: String,
+    /// Where WireGuard listens: 51820.
+    pub listen_port: u16,
+    /// Every other server on the mesh, in server order.
+    #[serde(deserialize_with = "null_as_default")]
+    pub peers: Vec<Peer>,
+}
+
+/// Another server on the mesh.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Peer {
+    /// Its WireGuard public key, base64.
+    pub public_key: String,
+    /// `<public ip>:51820`; empty when it has no public address.
+    pub endpoint: String,
+    /// Its `/32` mesh address, and its container subnet if it is a node.
+    #[serde(deserialize_with = "null_as_default")]
+    pub allowed_ips: Vec<String>,
+}
+
+/// One replica of a service, resolved by Meridian: everything `kaji node`
+/// needs to run it.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Unit {
+    /// `svc-<service>-0`.
+    pub key: String,
+    pub project: i64,
+    pub service: i64,
+    pub deployment: i64,
+    /// The image to run: `repo:tag`, with `@sha256:…` when built here.
+    pub image: String,
+    /// The command, in place of the image's; empty keeps the image's.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub command: Vec<String>,
+    /// The container's environment, the service's variables included: its
+    /// values are secrets, never logged.
+    #[serde(deserialize_with = "null_as_default")]
+    pub env: BTreeMap<String, String>,
+    pub port: u16,
+    /// The domains Torii routes to it; none for a private service.
+    #[serde(deserialize_with = "null_as_default")]
+    pub domains: Vec<String>,
+    /// The path Torii's health check requests; empty means `/`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub health_path: String,
+    pub restart: Restart,
+    /// [`Unit::compute_fingerprint`], which Meridian fills in.
+    pub fingerprint: String,
+}
+
+impl fmt::Debug for Unit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Unit")
+            .field("key", &self.key)
+            .field("project", &self.project)
+            .field("service", &self.service)
+            .field("deployment", &self.deployment)
+            .field("image", &self.image)
+            .field("command", &self.command)
+            .field("env", &self.env.keys().collect::<Vec<_>>())
+            .field("port", &self.port)
+            .field("domains", &self.domains)
+            .field("health_path", &self.health_path)
+            .field("restart", &self.restart)
+            .field("fingerprint", &self.fingerprint)
+            .finish()
+    }
+}
+
+/// A unit's restart policy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Restart {
+    pub policy: RestartPolicy,
+    /// How many restarts `on-failure` allows; 0 for no limit. The other
+    /// policies ignore it.
+    pub max_retries: u32,
+}
+
+/// When Docker restarts a unit's container.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum RestartPolicy {
+    No,
+    OnFailure,
+    Always,
+}
+
+impl RestartPolicy {
+    /// The policy as `docker run --restart` names it, without a retry count.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::No => "no",
+            Self::OnFailure => "on-failure",
+            Self::Always => "always",
+        }
+    }
+}
+
+/// What a node sends to `POST /agent/reports`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Report {
+    #[serde(deserialize_with = "null_as_default")]
+    pub units: Vec<UnitReport>,
+    /// This node's Torii mesh listener, `<ip>:8081` on its container subnet;
+    /// empty while it has no Torii.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub torii: String,
+}
+
+/// A node's status for one unit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnitReport {
+    pub key: String,
+    pub deployment: i64,
+    pub fingerprint: String,
+    pub status: UnitStatus,
+    /// Why it failed: at most [`MAX_ERROR_BYTES`].
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub error: String,
+    /// When the node saw this status.
+    #[serde(with = "time::serde::rfc3339")]
+    pub at: OffsetDateTime,
+}
+
+/// Where a unit stands on its node.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum UnitStatus {
+    /// The node started deploying it.
+    Applying,
+    /// Its container is up and serving.
+    Succeeded,
+    /// It didn't deploy, or didn't come off the node; the node retries.
+    Failed,
+    /// It is gone from the node.
+    Removed,
+}
+
+impl UnitStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Applying => "applying",
+            Self::Succeeded => "succeeded",
+            Self::Failed => "failed",
+            Self::Removed => "removed",
+        }
+    }
+}
+
+impl fmt::Display for UnitStatus {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// What a new server sends to `POST /agent/join`, with the one-use join
+/// token from the line Meridian showed.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JoinRequest {
+    /// The join token: a secret, never logged.
+    pub token: String,
+    pub hostname: String,
+    pub machine_id: String,
+    pub public_ip: String,
+    /// The WireGuard public key `kaji mesh-key` printed.
+    pub wg_public_key: String,
+}
+
+impl fmt::Debug for JoinRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("JoinRequest")
+            .field("token", &"<redacted>")
+            .field("hostname", &self.hostname)
+            .field("machine_id", &self.machine_id)
+            .field("public_ip", &self.public_ip)
+            .field("wg_public_key", &self.wg_public_key)
+            .finish()
+    }
+}
+
+/// Meridian's answer to a join: the server's id and agent token, the roles
+/// it was given and its place on the mesh.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JoinResult {
+    pub server_id: i64,
+    /// The server's own agent token: a secret, never logged.
+    pub agent_token: String,
+    #[serde(deserialize_with = "null_as_default")]
+    pub roles: Vec<Role>,
+    /// Its mesh address, without a prefix: `10.210.0.5`.
+    pub mesh_address: String,
+    /// A node's container subnet, which its `meridian` network uses; empty
+    /// for a server that isn't a node.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub subnet: String,
+}
+
+impl fmt::Debug for JoinResult {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("JoinResult")
+            .field("server_id", &self.server_id)
+            .field("agent_token", &"<redacted>")
+            .field("roles", &self.roles)
+            .field("mesh_address", &self.mesh_address)
+            .field("subnet", &self.subnet)
+            .finish()
+    }
+}
+
+/// What a server does for Meridian. A join token names its roles.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Role {
+    /// Runs Meridian itself.
+    Control,
+    /// Builds deployments' images.
+    Builder,
+    /// Runs services' units.
+    Node,
+}
+
+impl Role {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Control => "control",
+            Self::Builder => "builder",
+            Self::Node => "node",
+        }
+    }
+}
+
+impl fmt::Display for Role {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}

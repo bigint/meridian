@@ -1,0 +1,113 @@
+//! The connector of Meridian's shared Cloudflare Tunnel, which every node
+//! that serves traffic runs beside Torii. Cloudflare holds the tunnel's
+//! configuration, which sends every request to Torii's tunnel listener on
+//! whichever node it reached.
+
+use std::fmt::Write as _;
+
+use meridian_proto::node::Tunnel;
+use ring::digest::{SHA256, digest};
+use tokio_util::sync::CancellationToken;
+
+use super::docker::{Details, DockerError, Engine, Restart, Spec, State};
+use super::torii::{NETWORK, STOP_TIMEOUT, Torii, ToriiError};
+
+/// The connector run without `KAJI_CLOUDFLARED_IMAGE`.
+pub const DEFAULT_IMAGE: &str = "cloudflare/cloudflared:2026.11.2";
+/// The connector's container.
+const NAME: &str = "cloudflared";
+/// Holds a hash of what the connector was made with, so a new token or
+/// image replaces it. Only a container carrying it is Kaji's to remove.
+const HASH_LABEL: &str = "meridian.tunnel.hash";
+/// Over HTTP/2: QUIC needs UDP 7844 to Cloudflare's edge, which many
+/// networks drop, and cloudflared keeps retrying QUIC rather than falling
+/// back.
+const COMMAND: [&str; 5] = ["tunnel", "--no-autoupdate", "--protocol", "http2", "run"];
+
+#[derive(Debug, thiserror::Error)]
+pub enum TunnelError {
+    #[error(transparent)]
+    Docker(#[from] DockerError),
+    #[error("torii")]
+    Torii(#[from] ToriiError),
+    #[error("a container named {NAME} that Kaji didn't make is in the way")]
+    InTheWay,
+}
+
+/// Runs the connector `tunnel` asks for, from `image`, or removes Kaji's
+/// connector when there is no tunnel. Torii comes first, so the connector
+/// always has somewhere to send Cloudflare's requests.
+pub async fn apply(
+    engine: &Engine,
+    torii: Torii<'_>,
+    image: &str,
+    tunnel: Option<&Tunnel>,
+    shutdown: &CancellationToken,
+) -> Result<(), TunnelError> {
+    let existing = engine.inspect(NAME).await?;
+    let made_by_kaji = |container: &Details| {
+        container
+            .labels
+            .get(HASH_LABEL)
+            .is_some_and(|hash| !hash.is_empty())
+    };
+    let Some(tunnel) = tunnel else {
+        if let Some(container) = existing.filter(made_by_kaji) {
+            drop_connector(engine, &container).await?;
+            tracing::info!("tunnel connector removed");
+        }
+        return Ok(());
+    };
+
+    torii.ensure(shutdown).await?;
+    let want = hash(image, &tunnel.token);
+    if let Some(container) = &existing
+        && container.labels.get(HASH_LABEL) == Some(&want)
+    {
+        if matches!(container.state, State::Created | State::Exited) {
+            engine.start(&container.id).await?;
+        }
+        return Ok(());
+    }
+    engine.pull(image, shutdown).await?;
+    if let Some(container) = &existing {
+        if !made_by_kaji(container) {
+            return Err(TunnelError::InTheWay);
+        }
+        drop_connector(engine, container).await?;
+    }
+    engine.ensure_network(NETWORK, None).await?;
+    let spec = Spec {
+        image: image.to_owned(),
+        cmd: COMMAND.map(str::to_owned).to_vec(),
+        env: vec![format!("TUNNEL_TOKEN={}", tunnel.token)],
+        labels: [(HASH_LABEL.to_owned(), want)].into(),
+        binds: Vec::new(),
+        ports: Vec::new(),
+        network: NETWORK.to_owned(),
+        restart: Restart::Always,
+    };
+    let id = engine.create(NAME, spec).await?;
+    engine.start(&id).await?;
+    tracing::info!("tunnel connector started ({image})");
+    Ok(())
+}
+
+async fn drop_connector(engine: &Engine, container: &Details) -> Result<(), DockerError> {
+    if matches!(container.state, State::Running | State::Restarting) {
+        engine.stop(&container.id, STOP_TIMEOUT).await?;
+    }
+    engine.remove(&container.id).await
+}
+
+/// The first 16 bytes, in hex, of the SHA-256 of the connector's image,
+/// command and token: the token itself is never put in a label.
+fn hash(image: &str, token: &str) -> String {
+    let input = format!("{image}\0{}\0{token}", COMMAND.join(" "));
+    let mut out = String::with_capacity(32);
+    for byte in &digest(&SHA256, input.as_bytes()).as_ref()[..16] {
+        // Writing to a String cannot fail.
+        let _ = write!(out, "{byte:02x}");
+    }
+    out
+}

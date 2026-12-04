@@ -1,0 +1,150 @@
+//! Services: making one, its settings and draft, variables, auto-deploy and
+//! domains.
+
+use serde::{Deserialize, Serialize};
+use utoipa::{IntoParams, ToSchema};
+
+use super::common::{NamedRef, StringMap};
+use super::deployments::{Deployment, DeploymentStatus};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum SourceKind {
+    Repo,
+    Image,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum RestartPolicy {
+    No,
+    OnFailure,
+    Always,
+}
+
+// What a service runs: a repository's branch, built, or an image. The parts
+// that don't apply are blank, and blank parts are left out of answers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct ServiceSource {
+    #[schema(inline)]
+    pub kind: SourceKind,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub repo: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub branch: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub root_dir: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub image: String,
+}
+
+// The handler checks the numbers, so they are as wide as a form can send.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct ServiceRestart {
+    #[schema(inline)]
+    pub policy: RestartPolicy,
+    #[schema(value_type = isize)]
+    pub max_retries: i64,
+}
+
+// A service's settings, and its draft. Blank commands and health path are
+// left out of answers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct ServiceSettings {
+    pub source: ServiceSource,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub build_command: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub start_command: String,
+    #[schema(value_type = isize)]
+    pub port: i64,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub health_path: String,
+    pub restart: ServiceRestart,
+    pub auto_deploy: bool,
+}
+
+// `status` is the newest deployment's, which the contract leaves a plain
+// string.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct ServiceSummary {
+    pub id: i64,
+    pub name: String,
+    pub source: ServiceSource,
+    /// The newest deployment's status
+    #[schema(value_type = Option<String>, required)]
+    pub status: Option<DeploymentStatus>,
+    /// Its public domain: the first one added.
+    #[schema(required)]
+    pub domain: Option<String>,
+}
+
+// A missing name reads as blank, which the handler refuses.
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+pub struct ServiceInput {
+    #[serde(default)]
+    pub name: String,
+    pub source: ServiceSource,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+pub struct ServiceCreated {
+    pub id: i64,
+    pub deployment_id: i64,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct ServiceDetail {
+    pub id: i64,
+    pub name: String,
+    pub project: NamedRef,
+    /// How many variables it has. Their values are never part of this answer.
+    #[schema(value_type = isize)]
+    pub variables_count: i64,
+    pub settings: ServiceSettings,
+    #[schema(required)]
+    pub draft: Option<ServiceSettings>,
+    /// How many settings the draft changes, plus one when the variables changed since the newest deployment.
+    #[schema(value_type = isize)]
+    pub pending_changes: usize,
+    #[schema(required)]
+    pub active: Option<Deployment>,
+    pub auto_deploy_paused: bool,
+    /// Its public domain: the first of domains.
+    #[schema(required)]
+    pub domain: Option<String>,
+    /// The domains it is served on, in the order they were added.
+    pub domains: Vec<String>,
+    #[schema(required)]
+    pub server: Option<NamedRef>,
+}
+
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+pub struct DraftInput {
+    pub settings: ServiceSettings,
+}
+
+// No `Debug`: the values are secrets.
+#[derive(Clone, Serialize, Deserialize, ToSchema)]
+pub struct Variables {
+    pub vars: StringMap,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, ToSchema)]
+pub struct AutoDeployInput {
+    pub paused: bool,
+}
+
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+pub struct DomainInput {
+    /// Such as shop.example.com.
+    pub name: String,
+}
+
+// `DELETE /api/services/{id}/domains/{name}`.
+#[derive(Debug, Clone, Deserialize, IntoParams)]
+#[into_params(parameter_in = Path)]
+pub struct RemoveServiceDomainParams {
+    pub id: i64,
+    pub name: String,
+}

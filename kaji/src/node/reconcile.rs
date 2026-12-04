@@ -1,0 +1,384 @@
+//! One pass of `kaji node`: fetch the desired state, then make the host
+//! match it, in an order where each step has what it needs: the mesh and
+//! the units' network, the tunnel connector, each unit that changed, each
+//! unit to remove, and Torii's remote routes.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+use std::time::Duration;
+
+use meridian_proto::node::{self, Desired, MAX_ERROR_BYTES, TORII_MESH_PORT, Unit, UnitStatus};
+use time::OffsetDateTime;
+use tokio_util::sync::CancellationToken;
+
+use super::api::{DesiredError, NodeApi, cut};
+use super::deploy::{self, Deployer, Target};
+use super::docker::{DockerError, Engine, State as ContainerState};
+use super::state::{Lock, Outcome, State, StateError, Store, UnitRecord};
+use super::torii::{NETWORK, Torii, ToriiError};
+use super::tunnel;
+use super::{Config, NodeError, user_agent};
+use crate::meridian::Meridian;
+use crate::mesh::{Mesh, MeshError};
+use crate::report::report;
+
+/// How long a failed unit waits before it is tried again.
+const RETRY_AFTER: Duration = Duration::from_secs(60);
+/// Each request to Meridian's whole time.
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Why a pass stopped short. The next pass starts over.
+#[derive(Debug, thiserror::Error)]
+pub enum PassError {
+    #[error("fetch the desired state")]
+    Fetch(#[from] DesiredError),
+    #[error("mesh")]
+    Mesh(#[from] MeshError),
+    #[error("network {NETWORK}")]
+    Network(#[source] DockerError),
+    #[error(transparent)]
+    State(#[from] StateError),
+    #[error("interrupted")]
+    Cancelled,
+}
+
+/// What a node holds between passes.
+#[derive(Debug)]
+pub struct Node {
+    pub(super) api: NodeApi,
+    engine: Engine,
+    mesh: Mesh,
+    torii_image: String,
+    cloudflared_image: String,
+    pub(super) shutdown: CancellationToken,
+    pub(super) store: Store,
+    pub(super) state: State,
+    /// Kept for the node's life: no other `kaji node` uses this state.
+    _lock: Lock,
+    /// The last desired state Meridian served; none until this process
+    /// has fetched one.
+    last: Option<Arc<Desired>>,
+    /// When reports may be sent again, after Meridian asked for a pause.
+    pub(super) reports_paused_until: Option<tokio::time::Instant>,
+    /// A report failed this pass: send no more in it.
+    pub(super) reports_held: bool,
+    /// The mesh the last successful apply set up.
+    mesh_applied: Option<node::Mesh>,
+    /// The remote routes Torii last took from this process.
+    routes_applied: Option<BTreeMap<String, Vec<String>>>,
+}
+
+impl Node {
+    /// Takes the state's lock, loads the state and connects to Docker.
+    pub async fn open(config: Config, shutdown: CancellationToken) -> Result<Self, NodeError> {
+        let meridian = Meridian::new(&config.meridian, &user_agent(), Some(REQUEST_TIMEOUT))?;
+        let holder = format!("kaji-node@{} pid {}", config.hostname, std::process::id());
+        let lock = Lock::take(&config.state_path, holder).await?;
+        let (store, state) = Store::load(config.state_path).await?;
+        let engine = Engine::connect(&config.docker).await?;
+        Ok(Self {
+            api: NodeApi::new(meridian),
+            engine,
+            mesh: Mesh::new(config.mesh_key, shutdown.clone()),
+            torii_image: config.torii_image,
+            cloudflared_image: config.cloudflared_image,
+            shutdown,
+            store,
+            state,
+            _lock: lock,
+            last: None,
+            reports_paused_until: None,
+            reports_held: false,
+            mesh_applied: None,
+            routes_applied: None,
+        })
+    }
+
+    fn torii(&self) -> Torii<'_> {
+        Torii {
+            engine: &self.engine,
+            image: &self.torii_image,
+        }
+    }
+
+    /// Brings Torii to the configured image before any deploy. A failed
+    /// upgrade is only logged: before the old Torii stops it changes
+    /// nothing, and after, the next deploy makes a new one.
+    pub async fn start(&mut self) {
+        if let Err(err) = self.torii().upgrade(&self.shutdown).await {
+            tracing::warn!("torii upgrade: {}", report(&err));
+        }
+    }
+
+    /// Sends what Meridian hasn't taken yet, fetches the desired state,
+    /// applies each unit that changed or is due for a retry, removes each
+    /// listed unit it knows, and reports as it goes. A failed fetch changes
+    /// nothing.
+    pub async fn pass(&mut self) -> Result<(), PassError> {
+        self.reports_held = false;
+        self.flush().await?;
+
+        // After a restart nothing is in memory: ask for the whole desired
+        // state, so the mesh, the tunnel and Torii's routes are applied
+        // again and failed units retried.
+        let revision = self
+            .last
+            .as_ref()
+            .and(self.state.revision.as_deref())
+            .map(str::to_owned);
+        let fetched = self
+            .shutdown
+            .run_until_cancelled(self.api.desired(revision.as_deref()))
+            .await
+            .ok_or(PassError::Cancelled)??;
+        if let Some(desired) = fetched {
+            self.last = Some(Arc::new(desired));
+        }
+        let Some(desired) = self.last.clone() else {
+            return Ok(());
+        };
+
+        self.apply_mesh(&desired.mesh).await?;
+        let tunnel = tunnel::apply(
+            &self.engine,
+            self.torii(),
+            &self.cloudflared_image,
+            desired.tunnel.as_ref(),
+            &self.shutdown,
+        )
+        .await;
+        if let Err(err) = tunnel {
+            self.check_cancelled()?;
+            // A connector that won't start holds back no unit: it is tried
+            // again next pass.
+            tracing::warn!("tunnel: {}", report(&err));
+        }
+
+        let mut units: Vec<&Unit> = desired.units.iter().collect();
+        units.sort_by(|a, b| a.key.cmp(&b.key));
+        for unit in &units {
+            if self.due(unit) {
+                self.apply(unit).await?;
+            }
+        }
+
+        let wanted: BTreeSet<&str> = units.iter().map(|unit| unit.key.as_str()).collect();
+        let removes: BTreeSet<&str> = desired.remove.iter().map(String::as_str).collect();
+        for key in removes {
+            let Some(record) = self.state.units.get(key) else {
+                continue;
+            };
+            if wanted.contains(key) || !retry_due(record) {
+                continue;
+            }
+            self.remove(key, record.clone()).await?;
+        }
+
+        // Last: a first deploy may have just made Torii.
+        if let Err(err) = self.apply_routes(&desired.routes).await {
+            self.check_cancelled()?;
+            tracing::warn!("routes: {}", report(&err));
+        }
+
+        // Every unit in it was applied or failed: only now is its revision
+        // safe to send back as the ETag.
+        self.state.revision = Some(desired.revision.clone());
+        self.store.save(&self.state).await?;
+        Ok(self.flush().await?)
+    }
+
+    fn check_cancelled(&self) -> Result<(), PassError> {
+        if self.shutdown.is_cancelled() {
+            return Err(PassError::Cancelled);
+        }
+        Ok(())
+    }
+
+    /// Whether `unit` needs applying: it is new or changed, or it failed
+    /// and is due for a retry.
+    fn due(&self, unit: &Unit) -> bool {
+        match self.state.units.get(&unit.key) {
+            Some(record) if record.fingerprint == unit.current_fingerprint() => {
+                retry_due(record) && matches!(record.outcome, Outcome::Failed { .. })
+            }
+            _ => true,
+        }
+    }
+
+    /// Puts the server on the mesh when the mesh changed, then makes sure
+    /// the units' network is on this server's subnet. Units wait for both.
+    async fn apply_mesh(&mut self, mesh: &node::Mesh) -> Result<(), PassError> {
+        if mesh.address.is_empty() {
+            return Ok(());
+        }
+        if self.mesh_applied.as_ref() != Some(mesh) {
+            self.mesh.apply(mesh).await?;
+            self.mesh_applied = Some(mesh.clone());
+            tracing::info!(
+                "on the mesh as {} with {} peer(s)",
+                mesh.address,
+                mesh.peers.len()
+            );
+        }
+        if mesh.subnet.is_empty() {
+            return Ok(());
+        }
+        self.engine
+            .ensure_network(NETWORK, Some(&mesh.subnet))
+            .await
+            .map_err(PassError::Network)
+    }
+
+    /// Deploys `unit` and records how it went. Fails only when the outcome
+    /// can't be trusted: the node is stopping, or the state can't be saved.
+    async fn apply(&mut self, unit: &Unit) -> Result<(), PassError> {
+        let fingerprint = unit.current_fingerprint().into_owned();
+        // The last unit's outcome goes in the same post as this one's start.
+        self.record(
+            &unit.key,
+            unit.deployment,
+            &fingerprint,
+            UnitStatus::Applying,
+            "",
+        );
+        self.flush().await?;
+        tracing::info!(
+            unit = %unit.key,
+            "applying deployment {} ({})",
+            unit.deployment,
+            unit.image
+        );
+
+        let deployed = Deployer {
+            engine: &self.engine,
+            torii: self.torii(),
+            shutdown: &self.shutdown,
+        }
+        .deploy(unit)
+        .await;
+        // Interrupted: the state stays as it was, so the next run applies
+        // the unit again.
+        self.check_cancelled()?;
+
+        let (outcome, error) = match deployed {
+            Ok(()) => {
+                tracing::info!(unit = %unit.key, "succeeded");
+                (Outcome::Succeeded, String::new())
+            }
+            Err(err) => {
+                let error = cut(&report(&err), MAX_ERROR_BYTES).to_owned();
+                tracing::warn!(unit = %unit.key, "failed: {error}");
+                let at = OffsetDateTime::now_utc();
+                (Outcome::Failed { at }, error)
+            }
+        };
+        self.state.units.insert(
+            unit.key.clone(),
+            UnitRecord {
+                service: unit.service,
+                deployment: unit.deployment,
+                app: Target::new(unit).app,
+                fingerprint: fingerprint.clone(),
+                outcome,
+            },
+        );
+        self.record(
+            &unit.key,
+            unit.deployment,
+            &fingerprint,
+            outcome.status(),
+            &error,
+        );
+        Ok(self.store.save(&self.state).await?)
+    }
+
+    /// Takes a unit Meridian listed for removal off the host and forgets
+    /// it. A failure is recorded and retried later, across restarts too. A
+    /// unit whose app isn't a service's is only forgotten: its containers
+    /// and Torii route are someone else's, such as Meridian's own on a
+    /// one-server install.
+    async fn remove(&mut self, key: &str, mut record: UnitRecord) -> Result<(), PassError> {
+        let removed = if record
+            .app
+            .starts_with(meridian_proto::container::APP_PREFIX)
+        {
+            deploy::remove(&self.engine, self.torii(), &record.app).await
+        } else {
+            tracing::info!(unit = %key, "not a service's (app {:?}); forgotten, left running", record.app);
+            Ok(())
+        };
+        self.check_cancelled()?;
+        match removed {
+            Ok(()) => {
+                self.state.units.remove(key);
+                self.record(
+                    key,
+                    record.deployment,
+                    &record.fingerprint,
+                    UnitStatus::Removed,
+                    "",
+                );
+                self.store.save(&self.state).await?;
+                tracing::info!(unit = %key, "removed");
+            }
+            Err(err) => {
+                let error = cut(&report(&err), MAX_ERROR_BYTES).to_owned();
+                tracing::warn!(unit = %key, "remove failed: {error}");
+                record.outcome = Outcome::Failed {
+                    at: OffsetDateTime::now_utc(),
+                };
+                self.record(
+                    key,
+                    record.deployment,
+                    &record.fingerprint,
+                    UnitStatus::Failed,
+                    &error,
+                );
+                self.state.units.insert(key.to_owned(), record);
+                self.store.save(&self.state).await?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Gives Torii the remote routes when they changed, and notes Torii's
+    /// mesh listener for the next report. A node without a running Torii
+    /// has nothing to give them to: its first deploy makes one.
+    async fn apply_routes(
+        &mut self,
+        routes: &BTreeMap<String, Vec<String>>,
+    ) -> Result<(), ToriiError> {
+        let Some(torii) = self
+            .engine
+            .inspect(meridian_proto::container::PROXY_NAME)
+            .await?
+        else {
+            return Ok(());
+        };
+        if torii.state != ContainerState::Running {
+            return Ok(());
+        }
+        if let Some(ip) = torii.addresses.get(NETWORK) {
+            let listener = format!("{ip}:{TORII_MESH_PORT}");
+            if listener != self.state.torii {
+                self.state.torii = listener;
+                self.state.torii_sent = false;
+            }
+        }
+        if self.routes_applied.as_ref() == Some(routes) {
+            return Ok(());
+        }
+        self.torii().set_remote(routes).await?;
+        self.routes_applied = Some(routes.clone());
+        tracing::info!("torii routes {} domain(s) to other nodes", routes.len());
+        Ok(())
+    }
+}
+
+/// Whether a unit may be tried now: it didn't fail, or long enough ago.
+fn retry_due(record: &UnitRecord) -> bool {
+    match record.outcome {
+        Outcome::Succeeded => true,
+        Outcome::Failed { at } => OffsetDateTime::now_utc() >= at + RETRY_AFTER,
+    }
+}

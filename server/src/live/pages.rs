@@ -1,0 +1,289 @@
+//! The logs and traffic pages' JSON: the containers a page merges, each
+//! with a label and a tone, the names Torii's request lines can be read
+//! with, and the grant the page's `/live` stream opens with. The endpoints
+//! (`api::logs`) answer with these.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+use sqlx::SqlitePool;
+use sqlx::types::Json;
+
+use super::Hub;
+use super::traffic::FLEET;
+use crate::api::model::{LogPlacement, LogSource, LogStream, LogView, NamedRef, StringMap};
+use crate::servers::short_name;
+
+/// How many tones tell merged containers apart.
+const TONES: usize = 8;
+
+#[derive(Debug, thiserror::Error)]
+#[error("live pages")]
+pub struct PagesError(#[from] sqlx::Error);
+
+/// A container as the logs pages need it.
+#[derive(Debug)]
+struct Row {
+    id: i64,
+    server_id: i64,
+    container_id: String,
+    name: String,
+    kind: String,
+    role: Option<String>,
+    state: Option<String>,
+    deployment_id: Option<i64>,
+    service_id: Option<i64>,
+    server_name: String,
+}
+
+impl Hub {
+    /// `GET /api/services/{id}/logs`: the service's current containers,
+    /// running ones first, the first 20. `None` for no such service.
+    pub async fn service_logs(
+        &self,
+        user: i64,
+        service: i64,
+    ) -> Result<Option<LogView>, PagesError> {
+        let db = self.store().read();
+        let Some(app) = sqlx::query_as!(
+            NamedRef,
+            "SELECT id, name FROM services WHERE id = ?",
+            service
+        )
+        .fetch_optional(db)
+        .await?
+        else {
+            return Ok(None);
+        };
+        // A container is current while it runs, or while it is its slot's
+        // newest (by start, then id) and none there runs.
+        let rows = sqlx::query_as!(
+            Row,
+            r#"SELECT p.id, p.server_id, p.container_id, p.name, p.kind, p.role, p.state,
+                 p.deployment_id, p.service_id, s.name AS server_name
+               FROM placements p JOIN servers s ON s.id = p.server_id
+               WHERE p.service_id = ?1 AND (p.state = 'running' OR NOT EXISTS (
+                 SELECT 1 FROM placements newer
+                 WHERE newer.server_id = p.server_id AND newer.kind = p.kind
+                   AND newer.service IS p.service AND newer.role IS p.role AND newer.id != p.id
+                   AND (newer.state = 'running'
+                     OR COALESCE(newer.started_at, 0) > COALESCE(p.started_at, 0)
+                     OR (COALESCE(newer.started_at, 0) = COALESCE(p.started_at, 0)
+                       AND newer.id > p.id))))
+               ORDER BY CASE WHEN p.state = 'running' THEN 0 ELSE 1 END, p.id LIMIT 20"#,
+            service
+        )
+        .fetch_all(db)
+        .await?;
+        let mut view = self.logs_view(user, &rows).await?;
+        view.app = Some(app);
+        Ok(Some(view))
+    }
+
+    /// `GET /api/placements/{id}/logs`: one container. `None` for no such
+    /// placement.
+    pub async fn placement_logs(
+        &self,
+        user: i64,
+        placement: i64,
+    ) -> Result<Option<LogView>, PagesError> {
+        let db = self.store().read();
+        let Some(row) = sqlx::query_as!(
+            Row,
+            r#"SELECT p.id, p.server_id, p.container_id, p.name, p.kind, p.role, p.state,
+                 p.deployment_id, p.service_id, s.name AS server_name
+               FROM placements p JOIN servers s ON s.id = p.server_id WHERE p.id = ?"#,
+            placement
+        )
+        .fetch_optional(db)
+        .await?
+        else {
+            return Ok(None);
+        };
+        let app = match row.service_id {
+            Some(id) => {
+                sqlx::query_as!(NamedRef, "SELECT id, name FROM services WHERE id = ?", id)
+                    .fetch_optional(db)
+                    .await?
+            }
+            None => None,
+        };
+        let placement = LogPlacement {
+            id: row.id,
+            deployment_id: row.deployment_id,
+            name: row.name.clone(),
+            running: row.state.as_deref() == Some("running"),
+            state: row.state.clone(),
+            server: NamedRef {
+                id: row.server_id,
+                name: row.server_name.clone(),
+            },
+            app,
+        };
+        let mut view = self.logs_view(user, std::slice::from_ref(&row)).await?;
+        view.placement = Some(placement);
+        Ok(Some(view))
+    }
+
+    /// `GET /api/projects/{id}/logs`: the running containers of the
+    /// project's services, the first 20. `None` for no such project.
+    pub async fn project_logs(
+        &self,
+        user: i64,
+        project: i64,
+    ) -> Result<Option<LogView>, PagesError> {
+        let db = self.store().read();
+        if sqlx::query_scalar!("SELECT id FROM projects WHERE id = ?", project)
+            .fetch_optional(db)
+            .await?
+            .is_none()
+        {
+            return Ok(None);
+        }
+        let rows = sqlx::query_as!(
+            Row,
+            r#"SELECT p.id, p.server_id, p.container_id, p.name, p.kind, p.role, p.state,
+                 p.deployment_id, p.service_id, s.name AS server_name
+               FROM placements p
+               JOIN servers s ON s.id = p.server_id
+               JOIN services sv ON sv.id = p.service_id
+               WHERE sv.project_id = ? AND p.state = 'running'
+               ORDER BY p.service_id, p.id LIMIT 20"#,
+            project
+        )
+        .fetch_all(db)
+        .await?;
+        Ok(Some(self.logs_view(user, &rows).await?))
+    }
+
+    /// `GET /api/traffic`: Torii on every server, the first 20 by server.
+    pub async fn fleet_traffic(&self, user: i64) -> Result<LogView, PagesError> {
+        let db = self.store().read();
+        let rows = sqlx::query_as!(
+            Row,
+            r#"SELECT p.id, p.server_id, p.container_id, p.name, p.kind, p.role, p.state,
+                 p.deployment_id, p.service_id, s.name AS server_name
+               FROM placements p JOIN servers s ON s.id = p.server_id
+               WHERE p.kind = 'proxy' ORDER BY p.server_id, p.id LIMIT 20"#
+        )
+        .fetch_all(db)
+        .await?;
+        let mut view = self
+            .log_view(user, LogStream::Traffic, &["traffic", FLEET], &rows)
+            .await?;
+        let proxy_servers = sqlx::query_scalar!(
+            "SELECT COUNT(DISTINCT server_id) FROM placements WHERE kind = 'proxy'"
+        )
+        .fetch_one(db)
+        .await?;
+        view.proxy_servers = usize::try_from(proxy_servers).unwrap_or_default();
+        Ok(view)
+    }
+
+    /// A logs view of `rows`, granted by their placement ids.
+    async fn logs_view(&self, user: i64, rows: &[Row]) -> Result<LogView, PagesError> {
+        let ids: Vec<String> = rows.iter().map(|r| r.id.to_string()).collect();
+        let subject: Vec<&str> = std::iter::once("logs")
+            .chain(ids.iter().map(String::as_str))
+            .collect();
+        self.log_view(user, LogStream::Logs, &subject, rows).await
+    }
+
+    async fn log_view(
+        &self,
+        user: i64,
+        stream: LogStream,
+        subject: &[&str],
+        rows: &[Row],
+    ) -> Result<LogView, PagesError> {
+        let targets = targets(self.store().read(), rows).await?;
+        Ok(LogView {
+            stream,
+            grant: self.grants().grant(user, subject, crate::store::now()),
+            sources: sources(rows),
+            targets,
+            app: None,
+            placement: None,
+            servers_count: rows
+                .iter()
+                .map(|r| r.server_id)
+                .collect::<HashSet<_>>()
+                .len(),
+            proxy_servers: 0,
+        })
+    }
+}
+
+/// What the viewer needs about each container it merges: a short name that
+/// tells them apart, and a tone that stays the same for the same container
+/// while the set doesn't change.
+fn sources(rows: &[Row]) -> Vec<LogSource> {
+    let mut per_server: HashMap<i64, usize> = HashMap::new();
+    for row in rows {
+        *per_server.entry(row.server_id).or_default() += 1;
+    }
+    let mut sorted: Vec<&Row> = rows.iter().collect();
+    sorted.sort_by(|a, b| (&a.server_name, &a.name).cmp(&(&b.server_name, &b.name)));
+    let tones: HashMap<i64, usize> = sorted
+        .iter()
+        .enumerate()
+        .map(|(i, row)| (row.id, i % TONES))
+        .collect();
+    rows.iter()
+        .map(|row| {
+            let mut label = short_name(&row.server_name).to_owned();
+            if per_server.get(&row.server_id).copied().unwrap_or_default() > 1 {
+                let extra = row
+                    .role
+                    .as_deref()
+                    .filter(|r| !r.is_empty())
+                    .unwrap_or(&row.kind);
+                label.push_str(" · ");
+                label.push_str(extra);
+            }
+            LogSource {
+                id: row.id,
+                container_id: row.container_id.clone(),
+                label,
+                server: row.server_name.clone(),
+                title: format!("{} on {}", row.name, row.server_name),
+                tone: tones.get(&row.id).copied().unwrap_or_default(),
+            }
+        })
+        .collect()
+}
+
+/// For Torii's request lines: the containers a proxy among `rows` can send
+/// a request to, by the 12-character id Kaji deploys them with, named with
+/// a short version.
+async fn targets(db: &SqlitePool, rows: &[Row]) -> Result<StringMap, sqlx::Error> {
+    let servers: Vec<i64> = rows
+        .iter()
+        .filter(|r| r.kind == "proxy")
+        .map(|r| r.server_id)
+        .collect();
+    if servers.is_empty() {
+        return Ok(StringMap::default());
+    }
+    let servers = Json(servers);
+    let apps = sqlx::query!(
+        "SELECT container_id, name, version FROM placements
+         WHERE kind = 'app' AND server_id IN (SELECT value FROM json_each(?)) ORDER BY id",
+        servers
+    )
+    .fetch_all(db)
+    .await?;
+    let mut out = BTreeMap::new();
+    for app in apps {
+        let name = match app.version.as_deref().filter(|v| !v.is_empty()) {
+            Some(version) => {
+                let short: String = version.chars().take(12).collect();
+                let stem = app.name.strip_suffix(version).unwrap_or(&app.name);
+                format!("{stem}{short}")
+            }
+            None => app.name,
+        };
+        let id = app.container_id.get(..12).unwrap_or(&app.container_id);
+        out.insert(id.to_owned(), name);
+    }
+    Ok(StringMap(out))
+}

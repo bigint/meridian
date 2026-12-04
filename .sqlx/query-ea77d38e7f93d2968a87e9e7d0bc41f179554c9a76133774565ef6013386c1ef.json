@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT token FROM tunnel WHERE id = 1 AND tunnel_id IS NOT NULL AND token IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "token",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "tunnel",
+            "name": "token"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "ea77d38e7f93d2968a87e9e7d0bc41f179554c9a76133774565ef6013386c1ef"
+}

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs the Go server and the Next.js dev server together: open
+# Runs the Rust server and the Next.js dev server together: open
 # http://localhost:3000. Ctrl-C stops both. Run bin/setup once first.
 #
 # To build real repositories, set GITHUB_PAT (a personal access token) before
@@ -8,6 +8,11 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# Homebrew's rustup is keg-only: put it, and what cargo installs, on PATH.
+if command -v brew >/dev/null 2>&1; then
+  PATH="$(brew --prefix rustup)/bin:$HOME/.cargo/bin:$PATH"
+  export PATH
+fi
 
 export MERIDIAN_URL=http://localhost:3000
 export MERIDIAN_SECRET_KEY=development-secret-key-base-not-for-production
@@ -37,8 +42,8 @@ pids=()
 stop() {
   trap - INT TERM EXIT
   for pid in "${pids[@]}"; do
-    # Each runs in its own process group: signal the whole group, so go run's
-    # binary and next dev's workers stop too.
+    # Each runs in its own process group: signal the whole group, so cargo
+    # run's binary and next dev's workers stop too.
     kill -TERM -- "-$pid" 2>/dev/null || true
   done
   wait
@@ -46,7 +51,7 @@ stop() {
 trap stop INT TERM EXIT
 
 set -m
-(cd "$root/server" && exec go run ./cmd/meridian) &
+(cd "$root" && exec cargo run -p meridian-server) &
 pids+=($!)
 (cd "$root/web" && exec pnpm dev --port 3001 --hostname 127.0.0.1) &
 pids+=($!)

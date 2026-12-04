@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT EXISTS (SELECT 1 FROM global_secrets WHERE name = ?) AS \"kept: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "kept: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "4db25ed4c61cd2a19d1b782c8195a83dcebddc290e2efd9a2d63c4cffd9d9d20"
+}

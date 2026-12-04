@@ -1,0 +1,131 @@
+//! Meridian's recurring work, in the server's own process: deleting expired
+//! sessions every hour, polling GitHub for pushes every minute, and failing
+//! builds whose builder went quiet every minute, after giving builds claimed
+//! before a restart back to the queue.
+//!
+//! Each job runs at once and then on its own interval, never overlapping
+//! itself, until shutdown; one that panics is logged and runs again at its
+//! next tick. The scheduler's group is cancelled before HTTP drains, so no
+//! job starts while requests finish.
+//!
+//! Background: [`spawn`], in the "scheduler" group.
+
+use std::future::Future;
+use std::time::Duration;
+
+use tokio_util::sync::CancellationToken;
+
+use crate::api::AppState;
+use crate::report::report;
+use crate::tasks::{Group, Tasks};
+use crate::{buildjobs, github, store};
+
+/// How often expired sessions are deleted.
+pub const SESSIONS_EVERY: Duration = Duration::from_hours(1);
+
+/// Starts the scheduled jobs in the "scheduler" group.
+pub fn spawn(state: &AppState, tasks: &mut Tasks) {
+    let group = tasks.group("scheduler");
+
+    every(group, "delete expired sessions", SESSIONS_EVERY, {
+        let state = state.clone();
+        move || {
+            let auth = state.auth.clone();
+            async move {
+                match auth.delete_expired_sessions().await {
+                    Ok(0) => {}
+                    Ok(count) => tracing::info!(count, "deleted expired sessions"),
+                    Err(err) => tracing::error!(error = report(&err), "delete expired sessions"),
+                }
+            }
+        }
+    });
+
+    every(group, "poll GitHub", github::POLL_INTERVAL, {
+        let state = state.clone();
+        move || {
+            let state = state.clone();
+            async move {
+                if let Err(err) = github::poll(&state).await {
+                    tracing::warn!(error = report(&err), "poll GitHub");
+                }
+            }
+        }
+    });
+
+    // A build claimed before a restart and never heard from goes back to
+    // the queue before the sweep can fail it.
+    let requeued = {
+        let store = state.store.clone();
+        async move {
+            match buildjobs::requeue_stale(&store, store::now()).await {
+                Ok(0) => {}
+                Ok(count) => tracing::info!(count, "requeued stale builds"),
+                Err(err) => tracing::error!(error = report(&err), "requeue stale builds"),
+            }
+        }
+    };
+    let sweep = {
+        let state = state.clone();
+        move || {
+            let state = state.clone();
+            async move {
+                match buildjobs::fail_quiet_builds(&state.store, store::now()).await {
+                    Ok(0) => {}
+                    Ok(count) => {
+                        tracing::info!(count, "failed quiet builds");
+                        state.live.changed();
+                    }
+                    Err(err) => tracing::warn!(error = report(&err), "fail quiet builds"),
+                }
+            }
+        }
+    };
+    let cancel = group.token();
+    group.spawn(async move {
+        requeued.await;
+        run(cancel, "fail quiet builds", buildjobs::SWEEP_EVERY, sweep).await;
+    });
+}
+
+/// Runs `job` in `group` now and every `period` until the group stops.
+fn every<F, Fut>(group: &Group, name: &'static str, period: Duration, job: F)
+where
+    F: Fn() -> Fut + Send + 'static,
+    Fut: Future<Output = ()> + Send + 'static,
+{
+    group.spawn(run(group.token(), name, period, job));
+}
+
+/// Runs `job` now and every `period` until `cancel`. A run that outlasts its
+/// period delays the next tick instead of overlapping. Each run is its own
+/// task, so a panic in it ends that run, not the schedule; cancelling stops
+/// a run in progress.
+async fn run<F, Fut>(cancel: CancellationToken, name: &'static str, period: Duration, job: F)
+where
+    F: Fn() -> Fut + Send + 'static,
+    Fut: Future<Output = ()> + Send + 'static,
+{
+    let mut tick = tokio::time::interval(period);
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        tokio::select! {
+            () = cancel.cancelled() => return,
+            _ = tick.tick() => {}
+        }
+        let mut running = tokio::spawn(job());
+        tokio::select! {
+            () = cancel.cancelled() => {
+                running.abort();
+                return;
+            }
+            done = &mut running => {
+                if let Err(err) = done
+                    && err.is_panic()
+                {
+                    tracing::error!(task = name, "scheduled task panicked");
+                }
+            }
+        }
+    }
+}

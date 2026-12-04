@@ -1,0 +1,220 @@
+//! Meridian's HTTP surface: the JSON API the frontend calls, the agents'
+//! endpoints, `/up`, `/live`, and everything else proxied to Next.js.
+//!
+//! # Adding routes
+//!
+//! Each owner has a file here (or a module for `/agent/*`) with a
+//! `routes()` that [`documented`] or [`undocumented`] merges. An `/api` route
+//! is a handler with `#[utoipa::path(...)]` (the operation id and summary as
+//! `server/api/openapi.yaml` has them; a handler's doc comment becomes the
+//! summary, so keep it to that line) added with
+//! `OpenApiRouter::new().routes(routes!(handler))`; its schemas come from
+//! `api::model`. Handlers take [`AppState`] and the extractors in
+//! [`extract`] ([`SignedIn`], [`JsonBody`], [`Path`], [`Query`],
+//! [`ClientIp`]) and return `Result<_, ApiError>`. `/agent/*` and `/live`
+//! routes are plain axum routes, outside `openapi.yaml`.
+//!
+//! # Routes and owners
+//!
+//! | Route | Operation | Module | Owner |
+//! |---|---|---|---|
+//! | `GET /up` | getUp | `api::up` | server-base |
+//! | `GET /api/session` | getSession | `api::session` | server-core |
+//! | `POST /api/session` | signIn | `api::session` | server-core |
+//! | `DELETE /api/session` | signOut | `api::session` | server-core |
+//! | `GET /api/setup` | getFirstRun | `api::session` | server-core |
+//! | `POST /api/setup` | createFirstUser | `api::session` | server-core |
+//! | `GET /api/settings` | getSettings | `api::settings` | server-core |
+//! | `PUT /api/settings/account` | updateAccountSettings | `api::settings` | server-core |
+//! | `PUT /api/settings/user` | updateUserSettings | `api::settings` | server-core |
+//! | `GET /api/events` | listEvents | `api::events` | server-core |
+//! | `GET /api/jump` | jump | `api::jump` | server-core |
+//! | `GET /api/board` | getBoard | `api::board` | server-fleet |
+//! | `GET /api/map` | getMap | `api::worldmap` | server-fleet |
+//! | `GET /api/servers` | listServers | `api::servers` | server-fleet |
+//! | `GET /api/servers/{id}` | getServer | `api::servers` | server-fleet |
+//! | `PUT /api/servers/{id}/location` | updateServerLocation | `api::servers` | server-fleet |
+//! | `GET /api/deployments` | listRecentDeployments | `api::servers` | server-fleet |
+//! | `DELETE /api/servers/{id}` | deleteServer | `api::jointokens` | server-fleet |
+//! | `POST /api/join-tokens` | createJoinToken | `api::jointokens` | server-fleet |
+//! | `GET /api/agent-tokens` | listAgentTokens | `api::agenttokens` | server-fleet |
+//! | `POST /api/agent-tokens` | createAgentToken | `api::agenttokens` | server-fleet |
+//! | `DELETE /api/agent-tokens/{id}` | revokeAgentToken | `api::agenttokens` | server-fleet |
+//! | `GET /api/services/{id}/logs` | serviceLogs | `api::logs` | server-obs |
+//! | `GET /api/placements/{id}/logs` | placementLogs | `api::logs` | server-obs |
+//! | `GET /api/projects/{id}/logs` | projectLogs | `api::logs` | server-obs |
+//! | `GET /api/traffic` | fleetTraffic | `api::logs` | server-obs |
+//! | `GET /api/history/series` | historySeries | `api::history` | server-obs |
+//! | `GET /api/history/summary` | historySummary | `api::history` | server-obs |
+//! | `GET /api/history/top` | historyTop | `api::history` | server-obs |
+//! | `GET /api/observability` | getObservability | `api::observability` | server-obs |
+//! | `PUT /api/observability` | updateObservability | `api::observability` | server-obs |
+//! | `PUT /api/observability/connection` | connectObservability | `api::observability` | server-obs |
+//! | `DELETE /api/observability/connection` | disconnectObservability | `api::observability` | server-obs |
+//! | `DELETE /api/observability/data` | deleteObservabilityData | `api::observability` | server-obs |
+//! | `GET /api/github` | getGitHub | `api::github` | server-deploy |
+//! | `GET /api/github/repos` | listGitHubRepos | `api::github` | server-deploy |
+//! | `GET /api/github/repos/{owner}/{repo}/branches` | listGitHubBranches | `api::github` | server-deploy |
+//! | `GET /api/projects` | listProjects | `api::projects` | server-deploy |
+//! | `POST /api/projects` | createProject | `api::projects` | server-deploy |
+//! | `GET /api/projects/{id}` | getProject | `api::projects` | server-deploy |
+//! | `DELETE /api/projects/{id}` | deleteProject | `api::projects` | server-deploy |
+//! | `POST /api/projects/{id}/services` | createService | `api::services` | server-deploy |
+//! | `GET /api/services/{id}` | getService | `api::services` | server-deploy |
+//! | `DELETE /api/services/{id}` | deleteService | `api::services` | server-deploy |
+//! | `PATCH /api/services/{id}/draft` | updateServiceDraft | `api::services` | server-deploy |
+//! | `DELETE /api/services/{id}/draft` | discardServiceDraft | `api::services` | server-deploy |
+//! | `POST /api/services/{id}/apply` | applyService | `api::services` | server-deploy |
+//! | `POST /api/services/{id}/redeploy` | redeployService | `api::services` | server-deploy |
+//! | `GET /api/services/{id}/variables` | getServiceVariables | `api::services` | server-deploy |
+//! | `PUT /api/services/{id}/variables` | putServiceVariables | `api::services` | server-deploy |
+//! | `GET /api/services/{id}/deployments` | listServiceDeployments | `api::services` | server-deploy |
+//! | `POST /api/services/{id}/auto-deploy` | setServiceAutoDeploy | `api::services` | server-deploy |
+//! | `POST /api/deployments/{id}/rollback` | rollbackDeployment | `api::services` | server-deploy |
+//! | `POST /api/deployments/{id}/cancel` | cancelDeployment | `api::services` | server-deploy |
+//! | `GET /api/deployments/{id}/build-log` | getBuildLog | `api::services` | server-deploy |
+//! | `POST /api/services/{id}/domains` | addServiceDomain | `api::domains` | server-deploy |
+//! | `DELETE /api/services/{id}/domains/{name}` | removeServiceDomain | `api::domains` | server-deploy |
+//! | `GET /api/integrations` | listIntegrations | `api::integrations` | server-cloudflare |
+//! | `PUT /api/integrations/{key}` | setIntegration | `api::integrations` | server-cloudflare |
+//! | `DELETE /api/integrations/{key}` | deleteIntegration | `api::integrations` | server-cloudflare |
+//! | `POST /api/query` | runFleetQuery | `api::query` | server-mql |
+//! | `POST /api/projects/{id}/query` | runProjectQuery | `api::query` | server-mql |
+//! | `GET /live` | (WebSocket) | `live` | server-live |
+//! | `GET /agent/live` | (WebSocket) | `live` | server-live |
+//! | `POST /agent/snapshots` | | `ingest` | server-live |
+//! | `POST /agent/join` | | `join` | server-live |
+//! | `GET /agent/desired` | | `desired` | server-deploy |
+//! | `POST /agent/reports` | | `desired` | server-deploy |
+//! | `POST /agent/builds/claim` | | `buildjobs` | server-deploy |
+//! | `GET /agent/builds/{id}/source` | | `buildjobs` | server-deploy |
+//! | `POST /agent/builds/{id}/log` | | `buildjobs` | server-deploy |
+//! | `POST /agent/builds/{id}/finish` | | `buildjobs` | server-deploy |
+//! | `POST /agent/telemetry` | | `telemetry` | server-obs |
+//! | anything else | | `web::proxy` | server-core |
+//!
+//! Under `/api/`, an unknown path or a method a path doesn't serve is 404
+//! `{"error":"Not found."}` (after the gate, so signed out it is 401
+//! first). Anywhere else they go to Next.js.
+
+pub mod agenttokens;
+pub mod board;
+pub mod domains;
+pub mod error;
+pub mod events;
+pub mod extract;
+pub mod gate;
+pub mod github;
+pub mod history;
+pub mod integrations;
+pub mod jointokens;
+pub mod jump;
+pub mod logs;
+pub mod model;
+pub mod observability;
+pub mod projects;
+pub mod query;
+pub mod servers;
+pub mod services;
+pub mod session;
+pub mod settings;
+pub mod state;
+pub mod up;
+pub mod worldmap;
+
+use axum::Router;
+use axum::extract::{Request, State};
+use axum::http::StatusCode;
+use axum::middleware::{from_fn, from_fn_with_state};
+use axum::response::{IntoResponse, Response};
+use utoipa::OpenApi as _;
+use utoipa::openapi::{InfoBuilder, OpenApi};
+use utoipa_axum::router::OpenApiRouter;
+
+pub use self::error::ApiError;
+pub use self::extract::{ClientIp, JsonBody, Path, Query, SignedIn};
+pub use self::state::AppState;
+use crate::{buildjobs, desired, ingest, join, live, telemetry, web};
+
+/// The document's header. The paths come from the routers, the schemas from
+/// `model::ModelDoc`.
+#[derive(utoipa::OpenApi)]
+#[openapi()]
+struct ApiDoc;
+
+/// The routes in `openapi.yaml`: `/up` and `/api/*`.
+pub fn documented() -> OpenApiRouter<AppState> {
+    OpenApiRouter::with_openapi(ApiDoc::openapi())
+        .merge(up::routes())
+        .merge(session::routes())
+        .merge(settings::routes())
+        .merge(events::routes())
+        .merge(jump::routes())
+        .merge(board::routes())
+        .merge(worldmap::routes())
+        .merge(servers::routes())
+        .merge(jointokens::routes())
+        .merge(agenttokens::routes())
+        .merge(logs::routes())
+        .merge(history::routes())
+        .merge(observability::routes())
+        .merge(github::routes())
+        .merge(projects::routes())
+        .merge(services::routes())
+        .merge(domains::routes())
+        .merge(integrations::routes())
+        .merge(query::routes())
+}
+
+/// The routes outside the document: `/live`, and the agents' `/agent/*`.
+pub fn undocumented() -> Router<AppState> {
+    Router::new()
+        .merge(live::routes())
+        .merge(ingest::routes())
+        .merge(join::routes())
+        .merge(desired::routes())
+        .merge(buildjobs::routes())
+        .merge(telemetry::routes())
+}
+
+/// The document `meridian openapi` prints and `server/api/openapi.yaml`
+/// keeps.
+pub fn openapi() -> OpenApi {
+    let (_, mut doc) = documented().split_for_parts();
+    doc.merge(model::ModelDoc::openapi());
+    doc.info = InfoBuilder::new().title("Meridian").version("1").build();
+    doc
+}
+
+/// The whole HTTP surface, wrapped in the middleware.
+pub fn router(state: &AppState) -> Router {
+    let (documented, _) = documented().split_for_parts();
+    let app = documented
+        .merge(undocumented())
+        // Both after every route is in: they apply to the routes so far.
+        .method_not_allowed_fallback(wrong_method)
+        .fallback(unrouted)
+        .layer(from_fn(error::log_failures))
+        .layer(from_fn_with_state(state.clone(), gate::authenticate))
+        .with_state(state.clone());
+    crate::middleware::layer(app, state)
+}
+
+/// A known path asked with a method it doesn't take: 405 for the agents'
+/// routes, as Go answered; elsewhere the same as an unknown path.
+async fn wrong_method(state: State<AppState>, request: Request) -> Response {
+    if request.uri().path().starts_with("/agent/") {
+        ApiError::empty(StatusCode::METHOD_NOT_ALLOWED).into_response()
+    } else {
+        unrouted(state, request).await
+    }
+}
+
+/// A request no route took: 404 under `/api/`, else Next.js's.
+async fn unrouted(state: State<AppState>, request: Request) -> Response {
+    if request.uri().path().starts_with("/api/") {
+        ApiError::not_found().into_response()
+    } else {
+        web::proxy(state, request).await
+    }
+}

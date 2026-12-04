@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM placements WHERE server_id = ? AND container_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "9fb136ad10327dbcb853a8f23662ca4eab9b88c479fa7d36140948f11ce3e4fb"
+}

@@ -1,0 +1,158 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT container_id, name, kind, service_id, service, role, image, version, state,\n           health, started_at, deployment_id\n         FROM placements WHERE server_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "container_id",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "placements",
+            "name": "container_id"
+          }
+        }
+      },
+      {
+        "name": "name",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "placements",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "kind",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "placements",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "service_id",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "placements",
+            "name": "service_id"
+          }
+        }
+      },
+      {
+        "name": "service",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "placements",
+            "name": "service"
+          }
+        }
+      },
+      {
+        "name": "role",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "placements",
+            "name": "role"
+          }
+        }
+      },
+      {
+        "name": "image",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "placements",
+            "name": "image"
+          }
+        }
+      },
+      {
+        "name": "version",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "placements",
+            "name": "version"
+          }
+        }
+      },
+      {
+        "name": "state",
+        "ordinal": 8,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "placements",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "name": "health",
+        "ordinal": 9,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "placements",
+            "name": "health"
+          }
+        }
+      },
+      {
+        "name": "started_at",
+        "ordinal": 10,
+        "type_info": "Datetime",
+        "origin": {
+          "Table": {
+            "table": "placements",
+            "name": "started_at"
+          }
+        }
+      },
+      {
+        "name": "deployment_id",
+        "ordinal": 11,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "placements",
+            "name": "deployment_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "bb4d8e3ca2781304ac00acfa7dfb9ec87ed265410743c6f046356eb51ab9c2ae"
+}

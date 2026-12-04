@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT d.service_id, d.image FROM deployments d\n         WHERE d.status = 'active' AND d.id = (\n           SELECT MAX(x.id) FROM deployments x\n           WHERE x.service_id = d.service_id AND x.status = 'active')",
+  "describe": {
+    "columns": [
+      {
+        "name": "service_id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "deployments",
+            "name": "service_id"
+          }
+        }
+      },
+      {
+        "name": "image",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "deployments",
+            "name": "image"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "eb1a04ce9ce800202a40318f3428edeaed1fccfc957db9362469d425d9831b97"
+}

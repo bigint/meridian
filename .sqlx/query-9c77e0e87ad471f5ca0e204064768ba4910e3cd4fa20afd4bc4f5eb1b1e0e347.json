@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT unit_key, status FROM unit_reports WHERE server_id = ? ORDER BY unit_key",
+  "describe": {
+    "columns": [
+      {
+        "name": "unit_key",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "unit_reports",
+            "name": "unit_key"
+          }
+        }
+      },
+      {
+        "name": "status",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "unit_reports",
+            "name": "status"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "9c77e0e87ad471f5ca0e204064768ba4910e3cd4fa20afd4bc4f5eb1b1e0e347"
+}

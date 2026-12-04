@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT unit_reports.unit_key, unit_reports.server_id,\n             servers.torii_address AS \"torii_address!\"\n           FROM unit_reports JOIN servers ON servers.id = unit_reports.server_id\n           WHERE unit_reports.status = 'succeeded' AND servers.deleted_at IS NULL\n             AND servers.torii_address IS NOT NULL\n           ORDER BY unit_reports.server_id",
+  "describe": {
+    "columns": [
+      {
+        "name": "unit_key",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "unit_reports",
+            "name": "unit_key"
+          }
+        }
+      },
+      {
+        "name": "server_id",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "unit_reports",
+            "name": "server_id"
+          }
+        }
+      },
+      {
+        "name": "torii_address!",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "servers",
+            "name": "torii_address"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "af2c29393b23b1962914a7b324f591658ad2285691b0abb09f4781330c648216"
+}

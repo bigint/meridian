@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO cloudflare (id, account_id, updated_at) VALUES (1, ?, ?)\n         ON CONFLICT (id) DO UPDATE SET account_id = excluded.account_id, updated_at = excluded.updated_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "3806ee99fc682abdedd797d4a288c509e3bd5909a80a851a35c105dc0208101e"
+}

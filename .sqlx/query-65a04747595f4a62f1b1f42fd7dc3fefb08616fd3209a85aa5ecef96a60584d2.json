@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE deployments SET build_log = ?, build_log_cut = ?, heard_at = ? WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "65a04747595f4a62f1b1f42fd7dc3fefb08616fd3209a85aa5ecef96a60584d2"
+}

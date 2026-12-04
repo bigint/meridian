@@ -1,0 +1,74 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT services.id AS \"id!\", services.name, services.settings AS \"settings: Stored<Settings>\",\n             (SELECT d.status FROM deployments d WHERE d.service_id = services.id\n               ORDER BY d.id DESC LIMIT 1) AS \"status?: Status\",\n             (SELECT sd.name FROM service_domains sd WHERE sd.service_id = services.id\n               ORDER BY sd.id LIMIT 1) AS \"domain?: String\"\n           FROM services WHERE project_id = ? ORDER BY services.name, services.id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "services",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "name",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "services",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "settings: Stored<Settings>",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "services",
+            "name": "settings"
+          }
+        }
+      },
+      {
+        "name": "status?: Status",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "deployments",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "name": "domain?: String",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "service_domains",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "e5f68cff95adb7118e7ebca3d63f92013b1741c89a39479b4732b301ea68b94b"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE servers SET torii_address = ?\n             WHERE id = ? AND torii_address IS NOT ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "2aa95e23e94cdfd04acc165af2c504aff9a27673cba9ace1034ce3f9573e0f5b"
+}

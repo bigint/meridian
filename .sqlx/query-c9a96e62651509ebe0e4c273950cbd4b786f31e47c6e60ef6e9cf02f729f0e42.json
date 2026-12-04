@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO events (actor_id, action, subject_type, subject_id, details, created_at)\n         VALUES (?, ?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "c9a96e62651509ebe0e4c273950cbd4b786f31e47c6e60ef6e9cf02f729f0e42"
+}

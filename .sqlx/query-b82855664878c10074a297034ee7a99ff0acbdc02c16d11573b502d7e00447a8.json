@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE tunnel SET tunnel_id = ?, token = ?, error = NULL, updated_at = ? WHERE id = 1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "b82855664878c10074a297034ee7a99ff0acbdc02c16d11573b502d7e00447a8"
+}

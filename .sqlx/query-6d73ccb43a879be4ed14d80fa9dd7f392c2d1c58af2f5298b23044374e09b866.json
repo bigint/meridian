@@ -1,0 +1,278 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id, machine_id, name, hostname, labels AS \"labels: Json<Labels>\",\n             latitude, longitude, agent_version, interval_seconds, last_seen_at,\n             roles AS \"roles: Json<Vec<Role>>\", public_ip, mesh_index, node_index,\n             wg_public_key, torii_address, memory_free, collect_health,\n             collect_reported_at, deleted_at, created_at, updated_at\n           FROM servers WHERE id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "servers",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "machine_id",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "servers",
+            "name": "machine_id"
+          }
+        }
+      },
+      {
+        "name": "name",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "servers",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "hostname",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "servers",
+            "name": "hostname"
+          }
+        }
+      },
+      {
+        "name": "labels: Json<Labels>",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "servers",
+            "name": "labels"
+          }
+        }
+      },
+      {
+        "name": "latitude",
+        "ordinal": 5,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "servers",
+            "name": "latitude"
+          }
+        }
+      },
+      {
+        "name": "longitude",
+        "ordinal": 6,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "servers",
+            "name": "longitude"
+          }
+        }
+      },
+      {
+        "name": "agent_version",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "servers",
+            "name": "agent_version"
+          }
+        }
+      },
+      {
+        "name": "interval_seconds",
+        "ordinal": 8,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "servers",
+            "name": "interval_seconds"
+          }
+        }
+      },
+      {
+        "name": "last_seen_at",
+        "ordinal": 9,
+        "type_info": "Datetime",
+        "origin": {
+          "Table": {
+            "table": "servers",
+            "name": "last_seen_at"
+          }
+        }
+      },
+      {
+        "name": "roles: Json<Vec<Role>>",
+        "ordinal": 10,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "servers",
+            "name": "roles"
+          }
+        }
+      },
+      {
+        "name": "public_ip",
+        "ordinal": 11,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "servers",
+            "name": "public_ip"
+          }
+        }
+      },
+      {
+        "name": "mesh_index",
+        "ordinal": 12,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "servers",
+            "name": "mesh_index"
+          }
+        }
+      },
+      {
+        "name": "node_index",
+        "ordinal": 13,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "servers",
+            "name": "node_index"
+          }
+        }
+      },
+      {
+        "name": "wg_public_key",
+        "ordinal": 14,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "servers",
+            "name": "wg_public_key"
+          }
+        }
+      },
+      {
+        "name": "torii_address",
+        "ordinal": 15,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "servers",
+            "name": "torii_address"
+          }
+        }
+      },
+      {
+        "name": "memory_free",
+        "ordinal": 16,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "servers",
+            "name": "memory_free"
+          }
+        }
+      },
+      {
+        "name": "collect_health",
+        "ordinal": 17,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "servers",
+            "name": "collect_health"
+          }
+        }
+      },
+      {
+        "name": "collect_reported_at",
+        "ordinal": 18,
+        "type_info": "Datetime",
+        "origin": {
+          "Table": {
+            "table": "servers",
+            "name": "collect_reported_at"
+          }
+        }
+      },
+      {
+        "name": "deleted_at",
+        "ordinal": 19,
+        "type_info": "Datetime",
+        "origin": {
+          "Table": {
+            "table": "servers",
+            "name": "deleted_at"
+          }
+        }
+      },
+      {
+        "name": "created_at",
+        "ordinal": 20,
+        "type_info": "Datetime",
+        "origin": {
+          "Table": {
+            "table": "servers",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "name": "updated_at",
+        "ordinal": 21,
+        "type_info": "Datetime",
+        "origin": {
+          "Table": {
+            "table": "servers",
+            "name": "updated_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "6d73ccb43a879be4ed14d80fa9dd7f392c2d1c58af2f5298b23044374e09b866"
+}

@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT node_index AS \"node_index!\" FROM servers\n           WHERE deleted_at IS NULL AND node_index IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "node_index!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "servers",
+            "name": "node_index"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "8a32dd23820702aaf27e511844df0b4bcfba7017db8ed3cb8c5121a8616a92a0"
+}

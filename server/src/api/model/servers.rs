@@ -1,0 +1,110 @@
+//! Servers: the list, one server and what runs on it, and its place on the
+//! map.
+
+use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
+use utoipa::{IntoParams, ToSchema};
+
+use super::board::Board;
+use super::common::{NamedRef, StringMap};
+use super::field::Field;
+
+// Fields are in the contract's order, which puts the three it explains
+// first.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct ServerSummary {
+    /// Any of control, builder and node.
+    pub roles: Vec<String>,
+    /// How many containers run on it, as its agent last reported.
+    #[schema(value_type = isize)]
+    pub running: usize,
+    /// How many services run on it that Meridian didn't place there: its board cells in the stray state. 0 while it isn't reporting or has gone silent, as the board judges no cell stray there.
+    #[schema(value_type = isize)]
+    pub stray: usize,
+    pub id: i64,
+    pub name: String,
+    pub short_name: String,
+    pub hostname: String,
+    pub labels: StringMap,
+    #[schema(required)]
+    pub latitude: Option<f64>,
+    #[schema(required)]
+    pub longitude: Option<f64>,
+    #[schema(required)]
+    pub agent_version: Option<String>,
+    #[schema(value_type = Option<isize>, required)]
+    pub interval_seconds: Option<i64>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    #[schema(required)]
+    pub last_seen_at: Option<OffsetDateTime>,
+    pub reporting: bool,
+    pub stale: bool,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct ServerList {
+    pub servers: Vec<ServerSummary>,
+}
+
+// A container on a server, as its agent last reported it.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct PlacementInfo {
+    pub container_id: String,
+    /// The deployment it runs, from the meridian.deployment label Kaji sets; null when the container has none or its agent doesn't send it.
+    #[schema(required)]
+    pub deployment_id: Option<i64>,
+    pub id: i64,
+    #[schema(required)]
+    pub app: Option<NamedRef>,
+    pub name: String,
+    pub kind: String,
+    #[schema(required)]
+    pub service: Option<String>,
+    #[schema(required)]
+    pub role: Option<String>,
+    #[schema(required)]
+    pub image: Option<String>,
+    #[schema(required)]
+    pub version: Option<String>,
+    #[schema(required)]
+    pub state: Option<String>,
+    #[schema(required)]
+    pub health: Option<String>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    #[schema(required)]
+    pub started_at: Option<OffsetDateTime>,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct ServerDetail {
+    #[serde(flatten)]
+    pub server: ServerSummary,
+    pub placements: Vec<PlacementInfo>,
+    pub board: Board,
+    #[schema(required)]
+    pub public_ip: Option<String>,
+    #[schema(required)]
+    pub mesh_address: Option<String>,
+}
+
+/// Both keys are required, so a missing key is a 422 and never a clear. Null latitude and longitude take the server off the map.
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+pub struct LocationRequest {
+    #[serde(default)]
+    #[schema(value_type = Option<f64>, required)]
+    pub latitude: Field<f64>,
+    #[serde(default)]
+    #[schema(value_type = Option<f64>, required)]
+    pub longitude: Field<f64>,
+}
+
+// `GET /api/servers`.
+#[derive(Debug, Clone, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct ListServersParams {
+    #[serde(default)]
+    pub q: String,
+    /// Only servers whose agent is not reporting: gone silent, or never heard from.
+    #[serde(default)]
+    pub silent: bool,
+}

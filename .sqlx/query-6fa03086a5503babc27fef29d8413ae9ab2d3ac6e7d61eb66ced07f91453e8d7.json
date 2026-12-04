@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT service_id, name FROM service_domains ORDER BY service_id, id",
+  "describe": {
+    "columns": [
+      {
+        "name": "service_id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "service_domains",
+            "name": "service_id"
+          }
+        }
+      },
+      {
+        "name": "name",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "service_domains",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "6fa03086a5503babc27fef29d8413ae9ab2d3ac6e7d61eb66ced07f91453e8d7"
+}

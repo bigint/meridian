@@ -1,0 +1,16 @@
+# kaji/Dockerfile's build context is the repository root, for the Cargo
+# workspace. Every crate stays in it: the workspace needs all of its members.
+
+# Never in the context, wherever they are.
+/.git/
+/.github/
+/.claude/
+/.superpowers/
+/web/
+/storage/
+/log/
+/tmp/
+/target/
+**/.env*
+**/node_modules/
+**/.DS_Store

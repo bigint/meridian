@@ -1,20 +1,54 @@
 # syntax=docker/dockerfile:1
 # check=error=true
 
-# Meridian: the Go server and the Next.js server it runs. Production only:
-# docker build -t meridian .
-# docker run -d -p 127.0.0.1:3000:80 -v meridian:/meridian/storage -e MERIDIAN_SECRET_KEY=$(openssl rand -hex 64) -e MERIDIAN_URL=http://localhost:3000 meridian
+# Meridian: the Rust server and the Next.js server it runs. Production only.
+# Build it from the repository root, which holds the Cargo workspace:
+#
+#   docker build -t meridian .
+#   docker run -d -p 127.0.0.1:3000:80 -v meridian:/meridian/storage -e MERIDIAN_SECRET_KEY=$(openssl rand -hex 64) -e MERIDIAN_URL=http://localhost:3000 meridian
+#
+# The server is cross-compiled to static musl on the build machine's own
+# platform with cargo-zigbuild, so a multi-platform build needs no emulation.
 
-# The Go server, as one static binary.
-FROM docker.io/library/golang:1.27 AS server
-WORKDIR /src/server
-COPY kaji/go.mod kaji/go.sum /src/kaji/
-COPY server/go.mod server/go.sum ./
-RUN --mount=type=cache,target=/go/pkg/mod go mod download
-COPY kaji/ /src/kaji/
-COPY server/ ./
-RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
-    CGO_ENABLED=0 go build -trimpath -o /out/meridian ./cmd/meridian
+FROM --platform=$BUILDPLATFORM ghcr.io/rust-cross/cargo-zigbuild:0.24.1 AS chef
+RUN cargo install --locked cargo-chef@0.1.78
+WORKDIR /src
+
+# The dependency recipe changes only when a manifest does, so the
+# dependencies' build below stays cached across code changes. Every crate is
+# copied: the workspace needs all of its members.
+FROM chef AS plan
+COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
+COPY proto/ proto/
+COPY torii/ torii/
+COPY agent/ agent/
+COPY kaji/ kaji/
+COPY server/ server/
+RUN cargo chef prepare --recipe-path recipe.json
+
+FROM chef AS server
+ARG TARGETARCH
+RUN case "$TARGETARCH" in \
+      arm64) echo aarch64-unknown-linux-musl ;; \
+      *) echo x86_64-unknown-linux-musl ;; \
+    esac > /triple
+# The toolchain rust-toolchain.toml pins, with the target's standard library.
+COPY rust-toolchain.toml ./
+RUN rustup toolchain install && rustup target add "$(cat /triple)"
+COPY --from=plan /src/recipe.json ./
+RUN cargo chef cook --release --zigbuild --target "$(cat /triple)" -p meridian-server --recipe-path recipe.json
+COPY Cargo.toml Cargo.lock ./
+COPY proto/ proto/
+COPY torii/ torii/
+COPY agent/ agent/
+COPY kaji/ kaji/
+COPY server/ server/
+# The queries are checked against the metadata cargo sqlx prepare keeps, not
+# a database.
+COPY .sqlx/ .sqlx/
+ENV SQLX_OFFLINE=true
+RUN cargo zigbuild --release --locked --target "$(cat /triple)" -p meridian-server \
+ && cp "target/$(cat /triple)/release/meridian" /meridian
 
 # The Next.js server, as its standalone output: only the modules it needs.
 FROM docker.io/library/node:24-slim AS web
@@ -57,7 +91,7 @@ WORKDIR /meridian
 
 # Owned by root, so the web user can't change the code it runs.
 COPY --from=web /usr/local/bin/node /usr/local/bin/node
-COPY --from=server /out/meridian /meridian/bin/meridian
+COPY --from=server /meridian /meridian/bin/meridian
 COPY --from=web /src/web/.next/standalone /meridian/web
 
 # A fresh named volume takes the owner of the directory it is mounted on. Only
@@ -76,8 +110,8 @@ ENV PORT=80 \
 USER 1000:1000
 
 # tini is PID 1 and reaps any process orphaned in the container; its only
-# child is the Go server, which runs the web server. tini passes docker stop's
-# SIGTERM on to the Go server and exits with its status.
+# child is the Rust server, which runs the web server. tini passes docker
+# stop's SIGTERM on to the server and exits with its status.
 ENTRYPOINT ["/usr/bin/tini", "--"]
 EXPOSE 80
 CMD ["/meridian/bin/meridian"]

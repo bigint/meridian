@@ -1,0 +1,325 @@
+//! Owned by server-fleet: the servers pages and the fleet-wide lists.
+//!
+//! - `GET /api/servers` (listServers)
+//! - `GET /api/servers/{id}` (getServer)
+//! - `PUT /api/servers/{id}/location` (updateServerLocation)
+//! - `GET /api/deployments` (listRecentDeployments): the fleet's recent
+//!   deployments.
+
+use std::collections::HashMap;
+
+use axum::Json;
+use axum::extract::State;
+use axum::http::StatusCode;
+use sqlx::SqliteConnection;
+use time::OffsetDateTime;
+use utoipa_axum::router::OpenApiRouter;
+use utoipa_axum::routes;
+
+use super::board::board_json;
+use super::model::{
+    ErrorBody, FormErrors, IdParams, ListServersParams, LocationRequest, NamedRef, PlacementInfo,
+    ServerDetail, ServerList, ServerSummary, StringMap,
+};
+use super::{ApiError, AppState, JsonBody, Path, Query, SignedIn};
+use crate::events::{self, Event, Subject, SubjectType};
+use crate::fleet::{Board, Filters, Host};
+use crate::form::FieldErrors;
+use crate::{join, servers, store};
+
+pub mod recent;
+
+/// The longest search kept, in characters.
+const MAX_QUERY: usize = 100;
+
+pub fn routes() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+        .routes(routes!(list_servers))
+        .routes(routes!(get_server))
+        .routes(routes!(update_server_location))
+        .routes(routes!(recent::list_recent_deployments))
+}
+
+/// Every server, by name
+#[utoipa::path(
+    get,
+    path = "/api/servers",
+    operation_id = "listServers",
+    params(ListServersParams),
+    responses(
+        (status = 200, description = "The servers.", body = ServerList),
+        (status = 401, description = "Not signed in."),
+    )
+)]
+async fn list_servers(
+    State(state): State<AppState>,
+    Query(params): Query<ListServersParams>,
+) -> Result<Json<ServerList>, ApiError> {
+    let query = search(&params.q).to_lowercase();
+    let mut db = state.store.read().begin().await?;
+    let fleet = Fleet::load(&mut db, store::now()).await?;
+    let servers = fleet
+        .hosts()
+        .filter(|h| {
+            query.is_empty()
+                || h.server.name.to_lowercase().contains(&query)
+                || h.server.hostname.to_lowercase().contains(&query)
+        })
+        .filter(|h| !params.silent || !h.reporting || h.stale)
+        .map(|h| fleet.summary(h))
+        .collect();
+    Ok(Json(ServerList { servers }))
+}
+
+/// One server, what runs on it, and its cells
+#[utoipa::path(
+    get,
+    path = "/api/servers/{id}",
+    operation_id = "getServer",
+    params(IdParams),
+    responses(
+        (status = 200, description = "The server.", body = ServerDetail),
+        (status = 401, description = "Not signed in."),
+        (status = 404, description = "No such server.", body = ErrorBody),
+    )
+)]
+async fn get_server(
+    State(state): State<AppState>,
+    Path(IdParams { id }): Path<IdParams>,
+) -> Result<Json<ServerDetail>, ApiError> {
+    let now = store::now();
+    let mut db = state.store.read().begin().await?;
+    let server = servers::get(&mut *db, id)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    // What runs now: every running container, else the newest stopped one
+    // per service and role. A container that never said when it started is
+    // the oldest.
+    let rows = sqlx::query!(
+        "SELECT p.id, p.service_id, p.container_id, p.name, p.kind, p.service, p.role, p.image,
+           p.version, p.state, p.health, p.started_at, p.deployment_id
+         FROM placements p
+         WHERE p.server_id = ? AND (p.state = 'running' OR NOT EXISTS (
+           SELECT 1 FROM placements newer
+           WHERE newer.server_id = p.server_id AND newer.kind = p.kind
+             AND newer.service IS p.service AND newer.role IS p.role AND newer.id != p.id
+             AND (newer.state = 'running'
+               OR COALESCE(newer.started_at, 0) > COALESCE(p.started_at, 0)
+               OR (COALESCE(newer.started_at, 0) = COALESCE(p.started_at, 0)
+                 AND newer.id > p.id))))
+         ORDER BY p.service, p.role, p.name",
+        id
+    )
+    .fetch_all(&mut *db)
+    .await?;
+    let filters = Filters {
+        server_id: Some(id),
+        group: "none".to_owned(),
+        ..Filters::default()
+    };
+    let board = Board::load(&mut db, filters, now)
+        .await
+        .map_err(ApiError::internal)?;
+    drop(db);
+
+    let mut running = 0;
+    let placements = rows
+        .into_iter()
+        .map(|p| {
+            if p.state.as_deref() == Some("running") {
+                running += 1;
+            }
+            PlacementInfo {
+                app: p
+                    .service_id
+                    .and_then(|sid| board.apps.get(&sid))
+                    .map(|a| NamedRef {
+                        id: a.id,
+                        name: a.service.clone(),
+                    }),
+                container_id: p.container_id,
+                deployment_id: p.deployment_id,
+                id: p.id,
+                name: p.name,
+                kind: p.kind,
+                service: p.service,
+                role: p.role,
+                image: p.image,
+                version: p.version,
+                state: p.state,
+                health: p.health,
+                started_at: p.started_at,
+            }
+        })
+        .collect();
+    let stray = board.stray_counts().get(&id).copied().unwrap_or_default();
+    let public_ip = server.public_ip.clone();
+    let mesh_address = server.mesh_index.map(join::address);
+    Ok(Json(ServerDetail {
+        server: summary(&Host::new(server, now), running, stray),
+        placements,
+        board: board_json(&board),
+        public_ip,
+        mesh_address,
+    }))
+}
+
+/// Place a server on the map; null latitude and longitude take it off
+#[utoipa::path(
+    put,
+    path = "/api/servers/{id}/location",
+    operation_id = "updateServerLocation",
+    params(IdParams),
+    request_body = LocationRequest,
+    responses(
+        (status = 204, description = "Saved."),
+        (status = 401, description = "Not signed in."),
+        (status = 404, description = "No such server.", body = ErrorBody),
+        (status = 422, description = "The form has problems.", body = FormErrors),
+    )
+)]
+async fn update_server_location(
+    State(state): State<AppState>,
+    signed_in: SignedIn,
+    Path(IdParams { id }): Path<IdParams>,
+    JsonBody(body): JsonBody<LocationRequest>,
+) -> Result<StatusCode, ApiError> {
+    let mut errors = FieldErrors::new();
+    for (key, sent) in [
+        ("latitude", body.latitude.is_sent()),
+        ("longitude", body.longitude.is_sent()),
+    ] {
+        if !sent {
+            errors.add(key, "is required");
+        }
+    }
+    if !errors.is_empty() {
+        return Err(errors.into());
+    }
+    let (latitude, longitude) = (body.latitude.into_value(), body.longitude.into_value());
+    if latitude.is_some_and(|v| !(-90.0..=90.0).contains(&v)) {
+        errors.add("latitude", "must be in -90..90");
+    }
+    if longitude.is_some_and(|v| !(-180.0..=180.0).contains(&v)) {
+        errors.add("longitude", "must be in -180..180");
+    }
+    errors.into_result()?;
+
+    let now = store::now();
+    let at = now.unix_timestamp();
+    let mut tx = state.store.write().await?;
+    let server = servers::get(&mut *tx, id)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    sqlx::query!(
+        "UPDATE servers SET latitude = ?, longitude = ?, updated_at = ? WHERE id = ?",
+        latitude,
+        longitude,
+        at,
+        id
+    )
+    .execute(&mut *tx)
+    .await?;
+    events::record(
+        &mut *tx,
+        Event {
+            action: "server.located",
+            actor: Some(signed_in.user.id),
+            subject: Some(Subject {
+                kind: SubjectType::Server,
+                id,
+            }),
+            details: events::summary(format!("Placed {} on the map", server.name)),
+            at: now,
+        },
+    )
+    .await
+    .map_err(ApiError::internal)?;
+    tx.commit().await?;
+    state.changed();
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// A search as typed: trimmed, and its first [`MAX_QUERY`] characters.
+fn search(q: &str) -> &str {
+    let q = q.trim();
+    q.char_indices()
+        .nth(MAX_QUERY)
+        .map_or(q, |(at, _)| &q[..at])
+}
+
+/// Every server with what its summary counts: the board of the whole fleet
+/// (its stray cells), and the containers running on each.
+pub(super) struct Fleet {
+    board: Board,
+    running: HashMap<i64, usize>,
+    stray: HashMap<i64, usize>,
+}
+
+impl Fleet {
+    /// Reads it. Pass a read transaction.
+    pub(super) async fn load(
+        db: &mut SqliteConnection,
+        now: OffsetDateTime,
+    ) -> Result<Self, ApiError> {
+        let running = sqlx::query!(
+            "SELECT server_id, COUNT(*) AS running FROM placements
+             WHERE state = 'running' GROUP BY server_id"
+        )
+        .fetch_all(&mut *db)
+        .await?
+        .into_iter()
+        .map(|r| (r.server_id, usize::try_from(r.running).unwrap_or_default()))
+        .collect();
+        let filters = Filters {
+            group: "none".to_owned(),
+            ..Filters::default()
+        };
+        let board = Board::load(db, filters, now)
+            .await
+            .map_err(ApiError::internal)?;
+        let stray = board.stray_counts();
+        Ok(Self {
+            board,
+            running,
+            stray,
+        })
+    }
+
+    /// Every server, deleted ones too, by name then id.
+    pub(super) fn hosts(&self) -> impl Iterator<Item = &Host> {
+        let mut hosts: Vec<&Host> = self.board.servers.values().collect();
+        hosts.sort_by(|a, b| a.name().cmp(b.name()).then(a.id().cmp(&b.id())));
+        hosts.into_iter()
+    }
+
+    pub(super) fn summary(&self, host: &Host) -> ServerSummary {
+        let count = |counts: &HashMap<i64, usize>| counts.get(&host.id()).copied();
+        summary(
+            host,
+            count(&self.running).unwrap_or_default(),
+            count(&self.stray).unwrap_or_default(),
+        )
+    }
+}
+
+fn summary(host: &Host, running: usize, stray: usize) -> ServerSummary {
+    let server = &host.server;
+    ServerSummary {
+        roles: server.roles.iter().map(|r| r.as_str().to_owned()).collect(),
+        running,
+        stray,
+        id: server.id,
+        name: server.name.clone(),
+        short_name: server.short_name().to_owned(),
+        hostname: server.hostname.clone(),
+        labels: StringMap(server.labels.0.clone()),
+        latitude: server.latitude,
+        longitude: server.longitude,
+        agent_version: server.agent_version.clone(),
+        interval_seconds: server.interval_seconds,
+        last_seen_at: server.last_seen_at,
+        reporting: host.reporting,
+        stale: host.stale,
+    }
+}

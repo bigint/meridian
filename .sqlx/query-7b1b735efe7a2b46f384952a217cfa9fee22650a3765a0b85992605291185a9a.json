@@ -1,0 +1,134 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT services.id, project_id, projects.name AS project_name, services.name,\n             settings AS \"settings: Json<Settings>\", draft AS \"draft: Json<Settings>\",\n             server_id, last_head, auto_deploy_paused_at, variables_changed_at\n           FROM services JOIN projects ON projects.id = services.project_id\n           WHERE server_id = ? ORDER BY services.id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "services",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "project_id",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "services",
+            "name": "project_id"
+          }
+        }
+      },
+      {
+        "name": "project_name",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "projects",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "name",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "services",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "settings: Json<Settings>",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "services",
+            "name": "settings"
+          }
+        }
+      },
+      {
+        "name": "draft: Json<Settings>",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "services",
+            "name": "draft"
+          }
+        }
+      },
+      {
+        "name": "server_id",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "services",
+            "name": "server_id"
+          }
+        }
+      },
+      {
+        "name": "last_head",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "services",
+            "name": "last_head"
+          }
+        }
+      },
+      {
+        "name": "auto_deploy_paused_at",
+        "ordinal": 8,
+        "type_info": "Datetime",
+        "origin": {
+          "Table": {
+            "table": "services",
+            "name": "auto_deploy_paused_at"
+          }
+        }
+      },
+      {
+        "name": "variables_changed_at",
+        "ordinal": 9,
+        "type_info": "Datetime",
+        "origin": {
+          "Table": {
+            "table": "services",
+            "name": "variables_changed_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "7b1b735efe7a2b46f384952a217cfa9fee22650a3765a0b85992605291185a9a"
+}

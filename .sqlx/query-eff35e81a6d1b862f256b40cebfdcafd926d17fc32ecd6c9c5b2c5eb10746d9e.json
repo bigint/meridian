@@ -1,0 +1,98 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT account_id, name, tunnel_id, status, connections, error,\n                  checked_at AS \"checked_at: OffsetDateTime\"\n           FROM tunnel WHERE id = 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "account_id",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "tunnel",
+            "name": "account_id"
+          }
+        }
+      },
+      {
+        "name": "name",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "tunnel",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "tunnel_id",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "tunnel",
+            "name": "tunnel_id"
+          }
+        }
+      },
+      {
+        "name": "status",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "tunnel",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "name": "connections",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "tunnel",
+            "name": "connections"
+          }
+        }
+      },
+      {
+        "name": "error",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "tunnel",
+            "name": "error"
+          }
+        }
+      },
+      {
+        "name": "checked_at: OffsetDateTime",
+        "ordinal": 6,
+        "type_info": "Datetime",
+        "origin": {
+          "Table": {
+            "table": "tunnel",
+            "name": "checked_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "eff35e81a6d1b862f256b40cebfdcafd926d17fc32ecd6c9c5b2c5eb10746d9e"
+}

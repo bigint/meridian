@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO servers (name, hostname, machine_id, roles, public_ip, mesh_index,\n           node_index, wg_public_key, labels, created_at, updated_at)\n         VALUES (?, ?, ?, ?, ?, ?, ?, ?, '{}', ?, ?)\n         RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "servers",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 10
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "16d26b8ef99d476c2da0ff2998945c68e6bd5e5ff506e89822f8486ec5507b66"
+}

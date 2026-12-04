@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Installs what bin/dev and bin/ci need: the Rust toolchain and crates, the
-# Go modules and the web app's packages. Safe to run again.
+# Installs what bin/dev and bin/ci need: the Rust toolchain, crates and
+# tools, and the web app's packages. Safe to run again.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -14,9 +14,11 @@ echo "== Rust: toolchain"
 # rustup installs the toolchain rust-toolchain.toml pins.
 (cd "$root" && rustup toolchain install && cargo fetch --locked)
 
-echo "== Server and agent: Go modules"
-(cd "$root/server" && go mod download)
-(cd "$root/agent" && go mod download)
+echo "== Rust: tools"
+# sqlx checks the server's queries; cargo-deny checks the dependency tree.
+for tool in sqlx-cli cargo-deny; do
+  command -v "${tool%-cli}" >/dev/null 2>&1 || cargo install --locked "$tool"
+done
 
 echo "== Web: packages"
 (cd "$root/web" && corepack enable >/dev/null 2>&1 || true; pnpm install --frozen-lockfile)

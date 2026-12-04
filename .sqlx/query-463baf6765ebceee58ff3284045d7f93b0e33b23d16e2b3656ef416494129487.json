@@ -1,0 +1,74 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT service_id AS \"service_id!\", server_id, role, version, health\n           FROM placements WHERE state = 'running' AND service_id IS NOT NULL\n           ORDER BY id",
+  "describe": {
+    "columns": [
+      {
+        "name": "service_id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "placements",
+            "name": "service_id"
+          }
+        }
+      },
+      {
+        "name": "server_id",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "placements",
+            "name": "server_id"
+          }
+        }
+      },
+      {
+        "name": "role",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "placements",
+            "name": "role"
+          }
+        }
+      },
+      {
+        "name": "version",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "placements",
+            "name": "version"
+          }
+        }
+      },
+      {
+        "name": "health",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "placements",
+            "name": "health"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      true,
+      false,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "463baf6765ebceee58ff3284045d7f93b0e33b23d16e2b3656ef416494129487"
+}

@@ -1,0 +1,99 @@
+//! A service's deployments, and one deployment's build log.
+
+use axum::Json;
+use axum::extract::State;
+use axum::http::StatusCode;
+
+use super::convert::{deployment_with_actor, display_name};
+use super::{MSG_NO_DEPLOYMENT, MSG_NO_SERVICE};
+use crate::api::model::{self, BuildLog, DeploymentList, ErrorBody, IdParams};
+use crate::api::{ApiError, AppState, Path};
+use crate::deployments::{self, Kind, Status};
+use crate::service;
+
+/// How many deployments a service's list shows.
+const LIST_LIMIT: i64 = 50;
+
+/// The service's last 50 deployments, newest first
+#[utoipa::path(
+    get,
+    path = "/api/services/{id}/deployments",
+    operation_id = "listServiceDeployments",
+    params(IdParams),
+    responses(
+        (status = 200, description = "The deployments.", body = DeploymentList),
+        (status = 401, description = "Not signed in."),
+        (status = 404, description = "Not found.", body = ErrorBody),
+    )
+)]
+pub(super) async fn list_service_deployments(
+    State(state): State<AppState>,
+    Path(IdParams { id }): Path<IdParams>,
+) -> Result<Json<DeploymentList>, ApiError> {
+    let mut conn = state.store.read().acquire().await?;
+    if service::get(&mut *conn, id).await?.is_none() {
+        return Err(ApiError::message(StatusCode::NOT_FOUND, MSG_NO_SERVICE));
+    }
+    let rows = sqlx::query!(
+        r#"SELECT deployments.id, service_id, kind AS "kind: Kind", commit_sha, commit_message,
+             image, status AS "status: Status", error, deployments.created_at, started_at,
+             finished_at, users.name AS "actor_name?", users.email_address AS "actor_email?"
+           FROM deployments LEFT JOIN users ON users.id = deployments.actor_id
+           WHERE service_id = ? ORDER BY deployments.id DESC LIMIT ?"#,
+        id,
+        LIST_LIMIT
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    let deployments = rows
+        .into_iter()
+        .map(|r| model::Deployment {
+            id: r.id,
+            service_id: r.service_id,
+            kind: r.kind.into(),
+            commit_sha: r.commit_sha,
+            commit_message: r.commit_message,
+            image: r.image,
+            status: r.status.into(),
+            error: r.error,
+            actor: r
+                .actor_email
+                .map(|email| display_name(r.actor_name.as_deref().unwrap_or_default(), &email)),
+            created_at: r.created_at,
+            started_at: r.started_at,
+            finished_at: r.finished_at,
+        })
+        .collect();
+    Ok(Json(DeploymentList { deployments }))
+}
+
+/// A deployment and its build log, the log's last 1 MiB
+#[utoipa::path(
+    get,
+    path = "/api/deployments/{id}/build-log",
+    operation_id = "getBuildLog",
+    params(IdParams),
+    responses(
+        (status = 200, description = "The log.", body = BuildLog),
+        (status = 401, description = "Not signed in."),
+        (status = 404, description = "Not found.", body = ErrorBody),
+    )
+)]
+pub(super) async fn get_build_log(
+    State(state): State<AppState>,
+    Path(IdParams { id }): Path<IdParams>,
+) -> Result<Json<BuildLog>, ApiError> {
+    let mut conn = state.store.read().acquire().await?;
+    let d = deployments::get(&mut *conn, id)
+        .await?
+        .ok_or_else(|| ApiError::message(StatusCode::NOT_FOUND, MSG_NO_DEPLOYMENT))?;
+    let log = sqlx::query_scalar!("SELECT build_log FROM deployments WHERE id = ?", d.id)
+        .fetch_one(&mut *conn)
+        .await?;
+    Ok(Json(BuildLog {
+        log,
+        truncated: d.build_log_cut,
+        status: d.status.into(),
+        deployment: deployment_with_actor(&mut *conn, &d).await?,
+    }))
+}

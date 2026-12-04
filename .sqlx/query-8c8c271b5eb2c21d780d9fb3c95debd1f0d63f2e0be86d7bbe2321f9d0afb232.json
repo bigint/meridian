@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT deleted_at IS NULL AS \"live: bool\" FROM servers WHERE id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "live: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "8c8c271b5eb2c21d780d9fb3c95debd1f0d63f2e0be86d7bbe2321f9d0afb232"
+}

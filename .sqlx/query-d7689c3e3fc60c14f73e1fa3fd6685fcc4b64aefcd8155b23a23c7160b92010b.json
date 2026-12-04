@@ -1,0 +1,170 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT p.id, p.service_id, p.container_id, p.name, p.kind, p.service, p.role, p.image,\n           p.version, p.state, p.health, p.started_at, p.deployment_id\n         FROM placements p\n         WHERE p.server_id = ? AND (p.state = 'running' OR NOT EXISTS (\n           SELECT 1 FROM placements newer\n           WHERE newer.server_id = p.server_id AND newer.kind = p.kind\n             AND newer.service IS p.service AND newer.role IS p.role AND newer.id != p.id\n             AND (newer.state = 'running'\n               OR COALESCE(newer.started_at, 0) > COALESCE(p.started_at, 0)\n               OR (COALESCE(newer.started_at, 0) = COALESCE(p.started_at, 0)\n                 AND newer.id > p.id))))\n         ORDER BY p.service, p.role, p.name",
+  "describe": {
+    "columns": [
+      {
+        "name": "id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "placements",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "service_id",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "placements",
+            "name": "service_id"
+          }
+        }
+      },
+      {
+        "name": "container_id",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "placements",
+            "name": "container_id"
+          }
+        }
+      },
+      {
+        "name": "name",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "placements",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "kind",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "placements",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "service",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "placements",
+            "name": "service"
+          }
+        }
+      },
+      {
+        "name": "role",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "placements",
+            "name": "role"
+          }
+        }
+      },
+      {
+        "name": "image",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "placements",
+            "name": "image"
+          }
+        }
+      },
+      {
+        "name": "version",
+        "ordinal": 8,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "placements",
+            "name": "version"
+          }
+        }
+      },
+      {
+        "name": "state",
+        "ordinal": 9,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "placements",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "name": "health",
+        "ordinal": 10,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "placements",
+            "name": "health"
+          }
+        }
+      },
+      {
+        "name": "started_at",
+        "ordinal": 11,
+        "type_info": "Datetime",
+        "origin": {
+          "Table": {
+            "table": "placements",
+            "name": "started_at"
+          }
+        }
+      },
+      {
+        "name": "deployment_id",
+        "ordinal": 12,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "placements",
+            "name": "deployment_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "d7689c3e3fc60c14f73e1fa3fd6685fcc4b64aefcd8155b23a23c7160b92010b"
+}

@@ -1,0 +1,172 @@
+//! `POST /agent/builds/{id}/finish`: how a build ended. Its image deploys,
+//! or it failed, or a newer deployment already went out and it is removed.
+
+use axum::body::Body;
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use meridian_proto::build::MAX_BUILD_LOG_BYTES;
+use meridian_proto::build::{BuildResult, MAX_ERROR_BYTES, MAX_FINISH_BYTES};
+
+use super::log::{read_capped, tail};
+use super::{Builder, claimed, image_ref, refuse};
+use crate::api::{ApiError, AppState};
+use crate::deployments::{self, Status, truncate};
+use crate::report::report;
+use crate::{placement, service, store};
+
+/// Ends the log of a build a newer deployment replaced.
+pub const REPLACED_LINE: &str = "A newer deployment replaced this one.\n";
+
+/// What finishing did.
+enum Outcome {
+    /// The build had already stopped, with this status.
+    Was(Status),
+    Failed,
+    /// A newer deployment went out while it built.
+    Replaced,
+    /// Its image is on its way to the node.
+    Deploying,
+}
+
+/// Only a building deployment finishes, so a retried finish, or one after a
+/// cancel, changes nothing and answers 409.
+pub(super) async fn finish(
+    State(state): State<AppState>,
+    builder: Builder,
+    Path(id): Path<String>,
+    body: Body,
+) -> Result<Response, ApiError> {
+    let d = match claimed(&state, &builder, &id).await {
+        Ok(d) => d,
+        Err(refused) => return Ok(refused),
+    };
+    let unreadable = || refuse(StatusCode::BAD_REQUEST, "The result couldn't be read.");
+    let Ok(body) = read_capped(body, MAX_FINISH_BYTES).await else {
+        return Ok(unreadable());
+    };
+    let Some(Ok(result)) = serde_json::Deserializer::from_slice(&body)
+        .into_iter::<BuildResult>()
+        .next()
+    else {
+        return Ok(unreadable());
+    };
+
+    let now = store::now();
+    let mut tx = state.store.write().await?;
+    let current = deployments::get(&mut *tx, d.id)
+        .await?
+        .ok_or(sqlx::Error::RowNotFound)?;
+    let digest = result.digest.trim();
+    let mut error = result.error.as_str();
+    if error.is_empty() && !digest.starts_with("sha256:") {
+        error = "The build finished without an image digest.";
+    }
+    let outcome = if current.status != Status::Building {
+        Outcome::Was(current.status)
+    } else if !error.is_empty() {
+        let error = truncate(error, MAX_ERROR_BYTES);
+        deployments::set_status(&mut *tx, d.id, Status::Failed, Some(error), now).await?;
+        Outcome::Failed
+    } else {
+        land(&mut tx, &current, builder.mesh_index, digest, now).await?
+    };
+    tx.commit().await?;
+
+    match outcome {
+        Outcome::Was(status) => {
+            return Ok(refuse(
+                StatusCode::CONFLICT,
+                &format!("This build was {status}."),
+            ));
+        }
+        Outcome::Failed => state.live.changed(),
+        Outcome::Replaced => {
+            state.live.build_log(d.id, REPLACED_LINE);
+            state.build_logs.append(d.id, REPLACED_LINE.as_bytes());
+            state.live.changed();
+        }
+        Outcome::Deploying => {
+            if let Err(err) = placement::place(&state.store, d.service_id).await {
+                tracing::warn!(
+                    service = d.service_id,
+                    error = report(&err),
+                    "place a service"
+                );
+            }
+            state.changed();
+        }
+    }
+    Ok(StatusCode::OK.into_response())
+}
+
+/// Lands a built image: it deploys, unless a newer deployment went out
+/// while it built.
+async fn land(
+    tx: &mut store::Tx,
+    current: &deployments::Deployment,
+    mesh_index: i64,
+    digest: &str,
+    now: time::OffsetDateTime,
+) -> Result<Outcome, sqlx::Error> {
+    let at = now.unix_timestamp();
+    let svc = service::get(&mut **tx, current.service_id)
+        .await?
+        .ok_or(sqlx::Error::RowNotFound)?;
+    let image = format!(
+        "{}@{digest}",
+        image_ref(mesh_index, svc.project_id, svc.id, current.id)
+    );
+    // A rollback, a redeploy or another build went out while this one
+    // built: it is older, so it never deploys over them.
+    let newer = sqlx::query_scalar!(
+        "SELECT COUNT(*) FROM deployments
+         WHERE service_id = ? AND id > ? AND status IN ('deploying', 'active')",
+        svc.id,
+        current.id
+    )
+    .fetch_one(&mut **tx)
+    .await?;
+    if newer > 0 {
+        let log = sqlx::query_scalar!("SELECT build_log FROM deployments WHERE id = ?", current.id)
+            .fetch_one(&mut **tx)
+            .await?;
+        let full = log + REPLACED_LINE;
+        let cut = current.build_log_cut || full.len() > MAX_BUILD_LOG_BYTES;
+        let kept = tail(&full, MAX_BUILD_LOG_BYTES);
+        // Its image is kept, to roll back to.
+        sqlx::query!(
+            "UPDATE deployments SET status = 'removed', image = ?, build_log = ?,
+               build_log_cut = ?, finished_at = ?
+             WHERE id = ? AND status = 'building'",
+            image,
+            kept,
+            cut,
+            at,
+            current.id
+        )
+        .execute(&mut **tx)
+        .await?;
+        Ok(Outcome::Replaced)
+    } else {
+        sqlx::query!(
+            "UPDATE deployments SET status = 'deploying', image = ?
+             WHERE id = ? AND status = 'building'",
+            image,
+            current.id
+        )
+        .execute(&mut **tx)
+        .await?;
+        // A newer image replaces older ones not yet running.
+        sqlx::query!(
+            "UPDATE deployments SET status = 'removed', finished_at = ?
+             WHERE service_id = ? AND status = 'deploying' AND id < ?",
+            at,
+            svc.id,
+            current.id
+        )
+        .execute(&mut **tx)
+        .await?;
+        Ok(Outcome::Deploying)
+    }
+}

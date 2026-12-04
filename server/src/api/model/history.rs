@@ -1,0 +1,283 @@
+//! History: stored metrics as lines, headline tiles and top lists, read from
+//! `ClickHouse`.
+
+use serde::{Deserialize, Serialize};
+use utoipa::openapi::RefOr;
+use utoipa::openapi::schema::{
+    ArrayBuilder, KnownFormat, ObjectBuilder, Schema, SchemaFormat, SchemaType, Type,
+};
+use utoipa::{IntoParams, PartialSchema, ToResponse, ToSchema};
+
+use super::schema::enum_with_default;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+pub enum HistoryErrorCode {
+    #[serde(rename = "E_HISTORY_OFF")]
+    Off,
+    #[serde(rename = "E_HISTORY_UNAVAILABLE")]
+    Unavailable,
+    #[serde(rename = "E_PARAM")]
+    Param,
+}
+
+// Every history answer's error body; `message` says what is wrong with a
+// parameter.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct HistoryError {
+    #[schema(inline)]
+    pub code: HistoryErrorCode,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub message: Option<String>,
+}
+
+/// History is off; ClickHouse isn't connected (E_HISTORY_OFF).
+#[allow(
+    clippy::doc_markdown,
+    reason = "the doc comment is the contract's description, word for word"
+)]
+#[derive(ToResponse)]
+pub struct HistoryOff(pub HistoryError);
+
+/// ClickHouse isn't answering (E_HISTORY_UNAVAILABLE).
+#[allow(
+    clippy::doc_markdown,
+    reason = "the doc comment is the contract's description, word for word"
+)]
+#[derive(ToResponse)]
+pub struct HistoryUnavailable(pub HistoryError);
+
+/// A parameter is wrong (E_PARAM).
+#[allow(
+    clippy::doc_markdown,
+    reason = "the doc comment is the contract's description, word for word"
+)]
+#[derive(ToResponse)]
+pub struct HistoryInvalid(pub HistoryError);
+
+// `[t, v]`: `t` in Unix seconds, `v` null where nothing was kept. A tuple
+// struct is a JSON array, and `t` stays an integer on the wire.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct HistoryPoint(pub i64, pub Option<f64>);
+
+// Written by hand: the derive has no fixed-length array of a nullable item.
+impl PartialSchema for HistoryPoint {
+    fn schema() -> RefOr<Schema> {
+        let value = ObjectBuilder::new()
+            .schema_type(SchemaType::from_iter([Type::Number, Type::Null]))
+            .format(Some(SchemaFormat::KnownFormat(KnownFormat::Double)));
+        ArrayBuilder::new()
+            .description(Some(
+                "[t, v]: t is Unix seconds and never null; v is the value, null where nothing was kept.",
+            ))
+            .min_items(Some(2))
+            .max_items(Some(2))
+            .items(value)
+            .into()
+    }
+}
+
+impl ToSchema for HistoryPoint {}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum HistoryUnit {
+    Cores,
+    Percent,
+    Bytes,
+    #[serde(rename = "bytes/s")]
+    BytesPerSecond,
+    Load,
+    #[serde(rename = "req/min")]
+    RequestsPerMinute,
+    #[serde(rename = "ms")]
+    Milliseconds,
+    Count,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct HistoryLine {
+    /// The metric, or metric:group with by
+    pub key: String,
+    pub metric: String,
+    /// The group's key with by; "other" for the rest past the top 10
+    #[schema(required)]
+    pub group: Option<String>,
+    pub label: String,
+    pub unit: HistoryUnit,
+    pub points: Vec<HistoryPoint>,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct DeployMarker {
+    /// Unix seconds
+    pub at: i64,
+    pub deployment_id: i64,
+    pub service_id: i64,
+    pub label: String,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct HistorySeries {
+    /// Unix seconds
+    pub from: i64,
+    /// Unix seconds
+    pub to: i64,
+    /// Seconds
+    #[schema(value_type = isize)]
+    pub step: i64,
+    pub series: Vec<HistoryLine>,
+    pub deploys: Vec<DeployMarker>,
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TileKey {
+    Requests,
+    ErrorRate,
+    P95,
+    Cpu,
+    Memory,
+    Egress,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct HistoryTile {
+    #[schema(inline)]
+    pub key: TileKey,
+    #[schema(required)]
+    pub value: Option<f64>,
+    /// Null where the range before is older than retention keeps
+    #[schema(required)]
+    pub previous: Option<f64>,
+    pub unit: HistoryUnit,
+    pub spark: Vec<HistoryPoint>,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct HistorySummary {
+    pub from: i64,
+    pub to: i64,
+    pub tiles: Vec<HistoryTile>,
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct HistoryTopRow {
+    pub key: String,
+    pub requests: i64,
+    /// Responses with status 500 and up
+    pub errors: i64,
+    /// Milliseconds
+    #[schema(required)]
+    pub p95: Option<f64>,
+    /// Bytes sent to clients
+    pub bytes: i64,
+}
+
+// The rows, busiest first.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct HistoryTop {
+    pub rows: Vec<HistoryTopRow>,
+    pub warnings: Vec<String>,
+}
+
+// What a history read is about. Every scope but the fleet names one row by
+// `id`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum HistoryScope {
+    Fleet,
+    Server,
+    Project,
+    Service,
+    Deployment,
+}
+
+// How far back a history read goes; an hour when left out.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub enum HistoryRange {
+    #[default]
+    #[serde(rename = "1h")]
+    Hour,
+    #[serde(rename = "6h")]
+    SixHours,
+    #[serde(rename = "24h")]
+    Day,
+    #[serde(rename = "7d")]
+    Week,
+    #[serde(rename = "30d")]
+    Month,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SeriesBy {
+    Service,
+    Server,
+    Replica,
+    StatusClass,
+    Country,
+    Path,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TopBy {
+    Path,
+    Country,
+    Status,
+    ClientIp,
+}
+
+// `GET /api/history/series`.
+#[allow(
+    clippy::doc_markdown,
+    reason = "the doc comments are the contract's descriptions, word for word"
+)]
+#[derive(Debug, Clone, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct HistorySeriesParams {
+    #[param(inline)]
+    pub scope: HistoryScope,
+    /// The server, project, service or deployment; not for fleet.
+    pub id: Option<i64>,
+    /// Comma list: cpu, cpu_percent, memory, memory_percent, network_rx, network_tx, disk_read, disk_write, load1, disk_used, requests, errors_4xx, errors_5xx, error_rate, p50, p95, p99, egress
+    pub metrics: String,
+    #[serde(default)]
+    #[param(schema_with = enum_with_default::<HistoryRange>)]
+    pub range: HistoryRange,
+    #[param(inline)]
+    pub by: Option<SeriesBy>,
+}
+
+// `GET /api/history/summary`.
+#[derive(Debug, Clone, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct HistorySummaryParams {
+    #[param(inline)]
+    pub scope: HistoryScope,
+    /// The server, project, service or deployment; not for fleet.
+    pub id: Option<i64>,
+    #[serde(default)]
+    #[param(schema_with = enum_with_default::<HistoryRange>)]
+    pub range: HistoryRange,
+}
+
+// `GET /api/history/top`.
+#[derive(Debug, Clone, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct HistoryTopParams {
+    #[param(inline)]
+    pub scope: HistoryScope,
+    /// The server, project, service or deployment; not for fleet.
+    pub id: Option<i64>,
+    #[serde(default)]
+    #[param(schema_with = enum_with_default::<HistoryRange>)]
+    pub range: HistoryRange,
+    #[param(inline)]
+    pub by: TopBy,
+    #[param(value_type = Option<isize>, minimum = 1, maximum = 50)]
+    pub limit: Option<i64>,
+}

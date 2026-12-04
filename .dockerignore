@@ -1,8 +1,16 @@
-# The build context for Dockerfile: only the Go server, Kaji (the server
-# imports kaji/nodeapi) and the web app. Everything else stays out.
+# The build context for Dockerfile: the Cargo workspace (every crate, since
+# the workspace needs all of its members), the server's query metadata, and
+# the web app. Everything else stays out.
 *
-!/server/
+!/Cargo.toml
+!/Cargo.lock
+!/rust-toolchain.toml
+!/.sqlx/
+!/proto/
+!/torii/
+!/agent/
 !/kaji/
+!/server/
 !/web/
 
 # Never in the context, wherever they are.
@@ -12,12 +20,17 @@
 /storage/
 /log/
 /tmp/
+/target/
 **/.env*
 **/node_modules/
 **/.DS_Store
 
+# Not part of the build: the API contract and other images' files.
+/server/api/
+/*/Dockerfile
+/*/Dockerfile.dockerignore
+
 # Build outputs.
-/server/meridian
 /web/.next/
 /web/*.tsbuildinfo
 /web/next-env.d.ts

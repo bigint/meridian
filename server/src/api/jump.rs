@@ -1,0 +1,101 @@
+//! The jump box: apps, servers and projects whose names match what was
+//! typed, names that start with it first, then the shortest.
+
+use std::cmp::Reverse;
+
+use axum::Json;
+use axum::extract::State;
+use utoipa_axum::router::OpenApiRouter;
+use utoipa_axum::routes;
+
+use super::events::escape_like;
+use super::model::{JumpKind, JumpParams, JumpResult, JumpResults};
+use super::{ApiError, AppState, Query};
+
+/// How many matches the menu shows; each query fetches as many.
+const LIMIT: usize = 8;
+/// The longest search kept, in characters.
+const MAX_QUERY: usize = 100;
+
+pub fn routes() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new().routes(routes!(jump))
+}
+
+/// Apps, servers and projects whose names match, best first
+#[utoipa::path(
+    get,
+    path = "/api/jump",
+    operation_id = "jump",
+    params(JumpParams),
+    responses(
+        (status = 200, description = "Up to eight matches.", body = JumpResults),
+        (status = 401, description = "Not signed in."),
+    )
+)]
+async fn jump(
+    State(state): State<AppState>,
+    Query(params): Query<JumpParams>,
+) -> Result<Json<JumpResults>, ApiError> {
+    let query: String = params.q.trim().chars().take(MAX_QUERY).collect();
+    if query.is_empty() {
+        return Ok(Json(JumpResults {
+            results: Vec::new(),
+        }));
+    }
+    let escaped = escape_like(&query);
+    let pattern = format!("%{escaped}%");
+    let prefix = format!("{escaped}%");
+    let read = state.store.read();
+
+    // Each query already orders its own matches; the merge below orders
+    // them all the same way.
+    let apps = sqlx::query!(
+        r#"SELECT id AS "id!", name FROM services WHERE name LIKE ?1 ESCAPE '!'
+           ORDER BY (name LIKE ?2 ESCAPE '!') DESC, length(name), name LIMIT 8"#,
+        pattern,
+        prefix
+    )
+    .fetch_all(read)
+    .await?;
+    let servers = sqlx::query!(
+        r#"SELECT id AS "id!", name FROM servers
+           WHERE name LIKE ?1 ESCAPE '!' OR hostname LIKE ?1 ESCAPE '!'
+           ORDER BY (name LIKE ?2 ESCAPE '!') DESC, length(name), name LIMIT 8"#,
+        pattern,
+        prefix
+    )
+    .fetch_all(read)
+    .await?;
+    let projects = sqlx::query!(
+        r#"SELECT id AS "id!", name FROM projects WHERE name LIKE ?1 ESCAPE '!'
+           ORDER BY (name LIKE ?2 ESCAPE '!') DESC, length(name), name LIMIT 8"#,
+        pattern,
+        prefix
+    )
+    .fetch_all(read)
+    .await?;
+
+    let apps = apps.into_iter().map(|r| (JumpKind::App, r.id, r.name));
+    let servers = servers
+        .into_iter()
+        .map(|r| (JumpKind::Server, r.id, r.name));
+    let projects = projects
+        .into_iter()
+        .map(|r| (JumpKind::Project, r.id, r.name));
+    let mut results: Vec<JumpResult> = apps
+        .chain(servers)
+        .chain(projects)
+        .map(|(kind, id, name)| JumpResult { kind, id, name })
+        .collect();
+    let lower = query.to_lowercase();
+    // Stable, so equal names keep the order apps, servers, projects.
+    results.sort_by_cached_key(|r| {
+        (
+            Reverse(r.name.to_lowercase().starts_with(&lower)),
+            r.name.len(),
+            r.name.clone(),
+        )
+    });
+    results.truncate(LIMIT);
+    Ok(Json(JumpResults { results }))
+}

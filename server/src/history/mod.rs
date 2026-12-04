@@ -1,0 +1,153 @@
+//! Owned by server-obs: history, read from ClickHouse. The series (one
+//! metric over a range, grouped, with deploy markers), the summary tiles and
+//! the top lists the pages chart, for one scope (the fleet, a server, a
+//! project, a service or a deployment) over a named range; how long each
+//! table keeps data; and the names series groups are labelled with.
+//!
+//! Every value reaches ClickHouse as a query parameter. The SQL is put
+//! together only from constants in this module, chosen by enums.
+//!
+//! Interface others use (MQL, owned by server-mql): [`retention`],
+//! [`kept_days`], [`shorten`], [`Labeler`] and [`ParamError`]. The API
+//! (`api::history`) calls [`series`], [`summary`] and [`top`].
+
+mod deploys;
+mod labels;
+mod metrics;
+mod ranges;
+mod series;
+mod summary;
+mod top;
+
+use std::collections::HashSet;
+use std::time::Duration;
+
+use time::OffsetDateTime;
+
+pub use self::labels::Labeler;
+pub use self::ranges::Scope;
+pub use self::series::{SeriesQuery, series};
+pub use self::summary::summary;
+pub use self::top::top;
+use crate::clickhouse::{
+    ClickHouseError, Retention, TABLE_BUILD_LOGS, TABLE_CONTAINER_METRICS, TABLE_HOST_METRICS,
+    TABLE_HTTP, TABLE_LOGS,
+};
+use crate::store::Store;
+
+/// The group of the series past the top ten.
+pub const OTHER: &str = "other";
+
+/// A parameter a page sent that history can't use; its message is shown.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("{message}")]
+pub struct ParamError {
+    pub message: String,
+}
+
+impl ParamError {
+    pub fn new(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+        }
+    }
+}
+
+/// Why a history read failed.
+#[derive(Debug, thiserror::Error)]
+pub enum ReadError {
+    /// The request asks for something history can't answer as asked.
+    #[error(transparent)]
+    Param(#[from] ParamError),
+    #[error("history")]
+    ClickHouse(#[from] ClickHouseError),
+    #[error("history: read the store")]
+    Store(#[from] sqlx::Error),
+}
+
+/// How long the settings keep each kind of data.
+pub async fn retention(store: &Store) -> Result<Retention, sqlx::Error> {
+    let row = sqlx::query!("SELECT event_days, metrics_days FROM observability WHERE id = 1")
+        .fetch_optional(store.read())
+        .await?;
+    Ok(row.map_or_else(Retention::default, |r| Retention {
+        event_days: r.event_days,
+        metrics_days: r.metrics_days,
+    }))
+}
+
+/// How many days `table` keeps, as retention sets it: raw metrics a week at
+/// most, events their own days, rollups the metrics days.
+pub fn kept_days(table: &str, retention: Retention) -> i64 {
+    match table {
+        TABLE_HOST_METRICS | TABLE_CONTAINER_METRICS => retention.metrics_days.min(7),
+        TABLE_LOGS | TABLE_BUILD_LOGS | TABLE_HTTP => retention.event_days,
+        _ => retention.metrics_days,
+    }
+}
+
+/// Moves `from` up to the oldest whole `step` every table still keeps, and
+/// says so once a table: `W_RANGE_SHORTENED: <table> is kept for <n> days`.
+pub fn shorten(
+    tables: &[&str],
+    from: OffsetDateTime,
+    now: OffsetDateTime,
+    step: Duration,
+    retention: Retention,
+) -> (OffsetDateTime, Vec<String>) {
+    let step = i64::try_from(step.as_secs()).unwrap_or(i64::MAX).max(1);
+    let (from, warnings) = shorten_secs(
+        tables,
+        from.unix_timestamp(),
+        now.unix_timestamp(),
+        step,
+        retention,
+    );
+    (
+        OffsetDateTime::from_unix_timestamp(from).unwrap_or(now),
+        warnings,
+    )
+}
+
+/// [`shorten`] in Unix seconds.
+fn shorten_secs(
+    tables: &[&str],
+    from: i64,
+    now: i64,
+    step: i64,
+    retention: Retention,
+) -> (i64, Vec<String>) {
+    let mut from = from;
+    let mut warnings = Vec::new();
+    let mut seen = HashSet::new();
+    for table in tables {
+        if !seen.insert(*table) {
+            continue;
+        }
+        let days = kept_days(table, retention);
+        let oldest = now - days * 86_400;
+        if from >= oldest {
+            continue;
+        }
+        // Up to the next whole step, so the first point has all its data.
+        let mut start = truncate(oldest, step);
+        if start < oldest {
+            start += step;
+        }
+        from = from.max(start);
+        warnings.push(format!(
+            "W_RANGE_SHORTENED: {table} is kept for {days} days"
+        ));
+    }
+    (from, warnings)
+}
+
+/// Seconds from 0001-01-01 to the Unix epoch: steps are whole multiples
+/// counted from there, as the pages' ranges always were, which differs from
+/// counting from 1970 only for steps that don't divide a day.
+const YEAR_ONE: i64 = 62_135_596_800;
+
+/// `secs` down to a whole multiple of `step` (counted from year one).
+fn truncate(secs: i64, step: i64) -> i64 {
+    secs - (secs + YEAR_ONE).rem_euclid(step)
+}

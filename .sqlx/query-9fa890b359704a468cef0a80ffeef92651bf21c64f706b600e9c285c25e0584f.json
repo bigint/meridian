@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE servers SET name = ?, hostname = ?, roles = ?, public_ip = ?,\n               wg_public_key = ?, deleted_at = NULL, mesh_index = ?, node_index = ?,\n               updated_at = ?\n             WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 9
+    },
+    "nullable": []
+  },
+  "hash": "9fa890b359704a468cef0a80ffeef92651bf21c64f706b600e9c285c25e0584f"
+}

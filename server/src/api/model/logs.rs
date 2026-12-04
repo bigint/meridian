@@ -1,0 +1,62 @@
+//! The logs and traffic pages: what they stream, and the grant to stream it.
+
+use serde::Serialize;
+use utoipa::ToSchema;
+
+use super::common::{NamedRef, StringMap};
+
+// One container the page merges: a short label that tells it apart, and a
+// tone (0 to 7) that stays the same while the set doesn't change.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct LogSource {
+    pub id: i64,
+    /// The container's full id, as its agent reported it. Stored log rows keep its first 12 characters as replica.
+    pub container_id: String,
+    pub label: String,
+    pub server: String,
+    pub title: String,
+    #[schema(value_type = isize)]
+    pub tone: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum LogStream {
+    Logs,
+    Traffic,
+}
+
+// The container a one-container page is about.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct LogPlacement {
+    pub id: i64,
+    /// The deployment it runs, from the meridian.deployment label Kaji sets; null when the container has none or its agent doesn't send it.
+    #[schema(required)]
+    pub deployment_id: Option<i64>,
+    pub name: String,
+    #[schema(required)]
+    pub state: Option<String>,
+    pub running: bool,
+    pub server: NamedRef,
+    #[schema(required)]
+    pub app: Option<NamedRef>,
+}
+
+// `targets` names, by the 12-character container id Torii's request lines
+// carry, the containers a proxy among the sources can send to.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct LogView {
+    #[schema(inline)]
+    pub stream: LogStream,
+    pub grant: String,
+    pub sources: Vec<LogSource>,
+    pub targets: StringMap,
+    #[schema(required)]
+    pub app: Option<NamedRef>,
+    #[schema(required)]
+    pub placement: Option<LogPlacement>,
+    #[schema(value_type = isize)]
+    pub servers_count: usize,
+    #[schema(value_type = isize)]
+    pub proxy_servers: usize,
+}

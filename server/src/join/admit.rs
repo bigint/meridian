@@ -1,0 +1,259 @@
+//! A join: one use of a join token, which adds the server (or takes back
+//! its row when the same machine joined before) with its place on the mesh
+//! and a new agent token of its own.
+
+use std::collections::HashSet;
+
+use meridian_proto::node::{JoinRequest, JoinResult, Role as WireRole};
+use sqlx::types::Json;
+use time::OffsetDateTime;
+
+use super::{JoinError, MAX_NODES, MAX_SERVERS, address, subnet};
+use crate::agents;
+use crate::events::{self, Event, Subject, SubjectType};
+use crate::servers::Role;
+use crate::store::{Store, Tx};
+
+/// Uses `request`'s token once to add its server. The server gets the
+/// lowest free mesh index, and the lowest free node index when it is a
+/// node; a machine joining again keeps its indexes, but only with the
+/// WireGuard key it kept on disk, since a machine id alone is the client's
+/// word.
+pub async fn join(
+    store: &Store,
+    request: &JoinRequest,
+    now: OffsetDateTime,
+) -> Result<JoinResult, JoinError> {
+    let at = now.unix_timestamp();
+    let mut tx = store.write().await?;
+    let digest = agents::digest(&request.token).to_vec();
+    let token = sqlx::query!(
+        r#"SELECT id, roles AS "roles: Json<Vec<Role>>", expires_at, used_at
+           FROM join_tokens WHERE digest = ?"#,
+        digest
+    )
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(JoinError::Gone)?;
+    if token.used_at.is_some() || now >= token.expires_at {
+        return Err(JoinError::Gone);
+    }
+    let Json(roles) = token.roles;
+    let is_node = roles.contains(&Role::Node);
+    let host = match request.hostname.trim() {
+        "" => "server",
+        host => host,
+    };
+    let machine_id = Some(request.machine_id.as_str()).filter(|m| !m.is_empty());
+
+    let existing = match machine_id {
+        Some(machine) => {
+            sqlx::query_as!(
+                Existing,
+                r#"SELECT id, wg_public_key, mesh_index, node_index,
+                 deleted_at IS NOT NULL AS "deleted!: bool"
+               FROM servers WHERE machine_id = ?"#,
+                machine
+            )
+            .fetch_optional(&mut *tx)
+            .await?
+        }
+        None => None,
+    };
+    let (mesh_index, node_index) =
+        place(&mut tx, existing.as_ref(), &request.wg_public_key, is_node).await?;
+    let server = Joined {
+        host,
+        machine_id,
+        roles: &roles,
+        public_ip: Some(request.public_ip.as_str()).filter(|ip| !ip.is_empty()),
+        key: Some(request.wg_public_key.as_str()).filter(|k| !k.is_empty()),
+        mesh_index,
+        node_index,
+    };
+    let id = save(&mut tx, existing.map(|e| e.id), &server, at).await?;
+    let used = sqlx::query!(
+        "UPDATE join_tokens SET used_at = ?, server_id = ? WHERE id = ? AND used_at IS NULL",
+        at,
+        id,
+        token.id
+    )
+    .execute(&mut *tx)
+    .await?;
+    if used.rows_affected() == 0 {
+        return Err(JoinError::Gone);
+    }
+    let (agent, agent_token) = agents::create(&mut *tx, host, false, now).await?;
+    sqlx::query!(
+        "UPDATE agent_tokens SET server_id = ?, updated_at = ? WHERE id = ?",
+        id,
+        at,
+        agent.id
+    )
+    .execute(&mut *tx)
+    .await?;
+    let names: Vec<&str> = roles.iter().map(|r| r.as_str()).collect();
+    events::record(
+        &mut *tx,
+        Event {
+            action: "server.joined",
+            actor: None,
+            subject: Some(Subject {
+                kind: SubjectType::Server,
+                id,
+            }),
+            details: events::summary(format!("{host} joined as {}", names.join(", "))),
+            at: now,
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(JoinResult {
+        server_id: id,
+        agent_token,
+        roles: roles.iter().map(|r| wire_role(*r)).collect(),
+        mesh_address: address(mesh_index),
+        subnet: node_index.map_or_default(subnet),
+    })
+}
+
+/// The server a machine id already names.
+struct Existing {
+    id: i64,
+    wg_public_key: Option<String>,
+    mesh_index: Option<i64>,
+    node_index: Option<i64>,
+    deleted: bool,
+}
+
+/// A joining server's row.
+struct Joined<'a> {
+    host: &'a str,
+    machine_id: Option<&'a str>,
+    roles: &'a [Role],
+    public_ip: Option<&'a str>,
+    key: Option<&'a str>,
+    mesh_index: i64,
+    node_index: Option<i64>,
+}
+
+/// The server's mesh index, and its node index when it is a node. A
+/// machine joining again keeps its own, but only with the WireGuard key it
+/// kept; a removed server joins as new, since its old indexes may belong to
+/// someone else by now.
+async fn place(
+    tx: &mut Tx,
+    existing: Option<&Existing>,
+    key: &str,
+    is_node: bool,
+) -> Result<(i64, Option<i64>), JoinError> {
+    let (mut mesh_index, mut node_index) = (None, None);
+    if let Some(server) = existing
+        && !server.deleted
+    {
+        if server.wg_public_key.as_deref() != Some(key) {
+            return Err(JoinError::Taken);
+        }
+        (mesh_index, node_index) = (server.mesh_index, server.node_index);
+    }
+    let mesh_index = match mesh_index {
+        Some(n) => n,
+        None => lowest_free(used_mesh_indexes(tx).await?, MAX_SERVERS)?,
+    };
+    let node_index = match (is_node, node_index) {
+        (false, _) => None,
+        (true, Some(k)) => Some(k),
+        (true, None) => Some(lowest_free(used_node_indexes(tx).await?, MAX_NODES)?),
+    };
+    Ok((mesh_index, node_index))
+}
+
+/// Writes the server's row: the one `existing` names, whose old agent
+/// tokens die with the old install, or a new one. Returns its id.
+async fn save(
+    tx: &mut Tx,
+    existing: Option<i64>,
+    server: &Joined<'_>,
+    at: i64,
+) -> Result<i64, sqlx::Error> {
+    let roles = Json(server.roles);
+    if let Some(id) = existing {
+        sqlx::query!(
+            "UPDATE servers SET name = ?, hostname = ?, roles = ?, public_ip = ?,
+               wg_public_key = ?, deleted_at = NULL, mesh_index = ?, node_index = ?,
+               updated_at = ?
+             WHERE id = ?",
+            server.host,
+            server.host,
+            roles,
+            server.public_ip,
+            server.key,
+            server.mesh_index,
+            server.node_index,
+            at,
+            id
+        )
+        .execute(&mut **tx)
+        .await?;
+        sqlx::query!(
+            "UPDATE agent_tokens SET revoked_at = ?, updated_at = ?
+             WHERE server_id = ? AND revoked_at IS NULL",
+            at,
+            at,
+            id
+        )
+        .execute(&mut **tx)
+        .await?;
+        return Ok(id);
+    }
+    sqlx::query_scalar!(
+        "INSERT INTO servers (name, hostname, machine_id, roles, public_ip, mesh_index,
+           node_index, wg_public_key, labels, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, '{}', ?, ?)
+         RETURNING id",
+        server.host,
+        server.host,
+        server.machine_id,
+        roles,
+        server.public_ip,
+        server.mesh_index,
+        server.node_index,
+        server.key,
+        at,
+        at
+    )
+    .fetch_one(&mut **tx)
+    .await
+}
+
+/// The lowest index from 1 to `max` that `used` lacks.
+fn lowest_free(used: Vec<i64>, max: i64) -> Result<i64, JoinError> {
+    let used: HashSet<i64> = used.into_iter().collect();
+    (1..=max).find(|n| !used.contains(n)).ok_or(JoinError::Full)
+}
+
+async fn used_mesh_indexes(tx: &mut Tx) -> Result<Vec<i64>, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"SELECT mesh_index AS "mesh_index!" FROM servers
+           WHERE deleted_at IS NULL AND mesh_index IS NOT NULL"#
+    )
+    .fetch_all(&mut **tx)
+    .await
+}
+
+async fn used_node_indexes(tx: &mut Tx) -> Result<Vec<i64>, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"SELECT node_index AS "node_index!" FROM servers
+           WHERE deleted_at IS NULL AND node_index IS NOT NULL"#
+    )
+    .fetch_all(&mut **tx)
+    .await
+}
+
+fn wire_role(role: Role) -> WireRole {
+    match role {
+        Role::Control => WireRole::Control,
+        Role::Builder => WireRole::Builder,
+        Role::Node => WireRole::Node,
+    }
+}

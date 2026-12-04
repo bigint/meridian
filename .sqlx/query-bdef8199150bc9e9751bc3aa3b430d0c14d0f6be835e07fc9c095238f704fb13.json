@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM tunnel",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": []
+  },
+  "hash": "bdef8199150bc9e9751bc3aa3b430d0c14d0f6be835e07fc9c095238f704fb13"
+}

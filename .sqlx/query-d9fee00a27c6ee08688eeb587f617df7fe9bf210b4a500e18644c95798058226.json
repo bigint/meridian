@@ -1,0 +1,86 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT event_days, metrics_days, clickhouse_url, clickhouse_user, clickhouse_database,\n           connected_at\n         FROM observability WHERE id = 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "event_days",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "observability",
+            "name": "event_days"
+          }
+        }
+      },
+      {
+        "name": "metrics_days",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "observability",
+            "name": "metrics_days"
+          }
+        }
+      },
+      {
+        "name": "clickhouse_url",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "observability",
+            "name": "clickhouse_url"
+          }
+        }
+      },
+      {
+        "name": "clickhouse_user",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "observability",
+            "name": "clickhouse_user"
+          }
+        }
+      },
+      {
+        "name": "clickhouse_database",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "observability",
+            "name": "clickhouse_database"
+          }
+        }
+      },
+      {
+        "name": "connected_at",
+        "ordinal": 5,
+        "type_info": "Datetime",
+        "origin": {
+          "Table": {
+            "table": "observability",
+            "name": "connected_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "d9fee00a27c6ee08688eeb587f617df7fe9bf210b4a500e18644c95798058226"
+}

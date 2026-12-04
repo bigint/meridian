@@ -22,7 +22,7 @@ That one server runs everything. The installer prints Meridian's URL and a setup
 4. **Variables are encrypted at rest.** Only you, signed in, can read them. They never appear in logs, events or build output.
 5. **Generic.** Any provider, any VM or LXC container. Nodes need no open ports: Cloudflare reaches them through tunnels.
 6. **For one person.** One account, made at first run, does everything. There are no invites and no roles.
-7. **Small.** Meridian itself is one container: a Go server, a Next.js app and SQLite.
+7. **Small.** Meridian itself is one container: a Rust server, a Next.js app and SQLite.
 
 ## How it works
 
@@ -53,9 +53,9 @@ That one server runs everything. The installer prints Meridian's URL and a setup
 ## Development
 
 ```bash
-bin/setup        # installs the Go modules and the web app's packages
+bin/setup        # installs the Rust tools and the web app's packages
 bin/dev          # the app on :3000
-bin/ci           # everything CI runs: format, vet, lint, types and security
+bin/ci           # everything CI runs: format, clippy, lint, types and security
 ```
 
 Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md); report vulnerabilities as [SECURITY.md](SECURITY.md) describes.

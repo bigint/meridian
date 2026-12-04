@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT mesh_index AS \"mesh_index!\" FROM servers\n           WHERE deleted_at IS NULL AND mesh_index IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "mesh_index!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "servers",
+            "name": "mesh_index"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "ab28b17dbba788a5582b084a3d95eefaf8737c38f269519089f0c888345ad2be"
+}

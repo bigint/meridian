@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE agent_tokens SET server_id = NULL, updated_at = ? WHERE server_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "cfaa10d0753f0c9bc2fbf00c425ce0f43f13e2cc1eb63a63e964f0b1ffa74d2c"
+}

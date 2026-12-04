@@ -1,0 +1,33 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT project_id, COUNT(*) AS \"services!: i64\" FROM services GROUP BY project_id",
+  "describe": {
+    "columns": [
+      {
+        "name": "project_id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "services",
+            "name": "project_id"
+          }
+        }
+      },
+      {
+        "name": "services!: i64",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "df756dfd0fc6cf1cb582fdb370ca21fcbf94ad7f81dda00c7aa2c284203ebad8"
+}

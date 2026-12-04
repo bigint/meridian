@@ -6,12 +6,15 @@
 //! At start, builds claimed before a restart and never heard from go back to
 //! the queue; while Meridian runs, a build whose builder goes quiet fails.
 //! Both run in the scheduler ([`requeue_stale`], [`fail_quiet_builds`]).
+//! Between builds, a builder asks which images its registry may let go of
+//! (`prune`).
 //!
-//! Routes: the four in [`routes`], outside `openapi.yaml`.
+//! Routes: the six in [`routes`], outside `openapi.yaml`.
 
 mod claim;
 mod finish;
 mod log;
+mod prune;
 mod source;
 mod sweep;
 
@@ -23,7 +26,7 @@ use axum::http::StatusCode;
 use axum::http::request::Parts;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use meridian_proto::build::CLAIM_PATH;
+use meridian_proto::build::{CLAIM_PATH, PRUNE_PATH, PRUNED_PATH};
 
 use crate::api::AppState;
 use crate::api::error::{ApiError, error_body};
@@ -46,15 +49,29 @@ pub fn routes() -> Router<AppState> {
         .route("/agent/builds/{id}/source", get(source::source))
         .route("/agent/builds/{id}/log", post(log::log))
         .route("/agent/builds/{id}/finish", post(finish::finish))
+        .route(PRUNE_PATH, post(prune::prune))
+        .route(PRUNED_PATH, post(prune::pruned))
 }
 
 /// Where a builder pushes a deployment's image: its registry on the mesh,
 /// named for the project and service, tagged with the deployment.
 pub fn image_ref(builder_mesh_index: i64, project: i64, service: i64, deployment: i64) -> String {
     format!(
-        "{}:{REGISTRY_PORT}/{project}-{service}:d{deployment}",
-        join::address(builder_mesh_index)
+        "{}:{REGISTRY_PORT}/{}:{}",
+        join::address(builder_mesh_index),
+        repository(project, service),
+        tag(deployment)
     )
+}
+
+/// A service's repository in a builder's registry.
+fn repository(project: i64, service: i64) -> String {
+    format!("{project}-{service}")
+}
+
+/// A deployment's tag in its service's repository.
+fn tag(deployment: i64) -> String {
+    format!("d{deployment}")
 }
 
 /// `text` with each NUL, which Postgres text can't hold, made U+FFFD; invalid

@@ -9,12 +9,10 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use sqlx::PgConnection;
 use time::OffsetDateTime;
 
-use super::state::{State, health_rank, worst};
+use super::state::{State, health_rank};
 use crate::ingest;
 use crate::servers::{Labels, Server};
 
-/// The one role a service runs as: meridian-node's role name for it.
-pub const WEB_ROLE: &str = "web";
 /// The server labels the board filters and groups by.
 pub const LABELS: [&str; 3] = ["region", "provider", "role"];
 
@@ -72,9 +70,7 @@ impl Host {
     }
 }
 
-/// One app on one server. Its state is the worst of its roles': each role
-/// the service is placed with here, and each role running here that it
-/// isn't placed with, has its own.
+/// One app on one server, and its state there.
 #[derive(Clone, Debug)]
 pub struct Cell {
     pub app_id: i64,
@@ -87,7 +83,6 @@ pub struct Cell {
     pub health: String,
     /// The release's version; blank when there is none.
     pub release: String,
-    pub role_states: BTreeMap<String, State>,
 }
 
 impl Cell {
@@ -147,7 +142,6 @@ pub struct Board {
 
 /// One container running a service on a server.
 struct Container {
-    role: String,
     version: String,
     health: String,
 }
@@ -220,15 +214,9 @@ impl Board {
         containers: &[Container],
     ) -> Option<Cell> {
         let host = self.servers.get(&server_id)?;
-        let mut roles: Vec<&str> = if assigned { vec![WEB_ROLE] } else { vec![] };
-        let mut by_role: HashMap<&str, Vec<String>> = HashMap::new();
         let mut versions = Vec::new();
         let mut health: Option<(&str, usize)> = None;
         for c in containers {
-            if !roles.contains(&c.role.as_str()) {
-                roles.push(&c.role);
-            }
-            push_unique(by_role.entry(&c.role).or_default(), &c.version);
             push_unique(&mut versions, &c.version);
             if !c.health.is_empty() {
                 let rank = health_rank(&c.health);
@@ -238,21 +226,7 @@ impl Board {
             }
         }
         let release = self.releases.get(&app_id).cloned().unwrap_or_default();
-        let role_states: BTreeMap<String, State> = roles
-            .into_iter()
-            .filter_map(|role| {
-                let ran = by_role.get(role).map_or(&[][..], Vec::as_slice);
-                State::decide(
-                    assigned && role == WEB_ROLE,
-                    ran,
-                    &release,
-                    host.reporting,
-                    host.stale,
-                )
-                .map(|state| (role.to_owned(), state))
-            })
-            .collect();
-        let state = worst(role_states.values().copied())?;
+        let state = State::decide(assigned, &versions, &release, host.reporting, host.stale)?;
         Some(Cell {
             app_id,
             server_id,
@@ -260,7 +234,6 @@ impl Board {
             versions,
             health: health.map_or_default(|(h, _)| h.to_owned()),
             release,
-            role_states,
         })
     }
 }
@@ -346,12 +319,11 @@ async fn running(
     struct Row {
         service_id: i64,
         server_id: i64,
-        role: Option<String>,
         version: Option<String>,
         health: Option<String>,
     }
     let placements = sqlx::query_as::<_, Row>(
-        "SELECT service_id, server_id, role, version, health
+        "SELECT service_id, server_id, version, health
            FROM placements WHERE state = 'running' AND service_id IS NOT NULL
            ORDER BY id",
     )
@@ -365,7 +337,6 @@ async fn running(
                 .entry((p.service_id, p.server_id))
                 .or_default()
                 .push(Container {
-                    role: p.role.unwrap_or_default(),
                     version: p.version.unwrap_or_default(),
                     health: p.health.unwrap_or_default(),
                 });

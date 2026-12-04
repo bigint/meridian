@@ -1,6 +1,11 @@
 //! The firewall rules that let containers on different servers reach each
 //! other through `wg0` with their own addresses and keep them off the
 //! builder's registry, added with the `iptables` binary when missing.
+//!
+//! The rules that must run before Docker's own sit in chains of Meridian's,
+//! each jumped to first from the chain Docker writes to. Docker inserts at
+//! the top of those chains whenever it makes a network, so every pass puts
+//! the jump back on top when it isn't.
 
 use std::io;
 use std::process::{ExitStatus, Stdio};
@@ -9,7 +14,7 @@ use std::time::Duration;
 use tokio::process::Command;
 use tokio_util::sync::CancellationToken;
 
-use crate::mesh::{CONTAINER_RANGE, INTERFACE, SERVER_RANGE};
+use crate::mesh::{BUILD_BRIDGE, CONTAINER_RANGE, INTERFACE, SERVER_RANGE};
 
 /// Let containers on one server reach those on another through `wg0`.
 /// Docker's own rules would drop forwarded traffic between a bridge and
@@ -20,10 +25,36 @@ const CONTAINER_RULES: [[&str; 6]; 3] = [
     ["-o", INTERFACE, "-s", CONTAINER_RANGE, "-j", "ACCEPT"],
 ];
 
+/// A chain of Meridian's, jumped to first from Docker's `from` in `table`.
+struct Chain {
+    table: &'static str,
+    from: &'static str,
+    name: &'static str,
+    rules: &'static [&'static [&'static str]],
+}
+
 /// The raw table's rules, matched before Docker's NAT and filter rules see
-/// a packet, so on its original destination.
-const RAW_CHAIN: &str = "PREROUTING";
-const RAW_RULES: [&[&str]; 2] = [&MESH_IN_RULE, &REGISTRY_RULE];
+/// a packet, so on its original destination; and the nat table's, matched
+/// before Docker's masquerade.
+const CHAINS: [Chain; 2] = [
+    Chain {
+        table: "raw",
+        from: "PREROUTING",
+        name: "MERIDIAN-PREROUTING",
+        rules: &[
+            &MESH_IN_RULE,
+            &REGISTRY_RULE,
+            &BUILD_TO_SERVERS_RULE,
+            &BUILD_TO_CONTAINERS_RULE,
+        ],
+    },
+    Chain {
+        table: "nat",
+        from: "POSTROUTING",
+        name: "MERIDIAN-POSTROUTING",
+        rules: &[&KEEP_ADDRESS_RULE],
+    },
+];
 
 /// Lets the mesh reach containers by their address. Docker 28 and later
 /// drop, in the raw table, any packet for a container's address that didn't
@@ -50,15 +81,26 @@ const REGISTRY_RULE: [&str; 10] = [
     "DROP",
 ];
 
+/// Keeps builds off the mesh. A build's `RUN` steps run in buildkitd's
+/// network, on [`BUILD_BRIDGE`]: they reach the internet for their packages,
+/// but no server's mesh address (the registry, a proxy's mesh listener,
+/// another server through `wg0`) and no container. Dropped on the packet's
+/// original destination, before Docker's NAT sends it to the registry's
+/// container. meridian-builder pushes the image from the host, which never
+/// passes here.
+const BUILD_TO_SERVERS_RULE: [&str; 6] = ["-i", BUILD_BRIDGE, "-d", SERVER_RANGE, "-j", "DROP"];
+/// And off every container, on this server or another.
+const BUILD_TO_CONTAINERS_RULE: [&str; 6] =
+    ["-i", BUILD_BRIDGE, "-d", CONTAINER_RANGE, "-j", "DROP"];
+
 /// Keeps a container's own address on its way to another server's
 /// containers. Docker masquerades whatever leaves a bridge, which would give
 /// every container's traffic over `wg0` its server's mesh address: a proxy
 /// that trusts another node's proxy couldn't tell it from any app beside
 /// it. Every node routes the others' container subnets over `wg0`, so the
-/// replies find their way back. Matched first in the nat table's
-/// `POSTROUTING`, ahead of Docker's masquerade.
-const NAT_CHAIN: &str = "POSTROUTING";
-const NO_MASQUERADE_RULE: [&str; 8] = [
+/// replies find their way back. Accepting ends the nat table for the
+/// packet, ahead of Docker's masquerade.
+const KEEP_ADDRESS_RULE: [&str; 8] = [
     "-s",
     CONTAINER_RANGE,
     "-d",
@@ -66,7 +108,7 @@ const NO_MASQUERADE_RULE: [&str; 8] = [
     "-o",
     INTERFACE,
     "-j",
-    "RETURN",
+    "ACCEPT",
 ];
 
 /// How long, in seconds, `iptables` waits for the xtables lock another
@@ -97,31 +139,13 @@ pub enum FirewallError {
     Cancelled { args: String },
 }
 
-/// Adds each raw and nat rule and each `DOCKER-USER` rule unless it is
-/// there.
+/// Makes each of Meridian's chains with its rules, jumped to first, and
+/// adds each `DOCKER-USER` rule, whatever is missing.
 pub(super) async fn ensure_rules(shutdown: &CancellationToken) -> Result<(), FirewallError> {
-    let first = RAW_RULES
-        .into_iter()
-        .map(|rule| ("raw", RAW_CHAIN, rule))
-        .chain([("nat", NAT_CHAIN, &NO_MASQUERADE_RULE[..])]);
-    for (table, chain, rule) in first {
-        let at = |action: &'static str| {
-            let mut args = vec!["-t", table, action, chain];
-            if action == "-I" {
-                args.push("1");
-            }
-            args.extend(rule);
-            args
-        };
-        if !present(&at("-C"), shutdown).await? {
-            iptables(&at("-I"), shutdown).await?;
-        }
+    for chain in &CHAINS {
+        ensure_chain(chain, shutdown).await?;
     }
-    if let Err(err) = iptables(&["-N", "DOCKER-USER"], shutdown).await
-        && !matches!(&err, FirewallError::Failed { output, .. } if output.contains("exists"))
-    {
-        return Err(err);
-    }
+    new_chain("filter", "DOCKER-USER", shutdown).await?;
     for rule in CONTAINER_RULES {
         let with = |action| [&[action, "DOCKER-USER"], &rule[..]].concat();
         if !present(&with("-C"), shutdown).await? {
@@ -131,13 +155,55 @@ pub(super) async fn ensure_rules(shutdown: &CancellationToken) -> Result<(), Fir
     Ok(())
 }
 
+/// Makes `chain` unless it is there, adds whichever of its rules is
+/// missing, and moves the jump to it to the top of its `from` chain unless
+/// it is the first rule there.
+async fn ensure_chain(chain: &Chain, shutdown: &CancellationToken) -> Result<(), FirewallError> {
+    let Chain {
+        table,
+        from,
+        name,
+        rules,
+    } = *chain;
+    new_chain(table, name, shutdown).await?;
+    for rule in rules {
+        let with = |action| [&["-t", table, action, name], *rule].concat();
+        if !present(&with("-C"), shutdown).await? {
+            iptables(&with("-A"), shutdown).await?;
+        }
+    }
+    let listed = iptables(&["-t", table, "-S", from], shutdown).await?;
+    let first = listed.lines().find(|line| line.starts_with("-A "));
+    if first == Some(format!("-A {from} -j {name}").as_str()) {
+        return Ok(());
+    }
+    let jump = |action| ["-t", table, action, from, "-j", name];
+    while present(&jump("-C"), shutdown).await? {
+        iptables(&jump("-D"), shutdown).await?;
+    }
+    iptables(&["-t", table, "-I", from, "1", "-j", name], shutdown).await?;
+    Ok(())
+}
+
+/// Makes the chain `name` in `table` unless it is there.
+async fn new_chain(
+    table: &str,
+    name: &str,
+    shutdown: &CancellationToken,
+) -> Result<(), FirewallError> {
+    match iptables(&["-t", table, "-N", name], shutdown).await {
+        Err(FirewallError::Failed { output, .. }) if output.contains("exists") => Ok(()),
+        result => result.map(drop),
+    }
+}
+
 /// Whether the rule an `iptables -C` call checks is there. Only a check
 /// iptables answered with "no such rule" (exit 1) says it isn't: one that
 /// timed out, never ran or gave up on the xtables lock (exit 4) says
 /// nothing, and inserting then could add the rule twice.
 async fn present(check: &[&str], shutdown: &CancellationToken) -> Result<bool, FirewallError> {
     match iptables(check, shutdown).await {
-        Ok(()) => Ok(true),
+        Ok(_) => Ok(true),
         Err(FirewallError::Failed { status, .. }) if status.code() == Some(1) => Ok(false),
         Err(err) => Err(err),
     }
@@ -145,8 +211,8 @@ async fn present(check: &[&str], shutdown: &CancellationToken) -> Result<bool, F
 
 /// Runs `iptables -w 10 <args>`, waiting up to [`LOCK_WAIT`] for the
 /// xtables lock, killed after [`CALL_TIMEOUT`] or if meridian-node is
-/// shutting down.
-async fn iptables(args: &[&str], shutdown: &CancellationToken) -> Result<(), FirewallError> {
+/// shutting down; what it printed.
+async fn iptables(args: &[&str], shutdown: &CancellationToken) -> Result<String, FirewallError> {
     let joined = || args.join(" ");
     let output = Command::new("iptables")
         .args(["-w", LOCK_WAIT])
@@ -161,7 +227,7 @@ async fn iptables(args: &[&str], shutdown: &CancellationToken) -> Result<(), Fir
         () = shutdown.cancelled() => return Err(FirewallError::Cancelled { args: joined() }),
     };
     if output.status.success() {
-        return Ok(());
+        return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
     }
     let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
     text.push_str(&String::from_utf8_lossy(&output.stderr));

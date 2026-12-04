@@ -33,7 +33,6 @@ pub struct Container {
     pub name: String,
     pub image: String,
     pub service: String,
-    pub role: String,
     pub version: String,
     pub kind: ContainerKind,
     /// One of Docker's states, or empty.
@@ -198,7 +197,6 @@ fn container(sent: wire::Container) -> Container {
         name: first(&sent.name, 255).to_owned(),
         image: first(&sent.image, 255).to_owned(),
         service: first(&sent.service, 128).to_owned(),
-        role: first(&sent.role, 64).to_owned(),
         version: first(&sent.version, 128).to_owned(),
         kind: sent.kind,
         state: if STATES.contains(&sent.state.as_str()) {

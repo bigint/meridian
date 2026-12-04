@@ -34,6 +34,10 @@ pub const MTU: u32 = 1420;
 pub const CONTAINER_RANGE: &str = "10.211.0.0/16";
 /// Holds every server's mesh address.
 pub const SERVER_RANGE: &str = "10.210.0.0/16";
+/// The bridge of BuildKit's Docker network on a builder, where every
+/// build's own code runs: kept off the other two ranges. Matched by
+/// interface, not address, since a privileged build can forge its source.
+pub const BUILD_BRIDGE: &str = "meridian-build";
 /// Where the private key lives unless `MERIDIAN_MESH_KEY` says otherwise.
 pub const DEFAULT_KEY_PATH: &str = "/var/lib/meridian-node/wg.key";
 

@@ -5,6 +5,8 @@ mod cli;
 mod control;
 mod first_bytes;
 mod health;
+mod idle;
+mod limits;
 mod proxy;
 mod remote;
 mod serve;
@@ -14,6 +16,7 @@ mod stdout;
 mod table;
 mod tls;
 mod trust;
+mod upstream;
 
 use std::env;
 use std::io::{self, Write as _};

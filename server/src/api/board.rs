@@ -232,7 +232,6 @@ pub(super) fn cell_json(cell: &Cell) -> BoardCell {
         version: optional(cell.version()),
         health: optional(&cell.health),
         release: optional(&cell.release),
-        role_states: cell.role_states.clone(),
     }
 }
 

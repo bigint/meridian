@@ -30,7 +30,6 @@ export const ServerAppsView = () => {
               <th scope="col">Running</th>
               <th scope="col">Service</th>
               <th scope="col">State</th>
-              <th scope="col">Roles</th>
             </tr>
           </thead>
           <tbody>
@@ -51,11 +50,10 @@ export const ServerAppsView = () => {
                 <td>
                   <StateBadge state={cell.state} />
                 </td>
-                <td>{Object.keys(cell.role_states).join(", ")}</td>
               </tr>
             ))}
             {cells.length === 0 && (
-              <EmptyRow columns={4}>Nothing assigned here.</EmptyRow>
+              <EmptyRow columns={3}>Nothing assigned here.</EmptyRow>
             )}
           </tbody>
         </Table>

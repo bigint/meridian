@@ -4,7 +4,7 @@
 //! wrong ends up in its log and its result.
 
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Duration;
 
 use meridian_proto::build::{BuildJob, BuildResult, MAX_ERROR_BYTES};
@@ -17,6 +17,7 @@ use super::api::{Api, ApiError, Finished};
 use super::command::{self, StepError};
 use super::log::{self, BuildLog};
 use super::plan::{self, PlanError};
+use super::push::{self, PushError};
 use super::source::{self, SourceError};
 use crate::meridian::cut;
 
@@ -37,12 +38,8 @@ pub enum JobError {
     Plan(#[from] PlanError),
     #[error(transparent)]
     Step(#[from] StepError),
-    #[error("buildctl wrote no metadata")]
-    NoMetadata(#[source] io::Error),
-    #[error("buildctl metadata")]
-    Metadata(#[source] serde_json::Error),
-    #[error("buildctl metadata has no containerimage.digest")]
-    NoDigest,
+    #[error("pushing the image")]
+    Push(#[from] PushError),
     #[error("the build took longer than {} minutes", BUILD_TIMEOUT.as_secs() / 60)]
     TimedOut,
 }
@@ -127,8 +124,8 @@ async fn within_timeout(
     }
 }
 
-/// Checks out the job's source, runs its steps and returns the pushed
-/// image's digest.
+/// Checks out the job's source, runs its steps, pushes the image they
+/// exported and returns its digest.
 async fn build_image(
     api: &Api,
     config: &Config,
@@ -149,7 +146,8 @@ async fn build_image(
             log.line(format_args!("$ {step}"));
             command::run(step, dir, &config.buildkit_host, log, cancel).await?;
         }
-        read_digest(&plan::metadata_path(dir)).await
+        let lock = config.registry_lock.as_deref();
+        Ok(push::push(&plan::image_dir(dir), &job.image, lock, log, cancel).await?)
     }
     .await;
     remove(work).await;
@@ -181,17 +179,4 @@ async fn remove(work: TempDir) {
         Ok(Err(err)) => tracing::warn!("removing {}: {err}", path.display()),
         Err(err) => tracing::warn!("removing {}: {err}", path.display()),
     }
-}
-
-/// The pushed image's digest, from buildctl's metadata file.
-async fn read_digest(path: &Path) -> Result<String, JobError> {
-    let raw = tokio::fs::read(path).await.map_err(JobError::NoMetadata)?;
-    let metadata: serde_json::Map<String, serde_json::Value> =
-        serde_json::from_slice(&raw).map_err(JobError::Metadata)?;
-    metadata
-        .get("containerimage.digest")
-        .and_then(serde_json::Value::as_str)
-        .filter(|digest| digest.starts_with("sha256:"))
-        .map(str::to_owned)
-        .ok_or(JobError::NoDigest)
 }

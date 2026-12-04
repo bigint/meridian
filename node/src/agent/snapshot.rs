@@ -90,7 +90,6 @@ async fn containers(docker: &Docker) -> Result<Vec<Container>, DockerError> {
             name: inspected.name,
             image: inspected.image,
             service: class.service,
-            role: class.role,
             version: class.version,
             kind: class.kind,
             state: inspected.status,

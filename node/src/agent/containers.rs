@@ -6,8 +6,8 @@ use std::fs;
 use meridian_proto::agent::snapshot::ContainerKind;
 use meridian_proto::agent::telemetry::Ids;
 use meridian_proto::container::{
-    APP_LABEL, DEPLOYMENT_ID_LABEL, PROJECT_ID_LABEL, PROXY_NAME, ROLE_LABEL, SERVICE_ID_LABEL,
-    VERSION_LABEL,
+    APP_LABEL, DEPLOYMENT_ID_LABEL, PROJECT_ID_LABEL, PROXY_NAME, SERVICE_ID_LABEL, VERSION_LABEL,
+    service_of_app,
 };
 
 /// What a container's name and labels say it is to Meridian.
@@ -16,31 +16,27 @@ pub struct Class {
     pub kind: ContainerKind,
     /// Its `service` label; empty for the proxy.
     pub service: String,
-    /// Its `role` label; empty for the proxy.
-    pub role: String,
     /// Its `meridian.version` label, which a container renamed out of a
     /// new one's way still carries; empty for the proxy.
     pub version: String,
 }
 
-/// Whether a container is Meridian's. An app carries `service` and `role`
-/// labels, the way meridian-node labels it; the proxy is recognised by its
-/// name. Nothing else is Meridian's.
+/// Whether a container is Meridian's. An app carries a `service` label
+/// naming a service's app, `svc-<id>`, the way meridian-node labels it; the
+/// proxy is recognised by its name. Nothing else is Meridian's.
 pub fn classify(name: &str, labels: &HashMap<String, String>) -> Option<Class> {
     let label = |key: &str| labels.get(key).map_or("", String::as_str);
-    let (service, role) = (label(APP_LABEL), label(ROLE_LABEL));
-    if !service.is_empty() && !role.is_empty() {
+    let service = label(APP_LABEL);
+    if service_of_app(service).is_some() {
         return Some(Class {
             kind: ContainerKind::App,
             service: service.to_owned(),
-            role: role.to_owned(),
             version: label(VERSION_LABEL).to_owned(),
         });
     }
     (name == PROXY_NAME).then(|| Class {
         kind: ContainerKind::Proxy,
-        service: service.to_owned(),
-        role: role.to_owned(),
+        service: String::new(),
         version: String::new(),
     })
 }

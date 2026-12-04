@@ -36,7 +36,7 @@ pub type Peers = Vec<IpAddr>;
 /// One routed application: requests for any of its hosts go to its target.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Service {
-    /// `<app>-<role>`.
+    /// The app, `svc-<service id>`.
     pub name: String,
     /// The backend's `host:port`.
     pub target: String,

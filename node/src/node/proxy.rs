@@ -3,7 +3,7 @@
 //! services. The socket's directory is a volume meridian-node and the proxy
 //! both mount.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::net::IpAddr;
 use std::time::Duration;
 
@@ -17,6 +17,7 @@ use reqwest::StatusCode;
 use tokio_util::sync::CancellationToken;
 
 use super::docker::{DockerError, Engine, Restart, Spec, State};
+use crate::docker::short;
 
 /// The bridge the proxy and every unit's container join. On the mesh it is
 /// made on this server's container subnet, so other servers route to it.
@@ -272,6 +273,25 @@ impl Proxy<'_> {
             }) if status == StatusCode::NOT_FOUND => Ok(()),
             result => result,
         }
+    }
+
+    /// Stops routing every service whose target is one of the containers
+    /// `ids`, whatever it is called, so no route outlives what it points at.
+    pub async fn unroute(&self, ids: &[&str]) -> Result<(), ProxyError> {
+        let hosts: HashSet<&str> = ids.iter().map(|id| short(id)).collect();
+        let services: Vec<Service> = self
+            .control("list", CONTROL_TIMEOUT, self.control.list())
+            .await?;
+        for service in services {
+            let host = service
+                .target
+                .rsplit_once(':')
+                .map_or(service.target.as_str(), |(host, _)| host);
+            if hosts.contains(host) {
+                self.remove(&service.name).await?;
+            }
+        }
+        Ok(())
     }
 
     /// Replaces the proxy's remote routes with `routes`.

@@ -110,10 +110,7 @@ impl Deployer<'_> {
             .cloned()
             .unwrap_or_default();
         let existing = engine
-            .list(&[
-                (meridian_proto::container::APP_LABEL, &target.app),
-                (meridian_proto::container::ROLE_LABEL, spec::ROLE),
-            ])
+            .list(&[(meridian_proto::container::APP_LABEL, &target.app)])
             .await?;
         let plan = plan::plan(&name, &image_id, &hash, existing);
 
@@ -142,7 +139,7 @@ impl Deployer<'_> {
             // route to the old containers, which are about to stop.
             None => self
                 .proxy
-                .remove(&target.service())
+                .remove(&target.app)
                 .await
                 .map_err(DeployError::from),
         };
@@ -153,6 +150,14 @@ impl Deployer<'_> {
             return Err(err);
         }
 
+        // Whatever still routes to the old containers stops first.
+        let old: Vec<&str> = plan
+            .stop
+            .iter()
+            .chain(&plan.rename)
+            .map(|c| c.id.as_str())
+            .collect();
+        self.proxy.unroute(&old).await?;
         for old in &plan.stop {
             engine.retire(&old.id, STOP_TIMEOUT).await?;
         }
@@ -215,10 +220,10 @@ impl Deployer<'_> {
         target: &Target<'_>,
         health_path: &str,
     ) -> Result<(), DeployError> {
-        let service = target.service();
+        let service = &target.app;
         let to = format!("{}:{}", short(id), target.unit.port);
         let switch = super::proxy::Switch {
-            service: &service,
+            service,
             target: &to,
             hosts: &target.unit.domains,
             health_path,
@@ -228,7 +233,7 @@ impl Deployer<'_> {
             tracing::info!(unit = %target.unit.key, "switched {service} to {to}");
             return Ok(());
         };
-        match self.proxy.target(&service).await {
+        match self.proxy.target(service).await {
             Err(list) => Err(DeployError::OutcomeUnknown {
                 switch: report(&err),
                 list: report(&list),
@@ -236,7 +241,7 @@ impl Deployer<'_> {
                 target: to,
             }),
             Ok(Some(current)) if current == to => Err(DeployError::SwitchedNotFinished {
-                service,
+                service: service.clone(),
                 target: to,
             }),
             Ok(_) => Err(err.into()),

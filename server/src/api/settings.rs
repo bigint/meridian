@@ -12,7 +12,7 @@ use super::model::{
 };
 use super::servers::check_coordinates;
 use super::session::{auth_failure, user_json};
-use super::{ApiError, AppState, ClientIp, JsonBody, SignedIn};
+use super::{ApiError, AppState, JsonBody, SignedIn};
 use crate::auth::UserUpdate;
 use crate::events::{self, Event, Subject, SubjectType};
 use crate::form::FieldErrors;
@@ -141,7 +141,6 @@ async fn update_hub_location(
 async fn update_user_settings(
     State(state): State<AppState>,
     SignedIn { user, session }: SignedIn,
-    ClientIp(client): ClientIp,
     JsonBody(form): JsonBody<UserSettingsRequest>,
 ) -> Result<StatusCode, ApiError> {
     // Every key must carry a value; a blank password keeps the current one.
@@ -156,10 +155,11 @@ async fn update_user_settings(
         }
     }
     invalid.into_result()?;
-    // A password typed here is a guess at the account's, limited as a
-    // sign-in is.
+    // A password typed here is a guess at the account's, limited per
+    // session: only someone signed in can make one, so nobody else's
+    // attempts, at signing in or here, can refuse it.
     if !form.current_password.is_empty()
-        && let Err(retry_after) = state.auth.password_attempt(&client)
+        && let Err(retry_after) = state.auth.current_password_attempt(session.id)
     {
         return Err(ApiError::too_many("Try again later.", retry_after));
     }

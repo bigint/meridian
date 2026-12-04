@@ -3,11 +3,12 @@
 //! A snapshot finds its server in this order: the token's own server, the
 //! server with its machine id, then an unclaimed server it matches (made on
 //! a page before its agent ran), else a new one. A machine rebuilt under a
-//! new machine id takes back its old row once that row has been silent long
-//! enough. A token bound to one server can't report for another, and no
-//! other token can report for a server with a token of its own (see
-//! [`speaks_for`]). A removed server stays removed: its snapshots are
-//! refused until it joins again.
+//! new machine id joins the mesh as a new server; once the old one has been
+//! silent long enough, its services move to the new one and the old one is
+//! removed (see [`take_over`]). A token bound to one server can't report
+//! for another, and no other token can report for a server with a token of
+//! its own (see [`speaks_for`]). A removed server stays removed: its
+//! snapshots are refused until it joins again.
 
 use sqlx::PgConnection;
 use sqlx::types::Json;
@@ -16,6 +17,8 @@ use time::OffsetDateTime;
 use super::snapshot::Snapshot;
 use super::{is_ip, placements, reclaimable, stale};
 use crate::agents::{self, AgentToken, AgentTokenError};
+use crate::events::{self, Event, EventError, Subject, SubjectType};
+use crate::join::{self, JoinError};
 use crate::servers::{self, Server};
 use crate::store::Store;
 
@@ -37,6 +40,10 @@ pub enum IngestError {
     Store(#[from] sqlx::Error),
     #[error("apply snapshot")]
     AgentToken(#[from] AgentTokenError),
+    #[error("apply snapshot")]
+    Join(#[from] JoinError),
+    #[error("apply snapshot")]
+    Event(#[from] EventError),
 }
 
 /// The token problems a snapshot is refused with in the request, so the
@@ -89,7 +96,7 @@ pub async fn apply(store: &Store, snapshot: &Snapshot, token_id: i64) -> Result<
         return Err(IngestError::Rejected(REVOKED.to_owned()));
     }
     agents::touch(&mut *tx, &token, now).await?;
-    let server = claim(&mut tx, snapshot, &token, now).await?;
+    let (server, took_over) = claim(&mut tx, snapshot, &token, now).await?;
 
     let was_quiet = server.last_seen_at.is_none() || stale(&server, now);
     let machine_id = Some(snapshot.machine_id.as_str()).filter(|m| !m.is_empty());
@@ -142,24 +149,25 @@ pub async fn apply(store: &Store, snapshot: &Snapshot, token_id: i64) -> Result<
     }
     let placements_changed = placements::record(&mut tx, snapshot, server.id).await?;
     tx.commit().await?;
-    Ok(placements_changed || server_changed || was_quiet)
+    Ok(placements_changed || server_changed || was_quiet || took_over)
 }
 
-/// The server this snapshot speaks for, made if there is none.
+/// The server this snapshot speaks for, made if there is none, and whether
+/// it took over a rebuilt server's services.
 async fn claim(
     db: &mut PgConnection,
     snapshot: &Snapshot,
     token: &AgentToken,
     now: OffsetDateTime,
-) -> Result<Server, IngestError> {
+) -> Result<(Server, bool), IngestError> {
     let machine = snapshot.machine_id.as_str();
     if bound_elsewhere(db, token, machine, now).await? {
         return Err(IngestError::Rejected(
             "This token belongs to another server".to_owned(),
         ));
     }
-    let found = find(db, snapshot, token, now).await?;
-    let mut server = if let Some(server) = found {
+    let found = find(db, snapshot, token).await?;
+    let server = if let Some(server) = found {
         server
     } else {
         create(db, snapshot, now).await?
@@ -168,14 +176,17 @@ async fn claim(
         return Err(IngestError::Rejected(REMOVED.to_owned()));
     }
 
-    // A rebuild that reported before the old machine had been silent long
-    // enough made a row of its own. Once it has, that row moves onto the
-    // old one, which has the services.
+    // A rebuild joins with a new machine id, so it gets a row and a place on
+    // the mesh of its own. Once the old machine has been silent long enough,
+    // the old server's services move here. Only a node on the mesh takes
+    // them: it alone can run them.
+    let mut took_over = false;
     if server.machine_id.as_deref() == Some(machine)
-        && !has_services(db, server.id).await?
+        && server.is_live_node()
         && let Some(old) = reclaimable_named(db, snapshot, token, now).await?
     {
-        server = old;
+        take_over(db, &old, &server, now).await?;
+        took_over = true;
     }
 
     if !speaks_for(db, &server, token, now).await? {
@@ -192,7 +203,45 @@ async fn claim(
             .execute(&mut *db)
             .await?;
     }
-    Ok(server)
+    Ok((server, took_over))
+}
+
+/// Moves the services of `old`, a rebuilt server, to `new`, its rebuild,
+/// whose desired state then deploys them; and removes `old` as the Servers
+/// page does, so it leaves the mesh and gives up its indexes, and its agent
+/// tokens stop working. Its machine has been silent long enough to reclaim,
+/// so it holds no agent line to hang up; one left goes at its next recheck.
+async fn take_over(
+    db: &mut PgConnection,
+    old: &Server,
+    new: &Server,
+    now: OffsetDateTime,
+) -> Result<(), IngestError> {
+    sqlx::query("UPDATE services SET server_id = $1, updated_at = $2 WHERE server_id = $3")
+        .bind(new.id)
+        .bind(now)
+        .bind(old.id)
+        .execute(&mut *db)
+        .await?;
+    join::delete(db, old.id, now).await?;
+    events::record(
+        &mut *db,
+        Event {
+            action: "server.removed",
+            actor: None,
+            subject: Some(Subject {
+                kind: SubjectType::Server,
+                id: old.id,
+            }),
+            details: events::summary(format!(
+                "{} was rebuilt as {}, which took over its services",
+                old.name, new.name
+            )),
+            at: now,
+        },
+    )
+    .await?;
+    Ok(())
 }
 
 /// A new server for the snapshot, named by its host.
@@ -222,7 +271,6 @@ async fn find(
     db: &mut PgConnection,
     snapshot: &Snapshot,
     token: &AgentToken,
-    now: OffsetDateTime,
 ) -> Result<Option<Server>, IngestError> {
     if let Some(id) = token.server_id
         && let Some(server) = servers::get(&mut *db, id).await?
@@ -232,17 +280,15 @@ async fn find(
     if let Some(server) = by_machine_id(db, &snapshot.machine_id).await? {
         return Ok(Some(server));
     }
-    unclaimed(db, snapshot, token, now).await
+    unclaimed(db, snapshot).await
 }
 
 /// An unclaimed server (no machine id yet) with exactly this hostname, then
-/// this name; then a silent server with services known by this host; then
-/// the one unclaimed server whose name shares the host's first DNS label.
+/// this name; then the one unclaimed server whose name shares the host's
+/// first DNS label.
 async fn unclaimed(
     db: &mut PgConnection,
     snapshot: &Snapshot,
-    token: &AgentToken,
-    now: OffsetDateTime,
 ) -> Result<Option<Server>, IngestError> {
     let host = snapshot.hostname.as_str();
     let by_host = sqlx::query_scalar::<_, i64>(
@@ -268,9 +314,6 @@ async fn unclaimed(
     };
     if let Some(id) = by_name {
         return Ok(servers::get(&mut *db, id).await?);
-    }
-    if let Some(server) = reclaimable_named(db, snapshot, token, now).await? {
-        return Ok(Some(server));
     }
     if is_ip(host) {
         return Ok(None);
@@ -300,7 +343,7 @@ fn first_label(host: &str) -> &str {
 
 /// A server with services on it, known by exactly this host (hostname
 /// first, then name), whose agent has gone silent and that this token may
-/// speak for: a rebuilt machine takes it back.
+/// speak for: a rebuilt machine takes over its services.
 async fn reclaimable_named(
     db: &mut PgConnection,
     snapshot: &Snapshot,

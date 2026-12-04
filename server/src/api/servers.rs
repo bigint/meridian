@@ -92,21 +92,21 @@ async fn get_server(
         .await?
         .ok_or_else(|| ApiError::not_found("server"))?;
     // What runs now: every running container, else the newest stopped one
-    // per service and role. A container that never said when it started is
+    // per service. A container that never said when it started is
     // the oldest.
     let rows = sqlx::query_as::<_, PlacementRow>(
-        "SELECT p.id, p.service_id, p.container_id, p.name, p.kind, p.service, p.role, p.image,
+        "SELECT p.id, p.service_id, p.container_id, p.name, p.kind, p.service, p.image,
            p.version, p.state, p.health, p.started_at, p.deployment_id
          FROM placements p
          WHERE p.server_id = $1 AND (p.state = 'running' OR NOT EXISTS (
            SELECT 1 FROM placements newer
            WHERE newer.server_id = p.server_id AND newer.kind = p.kind
-             AND newer.service IS NOT DISTINCT FROM p.service AND newer.role IS NOT DISTINCT FROM p.role AND newer.id != p.id
+             AND newer.service IS NOT DISTINCT FROM p.service AND newer.id != p.id
              AND (newer.state = 'running'
                OR COALESCE(newer.started_at, '-infinity') > COALESCE(p.started_at, '-infinity')
                OR (COALESCE(newer.started_at, '-infinity') = COALESCE(p.started_at, '-infinity')
                  AND newer.id > p.id))))
-         ORDER BY p.service, p.role, p.name",
+         ORDER BY p.service, p.name",
     )
     .bind(id)
     .fetch_all(&mut *db)
@@ -136,7 +136,6 @@ async fn get_server(
                 name: p.name,
                 kind: p.kind,
                 service: p.service,
-                role: p.role,
                 image: p.image,
                 version: p.version,
                 state: p.state,
@@ -186,7 +185,6 @@ struct PlacementRow {
     name: String,
     kind: String,
     service: Option<String>,
-    role: Option<String>,
     image: Option<String>,
     version: Option<String>,
     state: Option<String>,

@@ -17,7 +17,6 @@ struct Shown {
     name: String,
     kind: String,
     service: String,
-    role: String,
     image: String,
     version: String,
     state: String,
@@ -35,7 +34,6 @@ struct Stored {
     kind: String,
     service_id: Option<i64>,
     service: Option<String>,
-    role: Option<String>,
     image: Option<String>,
     version: Option<String>,
     state: Option<String>,
@@ -54,7 +52,7 @@ pub async fn record(
 ) -> Result<bool, sqlx::Error> {
     let services = service_ids(db, snapshot, server).await?;
     let before: HashMap<String, Shown> = sqlx::query_as::<_, Stored>(
-        "SELECT container_id, name, kind, service_id, service, role, image, version, state,
+        "SELECT container_id, name, kind, service_id, service, image, version, state,
            health, started_at, deployment_id
          FROM placements WHERE server_id = $1",
     )
@@ -67,7 +65,6 @@ pub async fn record(
             name: p.name,
             kind: p.kind,
             service: p.service.unwrap_or_default(),
-            role: p.role.unwrap_or_default(),
             image: p.image.unwrap_or_default(),
             version: p.version.unwrap_or_default(),
             state: p.state.unwrap_or_default(),
@@ -93,7 +90,6 @@ pub async fn record(
             name: container.name.clone(),
             kind: container.kind.as_str().to_owned(),
             service: present(&container.service).unwrap_or_default().to_owned(),
-            role: present(&container.role).unwrap_or_default().to_owned(),
             image: container.image.clone(),
             version: present(&container.version).unwrap_or_default().to_owned(),
             state: present(&container.state).unwrap_or_default().to_owned(),
@@ -132,7 +128,6 @@ async fn upsert(
 ) -> Result<(), sqlx::Error> {
     let kind = container.kind.as_str();
     let service = present(&container.service);
-    let role = present(&container.role);
     let version = present(&container.version);
     let state = present(&container.state);
     let health = present(&container.health);
@@ -141,12 +136,12 @@ async fn upsert(
         .started_at
         .map(|t| t.replace_nanosecond(0).unwrap_or(t));
     sqlx::query(
-        "INSERT INTO placements (server_id, container_id, name, kind, service_id, service, role,
+        "INSERT INTO placements (server_id, container_id, name, kind, service_id, service,
            image, version, state, health, started_at, deployment_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
          ON CONFLICT (server_id, container_id) DO UPDATE SET
            name = excluded.name, kind = excluded.kind, service_id = excluded.service_id,
-           service = excluded.service, role = excluded.role, image = excluded.image,
+           service = excluded.service, image = excluded.image,
            version = excluded.version, state = excluded.state, health = excluded.health,
            started_at = excluded.started_at, deployment_id = excluded.deployment_id",
     )
@@ -156,7 +151,6 @@ async fn upsert(
     .bind(kind)
     .bind(service_id)
     .bind(service)
-    .bind(role)
     .bind(&container.image)
     .bind(version)
     .bind(state)

@@ -1,10 +1,14 @@
 //! Meridian's build endpoints, on top of the shared [`Meridian`] client:
-//! claim a build, fetch its source, append to its log and say how it ended.
+//! claim a build, fetch its source, append to its log and say how it ended;
+//! and, between builds, ask which images the registry may let go of.
 
 use std::time::Duration;
 
 use bytes::Bytes;
-use meridian_proto::build::{self, BuildJob, BuildResult, CLAIM_PATH};
+use meridian_proto::build::{
+    self, BuildJob, BuildResult, CLAIM_PATH, PRUNE_PATH, PRUNED_PATH, PruneList, PruneRequest,
+    Pruned,
+};
 use reqwest::{Method, Response, StatusCode, header};
 use tokio_util::sync::CancellationToken;
 
@@ -40,6 +44,10 @@ pub enum ApiError {
     Incomplete,
     #[error("encoding the build's result")]
     Encode(#[source] serde_json::Error),
+    #[error("POST {PRUNE_PATH}: decoding the answer")]
+    DecodePrune(#[source] serde_json::Error),
+    #[error("encoding a prune request")]
+    EncodePrune(#[source] serde_json::Error),
 }
 
 /// What Meridian said to a log post.
@@ -165,6 +173,41 @@ impl Api {
                 () = stop.cancelled() => return Err(err),
             }
         }
+    }
+
+    /// The images this builder's registry may let go of, given the
+    /// repositories it holds.
+    pub(super) async fn prune(&self, request: &PruneRequest) -> Result<PruneList, ApiError> {
+        let body = Bytes::from(serde_json::to_vec(request).map_err(ApiError::EncodePrune)?);
+        let (status, answer) = self
+            .call(
+                Method::POST,
+                PRUNE_PATH,
+                Some(body),
+                Some("application/json"),
+            )
+            .await?;
+        if status != StatusCode::OK {
+            return Err(status_error(Method::POST, PRUNE_PATH, status));
+        }
+        serde_json::from_slice(&answer).map_err(ApiError::DecodePrune)
+    }
+
+    /// Says which deployments' images are gone from the registry.
+    pub(super) async fn pruned(&self, pruned: &Pruned) -> Result<(), ApiError> {
+        let body = Bytes::from(serde_json::to_vec(pruned).map_err(ApiError::EncodePrune)?);
+        let (status, _) = self
+            .call(
+                Method::POST,
+                PRUNED_PATH,
+                Some(body),
+                Some("application/json"),
+            )
+            .await?;
+        if !status.is_success() {
+            return Err(status_error(Method::POST, PRUNED_PATH, status));
+        }
+        Ok(())
     }
 
     /// Sends one bounded request and reads at most [`MAX_ANSWER_BYTES`] of

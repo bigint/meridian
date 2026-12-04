@@ -39,7 +39,8 @@
 # passwords or a new identity. Before a new Meridian image starts on the
 # bundled Postgres, the records are dumped to /var/lib/meridian/backups.
 #
-# Back up the records with:
+# Back up the records, and keep a copy of /etc/meridian/meridian.env with
+# them: its MERIDIAN_SECRETS_KEY is the only key to the secrets they hold.
 #
 #   docker exec meridian-postgres pg_dump -U meridian meridian > meridian.sql
 set -eu
@@ -55,6 +56,9 @@ CLICKHOUSE_ENV=$ETC_DIR/clickhouse.env
 TLS_DIR=$ETC_DIR/tls
 NODE_STATE=/var/lib/meridian-node
 REGISTRY_DIR=/var/lib/meridian/registry
+# A push holds this file's lock, shared; the registry's garbage collector
+# takes it alone, so it never runs during a push.
+REGISTRY_LOCK=/var/lib/meridian/registry.lock
 BACKUP_DIR=/var/lib/meridian/backups
 # Third-party images, by digest. bin/ci checks that node/Dockerfile's
 # buildctl comes from the same BuildKit; bin/dev runs the same Postgres and
@@ -455,7 +459,12 @@ control() {
   step "Meridian: keys and certificate"
   detect_ip
   [ -n "$(setting MERIDIAN_SECRET_KEY)" ] || save MERIDIAN_SECRET_KEY "$(openssl rand -hex 64)"
-  [ -n "$(setting MERIDIAN_SECRETS_KEY)" ] || save MERIDIAN_SECRETS_KEY "$(openssl rand -base64 32)"
+  if [ -z "$(setting MERIDIAN_SECRETS_KEY)" ]; then
+    # A new key can't open the secrets the records already hold.
+    ! docker volume inspect meridian_postgres >/dev/null 2>&1 ||
+      die "the meridian_postgres volume holds the records, but MERIDIAN_SECRETS_KEY in $ENV_FILE is gone: restore it from that file's backup, then run this again"
+    save MERIDIAN_SECRETS_KEY "$(openssl rand -base64 32)"
+  fi
   mkdir -p "$TLS_DIR"
   # P-384: 256-bit curves are no longer trusted for signatures. A certificate
   # on any other curve is replaced, and every joined server needs the new
@@ -624,17 +633,69 @@ builder() {
   pull "$BUILDKIT_IMAGE" "$REGISTRY_IMAGE" "$BUILDER_IMAGE"
   mesh_ip="$(setting MERIDIAN_MESH_ADDRESS)"
   mkdir -p "$REGISTRY_DIR"
+  touch "$REGISTRY_LOCK"
+  # Builds run on a network of their own, its bridge named for it: they
+  # reach the internet, but meridian-node's firewall keeps whatever comes in
+  # on that bridge off the registry, the other servers and every container
+  # (node/src/mesh's BUILD_BRIDGE).
+  docker network inspect meridian-build >/dev/null 2>&1 ||
+    docker network create -o com.docker.network.bridge.name=meridian-build meridian-build >/dev/null ||
+    die "can't make Docker network meridian-build: docker network ls"
   # BuildKit listens only on its unix socket, which meridian-builder reaches
   # through the volume they share. meridian-builder has no Docker socket: it
-  # only runs buildctl and railpack.
-  unit buildkitd meridian-buildkitd -- --privileged \
+  # only runs buildctl and railpack, and pushes what BuildKit exports.
+  unit buildkitd meridian-buildkitd -- --privileged --network meridian-build \
     -v meridian_buildkit:/var/lib/buildkit -v meridian_buildkit_run:/run/buildkit \
     "$BUILDKIT_IMAGE" --addr "$BUILDKIT_HOST"
-  # The registry listens on the mesh address only, once wg0 has it.
+  # The registry listens on the mesh address only, once wg0 has it. It
+  # deletes the tags meridian-builder lets go of; its garbage collector, on
+  # a timer, frees their disk.
   unit registry meridian-registry --after meridian-node.service -- \
-    -p "$mesh_ip:5000:5000" -v "$REGISTRY_DIR:/var/lib/registry" "$REGISTRY_IMAGE"
+    -p "$mesh_ip:5000:5000" -e REGISTRY_STORAGE_DELETE_ENABLED=true \
+    -v "$REGISTRY_DIR:/var/lib/registry" "$REGISTRY_IMAGE"
   unit builder meridian-builder --wants meridian-buildkitd.service --stop 30 -- --network host --env-file "$CLIENT_ENV" \
-    -e BUILDKIT_HOST="$BUILDKIT_HOST" -v meridian_buildkit_run:/run/buildkit "$BUILDER_IMAGE" run
+    -e BUILDKIT_HOST="$BUILDKIT_HOST" -e MERIDIAN_REGISTRY="$mesh_ip:5000" \
+    -e MERIDIAN_REGISTRY_LOCK=/run/meridian/registry.lock \
+    -v meridian_buildkit_run:/run/buildkit -v "$REGISTRY_LOCK:/run/meridian/registry.lock:ro" \
+    "$BUILDER_IMAGE" run
+  registry_gc
+}
+
+# registry_gc: meridian-registry-gc.timer, which every day frees the disk
+# of the images no tag holds: the registry's garbage collector, under the
+# registry's lock, alone, so never during a push. It does nothing while the
+# registry isn't running.
+registry_gc() {
+  flock="$(command -v flock)" || die "Meridian needs flock, from util-linux"
+  gc_service="$(
+    printf '[Unit]\nDescription=Meridian: the registry garbage collector\n'
+    printf 'After=docker.service meridian-registry.service\nRequires=docker.service\n'
+    printf '\n[Service]\nType=oneshot\n'
+    printf 'ExecStart=%s -w 3600 -x %s /bin/sh -c '\''%s ps -q --filter name=^/meridian-registry$$ --filter status=running | grep -q . || exit 0; exec %s exec meridian-registry registry garbage-collect --delete-untagged /etc/distribution/config.yml'\''\n' \
+      "$flock" "$REGISTRY_LOCK" "$DOCKER" "$DOCKER"
+  )"
+  gc_timer="$(
+    printf '[Unit]\nDescription=Meridian: the registry garbage collector, daily\n'
+    printf '\n[Timer]\nOnCalendar=daily\nRandomizedDelaySec=1h\nPersistent=true\n'
+    printf '\n[Install]\nWantedBy=timers.target\n'
+  )"
+  gc_changed=no
+  for gc_unit in service timer; do
+    file="/etc/systemd/system/meridian-registry-gc.$gc_unit"
+    if [ "$gc_unit" = service ]; then text="$gc_service"; else text="$gc_timer"; fi
+    if [ "$(cat "$file" 2>/dev/null || true)" != "$text" ]; then
+      printf '%s\n' "$text" >"$file"
+      chmod 0644 "$file"
+      gc_changed=yes
+    fi
+  done
+  [ "$gc_changed" = no ] || systemctl daemon-reload
+  systemctl enable meridian-registry-gc.timer >/dev/null 2>&1 || die "can't enable meridian-registry-gc.timer: systemctl status meridian-registry-gc.timer"
+  if [ "$gc_changed" = yes ]; then
+    systemctl restart meridian-registry-gc.timer
+  else
+    systemctl start meridian-registry-gc.timer
+  fi
 }
 
 # --- the run ----------------------------------------------------------------

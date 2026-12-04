@@ -48,8 +48,6 @@ pub struct BoardCell {
     pub health: Option<String>,
     #[schema(required)]
     pub release: Option<String>,
-    /// Each role's state, for a server with more than one role.
-    pub role_states: BTreeMap<String, State>,
 }
 
 // `rows` and `columns` are service and server ids, or server and service

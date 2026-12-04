@@ -923,10 +923,6 @@ export interface components {
             version: string | null;
             health: string | null;
             release: string | null;
-            /** @description Each role's state, for a server with more than one role. */
-            role_states: {
-                [key: string]: components["schemas"]["DriftState"];
-            };
         };
         BoardGroup: {
             name: string;
@@ -1553,7 +1549,6 @@ export interface components {
             kind: string;
             /** @description The service name its labels give. */
             service: string | null;
-            role: string | null;
             image: string | null;
             version: string | null;
             state: string | null;

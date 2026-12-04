@@ -93,9 +93,6 @@ export const ServerContainersView = () => {
                             <Badge>{p.kind}</Badge>
                           </>
                         )}
-                        {p.role && (
-                          <span className="text-ink-faint"> · {p.role}</span>
-                        )}
                       </div>
                       {/* The long container name Meridian gives it, cut short with the
                           full name in its tooltip. */}

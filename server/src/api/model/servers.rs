@@ -64,8 +64,6 @@ pub struct PlacementInfo {
     #[schema(required)]
     pub service: Option<String>,
     #[schema(required)]
-    pub role: Option<String>,
-    #[schema(required)]
     pub image: Option<String>,
     #[schema(required)]
     pub version: Option<String>,

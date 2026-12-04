@@ -5,6 +5,7 @@
 //! meridian                              serve
 //! meridian setup-code                   print the code that opens first run
 //! meridian join-token --roles R[,R...]  make a join token and print it
+//! meridian reset-password               set the user's password from stdin
 //! meridian openapi                      print the API's openapi.yaml
 //! ```
 //!
@@ -13,7 +14,7 @@
 //! the code. A configuration error exits 78 (`EX_CONFIG`), which the
 //! installer's units don't restart.
 
-use std::io::{self, IsTerminal as _, Write as _};
+use std::io::{self, BufRead as _, IsTerminal as _, Write as _};
 use std::net::{Ipv4Addr, Ipv6Addr};
 use std::process::ExitCode;
 use std::time::Duration;
@@ -22,11 +23,12 @@ use anyhow::Context as _;
 use clap::{CommandFactory as _, FromArgMatches as _, Parser, Subcommand};
 use meridian_proto::runtime::{ANNOUNCE, EXIT_CONFIG, EXIT_INTERRUPTED, init_tracing};
 use meridian_server::api::{self, AppState};
+use meridian_server::auth::AuthError;
 use meridian_server::config::{self, Config};
 use meridian_server::store::{self, Store, StoreError};
 use meridian_server::tasks::Tasks;
 use meridian_server::{
-    auth, clickhouse, cloudflare, github, ingest, join, live, scheduler, telemetry, web,
+    auth, clickhouse, cloudflare, github, ingest, join, live, scheduler, telemetry, vault, web,
 };
 use tokio::net::TcpListener;
 use tokio::signal::unix::{Signal, SignalKind, signal};
@@ -68,6 +70,10 @@ enum Command {
         #[arg(long, value_name = "R[,R...]")]
         roles: String,
     },
+    /// Set a new password for the one user and sign out every session: the
+    /// way back in for a forgotten password. The password is read from
+    /// stdin, asked for twice at a terminal.
+    ResetPassword,
     /// Print the API's description, openapi.yaml.
     Openapi,
 }
@@ -84,6 +90,7 @@ fn main() -> ExitCode {
         Command::Serve => serve_command(),
         Command::SetupCode => setup_code(),
         Command::JoinToken { roles } => join_token(&roles),
+        Command::ResetPassword => reset_password(),
         Command::Openapi => openapi(),
     }
 }
@@ -132,6 +139,124 @@ fn join_token(roles: &str) -> ExitCode {
     }
 }
 
+/// `meridian reset-password`, beside the server: only
+/// `MERIDIAN_DATABASE_URL` matters. The password comes from stdin, never the
+/// command line, where `ps` would show it, and is printed nowhere.
+fn reset_password() -> ExitCode {
+    let password = match read_new_password() {
+        Ok(password) => password,
+        Err(err) => {
+            eprintln!("meridian: {err:#}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let reset = block_on(async {
+        let url = config::database_url_from_env()?;
+        let store = Store::open(&url).await?;
+        let reset = auth::reset_password(&store, password).await;
+        store.close().await;
+        anyhow::Ok(reset)
+    });
+    match reset.and_then(|reset| reset) {
+        Ok(Ok(user)) => print_line(&format!(
+            "Set a new password for {}; every session is signed out.",
+            user.email_address
+        )),
+        Ok(Err(AuthError::Invalid(errors))) => {
+            for problem in errors.fields().values().flatten() {
+                eprintln!("meridian: the password {problem}");
+            }
+            ExitCode::from(2)
+        }
+        Ok(Err(AuthError::NoUser)) => {
+            eprintln!(
+                "meridian: there is no account yet; open first run with the code from meridian setup-code"
+            );
+            ExitCode::FAILURE
+        }
+        Ok(Err(err)) => {
+            eprintln!("meridian: {:#}", anyhow::Error::from(err));
+            ExitCode::FAILURE
+        }
+        Err(err) => {
+            eprintln!("meridian: {err:#}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// The new password. At a terminal it is asked for twice, on stderr, with
+/// echo off where `stty` can turn it off; otherwise it is the first line of
+/// stdin, as `docker exec -i` pipes it.
+fn read_new_password() -> anyhow::Result<String> {
+    let stdin = io::stdin();
+    if !stdin.is_terminal() {
+        return read_secret_line()?
+            .context("no password on stdin: pipe one in, or run with docker exec -it");
+    }
+    let _quiet = Quiet::start();
+    eprint!("New password: ");
+    let first = read_secret_line()?.context("no password given")?;
+    eprint!("\nAgain: ");
+    let second = read_secret_line()?.context("no password given")?;
+    eprintln!();
+    anyhow::ensure!(first == second, "the two passwords don't match");
+    Ok(first)
+}
+
+/// One line of stdin without its line ending, or `None` at the end of
+/// input. Other whitespace is kept, as the sign-in form keeps it.
+fn read_secret_line() -> anyhow::Result<Option<String>> {
+    let mut line = String::new();
+    let read = io::stdin()
+        .lock()
+        .read_line(&mut line)
+        .context("read the password")?;
+    if read == 0 {
+        return Ok(None);
+    }
+    if line.ends_with('\n') {
+        line.pop();
+        if line.ends_with('\r') {
+            line.pop();
+        }
+    }
+    Ok(Some(line))
+}
+
+/// The terminal's echo, off while this lives, so a typed password isn't
+/// shown. Without `stty` it stays on, and the person is told so.
+struct Quiet {
+    off: bool,
+}
+
+impl Quiet {
+    fn start() -> Self {
+        let off = stty("-echo");
+        if !off {
+            eprintln!("meridian: can't hide what you type; it will show");
+        }
+        Self { off }
+    }
+}
+
+impl Drop for Quiet {
+    fn drop(&mut self) {
+        if self.off {
+            stty("echo");
+        }
+    }
+}
+
+/// Runs `stty` on the terminal on stdin; says whether it worked.
+fn stty(setting: &str) -> bool {
+    std::process::Command::new("stty")
+        .arg(setting)
+        .stdin(std::process::Stdio::inherit())
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
 /// `meridian openapi`.
 fn openapi() -> ExitCode {
     match api::openapi().to_yaml() {
@@ -166,7 +291,9 @@ fn serve_command() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
             tracing::error!(error = format!("{err:#}"), "stopped");
-            if matches!(err.downcast_ref(), Some(StoreError::Url(_))) {
+            if matches!(err.downcast_ref(), Some(StoreError::Url(_)))
+                || matches!(err.downcast_ref(), Some(vault::KeyCheckError::WrongKey))
+            {
                 ExitCode::from(EXIT_CONFIG)
             } else {
                 ExitCode::FAILURE
@@ -214,6 +341,9 @@ async fn serve_with(config: Config, store: Store) -> anyhow::Result<()> {
     let port = config.port;
     let version = config.version.clone();
     let state = AppState::new(config, store).context("start")?;
+    if let Some(vault) = &state.vault {
+        vault::check_key(&state.store, vault).await?;
+    }
     if state.vault.is_none() {
         tracing::warn!(
             "MERIDIAN_SECRETS_KEY is unset: variables, tokens and Cloudflare can't be kept"

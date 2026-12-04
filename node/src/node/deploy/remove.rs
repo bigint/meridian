@@ -1,39 +1,23 @@
-//! Taking an app off the host: the proxy stops routing each of its roles,
-//! then its containers stop and go, and their images once nothing uses
-//! them.
+//! Taking an app off the host: the proxy stops routing it, then its
+//! containers stop and go, and their images once nothing uses them.
 
-use std::collections::BTreeSet;
+use meridian_proto::container::APP_LABEL;
 
-use meridian_proto::container::{APP_LABEL, ROLE_LABEL};
-
-use super::spec::service;
 use super::{DeployError, remove_images};
 use crate::node::docker::Engine;
 use crate::node::proxy::{Proxy, STOP_TIMEOUT};
 
-/// Removes every container of `app` that has a role, after the proxy stops
-/// routing to it. A container with the app's label but no role is not a
-/// role's, and is left alone.
+/// Removes every container of `app`, after the proxy stops routing to it
+/// and to any of them. An app with none left asks nothing of the proxy,
+/// which a server that never ran a unit doesn't have.
 pub async fn remove(engine: &Engine, proxy: Proxy<'_>, app: &str) -> Result<(), DeployError> {
-    let containers = engine.list(&[(APP_LABEL, app)]).await?;
-    let roles: BTreeSet<&str> = containers
-        .iter()
-        .filter_map(|container| container.labels.get(ROLE_LABEL))
-        .map(String::as_str)
-        .filter(|role| !role.is_empty())
-        .collect();
-    for role in roles {
-        proxy.remove(&service(app, role)).await?;
+    let removed = engine.list(&[(APP_LABEL, app)]).await?;
+    if removed.is_empty() {
+        return Ok(());
     }
-    let removed: Vec<_> = containers
-        .into_iter()
-        .filter(|container| {
-            container
-                .labels
-                .get(ROLE_LABEL)
-                .is_some_and(|role| !role.is_empty())
-        })
-        .collect();
+    proxy.remove(app).await?;
+    let ids: Vec<&str> = removed.iter().map(|c| c.id.as_str()).collect();
+    proxy.unroute(&ids).await?;
     for container in &removed {
         engine.stop(&container.id, STOP_TIMEOUT).await?;
         engine.remove(&container.id).await?;

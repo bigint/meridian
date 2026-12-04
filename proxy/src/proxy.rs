@@ -27,12 +27,14 @@ use hyper_util::client::legacy::Client;
 use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::rt::{TokioExecutor, TokioIo, TokioTimer};
 use meridian_proto::access::{ACCESS_LEVEL, ACCESS_MSG, AccessLine};
+use tokio::sync::Semaphore;
 
 use crate::access_log::{self, AccessLog};
 use crate::remote::Remote;
 use crate::service::Service;
 use crate::table::{Lease, Table, host_only};
 use crate::trust::Trust;
+use crate::upstream::{Capped, Progress, StallBody};
 use meridian_proto::runtime::report;
 
 /// nginx's status for a client that went away before its response was
@@ -70,10 +72,26 @@ const HOP_BY_HOP: [HeaderName; 9] = [
 
 /// What the proxy sends a backend: the client's body, or none for a request
 /// that may go to a second address, which an [`Incoming`] can't.
-type UpstreamBody = Either<Incoming, Empty<Bytes>>;
+type UpstreamBody = Either<StallBody<Incoming>, Empty<Bytes>>;
 
-/// The client for backends: HTTP/1.1, pooled.
-pub type UpstreamClient = Client<HttpConnector, UpstreamBody>;
+/// The client for backends: HTTP/1.1, pooled, its connections capped.
+pub type UpstreamClient = Client<Capped<HttpConnector>, UpstreamBody>;
+
+/// How long a backend has to accept a connection, and how long a request
+/// waits for one of the capped backend connections to free up.
+const UPSTREAM_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long a backend has to answer with its response headers after it
+/// last took part of the request: a hung backend gives back its
+/// connections, and its client's, in bounded time. Generous for apps that
+/// answer slowly on purpose: a long poll is held up to a minute or two
+/// before its answer, an export or report may take minutes. SSE and
+/// streamed responses send their headers first, and a body streamed after
+/// them has no deadline, nor has an upload the backend keeps reading.
+const UPSTREAM_RESPONSE_TIMEOUT: Duration = Duration::from_secs(300);
+/// How long a request body may send nothing while its backend waits for
+/// more, as nginx's `client_body_timeout`: a stalled upload gives back its
+/// two connections, a slow one that keeps sending is never cut.
+const REQUEST_BODY_STALL_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// How long an idle connection to a backend is kept for the next request:
 /// under the 5s Node.js servers keep one and the 10s Meridian and another
@@ -81,16 +99,18 @@ pub type UpstreamClient = Client<HttpConnector, UpstreamBody>;
 /// backend is closing.
 const UPSTREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(4);
 
-pub fn upstream_client() -> UpstreamClient {
+/// The client for backends, its connections, idle ones included, each
+/// holding one of `permits`.
+pub fn upstream_client(permits: Arc<Semaphore>) -> UpstreamClient {
     let mut connector = HttpConnector::new();
-    connector.set_connect_timeout(Some(Duration::from_secs(10)));
+    connector.set_connect_timeout(Some(UPSTREAM_CONNECT_TIMEOUT));
     connector.set_keepalive(Some(Duration::from_secs(30)));
     connector.set_nodelay(true);
     Client::builder(TokioExecutor::new())
         .pool_timer(TokioTimer::new())
         .pool_idle_timeout(UPSTREAM_IDLE_TIMEOUT)
         .pool_max_idle_per_host(64)
-        .build(connector)
+        .build(Capped::new(connector, permits, UPSTREAM_CONNECT_TIMEOUT))
 }
 
 /// One listener's proxy.
@@ -190,8 +210,9 @@ impl Proxy {
                 return pending.respond_empty(StatusCode::BAD_GATEWAY);
             }
         };
-        let Some(response) = self.send(outgoing, &route, &mut pending).await else {
-            return pending.respond_empty(StatusCode::BAD_GATEWAY);
+        let response = match self.send(outgoing, &route, &mut pending).await {
+            Ok(response) => response,
+            Err(status) => return pending.respond_empty(status),
         };
         match client_upgrade {
             Some(client) if response.status() == StatusCode::SWITCHING_PROTOCOLS => {
@@ -221,29 +242,40 @@ impl Proxy {
 
     /// Sends `outgoing` to the route's target and, when that can't be
     /// reached and the route has a fallback, once more to the fallback: a
-    /// request that never connected never left. Failures are logged; `None`
-    /// is a 502.
+    /// request that never connected never left. Failures are logged and
+    /// answered with their status: 408 for a client whose body stalled,
+    /// 504 for a backend that never answered, else 502.
     async fn send(
         &self,
         outgoing: Request<Incoming>,
         route: &Route,
         pending: &mut Guard,
-    ) -> Option<Response<Incoming>> {
-        let failed = |target: &str, err: &hyper_util::client::legacy::Error| {
+    ) -> Result<Response<Incoming>, StatusCode> {
+        let failed = |target: &str, err: &Failure| {
             tracing::warn!(
                 service = route.service_name(),
                 target,
-                error = %report(err),
+                error = %err,
                 "proxy error",
             );
         };
         let Some(fallback) = &route.fallback else {
-            return self
-                .client
-                .request(outgoing.map(Either::Left))
-                .await
-                .inspect_err(|err| failed(&route.target, err))
-                .ok();
+            let progress = Progress::start();
+            let outgoing = outgoing.map(|body| {
+                Either::Left(StallBody::new(
+                    body,
+                    REQUEST_BODY_STALL_TIMEOUT,
+                    progress.clone(),
+                ))
+            });
+            return self.request(outgoing, &progress).await.map_err(|err| {
+                failed(&route.target, &err);
+                if progress.stalled() {
+                    StatusCode::REQUEST_TIMEOUT
+                } else {
+                    err.status()
+                }
+            });
         };
         // The body is empty: send none, so the request can go again.
         let (parts, _) = outgoing.into_parts();
@@ -255,18 +287,44 @@ impl Proxy {
             }
         };
         let first = Request::from_parts(parts, Either::Right(Empty::new()));
-        let err = match self.client.request(first).await {
-            Ok(response) => return Some(response),
+        let err = match self.request(first, &Progress::start()).await {
+            Ok(response) => return Ok(response),
             Err(err) => err,
         };
         failed(&route.target, &err);
-        let retry = retry.filter(|_| err.is_connect())?;
+        let Some(retry) = retry.filter(|_| err.is_connect()) else {
+            return Err(err.status());
+        };
         pending.retarget(fallback);
-        self.client
-            .request(retry)
+        self.request(retry, &Progress::start())
             .await
-            .inspect_err(|err| failed(fallback, err))
-            .ok()
+            .map_err(|err| {
+                failed(fallback, &err);
+                err.status()
+            })
+    }
+
+    /// Sends `req`, waiting for its response headers until the backend has
+    /// gone [`UPSTREAM_RESPONSE_TIMEOUT`] since it last took part of the
+    /// request, as `progress` has it.
+    async fn request(
+        &self,
+        req: Request<UpstreamBody>,
+        progress: &Progress,
+    ) -> Result<Response<Incoming>, Failure> {
+        let response = self.client.request(req);
+        tokio::pin!(response);
+        loop {
+            let deadline = progress.at() + UPSTREAM_RESPONSE_TIMEOUT;
+            tokio::select! {
+                response = &mut response => return response.map_err(Failure::Client),
+                () = tokio::time::sleep_until(deadline) => {
+                    if progress.at() + UPSTREAM_RESPONSE_TIMEOUT <= tokio::time::Instant::now() {
+                        return Err(Failure::TimedOut);
+                    }
+                }
+            }
+        }
     }
 
     /// The request to send to `target`: same method, path and body, Host set
@@ -421,6 +479,38 @@ impl Proxy {
             scheme: if self.tls { "https" } else { "http" }.to_owned(),
             cf_ray,
             request_headers,
+        }
+    }
+}
+
+/// Why a request got no response from its backend.
+enum Failure {
+    Client(hyper_util::client::legacy::Error),
+    /// The backend took too long to answer.
+    TimedOut,
+}
+
+impl Failure {
+    fn is_connect(&self) -> bool {
+        matches!(self, Self::Client(err) if err.is_connect())
+    }
+
+    fn status(&self) -> StatusCode {
+        match self {
+            Self::Client(_) => StatusCode::BAD_GATEWAY,
+            Self::TimedOut => StatusCode::GATEWAY_TIMEOUT,
+        }
+    }
+}
+
+impl std::fmt::Display for Failure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Client(err) => f.write_str(&report(err)),
+            Self::TimedOut => write!(
+                f,
+                "no response within {UPSTREAM_RESPONSE_TIMEOUT:?} of the request"
+            ),
         }
     }
 }

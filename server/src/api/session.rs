@@ -4,8 +4,8 @@
 
 use axum::Json;
 use axum::extract::State;
-use axum::http::{StatusCode, header};
-use axum::response::{IntoResponse, Response};
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::{AppendHeaders, IntoResponse, Response};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
@@ -14,7 +14,7 @@ use super::model::{
     User,
 };
 use super::{ApiError, AppState, ClientIp, JsonBody, SignedIn};
-use crate::auth::{self, AuthError, FirstUser};
+use crate::auth::{self, AuthError, DEVICE_COOKIE, FirstUser};
 
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -61,6 +61,19 @@ async fn get_session(
     }))
 }
 
+/// The known-device cookie's value, from the first `Cookie` header that has
+/// one.
+fn device_cookie(headers: &HeaderMap) -> Option<&str> {
+    headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(';'))
+        .filter_map(|pair| pair.trim().split_once('='))
+        .find(|(name, _)| *name == DEVICE_COOKIE)
+        .map(|(_, value)| value.trim_matches('"'))
+}
+
 /// Sign in
 #[utoipa::path(
     post,
@@ -78,9 +91,20 @@ async fn get_session(
 async fn sign_in(
     State(state): State<AppState>,
     ClientIp(client): ClientIp,
+    headers: HeaderMap,
     JsonBody(form): JsonBody<SignInRequest>,
 ) -> Result<Response, ApiError> {
-    if let Err(retry_after) = state.auth.password_attempt(&client) {
+    // A browser that signed in as this user before has its own limit, which
+    // strangers can't spend.
+    let device = match device_cookie(&headers) {
+        Some(cookie) => state
+            .auth
+            .known_device(cookie, &form.email_address)
+            .await
+            .map_err(ApiError::internal)?,
+        None => None,
+    };
+    if let Err(retry_after) = state.auth.sign_in_attempt(&client, device.as_ref()) {
         return Err(ApiError::too_many("Try again later.", retry_after));
     }
     let user = match state
@@ -186,7 +210,8 @@ async fn create_first_user(
     signed_in(&state, user.id, StatusCode::CREATED).await
 }
 
-/// Starts a session for the user and answers `status` with its cookie.
+/// Starts a session for the user and answers `status` with its cookie and
+/// a fresh known-device cookie, since this browser just gave the password.
 async fn signed_in(
     state: &AppState,
     user_id: i64,
@@ -197,6 +222,18 @@ async fn signed_in(
         .start_session(user_id)
         .await
         .map_err(ApiError::internal)?;
-    let cookie = state.auth.session_cookie(&session, &token);
-    Ok((status, [(header::SET_COOKIE, cookie)]).into_response())
+    let session_cookie = state.auth.session_cookie(&session, &token);
+    let device_cookie = state
+        .auth
+        .device_cookie(user_id)
+        .await
+        .map_err(ApiError::internal)?;
+    Ok((
+        status,
+        AppendHeaders([
+            (header::SET_COOKIE, session_cookie),
+            (header::SET_COOKIE, device_cookie),
+        ]),
+    )
+        .into_response())
 }

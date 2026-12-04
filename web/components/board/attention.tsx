@@ -14,14 +14,7 @@ import { byId, type Cells, cellsOf } from "./cells";
 type Board = components["schemas"]["Board"];
 type BoardService = components["schemas"]["BoardService"];
 type BoardServer = components["schemas"]["BoardServer"];
-type BoardCell = components["schemas"]["BoardCell"];
 type AttentionItem = components["schemas"]["AttentionItem"];
-
-const rolesIn = (cell: BoardCell, state: string): string[] => {
-  return Object.entries(cell.role_states)
-    .filter(([, s]) => s === state)
-    .map(([role]) => role);
-};
 
 // How long, roughly: "40 min", "3 h", "2 days".
 export const silentFor = (from: Date, now: Date): string => {
@@ -107,7 +100,6 @@ const DriftRow = ({
       {server.short_name}
     </Link>
   );
-  const roleStates = cell ? Object.values(cell.role_states) : [];
   const openService = service && (
     <ButtonLink href={`/services/${service.id}`} size="small">
       Open service
@@ -115,30 +107,21 @@ const DriftRow = ({
   );
 
   switch (item.state) {
-    case "missing": {
-      const roles = cell ? rolesIn(cell, "missing") : [];
+    case "missing":
       return (
         <AttentionRow
           tone="bad"
           icon="missing"
           word="Missing"
           sentence={
-            roleStates.every((s) => s === "missing") ? (
-              <>
-                {serviceName} is missing on {serverName}
-              </>
-            ) : (
-              <>
-                {serviceName}&apos;s <code>{roles.join(", ")}</code> role is
-                missing on {serverName}
-              </>
-            )
+            <>
+              {serviceName} is missing on {serverName}
+            </>
           }
           detail="Meridian places it there, but nothing is running. A deploy may have failed, or the container stopped."
           action={openService}
         />
       );
-    }
     case "drifted":
       return (
         <AttentionRow
@@ -164,27 +147,17 @@ const DriftRow = ({
           action={openService}
         />
       );
-    case "stray": {
-      const roles = cell ? rolesIn(cell, "stray") : [];
+    case "stray":
       return (
         <AttentionRow
           tone="info"
           icon="stray"
           word="Stray"
           sentence={
-            roleStates.every((s) => s === "stray") ? (
-              <>
-                {serviceName} is running on {serverName}, but Meridian
-                doesn&apos;t place it there
-              </>
-            ) : (
-              <>
-                {serviceName} runs its{" "}
-                <code>{roles.filter(Boolean).join(", ") || "unnamed"}</code>{" "}
-                role on {serverName}, but Meridian doesn&apos;t place that role
-                there
-              </>
-            )
+            <>
+              {serviceName} is running on {serverName}, but Meridian
+              doesn&apos;t place it there
+            </>
           }
           detail="Left over from before a move, or started by hand."
           action={
@@ -196,7 +169,6 @@ const DriftRow = ({
           }
         />
       );
-    }
     default: {
       const seen = server?.last_seen_at ? new Date(server.last_seen_at) : null;
       return (

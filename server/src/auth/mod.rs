@@ -1,7 +1,9 @@
 //! Sign-in: the one user, their sessions behind the `meridian_session`
-//! cookie, the first-run setup code, password hashes, the sign-in and deploy
-//! rate limits, and the live grants pages stream with.
+//! cookie, the browsers they have signed in from behind the
+//! `meridian_device` cookie, the first-run setup code, password hashes, the
+//! sign-in and deploy rate limits, and the live grants pages stream with.
 
+pub mod devices;
 pub mod grants;
 pub mod keys;
 pub mod limiter;
@@ -14,11 +16,12 @@ use std::time::Duration;
 
 use tokio::sync::{Mutex, MutexGuard};
 
+pub use self::devices::{DEVICE_COOKIE, Devices, KnownDevice};
 pub use self::grants::Grants;
 pub use self::keys::setup_code;
 pub use self::limiter::Limiter;
 pub use self::sessions::{COOKIE, Session, SessionToken};
-pub use self::users::{FirstUser, User, UserUpdate, display_name};
+pub use self::users::{FirstUser, User, UserUpdate, display_name, reset_password};
 use crate::events::EventError;
 use crate::form::FieldErrors;
 use crate::store::Store;
@@ -33,6 +36,15 @@ const PASSWORD_ATTEMPTS_WINDOW: Duration = Duration::from_mins(15);
 /// minutes, but under 3,000 guesses a day however many addresses an attacker
 /// forges or owns.
 const PASSWORD_ATTEMPTS: usize = 30;
+/// Sign-in attempts from one known device in [`PASSWORD_ATTEMPTS_WINDOW`].
+/// They don't count toward [`PASSWORD_ATTEMPTS`], so this is what bounds
+/// guessing with a stolen device cookie.
+const DEVICE_ATTEMPTS: usize = 10;
+/// Current-password attempts from one session in
+/// [`PASSWORD_ATTEMPTS_WINDOW`]. Only someone signed in can make them, so
+/// they don't count toward [`PASSWORD_ATTEMPTS`] either, and strangers can't
+/// spend them.
+const SESSION_ATTEMPTS: usize = 10;
 /// How long a client refused deploys waits: the `Retry-After` of a 429.
 pub const DEPLOY_RETRY_AFTER: Duration = Duration::from_mins(1);
 
@@ -44,6 +56,9 @@ pub enum AuthError {
     /// A user exists, so first run is over.
     #[error("auth: first run is closed")]
     FirstRunClosed,
+    /// There is no user yet, so there is no password to reset.
+    #[error("auth: there is no user yet")]
+    NoUser,
     /// A form with problems, by field.
     #[error(transparent)]
     Invalid(FieldErrors),
@@ -74,8 +89,11 @@ struct Inner {
     setup_code: String,
     https: bool,
     grants: Grants,
+    devices: Devices,
     sign_ins: Limiter,
     password_attempts: Limiter,
+    device_attempts: Limiter,
+    session_attempts: Limiter,
     deploys: Limiter,
     // Serializes first-run creation: racing requests cost one hash.
     first_run: Mutex<()>,
@@ -91,8 +109,11 @@ impl Auth {
                 setup_code: setup_code(secret_key),
                 https,
                 grants: Grants::new(secret_key),
+                devices: Devices::new(secret_key),
                 sign_ins: Limiter::new(10, SIGN_IN_RETRY_AFTER),
                 password_attempts: Limiter::new(PASSWORD_ATTEMPTS, PASSWORD_ATTEMPTS_WINDOW),
+                device_attempts: Limiter::new(DEVICE_ATTEMPTS, PASSWORD_ATTEMPTS_WINDOW),
+                session_attempts: Limiter::new(SESSION_ATTEMPTS, PASSWORD_ATTEMPTS_WINDOW),
                 deploys: Limiter::new(10, DEPLOY_RETRY_AFTER),
                 first_run: Mutex::new(()),
             }),
@@ -121,12 +142,31 @@ impl Auth {
         &self.inner.grants
     }
 
-    /// Counts one password attempt, a sign-in or a current password, from
-    /// `client`: at most 10 per address in 3 minutes and 30 from everyone in
-    /// 15. The client address can be forged through a node's proxy, so the
-    /// global limit is what bounds guessing. A refusal carries its
-    /// `Retry-After`.
-    pub fn password_attempt(&self, client: &str) -> Result<(), Duration> {
+    /// The device-cookie signer.
+    fn devices(&self) -> &Devices {
+        &self.inner.devices
+    }
+
+    /// Counts one sign-in attempt from `client`, or from `device` when it
+    /// carries a known device's cookie. A stranger gets at most 10 per
+    /// address in 3 minutes and 30 from all strangers together in 15: the
+    /// client address can be forged through a node's proxy, so the shared
+    /// limit is what bounds guessing. A known device gets 10 of its own in
+    /// 15 and is spared both, so strangers spending them, even under the
+    /// user's own address, never lock the user out of a browser they have
+    /// signed in from before. A refusal carries its `Retry-After`.
+    pub fn sign_in_attempt(
+        &self,
+        client: &str,
+        device: Option<&KnownDevice>,
+    ) -> Result<(), Duration> {
+        if let Some(device) = device {
+            return if self.inner.device_attempts.allow(device.limit_key()) {
+                Ok(())
+            } else {
+                Err(PASSWORD_ATTEMPTS_WINDOW)
+            };
+        }
         if !self.inner.sign_ins.allow(client) {
             return Err(SIGN_IN_RETRY_AFTER);
         }
@@ -136,6 +176,17 @@ impl Auth {
             return Err(PASSWORD_ATTEMPTS_WINDOW);
         }
         Ok(())
+    }
+
+    /// Counts one current-password attempt in settings from the session
+    /// `session_id`: at most 10 in 15 minutes, its own, so nobody else's
+    /// attempts can refuse it. A refusal carries its `Retry-After`.
+    pub fn current_password_attempt(&self, session_id: i64) -> Result<(), Duration> {
+        if self.inner.session_attempts.allow(&session_id.to_string()) {
+            Ok(())
+        } else {
+            Err(PASSWORD_ATTEMPTS_WINDOW)
+        }
     }
 
     /// Deploys, applies and redeploys per client address: 10 a minute.

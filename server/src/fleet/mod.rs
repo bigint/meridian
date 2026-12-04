@@ -17,9 +17,7 @@ mod layout;
 mod state;
 mod worldmap;
 
-pub use board::{
-    App, Board, Cell, Filters, FleetError, Host, LABELS, Project, WEB_ROLE, image_tag,
-};
+pub use board::{App, Board, Cell, Filters, FleetError, Host, LABELS, Project, image_tag};
 pub use layout::{AUTO_GROUP_ABOVE, AttentionItem, Group, PER_PAGE, Page, View};
 pub use state::State;
 pub use worldmap::{Link, Site, WorldMap};

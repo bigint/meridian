@@ -8,7 +8,7 @@ use subtle::ConstantTimeEq as _;
 use super::{Auth, AuthError, password};
 use crate::events::{self, Event, Subject, SubjectType};
 use crate::form::FieldErrors;
-use crate::store;
+use crate::store::{self, Store};
 
 /// A person who can sign in.
 #[derive(Clone, Debug, PartialEq, Eq, sqlx::FromRow)]
@@ -29,6 +29,69 @@ impl User {
 /// name is blank.
 pub fn display_name<'a>(name: &'a str, email: &'a str) -> &'a str {
     if name.trim().is_empty() { email } else { name }
+}
+
+/// Sets a new password for the one user, for `meridian reset-password`: the
+/// way back in for someone who forgot theirs, run on the control server.
+/// The password follows the rules the forms do; one that breaks them is
+/// [`AuthError::Invalid`] under `password` and changes nothing, and so is no
+/// user at all, as [`AuthError::NoUser`]. Every session of the user's ends,
+/// and every known device is forgotten, since its cookie is signed over the
+/// old hash. A server running beside this sees the sessions gone at their
+/// next request; streams they had open stay up until they reconnect. The
+/// password is in no event.
+pub async fn reset_password(store: &Store, password: String) -> Result<User, AuthError> {
+    let problem = if password.trim().is_empty() {
+        Some("can't be blank".to_owned())
+    } else {
+        password::length_problem(&password)
+    };
+    if let Some(problem) = problem {
+        return Err(AuthError::Invalid(FieldErrors::one("password", problem)));
+    }
+    let hash = password::hash(password).await?;
+    let now = store::now();
+    let mut tx = store
+        .write()
+        .await
+        .map_err(AuthError::store("reset password"))?;
+    // There is one user; the first made is them.
+    let user = sqlx::query_as::<_, User>(
+        "UPDATE users SET password_hash = $1, updated_at = $2
+         WHERE id = (SELECT id FROM users ORDER BY id LIMIT 1)
+         RETURNING id, name, email_address",
+    )
+    .bind(hash)
+    .bind(now)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(AuthError::store("reset password"))?
+    .ok_or(AuthError::NoUser)?;
+    sqlx::query("DELETE FROM sessions WHERE user_id = $1")
+        .bind(user.id)
+        .execute(&mut *tx)
+        .await
+        .map_err(AuthError::store("end sessions"))?;
+    events::record(
+        &mut *tx,
+        Event {
+            action: "user.password_reset",
+            actor: None,
+            subject: Some(Subject {
+                kind: SubjectType::User,
+                id: user.id,
+            }),
+            details: events::summary(
+                "Reset your password from the command line and signed out everywhere",
+            ),
+            at: now,
+        },
+    )
+    .await?;
+    tx.commit()
+        .await
+        .map_err(AuthError::store("reset password"))?;
+    Ok(user)
 }
 
 /// The form that creates the first user.
@@ -78,7 +141,7 @@ impl fmt::Debug for UserUpdate {
 /// What a secret field's `Debug` shows.
 const REDACTED: &str = "<redacted>";
 
-fn normalize_email(email: &str) -> String {
+pub(super) fn normalize_email(email: &str) -> String {
     email.trim().to_lowercase()
 }
 

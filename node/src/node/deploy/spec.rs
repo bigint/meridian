@@ -6,8 +6,7 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use meridian_proto::container::{
-    self, APP_LABEL, DEPLOYMENT_ID_LABEL, PROJECT_ID_LABEL, ROLE_LABEL, SERVICE_ID_LABEL,
-    VERSION_LABEL,
+    self, APP_LABEL, DEPLOYMENT_ID_LABEL, PROJECT_ID_LABEL, SERVICE_ID_LABEL, VERSION_LABEL,
 };
 use meridian_proto::node::{RestartPolicy, Unit};
 use meridian_proto::sha256_hex;
@@ -16,8 +15,6 @@ use serde::Serialize;
 use crate::node::docker::{ImageRef, Restart, Spec};
 use crate::node::proxy::NETWORK;
 
-/// The role every unit's container runs as.
-pub const ROLE: &str = "web";
 /// The label holding [`spec_hash`] of the spec a container was made from.
 pub const SPEC_HASH_LABEL: &str = "meridian.spec.hash";
 /// How long the proxy gives a new container to answer its health check.
@@ -34,7 +31,7 @@ const CAP_DROP: [&str; 1] = ["NET_RAW"];
 #[derive(Debug, Clone)]
 pub struct Target<'a> {
     pub unit: &'a Unit,
-    /// `svc-<service>`: the containers' app, and the proxy's service prefix.
+    /// `svc-<service>`: the containers' app, and the proxy's service.
     pub app: String,
     /// The image tag, which names the container.
     pub version: &'a str,
@@ -53,14 +50,9 @@ impl<'a> Target<'a> {
         }
     }
 
-    /// `<app>-<role>-<version>`.
+    /// `<app>-<version>`.
     pub fn container_name(&self) -> String {
-        container::container_name(&self.app, ROLE, self.version)
-    }
-
-    /// The proxy's service for the unit, `<app>-<role>`.
-    pub fn service(&self) -> String {
-        service(&self.app, ROLE)
+        container::container_name(&self.app, self.version)
     }
 
     /// The path the proxy checks before switching; none for a unit without
@@ -81,7 +73,6 @@ impl<'a> Target<'a> {
         let unit = self.unit;
         let mut labels = HashMap::from([
             (APP_LABEL.to_owned(), self.app.clone()),
-            (ROLE_LABEL.to_owned(), ROLE.to_owned()),
             (VERSION_LABEL.to_owned(), self.version.to_owned()),
             (PROJECT_ID_LABEL.to_owned(), unit.project.to_string()),
             (SERVICE_ID_LABEL.to_owned(), unit.service.to_string()),
@@ -111,11 +102,6 @@ impl<'a> Target<'a> {
         labels.insert(SPEC_HASH_LABEL.to_owned(), spec_hash(&spec, unit));
         Spec { labels, ..spec }
     }
-}
-
-/// The proxy's service for an app's role, `<app>-<role>`.
-pub fn service(app: &str, role: &str) -> String {
-    format!("{app}-{role}")
 }
 
 /// The SHA-256, in hex, of everything that makes a container what it is:

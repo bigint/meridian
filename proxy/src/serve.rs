@@ -11,6 +11,10 @@
 //! forwarded through a remote route never goes round. Its peers are the
 //! addresses meridian-node last set, saved in `peers.json`; a proxy that
 //! has none yet trusts no peer there.
+//!
+//! Client connections are capped as [`Budget`] has it: half for the public
+//! listeners, a quarter each for the tunnel and the mesh, so a flood on
+//! the public ports can't shut out Cloudflare's traffic or other nodes'.
 
 use std::convert::Infallible;
 use std::fs::Permissions;
@@ -26,18 +30,23 @@ use hyper::body::Incoming;
 use hyper::service::service_fn;
 use hyper_util::rt::{TokioExecutor, TokioIo, TokioTimer};
 use hyper_util::server::conn::auto;
-use hyper_util::server::graceful::GracefulShutdown;
+use socket2::{SockRef, TcpKeepalive};
+use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::{TcpListener, UnixListener};
+use tokio::sync::Semaphore;
 use tokio::task::{JoinError, JoinHandle};
 use tokio_rustls::TlsAcceptor;
 use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
 
 use crate::access_log::AccessLog;
 use crate::cli::RunArgs;
 use crate::control::server::{ControlState, router};
 use crate::first_bytes::FirstBytes;
 use crate::health::HealthClient;
-use crate::proxy::{Proxy, upstream_client};
+use crate::idle::{Activity, Tracked};
+use crate::limits::{Budget, Slotted, out_of_fds};
+use crate::proxy::{Peer, Proxy, upstream_client};
 use crate::remote::Remote;
 use crate::state::{self, StateError};
 use crate::table::Table;
@@ -47,10 +56,29 @@ use meridian_proto::proxy::SHUTDOWN_GRACE;
 use meridian_proto::runtime::{VERSION, report};
 
 /// How long a client has to send a request's headers, or to finish a TLS
-/// handshake. hyper also holds an idle keep-alive connection to it.
+/// handshake. hyper also holds an idle HTTP/1 keep-alive connection to it.
 const HEADER_READ_TIMEOUT: Duration = Duration::from_secs(10);
+/// How often an HTTP/2 connection is pinged, so one whose client has
+/// vanished is noticed even with a stream open, an SSE one say.
 const H2_KEEP_ALIVE_INTERVAL: Duration = Duration::from_secs(30);
-/// The pause after a failed accept, most likely out of file descriptors.
+/// How long a ping has for its answer before the connection is closed.
+const H2_KEEP_ALIVE_TIMEOUT: Duration = Duration::from_secs(20);
+/// The streams one HTTP/2 connection may have open at once, each of which
+/// may hold a backend connection: the least RFC 9113 recommends, and what
+/// browsers expect.
+const H2_MAX_CONCURRENT_STREAMS: u32 = 100;
+/// How long a connection with no request in flight stays open, as nginx's
+/// 75s keep-alive: an HTTP/2 client answering pings would otherwise hold
+/// it for ever. An HTTP/1 one is closed sooner, at [`HEADER_READ_TIMEOUT`].
+const IDLE_TIMEOUT: Duration = Duration::from_secs(60);
+/// TCP keep-alive on client connections: probes after this long silent,
+/// then every [`KEEPALIVE_INTERVAL`], so a client that vanished without a
+/// word gives back an idle WebSocket's two connections in minutes. A
+/// WebSocket that is merely quiet stays open as long as both ends do.
+const KEEPALIVE_TIME: Duration = Duration::from_secs(60);
+const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(15);
+/// The pause after an accept that failed for want of file descriptors, so
+/// the loop doesn't spin until some close.
 const ACCEPT_BACKOFF: Duration = Duration::from_millis(100);
 
 #[derive(Debug, thiserror::Error)]
@@ -100,6 +128,7 @@ pub async fn run(
         _ => None,
     };
 
+    let budget = Budget::raise();
     let control = bind_socket(&args.socket).await?;
     let http = bind(args.http).await?;
     let tunnel = bind(args.tunnel).await?;
@@ -109,7 +138,9 @@ pub async fn run(
         None => None,
     };
 
-    let proxy = Proxy::new(Arc::clone(&table), upstream_client(), log);
+    let backends = Arc::new(Semaphore::new(budget.backends));
+    let proxy = Proxy::new(Arc::clone(&table), upstream_client(backends), log);
+    let listening = Listening::new(budget, shutdown.child_token());
     let edge = Arc::new(proxy.clone());
     let tunnel_proxy = Arc::new(
         proxy
@@ -144,32 +175,26 @@ pub async fn run(
         tunnel = %args.tunnel,
         mesh = %args.mesh,
         socket = %args.socket.display(),
+        clients = budget.clients,
+        backends = budget.backends,
         "meridian-proxy started",
     );
 
-    let builder = server_builder();
-    let graceful = GracefulShutdown::new();
     // The listeners stop on `shutdown`, or when the control server stops
-    // by itself.
-    let stop = shutdown.child_token();
+    // by itself; their connections then finish what they have in flight.
     let control_ended = {
-        let serving = async {
-            tokio::join!(
-                accept(http, edge, None, &builder, &graceful, &stop),
-                accept(tunnel, tunnel_proxy, None, &builder, &graceful, &stop),
-                accept(mesh, mesh_proxy, None, &builder, &graceful, &stop),
-                async {
-                    if let Some((listener, tls)) = https {
-                        accept(listener, https_proxy, Some(tls), &builder, &graceful, &stop).await;
-                    }
-                },
-            );
-        };
+        let https = https.map(|(listener, tls)| (listener, https_proxy, tls));
+        let serving = listening.serve(
+            (http, edge),
+            (tunnel, tunnel_proxy),
+            (mesh, mesh_proxy),
+            https,
+        );
         tokio::pin!(serving);
         tokio::select! {
             () = &mut serving => None,
             ended = &mut control => {
-                stop.cancel();
+                listening.stop.cancel();
                 serving.await;
                 Some(ended)
             }
@@ -177,7 +202,7 @@ pub async fn run(
     };
     // At shutdown it ends beside the listeners; before, it failed.
     let control_failed = control_ended.is_some() && !shutdown.is_cancelled();
-    close(graceful, control_ended, control).await;
+    close(listening.conns, control_ended, control).await;
     match tokio::fs::remove_file(&args.socket).await {
         Err(err) if err.kind() != io::ErrorKind::NotFound => {
             tracing::warn!(error = %report(&err), "remove control socket");
@@ -190,15 +215,17 @@ pub async fn run(
     Ok(())
 }
 
-/// Gives open connections up to [`SHUTDOWN_GRACE`] to finish, and waits
-/// for the control socket's server, unless it already `ended`.
+/// Gives open connections, already told to stop, up to [`SHUTDOWN_GRACE`]
+/// to finish, and waits for the control socket's server, unless it already
+/// `ended`.
 async fn close(
-    graceful: GracefulShutdown,
+    conns: TaskTracker,
     ended: Option<Result<io::Result<()>, JoinError>>,
     control: JoinHandle<io::Result<()>>,
 ) {
+    conns.close();
     let closed = tokio::time::timeout(SHUTDOWN_GRACE, async {
-        graceful.shutdown().await;
+        conns.wait().await;
         let ended = match ended {
             Some(ended) => ended,
             None => control.await,
@@ -224,7 +251,9 @@ fn server_builder() -> auto::Builder<TokioExecutor> {
     builder
         .http2()
         .timer(TokioTimer::new())
-        .keep_alive_interval(H2_KEEP_ALIVE_INTERVAL);
+        .keep_alive_interval(H2_KEEP_ALIVE_INTERVAL)
+        .keep_alive_timeout(H2_KEEP_ALIVE_TIMEOUT)
+        .max_concurrent_streams(H2_MAX_CONCURRENT_STREAMS);
     builder
 }
 
@@ -260,63 +289,165 @@ async fn bind_socket(path: &Path) -> Result<UnixListener, ServeError> {
     Ok(listener)
 }
 
-/// Accepts connections on `listener` until `shutdown`, serving each with
-/// `proxy` on its own task, over TLS when `tls` is set.
-async fn accept(
-    listener: TcpListener,
-    proxy: Arc<Proxy>,
-    tls: Option<TlsAcceptor>,
-    builder: &auto::Builder<TokioExecutor>,
-    graceful: &GracefulShutdown,
-    shutdown: &CancellationToken,
-) {
-    loop {
-        let (stream, peer) = tokio::select! {
-            () = shutdown.cancelled() => return,
-            accepted = listener.accept() => match accepted {
-                Ok(accepted) => accepted,
-                Err(err) => {
-                    tracing::warn!(error = %report(&err), "accept failed");
-                    tokio::time::sleep(ACCEPT_BACKOFF).await;
-                    continue;
+/// What every listener shares: how to serve a connection, the connections
+/// open, the signal to stop, and the connection slots: half for the public
+/// listeners, a quarter each for the tunnel and the mesh.
+struct Listening {
+    builder: auto::Builder<TokioExecutor>,
+    conns: TaskTracker,
+    stop: CancellationToken,
+    public: Arc<Semaphore>,
+    tunnel: Arc<Semaphore>,
+    mesh: Arc<Semaphore>,
+}
+
+impl Listening {
+    fn new(budget: Budget, stop: CancellationToken) -> Self {
+        Self {
+            builder: server_builder(),
+            conns: TaskTracker::new(),
+            stop,
+            public: Arc::new(Semaphore::new(budget.clients / 2)),
+            tunnel: Arc::new(Semaphore::new(budget.clients / 4)),
+            mesh: Arc::new(Semaphore::new(budget.clients / 4)),
+        }
+    }
+
+    /// Serves every listener, each with its proxy, until told to stop.
+    async fn serve(
+        &self,
+        (http, edge): (TcpListener, Arc<Proxy>),
+        (tunnel, tunnel_proxy): (TcpListener, Arc<Proxy>),
+        (mesh, mesh_proxy): (TcpListener, Arc<Proxy>),
+        https: Option<(TcpListener, Arc<Proxy>, TlsAcceptor)>,
+    ) {
+        tokio::join!(
+            self.accept(http, edge, None, Arc::clone(&self.public)),
+            self.accept(tunnel, tunnel_proxy, None, Arc::clone(&self.tunnel)),
+            self.accept(mesh, mesh_proxy, None, Arc::clone(&self.mesh)),
+            async {
+                if let Some((listener, proxy, tls)) = https {
+                    let slots = Arc::clone(&self.public);
+                    self.accept(listener, proxy, Some(tls), slots).await;
                 }
             },
-        };
-        // Best effort: Nagle only adds latency to a proxy.
-        let _ = stream.set_nodelay(true);
+        );
+    }
 
-        let proxy = Arc::clone(&proxy);
-        let builder = builder.clone();
-        let watcher = graceful.watcher();
-        let tls = tls.clone();
-        tokio::spawn(async move {
-            let peer = proxy.peer(peer).await;
-            let service = service_fn(move |req: Request<Incoming>| {
-                let proxy = Arc::clone(&proxy);
-                async move { Ok::<_, Infallible>(proxy.handle(req, peer).await) }
-            });
-            let served = match tls {
-                None => {
-                    let io = FirstBytes::new(stream, HEADER_READ_TIMEOUT);
-                    let conn = builder.serve_connection_with_upgrades(TokioIo::new(io), service);
-                    watcher.watch(conn.into_owned()).await
-                }
-                Some(tls) => {
-                    match tokio::time::timeout(HEADER_READ_TIMEOUT, tls.accept(stream)).await {
-                        Ok(Ok(stream)) => {
-                            let io = FirstBytes::new(stream, HEADER_READ_TIMEOUT);
-                            let conn =
-                                builder.serve_connection_with_upgrades(TokioIo::new(io), service);
-                            watcher.watch(conn.into_owned()).await
-                        }
-                        // A failed or stalled handshake: nothing to serve.
-                        Ok(Err(_)) | Err(_) => return,
-                    }
-                }
+    /// Accepts connections on `listener` until told to stop, serving each
+    /// with `proxy` on its own task, over TLS when `tls` is set. Each holds
+    /// one of `slots` while open; with none free, new clients wait in the
+    /// listen backlog.
+    async fn accept(
+        &self,
+        listener: TcpListener,
+        proxy: Arc<Proxy>,
+        tls: Option<TlsAcceptor>,
+        slots: Arc<Semaphore>,
+    ) {
+        loop {
+            let slot = tokio::select! {
+                () = self.stop.cancelled() => return,
+                slot = Arc::clone(&slots).acquire_owned() => match slot {
+                    Ok(slot) => slot,
+                    Err(_) => return,
+                },
             };
-            if let Err(err) = served {
-                tracing::debug!(peer = %peer.addr, error = %err, "connection ended with an error");
+            let (stream, peer) = tokio::select! {
+                () = self.stop.cancelled() => return,
+                accepted = listener.accept() => match accepted {
+                    Ok(accepted) => accepted,
+                    Err(err) if out_of_fds(&err) => {
+                        tracing::warn!(error = %report(&err), "accept failed");
+                        tokio::time::sleep(ACCEPT_BACKOFF).await;
+                        continue;
+                    }
+                    // A client that reset before it was accepted, and the like.
+                    Err(err) => {
+                        tracing::debug!(error = %report(&err), "accept failed");
+                        continue;
+                    }
+                },
+            };
+            // Best effort: Nagle only adds latency to a proxy, and a peer
+            // that vanished is noticed without keep-alive only on a write.
+            let _ = stream.set_nodelay(true);
+            let keepalive = TcpKeepalive::new()
+                .with_time(KEEPALIVE_TIME)
+                .with_interval(KEEPALIVE_INTERVAL);
+            let _ = SockRef::from(&stream).set_tcp_keepalive(&keepalive);
+
+            let proxy = Arc::clone(&proxy);
+            let builder = self.builder.clone();
+            let stop = self.stop.clone();
+            let tls = tls.clone();
+            // The slot goes with the stream, into a WebSocket it upgrades to.
+            let stream = Slotted::new(stream, slot);
+            self.conns.spawn(async move {
+                let peer = proxy.peer(peer).await;
+                let served = match tls {
+                    None => {
+                        let io = FirstBytes::new(stream, HEADER_READ_TIMEOUT);
+                        serve(io, &builder, proxy, peer, &stop).await
+                    }
+                    Some(tls) => {
+                        match tokio::time::timeout(HEADER_READ_TIMEOUT, tls.accept(stream)).await {
+                            Ok(Ok(stream)) => {
+                                let io = FirstBytes::new(stream, HEADER_READ_TIMEOUT);
+                                serve(io, &builder, proxy, peer, &stop).await
+                            }
+                            // A failed or stalled handshake: nothing to serve.
+                            Ok(Err(_)) | Err(_) => return,
+                        }
+                    }
+                };
+                if let Err(err) = served {
+                    tracing::debug!(peer = %peer.addr, error = %err, "connection ended with an error");
+                }
+            });
+        }
+    }
+}
+
+/// Serves one client connection with `proxy` until it closes. It is shut
+/// down gracefully on `stop`, or once it has had no request in flight for
+/// [`IDLE_TIMEOUT`].
+async fn serve<IO>(
+    io: IO,
+    builder: &auto::Builder<TokioExecutor>,
+    proxy: Arc<Proxy>,
+    peer: Peer,
+    stop: &CancellationToken,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>>
+where
+    IO: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
+    let activity = Activity::new();
+    let service = {
+        let activity = Arc::clone(&activity);
+        service_fn(move |req: Request<Incoming>| {
+            let proxy = Arc::clone(&proxy);
+            let in_flight = activity.begin();
+            async move {
+                let response = proxy.handle(req, peer).await;
+                Ok::<_, Infallible>(response.map(|body| Tracked::new(body, in_flight)))
             }
-        });
+        })
+    };
+    let conn = builder.serve_connection_with_upgrades(TokioIo::new(io), service);
+    tokio::pin!(conn);
+    let mut closing = false;
+    loop {
+        tokio::select! {
+            served = conn.as_mut() => return served,
+            () = stop.cancelled(), if !closing => {
+                closing = true;
+                conn.as_mut().graceful_shutdown();
+            }
+            () = activity.idle_for(IDLE_TIMEOUT), if !closing => {
+                closing = true;
+                conn.as_mut().graceful_shutdown();
+            }
+        }
     }
 }

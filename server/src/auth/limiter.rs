@@ -1,5 +1,6 @@
-//! A sliding-window rate limit per key: sign-ins per client address and from
-//! all clients together, and deploys per client address.
+//! A sliding-window rate limit per key: sign-ins per client address, from
+//! all strangers together and per known device, current passwords per
+//! session, and deploys per client address.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex;

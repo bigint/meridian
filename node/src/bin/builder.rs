@@ -27,7 +27,8 @@ struct Cli {
 )]
 enum Command {
     /// Build Meridian's deployments. Reads MERIDIAN_URL, MERIDIAN_TOKEN,
-    /// MERIDIAN_PIN, BUILDKIT_HOST and MERIDIAN_BUILD_DIR.
+    /// MERIDIAN_PIN, BUILDKIT_HOST, MERIDIAN_BUILD_DIR, MERIDIAN_REGISTRY and
+    /// MERIDIAN_REGISTRY_LOCK.
     Run(RunArgs),
     /// Print the version.
     Version,

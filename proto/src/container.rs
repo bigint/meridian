@@ -4,8 +4,6 @@
 
 /// The label holding a container's app: `svc-<service id>` for a service's.
 pub const APP_LABEL: &str = "service";
-/// The label holding a container's role within its app: `web`.
-pub const ROLE_LABEL: &str = "role";
 /// The label holding the Meridian project id.
 pub const PROJECT_ID_LABEL: &str = "meridian.project";
 /// The label holding the Meridian service id.
@@ -40,7 +38,7 @@ pub fn service_of_app(app: &str) -> Option<i64> {
         .filter(|id: &i64| *id > 0)
 }
 
-/// An app container's name, `<app>-<role>-<version>`.
-pub fn container_name(app: &str, role: &str, version: &str) -> String {
-    format!("{app}-{role}-{version}")
+/// An app container's name, `<app>-<version>`.
+pub fn container_name(app: &str, version: &str) -> String {
+    format!("{app}-{version}")
 }

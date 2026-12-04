@@ -71,8 +71,6 @@ pub struct Container {
     pub image: String,
     /// Its `service` label: the app, `svc-<id>`; empty for the proxy.
     pub service: String,
-    /// Its `role` label; empty for the proxy.
-    pub role: String,
     /// Its `meridian.version` label: the image tag it was made from; empty
     /// for the proxy.
     pub version: String,

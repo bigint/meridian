@@ -2,8 +2,9 @@
 //! service's Dockerfile path, or its root directory's `Dockerfile`, else a
 //! Railpack plan with the service's own build and start commands. The root
 //! directory is the build's context either way, and a Dockerfile build gets
-//! the job's build arguments. The image is pushed to the builder's registry
-//! and its digest left in a metadata file.
+//! the job's build arguments. BuildKit exports the image as an OCI layout
+//! into the build's directory, for meridian-builder to push: BuildKit's
+//! network can't reach the registry.
 
 use std::ffi::{OsStr, OsString};
 use std::fmt;
@@ -20,7 +21,7 @@ use super::path::inside;
 pub(super) const RAILPACK_FRONTEND: &str = "ghcr.io/railwayapp/railpack-frontend:v0.45.0@sha256:3620d603951c274718afae19c23b6fb86cfa1b2a48b0b5e107b8c8e8d6a2ef01";
 
 /// A build's directory holds the checkout in `src`, the Railpack plan in
-/// `plan` and BuildKit's metadata in `metadata.json`.
+/// `plan` and the built image, an OCI layout, in `image`.
 pub(super) fn source_dir(work: &Path) -> PathBuf {
     work.join("src")
 }
@@ -29,8 +30,8 @@ pub(super) fn plan_dir(work: &Path) -> PathBuf {
     work.join("plan")
 }
 
-pub(super) fn metadata_path(work: &Path) -> PathBuf {
-    work.join("metadata.json")
+pub(super) fn image_dir(work: &Path) -> PathBuf {
+    work.join("image")
 }
 
 /// The service's root directory isn't a directory of the repository, or
@@ -94,18 +95,15 @@ impl fmt::Display for Step {
 /// `--opt build-arg:NAME=value`.
 const BUILD_ARG: &str = "build-arg:";
 
-/// The steps that build `job` from the checkout in `work` and push it as
-/// `job.image`.
+/// The steps that build `job` from the checkout in `work` and export it to
+/// [`image_dir`].
 pub(super) async fn plan(work: &Path, job: &BuildJob) -> Result<Vec<Step>, PlanError> {
     let root = root_dir(&source_dir(work), &job.root_dir).await?;
-    let push = |step: Step| {
-        step.arg("--output")
-            .arg(format!(
-                "type=image,name={},push=true,registry.insecure=true",
-                job.image
-            ))
-            .arg("--metadata-file")
-            .arg(metadata_path(work))
+    // An unpacked layout, written by buildctl here on the builder's side.
+    let export = |step: Step| {
+        let mut output = OsString::from("type=oci,tar=false,dest=");
+        output.push(image_dir(work));
+        step.arg("--output").arg(output)
     };
     let local = |name: &str, dir: &Path| {
         let mut arg = OsString::from(format!("{name}="));
@@ -134,7 +132,7 @@ pub(super) async fn plan(work: &Path, job: &BuildJob) -> Result<Vec<Step>, PlanE
         for (key, value) in &job.build_args {
             step = step.arg("--opt").arg(format!("{BUILD_ARG}{key}={value}"));
         }
-        return Ok(vec![push(step)]);
+        return Ok(vec![export(step)]);
     }
 
     let plan = plan_dir(work);
@@ -151,7 +149,7 @@ pub(super) async fn plan(work: &Path, job: &BuildJob) -> Result<Vec<Step>, PlanE
     }
     Ok(vec![
         prepare,
-        push(
+        export(
             Step::new("buildctl")
                 .arg("build")
                 .arg("--frontend")

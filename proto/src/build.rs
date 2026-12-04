@@ -13,6 +13,17 @@
 //! - `POST /agent/builds/{id}/finish`: a [`BuildResult`]. 409 when the
 //!   build had already stopped building, which changes nothing.
 //!
+//! Between builds, a builder cleans its registry up, as Meridian decides:
+//!
+//! - `POST /agent/builds/prune`: a [`PruneRequest`], the repositories its
+//!   registry holds. 200 with a [`PruneList`]: the deployments' images it
+//!   may delete, at most [`MAX_PRUNE_BATCH`], each by its tag, and the
+//!   repositories whose service is gone, every tag of which it may delete.
+//!   From then on those deployments' images no longer deploy.
+//! - `POST /agent/builds/pruned`: a [`Pruned`], the deployments whose
+//!   images are gone from the registry. Until a deployment is in one, the
+//!   next prune lists it again.
+//!
 //! Refusals carry `{"error": "<message>"}`; 401 is a bad token, 403 a server
 //! that isn't a builder, 404 a build this builder didn't claim.
 
@@ -39,6 +50,11 @@ pub fn finish_path(id: i64) -> String {
     format!("/agent/builds/{id}/finish")
 }
 
+/// Where a builder asks which images it may delete.
+pub const PRUNE_PATH: &str = "/agent/builds/prune";
+/// Where a builder says which images it deleted.
+pub const PRUNED_PATH: &str = "/agent/builds/pruned";
+
 /// The content type of a log post.
 pub const LOG_CONTENT_TYPE: &str = "text/plain; charset=utf-8";
 /// The content type of a source tarball.
@@ -54,6 +70,13 @@ pub const MAX_FINISH_BYTES: usize = 64 << 10;
 /// The most of a [`BuildResult::error`] a builder sends and Meridian keeps;
 /// longer errors are cut between characters.
 pub const MAX_ERROR_BYTES: usize = 4 << 10;
+/// The most images one [`PruneList`] holds; a full one means there may be
+/// more.
+pub const MAX_PRUNE_BATCH: usize = 100;
+/// The most repositories one [`PruneRequest`] names.
+pub const MAX_PRUNE_REPOSITORIES: usize = 10_000;
+/// The largest prune or pruned body Meridian reads.
+pub const MAX_PRUNE_BYTES: usize = 1 << 20;
 
 /// One build a builder claimed: a deployment's commit to build and push as
 /// `image`.
@@ -128,4 +151,43 @@ impl BuildResult {
             error: error.into(),
         }
     }
+}
+
+/// What a builder's registry holds, for a prune.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PruneRequest {
+    /// Its repositories, at most [`MAX_PRUNE_REPOSITORIES`]:
+    /// `<project>-<service>` each.
+    pub repositories: Vec<String>,
+}
+
+/// What a builder may delete from its registry.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PruneList {
+    /// Deployments' images, at most [`MAX_PRUNE_BATCH`].
+    pub images: Vec<PruneImage>,
+    /// Repositories of the request whose service is gone: every tag in them
+    /// goes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dead_repositories: Vec<String>,
+}
+
+/// One deployment's image, to delete by its tag. Deleting the tag, not the
+/// manifest, leaves alone another deployment's tag on the same digest; the
+/// registry's garbage collector frees the manifest and layers no tag holds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PruneImage {
+    /// The deployment that built it.
+    pub deployment: i64,
+    /// `<project>-<service>`.
+    pub repository: String,
+    /// `d<deployment>`.
+    pub tag: String,
+}
+
+/// The deployments whose images are gone from a builder's registry: deleted,
+/// or never there.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Pruned {
+    pub deployments: Vec<i64>,
 }

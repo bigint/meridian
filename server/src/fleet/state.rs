@@ -74,9 +74,9 @@ impl State {
         }
     }
 
-    /// One role's state on one server, or `None` when there is nothing to
+    /// A service's state on one server, or `None` when there is nothing to
     /// show. `assigned`: Meridian placed the service here; `versions`: what
-    /// runs in that role; `release`: the newest release's version, blank
+    /// runs there; `release`: the newest release's version, blank
     /// when there is none to compare with. The first rule that holds wins.
     pub fn decide(
         assigned: bool,

@@ -98,7 +98,8 @@ pub enum DeployError {
     /// to open them.
     #[error("deployments: variables need MERIDIAN_SECRETS_KEY")]
     NoVault,
-    /// A rollback to a deployment that never built.
+    /// A rollback to a deployment that never built, or whose image its
+    /// builder's registry has since given up.
     #[error("deployments: no image to roll back to")]
     NoImage,
     /// An apply with nothing staged.

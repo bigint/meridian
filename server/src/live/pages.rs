@@ -27,7 +27,6 @@ struct Row {
     container_id: String,
     name: String,
     kind: String,
-    role: Option<String>,
     state: Option<String>,
     deployment_id: Option<i64>,
     service_id: Option<i64>,
@@ -55,13 +54,13 @@ impl Hub {
         // A container is current while it runs, or while it is its slot's
         // newest (by start, then id) and none there runs.
         let rows = sqlx::query_as::<_, Row>(
-            "SELECT p.id, p.server_id, p.container_id, p.name, p.kind, p.role, p.state,
+            "SELECT p.id, p.server_id, p.container_id, p.name, p.kind, p.state,
                  p.deployment_id, p.service_id, s.name AS server_name
                FROM placements p JOIN servers s ON s.id = p.server_id
                WHERE p.service_id = $1 AND (p.state = 'running' OR NOT EXISTS (
                  SELECT 1 FROM placements newer
                  WHERE newer.server_id = p.server_id AND newer.kind = p.kind
-                   AND newer.service IS NOT DISTINCT FROM p.service AND newer.role IS NOT DISTINCT FROM p.role AND newer.id != p.id
+                   AND newer.service IS NOT DISTINCT FROM p.service AND newer.id != p.id
                    AND (newer.state = 'running'
                      OR COALESCE(newer.started_at, '-infinity') > COALESCE(p.started_at, '-infinity')
                      OR (COALESCE(newer.started_at, '-infinity') = COALESCE(p.started_at, '-infinity')
@@ -86,7 +85,7 @@ impl Hub {
     ) -> Result<Option<LogView>, PagesError> {
         let db = self.store().read();
         let Some(row) = sqlx::query_as::<_, Row>(
-            "SELECT p.id, p.server_id, p.container_id, p.name, p.kind, p.role, p.state,
+            "SELECT p.id, p.server_id, p.container_id, p.name, p.kind, p.state,
                  p.deployment_id, p.service_id, s.name AS server_name
                FROM placements p JOIN servers s ON s.id = p.server_id WHERE p.id = $1",
         )
@@ -140,7 +139,7 @@ impl Hub {
             return Ok(None);
         }
         let rows = sqlx::query_as::<_, Row>(
-            "SELECT p.id, p.server_id, p.container_id, p.name, p.kind, p.role, p.state,
+            "SELECT p.id, p.server_id, p.container_id, p.name, p.kind, p.state,
                  p.deployment_id, p.service_id, s.name AS server_name
                FROM placements p
                JOIN servers s ON s.id = p.server_id
@@ -160,7 +159,7 @@ impl Hub {
     pub async fn fleet_traffic(&self, user: i64) -> Result<LogView, PagesError> {
         let db = self.store().read();
         let rows = sqlx::query_as::<_, Row>(
-            "SELECT p.id, p.server_id, p.container_id, p.name, p.kind, p.role, p.state,
+            "SELECT p.id, p.server_id, p.container_id, p.name, p.kind, p.state,
                  p.deployment_id, p.service_id, s.name AS server_name
                FROM placements p JOIN servers s ON s.id = p.server_id
                WHERE p.kind = 'proxy' ORDER BY p.server_id, p.id LIMIT $1",
@@ -235,13 +234,8 @@ fn sources(rows: &[Row]) -> Vec<LogSource> {
         .map(|row| {
             let mut label = short_name(&row.server_name).to_owned();
             if per_server.get(&row.server_id).copied().unwrap_or_default() > 1 {
-                let extra = row
-                    .role
-                    .as_deref()
-                    .filter(|r| !r.is_empty())
-                    .unwrap_or(&row.kind);
                 label.push_str(" · ");
-                label.push_str(extra);
+                label.push_str(&row.kind);
             }
             LogSource {
                 id: row.id,

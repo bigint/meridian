@@ -9,6 +9,7 @@
 //! secrets and per-purpose values have different AAD prefixes (`global/` and
 //! `for/`), so neither ever opens as the other.
 
+pub mod check;
 pub mod secrets;
 
 use std::fmt;
@@ -16,6 +17,7 @@ use std::fmt;
 use aes_gcm::aead::{Aead, KeyInit, Nonce, Payload};
 use aes_gcm::{Aes256Gcm, Key};
 
+pub use self::check::{KeyCheckError, check_key};
 pub use self::secrets::Secret;
 
 /// The key length in bytes: AES-256.
@@ -50,6 +52,9 @@ pub enum Binding<'a> {
     Deployment { service: i64 },
     /// The Cloudflare tunnel's connector token: AAD `for/tunnel/1/token`.
     TunnelToken,
+    /// The account's check that the key is the records' own: AAD
+    /// `for/account/1/key-check`.
+    KeyCheck,
 }
 
 impl fmt::Display for Binding<'_> {
@@ -60,6 +65,7 @@ impl fmt::Display for Binding<'_> {
             Self::Variable { service, name } => write!(f, "for/service/{service}/variable/{name}"),
             Self::Deployment { service } => write!(f, "for/service/{service}/deployment"),
             Self::TunnelToken => f.write_str("for/tunnel/1/token"),
+            Self::KeyCheck => f.write_str("for/account/1/key-check"),
         }
     }
 }

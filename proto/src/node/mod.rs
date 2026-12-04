@@ -56,9 +56,10 @@ pub struct Desired {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub routes: BTreeMap<String, Vec<String>>,
     /// The addresses other nodes' proxies forward from: each other live
-    /// node's mesh address, which Docker's masquerade gives its containers'
-    /// traffic over the mesh, and its proxy's own. This node's proxy
-    /// believes forwarding headers on its mesh listener only from these.
+    /// node's proxy's own, which containers keep over the mesh, and a
+    /// control node's mesh address, which its proxy's traffic from
+    /// Meridian's own network leaves with. This node's proxy believes
+    /// forwarding headers on its mesh listener only from these.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub proxy_peers: Vec<IpAddr>,
     pub units: Vec<Unit>,

@@ -1,6 +1,6 @@
 //! The firewall rules that let containers on different servers reach each
-//! other through `wg0` and keep them off the builder's registry, added with
-//! the `iptables` binary when missing.
+//! other through `wg0` with their own addresses and keep them off the
+//! builder's registry, added with the `iptables` binary when missing.
 
 use std::io;
 use std::process::{ExitStatus, Stdio};
@@ -50,6 +50,25 @@ const REGISTRY_RULE: [&str; 10] = [
     "DROP",
 ];
 
+/// Keeps a container's own address on its way to another server's
+/// containers. Docker masquerades whatever leaves a bridge, which would give
+/// every container's traffic over `wg0` its server's mesh address: a proxy
+/// that trusts another node's proxy couldn't tell it from any app beside
+/// it. Every node routes the others' container subnets over `wg0`, so the
+/// replies find their way back. Matched first in the nat table's
+/// `POSTROUTING`, ahead of Docker's masquerade.
+const NAT_CHAIN: &str = "POSTROUTING";
+const NO_MASQUERADE_RULE: [&str; 8] = [
+    "-s",
+    CONTAINER_RANGE,
+    "-d",
+    CONTAINER_RANGE,
+    "-o",
+    INTERFACE,
+    "-j",
+    "RETURN",
+];
+
 /// How long, in seconds, `iptables` waits for the xtables lock another
 /// process holds before it gives up.
 const LOCK_WAIT: &str = "10";
@@ -78,19 +97,24 @@ pub enum FirewallError {
     Cancelled { args: String },
 }
 
-/// Adds each raw rule and each `DOCKER-USER` rule unless it is there.
+/// Adds each raw and nat rule and each `DOCKER-USER` rule unless it is
+/// there.
 pub(super) async fn ensure_rules(shutdown: &CancellationToken) -> Result<(), FirewallError> {
-    for rule in RAW_RULES {
-        let raw = |action: &'static str| {
-            let mut args = vec!["-t", "raw", action, RAW_CHAIN];
+    let first = RAW_RULES
+        .into_iter()
+        .map(|rule| ("raw", RAW_CHAIN, rule))
+        .chain([("nat", NAT_CHAIN, &NO_MASQUERADE_RULE[..])]);
+    for (table, chain, rule) in first {
+        let at = |action: &'static str| {
+            let mut args = vec!["-t", table, action, chain];
             if action == "-I" {
                 args.push("1");
             }
             args.extend(rule);
             args
         };
-        if !present(&raw("-C"), shutdown).await? {
-            iptables(&raw("-I"), shutdown).await?;
+        if !present(&at("-C"), shutdown).await? {
+            iptables(&at("-I"), shutdown).await?;
         }
     }
     if let Err(err) = iptables(&["-N", "DOCKER-USER"], shutdown).await

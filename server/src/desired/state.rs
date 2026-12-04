@@ -19,7 +19,7 @@ use crate::deployments;
 use crate::ingest;
 use crate::join::{self, JoinError};
 use crate::report::report;
-use crate::servers::{self, Server};
+use crate::servers::{self, Role, Server};
 use crate::service::{self, Names, Service};
 use crate::store::{self, Store};
 use crate::vault::Vault;
@@ -125,15 +125,19 @@ fn preshared_key(secret_key: &str, a: &str, b: &str) -> String {
 }
 
 /// The addresses the other live nodes' proxies forward from, sorted: each
-/// node's mesh address, which its traffic leaves the mesh with, and its
-/// proxy's own.
+/// node's proxy's own, which containers keep over the mesh. A control
+/// node's mesh address too: its proxy is also on Meridian's own network,
+/// and traffic it sends from there leaves masqueraded as that address. No
+/// other node's mesh address, which anything on it outside `meridian`
+/// leaves with.
 async fn proxy_peers(conn: &mut PgConnection, server_id: i64) -> Result<Vec<IpAddr>, sqlx::Error> {
     let mut peers = BTreeSet::new();
     for node in servers::live_nodes(&mut *conn).await? {
         if node.id == server_id {
             continue;
         }
-        if let Some(index) = node.mesh_index
+        if node.has_role(Role::Control)
+            && let Some(index) = node.mesh_index
             && let Ok(ip) = join::address(index).parse::<IpAddr>()
         {
             peers.insert(ip);

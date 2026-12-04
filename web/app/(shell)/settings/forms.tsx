@@ -135,7 +135,7 @@ export const GeneralCard = ({ account }: { account: Account }) => {
           >
             Save
           </Button>
-          <span>Servers set their own place on their pages.</span>
+          <span>Servers set their own place in their settings.</span>
         </CardFoot>
       </form>
     </SettingsCard>

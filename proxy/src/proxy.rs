@@ -47,6 +47,9 @@ const FIXED_REQUEST_KEY: &str = "req_content_length";
 const X_FORWARDED_FOR: HeaderName = HeaderName::from_static("x-forwarded-for");
 const X_FORWARDED_HOST: HeaderName = HeaderName::from_static("x-forwarded-host");
 const X_FORWARDED_PROTO: HeaderName = HeaderName::from_static("x-forwarded-proto");
+/// The visitor's address alone, as the access line has it: what many apps
+/// read in place of the `X-Forwarded-For` chain.
+const X_REAL_IP: HeaderName = HeaderName::from_static("x-real-ip");
 const CF_CONNECTING_IP: HeaderName = HeaderName::from_static("cf-connecting-ip");
 const CF_IPCOUNTRY: HeaderName = HeaderName::from_static("cf-ipcountry");
 const CF_RAY: HeaderName = HeaderName::from_static("cf-ray");
@@ -164,6 +167,7 @@ impl Proxy {
             return not_found();
         };
         let line = self.access_line(&req, &host, peer, &route);
+        let client_ip = line.client_ip.clone();
         // Logs 499 if the client goes away before the response is ready,
         // which drops this future.
         let mut pending = Guard(Some(Pending {
@@ -179,7 +183,7 @@ impl Proxy {
         if !req.body().is_end_stream() {
             route.fallback = None;
         }
-        let outgoing = match self.outgoing(req, &route.target, &host, peer, upgrade) {
+        let outgoing = match self.outgoing(req, &route.target, &host, peer, &client_ip, upgrade) {
             Ok(outgoing) => outgoing,
             Err(err) => {
                 tracing::warn!(target = route.target, error = %report(&err), "invalid target");
@@ -267,13 +271,14 @@ impl Proxy {
 
     /// The request to send to `target`: same method, path and body, Host set
     /// to the routing host, the hop-by-hop headers dropped and the
-    /// forwarding headers set.
+    /// forwarding headers set, `X-Real-Ip` to `client_ip`.
     fn outgoing(
         &self,
         req: Request<Incoming>,
         target: &str,
         host: &str,
         peer: Peer,
+        client_ip: &str,
         upgrade: Option<HeaderValue>,
     ) -> Result<Request<Incoming>, http::Error> {
         let (mut parts, body) = req.into_parts();
@@ -319,6 +324,7 @@ impl Proxy {
             X_FORWARDED_FOR,
             X_FORWARDED_HOST,
             X_FORWARDED_PROTO,
+            X_REAL_IP,
         ] {
             headers.remove(name);
         }
@@ -343,6 +349,9 @@ impl Proxy {
             headers.insert(X_FORWARDED_HOST, value);
         }
         headers.insert(X_FORWARDED_PROTO, HeaderValue::from_static(proto));
+        if let Ok(value) = HeaderValue::from_str(client_ip) {
+            headers.insert(X_REAL_IP, value);
+        }
 
         Ok(Request::from_parts(parts, body))
     }

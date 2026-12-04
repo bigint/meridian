@@ -203,7 +203,7 @@ pub fn router(state: &AppState) -> Router {
 }
 
 /// A known path asked with a method it doesn't take: 405 for the agents'
-/// routes, as Go answered; elsewhere the same as an unknown path.
+/// routes; elsewhere the same as an unknown path.
 async fn wrong_method(state: State<AppState>, request: Request) -> Response {
     if request.uri().path().starts_with("/agent/") {
         ApiError::empty(StatusCode::METHOD_NOT_ALLOWED).into_response()

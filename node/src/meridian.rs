@@ -15,7 +15,7 @@ use url::{Host, Url};
 pub const URL_ENV: &str = "MERIDIAN_URL";
 pub const TOKEN_ENV: &str = "MERIDIAN_TOKEN";
 
-/// How long a connection may take to open, as Go's default transport had it.
+/// How long a connection may take to open.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 const KEEPALIVE: Duration = Duration::from_secs(30);
 /// How long an idle connection is kept for the next request.

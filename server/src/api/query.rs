@@ -89,8 +89,8 @@ async fn answer(
     if !ch.ready() {
         return Ok(unavailable());
     }
-    // A body of `null` reads as the zero request, as Go decodes it, so it
-    // gets the same answer: from must be before to.
+    // A body of `null` reads as the zero request, so it gets the same
+    // answer: from must be before to.
     let req = match body {
         Some(body) => Request {
             project,

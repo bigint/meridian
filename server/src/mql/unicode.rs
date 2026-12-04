@@ -1,5 +1,4 @@
-//! The Unicode classes `\p{…}` may name, as RE2 and Go's `regexp/syntax`
-//! know them: the general categories, the scripts, `Any`, `Assigned` and
+//! The Unicode classes `\p{…}` may name, as RE2 knows them: the general categories, the scripts, `Any`, `Assigned` and
 //! `ASCII`, and the categories' long aliases (`\p{Letter}`). Names are
 //! matched ignoring case after the first letter, spaces, hyphens and
 //! underscores, so `\p{old_italic}` is `\p{Olditalic}`.
@@ -23,8 +22,8 @@ fn canonical(name: &str) -> String {
     out
 }
 
-/// Every class name in canonical form, sorted, from Go 1.27's `unicode`
-/// tables (Unicode 17).
+/// Every class name in canonical form, sorted, from the Unicode 17
+/// tables.
 #[rustfmt::skip]
 const NAMES: [&str; 257] = [
     "Adlam", "Ahom", "Anatolianhieroglyphs", "Any", "Arabic", "Armenian", "Ascii", "Assigned",

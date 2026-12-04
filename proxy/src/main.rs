@@ -3,7 +3,6 @@
 mod access_log;
 mod cli;
 mod control;
-mod duration;
 mod first_bytes;
 mod health;
 mod proxy;

@@ -390,7 +390,7 @@ async fn write(socket: &mut Socket, text: String) -> Result<(), LineError> {
     }
 }
 
-/// A wait as the log shows it, like Go's `Round(time.Millisecond)`.
+/// A wait as the log shows it, in whole milliseconds.
 fn round_to_millis(delay: Duration) -> Duration {
     Duration::from_millis(u64::try_from(delay.as_millis()).unwrap_or(u64::MAX))
 }

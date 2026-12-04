@@ -233,8 +233,8 @@ pub fn client_config(pin: Option<Pin>) -> Result<ClientConfig, TlsError> {
     Ok(config)
 }
 
-/// The system's trusted roots. Unreadable or unparsable ones are skipped,
-/// as Go skips them; with none at all, every handshake fails as untrusted,
+/// The system's trusted roots. Unreadable or unparsable ones are skipped;
+/// with none at all, every handshake fails as untrusted,
 /// which names the problem better than failing here.
 fn system_roots() -> RootCertStore {
     let mut roots = RootCertStore::empty();

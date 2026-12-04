@@ -23,7 +23,7 @@ impl ErrorBody {
 }
 
 // A form's problems, by key; the 422 answer of every form. Keys are written
-// sorted, as Go's maps were.
+// sorted.
 #[derive(Debug, Clone, Default, Serialize, ToSchema)]
 pub struct FormErrors {
     pub errors: BTreeMap<String, Vec<String>>,

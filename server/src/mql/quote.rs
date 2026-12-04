@@ -1,6 +1,6 @@
 //! Text quoted for a message the way the explorer has always shown it: in
 //! double quotes, with quotes, backslashes and characters that don't print
-//! escaped (Go's `%q`), so a stray tab or zero-width space is visible.
+//! escaped, so a stray tab or zero-width space is visible.
 
 use std::fmt::Write as _;
 

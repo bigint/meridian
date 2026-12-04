@@ -5,8 +5,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use utoipa::{ToResponse, ToSchema};
 
-// Blank cursors and a missing limit or histogram are left out, as Go read
-// them.
+// Blank cursors and a missing limit or histogram are left out.
 #[derive(Debug, Clone, Deserialize, ToSchema)]
 pub struct QueryRequest {
     /// An MQL query, such as logs{level=error} checkout. Words with no source search logs.
@@ -37,8 +36,7 @@ pub enum QuerySource {
     Http,
 }
 
-// Each row is the source's own columns; keys are written sorted, as Go's
-// maps were.
+// Each row is the source's own columns; keys are written sorted.
 #[allow(
     clippy::doc_markdown,
     reason = "the doc comments are the contract's descriptions, word for word"

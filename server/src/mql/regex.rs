@@ -1,7 +1,6 @@
 //! Regular expressions as ClickHouse reads them: RE2's syntax.
 //!
-//! [`translate`] walks a pattern the way RE2's parser (and Go's
-//! `regexp/syntax`, whose words the explorer has always shown) does. A
+//! [`translate`] walks a pattern the way RE2's parser does. A
 //! pattern it can't read is an error that names the problem, such as
 //! "missing closing )", and the part of the pattern it is about. A pattern
 //! it can read comes back written for the `regex` crate, with the same

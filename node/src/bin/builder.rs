@@ -1,59 +1,44 @@
 //! The `meridian-builder` command on a builder: builds Meridian's
 //! deployments with BuildKit.
 
-use std::ffi::OsString;
 use std::process::ExitCode;
 use std::time::Duration;
 
 use clap::{Args, Parser, Subcommand};
 use meridian_node::cli::{
-    Exit, Rest, checked_interval, exit_code, init_tracing, no_command, print, unknown_command,
-    until_signal, usage,
+    Exit, checked_interval, exit_code, init_tracing, print, until_signal, usage,
 };
 use meridian_node::{VERSION, build};
-use meridian_proto::duration::{format_duration, parse_go_duration};
+use meridian_proto::duration::{format_duration, parse_duration};
 
 const BINARY: &str = "meridian-builder";
 
-/// What `meridian-builder`, `meridian-builder help` and an unknown command
-/// print, word for word.
-const USAGE: &str = "\
-usage: meridian-builder <command> [flags]
-
-commands:
-  run [--interval 3s]  (env: MERIDIAN_URL, MERIDIAN_TOKEN, MERIDIAN_PIN, BUILDKIT_HOST, MERIDIAN_BUILD_DIR) build Meridian's deployments
-  version
-";
-
+/// Builds Meridian's deployments with BuildKit.
 #[derive(Debug, Parser)]
-#[command(
-    name = "meridian-builder",
-    // `-h`, `--help` and `help` print USAGE as it is.
-    help_template = USAGE,
-    disable_version_flag = true
-)]
+#[command(name = BINARY, version = VERSION)]
 struct Cli {
     #[command(subcommand)]
-    command: Option<Command>,
+    command: Command,
 }
 
 #[derive(Debug, Subcommand)]
+#[expect(
+    clippy::doc_markdown,
+    reason = "clap prints these as help, where backticks would show"
+)]
 enum Command {
-    /// Build Meridian's deployments.
+    /// Build Meridian's deployments. Reads MERIDIAN_URL, MERIDIAN_TOKEN,
+    /// MERIDIAN_PIN, BUILDKIT_HOST and MERIDIAN_BUILD_DIR.
     Run(RunArgs),
     /// Print the version.
-    Version(Rest),
-    #[command(external_subcommand)]
-    Unknown(Vec<OsString>),
+    Version,
 }
 
 #[derive(Debug, Args)]
 struct RunArgs {
     /// How often to ask Meridian for a build.
-    #[arg(long, default_value = "3s", value_parser = parse_go_duration)]
+    #[arg(long, default_value = "3s", value_parser = parse_duration)]
     interval: Duration,
-    #[command(flatten)]
-    rest: Rest,
 }
 
 fn main() -> ExitCode {
@@ -62,14 +47,10 @@ fn main() -> ExitCode {
 }
 
 fn dispatch(cli: Cli) -> Result<(), Exit> {
-    let Some(command) = cli.command else {
-        return Err(no_command(USAGE));
-    };
-    match command {
-        Command::Version(_) => print(VERSION),
-        Command::Unknown(args) => Err(unknown_command(USAGE, &args)),
+    match cli.command {
+        Command::Version => print(VERSION),
         Command::Run(args) => {
-            let interval = checked_interval(args.interval, &args.rest)?;
+            let interval = checked_interval(args.interval)?;
             let config = build::Config::from_env(interval).map_err(usage)?;
             init_tracing();
             if config.meridian.is_plain_http() {

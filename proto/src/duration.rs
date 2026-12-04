@@ -1,6 +1,5 @@
-//! Durations in Go's `time.ParseDuration` syntax, such as `1m25s`, `30s` or
-//! `1.5h`: how meridian-node's and the agent's flags and environment take a duration,
-//! and how meridian-node passes one to the proxy's CLI.
+//! Durations written as `1m25s`, `30s` or `1.5h`: how meridian-node's and the
+//! proxy's flags, environment and control API take and show a duration.
 
 use std::time::Duration;
 
@@ -23,7 +22,7 @@ const MAX_FRACTION_DIGITS: usize = 18;
 /// Parses one or more `<number>[.<fraction>]<unit>` with units `ns`, `us`
 /// (or `µs`), `ms`, `s`, `m` and `h`, or a bare `0`. A sign is rejected:
 /// Meridian's durations are never negative.
-pub fn parse_go_duration(input: &str) -> Result<Duration, DurationError> {
+pub fn parse_duration(input: &str) -> Result<Duration, DurationError> {
     if input == "0" {
         return Ok(Duration::ZERO);
     }
@@ -91,7 +90,7 @@ fn split_digits(s: &str) -> (&str, &str) {
     s.split_at(end)
 }
 
-/// `d` the way Go prints a duration: `1m25s`, `2m0s`, `1.5s`, `500ms`.
+/// `d` written the way [`parse_duration`] reads it: `1m25s`, `2m0s`, `1.5s`, `500ms`.
 pub fn format_duration(d: Duration) -> String {
     if d.is_zero() {
         return "0s".to_owned();

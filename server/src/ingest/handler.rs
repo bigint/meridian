@@ -3,8 +3,7 @@
 //!
 //! Answers: 202, 401 or 413 with no body; 400 or 422
 //! `{"errors": ["…"]}`; 429 with `Retry-After` when the sender is past its
-//! limit or the queue is full. JSON bodies end with a newline, as Go's
-//! encoder wrote them. A body may be gzipped (`Content-Encoding: gzip`).
+//! limit or the queue is full. A body may be gzipped (`Content-Encoding: gzip`).
 
 use std::io::Read as _;
 use std::time::Duration;

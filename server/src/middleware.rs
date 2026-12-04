@@ -157,7 +157,7 @@ async fn require_https(State(site): State<Arc<Site>>, request: Request, next: Ne
             site.authority,
             request.uri().path_and_query().map_or("/", |p| p.as_str())
         );
-        return redirect(request.method(), &target);
+        return redirect(&target);
     }
     let mut response = next.run(request).await;
     response
@@ -186,39 +186,16 @@ async fn require_origin(State(site): State<Arc<Site>>, request: Request, next: N
     next.run(request).await
 }
 
-/// 301 to `target`, with the short HTML body browsers show for a GET or
-/// HEAD, as Go's `http.Redirect` writes it.
-fn redirect(method: &Method, target: &str) -> Response {
+/// 301 to `target`.
+fn redirect(target: &str) -> Response {
     let Ok(location) = HeaderValue::from_str(target) else {
         return ApiError::unreadable().into_response();
     };
-    let mut response = if matches!(*method, Method::GET | Method::HEAD) {
-        let body = format!(
-            "<a href=\"{}\">Moved Permanently</a>.\n\n",
-            escape_html(target)
-        );
-        ([(header::CONTENT_TYPE, "text/html; charset=utf-8")], body).into_response()
-    } else {
-        ().into_response()
-    };
-    *response.status_mut() = StatusCode::MOVED_PERMANENTLY;
-    response.headers_mut().insert(header::LOCATION, location);
-    response
-}
-
-fn escape_html(text: &str) -> String {
-    let mut escaped = String::with_capacity(text.len());
-    for c in text.chars() {
-        match c {
-            '&' => escaped.push_str("&amp;"),
-            '<' => escaped.push_str("&lt;"),
-            '>' => escaped.push_str("&gt;"),
-            '"' => escaped.push_str("&#34;"),
-            '\'' => escaped.push_str("&#39;"),
-            c => escaped.push(c),
-        }
-    }
-    escaped
+    (
+        StatusCode::MOVED_PERMANENTLY,
+        [(header::LOCATION, location)],
+    )
+        .into_response()
 }
 
 /// The health check: a `GET` or `HEAD` of `/up`. Any other method on `/up`

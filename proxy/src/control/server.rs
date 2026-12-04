@@ -16,13 +16,13 @@ use serde_json::{Value, json};
 use tokio::sync::{Mutex, OwnedMutexGuard};
 use tokio::time::Instant;
 
-use crate::duration::{format_duration, parse_go_duration};
 use crate::health::{HealthClient, wait_healthy};
 use crate::remote::{Remote, Routes};
 use crate::report::report;
 use crate::service::{Service, valid_name};
 use crate::state::{self, StateError};
 use crate::table::{Table, Target, normalize_host};
+use meridian_proto::duration::{format_duration, parse_duration};
 use meridian_proto::proxy::{DeployRequest, ErrorBody};
 
 const BODY_LIMIT: usize = 1 << 20;
@@ -134,7 +134,7 @@ fn duration(label: &str, value: Option<&str>) -> ApiResult<Option<Duration>> {
     let Some(value) = value.filter(|v| !v.is_empty()) else {
         return Ok(None);
     };
-    let parsed = parse_go_duration(value)
+    let parsed = parse_duration(value)
         .map_err(|err| ApiError::bad_request(format!("invalid {label} {value:?}: {err}")))?;
     Ok(Some(parsed).filter(|d| !d.is_zero()))
 }

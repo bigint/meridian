@@ -6,7 +6,7 @@ pub mod client;
 
 use std::collections::HashMap;
 
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 
 /// Where `meridian-proxy run` listens unless told otherwise. meridian-node
 /// shares the directory with the proxy's container through a volume.
@@ -25,17 +25,12 @@ pub struct Service {
     /// The hosts it serves, normalized by the proxy.
     pub hosts: Vec<String>,
     /// Request headers copied into each access line as `req_<header>`.
-    /// `null`, as Go the proxy wrote for none, reads as none.
-    #[serde(default, deserialize_with = "null_as_empty")]
+    #[serde(default)]
     pub log_request_headers: Vec<String>,
 }
 
-fn null_as_empty<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<String>, D::Error> {
-    Option::<Vec<String>>::deserialize(deserializer).map(Option::unwrap_or_default)
-}
-
-/// The body of `PUT /services/{name}`. Durations are in Go's syntax; a
-/// missing, empty or zero one means the default.
+/// The body of `PUT /services/{name}`. Durations are written as `30s` or
+/// `1m30s`; a missing, empty or zero one means the default.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct DeployRequest {
     #[serde(default)]

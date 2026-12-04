@@ -12,8 +12,8 @@ use std::time::Duration;
 use clap::{Args, Parser, Subcommand};
 use http::StatusCode;
 
-use crate::duration::{format_duration, parse_go_duration};
 use crate::report::report;
+use meridian_proto::duration::{format_duration, parse_duration};
 use meridian_proto::proxy::DeployRequest;
 use meridian_proto::proxy::client::{ControlClient, ControlError};
 
@@ -98,17 +98,17 @@ pub struct DeployArgs {
     #[arg(long)]
     pub health_path: Option<String>,
     /// How long the target has to answer healthy [default: 30s].
-    #[arg(long, value_parser = parse_go_duration)]
+    #[arg(long, value_parser = parse_duration)]
     pub health_timeout: Option<Duration>,
     /// How long the old target has to finish its requests [default: 30s].
-    #[arg(long, value_parser = parse_go_duration)]
+    #[arg(long, value_parser = parse_duration)]
     pub drain_timeout: Option<Duration>,
     /// A request header to add to each access-log line; repeat for more.
     #[arg(long = "log-request-header")]
     pub log_request_headers: Vec<String>,
     /// Give up, without switching, if the deploy hasn't been health-checked
     /// within this long, queueing included.
-    #[arg(long, value_parser = parse_go_duration)]
+    #[arg(long, value_parser = parse_duration)]
     pub wait: Option<Duration>,
 }
 

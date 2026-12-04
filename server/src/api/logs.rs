@@ -2,7 +2,7 @@
 //! (server-live, `live::Hub`) builds each view: the containers the page
 //! merges, their labels and tones, the names the proxy's request lines are read
 //! with, and the grant the page's `/live` stream opens with. The grant's
-//! subject is exactly what the page shows, as in Go:
+//! subject is exactly what the page shows:
 //!
 //! - `["logs", "<placement id>", …]`: the service's, placement's or
 //!   project's containers, in decimal.

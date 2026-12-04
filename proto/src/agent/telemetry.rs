@@ -39,7 +39,7 @@ pub const MAX_BATCH_ID_BYTES: usize = 64;
 pub const MAX_TELEMETRY_BYTES: usize = 8 << 20;
 
 /// A table of Meridian's history, as `?table=` names it. Variants are in
-/// the order of their names, as Go sorts a map's keys.
+/// the order of their names, so maps keyed by them list in that order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Table {

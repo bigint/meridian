@@ -182,7 +182,7 @@ async fn remove_service_domain(
             "That domain isn't one of the service's.",
         )
     };
-    // A name that isn't a domain matches no row, as Go's blank one did.
+    // A name that isn't a domain matches no row.
     let name = normal_domain(&name).unwrap_or_default();
     let now = store::now();
     let mut tx = state.store.write().await?;

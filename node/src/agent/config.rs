@@ -6,7 +6,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use meridian_proto::duration::{format_duration, parse_go_duration};
+use meridian_proto::duration::{format_duration, parse_duration};
 
 const DEFAULT_INTERVAL: Duration = Duration::from_secs(15);
 const DEFAULT_STATE_DIR: &str = "/var/lib/meridian-node";
@@ -94,9 +94,9 @@ fn env(name: &str) -> String {
     std::env::var(name).unwrap_or_default()
 }
 
-/// A Go duration (`30s`, `1m`) or bare seconds (`30`), at least a second.
+/// A duration (`30s`, `1m`) or bare seconds (`30`), at least a second.
 fn parse_interval(raw: &str) -> Result<Duration, ConfigError> {
-    let interval = if let Ok(interval) = parse_go_duration(raw) {
+    let interval = if let Ok(interval) = parse_duration(raw) {
         interval
     } else {
         let secs: i64 = raw
@@ -113,13 +113,13 @@ fn parse_interval(raw: &str) -> Result<Duration, ConfigError> {
     Ok(interval)
 }
 
-/// An on/off variable in the spellings Go's `strconv.ParseBool` takes;
+/// An on/off variable: `1` or `true`, `0` or `false`, in any case;
 /// `default` when unset.
 fn parse_switch(name: &'static str, default: bool) -> Result<bool, ConfigError> {
-    match env(name).trim() {
+    match env(name).trim().to_ascii_lowercase().as_str() {
         "" => Ok(default),
-        "1" | "t" | "T" | "true" | "TRUE" | "True" => Ok(true),
-        "0" | "f" | "F" | "false" | "FALSE" | "False" => Ok(false),
+        "1" | "true" => Ok(true),
+        "0" | "false" => Ok(false),
         value => Err(ConfigError::Switch {
             name,
             value: value.to_owned(),

@@ -10,8 +10,8 @@ use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::rt::TokioExecutor;
 use tokio::time::Instant;
 
-use crate::duration::format_duration;
 use crate::report::report;
+use meridian_proto::duration::format_duration;
 
 /// No single attempt waits longer than this, so a backend that accepts and
 /// never answers can't stall the loop.

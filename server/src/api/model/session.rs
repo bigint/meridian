@@ -19,8 +19,7 @@ pub struct SessionInfo {
     pub version: String,
 }
 
-// No `Debug`: it carries a password. A missing key reads as blank, as Go's
-// did.
+// No `Debug`: it carries a password. A missing key reads as blank.
 #[derive(Clone, Deserialize, ToSchema)]
 pub struct SignInRequest {
     #[serde(default)]

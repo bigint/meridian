@@ -24,7 +24,7 @@ pub fn request_service(message: &str) -> Option<String> {
 }
 
 /// The two keys of a request line that matter. The proxy repeats keys for the
-/// headers it logs, so the last of each wins, as Go's decoder has it.
+/// headers it logs, so the last of each wins.
 #[derive(Default)]
 struct RequestLine {
     msg: Option<String>,

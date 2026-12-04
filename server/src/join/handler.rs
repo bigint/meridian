@@ -94,14 +94,10 @@ fn refuse(status: StatusCode, err: &JoinError) -> Response {
     )
 }
 
-/// `value` as JSON with a newline, as Go's encoder wrote it: the agents'
-/// endpoints answer this way.
+/// `value` as JSON: how the agents' endpoints answer.
 pub fn answer<T: Serialize>(status: StatusCode, value: &T) -> Response {
     match meridian_proto::json::to_vec(value) {
-        Ok(mut body) => {
-            body.push(b'\n');
-            (status, [(header::CONTENT_TYPE, "application/json")], body).into_response()
-        }
+        Ok(body) => (status, [(header::CONTENT_TYPE, "application/json")], body).into_response(),
         Err(err) => {
             tracing::error!(error = %err, "join: encode the answer");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()

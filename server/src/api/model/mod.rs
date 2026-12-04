@@ -13,14 +13,14 @@
 //!   is an `Option` skipped when `None` and marked `nullable = false`, or a
 //!   string skipped when blank.
 //! - Times are RFC 3339 through `time`'s serde helpers, with nanoseconds
-//!   when there are any, as Go wrote them. Give them in UTC: the offset is
+//!   when there are any. Give them in UTC: the offset is
 //!   written as it is.
 //! - Integers the contract leaves without a format are `isize` to utoipa,
 //!   whatever their Rust type; ids and Unix times are `i64`.
-//! - Maps are `BTreeMap`s, so keys are written sorted, as Go's maps were.
+//! - Maps are `BTreeMap`s, so keys are written sorted.
 //! - Lists are never null: an empty one is `[]`.
 //! - Request strings the contract leaves optional default to blank, which
-//!   the handlers read as "not given", as Go did.
+//!   the handlers read as "not given".
 
 mod board;
 mod common;

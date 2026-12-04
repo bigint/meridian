@@ -87,16 +87,11 @@ pub fn parse_stats(frame: &Map<String, Value>) -> Stats {
     Stats { containers, host }
 }
 
-/// The `keys` whose values are finite numbers of zero or more (`null`
-/// reads as zero).
+/// The `keys` whose values are finite numbers of zero or more.
 fn numbers(object: &Map<String, Value>, keys: &[&'static str]) -> BTreeMap<&'static str, f64> {
     keys.iter()
         .filter_map(|key| {
-            // Go's decoder leaves a number it reads `null` into at zero.
-            let n = match object.get(*key)? {
-                Value::Null => 0.0,
-                value => value.as_f64()?,
-            };
+            let n = object.get(*key)?.as_f64()?;
             (n.is_finite() && n >= 0.0).then_some((*key, n))
         })
         .collect()
@@ -175,22 +170,19 @@ fn line(raw: &Value) -> Option<Line> {
         "err" => LineStream::Err,
         _ => return None,
     };
-    let t = string(line.get("t")?).filter(|t| t.chars().count() <= MAX_TIME)?;
-    let m = string(line.get("m")?).filter(|m| m.chars().count() <= MAX_MESSAGE)?;
+    let t = line
+        .get("t")?
+        .as_str()
+        .filter(|t| t.chars().count() <= MAX_TIME)?;
+    let m = line
+        .get("m")?
+        .as_str()
+        .filter(|m| m.chars().count() <= MAX_MESSAGE)?;
     Some(Line {
         t: t.to_owned(),
         s,
         m: m.to_owned(),
     })
-}
-
-/// A string, with `null` read as empty, as Go's decoder reads it.
-fn string(value: &Value) -> Option<&str> {
-    match value {
-        Value::String(s) => Some(s),
-        Value::Null => Some(""),
-        _ => None,
-    }
 }
 
 /// A whole count above zero, written as an integer or as a float with no
@@ -225,8 +217,7 @@ fn is_zero(value: &u64) -> bool {
     *value == 0
 }
 
-/// A message to a page: `{"data": …, "type": …}`, the keys in the order Go
-/// wrote them.
+/// A message to a page: `{"data": …, "type": …}`, keys sorted.
 #[derive(Serialize)]
 struct ToPage<'a, T> {
     #[serde(skip_serializing_if = "Option::is_none")]

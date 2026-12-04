@@ -1,25 +1,16 @@
 //! What `meridian-node` and `meridian-builder` share as commands: usage
 //! errors exit 2, failures exit 1, both after `<binary>: <error>` on stderr.
 
-use std::ffi::OsString;
 use std::io::{self, IsTerminal as _, Write as _};
 use std::process::ExitCode;
 use std::time::Duration;
 
-use clap::Args;
 use meridian_proto::duration::format_duration;
 use tokio::signal::unix::{SignalKind, signal};
 use tokio_util::sync::CancellationToken;
 use tracing_subscriber::EnvFilter;
 
 const EXIT_USAGE: u8 = 2;
-
-/// Arguments a command takes none of, kept so the error is Go's own.
-#[derive(Debug, Args)]
-pub struct Rest {
-    #[arg(hide = true)]
-    pub rest: Vec<String>,
-}
 
 /// How a command failed: a usage error exits 2, anything else 1.
 pub enum Exit {
@@ -51,32 +42,13 @@ pub fn exit_code(binary: &str, result: Result<(), Exit>) -> ExitCode {
     }
 }
 
-/// No command given: `usage_text` on stderr, and a usage error.
-pub fn no_command(usage_text: &str) -> Exit {
-    eprint!("{usage_text}");
-    usage(anyhow::anyhow!("no command"))
-}
-
-/// An unknown command: `usage_text` on stderr, and a usage error naming it.
-pub fn unknown_command(usage_text: &str, args: &[OsString]) -> Exit {
-    eprint!("{usage_text}");
-    let name = args.first().map(|name| name.to_string_lossy());
-    usage(anyhow::anyhow!(
-        "unknown command {:?}",
-        name.unwrap_or_default()
-    ))
-}
-
 /// `line` and a newline on stdout.
 pub fn print(line: &str) -> Result<(), Exit> {
     writeln!(io::stdout(), "{line}").map_err(failure)
 }
 
-/// The interval, when it is positive and nothing else was given.
-pub fn checked_interval(interval: Duration, rest: &Rest) -> Result<Duration, Exit> {
-    if let Some(arg) = rest.rest.first() {
-        return Err(usage(anyhow::anyhow!("unexpected argument {arg:?}")));
-    }
+/// The interval, when it is positive.
+pub fn checked_interval(interval: Duration) -> Result<Duration, Exit> {
     if interval.is_zero() {
         return Err(usage(anyhow::anyhow!(
             "--interval must be positive (got {})",

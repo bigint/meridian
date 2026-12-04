@@ -163,21 +163,14 @@ impl Snapshot {
             snapshot.memory_free = Some(total - used);
         }
 
-        if let Some(list) = value("containers") {
-            match list {
-                Value::Array(items) => {
-                    snapshot.containers_is_list = true;
-                    snapshot.containers_sent = items.len();
-                    snapshot.containers = items
-                        .iter()
-                        .filter_map(container)
-                        .take(MAX_CONTAINERS)
-                        .collect();
-                }
-                // Go agents send a nil list as null.
-                Value::Null => snapshot.containers_is_list = true,
-                _ => {}
-            }
+        if let Some(Value::Array(items)) = value("containers") {
+            snapshot.containers_is_list = true;
+            snapshot.containers_sent = items.len();
+            snapshot.containers = items
+                .iter()
+                .filter_map(container)
+                .take(MAX_CONTAINERS)
+                .collect();
         }
         Ok(snapshot)
     }
@@ -253,15 +246,8 @@ struct Host {
 }
 
 fn container(raw: &Value) -> Option<Container> {
-    let empty;
-    // Go's decoder reads a null list item as an empty object.
-    let fields = match raw {
-        Value::Object(fields) => fields,
-        Value::Null => {
-            empty = serde_json::Map::new();
-            &empty
-        }
-        _ => return None,
+    let Value::Object(fields) = raw else {
+        return None;
     };
     let field = |key: &str| fields.get(key).map_or_else(String::new, text);
     let kind = match field("kind").as_str() {

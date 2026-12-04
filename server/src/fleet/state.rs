@@ -75,7 +75,7 @@ impl State {
     }
 
     /// A service's state on one server, or `None` when there is nothing to
-    /// show. `assigned`: Meridian placed the service here; `versions`: what
+    /// show. `assigned`: the service targets this node (`placement`); `versions`: what
     /// runs there; `release`: the newest release's version, blank
     /// when there is none to compare with. The first rule that holds wins.
     pub fn decide(

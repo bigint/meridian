@@ -39,6 +39,8 @@ flate2 = "1.1.11"
 futures-util = "0.3.34"
 genetlink = "0.3.1"
 hex = "0.4.3"
+# DNS messages for meridian-node's private DNS; no resolver, no DNSSEC.
+hickory-proto = { version = "0.26.4", default-features = false, features = ["std"] }
 hkdf = "0.13.0"
 hmac = "0.13.0"
 http = "1.6.0"

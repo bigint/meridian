@@ -1,16 +1,19 @@
 //! `meridian-node` keeps this server's containers as Meridian wants them: it
 //! polls `/agent/desired` every interval with the last revision as its
 //! ETag, puts the server on the mesh, deploys each changed unit beside the
-//! old container and switches the proxy to it once healthy, removes what
+//! old container (after it, for a unit with a volume) and switches the
+//! proxy to it once healthy, removes what
 //! Meridian no longer wants, keeps the proxy and the cloudflared connector
-//! running, and posts each unit's outcome to `/agent/reports`. Its state
-//! file holds the last applied revision and the reports not yet sent.
+//! running, answers its containers' DNS with services' private names, and
+//! posts each unit's outcome to `/agent/reports`. Its state file holds the
+//! last applied revision and the reports not yet sent.
 //!
 //! The mesh needs the host's network, `NET_ADMIN` and `/dev/net/tun`: the
 //! installer runs `meridian-node` with all three, and the Docker socket.
 
 mod api;
 mod deploy;
+mod dns;
 mod docker;
 mod proxy;
 mod reconcile;

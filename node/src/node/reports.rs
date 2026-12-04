@@ -17,8 +17,9 @@ use super::state::StateError;
 const MAX_REPORT_UNITS: usize = 40;
 
 impl Node {
-    /// Records a unit's status to send, replacing any older one of it. The
-    /// caller saves the state.
+    /// Records a unit's status to send, with the address of the container
+    /// that serves it, replacing any older one of it. The caller saves the
+    /// state.
     pub(super) fn record(
         &mut self,
         key: &str,
@@ -26,6 +27,7 @@ impl Node {
         fingerprint: &str,
         status: UnitStatus,
         error: &str,
+        address: &str,
     ) {
         self.state.unsent.insert(
             key.to_owned(),
@@ -35,6 +37,7 @@ impl Node {
                 fingerprint: fingerprint.to_owned(),
                 status,
                 error: error.to_owned(),
+                address: address.to_owned(),
             },
         );
     }

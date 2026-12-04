@@ -37,11 +37,11 @@ const cellLook: Record<string, { border: string; tint: string }> = {
   },
   stale: {
     border: "border border-dashed",
-    tint: "border-line bg-mute-soft text-mute"
+    tint: "border-mute-line bg-mute-soft text-mute"
   },
   unknown: {
     border: "border border-dashed",
-    tint: "border-line bg-mute-soft text-mute"
+    tint: "border-mute-line bg-mute-soft text-mute"
   }
 };
 

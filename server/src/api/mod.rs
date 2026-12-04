@@ -75,7 +75,7 @@
 //! | `GET /api/projects` | listProjects | `api::projects` | server-deploy |
 //! | `POST /api/projects` | createProject | `api::projects` | server-deploy |
 //! | `GET /api/projects/{id}` | getProject | `api::projects` | server-deploy |
-//! | `PATCH /api/projects/{id}` | renameProject | `api::projects` | server-deploy |
+//! | `PATCH /api/projects/{id}` | updateProject | `api::projects` | server-deploy |
 //! | `DELETE /api/projects/{id}` | deleteProject | `api::projects` | server-deploy |
 //! | `POST /api/projects/{id}/services` | createService | `api::services` | server-deploy |
 //! | `GET /api/services/{id}` | getService | `api::services` | server-deploy |

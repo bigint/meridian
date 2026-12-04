@@ -18,7 +18,9 @@ pub struct Service {
     pub settings: Json<Settings>,
     /// What the UI changed and hasn't applied yet.
     pub draft: Option<Json<Settings>>,
-    /// The node it is placed on.
+    /// The node it is pinned to while its deployment has a volume (see
+    /// `placement`); kept while it has none, so a volume added back, or a
+    /// rollback to one, finds its data where it was.
     pub server_id: Option<i64>,
     /// The branch head Meridian last saw, for a repository service.
     pub last_head: Option<String>,
@@ -55,18 +57,15 @@ pub async fn auto_deploying(db: impl PgExecutor<'_>) -> Result<Vec<Service>, sql
     .await
 }
 
-/// The services placed on a server, in id order.
-pub async fn on_server(
-    db: impl PgExecutor<'_>,
-    server_id: i64,
-) -> Result<Vec<Service>, sqlx::Error> {
+/// The services with these ids, in id order.
+pub async fn with_ids(db: impl PgExecutor<'_>, ids: &[i64]) -> Result<Vec<Service>, sqlx::Error> {
     sqlx::query_as::<_, Service>(
         "SELECT services.id, project_id, projects.name AS project_name, services.name,
              settings, draft, server_id, last_head, auto_deploy_paused_at, variables_changed_at
            FROM services JOIN projects ON projects.id = services.project_id
-           WHERE server_id = $1 ORDER BY services.id",
+           WHERE services.id = ANY($1) ORDER BY services.id",
     )
-    .bind(server_id)
+    .bind(ids)
     .fetch_all(db)
     .await
 }

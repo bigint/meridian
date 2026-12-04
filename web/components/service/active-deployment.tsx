@@ -14,6 +14,7 @@ import { dotClass } from "@/components/ui/status";
 import type { components } from "@/lib/api/schema";
 import { clockUtc, timeAgoInWords } from "@/lib/time";
 import { type Deployment, duration, kindWords, seconds } from "./deployment";
+import { NodeLinks } from "./node-links";
 
 type Service = components["schemas"]["ServiceDetail"];
 
@@ -98,16 +99,14 @@ export const ActiveDeployment = ({
                 <dd className="font-mono text-xs">{active.image}</dd>
               </>
             )}
-            {service.server && (
+            {service.nodes.length > 0 && (
               <>
                 <dt>Running on</dt>
                 <dd>
-                  <Link
-                    href={`/servers/${service.server.id}`}
+                  <NodeLinks
+                    nodes={service.nodes}
                     className="text-accent hover:underline"
-                  >
-                    {service.server.name}
-                  </Link>
+                  />
                   {active.finished_at &&
                     ` since ${clockUtc(active.finished_at)}`}
                 </dd>

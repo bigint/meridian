@@ -68,6 +68,8 @@
   --color-canvas: light-dark(var(--color-white), var(--color-zinc-950));
   --color-surface: light-dark(var(--color-zinc-50), var(--color-zinc-900));
   --color-raised: light-dark(var(--color-zinc-100), var(--color-zinc-800));
+  /* The chosen item in a segmented control: lifted off its raised track. */
+  --color-thumb: light-dark(var(--color-white), var(--color-zinc-700));
   --color-ink: light-dark(var(--color-zinc-900), var(--color-zinc-100));
   --color-ink-muted: light-dark(var(--color-zinc-600), var(--color-zinc-400));
   /* Quiet text: still 4.5:1 on canvas and surface in both themes. */
@@ -77,7 +79,11 @@
   );
   /* Decoration only, never text: icons beside a label, rules, separators. */
   --color-ink-subtle: light-dark(var(--color-zinc-400), var(--color-zinc-500));
-  --color-line: light-dark(var(--color-zinc-200), var(--color-zinc-800));
+  /* In dark, a step above raised (zinc-800), so a rule still shows on it. */
+  --color-line: light-dark(
+    var(--color-zinc-200),
+    color-mix(in oklab, var(--color-zinc-800) 65%, var(--color-zinc-700))
+  );
   --color-line-strong: light-dark(var(--color-zinc-300), var(--color-zinc-700));
   /* A form field's edge: 3:1 against canvas, surface and raised, so an empty
      field still shows where to type. */
@@ -131,6 +137,7 @@
   --color-info-line: light-dark(var(--color-sky-300), var(--color-sky-600));
   --color-mute: light-dark(var(--color-zinc-600), var(--color-zinc-400));
   --color-mute-soft: light-dark(var(--color-zinc-100), var(--color-zinc-800));
+  --color-mute-line: light-dark(var(--color-zinc-300), var(--color-zinc-600));
   --color-backdrop: color-mix(in oklab, var(--color-black) 40%, transparent);
 }
 
@@ -243,7 +250,8 @@
     display: block;
     inline-size: 100%;
     max-inline-size: --spacing(112);
-    block-size: --spacing(9);
+    /* The same height as a default Button, so a field and its action line up. */
+    block-size: --spacing(8);
     padding: 0 --spacing(2.5);
     border: thin solid var(--color-field-line);
     border-radius: var(--radius-md);
@@ -254,10 +262,12 @@
     &::placeholder {
       color: var(--color-ink-faint);
     }
+    /* A 2px accent edge (the border plus a 1px outline), then a soft halo. */
     &:focus {
       border-color: var(--color-accent);
-      outline: --spacing(0.5) solid var(--color-accent-soft);
+      outline: thin solid var(--color-accent);
       outline-offset: 0;
+      box-shadow: 0 0 0 --spacing(1) var(--color-accent-soft);
     }
     &:disabled {
       opacity: 0.6;
@@ -336,8 +346,9 @@
       &:open,
       &:open:hover {
         border-color: var(--color-accent);
-        outline: --spacing(0.5) solid var(--color-accent-soft);
+        outline: thin solid var(--color-accent);
         outline-offset: 0;
+        box-shadow: 0 0 0 --spacing(1) var(--color-accent-soft);
       }
 
       &::picker(select) {
@@ -535,7 +546,7 @@
       text-anchor: start;
       paint-order: stroke;
       stroke: var(--color-canvas);
-      stroke-width: 3;
+      /* stroke-width is set on the label, in step with its screen size. */
     }
     svg {
       color: var(--color-canvas);
@@ -682,8 +693,13 @@
 @theme {
   --color-chart-1: light-dark(var(--color-indigo-600), var(--color-indigo-400));
   --color-chart-2: light-dark(var(--color-teal-600), var(--color-teal-400));
-  --color-chart-3: light-dark(var(--color-amber-600), var(--color-amber-400));
-  --color-chart-4: light-dark(var(--color-rose-600), var(--color-rose-400));
+  /* Clear of the state colours (ok green, warn amber, bad red, info sky), so
+     an ordinary series never reads as a warning. */
+  --color-chart-3: light-dark(
+    var(--color-fuchsia-600),
+    var(--color-fuchsia-400)
+  );
+  --color-chart-4: light-dark(var(--color-lime-700), var(--color-lime-400));
   --text-2xs: 0.6875rem;
   --text-2xs--line-height: 1rem;
   --text-control: 0.8125rem;
@@ -749,9 +765,10 @@
     stroke-width: 1;
     stroke-dasharray: 2 3;
   }
+  /* Deploys are info, as on the map, never a data colour. */
   [data-chart="deploy"] {
     fill: none;
-    stroke: var(--color-accent);
+    stroke: var(--color-info);
     stroke-width: 1;
     stroke-dasharray: 3 3;
   }

@@ -16,8 +16,9 @@ use crate::api::{ApiError, AppState, JsonBody, Path, SignedIn};
 use crate::deployments::{self, Kind, Request};
 use crate::events::{self, Event, Subject, SubjectType};
 use crate::form::FieldErrors;
+use crate::placement::Targets;
 use crate::service::{self, KIND_REPO, Settings, valid_name};
-use crate::{servers, store};
+use crate::store;
 
 /// Make a service and queue its first deployment
 #[utoipa::path(
@@ -172,15 +173,16 @@ pub(super) async fn get_service(
         Some(d) => Some(deployment_with_actor(&mut *conn, &d).await?),
         None => None,
     };
-    let server = match svc.server_id {
-        Some(server_id) => servers::get(&mut *conn, server_id)
-            .await?
-            .map(|s| NamedRef {
-                id: s.id,
-                name: s.name,
-            }),
-        None => None,
-    };
+    let targets = Targets::of_service(&mut conn, svc.id).await?;
+    let nodes = targets
+        .of(svc.id)
+        .iter()
+        .filter_map(|id| targets.fleet.node(*id))
+        .map(|n| NamedRef {
+            id: n.id,
+            name: n.name.clone(),
+        })
+        .collect();
     Ok(Json(ServiceDetail {
         id: svc.id,
         name: svc.name,
@@ -197,11 +199,11 @@ pub(super) async fn get_service(
         auto_deploy_paused: svc.auto_deploy_paused_at.is_some(),
         domain: domains.first().cloned(),
         domains,
-        server,
+        nodes,
     }))
 }
 
-/// Delete a service; its unit is removed from its node
+/// Delete a service; its unit is removed from its nodes
 #[utoipa::path(
     delete,
     path = "/api/services/{id}",

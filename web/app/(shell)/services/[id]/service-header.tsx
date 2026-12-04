@@ -5,10 +5,12 @@ import { DeploymentStatus } from "@/components/deployment-status";
 import { Icon } from "@/components/icon";
 import { PageHeader } from "@/components/page";
 import { type Deployment, shownStatus } from "@/components/service/deployment";
+import { NodeLinks } from "@/components/service/node-links";
 import { Button } from "@/components/ui/button";
 import { NoValue } from "@/components/ui/text";
 import { useAction } from "@/lib/api/action";
 import type { components } from "@/lib/api/schema";
+import { pluralize } from "@/lib/text";
 import { redeploy } from "../changes";
 
 type Service = components["schemas"]["ServiceDetail"];
@@ -74,12 +76,14 @@ export const ServiceHeader = ({
               {service.domain}
             </a>
           )}
-          {service.server && (
+          {service.nodes.length > 0 && (
             <span>
               on{" "}
-              <Link href={`/servers/${service.server.id}`}>
-                {service.server.name}
-              </Link>
+              {service.nodes.length > 3 ? (
+                pluralize(service.nodes.length, "node")
+              ) : (
+                <NodeLinks nodes={service.nodes} />
+              )}
             </span>
           )}
           <Origin service={service} active={service.active} />

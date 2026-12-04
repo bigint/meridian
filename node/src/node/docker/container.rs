@@ -2,6 +2,7 @@
 //! stopping and removing them.
 
 use std::collections::HashMap;
+use std::net::IpAddr;
 use std::time::Duration;
 
 use bollard::models::{
@@ -84,6 +85,8 @@ pub struct Summary {
     pub labels: HashMap<String, String>,
     /// When it was created, in Unix seconds.
     pub created: i64,
+    /// Its address on each network it is on, by network name.
+    pub addresses: HashMap<String, String>,
 }
 
 /// A container as inspecting it shows it.
@@ -97,6 +100,8 @@ pub struct Details {
     /// `docker run --rm`: the installer's own containers, which meridian-node leaves
     /// alone.
     pub auto_remove: bool,
+    /// Its restart policy.
+    pub restart: Restart,
     /// Its address on each network it is on, by network name.
     pub addresses: HashMap<String, String>,
 }
@@ -109,6 +114,38 @@ pub enum Restart {
     UnlessStopped,
     /// At most this many times; 0 for no limit.
     OnFailure(u32),
+}
+
+impl Restart {
+    /// The policy as Docker's API takes it.
+    fn policy(self) -> RestartPolicy {
+        let (name, max) = match self {
+            Self::No => (RestartPolicyNameEnum::NO, None),
+            Self::Always => (RestartPolicyNameEnum::ALWAYS, None),
+            Self::UnlessStopped => (RestartPolicyNameEnum::UNLESS_STOPPED, None),
+            Self::OnFailure(0) => (RestartPolicyNameEnum::ON_FAILURE, None),
+            Self::OnFailure(max) => (RestartPolicyNameEnum::ON_FAILURE, Some(i64::from(max))),
+        };
+        RestartPolicy {
+            name: Some(name),
+            maximum_retry_count: max,
+        }
+    }
+
+    /// The policy Docker's API says a container has; none set is `No`.
+    fn parse(policy: &RestartPolicy) -> Self {
+        match policy.name {
+            Some(RestartPolicyNameEnum::ALWAYS) => Self::Always,
+            Some(RestartPolicyNameEnum::UNLESS_STOPPED) => Self::UnlessStopped,
+            Some(RestartPolicyNameEnum::ON_FAILURE) => Self::OnFailure(
+                policy
+                    .maximum_retry_count
+                    .and_then(|max| u32::try_from(max).ok())
+                    .unwrap_or(0),
+            ),
+            _ => Self::No,
+        }
+    }
 }
 
 /// A container to create.
@@ -125,6 +162,9 @@ pub struct Spec {
     /// TCP ports published on the same port of every host address.
     pub ports: Vec<u16>,
     pub network: String,
+    /// The DNS servers Docker's own resolver in the container asks for
+    /// every name it doesn't know itself; empty keeps the host's.
+    pub dns: Vec<IpAddr>,
     pub restart: Restart,
     /// Capabilities taken from Docker's default set.
     pub cap_drop: Vec<String>,
@@ -147,18 +187,12 @@ impl Engine {
         };
         let state = found.state.unwrap_or_default();
         let config = found.config.unwrap_or_default();
-        let addresses = found
-            .network_settings
-            .and_then(|settings| settings.networks)
-            .unwrap_or_default()
-            .into_iter()
-            .filter_map(|(network, endpoint)| {
-                endpoint
-                    .ip_address
-                    .filter(|ip| !ip.is_empty())
-                    .map(|ip| (network, ip))
-            })
-            .collect();
+        let host = found.host_config.unwrap_or_default();
+        let addresses = addresses(
+            found
+                .network_settings
+                .and_then(|settings| settings.networks),
+        );
         Ok(Some(Details {
             id: found.id.unwrap_or_default(),
             image_id: found.image.unwrap_or_default(),
@@ -175,10 +209,11 @@ impl Engine {
                     _ => None,
                 }),
             labels: config.labels.unwrap_or_default(),
-            auto_remove: found
-                .host_config
-                .and_then(|host| host.auto_remove)
-                .unwrap_or(false),
+            auto_remove: host.auto_remove.unwrap_or(false),
+            restart: host
+                .restart_policy
+                .as_ref()
+                .map_or(Restart::No, Restart::parse),
             addresses,
         }))
     }
@@ -186,13 +221,25 @@ impl Engine {
     /// Every container, stopped ones included, that carries all of
     /// `labels`.
     pub async fn list(&self, labels: &[(&str, &str)]) -> Result<Vec<Summary>, DockerError> {
-        let filters = HashMap::from([(
-            "label".to_owned(),
+        self.list_filtered(
             labels
                 .iter()
                 .map(|(key, value)| format!("{key}={value}"))
                 .collect(),
-        )]);
+        )
+        .await
+    }
+
+    /// Every container, stopped ones included, that carries label `key`,
+    /// whatever its value.
+    pub async fn list_labelled(&self, key: &str) -> Result<Vec<Summary>, DockerError> {
+        self.list_filtered(vec![key.to_owned()]).await
+    }
+
+    /// Every container, stopped ones included, that matches all of Docker's
+    /// `label` filters.
+    async fn list_filtered(&self, labels: Vec<String>) -> Result<Vec<Summary>, DockerError> {
+        let filters = HashMap::from([("label".to_owned(), labels)]);
         let options = ListContainersOptions {
             all: true,
             filters: Some(filters),
@@ -217,6 +264,11 @@ impl Engine {
                     .map_or(State::Unknown, |state| State::parse(state.as_ref())),
                 labels: container.labels.unwrap_or_default(),
                 created: container.created.unwrap_or_default(),
+                addresses: addresses(
+                    container
+                        .network_settings
+                        .and_then(|settings| settings.networks),
+                ),
             })
             .collect())
     }
@@ -237,13 +289,6 @@ impl Engine {
                 (port_key(port), Some(vec![binding]))
             })
             .collect();
-        let restart = match spec.restart {
-            Restart::No => (RestartPolicyNameEnum::NO, None),
-            Restart::Always => (RestartPolicyNameEnum::ALWAYS, None),
-            Restart::UnlessStopped => (RestartPolicyNameEnum::UNLESS_STOPPED, None),
-            Restart::OnFailure(0) => (RestartPolicyNameEnum::ON_FAILURE, None),
-            Restart::OnFailure(max) => (RestartPolicyNameEnum::ON_FAILURE, Some(i64::from(max))),
-        };
         let body = ContainerCreateBody {
             image: Some(spec.image),
             cmd: (!spec.cmd.is_empty()).then_some(spec.cmd),
@@ -257,10 +302,7 @@ impl Engine {
                 binds: Some(spec.binds),
                 cap_drop: (!spec.cap_drop.is_empty()).then_some(spec.cap_drop),
                 port_bindings: Some(port_bindings),
-                restart_policy: Some(RestartPolicy {
-                    name: Some(restart.0),
-                    maximum_retry_count: restart.1,
-                }),
+                restart_policy: Some(spec.restart.policy()),
                 log_config: Some(HostConfigLogConfig {
                     typ: Some("json-file".to_owned()),
                     config: Some(HashMap::from([
@@ -269,6 +311,8 @@ impl Engine {
                     ])),
                 }),
                 network_mode: Some(spec.network.clone()),
+                dns: (!spec.dns.is_empty())
+                    .then(|| spec.dns.iter().map(ToString::to_string).collect()),
                 ..Default::default()
             }),
             networking_config: Some(NetworkingConfig {
@@ -327,11 +371,14 @@ impl Engine {
     /// non-zero when the daemon starts again, which would bring an old
     /// version back beside the new one after a reboot.
     pub async fn no_restart(&self, id: &str) -> Result<(), DockerError> {
+        self.set_restart(id, Restart::No).await
+    }
+
+    /// Gives a container the restart policy `restart`, such as the one it
+    /// had before [`Engine::no_restart`].
+    pub async fn set_restart(&self, id: &str, restart: Restart) -> Result<(), DockerError> {
         let update = ContainerUpdateBody {
-            restart_policy: Some(RestartPolicy {
-                name: Some(RestartPolicyNameEnum::NO),
-                maximum_retry_count: None,
-            }),
+            restart_policy: Some(restart.policy()),
             ..Default::default()
         };
         self.docker
@@ -370,4 +417,19 @@ impl Engine {
             .await
             .map_err(|err| api(format!("rename {} to {to}", short(id)), err))
     }
+}
+
+/// A container's address on each network it is on, by network name, from
+/// what Docker says of its endpoints.
+fn addresses(networks: Option<HashMap<String, EndpointSettings>>) -> HashMap<String, String> {
+    networks
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|(network, endpoint)| {
+            endpoint
+                .ip_address
+                .filter(|ip| !ip.is_empty())
+                .map(|ip| (network, ip))
+        })
+        .collect()
 }

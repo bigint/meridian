@@ -66,7 +66,11 @@ export const FilterBar = ({
     if (draft.trim() !== search) set({ search: draft.trim() || undefined });
   };
   return (
-    <div className="flex flex-col gap-2.5 rounded-card border border-line bg-surface p-3">
+    // data-dense: its fields take the bar's height, level with the buttons.
+    <div
+      className="flex flex-col gap-2.5 rounded-card border border-line bg-surface p-3"
+      data-dense=""
+    >
       <div className="flex flex-wrap items-center gap-2.5">
         <Segmented role="group" aria-label="Source">
           {(Object.keys(SOURCE_LABEL) as Source[]).map((s) => (

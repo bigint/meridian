@@ -39,6 +39,8 @@ pub struct ServerSummary {
     pub last_seen_at: Option<OffsetDateTime>,
     pub reporting: bool,
     pub stale: bool,
+    /// Whether it can run services now: a node on the mesh, not deleted. A project's nodes are chosen among these.
+    pub live_node: bool,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]

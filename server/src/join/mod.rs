@@ -190,8 +190,9 @@ pub async fn create_token(
 }
 
 /// Takes a server out: it leaves the mesh and gives up its indexes, its
-/// agent tokens stop working, and the builds it claimed fail (its services'
-/// running deployments keep serving). Returns the ids of the agent tokens
+/// agent tokens stop working, the builds it claimed fail (its services'
+/// running deployments keep serving), and no project names it among its
+/// nodes any more (a project that named only it may then use every node). Returns the ids of the agent tokens
 /// it revoked, whose open lines the caller hangs up once it commits. Pass
 /// the write transaction that records it.
 pub async fn delete(
@@ -217,6 +218,10 @@ pub async fn delete(
     .bind(id)
     .execute(&mut *conn)
     .await?;
+    sqlx::query("DELETE FROM project_nodes WHERE server_id = $1")
+        .bind(id)
+        .execute(&mut *conn)
+        .await?;
     let last_line = format!("{REMOVED_BUILDER}\n");
     sqlx::query(
         "UPDATE deployments SET status = 'failed', error = $1, build_log = build_log || $2,

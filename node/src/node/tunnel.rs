@@ -83,6 +83,7 @@ pub async fn apply(
         binds: Vec::new(),
         ports: Vec::new(),
         network: NETWORK.to_owned(),
+        dns: Vec::new(),
         restart: Restart::Always,
         cap_drop: Vec::new(),
         stop_timeout: None,

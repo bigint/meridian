@@ -1,4 +1,4 @@
-import { field } from "@/lib/api/action";
+import { field, Invalid } from "@/lib/api/action";
 import { api, data, done } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
 
@@ -21,6 +21,22 @@ export const renameProject = (id: number, form: FormData): Promise<void> => {
     api.PATCH("/api/projects/{id}", {
       params: { path: { id } },
       body: { name: field(form, "name").trim() }
+    })
+  );
+};
+
+// setProjectNodes limits project id to the nodes ticked in the form, or
+// lets it use every node when the form says "all". Its services follow.
+export const setProjectNodes = (id: number, form: FormData): Promise<void> => {
+  const nodeIds =
+    field(form, "runs_on") === "all" ? [] : form.getAll("node").map(Number);
+  if (field(form, "runs_on") !== "all" && nodeIds.length === 0) {
+    throw new Invalid({ node_ids: ["Pick at least one node."] });
+  }
+  return done(
+    api.PATCH("/api/projects/{id}", {
+      params: { path: { id } },
+      body: { node_ids: nodeIds }
     })
   );
 };

@@ -1,7 +1,8 @@
 //! Meridian's recurring work, in the server's own process: deleting expired
-//! sessions every hour, polling GitHub for pushes every minute, and failing
-//! builds whose builder went quiet every minute, after giving builds claimed
-//! before a restart back to the queue.
+//! sessions every hour, polling GitHub for pushes every minute, settling
+//! deployments no node's report moves every 15 seconds, and failing builds
+//! whose builder went quiet every minute, after giving builds claimed before
+//! a restart back to the queue.
 //!
 //! Each job runs at once and then on its own interval, never overlapping
 //! itself, until shutdown; one that panics is logged and runs again at its
@@ -18,7 +19,7 @@ use tokio_util::sync::CancellationToken;
 use crate::api::AppState;
 use crate::report::report;
 use crate::tasks::{Group, Tasks};
-use crate::{buildjobs, github, store};
+use crate::{buildjobs, desired, github, store};
 
 /// How often expired sessions are deleted.
 pub const SESSIONS_EVERY: Duration = Duration::from_hours(1);
@@ -48,6 +49,20 @@ pub fn spawn(state: &AppState, tasks: &mut Tasks) {
             async move {
                 if let Err(err) = github::poll(&state).await {
                     tracing::warn!(error = report(&err), "poll GitHub");
+                }
+            }
+        }
+    });
+
+    every(group, "settle deployments", desired::SWEEP_EVERY, {
+        let state = state.clone();
+        move || {
+            let state = state.clone();
+            async move {
+                match desired::sweep(&state.store, store::now()).await {
+                    Ok(false) => {}
+                    Ok(true) => state.changed(),
+                    Err(err) => tracing::warn!(error = report(&err), "settle deployments"),
                 }
             }
         }

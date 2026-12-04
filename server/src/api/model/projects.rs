@@ -44,11 +44,28 @@ pub struct ProjectInput {
     pub name: String,
 }
 
+// What a project's settings change: each part left out stays as it is.
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+pub struct ProjectUpdate {
+    /// Its new name; its services restart with it.
+    #[serde(default)]
+    #[schema(nullable = false)]
+    pub name: Option<String>,
+    /// The nodes its services may run on, by server id, each a live node;
+    /// empty for every node.
+    #[serde(default)]
+    #[schema(nullable = false)]
+    pub node_ids: Option<Vec<i64>>,
+}
+
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct ProjectDetail {
     pub id: i64,
     pub name: String,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
+    /// The nodes its services may run on, by server id, in id order; empty
+    /// for every node.
+    pub node_ids: Vec<i64>,
     pub services: Vec<ServiceSummary>,
 }

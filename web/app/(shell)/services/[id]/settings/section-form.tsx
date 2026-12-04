@@ -33,7 +33,7 @@ const sectionNames: Record<Section, string[]> = {
   ],
   build: ["Dockerfile path", "build command", "start command"],
   networking: ["port"],
-  deploy: ["health check path", "restart policy"]
+  deploy: ["health check path", "restart policy", "volume"]
 };
 
 // The fields each section shows its errors under. The API checks the
@@ -43,7 +43,7 @@ const sectionFields: Record<Section, string[]> = {
   source: ["branch", "root_dir", "image"],
   build: ["dockerfile_path"],
   networking: ["port"],
-  deploy: ["health_path", "max_retries"]
+  deploy: ["health_path", "max_retries", "volume_path"]
 };
 
 // Two fields side by side where they fit, as the boards lay them out.

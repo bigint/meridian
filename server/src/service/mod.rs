@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::form::FieldErrors;
 
 pub use self::row::{
-    Service, auto_deploying, domains, get, on_server, pause_auto_deploy, set_head, set_settings,
+    Service, auto_deploying, domains, get, pause_auto_deploy, set_head, set_settings, with_ids,
 };
 pub use self::variables::{
     Names, VariablesError, env, open_deployment_variables, open_variable,
@@ -37,6 +37,11 @@ pub struct Settings {
     pub restart: Restart,
     #[serde(default)]
     pub auto_deploy: bool,
+    /// Where the service's volume is mounted in its container: an absolute
+    /// path. Empty for none: the service then runs on every node its
+    /// project may use; with one it runs on one node.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub volume_path: String,
 }
 
 /// Where a service's image comes from: a GitHub repository's branch that
@@ -135,12 +140,14 @@ impl Settings {
                 max_retries: 10,
             },
             auto_deploy: kind == KIND_REPO,
+            volume_path: String::new(),
         }
     }
 
     /// What, if anything, is wrong with these settings, keyed by the name
     /// of the setting's field in the API (`repo`, `branch`, `root_dir`,
-    /// `dockerfile_path`, `image`, `port`, `health_path`, `max_retries`).
+    /// `dockerfile_path`, `image`, `port`, `health_path`, `max_retries`,
+    /// `volume_path`).
     /// The source's kind and the restart policy are the API's words,
     /// checked as it reads them.
     pub fn validate(&self) -> Result<(), FieldErrors> {
@@ -191,6 +198,9 @@ impl Settings {
         if self.restart.max_retries < 0 {
             bad.add("max_retries", "can't be negative");
         }
+        if let Err(message) = check_volume_path(&self.volume_path) {
+            bad.add("volume_path", message);
+        }
         bad.into_result()
     }
 
@@ -201,6 +211,40 @@ impl Settings {
             || self.build_command != next.build_command
             || self.start_command != next.start_command
     }
+
+    /// Whether the service has a volume, so it runs on one node.
+    pub fn has_volume(&self) -> bool {
+        !self.volume_path.is_empty()
+    }
+}
+
+/// What is wrong with a volume's mount path, if anything: empty is none;
+/// otherwise an absolute path other than `/`, without `..`, of letters,
+/// digits and `/._-` (a colon or a comma would break the container's mount
+/// option), at most 255 bytes.
+fn check_volume_path(path: &str) -> Result<(), &'static str> {
+    if path.is_empty() {
+        return Ok(());
+    }
+    if !path.starts_with('/') {
+        return Err("starts with /");
+    }
+    if path.len() > MAX_PATH {
+        return Err("is at most 255 characters");
+    }
+    if !path
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '.' | '_' | '-'))
+    {
+        return Err("uses only letters, digits and / . _ -");
+    }
+    if path.split('/').any(|part| part == "..") {
+        return Err("can't contain ..");
+    }
+    if path.split('/').all(|part| part.is_empty() || part == ".") {
+        return Err("can't be /");
+    }
+    Ok(())
 }
 
 /// Whether a relative directory, once `.` and `..` are resolved, climbs out

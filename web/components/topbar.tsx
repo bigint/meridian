@@ -200,7 +200,7 @@ export const Topbar = ({ theme }: { theme: Theme }) => {
           {/* The switch names its own group "Theme"; the heading is for the eye. */}
           <div className="border-line p-3 not-first:border-t">
             <p
-              className="mb-2 text-xs font-semibold tracking-wider text-ink-muted uppercase"
+              className="mb-2 text-xs font-medium text-ink-muted"
               aria-hidden="true"
             >
               Theme

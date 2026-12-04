@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import type { MouseEvent } from "react";
+import { useWidth } from "@/components/charts/use-width";
 import { Icon, iconOf } from "@/components/icon";
 import type { components } from "@/lib/api/schema";
 import { cx } from "@/lib/cx";
@@ -52,11 +53,16 @@ const plainClick = (event: MouseEvent) =>
 export const World = ({ map }: { map: WorldMap }) => {
   const router = useRouter();
   const hub = map.hub ? project(map.hub) : null;
+  // Place names stay at screen size: the drawing scales with its card, so a
+  // name sized in viewBox units would shrink to a few pixels on a narrow one.
+  const [box, px] = useWidth<HTMLDivElement>();
+  const unit = W / px;
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the places inside are links; this only routes their clicks in the app
     // biome-ignore lint/a11y/noNoninteractiveElementInteractions: as above
     // biome-ignore lint/a11y/useKeyWithClickEvents: the links inside take the keyboard themselves
     <div
+      ref={box}
       onClick={(event) => {
         const place =
           event.target instanceof Element
@@ -84,7 +90,7 @@ export const World = ({ map }: { map: WorldMap }) => {
           {map.hub ? `, the Meridian hub in ${map.hub.name}` : ""}. The table
           below lists every place.
         </desc>
-        <use href="/world.svg#land" className="text-raised" />
+        <use href="/world.svg#land" className="text-line-strong" />
         <g data-map-links="">
           {map.links.map((link, i) => (
             <path
@@ -147,9 +153,10 @@ export const World = ({ map }: { map: WorldMap }) => {
                 {named && (
                   <text
                     data-label=""
-                    x={site.radius + 4}
+                    x={site.radius + 4 * unit}
                     dy="0.35em"
-                    fontSize={10}
+                    fontSize={12 * unit}
+                    strokeWidth={3 * unit}
                   >
                     {site.name}
                   </text>
@@ -201,7 +208,7 @@ export const MiniMap = ({
       viewBox={`0 0 ${W} ${H}`}
       className={cx("h-auto w-full max-w-72 shrink-0", className)}
     >
-      <use href="/world.svg#land" className="text-raised" />
+      <use href="/world.svg#land" className="text-line-strong" />
       {mark && (
         <g transform={`translate(${mark.x} ${mark.y})`}>
           <circle r={28} className="fill-accent/20" />

@@ -13,6 +13,7 @@ use time::OffsetDateTime;
 
 use super::ranges::Scope;
 use crate::api::model::DeployMarker;
+use crate::desired;
 use crate::store::Store;
 
 /// The most markers a range shows, the newest.
@@ -66,7 +67,9 @@ pub(super) async fn deploys(
             (service, only) = (of, id);
         }
     }
-    // A scope id of 0 doesn't filter. The newest 2,000.
+    // A scope id of 0 doesn't filter; a server's are those of the services
+    // whose unit (`desired::key`) it reported, placed there. The newest
+    // 2,000.
     let rows: Vec<Live> = sqlx::query_as::<_, Row>(
         "SELECT deployments.id, deployments.service_id, deployments.status,
              deployments.created_at, deployments.started_at, deployments.finished_at,
@@ -75,13 +78,18 @@ pub(super) async fn deploys(
            WHERE deployments.status IN ('active', 'removed') AND deployments.finished_at >= to_timestamp($1::bigint)
              AND ($2::bigint = 0 OR deployments.service_id = $2)
              AND ($3::bigint = 0 OR services.project_id = $3)
-             AND ($4::bigint = 0 OR services.server_id = $4)
+             AND ($4::bigint = 0 OR EXISTS (
+               SELECT 1 FROM unit_reports
+               WHERE unit_reports.server_id = $4
+                 AND unit_reports.unit_key = 'svc-' || services.id || '-0'
+                 AND unit_reports.error IS DISTINCT FROM $5))
            ORDER BY deployments.id DESC LIMIT 2000",
     )
     .bind(from)
     .bind(service)
     .bind(project)
     .bind(server)
+    .bind(desired::NOT_PLACED)
     .fetch_all(store.read())
     .await?
     .into_iter()

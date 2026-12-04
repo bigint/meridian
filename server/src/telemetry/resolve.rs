@@ -84,7 +84,8 @@ impl Resolver {
         if let Some(entry) = get(&self.runs, &(server, service)) {
             return Ok(entry.project == 1);
         }
-        let runs = desired::ran_on(store.read(), server, service).await?;
+        let mut conn = store.read().acquire().await?;
+        let runs = desired::ran_on(&mut conn, server, service).await?;
         put(&self.runs, (server, service), i64::from(runs), 0);
         Ok(runs)
     }

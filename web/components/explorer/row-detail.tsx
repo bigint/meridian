@@ -239,9 +239,7 @@ const Detail = ({
         ))}
       </ul>
       <div className="flex flex-col gap-2 px-4 pt-3 pb-4">
-        <span className="text-2xs font-medium tracking-wider text-ink-muted uppercase">
-          JSON
-        </span>
+        <span className="text-xs font-medium text-ink-muted">JSON</span>
         <pre className="max-h-75 overflow-auto rounded-card border border-line bg-surface px-3 py-2.5 text-xs/4.5 whitespace-pre text-ink">
           {json}
         </pre>

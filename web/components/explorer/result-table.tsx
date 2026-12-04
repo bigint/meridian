@@ -216,7 +216,7 @@ export const ResultTable = ({
       >
         <table className="w-full table-fixed border-collapse text-sm">
           <thead>
-            <tr className="cells:sticky cells:top-0 cells:z-10 cells:border-b cells:border-line cells:bg-surface cells:px-3 cells:py-2 cells:text-start cells:text-2xs cells:font-medium cells:tracking-wider cells:text-ink-muted cells:uppercase">
+            <tr className="cells:sticky cells:top-0 cells:z-10 cells:border-b cells:border-line cells:bg-surface cells:px-3 cells:py-2 cells:text-start cells:text-xs cells:font-medium cells:text-ink-muted">
               <th scope="col" className="w-44 ps-4!">
                 Timestamp (UTC)
               </th>

@@ -4,6 +4,7 @@ import type { UseQueryResult } from "@tanstack/react-query";
 import {
   type Delta,
   deltaOf,
+  errorTone,
   formatValue,
   type Range,
   type Unit
@@ -92,7 +93,7 @@ export const Tiles = ({
                   }
                   delta={delta(tile)}
                   spark={tile.spark}
-                  tone={key === "error_rate" ? "bad" : "1"}
+                  tone={key === "error_rate" ? errorTone(tile.value) : "1"}
                   note={note}
                 />
               );

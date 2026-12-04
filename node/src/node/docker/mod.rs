@@ -6,6 +6,7 @@
 mod container;
 mod image;
 mod network;
+mod volume;
 
 use std::time::Duration;
 

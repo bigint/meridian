@@ -66,6 +66,7 @@ pub fn settings_out(settings: &Settings) -> Result<ServiceSettings, Unknown> {
             max_retries: settings.restart.max_retries,
         },
         auto_deploy: settings.auto_deploy,
+        volume_path: settings.volume_path.clone(),
     })
 }
 
@@ -86,6 +87,7 @@ pub fn settings_in(settings: ServiceSettings) -> Settings {
             max_retries: settings.restart.max_retries,
         },
         auto_deploy: settings.auto_deploy,
+        volume_path: settings.volume_path,
     }
 }
 
@@ -106,6 +108,7 @@ pub fn changes(old: &Settings, new: &Settings) -> usize {
         old.health_path != new.health_path,
         old.restart != new.restart,
         old.auto_deploy != new.auto_deploy,
+        old.volume_path != new.volume_path,
     ]
     .into_iter()
     .filter(|&differ| differ)

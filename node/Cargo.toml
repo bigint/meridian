@@ -33,6 +33,7 @@ cap-std.workspace = true
 clap.workspace = true
 flate2.workspace = true
 futures-util = { workspace = true, features = ["sink"] }
+hickory-proto.workspace = true
 httpdate.workspace = true
 mimalloc.workspace = true
 nix = { workspace = true, features = ["fs"] }

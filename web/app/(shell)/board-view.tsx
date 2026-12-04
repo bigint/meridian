@@ -308,7 +308,7 @@ export const BoardView = ({ path }: { path: string }) => {
             <span className="text-xs text-ink-muted">{RANGE_NOTE[range]}</span>
             <span className="ms-auto inline-flex items-center gap-2 text-xs text-ink-muted">
               <span
-                className="size-2 rounded-full bg-accent"
+                className="h-3 w-0 border-s border-dashed border-info"
                 aria-hidden="true"
               />
               Deploys marked on every chart

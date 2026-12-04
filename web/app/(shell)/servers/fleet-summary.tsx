@@ -125,7 +125,7 @@ export const FleetSummary = ({
             fleet.disk != null ? formatValue(fleet.disk, "bytes") : <NoValue />
           }
           spark={total.data?.series[0]?.points}
-          tone="warn"
+          tone="2"
           note="Used across the fleet"
         />
       )}

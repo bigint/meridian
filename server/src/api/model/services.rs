@@ -52,8 +52,8 @@ pub struct ServiceRestart {
     pub max_retries: i64,
 }
 
-// A service's settings, and its draft. Blank commands and health path are
-// left out of answers.
+// A service's settings, and its draft. Blank commands, health path and
+// volume path are left out of answers.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct ServiceSettings {
     pub source: ServiceSource,
@@ -67,6 +67,12 @@ pub struct ServiceSettings {
     pub health_path: String,
     pub restart: ServiceRestart,
     pub auto_deploy: bool,
+    /// Where the service's volume is mounted in its container, an absolute
+    /// path. A service with a volume runs on one node, and a deploy stops
+    /// it before starting the new one; blank for none, and the service runs
+    /// on every node of its project.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub volume_path: String,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -121,8 +127,10 @@ pub struct ServiceDetail {
     pub domain: Option<String>,
     /// The domains it is served on, in the order they were added.
     pub domains: Vec<String>,
-    #[schema(required)]
-    pub server: Option<NamedRef>,
+    /// The nodes it runs on, in id order: every node its project may use,
+    /// or the one node a service with a volume is pinned to. Empty before
+    /// its first deployment, or with no node to run on.
+    pub nodes: Vec<NamedRef>,
 }
 
 #[derive(Debug, Clone, Deserialize, ToSchema)]

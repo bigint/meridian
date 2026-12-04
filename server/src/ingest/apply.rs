@@ -178,8 +178,8 @@ async fn claim(
 
     // A rebuild joins with a new machine id, so it gets a row and a place on
     // the mesh of its own. Once the old machine has been silent long enough,
-    // the old server's services move here. Only a node on the mesh takes
-    // them: it alone can run them.
+    // the services pinned to the old server, and the projects that name it,
+    // move here. Only a node on the mesh takes them: it alone can run them.
     let mut took_over = false;
     if server.machine_id.as_deref() == Some(machine)
         && server.is_live_node()
@@ -206,11 +206,14 @@ async fn claim(
     Ok((server, took_over))
 }
 
-/// Moves the services of `old`, a rebuilt server, to `new`, its rebuild,
-/// whose desired state then deploys them; and removes `old` as the Servers
-/// page does, so it leaves the mesh and gives up its indexes, and its agent
-/// tokens stop working. Its machine has been silent long enough to reclaim,
-/// so it holds no agent line to hang up; one left goes at its next recheck.
+/// Moves what was `old`'s, a rebuilt server, to `new`, its rebuild: the
+/// services with a volume pinned to it (`services.server_id`), whose
+/// desired state then deploys them there, and the projects that name it
+/// among their nodes. Every other service already runs on every node its
+/// project may use. Then it removes `old` as the Servers page does, so it
+/// leaves the mesh and gives up its indexes, and its agent tokens stop
+/// working. Its machine has been silent long enough to reclaim, so it holds
+/// no agent line to hang up; one left goes at its next recheck.
 async fn take_over(
     db: &mut PgConnection,
     old: &Server,
@@ -223,6 +226,15 @@ async fn take_over(
         .bind(old.id)
         .execute(&mut *db)
         .await?;
+    sqlx::query(
+        "INSERT INTO project_nodes (project_id, server_id)
+         SELECT project_id, $1 FROM project_nodes WHERE server_id = $2
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(new.id)
+    .bind(old.id)
+    .execute(&mut *db)
+    .await?;
     join::delete(db, old.id, now).await?;
     events::record(
         &mut *db,
@@ -341,9 +353,10 @@ fn first_label(host: &str) -> &str {
     host.split('.').next().unwrap_or(host)
 }
 
-/// A server with services on it, known by exactly this host (hostname
-/// first, then name), whose agent has gone silent and that this token may
-/// speak for: a rebuilt machine takes over its services.
+/// A server with services pinned to it or projects naming it, known by
+/// exactly this host (hostname first, then name), whose agent has gone
+/// silent and that this token may speak for: a rebuilt machine takes them
+/// over.
 async fn reclaimable_named(
     db: &mut PgConnection,
     snapshot: &Snapshot,
@@ -355,7 +368,8 @@ async fn reclaimable_named(
         "SELECT id, hostname = $1 AS by_hostname FROM servers
            WHERE (hostname = $1 OR name = $1) AND machine_id IS NOT NULL AND machine_id != $2
              AND deleted_at IS NULL
-             AND EXISTS (SELECT 1 FROM services WHERE services.server_id = servers.id)
+             AND (EXISTS (SELECT 1 FROM services WHERE services.server_id = servers.id)
+               OR EXISTS (SELECT 1 FROM project_nodes WHERE project_nodes.server_id = servers.id))
            ORDER BY id",
     )
     .bind(host)

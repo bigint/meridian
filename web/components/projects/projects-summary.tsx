@@ -1,4 +1,4 @@
-import { formatValue } from "@/components/charts/format";
+import { errorTone, formatValue } from "@/components/charts/format";
 import { HistoryState } from "@/components/charts/history-state";
 import { StatGrid, StatTile } from "@/components/charts/stat-tile";
 import { wentLive } from "@/components/service/deployment";
@@ -80,7 +80,7 @@ export const ProjectsSummary = ({
                 value={formatValue(errors?.value, "percent")}
                 delta={change(errors, "down")}
                 spark={errors?.spark ?? []}
-                tone="bad"
+                tone={errorTone(errors?.value)}
                 note="5xx, last 24h"
               />
             )}

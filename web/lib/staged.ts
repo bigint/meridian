@@ -32,7 +32,8 @@ export const staged = (
       a.restart.policy !== b.restart.policy ||
         a.restart.max_retries !== b.restart.max_retries,
       "restart policy"
-    ]
+    ],
+    [differ(a.volume_path, b.volume_path), "volume"]
   ];
   return names.filter(([changed]) => changed).map(([, name]) => name);
 };

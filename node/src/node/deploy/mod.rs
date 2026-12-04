@@ -8,13 +8,23 @@
 //! and discards the new container. Stopped containers stay for a rollback,
 //! the newest few of them; an older one's image goes with it once nothing
 //! uses it.
+//!
+//! A unit with a volume never runs two containers at once, since two
+//! copies must never write one data directory: its deploy stops the old
+//! container first, then starts the new one and switches to it. When the
+//! new one fails it is discarded and the old one started again, so a failed
+//! deploy still leaves the old version serving. The proxy never stopped
+//! routing to the old one: it serves again as soon as it is up.
 
 mod plan;
 mod remove;
 mod spec;
 
+use std::collections::HashMap;
+use std::net::IpAddr;
 use std::time::Duration;
 
+use meridian_proto::container::{PROJECT_ID_LABEL, SERVICE_ID_LABEL};
 use meridian_proto::node::Unit;
 use meridian_proto::runtime::report;
 use time::OffsetDateTime;
@@ -22,7 +32,7 @@ use tokio_util::sync::CancellationToken;
 
 pub use self::remove::remove;
 pub use self::spec::Target;
-use super::docker::{DockerError, Engine, Health, State, Summary, short};
+use super::docker::{DockerError, Engine, Health, Restart, State, Summary, short};
 use super::proxy::{NETWORK, Proxy, ProxyError, STOP_TIMEOUT, SwitchError};
 
 /// How long a container without domains must stay up after starting.
@@ -30,8 +40,9 @@ const SETTLE: Duration = Duration::from_secs(5);
 /// How long such a container's own health check has to pass.
 const HEALTH_TIMEOUT: Duration = Duration::from_secs(30);
 const HEALTH_INTERVAL: Duration = Duration::from_secs(1);
-/// How long removing a failed new container may take: it runs even once
-/// the deploy was interrupted.
+/// How long removing a failed new container may take, and starting the old
+/// one of a unit with a volume again: both run even once the deploy was
+/// interrupted.
 const DISCARD_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Why a deploy failed.
@@ -87,11 +98,24 @@ pub struct Deployer<'a> {
     pub engine: &'a Engine,
     pub proxy: Proxy<'a>,
     pub shutdown: &'a CancellationToken,
+    /// The node's private DNS, which new containers ask for every name
+    /// Docker's own resolver doesn't know; none on a server off the mesh.
+    pub dns: Option<IpAddr>,
+}
+
+/// The container of a unit with a volume that served until a deploy
+/// stopped it, to start again if the new one fails.
+#[derive(Debug)]
+struct Previous {
+    id: String,
+    /// Its restart policy, which stopping it turned off.
+    restart: Restart,
 }
 
 impl Deployer<'_> {
     /// Brings `unit` up: the proxy first, the image, then the new container
-    /// beside the old ones, the switch, and the old ones stopped.
+    /// beside the old ones, the switch, and the old ones stopped; for a unit
+    /// with a volume, the old ones stopped before the new one starts.
     pub async fn deploy(&self, unit: &Unit) -> Result<(), DeployError> {
         let target = Target::new(unit);
         let engine = self.engine;
@@ -101,9 +125,16 @@ impl Deployer<'_> {
         engine.pull(&target.reference, self.shutdown).await?;
         tracing::info!(unit = %unit.key, "pulled {}", target.reference);
         let image_id = engine.image_id(&target.reference).await?;
+        if let Some(volume) = target.volume() {
+            let labels = HashMap::from([
+                (SERVICE_ID_LABEL.to_owned(), unit.service.to_string()),
+                (PROJECT_ID_LABEL.to_owned(), unit.project.to_string()),
+            ]);
+            engine.ensure_volume(&volume, labels).await?;
+        }
 
         let name = target.container_name();
-        let spec = target.spec();
+        let spec = target.spec(self.dns);
         let hash = spec
             .labels
             .get(spec::SPEC_HASH_LABEL)
@@ -112,9 +143,14 @@ impl Deployer<'_> {
         let existing = engine
             .list(&[(meridian_proto::container::APP_LABEL, &target.app)])
             .await?;
+        let all = target.has_volume().then(|| existing.clone());
         let plan = plan::plan(&name, &image_id, &hash, existing);
 
         let kept = plan.keep.is_some();
+        // Set once the old containers of a unit with a volume were stopped
+        // for the new one.
+        let mut vacated = false;
+        let mut previous = None;
         let id = if let Some(id) = plan.keep {
             id
         } else {
@@ -124,9 +160,20 @@ impl Deployer<'_> {
                     .rename(&old.id, &format!("{name}_replaced_{now}"))
                     .await?;
             }
-            let id = engine.create(&name, spec).await?;
+            if let Some(all) = &all {
+                previous = self.vacate(unit, all).await?;
+                vacated = true;
+            }
+            let id = match engine.create(&name, spec).await {
+                Ok(id) => id,
+                Err(err) => {
+                    self.restore(previous.as_ref()).await;
+                    return Err(err.into());
+                }
+            };
             if let Err(err) = self.start(&id, &name, &target).await {
                 self.discard(&id).await;
+                self.restore(previous.as_ref()).await;
                 return Err(err);
             }
             tracing::info!(unit = %unit.key, "started {name}");
@@ -146,6 +193,7 @@ impl Deployer<'_> {
         if let Err(err) = routed {
             if !kept && !err.is_live() {
                 self.discard(&id).await;
+                self.restore(previous.as_ref()).await;
             }
             return Err(err);
         }
@@ -158,8 +206,10 @@ impl Deployer<'_> {
             .map(|c| c.id.as_str())
             .collect();
         self.proxy.unroute(&old).await?;
-        for old in &plan.stop {
-            engine.retire(&old.id, STOP_TIMEOUT).await?;
+        if !vacated {
+            for old in &plan.stop {
+                engine.retire(&old.id, STOP_TIMEOUT).await?;
+            }
         }
         // The container renamed out of the way already stopped, maybe by
         // failing: it stays, so it mustn't come back on a reboot either.
@@ -171,6 +221,73 @@ impl Deployer<'_> {
         }
         remove_images(engine, &plan.prune, &image_id).await;
         Ok(())
+    }
+
+    /// Stops every container of a unit with a volume, `all` of them, before
+    /// its new one starts, each with its restart policy off so none comes
+    /// back beside the new one on a reboot. Returns the one that was
+    /// serving, the newest that was up, to start again if the new one
+    /// fails; when stopping fails, it is started again here.
+    async fn vacate(&self, unit: &Unit, all: &[Summary]) -> Result<Option<Previous>, DeployError> {
+        let engine = self.engine;
+        let up = |state: State| matches!(state, State::Running | State::Restarting | State::Paused);
+        let serving = all
+            .iter()
+            .filter(|container| up(container.state))
+            .max_by(|a, b| a.created.cmp(&b.created).then_with(|| a.name.cmp(&b.name)));
+        let previous = match serving {
+            Some(container) => engine
+                .inspect(&container.id)
+                .await?
+                .map(|details| Previous {
+                    id: container.id.clone(),
+                    restart: details.restart,
+                }),
+            None => None,
+        };
+        for container in all {
+            let stopped = if up(container.state) {
+                engine.retire(&container.id, STOP_TIMEOUT).await
+            } else {
+                engine.no_restart(&container.id).await
+            };
+            if let Err(err) = stopped {
+                self.restore(previous.as_ref()).await;
+                return Err(err.into());
+            }
+        }
+        if let Some(previous) = &previous {
+            tracing::info!(
+                unit = %unit.key,
+                "stopped {} before starting the new version: it has a volume",
+                short(&previous.id)
+            );
+        }
+        Ok(previous)
+    }
+
+    /// Starts the container a unit with a volume served from before a failed
+    /// deploy again, with its restart policy back, even once the deploy was
+    /// interrupted. Best effort: the deploy's own error is what matters.
+    async fn restore(&self, previous: Option<&Previous>) {
+        let Some(previous) = previous else {
+            return;
+        };
+        let id = short(&previous.id);
+        let restore = async {
+            self.engine
+                .set_restart(&previous.id, previous.restart)
+                .await?;
+            self.engine.start(&previous.id).await
+        };
+        match tokio::time::timeout(DISCARD_TIMEOUT, restore).await {
+            Ok(Ok(())) => tracing::info!("started {id} again"),
+            Ok(Err(err)) => tracing::warn!("start {id} again: {}", report(&err)),
+            Err(_) => tracing::warn!(
+                "start {id} again: gave up after {}s",
+                DISCARD_TIMEOUT.as_secs()
+            ),
+        }
     }
 
     /// Starts a new container. The proxy health-checks one with domains; one

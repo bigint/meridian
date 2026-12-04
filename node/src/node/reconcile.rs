@@ -1,10 +1,13 @@
 //! One pass of `meridian-node`: fetch the desired state, then make the host
-//! match it, in an order where each step has what it needs: the mesh and
-//! the units' network, the tunnel connector, each unit that changed, each
-//! unit to remove, and the proxy's remote routes and mesh peers.
+//! match it, in an order where each step has what it needs: the mesh, the
+//! units' network and the private DNS on it, the tunnel connector, each
+//! unit that changed, each unit to remove, the proxy's remote routes and
+//! mesh peers, and last where each unit is served, for the reports and the
+//! private DNS.
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::net::IpAddr;
+use std::collections::hash_map::Entry;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::net::{IpAddr, Ipv4Addr};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -16,6 +19,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::api::{DesiredError, NodeApi};
 use super::deploy::{self, Deployer, Target};
+use super::dns::Dns;
 use super::docker::{DockerError, Engine, State as ContainerState};
 use super::proxy::{NETWORK, Proxy, ProxyError};
 use super::state::{Lock, Outcome, State, StateError, Store, UnitRecord};
@@ -75,6 +79,12 @@ pub struct Node {
     routes_applied: Option<BTreeMap<String, Vec<String>>>,
     /// The mesh peers the proxy last took from this process.
     peers_applied: Option<Vec<IpAddr>>,
+    /// The private DNS, on a node.
+    dns: Dns,
+    /// The units' network's gateway, where the private DNS listens, which
+    /// new containers are made with as their DNS server; none on a server
+    /// that runs no units on the mesh.
+    gateway: Option<Ipv4Addr>,
 }
 
 impl Node {
@@ -97,6 +107,8 @@ impl Node {
             api: NodeApi::new(meridian),
             engine,
             mesh: Mesh::new(config.mesh_key, shutdown.clone()),
+            dns: Dns::new(shutdown.clone()),
+            gateway: None,
             proxy_image: config.proxy_image,
             proxy_control: ControlClient::new(config.proxy_socket),
             cloudflared_image: config.cloudflared_image,
@@ -183,7 +195,7 @@ impl Node {
         units.sort_by(|a, b| a.key.cmp(&b.key));
         for unit in &units {
             if self.due(unit) {
-                self.apply(unit).await?;
+                self.apply(unit, &desired).await?;
             }
         }
 
@@ -215,6 +227,9 @@ impl Node {
             self.check_cancelled()?;
             tracing::warn!("routes: {}", report(&err));
         }
+
+        let serving = self.serving().await;
+        self.refresh(&desired, serving.as_ref()).await;
 
         // Every unit in it was applied or failed: only now is its revision
         // safe to send back as the ETag.
@@ -273,14 +288,21 @@ impl Node {
             app: app.to_owned(),
             fingerprint: String::new(),
             outcome: Outcome::Succeeded,
+            address: String::new(),
         })
     }
 
     /// Puts the server on the mesh when the mesh changed, and again every
     /// [`MESH_REAPPLY`], then makes sure the units' network is on this
-    /// server's subnet. Units wait for both. Applying an unchanged mesh
-    /// again only logs a failure: it still stands as it was.
+    /// server's subnet and the private DNS listens on its gateway. Units
+    /// wait for the mesh and the network; the private DNS that won't start
+    /// is only logged, and tried again next pass. Applying an unchanged
+    /// mesh again only logs a failure: it still stands as it was.
     async fn apply_mesh(&mut self, mesh: &node::Mesh) -> Result<(), PassError> {
+        if mesh.address.is_empty() || mesh.subnet.is_empty() {
+            self.gateway = None;
+            self.dns.stop();
+        }
         if mesh.address.is_empty() {
             return Ok(());
         }
@@ -308,16 +330,31 @@ impl Node {
         if mesh.subnet.is_empty() {
             return Ok(());
         }
-        self.engine
+        self.gateway = self
+            .engine
             .ensure_network(NETWORK, Some(&mesh.subnet))
             .await
-            .map_err(PassError::Network)
+            .map_err(PassError::Network)?;
+        if let Some(gateway) = self.gateway {
+            self.dns.serve(gateway, &mesh.subnet).await;
+        } else {
+            tracing::warn!("network {NETWORK} has no IPv4 gateway: no private DNS");
+            self.dns.stop();
+        }
+        Ok(())
     }
 
-    /// Deploys `unit` and records how it went. Fails only when the outcome
-    /// can't be trusted: the node is stopping, or the state can't be saved.
-    async fn apply(&mut self, unit: &Unit) -> Result<(), PassError> {
+    /// Deploys `unit`, one of `desired`'s, and records how it went, with
+    /// where it is served from then. Fails only when the outcome can't be
+    /// trusted: the node is stopping, or the state can't be saved.
+    async fn apply(&mut self, unit: &Unit, desired: &Desired) -> Result<(), PassError> {
         let fingerprint = unit.current_fingerprint().into_owned();
+        // Whatever served it still does while the new version starts.
+        let address = self
+            .state
+            .units
+            .get(&unit.key)
+            .map_or_default(|record| record.address.clone());
         // The last unit's outcome goes in the same post as this one's start.
         self.record(
             &unit.key,
@@ -325,6 +362,7 @@ impl Node {
             &fingerprint,
             UnitStatus::Applying,
             "",
+            &address,
         );
         self.flush().await?;
         tracing::info!(
@@ -338,6 +376,7 @@ impl Node {
             engine: &self.engine,
             proxy: self.proxy(),
             shutdown: &self.shutdown,
+            dns: self.gateway.map(IpAddr::V4),
         }
         .deploy(unit)
         .await;
@@ -357,24 +396,137 @@ impl Node {
                 (Outcome::Failed { at }, error)
             }
         };
-        self.state.units.insert(
-            unit.key.clone(),
-            UnitRecord {
-                service: unit.service,
-                deployment: unit.deployment,
-                app: Target::new(unit).app,
-                fingerprint: fingerprint.clone(),
-                outcome,
-            },
-        );
+        let app = Target::new(unit).app;
+        let serving = self.serving().await;
+        let address = serving
+            .as_ref()
+            .and_then(|serving| serving.get(&app))
+            .map_or_default(ToString::to_string);
         self.record(
             &unit.key,
             unit.deployment,
             &fingerprint,
             outcome.status(),
             &error,
+            &address,
         );
+        self.state.units.insert(
+            unit.key.clone(),
+            UnitRecord {
+                service: unit.service,
+                deployment: unit.deployment,
+                app,
+                fingerprint,
+                outcome,
+                address,
+            },
+        );
+        self.refresh(desired, serving.as_ref()).await;
         Ok(self.store.save(&self.state).await?)
+    }
+
+    /// The address on [`NETWORK`] of the container that serves each app on
+    /// this host, by app: its newest running one. None when Docker can't
+    /// say, which is logged.
+    async fn serving(&self) -> Option<HashMap<String, Ipv4Addr>> {
+        let containers = match self
+            .engine
+            .list_labelled(meridian_proto::container::APP_LABEL)
+            .await
+        {
+            Ok(containers) => containers,
+            Err(err) => {
+                tracing::warn!("look for the serving containers: {}", report(&err));
+                return None;
+            }
+        };
+        let mut newest: HashMap<String, (i64, Ipv4Addr)> = HashMap::new();
+        for container in containers {
+            if container.state != ContainerState::Running {
+                continue;
+            }
+            let Some(app) = container.labels.get(meridian_proto::container::APP_LABEL) else {
+                continue;
+            };
+            let Some(address) = container
+                .addresses
+                .get(NETWORK)
+                .and_then(|address| address.parse::<Ipv4Addr>().ok())
+            else {
+                continue;
+            };
+            match newest.entry(app.clone()) {
+                Entry::Vacant(entry) => {
+                    entry.insert((container.created, address));
+                }
+                Entry::Occupied(mut entry) if entry.get().0 < container.created => {
+                    entry.insert((container.created, address));
+                }
+                Entry::Occupied(_) => {}
+            }
+        }
+        Some(
+            newest
+                .into_iter()
+                .map(|(app, (_, address))| (app, address))
+                .collect(),
+        )
+    }
+
+    /// With `serving`, what [`Node::serving`] found: reports each unit that
+    /// succeeded whose serving address changed since it was reported, and
+    /// gives the private DNS this node's copies of `desired`'s units and the
+    /// other nodes'. Without it, nothing changes. The caller saves the
+    /// state.
+    async fn refresh(&mut self, desired: &Desired, serving: Option<&HashMap<String, Ipv4Addr>>) {
+        let Some(serving) = serving else {
+            return;
+        };
+        let mut moved = Vec::new();
+        for (key, record) in &mut self.state.units {
+            if record.outcome != Outcome::Succeeded {
+                continue;
+            }
+            let address = serving.get(&record.app).map_or_default(ToString::to_string);
+            if address != record.address {
+                record.address.clone_from(&address);
+                moved.push((
+                    key.clone(),
+                    record.deployment,
+                    record.fingerprint.clone(),
+                    address,
+                ));
+            }
+        }
+        for (key, deployment, fingerprint, address) in moved {
+            tracing::info!(unit = %key, "served from {:?}", address);
+            self.record(
+                &key,
+                deployment,
+                &fingerprint,
+                UnitStatus::Succeeded,
+                "",
+                &address,
+            );
+        }
+
+        if self.gateway.is_none() {
+            return;
+        }
+        let mut local: BTreeMap<String, Vec<Ipv4Addr>> = BTreeMap::new();
+        for unit in &desired.units {
+            if unit.private_domain.is_empty() {
+                continue;
+            }
+            let app = meridian_proto::container::app_name(unit.service);
+            if let Some(&address) = serving.get(&app) {
+                local
+                    .entry(unit.private_domain.clone())
+                    .or_default()
+                    .push(address);
+            }
+        }
+        self.dns.update(&local, &desired.internal).await;
     }
 
     /// Takes a unit Meridian listed for removal off the host and forgets
@@ -402,6 +554,7 @@ impl Node {
                     &record.fingerprint,
                     UnitStatus::Removed,
                     "",
+                    "",
                 );
                 self.store.save(&self.state).await?;
                 tracing::info!(unit = %key, "removed");
@@ -418,6 +571,7 @@ impl Node {
                     &record.fingerprint,
                     UnitStatus::Failed,
                     &error,
+                    &record.address,
                 );
                 self.state.units.insert(key.to_owned(), record);
                 self.store.save(&self.state).await?;

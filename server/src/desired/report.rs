@@ -1,32 +1,41 @@
 //! What a node reported about its units, kept, and the deployments it
-//! settles.
+//! settles; and the sweep that settles the ones no report moves.
 
-use std::collections::{HashMap, HashSet};
-use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::net::{IpAddr, SocketAddr};
+use std::time::Duration;
 
 use meridian_proto::node::{
     MAX_ERROR_BYTES, MAX_KEY_BYTES, PROXY_MESH_PORT, Report, UnitReport, UnitStatus,
 };
-use sqlx::{PgConnection, PgExecutor};
+use sqlx::PgConnection;
 use time::OffsetDateTime;
 
-use super::{DesiredError, key, service_of};
+use super::{DesiredError, contains, key, service_of};
 use crate::deployments::{self, Status, truncate};
+use crate::ingest;
 use crate::join::subnet;
+use crate::placement::{self, Fleet, Targets};
 use crate::servers::Server;
 use crate::service;
 use crate::store::Store;
 
-/// Keeps what `server` reported about its units, and moves their
-/// deployments on: succeeded makes a deploying deployment active and removes
-/// the service's earlier ones, or is itself removed under a newer active
-/// one; failed fails it, and the previous active deployment keeps serving.
-/// It also keeps where the node's proxy is, when that is on the node's own
-/// container subnet. It says whether anything moved.
+/// How often [`sweep`] runs.
+pub const SWEEP_EVERY: Duration = Duration::from_secs(15);
+/// How long a deployment may deploy before [`sweep`] fails it.
+const DEPLOY_TIMEOUT: Duration = Duration::from_mins(30);
+/// The error of a deployment [`sweep`] failed for taking too long.
+const TIMED_OUT: &str = "Not every node finished it in 30 minutes.";
+
+/// Keeps what `server` reported about its units, with the address of the
+/// container serving each when it is on the node's own container subnet,
+/// and moves their deployments on (see [`settle`]). It also keeps where
+/// the node's proxy is, when that is on the node's own container subnet.
+/// It says whether anything moved.
 ///
-/// A node's word is kept as it is only for units Meridian placed on it (see
-/// `Units::status`), since a unit that succeeded routes its service's
-/// traffic to the node.
+/// A node's word is kept as it is only for units of services that target
+/// it (see `Units::status`), since a unit that succeeded routes its
+/// service's traffic to the node.
 pub async fn record(
     store: &Store,
     server: &Server,
@@ -37,7 +46,8 @@ pub async fn record(
     let proxy = proxy_address(server, &report.proxy);
     let mut moved = false;
     let mut tx = store.write().await?;
-    let units = Units::load(&mut tx, server_id).await?;
+    let targets = Targets::load(&mut tx).await?;
+    let units = Units::load(&mut tx, server_id, &targets).await?;
     if let Some(proxy) = proxy {
         let changed = sqlx::query(
             "UPDATE servers SET proxy_address = $1
@@ -51,6 +61,7 @@ pub async fn record(
         .rows_affected();
         moved |= changed > 0;
     }
+    let mut settling = BTreeSet::new();
     for unit in &report.units {
         if unit.key.is_empty() || unit.key.len() > MAX_KEY_BYTES {
             continue;
@@ -58,16 +69,21 @@ pub async fn record(
         let Some((status, placed)) = units.status(&mut tx, unit).await? else {
             continue;
         };
-        let error = if placed {
-            (!unit.error.is_empty()).then(|| truncate(&unit.error, MAX_ERROR_BYTES))
+        let (error, address) = if placed {
+            (
+                (!unit.error.is_empty()).then(|| truncate(&unit.error, MAX_ERROR_BYTES)),
+                unit_address(server, &unit.address),
+            )
         } else {
-            Some(NOT_PLACED)
+            (Some(NOT_PLACED), None)
         };
         sqlx::query(
-            "INSERT INTO unit_reports (server_id, unit_key, deployment_id, fingerprint, status, error)
-             VALUES ($1, $2, $3, $4, $5, $6)
+            "INSERT INTO unit_reports
+               (server_id, unit_key, deployment_id, fingerprint, status, error, address)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)
              ON CONFLICT (server_id, unit_key) DO UPDATE SET deployment_id = excluded.deployment_id,
-               fingerprint = excluded.fingerprint, status = excluded.status, error = excluded.error",
+               fingerprint = excluded.fingerprint, status = excluded.status, error = excluded.error,
+               address = excluded.address",
         )
         .bind(server_id)
         .bind(&unit.key)
@@ -75,49 +91,117 @@ pub async fn record(
         .bind(&unit.fingerprint)
         .bind(status.as_str())
         .bind(error)
+        .bind(address)
         .execute(&mut *tx)
         .await?;
-        if matches!(status, UnitStatus::Succeeded | UnitStatus::Failed) {
-            moved |= settle(
-                &mut tx,
-                server_id,
-                &unit.key,
-                unit.deployment,
-                status,
-                error,
-                now,
-            )
-            .await?;
+        if placed && matches!(status, UnitStatus::Succeeded | UnitStatus::Failed) {
+            settling.insert(unit.deployment);
         }
+    }
+    for id in settling {
+        moved |= settle(&mut tx, &targets.fleet, id, now).await?;
     }
     tx.commit().await?;
     Ok(moved)
 }
 
-/// Moves a deploying deployment on from its node's word. Only the node the
-/// service is placed on settles it, and only for the service's own unit.
+/// Settles what no report moves, and says whether anything moved: pins
+/// the services with a volume that have nowhere to run (see
+/// `placement::repin`), fails every deployment still deploying
+/// [`DEPLOY_TIMEOUT`] after its image was ready, and settles the rest
+/// again, so a node gone stale mid-deploy no longer holds one back.
+pub async fn sweep(store: &Store, now: OffsetDateTime) -> Result<bool, DesiredError> {
+    let repinned = placement::repin(store, now).await? > 0;
+    let deploying = sqlx::query_scalar::<_, i64>(
+        "SELECT id FROM deployments WHERE status = 'deploying' ORDER BY id",
+    )
+    .fetch_all(store.read())
+    .await?;
+    if deploying.is_empty() {
+        return Ok(repinned);
+    }
+    let mut tx = store.write().await?;
+    let fleet = Fleet::load(&mut tx).await?;
+    // A build's image is ready at about its builder's last word; any other
+    // deployment's when it was made.
+    let timed_out = sqlx::query(
+        "UPDATE deployments SET status = 'failed', error = $1, finished_at = $2
+         WHERE status = 'deploying' AND COALESCE(heard_at, started_at, created_at) < $3",
+    )
+    .bind(TIMED_OUT)
+    .bind(now)
+    .bind(now - DEPLOY_TIMEOUT)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+    let mut moved = repinned || timed_out > 0;
+    for id in deploying {
+        moved |= settle(&mut tx, &fleet, id, now).await?;
+    }
+    tx.commit().await?;
+    Ok(moved)
+}
+
+/// Moves deployment `id` on, while it deploys, from what its service's
+/// target nodes reported (the targets its own settings give: with a volume
+/// only the pinned node). It fails as soon as one of them failed it, with
+/// that node's error, and the previous active deployment keeps serving. It
+/// goes active once every target node that has reported and isn't stale
+/// succeeded with it, at least one, and the service's earlier deployments
+/// are removed; under a newer active deployment it is itself removed. A
+/// stale node never holds it back; [`sweep`] fails one that waits too
+/// long. It says whether the deployment moved.
 async fn settle(
     conn: &mut PgConnection,
-    server_id: i64,
-    unit_key: &str,
-    deployment_id: i64,
-    status: UnitStatus,
-    error: Option<&str>,
+    fleet: &Fleet,
+    id: i64,
     now: OffsetDateTime,
 ) -> Result<bool, sqlx::Error> {
-    let Some(d) = deployments::get(&mut *conn, deployment_id).await? else {
+    let Some(d) = deployments::get(&mut *conn, id).await? else {
         return Ok(false);
     };
+    if d.status != Status::Deploying {
+        return Ok(false);
+    }
     let Some(svc) = service::get(&mut *conn, d.service_id).await? else {
         return Ok(false);
     };
-    if d.status != Status::Deploying || svc.server_id != Some(server_id) || unit_key != key(svc.id)
-    {
-        return Ok(false);
-    }
-    if status == UnitStatus::Failed {
-        deployments::set_status(&mut *conn, d.id, Status::Failed, error, now).await?;
+    let targets = fleet.targets(svc.project_id, svc.server_id, d.settings.has_volume());
+    let reports = sqlx::query_as::<_, (i64, String, Option<String>)>(
+        "SELECT server_id, status, error FROM unit_reports
+         WHERE unit_key = $1 AND deployment_id = $2 AND error IS DISTINCT FROM $3
+         ORDER BY server_id",
+    )
+    .bind(key(svc.id))
+    .bind(d.id)
+    .bind(NOT_PLACED)
+    .fetch_all(&mut *conn)
+    .await?;
+    let failed = reports
+        .iter()
+        .find(|(server, status, _)| status == "failed" && targets.contains(server));
+    if let Some((server, _, error)) = failed {
+        let node = fleet.node(*server).map_or("a node", |n| n.name.as_str());
+        let why = error.as_deref().unwrap_or("its unit didn't deploy");
+        let error = format!("On {node}: {why}");
+        deployments::set_status(&mut *conn, d.id, Status::Failed, Some(&error), now).await?;
         return Ok(true);
+    }
+    let succeeded: HashSet<i64> = reports
+        .iter()
+        .filter(|(_, status, _)| status == "succeeded")
+        .map(|(server, _, _)| *server)
+        .collect();
+    let counted: Vec<i64> = targets
+        .into_iter()
+        .filter(|id| {
+            fleet
+                .node(*id)
+                .is_some_and(|n| n.last_seen_at.is_some() && !ingest::stale(n, now))
+        })
+        .collect();
+    if counted.is_empty() || !counted.iter().all(|id| succeeded.contains(id)) {
+        return Ok(false);
     }
     // A newer active deployment wins: one service, one active.
     let newer = sqlx::query_scalar::<_, i64>(
@@ -152,35 +236,39 @@ async fn settle(
 
 /// The error a unit Meridian never placed on the node is kept with, whatever
 /// the node says: [`ran_on`] reads it.
-const NOT_PLACED: &str = "Meridian doesn't place this unit on this server";
+pub const NOT_PLACED: &str = "Meridian doesn't place this unit on this server";
 
-/// Whether `service` runs on `server`, or did: Meridian places it there
-/// now, or placed it there once and the node reported its unit. A node's
-/// telemetry is taken only for such services; container labels, which
-/// anything on the node can set, don't count.
+/// Whether `service` runs on `server`, or did: the node reported its
+/// unit and Meridian placed it there, or the service targets the node now.
+/// A node's telemetry is taken only for such services; container labels,
+/// which anything on the node can set, don't count.
 pub async fn ran_on(
-    db: impl PgExecutor<'_>,
+    conn: &mut PgConnection,
     server: i64,
     service: i64,
 ) -> Result<bool, sqlx::Error> {
-    sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS (SELECT 1 FROM services WHERE id = $2 AND server_id = $1)
-             OR EXISTS (SELECT 1 FROM unit_reports
-                        WHERE server_id = $1 AND unit_key = $3
-                          AND error IS DISTINCT FROM $4)",
+    let reported = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (SELECT 1 FROM unit_reports
+                        WHERE server_id = $1 AND unit_key = $2
+                          AND error IS DISTINCT FROM $3)",
     )
     .bind(server)
-    .bind(service)
     .bind(key(service))
     .bind(NOT_PLACED)
-    .fetch_one(db)
-    .await
+    .fetch_one(&mut *conn)
+    .await?;
+    if reported {
+        return Ok(true);
+    }
+    Ok(Targets::of_service(conn, service)
+        .await?
+        .runs(service, server))
 }
 
-/// What a node may report about: the services Meridian places on it, and
-/// the units it was told to remove.
+/// What a node may report about: the services that target it, and the
+/// units it was told to remove.
 struct Units {
-    /// The services placed on the node.
+    /// The services that target the node.
     placed: HashSet<i64>,
     /// The node's units as last reported: their status, and whether
     /// Meridian placed them there (their error isn't [`NOT_PLACED`]).
@@ -188,13 +276,12 @@ struct Units {
 }
 
 impl Units {
-    async fn load(conn: &mut PgConnection, server_id: i64) -> Result<Self, sqlx::Error> {
-        let placed = sqlx::query_scalar::<_, i64>("SELECT id FROM services WHERE server_id = $1")
-            .bind(server_id)
-            .fetch_all(&mut *conn)
-            .await?
-            .into_iter()
-            .collect();
+    async fn load(
+        conn: &mut PgConnection,
+        server_id: i64,
+        targets: &Targets,
+    ) -> Result<Self, sqlx::Error> {
+        let placed = targets.on(server_id).into_iter().collect();
         let reported = sqlx::query_as::<_, (String, String, bool)>(
             "SELECT unit_key, status, error IS DISTINCT FROM $2
                FROM unit_reports WHERE server_id = $1",
@@ -212,14 +299,14 @@ impl Units {
     /// The status `unit` is kept with, and whether Meridian placed it on the
     /// node, so the node's own error is kept with it; `None` when it isn't
     /// kept:
-    /// - the unit of a service placed on the node, for one of that
+    /// - the unit of a service that targets the node, for one of that
     ///   service's deployments, as reported;
     /// - a unit the node is removing, only as removed or failed, placed as
     ///   it was;
     /// - any other unit the node runs, as failed and not placed, so the
-    ///   node is told to remove it (a service moved or deleted before the
-    ///   node's first word), no route ever leads to it, and its telemetry
-    ///   isn't taken.
+    ///   node is told to remove it (a service moved, deleted or no longer
+    ///   allowed on the node before the node's first word), no route ever
+    ///   leads to it, and its telemetry isn't taken.
     async fn status(
         &self,
         conn: &mut PgConnection,
@@ -265,18 +352,15 @@ fn proxy_address(server: &Server, reported: &str) -> Option<String> {
     (on_subnet && addr.port() == PROXY_MESH_PORT).then(|| addr.to_string())
 }
 
-/// Whether the IPv4 prefix `subnet`, such as `10.211.2.0/24`, holds `ip`.
-fn contains(subnet: &str, ip: IpAddr) -> bool {
-    let IpAddr::V4(ip) = ip else { return false };
-    let Some((network, bits)) = subnet.split_once('/') else {
-        return false;
-    };
-    let (Ok(network), Ok(bits)) = (network.parse::<Ipv4Addr>(), bits.parse::<u32>()) else {
-        return false;
-    };
-    if bits > 32 {
-        return false;
+/// The reported address of a unit's container when it is an IPv4 address
+/// on the node's own container subnet; else none.
+fn unit_address(server: &Server, reported: &str) -> Option<String> {
+    if reported.is_empty() || server.deleted_at.is_some() {
+        return None;
     }
-    let mask = u32::MAX.checked_shl(32 - bits).unwrap_or(0);
-    u32::from(ip) & mask == u32::from(network) & mask
+    let ip = reported.parse::<IpAddr>().ok()?;
+    let on_subnet = server
+        .node_index
+        .is_some_and(|node| contains(&subnet(node), ip));
+    on_subnet.then(|| ip.to_string())
 }

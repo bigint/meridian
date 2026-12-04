@@ -1,4 +1,4 @@
-import { formatValue, type Range } from "@/components/charts/format";
+import { errorTone, formatValue, type Range } from "@/components/charts/format";
 import { StatGrid, StatTile } from "@/components/charts/stat-tile";
 import {
   averagePerMinute,
@@ -51,7 +51,7 @@ export const ProjectStats = ({
         value={formatValue(errors?.value, "percent")}
         delta={change(errors, "down")}
         spark={errors?.spark ?? []}
-        tone="bad"
+        tone={errorTone(errors?.value)}
         note={`5xx, ${against}`}
       />
       <StatTile

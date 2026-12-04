@@ -222,11 +222,20 @@ impl Proxy {
         }
     }
 
+    /// Where a request for `host` goes: this node's own copy of the
+    /// service, with a copy on another node to fall back to when this one
+    /// can't be reached (on the tunnel listener, which has the remote
+    /// routes); else a copy on another node.
     fn route(&self, host: &str) -> Option<Route> {
         if let Some((service, lease)) = self.table.acquire(host) {
+            let fallback = self
+                .remote
+                .as_ref()
+                .and_then(|remote| remote.pick(host))
+                .map(|(target, _)| target);
             return Some(Route {
                 target: lease.target().addr().to_owned(),
-                fallback: None,
+                fallback,
                 service: Some(service),
                 lease: Some(lease),
             });
@@ -518,7 +527,8 @@ impl std::fmt::Display for Failure {
 /// Where one request goes.
 struct Route {
     target: String,
-    /// Where a remote route's request goes when `target` can't be reached.
+    /// Where the request goes when `target` can't be reached: another
+    /// node's copy of the service. Only a request with no body goes again.
     fallback: Option<String>,
     /// `None` for a remote route.
     service: Option<Arc<Service>>,

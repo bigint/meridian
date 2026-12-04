@@ -1,4 +1,4 @@
-//! The board's data: every app on every server it is placed on or runs on,
+//! The board's data: every app on every server it targets or runs on,
 //! each a cell with its drift state. It loads with the same fixed set of
 //! queries however large the fleet, in one read transaction so the cells
 //! agree with each other; filtering, grouping and paging happen in memory
@@ -11,6 +11,7 @@ use time::OffsetDateTime;
 
 use super::state::{State, health_rank};
 use crate::ingest;
+use crate::placement::Targets;
 use crate::servers::{Labels, Server};
 
 /// The server labels the board filters and groups by.
@@ -239,7 +240,8 @@ impl Board {
 }
 
 /// The services the filters keep, as apps, and the (app, server) pairs
-/// Meridian placed among the board's servers.
+/// among the board's servers where Meridian runs them: each app's targets
+/// (see `placement`).
 async fn apps(
     db: &mut PgConnection,
     filters: &Filters,
@@ -250,21 +252,19 @@ async fn apps(
         id: i64,
         project_id: i64,
         name: String,
-        server_id: Option<i64>,
         project_name: String,
     }
     let services = sqlx::query_as::<_, Row>(
-        "SELECT services.id, services.project_id, services.name, services.server_id,
-           projects.name AS project_name
+        "SELECT services.id, services.project_id, services.name, projects.name AS project_name
          FROM services JOIN projects ON projects.id = services.project_id
          ORDER BY projects.name, services.name, services.id",
     )
-    .fetch_all(db)
+    .fetch_all(&mut *db)
     .await
     .map_err(read("services"))?;
+    let targets = Targets::load(&mut *db).await.map_err(read("targets"))?;
     let query = filters.app_query.to_lowercase();
     let mut apps = HashMap::new();
-    let mut assigned = HashSet::new();
     for sv in services {
         if filters.app_id.is_some_and(|id| id != sv.id)
             || filters.project.is_some_and(|id| id != sv.project_id)
@@ -272,9 +272,6 @@ async fn apps(
             || (!query.is_empty() && !sv.name.to_lowercase().contains(&query))
         {
             continue;
-        }
-        if let Some(server) = sv.server_id.filter(|id| servers.contains_key(id)) {
-            assigned.insert((sv.id, server));
         }
         apps.insert(
             sv.id,
@@ -286,6 +283,10 @@ async fn apps(
             },
         );
     }
+    let assigned = targets
+        .pairs()
+        .filter(|(app, server)| apps.contains_key(app) && servers.contains_key(server))
+        .collect();
     Ok((apps, assigned))
 }
 

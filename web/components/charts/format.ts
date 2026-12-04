@@ -79,6 +79,11 @@ export type ChartTone =
   | "faint"
   | "line";
 
+// An error rate's tone (a percentage, 0 to 100), at the thresholds the
+// Errors badges use: quiet below 1%, warning from 1%, bad from 2%.
+export const errorTone = (rate: number | null | undefined): ChartTone =>
+  rate == null || rate < 1 ? "mute" : rate < 2 ? "warn" : "bad";
+
 // The tone of the nth series when none is given.
 export const toneAt = (index: number): ChartTone =>
   (["1", "2", "3", "4"] as const)[index % 4] ?? "1";

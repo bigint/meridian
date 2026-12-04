@@ -3,17 +3,24 @@
 //! later deploy whether anything in it changed.
 
 use std::collections::HashMap;
+use std::net::IpAddr;
 use std::time::Duration;
 
 use meridian_proto::container::{
     self, APP_LABEL, DEPLOYMENT_ID_LABEL, PROJECT_ID_LABEL, SERVICE_ID_LABEL, VERSION_LABEL,
 };
-use meridian_proto::node::{RestartPolicy, Unit};
+use meridian_proto::node::{RestartPolicy, Unit, volume_name};
 use meridian_proto::sha256_hex;
 use serde::Serialize;
 
 use crate::node::docker::{ImageRef, Restart, Spec};
 use crate::node::proxy::NETWORK;
+
+/// The resolver a container asks when the node's private DNS doesn't
+/// answer, while meridian-node restarts: Docker's resolver tries the next
+/// server only on a failure, never on a name that doesn't exist, so public
+/// names keep resolving and private ones simply wait for the node.
+const FALLBACK_DNS: IpAddr = IpAddr::V4(std::net::Ipv4Addr::new(1, 1, 1, 1));
 
 /// The label holding [`spec_hash`] of the spec a container was made from.
 pub const SPEC_HASH_LABEL: &str = "meridian.spec.hash";
@@ -68,8 +75,22 @@ impl<'a> Target<'a> {
         })
     }
 
-    /// The new container's spec, its hash among the labels.
-    pub fn spec(&self) -> Spec {
+    /// Whether the unit keeps data in its service's volume: such a unit
+    /// never runs two containers at once.
+    pub fn has_volume(&self) -> bool {
+        !self.unit.volume.is_empty()
+    }
+
+    /// The service's volume, [`volume_name`], when it has one.
+    pub fn volume(&self) -> Option<String> {
+        self.has_volume().then(|| volume_name(self.unit.service))
+    }
+
+    /// The new container's spec, its hash among the labels. `dns` is the
+    /// node's private DNS, which the container asks for every name Docker's
+    /// own resolver doesn't know, with [`FALLBACK_DNS`] after it; none keeps
+    /// the host's resolvers.
+    pub fn spec(&self, dns: Option<IpAddr>) -> Spec {
         let unit = self.unit;
         let mut labels = HashMap::from([
             (APP_LABEL.to_owned(), self.app.clone()),
@@ -88,9 +109,14 @@ impl<'a> Target<'a> {
                 .map(|(key, value)| format!("{key}={value}"))
                 .collect(),
             labels: HashMap::new(),
-            binds: Vec::new(),
+            binds: self
+                .volume()
+                .map(|volume| format!("{volume}:{}", unit.volume))
+                .into_iter()
+                .collect(),
             ports: Vec::new(),
             network: NETWORK.to_owned(),
+            dns: dns.into_iter().chain(dns.map(|_| FALLBACK_DNS)).collect(),
             restart: match unit.restart.policy {
                 RestartPolicy::No => Restart::No,
                 RestartPolicy::Always => Restart::Always,
@@ -106,15 +132,17 @@ impl<'a> Target<'a> {
 
 /// The SHA-256, in hex, of everything that makes a container what it is:
 /// image, command, environment (secret values included, so only the hash
-/// is kept), network, restart policy, dropped capabilities, and the ids
-/// telemetry files it under.
+/// is kept), volume, network, DNS servers, restart policy, dropped
+/// capabilities, and the ids telemetry files it under.
 fn spec_hash(spec: &Spec, unit: &Unit) -> String {
     #[derive(Serialize)]
     struct Identity<'a> {
         image: &'a str,
         cmd: &'a [String],
         env: &'a [String],
+        binds: &'a [String],
         network: &'a str,
+        dns: Vec<String>,
         restart: String,
         cap_drop: &'a [String],
         project: i64,
@@ -125,7 +153,9 @@ fn spec_hash(spec: &Spec, unit: &Unit) -> String {
         image: &spec.image,
         cmd: &spec.cmd,
         env: &spec.env,
+        binds: &spec.binds,
         network: &spec.network,
+        dns: spec.dns.iter().map(ToString::to_string).collect(),
         restart: format!("{:?}", spec.restart),
         cap_drop: &spec.cap_drop,
         project: unit.project,

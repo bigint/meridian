@@ -30,6 +30,9 @@ pub struct Names {
     pub project: String,
     /// The public domain it answers on; empty when it has none.
     pub public_domain: String,
+    /// Its private name, `<service>.<project>.internal`, which every
+    /// container resolves to a copy of it.
+    pub private_domain: String,
 }
 
 /// The environment a service's container gets: the user's variables, with
@@ -43,6 +46,10 @@ pub fn env(
     env.insert("PORT".to_owned(), settings.port.to_string());
     env.insert("MERIDIAN_SERVICE_NAME".to_owned(), names.service.clone());
     env.insert("MERIDIAN_PROJECT_NAME".to_owned(), names.project.clone());
+    env.insert(
+        "MERIDIAN_PRIVATE_DOMAIN".to_owned(),
+        names.private_domain.clone(),
+    );
     if !names.public_domain.is_empty() {
         env.insert(
             "MERIDIAN_PUBLIC_DOMAIN".to_owned(),

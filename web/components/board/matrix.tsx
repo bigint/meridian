@@ -64,9 +64,11 @@ const worst = (cells: (BoardCell | undefined)[]): Look | null => {
 
 // The matrix's cells. The name column stays put while the grid scrolls
 // sideways.
-const rule = "border-b border-line";
-const label =
-  "text-2xs font-medium tracking-wider whitespace-nowrap text-ink-muted uppercase";
+// Rows are ruled on their cells: a row's own border never paints in the
+// separated-borders model every table uses.
+const ruled =
+  "cells:border-b cells:border-line [&>tbody:last-child>tr:last-child>*]:border-b-0";
+const label = "text-xs font-medium whitespace-nowrap text-ink-muted";
 const headCell = cx(label, "px-2 py-2 text-start");
 const cell = "px-2 py-1.5 text-start";
 const groupStart = "border-s border-line";
@@ -137,10 +139,13 @@ const ServicesGrid = ({
   const left = requests ? 4 : 3;
   return (
     <div className="relative overflow-x-auto">
-      <table className="w-full min-w-240 text-sm" data-board-grid="">
+      <table
+        className={cx("w-full min-w-240 text-sm", ruled)}
+        data-board-grid=""
+      >
         <thead className="bg-surface">
           {(grouped || board.groups.length > 1) && (
-            <tr className={rule}>
+            <tr>
               <th
                 scope="col"
                 colSpan={left}
@@ -161,7 +166,7 @@ const ServicesGrid = ({
               ))}
             </tr>
           )}
-          <tr className={rule}>
+          <tr>
             <th scope="col" className={cx(sticky, "bg-surface py-2", label)}>
               Service
             </th>
@@ -223,7 +228,7 @@ const ServicesGrid = ({
             const dot = worst(found);
             const req = requests?.byService.get(serviceId);
             return (
-              <tr key={serviceId} className={cx(row, rule)}>
+              <tr key={serviceId} className={row}>
                 <th scope="row" className={name}>
                   <span className="flex min-w-0 items-center gap-2">
                     {dot ? (
@@ -341,9 +346,12 @@ const ServersGrid = ({
   const left = cpu ? 3 : 2;
   return (
     <div className="relative overflow-x-auto">
-      <table className="w-full min-w-240 text-sm" data-board-grid="">
+      <table
+        className={cx("w-full min-w-240 text-sm", ruled)}
+        data-board-grid=""
+      >
         <thead className="bg-surface">
-          <tr className={rule}>
+          <tr>
             <th
               scope="col"
               colSpan={left}
@@ -362,7 +370,7 @@ const ServersGrid = ({
               </th>
             ))}
           </tr>
-          <tr className={rule}>
+          <tr>
             <th scope="col" className={cx(sticky, "bg-surface py-2", label)}>
               Server
             </th>
@@ -398,7 +406,7 @@ const ServersGrid = ({
           // biome-ignore lint/suspicious/noArrayIndexKey: groups come in the board's order, and two may share a name
           <tbody key={g}>
             {grouped && (
-              <tr className={rule}>
+              <tr>
                 <th
                   scope="rowgroup"
                   colSpan={columns.length + left}
@@ -428,7 +436,7 @@ const ServersGrid = ({
                 .filter(Boolean)
                 .join(" · ");
               return (
-                <tr key={serverId} className={cx(row, rule)}>
+                <tr key={serverId} className={row}>
                   <th scope="row" className={name}>
                     <span className="flex min-w-0 items-center gap-2">
                       <StatusDot tone={dot.tone} label={dot.label} />

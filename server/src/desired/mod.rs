@@ -1,14 +1,18 @@
 //! Desired state. `GET /agent/desired` tells a server, by its agent token,
 //! what it should run: its mesh, the Cloudflare tunnel's token, the routes,
-//! a unit for each service placed on it with its variables opened, and what
-//! to remove, with its revision as the ETag so an unchanged answer is a 304.
-//! `POST /agent/reports` keeps how each unit went and settles deployments.
+//! the private names' copies on other nodes, a unit for each service that
+//! targets it with its variables opened, and what to remove, with its
+//! revision as the ETag so an unchanged answer is a 304.
+//! `POST /agent/reports` keeps how each unit went and settles deployments;
+//! [`sweep`], on the scheduler, settles the ones no report moves.
 //!
 //! Routes: both in [`routes`], outside `openapi.yaml`. The bodies are
 //! `meridian_proto::node`'s.
 
 mod report;
 mod state;
+
+use std::net::{IpAddr, Ipv4Addr};
 
 use axum::body::{self, Body};
 use axum::extract::State;
@@ -22,11 +26,12 @@ use serde::Serialize;
 use crate::api::{ApiError, AppState};
 use crate::cloudflare;
 use crate::join::{self, JoinError, json_line};
+use crate::placement::PlacementError;
 use crate::report::report as chain;
 use crate::service::VariablesError;
 use crate::store;
 
-pub use self::report::{ran_on, record};
+pub use self::report::{NOT_PLACED, SWEEP_EVERY, ran_on, record, sweep};
 pub use self::state::desired_for;
 
 #[derive(Debug, thiserror::Error)]
@@ -42,8 +47,14 @@ pub enum DesiredError {
     #[error("desired state")]
     Tunnel(#[from] cloudflare::CloudflareError),
     #[error("desired state")]
+    Placement(#[from] PlacementError),
+    #[error("desired state")]
     Store(#[from] sqlx::Error),
 }
+
+/// Every node's container subnet lies in this range: the addresses
+/// [`meridian_proto::node::Desired::internal`] may name.
+const CONTAINERS: &str = "10.211.0.0/16";
 
 /// A service's unit key: replica 0 is the only one for now.
 pub fn key(service_id: i64) -> String {
@@ -140,4 +151,20 @@ fn refuse(status: StatusCode, message: &str) -> Response {
 fn failed(what: &'static str, err: &(dyn std::error::Error + 'static)) -> Response {
     tracing::error!(error = chain(err), "{what}");
     refuse(StatusCode::INTERNAL_SERVER_ERROR, "Something went wrong.")
+}
+
+/// Whether the IPv4 prefix `subnet`, such as `10.211.2.0/24`, holds `ip`.
+fn contains(subnet: &str, ip: IpAddr) -> bool {
+    let IpAddr::V4(ip) = ip else { return false };
+    let Some((network, bits)) = subnet.split_once('/') else {
+        return false;
+    };
+    let (Ok(network), Ok(bits)) = (network.parse::<Ipv4Addr>(), bits.parse::<u32>()) else {
+        return false;
+    };
+    if bits > 32 {
+        return false;
+    }
+    let mask = u32::MAX.checked_shl(32 - bits).unwrap_or(0);
+    u32::from(ip) & mask == u32::from(network) & mask
 }

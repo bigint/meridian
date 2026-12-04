@@ -59,6 +59,10 @@ impl Desired {
         for peer in &self.proxy_peers {
             push_line(&mut input, &["proxy_peer", &peer.to_string()]);
         }
+        for (name, addrs) in &self.internal {
+            let addrs: Vec<String> = addrs.iter().map(ToString::to_string).collect();
+            push_line(&mut input, &["internal", name, &addrs.join(",")]);
+        }
         for unit in units {
             push_line(
                 &mut input,

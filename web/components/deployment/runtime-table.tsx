@@ -45,7 +45,7 @@ export const RuntimeTable = ({
   return (
     <table className="w-full border-collapse text-sm">
       <thead className="sticky top-0 bg-surface">
-        <tr className="text-left text-2xs font-medium tracking-wide text-ink-muted uppercase">
+        <tr className="text-left text-xs font-medium text-ink-muted">
           <th scope="col" className="w-36 py-2 ps-4 pe-3 font-medium">
             Timestamp (UTC)
           </th>

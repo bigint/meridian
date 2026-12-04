@@ -17,7 +17,7 @@ const sections = {
   source: ["branch", "root_dir", "image", "auto_deploy"],
   build: ["dockerfile_path", "build_command", "start_command"],
   networking: ["port"],
-  deploy: ["health_path", "restart_policy", "max_retries"]
+  deploy: ["health_path", "restart_policy", "max_retries", "volume_path"]
 } as const;
 
 export type Section = keyof typeof sections;
@@ -67,6 +67,7 @@ const edited = (
     }
     case "deploy": {
       next.health_path = text("health_path") ?? next.health_path;
+      next.volume_path = text("volume_path") ?? next.volume_path;
       next.restart.policy =
         (text("restart_policy") as Policy | undefined) ?? next.restart.policy;
       if (form.has("max_retries")) {

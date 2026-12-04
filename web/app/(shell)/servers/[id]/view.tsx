@@ -62,7 +62,7 @@ export const ServerView = () => {
         <span className="ms-auto inline-flex items-center gap-2 text-xs text-ink-muted">
           <span
             aria-hidden="true"
-            className="inline-block size-2 shrink-0 rounded-full bg-accent"
+            className="inline-block h-3 w-0 shrink-0 border-s border-dashed border-info"
           />
           Deploys to this server are marked on every chart
         </span>

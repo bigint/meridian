@@ -5,8 +5,8 @@ import { Field } from "@/components/ui/field";
 import { useService, useServiceCrumbs } from "../../frame";
 import { Pair, SectionForm } from "../section-form";
 
-// A service's settings · Deploy: when a new container counts as healthy.
-// Saving stages it for the next deploy.
+// A service's settings · Deploy: when a new container counts as healthy,
+// and the volume that keeps its data. Saving stages it for the next deploy.
 export const ServiceDeployView = () => {
   const service = useService();
   useServiceCrumbs(
@@ -20,7 +20,7 @@ export const ServiceDeployView = () => {
         service={service}
         section="deploy"
         title="Deploy"
-        meta="When a new container counts as healthy"
+        meta="When a new container counts as healthy, and where data lives"
       >
         {(state) => (
           <>
@@ -69,6 +69,22 @@ export const ServiceDeployView = () => {
                 />
               </Field>
             </Pair>
+            <Field
+              label="Volume"
+              hint="Where its data is mounted. A service with a volume runs on one node and restarts on deploy; without one it runs on every node of its project."
+              name="volume_path"
+              errors={state.errors}
+              className="max-w-160"
+            >
+              <input
+                type="text"
+                id="volume_path"
+                name="volume_path"
+                className="font-mono"
+                placeholder="/data"
+                defaultValue={s.volume_path}
+              />
+            </Field>
           </>
         )}
       </SectionForm>

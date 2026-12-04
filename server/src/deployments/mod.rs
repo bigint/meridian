@@ -3,13 +3,14 @@
 //!
 //! A repository service's deployment is queued for a builder, which moves it
 //! to building and, with an image, to deploying; an image service's goes
-//! straight to deploying. A node's report then makes it active, or failed.
+//! straight to deploying. Its nodes' reports then make it active, or failed
+//! (`desired`).
 //! Each deployment seals the service's variables as they were, so a rollback
 //! runs exactly what ran before.
 //!
 //! The endpoints are in `api::projects`, `api::services` and `api::domains`;
 //! the deploy rate limit is `Auth::deploys`, keyed by `api::ClientIp`.
-//! Placing a deployment on a node is `placement::place`.
+//! Where a deployment runs is `placement`.
 
 mod apply;
 mod cancel;
@@ -60,7 +61,7 @@ pub enum Status {
     /// Waiting for a builder.
     Queued,
     Building,
-    /// It has an image, and its node is starting it.
+    /// It has an image, and its nodes are starting it.
     Deploying,
     /// It runs.
     Active,

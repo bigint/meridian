@@ -37,14 +37,15 @@ export const ServiceDangerView = () => {
         detail={
           <>
             Stops its containers
-            {service.server ? ` on ${service.server.name}` : ""}
+            {service.nodes.length > 0 &&
+              ` on ${toSentence(service.nodes.map((n) => n.name))}`}
             {service.domains.length > 0 &&
               `, stops serving ${toSentence(service.domains)}`}
             , and deletes {toSentence(gone)}. This can&apos;t be undone.
           </>
         }
         confirm={`Delete ${service.name}?`}
-        confirmDetail="Meridian removes it from its server, and its deployments and variables are gone. This can't be undone."
+        confirmDetail="Meridian removes it from its nodes, and its deployments and variables are gone. This can't be undone."
         typeToConfirm={service.name}
         button="Delete service"
         pending={remove.isPending || remove.isSuccess}

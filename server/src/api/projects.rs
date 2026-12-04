@@ -1,13 +1,13 @@
-//! Projects: the list, making one, one with its services, renaming one and
-//! deleting one.
+//! Projects: the list, making one, one with its services, renaming one or
+//! setting the nodes it may use, and deleting one.
 //!
 //! - `GET /api/projects` (listProjects)
 //! - `POST /api/projects` (createProject)
 //! - `GET /api/projects/{id}` (getProject)
-//! - `PATCH /api/projects/{id}` (renameProject)
+//! - `PATCH /api/projects/{id}` (updateProject)
 //! - `DELETE /api/projects/{id}` (deleteProject)
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use axum::Json;
 use axum::extract::State;
@@ -20,7 +20,7 @@ use utoipa_axum::routes;
 
 use super::model::{
     ErrorBody, FormErrors, IdParams, LastDeploy, NamedRef, Project, ProjectDetail, ProjectInput,
-    ProjectList, ServiceSummary,
+    ProjectList, ProjectUpdate, ServiceSummary,
 };
 use super::services::convert::source_out;
 use super::services::{MSG_BAD_NAME, is_unique};
@@ -28,13 +28,14 @@ use super::{ApiError, AppState, JsonBody, Path, SignedIn};
 use crate::deployments::Status;
 use crate::events::{self, Event, Subject, SubjectType};
 use crate::form::FieldErrors;
+use crate::placement;
 use crate::service::{Settings, valid_name};
-use crate::store;
+use crate::{servers, store};
 
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(list_projects, create_project))
-        .routes(routes!(get_project, rename_project, delete_project))
+        .routes(routes!(get_project, update_project, delete_project))
 }
 
 /// Every project, by name
@@ -209,6 +210,7 @@ async fn get_project(
     .bind(project_id)
     .fetch_all(&mut *conn)
     .await?;
+    let node_ids = node_ids(&mut conn, project_id).await?;
     let mut services = Vec::with_capacity(rows.len());
     for (id, name, settings, status, domain) in rows {
         services.push(ServiceSummary {
@@ -223,31 +225,47 @@ async fn get_project(
         id: project_id,
         name: project_name,
         created_at,
+        node_ids,
         services,
     }))
 }
 
-/// Rename a project; its services restart with the new name in their variables
+/// The nodes a project names, by server id, in id order.
+async fn node_ids(conn: &mut sqlx::PgConnection, project_id: i64) -> Result<Vec<i64>, sqlx::Error> {
+    sqlx::query_scalar::<_, i64>(
+        "SELECT server_id FROM project_nodes WHERE project_id = $1 ORDER BY server_id",
+    )
+    .bind(project_id)
+    .fetch_all(conn)
+    .await
+}
+
+/// Rename a project, or set the nodes it may use
+///
+/// A new name restarts its services with it in their variables. New nodes
+/// move its services: every service without a volume runs on each of them,
+/// and one with a volume moves to one of them when its node is no longer
+/// among them.
 #[utoipa::path(
     patch,
     path = "/api/projects/{id}",
-    operation_id = "renameProject",
+    operation_id = "updateProject",
     params(IdParams),
-    request_body = ProjectInput,
+    request_body = ProjectUpdate,
     responses(
-        (status = 204, description = "Renamed."),
+        (status = 204, description = "Saved."),
         (status = 404, description = "No such project.", body = ErrorBody),
-        (status = 422, description = "The form has problems.", body = FormErrors),
+        (status = 422, description = "The form has problems, by field: name or node_ids.", body = FormErrors),
     )
 )]
-async fn rename_project(
+async fn update_project(
     State(state): State<AppState>,
     SignedIn { user, .. }: SignedIn,
     Path(IdParams { id }): Path<IdParams>,
-    JsonBody(input): JsonBody<ProjectInput>,
+    JsonBody(input): JsonBody<ProjectUpdate>,
 ) -> Result<StatusCode, ApiError> {
-    let name = input.name.trim();
-    if !valid_name(name) {
+    let name = input.name.as_deref().map(str::trim);
+    if name.is_some_and(|name| !valid_name(name)) {
         return Err(FieldErrors::one("name", MSG_BAD_NAME).into());
     }
     let now = store::now();
@@ -257,14 +275,89 @@ async fn rename_project(
         .fetch_optional(&mut *tx)
         .await?
         .ok_or_else(|| ApiError::not_found("project"))?;
-    if was == name {
+    let mut changed = false;
+    if let Some(name) = name.filter(|name| *name != was) {
+        rename(&mut tx, user.id, id, &was, name, now).await?;
+        changed = true;
+    }
+    if let Some(mut ids) = input.node_ids {
+        ids.sort_unstable();
+        ids.dedup();
+        let nodes = servers::live_nodes(&mut *tx).await?;
+        let live: HashSet<i64> = nodes.iter().map(|n| n.id).collect();
+        if ids.iter().any(|id| !live.contains(id)) {
+            return Err(FieldErrors::one("node_ids", "Pick nodes that are still there.").into());
+        }
+        if node_ids(&mut tx, id).await? != ids {
+            sqlx::query("DELETE FROM project_nodes WHERE project_id = $1")
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query(
+                "INSERT INTO project_nodes (project_id, server_id)
+                 SELECT $1, unnest($2::bigint[])",
+            )
+            .bind(id)
+            .bind(&ids)
+            .execute(&mut *tx)
+            .await?;
+            let project = name.unwrap_or(&was);
+            let summary = if ids.is_empty() {
+                format!("Project {project} now runs on every node")
+            } else {
+                let names: Vec<&str> = nodes
+                    .iter()
+                    .filter(|n| ids.contains(&n.id))
+                    .map(|n| n.name.as_str())
+                    .collect();
+                format!("Project {project} now runs on {}", names.join(", "))
+            };
+            events::record(
+                &mut *tx,
+                Event {
+                    action: "project.nodes_changed",
+                    actor: Some(user.id),
+                    subject: Some(Subject {
+                        kind: SubjectType::Project,
+                        id,
+                    }),
+                    details: events::summary(summary),
+                    at: now,
+                },
+            )
+            .await
+            .map_err(ApiError::internal)?;
+            // Services with a volume on a node it may no longer use move.
+            placement::repin_tx(&mut tx, now)
+                .await
+                .map_err(ApiError::internal)?;
+            changed = true;
+        }
+    }
+    if !changed {
         return Ok(StatusCode::NO_CONTENT);
     }
+    tx.commit().await?;
+    // Every service's desired state carries the project's name, and its
+    // nodes decide where they run.
+    state.changed();
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Renames project `id` from `was` to `name`, and records it.
+async fn rename(
+    tx: &mut store::Tx,
+    actor: i64,
+    id: i64,
+    was: &str,
+    name: &str,
+    now: OffsetDateTime,
+) -> Result<(), ApiError> {
     let updated = sqlx::query("UPDATE projects SET name = $1, updated_at = $2 WHERE id = $3")
         .bind(name)
         .bind(now)
         .bind(id)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await;
     match updated {
         Ok(_) => {}
@@ -272,10 +365,10 @@ async fn rename_project(
         Err(err) => return Err(err.into()),
     }
     events::record(
-        &mut *tx,
+        &mut **tx,
         Event {
             action: "project.renamed",
-            actor: Some(user.id),
+            actor: Some(actor),
             subject: Some(Subject {
                 kind: SubjectType::Project,
                 id,
@@ -285,11 +378,7 @@ async fn rename_project(
         },
     )
     .await
-    .map_err(ApiError::internal)?;
-    tx.commit().await?;
-    // Every service's desired state carries the project's name.
-    state.changed();
-    Ok(StatusCode::NO_CONTENT)
+    .map_err(ApiError::internal)
 }
 
 /// Delete a project and its services; their units are removed from the nodes

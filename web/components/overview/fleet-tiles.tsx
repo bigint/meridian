@@ -2,6 +2,7 @@
 
 import {
   deltaOf,
+  errorTone,
   formatValue,
   RANGE_MS,
   type Range
@@ -91,7 +92,7 @@ export const FleetTiles = ({
         })}
         note={errorNote}
         spark={errors?.spark}
-        tone="bad"
+        tone={errorTone(errors?.value)}
       />
       <StatTile
         label="p95 latency"

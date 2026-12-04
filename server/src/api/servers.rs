@@ -358,5 +358,6 @@ fn summary(host: &Host, running: usize, stray: usize) -> ServerSummary {
         last_seen_at: server.last_seen_at,
         reporting: host.reporting,
         stale: host.stale,
+        live_node: server.is_live_node(),
     }
 }

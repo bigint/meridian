@@ -1,35 +1,41 @@
 //! The bridge network units share.
 
-use bollard::models::{Ipam, IpamConfig, NetworkConnectRequest, NetworkCreateRequest};
+use std::net::Ipv4Addr;
+
+use bollard::models::{
+    Ipam, IpamConfig, NetworkConnectRequest, NetworkCreateRequest, NetworkInspect,
+};
 use bollard::query_parameters::InspectNetworkOptions;
 
 use super::{DockerError, Engine, api, short, status};
 
 impl Engine {
-    /// Makes bridge network `name` unless it exists. With a subnet the
-    /// network is made on it, and one already on another subnet is an
-    /// error: Docker can't move a network.
+    /// Makes bridge network `name` unless it exists, and returns its IPv4
+    /// gateway: the bridge's own address on the host, none when Docker
+    /// gives it none. With a subnet the network is made on it, and one
+    /// already on another subnet is an error: Docker can't move a network.
     pub async fn ensure_network(
         &self,
         name: &str,
         subnet: Option<&str>,
-    ) -> Result<(), DockerError> {
+    ) -> Result<Option<Ipv4Addr>, DockerError> {
         let found = self
             .docker
             .inspect_network(name, None::<InspectNetworkOptions>)
             .await;
         match found {
             Ok(network) => {
-                let Some(want) = subnet else { return Ok(()) };
-                let have: Vec<String> = network
-                    .ipam
-                    .and_then(|ipam| ipam.config)
-                    .unwrap_or_default()
+                let configs = configs(network);
+                let gateway = gateway(&configs);
+                let Some(want) = subnet else {
+                    return Ok(gateway);
+                };
+                let have: Vec<String> = configs
                     .into_iter()
                     .filter_map(|config| config.subnet)
                     .collect();
                 if have.iter().any(|have| have == want) {
-                    return Ok(());
+                    return Ok(gateway);
                 }
                 return Err(DockerError::NetworkSubnet {
                     name: name.to_owned(),
@@ -53,11 +59,17 @@ impl Engine {
             ..Default::default()
         };
         match self.docker.create_network(request).await {
-            Ok(_) => Ok(()),
             // Made meanwhile by someone else.
-            Err(err) if status(&err) == Some(409) => Ok(()),
-            Err(err) => Err(api(format!("create network {name}"), err)),
+            Ok(_) => {}
+            Err(err) if status(&err) == Some(409) => {}
+            Err(err) => return Err(api(format!("create network {name}"), err)),
         }
+        let made = self
+            .docker
+            .inspect_network(name, None::<InspectNetworkOptions>)
+            .await
+            .map_err(|err| api(format!("inspect network {name}"), err))?;
+        Ok(gateway(&configs(made)))
     }
 
     /// Attaches container `id` to network `name`, as `docker network
@@ -72,4 +84,36 @@ impl Engine {
             .await
             .map_err(|err| api(format!("connect {} to {name}", short(id)), err))
     }
+}
+
+/// A network's address pools, as its IPAM says.
+fn configs(network: NetworkInspect) -> Vec<IpamConfig> {
+    network
+        .ipam
+        .and_then(|ipam| ipam.config)
+        .unwrap_or_default()
+}
+
+/// The first IPv4 gateway among a network's pools; for a pool that names
+/// none, the first address of its subnet, where Docker puts the bridge.
+fn gateway(configs: &[IpamConfig]) -> Option<Ipv4Addr> {
+    configs.iter().find_map(|config| {
+        config
+            .gateway
+            .as_deref()
+            .and_then(|gateway| gateway.parse().ok())
+            .or_else(|| config.subnet.as_deref().and_then(first_host))
+    })
+}
+
+/// The first host address of IPv4 subnet `a.b.c.d/len`: Docker's default
+/// gateway.
+fn first_host(subnet: &str) -> Option<Ipv4Addr> {
+    let (network, len) = subnet.split_once('/')?;
+    let network: Ipv4Addr = network.parse().ok()?;
+    let len: u32 = len.parse().ok()?;
+    if len >= 31 {
+        return None;
+    }
+    Some(Ipv4Addr::from_bits(network.to_bits().checked_add(1)?))
 }

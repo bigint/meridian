@@ -81,7 +81,7 @@ export const LogVolume = ({
   );
   return (
     <section
-      className="rounded-card border border-line bg-canvas px-4 pb-3"
+      className="rounded-card border border-line bg-canvas px-4 pt-3.5 pb-3"
       aria-label="Log volume"
     >
       <HistoryState query={read}>

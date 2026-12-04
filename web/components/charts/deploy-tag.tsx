@@ -17,7 +17,7 @@ const listAlign = {
 };
 
 const tagClass =
-  "inline-flex items-center rounded-sm bg-accent-soft px-1.25 text-2xs font-medium whitespace-nowrap text-accent-strong";
+  "inline-flex items-center rounded-sm bg-info-soft px-1.25 text-2xs font-medium whitespace-nowrap text-info";
 
 // One deploy's tag: a link to the deployment when there is one.
 const TagLabel = ({ mark, className }: { mark: Mark; className?: string }) => {

@@ -180,6 +180,7 @@ impl Proxy<'_> {
             ],
             ports: vec![80, 443],
             network: NETWORK.to_owned(),
+            dns: Vec::new(),
             restart: Restart::UnlessStopped,
             cap_drop: Vec::new(),
             stop_timeout: Some(PROXY_STOP_TIMEOUT),

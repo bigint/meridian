@@ -199,7 +199,7 @@ export const BeforeAfter = ({
         {now.data && (
           <span className="inline-flex items-center gap-1.5 text-xs font-normal text-ink-muted">
             <span
-              className="size-2 rounded-full bg-accent"
+              className="h-3 w-0 border-s border-dashed border-info"
               aria-hidden="true"
             />
             #{d.id} went live at the marker · {RANGE_WORDS[range]}

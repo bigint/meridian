@@ -552,8 +552,14 @@ export interface paths {
         delete: operations["deleteProject"];
         options?: never;
         head?: never;
-        /** Rename a project; its services restart with the new name in their variables */
-        patch: operations["renameProject"];
+        /**
+         * Rename a project, or set the nodes it may use
+         * @description A new name restarts its services with it in their variables. New nodes
+         *     move its services: every service without a volume runs on each of them,
+         *     and one with a volume moves to one of them when its node is no longer
+         *     among them.
+         */
+        patch: operations["updateProject"];
         trace?: never;
     };
     "/api/projects/{id}/services": {
@@ -584,7 +590,7 @@ export interface paths {
         get: operations["getService"];
         put?: never;
         post?: never;
-        /** Delete a service; its unit is removed from its node */
+        /** Delete a service; its unit is removed from its nodes */
         delete: operations["deleteService"];
         options?: never;
         head?: never;
@@ -1581,6 +1587,11 @@ export interface components {
             name: string;
             /** Format: date-time */
             created_at: string;
+            /**
+             * @description The nodes its services may run on, by server id, in id order; empty
+             *     for every node.
+             */
+            node_ids: number[];
             services: components["schemas"]["ServiceSummary"][];
         };
         ProjectInput: {
@@ -1588,6 +1599,15 @@ export interface components {
         };
         ProjectList: {
             projects: components["schemas"]["Project"][];
+        };
+        ProjectUpdate: {
+            /** @description Its new name; its services restart with it. */
+            name?: string;
+            /**
+             * @description The nodes its services may run on, by server id, each a live node;
+             *     empty for every node.
+             */
+            node_ids?: number[];
         };
         QueryBucket: {
             /**
@@ -1730,6 +1750,8 @@ export interface components {
             last_seen_at: string | null;
             reporting: boolean;
             stale: boolean;
+            /** @description Whether it can run services now: a node on the mesh, not deleted. A project's nodes are chosen among these. */
+            live_node: boolean;
         };
         ServiceCount: {
             service: string;
@@ -1760,7 +1782,12 @@ export interface components {
             domain: string | null;
             /** @description The domains it is served on, in the order they were added. */
             domains: string[];
-            server: components["schemas"]["NamedRef"] | null;
+            /**
+             * @description The nodes it runs on, in id order: every node its project may use,
+             *     or the one node a service with a volume is pinned to. Empty before
+             *     its first deployment, or with no node to run on.
+             */
+            nodes: components["schemas"]["NamedRef"][];
         };
         ServiceInput: {
             name: string;
@@ -1779,6 +1806,13 @@ export interface components {
             health_path?: string;
             restart: components["schemas"]["ServiceRestart"];
             auto_deploy: boolean;
+            /**
+             * @description Where the service's volume is mounted in its container, an absolute
+             *     path. A service with a volume runs on one node, and a deploy stops
+             *     it before starting the new one; blank for none, and the service runs
+             *     on every node of its project.
+             */
+            volume_path?: string;
         };
         ServiceSource: {
             /** @enum {string} */
@@ -3105,7 +3139,7 @@ export interface operations {
             };
         };
     };
-    renameProject: {
+    updateProject: {
         parameters: {
             query?: never;
             header?: never;
@@ -3116,11 +3150,11 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ProjectInput"];
+                "application/json": components["schemas"]["ProjectUpdate"];
             };
         };
         responses: {
-            /** @description Renamed. */
+            /** @description Saved. */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -3138,7 +3172,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The form has problems. */
+            /** @description The form has problems, by field: name or node_ids. */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3341,7 +3375,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The settings have problems, by field: repo, branch, root_dir, dockerfile_path, image, port, health_path or max_retries. */
+            /** @description The settings have problems, by field: repo, branch, root_dir, dockerfile_path, image, port, health_path, max_retries or volume_path. */
             422: {
                 headers: {
                     [name: string]: unknown;

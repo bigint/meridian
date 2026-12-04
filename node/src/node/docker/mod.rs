@@ -38,6 +38,8 @@ pub enum DockerError {
         have: String,
         want: String,
     },
+    #[error("volume {name} is in use by a container")]
+    VolumeInUse { name: String },
     #[error("{action}: no answer within {}", format_duration(*after))]
     TimedOut { action: String, after: Duration },
     #[error("{action}: interrupted")]

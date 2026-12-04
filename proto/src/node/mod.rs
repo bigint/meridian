@@ -88,6 +88,10 @@ pub struct Desired {
     pub units: Vec<Unit>,
     /// Keys of units this server should remove.
     pub remove: Vec<String>,
+    /// Services that were deleted: this server deletes each one's volume,
+    /// [`volume_name`], with the data in it, once no container uses it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub drop_volumes: Vec<i64>,
 }
 
 /// The Cloudflare Tunnel every node runs a connector of, beside the proxy.

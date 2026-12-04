@@ -53,7 +53,7 @@ impl fmt::Display for Role {
 ///
 /// ```sql
 /// SELECT id, machine_id, name, hostname, labels,
-///   latitude, longitude, agent_version, interval_seconds, last_seen_at,
+///   latitude, longitude, agent_version, interval_seconds, last_seen_at, node_seen_at,
 ///   roles, public_ip, mesh_index, node_index,
 ///   wg_public_key, proxy_address, memory_free, collect_health,
 ///   collect_reported_at, deleted_at, created_at, updated_at
@@ -72,7 +72,11 @@ pub struct Server {
     pub agent_version: Option<String>,
     /// How often the agent reports, in seconds, as it last said.
     pub interval_seconds: Option<i64>,
+    /// When the agent's last snapshot came in.
     pub last_seen_at: Option<OffsetDateTime>,
+    /// When its meridian-node last fetched its desired state, kept at most
+    /// every [`crate::desired::NODE_SEEN_EVERY`]; `None` until it first did.
+    pub node_seen_at: Option<OffsetDateTime>,
     pub roles: Json<Vec<Role>>,
     pub public_ip: Option<String>,
     /// Its place on the mesh: address 10.210.x.y. `None` off the mesh.
@@ -120,7 +124,7 @@ pub fn short_name(name: &str) -> &str {
 pub async fn get(db: impl PgExecutor<'_>, id: i64) -> Result<Option<Server>, sqlx::Error> {
     sqlx::query_as::<_, Server>(
         "SELECT id, machine_id, name, hostname, labels,
-             latitude, longitude, agent_version, interval_seconds, last_seen_at,
+             latitude, longitude, agent_version, interval_seconds, last_seen_at, node_seen_at,
              roles, public_ip, mesh_index, node_index,
              wg_public_key, proxy_address, memory_free, collect_health,
              collect_reported_at, deleted_at, created_at, updated_at
@@ -135,7 +139,7 @@ pub async fn get(db: impl PgExecutor<'_>, id: i64) -> Result<Option<Server>, sql
 pub async fn live(db: impl PgExecutor<'_>) -> Result<Vec<Server>, sqlx::Error> {
     sqlx::query_as::<_, Server>(
         "SELECT id, machine_id, name, hostname, labels,
-             latitude, longitude, agent_version, interval_seconds, last_seen_at,
+             latitude, longitude, agent_version, interval_seconds, last_seen_at, node_seen_at,
              roles, public_ip, mesh_index, node_index,
              wg_public_key, proxy_address, memory_free, collect_health,
              collect_reported_at, deleted_at, created_at, updated_at
@@ -150,7 +154,7 @@ pub async fn live(db: impl PgExecutor<'_>) -> Result<Vec<Server>, sqlx::Error> {
 pub async fn live_nodes(db: impl PgExecutor<'_>) -> Result<Vec<Server>, sqlx::Error> {
     sqlx::query_as::<_, Server>(
         "SELECT id, machine_id, name, hostname, labels,
-             latitude, longitude, agent_version, interval_seconds, last_seen_at,
+             latitude, longitude, agent_version, interval_seconds, last_seen_at, node_seen_at,
              roles, public_ip, mesh_index, node_index,
              wg_public_key, proxy_address, memory_free, collect_health,
              collect_reported_at, deleted_at, created_at, updated_at

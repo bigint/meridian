@@ -16,12 +16,6 @@ use serde::Serialize;
 use crate::node::docker::{ImageRef, Restart, Spec};
 use crate::node::proxy::NETWORK;
 
-/// The resolver a container asks when the node's private DNS doesn't
-/// answer, while meridian-node restarts: Docker's resolver tries the next
-/// server only on a failure, never on a name that doesn't exist, so public
-/// names keep resolving and private ones simply wait for the node.
-const FALLBACK_DNS: IpAddr = IpAddr::V4(std::net::Ipv4Addr::new(1, 1, 1, 1));
-
 /// The label holding [`spec_hash`] of the spec a container was made from.
 pub const SPEC_HASH_LABEL: &str = "meridian.spec.hash";
 /// How long the proxy gives a new container to answer its health check.
@@ -87,9 +81,9 @@ impl<'a> Target<'a> {
     }
 
     /// The new container's spec, its hash among the labels. `dns` is the
-    /// node's private DNS, which the container asks for every name Docker's
-    /// own resolver doesn't know, with [`FALLBACK_DNS`] after it; none keeps
-    /// the host's resolvers.
+    /// node's private DNS, the only server the container asks for every
+    /// name Docker's own resolver doesn't know; none keeps the host's
+    /// resolvers.
     pub fn spec(&self, dns: Option<IpAddr>) -> Spec {
         let unit = self.unit;
         let mut labels = HashMap::from([
@@ -116,7 +110,7 @@ impl<'a> Target<'a> {
                 .collect(),
             ports: Vec::new(),
             network: NETWORK.to_owned(),
-            dns: dns.into_iter().chain(dns.map(|_| FALLBACK_DNS)).collect(),
+            dns: dns.into_iter().collect(),
             restart: match unit.restart.policy {
                 RestartPolicy::No => Restart::No,
                 RestartPolicy::Always => Restart::Always,

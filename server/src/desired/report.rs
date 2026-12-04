@@ -146,11 +146,13 @@ pub async fn sweep(store: &Store, now: OffsetDateTime) -> Result<bool, DesiredEr
 /// target nodes reported (the targets its own settings give: with a volume
 /// only the pinned node). It fails as soon as one of them failed it, with
 /// that node's error, and the previous active deployment keeps serving. It
-/// goes active once every target node that has reported and isn't stale
-/// succeeded with it, at least one, and the service's earlier deployments
-/// are removed; under a newer active deployment it is itself removed. A
-/// stale node never holds it back; [`sweep`] fails one that waits too
-/// long. It says whether the deployment moved.
+/// goes active once every target node whose meridian-node fetched its
+/// desired state within the stale window (`servers.node_seen_at`, see
+/// [`node_fetching`]) succeeded with it, at least one, and the service's
+/// earlier deployments are removed; under a newer active deployment it is
+/// itself removed. A target node whose meridian-node isn't fetching never
+/// holds it back, whatever its snapshots say; [`sweep`] fails one that
+/// waits too long. It says whether the deployment moved.
 async fn settle(
     conn: &mut PgConnection,
     fleet: &Fleet,
@@ -194,11 +196,7 @@ async fn settle(
         .collect();
     let counted: Vec<i64> = targets
         .into_iter()
-        .filter(|id| {
-            fleet
-                .node(*id)
-                .is_some_and(|n| n.last_seen_at.is_some() && !ingest::stale(n, now))
-        })
+        .filter(|id| fleet.node(*id).is_some_and(|n| node_fetching(n, now)))
         .collect();
     if counted.is_empty() || !counted.iter().all(|id| succeeded.contains(id)) {
         return Ok(false);
@@ -232,6 +230,16 @@ async fn settle(
     .execute(&mut *conn)
     .await?;
     Ok(true)
+}
+
+/// Whether `node`'s meridian-node has fetched its desired state and isn't
+/// stale by it: its last fetch is within the window a server's silence
+/// goes stale after (`ingest::stale_after`, at the snapshot agent's
+/// default interval, since meridian-node polls on its own clock).
+/// `servers.last_seen_at` doesn't count: the snapshot agent sets it, and
+/// it keeps reporting while meridian-node is down.
+fn node_fetching(node: &Server, now: OffsetDateTime) -> bool {
+    node.node_seen_at.is_some() && !ingest::stale_at(node.node_seen_at, None, now)
 }
 
 /// The error a unit Meridian never placed on the node is kept with, whatever

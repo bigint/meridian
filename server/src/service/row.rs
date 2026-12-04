@@ -1,9 +1,9 @@
 //! A service as the database keeps it, with its project's name, which every
 //! page and event that names a service shows beside it.
 
-use sqlx::PgExecutor;
 use sqlx::types::Json;
-use time::OffsetDateTime;
+use sqlx::{PgConnection, PgExecutor};
+use time::{Duration, OffsetDateTime};
 
 use super::Settings;
 
@@ -18,9 +18,9 @@ pub struct Service {
     pub settings: Json<Settings>,
     /// What the UI changed and hasn't applied yet.
     pub draft: Option<Json<Settings>>,
-    /// The node it is pinned to while its deployment has a volume (see
-    /// `placement`); kept while it has none, so a volume added back, or a
-    /// rollback to one, finds its data where it was.
+    /// The node a service with a volume is pinned to (see `placement`).
+    /// It is kept after the volume is removed, so the node its data is on
+    /// is remembered; a service that never had a volume has none.
     pub server_id: Option<i64>,
     /// The branch head Meridian last saw, for a repository service.
     pub last_head: Option<String>,
@@ -127,4 +127,52 @@ pub async fn pause_auto_deploy(
         .execute(db)
         .await
         .map(drop)
+}
+
+/// How long every node is told to delete a deleted service's volume: long
+/// enough for a node that was down when it was deleted to hear of it.
+const DROP_VOLUMES_FOR: Duration = Duration::days(30);
+
+/// Remembers which of the services `ids`, about to be deleted, have or had
+/// a volume (pinned to a node, or with a deployment that has one), so every
+/// node deletes their volumes; and forgets the ones deleted longer ago than
+/// [`DROP_VOLUMES_FOR`]. Call it in the transaction that deletes them,
+/// before it does.
+pub async fn remember_deleted(
+    conn: &mut PgConnection,
+    ids: &[i64],
+    now: OffsetDateTime,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM deleted_services WHERE deleted_at < $1")
+        .bind(now.saturating_sub(DROP_VOLUMES_FOR))
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query(
+        "INSERT INTO deleted_services (service_id, deleted_at)
+         SELECT s.id, $2 FROM services s
+           WHERE s.id = ANY($1)
+             AND (s.server_id IS NOT NULL
+               OR EXISTS (SELECT 1 FROM deployments d WHERE d.service_id = s.id
+                            AND COALESCE(d.settings ->> 'volume_path', '') <> ''))
+         ON CONFLICT (service_id) DO NOTHING",
+    )
+    .bind(ids)
+    .bind(now)
+    .execute(&mut *conn)
+    .await
+    .map(drop)
+}
+
+/// The services deleted in the last [`DROP_VOLUMES_FOR`] that had a volume,
+/// in id order: every node deletes their volumes.
+pub async fn deleted_with_volume(
+    db: impl PgExecutor<'_>,
+    now: OffsetDateTime,
+) -> Result<Vec<i64>, sqlx::Error> {
+    sqlx::query_scalar::<_, i64>(
+        "SELECT service_id FROM deleted_services WHERE deleted_at >= $1 ORDER BY service_id",
+    )
+    .bind(now.saturating_sub(DROP_VOLUMES_FOR))
+    .fetch_all(db)
+    .await
 }

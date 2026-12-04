@@ -224,6 +224,8 @@ pub(super) async fn delete_service(
     let svc = service::get(&mut *tx, id)
         .await?
         .ok_or_else(|| ApiError::not_found("service"))?;
+    // Its volume, if it had one, goes too: every node deletes it.
+    service::remember_deleted(&mut tx, &[svc.id], now).await?;
     sqlx::query("DELETE FROM services WHERE id = $1")
         .bind(svc.id)
         .execute(&mut *tx)

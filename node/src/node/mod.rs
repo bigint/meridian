@@ -20,6 +20,7 @@ mod reconcile;
 mod reports;
 mod state;
 mod tunnel;
+mod volumes;
 
 use std::path::PathBuf;
 use std::time::Duration;

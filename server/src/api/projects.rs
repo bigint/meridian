@@ -29,7 +29,7 @@ use crate::deployments::Status;
 use crate::events::{self, Event, Subject, SubjectType};
 use crate::form::FieldErrors;
 use crate::placement;
-use crate::service::{Settings, valid_name};
+use crate::service::{self, Settings, valid_name};
 use crate::{servers, store};
 
 pub fn routes() -> OpenApiRouter<AppState> {
@@ -400,7 +400,13 @@ async fn delete_project(
     let now = store::now();
     let mut tx = state.store.write().await?;
     // The services, their variables and deployments go with the project;
-    // nodes drop the units at their next poll, since nothing places them.
+    // nodes drop the units at their next poll, since nothing places them,
+    // and the services' volumes.
+    let services = sqlx::query_scalar::<_, i64>("SELECT id FROM services WHERE project_id = $1")
+        .bind(id)
+        .fetch_all(&mut *tx)
+        .await?;
+    service::remember_deleted(&mut tx, &services, now).await?;
     let name = sqlx::query_scalar::<_, String>("DELETE FROM projects WHERE id = $1 RETURNING name")
         .bind(id)
         .fetch_optional(&mut *tx)

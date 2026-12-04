@@ -4,6 +4,12 @@
 //! (`services.server_id`). A project may use the live nodes `project_nodes`
 //! names for it, or every live node when it names none.
 //!
+//! `services.server_id` is the node a service with a volume is pinned to.
+//! It is kept when the volume is removed, so the node its data is on is
+//! remembered: a volume added back, or a rollback to a deployment with one,
+//! runs there again while its project may still use it. A service that
+//! never had a volume has none.
+//!
 //! Desired state, settling deployments, the board and the API all read
 //! targets from here; [`place`] and [`repin`] are the only writers of a pin.
 
@@ -93,7 +99,8 @@ struct Placed {
     id: i64,
     project_id: i64,
     name: String,
-    /// The node it is pinned to.
+    /// The node it is pinned to while it has a volume, kept after: see the
+    /// module's doc.
     server_id: Option<i64>,
     /// Whether it has a deployment to run: one deploying or active.
     deployed: bool,
@@ -144,6 +151,8 @@ async fn placed(conn: &mut PgConnection, only: Option<i64>) -> Result<Vec<Placed
 pub struct Targets {
     pub fleet: Fleet,
     by_service: HashMap<i64, Vec<i64>>,
+    /// The services whose current deployment has a volume.
+    with_volume: HashSet<i64>,
 }
 
 impl Targets {
@@ -159,17 +168,32 @@ impl Targets {
 
     async fn read(conn: &mut PgConnection, only: Option<i64>) -> Result<Self, sqlx::Error> {
         let fleet = Fleet::load(&mut *conn).await?;
-        let by_service = placed(&mut *conn, only)
-            .await?
+        let placed = placed(&mut *conn, only).await?;
+        let with_volume = placed
+            .iter()
+            .filter(|s| !s.volume.is_empty())
+            .map(|s| s.id)
+            .collect();
+        let by_service = placed
             .into_iter()
             .map(|s| (s.id, s.targets(&fleet)))
             .collect();
-        Ok(Self { fleet, by_service })
+        Ok(Self {
+            fleet,
+            by_service,
+            with_volume,
+        })
     }
 
     /// The nodes `service` runs on, in id order.
     pub fn of(&self, service: i64) -> &[i64] {
         self.by_service.get(&service).map_or(&[], Vec::as_slice)
+    }
+
+    /// Whether `service`'s current deployment has a volume, so it runs on
+    /// its pinned node alone.
+    pub fn has_volume(&self, service: i64) -> bool {
+        self.with_volume.contains(&service)
     }
 
     /// Whether `service` runs on `node`.
@@ -299,9 +323,14 @@ async fn pin(
         .execute(&mut *conn)
         .await?;
     if let Some(old) = svc.server_id.filter(|old| *old != best.id) {
-        let was = servers::get(&mut *conn, old)
-            .await?
-            .map_or_else(|| format!("server {old}"), |s| s.name);
+        // Why it left the old node: the node was removed (or left the
+        // mesh), or its project may no longer use it.
+        let (was, why) = match servers::get(&mut *conn, old).await? {
+            Some(s) if s.is_live_node() => (s.name, "which its project can no longer use"),
+            Some(s) if s.deleted_at.is_none() => (s.name, "which is no longer a node"),
+            Some(s) => (s.name, "which was removed"),
+            None => (format!("server {old}"), "which was removed"),
+        };
         events::record(
             &mut *conn,
             Event {
@@ -312,7 +341,7 @@ async fn pin(
                     id: svc.id,
                 }),
                 details: events::summary(format!(
-                    "Moved {} from {was}, which its project can no longer use, to {}",
+                    "Moved {} from {was}, {why}, to {}",
                     svc.name, best.name
                 )),
                 at: now,

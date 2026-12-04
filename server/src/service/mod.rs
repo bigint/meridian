@@ -10,7 +10,8 @@ use serde::{Deserialize, Serialize};
 use crate::form::FieldErrors;
 
 pub use self::row::{
-    Service, auto_deploying, domains, get, pause_auto_deploy, set_head, set_settings, with_ids,
+    Service, auto_deploying, deleted_with_volume, domains, get, pause_auto_deploy,
+    remember_deleted, set_head, set_settings, with_ids,
 };
 pub use self::variables::{
     Names, VariablesError, env, open_deployment_variables, open_variable,

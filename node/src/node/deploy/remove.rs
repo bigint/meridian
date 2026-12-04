@@ -1,7 +1,7 @@
 //! Taking an app off the host: the proxy stops routing it, then its
-//! containers stop and go, and their images once nothing uses them. A
-//! service's volume always stays: its data is only ever used again if the
-//! service comes back to this node.
+//! containers stop and go, and their images once nothing uses them. The
+//! service's volume stays, for the service coming back to this node: it
+//! goes only once Meridian lists the service as deleted.
 
 use meridian_proto::container::APP_LABEL;
 

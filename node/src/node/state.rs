@@ -68,6 +68,9 @@ pub struct UnitRecord {
     pub fingerprint: String,
     #[serde(flatten)]
     pub outcome: Outcome,
+    /// Why it failed, as it was reported; empty when it didn't.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub error: String,
     /// The address of the container that served it when it was last
     /// reported; empty when none did.
     #[serde(default, skip_serializing_if = "String::is_empty")]

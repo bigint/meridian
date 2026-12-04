@@ -72,6 +72,11 @@ impl Desired {
         for key in removes {
             push_line(&mut input, &["remove", key]);
         }
+        let mut drops = self.drop_volumes.clone();
+        drops.sort_unstable();
+        for service in drops {
+            push_line(&mut input, &["drop_volume", &service.to_string()]);
+        }
         sha256_hex(&input)
     }
 }

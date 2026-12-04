@@ -1,8 +1,8 @@
 //! What a server should run: its mesh; on a node, the shared tunnel, the
 //! routes to services other nodes serve, the other nodes' proxy addresses
 //! and where private names have copies on other nodes; a unit for each
-//! service that targets it (see `placement`); and the units it should
-//! remove.
+//! service that targets it (see `placement`); the units it should
+//! remove; and the volumes of deleted services it should delete.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::net::{IpAddr, SocketAddr};
@@ -61,6 +61,7 @@ pub async fn desired_for(
         desired.routes = elsewhere.routes;
         desired.internal = elsewhere.internal;
         desired.proxy_peers = proxy_peers(&mut conn, server.id).await?;
+        desired.drop_volumes = service::deleted_with_volume(&mut *conn, store::now()).await?;
     }
     let mut placed = HashSet::new();
     for svc in service::with_ids(&mut *conn, &targets.on(server.id)).await? {
@@ -184,11 +185,13 @@ struct Elsewhere {
 /// A node a service targets serves it once its unit succeeded there, and
 /// keeps serving while a later deployment of the unit applies or fails:
 /// it holds the old container until the new one is healthy, so it serves
-/// as long as that container runs. A node the service no longer targets
-/// (a volume service moving, a project leaving the node) serves it until
-/// it removes the unit: while its unit, which succeeded there, still runs.
-/// A node gone stale serves nothing, so traffic stops going to one that
-/// died.
+/// as long as that container runs. A node a service without a volume no
+/// longer targets (a project leaving the node) serves it until it removes
+/// the unit: while its unit, which succeeded there, still runs, so traffic
+/// keeps flowing while it moves. A service whose current deployment has a
+/// volume is served by the node it is pinned to alone: a copy left on the
+/// node it moved from has other data, and is never named. A node gone
+/// stale serves nothing, so traffic stops going to one that died.
 async fn elsewhere(
     conn: &mut PgConnection,
     targets: &Targets,
@@ -237,7 +240,7 @@ async fn elsewhere(
         let serves = if targets.runs(service, r.server_id) {
             succeeded || runs
         } else {
-            succeeded && runs
+            !targets.has_volume(service) && succeeded && runs
         };
         if !serves || ingest::stale_at(r.last_seen_at, r.interval_seconds, now) {
             continue;

@@ -350,7 +350,7 @@ async fn running(
 async fn all_servers(db: &mut PgConnection) -> Result<Vec<Server>, FleetError> {
     sqlx::query_as::<_, Server>(
         "SELECT id, machine_id, name, hostname, labels,
-             latitude, longitude, agent_version, interval_seconds, last_seen_at,
+             latitude, longitude, agent_version, interval_seconds, last_seen_at, node_seen_at,
              roles, public_ip, mesh_index, node_index,
              wg_public_key, proxy_address, memory_free, collect_health,
              collect_reported_at, deleted_at, created_at, updated_at

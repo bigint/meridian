@@ -1,6 +1,8 @@
 //! Reading a query and answering a private name, with `hickory-proto`
 //! doing the wire format. Anything that doesn't read as a single query is
-//! ignored, never answered with a guess.
+//! ignored, never answered with a guess. Only the private names this node
+//! knows are answered here; every other name, other `.internal` names such
+//! as a cloud's metadata server's included, goes to the host's resolvers.
 
 use std::net::Ipv4Addr;
 
@@ -38,8 +40,8 @@ pub(super) enum Reply {
     Ignore,
 }
 
-/// Decides what to do with `message`: a query for one private name is
-/// answered from `table`; one naming no private name is forwarded.
+/// Decides what to do with `message`: a query for one private name the
+/// table knows is answered from `table`; one naming none is forwarded.
 pub(super) fn reply(message: &[u8], table: &Table, transport: Transport) -> Reply {
     let Ok(message) = Message::from_vec(message) else {
         return Reply::Ignore;
@@ -50,9 +52,10 @@ pub(super) fn reply(message: &[u8], table: &Table, transport: Transport) -> Repl
         return Reply::Ignore;
     }
     match message.queries.as_slice() {
-        [query] => match private_name(query.name()) {
-            Some(name) => answer(&message, query, &name, table, transport)
-                .map_or(Reply::Ignore, Reply::Answer),
+        [query] => match known_name(query.name(), table) {
+            Some(addrs) => {
+                answer(&message, query, addrs, transport).map_or(Reply::Ignore, Reply::Answer)
+            }
             None => Reply::Forward,
         },
         // Several questions in one query: no resolver answers that, and
@@ -60,7 +63,7 @@ pub(super) fn reply(message: &[u8], table: &Table, transport: Transport) -> Repl
         queries
             if queries
                 .iter()
-                .any(|query| private_name(query.name()).is_some()) =>
+                .any(|query| known_name(query.name(), table).is_some()) =>
         {
             Reply::Ignore
         }
@@ -68,9 +71,30 @@ pub(super) fn reply(message: &[u8], table: &Table, transport: Transport) -> Repl
     }
 }
 
-/// `name` as the table keys it, lowercase and without the root's dot, when
-/// it is in the private zone.
-fn private_name(name: &Name) -> Option<String> {
+/// The answer that tells a client its query failed, so it gives up or asks
+/// again at once rather than waiting out its timeout: for a query that no
+/// upstream answered in time, or that the resolver had no room for. None
+/// for a message that doesn't read as a query.
+pub(super) fn servfail(message: &[u8]) -> Option<Vec<u8>> {
+    let message = Message::from_vec(message).ok()?;
+    if message.metadata.message_type != MessageType::Query
+        || message.metadata.op_code != OpCode::Query
+    {
+        return None;
+    }
+    let mut response = response(&message);
+    response.metadata.response_code = ResponseCode::ServFail;
+    for query in &message.queries {
+        response.add_query(query.clone());
+    }
+    response.to_vec().ok()
+}
+
+/// The addresses of `name` when it is a private name the table knows, an
+/// empty list when no copy of it is up; none for any other name.
+fn known_name<'a>(name: &Name, table: &'a Table) -> Option<&'a [Ipv4Addr]> {
+    // Every private name is in the private zone: any other is never looked
+    // up.
     let last = name.iter().next_back()?;
     if !last.eq_ignore_ascii_case(PRIVATE_ZONE.as_bytes()) {
         return None;
@@ -79,41 +103,42 @@ fn private_name(name: &Name) -> Option<String> {
         .iter()
         .map(|label| String::from_utf8_lossy(label).to_ascii_lowercase())
         .collect();
-    Some(labels.join("."))
+    table.names.get(&labels.join(".")).map(Vec::as_slice)
 }
 
-/// The answer to `query` about private `name`: its addresses for an A
+/// An empty response to `message`, flagged as the resolver's.
+fn response(message: &Message) -> Message {
+    let mut response = Message::response(message.metadata.id, OpCode::Query);
+    response.metadata.recursion_desired = message.metadata.recursion_desired;
+    response.metadata.recursion_available = true;
+    response.metadata.checking_disabled = message.metadata.checking_disabled;
+    if message.edns.is_some() {
+        let mut edns = Edns::new();
+        edns.set_max_payload(MAX_UDP_PAYLOAD);
+        response.set_edns(edns);
+    }
+    response
+}
+
+/// The answer to `query` about a private name with `addrs`: them for an A
 /// query, nothing for another type, and no such name when it has none. An
 /// answer too large for UDP goes back empty and truncated, so the client
 /// asks again over TCP.
 fn answer(
     message: &Message,
     query: &Query,
-    name: &str,
-    table: &Table,
+    addrs: &[Ipv4Addr],
     transport: Transport,
 ) -> Option<Vec<u8>> {
-    let mut response = Message::response(message.metadata.id, OpCode::Query);
+    let mut response = response(message);
     response.metadata.authoritative = true;
-    response.metadata.recursion_desired = message.metadata.recursion_desired;
-    response.metadata.recursion_available = true;
-    response.metadata.checking_disabled = message.metadata.checking_disabled;
     response.add_query(query.clone());
-    if message.edns.is_some() {
-        let mut edns = Edns::new();
-        edns.set_max_payload(MAX_UDP_PAYLOAD);
-        response.set_edns(edns);
-    }
-    match table.names.get(name).filter(|addrs| !addrs.is_empty()) {
-        None => response.metadata.response_code = ResponseCode::NXDomain,
-        Some(addrs)
-            if query.query_type() == RecordType::A && query.query_class() == DNSClass::IN =>
-        {
-            for &addr in addrs {
-                response.add_answer(record(query.name(), addr));
-            }
+    if addrs.is_empty() {
+        response.metadata.response_code = ResponseCode::NXDomain;
+    } else if query.query_type() == RecordType::A && query.query_class() == DNSClass::IN {
+        for &addr in addrs {
+            response.add_answer(record(query.name(), addr));
         }
-        Some(_) => {}
     }
     let encoded = response.to_vec().ok()?;
     let limit = match transport {

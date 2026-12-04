@@ -1,7 +1,8 @@
 //! One pass of `meridian-node`: fetch the desired state, then make the host
 //! match it, in an order where each step has what it needs: the mesh, the
-//! units' network and the private DNS on it, the tunnel connector, each
-//! unit that changed, each unit to remove, the proxy's remote routes and
+//! units' network and the private DNS on it, with the private names it
+//! answers, the tunnel connector, each unit that changed, each unit to
+//! remove, the volumes of deleted services, the proxy's remote routes and
 //! mesh peers, and last where each unit is served, for the reports and the
 //! private DNS.
 
@@ -55,7 +56,7 @@ pub enum PassError {
 #[derive(Debug)]
 pub struct Node {
     pub(super) api: NodeApi,
-    engine: Engine,
+    pub(super) engine: Engine,
     mesh: Mesh,
     proxy_image: String,
     /// The proxy's control socket.
@@ -85,6 +86,12 @@ pub struct Node {
     /// new containers are made with as their DNS server; none on a server
     /// that runs no units on the mesh.
     gateway: Option<Ipv4Addr>,
+    /// Deleted services whose volume this process found gone or deleted,
+    /// so it isn't looked for again.
+    pub(super) volumes_dropped: BTreeSet<i64>,
+    /// Why each deleted service's volume was last kept, so the reason is
+    /// logged once and not every pass.
+    pub(super) volumes_kept: HashMap<i64, String>,
 }
 
 impl Node {
@@ -109,6 +116,8 @@ impl Node {
             mesh: Mesh::new(config.mesh_key, shutdown.clone()),
             dns: Dns::new(shutdown.clone()),
             gateway: None,
+            volumes_dropped: BTreeSet::new(),
+            volumes_kept: HashMap::new(),
             proxy_image: config.proxy_image,
             proxy_control: ControlClient::new(config.proxy_socket),
             cloudflared_image: config.cloudflared_image,
@@ -176,6 +185,10 @@ impl Node {
         };
 
         self.apply_mesh(&desired.mesh).await?;
+        // The private DNS answers from here on, not only once the deploys
+        // below are done: after a restart it knows no name yet.
+        let serving = self.serving().await;
+        self.refresh(&desired, serving.as_ref()).await;
         let tunnel = tunnel::apply(
             &self.engine,
             self.proxy(),
@@ -218,6 +231,8 @@ impl Node {
             };
             self.remove(key, record).await?;
         }
+        self.drop_volumes(&desired).await;
+        self.check_cancelled()?;
 
         // Last: a first deploy may have just made the proxy.
         if let Err(err) = self
@@ -288,6 +303,7 @@ impl Node {
             app: app.to_owned(),
             fingerprint: String::new(),
             outcome: Outcome::Succeeded,
+            error: String::new(),
             address: String::new(),
         })
     }
@@ -418,6 +434,7 @@ impl Node {
                 app,
                 fingerprint,
                 outcome,
+                error,
                 address,
             },
         );
@@ -473,20 +490,19 @@ impl Node {
         )
     }
 
-    /// With `serving`, what [`Node::serving`] found: reports each unit that
-    /// succeeded whose serving address changed since it was reported, and
-    /// gives the private DNS this node's copies of `desired`'s units and the
-    /// other nodes'. Without it, nothing changes. The caller saves the
-    /// state.
+    /// With `serving`, what [`Node::serving`] found: reports each unit
+    /// whose serving address changed since it was reported, with the
+    /// status and error it was last reported with, failed ones too: the old
+    /// container of a unit whose last deploy failed still serves. Then
+    /// gives the private DNS every private name of `desired`'s units, with
+    /// this node's copies, and the other nodes' copies. Without `serving`,
+    /// nothing changes. The caller saves the state.
     async fn refresh(&mut self, desired: &Desired, serving: Option<&HashMap<String, Ipv4Addr>>) {
         let Some(serving) = serving else {
             return;
         };
         let mut moved = Vec::new();
         for (key, record) in &mut self.state.units {
-            if record.outcome != Outcome::Succeeded {
-                continue;
-            }
             let address = serving.get(&record.app).map_or_default(ToString::to_string);
             if address != record.address {
                 record.address.clone_from(&address);
@@ -494,36 +510,31 @@ impl Node {
                     key.clone(),
                     record.deployment,
                     record.fingerprint.clone(),
+                    record.outcome.status(),
+                    record.error.clone(),
                     address,
                 ));
             }
         }
-        for (key, deployment, fingerprint, address) in moved {
+        for (key, deployment, fingerprint, status, error, address) in moved {
             tracing::info!(unit = %key, "served from {:?}", address);
-            self.record(
-                &key,
-                deployment,
-                &fingerprint,
-                UnitStatus::Succeeded,
-                "",
-                &address,
-            );
+            self.record(&key, deployment, &fingerprint, status, &error, &address);
         }
 
         if self.gateway.is_none() {
             return;
         }
+        // Every unit's name, even one with no copy up here: the resolver
+        // answers only the names it knows.
         let mut local: BTreeMap<String, Vec<Ipv4Addr>> = BTreeMap::new();
         for unit in &desired.units {
             if unit.private_domain.is_empty() {
                 continue;
             }
+            let addresses = local.entry(unit.private_domain.clone()).or_default();
             let app = meridian_proto::container::app_name(unit.service);
             if let Some(&address) = serving.get(&app) {
-                local
-                    .entry(unit.private_domain.clone())
-                    .or_default()
-                    .push(address);
+                addresses.push(address);
             }
         }
         self.dns.update(&local, &desired.internal).await;
@@ -565,6 +576,7 @@ impl Node {
                 record.outcome = Outcome::Failed {
                     at: OffsetDateTime::now_utc(),
                 };
+                record.error.clone_from(&error);
                 self.record(
                     key,
                     record.deployment,

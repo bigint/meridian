@@ -4,7 +4,7 @@
 //! server with its machine id, then an unclaimed server it matches (made on
 //! a page before its agent ran), else a new one. A machine rebuilt under a
 //! new machine id joins the mesh as a new server; once the old one has been
-//! silent long enough, its services move to the new one and the old one is
+//! silent long enough, what was its moves to the new one and the old one is
 //! removed (see [`take_over`]). A token bound to one server can't report
 //! for another, and no other token can report for a server with a token of
 //! its own (see [`speaks_for`]). A removed server stays removed: its
@@ -153,7 +153,7 @@ pub async fn apply(store: &Store, snapshot: &Snapshot, token_id: i64) -> Result<
 }
 
 /// The server this snapshot speaks for, made if there is none, and whether
-/// it took over a rebuilt server's services.
+/// it took the place of a rebuilt server.
 async fn claim(
     db: &mut PgConnection,
     snapshot: &Snapshot,
@@ -178,8 +178,10 @@ async fn claim(
 
     // A rebuild joins with a new machine id, so it gets a row and a place on
     // the mesh of its own. Once the old machine has been silent long enough,
-    // the services pinned to the old server, and the projects that name it,
-    // move here. Only a node on the mesh takes them: it alone can run them.
+    // the old server is replaced by this one: the services pinned to it, and
+    // the projects that name it, move here, and it is removed, whether or
+    // not anything moved. Only a node on the mesh takes it over: it alone
+    // can run them.
     let mut took_over = false;
     if server.machine_id.as_deref() == Some(machine)
         && server.is_live_node()
@@ -207,13 +209,14 @@ async fn claim(
 }
 
 /// Moves what was `old`'s, a rebuilt server, to `new`, its rebuild: the
-/// services with a volume pinned to it (`services.server_id`), whose
-/// desired state then deploys them there, and the projects that name it
-/// among their nodes. Every other service already runs on every node its
-/// project may use. Then it removes `old` as the Servers page does, so it
-/// leaves the mesh and gives up its indexes, and its agent tokens stop
-/// working. Its machine has been silent long enough to reclaim, so it holds
-/// no agent line to hang up; one left goes at its next recheck.
+/// services pinned to it (`services.server_id`, see `placement`), whose
+/// desired state then deploys the ones with a volume there, and the
+/// projects that name it among their nodes. Every other service already
+/// runs on every node its project may use. Then it removes `old` as the
+/// Servers page does, so it leaves the mesh and gives up its indexes, and
+/// its agent tokens stop working. Its machine has been silent long enough
+/// to reclaim, so it holds no agent line to hang up; one left goes at its
+/// next recheck.
 async fn take_over(
     db: &mut PgConnection,
     old: &Server,
@@ -246,7 +249,7 @@ async fn take_over(
                 id: old.id,
             }),
             details: events::summary(format!(
-                "{} was rebuilt as {}, which took over its services",
+                "{} was rebuilt as {}, which took its place",
                 old.name, new.name
             )),
             at: now,
@@ -353,10 +356,11 @@ fn first_label(host: &str) -> &str {
     host.split('.').next().unwrap_or(host)
 }
 
-/// A server with services pinned to it or projects naming it, known by
-/// exactly this host (hostname first, then name), whose agent has gone
-/// silent and that this token may speak for: a rebuilt machine takes them
-/// over.
+/// A node known by exactly this host (hostname first, then name), on
+/// another machine, whose agent has gone silent long enough to reclaim and
+/// that this token may speak for: a rebuilt machine takes it over, whether
+/// or not services are pinned to it or projects name it. Only a node: a
+/// builder or control server that shares a hostname is never taken.
 async fn reclaimable_named(
     db: &mut PgConnection,
     snapshot: &Snapshot,
@@ -367,9 +371,7 @@ async fn reclaimable_named(
     let ids = sqlx::query_as::<_, (i64, bool)>(
         "SELECT id, hostname = $1 AS by_hostname FROM servers
            WHERE (hostname = $1 OR name = $1) AND machine_id IS NOT NULL AND machine_id != $2
-             AND deleted_at IS NULL
-             AND (EXISTS (SELECT 1 FROM services WHERE services.server_id = servers.id)
-               OR EXISTS (SELECT 1 FROM project_nodes WHERE project_nodes.server_id = servers.id))
+             AND deleted_at IS NULL AND node_index IS NOT NULL
            ORDER BY id",
     )
     .bind(host)

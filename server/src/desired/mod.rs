@@ -2,7 +2,9 @@
 //! what it should run: its mesh, the Cloudflare tunnel's token, the routes,
 //! the private names' copies on other nodes, a unit for each service that
 //! targets it with its variables opened, and what to remove, with its
-//! revision as the ETag so an unchanged answer is a 304.
+//! revision as the ETag so an unchanged answer is a 304. Each fetch is
+//! noted in `servers.node_seen_at`, at most every [`NODE_SEEN_EVERY`]: a
+//! deployment waits only for the nodes whose meridian-node is fetching.
 //! `POST /agent/reports` keeps how each unit went and settles deployments;
 //! [`sweep`], on the scheduler, settles the ones no report moves.
 //!
@@ -13,6 +15,7 @@ mod report;
 mod state;
 
 use std::net::{IpAddr, Ipv4Addr};
+use std::time::Duration;
 
 use axum::body::{self, Body};
 use axum::extract::State;
@@ -22,14 +25,16 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use meridian_proto::node::{self, DESIRED_PATH, MAX_REPORT_BYTES, REPORTS_PATH, Report};
 use serde::Serialize;
+use time::OffsetDateTime;
 
 use crate::api::{ApiError, AppState};
 use crate::cloudflare;
 use crate::join::{self, JoinError, json_line};
 use crate::placement::PlacementError;
 use crate::report::report as chain;
+use crate::servers::Server;
 use crate::service::VariablesError;
-use crate::store;
+use crate::store::{self, Store};
 
 pub use self::report::{NOT_PLACED, SWEEP_EVERY, ran_on, record, sweep};
 pub use self::state::desired_for;
@@ -51,6 +56,10 @@ pub enum DesiredError {
     #[error("desired state")]
     Store(#[from] sqlx::Error),
 }
+
+/// How often a server's `node_seen_at` is written at most, however often
+/// its meridian-node fetches.
+pub const NODE_SEEN_EVERY: Duration = Duration::from_secs(15);
 
 /// Every node's container subnet lies in this range: the addresses
 /// [`meridian_proto::node::Desired::internal`] may name.
@@ -95,6 +104,13 @@ async fn desired(State(state): State<AppState>, headers: HeaderMap) -> Response 
         Ok(None) => return StatusCode::UNAUTHORIZED.into_response(),
         Err(err) => return ApiError::internal(err).into_response(),
     };
+    if let Err(err) = node_seen(&state.store, &server, store::now()).await {
+        tracing::warn!(
+            server_id = server.id,
+            error = chain(&err),
+            "desired state: couldn't note the node's fetch"
+        );
+    }
     let etag = node::etag(&desired.revision);
     let unchanged = headers
         .get(header::IF_NONE_MATCH)
@@ -108,6 +124,32 @@ async fn desired(State(state): State<AppState>, headers: HeaderMap) -> Response 
         response.headers_mut().insert(header::ETAG, value);
     }
     response
+}
+
+/// Notes that `server`'s meridian-node fetched its desired state at `now`,
+/// unless it was noted less than [`NODE_SEEN_EVERY`] ago, so a node that
+/// polls often doesn't take the write lock on every poll.
+async fn node_seen(store: &Store, server: &Server, now: OffsetDateTime) -> Result<(), sqlx::Error> {
+    let Some(cutoff) = time::Duration::try_from(NODE_SEEN_EVERY)
+        .ok()
+        .and_then(|every| now.checked_sub(every))
+    else {
+        return Ok(());
+    };
+    if server.node_seen_at.is_some_and(|seen| seen > cutoff) {
+        return Ok(());
+    }
+    let mut tx = store.write().await?;
+    sqlx::query(
+        "UPDATE servers SET node_seen_at = $1
+         WHERE id = $2 AND (node_seen_at IS NULL OR node_seen_at <= $3)",
+    )
+    .bind(now)
+    .bind(server.id)
+    .bind(cutoff)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await
 }
 
 /// Keeps a node's report: 204, or 400 `{"errors": ["…"]}` when it can't be

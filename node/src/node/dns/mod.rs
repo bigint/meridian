@@ -5,11 +5,14 @@
 //! name here, from the container's own address.
 //!
 //! A service's private name, `<service>.<project>.internal`, is answered
-//! here: with this node's own copy first when it runs one, then the copies
-//! on other nodes that Meridian lists. Every other name is passed to the
-//! host's resolvers and their answer relayed as it is. Only this node's
-//! containers are answered, and only on the gateway, so the outside never
-//! reaches it.
+//! here when this node knows it, as one of its own units' or one Meridian
+//! lists: with this node's own copy first when it runs one, then the copies
+//! on other nodes. Every other name, another `.internal` one such as a
+//! cloud's metadata server's too, is passed to the host's resolvers and
+//! their answer relayed as it is; when none answers in time, or the
+//! resolver has no room for the query, the client is told it failed at
+//! once. Only this node's containers are answered, and only on the
+//! gateway, so the outside never reaches it.
 
 mod answer;
 mod forward;
@@ -83,8 +86,9 @@ impl Subnet {
 /// What the resolver answers with, swapped whole as it changes.
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Table {
-    /// Each private name, lowercase and without the root's dot, and its
-    /// addresses: this node's own copy first.
+    /// Each private name this node knows, lowercase and without the root's
+    /// dot, and its addresses: this node's own copy first; none when no
+    /// copy is up.
     names: HashMap<String, Vec<Ipv4Addr>>,
     /// The host's resolvers, which every other name goes to, in order.
     upstreams: Vec<SocketAddr>,
@@ -155,9 +159,10 @@ impl Dns {
         }
     }
 
-    /// Gives the resolver the private names to answer: this node's own
-    /// copies, `local`, and the other nodes', `internal`, as Meridian lists
-    /// them; and the host's resolvers, read again each time.
+    /// Gives the resolver the private names to answer, the only ones it
+    /// answers: those of this node's units, `local`, with their copies here,
+    /// and those Meridian lists, `internal`, with the other nodes' copies;
+    /// and the host's resolvers, read again each time.
     pub async fn update(
         &self,
         local: &BTreeMap<String, Vec<Ipv4Addr>>,

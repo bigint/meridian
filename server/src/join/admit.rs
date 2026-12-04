@@ -26,18 +26,17 @@ pub async fn join(
 ) -> Result<JoinResult, JoinError> {
     let mut tx = store.write().await?;
     let digest = agents::digest(&request.token).to_vec();
-    let token = sqlx::query!(
-        r#"SELECT id, roles AS "roles: Json<Vec<Role>>", expires_at, used_at
-           FROM join_tokens WHERE digest = $1"#,
-        digest
-    )
-    .fetch_optional(&mut *tx)
-    .await?
-    .ok_or(JoinError::Gone)?;
-    if token.used_at.is_some() || now >= token.expires_at {
+    let (token_id, Json(roles), expires_at, used_at) =
+        sqlx::query_as::<_, (i64, Json<Vec<Role>>, OffsetDateTime, Option<OffsetDateTime>)>(
+            "SELECT id, roles, expires_at, used_at FROM join_tokens WHERE digest = $1",
+        )
+        .bind(digest)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(JoinError::Gone)?;
+    if used_at.is_some() || now >= expires_at {
         return Err(JoinError::Gone);
     }
-    let Json(roles) = token.roles;
     let is_node = roles.contains(&Role::Node);
     let host = match request.hostname.trim() {
         "" => "server",
@@ -47,13 +46,12 @@ pub async fn join(
 
     let existing = match machine_id {
         Some(machine) => {
-            sqlx::query_as!(
-                Existing,
-                r#"SELECT id, wg_public_key, mesh_index, node_index,
-                 deleted_at IS NOT NULL AS "deleted!: bool"
-               FROM servers WHERE machine_id = $1"#,
-                machine
+            sqlx::query_as::<_, Existing>(
+                "SELECT id, wg_public_key, mesh_index, node_index,
+                   deleted_at IS NOT NULL AS deleted
+                 FROM servers WHERE machine_id = $1",
             )
+            .bind(machine)
             .fetch_optional(&mut *tx)
             .await?
         }
@@ -71,26 +69,24 @@ pub async fn join(
         node_index,
     };
     let id = save(&mut tx, existing.map(|e| e.id), &server, now).await?;
-    let used = sqlx::query!(
+    let used = sqlx::query(
         "UPDATE join_tokens SET used_at = $1, server_id = $2 WHERE id = $3 AND used_at IS NULL",
-        now,
-        id,
-        token.id
     )
+    .bind(now)
+    .bind(id)
+    .bind(token_id)
     .execute(&mut *tx)
     .await?;
     if used.rows_affected() == 0 {
         return Err(JoinError::Gone);
     }
     let (agent, agent_token) = agents::create(&mut *tx, host, false, now).await?;
-    sqlx::query!(
-        "UPDATE agent_tokens SET server_id = $1, updated_at = $2 WHERE id = $3",
-        id,
-        now,
-        agent.id
-    )
-    .execute(&mut *tx)
-    .await?;
+    sqlx::query("UPDATE agent_tokens SET server_id = $1, updated_at = $2 WHERE id = $3")
+        .bind(id)
+        .bind(now)
+        .bind(agent.id)
+        .execute(&mut *tx)
+        .await?;
     let names: Vec<&str> = roles.iter().map(|r| r.as_str()).collect();
     events::record(
         &mut *tx,
@@ -117,6 +113,7 @@ pub async fn join(
 }
 
 /// The server a machine id already names.
+#[derive(sqlx::FromRow)]
 struct Existing {
     id: i64,
     wg_public_key: Option<String>,
@@ -177,50 +174,50 @@ async fn save(
 ) -> Result<i64, sqlx::Error> {
     let roles = Json(server.roles);
     if let Some(id) = existing {
-        sqlx::query!(
+        sqlx::query(
             "UPDATE servers SET name = $1, hostname = $2, roles = $3, public_ip = $4,
                wg_public_key = $5, deleted_at = NULL, mesh_index = $6, node_index = $7,
                updated_at = $8
              WHERE id = $9",
-            server.host,
-            server.host,
-            roles as _,
-            server.public_ip,
-            server.key,
-            server.mesh_index,
-            server.node_index,
-            at,
-            id
         )
+        .bind(server.host)
+        .bind(server.host)
+        .bind(roles)
+        .bind(server.public_ip)
+        .bind(server.key)
+        .bind(server.mesh_index)
+        .bind(server.node_index)
+        .bind(at)
+        .bind(id)
         .execute(&mut **tx)
         .await?;
-        sqlx::query!(
+        sqlx::query(
             "UPDATE agent_tokens SET revoked_at = $1, updated_at = $2
              WHERE server_id = $3 AND revoked_at IS NULL",
-            at,
-            at,
-            id
         )
+        .bind(at)
+        .bind(at)
+        .bind(id)
         .execute(&mut **tx)
         .await?;
         return Ok(id);
     }
-    sqlx::query_scalar!(
+    sqlx::query_scalar::<_, i64>(
         "INSERT INTO servers (name, hostname, machine_id, roles, public_ip, mesh_index,
            node_index, wg_public_key, labels, created_at, updated_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, '{}', $9, $10)
          RETURNING id",
-        server.host,
-        server.host,
-        server.machine_id,
-        roles as _,
-        server.public_ip,
-        server.mesh_index,
-        server.node_index,
-        server.key,
-        at,
-        at
     )
+    .bind(server.host)
+    .bind(server.host)
+    .bind(server.machine_id)
+    .bind(roles)
+    .bind(server.public_ip)
+    .bind(server.mesh_index)
+    .bind(server.node_index)
+    .bind(server.key)
+    .bind(at)
+    .bind(at)
     .fetch_one(&mut **tx)
     .await
 }
@@ -232,18 +229,16 @@ fn lowest_free(used: Vec<i64>, max: i64) -> Result<i64, JoinError> {
 }
 
 async fn used_mesh_indexes(tx: &mut Tx) -> Result<Vec<i64>, sqlx::Error> {
-    sqlx::query_scalar!(
-        r#"SELECT mesh_index AS "mesh_index!" FROM servers
-           WHERE deleted_at IS NULL AND mesh_index IS NOT NULL"#
+    sqlx::query_scalar::<_, i64>(
+        "SELECT mesh_index FROM servers WHERE deleted_at IS NULL AND mesh_index IS NOT NULL",
     )
     .fetch_all(&mut **tx)
     .await
 }
 
 async fn used_node_indexes(tx: &mut Tx) -> Result<Vec<i64>, sqlx::Error> {
-    sqlx::query_scalar!(
-        r#"SELECT node_index AS "node_index!" FROM servers
-           WHERE deleted_at IS NULL AND node_index IS NOT NULL"#
+    sqlx::query_scalar::<_, i64>(
+        "SELECT node_index FROM servers WHERE deleted_at IS NULL AND node_index IS NOT NULL",
     )
     .fetch_all(&mut **tx)
     .await

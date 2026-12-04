@@ -68,13 +68,18 @@ pub enum ReadError {
 
 /// How long the settings keep each kind of data.
 pub async fn retention(store: &Store) -> Result<Retention, sqlx::Error> {
-    let row = sqlx::query!("SELECT event_days, metrics_days FROM retention WHERE id = 1")
-        .fetch_optional(store.read())
-        .await?;
-    Ok(row.map_or_else(Retention::default, |r| Retention {
-        event_days: r.event_days,
-        metrics_days: r.metrics_days,
-    }))
+    let row = sqlx::query_as::<_, (i64, i64)>(
+        "SELECT event_days, metrics_days FROM retention WHERE id = 1",
+    )
+    .fetch_optional(store.read())
+    .await?;
+    let Some((event_days, metrics_days)) = row else {
+        return Ok(Retention::default());
+    };
+    Ok(Retention {
+        event_days,
+        metrics_days,
+    })
 }
 
 /// Keeps `retention` as the settings. Pass a write transaction.
@@ -83,12 +88,12 @@ pub async fn put_retention(
     retention: Retention,
     now: OffsetDateTime,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query!(
+    sqlx::query(
         "UPDATE retention SET event_days = $1, metrics_days = $2, updated_at = $3 WHERE id = 1",
-        retention.event_days,
-        retention.metrics_days,
-        now
     )
+    .bind(retention.event_days)
+    .bind(retention.metrics_days)
+    .bind(now)
     .execute(&mut **tx)
     .await
     .map(drop)

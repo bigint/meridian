@@ -42,10 +42,12 @@ pub async fn get(
     secret: Secret,
 ) -> Result<Option<String>, SecretError> {
     let name = secret.name();
-    let sealed = sqlx::query_scalar!("SELECT value FROM global_secrets WHERE name = $1", name)
-        .fetch_optional(db)
-        .await
-        .map_err(|e| SecretError::Read(name, e))?;
+    let sealed =
+        sqlx::query_scalar::<_, Vec<u8>>("SELECT value FROM global_secrets WHERE name = $1")
+            .bind(name)
+            .fetch_optional(db)
+            .await
+            .map_err(|e| SecretError::Read(name, e))?;
     sealed
         .map(|sealed| vault.open_str(Binding::Global(secret), &sealed))
         .transpose()
@@ -65,13 +67,13 @@ pub async fn put(
     let sealed = vault
         .seal_str(Binding::Global(secret), value)
         .map_err(|e| SecretError::Vault(name, e))?;
-    sqlx::query!(
+    sqlx::query(
         "INSERT INTO global_secrets (name, value, updated_at) VALUES ($1, $2, $3)
          ON CONFLICT (name) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
-        name,
-        sealed,
-        now
     )
+    .bind(name)
+    .bind(sealed)
+    .bind(now)
     .execute(db)
     .await
     .map_err(|e| SecretError::Write(name, e))?;
@@ -82,7 +84,8 @@ pub async fn put(
 /// transaction.
 pub async fn delete(db: impl PgExecutor<'_>, secret: Secret) -> Result<bool, SecretError> {
     let name = secret.name();
-    let done = sqlx::query!("DELETE FROM global_secrets WHERE name = $1", name)
+    let done = sqlx::query("DELETE FROM global_secrets WHERE name = $1")
+        .bind(name)
         .execute(db)
         .await
         .map_err(|e| SecretError::Write(name, e))?;
@@ -93,11 +96,9 @@ pub async fn delete(db: impl PgExecutor<'_>, secret: Secret) -> Result<bool, Sec
 /// "set" or "not set", which works even without `MERIDIAN_SECRETS_KEY`.
 pub async fn exists(db: impl PgExecutor<'_>, secret: Secret) -> Result<bool, SecretError> {
     let name = secret.name();
-    sqlx::query_scalar!(
-        r#"SELECT EXISTS (SELECT 1 FROM global_secrets WHERE name = $1) AS "kept!: bool""#,
-        name
-    )
-    .fetch_one(db)
-    .await
-    .map_err(|e| SecretError::Read(name, e))
+    sqlx::query_scalar::<_, bool>("SELECT EXISTS (SELECT 1 FROM global_secrets WHERE name = $1)")
+        .bind(name)
+        .fetch_one(db)
+        .await
+        .map_err(|e| SecretError::Read(name, e))
 }

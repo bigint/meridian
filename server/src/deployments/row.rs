@@ -37,14 +37,13 @@ pub struct Deployment {
 
 /// The deployment with this id.
 pub async fn get(db: impl PgExecutor<'_>, id: i64) -> Result<Option<Deployment>, sqlx::Error> {
-    sqlx::query_as!(
-        Deployment,
-        r#"SELECT id, service_id, actor_id, kind AS "kind: Kind", commit_sha, commit_message,
-             image, settings AS "settings: Json<Settings>", variables, status AS "status: Status",
+    sqlx::query_as::<_, Deployment>(
+        "SELECT id, service_id, actor_id, kind, commit_sha, commit_message,
+             image, settings, variables, status,
              error, build_log_cut, builder_id, created_at, started_at, finished_at, heard_at
-           FROM deployments WHERE id = $1"#,
-        id
+           FROM deployments WHERE id = $1",
     )
+    .bind(id)
     .fetch_optional(db)
     .await
 }
@@ -54,15 +53,14 @@ pub async fn active(
     db: impl PgExecutor<'_>,
     service_id: i64,
 ) -> Result<Option<Deployment>, sqlx::Error> {
-    sqlx::query_as!(
-        Deployment,
-        r#"SELECT id, service_id, actor_id, kind AS "kind: Kind", commit_sha, commit_message,
-             image, settings AS "settings: Json<Settings>", variables, status AS "status: Status",
+    sqlx::query_as::<_, Deployment>(
+        "SELECT id, service_id, actor_id, kind, commit_sha, commit_message,
+             image, settings, variables, status,
              error, build_log_cut, builder_id, created_at, started_at, finished_at, heard_at
            FROM deployments WHERE service_id = $1 AND status = 'active'
-           ORDER BY id DESC LIMIT 1"#,
-        service_id
+           ORDER BY id DESC LIMIT 1",
     )
+    .bind(service_id)
     .fetch_optional(db)
     .await
 }
@@ -73,27 +71,25 @@ pub async fn current(
     db: impl PgExecutor<'_>,
     service_id: i64,
 ) -> Result<Option<Deployment>, sqlx::Error> {
-    sqlx::query_as!(
-        Deployment,
-        r#"SELECT id, service_id, actor_id, kind AS "kind: Kind", commit_sha, commit_message,
-             image, settings AS "settings: Json<Settings>", variables, status AS "status: Status",
+    sqlx::query_as::<_, Deployment>(
+        "SELECT id, service_id, actor_id, kind, commit_sha, commit_message,
+             image, settings, variables, status,
              error, build_log_cut, builder_id, created_at, started_at, finished_at, heard_at
            FROM deployments WHERE service_id = $1 AND status IN ('deploying', 'active')
-           ORDER BY CASE status WHEN 'deploying' THEN 0 ELSE 1 END, id DESC LIMIT 1"#,
-        service_id
+           ORDER BY CASE status WHEN 'deploying' THEN 0 ELSE 1 END, id DESC LIMIT 1",
     )
+    .bind(service_id)
     .fetch_optional(db)
     .await
 }
 
 /// The oldest queued deployment, the next a builder claims.
 pub async fn oldest_queued(db: impl PgExecutor<'_>) -> Result<Option<Deployment>, sqlx::Error> {
-    sqlx::query_as!(
-        Deployment,
-        r#"SELECT id, service_id, actor_id, kind AS "kind: Kind", commit_sha, commit_message,
-             image, settings AS "settings: Json<Settings>", variables, status AS "status: Status",
+    sqlx::query_as::<_, Deployment>(
+        "SELECT id, service_id, actor_id, kind, commit_sha, commit_message,
+             image, settings, variables, status,
              error, build_log_cut, builder_id, created_at, started_at, finished_at, heard_at
-           FROM deployments WHERE status = 'queued' ORDER BY created_at, id LIMIT 1"#
+           FROM deployments WHERE status = 'queued' ORDER BY created_at, id LIMIT 1",
     )
     .fetch_optional(db)
     .await
@@ -105,14 +101,13 @@ pub async fn newest_snapshot(
     db: impl PgExecutor<'_>,
     service_id: i64,
 ) -> Result<Option<(OffsetDateTime, Option<Vec<u8>>)>, sqlx::Error> {
-    let row = sqlx::query!(
-        r#"SELECT created_at AS "created_at: OffsetDateTime", variables
-           FROM deployments WHERE service_id = $1 ORDER BY id DESC LIMIT 1"#,
-        service_id
+    sqlx::query_as::<_, (OffsetDateTime, Option<Vec<u8>>)>(
+        "SELECT created_at, variables
+           FROM deployments WHERE service_id = $1 ORDER BY id DESC LIMIT 1",
     )
+    .bind(service_id)
     .fetch_optional(db)
-    .await?;
-    Ok(row.map(|r| (r.created_at, r.variables)))
+    .await
 }
 
 /// A deployment to make.
@@ -136,22 +131,22 @@ pub(super) async fn create(
 ) -> Result<Deployment, sqlx::Error> {
     let settings = Json(new.settings);
     let at = new.created_at;
-    let id = sqlx::query_scalar!(
+    let id = sqlx::query_scalar::<_, i64>(
         "INSERT INTO deployments (service_id, actor_id, kind, commit_sha, commit_message, image,
            settings, variables, status, created_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-         RETURNING id AS \"id!\"",
-        new.service_id,
-        new.actor_id,
-        new.kind as _,
-        new.commit_sha,
-        new.commit_message,
-        new.image,
-        settings as _,
-        new.variables,
-        new.status as _,
-        at
+         RETURNING id",
     )
+    .bind(new.service_id)
+    .bind(new.actor_id)
+    .bind(new.kind)
+    .bind(new.commit_sha)
+    .bind(new.commit_message)
+    .bind(new.image)
+    .bind(settings)
+    .bind(new.variables)
+    .bind(new.status)
+    .bind(at)
     .fetch_one(&mut *conn)
     .await?;
     get(&mut *conn, id).await?.ok_or(sqlx::Error::RowNotFound)
@@ -164,13 +159,13 @@ pub(super) async fn cancel_queued(
     keep: i64,
     now: OffsetDateTime,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query!(
+    sqlx::query(
         "UPDATE deployments SET status = 'cancelled', finished_at = $1
          WHERE service_id = $2 AND status = 'queued' AND id != $3",
-        now,
-        service_id,
-        keep
     )
+    .bind(now)
+    .bind(service_id)
+    .bind(keep)
     .execute(db)
     .await
     .map(drop)
@@ -184,14 +179,12 @@ pub async fn set_status(
     error: Option<&str>,
     now: OffsetDateTime,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query!(
-        "UPDATE deployments SET status = $1, error = $2, finished_at = $3 WHERE id = $4",
-        status as _,
-        error,
-        now,
-        id
-    )
-    .execute(db)
-    .await
-    .map(drop)
+    sqlx::query("UPDATE deployments SET status = $1, error = $2, finished_at = $3 WHERE id = $4")
+        .bind(status)
+        .bind(error)
+        .bind(now)
+        .bind(id)
+        .execute(db)
+        .await
+        .map(drop)
 }

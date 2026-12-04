@@ -234,30 +234,29 @@ async fn server_for(
         // An ordinary token the first snapshot hasn't bound yet.
         return Ok(Err(unknown()));
     }
-    let Some(server) = sqlx::query!(
-        r#"SELECT id AS "id!", deleted_at IS NOT NULL AS "deleted!: bool"
-           FROM servers WHERE machine_id = $1"#,
-        machine
+    let Some((id, deleted)) = sqlx::query_as::<_, (i64, bool)>(
+        "SELECT id, deleted_at IS NOT NULL AS deleted FROM servers WHERE machine_id = $1",
     )
+    .bind(machine)
     .fetch_optional(db)
     .await?
     else {
         return Ok(Err(unknown()));
     };
-    if server.deleted {
+    if deleted {
         return Ok(Err(wrong()));
     }
-    let own = sqlx::query_scalar!(
-        "SELECT COUNT(*) AS \"count!\" FROM agent_tokens WHERE server_id = $1 AND revoked_at IS NULL",
-        server.id
+    let own = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*) FROM agent_tokens WHERE server_id = $1 AND revoked_at IS NULL",
     )
+    .bind(id)
     .fetch_one(db)
     .await?;
     if own > 0 {
         // It has a token of its own.
         return Ok(Err(wrong()));
     }
-    Ok(Ok(server.id))
+    Ok(Ok(id))
 }
 
 /// How a failed insert is answered.

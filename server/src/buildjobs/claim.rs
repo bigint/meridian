@@ -42,13 +42,13 @@ pub(super) async fn claim(
             return Ok(StatusCode::NO_CONTENT.into_response());
         }
     };
-    sqlx::query!(
+    sqlx::query(
         "UPDATE deployments SET status = 'building', started_at = $1, builder_id = $2
          WHERE id = $3 AND status = 'queued'",
-        now,
-        builder.server.id,
-        d.id
     )
+    .bind(now)
+    .bind(builder.server.id)
+    .bind(d.id)
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
@@ -79,7 +79,8 @@ fn build_args(
 ) -> Result<BTreeMap<String, String>, String> {
     let mut args = match &d.variables {
         Some(sealed) => {
-            let vault = vault.ok_or("its variables are sealed and MERIDIAN_SECRETS_KEY isn't set")?;
+            let vault =
+                vault.ok_or("its variables are sealed and MERIDIAN_SECRETS_KEY isn't set")?;
             service::open_deployment_variables(vault, svc.id, sealed)
                 .map_err(|_| "its variables can't be opened with this MERIDIAN_SECRETS_KEY")?
         }

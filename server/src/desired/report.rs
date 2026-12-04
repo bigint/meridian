@@ -29,13 +29,13 @@ pub async fn record(
     let mut moved = false;
     let mut tx = store.write().await?;
     if let Some(torii) = torii {
-        let changed = sqlx::query!(
+        let changed = sqlx::query(
             "UPDATE servers SET torii_address = $1
              WHERE id = $2 AND torii_address IS DISTINCT FROM $3",
-            torii,
-            server_id,
-            torii
         )
+        .bind(&torii)
+        .bind(server_id)
+        .bind(&torii)
         .execute(&mut *tx)
         .await?
         .rows_affected();
@@ -47,18 +47,18 @@ pub async fn record(
         }
         let error = (!unit.error.is_empty()).then(|| truncate(&unit.error, MAX_ERROR_BYTES));
         let status = unit.status.as_str();
-        sqlx::query!(
+        sqlx::query(
             "INSERT INTO unit_reports (server_id, unit_key, deployment_id, fingerprint, status, error)
              VALUES ($1, $2, $3, $4, $5, $6)
              ON CONFLICT (server_id, unit_key) DO UPDATE SET deployment_id = excluded.deployment_id,
                fingerprint = excluded.fingerprint, status = excluded.status, error = excluded.error",
-            server_id,
-            unit.key,
-            unit.deployment,
-            unit.fingerprint,
-            status,
-            error
         )
+        .bind(server_id)
+        .bind(&unit.key)
+        .bind(unit.deployment)
+        .bind(&unit.fingerprint)
+        .bind(status)
+        .bind(error)
         .execute(&mut *tx)
         .await?;
         if matches!(unit.status, UnitStatus::Succeeded | UnitStatus::Failed) {
@@ -104,31 +104,31 @@ async fn settle(
         return Ok(true);
     }
     // A newer active deployment wins: one service, one active.
-    let newer = sqlx::query_scalar!(
-        "SELECT COUNT(*) AS \"count!\" FROM deployments WHERE service_id = $1 AND id > $2 AND status = 'active'",
-        svc.id,
-        d.id
+    let newer = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*) FROM deployments WHERE service_id = $1 AND id > $2 AND status = 'active'",
     )
+    .bind(svc.id)
+    .bind(d.id)
     .fetch_one(&mut *conn)
     .await?;
     if newer > 0 {
         deployments::set_status(&mut *conn, d.id, Status::Removed, None, now).await?;
         return Ok(true);
     }
-    sqlx::query!(
+    sqlx::query(
         "UPDATE deployments SET status = 'active', finished_at = $1 WHERE id = $2 AND status = 'deploying'",
-        now,
-        d.id
     )
+    .bind(now)
+    .bind(d.id)
     .execute(&mut *conn)
     .await?;
-    sqlx::query!(
+    sqlx::query(
         "UPDATE deployments SET status = 'removed', finished_at = $1
          WHERE service_id = $2 AND status IN ('active', 'deploying') AND id < $3",
-        now,
-        svc.id,
-        d.id
     )
+    .bind(now)
+    .bind(svc.id)
+    .bind(d.id)
     .execute(&mut *conn)
     .await?;
     Ok(true)

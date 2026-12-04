@@ -27,18 +27,16 @@ impl Labeler {
 
     async fn names(&mut self) -> Result<&Names, sqlx::Error> {
         if self.names.is_none() {
-            let services = sqlx::query!("SELECT id, name FROM services")
+            let services = sqlx::query_as::<_, (i64, String)>("SELECT id, name FROM services")
                 .fetch_all(self.store.read())
                 .await?
                 .into_iter()
-                .map(|r| (r.id, r.name))
                 .collect();
             // Deleted servers too: history outlives them.
-            let servers = sqlx::query!("SELECT id, name FROM servers")
+            let servers = sqlx::query_as::<_, (i64, String)>("SELECT id, name FROM servers")
                 .fetch_all(self.store.read())
                 .await?
                 .into_iter()
-                .map(|r| (r.id, r.name))
                 .collect();
             self.names = Some(Names { services, servers });
         }

@@ -108,14 +108,12 @@ pub(super) async fn put_service_variables(
     deployments::set_variables(&mut tx, vault, svc.id, &vars, now)
         .await
         .map_err(ApiError::internal)?;
-    sqlx::query!(
-        "UPDATE services SET variables_changed_at = $1, updated_at = $2 WHERE id = $3",
-        now,
-        now,
-        svc.id
-    )
-    .execute(&mut *tx)
-    .await?;
+    sqlx::query("UPDATE services SET variables_changed_at = $1, updated_at = $2 WHERE id = $3")
+        .bind(now)
+        .bind(now)
+        .bind(svc.id)
+        .execute(&mut *tx)
+        .await?;
     // The event names the variables, never their values.
     let names: Vec<&str> = changed.iter().map(|n| n.as_str()).collect();
     let mut details = events::summary(format!("Changed {} of {}", names.join(", "), svc.name));

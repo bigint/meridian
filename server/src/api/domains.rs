@@ -81,10 +81,10 @@ async fn add_service_domain(
     let svc = service::get(state.store.read(), id)
         .await?
         .ok_or_else(|| ApiError::message(StatusCode::NOT_FOUND, MSG_NO_SERVICE))?;
-    let taken = sqlx::query_scalar!(
-        r#"SELECT EXISTS (SELECT 1 FROM service_domains WHERE name = $1) AS "taken!: bool""#,
-        name
+    let taken = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (SELECT 1 FROM service_domains WHERE name = $1)",
     )
+    .bind(&name)
     .fetch_one(state.store.read())
     .await?;
     if taken {
@@ -101,12 +101,12 @@ async fn add_service_domain(
     let mut tx = state.store.write().await?;
     // The checks above ran outside this transaction: another add of the
     // name, or the service's deletion, may have landed since.
-    let inserted = sqlx::query!(
+    let inserted = sqlx::query(
         "INSERT INTO service_domains (service_id, name, created_at) VALUES ($1, $2, $3)",
-        svc.id,
-        name,
-        now
     )
+    .bind(svc.id)
+    .bind(&name)
+    .bind(now)
     .execute(&mut *tx)
     .await;
     if let Err(err) = inserted {
@@ -187,14 +187,12 @@ async fn remove_service_domain(
     let now = store::now();
     let mut tx = state.store.write().await?;
     let svc = service::get(&mut *tx, id).await?.ok_or_else(not_found)?;
-    let removed = sqlx::query!(
-        "DELETE FROM service_domains WHERE service_id = $1 AND name = $2",
-        svc.id,
-        name
-    )
-    .execute(&mut *tx)
-    .await?
-    .rows_affected();
+    let removed = sqlx::query("DELETE FROM service_domains WHERE service_id = $1 AND name = $2")
+        .bind(svc.id)
+        .bind(&name)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
     if removed == 0 {
         return Err(not_found());
     }

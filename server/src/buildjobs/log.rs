@@ -66,45 +66,41 @@ pub(super) async fn log(
     let text = String::from_utf8_lossy(&chunk);
     let now = store::now();
     let mut tx = state.store.write().await?;
-    let current = sqlx::query!(
-        r#"SELECT status AS "status: Status", build_log, build_log_cut, heard_at
-           FROM deployments WHERE id = $1"#,
-        d.id
-    )
-    .fetch_one(&mut *tx)
-    .await?;
-    if current.status != Status::Building {
+    let (status, build_log, build_log_cut, heard_at) =
+        sqlx::query_as::<_, (Status, String, bool, Option<time::OffsetDateTime>)>(
+            "SELECT status, build_log, build_log_cut, heard_at FROM deployments WHERE id = $1",
+        )
+        .bind(d.id)
+        .fetch_one(&mut *tx)
+        .await?;
+    if status != Status::Building {
         return Ok(refuse(
             StatusCode::CONFLICT,
-            &format!("This build is {}.", current.status),
+            &format!("This build is {status}."),
         ));
     }
     if text.is_empty() {
-        let due = current
-            .heard_at
-            .is_none_or(|heard| now - heard >= HEAR_EVERY);
+        let due = heard_at.is_none_or(|heard| now - heard >= HEAR_EVERY);
         if due {
-            sqlx::query!(
-                "UPDATE deployments SET heard_at = $1 WHERE id = $2",
-                now,
-                d.id
-            )
-            .execute(&mut *tx)
-            .await?;
+            sqlx::query("UPDATE deployments SET heard_at = $1 WHERE id = $2")
+                .bind(now)
+                .bind(d.id)
+                .execute(&mut *tx)
+                .await?;
             tx.commit().await?;
         }
         return Ok(StatusCode::OK.into_response());
     }
-    let full = current.build_log + &text;
-    let cut = current.build_log_cut || full.len() > MAX_BUILD_LOG_BYTES;
+    let full = build_log + &text;
+    let cut = build_log_cut || full.len() > MAX_BUILD_LOG_BYTES;
     let kept = tail(&full, MAX_BUILD_LOG_BYTES);
-    sqlx::query!(
+    sqlx::query(
         "UPDATE deployments SET build_log = $1, build_log_cut = $2, heard_at = $3 WHERE id = $4",
-        kept,
-        cut,
-        now,
-        d.id
     )
+    .bind(kept)
+    .bind(cut)
+    .bind(now)
+    .bind(d.id)
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;

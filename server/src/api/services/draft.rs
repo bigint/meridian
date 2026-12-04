@@ -82,13 +82,11 @@ async fn set_draft(
     draft: Option<Stored<&service::Settings>>,
 ) -> Result<(), sqlx::Error> {
     let at = store::now();
-    sqlx::query!(
-        "UPDATE services SET draft = $1, updated_at = $2 WHERE id = $3",
-        draft as _,
-        at,
-        id
-    )
-    .execute(&mut **tx)
-    .await
-    .map(drop)
+    sqlx::query("UPDATE services SET draft = $1, updated_at = $2 WHERE id = $3")
+        .bind(draft)
+        .bind(at)
+        .bind(id)
+        .execute(&mut **tx)
+        .await
+        .map(drop)
 }

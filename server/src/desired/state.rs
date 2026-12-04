@@ -58,16 +58,16 @@ pub async fn desired_for(
             desired.units.push(unit);
         }
     }
-    let reported = sqlx::query!(
+    let reported = sqlx::query_as::<_, (String, String)>(
         "SELECT unit_key, status FROM unit_reports WHERE server_id = $1 ORDER BY unit_key",
-        server_id
     )
+    .bind(server_id)
     .fetch_all(&mut *conn)
     .await?;
     desired.remove = reported
         .into_iter()
-        .filter(|r| !placed.contains(&r.unit_key) && r.status != "removed")
-        .map(|r| r.unit_key)
+        .filter(|(unit_key, status)| !placed.contains(unit_key) && status != "removed")
+        .map(|(unit_key, _)| unit_key)
         .collect();
     desired.revision = desired.compute_revision();
     Ok(Some(desired))
@@ -115,40 +115,39 @@ async fn routes(
     conn: &mut PgConnection,
     server_id: i64,
 ) -> Result<BTreeMap<String, Vec<String>>, sqlx::Error> {
-    let reported = sqlx::query!(
-        r#"SELECT unit_reports.unit_key, unit_reports.server_id, unit_reports.status,
-             servers.torii_address AS "torii_address!"
+    let reported = sqlx::query_as::<_, (String, i64, String, String)>(
+        "SELECT unit_reports.unit_key, unit_reports.server_id, unit_reports.status,
+             servers.torii_address
            FROM unit_reports JOIN servers ON servers.id = unit_reports.server_id
            WHERE unit_reports.status IN ('succeeded', 'applying', 'failed')
              AND servers.deleted_at IS NULL AND servers.torii_address IS NOT NULL
-           ORDER BY unit_reports.server_id"#
+           ORDER BY unit_reports.server_id",
     )
     .fetch_all(&mut *conn)
     .await?;
-    let running: HashSet<(i64, i64)> = sqlx::query!(
-        r#"SELECT DISTINCT server_id, service_id AS "service_id!"
+    let running: HashSet<(i64, i64)> = sqlx::query_as::<_, (i64, i64)>(
+        "SELECT DISTINCT server_id, service_id
            FROM placements
-           WHERE kind = 'app' AND state = 'running' AND service_id IS NOT NULL"#
+           WHERE kind = 'app' AND state = 'running' AND service_id IS NOT NULL",
     )
     .fetch_all(&mut *conn)
     .await?
     .into_iter()
-    .map(|p| (p.server_id, p.service_id))
     .collect();
     let mut at: BTreeMap<i64, Vec<String>> = BTreeMap::new();
-    for unit in reported {
-        let Some(service) = service_of(&unit.unit_key) else {
+    for (unit_key, unit_server_id, status, torii_address) in reported {
+        let Some(service) = service_of(&unit_key) else {
             continue;
         };
-        if unit.server_id == server_id {
+        if unit_server_id == server_id {
             continue;
         }
-        if unit.status != "succeeded" && !running.contains(&(unit.server_id, service)) {
+        if status != "succeeded" && !running.contains(&(unit_server_id, service)) {
             continue;
         }
         let addrs = at.entry(service).or_default();
-        if !addrs.contains(&unit.torii_address) {
-            addrs.push(unit.torii_address);
+        if !addrs.contains(&torii_address) {
+            addrs.push(torii_address);
         }
     }
     let mut out = BTreeMap::new();
@@ -158,13 +157,14 @@ async fn routes(
     for addrs in at.values_mut() {
         addrs.sort();
     }
-    let domains =
-        sqlx::query!("SELECT service_id, name FROM service_domains ORDER BY service_id, id")
-            .fetch_all(&mut *conn)
-            .await?;
-    for domain in domains {
-        if let Some(addrs) = at.get(&domain.service_id) {
-            out.insert(domain.name, addrs.clone());
+    let domains = sqlx::query_as::<_, (i64, String)>(
+        "SELECT service_id, name FROM service_domains ORDER BY service_id, id",
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    for (service_id, name) in domains {
+        if let Some(addrs) = at.get(&service_id) {
+            out.insert(name, addrs.clone());
         }
     }
     Ok(out)

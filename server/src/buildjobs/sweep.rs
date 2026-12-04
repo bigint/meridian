@@ -27,17 +27,17 @@ pub async fn fail_quiet_builds(store: &Store, now: OffsetDateTime) -> Result<u64
     let before = now - BUILDER_QUIET_AFTER;
     let line = format!("{QUIET}\n");
     let mut tx = store.write().await?;
-    let failed = sqlx::query!(
+    let failed = sqlx::query(
         "UPDATE deployments SET status = 'failed', error = $1, build_log = build_log || $2,
            finished_at = $3
          WHERE status = 'building'
            AND (heard_at < $4 OR (heard_at IS NULL AND started_at < $5))",
-        QUIET,
-        line,
-        now,
-        before,
-        before
     )
+    .bind(QUIET)
+    .bind(&line)
+    .bind(now)
+    .bind(before)
+    .bind(before)
     .execute(&mut *tx)
     .await?
     .rows_affected();
@@ -51,12 +51,12 @@ pub async fn fail_quiet_builds(store: &Store, now: OffsetDateTime) -> Result<u64
 pub async fn requeue_stale(store: &Store, now: OffsetDateTime) -> Result<u64, sqlx::Error> {
     let before = now - STALE_AFTER;
     let mut tx = store.write().await?;
-    let requeued = sqlx::query!(
+    let requeued = sqlx::query(
         "UPDATE deployments SET status = 'queued', started_at = NULL, builder_id = NULL,
            build_log = '', build_log_cut = false, heard_at = NULL
          WHERE status = 'building' AND started_at < $1 AND build_log = ''",
-        before
     )
+    .bind(before)
     .execute(&mut *tx)
     .await?
     .rows_affected();

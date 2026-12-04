@@ -3,6 +3,7 @@
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
+use time::OffsetDateTime;
 
 use super::convert::{deployment_with_actor, display_name};
 use super::{MSG_NO_DEPLOYMENT, MSG_NO_SERVICE};
@@ -13,6 +14,25 @@ use crate::service;
 
 /// How many deployments a service's list shows.
 const LIST_LIMIT: i64 = 50;
+
+/// A deployment as the list reads it, with its actor's name and email
+/// address.
+#[derive(sqlx::FromRow)]
+struct Row {
+    id: i64,
+    service_id: i64,
+    kind: Kind,
+    commit_sha: String,
+    commit_message: String,
+    image: String,
+    status: Status,
+    error: Option<String>,
+    created_at: OffsetDateTime,
+    started_at: Option<OffsetDateTime>,
+    finished_at: Option<OffsetDateTime>,
+    actor_name: Option<String>,
+    actor_email: Option<String>,
+}
 
 /// The service's last 50 deployments, newest first
 #[utoipa::path(
@@ -34,15 +54,15 @@ pub(super) async fn list_service_deployments(
     if service::get(&mut *conn, id).await?.is_none() {
         return Err(ApiError::message(StatusCode::NOT_FOUND, MSG_NO_SERVICE));
     }
-    let rows = sqlx::query!(
-        r#"SELECT deployments.id, service_id, kind AS "kind: Kind", commit_sha, commit_message,
-             image, status AS "status: Status", error, deployments.created_at, started_at,
-             finished_at, users.name AS "actor_name?", users.email_address AS "actor_email?"
+    let rows = sqlx::query_as::<_, Row>(
+        "SELECT deployments.id, service_id, kind, commit_sha, commit_message,
+             image, status, error, deployments.created_at, started_at,
+             finished_at, users.name AS actor_name, users.email_address AS actor_email
            FROM deployments LEFT JOIN users ON users.id = deployments.actor_id
-           WHERE service_id = $1 ORDER BY deployments.id DESC LIMIT $2"#,
-        id,
-        LIST_LIMIT
+           WHERE service_id = $1 ORDER BY deployments.id DESC LIMIT $2",
     )
+    .bind(id)
+    .bind(LIST_LIMIT)
     .fetch_all(&mut *conn)
     .await?;
     let deployments = rows
@@ -87,7 +107,8 @@ pub(super) async fn get_build_log(
     let d = deployments::get(&mut *conn, id)
         .await?
         .ok_or_else(|| ApiError::message(StatusCode::NOT_FOUND, MSG_NO_DEPLOYMENT))?;
-    let log = sqlx::query_scalar!("SELECT build_log FROM deployments WHERE id = $1", d.id)
+    let log = sqlx::query_scalar::<_, String>("SELECT build_log FROM deployments WHERE id = $1")
+        .bind(d.id)
         .fetch_one(&mut *conn)
         .await?;
     Ok(Json(BuildLog {

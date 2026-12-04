@@ -261,11 +261,11 @@ pub(super) async fn set_service_auto_deploy(
     if input.paused {
         service::pause_auto_deploy(&mut *tx, id, now).await?;
     } else {
-        sqlx::query!(
+        sqlx::query(
             "UPDATE services SET auto_deploy_paused_at = NULL, updated_at = $1 WHERE id = $2",
-            now,
-            id
         )
+        .bind(now)
+        .bind(id)
         .execute(&mut *tx)
         .await?;
     }

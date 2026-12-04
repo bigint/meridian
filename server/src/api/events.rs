@@ -4,6 +4,7 @@
 use axum::Json;
 use axum::extract::State;
 use sqlx::types::Json as JsonColumn;
+use time::OffsetDateTime;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
@@ -17,6 +18,19 @@ const PER_PAGE: i64 = 50;
 
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new().routes(routes!(list_events))
+}
+
+/// An event as the page reads it, with its actor's name and email address.
+#[derive(sqlx::FromRow)]
+struct Row {
+    id: i64,
+    action: String,
+    subject_type: Option<String>,
+    subject_id: Option<i64>,
+    details: JsonColumn<Details>,
+    created_at: OffsetDateTime,
+    actor_name: Option<String>,
+    actor_email: Option<String>,
 }
 
 /// The audit trail, newest first, fifty a page
@@ -44,16 +58,16 @@ async fn list_events(
     // needs no count.
     let mut page = params.page.unwrap_or(0).max(1);
     if page > 1 {
-        let count = sqlx::query_scalar!(
-            r#"SELECT COUNT(*) AS "count!: i64" FROM events
+        let count = sqlx::query_scalar::<_, i64>(
+            "SELECT COUNT(*) FROM events
             WHERE ($1 = '' OR events.action ILIKE $1 ESCAPE '!')
               AND ($2::bigint = 0
                 OR (events.subject_type = 'Project' AND events.subject_id = $2)
                 OR (events.subject_type = 'Service' AND events.subject_id IN (
-                  SELECT services.id FROM services WHERE services.project_id = $2)))"#,
-            pattern,
-            project
+                  SELECT services.id FROM services WHERE services.project_id = $2)))",
         )
+        .bind(&pattern)
+        .bind(project)
         .fetch_one(state.store.read())
         .await?;
         let last = ((count + PER_PAGE - 1) / PER_PAGE).max(1);
@@ -61,10 +75,10 @@ async fn list_events(
     }
     let limit = PER_PAGE + 1;
     let offset = (page - 1) * PER_PAGE;
-    let rows = sqlx::query!(
-        r#"SELECT events.id AS "id!", events.action, events.subject_type, events.subject_id,
-              events.details AS "details: JsonColumn<Details>", events.created_at,
-              users.name AS "actor_name?", users.email_address AS "actor_email?"
+    let rows = sqlx::query_as::<_, Row>(
+        "SELECT events.id, events.action, events.subject_type, events.subject_id,
+              events.details, events.created_at,
+              users.name AS actor_name, users.email_address AS actor_email
             FROM events LEFT JOIN users ON users.id = events.actor_id
             WHERE ($1 = '' OR events.action ILIKE $1 ESCAPE '!')
               AND ($2::bigint = 0
@@ -72,12 +86,12 @@ async fn list_events(
                 OR (events.subject_type = 'Service' AND events.subject_id IN (
                   SELECT services.id FROM services WHERE services.project_id = $2)))
             ORDER BY events.created_at DESC, events.id DESC
-            LIMIT $3 OFFSET $4"#,
-        pattern,
-        project,
-        limit,
-        offset
+            LIMIT $3 OFFSET $4",
     )
+    .bind(&pattern)
+    .bind(project)
+    .bind(limit)
+    .bind(offset)
     .fetch_all(state.store.read())
     .await?;
 

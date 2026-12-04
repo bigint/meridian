@@ -24,6 +24,23 @@ struct Shown {
     started_at: Option<i64>,
 }
 
+/// A placement row as stored.
+#[derive(sqlx::FromRow)]
+struct Stored {
+    container_id: String,
+    name: String,
+    kind: String,
+    service_id: Option<i64>,
+    service: Option<String>,
+    role: Option<String>,
+    image: Option<String>,
+    version: Option<String>,
+    state: Option<String>,
+    health: Option<String>,
+    started_at: Option<time::OffsetDateTime>,
+    deployment_id: Option<i64>,
+}
+
 /// Records the snapshot's containers on `server`, and removes the ones it
 /// no longer has unless the snapshot was cut short. Says whether any row
 /// changed.
@@ -33,12 +50,12 @@ pub async fn record(
     server: i64,
 ) -> Result<bool, sqlx::Error> {
     let services = service_ids(db, snapshot).await?;
-    let before: HashMap<String, Shown> = sqlx::query!(
+    let before: HashMap<String, Shown> = sqlx::query_as::<_, Stored>(
         "SELECT container_id, name, kind, service_id, service, role, image, version, state,
            health, started_at, deployment_id
          FROM placements WHERE server_id = $1",
-        server
     )
+    .bind(server)
     .fetch_all(&mut *db)
     .await?
     .into_iter()
@@ -93,13 +110,11 @@ pub async fn record(
 
     if !snapshot.truncated {
         for gone in before.keys().filter(|id| !seen.contains(id.as_str())) {
-            sqlx::query!(
-                "DELETE FROM placements WHERE server_id = $1 AND container_id = $2",
-                server,
-                gone
-            )
-            .execute(&mut *db)
-            .await?;
+            sqlx::query("DELETE FROM placements WHERE server_id = $1 AND container_id = $2")
+                .bind(server)
+                .bind(gone)
+                .execute(&mut *db)
+                .await?;
             changed = true;
         }
     }
@@ -122,7 +137,7 @@ async fn upsert(
     let started_at = container
         .started_at
         .map(|t| t.replace_nanosecond(0).unwrap_or(t));
-    sqlx::query!(
+    sqlx::query(
         "INSERT INTO placements (server_id, container_id, name, kind, service_id, service, role,
            image, version, state, health, started_at, deployment_id)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
@@ -131,20 +146,20 @@ async fn upsert(
            service = excluded.service, role = excluded.role, image = excluded.image,
            version = excluded.version, state = excluded.state, health = excluded.health,
            started_at = excluded.started_at, deployment_id = excluded.deployment_id",
-        server,
-        container.id,
-        container.name,
-        kind,
-        service_id,
-        service,
-        role,
-        container.image,
-        version,
-        state,
-        health,
-        started_at,
-        container.deployment
     )
+    .bind(server)
+    .bind(&container.id)
+    .bind(&container.name)
+    .bind(kind)
+    .bind(service_id)
+    .bind(service)
+    .bind(role)
+    .bind(&container.image)
+    .bind(version)
+    .bind(state)
+    .bind(health)
+    .bind(started_at)
+    .bind(container.deployment)
     .execute(db)
     .await?;
     Ok(())
@@ -165,12 +180,11 @@ async fn service_ids(
         let Some(id) = service_id(&container.service) else {
             continue;
         };
-        let exists = sqlx::query_scalar!(
-            r#"SELECT EXISTS (SELECT 1 FROM services WHERE id = $1) AS "exists!: bool""#,
-            id
-        )
-        .fetch_one(&mut *db)
-        .await?;
+        let exists =
+            sqlx::query_scalar::<_, bool>("SELECT EXISTS (SELECT 1 FROM services WHERE id = $1)")
+                .bind(id)
+                .fetch_one(&mut *db)
+                .await?;
         if exists {
             out.insert(container.service.clone(), id);
         }

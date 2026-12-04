@@ -3,6 +3,7 @@
 
 use axum::Json;
 use axum::extract::State;
+use time::OffsetDateTime;
 
 use crate::api::model::{
     Deployment, DeploymentKind, DeploymentStatus, FormErrors, ListRecentDeploymentsParams,
@@ -34,6 +35,28 @@ struct UnknownWord {
     value: String,
 }
 
+/// A deployment as the list reads it, with its service, project and actor.
+#[derive(sqlx::FromRow)]
+struct Row {
+    id: i64,
+    service_id: i64,
+    actor_id: Option<i64>,
+    kind: String,
+    commit_sha: String,
+    commit_message: String,
+    image: String,
+    status: String,
+    error: Option<String>,
+    created_at: OffsetDateTime,
+    started_at: Option<OffsetDateTime>,
+    finished_at: Option<OffsetDateTime>,
+    service_name: String,
+    project_id: i64,
+    project_name: String,
+    actor_name: Option<String>,
+    actor_email: Option<String>,
+}
+
 /// The newest deployments fleet-wide, with their service and project
 #[utoipa::path(
     get,
@@ -58,20 +81,20 @@ pub(super) async fn list_recent_deployments(
             return Err(FieldErrors::one("limit", format!("must be 1–{MAX_LIMIT}")).into());
         }
     };
-    let rows = sqlx::query!(
-        r#"SELECT d.id, d.service_id, d.actor_id, d.kind, d.commit_sha, d.commit_message, d.image,
+    let rows = sqlx::query_as::<_, Row>(
+        "SELECT d.id, d.service_id, d.actor_id, d.kind, d.commit_sha, d.commit_message, d.image,
              d.status, d.error, d.created_at, d.started_at, d.finished_at,
              s.name AS service_name, p.id AS project_id, p.name AS project_name,
-             u.name AS "actor_name?", u.email_address AS "actor_email?"
+             u.name AS actor_name, u.email_address AS actor_email
            FROM deployments d
            JOIN services s ON s.id = d.service_id
            JOIN projects p ON p.id = s.project_id
            LEFT JOIN users u ON u.id = d.actor_id
            WHERE d.status = ANY($1)
-           ORDER BY d.id DESC LIMIT $2"#,
-        &statuses[..] as _,
-        limit
+           ORDER BY d.id DESC LIMIT $2",
     )
+    .bind(&statuses[..])
+    .bind(limit)
     .fetch_all(state.store.read())
     .await?;
 

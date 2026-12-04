@@ -178,8 +178,8 @@ pub async fn tunnel_token(
     vault: Option<&Vault>,
 ) -> Result<Option<String>, CloudflareError> {
     let Some(vault) = vault else { return Ok(None) };
-    let sealed = sqlx::query_scalar!(
-        "SELECT token FROM tunnel WHERE id = 1 AND tunnel_id IS NOT NULL AND token IS NOT NULL"
+    let sealed = sqlx::query_scalar::<_, Option<Vec<u8>>>(
+        "SELECT token FROM tunnel WHERE id = 1 AND tunnel_id IS NOT NULL AND token IS NOT NULL",
     )
     .fetch_optional(db)
     .await?

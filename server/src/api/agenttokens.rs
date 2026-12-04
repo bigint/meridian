@@ -8,6 +8,7 @@
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
+use time::OffsetDateTime;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
@@ -45,11 +46,11 @@ async fn list_agent_tokens(
     let mut db = state.store.read().begin().await?;
     // Live tokens first, newest first; then revoked ones, most recently
     // revoked first.
-    let tokens = sqlx::query!(
-        r#"SELECT t.id, t.label, t.fleet, t.server_id, s.name AS "server_name?",
+    let tokens = sqlx::query_as::<_, TokenRow>(
+        "SELECT t.id, t.label, t.fleet, t.server_id, s.name AS server_name,
              t.last_used_at, t.revoked_at, t.created_at
            FROM agent_tokens t LEFT JOIN servers s ON s.id = t.server_id
-           ORDER BY t.revoked_at IS NOT NULL, t.revoked_at DESC, t.created_at DESC, t.id DESC"#
+           ORDER BY t.revoked_at IS NOT NULL, t.revoked_at DESC, t.created_at DESC, t.id DESC",
     )
     .fetch_all(&mut *db)
     .await?
@@ -80,6 +81,19 @@ async fn list_agent_tokens(
         silent: silent.into_iter().map(|h| fleet.summary(h)).collect(),
         never: never.into_iter().map(|h| fleet.summary(h)).collect(),
     }))
+}
+
+/// A token as the list reads it, with its server's name.
+#[derive(sqlx::FromRow)]
+struct TokenRow {
+    id: i64,
+    label: String,
+    fleet: bool,
+    server_id: Option<i64>,
+    server_name: Option<String>,
+    last_used_at: Option<OffsetDateTime>,
+    revoked_at: Option<OffsetDateTime>,
+    created_at: OffsetDateTime,
 }
 
 /// The command that runs an agent by hand with a token. Servers join from

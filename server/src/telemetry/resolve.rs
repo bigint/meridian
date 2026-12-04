@@ -38,7 +38,8 @@ impl Resolver {
         if let Some(entry) = get(&self.services, service) {
             return Ok(entry.project);
         }
-        let project = sqlx::query_scalar!("SELECT project_id FROM services WHERE id = $1", service)
+        let project = sqlx::query_scalar::<_, i64>("SELECT project_id FROM services WHERE id = $1")
+            .bind(service)
             .fetch_optional(store.read())
             .await?
             .unwrap_or(0);
@@ -55,9 +56,11 @@ impl Resolver {
         if let Some(entry) = get(&self.deployments, id) {
             return Ok((entry.project, entry.service));
         }
-        let service = sqlx::query_scalar!("SELECT service_id FROM deployments WHERE id = $1", id)
-            .fetch_optional(store.read())
-            .await?;
+        let service =
+            sqlx::query_scalar::<_, i64>("SELECT service_id FROM deployments WHERE id = $1")
+                .bind(id)
+                .fetch_optional(store.read())
+                .await?;
         let (project, service) = match service {
             Some(service) => (self.project(store, service).await?, service),
             None => (0, 0),

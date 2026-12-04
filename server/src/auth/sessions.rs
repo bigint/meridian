@@ -61,6 +61,17 @@ impl std::fmt::Debug for SessionToken {
     }
 }
 
+/// A session and its user's name and address, as `resume_session` reads them.
+#[derive(sqlx::FromRow)]
+struct SessionRow {
+    id: i64,
+    user_id: i64,
+    created_at: OffsetDateTime,
+    last_used_at: OffsetDateTime,
+    name: String,
+    email_address: String,
+}
+
 fn digest(token: &str) -> Vec<u8> {
     Sha256::digest(token.as_bytes()).to_vec()
 }
@@ -77,14 +88,14 @@ impl Auth {
             .write()
             .await
             .map_err(AuthError::store("start session"))?;
-        let id = sqlx::query_scalar!(
+        let id = sqlx::query_scalar::<_, i64>(
             "INSERT INTO sessions (user_id, token_digest, created_at, last_used_at)
-             VALUES ($1, $2, $3, $4) RETURNING id AS \"id!\"",
-            user_id,
-            token_digest,
-            now,
-            now
+             VALUES ($1, $2, $3, $4) RETURNING id",
         )
+        .bind(user_id)
+        .bind(token_digest)
+        .bind(now)
+        .bind(now)
         .fetch_one(&mut *tx)
         .await
         .map_err(AuthError::store("start session"))?;
@@ -107,13 +118,13 @@ impl Auth {
             return Ok(None);
         }
         let token_digest = digest(token);
-        let row = sqlx::query!(
+        let row = sqlx::query_as::<_, SessionRow>(
             "SELECT sessions.id, sessions.user_id, sessions.created_at, sessions.last_used_at,
                     users.name, users.email_address
              FROM sessions JOIN users ON users.id = sessions.user_id
              WHERE sessions.token_digest = $1",
-            token_digest
         )
+        .bind(token_digest)
         .fetch_optional(self.store().read())
         .await
         .map_err(AuthError::store("find session"))?;
@@ -135,14 +146,12 @@ impl Auth {
                 .write()
                 .await
                 .map_err(AuthError::store("touch session"))?;
-            sqlx::query!(
-                "UPDATE sessions SET last_used_at = $1 WHERE id = $2",
-                now,
-                session.id
-            )
-            .execute(&mut *tx)
-            .await
-            .map_err(AuthError::store("touch session"))?;
+            sqlx::query("UPDATE sessions SET last_used_at = $1 WHERE id = $2")
+                .bind(now)
+                .bind(session.id)
+                .execute(&mut *tx)
+                .await
+                .map_err(AuthError::store("touch session"))?;
             tx.commit()
                 .await
                 .map_err(AuthError::store("touch session"))?;
@@ -163,7 +172,8 @@ impl Auth {
             .write()
             .await
             .map_err(AuthError::store("end session"))?;
-        sqlx::query!("DELETE FROM sessions WHERE id = $1", id)
+        sqlx::query("DELETE FROM sessions WHERE id = $1")
+            .bind(id)
             .execute(&mut *tx)
             .await
             .map_err(AuthError::store("end session"))?;
@@ -182,14 +192,12 @@ impl Auth {
             .write()
             .await
             .map_err(AuthError::store("delete expired sessions"))?;
-        let done = sqlx::query!(
-            "DELETE FROM sessions WHERE last_used_at < $1 OR created_at < $2",
-            idle_before,
-            started_before
-        )
-        .execute(&mut *tx)
-        .await
-        .map_err(AuthError::store("delete expired sessions"))?;
+        let done = sqlx::query("DELETE FROM sessions WHERE last_used_at < $1 OR created_at < $2")
+            .bind(idle_before)
+            .bind(started_before)
+            .execute(&mut *tx)
+            .await
+            .map_err(AuthError::store("delete expired sessions"))?;
         tx.commit()
             .await
             .map_err(AuthError::store("delete expired sessions"))?;

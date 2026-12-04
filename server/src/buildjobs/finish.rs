@@ -118,55 +118,54 @@ async fn land(
     );
     // A rollback, a redeploy or another build went out while this one
     // built: it is older, so it never deploys over them.
-    let newer = sqlx::query_scalar!(
-        "SELECT COUNT(*) AS \"count!\" FROM deployments
+    let newer = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*) FROM deployments
          WHERE service_id = $1 AND id > $2 AND status IN ('deploying', 'active')",
-        svc.id,
-        current.id
     )
+    .bind(svc.id)
+    .bind(current.id)
     .fetch_one(&mut **tx)
     .await?;
     if newer > 0 {
-        let log = sqlx::query_scalar!(
-            "SELECT build_log FROM deployments WHERE id = $1",
-            current.id
-        )
-        .fetch_one(&mut **tx)
-        .await?;
+        let log =
+            sqlx::query_scalar::<_, String>("SELECT build_log FROM deployments WHERE id = $1")
+                .bind(current.id)
+                .fetch_one(&mut **tx)
+                .await?;
         let full = log + REPLACED_LINE;
         let cut = current.build_log_cut || full.len() > MAX_BUILD_LOG_BYTES;
         let kept = tail(&full, MAX_BUILD_LOG_BYTES);
         // Its image is kept, to roll back to.
-        sqlx::query!(
+        sqlx::query(
             "UPDATE deployments SET status = 'removed', image = $1, build_log = $2,
                build_log_cut = $3, finished_at = $4
              WHERE id = $5 AND status = 'building'",
-            image,
-            kept,
-            cut,
-            now,
-            current.id
         )
+        .bind(&image)
+        .bind(kept)
+        .bind(cut)
+        .bind(now)
+        .bind(current.id)
         .execute(&mut **tx)
         .await?;
         Ok(Outcome::Replaced)
     } else {
-        sqlx::query!(
+        sqlx::query(
             "UPDATE deployments SET status = 'deploying', image = $1
              WHERE id = $2 AND status = 'building'",
-            image,
-            current.id
         )
+        .bind(&image)
+        .bind(current.id)
         .execute(&mut **tx)
         .await?;
         // A newer image replaces older ones not yet running.
-        sqlx::query!(
+        sqlx::query(
             "UPDATE deployments SET status = 'removed', finished_at = $1
              WHERE service_id = $2 AND status = 'deploying' AND id < $3",
-            now,
-            svc.id,
-            current.id
         )
+        .bind(now)
+        .bind(svc.id)
+        .bind(current.id)
         .execute(&mut **tx)
         .await?;
         Ok(Outcome::Deploying)

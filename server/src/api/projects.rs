@@ -51,54 +51,54 @@ pub fn routes() -> OpenApiRouter<AppState> {
 )]
 async fn list_projects(State(state): State<AppState>) -> Result<Json<ProjectList>, ApiError> {
     let mut conn = state.store.read().acquire().await?;
-    let projects = sqlx::query!(
-        r#"SELECT id AS "id!", name, created_at AS "created_at: OffsetDateTime"
-           FROM projects ORDER BY name, id"#
+    let projects = sqlx::query_as::<_, (i64, String, OffsetDateTime)>(
+        "SELECT id, name, created_at FROM projects ORDER BY name, id",
     )
     .fetch_all(&mut *conn)
     .await?;
-    let counts: HashMap<i64, i64> = sqlx::query!(
-        r#"SELECT project_id, COUNT(*) AS "services!: i64" FROM services GROUP BY project_id"#
+    let counts: HashMap<i64, i64> = sqlx::query_as::<_, (i64, i64)>(
+        "SELECT project_id, COUNT(*) AS services FROM services GROUP BY project_id",
     )
     .fetch_all(&mut *conn)
     .await?
     .into_iter()
-    .map(|c| (c.project_id, c.services))
     .collect();
     // Deployment ids grow, so each project's largest is its newest.
-    let mut lasts: HashMap<i64, LastDeploy> = sqlx::query!(
-        r#"SELECT deployments.id, deployments.service_id, deployments.status AS "status: Status",
-             deployments.created_at AS "created_at: OffsetDateTime",
-             services.name AS service_name, services.project_id
-           FROM deployments JOIN services ON services.id = deployments.service_id
-           WHERE deployments.id IN (
-             SELECT MAX(x.id) FROM deployments x JOIN services sx ON sx.id = x.service_id
-             GROUP BY sx.project_id)"#
-    )
-    .fetch_all(&mut *conn)
-    .await?
-    .into_iter()
-    .map(|d| {
-        let last = LastDeploy {
-            id: d.id,
-            service: NamedRef {
-                id: d.service_id,
-                name: d.service_name,
+    let mut lasts: HashMap<i64, LastDeploy> =
+        sqlx::query_as::<_, (i64, i64, Status, OffsetDateTime, String, i64)>(
+            "SELECT deployments.id, deployments.service_id, deployments.status,
+                 deployments.created_at, services.name AS service_name, services.project_id
+               FROM deployments JOIN services ON services.id = deployments.service_id
+               WHERE deployments.id IN (
+                 SELECT MAX(x.id) FROM deployments x JOIN services sx ON sx.id = x.service_id
+                 GROUP BY sx.project_id)",
+        )
+        .fetch_all(&mut *conn)
+        .await?
+        .into_iter()
+        .map(
+            |(id, service_id, status, created_at, service_name, project_id)| {
+                let last = LastDeploy {
+                    id,
+                    service: NamedRef {
+                        id: service_id,
+                        name: service_name,
+                    },
+                    status: status.into(),
+                    created_at,
+                };
+                (project_id, last)
             },
-            status: d.status.into(),
-            created_at: d.created_at,
-        };
-        (d.project_id, last)
-    })
-    .collect();
+        )
+        .collect();
     let projects = projects
         .into_iter()
-        .map(|p| Project {
-            id: p.id,
-            name: p.name,
-            services_count: counts.get(&p.id).copied().unwrap_or_default(),
-            created_at: p.created_at,
-            last_deploy: lasts.remove(&p.id),
+        .map(|(id, name, created_at)| Project {
+            id,
+            name,
+            services_count: counts.get(&id).copied().unwrap_or_default(),
+            created_at,
+            last_deploy: lasts.remove(&id),
         })
         .collect();
     Ok(Json(ProjectList { projects }))
@@ -127,13 +127,12 @@ async fn create_project(
     }
     let now = store::now();
     let mut tx = state.store.write().await?;
-    let inserted = sqlx::query_scalar!(
-        r#"INSERT INTO projects (name, created_at, updated_at) VALUES ($1, $2, $3)
-           RETURNING id AS "id!""#,
-        name,
-        now,
-        now
+    let inserted = sqlx::query_scalar::<_, i64>(
+        "INSERT INTO projects (name, created_at, updated_at) VALUES ($1, $2, $3) RETURNING id",
     )
+    .bind(name)
+    .bind(now)
+    .bind(now)
     .fetch_one(&mut *tx)
     .await;
     let id = match inserted {
@@ -185,41 +184,50 @@ async fn get_project(
     Path(IdParams { id }): Path<IdParams>,
 ) -> Result<Json<ProjectDetail>, ApiError> {
     let mut conn = state.store.read().acquire().await?;
-    let project = sqlx::query!(
-        r#"SELECT id AS "id!", name, created_at AS "created_at: OffsetDateTime"
-           FROM projects WHERE id = $1"#,
-        id
-    )
-    .fetch_optional(&mut *conn)
-    .await?
-    .ok_or_else(|| ApiError::message(StatusCode::NOT_FOUND, MSG_NO_PROJECT))?;
+    let (project_id, project_name, created_at) =
+        sqlx::query_as::<_, (i64, String, OffsetDateTime)>(
+            "SELECT id, name, created_at FROM projects WHERE id = $1",
+        )
+        .bind(id)
+        .fetch_optional(&mut *conn)
+        .await?
+        .ok_or_else(|| ApiError::message(StatusCode::NOT_FOUND, MSG_NO_PROJECT))?;
     // Each service's newest deployment and first domain, read only for this
     // project's services.
-    let rows = sqlx::query!(
-        r#"SELECT services.id AS "id!", services.name, services.settings AS "settings: Stored<Settings>",
+    let rows = sqlx::query_as::<
+        _,
+        (
+            i64,
+            String,
+            Stored<Settings>,
+            Option<Status>,
+            Option<String>,
+        ),
+    >(
+        "SELECT services.id, services.name, services.settings,
              (SELECT d.status FROM deployments d WHERE d.service_id = services.id
-               ORDER BY d.id DESC LIMIT 1) AS "status?: Status",
+               ORDER BY d.id DESC LIMIT 1) AS status,
              (SELECT sd.name FROM service_domains sd WHERE sd.service_id = services.id
-               ORDER BY sd.id LIMIT 1) AS "domain?: String"
-           FROM services WHERE project_id = $1 ORDER BY services.name, services.id"#,
-        project.id
+               ORDER BY sd.id LIMIT 1) AS domain
+           FROM services WHERE project_id = $1 ORDER BY services.name, services.id",
     )
+    .bind(project_id)
     .fetch_all(&mut *conn)
     .await?;
     let mut services = Vec::with_capacity(rows.len());
-    for row in rows {
+    for (id, name, settings, status, domain) in rows {
         services.push(ServiceSummary {
-            id: row.id,
-            name: row.name,
-            source: source_out(&row.settings.source).map_err(ApiError::internal)?,
-            status: row.status.map(Into::into),
-            domain: row.domain,
+            id,
+            name,
+            source: source_out(&settings.source).map_err(ApiError::internal)?,
+            status: status.map(Into::into),
+            domain,
         });
     }
     Ok(Json(ProjectDetail {
-        id: project.id,
-        name: project.name,
-        created_at: project.created_at,
+        id: project_id,
+        name: project_name,
+        created_at,
         services,
     }))
 }
@@ -250,21 +258,20 @@ async fn rename_project(
     }
     let now = store::now();
     let mut tx = state.store.write().await?;
-    let was = sqlx::query_scalar!("SELECT name FROM projects WHERE id = $1 FOR UPDATE", id)
+    let was = sqlx::query_scalar::<_, String>("SELECT name FROM projects WHERE id = $1 FOR UPDATE")
+        .bind(id)
         .fetch_optional(&mut *tx)
         .await?
         .ok_or_else(|| ApiError::message(StatusCode::NOT_FOUND, MSG_NO_PROJECT))?;
     if was == name {
         return Ok(StatusCode::NO_CONTENT);
     }
-    let updated = sqlx::query!(
-        "UPDATE projects SET name = $1, updated_at = $2 WHERE id = $3",
-        name,
-        now,
-        id
-    )
-    .execute(&mut *tx)
-    .await;
+    let updated = sqlx::query("UPDATE projects SET name = $1, updated_at = $2 WHERE id = $3")
+        .bind(name)
+        .bind(now)
+        .bind(id)
+        .execute(&mut *tx)
+        .await;
     match updated {
         Ok(_) => {}
         Err(err) if is_unique(&err) => return Err(FieldErrors::one("name", "is taken").into()),
@@ -312,7 +319,8 @@ async fn delete_project(
     let mut tx = state.store.write().await?;
     // The services, their variables and deployments go with the project;
     // nodes drop the units at their next poll, since nothing places them.
-    let name = sqlx::query_scalar!("DELETE FROM projects WHERE id = $1 RETURNING name", id)
+    let name = sqlx::query_scalar::<_, String>("DELETE FROM projects WHERE id = $1 RETURNING name")
+        .bind(id)
         .fetch_optional(&mut *tx)
         .await?
         .ok_or_else(|| ApiError::message(StatusCode::NOT_FOUND, MSG_NO_PROJECT))?;

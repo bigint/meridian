@@ -30,15 +30,13 @@ pub struct Service {
 
 /// The service with this id.
 pub async fn get(db: impl PgExecutor<'_>, id: i64) -> Result<Option<Service>, sqlx::Error> {
-    sqlx::query_as!(
-        Service,
-        r#"SELECT services.id, project_id, projects.name AS project_name, services.name,
-             settings AS "settings: Json<Settings>", draft AS "draft: Json<Settings>",
-             server_id, last_head, auto_deploy_paused_at, variables_changed_at
+    sqlx::query_as::<_, Service>(
+        "SELECT services.id, project_id, projects.name AS project_name, services.name,
+             settings, draft, server_id, last_head, auto_deploy_paused_at, variables_changed_at
            FROM services JOIN projects ON projects.id = services.project_id
-           WHERE services.id = $1"#,
-        id
+           WHERE services.id = $1",
     )
+    .bind(id)
     .fetch_optional(db)
     .await
 }
@@ -46,14 +44,12 @@ pub async fn get(db: impl PgExecutor<'_>, id: i64) -> Result<Option<Service>, sq
 /// The repository services with auto-deploy on, paused or not, in id order:
 /// the ones whose branch heads are polled.
 pub async fn auto_deploying(db: impl PgExecutor<'_>) -> Result<Vec<Service>, sqlx::Error> {
-    sqlx::query_as!(
-        Service,
+    sqlx::query_as::<_, Service>(
         r#"SELECT services.id, project_id, projects.name AS project_name, services.name,
-             settings AS "settings: Json<Settings>", draft AS "draft: Json<Settings>",
-             server_id, last_head, auto_deploy_paused_at, variables_changed_at
+             settings, draft, server_id, last_head, auto_deploy_paused_at, variables_changed_at
            FROM services JOIN projects ON projects.id = services.project_id
            WHERE settings @> '{"source": {"kind": "repo"}, "auto_deploy": true}'
-           ORDER BY services.id"#
+           ORDER BY services.id"#,
     )
     .fetch_all(db)
     .await
@@ -64,15 +60,13 @@ pub async fn on_server(
     db: impl PgExecutor<'_>,
     server_id: i64,
 ) -> Result<Vec<Service>, sqlx::Error> {
-    sqlx::query_as!(
-        Service,
-        r#"SELECT services.id, project_id, projects.name AS project_name, services.name,
-             settings AS "settings: Json<Settings>", draft AS "draft: Json<Settings>",
-             server_id, last_head, auto_deploy_paused_at, variables_changed_at
+    sqlx::query_as::<_, Service>(
+        "SELECT services.id, project_id, projects.name AS project_name, services.name,
+             settings, draft, server_id, last_head, auto_deploy_paused_at, variables_changed_at
            FROM services JOIN projects ON projects.id = services.project_id
-           WHERE server_id = $1 ORDER BY services.id"#,
-        server_id
+           WHERE server_id = $1 ORDER BY services.id",
     )
+    .bind(server_id)
     .fetch_all(db)
     .await
 }
@@ -80,10 +74,10 @@ pub async fn on_server(
 /// The service's domains in the order they were added: the first is its
 /// public one.
 pub async fn domains(db: impl PgExecutor<'_>, service_id: i64) -> Result<Vec<String>, sqlx::Error> {
-    sqlx::query_scalar!(
+    sqlx::query_scalar::<_, String>(
         "SELECT name FROM service_domains WHERE service_id = $1 ORDER BY id",
-        service_id
     )
+    .bind(service_id)
     .fetch_all(db)
     .await
 }
@@ -95,15 +89,13 @@ pub async fn set_head(
     sha: &str,
     now: OffsetDateTime,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query!(
-        "UPDATE services SET last_head = $1, updated_at = $2 WHERE id = $3",
-        sha,
-        now,
-        id
-    )
-    .execute(db)
-    .await
-    .map(drop)
+    sqlx::query("UPDATE services SET last_head = $1, updated_at = $2 WHERE id = $3")
+        .bind(sha)
+        .bind(now)
+        .bind(id)
+        .execute(db)
+        .await
+        .map(drop)
 }
 
 /// Makes `settings` what runs, dropping any draft.
@@ -114,15 +106,13 @@ pub async fn set_settings(
     now: OffsetDateTime,
 ) -> Result<(), sqlx::Error> {
     let settings = Json(settings);
-    sqlx::query!(
-        "UPDATE services SET settings = $1, draft = NULL, updated_at = $2 WHERE id = $3",
-        settings as _,
-        now,
-        id
-    )
-    .execute(db)
-    .await
-    .map(drop)
+    sqlx::query("UPDATE services SET settings = $1, draft = NULL, updated_at = $2 WHERE id = $3")
+        .bind(settings)
+        .bind(now)
+        .bind(id)
+        .execute(db)
+        .await
+        .map(drop)
 }
 
 /// Pauses auto-deploy, so pushes only record the head.
@@ -131,13 +121,11 @@ pub async fn pause_auto_deploy(
     id: i64,
     now: OffsetDateTime,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query!(
-        "UPDATE services SET auto_deploy_paused_at = $1, updated_at = $2 WHERE id = $3",
-        now,
-        now,
-        id
-    )
-    .execute(db)
-    .await
-    .map(drop)
+    sqlx::query("UPDATE services SET auto_deploy_paused_at = $1, updated_at = $2 WHERE id = $3")
+        .bind(now)
+        .bind(now)
+        .bind(id)
+        .execute(db)
+        .await
+        .map(drop)
 }

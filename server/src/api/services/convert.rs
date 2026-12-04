@@ -171,10 +171,13 @@ pub async fn actor_name(
 ) -> Result<Option<String>, sqlx::Error> {
     let Some(id) = actor else { return Ok(None) };
     Ok(
-        sqlx::query!("SELECT name, email_address FROM users WHERE id = $1", id)
-            .fetch_optional(db)
-            .await?
-            .map(|u| display_name(&u.name, &u.email_address)),
+        sqlx::query_as::<_, (String, String)>(
+            "SELECT name, email_address FROM users WHERE id = $1",
+        )
+        .bind(id)
+        .fetch_optional(db)
+        .await?
+        .map(|(name, email_address)| display_name(&name, &email_address)),
     )
 }
 

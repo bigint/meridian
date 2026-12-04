@@ -46,12 +46,12 @@ pub async fn rollback(
     service::pause_auto_deploy(&mut *tx, svc.id, now).await?;
     // A build in progress is code being rolled back from: it stops, and its
     // builder hears so at its next log write.
-    sqlx::query!(
+    sqlx::query(
         "UPDATE deployments SET status = 'cancelled', finished_at = $1
          WHERE service_id = $2 AND status IN ('queued', 'building')",
-        now,
-        svc.id
     )
+    .bind(now)
+    .bind(svc.id)
     .execute(&mut *tx)
     .await?;
     let deployment = row::create(

@@ -19,10 +19,12 @@ pub enum PlacementError {
 /// said counts as none free; ties go to the lowest id) and stores it.
 pub async fn place(store: &Store, service_id: i64) -> Result<i64, PlacementError> {
     let mut tx = store.write().await?;
-    let current = sqlx::query_scalar!("SELECT server_id FROM services WHERE id = $1", service_id)
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or(PlacementError::NoService)?;
+    let current =
+        sqlx::query_scalar::<_, Option<i64>>("SELECT server_id FROM services WHERE id = $1")
+            .bind(service_id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or(PlacementError::NoService)?;
     if let Some(id) = current
         && servers::get(&mut *tx, id)
             .await?
@@ -40,14 +42,12 @@ pub async fn place(store: &Store, service_id: i64) -> Result<i64, PlacementError
         .max_by_key(|n| n.memory_free.unwrap_or(0))
         .ok_or(PlacementError::NoNode)?;
     let now = store::now();
-    sqlx::query!(
-        "UPDATE services SET server_id = $1, updated_at = $2 WHERE id = $3",
-        best.id,
-        now,
-        service_id
-    )
-    .execute(&mut *tx)
-    .await?;
+    sqlx::query("UPDATE services SET server_id = $1, updated_at = $2 WHERE id = $3")
+        .bind(best.id)
+        .bind(now)
+        .bind(service_id)
+        .execute(&mut *tx)
+        .await?;
     tx.commit().await?;
     Ok(best.id)
 }

@@ -68,7 +68,8 @@ async fn run_project_query(
     Path(IdParams { id }): Path<IdParams>,
     JsonBody(body): JsonBody<Option<QueryRequest>>,
 ) -> Result<Response, ApiError> {
-    let project = sqlx::query_scalar!("SELECT id FROM projects WHERE id = $1", id)
+    let project = sqlx::query_scalar::<_, i64>("SELECT id FROM projects WHERE id = $1")
+        .bind(id)
         .fetch_optional(state.store.read())
         .await?;
     if project.is_none() {

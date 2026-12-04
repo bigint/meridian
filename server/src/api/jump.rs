@@ -49,39 +49,39 @@ async fn jump(
 
     // Each query already orders its own matches; the merge below orders
     // them all the same way.
-    let apps = sqlx::query!(
-        r#"SELECT id AS "id!", name FROM services WHERE name ILIKE $1 ESCAPE '!'
-           ORDER BY (name ILIKE $2 ESCAPE '!') DESC, length(name), name LIMIT 8"#,
-        pattern,
-        prefix
+    let apps = sqlx::query_as::<_, (i64, String)>(
+        "SELECT id, name FROM services WHERE name ILIKE $1 ESCAPE '!'
+           ORDER BY (name ILIKE $2 ESCAPE '!') DESC, length(name), name LIMIT 8",
     )
+    .bind(&pattern)
+    .bind(&prefix)
     .fetch_all(read)
     .await?;
-    let servers = sqlx::query!(
-        r#"SELECT id AS "id!", name FROM servers
+    let servers = sqlx::query_as::<_, (i64, String)>(
+        "SELECT id, name FROM servers
            WHERE name ILIKE $1 ESCAPE '!' OR hostname ILIKE $1 ESCAPE '!'
-           ORDER BY (name ILIKE $2 ESCAPE '!') DESC, length(name), name LIMIT 8"#,
-        pattern,
-        prefix
+           ORDER BY (name ILIKE $2 ESCAPE '!') DESC, length(name), name LIMIT 8",
     )
+    .bind(&pattern)
+    .bind(&prefix)
     .fetch_all(read)
     .await?;
-    let projects = sqlx::query!(
-        r#"SELECT id AS "id!", name FROM projects WHERE name ILIKE $1 ESCAPE '!'
-           ORDER BY (name ILIKE $2 ESCAPE '!') DESC, length(name), name LIMIT 8"#,
-        pattern,
-        prefix
+    let projects = sqlx::query_as::<_, (i64, String)>(
+        "SELECT id, name FROM projects WHERE name ILIKE $1 ESCAPE '!'
+           ORDER BY (name ILIKE $2 ESCAPE '!') DESC, length(name), name LIMIT 8",
     )
+    .bind(&pattern)
+    .bind(&prefix)
     .fetch_all(read)
     .await?;
 
-    let apps = apps.into_iter().map(|r| (JumpKind::App, r.id, r.name));
+    let apps = apps.into_iter().map(|(id, name)| (JumpKind::App, id, name));
     let servers = servers
         .into_iter()
-        .map(|r| (JumpKind::Server, r.id, r.name));
+        .map(|(id, name)| (JumpKind::Server, id, name));
     let projects = projects
         .into_iter()
-        .map(|r| (JumpKind::Project, r.id, r.name));
+        .map(|(id, name)| (JumpKind::Project, id, name));
     let mut results: Vec<JumpResult> = apps
         .chain(servers)
         .chain(projects)

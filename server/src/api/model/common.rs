@@ -51,7 +51,7 @@ impl FormErrors {
 }
 
 // Something the page links to: an app, a server, a project, a service.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema, sqlx::FromRow)]
 pub struct NamedRef {
     pub id: i64,
     pub name: String,

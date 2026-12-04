@@ -335,29 +335,30 @@ fn read_error(err: ClickHouseError) -> RunError {
 async fn load_scope(store: &Store, project: Option<i64>) -> Result<Scope, sqlx::Error> {
     let mut services: HashMap<String, Vec<i64>> = HashMap::new();
     let named: Vec<(i64, String)> = match project {
-        Some(id) => sqlx::query!("SELECT id, name FROM services WHERE project_id = $1", id)
+        Some(id) => {
+            sqlx::query_as::<_, (i64, String)>(
+                "SELECT id, name FROM services WHERE project_id = $1",
+            )
+            .bind(id)
             .fetch_all(store.read())
             .await?
-            .into_iter()
-            .map(|r| (r.id, r.name))
-            .collect(),
-        None => sqlx::query!("SELECT id, name FROM services")
-            .fetch_all(store.read())
-            .await?
-            .into_iter()
-            .map(|r| (r.id, r.name))
-            .collect(),
+        }
+        None => {
+            sqlx::query_as::<_, (i64, String)>("SELECT id, name FROM services")
+                .fetch_all(store.read())
+                .await?
+        }
     };
     for (id, name) in named {
         services.entry(name).or_default().push(id);
     }
     // Every server, deleted ones too: history outlives them.
     let mut servers: HashMap<String, Vec<i64>> = HashMap::new();
-    for r in sqlx::query!("SELECT id, name FROM servers")
+    for (id, name) in sqlx::query_as::<_, (i64, String)>("SELECT id, name FROM servers")
         .fetch_all(store.read())
         .await?
     {
-        servers.entry(r.name).or_default().push(r.id);
+        servers.entry(name).or_default().push(id);
     }
     Ok(Scope {
         project,

@@ -166,13 +166,13 @@ pub async fn create_token(
     let roles = Json(roles);
     let expires = now + TOKEN_TTL;
     let mut tx = store.write().await?;
-    sqlx::query!(
+    sqlx::query(
         "INSERT INTO join_tokens (digest, roles, expires_at, created_at) VALUES ($1, $2, $3, $4)",
-        digest,
-        roles as _,
-        expires,
-        now
     )
+    .bind(digest)
+    .bind(roles)
+    .bind(expires)
+    .bind(now)
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
@@ -184,43 +184,43 @@ pub async fn create_token(
 /// running deployments keep serving).
 pub async fn delete(store: &Store, id: i64, now: OffsetDateTime) -> Result<(), JoinError> {
     let mut tx = store.write().await?;
-    let live = sqlx::query_scalar!(
-        r#"SELECT deleted_at IS NULL AS "live!: bool" FROM servers WHERE id = $1"#,
-        id
+    let live = sqlx::query_scalar::<_, bool>(
+        "SELECT deleted_at IS NULL AS live FROM servers WHERE id = $1",
     )
+    .bind(id)
     .fetch_optional(&mut *tx)
     .await?;
     if live != Some(true) {
         return Err(JoinError::NotFound);
     }
-    sqlx::query!(
+    sqlx::query(
         "UPDATE servers SET deleted_at = $1, mesh_index = NULL, node_index = NULL, updated_at = $2
          WHERE id = $3",
-        now,
-        now,
-        id
     )
+    .bind(now)
+    .bind(now)
+    .bind(id)
     .execute(&mut *tx)
     .await?;
     let last_line = format!("{REMOVED_BUILDER}\n");
-    sqlx::query!(
+    sqlx::query(
         "UPDATE deployments SET status = 'failed', error = $1, build_log = build_log || $2,
            finished_at = $3
          WHERE status = 'building' AND builder_id = $4",
-        REMOVED_BUILDER,
-        last_line,
-        now,
-        id
     )
+    .bind(REMOVED_BUILDER)
+    .bind(last_line)
+    .bind(now)
+    .bind(id)
     .execute(&mut *tx)
     .await?;
-    sqlx::query!(
+    sqlx::query(
         "UPDATE agent_tokens SET revoked_at = $1, updated_at = $2
          WHERE server_id = $3 AND revoked_at IS NULL",
-        now,
-        now,
-        id
     )
+    .bind(now)
+    .bind(now)
+    .bind(id)
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;

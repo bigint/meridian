@@ -96,38 +96,36 @@ pub async fn apply(
         || server.latitude != latitude
         || server.longitude != longitude;
     let labels = Json(labels);
-    sqlx::query!(
+    sqlx::query(
         "UPDATE servers SET machine_id = $1, labels = $2, agent_version = $3, interval_seconds = $4,
            latitude = $5, longitude = $6, last_seen_at = $7, updated_at = $8
          WHERE id = $9",
-        machine_id,
-        labels as _,
-        agent_version,
-        snapshot.interval,
-        latitude,
-        longitude,
-        now,
-        now,
-        server.id
     )
+    .bind(machine_id)
+    .bind(labels)
+    .bind(agent_version)
+    .bind(snapshot.interval)
+    .bind(latitude)
+    .bind(longitude)
+    .bind(now)
+    .bind(now)
+    .bind(server.id)
     .execute(&mut *tx)
     .await?;
     if let Some(free) = snapshot.memory_free {
-        sqlx::query!(
-            "UPDATE servers SET memory_free = $1 WHERE id = $2",
-            free,
-            server.id
-        )
-        .execute(&mut *tx)
-        .await?;
+        sqlx::query("UPDATE servers SET memory_free = $1 WHERE id = $2")
+            .bind(free)
+            .bind(server.id)
+            .execute(&mut *tx)
+            .await?;
     }
     if let Some(collect) = &snapshot.collect {
-        sqlx::query!(
+        sqlx::query(
             "UPDATE servers SET collect_health = $1, collect_reported_at = $2 WHERE id = $3",
-            collect,
-            now,
-            server.id
         )
+        .bind(collect)
+        .bind(now)
+        .bind(server.id)
         .execute(&mut *tx)
         .await?;
     }
@@ -173,14 +171,12 @@ async fn claim(
     }
     release_machine_id(db, machine, server.id, now).await?;
     if !token.fleet && token.server_id != Some(server.id) {
-        sqlx::query!(
-            "UPDATE agent_tokens SET server_id = $1, updated_at = $2 WHERE id = $3",
-            server.id,
-            now,
-            token.id
-        )
-        .execute(&mut *db)
-        .await?;
+        sqlx::query("UPDATE agent_tokens SET server_id = $1, updated_at = $2 WHERE id = $3")
+            .bind(server.id)
+            .bind(now)
+            .bind(token.id)
+            .execute(&mut *db)
+            .await?;
     }
     Ok(server)
 }
@@ -191,14 +187,14 @@ async fn create(
     snapshot: &Snapshot,
     now: OffsetDateTime,
 ) -> Result<Server, sqlx::Error> {
-    let id = sqlx::query_scalar!(
+    let id = sqlx::query_scalar::<_, i64>(
         "INSERT INTO servers (name, hostname, labels, created_at, updated_at)
          VALUES ($1, $2, '{}', $3, $4) RETURNING id",
-        snapshot.hostname,
-        snapshot.hostname,
-        now,
-        now
     )
+    .bind(&snapshot.hostname)
+    .bind(&snapshot.hostname)
+    .bind(now)
+    .bind(now)
     .fetch_one(&mut *db)
     .await?;
     servers::get(&mut *db, id)
@@ -235,19 +231,19 @@ async fn unclaimed(
     now: OffsetDateTime,
 ) -> Result<Option<Server>, IngestError> {
     let host = snapshot.hostname.as_str();
-    let by_host = sqlx::query_scalar!(
+    let by_host = sqlx::query_scalar::<_, i64>(
         "SELECT id FROM servers WHERE machine_id IS NULL AND hostname = $1 ORDER BY id LIMIT 1",
-        host
     )
+    .bind(host)
     .fetch_optional(&mut *db)
     .await?;
     let by_name =
         match by_host {
             Some(id) => Some(id),
-            None => sqlx::query_scalar!(
+            None => sqlx::query_scalar::<_, i64>(
                 "SELECT id FROM servers WHERE machine_id IS NULL AND name = $1 ORDER BY id LIMIT 1",
-                host
             )
+            .bind(host)
             .fetch_optional(&mut *db)
             .await?,
         };
@@ -260,18 +256,19 @@ async fn unclaimed(
     if is_ip(host) {
         return Ok(None);
     }
-    let candidates =
-        sqlx::query!("SELECT id, name, hostname FROM servers WHERE machine_id IS NULL ORDER BY id")
-            .fetch_all(&mut *db)
-            .await?;
+    let candidates = sqlx::query_as::<_, (i64, String, String)>(
+        "SELECT id, name, hostname FROM servers WHERE machine_id IS NULL ORDER BY id",
+    )
+    .fetch_all(&mut *db)
+    .await?;
     let label = first_label(host);
-    let mut matches = candidates.into_iter().filter(|s| {
-        [&s.hostname, &s.name]
+    let mut matches = candidates.into_iter().filter(|(_, name, hostname)| {
+        [hostname, name]
             .into_iter()
             .any(|name| !is_ip(name) && first_label(name) == label)
     });
     match (matches.next(), matches.next()) {
-        (Some(only), None) => Ok(servers::get(&mut *db, only.id).await?),
+        (Some((only, _, _)), None) => Ok(servers::get(&mut *db, only).await?),
         _ => Ok(None),
     }
 }
@@ -291,19 +288,20 @@ async fn reclaimable_named(
     now: OffsetDateTime,
 ) -> Result<Option<Server>, IngestError> {
     let host = snapshot.hostname.as_str();
-    let ids = sqlx::query!(
-        r#"SELECT id, hostname = $1 AS "by_hostname!: bool" FROM servers
+    let ids = sqlx::query_as::<_, (i64, bool)>(
+        "SELECT id, hostname = $1 AS by_hostname FROM servers
            WHERE (hostname = $1 OR name = $1) AND machine_id IS NOT NULL AND machine_id != $2
              AND EXISTS (SELECT 1 FROM services WHERE services.server_id = servers.id)
-           ORDER BY id"#,
-        host,
-        snapshot.machine_id
+           ORDER BY id",
     )
+    .bind(host)
+    .bind(&snapshot.machine_id)
     .fetch_all(&mut *db)
     .await?;
-    let (first, rest): (Vec<_>, Vec<_>) = ids.into_iter().partition(|r| r.by_hostname);
-    for row in first.into_iter().chain(rest) {
-        let Some(server) = servers::get(&mut *db, row.id).await? else {
+    let (first, rest): (Vec<_>, Vec<_>) =
+        ids.into_iter().partition(|(_, by_hostname)| *by_hostname);
+    for (id, _) in first.into_iter().chain(rest) {
+        let Some(server) = servers::get(&mut *db, id).await? else {
             continue;
         };
         if reclaimable(&server, now) && speaks_for(db, server.id, token).await? {
@@ -346,10 +344,10 @@ async fn speaks_for(
     if !token.fleet {
         return Ok(true);
     }
-    let own = sqlx::query_scalar!(
-        "SELECT COUNT(*) AS \"count!\" FROM agent_tokens WHERE server_id = $1 AND revoked_at IS NULL",
-        id
+    let own = sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*) FROM agent_tokens WHERE server_id = $1 AND revoked_at IS NULL",
     )
+    .bind(id)
     .fetch_one(&mut *db)
     .await?;
     Ok(own == 0)
@@ -363,31 +361,32 @@ async fn release_machine_id(
     server: i64,
     now: OffsetDateTime,
 ) -> Result<(), IngestError> {
-    let others = sqlx::query!(
+    let others = sqlx::query_as::<_, (i64, String)>(
         "SELECT id, name FROM servers WHERE machine_id = $1 AND id != $2",
-        machine,
-        server
     )
+    .bind(machine)
+    .bind(server)
     .fetch_all(&mut *db)
     .await?;
-    for other in others {
-        if has_services(db, other.id).await? {
+    for (other, name) in others {
+        if has_services(db, other).await? {
             return Err(IngestError::Rejected(format!(
-                "This machine already reports as {}",
-                other.name
+                "This machine already reports as {name}"
             )));
         }
-        sqlx::query!("DELETE FROM placements WHERE server_id = $1", other.id)
+        sqlx::query("DELETE FROM placements WHERE server_id = $1")
+            .bind(other)
             .execute(&mut *db)
             .await?;
-        sqlx::query!(
+        sqlx::query(
             "UPDATE agent_tokens SET server_id = NULL, updated_at = $1 WHERE server_id = $2",
-            now,
-            other.id
         )
+        .bind(now)
+        .bind(other)
         .execute(&mut *db)
         .await?;
-        sqlx::query!("DELETE FROM servers WHERE id = $1", other.id)
+        sqlx::query("DELETE FROM servers WHERE id = $1")
+            .bind(other)
             .execute(&mut *db)
             .await?;
     }
@@ -395,12 +394,10 @@ async fn release_machine_id(
 }
 
 async fn has_services(db: &mut PgConnection, server: i64) -> Result<bool, sqlx::Error> {
-    sqlx::query_scalar!(
-        r#"SELECT EXISTS (SELECT 1 FROM services WHERE server_id = $1) AS "has!: bool""#,
-        server
-    )
-    .fetch_one(db)
-    .await
+    sqlx::query_scalar::<_, bool>("SELECT EXISTS (SELECT 1 FROM services WHERE server_id = $1)")
+        .bind(server)
+        .fetch_one(db)
+        .await
 }
 
 async fn by_machine_id(
@@ -410,7 +407,8 @@ async fn by_machine_id(
     if machine.is_empty() {
         return Ok(None);
     }
-    let id = sqlx::query_scalar!("SELECT id FROM servers WHERE machine_id = $1", machine)
+    let id = sqlx::query_scalar::<_, i64>("SELECT id FROM servers WHERE machine_id = $1")
+        .bind(machine)
         .fetch_optional(&mut *db)
         .await?;
     match id {

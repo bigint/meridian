@@ -54,19 +54,22 @@ async fn get_map(
     let board = Board::load(&mut db, filters, store::now())
         .await
         .map_err(ApiError::internal)?;
-    let account =
-        sqlx::query!("SELECT location_name, latitude, longitude FROM account WHERE id = 1")
-            .fetch_optional(&mut *db)
-            .await?;
+    let account = sqlx::query_as::<_, (Option<String>, Option<f64>, Option<f64>)>(
+        "SELECT location_name, latitude, longitude FROM account WHERE id = 1",
+    )
+    .fetch_optional(&mut *db)
+    .await?;
     // Every service's name, whatever the filters, for the service picker.
-    let services = sqlx::query!(
-        r#"SELECT name, COUNT(*) AS "count!: i64" FROM services GROUP BY name ORDER BY name"#
+    let services = sqlx::query_as::<_, (String, i64)>(
+        "SELECT name, COUNT(*) AS count FROM services GROUP BY name ORDER BY name",
     )
     .fetch_all(&mut *db)
     .await?;
     drop(db);
 
-    let location = account.and_then(|a| Some((a.latitude?, a.longitude?, a.location_name)));
+    let location = account.and_then(|(location_name, latitude, longitude)| {
+        Some((latitude?, longitude?, location_name))
+    });
     let hub_name = location
         .as_ref()
         .and_then(|(_, _, name)| name.as_deref())
@@ -99,9 +102,9 @@ async fn get_map(
         ),
         services: services
             .into_iter()
-            .map(|s| ServiceCount {
-                service: s.name,
-                count: usize::try_from(s.count).unwrap_or_default(),
+            .map(|(service, count)| ServiceCount {
+                service,
+                count: usize::try_from(count).unwrap_or_default(),
             })
             .collect(),
         unlocated: map

@@ -9,7 +9,7 @@ use crate::form::FieldErrors;
 use crate::store;
 
 /// A person who can sign in.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, sqlx::FromRow)]
 pub struct User {
     pub id: i64,
     pub name: String,
@@ -100,7 +100,7 @@ fn check_login(
 impl Auth {
     /// Whether first run is over.
     pub async fn has_user(&self) -> Result<bool, AuthError> {
-        sqlx::query_scalar!(r#"SELECT EXISTS (SELECT 1 FROM users) AS "any!: bool""#)
+        sqlx::query_scalar::<_, bool>("SELECT EXISTS (SELECT 1 FROM users)")
             .fetch_one(self.store().read())
             .await
             .map_err(AuthError::store("count users"))
@@ -108,14 +108,11 @@ impl Auth {
 
     /// The user with this id.
     pub async fn user(&self, id: i64) -> Result<Option<User>, AuthError> {
-        sqlx::query_as!(
-            User,
-            "SELECT id, name, email_address FROM users WHERE id = $1",
-            id
-        )
-        .fetch_optional(self.store().read())
-        .await
-        .map_err(AuthError::store("find user"))
+        sqlx::query_as::<_, User>("SELECT id, name, email_address FROM users WHERE id = $1")
+            .bind(id)
+            .fetch_optional(self.store().read())
+            .await
+            .map_err(AuthError::store("find user"))
     }
 
     /// The user with this email address and password. Any failure is
@@ -129,20 +126,22 @@ impl Auth {
         {
             return Err(AuthError::InvalidCredentials);
         }
-        let row = sqlx::query!(
+        let row = sqlx::query_as::<_, (i64, String, String, String)>(
             "SELECT id, name, email_address, password_hash FROM users WHERE email_address = $1",
-            email
         )
+        .bind(email)
         .fetch_optional(self.store().read())
         .await
         .map_err(AuthError::store("find user"))?;
-        let hash = row.as_ref().map(|r| r.password_hash.clone());
+        let hash = row
+            .as_ref()
+            .map(|(_, _, _, password_hash)| password_hash.clone());
         let matches = password::verify(password.to_owned(), hash).await?;
         match row {
-            Some(row) if matches => Ok(User {
-                id: row.id,
-                name: row.name,
-                email_address: row.email_address,
+            Some((id, name, email_address, _)) if matches => Ok(User {
+                id,
+                name,
+                email_address,
             }),
             _ => Err(AuthError::InvalidCredentials),
         }
@@ -180,23 +179,22 @@ impl Auth {
             .write()
             .await
             .map_err(AuthError::store("create user"))?;
-        let exists = sqlx::query_scalar!(r#"SELECT EXISTS (SELECT 1 FROM users) AS "any!: bool""#)
+        let exists = sqlx::query_scalar::<_, bool>("SELECT EXISTS (SELECT 1 FROM users)")
             .fetch_one(&mut *tx)
             .await
             .map_err(AuthError::store("count users"))?;
         if exists {
             return Err(AuthError::FirstRunClosed);
         }
-        let user = sqlx::query_as!(
-            User,
+        let user = sqlx::query_as::<_, User>(
             "INSERT INTO users (name, email_address, password_hash, created_at, updated_at)
              VALUES ($1, $2, $3, $4, $5) RETURNING id, name, email_address",
-            name,
-            email,
-            hash,
-            at,
-            at
         )
+        .bind(name)
+        .bind(email)
+        .bind(hash)
+        .bind(at)
+        .bind(at)
         .fetch_one(&mut *tx)
         .await
         .map_err(AuthError::store("create user"))?;
@@ -239,7 +237,8 @@ impl Auth {
             .write()
             .await
             .map_err(AuthError::store("update user"))?;
-        let other = sqlx::query_scalar!("SELECT id FROM users WHERE email_address = $1", email)
+        let other = sqlx::query_scalar::<_, i64>("SELECT id FROM users WHERE email_address = $1")
+            .bind(&email)
             .fetch_optional(&mut *tx)
             .await
             .map_err(AuthError::store("find user by email"))?;
@@ -249,36 +248,31 @@ impl Auth {
                 "has already been taken",
             )));
         }
-        let user = sqlx::query_as!(
-            User,
+        let user = sqlx::query_as::<_, User>(
             "UPDATE users SET name = $1, email_address = $2, updated_at = $3 WHERE id = $4
              RETURNING id, name, email_address",
-            name,
-            email,
-            now,
-            user_id
         )
+        .bind(name)
+        .bind(email)
+        .bind(now)
+        .bind(user_id)
         .fetch_one(&mut *tx)
         .await
         .map_err(AuthError::store("update user"))?;
         if let Some(hash) = hash {
-            sqlx::query!(
-                "UPDATE users SET password_hash = $1, updated_at = $2 WHERE id = $3",
-                hash,
-                now,
-                user_id
-            )
-            .execute(&mut *tx)
-            .await
-            .map_err(AuthError::store("update password"))?;
-            sqlx::query!(
-                "DELETE FROM sessions WHERE user_id = $1 AND id <> $2",
-                user_id,
-                keep_session
-            )
-            .execute(&mut *tx)
-            .await
-            .map_err(AuthError::store("end other sessions"))?;
+            sqlx::query("UPDATE users SET password_hash = $1, updated_at = $2 WHERE id = $3")
+                .bind(hash)
+                .bind(now)
+                .bind(user_id)
+                .execute(&mut *tx)
+                .await
+                .map_err(AuthError::store("update password"))?;
+            sqlx::query("DELETE FROM sessions WHERE user_id = $1 AND id <> $2")
+                .bind(user_id)
+                .bind(keep_session)
+                .execute(&mut *tx)
+                .await
+                .map_err(AuthError::store("end other sessions"))?;
         }
         events::record(
             &mut *tx,

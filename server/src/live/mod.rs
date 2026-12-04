@@ -99,7 +99,7 @@ pub const MAX_PLACEMENTS: usize = 20;
 const SWEEP_EVERY: Duration = Duration::from_mins(1);
 
 /// A container someone reads, as the hub needs it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, sqlx::FromRow)]
 pub struct Placement {
     pub id: i64,
     pub server_id: i64,

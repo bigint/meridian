@@ -7,12 +7,11 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use sqlx::PgConnection;
-use sqlx::types::Json;
 use time::OffsetDateTime;
 
 use super::state::{State, health_rank, worst};
 use crate::ingest;
-use crate::servers::{Labels, Role, Server};
+use crate::servers::{Labels, Server};
 
 /// The one role a service runs as: Kaji's role name for it.
 pub const WEB_ROLE: &str = "web";
@@ -102,7 +101,7 @@ impl Cell {
 }
 
 /// A project, for the filters.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, sqlx::FromRow)]
 pub struct Project {
     pub id: i64,
     pub name: String,
@@ -176,13 +175,14 @@ impl Board {
             .collect();
         let (apps, assigned) = apps(&mut *db, &filters, &servers).await?;
         let releases = releases(&mut *db, &apps).await?;
-        let projects = sqlx::query_as!(Project, "SELECT id, name FROM projects ORDER BY name, id")
-            .fetch_all(&mut *db)
-            .await
-            .map_err(read("projects"))?;
-        let deploying = sqlx::query_scalar!(
+        let projects =
+            sqlx::query_as::<_, Project>("SELECT id, name FROM projects ORDER BY name, id")
+                .fetch_all(&mut *db)
+                .await
+                .map_err(read("projects"))?;
+        let deploying = sqlx::query_scalar::<_, i64>(
             "SELECT DISTINCT service_id FROM deployments
-             WHERE status IN ('queued', 'building', 'deploying')"
+             WHERE status IN ('queued', 'building', 'deploying')",
         )
         .fetch_all(&mut *db)
         .await
@@ -272,11 +272,19 @@ async fn apps(
     filters: &Filters,
     servers: &HashMap<i64, Host>,
 ) -> Result<(HashMap<i64, App>, HashSet<(i64, i64)>), FleetError> {
-    let services = sqlx::query!(
+    #[derive(sqlx::FromRow)]
+    struct Row {
+        id: i64,
+        project_id: i64,
+        name: String,
+        server_id: Option<i64>,
+        project_name: String,
+    }
+    let services = sqlx::query_as::<_, Row>(
         "SELECT services.id, services.project_id, services.name, services.server_id,
            projects.name AS project_name
          FROM services JOIN projects ON projects.id = services.project_id
-         ORDER BY projects.name, services.name, services.id"
+         ORDER BY projects.name, services.name, services.id",
     )
     .fetch_all(db)
     .await
@@ -313,18 +321,18 @@ async fn releases(
     db: &mut PgConnection,
     apps: &HashMap<i64, App>,
 ) -> Result<HashMap<i64, String>, FleetError> {
-    Ok(sqlx::query!(
+    Ok(sqlx::query_as::<_, (i64, String)>(
         "SELECT d.service_id, d.image FROM deployments d
          WHERE d.status = 'active' AND d.id = (
            SELECT MAX(x.id) FROM deployments x
-           WHERE x.service_id = d.service_id AND x.status = 'active')"
+           WHERE x.service_id = d.service_id AND x.status = 'active')",
     )
     .fetch_all(db)
     .await
     .map_err(read("releases"))?
     .into_iter()
-    .filter(|d| apps.contains_key(&d.service_id))
-    .map(|d| (d.service_id, image_tag(&d.image).to_owned()))
+    .filter(|(service_id, _)| apps.contains_key(service_id))
+    .map(|(service_id, image)| (service_id, image_tag(&image).to_owned()))
     .collect())
 }
 
@@ -334,10 +342,18 @@ async fn running(
     apps: &HashMap<i64, App>,
     servers: &HashMap<i64, Host>,
 ) -> Result<HashMap<(i64, i64), Vec<Container>>, FleetError> {
-    let placements = sqlx::query!(
-        r#"SELECT service_id AS "service_id!", server_id, role, version, health
+    #[derive(sqlx::FromRow)]
+    struct Row {
+        service_id: i64,
+        server_id: i64,
+        role: Option<String>,
+        version: Option<String>,
+        health: Option<String>,
+    }
+    let placements = sqlx::query_as::<_, Row>(
+        "SELECT service_id, server_id, role, version, health
            FROM placements WHERE state = 'running' AND service_id IS NOT NULL
-           ORDER BY id"#
+           ORDER BY id",
     )
     .fetch_all(db)
     .await
@@ -360,14 +376,13 @@ async fn running(
 
 /// Every server, deleted ones too, by name.
 async fn all_servers(db: &mut PgConnection) -> Result<Vec<Server>, FleetError> {
-    sqlx::query_as!(
-        Server,
-        r#"SELECT id, machine_id, name, hostname, labels AS "labels: Json<Labels>",
+    sqlx::query_as::<_, Server>(
+        "SELECT id, machine_id, name, hostname, labels,
              latitude, longitude, agent_version, interval_seconds, last_seen_at,
-             roles AS "roles: Json<Vec<Role>>", public_ip, mesh_index, node_index,
+             roles, public_ip, mesh_index, node_index,
              wg_public_key, torii_address, memory_free, collect_health,
              collect_reported_at, deleted_at, created_at, updated_at
-           FROM servers ORDER BY name, id"#
+           FROM servers ORDER BY name, id",
     )
     .fetch_all(db)
     .await

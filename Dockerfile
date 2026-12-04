@@ -45,10 +45,6 @@ COPY torii/ torii/
 COPY agent/ agent/
 COPY kaji/ kaji/
 COPY server/ server/
-# The queries are checked against the metadata cargo sqlx prepare keeps, not
-# a database.
-COPY .sqlx/ .sqlx/
-ENV SQLX_OFFLINE=true
 RUN cargo zigbuild --release --locked --target "$(cat /triple)" -p meridian-server \
  && cp "target/$(cat /triple)/release/meridian" /meridian
 

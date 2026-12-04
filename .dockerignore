@@ -1,11 +1,10 @@
 # The build context for Dockerfile: the Cargo workspace (every crate, since
-# the workspace needs all of its members), the server's query metadata, and
-# the web app. Everything else stays out.
+# the workspace needs all of its members) and the web app. Everything else
+# stays out.
 *
 !/Cargo.toml
 !/Cargo.lock
 !/rust-toolchain.toml
-!/.sqlx/
 !/proto/
 !/torii/
 !/agent/

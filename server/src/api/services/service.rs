@@ -39,7 +39,8 @@ pub(super) async fn create_service(
     Path(IdParams { id: project_id }): Path<IdParams>,
     JsonBody(input): JsonBody<ServiceInput>,
 ) -> Result<Response, ApiError> {
-    let project = sqlx::query_scalar!("SELECT id FROM projects WHERE id = $1", project_id)
+    let project = sqlx::query_scalar::<_, i64>("SELECT id FROM projects WHERE id = $1")
+        .bind(project_id)
         .fetch_optional(state.store.read())
         .await?;
     if project.is_none() {
@@ -76,15 +77,15 @@ pub(super) async fn create_service(
     let now = store::now();
     let mut tx = state.store.write().await?;
     let stored = Stored(&settings);
-    let inserted = sqlx::query_scalar!(
-        r#"INSERT INTO services (project_id, name, settings, created_at, updated_at)
-           VALUES ($1, $2, $3, $4, $5) RETURNING id AS "id!""#,
-        project_id,
-        name,
-        stored as _,
-        now,
-        now
+    let inserted = sqlx::query_scalar::<_, i64>(
+        "INSERT INTO services (project_id, name, settings, created_at, updated_at)
+           VALUES ($1, $2, $3, $4, $5) RETURNING id",
     )
+    .bind(project_id)
+    .bind(&name)
+    .bind(stored)
+    .bind(now)
+    .bind(now)
     .fetch_one(&mut *tx)
     .await;
     let service_id = match inserted {
@@ -150,12 +151,11 @@ pub(super) async fn get_service(
         .ok_or_else(|| ApiError::message(StatusCode::NOT_FOUND, MSG_NO_SERVICE))?;
     let settings = settings_out(&svc.settings).map_err(ApiError::internal)?;
     let domains = service::domains(&mut *conn, svc.id).await?;
-    let variables_count = sqlx::query_scalar!(
-        "SELECT COUNT(*) AS \"count!\" FROM variables WHERE service_id = $1",
-        svc.id
-    )
-    .fetch_one(&mut *conn)
-    .await?;
+    let variables_count =
+        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM variables WHERE service_id = $1")
+            .bind(svc.id)
+            .fetch_one(&mut *conn)
+            .await?;
     let mut pending_changes = 0;
     let draft = match &svc.draft {
         Some(draft) => {
@@ -224,7 +224,8 @@ pub(super) async fn delete_service(
     let svc = service::get(&mut *tx, id)
         .await?
         .ok_or_else(|| ApiError::message(StatusCode::NOT_FOUND, MSG_NO_SERVICE))?;
-    sqlx::query!("DELETE FROM services WHERE id = $1", svc.id)
+    sqlx::query("DELETE FROM services WHERE id = $1")
+        .bind(svc.id)
         .execute(&mut *tx)
         .await?;
     events::record(

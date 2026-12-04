@@ -18,6 +18,18 @@ use crate::store::Store;
 /// The most markers a range shows, the newest.
 const MAX_DEPLOYS: usize = 200;
 
+/// A deployment row as read, before it becomes a `Live`.
+#[derive(sqlx::FromRow)]
+struct Row {
+    id: i64,
+    service_id: i64,
+    status: String,
+    created_at: OffsetDateTime,
+    started_at: Option<OffsetDateTime>,
+    finished_at: OffsetDateTime,
+    service_name: String,
+}
+
 /// A deployment that was live after the range began.
 struct Live {
     id: i64,
@@ -43,9 +55,11 @@ pub(super) async fn deploys(
         Scope::Service(id) => service = id,
         Scope::Deployment(id) => {
             // Its service's, to find when it went live.
-            let of = sqlx::query_scalar!("SELECT service_id FROM deployments WHERE id = $1", id)
-                .fetch_optional(store.read())
-                .await?;
+            let of =
+                sqlx::query_scalar::<_, i64>("SELECT service_id FROM deployments WHERE id = $1")
+                    .bind(id)
+                    .fetch_optional(store.read())
+                    .await?;
             let Some(of) = of else {
                 return Ok(Vec::new());
             };
@@ -53,22 +67,21 @@ pub(super) async fn deploys(
         }
     }
     // A scope id of 0 doesn't filter. The newest 2,000.
-    let rows: Vec<Live> = sqlx::query!(
-        r#"SELECT deployments.id AS "id!", deployments.service_id, deployments.status,
-             deployments.created_at, deployments.started_at,
-             deployments.finished_at AS "finished_at!: OffsetDateTime",
+    let rows: Vec<Live> = sqlx::query_as::<_, Row>(
+        "SELECT deployments.id, deployments.service_id, deployments.status,
+             deployments.created_at, deployments.started_at, deployments.finished_at,
              services.name AS service_name
            FROM deployments JOIN services ON services.id = deployments.service_id
            WHERE deployments.status IN ('active', 'removed') AND deployments.finished_at >= to_timestamp($1::bigint)
              AND ($2::bigint = 0 OR deployments.service_id = $2)
              AND ($3::bigint = 0 OR services.project_id = $3)
              AND ($4::bigint = 0 OR services.server_id = $4)
-           ORDER BY deployments.id DESC LIMIT 2000"#,
-        from,
-        service,
-        project,
-        server
+           ORDER BY deployments.id DESC LIMIT 2000",
     )
+    .bind(from)
+    .bind(service)
+    .bind(project)
+    .bind(server)
     .fetch_all(store.read())
     .await?
     .into_iter()

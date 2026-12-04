@@ -39,11 +39,10 @@ async fn get_settings(
     State(state): State<AppState>,
     SignedIn { user, .. }: SignedIn,
 ) -> Result<Json<Settings>, ApiError> {
-    let account = sqlx::query_as!(
-        AccountSettings,
+    let account = sqlx::query_as::<_, AccountSettings>(
         "SELECT location_name, latitude, longitude FROM account WHERE id = $1",
-        ACCOUNT_ID
     )
+    .bind(ACCOUNT_ID)
     .fetch_one(state.store.read())
     .await?;
     Ok(Json(Settings {
@@ -99,15 +98,15 @@ async fn update_account_settings(
     };
     let now = store::now();
     let mut tx = state.store.write().await?;
-    sqlx::query!(
+    sqlx::query(
         "UPDATE account SET location_name = $1, latitude = $2, longitude = $3, updated_at = $4
          WHERE id = $5",
-        location_name,
-        latitude,
-        longitude,
-        now,
-        ACCOUNT_ID
     )
+    .bind(location_name)
+    .bind(latitude)
+    .bind(longitude)
+    .bind(now)
+    .bind(ACCOUNT_ID)
     .execute(&mut *tx)
     .await?;
     events::record(

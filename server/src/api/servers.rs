@@ -95,7 +95,7 @@ async fn get_server(
     // What runs now: every running container, else the newest stopped one
     // per service and role. A container that never said when it started is
     // the oldest.
-    let rows = sqlx::query!(
+    let rows = sqlx::query_as::<_, PlacementRow>(
         "SELECT p.id, p.service_id, p.container_id, p.name, p.kind, p.service, p.role, p.image,
            p.version, p.state, p.health, p.started_at, p.deployment_id
          FROM placements p
@@ -108,8 +108,8 @@ async fn get_server(
                OR (COALESCE(newer.started_at, '-infinity') = COALESCE(p.started_at, '-infinity')
                  AND newer.id > p.id))))
          ORDER BY p.service, p.role, p.name",
-        id
     )
+    .bind(id)
     .fetch_all(&mut *db)
     .await?;
     let filters = Filters {
@@ -164,6 +164,24 @@ async fn get_server(
     }))
 }
 
+/// A placement as `get_server` reads it.
+#[derive(sqlx::FromRow)]
+struct PlacementRow {
+    id: i64,
+    service_id: Option<i64>,
+    container_id: String,
+    name: String,
+    kind: String,
+    service: Option<String>,
+    role: Option<String>,
+    image: Option<String>,
+    version: Option<String>,
+    state: Option<String>,
+    health: Option<String>,
+    started_at: Option<OffsetDateTime>,
+    deployment_id: Option<i64>,
+}
+
 /// Place a server on the map; null latitude and longitude take it off
 #[utoipa::path(
     put,
@@ -210,15 +228,13 @@ async fn update_server_location(
     let server = servers::get(&mut *tx, id)
         .await?
         .ok_or_else(ApiError::not_found)?;
-    sqlx::query!(
-        "UPDATE servers SET latitude = $1, longitude = $2, updated_at = $3 WHERE id = $4",
-        latitude,
-        longitude,
-        now,
-        id
-    )
-    .execute(&mut *tx)
-    .await?;
+    sqlx::query("UPDATE servers SET latitude = $1, longitude = $2, updated_at = $3 WHERE id = $4")
+        .bind(latitude)
+        .bind(longitude)
+        .bind(now)
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
     events::record(
         &mut *tx,
         Event {
@@ -258,14 +274,14 @@ pub(super) struct Fleet {
 impl Fleet {
     /// Reads it. Pass a read transaction.
     pub(super) async fn load(db: &mut PgConnection, now: OffsetDateTime) -> Result<Self, ApiError> {
-        let running = sqlx::query!(
-            "SELECT server_id, COUNT(*) AS \"running!\" FROM placements
-             WHERE state = 'running' GROUP BY server_id"
+        let running = sqlx::query_as::<_, (i64, i64)>(
+            "SELECT server_id, COUNT(*) AS running FROM placements
+             WHERE state = 'running' GROUP BY server_id",
         )
         .fetch_all(&mut *db)
         .await?
         .into_iter()
-        .map(|r| (r.server_id, usize::try_from(r.running).unwrap_or_default()))
+        .map(|(server_id, running)| (server_id, usize::try_from(running).unwrap_or_default()))
         .collect();
         let filters = Filters {
             group: "none".to_owned(),

@@ -132,7 +132,8 @@ impl Hub {
             Some("build") => {
                 // A build's log, to anyone signed in, as the API serves it.
                 let id = id("deployment_id").ok_or(Refusal::NotFound)?;
-                sqlx::query_scalar!("SELECT id FROM deployments WHERE id = $1", id)
+                sqlx::query_scalar::<_, i64>("SELECT id FROM deployments WHERE id = $1")
+                    .bind(id)
                     .fetch_optional(db)
                     .await?
                     .ok_or(Refusal::NotFound)?;
@@ -140,7 +141,8 @@ impl Hub {
             }
             Some("stats") => {
                 let id = id("server_id").ok_or(Refusal::NotFound)?;
-                sqlx::query_scalar!("SELECT id FROM servers WHERE id = $1", id)
+                sqlx::query_scalar::<_, i64>("SELECT id FROM servers WHERE id = $1")
+                    .bind(id)
                     .fetch_optional(db)
                     .await?
                     .ok_or(Refusal::NotFound)?;
@@ -192,10 +194,9 @@ impl Hub {
         if subject != FLEET {
             return Ok(Vec::new());
         }
-        sqlx::query_as!(
-            Placement,
+        sqlx::query_as::<_, Placement>(
             "SELECT id, server_id, container_id FROM placements WHERE kind = 'proxy'
-             ORDER BY server_id, id LIMIT 20"
+             ORDER BY server_id, id LIMIT 20",
         )
         .fetch_all(self.store().read())
         .await
@@ -324,12 +325,11 @@ async fn next_refresh(refreshes: &mut Option<watch::Receiver<u64>>) -> Result<()
 
 /// The placements with these ids that exist.
 async fn placements(db: &PgPool, ids: &[i64]) -> Result<Vec<Placement>, sqlx::Error> {
-    sqlx::query_as!(
-        Placement,
+    sqlx::query_as::<_, Placement>(
         "SELECT id, server_id, container_id FROM placements
          WHERE id = ANY($1) ORDER BY id",
-        ids
     )
+    .bind(ids)
     .fetch_all(db)
     .await
 }

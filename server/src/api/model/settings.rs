@@ -12,7 +12,7 @@ pub struct Settings {
     pub user: User,
 }
 
-#[derive(Debug, Clone, Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, ToSchema, sqlx::FromRow)]
 pub struct AccountSettings {
     #[schema(required)]
     pub location_name: Option<String>,

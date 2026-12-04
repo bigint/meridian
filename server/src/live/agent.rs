@@ -198,10 +198,10 @@ impl AgentLine {
                 self.outbox.send(to_agent(&watch_message(left)));
             }
         }
-        let Ok(containers) = sqlx::query!(
+        let Ok(containers) = sqlx::query_as::<_, (i64, String)>(
             "SELECT id, container_id FROM placements WHERE server_id = $1",
-            server
         )
+        .bind(server)
         .fetch_all(self.db())
         .await
         else {
@@ -209,9 +209,9 @@ impl AgentLine {
         };
         let registry = self.hub.registry();
         let now = Instant::now();
-        for container in containers {
-            if let Some(left) = registry.leases.tail_left(container.id, now) {
-                let message = tail_message(&container.container_id, left, BACKLOG);
+        for (id, container_id) in containers {
+            if let Some(left) = registry.leases.tail_left(id, now) {
+                let message = tail_message(&container_id, left, BACKLOG);
                 self.outbox.send(to_agent(&message));
             }
         }
@@ -232,17 +232,22 @@ impl AgentLine {
             return Ok(None);
         }
         let server = match token.server_id {
-            Some(id) => sqlx::query!("SELECT id, machine_id FROM servers WHERE id = $1", id)
+            Some(id) => {
+                sqlx::query_as::<_, (i64, Option<String>)>(
+                    "SELECT id, machine_id FROM servers WHERE id = $1",
+                )
+                .bind(id)
                 .fetch_optional(self.db())
                 .await?
-                .map(|s| (s.id, s.machine_id)),
-            None => sqlx::query!(
-                "SELECT id, machine_id FROM servers WHERE machine_id = $1",
-                machine
-            )
-            .fetch_optional(self.db())
-            .await?
-            .map(|s| (s.id, s.machine_id)),
+            }
+            None => {
+                sqlx::query_as::<_, (i64, Option<String>)>(
+                    "SELECT id, machine_id FROM servers WHERE machine_id = $1",
+                )
+                .bind(machine)
+                .fetch_optional(self.db())
+                .await?
+            }
         };
         let Some((id, Some(found))) = server else {
             return Ok(None);
@@ -251,10 +256,10 @@ impl AgentLine {
             return Ok(None);
         }
         if token.fleet {
-            let own = sqlx::query_scalar!(
-                "SELECT COUNT(*) AS \"count!\" FROM agent_tokens WHERE server_id = $1 AND revoked_at IS NULL",
-                id
+            let own = sqlx::query_scalar::<_, i64>(
+                "SELECT COUNT(*) FROM agent_tokens WHERE server_id = $1 AND revoked_at IS NULL",
             )
+            .bind(id)
             .fetch_one(self.db())
             .await?;
             if own > 0 {
@@ -304,11 +309,11 @@ impl AgentLine {
                 let Some(batch) = parse_logs(&frame) else {
                     return;
                 };
-                let Ok(Some(placement)) = sqlx::query!(
+                let Ok(Some((placement, kind))) = sqlx::query_as::<_, (i64, String)>(
                     "SELECT id, kind FROM placements WHERE server_id = $1 AND container_id = $2",
-                    server,
-                    batch.container
                 )
+                .bind(server)
+                .bind(&batch.container)
                 .fetch_optional(self.db())
                 .await
                 else {
@@ -316,19 +321,19 @@ impl AgentLine {
                 };
                 {
                     let registry = self.hub.registry();
-                    if registry.logs.any(&placement.id) {
+                    if registry.logs.any(&placement) {
                         let message = to_page(
                             "logs",
                             Sourced {
                                 batch: &batch,
-                                source: placement.id,
+                                source: placement,
                             },
                         );
-                        registry.logs.send(&placement.id, &message);
+                        registry.logs.send(&placement, &message);
                     }
                 }
-                if placement.kind == "proxy" {
-                    self.hub.relay_traffic(server, placement.id, &batch);
+                if kind == "proxy" {
+                    self.hub.relay_traffic(server, placement, &batch);
                 }
             }
             _ => {}

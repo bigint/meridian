@@ -49,12 +49,12 @@ impl fmt::Display for Role {
 }
 
 /// A row of `servers`. Read it with [`get`] or [`live`], or with your own
-/// query that selects every column with these overrides:
+/// `query_as::<_, Server>` that selects every column:
 ///
 /// ```sql
-/// SELECT id, machine_id, name, hostname, labels AS "labels: Json<Labels>",
+/// SELECT id, machine_id, name, hostname, labels,
 ///   latitude, longitude, agent_version, interval_seconds, last_seen_at,
-///   roles AS "roles: Json<Vec<Role>>", public_ip, mesh_index, node_index,
+///   roles, public_ip, mesh_index, node_index,
 ///   wg_public_key, torii_address, memory_free, collect_health,
 ///   collect_reported_at, deleted_at, created_at, updated_at
 /// FROM servers ...
@@ -118,30 +118,28 @@ pub fn short_name(name: &str) -> &str {
 
 /// The server with this id, deleted or not.
 pub async fn get(db: impl PgExecutor<'_>, id: i64) -> Result<Option<Server>, sqlx::Error> {
-    sqlx::query_as!(
-        Server,
-        r#"SELECT id, machine_id, name, hostname, labels AS "labels: Json<Labels>",
+    sqlx::query_as::<_, Server>(
+        "SELECT id, machine_id, name, hostname, labels,
              latitude, longitude, agent_version, interval_seconds, last_seen_at,
-             roles AS "roles: Json<Vec<Role>>", public_ip, mesh_index, node_index,
+             roles, public_ip, mesh_index, node_index,
              wg_public_key, torii_address, memory_free, collect_health,
              collect_reported_at, deleted_at, created_at, updated_at
-           FROM servers WHERE id = $1"#,
-        id
+           FROM servers WHERE id = $1",
     )
+    .bind(id)
     .fetch_optional(db)
     .await
 }
 
 /// The servers that aren't deleted, in id order.
 pub async fn live(db: impl PgExecutor<'_>) -> Result<Vec<Server>, sqlx::Error> {
-    sqlx::query_as!(
-        Server,
-        r#"SELECT id, machine_id, name, hostname, labels AS "labels: Json<Labels>",
+    sqlx::query_as::<_, Server>(
+        "SELECT id, machine_id, name, hostname, labels,
              latitude, longitude, agent_version, interval_seconds, last_seen_at,
-             roles AS "roles: Json<Vec<Role>>", public_ip, mesh_index, node_index,
+             roles, public_ip, mesh_index, node_index,
              wg_public_key, torii_address, memory_free, collect_health,
              collect_reported_at, deleted_at, created_at, updated_at
-           FROM servers WHERE deleted_at IS NULL ORDER BY id"#
+           FROM servers WHERE deleted_at IS NULL ORDER BY id",
     )
     .fetch_all(db)
     .await
@@ -150,14 +148,13 @@ pub async fn live(db: impl PgExecutor<'_>) -> Result<Vec<Server>, sqlx::Error> {
 /// The nodes that can take a service: not deleted, with a node index, in id
 /// order.
 pub async fn live_nodes(db: impl PgExecutor<'_>) -> Result<Vec<Server>, sqlx::Error> {
-    sqlx::query_as!(
-        Server,
-        r#"SELECT id, machine_id, name, hostname, labels AS "labels: Json<Labels>",
+    sqlx::query_as::<_, Server>(
+        "SELECT id, machine_id, name, hostname, labels,
              latitude, longitude, agent_version, interval_seconds, last_seen_at,
-             roles AS "roles: Json<Vec<Role>>", public_ip, mesh_index, node_index,
+             roles, public_ip, mesh_index, node_index,
              wg_public_key, torii_address, memory_free, collect_health,
              collect_reported_at, deleted_at, created_at, updated_at
-           FROM servers WHERE deleted_at IS NULL AND node_index IS NOT NULL ORDER BY id"#
+           FROM servers WHERE deleted_at IS NULL AND node_index IS NOT NULL ORDER BY id",
     )
     .fetch_all(db)
     .await

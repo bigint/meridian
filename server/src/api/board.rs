@@ -55,10 +55,10 @@ async fn get_board(
     let board = Board::load(&mut db, filters, store::now())
         .await
         .map_err(ApiError::internal)?;
-    let started = sqlx::query!(
-        r#"SELECT EXISTS (SELECT 1 FROM projects) AS "projects!: bool",
-             EXISTS (SELECT 1 FROM servers WHERE last_seen_at IS NOT NULL) AS "reports!: bool",
-             EXISTS (SELECT 1 FROM deployments) AS "deploys!: bool""#
+    let (projects, reports, deploys) = sqlx::query_as::<_, (bool, bool, bool)>(
+        "SELECT EXISTS (SELECT 1 FROM projects) AS projects,
+             EXISTS (SELECT 1 FROM servers WHERE last_seen_at IS NOT NULL) AS reports,
+             EXISTS (SELECT 1 FROM deployments) AS deploys",
     )
     .fetch_one(&mut *db)
     .await?;
@@ -85,9 +85,9 @@ async fn get_board(
             })
             .collect(),
         getting_started: GettingStarted {
-            projects: started.projects,
-            reports: started.reports,
-            deploys: started.deploys,
+            projects,
+            reports,
+            deploys,
         },
         label_values: board.label_values.clone(),
         filters,

@@ -18,10 +18,10 @@ pub async fn variables(
     vault: Option<&Vault>,
     service_id: i64,
 ) -> Result<BTreeMap<String, String>, DeployError> {
-    let rows = sqlx::query!(
+    let rows = sqlx::query_as::<_, (String, Vec<u8>)>(
         "SELECT name, value FROM variables WHERE service_id = $1 ORDER BY name",
-        service_id
     )
+    .bind(service_id)
     .fetch_all(&mut *conn)
     .await?;
     let mut vars = BTreeMap::new();
@@ -29,9 +29,9 @@ pub async fn variables(
         return Ok(vars);
     }
     let vault = vault.ok_or(DeployError::NoVault)?;
-    for row in rows {
-        let value = service::open_variable(vault, service_id, &row.name, &row.value)?;
-        vars.insert(row.name, value);
+    for (name, sealed) in rows {
+        let value = service::open_variable(vault, service_id, &name, &sealed)?;
+        vars.insert(name, value);
     }
     Ok(vars)
 }
@@ -50,19 +50,20 @@ pub async fn set_variables(
         None if vars.is_empty() => None,
         None => return Err(DeployError::NoVault),
     };
-    sqlx::query!("DELETE FROM variables WHERE service_id = $1", service_id)
+    sqlx::query("DELETE FROM variables WHERE service_id = $1")
+        .bind(service_id)
         .execute(&mut *conn)
         .await?;
     let Some(vault) = vault else { return Ok(()) };
     for (name, value) in vars {
         let sealed = service::seal_variable(vault, service_id, name, value)?;
-        sqlx::query!(
+        sqlx::query(
             "INSERT INTO variables (service_id, name, value, updated_at) VALUES ($1, $2, $3, $4)",
-            service_id,
-            name,
-            sealed,
-            now
         )
+        .bind(service_id)
+        .bind(name)
+        .bind(sealed)
+        .bind(now)
         .execute(&mut *conn)
         .await?;
     }

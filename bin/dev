@@ -36,8 +36,6 @@ up meridian-dev-postgres -p 127.0.0.1:5432:5432 -e POSTGRES_USER=meridian -e POS
   -v meridian-dev-postgres:/var/lib/postgresql postgres:18 ||
   { echo "bin/dev: couldn't start meridian-dev-postgres" >&2; exit 1; }
 export MERIDIAN_DATABASE_URL=postgres://meridian:meridian@127.0.0.1:5432/meridian
-# The same database checks the server's queries as it compiles.
-export DATABASE_URL="$MERIDIAN_DATABASE_URL"
 
 # History: a ClickHouse the server reads and writes.
 up meridian-dev-clickhouse -p 127.0.0.1:8123:8123 -e CLICKHOUSE_DB=meridian -e CLICKHOUSE_USER=meridian -e CLICKHOUSE_PASSWORD=meridian \

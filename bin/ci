@@ -26,14 +26,11 @@ step() {
 step "Shell: shellcheck" "shellcheck install.sh"
 
 step "Rust: format" "cargo fmt --all --check"
-step "Rust: clippy" "SQLX_OFFLINE=true cargo clippy --workspace --all-targets --locked -- -D warnings"
+step "Rust: clippy" "cargo clippy --workspace --all-targets --locked -- -D warnings"
 step "Rust: deny" "cargo deny check"
 
-# Against a scratch database on the Postgres DATABASE_URL names (bin/dev's
-# by default), made fresh from the migrations.
-step "Server: queries are prepared" 'export DATABASE_URL="${DATABASE_URL:-postgres://meridian:meridian@127.0.0.1:5432/meridian}" && export DATABASE_URL="${DATABASE_URL%/*}/meridian_ci" && sqlx database reset -y --source server/migrations >/dev/null && cargo sqlx prepare --workspace --check -- --all-targets'
 # Into a scratch file first: a build that fails mustn't empty the contract.
-step "Server: openapi.yaml is current" 'SQLX_OFFLINE=true cargo run -q -p meridian-server -- openapi > target/openapi.yaml && diff -u server/api/openapi.yaml target/openapi.yaml'
+step "Server: openapi.yaml is current" 'cargo run -q -p meridian-server -- openapi > target/openapi.yaml && diff -u server/api/openapi.yaml target/openapi.yaml'
 
 step "Web: install" "cd web && pnpm install --frozen-lockfile"
 step "Web: audit" "cd web && pnpm audit --prod --audit-level high"

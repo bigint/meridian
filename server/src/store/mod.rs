@@ -123,25 +123,23 @@ impl Store {
 
     /// Asks Postgres its version, the database, the user and its size.
     pub async fn about(&self) -> Result<About, sqlx::Error> {
-        let row = sqlx::query!(
-            r#"SELECT current_setting('server_version') AS "version!",
-                 current_database() AS "database!", current_user AS "user!",
-                 pg_database_size(current_database()) AS "bytes!""#
+        let (version, database, user, bytes) = sqlx::query_as::<_, (String, String, String, i64)>(
+            "SELECT current_setting('server_version'), current_database()::text,
+                 current_user::text, pg_database_size(current_database())",
         )
         .fetch_one(&self.read)
         .await?;
         // Packagers add their own build after a space: "18.1 (Debian …)".
-        let version = row
-            .version
+        let version = version
             .split_whitespace()
             .next()
             .unwrap_or_default()
             .to_owned();
         Ok(About {
             version,
-            database: row.database,
-            user: row.user,
-            bytes: row.bytes,
+            database,
+            user,
+            bytes,
         })
     }
 

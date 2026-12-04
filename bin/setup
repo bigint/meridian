@@ -15,10 +15,8 @@ echo "== Rust: toolchain"
 (cd "$root" && rustup toolchain install && cargo fetch --locked)
 
 echo "== Rust: tools"
-# sqlx checks the server's queries; cargo-deny checks the dependency tree.
-for tool in sqlx-cli cargo-deny; do
-  command -v "${tool%-cli}" >/dev/null 2>&1 || cargo install --locked "$tool"
-done
+# cargo-deny checks the dependency tree.
+command -v cargo-deny >/dev/null 2>&1 || cargo install --locked cargo-deny
 
 echo "== Web: packages"
 (cd "$root/web" && corepack enable >/dev/null 2>&1 || true; pnpm install --frozen-lockfile)

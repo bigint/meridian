@@ -65,17 +65,16 @@ pub async fn create(
 ) -> Result<(AgentToken, String), AgentTokenError> {
     let token = generate(PREFIX);
     let digest = digest(&token).to_vec();
-    let row = sqlx::query_as!(
-        AgentToken,
+    let row = sqlx::query_as::<_, AgentToken>(
         "INSERT INTO agent_tokens (label, digest, fleet, created_at, updated_at)
          VALUES ($1, $2, $3, $4, $5)
          RETURNING id, server_id, label, fleet, last_used_at, revoked_at, created_at, updated_at",
-        label,
-        digest,
-        fleet,
-        now,
-        now
     )
+    .bind(label)
+    .bind(digest)
+    .bind(fleet)
+    .bind(now)
+    .bind(now)
     .fetch_one(db)
     .await
     .map_err(|e| AgentTokenError::Store("create", e))?;
@@ -93,12 +92,11 @@ pub async fn find(
         return Ok(None);
     }
     let digest = digest(token).to_vec();
-    sqlx::query_as!(
-        AgentToken,
+    sqlx::query_as::<_, AgentToken>(
         "SELECT id, server_id, label, fleet, last_used_at, revoked_at, created_at, updated_at
          FROM agent_tokens WHERE digest = $1 AND revoked_at IS NULL",
-        digest
     )
+    .bind(digest)
     .fetch_optional(db)
     .await
     .map_err(|e| AgentTokenError::Store("find", e))
@@ -106,12 +104,11 @@ pub async fn find(
 
 /// The token with this id, revoked or not.
 pub async fn get(db: impl PgExecutor<'_>, id: i64) -> Result<Option<AgentToken>, AgentTokenError> {
-    sqlx::query_as!(
-        AgentToken,
+    sqlx::query_as::<_, AgentToken>(
         "SELECT id, server_id, label, fleet, last_used_at, revoked_at, created_at, updated_at
          FROM agent_tokens WHERE id = $1",
-        id
     )
+    .bind(id)
     .fetch_optional(db)
     .await
     .map_err(|e| AgentTokenError::Store("find", e))
@@ -127,15 +124,13 @@ pub async fn touch(
     if token.last_used_at.is_some_and(|at| now - at < TOUCH_EVERY) {
         return Ok(());
     }
-    sqlx::query!(
-        "UPDATE agent_tokens SET last_used_at = $1, updated_at = $2 WHERE id = $3",
-        now,
-        now,
-        token.id
-    )
-    .execute(db)
-    .await
-    .map_err(|e| AgentTokenError::Store("touch", e))?;
+    sqlx::query("UPDATE agent_tokens SET last_used_at = $1, updated_at = $2 WHERE id = $3")
+        .bind(now)
+        .bind(now)
+        .bind(token.id)
+        .execute(db)
+        .await
+        .map_err(|e| AgentTokenError::Store("touch", e))?;
     Ok(())
 }
 
@@ -147,12 +142,12 @@ pub async fn revoke(
     now: OffsetDateTime,
 ) -> Result<(AgentToken, bool), AgentTokenError> {
     let row = get(&mut *db, id).await?.ok_or(AgentTokenError::NotFound)?;
-    let done = sqlx::query!(
+    let done = sqlx::query(
         "UPDATE agent_tokens SET revoked_at = $1, updated_at = $2 WHERE id = $3 AND revoked_at IS NULL",
-        now,
-        now,
-        id
     )
+    .bind(now)
+    .bind(now)
+    .bind(id)
     .execute(db)
     .await
     .map_err(|e| AgentTokenError::Store("revoke", e))?;

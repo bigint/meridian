@@ -76,16 +76,16 @@ pub async fn record(db: impl PgExecutor<'_>, event: Event<'_>) -> Result<(), Eve
     let subject_id = event.subject.map(|s| s.id);
     let details = Json(&event.details);
     let at = event.at;
-    sqlx::query!(
+    sqlx::query(
         "INSERT INTO events (actor_id, action, subject_type, subject_id, details, created_at)
          VALUES ($1, $2, $3, $4, $5, $6)",
-        event.actor,
-        event.action,
-        subject_type,
-        subject_id,
-        details as _,
-        at
     )
+    .bind(event.actor)
+    .bind(event.action)
+    .bind(subject_type)
+    .bind(subject_id)
+    .bind(details)
+    .bind(at)
     .execute(db)
     .await
     .map_err(|source| EventError {

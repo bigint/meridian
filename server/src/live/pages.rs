@@ -20,7 +20,7 @@ const TONES: usize = 8;
 pub struct PagesError(#[from] sqlx::Error);
 
 /// A container as the logs pages need it.
-#[derive(Debug)]
+#[derive(Debug, sqlx::FromRow)]
 struct Row {
     id: i64,
     server_id: i64,
@@ -43,21 +43,18 @@ impl Hub {
         service: i64,
     ) -> Result<Option<LogView>, PagesError> {
         let db = self.store().read();
-        let Some(app) = sqlx::query_as!(
-            NamedRef,
-            "SELECT id, name FROM services WHERE id = $1",
-            service
-        )
-        .fetch_optional(db)
-        .await?
+        let Some(app) =
+            sqlx::query_as::<_, NamedRef>("SELECT id, name FROM services WHERE id = $1")
+                .bind(service)
+                .fetch_optional(db)
+                .await?
         else {
             return Ok(None);
         };
         // A container is current while it runs, or while it is its slot's
         // newest (by start, then id) and none there runs.
-        let rows = sqlx::query_as!(
-            Row,
-            r#"SELECT p.id, p.server_id, p.container_id, p.name, p.kind, p.role, p.state,
+        let rows = sqlx::query_as::<_, Row>(
+            "SELECT p.id, p.server_id, p.container_id, p.name, p.kind, p.role, p.state,
                  p.deployment_id, p.service_id, s.name AS server_name
                FROM placements p JOIN servers s ON s.id = p.server_id
                WHERE p.service_id = $1 AND (p.state = 'running' OR NOT EXISTS (
@@ -68,9 +65,9 @@ impl Hub {
                      OR COALESCE(newer.started_at, '-infinity') > COALESCE(p.started_at, '-infinity')
                      OR (COALESCE(newer.started_at, '-infinity') = COALESCE(p.started_at, '-infinity')
                        AND newer.id > p.id))))
-               ORDER BY CASE WHEN p.state = 'running' THEN 0 ELSE 1 END, p.id LIMIT 20"#,
-            service
+               ORDER BY CASE WHEN p.state = 'running' THEN 0 ELSE 1 END, p.id LIMIT 20",
         )
+        .bind(service)
         .fetch_all(db)
         .await?;
         let mut view = self.logs_view(user, &rows).await?;
@@ -86,13 +83,12 @@ impl Hub {
         placement: i64,
     ) -> Result<Option<LogView>, PagesError> {
         let db = self.store().read();
-        let Some(row) = sqlx::query_as!(
-            Row,
-            r#"SELECT p.id, p.server_id, p.container_id, p.name, p.kind, p.role, p.state,
+        let Some(row) = sqlx::query_as::<_, Row>(
+            "SELECT p.id, p.server_id, p.container_id, p.name, p.kind, p.role, p.state,
                  p.deployment_id, p.service_id, s.name AS server_name
-               FROM placements p JOIN servers s ON s.id = p.server_id WHERE p.id = $1"#,
-            placement
+               FROM placements p JOIN servers s ON s.id = p.server_id WHERE p.id = $1",
         )
+        .bind(placement)
         .fetch_optional(db)
         .await?
         else {
@@ -100,7 +96,8 @@ impl Hub {
         };
         let app = match row.service_id {
             Some(id) => {
-                sqlx::query_as!(NamedRef, "SELECT id, name FROM services WHERE id = $1", id)
+                sqlx::query_as::<_, NamedRef>("SELECT id, name FROM services WHERE id = $1")
+                    .bind(id)
                     .fetch_optional(db)
                     .await?
             }
@@ -131,24 +128,24 @@ impl Hub {
         project: i64,
     ) -> Result<Option<LogView>, PagesError> {
         let db = self.store().read();
-        if sqlx::query_scalar!("SELECT id FROM projects WHERE id = $1", project)
+        if sqlx::query_scalar::<_, i64>("SELECT id FROM projects WHERE id = $1")
+            .bind(project)
             .fetch_optional(db)
             .await?
             .is_none()
         {
             return Ok(None);
         }
-        let rows = sqlx::query_as!(
-            Row,
-            r#"SELECT p.id, p.server_id, p.container_id, p.name, p.kind, p.role, p.state,
+        let rows = sqlx::query_as::<_, Row>(
+            "SELECT p.id, p.server_id, p.container_id, p.name, p.kind, p.role, p.state,
                  p.deployment_id, p.service_id, s.name AS server_name
                FROM placements p
                JOIN servers s ON s.id = p.server_id
                JOIN services sv ON sv.id = p.service_id
                WHERE sv.project_id = $1 AND p.state = 'running'
-               ORDER BY p.service_id, p.id LIMIT 20"#,
-            project
+               ORDER BY p.service_id, p.id LIMIT 20",
         )
+        .bind(project)
         .fetch_all(db)
         .await?;
         Ok(Some(self.logs_view(user, &rows).await?))
@@ -157,20 +154,19 @@ impl Hub {
     /// `GET /api/traffic`: Torii on every server, the first 20 by server.
     pub async fn fleet_traffic(&self, user: i64) -> Result<LogView, PagesError> {
         let db = self.store().read();
-        let rows = sqlx::query_as!(
-            Row,
-            r#"SELECT p.id, p.server_id, p.container_id, p.name, p.kind, p.role, p.state,
+        let rows = sqlx::query_as::<_, Row>(
+            "SELECT p.id, p.server_id, p.container_id, p.name, p.kind, p.role, p.state,
                  p.deployment_id, p.service_id, s.name AS server_name
                FROM placements p JOIN servers s ON s.id = p.server_id
-               WHERE p.kind = 'proxy' ORDER BY p.server_id, p.id LIMIT 20"#
+               WHERE p.kind = 'proxy' ORDER BY p.server_id, p.id LIMIT 20",
         )
         .fetch_all(db)
         .await?;
         let mut view = self
             .log_view(user, LogStream::Traffic, &["traffic", FLEET], &rows)
             .await?;
-        let proxy_servers = sqlx::query_scalar!(
-            "SELECT COUNT(DISTINCT server_id) AS \"count!\" FROM placements WHERE kind = 'proxy'"
+        let proxy_servers = sqlx::query_scalar::<_, i64>(
+            "SELECT COUNT(DISTINCT server_id) FROM placements WHERE kind = 'proxy'",
         )
         .fetch_one(db)
         .await?;
@@ -263,24 +259,24 @@ async fn targets(db: &PgPool, rows: &[Row]) -> Result<StringMap, sqlx::Error> {
     if servers.is_empty() {
         return Ok(StringMap::default());
     }
-    let apps = sqlx::query!(
+    let apps = sqlx::query_as::<_, (String, String, Option<String>)>(
         "SELECT container_id, name, version FROM placements
          WHERE kind = 'app' AND server_id = ANY($1) ORDER BY id",
-        &servers[..]
     )
+    .bind(&servers[..])
     .fetch_all(db)
     .await?;
     let mut out = BTreeMap::new();
-    for app in apps {
-        let name = match app.version.as_deref().filter(|v| !v.is_empty()) {
+    for (container_id, app_name, version) in apps {
+        let name = match version.as_deref().filter(|v| !v.is_empty()) {
             Some(version) => {
                 let short: String = version.chars().take(12).collect();
-                let stem = app.name.strip_suffix(version).unwrap_or(&app.name);
+                let stem = app_name.strip_suffix(version).unwrap_or(&app_name);
                 format!("{stem}{short}")
             }
-            None => app.name,
+            None => app_name,
         };
-        let id = app.container_id.get(..12).unwrap_or(&app.container_id);
+        let id = container_id.get(..12).unwrap_or(&container_id);
         out.insert(id.to_owned(), name);
     }
     Ok(StringMap(out))

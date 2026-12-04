@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use meridian_proto::node::{self, Desired, MAX_ERROR_BYTES, PROXY_MESH_PORT, Unit, UnitStatus};
+use meridian_proto::proxy::client::ControlClient;
 use time::OffsetDateTime;
 use tokio_util::sync::CancellationToken;
 
@@ -49,6 +50,8 @@ pub struct Node {
     engine: Engine,
     mesh: Mesh,
     proxy_image: String,
+    /// The proxy's control socket.
+    proxy_control: ControlClient,
     cloudflared_image: String,
     pub(super) shutdown: CancellationToken,
     pub(super) store: Store,
@@ -89,6 +92,7 @@ impl Node {
             engine,
             mesh: Mesh::new(config.mesh_key, shutdown.clone()),
             proxy_image: config.proxy_image,
+            proxy_control: ControlClient::new(config.proxy_socket),
             cloudflared_image: config.cloudflared_image,
             shutdown,
             store,
@@ -106,6 +110,7 @@ impl Node {
         Proxy {
             engine: &self.engine,
             image: &self.proxy_image,
+            control: &self.proxy_control,
         }
     }
 

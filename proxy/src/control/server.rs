@@ -16,7 +16,6 @@ use serde_json::{Value, json};
 use tokio::sync::{Mutex, OwnedMutexGuard};
 use tokio::time::Instant;
 
-use super::api::{DeployRequest, ErrorBody};
 use crate::duration::{format_duration, parse_go_duration};
 use crate::health::{HealthClient, wait_healthy};
 use crate::remote::{Remote, Routes};
@@ -24,6 +23,7 @@ use crate::report::report;
 use crate::service::{Service, valid_name};
 use crate::state::{self, StateError};
 use crate::table::{Table, Target, normalize_host};
+use meridian_proto::proxy::{DeployRequest, ErrorBody};
 
 const BODY_LIMIT: usize = 1 << 20;
 const DEFAULT_HEALTH_PATH: &str = "/up";

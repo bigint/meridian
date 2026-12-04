@@ -1,7 +1,6 @@
-//! The `meridian-proxy` command line. `run` starts the proxy; the other commands talk
-//! to a running one over its control socket. meridian-node and the installer parse
-//! the output of `list` and `remote --list`, and the exact error of
-//! `remove`, so those formats are fixed.
+//! The `meridian-proxy` command line. `run` starts the proxy; the other
+//! commands talk to a running one over its control socket, for the installer
+//! and for people. meridian-node calls the socket itself.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -13,17 +12,17 @@ use std::time::Duration;
 use clap::{Args, Parser, Subcommand};
 use http::StatusCode;
 
-use crate::control::api::DeployRequest;
-use crate::control::client::{ControlClient, ControlError};
 use crate::duration::{format_duration, parse_go_duration};
 use crate::report::report;
+use meridian_proto::proxy::DeployRequest;
+use meridian_proto::proxy::client::{ControlClient, ControlError};
 
 /// `MERIDIAN_VERSION` at build time, else `dev`.
 pub const VERSION: &str = match option_env!("MERIDIAN_VERSION") {
     Some(version) => version,
     None => "dev",
 };
-pub const DEFAULT_SOCKET: &str = "/run/meridian-proxy/control.sock";
+pub use meridian_proto::proxy::DEFAULT_SOCKET;
 pub const DEFAULT_STATE: &str = "/var/lib/meridian-proxy/state.json";
 
 /// How long past `--wait` the CLI waits for the proxy, which enforces the wait
@@ -242,8 +241,8 @@ async fn outcome(client: &ControlClient, name: &str, target: &str) -> Outcome {
     }
 }
 
-/// `meridian-proxy remove`. An unknown service fails with exactly
-/// `no service "<service>"`, which meridian-node compares against.
+/// `meridian-proxy remove`. An unknown service fails with
+/// `no service "<service>"`.
 pub async fn remove(client: &ControlClient, service: &str) -> Result<(), CliError> {
     Ok(client.remove(service).await?)
 }

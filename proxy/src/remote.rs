@@ -4,7 +4,6 @@
 //! can reach any node. One whose service runs elsewhere is sent on to that
 //! node's proxy, at its mesh listener. The routes are replaced as a whole.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -12,8 +11,7 @@ use arc_swap::ArcSwap;
 
 use crate::table::normalize_host;
 
-/// Normalized host to the addresses of the other nodes' proxy that serve it.
-pub type Routes = HashMap<String, Vec<String>>;
+pub use meridian_proto::proxy::Routes;
 
 #[derive(Debug, Default)]
 pub struct Remote {

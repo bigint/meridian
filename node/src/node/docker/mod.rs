@@ -4,7 +4,6 @@
 //! callers decide on both.
 
 mod container;
-mod exec;
 mod image;
 mod network;
 
@@ -15,11 +14,10 @@ use bollard::errors::Error as BollardError;
 use meridian_proto::duration::format_duration;
 
 pub use self::container::{Details, Health, Restart, Spec, State, Summary};
-pub use self::exec::ExecOutput;
 pub use self::image::ImageRef;
 
-/// How long Docker has to answer a call before it fails. A pull's or an
-/// exec's stream is not bounded by it, only the wait for its first answer.
+/// How long Docker has to answer a call before it fails. A pull's stream
+/// is not bounded by it, only the wait for its first answer.
 const CALL_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// A Docker call failed.

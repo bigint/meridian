@@ -399,9 +399,12 @@ run_on_every_server() {
   fi
   mkdir -p /var/run/wireguard
   # meridian-node also observes the server: it reads the host through /host.
+  # It routes services through the proxy's control socket, in the volume
+  # both mount.
   unit node meridian-node "" -- --network host --cap-add NET_ADMIN --device /dev/net/tun \
     --env-file "$ENV_FILE" -e MERIDIAN_LOGS=1 -e MERIDIAN_MESH_KEY="$NODE_STATE/wg.key" -e MERIDIAN_PROXY_IMAGE="$PROXY_IMAGE" \
     -v /var/run/docker.sock:/var/run/docker.sock -v "$NODE_STATE:$NODE_STATE" \
+    -v meridian_proxy_run:/run/meridian-proxy \
     -v /var/run/wireguard:/var/run/wireguard -v /proc:/host/proc:ro \
     -v /etc/machine-id:/host/etc/machine-id:ro -v /etc/hostname:/host/etc/hostname:ro \
     "$NODE_IMAGE" run

@@ -1,6 +1,4 @@
-//! The proxy's control API: HTTP over a Unix socket, served by `meridian-proxy run` and
-//! called by the other commands of the CLI.
+//! The proxy's control API, served by `meridian-proxy run` over a Unix
+//! socket. Its bodies and client are `meridian_proto::proxy`'s.
 
-pub mod api;
-pub mod client;
 pub mod server;

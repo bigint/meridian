@@ -1,5 +1,5 @@
-//! The control API's client side, used by the CLI: one HTTP/1 connection
-//! over the Unix socket per call.
+//! The control API's client side, used by meridian-node and the proxy's
+//! CLI: one HTTP/1 connection over the Unix socket per call.
 
 use std::io;
 use std::path::PathBuf;
@@ -13,9 +13,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use tokio::net::UnixStream;
 
-use super::api::{DeployRequest, ErrorBody};
-use crate::remote::Routes;
-use crate::service::Service;
+use super::{DeployRequest, ErrorBody, Routes, Service};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ControlError {

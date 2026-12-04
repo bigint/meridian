@@ -53,7 +53,7 @@ pub enum DeployError {
     Switch(#[from] SwitchError),
     /// The proxy may route to the new container: it stays.
     #[error(
-        "{switch}; outcome unknown (meridian-proxy list: {list}); kept new container {name} at {target}; run 'docker exec meridian-proxy meridian-proxy list' on the host to see which target is serving"
+        "{switch}; outcome unknown (asking the proxy: {list}); kept new container {name} at {target}; run 'docker exec meridian-proxy meridian-proxy list' on the host to see which target is serving"
     )]
     OutcomeUnknown {
         switch: String,

@@ -1721,6 +1721,11 @@ name = "meridian-proto"
 version = "0.0.0"
 dependencies = [
  "base64 0.23.1",
+ "bytes",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
  "ring",
  "rustls",
  "rustls-native-certs",
@@ -1729,6 +1734,7 @@ dependencies = [
  "serde_json",
  "thiserror",
  "time",
+ "tokio",
 ]
 
 [[package]]

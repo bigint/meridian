@@ -26,6 +26,8 @@ use tokio_util::sync::CancellationToken;
 
 use self::reconcile::{Node, PassError};
 use self::state::StateError;
+use meridian_proto::proxy::DEFAULT_SOCKET;
+
 use crate::docker::{DockerHost, DockerHostError};
 use crate::meridian::{self, MeridianError};
 use crate::report::report;
@@ -58,6 +60,9 @@ pub struct Config {
     pub mesh_key: PathBuf,
     /// `MERIDIAN_PROXY_IMAGE`, else the proxy of this release.
     pub proxy_image: String,
+    /// `MERIDIAN_PROXY_SOCKET`, else the proxy's own default: its control
+    /// socket, in the volume meridian-node shares with it.
+    pub proxy_socket: PathBuf,
     /// `MERIDIAN_CLOUDFLARED_IMAGE`, else the connector meridian-node pins.
     pub cloudflared_image: String,
     /// The host's name, which names this node in its lock.
@@ -87,6 +92,7 @@ impl Config {
                 "MERIDIAN_PROXY_IMAGE",
                 &format!("{PROXY_REPO}:{}", crate::VERSION),
             ),
+            proxy_socket: env_or("MERIDIAN_PROXY_SOCKET", DEFAULT_SOCKET).into(),
             cloudflared_image: env_or("MERIDIAN_CLOUDFLARED_IMAGE", tunnel::DEFAULT_IMAGE),
             hostname: hostname(),
         })

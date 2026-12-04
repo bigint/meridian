@@ -1,26 +1,29 @@
 //! The proxy on this host: its container, which meridian-node makes, starts and
-//! upgrades, and its command line, which meridian-node runs inside it with
-//! `docker exec meridian-proxy meridian-proxy …` to route services.
+//! upgrades, and its control socket, which meridian-node calls to route
+//! services. The socket's directory is a volume meridian-node and the proxy
+//! both mount.
 
 use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
 
 use meridian_proto::container::PROXY_NAME;
 use meridian_proto::duration::format_duration;
+use meridian_proto::proxy::client::{ControlClient, ControlError};
+use meridian_proto::proxy::{DeployRequest, Routes, Service};
+use reqwest::StatusCode;
 use tokio_util::sync::CancellationToken;
 
-use super::docker::{DockerError, Engine, ExecOutput, Restart, Spec, State};
+use super::docker::{DockerError, Engine, Restart, Spec, State};
 
 /// The bridge the proxy and every unit's container join. On the mesh it is
 /// made on this server's container subnet, so other servers route to it.
 pub const NETWORK: &str = "meridian";
 /// How long a container has to stop before Docker kills it.
 pub const STOP_TIMEOUT: Duration = Duration::from_secs(30);
-/// How long a fresh proxy has to answer `meridian-proxy list`.
+/// How long a fresh proxy has to answer on its control socket.
 const READY_TIMEOUT: Duration = Duration::from_secs(15);
 const READY_INTERVAL: Duration = Duration::from_millis(500);
-/// How long `meridian-proxy list` may take after a deploy went wrong.
-/// How long a `meridian-proxy list`, `remove` or `remote` may take: a proxy whose
+/// How long a list, remove or remote-routes call may take: a proxy whose
 /// control socket accepts but never answers mustn't hold up the pass.
 const CONTROL_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -28,13 +31,13 @@ const CONTROL_TIMEOUT: Duration = Duration::from_secs(30);
 pub enum ProxyError {
     #[error(transparent)]
     Docker(#[from] DockerError),
-    #[error("meridian-proxy {command}: exit {code}: {output}")]
-    Exit {
-        command: &'static str,
-        code: i64,
-        output: String,
+    #[error("{PROXY_NAME} {call}")]
+    Control {
+        call: &'static str,
+        #[source]
+        source: ControlError,
     },
-    #[error("meridian-proxy {0} gave no answer within {limit}", limit = format_duration(CONTROL_TIMEOUT))]
+    #[error("{PROXY_NAME} {0}: no answer within {limit}", limit = format_duration(CONTROL_TIMEOUT))]
     TimedOut(&'static str),
     #[error("{PROXY_NAME} not ready after {}", format_duration(READY_TIMEOUT))]
     NotReady(#[source] Box<ProxyError>),
@@ -42,17 +45,7 @@ pub enum ProxyError {
     Cancelled,
 }
 
-impl ProxyError {
-    fn exit(command: &'static str, out: &ExecOutput) -> Self {
-        Self::Exit {
-            command,
-            code: out.code,
-            output: out.output.trim_end().to_owned(),
-        }
-    }
-}
-
-/// What `meridian-proxy deploy` was asked to do.
+/// What a deploy asks the proxy to do.
 #[derive(Debug)]
 pub struct Switch<'a> {
     pub service: &'a str,
@@ -63,42 +56,37 @@ pub struct Switch<'a> {
     pub health_timeout: Duration,
 }
 
-/// `meridian-proxy deploy` failed. It may still have switched: ask [`the proxy::target`].
+/// A deploy failed. It may still have switched: ask [`Proxy::target`].
 #[derive(Debug, thiserror::Error)]
 pub enum SwitchError {
-    /// The exec broke off or timed out; the proxy may still be running it.
-    #[error("meridian-proxy deploy {service}")]
-    Exec {
+    /// The call broke off, or the proxy said no; with a wait that can still
+    /// be after the swap, while the old target drains.
+    #[error("{PROXY_NAME} deploy {service}")]
+    Control {
         service: String,
         #[source]
-        source: DockerError,
+        source: ControlError,
     },
-    #[error("meridian-proxy deploy {service}: gave no answer within {}", format_duration(*bound))]
+    #[error("{PROXY_NAME} deploy {service}: no answer within {}", format_duration(*bound))]
     TimedOut { service: String, bound: Duration },
-    #[error("meridian-proxy deploy {service}: interrupted")]
+    #[error("{PROXY_NAME} deploy {service}: interrupted")]
     Cancelled { service: String },
-    /// The proxy answered no; with `--wait` that can still be after the swap,
-    /// while the old target drains.
-    #[error("meridian-proxy deploy {service}: exit {code}: {output}")]
-    Exit {
-        service: String,
-        code: i64,
-        output: String,
-    },
 }
 
-/// Added to a deploy's health timeout to bound `meridian-proxy deploy`.
-const EXEC_SLACK: Duration = Duration::from_secs(60);
-/// How much sooner than meridian-node's bound the proxy's own `--wait` ends. Docker
-/// doesn't kill an exec when its client goes away, so the proxy gives up first,
-/// and so doesn't switch to a container meridian-node is about to discard.
+/// Added to a deploy's health timeout to bound the call.
+const CALL_SLACK: Duration = Duration::from_secs(60);
+/// How much sooner than meridian-node's bound the proxy's own wait ends, so
+/// the proxy gives up first and never switches to a container meridian-node
+/// is about to discard.
 const WAIT_MARGIN: Duration = Duration::from_secs(15);
 
-/// The proxy's container on this host, run from `image`.
+/// The proxy's container on this host, run from `image`, and its control
+/// socket.
 #[derive(Debug, Clone, Copy)]
 pub struct Proxy<'a> {
     pub engine: &'a Engine,
     pub image: &'a str,
+    pub control: &'a ControlClient,
 }
 
 impl Proxy<'_> {
@@ -175,21 +163,19 @@ impl Proxy<'_> {
         }
     }
 
-    /// Waits until `meridian-proxy list` answers, so a fresh proxy has its control
-    /// socket up before the first `meridian-proxy deploy`.
+    /// Waits until the control socket answers, so a fresh proxy has it up
+    /// before the first deploy.
     async fn wait_ready(&self, shutdown: &CancellationToken) -> Result<(), ProxyError> {
         let deadline = tokio::time::Instant::now() + READY_TIMEOUT;
         loop {
-            let asked = self.engine.exec(PROXY_NAME, &["meridian-proxy", "list"]);
             let left = deadline.saturating_duration_since(tokio::time::Instant::now());
-            let answered = tokio::time::timeout(left, asked)
-                .await
-                .map_err(|_| ProxyError::TimedOut("list"))
-                .and_then(|out| out.map_err(ProxyError::from));
-            let last = match answered {
-                Ok(out) if out.code == 0 => return Ok(()),
-                Ok(out) => ProxyError::exit("list", &out),
-                Err(err) => err,
+            let last = match tokio::time::timeout(left, self.control.list()).await {
+                Ok(Ok(_)) => return Ok(()),
+                Ok(Err(source)) => ProxyError::Control {
+                    call: "list",
+                    source,
+                },
+                Err(_) => ProxyError::TimedOut("list"),
             };
             if tokio::time::Instant::now() + READY_INTERVAL > deadline {
                 return Err(ProxyError::NotReady(Box::new(last)));
@@ -208,78 +194,50 @@ impl Proxy<'_> {
         switch: &Switch<'_>,
         shutdown: &CancellationToken,
     ) -> Result<(), SwitchError> {
-        let bound = switch.health_timeout + EXEC_SLACK;
-        let health_timeout = format_duration(switch.health_timeout);
-        let wait = format_duration(bound.saturating_sub(WAIT_MARGIN));
-        let mut cmd = vec![
-            "meridian-proxy",
-            "deploy",
-            switch.service,
-            "--target",
-            switch.target,
-        ];
-        for host in switch.hosts {
-            cmd.extend(["--host", host]);
-        }
-        cmd.extend(["--health-path", switch.health_path]);
-        cmd.extend(["--health-timeout", &health_timeout, "--wait", &wait]);
-
-        let service = || switch.service.to_owned();
-        let exec = tokio::time::timeout(bound, self.engine.exec(PROXY_NAME, &cmd));
-        let out = match shutdown.run_until_cancelled(exec).await {
-            None => return Err(SwitchError::Cancelled { service: service() }),
-            Some(Err(_)) => {
-                return Err(SwitchError::TimedOut {
-                    service: service(),
-                    bound,
-                });
-            }
-            Some(Ok(Err(source))) => {
-                return Err(SwitchError::Exec {
-                    service: service(),
-                    source,
-                });
-            }
-            Some(Ok(Ok(out))) => out,
+        let bound = switch.health_timeout + CALL_SLACK;
+        let request = DeployRequest {
+            target: switch.target.to_owned(),
+            hosts: switch.hosts.to_vec(),
+            health_path: Some(switch.health_path.to_owned()),
+            health_timeout: Some(format_duration(switch.health_timeout)),
+            wait: Some(format_duration(bound.saturating_sub(WAIT_MARGIN))),
+            ..DeployRequest::default()
         };
-        if out.code == 0 {
-            return Ok(());
+        let service = || switch.service.to_owned();
+        let call = tokio::time::timeout(bound, self.control.deploy(switch.service, &request));
+        match shutdown.run_until_cancelled(call).await {
+            None => Err(SwitchError::Cancelled { service: service() }),
+            Some(Err(_)) => Err(SwitchError::TimedOut {
+                service: service(),
+                bound,
+            }),
+            Some(Ok(Err(source))) => Err(SwitchError::Control {
+                service: service(),
+                source,
+            }),
+            Some(Ok(Ok(()))) => Ok(()),
         }
-        Err(SwitchError::Exit {
-            service: service(),
-            code: out.code,
-            output: out.output.trim_end().to_owned(),
-        })
     }
 
     /// The target the proxy routes `service` to; none when it doesn't know the
     /// service. Not cancellable: it runs after a deploy was interrupted.
     pub async fn target(&self, service: &str) -> Result<Option<String>, ProxyError> {
-        let out = self.control("list", &["meridian-proxy", "list"]).await?;
-        if out.code != 0 {
-            return Err(ProxyError::exit("list", &out));
-        }
-        // `<name>\t<target>\t<hosts>` per line.
-        Ok(out.output.lines().find_map(|line| {
-            let mut fields = line.split('\t');
-            (fields.next() == Some(service))
-                .then(|| fields.next())
-                .flatten()
-                .map(str::to_owned)
-        }))
+        let services: Vec<Service> = self.control("list", self.control.list()).await?;
+        Ok(services
+            .into_iter()
+            .find(|s| s.name == service)
+            .map(|s| s.target))
     }
 
-    /// Stops routing `service`; one proxy doesn't know is fine.
+    /// Stops routing `service`; one the proxy doesn't know is fine.
     pub async fn remove(&self, service: &str) -> Result<(), ProxyError> {
-        let out = self
-            .control("remove", &["meridian-proxy", "remove", service])
-            .await?;
-        // The proxy's exact answer for a service it doesn't know.
-        let unknown = format!("meridian-proxy: no service {service:?}");
-        if out.code == 0 || out.output.trim() == unknown {
-            return Ok(());
+        match self.control("remove", self.control.remove(service)).await {
+            Err(ProxyError::Control {
+                source: ControlError::Server { status, .. },
+                ..
+            }) if status == StatusCode::NOT_FOUND => Ok(()),
+            result => result,
         }
-        Err(ProxyError::exit("remove", &out))
     }
 
     /// Replaces the proxy's remote routes with `routes`.
@@ -287,24 +245,23 @@ impl Proxy<'_> {
         &self,
         routes: &BTreeMap<String, Vec<String>>,
     ) -> Result<(), ProxyError> {
-        let routes: Vec<String> = routes
+        let routes: Routes = routes
             .iter()
-            .map(|(host, addrs)| format!("{host}={}", addrs.join(",")))
+            .map(|(host, addrs)| (host.clone(), addrs.clone()))
             .collect();
-        let mut cmd = vec!["meridian-proxy", "remote"];
-        cmd.extend(routes.iter().map(String::as_str));
-        let out = self.control("remote", &cmd).await?;
-        if out.code != 0 {
-            return Err(ProxyError::exit("remote", &out));
-        }
-        Ok(())
+        self.control("remote", self.control.set_remote(&routes))
+            .await
     }
 
-    /// Runs one of the proxy's control commands, within [`CONTROL_TIMEOUT`].
-    async fn control(&self, name: &'static str, cmd: &[&str]) -> Result<ExecOutput, ProxyError> {
-        tokio::time::timeout(CONTROL_TIMEOUT, self.engine.exec(PROXY_NAME, cmd))
+    /// One control call, within [`CONTROL_TIMEOUT`].
+    async fn control<T>(
+        &self,
+        call: &'static str,
+        answer: impl Future<Output = Result<T, ControlError>>,
+    ) -> Result<T, ProxyError> {
+        tokio::time::timeout(CONTROL_TIMEOUT, answer)
             .await
-            .map_err(|_| ProxyError::TimedOut(name))?
-            .map_err(ProxyError::from)
+            .map_err(|_| ProxyError::TimedOut(call))?
+            .map_err(|source| ProxyError::Control { call, source })
     }
 }

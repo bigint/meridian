@@ -31,8 +31,11 @@ COPY . .
 # Only the last step sees the version, so a release reuses the cached
 # dependency build.
 ARG VERSION=dev
+# The target directory goes in the same step: this layer changes with every
+# commit, so caching the build output in it would only cost upload time.
 RUN MERIDIAN_VERSION="$VERSION" cargo zigbuild --release --locked --target "$(cat /triple)" -p meridian-proxy \
- && cp "target/$(cat /triple)/release/meridian-proxy" /meridian-proxy
+ && cp "target/$(cat /triple)/release/meridian-proxy" /meridian-proxy \
+ && rm -rf target
 
 FROM gcr.io/distroless/static-debian12
 COPY --from=build /meridian-proxy /usr/local/bin/meridian-proxy

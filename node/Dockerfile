@@ -32,9 +32,12 @@ COPY . .
 # Only the last step sees the version, so a release reuses the cached
 # dependency build.
 ARG VERSION=dev
+# The target directory goes in the same step: this layer changes with every
+# commit, so caching the build output in it would only cost upload time.
 RUN MERIDIAN_VERSION="$VERSION" cargo zigbuild --release --locked --target "$(cat /triple)" -p meridian-node \
  && cp "target/$(cat /triple)/release/meridian-node" /meridian-node \
- && cp "target/$(cat /triple)/release/meridian-builder" /meridian-builder
+ && cp "target/$(cat /triple)/release/meridian-builder" /meridian-builder \
+ && rm -rf target
 
 # meridian-builder drives BuildKit with buildctl and plans images with Railpack.
 FROM moby/buildkit:v0.35.1 AS buildkit

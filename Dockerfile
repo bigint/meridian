@@ -43,8 +43,11 @@ COPY proto/ proto/
 COPY proxy/ proxy/
 COPY node/ node/
 COPY server/ server/
+# The target directory goes in the same step: this layer changes with every
+# commit, so caching the build output in it would only cost upload time.
 RUN cargo zigbuild --release --locked --target "$(cat /triple)" -p meridian-server \
- && cp "target/$(cat /triple)/release/meridian" /meridian
+ && cp "target/$(cat /triple)/release/meridian" /meridian \
+ && rm -rf target
 
 # The Next.js server, as its standalone output: only the modules it needs.
 # Built on the build machine's own platform, since the output is JavaScript:

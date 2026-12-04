@@ -33,9 +33,12 @@ jobs:
       - name: bin/ci
         run: bin/ci
 
-  # Every image builds, each in its own job beside the checks. Layers are
-  # cached in GitHub Actions per image, so a change that leaves the manifests
-  # alone reuses the compiled dependencies and builds only Meridian's crates.
+  # Every image builds, beside the checks. Layers are cached in GitHub
+  # Actions per image, so a change that leaves the manifests alone reuses the
+  # compiled dependencies and builds only Meridian's crates. Only pushes to
+  # main save the cache: pull requests read main's and leave the 10 GB quota
+  # to it. The node and builder images share their Rust build, so one job
+  # builds both and compiles it once.
   images:
     runs-on: ubuntu-latest
     strategy:
@@ -48,10 +51,9 @@ jobs:
           - name: meridian-node
             file: node/Dockerfile
             target: node
-          - name: meridian-builder
-            file: node/Dockerfile
-            target: builder
-    name: image (${{ matrix.name }})
+            also: meridian-builder
+            also-target: builder
+    name: image (${{ matrix.name }}${{ matrix.also && format(', {0}', matrix.also) || '' }})
     steps:
       - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v4
@@ -62,4 +64,15 @@ jobs:
           target: ${{ matrix.target }}
           push: false
           cache-from: type=gha,scope=${{ matrix.name }}
-          cache-to: type=gha,scope=${{ matrix.name }},mode=max
+          cache-to: ${{ github.event_name == 'push' && format('type=gha,scope={0},mode=max', matrix.name) || '' }}
+      # The shared stages come from this job's builder; the cache gets the
+      # image's own index, and its layers are already there.
+      - if: matrix.also
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: ${{ matrix.file }}
+          target: ${{ matrix.also-target }}
+          push: false
+          cache-from: type=gha,scope=${{ matrix.also }}
+          cache-to: ${{ github.event_name == 'push' && format('type=gha,scope={0},mode=max', matrix.also) || '' }}

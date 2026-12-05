@@ -243,7 +243,11 @@ async fn elsewhere(
             continue;
         };
         let snapshots_stale = ingest::stale_at(
-            heard_since(r.last_seen_at, started),
+            heard_since(
+                r.last_seen_at,
+                started,
+                ingest::stale_after(r.interval_seconds),
+            ),
             r.interval_seconds,
             now,
         );

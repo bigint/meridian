@@ -12,7 +12,7 @@ use meridian_proto::node::{
 use sqlx::PgConnection;
 use time::OffsetDateTime;
 
-use super::{DesiredError, Started, contains, key, node_heard, node_seen, service_of};
+use super::{DesiredError, Started, contains, heard_since, key, node_heard, node_seen, service_of};
 use crate::cloudflare;
 use crate::deployments::{self, Status, truncate};
 use crate::join::subnet;
@@ -229,7 +229,7 @@ async fn settle(
     .bind(&targets[..])
     .bind(started.at)
     .bind(now - UNIT_TIMEOUT)
-    .bind(started.alive_from())
+    .bind(started.alive_from(UNIT_TIMEOUT))
     .fetch_all(&mut *conn)
     .await?
     .into_iter()
@@ -297,7 +297,12 @@ async fn settle(
 /// `servers.last_seen_at` doesn't count: the snapshot agent sets it, and
 /// it keeps reporting while meridian-node is down.
 fn node_counts(node: &Server, busy: bool, now: OffsetDateTime, started: Started) -> bool {
-    busy || node_heard(node.node_seen_at, now, started)
+    // A busy node's own last word is within one unit's longest apply too: an
+    // 'applying' row outliving its node's silence was left by one gone.
+    let working = busy
+        && heard_since(node.node_seen_at, started, UNIT_TIMEOUT)
+            .is_some_and(|seen| now - seen < UNIT_TIMEOUT);
+    working || node_heard(node.node_seen_at, now, started)
 }
 
 /// The error a unit Meridian never placed on the node is kept with, whatever

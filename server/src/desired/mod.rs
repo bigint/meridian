@@ -28,9 +28,7 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use meridian_proto::node::{
-    self, DESIRED_PATH, MAX_REPORT_BYTES, REPORTS_PATH, Report, UNIT_TIMEOUT,
-};
+use meridian_proto::node::{self, DESIRED_PATH, MAX_REPORT_BYTES, REPORTS_PATH, Report};
 use meridian_proto::runtime::report as chain;
 use serde::Serialize;
 use sqlx::{PgConnection, PgExecutor};
@@ -188,21 +186,23 @@ impl Started {
         })
     }
 
-    /// The oldest word from a server that still gets the floor: one within
-    /// [`UNIT_TIMEOUT`] (a busy node's longest silence) of the fleet's last
-    /// word was alive when Meridian went down. A server quiet long before
-    /// that was already gone, and the restart doesn't bring it back.
-    pub fn alive_from(self) -> OffsetDateTime {
-        self.last_word.map_or(self.at, |word| word - UNIT_TIMEOUT)
+    /// The oldest word from a server that still gets the floor, for a
+    /// signal that goes stale after `window`: one that was fresh when the
+    /// fleet last reached Meridian was alive when Meridian went down. A
+    /// server already quiet then was gone, and the restart doesn't bring it
+    /// back.
+    pub fn alive_from(self, window: Duration) -> OffsetDateTime {
+        self.last_word.map_or(self.at, |word| word - window)
     }
 
-    /// When a server last heard from at `seen` is counted as silent from:
-    /// for one alive when Meridian went down, never before [`Started::at`].
-    /// No node reaches a Meridian that is down, and each comes back on its
-    /// own clock (a snapshot agent only after its backoff, minutes later),
-    /// so silence while Meridian was down says nothing of the node.
-    fn floor(self, seen: OffsetDateTime) -> OffsetDateTime {
-        if seen >= self.alive_from() {
+    /// When a signal last heard at `seen`, which goes stale after `window`,
+    /// is counted as silent from: for a server alive when Meridian went
+    /// down, never before [`Started::at`]. No node reaches a Meridian that
+    /// is down, and each comes back on its own clock (a snapshot agent only
+    /// after its backoff, minutes later), so silence while Meridian was down
+    /// says nothing of the node.
+    fn floor(self, seen: OffsetDateTime, window: Duration) -> OffsetDateTime {
+        if seen >= self.alive_from(window) {
             seen.max(self.at)
         } else {
             seen
@@ -210,10 +210,15 @@ impl Started {
     }
 }
 
-/// When a server last heard from at `seen` is counted as silent from (see
-/// [`Started::floor`]). None while it was never heard from.
-fn heard_since(seen: Option<OffsetDateTime>, started: Started) -> Option<OffsetDateTime> {
-    seen.map(|seen| started.floor(seen))
+/// When a server last heard from at `seen`, by a signal that goes stale
+/// after `window`, is counted as silent from (see [`Started::floor`]). None
+/// while it was never heard from.
+fn heard_since(
+    seen: Option<OffsetDateTime>,
+    started: Started,
+    window: Duration,
+) -> Option<OffsetDateTime> {
+    seen.map(|seen| started.floor(seen, window))
 }
 
 /// Whether a meridian-node last heard from at `node_seen_at` (a fetch or a
@@ -221,7 +226,9 @@ fn heard_since(seen: Option<OffsetDateTime>, started: Started) -> Option<OffsetD
 /// (`ingest::stale_after`, at the snapshot agent's default interval, since
 /// meridian-node polls on its own clock), counted from [`heard_since`].
 fn node_heard(node_seen_at: Option<OffsetDateTime>, now: OffsetDateTime, started: Started) -> bool {
-    node_seen_at.is_some() && !ingest::stale_at(heard_since(node_seen_at, started), None, now)
+    let window = ingest::stale_after(None);
+    node_seen_at.is_some()
+        && !ingest::stale_at(heard_since(node_seen_at, started, window), None, now)
 }
 
 /// Notes in `servers.node_seen_at` that `server`'s meridian-node was heard

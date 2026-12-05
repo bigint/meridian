@@ -219,8 +219,6 @@ export const Sidebar = ({ collapsed: initial }: { collapsed: boolean }) => {
   };
 
   const toggleLabel = collapsed ? "Expand sidebar" : "Collapse sidebar";
-  const inGroup = (group: Place["group"]) =>
-    PLACES.filter((place) => place.group === group);
 
   return (
     <aside
@@ -248,21 +246,7 @@ export const Sidebar = ({ collapsed: initial }: { collapsed: boolean }) => {
         </Link>
 
         <nav className="flex flex-col gap-1" aria-label="Main">
-          {inGroup("main").map((place) => (
-            <PlaceLink
-              key={place.href}
-              place={place}
-              pathname={pathname}
-              count={place.count && counts[place.count]}
-            />
-          ))}
-        </nav>
-
-        <p className="mt-3 px-2.5 text-xs font-semibold text-ink-muted lg:collapsed:sr-only">
-          System
-        </p>
-        <nav className="flex flex-col gap-1" aria-label="System">
-          {inGroup("system").map((place) => (
+          {PLACES.map((place) => (
             <PlaceLink
               key={place.href}
               place={place}

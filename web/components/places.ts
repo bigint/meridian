@@ -4,7 +4,6 @@ export type Place = {
   label: string;
   href: string;
   icon: IconName;
-  group: "main" | "system";
 };
 
 // The places the sidebar links to, in order. There is no Jobs link. Count says
@@ -12,32 +11,29 @@ export type Place = {
 export type Count = "projects" | "servers" | "silent";
 
 export const PLACES: (Place & { count?: Count })[] = [
-  { label: "Overview", href: "/", icon: "board", group: "main" },
+  { label: "Overview", href: "/", icon: "board" },
   {
     label: "Projects",
     href: "/projects",
     icon: "projects",
-    group: "main",
     count: "projects"
   },
   {
     label: "Servers",
     href: "/servers",
     icon: "servers",
-    group: "main",
     count: "servers"
   },
-  { label: "Traffic", href: "/traffic", icon: "traffic", group: "main" },
-  { label: "Map", href: "/map", icon: "map", group: "main" },
-  { label: "Activity", href: "/events", icon: "activity", group: "main" },
+  { label: "Traffic", href: "/traffic", icon: "traffic" },
+  { label: "Map", href: "/map", icon: "map" },
+  { label: "Activity", href: "/events", icon: "activity" },
   {
     label: "Agents",
     href: "/agents",
     icon: "agents",
-    group: "system",
     count: "silent"
   },
-  { label: "Settings", href: "/settings", icon: "settings", group: "system" }
+  { label: "Settings", href: "/settings", icon: "settings" }
 ];
 
 // isCurrent says whether the link to href is the page at pathname: Overview

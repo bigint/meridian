@@ -216,13 +216,14 @@ struct Redeploy<'a> {
 /// head, or its last head, when asked to or when it has no deployment to go
 /// on. Otherwise it goes on from its newest deployment built from the
 /// repository and branch it builds now: the newest one still on its way
-/// past the active one, or the active one. One still queued or building is
-/// returned as it is when it was made as the service is set now, and else
-/// cancelled. One with an image runs it again when it was built as the
-/// service is set now; else its commit is built again. An image service
-/// always takes its settings' image, pinned to the digest its tag names
-/// now. A deployment that goes straight to deploying replaces the older
-/// ones still deploying.
+/// past the active one, or the active one. Whether it builds or not, the
+/// one on its way, still queued or building, is returned as it is when it
+/// was made as the service is set now, of the commit a build asks for, and
+/// else cancelled, so the two never both land. One with an image runs it
+/// again when it was built as the service is set now; else its commit is
+/// built again. An image service always takes its settings' image, pinned
+/// to the digest its tag names now. A deployment that goes straight to
+/// deploying replaces the older ones still deploying.
 async fn redeploy_tx(
     conn: &mut PgConnection,
     vault: Option<&Vault>,
@@ -239,32 +240,35 @@ async fn redeploy_tx(
     } = how;
     let active = row::active(&mut *conn, svc.id).await?;
     let is_repo = svc.settings.source.kind == KIND_REPO;
-    let mut newest = None;
-    if is_repo && !build {
-        // Only a deployment built from the repository and branch the
-        // service builds now goes on: another branch's commit would deploy
-        // as this one's, and another repository doesn't have it.
-        let current = |d: &Deployment| {
-            !d.commit_sha.is_empty() && d.settings.source.same_branch(&svc.settings.source)
+    // An image service's last head is an image, not a commit.
+    let last = if is_repo {
+        svc.last_head.as_deref().unwrap_or_default()
+    } else {
+        ""
+    };
+    let coming = coming(conn, svc, active.as_ref()).await?;
+    if let Some(d) = &coming {
+        // The commit asked for: a build takes the head given or else the
+        // last head; a redeploy takes whatever commit is on its way.
+        let sha = match head {
+            Some(head) => Some(head.sha.as_str()),
+            None if build => Some(last),
+            None => None,
         };
-        let after = active.as_ref().map_or(0, |d| d.id);
-        newest = row::coming(&mut *conn, svc.id, after)
-            .await?
-            .filter(current)
-            .or_else(|| active.clone().filter(current));
+        // Whether or not this builds, the one on its way is either the
+        // deployment asked for already or cancelled for the new one.
+        if unbuilt_as_set(conn, vault, svc, d, sha, now).await? {
+            return Ok(d.clone());
+        }
     }
-    if let Some(d) = &newest
-        && unbuilt_as_set(conn, vault, svc, d, now).await?
-    {
-        return Ok(d.clone());
-    }
+    // A build takes the commit asked for; a redeploy goes on from the
+    // newest deployment.
+    let newest = if build {
+        None
+    } else {
+        coming.or_else(|| active.clone().filter(|d| current(svc, d)))
+    };
     let Some(running) = built_as_set(conn, vault, svc, newest.as_ref()).await? else {
-        // An image service's last head is an image, not a commit.
-        let last = if is_repo {
-            svc.last_head.as_deref().unwrap_or_default()
-        } else {
-            ""
-        };
         let (sha, message, branch_head) = match (head, &newest) {
             (Some(head), _) if is_repo => (head.sha.as_str(), head.message.as_str(), true),
             // A commit on its way or running is built again as the service
@@ -333,6 +337,28 @@ async fn redeploy_tx(
     Ok(deployment)
 }
 
+/// Whether `d` was built from the repository and branch `svc` builds now.
+/// Only such a deployment goes on: another branch's commit would deploy as
+/// this one's, and another repository doesn't have it.
+fn current(svc: &Service, d: &Deployment) -> bool {
+    !d.commit_sha.is_empty() && d.settings.source.same_branch(&svc.settings.source)
+}
+
+/// A repository service's newest deployment on its way past `active`,
+/// queued, building or deploying, when it is [`current`].
+async fn coming(
+    conn: &mut PgConnection,
+    svc: &Service,
+    active: Option<&Deployment>,
+) -> Result<Option<Deployment>, DeployError> {
+    if svc.settings.source.kind != KIND_REPO {
+        return Ok(None);
+    }
+    let after = active.map_or(0, |d| d.id);
+    let d = row::coming(&mut *conn, svc.id, after).await?;
+    Ok(d.filter(|d| current(svc, d)))
+}
+
 /// `newest` when its image runs `svc` as it is set now: it has one, built
 /// with the same build settings and the same variables, which a build
 /// sees. A queued or building deployment has no image yet.
@@ -351,22 +377,24 @@ async fn built_as_set<'a>(
 }
 
 /// Whether `d`, still queued or building, was made as `svc` is set now, with
-/// the same settings and variables: it is then the deployment asked for
-/// already, and another would build and roll out the same again. One that
-/// wasn't is cancelled, its builder hearing so at its next log post, as the
-/// one made instead replaces it: it would otherwise land first and go out
-/// before it.
+/// the same settings and variables, of `sha` when one is asked for: it is
+/// then the deployment asked for already, and another would build and roll
+/// out the same again. One that wasn't is cancelled, its builder hearing so
+/// at its next log post, as the one made instead replaces it: it would
+/// otherwise land first and go out before it.
 async fn unbuilt_as_set(
     conn: &mut PgConnection,
     vault: Option<&Vault>,
     svc: &Service,
     d: &Deployment,
+    sha: Option<&str>,
     now: OffsetDateTime,
 ) -> Result<bool, DeployError> {
     if !matches!(d.status, Status::Queued | Status::Building) {
         return Ok(false);
     }
-    if d.settings.0 == svc.settings.0
+    if sha.is_none_or(|sha| d.commit_sha == sha)
+        && d.settings.0 == svc.settings.0
         && sealed_as_now(conn, vault, svc.id, d.variables.as_deref()).await?
     {
         return Ok(true);

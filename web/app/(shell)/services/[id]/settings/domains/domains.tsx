@@ -15,16 +15,20 @@ import { cx } from "@/lib/cx";
 import { addDomain, removeDomain } from "../../../changes";
 
 type Service = components["schemas"]["ServiceDetail"];
+type Dns = components["schemas"]["IntegrationDomain"]["dns"];
 
 const DomainRow = ({
   serviceId,
   name,
-  isPublic
+  isPublic,
+  dns
 }: {
   serviceId: number;
   name: string;
   isPublic: boolean;
+  dns: Dns | undefined;
 }) => {
+  const outside = dns === "outside";
   const remove = useAction({
     run: () => removeDomain(serviceId, name),
     alert: true,
@@ -46,11 +50,22 @@ const DomainRow = ({
             ? "Its public domain: MERIDIAN_PUBLIC_DOMAIN is set to it."
             : "Served through the shared tunnel."}
         </span>
+        {outside && (
+          <span className="text-xs text-ink-muted">
+            In no zone the Cloudflare token sees, so Meridian makes no DNS
+            record: send it to the tunnel yourself, such as a Cloudflare for
+            SaaS hostname.
+          </span>
+        )}
       </div>
       {isPublic && <Badge tone="info">Public</Badge>}
       <ConfirmButton
         message={`Stop serving on ${name}?`}
-        detail="Meridian deletes its DNS record."
+        detail={
+          outside
+            ? "Meridian stops serving it."
+            : "Meridian deletes its DNS record."
+        }
         variant="plain-danger"
         size="small"
         disabled={remove.isPending}
@@ -62,8 +77,9 @@ const DomainRow = ({
   );
 };
 
-// Domains: where the service is served, in any zone the Cloudflare token
-// sees. The first added is its public one. They take effect without a deploy,
+// Domains: where the service is served. One in a zone the Cloudflare token
+// sees gets Meridian's DNS record; any other is served with none, for the
+// owner to send to the tunnel. The first added is its public one. They take effect without a deploy,
 // once Cloudflare is connected: before then they are saved and nothing
 // resolves, which the card says.
 export const Domains = ({ service }: { service: Service }) => {
@@ -73,12 +89,15 @@ export const Domains = ({ service }: { service: Service }) => {
   );
   // Unknown until the read answers: then the card claims neither.
   const noCloudflare = token !== undefined && !token.set;
+  const dnsOf = new Map(
+    integrations.data?.domains.map((d) => [d.name, d.dns] as const)
+  );
   const add = useAction({
     run: (form: FormData) => addDomain(service.id, form),
     done: () => ({
       notice: noCloudflare
         ? "Domain saved. It goes live once Cloudflare is connected."
-        : "Domain added. Its DNS record follows within a minute."
+        : "Domain added."
     })
   });
   const state = problemsOf(add.error);
@@ -119,6 +138,7 @@ export const Domains = ({ service }: { service: Service }) => {
               serviceId={service.id}
               name={name}
               isPublic={i === 0}
+              dns={dnsOf.get(name)}
             />
           ))}
         </ul>
@@ -138,7 +158,7 @@ export const Domains = ({ service }: { service: Service }) => {
           htmlFor="domain-name"
           errors={errors}
           className="flex-[1_1_240px]"
-          hint="In any zone the Cloudflare token sees. Every node serves it through the shared tunnel; nothing to open on your servers."
+          hint="Every node serves it through the shared tunnel; nothing to open on your servers. In a zone the Cloudflare token sees, Meridian makes its DNS record."
         >
           <input
             type="text"

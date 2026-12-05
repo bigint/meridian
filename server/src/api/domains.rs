@@ -1,18 +1,18 @@
 //! A service's public domains.
 //!
-//! - `POST /api/services/{id}/domains` (addServiceDomain): with Cloudflare
-//!   connected, the domain must be in a zone its token sees.
+//! - `POST /api/services/{id}/domains` (addServiceDomain): any domain. One
+//!   in a zone the Cloudflare token sees gets Meridian's CNAME to the
+//!   tunnel; any other is served with no record, for someone else to send
+//!   to the tunnel (a Cloudflare for SaaS custom hostname).
 //! - `DELETE /api/services/{id}/domains/{name}` (removeServiceDomain)
 
 use axum::extract::State;
 use axum::http::StatusCode;
-use meridian_proto::runtime::report;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use super::model::{DomainInput, ErrorBody, FormErrors, IdParams, RemoveServiceDomainParams};
 use super::{ApiError, AppState, JsonBody, Path, SignedIn};
-use crate::cloudflare;
 use crate::events::{self, Event, Subject, SubjectType};
 use crate::form::FieldErrors;
 use crate::{service, store};
@@ -52,7 +52,7 @@ fn refused(message: &str) -> ApiError {
     FieldErrors::one("name", message).into()
 }
 
-/// Serve the service on a domain, in a zone the Cloudflare token can see
+/// Serve the service on a domain
 #[utoipa::path(
     post,
     path = "/api/services/{id}/domains",
@@ -60,10 +60,9 @@ fn refused(message: &str) -> ApiError {
     params(IdParams),
     request_body = DomainInput,
     responses(
-        (status = 204, description = "Added; its record follows within a minute."),
+        (status = 204, description = "Added; in a zone the Cloudflare token sees, its record follows within a minute."),
         (status = 404, description = "No such service.", body = ErrorBody),
-        (status = 422, description = "The domain isn't one, is taken, or isn't in a zone the token can see.", body = FormErrors),
-        (status = 503, description = "Cloudflare didn't answer.", body = ErrorBody),
+        (status = 422, description = "The domain isn't one, or is taken.", body = FormErrors),
     )
 )]
 async fn add_service_domain(
@@ -99,7 +98,6 @@ async fn add_service_domain(
     if taken {
         return Err(refused("is already a service's domain"));
     }
-    check_zone(&state, &name).await?;
 
     let now = store::now();
     let mut tx = state.store.write().await?;
@@ -138,33 +136,6 @@ async fn add_service_domain(
     tx.commit().await?;
     state.changed();
     Ok(StatusCode::NO_CONTENT)
-}
-
-/// Whether Cloudflare can serve `name`: 422 when no zone its token sees
-/// has it, 503 when Cloudflare doesn't answer. Before Cloudflare is
-/// connected any name will do, so domains can be added before the token is.
-async fn check_zone(state: &AppState, name: &str) -> Result<(), ApiError> {
-    let token = cloudflare::token(&state.store, state.vault.as_ref())
-        .await
-        .map_err(ApiError::internal)?;
-    let Some(token) = token else {
-        return Ok(());
-    };
-    let zones = state
-        .cloudflare
-        .client(&token)
-        .list_zones()
-        .await
-        .map_err(|err| {
-            tracing::warn!(error = report(&err), "list Cloudflare zones");
-            ApiError::unavailable("Cloudflare didn't answer; try again in a minute.")
-        })?;
-    if cloudflare::zone_for(&zones, name).is_none() {
-        return Err(refused(
-            "isn't in a zone the Cloudflare token can see: add its domain to the Cloudflare account first",
-        ));
-    }
-    Ok(())
 }
 
 /// Stop serving the service on one of its own domains

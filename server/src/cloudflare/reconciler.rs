@@ -165,6 +165,7 @@ impl Reconciler {
         self.set_last(Status {
             problems: pass.problems,
             domains: pass.domains,
+            outside: pass.outside,
         });
         Passed {
             moved: pass.moved,

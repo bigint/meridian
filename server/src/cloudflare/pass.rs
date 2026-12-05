@@ -3,7 +3,8 @@
 //! connectors no live node vouches for (a removed node's at once, the live
 //! nodes' old ones once they run the new token), then
 //! make, point and delete DNS records so that each of every service's
-//! domains is a CNAME to it. Records changed or deleted by hand at Cloudflare
+//! domains in a zone the token sees is a CNAME to it; the others are noted
+//! as outside, with no record. Records changed or deleted by hand at Cloudflare
 //! are put back. A record that fails is a problem of the pass, and the rest
 //! go on; only the record Meridian keeps failing to be read or written ends
 //! the pass early.
@@ -51,6 +52,8 @@ pub(super) struct Pass<'a> {
     pub problems: Vec<String>,
     /// The problems that name one domain, by name.
     pub domains: BTreeMap<String, String>,
+    /// The domains in no zone the token sees, which get no record.
+    pub outside: BTreeSet<String>,
     /// Whether anything a page shows changed.
     pub moved: bool,
 }
@@ -77,6 +80,7 @@ impl<'a> Pass<'a> {
             unreported,
             problems: Vec::new(),
             domains: BTreeMap::new(),
+            outside: BTreeSet::new(),
             moved: false,
         }
     }
@@ -513,18 +517,16 @@ impl<'a> Pass<'a> {
     }
 
     /// Each domain's record as it should be: in the zone the token sees it
-    /// in, for its service. A domain with no such zone is a problem.
+    /// in, for its service. A domain with no such zone wants no record, and
+    /// is noted as outside.
     async fn wanted(&mut self, zones: &[Zone]) -> Result<BTreeMap<String, Want>, CloudflareError> {
         let mut wanted = BTreeMap::new();
         for domain in rows::domains(self.store.read()).await? {
             let name = domain.name;
             match zone_for(zones, &name) {
-                None => self.domain_problem(
-                    &name,
-                    format!(
-                        "{name} isn't in a zone the token can see: add its domain to the Cloudflare account"
-                    ),
-                ),
+                None => {
+                    self.outside.insert(name);
+                }
                 Some(zone) if zone.account.id != self.settings.account_id => self.domain_problem(
                     &name,
                     format!(

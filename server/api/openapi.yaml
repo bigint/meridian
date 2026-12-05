@@ -1955,7 +1955,7 @@ paths:
     post:
       tags:
       - Services
-      summary: Serve the service on a domain, in a zone the Cloudflare token can see
+      summary: Serve the service on a domain
       operationId: addServiceDomain
       parameters:
       - name: id
@@ -1972,7 +1972,7 @@ paths:
         required: true
       responses:
         '204':
-          description: Added; its record follows within a minute.
+          description: Added; in a zone the Cloudflare token sees, its record follows within a minute.
         '400':
           $ref: '#/components/responses/Unreadable'
         '401':
@@ -1984,17 +1984,11 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '422':
-          description: The domain isn't one, is taken, or isn't in a zone the token can see.
+          description: The domain isn't one, or is taken.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/FormErrors'
-        '503':
-          description: Cloudflare didn't answer.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
   /api/services/{id}/domains/{name}:
     delete:
       tags:
@@ -3211,16 +3205,17 @@ components:
           type:
           - string
           - 'null'
-          description: The CNAME's content, the tunnel's <id>.cfargotunnel.com; null while there is no tunnel.
+          description: The CNAME's content, the tunnel's <id>.cfargotunnel.com; null while there is no tunnel. For a domain outside the zones, where to send it.
         dns:
           type:
           - string
           - 'null'
-          description: 'ok: Meridian made the CNAME to the tunnel. pending: not made yet. problem: the last pass couldn''t make it (dns_error says why). null while Cloudflare isn''t connected.'
+          description: 'ok: Meridian made the CNAME to the tunnel. pending: not made yet. problem: the last pass couldn''t make it (dns_error says why). outside: in no zone the token sees, so served with no record of Meridian''s; someone else sends it to the tunnel, such as a Cloudflare for SaaS custom hostname. null while Cloudflare isn''t connected.'
           enum:
           - ok
           - pending
           - problem
+          - outside
           - null
         dns_error:
           type:

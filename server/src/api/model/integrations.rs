@@ -32,6 +32,7 @@ pub enum DnsState {
     Ok,
     Pending,
     Problem,
+    Outside,
 }
 
 #[allow(
@@ -106,7 +107,7 @@ pub struct IntegrationDomain {
     pub service_name: String,
     pub project_id: i64,
     pub project_name: String,
-    /// The CNAME's content, the tunnel's <id>.cfargotunnel.com; null while there is no tunnel.
+    /// The CNAME's content, the tunnel's <id>.cfargotunnel.com; null while there is no tunnel. For a domain outside the zones, where to send it.
     #[schema(required)]
     pub target: Option<String>,
     #[schema(schema_with = domain_dns, required)]
@@ -117,7 +118,7 @@ pub struct IntegrationDomain {
 
 fn domain_dns() -> RefOr<Schema> {
     nullable_enum::<DnsState>(Some(
-        "ok: Meridian made the CNAME to the tunnel. pending: not made yet. problem: the last pass couldn't make it (dns_error says why). null while Cloudflare isn't connected.",
+        "ok: Meridian made the CNAME to the tunnel. pending: not made yet. problem: the last pass couldn't make it (dns_error says why). outside: in no zone the token sees, so served with no record of Meridian's; someone else sends it to the tunnel, such as a Cloudflare for SaaS custom hostname. null while Cloudflare isn't connected.",
     ))
 }
 

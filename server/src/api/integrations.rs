@@ -82,6 +82,8 @@ async fn list_integrations(
                 (None, None)
             } else if let Some(problem) = last.domains.get(&d.name) {
                 (Some(DnsState::Problem), Some(problem.clone()))
+            } else if last.outside.contains(&d.name) {
+                (Some(DnsState::Outside), None)
             } else if target.is_some() && made.get(&d.name) == target.as_ref() {
                 (Some(DnsState::Ok), None)
             } else {

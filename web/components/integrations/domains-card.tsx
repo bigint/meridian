@@ -10,12 +10,13 @@ import type { components } from "@/lib/api/schema";
 type Domain = components["schemas"]["IntegrationDomain"];
 
 const dnsLook: Record<
-  "ok" | "pending" | "problem",
+  NonNullable<Domain["dns"]>,
   { label: string; tone: Tone; icon: IconName }
 > = {
   ok: { label: "Live", tone: "ok", icon: "in_sync" },
   pending: { label: "Pending", tone: "warn", icon: "stale" },
-  problem: { label: "Problem", tone: "bad", icon: "bad" }
+  problem: { label: "Problem", tone: "bad", icon: "bad" },
+  outside: { label: "No record", tone: "info", icon: "globe" }
 };
 
 // The CNAME's content, cut in the middle so a long tunnel id fits; the whole
@@ -26,7 +27,9 @@ const shortTarget = (target: string): string => {
 };
 
 // Every domain on every service, with the CNAME Meridian keeps for it. A DNS
-// state Meridian can't tell (no Cloudflare token) is a dash, never a guess.
+// state Meridian can't tell (no Cloudflare token) is a dash, never a guess. A
+// domain in no zone the token sees gets no record: its content is where to
+// send it, such as a Cloudflare for SaaS hostname's fallback origin.
 export const DomainsCard = ({ domains }: { domains: Domain[] }) => {
   return (
     <Card as="section" aria-labelledby="dns-records">
@@ -56,7 +59,11 @@ export const DomainsCard = ({ domains }: { domains: Domain[] }) => {
                 <tr key={`${d.service_id}-${d.name}`}>
                   <td className="font-mono text-sm">{d.name}</td>
                   <td>
-                    <Badge mono>CNAME</Badge>
+                    {d.dns === "outside" ? (
+                      <NoValue label="None" />
+                    ) : (
+                      <Badge mono>CNAME</Badge>
+                    )}
                   </td>
                   <td className="font-mono">
                     {d.target ? (
@@ -99,6 +106,11 @@ export const DomainsCard = ({ domains }: { domains: Domain[] }) => {
                         {d.dns_error && (
                           <span className="text-xs text-bad">
                             {d.dns_error}
+                          </span>
+                        )}
+                        {d.dns === "outside" && (
+                          <span className="text-xs text-ink-muted">
+                            Not in your zones: send it to the tunnel yourself
                           </span>
                         )}
                       </span>

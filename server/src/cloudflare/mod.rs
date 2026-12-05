@@ -1,7 +1,10 @@
 //! Cloudflare, kept in step with Meridian's record. One tunnel that every
 //! node's connector serves (its token sealed for `vault::Binding::TunnelToken`),
-//! and a proxied CNAME to it for each of every service's domains, made and
-//! removed only by Meridian (`dns_records`). The proxy on the node a request
+//! and a proxied CNAME to it for each of every service's domains in a zone
+//! the token sees, made and removed only by Meridian (`dns_records`). A
+//! domain in no such zone is served all the same, with no record: someone
+//! else sends it to the tunnel, such as a Cloudflare for SaaS custom
+//! hostname whose fallback origin is on it. The proxy on the node a request
 //! lands on sends it on, over the mesh, to the node its service runs on;
 //! Cloudflare terminates TLS at its edge.
 //!
@@ -30,7 +33,7 @@ mod reconciler;
 pub mod rows;
 mod settings;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use serde::{Deserialize, Deserializer};
@@ -197,4 +200,8 @@ pub struct Status {
     /// The problems that name one domain, by name: the record it wanted for
     /// that domain and couldn't make.
     pub domains: BTreeMap<String, String>,
+    /// The domains in no zone the token sees: served all the same, with no
+    /// record of Meridian's. Someone else sends them to the tunnel, such as
+    /// a Cloudflare for SaaS custom hostname whose fallback origin is on it.
+    pub outside: BTreeSet<String>,
 }

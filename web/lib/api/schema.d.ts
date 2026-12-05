@@ -847,7 +847,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Serve the service on a domain, in a zone the Cloudflare token can see */
+        /** Serve the service on a domain */
         post: operations["addServiceDomain"];
         delete?: never;
         options?: never;
@@ -1346,13 +1346,13 @@ export interface components {
             /** Format: int64 */
             project_id: number;
             project_name: string;
-            /** @description The CNAME's content, the tunnel's <id>.cfargotunnel.com; null while there is no tunnel. */
+            /** @description The CNAME's content, the tunnel's <id>.cfargotunnel.com; null while there is no tunnel. For a domain outside the zones, where to send it. */
             target: string | null;
             /**
-             * @description ok: Meridian made the CNAME to the tunnel. pending: not made yet. problem: the last pass couldn't make it (dns_error says why). null while Cloudflare isn't connected.
+             * @description ok: Meridian made the CNAME to the tunnel. pending: not made yet. problem: the last pass couldn't make it (dns_error says why). outside: in no zone the token sees, so served with no record of Meridian's; someone else sends it to the tunnel, such as a Cloudflare for SaaS custom hostname. null while Cloudflare isn't connected.
              * @enum {string|null}
              */
-            dns: "ok" | "pending" | "problem" | null;
+            dns: "ok" | "pending" | "problem" | "outside" | null;
             dns_error: string | null;
         };
         IntegrationList: {
@@ -4219,7 +4219,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Added; its record follows within a minute. */
+            /** @description Added; in a zone the Cloudflare token sees, its record follows within a minute. */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -4237,22 +4237,13 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The domain isn't one, is taken, or isn't in a zone the token can see. */
+            /** @description The domain isn't one, or is taken. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["FormErrors"];
-                };
-            };
-            /** @description Cloudflare didn't answer. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
                 };
             };
         };

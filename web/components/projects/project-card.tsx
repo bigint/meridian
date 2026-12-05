@@ -16,15 +16,16 @@ import { lastDeploy, type ProjectRow } from "./project-row";
 // takes the pointer or focus sits above it (relative z-1).
 export const ProjectCard = ({
   row,
-  off
+  unavailable
 }: {
   row: ProjectRow;
-  // History is off fleet-wide, which the page already says.
-  off: boolean;
+  // History is unavailable fleet-wide (ClickHouse isn't answering), which
+  // the page already says.
+  unavailable: boolean;
 }) => {
   const { project, services } = row;
   const deploy = lastDeploy(row.newest);
-  const failed = !off && row.error !== null && row.error !== undefined;
+  const failed = !unavailable && row.error !== null && row.error !== undefined;
   return (
     <div className="relative flex flex-col rounded-card border border-line bg-canvas hover:border-line-strong">
       {failed && (
@@ -70,7 +71,7 @@ export const ProjectCard = ({
             })}
           </ul>
         )}
-        {!off && !row.error && (
+        {!unavailable && !row.error && (
           <>
             <div className="flex flex-col gap-1">
               <div className="flex items-baseline justify-between gap-2 text-xs text-ink-muted">

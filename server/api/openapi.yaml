@@ -1057,7 +1057,7 @@ paths:
     get:
       tags:
       - GitHub
-      summary: Whether Meridian has a GitHub token, and where it comes from
+      summary: Whether Meridian has a GitHub token
       operationId: getGitHub
       responses:
         '200':
@@ -2875,27 +2875,11 @@ components:
     GitHubStatus:
       type: object
       required:
-      - mode
-      - token_from
       - connected
       properties:
-        mode:
-          type: string
-          description: How Meridian reaches GitHub now.
-          enum:
-          - token
-          - none
-        token_from:
-          type:
-          - string
-          - 'null'
-          description: Where the personal access token comes from, when there is one.
-          enum:
-          - settings
-          - environment
-          - null
         connected:
           type: boolean
+          description: Whether Meridian has a GitHub token.
     HistoryError:
       type: object
       required:
@@ -3158,10 +3142,8 @@ components:
       type: object
       required:
       - key
-      - secret
       - removable
       - set
-      - value
       - from
       - status
       - tone
@@ -3170,18 +3152,10 @@ components:
         key:
           type: string
           description: Such as GITHUB_PAT.
-        secret:
-          type: boolean
-          description: A secret's value is sealed and never shown again.
         removable:
           type: boolean
         set:
           type: boolean
-        value:
-          type:
-          - string
-          - 'null'
-          description: The value, when it isn't secret.
         from:
           type:
           - string
@@ -3425,12 +3399,6 @@ components:
           type: number
           format: double
           description: Cores busy
-        disk_read:
-          type: number
-          format: double
-        disk_write:
-          type: number
-          format: double
         id:
           type: string
           description: The container's full id

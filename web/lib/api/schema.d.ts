@@ -509,7 +509,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Whether Meridian has a GitHub token, and where it comes from */
+        /** Whether Meridian has a GitHub token */
         get: operations["getGitHub"];
         put?: never;
         post?: never;
@@ -1213,16 +1213,7 @@ export interface components {
             repos: components["schemas"]["GitHubRepo"][];
         };
         GitHubStatus: {
-            /**
-             * @description How Meridian reaches GitHub now.
-             * @enum {string}
-             */
-            mode: "token" | "none";
-            /**
-             * @description Where the personal access token comes from, when there is one.
-             * @enum {string|null}
-             */
-            token_from: "settings" | "environment" | null;
+            /** @description Whether Meridian has a GitHub token. */
             connected: boolean;
         };
         HistoryError: {
@@ -1334,12 +1325,8 @@ export interface components {
         Integration: {
             /** @description Such as GITHUB_PAT. */
             key: string;
-            /** @description A secret's value is sealed and never shown again. */
-            secret: boolean;
             removable: boolean;
             set: boolean;
-            /** @description The value, when it isn't secret. */
-            value: string | null;
             /**
              * @description Where the value in use comes from.
              * @enum {string|null}
@@ -1446,10 +1433,6 @@ export interface components {
              * @description Cores busy
              */
             cpu_cores?: number;
-            /** Format: double */
-            disk_read?: number;
-            /** Format: double */
-            disk_write?: number;
             /** @description The container's full id */
             id: string;
             /**

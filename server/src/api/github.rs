@@ -12,12 +12,11 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
 use super::model::{
-    ErrorBody, GitHubBranchList, GitHubMode, GitHubRepo, GitHubRepoList, GitHubStatus,
-    ListGitHubBranchesParams, ValueSource,
+    ErrorBody, GitHubBranchList, GitHubRepo, GitHubRepoList, GitHubStatus, ListGitHubBranchesParams,
 };
 use super::{ApiError, AppState, Path};
 use crate::githost::{GitError, GitErrorKind};
-use crate::github::{self, TokenFrom};
+use crate::github;
 
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -26,7 +25,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(list_github_branches))
 }
 
-/// Whether Meridian has a GitHub token, and where it comes from
+/// Whether Meridian has a GitHub token
 #[utoipa::path(
     get,
     path = "/api/github",
@@ -36,27 +35,10 @@ pub fn routes() -> OpenApiRouter<AppState> {
     )
 )]
 async fn get_github(State(state): State<AppState>) -> Json<GitHubStatus> {
-    let token_from = github::token_from(&state.store, state.vault.as_ref(), &state.config)
+    let connected = github::token_from(&state.store, state.vault.as_ref(), &state.config)
         .await
-        .map(ValueSource::from);
-    Json(GitHubStatus {
-        mode: if token_from.is_some() {
-            GitHubMode::Token
-        } else {
-            GitHubMode::None
-        },
-        token_from,
-        connected: token_from.is_some(),
-    })
-}
-
-impl From<TokenFrom> for ValueSource {
-    fn from(from: TokenFrom) -> Self {
-        match from {
-            TokenFrom::Settings => Self::Settings,
-            TokenFrom::Environment => Self::Environment,
-        }
-    }
+        .is_some();
+    Json(GitHubStatus { connected })
 }
 
 /// A GitHub failure for the browser, with its message, which is written for

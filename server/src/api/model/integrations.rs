@@ -42,13 +42,8 @@ pub enum DnsState {
 pub struct Integration {
     /// Such as GITHUB_PAT.
     pub key: String,
-    /// A secret's value is sealed and never shown again.
-    pub secret: bool,
     pub removable: bool,
     pub set: bool,
-    /// The value, when it isn't secret.
-    #[schema(required)]
-    pub value: Option<String>,
     #[schema(schema_with = integration_from, required)]
     pub from: Option<ValueSource>,
     /// How it is doing, in a few words.

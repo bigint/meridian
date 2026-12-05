@@ -35,7 +35,6 @@ impl Launch {
             ("NODE_ENV".to_owned(), "production".to_owned()),
             ("PORT".to_owned(), port.to_owned()),
             ("HOSTNAME".to_owned(), host.to_owned()),
-            ("MERIDIAN_VERSION".to_owned(), config.version.clone()),
             ("PATH".to_owned(), CHILD_PATH.to_owned()),
         ];
         let dir = PathBuf::from(&config.web_dir);

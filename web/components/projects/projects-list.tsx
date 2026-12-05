@@ -79,7 +79,7 @@ export const ProjectsList = () => {
   if (!projects) return <Pending queries={[read]} />;
   if (projects.length === 0) return <NoProjects />;
 
-  const off = historyCode(fleet.error);
+  const unavailable = historyCode(fleet.error);
   const query = filter.trim();
   const needle = query.toLowerCase();
   const shown = rows
@@ -140,9 +140,9 @@ export const ProjectsList = () => {
         services={all}
         fleet={fleet}
         deploys={deploys.data?.deployments ?? []}
-        off={off !== null}
+        unavailable={unavailable !== null}
       />
-      {off && <HistoryState query={fleet}>{() => null}</HistoryState>}
+      {unavailable && <HistoryState query={fleet}>{() => null}</HistoryState>}
 
       <div className="flex flex-wrap items-center gap-3">
         <div className="relative max-w-sm min-w-60 flex-1">
@@ -200,7 +200,11 @@ export const ProjectsList = () => {
             aria-label="Projects"
           >
             {shown.map((r) => (
-              <ProjectCard key={r.project.id} row={r} off={off !== null} />
+              <ProjectCard
+                key={r.project.id}
+                row={r}
+                unavailable={unavailable !== null}
+              />
             ))}
             <Link
               href="/projects/new"
@@ -216,7 +220,11 @@ export const ProjectsList = () => {
         </div>
       ) : (
         <div className="flex flex-col gap-2">
-          <ProjectsTable rows={shown} off={off !== null} empty={noMatch} />
+          <ProjectsTable
+            rows={shown}
+            unavailable={unavailable !== null}
+            empty={noMatch}
+          />
           <p className="text-xs text-ink-muted">
             {pluralize(shown.length, "project")} · sorted by{" "}
             {SORTS.find((s) => s.key === sort)?.label.toLowerCase()}

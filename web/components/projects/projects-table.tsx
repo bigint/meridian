@@ -13,12 +13,13 @@ import { lastDeploy, type ProjectRow } from "./project-row";
 // the filter leaves no row.
 export const ProjectsTable = ({
   rows,
-  off,
+  unavailable,
   empty
 }: {
   rows: ProjectRow[];
-  // History is off fleet-wide: no traffic, CPU or memory columns.
-  off: boolean;
+  // History is unavailable fleet-wide (ClickHouse isn't answering): no
+  // traffic, CPU or memory columns.
+  unavailable: boolean;
   empty: React.ReactNode;
 }) => {
   return (
@@ -30,7 +31,7 @@ export const ProjectsTable = ({
             <th scope="col">Services</th>
             <th scope="col">Health</th>
             <th scope="col">Last deploy</th>
-            {!off && (
+            {!unavailable && (
               <>
                 <th scope="col" className="text-end">
                   Requests, 24h
@@ -50,7 +51,7 @@ export const ProjectsTable = ({
         </thead>
         <tbody>
           {rows.length === 0 && (
-            <EmptyRow columns={off ? 5 : 8}>{empty}</EmptyRow>
+            <EmptyRow columns={unavailable ? 5 : 8}>{empty}</EmptyRow>
           )}
           {rows.map((r) => {
             const deploy = lastDeploy(r.newest);
@@ -99,7 +100,7 @@ export const ProjectsTable = ({
                     <span className="text-ink-muted">None yet</span>
                   )}
                 </td>
-                {!off && (
+                {!unavailable && (
                   <>
                     <td className="text-end whitespace-nowrap">
                       <span className="inline-flex items-center gap-2.5">

@@ -89,7 +89,7 @@ export const TrafficView = () => {
       (r) => r.data?.warnings ?? []
     )
   );
-  const off = historyCode(summary.error) !== null;
+  const unavailable = historyCode(summary.error) !== null;
 
   const view = live.data;
   const n = view?.sources.length ?? 0;
@@ -126,7 +126,7 @@ export const TrafficView = () => {
         </label>
       </PageHeader>
 
-      {!off && (
+      {!unavailable && (
         <div className="flex flex-wrap items-center gap-3">
           <RangePicker value={range} onChange={setRange} />
           <span className="text-xs text-ink-muted">{RANGE_NOTE[range]}</span>
@@ -138,7 +138,7 @@ export const TrafficView = () => {
         </div>
       )}
 
-      {off ? (
+      {unavailable ? (
         <HistoryState query={summary}>{null}</HistoryState>
       ) : (
         <>

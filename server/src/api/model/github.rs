@@ -1,37 +1,12 @@
 //! GitHub: the connection, and the repositories and branches it can read.
 
 use serde::{Deserialize, Serialize};
-use utoipa::openapi::RefOr;
-use utoipa::openapi::schema::Schema;
 use utoipa::{IntoParams, ToSchema};
-
-use super::integrations::ValueSource;
-use super::schema::{described_enum, nullable_enum};
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
-#[serde(rename_all = "lowercase")]
-pub enum GitHubMode {
-    Token,
-    None,
-}
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct GitHubStatus {
-    #[schema(schema_with = mode)]
-    pub mode: GitHubMode,
-    #[schema(schema_with = token_from, required)]
-    pub token_from: Option<ValueSource>,
+    /// Whether Meridian has a GitHub token.
     pub connected: bool,
-}
-
-fn mode() -> RefOr<Schema> {
-    described_enum::<GitHubMode>("How Meridian reaches GitHub now.")
-}
-
-fn token_from() -> RefOr<Schema> {
-    nullable_enum::<ValueSource>(Some(
-        "Where the personal access token comes from, when there is one.",
-    ))
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]

@@ -21,13 +21,14 @@ export const ProjectsSummary = ({
   services,
   fleet,
   deploys,
-  off
+  unavailable
 }: {
   services: readonly ServiceSummary[];
   fleet: Read<HistorySummary>;
   deploys: readonly Deployment[];
-  // History is off: no request or error tiles.
-  off: boolean;
+  // History is unavailable (ClickHouse isn't answering): no request or
+  // error tiles.
+  unavailable: boolean;
 }) => {
   const { active, busy, failed } = tally(services);
   const capped = deploys.length >= RECENT;
@@ -56,7 +57,7 @@ export const ProjectsSummary = ({
         tone="ok"
         note={`${busy} deploying · ${failed} failed`}
       />
-      {!off && (
+      {!unavailable && (
         <>
           <HistoryTile
             label="Requests"

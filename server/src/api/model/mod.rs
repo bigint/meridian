@@ -70,8 +70,7 @@ pub use explorer::{
 };
 pub use field::Field;
 pub use github::{
-    GitHubBranchList, GitHubMode, GitHubRepo, GitHubRepoList, GitHubStatus,
-    ListGitHubBranchesParams,
+    GitHubBranchList, GitHubRepo, GitHubRepoList, GitHubStatus, ListGitHubBranchesParams,
 };
 pub use history::{
     DeployMarker, HistoryError, HistoryErrorCode, HistoryInvalid, HistoryLine, HistoryPoint,

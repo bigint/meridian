@@ -87,21 +87,20 @@ impl Counters {
         })
     }
 
-    /// Container `id`'s entry in a stats frame, from `prev` to `self`; none
-    /// when the samples are out of order, as there is no interval.
+    /// The rates from `prev` to `self`; none when the samples are out of
+    /// order, as there is no interval.
     #[expect(
         clippy::cast_precision_loss,
         reason = "counter deltas are far below 2^52"
     )]
-    pub fn since(&self, prev: &Self, id: &str) -> Option<ContainerStats> {
+    pub fn since(&self, prev: &Self) -> Option<Rates> {
         let seconds = (self.at - prev.at).as_seconds_f64();
         if seconds <= 0.0 {
             return None;
         }
         // A counter that went down was reset: the container restarted.
         let rate = |cur: u64, prev: u64| cur.checked_sub(prev).map_or(0.0, |d| d as f64 / seconds);
-        Some(ContainerStats {
-            id: id.to_owned(),
+        Some(Rates {
             cpu_cores: round_to(rate(self.cpu_ns, prev.cpu_ns) / 1e9, 3),
             memory_used: self.mem_used,
             memory_limit: self.mem_limit,
@@ -110,6 +109,35 @@ impl Counters {
             disk_read: round_to(rate(self.disk_read, prev.disk_read), 1),
             disk_write: round_to(rate(self.disk_write, prev.disk_write), 1),
         })
+    }
+}
+
+/// A container between two samples: gauges as the later one has them, and
+/// rates in bytes a second.
+#[derive(Debug, Clone, Copy)]
+pub struct Rates {
+    /// CPU in use, in cores.
+    pub cpu_cores: f64,
+    pub memory_used: u64,
+    pub memory_limit: u64,
+    pub net_rx: f64,
+    pub net_tx: f64,
+    pub disk_read: f64,
+    pub disk_write: f64,
+}
+
+impl Rates {
+    /// Container `id`'s entry in a stats frame. The disk rates stay out:
+    /// only the history rows carry them.
+    pub fn frame(self, id: &str) -> ContainerStats {
+        ContainerStats {
+            id: id.to_owned(),
+            cpu_cores: self.cpu_cores,
+            memory_used: self.memory_used,
+            memory_limit: self.memory_limit,
+            net_rx: self.net_rx,
+            net_tx: self.net_tx,
+        }
     }
 }
 

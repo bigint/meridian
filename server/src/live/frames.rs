@@ -70,12 +70,6 @@ pub struct ContainerStats {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     cpu_cores: Option<f64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[schema(nullable = false)]
-    disk_read: Option<f64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[schema(nullable = false)]
-    disk_write: Option<f64>,
     /// The container's full id
     id: String,
     /// Bytes
@@ -116,8 +110,6 @@ pub fn parse_stats(frame: StatsFrame) -> Stats {
         .take(MAX_LIVE_CONTAINERS)
         .map(|container| ContainerStats {
             cpu_cores: number(container.cpu_cores),
-            disk_read: number(container.disk_read),
-            disk_write: number(container.disk_write),
             id: container.id,
             memory_limit: Some(bytes(container.memory_limit)),
             memory_used: Some(bytes(container.memory_used)),

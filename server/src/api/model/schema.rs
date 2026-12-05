@@ -7,18 +7,6 @@ use utoipa::openapi::schema::{Schema, SchemaType, Type};
 use utoipa::openapi::{Ref, RefOr};
 use utoipa::{PartialSchema, ToSchema};
 
-/// An inline string enum with a description. The derive writes a described
-/// inline enum as an `allOf` of the enum and an object carrying the
-/// description, and `schema_with` drops the field's doc comment, so the
-/// description comes in here.
-pub fn described_enum<E: PartialSchema>(description: &str) -> RefOr<Schema> {
-    let mut schema = E::schema();
-    if let RefOr::T(Schema::Object(object)) = &mut schema {
-        object.description = Some(description.to_owned());
-    }
-    schema
-}
-
 /// A string enum that may be null, as one schema typed both string and null
 /// beside the values. The derive writes `Option<Enum>` as a `oneOf` of the
 /// enum and null, which clients read as another type, and `schema_with`

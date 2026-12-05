@@ -106,7 +106,7 @@ impl Metrics {
             let Some(prev) = self.prev.insert(id.clone(), cur) else {
                 continue;
             };
-            let Some(rates) = cur.since(&prev, &id) else {
+            let Some(rates) = cur.since(&prev) else {
                 continue;
             };
             let meta = tokio::select! {

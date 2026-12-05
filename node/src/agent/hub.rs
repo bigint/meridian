@@ -143,7 +143,7 @@ impl Samples {
     /// to compare.
     pub fn frame(&self, id: &str, now: Instant) -> Option<ContainerStats> {
         match (self.prev, self.cur) {
-            (Some(prev), Some(cur)) if self.fresh(now) => cur.since(&prev, id),
+            (Some(prev), Some(cur)) if self.fresh(now) => cur.since(&prev).map(|r| r.frame(id)),
             _ => None,
         }
     }

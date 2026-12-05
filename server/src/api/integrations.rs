@@ -27,7 +27,7 @@ use crate::cloudflare::rows::{self, TunnelRow};
 use crate::cloudflare::{self, CloudflareError};
 use crate::events::{self, Event};
 use crate::form::FieldErrors;
-use crate::github;
+use crate::github::{self, TokenFrom};
 use crate::store;
 use crate::vault::{Secret, secrets};
 
@@ -118,14 +118,21 @@ async fn list_integrations(
     }))
 }
 
+impl From<TokenFrom> for ValueSource {
+    fn from(from: TokenFrom) -> Self {
+        match from {
+            TokenFrom::Settings => Self::Settings,
+            TokenFrom::Environment => Self::Environment,
+        }
+    }
+}
+
 /// A secret key with nothing known about it yet.
 fn secret_key(key: &str) -> Integration {
     Integration {
         key: key.to_owned(),
-        secret: true,
         removable: false,
         set: false,
-        value: None,
         from: None,
         status: None,
         tone: None,

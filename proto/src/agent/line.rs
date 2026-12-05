@@ -131,8 +131,6 @@ pub struct ContainerStats {
     pub memory_limit: u64,
     pub net_rx: f64,
     pub net_tx: f64,
-    pub disk_read: f64,
-    pub disk_write: f64,
 }
 
 /// A `logs` frame: lines, or the answer to a tail the agent won't or can't

@@ -95,8 +95,8 @@ export const BoardView = ({ path }: { path: string }) => {
     queries.recentDeployments({ status: "queued,building,deploying" })
   );
   const summary = useQuery(queries.historySummary({ scope: "fleet", range }));
-  // With history off, the other history reads wait for it to come on
-  // rather than each asking and being refused.
+  // While history is unavailable (ClickHouse isn't answering), the other
+  // history reads wait for it to answer rather than each asking and failing.
   const on = { enabled: historyCode(summary.error) === null };
   const series = useQuery({
     ...queries.historySeries({ scope: "fleet", metrics: FLEET_METRICS, range }),
@@ -198,10 +198,10 @@ export const BoardView = ({ path }: { path: string }) => {
     })
   );
   const fleet = servers.data?.servers;
-  const off = historyCode(summary.error);
+  const unavailable = historyCode(summary.error);
 
   // The board's "Requests, 24h" column, from each service's requests; left out
-  // while history is off or the read failed.
+  // while history is unavailable or the read failed.
   let requests: ServiceRequests | null = null;
   if (byService.data) {
     const lines = byService.data.series;
@@ -318,7 +318,7 @@ export const BoardView = ({ path }: { path: string }) => {
       )}
 
       {/* No stats until a server is added: there is nothing to measure. */}
-      {!fleet?.length ? null : off ? (
+      {!fleet?.length ? null : unavailable ? (
         <HistoryState query={summary}>{null}</HistoryState>
       ) : (
         <>

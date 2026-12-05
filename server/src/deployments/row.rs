@@ -219,6 +219,27 @@ pub(super) async fn cancel_queued(
     .map(drop)
 }
 
+/// Cancels the service's deploying deployments older than `newer`, which
+/// replaces them: they never go live, and none is left for a node to fall
+/// back to should `newer` fail.
+pub async fn cancel_older_deploying(
+    db: impl PgExecutor<'_>,
+    service_id: i64,
+    newer: i64,
+    now: OffsetDateTime,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE deployments SET status = 'cancelled', finished_at = $1
+         WHERE service_id = $2 AND status = 'deploying' AND id < $3",
+    )
+    .bind(now)
+    .bind(service_id)
+    .bind(newer)
+    .execute(db)
+    .await
+    .map(drop)
+}
+
 /// Moves a queued or building deployment to cancelled, as finished at `now`,
 /// and returns it; `None` when it is past building, or isn't there.
 pub(super) async fn cancel(

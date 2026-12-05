@@ -122,7 +122,9 @@ pub async fn apply(
 /// repository and branch it builds now, the newest one on its way or else
 /// the active one, and runs its image again when it was built as the
 /// service is set; otherwise it builds that deployment's commit again, so a
-/// push still building, or changed variables, aren't left out. With no such
+/// push still building, or changed variables, aren't left out. One still
+/// queued or building as the service is set is returned as it is, not
+/// built twice; one that isn't is cancelled for the new build. With no such
 /// deployment it builds the last head. An image service deploys `image`,
 /// its image pinned just now (see [`Request::image`]).
 pub async fn redeploy(
@@ -214,10 +216,13 @@ struct Redeploy<'a> {
 /// head, or its last head, when asked to or when it has no deployment to go
 /// on. Otherwise it goes on from its newest deployment built from the
 /// repository and branch it builds now: the newest one still on its way
-/// past the active one, or the active one. That one's
-/// image runs again when it was built as the service is set now; else its
-/// commit is built again. An image service always takes its settings'
-/// image, pinned to the digest its tag names now.
+/// past the active one, or the active one. One still queued or building is
+/// returned as it is when it was made as the service is set now, and else
+/// cancelled. One with an image runs it again when it was built as the
+/// service is set now; else its commit is built again. An image service
+/// always takes its settings' image, pinned to the digest its tag names
+/// now. A deployment that goes straight to deploying replaces the older
+/// ones still deploying.
 async fn redeploy_tx(
     conn: &mut PgConnection,
     vault: Option<&Vault>,
@@ -247,6 +252,11 @@ async fn redeploy_tx(
             .await?
             .filter(current)
             .or_else(|| active.clone().filter(current));
+    }
+    if let Some(d) = &newest
+        && unbuilt_as_set(conn, vault, svc, d, now).await?
+    {
+        return Ok(d.clone());
     }
     let Some(running) = built_as_set(conn, vault, svc, newest.as_ref()).await? else {
         // An image service's last head is an image, not a commit.
@@ -300,6 +310,9 @@ async fn redeploy_tx(
         },
     )
     .await?;
+    // It replaces older images not yet running, as a build's does when it
+    // lands.
+    row::cancel_older_deploying(&mut *conn, svc.id, deployment.id, now).await?;
     let mut details = events::summary(format!("Redeployed {}", svc.name));
     details.insert("deployment_id".to_owned(), json!(deployment.id));
     details.insert("kind".to_owned(), json!(kind.as_str()));
@@ -335,4 +348,29 @@ async fn built_as_set<'a>(
     }
     let same = sealed_as_now(conn, vault, svc.id, d.variables.as_deref()).await?;
     Ok(same.then_some(d))
+}
+
+/// Whether `d`, still queued or building, was made as `svc` is set now, with
+/// the same settings and variables: it is then the deployment asked for
+/// already, and another would build and roll out the same again. One that
+/// wasn't is cancelled, its builder hearing so at its next log post, as the
+/// one made instead replaces it: it would otherwise land first and go out
+/// before it.
+async fn unbuilt_as_set(
+    conn: &mut PgConnection,
+    vault: Option<&Vault>,
+    svc: &Service,
+    d: &Deployment,
+    now: OffsetDateTime,
+) -> Result<bool, DeployError> {
+    if !matches!(d.status, Status::Queued | Status::Building) {
+        return Ok(false);
+    }
+    if d.settings.0 == svc.settings.0
+        && sealed_as_now(conn, vault, svc.id, d.variables.as_deref()).await?
+    {
+        return Ok(true);
+    }
+    row::cancel(&mut *conn, d.id, now).await?;
+    Ok(false)
 }

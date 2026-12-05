@@ -79,7 +79,7 @@ fn deploy_error(err: DeployError, kind: &str) -> ApiError {
         DeployError::NotFound => ApiError::not_found(kind),
         DeployError::NothingToApply => conflict("There are no changes to deploy."),
         DeployError::NoImage => conflict(
-            "This deployment has no image to roll back to: it never built one, or the image was cleaned up.",
+            "This deployment has no image to roll back to: it never went live, or the image was cleaned up.",
         ),
         DeployError::NotCancellable => {
             conflict("Only a queued or building deployment can be cancelled.")

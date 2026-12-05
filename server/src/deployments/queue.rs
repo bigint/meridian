@@ -48,9 +48,9 @@ pub async fn queue(
 /// just read, becomes the service's last head; an image service's goes
 /// straight to deploying, with the request's pinned image, which becomes
 /// its last head, so every node runs the same image and a rollback runs it
-/// again. A pinned image that isn't the settings' image pinned, since they
-/// changed after it was read, is [`DeployError::SourceChanged`]. Pass a
-/// write transaction.
+/// again, and it replaces the service's older deploying ones. A pinned
+/// image that isn't the settings' image pinned, since they changed after it
+/// was read, is [`DeployError::SourceChanged`]. Pass a write transaction.
 pub async fn queue_tx(
     conn: &mut PgConnection,
     vault: Option<&Vault>,
@@ -102,6 +102,11 @@ pub(super) async fn enqueue(
     )
     .await?;
     row::cancel_queued(&mut *conn, svc.id, deployment.id, now).await?;
+    if status == Status::Deploying {
+        // A newer image replaces older ones not yet running, as a build's
+        // does when it lands.
+        row::cancel_older_deploying(&mut *conn, svc.id, deployment.id, now).await?;
+    }
     if branch_head && !head.is_empty() {
         service::set_head(&mut *conn, svc.id, head, now).await?;
     }

@@ -98,12 +98,15 @@ pub fn spawn(state: &AppState, tasks: &mut Tasks) {
             }
         }
     };
+    // A build is quiet no sooner than its timeout after Meridian started:
+    // its builder may have kept building while Meridian was down.
+    let up = store::now();
     let sweep = {
         let state = state.clone();
         move || {
             let state = state.clone();
             async move {
-                match buildjobs::fail_quiet_builds(&state.store, store::now()).await {
+                match buildjobs::fail_quiet_builds(&state.store, up, store::now()).await {
                     Ok(0) => {}
                     Ok(count) => {
                         tracing::info!(count, "failed quiet builds");

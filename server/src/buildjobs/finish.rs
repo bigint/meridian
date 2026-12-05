@@ -181,15 +181,7 @@ async fn land(
         .await?;
         // A newer image replaces older ones not yet running: they never go
         // live.
-        sqlx::query(
-            "UPDATE deployments SET status = 'cancelled', finished_at = $1
-             WHERE service_id = $2 AND status = 'deploying' AND id < $3",
-        )
-        .bind(now)
-        .bind(current.service_id)
-        .bind(current.id)
-        .execute(&mut **tx)
-        .await?;
+        deployments::cancel_older_deploying(&mut **tx, current.service_id, current.id, now).await?;
         Ok(Outcome::Deploying)
     }
 }

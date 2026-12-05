@@ -30,7 +30,10 @@ pub use self::cancel::cancel;
 pub use self::queue::{Request, queue, queue_tx};
 pub use self::retry::retry;
 pub use self::rollback::rollback;
-pub use self::row::{Deployment, active, current, get, oldest_queued, set_status, with_build_log};
+pub use self::row::{
+    Deployment, active, cancel_older_deploying, current, get, oldest_queued, set_status,
+    with_build_log,
+};
 pub use self::variables::{pending_variables, set_variables, variables};
 
 /// Why a deployment was made.
@@ -105,8 +108,8 @@ pub enum DeployError {
     /// to open them.
     #[error("deployments: variables need MERIDIAN_SECRETS_KEY")]
     NoVault,
-    /// A rollback to a deployment that never built, or whose image its
-    /// builder's registry has since given up.
+    /// A rollback to a deployment that never went live, so no image of it
+    /// ever ran, or whose image its builder's registry has since given up.
     #[error("deployments: no image to roll back to")]
     NoImage,
     /// An apply with nothing staged.

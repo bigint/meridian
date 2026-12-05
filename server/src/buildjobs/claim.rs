@@ -9,7 +9,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use meridian_proto::build::{BuildJob, COMMIT_SHA_ARG, DEPLOYMENT_ID_ARG};
 
-use super::{Builder, image_ref};
+use super::{Builder, image_ref, sweep};
 use crate::api::{ApiError, AppState};
 use crate::deployments::{Deployment, Status};
 use crate::service::Service;
@@ -17,14 +17,22 @@ use crate::vault::Vault;
 use crate::{deployments, service, store};
 
 /// Moves the oldest queued deployment to building, for this builder: 200
-/// with the job, or 204 when nothing is queued.
+/// with the job, or 204 when nothing is queued. First it lets go of the
+/// builds this builder claimed before and is done with (see
+/// [`sweep::let_go`]), so one whose claim it never heard back from goes
+/// out again at once.
 pub(super) async fn claim(
     State(state): State<AppState>,
     builder: Builder,
 ) -> Result<Response, ApiError> {
     let now = store::now();
     let mut tx = state.store.write().await?;
+    let let_go = sweep::let_go(&mut tx, builder.server.id, now).await?;
     let Some(d) = deployments::oldest_queued(&mut *tx).await? else {
+        tx.commit().await?;
+        if let_go {
+            state.live.changed();
+        }
         return Ok(StatusCode::NO_CONTENT.into_response());
     };
     let svc = service::get(&mut *tx, d.service_id)

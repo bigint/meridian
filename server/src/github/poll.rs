@@ -175,7 +175,9 @@ struct Seen<'a> {
 /// service is read again in the write transaction: GitHub or the registry
 /// took a while to answer, and meanwhile a rollback may have paused
 /// auto-deploy, or the source moved to another branch or image, whose head
-/// this isn't.
+/// this isn't. When the last head moved meanwhile, someone else read the
+/// head after this poll did, maybe a newer one: the next poll compares
+/// with theirs, rather than this one recording an older head over it.
 async fn consider(state: &AppState, polled: &Service, seen: &Seen<'_>) -> Result<(), PollError> {
     let now = store::now();
     let mut tx = state.store.write().await?;
@@ -189,7 +191,7 @@ async fn consider(state: &AppState, polled: &Service, seen: &Seen<'_>) -> Result
         } else {
             source.image == was.image
         };
-    if !same || svc.last_head.as_deref() == Some(seen.head) {
+    if !same || svc.last_head != polled.last_head {
         return Ok(());
     }
     if !svc.settings.auto_deploy || svc.auto_deploy_paused_at.is_some() || !seen.wanted {

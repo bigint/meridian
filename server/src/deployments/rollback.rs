@@ -16,8 +16,10 @@ use crate::vault::Vault;
 /// Deploys an earlier deployment's image, settings and variables again.
 /// They become the service's own, its draft is dropped, its queued,
 /// building and deploying deployments are cancelled, and auto-deploy is
-/// paused so the next push doesn't undo it. A deployment
-/// whose image its builder's registry gave up has none to roll back to.
+/// paused so the next push doesn't undo it. Only a deployment that went
+/// live, active or since replaced, is one to roll back to: one that failed,
+/// was cancelled or is still on its way never ran. Nor is one whose image
+/// its builder's registry gave up.
 pub async fn rollback(
     store: &Store,
     vault: Option<&Vault>,
@@ -31,7 +33,8 @@ pub async fn rollback(
         .ok_or(DeployError::NotFound)?;
     // Read under the write lock, as images are given up, so none goes
     // between this and the rollback.
-    if old.image.is_empty() || old.image_removed_at.is_some() {
+    let went_live = matches!(old.status, Status::Active | Status::Removed);
+    if !went_live || old.image.is_empty() || old.image_removed_at.is_some() {
         return Err(DeployError::NoImage);
     }
     let svc = service::get(&mut *tx, old.service_id)

@@ -5,7 +5,9 @@
 //!
 //! At start, builds claimed before a restart and never heard from go back to
 //! the queue; while Meridian runs, a build whose builder goes quiet fails.
-//! Both run in the scheduler ([`requeue_stale`], [`fail_quiet_builds`]).
+//! Both run in the scheduler ([`requeue_stale`], [`fail_quiet_builds`]). A
+//! builder runs one build at a time, so when it claims another, the builds
+//! it still holds go back to the queue, or fail once they have a log.
 //! Between builds, a builder asks which images its registry may let go of
 //! (`prune`).
 //!

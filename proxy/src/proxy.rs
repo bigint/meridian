@@ -20,7 +20,7 @@ use http::header::{
 use http::request::Parts;
 use http::uri::PathAndQuery;
 use http::{Extensions, Request, Response, StatusCode, Uri, Version};
-use http_body_util::{Either, Empty};
+use http_body_util::{BodyExt, Either, Full};
 use hyper::body::{Body, Frame, Incoming, SizeHint};
 use hyper::upgrade::OnUpgrade;
 use hyper_util::client::legacy::Client;
@@ -32,9 +32,9 @@ use tokio::sync::Semaphore;
 use crate::access_log::{self, AccessLog};
 use crate::remote::Remote;
 use crate::service::Service;
-use crate::table::{Lease, Table, host_only};
+use crate::table::{Lease, Table, Target, host_only};
 use crate::trust::Trust;
-use crate::upstream::{Capped, Progress, StallBody};
+use crate::upstream::{Capped, Progress, Saturated, StallBody};
 use meridian_proto::runtime::report;
 
 /// nginx's status for a client that went away before its response was
@@ -70,9 +70,16 @@ const HOP_BY_HOP: [HeaderName; 9] = [
     UPGRADE,
 ];
 
-/// What the proxy sends a backend: the client's body, or none for a request
-/// that may go to a second address, which an [`Incoming`] can't.
-type UpstreamBody = Either<StallBody<Incoming>, Empty<Bytes>>;
+/// What the proxy sends a backend: the client's body, streamed, or read
+/// whole for a request that may go to a second address, which an
+/// [`Incoming`] can't.
+type UpstreamBody = Either<StallBody<Incoming>, Full<Bytes>>;
+
+/// The largest request body read whole before it is sent, so the request
+/// can go to another copy of the service when the first can't be reached:
+/// form posts, logins and API writes. A larger one, or one of unknown
+/// length, is streamed and goes once.
+const MAX_KEPT_BODY: u64 = 64 * 1024;
 
 /// The client for backends: HTTP/1.1, pooled, its connections capped.
 pub type UpstreamClient = Client<Capped<HttpConnector>, UpstreamBody>;
@@ -199,8 +206,8 @@ impl Proxy {
 
         let upgrade = upgrade_protocol(&req);
         let client_upgrade = upgrade.is_some().then(|| hyper::upgrade::on(&mut req));
-        // Only a request with no body can be sent twice.
-        if !req.body().is_end_stream() {
+        // Only a request whose body is kept whole can be sent twice.
+        if !keepable(req.body()) {
             route.fallback = None;
         }
         let outgoing = match self.outgoing(req, &route.target, &host, peer, &client_ip, upgrade) {
@@ -225,18 +232,27 @@ impl Proxy {
     /// Where a request for `host` goes: this node's own copy of the
     /// service, with a copy on another node to fall back to when this one
     /// can't be reached (on the tunnel listener, which has the remote
-    /// routes); else a copy on another node.
+    /// routes); else a copy on another node. While this node's copy is
+    /// taken as unreachable, the other node's copy comes first and this one
+    /// is the fallback, so a request that can go only once doesn't fail on
+    /// it.
     fn route(&self, host: &str) -> Option<Route> {
         if let Some((service, lease)) = self.table.acquire(host) {
-            let fallback = self
+            let local = Arc::clone(lease.target());
+            let remote = self
                 .remote
                 .as_ref()
                 .and_then(|remote| remote.pick(host))
                 .map(|(target, _)| target);
+            let (target, fallback) = match remote {
+                Some(remote) if local.is_unreachable() => (remote, Some(local.addr().to_owned())),
+                remote => (local.addr().to_owned(), remote),
+            };
             return Some(Route {
-                target: lease.target().addr().to_owned(),
+                target,
                 fallback,
                 service: Some(service),
+                local: Some(local),
                 lease: Some(lease),
             });
         }
@@ -245,28 +261,38 @@ impl Proxy {
             target,
             fallback,
             service: None,
+            local: None,
             lease: None,
         })
     }
 
     /// Sends `outgoing` to the route's target and, when that can't be
-    /// reached and the route has a fallback, once more to the fallback: a
-    /// request that never connected never left. Failures are logged and
-    /// answered with their status: 408 for a client whose body stalled,
-    /// 504 for a backend that never answered, else 502.
+    /// reached and the route has a fallback, once more to the fallback, its
+    /// body read whole first: a request that never connected never left.
+    /// Failures are logged and answered with their status: 408 for a
+    /// client whose body stalled, 400 for one whose body broke off, 504 for
+    /// a backend that never answered, else 502.
     async fn send(
         &self,
         outgoing: Request<Incoming>,
         route: &Route,
         pending: &mut Guard,
     ) -> Result<Response<Incoming>, StatusCode> {
-        let failed = |target: &str, err: &Failure| {
-            tracing::warn!(
-                service = route.service_name(),
+        let sent = |target: &str, result: Result<Response<Incoming>, Failure>| {
+            route.note(
                 target,
-                error = %err,
-                "proxy error",
+                result
+                    .as_ref()
+                    .map_or_else(Failure::reached, |_| Some(true)),
             );
+            result.inspect_err(|err| {
+                tracing::warn!(
+                    service = route.service_name(),
+                    target,
+                    error = %err,
+                    "proxy error",
+                );
+            })
         };
         let Some(fallback) = &route.fallback else {
             let progress = Progress::start();
@@ -277,8 +303,8 @@ impl Proxy {
                     progress.clone(),
                 ))
             });
-            return self.request(outgoing, &progress).await.map_err(|err| {
-                failed(&route.target, &err);
+            let result = self.request(outgoing, &progress).await;
+            return sent(&route.target, result).map_err(|err| {
                 if progress.stalled() {
                     StatusCode::REQUEST_TIMEOUT
                 } else {
@@ -286,31 +312,45 @@ impl Proxy {
                 }
             });
         };
-        // The body is empty: send none, so the request can go again.
-        let (parts, _) = outgoing.into_parts();
-        let retry = match retargeted(&parts, fallback) {
+        let (parts, body) = outgoing.into_parts();
+        let progress = Progress::start();
+        let body = match StallBody::new(body, REQUEST_BODY_STALL_TIMEOUT, progress.clone())
+            .collect()
+            .await
+        {
+            Ok(body) => body.to_bytes(),
+            Err(err) => {
+                tracing::warn!(
+                    service = route.service_name(),
+                    error = %report(&*err),
+                    "request body",
+                );
+                return Err(if progress.stalled() {
+                    StatusCode::REQUEST_TIMEOUT
+                } else {
+                    StatusCode::BAD_REQUEST
+                });
+            }
+        };
+        let retry = match retargeted(&parts, fallback, body.clone()) {
             Ok(retry) => Some(retry),
             Err(err) => {
                 tracing::warn!(target = fallback, error = %report(&err), "invalid target");
                 None
             }
         };
-        let first = Request::from_parts(parts, Either::Right(Empty::new()));
-        let err = match self.request(first, &Progress::start()).await {
+        let first = Request::from_parts(parts, Either::Right(Full::new(body)));
+        let result = self.request(first, &Progress::start()).await;
+        let err = match sent(&route.target, result) {
             Ok(response) => return Ok(response),
             Err(err) => err,
         };
-        failed(&route.target, &err);
         let Some(retry) = retry.filter(|_| err.is_connect()) else {
             return Err(err.status());
         };
         pending.retarget(fallback);
-        self.request(retry, &Progress::start())
-            .await
-            .map_err(|err| {
-                failed(fallback, &err);
-                err.status()
-            })
+        let result = self.request(retry, &Progress::start()).await;
+        sent(fallback, result).map_err(|err| err.status())
     }
 
     /// Sends `req`, waiting for its response headers until the backend has
@@ -500,8 +540,29 @@ enum Failure {
 }
 
 impl Failure {
+    /// Whether the request never got a connection, and so never left.
     fn is_connect(&self) -> bool {
         matches!(self, Self::Client(err) if err.is_connect())
+    }
+
+    /// Whether the request reached its backend: `false` when the connect
+    /// to it failed, `None` when the connect only waited in vain for one of
+    /// the capped backend connections, which says nothing of the backend.
+    fn reached(&self) -> Option<bool> {
+        let Self::Client(err) = self else {
+            return Some(true);
+        };
+        if !err.is_connect() {
+            return Some(true);
+        }
+        let mut source = std::error::Error::source(err);
+        while let Some(cause) = source {
+            if cause.is::<Saturated>() {
+                return None;
+            }
+            source = cause.source();
+        }
+        Some(false)
     }
 
     fn status(&self) -> StatusCode {
@@ -528,15 +589,32 @@ impl std::fmt::Display for Failure {
 struct Route {
     target: String,
     /// Where the request goes when `target` can't be reached: another
-    /// node's copy of the service. Only a request with no body goes again.
+    /// copy of the service. Only a request whose body is kept whole (see
+    /// [`MAX_KEPT_BODY`]) goes again.
     fallback: Option<String>,
     /// `None` for a remote route.
     service: Option<Arc<Service>>,
+    /// This node's own copy of the service, the target or the fallback;
+    /// `None` for a remote route.
+    local: Option<Arc<Target>>,
     /// `None` for a remote route: another node's proxy drains its own.
     lease: Option<Lease>,
 }
 
 impl Route {
+    /// Notes on this node's own copy, when `addr` is its address, whether
+    /// a request reached it (see [`Failure::reached`]).
+    fn note(&self, addr: &str, reached: Option<bool>) {
+        let Some(local) = self.local.as_ref().filter(|local| local.addr() == addr) else {
+            return;
+        };
+        match reached {
+            Some(true) => local.reached(),
+            Some(false) => local.unreachable(),
+            None => {}
+        }
+    }
+
     fn service_name(&self) -> &str {
         self.service
             .as_ref()
@@ -800,14 +878,29 @@ fn upstream_uri(uri: &Uri, target: &str) -> Result<Uri, http::Error> {
         .build()
 }
 
-/// A bodiless copy of the request `parts` describe, sent to `target`
+/// Whether `body` can be read whole before it is sent, so its request can
+/// go twice: it is empty, or its known length is at most
+/// [`MAX_KEPT_BODY`].
+fn keepable(body: &Incoming) -> bool {
+    body.is_end_stream()
+        || body
+            .size_hint()
+            .upper()
+            .is_some_and(|len| len <= MAX_KEPT_BODY)
+}
+
+/// A copy of the request `parts` describe, with `body`, sent to `target`
 /// instead.
-fn retargeted(parts: &Parts, target: &str) -> Result<Request<UpstreamBody>, http::Error> {
+fn retargeted(
+    parts: &Parts,
+    target: &str,
+    body: Bytes,
+) -> Result<Request<UpstreamBody>, http::Error> {
     let mut req = Request::builder()
         .method(parts.method.clone())
         .version(parts.version)
         .uri(upstream_uri(&parts.uri, target)?)
-        .body(Either::Right(Empty::new()))?;
+        .body(Either::Right(Full::new(body)))?;
     *req.headers_mut() = parts.headers.clone();
     Ok(req)
 }

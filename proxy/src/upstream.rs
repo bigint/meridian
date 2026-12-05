@@ -65,7 +65,7 @@ where
         Box::pin(async move {
             let permit = tokio::time::timeout(wait, permits.acquire_owned())
                 .await
-                .map_err(|_| BoxError::from("too many backend connections open"))??;
+                .map_err(|_| Saturated)??;
             let io = inner.call(uri).await.map_err(Into::into)?;
             Ok(Held {
                 io,
@@ -74,6 +74,12 @@ where
         })
     }
 }
+
+/// A connect that found every capped backend connection in use for as long
+/// as it could wait: it says nothing of the backend it was for.
+#[derive(Debug, thiserror::Error)]
+#[error("too many backend connections open")]
+pub struct Saturated;
 
 /// A backend connection and its permit, given back when it closes.
 #[derive(Debug)]

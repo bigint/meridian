@@ -3,6 +3,7 @@
 //! Cloudflare's envelope (`success`, `errors`, `result`); a refusal becomes
 //! [`ApiAnswer`] with Cloudflare's own messages.
 
+use std::collections::BTreeSet;
 use std::fmt;
 
 use reqwest::{Method, Response};
@@ -55,15 +56,49 @@ pub struct Tunnel {
     #[serde(default, deserialize_with = "or_default")]
     pub status: String,
     #[serde(default, deserialize_with = "or_default")]
-    connections: Vec<IgnoredAny>,
+    connections: Vec<Connection>,
     #[serde(default)]
     deleted_at: Option<IgnoredAny>,
+}
+
+/// One of the connections a connector holds open to Cloudflare's edge; each
+/// connector holds several.
+#[derive(Clone, Debug, Default, Deserialize)]
+struct Connection {
+    /// The connector's id: one per cloudflared run, new each time it
+    /// starts.
+    #[serde(default, deserialize_with = "or_default")]
+    client_id: String,
+    /// Whether Cloudflare waits for the connector to connect again.
+    #[serde(default, deserialize_with = "or_default")]
+    is_pending_reconnect: bool,
 }
 
 impl Tunnel {
     /// How many connections the nodes' connectors hold open.
     pub fn connections(&self) -> usize {
         self.connections.len()
+    }
+
+    /// The connectors that hold a connection, serving or waiting to connect
+    /// again.
+    pub fn connectors(&self) -> BTreeSet<&str> {
+        self.connections
+            .iter()
+            .map(|c| c.client_id.as_str())
+            .filter(|id| !id.is_empty())
+            .collect()
+    }
+
+    /// The connectors serving: with a connection Cloudflare isn't waiting
+    /// on.
+    pub fn serving(&self) -> BTreeSet<&str> {
+        self.connections
+            .iter()
+            .filter(|c| !c.is_pending_reconnect)
+            .map(|c| c.client_id.as_str())
+            .filter(|id| !id.is_empty())
+            .collect()
     }
 
     /// Whether Cloudflare deleted it.
@@ -233,7 +268,7 @@ impl Client {
     }
 
     /// Gives the tunnel a new secret, base64: connectors holding the old
-    /// token can't connect again.
+    /// token can't connect again, but keep the connections they hold.
     pub async fn set_tunnel_secret(
         &self,
         account: &str,
@@ -246,16 +281,20 @@ impl Client {
             .map(drop)
     }
 
-    /// Cuts every connection the tunnel's connectors hold; each connects
-    /// again with the token it has.
-    pub async fn drop_connections(&self, account: &str, id: &str) -> Result<(), CloudflareError> {
-        self.call(
-            Method::DELETE,
-            self.tunnels(account, &[id, "connections"]),
-            None,
-        )
-        .await
-        .map(drop)
+    /// Cuts the connections of one connector, `client_id`; it connects again
+    /// only if the token it has still works. One already gone is no error.
+    pub async fn drop_connector(
+        &self,
+        account: &str,
+        id: &str,
+        client_id: &str,
+    ) -> Result<(), CloudflareError> {
+        let mut url = self.tunnels(account, &[id, "connections"]);
+        url.query_pairs_mut().append_pair("client_id", client_id);
+        match self.call(Method::DELETE, url, None).await {
+            Err(err) if !err.is_not_found() => Err(err),
+            _ => Ok(()),
+        }
     }
 
     /// The token a connector runs the tunnel with.

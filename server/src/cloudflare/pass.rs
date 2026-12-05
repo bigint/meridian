@@ -1,9 +1,11 @@
 //! One pass of the reconciler: make or adopt the tunnel, read its status and
-//! change its token once a node that had it is removed, then make, point and
-//! delete DNS records so that each of every service's domains is a CNAME to
-//! it. Records changed or deleted by hand at Cloudflare are put back. A
-//! record that fails is a problem of the pass, and the rest go on; only the
-//! record Meridian keeps failing to be read or written ends the pass early.
+//! change its token once a node that had it is removed (hanging up the
+//! connectors with the old token only once the nodes run the new one), then
+//! make, point and delete DNS records so that each of every service's
+//! domains is a CNAME to it. Records changed or deleted by hand at Cloudflare
+//! are put back. A record that fails is a problem of the pass, and the rest
+//! go on; only the record Meridian keeps failing to be read or written ends
+//! the pass early.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -14,9 +16,16 @@ use meridian_proto::runtime::report;
 use super::client::RECORD_COMMENT;
 use super::rows::{self, DnsRow, NewRecord, TunnelRow};
 use super::settings::Settings;
-use super::{Client, CloudflareError, ORIGIN, Record, Zone, tunnel_target, zone_for};
+use super::{Client, CloudflareError, ORIGIN, Record, Tunnel, Zone, tunnel_target, zone_for};
 use crate::store::{self, Store};
 use crate::vault::{Binding, Vault};
+use crate::{desired, servers};
+
+/// How long the connectors still running the tunnel's old token wait, at
+/// most, for every fetching node to run one with the new token: past it,
+/// they are hung up as soon as any connector runs the new one. A node busy
+/// with a long deploy replaces its connector only once that is done.
+const STALE_FOR: time::Duration = time::Duration::minutes(10);
 
 /// A pass in progress.
 pub(super) struct Pass<'a> {
@@ -112,19 +121,22 @@ impl<'a> Pass<'a> {
                 }
             },
         };
-        match self.check(&row, &tunnel_id).await {
-            Ok(true) => {
+        let tunnel = match self.check(&row, &tunnel_id).await {
+            Ok(None) => {
                 self.problem(
                     "The tunnel was deleted at Cloudflare; Meridian makes it again".to_owned(),
                 );
                 return Ok(None);
             }
-            Ok(false) => {}
-            Err(err) => self.problem(format!(
-                "The tunnel's status couldn't be read: {}",
-                report(&err)
-            )),
-        }
+            Ok(Some(tunnel)) => Some(tunnel),
+            Err(err) => {
+                self.problem(format!(
+                    "The tunnel's status couldn't be read: {}",
+                    report(&err)
+                ));
+                None
+            }
+        };
         if rows::rotation_due(self.store.read()).await? {
             match self.rotate(&tunnel_id).await {
                 Ok(()) => self.moved = true,
@@ -133,15 +145,26 @@ impl<'a> Pass<'a> {
                     report(&err)
                 )),
             }
+        } else if let Some(tunnel) = tunnel
+            && !row.stale_connectors.is_empty()
+            && let Err(err) = self.retire(&row, &tunnel_id, &tunnel).await
+        {
+            self.problem(format!(
+                "The connectors still running the tunnel's old token weren't hung up: {}",
+                report(&err)
+            ));
         }
         Ok(Some(tunnel_target(&tunnel_id)))
     }
 
     /// Gives the tunnel a new secret, so the token a removed node (or one
-    /// whose agent token was revoked) had stops working, and hangs up every
-    /// connector: the remaining nodes connect again with the new token from
-    /// their desired state. Only once the connections are cut is the token
-    /// kept, so a pass that fails part way starts over.
+    /// whose agent token was revoked) had can't connect again, and keeps the
+    /// new token for the nodes' desired state. Every connector up now runs
+    /// the old token and keeps its connections, so the tunnel keeps serving
+    /// while each node replaces its connector; they are kept as stale, for
+    /// [`Pass::retire`] to hang up the ones left, the removed node's among
+    /// them. A pass that fails part way starts over: until the token is
+    /// kept, no node has the secret it set.
     async fn rotate(&self, tunnel_id: &str) -> Result<(), CloudflareError> {
         let account = &self.settings.account_id;
         let mut secret = [0u8; 32];
@@ -149,13 +172,89 @@ impl<'a> Pass<'a> {
         self.client
             .set_tunnel_secret(account, tunnel_id, &STANDARD.encode(secret))
             .await?;
+        // Read after the secret changed: no connector can join with the old
+        // token from here on, and none has the new one yet.
+        let stale: Vec<String> = self
+            .client
+            .get_tunnel(account, tunnel_id)
+            .await?
+            .connectors()
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
         let token = self.client.tunnel_token(account, tunnel_id).await?;
         let sealed = self.vault.seal_str(Binding::TunnelToken, &token)?;
-        self.client.drop_connections(account, tunnel_id).await?;
         let mut tx = self.store.write().await?;
-        rows::set_tunnel_made(&mut *tx, Some(tunnel_id), Some(&sealed), store::now()).await?;
+        rows::set_tunnel_made(
+            &mut *tx,
+            Some(tunnel_id),
+            Some(&sealed),
+            &stale,
+            store::now(),
+        )
+        .await?;
         tx.commit().await?;
-        tracing::info!("cloudflare: the tunnel's token changed after a node lost its access");
+        tracing::info!(
+            stale = stale.len(),
+            "cloudflare: the tunnel's token changed after a node lost its access"
+        );
+        Ok(())
+    }
+
+    /// Hangs up the connectors still running the tunnel's old token, once
+    /// no node needs them: when each node whose meridian-node fetches its
+    /// desired state (and so has the new token) runs a connector with the
+    /// new one, or, past [`STALE_FOR`], as soon as any connector does. Until
+    /// then they keep serving, so a new token never leaves the tunnel with
+    /// no connector. A hung-up connector can't connect again: its token no
+    /// longer works.
+    async fn retire(
+        &mut self,
+        row: &TunnelRow,
+        tunnel_id: &str,
+        tunnel: &Tunnel,
+    ) -> Result<(), CloudflareError> {
+        let stale: BTreeSet<&str> = row.stale_connectors.iter().map(String::as_str).collect();
+        let left: Vec<&str> = tunnel
+            .connectors()
+            .into_iter()
+            .filter(|id| stale.contains(id))
+            .collect();
+        if !left.is_empty() {
+            let fresh = tunnel
+                .serving()
+                .into_iter()
+                .filter(|id| !stale.contains(id))
+                .count();
+            let now = store::now();
+            let fetching = servers::live_nodes(self.store.read())
+                .await?
+                .iter()
+                .filter(|node| desired::node_fetching(node, now))
+                .count();
+            let overdue = now - row.updated_at > STALE_FOR;
+            if fresh == 0 || (fresh < fetching && !overdue) {
+                if overdue {
+                    self.problem(
+                        "No node runs a connector with the tunnel's new token yet, so the connectors with the old one, a removed node's among them, keep serving".to_owned(),
+                    );
+                }
+                return Ok(());
+            }
+            let account = &self.settings.account_id;
+            for client_id in &left {
+                self.client
+                    .drop_connector(account, tunnel_id, client_id)
+                    .await?;
+            }
+            tracing::info!(
+                connectors = left.len(),
+                "cloudflare: hung up the connectors running the tunnel's old token"
+            );
+        }
+        let mut tx = self.store.write().await?;
+        rows::clear_stale_connectors(&mut *tx).await?;
+        tx.commit().await?;
         Ok(())
     }
 
@@ -186,16 +285,20 @@ impl<'a> Pass<'a> {
         let token = self.client.tunnel_token(account, &tunnel.id).await?;
         let sealed = self.vault.seal_str(Binding::TunnelToken, &token)?;
         let mut tx = self.store.write().await?;
-        rows::set_tunnel_made(&mut *tx, Some(&tunnel.id), Some(&sealed), store::now()).await?;
+        rows::set_tunnel_made(&mut *tx, Some(&tunnel.id), Some(&sealed), &[], store::now()).await?;
         tx.commit().await?;
         Ok(tunnel.id)
     }
 
-    /// Reads the tunnel's status. A tunnel deleted at Cloudflare is
-    /// forgotten, so the next pass makes it again: `true` says so. A tunnel
-    /// Cloudflare says isn't there is looked for by name before it is
-    /// forgotten, since a new tunnel means a new token on every node.
-    async fn check(&mut self, row: &TunnelRow, tunnel_id: &str) -> Result<bool, CloudflareError> {
+    /// Reads the tunnel's status, and gives the tunnel. A tunnel deleted at
+    /// Cloudflare is forgotten, so the next pass makes it again: `None` says
+    /// so. A tunnel Cloudflare says isn't there is looked for by name before
+    /// it is forgotten, since a new tunnel means a new token on every node.
+    async fn check(
+        &mut self,
+        row: &TunnelRow,
+        tunnel_id: &str,
+    ) -> Result<Option<Tunnel>, CloudflareError> {
         let account = &self.settings.account_id;
         let found = self.client.get_tunnel(account, tunnel_id).await;
         let gone = match &found {
@@ -210,9 +313,9 @@ impl<'a> Pass<'a> {
         if gone {
             self.moved = true;
             let mut tx = self.store.write().await?;
-            rows::set_tunnel_made(&mut *tx, None, None, store::now()).await?;
+            rows::set_tunnel_made(&mut *tx, None, None, &[], store::now()).await?;
             tx.commit().await?;
-            return Ok(true);
+            return Ok(None);
         }
         let tunnel = match found {
             Ok(tunnel) => tunnel,
@@ -229,7 +332,7 @@ impl<'a> Pass<'a> {
         let mut tx = self.store.write().await?;
         rows::set_tunnel_status(&mut *tx, status, connections, None, store::now()).await?;
         tx.commit().await?;
-        Ok(false)
+        Ok(Some(tunnel))
     }
 
     /// Keeps `err` as the tunnel's error.

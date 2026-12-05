@@ -6,9 +6,9 @@
 
 use std::collections::HashMap;
 use std::pin::pin;
-use std::sync::atomic::{AtomicUsize, Ordering, fence};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering, fence};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use arc_swap::ArcSwap;
 use tokio::sync::Notify;
@@ -56,14 +56,23 @@ fn normalize_hosts(hosts: &[String]) -> Vec<String> {
     out
 }
 
+/// How long a target whose connect failed is taken as unreachable: requests
+/// for its service go to a copy on another node first meanwhile.
+const UNREACHABLE_FOR: Duration = Duration::from_secs(10);
+
 /// One backend address. It counts the requests in flight to it, so a target
 /// that a deploy or remove has replaced can be drained before its container
-/// stops.
+/// stops, and remembers a failed connect for a while.
 #[derive(Debug)]
 pub struct Target {
     addr: String,
     in_flight: AtomicUsize,
     idle: Notify,
+    /// When the target was made: `down_until` counts from it.
+    made: Instant,
+    /// Until when, in milliseconds after `made`, the target is taken as
+    /// unreachable; 0 while it isn't.
+    down_until: AtomicU64,
 }
 
 impl Target {
@@ -72,12 +81,43 @@ impl Target {
             addr,
             in_flight: AtomicUsize::new(0),
             idle: Notify::new(),
+            made: Instant::now(),
+            down_until: AtomicU64::new(0),
         })
     }
 
     /// The backend's `host:port`.
     pub fn addr(&self) -> &str {
         &self.addr
+    }
+
+    /// Whether a connect to the backend failed within the last
+    /// [`UNREACHABLE_FOR`], with none reaching it since.
+    pub fn is_unreachable(&self) -> bool {
+        let until = self.down_until.load(Ordering::Relaxed);
+        until != 0 && self.age_ms() < until
+    }
+
+    /// Takes the backend as unreachable for [`UNREACHABLE_FOR`]: a connect
+    /// to it just failed.
+    pub fn unreachable(&self) {
+        let until = self
+            .age_ms()
+            .saturating_add(u64::try_from(UNREACHABLE_FOR.as_millis()).unwrap_or(u64::MAX));
+        self.down_until.store(until, Ordering::Relaxed);
+    }
+
+    /// Takes the backend as reachable again: a request reached it.
+    pub fn reached(&self) {
+        // Read first: most requests find nothing to clear, and leave the
+        // shared count's cache line alone.
+        if self.down_until.load(Ordering::Relaxed) != 0 {
+            self.down_until.store(0, Ordering::Relaxed);
+        }
+    }
+
+    fn age_ms(&self) -> u64 {
+        u64::try_from(self.made.elapsed().as_millis()).unwrap_or(u64::MAX)
     }
 
     fn lease(self: &Arc<Self>) -> Lease {
@@ -127,7 +167,7 @@ pub struct Lease(Arc<Target>);
 
 impl Lease {
     /// The target this lease holds.
-    pub fn target(&self) -> &Target {
+    pub fn target(&self) -> &Arc<Target> {
         &self.0
     }
 }

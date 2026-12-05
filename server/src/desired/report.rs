@@ -238,7 +238,7 @@ async fn settle(
 /// default interval, since meridian-node polls on its own clock).
 /// `servers.last_seen_at` doesn't count: the snapshot agent sets it, and
 /// it keeps reporting while meridian-node is down.
-fn node_fetching(node: &Server, now: OffsetDateTime) -> bool {
+pub fn node_fetching(node: &Server, now: OffsetDateTime) -> bool {
     node.node_seen_at.is_some() && !ingest::stale_at(node.node_seen_at, None, now)
 }
 

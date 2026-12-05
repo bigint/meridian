@@ -20,6 +20,11 @@ pub struct TunnelRow {
     /// Why the last check or make failed.
     pub error: Option<String>,
     pub checked_at: Option<OffsetDateTime>,
+    /// When its token was last set (see [`set_tunnel_made`]).
+    pub updated_at: OffsetDateTime,
+    /// The connectors that held the tunnel when its token last changed,
+    /// still running the old one: Cloudflare's client ids.
+    pub stale_connectors: Vec<String>,
 }
 
 /// A DNS record Meridian made.
@@ -84,7 +89,8 @@ pub async fn delete_account(db: impl PgExecutor<'_>) -> Result<(), sqlx::Error> 
 /// The tunnel, if Meridian has named one.
 pub async fn tunnel(db: impl PgExecutor<'_>) -> Result<Option<TunnelRow>, sqlx::Error> {
     sqlx::query_as::<_, TunnelRow>(
-        "SELECT account_id, name, tunnel_id, status, connections, error, checked_at
+        "SELECT account_id, name, tunnel_id, status, connections, error, checked_at,
+                updated_at, stale_connectors
          FROM tunnel WHERE id = 1",
     )
     .fetch_optional(db)
@@ -100,7 +106,8 @@ pub async fn create_tunnel(
 ) -> Result<TunnelRow, sqlx::Error> {
     sqlx::query_as::<_, TunnelRow>(
         "INSERT INTO tunnel (id, account_id, name, created_at, updated_at) VALUES (1, $1, $2, $3, $4)
-         RETURNING account_id, name, tunnel_id, status, connections, error, checked_at",
+         RETURNING account_id, name, tunnel_id, status, connections, error, checked_at,
+           updated_at, stale_connectors",
     )
     .bind(account_id)
     .bind(name)
@@ -111,20 +118,25 @@ pub async fn create_tunnel(
 }
 
 /// Keeps the id Cloudflare gave the tunnel and its sealed connector token,
-/// clearing its error; both `None` forget a tunnel Cloudflare deleted. Only
-/// this moves the row's `updated_at`, so that is when its token was last
-/// set (see [`rotation_due`]).
+/// with the connectors still running the token it replaced, clearing its
+/// error; both `None` forget a tunnel Cloudflare deleted. Only this moves
+/// the row's `updated_at`, so that is when its token was last set (see
+/// [`rotation_due`]).
 pub async fn set_tunnel_made(
     db: impl PgExecutor<'_>,
     tunnel_id: Option<&str>,
     token: Option<&[u8]>,
+    stale_connectors: &[String],
     now: OffsetDateTime,
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
-        "UPDATE tunnel SET tunnel_id = $1, token = $2, error = NULL, updated_at = $3 WHERE id = 1",
+        "UPDATE tunnel SET tunnel_id = $1, token = $2, stale_connectors = $3, error = NULL,
+           updated_at = $4
+         WHERE id = 1",
     )
     .bind(tunnel_id)
     .bind(token)
+    .bind(stale_connectors)
     .bind(now)
     .execute(db)
     .await
@@ -149,6 +161,15 @@ pub async fn rotation_due(db: impl PgExecutor<'_>) -> Result<bool, sqlx::Error> 
     )
     .fetch_one(db)
     .await
+}
+
+/// Forgets the connectors that ran the tunnel's old token, once they are
+/// hung up.
+pub async fn clear_stale_connectors(db: impl PgExecutor<'_>) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE tunnel SET stale_connectors = '{}' WHERE id = 1")
+        .execute(db)
+        .await
+        .map(drop)
 }
 
 /// Keeps what the last check found.

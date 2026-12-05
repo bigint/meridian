@@ -40,9 +40,7 @@ export const NodesCard = ({
             </Alert>
           )}
           <fieldset className="flex flex-col gap-2">
-            <legend className="text-xs font-medium text-ink-muted">
-              Runs on
-            </legend>
+            <legend className="sr-only">Runs on</legend>
             <Check align="center">
               <input
                 type="radio"

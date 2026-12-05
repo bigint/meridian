@@ -12,4 +12,15 @@ CREATE TABLE tunnel_connectors (
 
 CREATE INDEX tunnel_connectors_server_id ON tunnel_connectors (server_id);
 
+-- When Meridian last took each node's connectors, on its own clock. A node
+-- looks at its connectors just before each report, and reports them at
+-- least every minute between deploys, so the reconciler hangs up a
+-- connector no node reports only once every live node has reported since
+-- it found it: a node's new connector waits for that node, however busy or
+-- cut off it is.
+CREATE TABLE tunnel_reports (
+  server_id BIGINT PRIMARY KEY REFERENCES servers (id) ON DELETE CASCADE,
+  reported_at TIMESTAMPTZ NOT NULL
+);
+
 ALTER TABLE tunnel DROP COLUMN stale_connectors;

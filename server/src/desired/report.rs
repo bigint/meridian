@@ -68,8 +68,11 @@ pub async fn record(
         .rows_affected();
         moved |= changed > 0;
     }
-    if server.deleted_at.is_none() {
-        cloudflare::rows::put_connectors(&mut tx, server_id, &connectors(report)).await?;
+    if server.deleted_at.is_none()
+        && let Some(reported) = &report.connectors
+    {
+        let connectors = connectors(reported);
+        cloudflare::rows::put_connectors(&mut tx, server_id, &connectors, now).await?;
     }
     let mut settling = BTreeSet::new();
     for unit in &report.units {
@@ -408,7 +411,7 @@ fn proxy_address(server: &Server, reported: &str) -> Option<String> {
 /// The reported connectors that are well formed, each once, at most
 /// [`MAX_CONNECTORS`]: a UUID, as cloudflared makes its connector id, with
 /// a SHA-256 in lowercase hex.
-fn connectors(report: &Report) -> Vec<Connector> {
+fn connectors(reported: &[Connector]) -> Vec<Connector> {
     let uuid = |id: &str| {
         id.len() == 36
             && id.char_indices().all(|(at, c)| match at {
@@ -423,8 +426,7 @@ fn connectors(report: &Report) -> Vec<Connector> {
                 .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
     };
     let mut seen = HashSet::new();
-    report
-        .connectors
+    reported
         .iter()
         .filter(|c| uuid(&c.id) && sha256(&c.token_hash))
         .filter(|c| seen.insert(c.id.to_ascii_lowercase()))

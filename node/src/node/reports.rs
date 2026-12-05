@@ -3,8 +3,16 @@
 //! Statuses wait in the state file until Meridian takes them, so none is
 //! lost to a restart or an outage, and only a unit's newest status is
 //! kept: Meridian keeps only that. Reporting never holds back applying.
+//!
+//! Every report carries the connectors as they run when it is sent, looked
+//! at just before, and between deploys a node reports them at least every
+//! [`CONNECTORS_EVERY`] even when nothing else is to be sent: Meridian
+//! hangs up a connector no node reports only once every live node has
+//! reported since it found it, so one this node started (or Docker
+//! restarted) waits for this node's next report, however long that takes.
 
 use std::collections::VecDeque;
+use std::time::Duration;
 
 use meridian_proto::node::{Connector, Report, UnitReport, UnitStatus};
 use meridian_proto::runtime::report;
@@ -17,6 +25,9 @@ use super::tunnel;
 /// The most units in one post: each error is at most 4 KiB, so a post
 /// stays well under what Meridian reads.
 const MAX_REPORT_UNITS: usize = 40;
+/// How often the connectors are reported when they didn't change, so
+/// Meridian knows this node has none it doesn't report.
+const CONNECTORS_EVERY: Duration = Duration::from_secs(60);
 
 impl Node {
     /// Records a unit's status to send, with the address of the container
@@ -44,19 +55,27 @@ impl Node {
         );
     }
 
-    /// Looks again at which tunnel connectors run, so the next report
-    /// carries them when they changed: a connector started, stopped or
-    /// replaced, or restarted by Docker, which makes it a new connector to
-    /// Cloudflare. One that can't be looked at is only logged; the next
-    /// pass looks again.
-    pub(super) async fn note_connectors(&mut self) {
+    /// Looks at which tunnel connectors run now, for a report to carry:
+    /// each start of one, Docker's own restarts included, is a new
+    /// connector to Cloudflare. `None` when they can't be looked at, which
+    /// is only logged: the report then carries none, and Meridian keeps
+    /// what it had.
+    async fn note_connectors(&mut self) -> Option<Vec<Connector>> {
         match tunnel::running(&self.engine, &self.state.connectors).await {
-            Ok(running) if running != self.state.connectors => {
+            Ok(running) => {
                 self.state.connectors = running;
-                self.state.connectors_sent = false;
+                Some(
+                    self.state
+                        .connectors
+                        .iter()
+                        .map(|running| running.connector.clone())
+                        .collect(),
+                )
             }
-            Ok(_) => {}
-            Err(err) => tracing::warn!("tunnel connectors: {}", report(&err)),
+            Err(err) => {
+                tracing::warn!("tunnel connectors: {}", report(&err));
+                None
+            }
         }
     }
 
@@ -68,9 +87,15 @@ impl Node {
     /// status never holds back the others. Fails only when the state can't
     /// be saved.
     pub(super) async fn flush(&mut self) -> Result<(), StateError> {
+        let mut connectors = self.note_connectors().await;
+        let connectors_due = connectors.as_ref().is_some_and(|running| {
+            self.connectors_sent
+                .as_ref()
+                .is_none_or(|(sent, at)| sent != running || at.elapsed() >= CONNECTORS_EVERY)
+        });
         let pending = !self.state.unsent.is_empty()
             || (!self.state.proxy_sent && !self.state.proxy.is_empty())
-            || !self.state.connectors_sent;
+            || connectors_due;
         let paused = self
             .reports_paused_until
             .is_some_and(|until| tokio::time::Instant::now() < until);
@@ -87,19 +112,26 @@ impl Node {
             // The proxy's listener and the connectors alone.
             batches.push_back(Vec::new());
         }
+        let mut first = true;
         while let Some(batch) = batches.pop_front() {
+            // Looked at again before each later post, so the connectors a
+            // post carries are never older than the post.
+            if !std::mem::take(&mut first) {
+                connectors = self.note_connectors().await;
+            }
             let sent = Report {
                 units: batch
                     .iter()
                     .filter_map(|key| self.state.unsent.get(key).cloned())
                     .collect(),
                 proxy: self.state.proxy.clone(),
-                connectors: self.connectors(),
+                connectors: connectors.clone(),
             };
             let posted = self
                 .shutdown
                 .run_until_cancelled(self.api.report(&sent))
                 .await;
+            let took = matches!(posted, Some(Ok(())));
             match posted {
                 // Stopping: what is unsent stays for the next run.
                 None => break,
@@ -136,20 +168,11 @@ impl Node {
             if sent.proxy == self.state.proxy {
                 self.state.proxy_sent = true;
             }
-            if sent.connectors == self.connectors() {
-                self.state.connectors_sent = true;
+            if took && let Some(connectors) = sent.connectors {
+                self.connectors_sent = Some((connectors, tokio::time::Instant::now()));
             }
         }
         self.store.save(&self.state).await
-    }
-
-    /// The connectors to report: those [`Node::note_connectors`] last found.
-    fn connectors(&self) -> Vec<Connector> {
-        self.state
-            .connectors
-            .iter()
-            .map(|running| running.connector.clone())
-            .collect()
     }
 }
 

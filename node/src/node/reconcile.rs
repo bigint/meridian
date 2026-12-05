@@ -88,6 +88,9 @@ pub struct Node {
     pub(super) reports_paused_until: Option<tokio::time::Instant>,
     /// A report failed this pass: send no more in it.
     pub(super) reports_held: bool,
+    /// The tunnel connectors Meridian last took from this process, and
+    /// when.
+    pub(super) connectors_sent: Option<(Vec<node::Connector>, tokio::time::Instant)>,
     /// The mesh the last successful apply set up, with the bridge its
     /// firewall let the private DNS's questions in from, and when.
     mesh_applied: Option<(node::Mesh, Option<String>, tokio::time::Instant)>,
@@ -155,6 +158,7 @@ impl Node {
             offline_store,
             reports_paused_until: None,
             reports_held: false,
+            connectors_sent: None,
             mesh_applied: None,
             routes_applied: None,
             peers_applied: None,
@@ -413,8 +417,7 @@ impl Node {
         }
     }
 
-    /// Runs the tunnel connector `desired` asks for, or removes it, then
-    /// notes which connectors run for the next report. The
+    /// Runs the tunnel connector `desired` asks for, or removes it. The
     /// proxy runs first, with `offline`'s remote routes, before the
     /// connector starts: on a new node, whose own copies take a while to
     /// pull and start, every request Cloudflare sends it then reaches a
@@ -445,7 +448,6 @@ impl Node {
             self.check_cancelled()?;
             tracing::warn!("tunnel: {}", report(&err));
         }
-        self.note_connectors().await;
         Ok(())
     }
 

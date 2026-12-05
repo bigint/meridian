@@ -30,9 +30,12 @@ use crate::vault::{Binding, Vault};
 /// node busy with a long deploy replaces its connector only once that is
 /// done.
 const STALE_FOR: time::Duration = time::Duration::minutes(10);
-/// How long a connector no node reports may serve: well past the time a
-/// node takes to report one it started, which it does in the same pass.
-const UNREPORTED_FOR: time::Duration = time::Duration::minutes(2);
+/// Longer than a node's report takes from its look at its connectors
+/// (just before it sends) to Meridian taking it: a request's 30 s at most,
+/// and the look. So a report Meridian took this long after it found a
+/// connector no node reports was looked at after the connector had started,
+/// and would carry it were it the reporting node's.
+const REPORT_LAG: time::Duration = time::Duration::minutes(1);
 
 /// When the reconciler first found each of the tunnel's connectors that no
 /// node reports, by Cloudflare's client id for it, on Meridian's own clock.
@@ -214,9 +217,13 @@ impl<'a> Pass<'a> {
     ///     connector with the new one serves (it stops the old one itself as
     ///     soon as the new one connects; this is for one it couldn't), or
     ///     past [`STALE_FOR`] since the token changed;
-    ///   - one no node reports, once it went unreported for
-    ///     [`UNREPORTED_FOR`], so a node's new connector is never hung up
-    ///     before the node could report it.
+    ///   - one no node reports, once every live node has reported its
+    ///     connectors since it was found so (by [`REPORT_LAG`]), so none of
+    ///     them runs it. A node's new connector, whether its pass started
+    ///     it, Docker restarted it, or it started while the node couldn't
+    ///     reach Meridian, waits for that node's next report however long
+    ///     that takes: a node reports its connectors with every report, and
+    ///     at least every minute between deploys.
     ///
     /// A connector hung up with the tunnel's token connects again, and is
     /// hung up again until a node reports it.
@@ -230,6 +237,12 @@ impl<'a> Pass<'a> {
             return Ok(());
         };
         let current = token_hash(&token);
+        // Read before the connectors: a report taken in between then counts
+        // only once a later pass reads the connectors it carried.
+        let reports = rows::connector_reports(self.store.read()).await?;
+        // The earliest of the live nodes' last reports: none while one never
+        // reported.
+        let all_reported = reports.iter().map(|&(_, at)| at).min().flatten();
         let reported: HashMap<String, ReportedConnector> = rows::connectors(self.store.read())
             .await?
             .into_iter()
@@ -250,6 +263,9 @@ impl<'a> Pass<'a> {
         let overdue = now - row.updated_at > STALE_FOR;
         let mut hang_up = Vec::new();
         let mut waiting = 0;
+        // The live nodes that haven't reported since a connector no node
+        // reports was found, long ago.
+        let mut lagging = BTreeSet::new();
         for &id in connectors.keys() {
             let stale = match reported.get(id) {
                 Some(c) if fresh(c) => continue,
@@ -257,7 +273,16 @@ impl<'a> Pass<'a> {
                 Some(c) => !serving.is_empty() && (overdue || serving.contains(&c.server_id)),
                 None => {
                     let since = *self.unreported.entry(id.to_owned()).or_insert(now);
-                    !serving.is_empty() && now - since >= UNREPORTED_FOR
+                    let vouched = all_reported.is_some_and(|at| at - since >= REPORT_LAG);
+                    if !vouched && now - since > STALE_FOR {
+                        lagging.extend(
+                            reports
+                                .iter()
+                                .filter(|(_, at)| at.is_none_or(|at| at - since < REPORT_LAG))
+                                .map(|(name, _)| name.as_str()),
+                        );
+                    }
+                    !serving.is_empty() && vouched
                 }
             };
             if stale {
@@ -269,6 +294,11 @@ impl<'a> Pass<'a> {
         if serving.is_empty() && waiting > 0 && overdue {
             self.problem(format!(
                 "No node reports a connector with the tunnel's token that serves, so {waiting} connector(s) no live node runs with it keep serving"
+            ));
+        } else if !serving.is_empty() && !lagging.is_empty() {
+            let names = lagging.into_iter().collect::<Vec<_>>().join(", ");
+            self.problem(format!(
+                "Connectors no node reports keep serving until every node reports its own; these haven't for a while: {names}"
             ));
         }
         let account = &self.settings.account_id;

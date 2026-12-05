@@ -291,10 +291,11 @@ pub struct Report {
     /// empty while it has no proxy.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub proxy: String,
-    /// Every tunnel connector this node runs now, sent whole with every
-    /// report: none when it runs none.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub connectors: Vec<Connector>,
+    /// Every tunnel connector this node runs, as it looked just before
+    /// sending: empty when it runs none, `None` when it couldn't look, and
+    /// Meridian keeps what it had.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connectors: Option<Vec<Connector>>,
 }
 
 /// The most [`Report::connectors`] Meridian keeps of one node.

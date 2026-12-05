@@ -71,12 +71,9 @@ pub struct State {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub paused: Vec<String>,
     /// This node's tunnel connectors that run, as the last look found
-    /// them, sent with every report.
+    /// them, so the next look reads the log only of one started since.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub connectors: Vec<Running>,
-    /// Whether Meridian has [`State::connectors`].
-    #[serde(default)]
-    pub connectors_sent: bool,
 }
 
 /// What this server keeps serving while Meridian can't be reached, after a

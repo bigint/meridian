@@ -1,7 +1,8 @@
 //! What Meridian keeps about Cloudflare: the account the token works in
 //! (`cloudflare`), the tunnel (`tunnel`), the connectors the nodes report
-//! running (`tunnel_connectors`), and the DNS records it made
-//! (`dns_records`), with the domains those records are for.
+//! running (`tunnel_connectors`) and when each node last reported them
+//! (`tunnel_reports`), and the DNS records it made (`dns_records`), with
+//! the domains those records are for.
 
 use meridian_proto::node::Connector;
 use sqlx::{PgConnection, PgExecutor};
@@ -194,14 +195,39 @@ pub async fn connectors(
         .collect())
 }
 
+/// When each live node last reported its connectors, on Meridian's clock:
+/// `None` for one that never did. A node is live when it isn't removed and
+/// is still a node.
+pub async fn connector_reports(
+    db: impl PgExecutor<'_>,
+) -> Result<Vec<(String, Option<OffsetDateTime>)>, sqlx::Error> {
+    sqlx::query_as::<_, (String, Option<OffsetDateTime>)>(
+        "SELECT servers.name, tunnel_reports.reported_at
+         FROM servers LEFT JOIN tunnel_reports ON tunnel_reports.server_id = servers.id
+         WHERE servers.deleted_at IS NULL AND servers.node_index IS NOT NULL
+         ORDER BY servers.name, servers.id",
+    )
+    .fetch_all(db)
+    .await
+}
+
 /// Keeps `connectors` as every connector node `server_id` runs, in place of
-/// those it reported before. A connector another node reported is the
-/// reporting node's from now on.
+/// those it reported before, and `now` as when it reported them. A
+/// connector another node reported is the reporting node's from now on.
 pub async fn put_connectors(
     conn: &mut PgConnection,
     server_id: i64,
     connectors: &[Connector],
+    now: OffsetDateTime,
 ) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO tunnel_reports (server_id, reported_at) VALUES ($1, $2)
+         ON CONFLICT (server_id) DO UPDATE SET reported_at = excluded.reported_at",
+    )
+    .bind(server_id)
+    .bind(now)
+    .execute(&mut *conn)
+    .await?;
     sqlx::query("DELETE FROM tunnel_connectors WHERE server_id = $1")
         .bind(server_id)
         .execute(&mut *conn)

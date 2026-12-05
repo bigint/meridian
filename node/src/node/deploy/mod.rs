@@ -2,12 +2,12 @@
 //!
 //! A deploy starts the new container beside the old one. A unit with
 //! domains then has the proxy health-check the new container and switch its
-//! traffic over; one without waits for its container to settle, and the
-//! proxy stops routing it, in case it had domains before. Only then are the
-//! old containers stopped, so a failed deploy leaves the old version serving
-//! and discards the new container. Stopped containers stay for a rollback,
-//! the newest few of them; an older one's image goes with it once nothing
-//! uses it.
+//! traffic over, failing at once if the container goes down meanwhile; one
+//! without waits for its container to settle, and the proxy stops routing
+//! it, in case it had domains before. Only then are the old containers
+//! stopped, so a failed deploy leaves the old version serving and discards
+//! the new container. Stopped containers stay for a rollback, the newest
+//! few of them; an older one's image goes with it once nothing uses it.
 //!
 //! A unit with a volume never runs two containers at once, since two
 //! copies must never write one data directory: its deploy stops the old
@@ -54,6 +54,8 @@ pub enum DeployError {
     Exited { name: String, state: State },
     #[error("{name}: container gone after start")]
     Gone { name: String },
+    #[error("{name}: container restarted after start")]
+    Restarted { name: String },
     #[error("{name}: container is unhealthy")]
     Unhealthy { name: String },
     #[error("{name}: container not healthy after {}s ({})", timeout.as_secs(), health.as_str())]
@@ -136,7 +138,12 @@ impl Deployer<'_> {
         }
 
         let name = target.container_name();
-        let spec = target.spec(self.dns);
+        let host_cpus = if target.limits_cpu() {
+            engine.cpus().await?
+        } else {
+            None
+        };
+        let spec = target.spec(self.dns, host_cpus);
         let hash = spec
             .labels
             .get(spec::SPEC_HASH_LABEL)
@@ -183,7 +190,7 @@ impl Deployer<'_> {
         };
 
         let routed = if target.routed() {
-            self.switch(&id, &name, &target).await
+            self.switch(&id, &name, &target, !kept).await
         } else {
             // A unit whose domains were all taken away must not keep its
             // route to the old containers, which are about to stop.
@@ -332,9 +339,20 @@ impl Deployer<'_> {
     }
 
     /// Points the unit's proxy service at container `id` once it passes its
-    /// health check. When `meridian-proxy deploy` fails, the proxy is asked
-    /// what it routes to before anything is discarded: it may have switched.
-    async fn switch(&self, id: &str, name: &str, target: &Target<'_>) -> Result<(), DeployError> {
+    /// health check. A `fresh` container, one this deploy started, is
+    /// watched while the proxy checks it: when it exits, restarts or turns
+    /// unhealthy the switch fails at once, not after the whole health check
+    /// timeout, which holds up the node's other deploys. It is stopped
+    /// first, so the proxy can't switch to it after all. When the switch
+    /// fails, the proxy is asked what it routes to before anything is
+    /// discarded: it may have switched.
+    async fn switch(
+        &self,
+        id: &str,
+        name: &str,
+        target: &Target<'_>,
+        fresh: bool,
+    ) -> Result<(), DeployError> {
         let service = &target.app;
         let to = format!("{}:{}", short(id), target.unit.port);
         let switch = super::proxy::Switch {
@@ -344,7 +362,23 @@ impl Deployer<'_> {
             health_path: target.health_path(),
             health_timeout: target.health_timeout(),
         };
-        let Err(err) = self.proxy.deploy(&switch, self.shutdown).await else {
+        let deploy = self.proxy.deploy(&switch, self.shutdown);
+        let mut stopped = false;
+        let failed = if fresh {
+            tokio::select! {
+                switched = deploy => switched.err().map(DeployError::from),
+                down = self.down(id, name) => {
+                    if let Err(err) = self.engine.stop(id, STOP_TIMEOUT).await {
+                        tracing::warn!("stop {}: {}", short(id), report(&err));
+                    }
+                    stopped = true;
+                    Some(down)
+                }
+            }
+        } else {
+            deploy.await.err().map(DeployError::from)
+        };
+        let Some(err) = failed else {
             tracing::info!(unit = %target.unit.key, "switched {service} to {to}");
             return Ok(());
         };
@@ -355,11 +389,48 @@ impl Deployer<'_> {
                 name: name.to_owned(),
                 target: to,
             }),
-            Ok(Some(current)) if current == to => Err(DeployError::SwitchedNotFinished {
-                service: service.clone(),
-                target: to,
-            }),
-            Ok(_) => Err(err.into()),
+            Ok(Some(current)) if current == to => {
+                // It passed a check just before it went down: the proxy
+                // routes to it, so it runs again, as it would have.
+                if stopped && let Err(err) = self.engine.start(id).await {
+                    tracing::warn!("start {} again: {}", short(id), report(&err));
+                }
+                Err(DeployError::SwitchedNotFinished {
+                    service: service.clone(),
+                    target: to,
+                })
+            }
+            Ok(_) => Err(err),
+        }
+    }
+
+    /// Watches new container `id` while the proxy health-checks it, and
+    /// returns why it is down once it exits, restarts, goes, or turns
+    /// unhealthy by its image's own check. While it stays up this never
+    /// returns: the proxy's check decides, and a shutdown interrupts that.
+    async fn down(&self, id: &str, name: &str) -> DeployError {
+        let name = || name.to_owned();
+        loop {
+            let container = match self.engine.inspect(id).await {
+                Ok(Some(container)) => container,
+                Ok(None) => return DeployError::Gone { name: name() },
+                Err(err) => return err.into(),
+            };
+            if container.state != State::Running {
+                return DeployError::Exited {
+                    name: name(),
+                    state: container.state,
+                };
+            }
+            if matches!(container.health, Some(Health::Unhealthy)) {
+                return DeployError::Unhealthy { name: name() };
+            }
+            // Between two looks a crashing container may be restarted and
+            // running again: only its count, from 0 when it was made, tells.
+            if container.restarts > 0 {
+                return DeployError::Restarted { name: name() };
+            }
+            tokio::time::sleep(HEALTH_INTERVAL).await;
         }
     }
 

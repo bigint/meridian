@@ -98,6 +98,8 @@ pub struct Details {
     pub image_id: String,
     pub state: State,
     pub health: Option<Health>,
+    /// How many times Docker restarted it since it was started.
+    pub restarts: i64,
     pub labels: HashMap<String, String>,
     /// `docker run --rm`: the installer's own containers, which meridian-node leaves
     /// alone.
@@ -205,6 +207,7 @@ impl Engine {
             Err(err) if status(&err) == Some(404) => return Ok(None),
             Err(err) => return Err(api(format!("inspect {name}"), err)),
         };
+        let restarts = found.restart_count.unwrap_or_default();
         let state = found.state.unwrap_or_default();
         let config = found.config.unwrap_or_default();
         let host = found.host_config.unwrap_or_default();
@@ -228,6 +231,7 @@ impl Engine {
                     HealthStatusEnum::UNHEALTHY => Some(Health::Unhealthy),
                     _ => None,
                 }),
+            restarts,
             labels: config.labels.unwrap_or_default(),
             auto_remove: host.auto_remove.unwrap_or(false),
             restart: host

@@ -76,6 +76,13 @@ impl Engine {
             docker: docker.with_timeout(CALL_TIMEOUT),
         }
     }
+
+    /// How many CPUs Docker can run containers on: the host's, or fewer in
+    /// an LXC or under a CPU set. None when Docker doesn't say.
+    pub async fn cpus(&self) -> Result<Option<i64>, DockerError> {
+        let info = self.docker.info().await.map_err(|err| api("info", err))?;
+        Ok(info.ncpu.filter(|&cpus| cpus > 0))
+    }
 }
 
 pub use crate::docker::short;

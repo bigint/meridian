@@ -73,14 +73,28 @@ impl<'a> Target<'a> {
         Duration::from_secs(self.unit.health_timeout.into())
     }
 
+    /// Whether the unit limits its container's CPU, which takes the host's
+    /// CPU count to apply: see [`Target::spec`].
+    pub fn limits_cpu(&self) -> bool {
+        self.unit.cpu_millicores > 0
+    }
+
     /// What the container may use of the host: the unit's memory and CPU
-    /// limits, when it sets them, and always [`PIDS_LIMIT`].
-    fn limits(&self) -> Limits {
+    /// limits, when it sets them, and always [`PIDS_LIMIT`]. Docker refuses
+    /// a CPU limit above the `host_cpus` it can run containers on, and one
+    /// at them limits nothing, so on a node with no more CPUs than the limit
+    /// the container may use them all; with `host_cpus` unknown the limit
+    /// stands as set.
+    fn limits(&self, host_cpus: Option<i64>) -> Limits {
         let unit = self.unit;
         Limits {
             memory: (unit.memory_mib > 0).then(|| i64::from(unit.memory_mib) << 20),
-            nano_cpus: (unit.cpu_millicores > 0)
-                .then(|| i64::from(unit.cpu_millicores) * 1_000_000),
+            nano_cpus: self
+                .limits_cpu()
+                .then(|| i64::from(unit.cpu_millicores) * 1_000_000)
+                .filter(|&limit| {
+                    host_cpus.is_none_or(|cpus| limit < cpus.saturating_mul(1_000_000_000))
+                }),
             pids: Some(PIDS_LIMIT),
         }
     }
@@ -99,8 +113,9 @@ impl<'a> Target<'a> {
     /// The new container's spec, its hash among the labels. `dns` is the
     /// node's private DNS, the only server the container asks for every
     /// name Docker's own resolver doesn't know; none keeps the host's
-    /// resolvers.
-    pub fn spec(&self, dns: Option<IpAddr>) -> Spec {
+    /// resolvers. `host_cpus` is how many CPUs Docker can run containers
+    /// on here, which only a unit that [`Target::limits_cpu`] needs.
+    pub fn spec(&self, dns: Option<IpAddr>, host_cpus: Option<i64>) -> Spec {
         let unit = self.unit;
         let mut labels = HashMap::from([
             (APP_LABEL.to_owned(), self.app.clone()),
@@ -134,7 +149,7 @@ impl<'a> Target<'a> {
             },
             cap_drop: CAP_DROP.map(str::to_owned).to_vec(),
             stop_timeout: None,
-            limits: self.limits(),
+            limits: self.limits(host_cpus),
         };
         labels.insert(SPEC_HASH_LABEL.to_owned(), spec_hash(&spec, unit));
         Spec { labels, ..spec }
@@ -144,7 +159,8 @@ impl<'a> Target<'a> {
 /// The SHA-256, in hex, of everything that makes a container what it is:
 /// image, command, environment (secret values included, so only the hash
 /// is kept), volume, network, DNS servers, restart policy, dropped
-/// capabilities, limits, and the ids telemetry files it under.
+/// capabilities, the limits as applied on this host, and the ids
+/// telemetry files it under.
 fn spec_hash(spec: &Spec, unit: &Unit) -> String {
     #[derive(Serialize)]
     struct Identity<'a> {

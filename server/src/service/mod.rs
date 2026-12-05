@@ -25,9 +25,13 @@ pub const DEFAULT_PORT: i64 = 8080;
 const MAX_PATH: usize = 255;
 
 /// How long a new container has to pass its health check, in seconds, unless
-/// the service says otherwise: long enough for an app that runs migrations,
-/// or warms up a JVM, before it listens.
-const DEFAULT_HEALTH_TIMEOUT: i64 = 300;
+/// the service says otherwise: enough for most apps to start. One that runs
+/// long migrations, or warms up a JVM, before it listens sets more. Kept
+/// short because a node applies its units one at a time: a new container
+/// that runs but never answers, such as one listening on the wrong port,
+/// holds up every other service's deploys on the node for this long. One
+/// that exits or restarts fails at once.
+const DEFAULT_HEALTH_TIMEOUT: i64 = 60;
 /// The longest health check timeout a service may set, in seconds: 20
 /// minutes, which leaves each node time to pull the image within the 30 a
 /// deployment may take.

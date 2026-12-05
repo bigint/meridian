@@ -52,7 +52,7 @@ httpdate = "1.0.3"
 hyper = { version = "1.13.0", features = ["client", "http1", "http2", "server"] }
 hyper-util = { version = "0.1.21", features = ["client-legacy", "http1", "http2", "server-auto", "server-graceful", "tokio"] }
 mimalloc = "0.1.52"
-nix = { version = "0.31.4", default-features = false, features = ["signal"] }
+nix = { version = "0.32.0", default-features = false, features = ["signal"] }
 rand = "0.10.4"
 # TLS is rustls with aws-lc-rs, for the X25519MLKEM768 post-quantum key
 # exchange, which ring lacks: the provider is ours to install.
@@ -80,7 +80,7 @@ url = "2.5.9"
 utoipa = { version = "6.0.0", features = ["axum_extras", "preserve_order", "preserve_path_order", "time", "uuid", "yaml"] }
 utoipa-axum = "0.3.0"
 # Ids are UUIDv7s Postgres makes; Rust only reads, writes and compares them.
-uuid = { version = "1.18.1", features = ["serde"] }
+uuid = { version = "1.29.3", features = ["serde"] }
 
 [profile.release]
 lto = "thin"

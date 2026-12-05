@@ -7,11 +7,9 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use reqwest::{Method, Response};
+use serde::Deserialize;
 use serde::de::{DeserializeOwned, IgnoredAny};
-use serde::{Deserialize, Deserializer};
 use serde_json::{Value, json};
-use time::OffsetDateTime;
-use time::format_description::well_known::Rfc3339;
 use url::Url;
 
 use super::{ApiAnswer, CloudflareError, Zone, or_default};
@@ -74,26 +72,6 @@ struct Connection {
     /// Whether Cloudflare waits for the connector to connect again.
     #[serde(default, deserialize_with = "or_default")]
     is_pending_reconnect: bool,
-    /// The address the connector connects from: its node's, as the
-    /// internet sees it.
-    #[serde(default, deserialize_with = "or_default")]
-    origin_ip: String,
-    /// When the connection opened; `None` when Cloudflare doesn't say.
-    #[serde(default, deserialize_with = "timestamp")]
-    opened_at: Option<OffsetDateTime>,
-}
-
-/// One connector of the tunnel, as its connections show it.
-#[derive(Clone, Debug)]
-pub struct Connector<'a> {
-    /// Cloudflare's client id for it.
-    pub id: &'a str,
-    /// The address it connects from; empty when Cloudflare doesn't say.
-    pub origin_ip: &'a str,
-    /// Whether it holds a connection Cloudflare isn't waiting on.
-    pub serving: bool,
-    /// When the oldest of its connections opened.
-    pub opened_at: Option<OffsetDateTime>,
 }
 
 impl Tunnel {
@@ -103,26 +81,12 @@ impl Tunnel {
     }
 
     /// The connectors that hold a connection, serving or waiting to connect
-    /// again, by id.
-    pub fn connectors(&self) -> BTreeMap<&str, Connector<'_>> {
+    /// again, by Cloudflare's client id for each: whether each holds a
+    /// connection Cloudflare isn't waiting on, and so serves.
+    pub fn connectors(&self) -> BTreeMap<&str, bool> {
         let mut connectors = BTreeMap::new();
         for c in self.connections.iter().filter(|c| !c.client_id.is_empty()) {
-            let connector = connectors
-                .entry(c.client_id.as_str())
-                .or_insert_with(|| Connector {
-                    id: &c.client_id,
-                    origin_ip: "",
-                    serving: false,
-                    opened_at: None,
-                });
-            if connector.origin_ip.is_empty() {
-                connector.origin_ip = &c.origin_ip;
-            }
-            connector.serving |= !c.is_pending_reconnect;
-            connector.opened_at = match (connector.opened_at, c.opened_at) {
-                (Some(a), Some(b)) => Some(a.min(b)),
-                (a, b) => a.or(b),
-            };
+            *connectors.entry(c.client_id.as_str()).or_default() |= !c.is_pending_reconnect;
         }
         connectors
     }
@@ -425,16 +389,6 @@ impl Client {
             _ => Ok(()),
         }
     }
-}
-
-/// Reads an RFC 3339 time, as Cloudflare sends one; `null`, or one that
-/// can't be read, is `None`.
-fn timestamp<'de, D>(deserializer: D) -> Result<Option<OffsetDateTime>, D::Error>
-where
-    D: Deserializer<'de>,
-{
-    Ok(Option::<String>::deserialize(deserializer)?
-        .and_then(|at| OffsetDateTime::parse(&at, &Rfc3339).ok()))
 }
 
 /// The answer's body, cut at [`MAX_BODY`].

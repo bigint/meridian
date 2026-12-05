@@ -291,6 +291,32 @@ pub struct Report {
     /// empty while it has no proxy.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub proxy: String,
+    /// Every tunnel connector this node runs now, sent whole with every
+    /// report: none when it runs none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub connectors: Vec<Connector>,
+}
+
+/// The most [`Report::connectors`] Meridian keeps of one node.
+pub const MAX_CONNECTORS: usize = 16;
+
+/// A tunnel connector a node runs: one cloudflared run, as Cloudflare
+/// knows it, and the token it runs, so Meridian knows whose each of the
+/// tunnel's connectors is and whether it has the tunnel's token now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Connector {
+    /// The connector id cloudflared made as it started, which Cloudflare
+    /// lists the connector's connections under as their client id: a UUID,
+    /// new each time cloudflared starts.
+    pub id: String,
+    /// [`token_hash`] of the token it runs.
+    pub token_hash: String,
+}
+
+/// The SHA-256, in hex, of a tunnel connector's token: what a node reports
+/// of it, never the token itself.
+pub fn token_hash(token: &str) -> String {
+    crate::sha256_hex(token.as_bytes())
 }
 
 /// A node's status for one unit.

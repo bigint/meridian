@@ -413,7 +413,8 @@ impl Node {
         }
     }
 
-    /// Runs the tunnel connector `desired` asks for, or removes it. The
+    /// Runs the tunnel connector `desired` asks for, or removes it, then
+    /// notes which connectors run for the next report. The
     /// proxy runs first, with `offline`'s remote routes, before the
     /// connector starts: on a new node, whose own copies take a while to
     /// pull and start, every request Cloudflare sends it then reaches a
@@ -444,6 +445,7 @@ impl Node {
             self.check_cancelled()?;
             tracing::warn!("tunnel: {}", report(&err));
         }
+        self.note_connectors().await;
         Ok(())
     }
 

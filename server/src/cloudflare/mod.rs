@@ -16,6 +16,9 @@
 //! - [`token`], [`has_token`], [`zone_for`], [`tunnel_target`]: the domains
 //!   and integrations endpoints.
 //! - [`tunnel_token`]: `/agent/desired`, for the nodes' connector.
+//! - [`rows::put_connectors`]: `/agent/reports`, the connectors each node
+//!   runs, by which the reconciler tells whose each of the tunnel's
+//!   connectors is.
 //! - [`CloudflareError::Api`] / [`ApiAnswer`]: an answer Cloudflare refused,
 //!   whose message pages show.
 //!

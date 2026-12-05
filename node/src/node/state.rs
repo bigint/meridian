@@ -21,6 +21,8 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
+use super::tunnel::Running;
+
 #[derive(Debug, thiserror::Error)]
 pub enum StateError {
     #[error("read {}", path.display())]
@@ -68,6 +70,13 @@ pub struct State {
     /// Meridian's word on the tunnel replaces them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub paused: Vec<String>,
+    /// This node's tunnel connectors that run, as the last look found
+    /// them, sent with every report.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub connectors: Vec<Running>,
+    /// Whether Meridian has [`State::connectors`].
+    #[serde(default)]
+    pub connectors_sent: bool,
 }
 
 /// What this server keeps serving while Meridian can't be reached, after a

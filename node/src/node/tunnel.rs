@@ -7,10 +7,12 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use meridian_proto::container::CONNECTOR_NAME as NAME;
-use meridian_proto::node::Tunnel;
+use meridian_proto::node::{Connector, Tunnel, token_hash};
 use meridian_proto::runtime::report;
 use meridian_proto::sha256_hex;
+use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
 use tokio_util::sync::CancellationToken;
 
 use super::docker::{DockerError, Engine, ImageRef, Limits, Restart, Spec, State, Summary};
@@ -22,6 +24,9 @@ pub const DEFAULT_IMAGE: &str = "cloudflare/cloudflared:2026.11.2@sha256:55c7e3e
 /// Holds a hash of what the connector was made with, so a new token or
 /// image replaces it. Only a container carrying it is meridian-node's to remove.
 const HASH_LABEL: &str = "meridian.tunnel.hash";
+/// Holds [`token_hash`] of the token the connector runs, which this node
+/// tells Meridian with the connector's id.
+const TOKEN_LABEL: &str = "meridian.tunnel.token";
 /// Over HTTP/2: QUIC needs UDP 7844 to Cloudflare's edge, which many
 /// networks drop, and cloudflared keeps retrying QUIC rather than falling
 /// back.
@@ -29,15 +34,20 @@ const COMMAND: [&str; 5] = ["tunnel", "--no-autoupdate", "--protocol", "http2", 
 /// What cloudflared logs each time Cloudflare's edge takes one of its
 /// connections: from then on it serves.
 const REGISTERED: &str = "Registered tunnel connection";
+/// What cloudflared logs as it starts, before its connector id: the client
+/// id Cloudflare lists its connections under.
+const CONNECTOR_ID: &str = "Generated Connector ID: ";
 /// How many of a connector's last log lines are searched for [`REGISTERED`].
 const LOG_TAIL: u32 = 1000;
 /// How long a pass waits for a new connector to connect before it leaves
 /// the old one serving, for a later pass to replace.
 const REGISTER_TIMEOUT: Duration = Duration::from_secs(20);
 const REGISTER_INTERVAL: Duration = Duration::from_secs(1);
-/// How long a connector has to stop before Docker kills it: longer than
-/// cloudflared's own 30 s grace period for the requests in flight, so it
-/// finishes draining them rather than being killed as it does.
+/// How long a connector has to stop before Docker kills it, whether
+/// meridian-node stops it or Docker does (shutting down, or the host
+/// rebooting): longer than cloudflared's own 30 s grace period for the
+/// requests in flight, so it finishes draining them rather than being
+/// killed as it does.
 const STOP_TIMEOUT: Duration = Duration::from_secs(35);
 
 #[derive(Debug, thiserror::Error)]
@@ -50,6 +60,18 @@ pub enum TunnelError {
     NotRegistered,
     #[error("interrupted")]
     Cancelled,
+}
+
+/// A connector of meridian-node's that runs, as this node tells Meridian of
+/// it, and which run of its container that is: each start, Docker's own
+/// restarts included, is a new cloudflared run with a new connector id.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Running {
+    /// Docker's id for its container.
+    pub container: String,
+    /// When its container last started, as Docker puts it.
+    pub started_at: String,
+    pub connector: Connector,
 }
 
 /// Runs the connector `tunnel` asks for, from `image`, or removes meridian-node's
@@ -152,14 +174,18 @@ async fn create(
         image: ImageRef::parse(image).pinned(),
         cmd: COMMAND.map(str::to_owned).to_vec(),
         env: vec![format!("TUNNEL_TOKEN={}", tunnel.token)],
-        labels: [(HASH_LABEL.to_owned(), want.to_owned())].into(),
+        labels: [
+            (HASH_LABEL.to_owned(), want.to_owned()),
+            (TOKEN_LABEL.to_owned(), token_hash(&tunnel.token)),
+        ]
+        .into(),
         binds: Vec::new(),
         network: NETWORK.to_owned(),
         aliases: vec![NAME.to_owned()],
         dns: Vec::new(),
         restart: Restart::Always,
         cap_drop: Vec::new(),
-        stop_timeout: None,
+        stop_timeout: Some(STOP_TIMEOUT),
         limits: Limits::default(),
     };
     let id = engine.create(&name, spec).await?;
@@ -179,7 +205,8 @@ async fn registered(
 ) -> Result<bool, TunnelError> {
     let deadline = tokio::time::Instant::now() + wait;
     loop {
-        if engine.logged(id, since, LOG_TAIL, REGISTERED).await? {
+        let logged = engine.last_logged(id, since, Some(LOG_TAIL), REGISTERED);
+        if logged.await?.is_some() {
             return Ok(true);
         }
         if tokio::time::Instant::now() >= deadline {
@@ -190,6 +217,51 @@ async fn registered(
             return Err(TunnelError::Cancelled);
         }
     }
+}
+
+/// meridian-node's connectors that run, each with the connector id its
+/// cloudflared run made and the hash of its token, for Meridian to tell
+/// this node's connectors apart from any other's. `known`, what the last
+/// look found, spares reading the log of a connector that hasn't started
+/// again since; else its log is read from when it started. One that hasn't
+/// logged its id yet is left out, for a later look.
+pub async fn running(engine: &Engine, known: &[Running]) -> Result<Vec<Running>, DockerError> {
+    let mut running = Vec::new();
+    for container in ours(engine).await? {
+        let Some(token_hash) = container.labels.get(TOKEN_LABEL) else {
+            continue;
+        };
+        if container.state != State::Running {
+            continue;
+        }
+        let Some(details) = engine.inspect(&container.id).await? else {
+            continue;
+        };
+        if let Some(same) = known
+            .iter()
+            .find(|r| r.container == container.id && r.started_at == details.started_at)
+        {
+            running.push(same.clone());
+            continue;
+        }
+        let since = OffsetDateTime::parse(&details.started_at, &Rfc3339)
+            .map_or(0, OffsetDateTime::unix_timestamp);
+        let logged = engine
+            .last_logged(&container.id, since, None, CONNECTOR_ID)
+            .await?;
+        let Some(id) = logged.as_deref().and_then(|l| l.split_whitespace().next()) else {
+            continue;
+        };
+        running.push(Running {
+            connector: Connector {
+                id: id.to_owned(),
+                token_hash: token_hash.clone(),
+            },
+            container: container.id,
+            started_at: details.started_at,
+        });
+    }
+    Ok(running)
 }
 
 /// Takes this node out of the tunnel: stops meridian-node's running
@@ -246,9 +318,14 @@ async fn drop_connector(engine: &Engine, container: &Summary) -> Result<(), Dock
 }
 
 /// The first 16 bytes, in hex, of the SHA-256 of the connector's image,
-/// command and token: the token itself is never put in a label.
+/// command, stop timeout and token: the token itself is never put in a
+/// label.
 fn hash(image: &str, token: &str) -> String {
-    let input = format!("{image}\0{}\0{token}", COMMAND.join(" "));
+    let input = format!(
+        "{image}\0{}\0{}\0{token}",
+        COMMAND.join(" "),
+        STOP_TIMEOUT.as_secs()
+    );
     let mut hash = sha256_hex(input.as_bytes());
     hash.truncate(32);
     hash

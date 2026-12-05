@@ -13,7 +13,7 @@ use tokio_util::sync::CancellationToken;
 use url::Url;
 
 use super::client::API;
-use super::pass::Pass;
+use super::pass::{Pass, Unreported};
 use super::{Client, CloudflareError, EVERY, Status, rows, settings, token};
 use crate::api::AppState;
 use crate::live::Hub;
@@ -39,8 +39,10 @@ struct Inner {
     api: Url,
     kick: Notify,
     /// Held through a pass, a token being kept, or a disconnect. Async, as
-    /// each holds it across Cloudflare's answers.
-    turn: tokio::sync::Mutex<()>,
+    /// each holds it across Cloudflare's answers. It holds what passes
+    /// carry from one to the next: when each connector no node reports was
+    /// first found so.
+    turn: tokio::sync::Mutex<Unreported>,
     /// Only ever held to copy in or out.
     last: Mutex<Status>,
 }
@@ -71,7 +73,7 @@ impl Reconciler {
                 http,
                 api,
                 kick: Notify::new(),
-                turn: tokio::sync::Mutex::new(()),
+                turn: tokio::sync::Mutex::new(Unreported::new()),
                 last: Mutex::new(Status::default()),
             }),
         }
@@ -138,7 +140,7 @@ impl Reconciler {
     /// Brings Cloudflare in line once. With no token kept it does nothing
     /// and clears the last status.
     pub async fn pass(&self) -> Passed {
-        let _turn = self.inner.turn.lock().await;
+        let mut turn = self.inner.turn.lock().await;
         let store = &self.inner.store;
         let loaded = settings::load(store, self.inner.vault.as_ref()).await;
         let (settings, vault) = match (loaded, self.inner.vault.as_ref()) {
@@ -158,7 +160,7 @@ impl Reconciler {
             }
         };
         let client = self.client(&settings.token);
-        let mut pass = Pass::new(store, vault, settings, client);
+        let mut pass = Pass::new(store, vault, settings, client, &mut turn);
         let error = pass.run().await.err();
         self.set_last(Status {
             problems: pass.problems,

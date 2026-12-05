@@ -1,8 +1,10 @@
 //! What Meridian keeps about Cloudflare: the account the token works in
-//! (`cloudflare`), the tunnel (`tunnel`), and the DNS records it made
+//! (`cloudflare`), the tunnel (`tunnel`), the connectors the nodes report
+//! running (`tunnel_connectors`), and the DNS records it made
 //! (`dns_records`), with the domains those records are for.
 
-use sqlx::PgExecutor;
+use meridian_proto::node::Connector;
+use sqlx::{PgConnection, PgExecutor};
 use time::OffsetDateTime;
 
 /// The tunnel as Meridian last knew it.
@@ -22,9 +24,17 @@ pub struct TunnelRow {
     pub checked_at: Option<OffsetDateTime>,
     /// When its token was last set (see [`set_tunnel_made`]).
     pub updated_at: OffsetDateTime,
-    /// The connectors that held the tunnel when its token last changed,
-    /// still running the old one: Cloudflare's client ids.
-    pub stale_connectors: Vec<String>,
+}
+
+/// A tunnel connector a node reported running.
+#[derive(Clone, Debug, sqlx::FromRow)]
+pub struct ReportedConnector {
+    /// The node that runs it.
+    pub server_id: i64,
+    /// Whether that node is live: not removed, and still a node.
+    pub live: bool,
+    /// The SHA-256 of the token it runs.
+    pub token_hash: String,
 }
 
 /// A DNS record Meridian made.
@@ -90,7 +100,7 @@ pub async fn delete_account(db: impl PgExecutor<'_>) -> Result<(), sqlx::Error> 
 pub async fn tunnel(db: impl PgExecutor<'_>) -> Result<Option<TunnelRow>, sqlx::Error> {
     sqlx::query_as::<_, TunnelRow>(
         "SELECT account_id, name, tunnel_id, status, connections, error, checked_at,
-                updated_at, stale_connectors
+                updated_at
          FROM tunnel WHERE id = 1",
     )
     .fetch_optional(db)
@@ -107,7 +117,7 @@ pub async fn create_tunnel(
     sqlx::query_as::<_, TunnelRow>(
         "INSERT INTO tunnel (id, account_id, name, created_at, updated_at) VALUES (1, $1, $2, $3, $4)
          RETURNING account_id, name, tunnel_id, status, connections, error, checked_at,
-           updated_at, stale_connectors",
+           updated_at",
     )
     .bind(account_id)
     .bind(name)
@@ -118,25 +128,20 @@ pub async fn create_tunnel(
 }
 
 /// Keeps the id Cloudflare gave the tunnel and its sealed connector token,
-/// with the connectors still running the token it replaced, clearing its
-/// error; both `None` forget a tunnel Cloudflare deleted. Only this moves
+/// clearing its error; both `None` forget a tunnel Cloudflare deleted. Only this moves
 /// the row's `updated_at`, so that is when its token was last set (see
 /// [`rotation_due`]).
 pub async fn set_tunnel_made(
     db: impl PgExecutor<'_>,
     tunnel_id: Option<&str>,
     token: Option<&[u8]>,
-    stale_connectors: &[String],
     now: OffsetDateTime,
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
-        "UPDATE tunnel SET tunnel_id = $1, token = $2, stale_connectors = $3, error = NULL,
-           updated_at = $4
-         WHERE id = 1",
+        "UPDATE tunnel SET tunnel_id = $1, token = $2, error = NULL, updated_at = $3 WHERE id = 1",
     )
     .bind(tunnel_id)
     .bind(token)
-    .bind(stale_connectors)
     .bind(now)
     .execute(db)
     .await
@@ -163,13 +168,61 @@ pub async fn rotation_due(db: impl PgExecutor<'_>) -> Result<bool, sqlx::Error> 
     .await
 }
 
-/// Forgets the connectors that ran the tunnel's old token, once they are
-/// hung up.
-pub async fn clear_stale_connectors(db: impl PgExecutor<'_>) -> Result<(), sqlx::Error> {
-    sqlx::query("UPDATE tunnel SET stale_connectors = '{}' WHERE id = 1")
-        .execute(db)
-        .await
-        .map(drop)
+/// Every connector a node reported running, live or removed, by
+/// Cloudflare's client id for it.
+pub async fn connectors(
+    db: impl PgExecutor<'_>,
+) -> Result<Vec<(String, ReportedConnector)>, sqlx::Error> {
+    let rows = sqlx::query_as::<_, (String, i64, bool, String)>(
+        "SELECT tunnel_connectors.client_id, tunnel_connectors.server_id,
+                servers.deleted_at IS NULL AND servers.node_index IS NOT NULL,
+                tunnel_connectors.token_hash
+         FROM tunnel_connectors JOIN servers ON servers.id = tunnel_connectors.server_id",
+    )
+    .fetch_all(db)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(client_id, server_id, live, token_hash)| {
+            let connector = ReportedConnector {
+                server_id,
+                live,
+                token_hash,
+            };
+            (client_id, connector)
+        })
+        .collect())
+}
+
+/// Keeps `connectors` as every connector node `server_id` runs, in place of
+/// those it reported before. A connector another node reported is the
+/// reporting node's from now on.
+pub async fn put_connectors(
+    conn: &mut PgConnection,
+    server_id: i64,
+    connectors: &[Connector],
+) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM tunnel_connectors WHERE server_id = $1")
+        .bind(server_id)
+        .execute(&mut *conn)
+        .await?;
+    if connectors.is_empty() {
+        return Ok(());
+    }
+    let ids: Vec<&str> = connectors.iter().map(|c| c.id.as_str()).collect();
+    let hashes: Vec<&str> = connectors.iter().map(|c| c.token_hash.as_str()).collect();
+    sqlx::query(
+        "INSERT INTO tunnel_connectors (client_id, server_id, token_hash)
+         SELECT client_id, $2::BIGINT, token_hash FROM UNNEST($1::TEXT[], $3::TEXT[]) AS r (client_id, token_hash)
+         ON CONFLICT (client_id) DO UPDATE SET server_id = excluded.server_id,
+           token_hash = excluded.token_hash",
+    )
+    .bind(&ids)
+    .bind(server_id)
+    .bind(&hashes)
+    .execute(conn)
+    .await
+    .map(drop)
 }
 
 /// Keeps what the last check found.

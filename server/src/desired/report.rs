@@ -6,12 +6,14 @@ use std::net::{IpAddr, SocketAddr};
 use std::time::Duration;
 
 use meridian_proto::node::{
-    MAX_ERROR_BYTES, MAX_KEY_BYTES, PROXY_MESH_PORT, Report, UNIT_TIMEOUT, UnitReport, UnitStatus,
+    Connector, MAX_CONNECTORS, MAX_ERROR_BYTES, MAX_KEY_BYTES, PROXY_MESH_PORT, Report,
+    UNIT_TIMEOUT, UnitReport, UnitStatus,
 };
 use sqlx::PgConnection;
 use time::OffsetDateTime;
 
 use super::{DesiredError, contains, key, node_seen, service_of};
+use crate::cloudflare;
 use crate::deployments::{self, Status, truncate};
 use crate::ingest;
 use crate::join::subnet;
@@ -31,7 +33,9 @@ const TIMED_OUT: &str = "Not every node finished it in 30 minutes.";
 /// container serving each when it is on the node's own container subnet,
 /// and moves their deployments on (see [`settle`]). It also keeps where
 /// the node's proxy is, when that is on the node's own container subnet,
-/// and notes the node as seen, as a fetch does: a node reports as it
+/// and the tunnel connectors it runs, by which the Cloudflare reconciler
+/// tells whose each of the tunnel's connectors is, and notes the node as
+/// seen, as a fetch does: a node reports as it
 /// deploys, and fetches only between deploys. It says whether anything
 /// moved.
 ///
@@ -63,6 +67,9 @@ pub async fn record(
         .await?
         .rows_affected();
         moved |= changed > 0;
+    }
+    if server.deleted_at.is_none() {
+        cloudflare::rows::put_connectors(&mut tx, server_id, &connectors(report)).await?;
     }
     let mut settling = BTreeSet::new();
     for unit in &report.units {
@@ -259,7 +266,7 @@ async fn settle(
 /// agent's default interval, since meridian-node polls on its own clock).
 /// `servers.last_seen_at` doesn't count: the snapshot agent sets it, and
 /// it keeps reporting while meridian-node is down.
-pub fn node_fetching(node: &Server, now: OffsetDateTime) -> bool {
+fn node_fetching(node: &Server, now: OffsetDateTime) -> bool {
     node.node_seen_at.is_some() && !ingest::stale_at(node.node_seen_at, None, now)
 }
 
@@ -396,6 +403,37 @@ fn proxy_address(server: &Server, reported: &str) -> Option<String> {
         .node_index
         .is_some_and(|node| contains(&subnet(node), addr.ip()));
     (on_subnet && addr.port() == PROXY_MESH_PORT).then(|| addr.to_string())
+}
+
+/// The reported connectors that are well formed, each once, at most
+/// [`MAX_CONNECTORS`]: a UUID, as cloudflared makes its connector id, with
+/// a SHA-256 in lowercase hex.
+fn connectors(report: &Report) -> Vec<Connector> {
+    let uuid = |id: &str| {
+        id.len() == 36
+            && id.char_indices().all(|(at, c)| match at {
+                8 | 13 | 18 | 23 => c == '-',
+                _ => c.is_ascii_hexdigit(),
+            })
+    };
+    let sha256 = |hash: &str| {
+        hash.len() == 64
+            && hash
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    };
+    let mut seen = HashSet::new();
+    report
+        .connectors
+        .iter()
+        .filter(|c| uuid(&c.id) && sha256(&c.token_hash))
+        .filter(|c| seen.insert(c.id.to_ascii_lowercase()))
+        .take(MAX_CONNECTORS)
+        .map(|c| Connector {
+            id: c.id.to_ascii_lowercase(),
+            token_hash: c.token_hash.clone(),
+        })
+        .collect()
 }
 
 /// The reported address of a unit's container when it is an IPv4 address

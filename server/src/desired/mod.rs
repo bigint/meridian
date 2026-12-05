@@ -38,7 +38,7 @@ use crate::servers::Server;
 use crate::service::{CredentialsError, VariablesError};
 use crate::store::{self, Store};
 
-pub use self::report::{NOT_PLACED, SWEEP_EVERY, node_fetching, ran_on, record, sweep};
+pub use self::report::{NOT_PLACED, SWEEP_EVERY, ran_on, record, sweep};
 pub use self::state::desired_for;
 
 #[derive(Debug, thiserror::Error)]

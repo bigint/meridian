@@ -100,6 +100,9 @@ pub struct Details {
     pub health: Option<Health>,
     /// How many times Docker restarted it since it was started.
     pub restarts: i64,
+    /// When it last started, Docker's own restarts included, as Docker
+    /// puts it (RFC 3339); empty when Docker doesn't say.
+    pub started_at: String,
     pub labels: HashMap<String, String>,
     /// `docker run --rm`: the installer's own containers, which meridian-node leaves
     /// alone.
@@ -232,6 +235,7 @@ impl Engine {
                     _ => None,
                 }),
             restarts,
+            started_at: state.started_at.unwrap_or_default(),
             labels: config.labels.unwrap_or_default(),
             auto_remove: host.auto_remove.unwrap_or(false),
             restart: host
@@ -425,35 +429,53 @@ impl Engine {
         }
     }
 
-    /// Whether a line a container wrote, to stdout or stderr, holds
-    /// `needle`: of its last `tail` lines, those from second `since` (Unix
-    /// time; 0 for all) on.
-    pub async fn logged(
+    /// What follows `needle` on the last line a container wrote, to stdout
+    /// or stderr, that holds it: of its last `tail` lines (every one when
+    /// none), those from second `since` (Unix time; 0 for all) on. `None`
+    /// when no line holds it. Lines are searched as they come, so a long
+    /// log is never held whole.
+    pub async fn last_logged(
         &self,
         id: &str,
         since: i64,
-        tail: u32,
+        tail: Option<u32>,
         needle: &str,
-    ) -> Result<bool, DockerError> {
+    ) -> Result<Option<String>, DockerError> {
+        let tail = tail.map_or_else(|| "all".to_owned(), |tail| tail.to_string());
         let options = LogsOptionsBuilder::new()
             .stdout(true)
             .stderr(true)
             .since(i32::try_from(since).unwrap_or(0))
-            .tail(&tail.to_string())
+            .tail(&tail)
             .build();
-        // Each stream in one buffer: a line may span Docker's frames.
+        let mut found = None;
+        let mut search = |line: &[u8]| {
+            if let Some((_, rest)) = String::from_utf8_lossy(line).split_once(needle) {
+                found = Some(rest.trim_end().to_owned());
+            }
+        };
+        // A line may span Docker's frames: each stream keeps the start of
+        // its last line until the rest comes.
         let (mut out, mut err) = (Vec::new(), Vec::new());
         let mut chunks = self.docker.logs(id, Some(options));
         while let Some(chunk) = chunks.next().await {
-            match chunk.map_err(|e| api(format!("logs {}", short(id)), e))? {
-                LogOutput::StdErr { message } => err.extend_from_slice(&message),
-                LogOutput::StdOut { message }
-                | LogOutput::StdIn { message }
-                | LogOutput::Console { message } => out.extend_from_slice(&message),
+            let (stream, message) =
+                match chunk.map_err(|e| api(format!("logs {}", short(id)), e))? {
+                    LogOutput::StdErr { message } => (&mut err, message),
+                    LogOutput::StdOut { message }
+                    | LogOutput::StdIn { message }
+                    | LogOutput::Console { message } => (&mut out, message),
+                };
+            stream.extend_from_slice(&message);
+            if let Some(end) = stream.iter().rposition(|&byte| byte == b'\n') {
+                let partial = stream.split_off(end + 1);
+                stream.split(|&byte| byte == b'\n').for_each(&mut search);
+                *stream = partial;
             }
         }
-        let holds = |bytes: &[u8]| String::from_utf8_lossy(bytes).contains(needle);
-        Ok(holds(&out) || holds(&err))
+        search(&out);
+        search(&err);
+        Ok(found)
     }
 
     pub async fn rename(&self, id: &str, to: &str) -> Result<(), DockerError> {

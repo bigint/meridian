@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 
 use meridian_proto::fs::write_atomic;
 use meridian_proto::node::{Desired, Mesh, UnitReport, UnitStatus};
+use meridian_proto::runtime::report;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
@@ -167,6 +168,26 @@ impl Store {
             })?
         };
         Ok((Self { path, saved }, state))
+    }
+
+    /// Like [`Store::load`], for a file that is only a cache: one that
+    /// can't be read or no longer parses (say, after an upgrade changed
+    /// its shape) is logged and treated as absent, so it never stops
+    /// `meridian-node` from starting. The next save overwrites it.
+    pub async fn load_disposable<T: Default + DeserializeOwned>(path: PathBuf) -> (Self, T) {
+        match Self::load(path.clone()).await {
+            Ok(loaded) => loaded,
+            Err(err) => {
+                tracing::warn!("starting without it: {}", report(&err));
+                (
+                    Self {
+                        path,
+                        saved: Vec::new(),
+                    },
+                    T::default(),
+                )
+            }
+        }
     }
 
     /// Writes `state` when it differs from what was last written.

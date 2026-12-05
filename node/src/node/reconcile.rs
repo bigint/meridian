@@ -118,8 +118,11 @@ impl Node {
             std::process::id()
         );
         let lock = Lock::take(&config.state_path, holder).await?;
-        let (offline_store, offline) =
-            Store::load::<Option<Offline>>(state::beside(&config.state_path, ".offline")).await?;
+        let (offline_store, offline) = Store::load_disposable::<Option<Offline>>(state::beside(
+            &config.state_path,
+            ".offline",
+        ))
+        .await;
         let (store, state) = Store::load(config.state_path).await?;
         let engine = Engine::new(docker);
         Ok(Self {

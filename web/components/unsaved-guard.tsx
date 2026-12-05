@@ -1,8 +1,6 @@
-"use client";
-
-import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { useRouter } from "@/lib/navigation";
 
 // The link a click follows to another page of this site in this tab: not
 // one opening a new tab or window, a download, or a jump within the page.

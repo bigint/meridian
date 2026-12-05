@@ -1,5 +1,3 @@
-"use client";
-
 import { useQuery } from "@tanstack/react-query";
 import { queries } from "@/lib/api/queries";
 import { type FleetNow, fleetNow } from "./figures";

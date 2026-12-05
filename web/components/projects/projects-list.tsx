@@ -1,12 +1,10 @@
-"use client";
-
 import { useQueries, useQuery } from "@tanstack/react-query";
-import Link from "next/link";
 import { useState } from "react";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { HistoryState, historyCode } from "@/components/charts/history-state";
 import { useCrumbs } from "@/components/crumbs";
 import { Icon } from "@/components/icon";
+import { Link } from "@/components/link";
 import { Badge, EmptyPage, PageHeader } from "@/components/page";
 import { Pending } from "@/components/pending";
 import { ButtonLink } from "@/components/ui/button";

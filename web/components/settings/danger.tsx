@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect, useRef, useState } from "react";
 import { formatValue } from "@/components/charts/format";
 import { historyCode } from "@/components/charts/history-state";

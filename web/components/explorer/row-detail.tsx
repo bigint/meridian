@@ -1,5 +1,3 @@
-"use client";
-
 import { Icon } from "@/components/icon";
 import { RouteMap } from "@/components/map/route";
 import { useEscape } from "@/components/settings/escape";

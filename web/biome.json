@@ -11,12 +11,14 @@
   "files": {
     "ignoreUnknown": true,
     "includes": [
-      "app/**/*.{css,json,ts,tsx}",
       "components/**/*.{ts,tsx}",
       "lib/**/*.{ts,tsx}",
-      "*.{json,mjs,ts}",
+      "routes/**/*.{ts,tsx}",
+      "styles/**/*.css",
+      "views/**/*.{ts,tsx}",
+      "*.{json,ts,tsx}",
       "!lib/api/schema.d.ts",
-      "!next-env.d.ts"
+      "!routeTree.gen.ts"
     ]
   },
   "css": {

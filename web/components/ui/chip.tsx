@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { Link } from "@/components/link";
 import { cx } from "@/lib/cx";
 import { dotClass } from "./status";
 import type { Tone } from "./tone";

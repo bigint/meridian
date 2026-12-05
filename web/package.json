@@ -2,14 +2,13 @@
   "name": "web",
   "private": true,
   "license": "MIT",
+  "type": "module",
   "engines": {
     "node": ">=24"
   },
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
-    "build:standalone": "next build && cp -R .next/static .next/standalone/.next/static && cp -R public .next/standalone/public && cp start.mjs .next/standalone/start.mjs",
-    "start": "next start",
+    "dev": "vite --host 127.0.0.1 --port 3001 --strictPort",
+    "build": "vite build",
     "lint": "biome check --error-on-warnings .",
     "lint:fix": "biome check --write .",
     "typecheck": "tsc --noEmit",
@@ -18,10 +17,10 @@
   },
   "dependencies": {
     "@tanstack/react-query": "^5.108.4",
+    "@tanstack/react-router": "^1.170.46",
     "@tanstack/react-virtual": "^3.14.32",
     "lucide-react": "^1.87.0",
     "motion": "^15.0.0",
-    "next": "16.5.0",
     "openapi-fetch": "^0.17.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
@@ -29,14 +28,17 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.10",
-    "@tailwindcss/postcss": "^4.3.5",
+    "@tailwindcss/vite": "^4.3.5",
+    "@tanstack/router-plugin": "^1.170.0",
     "@types/node": "^24.19.4",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "@vitejs/plugin-react": "^6.3.1",
     "knip": "^6.51.1",
     "openapi-typescript": "^7.13.0",
     "tailwindcss": "^4.3.5",
-    "typescript": "^6.0.3"
+    "typescript": "^6.0.3",
+    "vite": "^8.4.1"
   },
   "packageManager": "pnpm@12.26.0"
 }

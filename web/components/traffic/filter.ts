@@ -1,7 +1,5 @@
-"use client";
-
-import { useSearchParams } from "next/navigation";
 import { useCallback } from "react";
+import { useSearchParams } from "@/lib/navigation";
 import { asId } from "@/lib/uuid";
 
 // The service the page is narrowed to, kept in the URL as ?service= (a

@@ -1,5 +1,3 @@
-"use client";
-
 import { ConfirmButton } from "@/components/confirm-button";
 import { CardBody, SettingsCard } from "./layout";
 

@@ -1,6 +1,6 @@
-import Link from "next/link";
 import { useMemo } from "react";
 import { Icon, type IconName } from "@/components/icon";
+import { Link } from "@/components/link";
 import { badgeClass } from "@/components/ui/badge";
 import { ButtonLink } from "@/components/ui/button";
 import { CardHeader } from "@/components/ui/card";

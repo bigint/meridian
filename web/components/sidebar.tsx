@@ -1,14 +1,12 @@
-"use client";
-
 import { useQuery } from "@tanstack/react-query";
-import Link from "next/link";
-import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { formatValue } from "@/components/charts/format";
 import { Meter } from "@/components/charts/meter";
+import { Link } from "@/components/link";
 import { useFleetNow } from "@/components/overview/fleet-now";
 import { queries } from "@/lib/api/queries";
 import { cx } from "@/lib/cx";
+import { usePathname } from "@/lib/navigation";
 import { formatNumber, pluralize } from "@/lib/text";
 import { usePopover } from "@/lib/use-popover";
 import { Icon } from "./icon";

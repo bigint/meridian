@@ -1,5 +1,3 @@
-"use client";
-
 import { cx } from "@/lib/cx";
 import { useCopy } from "@/lib/use-copy";
 import { Icon } from "./icon";

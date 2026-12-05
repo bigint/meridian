@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { Link } from "@/components/link";
 
 // A tab bar of links, the current one marked.
 export const Tabs = ({

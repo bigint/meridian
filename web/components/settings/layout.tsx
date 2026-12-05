@@ -1,9 +1,7 @@
-"use client";
-
-import Link from "next/link";
-import { usePathname } from "next/navigation";
 import { Icon, type IconName } from "@/components/icon";
+import { Link } from "@/components/link";
 import { cx } from "@/lib/cx";
+import { usePathname } from "@/lib/navigation";
 
 // A section of a settings area: its path under the area's base, its name
 // and its icon.

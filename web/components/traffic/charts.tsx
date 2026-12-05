@@ -1,5 +1,3 @@
-"use client";
-
 import type { UseQueryResult } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { Chart, type ChartSeries } from "@/components/charts/chart";

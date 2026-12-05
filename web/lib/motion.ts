@@ -1,5 +1,3 @@
-"use client";
-
 import { animate, type Transition, useReducedMotion } from "motion/react";
 
 // The app's motion: short, eased out, over a few pixels. Things arrive a

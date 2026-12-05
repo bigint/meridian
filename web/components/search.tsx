@@ -1,14 +1,12 @@
-"use client";
-
 import { useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "motion/react";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { Link } from "@/components/link";
 import { queries } from "@/lib/api/queries";
 import type { components } from "@/lib/api/schema";
 import { cx } from "@/lib/cx";
 import { usePose } from "@/lib/motion";
+import { useRouter } from "@/lib/navigation";
 import { pluralize } from "@/lib/text";
 import { Icon, type IconName } from "./icon";
 

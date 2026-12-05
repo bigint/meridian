@@ -1,9 +1,7 @@
-"use client";
-
-import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useEffectEvent, useState } from "react";
 import { Field } from "@/components/ui/field";
 import { pathWith } from "@/lib/drift";
+import { usePathname, useRouter } from "@/lib/navigation";
 
 // useFilter changes the page's query the way every filter bar does: it
 // replaces the URL (no history entry per keystroke or pick) and keeps the

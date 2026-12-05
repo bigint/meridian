@@ -1,5 +1,3 @@
-"use client";
-
 import type { UseQueryResult } from "@tanstack/react-query";
 import { formatValue } from "@/components/charts/format";
 import { HistoryState } from "@/components/charts/history-state";

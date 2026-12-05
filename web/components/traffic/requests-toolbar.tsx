@@ -1,5 +1,3 @@
-"use client";
-
 import { Button } from "@/components/ui/button";
 import { Segmented, segmentClass } from "@/components/ui/segmented";
 import { CLASSES, type Class } from "./requests";

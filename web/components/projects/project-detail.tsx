@@ -1,5 +1,3 @@
-"use client";
-
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { AutoRefresh } from "@/components/auto-refresh";

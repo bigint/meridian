@@ -1,5 +1,3 @@
-"use client";
-
 import { Icon } from "@/components/icon";
 import { Pending, Spinner } from "@/components/pending";
 import { ApiError } from "@/lib/api/client";

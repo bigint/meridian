@@ -1,12 +1,12 @@
 import type { RefObject } from "react";
-import {
-  deleteIntegration,
-  setIntegration
-} from "@/app/(shell)/settings/changes";
 import type { IconName } from "@/components/icon";
 import type { Tone } from "@/components/ui/tone";
 import { useAction } from "@/lib/api/action";
 import type { components } from "@/lib/api/schema";
+import {
+  deleteIntegration,
+  setIntegration
+} from "@/views/shell/settings/changes";
 
 export type Integration = components["schemas"]["Integration"];
 

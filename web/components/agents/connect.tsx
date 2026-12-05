@@ -1,16 +1,14 @@
-"use client";
-
-import Link from "next/link";
-import { createToken } from "@/app/(shell)/agents/changes";
 import { CodeBlock } from "@/components/code-block";
 import { FieldErrors } from "@/components/form-errors";
 import { Icon } from "@/components/icon";
+import { Link } from "@/components/link";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { Modal } from "@/components/ui/modal";
 import { onSubmit, problemsOf, useAction } from "@/lib/api/action";
 import { cx } from "@/lib/cx";
+import { createToken } from "@/views/shell/agents/changes";
 import type { Token } from "./fleet";
 
 const kinds = [

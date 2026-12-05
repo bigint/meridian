@@ -1,10 +1,10 @@
-import Link from "next/link";
 import { formatValue } from "@/components/charts/format";
 import { HistoryState } from "@/components/charts/history-state";
 import { Sparkline } from "@/components/charts/sparkline";
 import { PinnedImage } from "@/components/deployment/image";
 import { DeploymentStatus } from "@/components/deployment-status";
 import { Icon } from "@/components/icon";
+import { Link } from "@/components/link";
 import { TimeAgo } from "@/components/page";
 import { nowOf } from "@/components/service/window";
 import { Facts } from "@/components/ui/facts";

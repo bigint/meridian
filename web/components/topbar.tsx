@@ -1,13 +1,11 @@
-"use client";
-
 import { useQuery } from "@tanstack/react-query";
-import Link from "next/link";
-import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
+import { Link } from "@/components/link";
 import { Button } from "@/components/ui/button";
 import { api, done } from "@/lib/api/client";
 import { queries } from "@/lib/api/queries";
 import { startOver } from "@/lib/api/query-client";
+import { usePathname } from "@/lib/navigation";
 import { useMac } from "@/lib/use-mac";
 import { usePopover } from "@/lib/use-popover";
 import { Avatar } from "./avatar";

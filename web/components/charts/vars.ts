@@ -1,5 +1,3 @@
-"use client";
-
 import { useLayoutEffect, useRef } from "react";
 
 // useVars sets CSS custom properties on an element through the DOM, for the

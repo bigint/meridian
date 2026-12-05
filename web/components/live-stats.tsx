@@ -1,5 +1,3 @@
-"use client";
-
 import { createContext, useContext, useEffect, useState } from "react";
 import type { ChartTone } from "@/components/charts/format";
 import { Meter } from "@/components/charts/meter";

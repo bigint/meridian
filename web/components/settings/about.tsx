@@ -1,9 +1,7 @@
-"use client";
-
 import { useQuery } from "@tanstack/react-query";
-import Link from "next/link";
 import { Fragment } from "react";
 import { Icon } from "@/components/icon";
+import { Link } from "@/components/link";
 import { Facts } from "@/components/ui/facts";
 import { queries } from "@/lib/api/queries";
 import type { components } from "@/lib/api/schema";

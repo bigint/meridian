@@ -1,12 +1,10 @@
-"use client";
-
 import { useQuery } from "@tanstack/react-query";
-import Link from "next/link";
 import { VersionCell } from "@/components/board/state";
 import { formatValue } from "@/components/charts/format";
 import { HistoryState } from "@/components/charts/history-state";
 import { Meter } from "@/components/charts/meter";
 import { Icon, iconOf } from "@/components/icon";
+import { Link } from "@/components/link";
 import { Card, CardFooter, CardHeader } from "@/components/ui/card";
 import { StatusBadge } from "@/components/ui/status";
 import { EmptyRow, Table, TableWrap } from "@/components/ui/table";

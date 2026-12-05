@@ -1,7 +1,5 @@
-"use client";
-
-import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
+import { usePathname } from "@/lib/navigation";
 
 const DELAY = 400; // ms of hovering before a tooltip shows
 const WARM = 300; // ms after one hides in which the next shows at once

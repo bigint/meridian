@@ -1,5 +1,3 @@
-"use client";
-
 import { useDocumentTitle } from "@/lib/use-document-title";
 
 // DocumentTitle names the tab from a server component that has no metadata

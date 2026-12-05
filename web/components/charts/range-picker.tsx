@@ -1,8 +1,6 @@
-"use client";
-
-import { useSearchParams } from "next/navigation";
 import { useCallback } from "react";
 import { Segmented, segmentClass } from "@/components/ui/segmented";
+import { useSearchParams } from "@/lib/navigation";
 import { isRange, RANGES, type Range } from "./format";
 
 // useRange is the page's history range, kept in the URL as ?range= so a

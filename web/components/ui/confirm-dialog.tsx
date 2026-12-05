@@ -1,5 +1,3 @@
-"use client";
-
 import { useId, useState } from "react";
 import { Button } from "./button";
 import { Field } from "./field";

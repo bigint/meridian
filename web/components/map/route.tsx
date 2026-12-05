@@ -1,5 +1,3 @@
-"use client";
-
 import { useQuery } from "@tanstack/react-query";
 import { useWidth } from "@/components/charts/use-width";
 import { queries } from "@/lib/api/queries";

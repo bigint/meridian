@@ -1,13 +1,11 @@
-"use client";
-
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { createService, launchService } from "@/app/(shell)/projects/changes";
 import type { Draft } from "@/components/projects/service-summary";
 import { Field, Fields } from "@/components/ui/field";
 import { field, onSubmit, problemsOf, useAction } from "@/lib/api/action";
 import { queries } from "@/lib/api/queries";
 import type { components } from "@/lib/api/schema";
+import { createService, launchService } from "@/views/shell/projects/changes";
 import {
   Layout,
   NameField,

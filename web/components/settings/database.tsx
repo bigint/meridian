@@ -1,5 +1,3 @@
-"use client";
-
 import { useState } from "react";
 import { formatValue } from "@/components/charts/format";
 import { Icon } from "@/components/icon";

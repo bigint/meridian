@@ -1,8 +1,8 @@
-import Link from "next/link";
 import { formatValue } from "@/components/charts/format";
 import { HistoryState } from "@/components/charts/history-state";
 import { Sparkline } from "@/components/charts/sparkline";
 import { Icon } from "@/components/icon";
+import { Link } from "@/components/link";
 import { dotClass, StatusDot } from "@/components/ui/status";
 import { pluralize } from "@/lib/text";
 import { serviceLook } from "./data";

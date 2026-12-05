@@ -1,10 +1,8 @@
-"use client";
-
 import { useQuery } from "@tanstack/react-query";
-import Link from "next/link";
 import { createContext, use } from "react";
 import { useCrumbs } from "@/components/crumbs";
 import { Icon } from "@/components/icon";
+import { Link } from "@/components/link";
 import { PageHeader } from "@/components/page";
 import { Pending } from "@/components/pending";
 import { ButtonLink } from "@/components/ui/button";

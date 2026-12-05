@@ -1,9 +1,7 @@
-"use client";
-
-import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { HistoryState, historyCode } from "@/components/charts/history-state";
 import { Icon } from "@/components/icon";
+import { Link } from "@/components/link";
 import { Button } from "@/components/ui/button";
 import { LivePill } from "@/components/ui/live-pill";
 import { cx } from "@/lib/cx";

@@ -1,5 +1,3 @@
-"use client";
-
 import { useCallback, useDeferredValue, useMemo, useState } from "react";
 import { formatValue, type Range } from "@/components/charts/format";
 import { historyCode } from "@/components/charts/history-state";

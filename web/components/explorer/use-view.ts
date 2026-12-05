@@ -1,6 +1,4 @@
-"use client";
-
-import { useSearchParams } from "next/navigation";
+import { useSearchParams } from "@/lib/navigation";
 import { type Filters, filtersFrom, writeFilters } from "./filters";
 import {
   DEFAULT_RANGE,

@@ -1,7 +1,7 @@
-import Form from "next/form";
 import { cloneElement, isValidElement } from "react";
 import { FieldErrors } from "@/components/form-errors";
 import { cx } from "@/lib/cx";
+import { useRouter } from "@/lib/navigation";
 
 type Errors = Record<string, string[]>;
 
@@ -59,13 +59,45 @@ export const Filters = ({
   );
   if (action !== undefined) {
     return (
-      <Form action={action} data-dense="" className={look}>
+      <QueryForm action={action} className={look}>
         {children}
-      </Form>
+      </QueryForm>
     );
   }
   return (
     <form onSubmit={onSubmit} data-dense="" className={look}>
+      {children}
+    </form>
+  );
+};
+
+// QueryForm opens action with its text fields as the query, in form order,
+// as a GET form would, but in the browser with no page load.
+const QueryForm = ({
+  action,
+  className,
+  children
+}: {
+  action: string;
+  className: string;
+  children: React.ReactNode;
+}) => {
+  const router = useRouter();
+  return (
+    <form
+      action={action}
+      data-dense=""
+      className={className}
+      onSubmit={(event) => {
+        event.preventDefault();
+        const query = new URLSearchParams();
+        for (const [name, value] of new FormData(event.currentTarget)) {
+          if (typeof value === "string") query.append(name, value);
+        }
+        const text = query.toString();
+        router.push(text ? `${action}?${text}` : action);
+      }}
+    >
       {children}
     </form>
   );

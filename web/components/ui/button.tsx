@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { Link } from "@/components/link";
 import { cx } from "@/lib/cx";
 
 type ButtonVariant =
@@ -37,7 +37,7 @@ const pressedLook =
   "aria-pressed:border-accent/40 aria-pressed:bg-accent-soft aria-pressed:text-accent-strong";
 
 // buttonClass is a button's look, for an element that is not a <button> or a
-// next/link: a <label>, a <summary> or a plain <a>.
+// Link: a <label>, a <summary> or a plain <a>.
 export const buttonClass = (
   variant: ButtonVariant = "default",
   size: ButtonSize = "default",

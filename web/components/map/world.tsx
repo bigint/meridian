@@ -1,10 +1,8 @@
-"use client";
-
-import { useRouter } from "next/navigation";
 import type { MouseEvent } from "react";
 import { useWidth } from "@/components/charts/use-width";
 import { Icon, iconOf } from "@/components/icon";
 import type { components } from "@/lib/api/schema";
+import { useRouter } from "@/lib/navigation";
 import { driftLook } from "@/lib/states";
 import { pluralize } from "@/lib/text";
 

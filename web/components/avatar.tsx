@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect, useState } from "react";
 import { avatarTone, soft, type Tone } from "@/components/ui/tone";
 import { crc32 } from "@/lib/crc32";

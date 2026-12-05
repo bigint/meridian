@@ -1,8 +1,5 @@
-"use client";
-
-import Link from "next/link";
-import { revokeToken } from "@/app/(shell)/agents/changes";
 import { ConfirmButton } from "@/components/confirm-button";
+import { Link } from "@/components/link";
 import { Badge, TimeAgo } from "@/components/page";
 import { Card, CardHeader } from "@/components/ui/card";
 import { StatusDot } from "@/components/ui/status";
@@ -10,6 +7,7 @@ import { EmptyRow, Table, TableWrap } from "@/components/ui/table";
 import { NoValue } from "@/components/ui/text";
 import { useAction } from "@/lib/api/action";
 import { longDate } from "@/lib/time";
+import { revokeToken } from "@/views/shell/agents/changes";
 import {
   type AgentStatus,
   agentLook,

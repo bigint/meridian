@@ -1,20 +1,12 @@
-"use client";
-
 import {
   createContext,
   useContext,
-  useEffect,
   useLayoutEffect,
   useMemo,
   useState
 } from "react";
 
 export type Crumb = { label: string; href?: string };
-
-// A layout effect, so the trail is set before the first paint; on the server,
-// where layout effects only warn, a plain one.
-const useIsoLayoutEffect =
-  typeof window === "undefined" ? useEffect : useLayoutEffect;
 
 const Current = createContext<Crumb[] | null>(null);
 const Setter = createContext<(crumbs: Crumb[] | null) => void>(() => undefined);
@@ -37,7 +29,8 @@ export const useCrumbs = (crumbs: Crumb[]): void => {
   const set = useContext(Setter);
   const key = JSON.stringify(crumbs);
   const stable = useMemo(() => JSON.parse(key) as Crumb[], [key]);
-  useIsoLayoutEffect(() => {
+  // A layout effect, so the trail is set before the first paint.
+  useLayoutEffect(() => {
     set(stable);
     return () => set(null);
   }, [set, stable]);

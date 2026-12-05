@@ -1,5 +1,3 @@
-"use client";
-
 import { useState } from "react";
 import { formatValue } from "@/components/charts/format";
 import { StatGrid, StatTile } from "@/components/charts/stat-tile";

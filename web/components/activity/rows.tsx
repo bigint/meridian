@@ -1,6 +1,6 @@
-import Link from "next/link";
 import { Avatar } from "@/components/avatar";
 import { Icon } from "@/components/icon";
+import { Link } from "@/components/link";
 import { Badge } from "@/components/page";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Row } from "@/components/ui/row";

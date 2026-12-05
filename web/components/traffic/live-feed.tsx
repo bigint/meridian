@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect } from "react";
 import type { components } from "@/lib/api/schema";
 import { useLive } from "@/lib/use-live";

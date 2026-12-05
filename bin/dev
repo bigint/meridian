@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs the Rust server and the Next.js dev server together: open
+# Runs the Rust server and the Vite dev server together: open
 # http://localhost:3000. Ctrl-C stops both. Run bin/setup once first.
 #
 # To build real repositories, set GITHUB_PAT (a personal access token) before
@@ -57,7 +57,7 @@ stop() {
   trap - INT TERM EXIT
   for pid in "${pids[@]}"; do
     # Each runs in its own process group: signal the whole group, so cargo
-    # run's binary and next dev's workers stop too.
+    # run's binary and Vite's workers stop too.
     kill -TERM -- "-$pid" 2>/dev/null || true
   done
   wait
@@ -69,7 +69,7 @@ trap 'exit 143' TERM
 set -m
 (cd "$root" && exec cargo run -p meridian-server) &
 pids+=($!)
-(cd "$root/web" && exec pnpm dev --port 3001 --hostname 127.0.0.1) &
+(cd "$root/web" && exec pnpm dev) &
 pids+=($!)
 set +m
 

@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect } from "react";
 
 // titleOf is a tab's title from the most specific part out, Meridian last:

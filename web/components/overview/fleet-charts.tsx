@@ -1,5 +1,3 @@
-"use client";
-
 import { useMemo } from "react";
 import { Chart, type ChartSeries } from "@/components/charts/chart";
 import { formatValue, type Range } from "@/components/charts/format";

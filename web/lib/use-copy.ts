@@ -1,5 +1,3 @@
-"use client";
-
 import { useCallback, useEffect, useRef, useState } from "react";
 
 // useCopy copies text to the clipboard and says so for a moment: copied is

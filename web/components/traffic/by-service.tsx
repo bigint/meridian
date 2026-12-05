@@ -1,11 +1,9 @@
-"use client";
-
 import { type UseQueryResult, useQueries } from "@tanstack/react-query";
-import Link from "next/link";
 import { formatValue, type Range } from "@/components/charts/format";
 import { HistoryState, historyCode } from "@/components/charts/history-state";
 import { Sparkline } from "@/components/charts/sparkline";
 import { Icon } from "@/components/icon";
+import { Link } from "@/components/link";
 import { Badge } from "@/components/page";
 import { EmptyRow, Table, TableWrap } from "@/components/ui/table";
 import { queries } from "@/lib/api/queries";

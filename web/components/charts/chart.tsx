@@ -1,5 +1,3 @@
-"use client";
-
 import { useMemo } from "react";
 import { cx } from "@/lib/cx";
 import { DeployTag } from "./deploy-tag";

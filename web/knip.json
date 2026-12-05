@@ -1,6 +1,8 @@
 {
   "$schema": "./node_modules/knip/schema.json",
-  "entry": ["start.mjs"],
-  "ignoreUnresolved": ["./server.js"],
-  "ignoreIssues": { "lib/api/schema.d.ts": ["exports", "types"] }
+  "entry": ["routes/**/*.tsx"],
+  "ignore": ["routeTree.gen.ts"],
+  "ignoreIssues": {
+    "lib/api/schema.d.ts": ["exports", "types"]
+  }
 }

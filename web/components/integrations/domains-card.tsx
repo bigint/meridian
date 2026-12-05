@@ -1,5 +1,5 @@
-import Link from "next/link";
 import { Icon, type IconName } from "@/components/icon";
+import { Link } from "@/components/link";
 import { Badge } from "@/components/page";
 import { Card, CardFooter, CardHeader } from "@/components/ui/card";
 import { EmptyRow, Table, TableWrap } from "@/components/ui/table";

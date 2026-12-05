@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { cx } from "@/lib/cx";
 import { f1, type Plot, W } from "./draw";

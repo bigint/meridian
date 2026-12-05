@@ -1,10 +1,8 @@
-"use client";
-
-import Link from "next/link";
 import { Fragment } from "react";
 import { Avatar } from "@/components/avatar";
 import { StackBar } from "@/components/charts/stack-bar";
 import { Icon } from "@/components/icon";
+import { Link } from "@/components/link";
 import { type Deployment, seconds } from "@/components/service/deployment";
 import { Alert } from "@/components/ui/alert";
 import { CardHeader } from "@/components/ui/card";

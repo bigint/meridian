@@ -1,6 +1,6 @@
-import Link from "next/link";
 import { formatValue } from "@/components/charts/format";
 import { Sparkline } from "@/components/charts/sparkline";
+import { Link } from "@/components/link";
 import { StatusDot } from "@/components/ui/status";
 import { EmptyRow, Table, TableWrap } from "@/components/ui/table";
 import { NoValue } from "@/components/ui/text";

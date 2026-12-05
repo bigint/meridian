@@ -1,5 +1,3 @@
-"use client";
-
 import { useSyncExternalStore } from "react";
 import { cx } from "@/lib/cx";
 import { themeFrom } from "@/lib/theme";

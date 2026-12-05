@@ -1,9 +1,7 @@
-"use client";
-
-import { notFound } from "next/navigation";
 import { Icon } from "@/components/icon";
 import { Button } from "@/components/ui/button";
 import { isStatus } from "@/lib/api/client";
+import { notFound } from "@/lib/navigation";
 
 type Read = { data: unknown; error: unknown; refetch: () => unknown };
 

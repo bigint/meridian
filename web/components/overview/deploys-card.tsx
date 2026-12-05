@@ -1,10 +1,8 @@
-"use client";
-
-import Link from "next/link";
 import { toneBg } from "@/components/charts/format";
 import { Legend } from "@/components/charts/stack-bar";
 import { useVars } from "@/components/charts/vars";
 import { PinnedImage } from "@/components/deployment/image";
+import { Link } from "@/components/link";
 import { CardHeader } from "@/components/ui/card";
 import { LivePill } from "@/components/ui/live-pill";
 import { StatusBadge } from "@/components/ui/status";

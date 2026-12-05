@@ -1,5 +1,3 @@
-"use client";
-
 import { cx } from "@/lib/cx";
 import { type ChartTone, toneBg, toneText } from "./format";
 import { percent, useVars } from "./vars";

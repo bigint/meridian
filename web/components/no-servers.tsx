@@ -1,5 +1,3 @@
-"use client";
-
 import { useQuery } from "@tanstack/react-query";
 import { useCrumbs } from "@/components/crumbs";
 import { Icon } from "@/components/icon";

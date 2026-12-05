@@ -1,5 +1,3 @@
-"use client";
-
 import { useQuery } from "@tanstack/react-query";
 import { useIdParam } from "@/lib/api/page";
 import { queries } from "@/lib/api/queries";

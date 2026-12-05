@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect, useState } from "react";
 import { Icon } from "@/components/icon";
 import { chipClass } from "@/components/ui/chip";

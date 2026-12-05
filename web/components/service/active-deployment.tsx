@@ -1,12 +1,10 @@
-"use client";
-
-import Link from "next/link";
 import { Avatar } from "@/components/avatar";
 import { Legend, StackBar } from "@/components/charts/stack-bar";
 import { ConfirmButton } from "@/components/confirm-button";
 import { PinnedImage, shortImage } from "@/components/deployment/image";
 import { DeploymentStatus } from "@/components/deployment-status";
 import { Icon } from "@/components/icon";
+import { Link } from "@/components/link";
 import { Badge, TimeAgo } from "@/components/page";
 import { buttonClass } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";

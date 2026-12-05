@@ -1,5 +1,3 @@
-"use client";
-
 import {
   type Query,
   type QueryKey,

@@ -1,5 +1,3 @@
-"use client";
-
 import { duration } from "@/lib/time";
 import { useTypicalDeploy } from "./usage";
 

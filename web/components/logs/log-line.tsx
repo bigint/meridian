@@ -1,5 +1,3 @@
-"use client";
-
 import { Fragment, memo } from "react";
 import { cx } from "@/lib/cx";
 import { markRuns, matchRanges } from "@/lib/logs/highlight";

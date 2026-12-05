@@ -1,7 +1,5 @@
-"use client";
-
-import Link from "next/link";
 import { memo } from "react";
+import { Link } from "@/components/link";
 import type { Level } from "@/components/logs/levels";
 import { Badge } from "@/components/page";
 import type { Tone } from "@/components/ui/tone";

@@ -1,5 +1,3 @@
-"use client";
-
 import { useState } from "react";
 import { ConfirmButton } from "@/components/confirm-button";
 import { Icon, type IconName } from "@/components/icon";

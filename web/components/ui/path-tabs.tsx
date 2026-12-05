@@ -1,6 +1,4 @@
-"use client";
-
-import { usePathname } from "next/navigation";
+import { usePathname } from "@/lib/navigation";
 import { Tabs } from "./tabs";
 
 // A tab by its path under the base: "" is the base page itself.

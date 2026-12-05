@@ -1,8 +1,8 @@
-import Link from "next/link";
 import { useMemo } from "react";
 import { formatValue } from "@/components/charts/format";
 import { Meter } from "@/components/charts/meter";
 import { Sparkline } from "@/components/charts/sparkline";
+import { Link } from "@/components/link";
 import { StatusDot } from "@/components/ui/status";
 import { NoValue } from "@/components/ui/text";
 import type { components } from "@/lib/api/schema";

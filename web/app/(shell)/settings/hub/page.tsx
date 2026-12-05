@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { HubView } from "./view";
 
 export const metadata: Metadata = {
-  title: "Meridian's location · Settings · Meridian"
+  title: "Location · Settings · Meridian"
 };
 
 const SettingsHubPage = () => {

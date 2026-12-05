@@ -14,7 +14,7 @@ export type SettingsSection = [string, string, IconName];
 // The icons are the ones the sidebar and the cards use for the same things.
 const sections: SettingsSection[] = [
   ["account", "Account", "user"],
-  ["hub", "Meridian's location", "pin"],
+  ["hub", "Location", "pin"],
   ["github", "GitHub", "git_host"],
   ["cloudflare", "Cloudflare", "traffic"],
   ["database", "Database", "database"],

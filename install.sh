@@ -49,7 +49,9 @@
 #                          repository it was released from; remembered, so
 #                          a later run without it stays there. A control
 #                          server's join lines carry it to the servers
-#                          that join.
+#                          that join. A release's own copy pulls its images
+#                          from DEFAULT_IMAGES by digest, from anywhere
+#                          else by tag.
 #
 # Everything runs in Docker under systemd, one unit per container,
 # meridian-<what>.service. A control server runs Meridian, Postgres for its
@@ -454,9 +456,11 @@ pull() {
 
 # image NAME DIGEST: Meridian's image NAME of the release being installed,
 # from where Meridian's images come from; by DIGEST too when that is the
-# release this copy names.
+# release this copy names, from the registry it was built for. A fork's or a
+# mirror's copy of an image needn't have the same digest, so one from
+# anywhere else goes by its tag.
 image() {
-  if [ -n "$2" ] && [ "$version" = "$DEFAULT_VERSION" ]; then
+  if [ -n "$2" ] && [ "$version" = "$DEFAULT_VERSION" ] && [ "$images" = "$DEFAULT_IMAGES" ]; then
     printf '%s/%s:%s@%s\n' "$images" "$1" "$version" "$2"
   else
     printf '%s/%s:%s\n' "$images" "$1" "$version"

@@ -74,6 +74,70 @@ COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
 COPY web/ ./
 RUN pnpm build:standalone
+# The licences of the npm packages the standalone output carries, with the
+# texts each package ships, which their licences ask to travel with them:
+# Next's file tracing copies their code but leaves their licence files
+# behind. Every licence file in a package counts, so the ones of the code
+# Next bundles into its own are there too.
+RUN node <<'EOF'
+const { readdirSync, readFileSync, writeFileSync } = require("node:fs");
+const { join, relative, sep } = require("node:path");
+
+const shipped = ".next/standalone/node_modules/.pnpm";
+const installed = "node_modules/.pnpm";
+const licenceFile = /^(licen[cs]e|copying|notice)([.-].*)?$/i;
+const rule = "=".repeat(80);
+const thin = "-".repeat(80);
+
+// Real directories only: the symlinks beside them point at other packages'
+// own entries.
+const directories = (dir) =>
+  readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isDirectory());
+
+// Each package the output carries, as its path under node_modules/.pnpm.
+const packages = directories(shipped)
+  .filter((entry) => entry.name !== "node_modules")
+  .flatMap((entry) => {
+    const modules = join(entry.name, "node_modules");
+    return directories(join(shipped, modules)).flatMap((dir) =>
+      dir.name.startsWith("@")
+        ? directories(join(shipped, modules, dir.name)).map((scoped) => join(modules, dir.name, scoped.name))
+        : [join(modules, dir.name)]
+    );
+  });
+
+// Every licence file in a package, but not in the packages it nests.
+const licenceFiles = (dir) =>
+  readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile() && licenceFile.test(entry.name))
+    .map((entry) => relative(dir, join(entry.parentPath, entry.name)))
+    .filter((path) => !path.split(sep).includes("node_modules"))
+    .sort((a, b) => a.split(sep).length - b.split(sep).length || a.localeCompare(b));
+
+const named = (license) => (typeof license === "string" ? license : (license?.type ?? "no licence named"));
+
+const sections = new Map();
+for (const path of packages) {
+  const dir = join(installed, path);
+  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+  const id = `${pkg.name} ${pkg.version}`;
+  if (sections.has(id)) continue;
+  const files = licenceFiles(dir);
+  const texts = files.length
+    ? files.map((file) => `${file}:\n\n${readFileSync(join(dir, file), "utf8").trim()}\n`)
+    : ["The package carries no licence text of its own.\n"];
+  sections.set(id, `\n${rule}\n${id}, ${named(pkg.license)}\n${thin}\n\n${texts.join("\n")}`);
+}
+if (sections.size === 0) throw new Error("no packages in the standalone output");
+
+const header =
+  "The npm packages Meridian's web server runs in this image, the licences\n" +
+  "they come under, and the licence texts each one carries.\n";
+writeFileSync(
+  "/THIRD_PARTY_LICENSES",
+  header + [...sections.keys()].sort().map((id) => sections.get(id)).join("")
+);
+EOF
 
 # Node for the image's own platform. Only copied from, so nothing runs
 # emulated.
@@ -112,6 +176,10 @@ COPY --from=node /usr/local/bin/node /usr/local/bin/node
 COPY --from=server /meridian /meridian/bin/meridian
 COPY LICENSE /usr/share/doc/meridian/LICENSE
 COPY --from=server /THIRD_PARTY_LICENSES /usr/share/doc/meridian/THIRD_PARTY_LICENSES
+COPY --from=web /THIRD_PARTY_LICENSES /usr/share/doc/meridian/web/THIRD_PARTY_LICENSES
+# Node's licence, with those of what its binary bundles: OpenSSL, V8, ICU
+# and the rest.
+COPY --from=node /usr/local/LICENSE /usr/share/doc/node/LICENSE
 COPY --from=web /src/web/.next/standalone /meridian/web
 
 # Only /tmp and /dev/shm stay writable by every user.

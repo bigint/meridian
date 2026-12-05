@@ -24,17 +24,24 @@ Upgrade the control server first: run the install line again with its roles, fro
 curl -fsSL https://github.com/bigint/meridian/releases/download/v1.2.3/install.sh | sh -s -- --role control,builder,node --version v1.2.3
 ```
 
-Servers don't update themselves. Every other server then shows as **Behind** under **Servers**, with what to run on it: the same line with that server's roles, or, for an agent run with `docker run` from **Agents → Connect an agent**, `docker rm -f meridian-agent` and that line again with its token, which uses the new release's image. A server keeps its identity when you run it, and stays on the release it last installed until you do.
+Servers don't update themselves. Every other server then shows as **Behind** under **Servers**, with what to run on it: the same line with that server's roles. A server keeps its identity, and the images it was installed from, when you run it, and stays on the release it last installed until you do.
+
+An agent run with `docker run` from **Agents → Connect an agent** is upgraded by running that line again with its token, which uses the new release's image. Meridian showed the token once and keeps only a digest, so read it from the container before you remove it:
+
+```bash
+docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' meridian-agent | grep '^MERIDIAN_TOKEN='
+docker rm -f meridian-agent
+```
 
 Upgrading to this release recreates every service's containers once, on each node: services without a volume switch over without downtime, and ones with a volume restart briefly.
 
 ## Principles
 
 1. **The database is the record.** Every project, service, setting, variable and deployment lives in Meridian's database, set in the UI. There is no file to write and no repository to keep in step. A deployment is an immutable snapshot of its image, settings and variables, so a rollback is exact.
-2. **Builds happen on the builder.** A build never runs on the control plane or a node, so it can't slow Meridian or your services. A failed build leaves the previous deployment serving.
+2. **Builds happen on the builder.** A build runs only on a server with the `builder` role, in BuildKit on a network of its own. Give that role to a server of its own and builds can't slow Meridian or your services; the one-server install above shares it with the control plane and the node. A failed build leaves the previous deployment serving.
 3. **Nodes pull, Meridian never connects in.** Every server connects out to Meridian over HTTPS, pinned to Meridian's own certificate, and to each other over a WireGuard mesh. Meridian holds no SSH key.
 4. **Variables are encrypted at rest.** Only you, signed in, can read them. They never appear in logs, events or build output.
-5. **Generic.** Any provider, any VM or LXC container. Nodes need no open ports: Cloudflare reaches them through tunnels.
+5. **Generic.** Any provider, any VM or LXC container. Nodes need no inbound HTTP or HTTPS: Cloudflare reaches them through the tunnel, and only the control server serves its own UI on 80 and 443. Every server does need its WireGuard mesh port, UDP 51820 unless set with `--mesh-port`, reachable by the others: open it to them, or forward it on a NAT router.
 6. **For one person.** One account, made at first run, does everything. There are no invites and no roles.
 7. **One line to install.** The control server runs Meridian (a Rust server and a Next.js app), Postgres for its records, ClickHouse for its history and the proxy in front of them, each in its own container. The installer sets them all up.
 

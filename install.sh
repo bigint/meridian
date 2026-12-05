@@ -25,11 +25,22 @@
 #                     behind one NAT router each need their own, forwarded
 #                     to them. Set when the server joins
 #
+# A joined server keeps its roles and mesh port. To change them, delete the
+# server in Meridian, then run a new join line from Servers → Add server
+# with the ones you want: it joins again.
+#
 # Secrets come in the environment, never as flags, so no other user sees
 # them in the process list:
 #   MERIDIAN_JOIN_TOKEN    the one-time join token, with --join
 #   MERIDIAN_DATABASE_URL  a control server: keep Meridian's records in this
 #                          Postgres instead of the one the installer runs
+#
+# So does where Meridian's own images come from, for a fork or a mirror:
+#   MERIDIAN_IMAGES        the registry and owner they are pulled from, such
+#                          as ghcr.io/acme for ghcr.io/acme/meridian-node,
+#                          default ghcr.io/bigint; remembered, so a later run
+#                          without it stays there. A control server's join
+#                          lines carry it to the servers that join.
 #
 # Everything runs in Docker under systemd, one unit per container,
 # meridian-<what>.service. A control server runs Meridian, Postgres for its
@@ -67,6 +78,8 @@ BACKUP_DIR=/var/lib/meridian/backups
 # Attaches a control node's proxy to the units' network, at the address
 # meridian-node gives the proxy it makes.
 ATTACH_PROXY=/usr/local/lib/meridian/attach-proxy
+# The tunnel connectors a restart of the control server's proxy paused.
+TUNNEL_PAUSED=/run/meridian-tunnel-paused
 # Third-party images, by digest. bin/ci checks that node/Dockerfile's
 # buildctl comes from the same BuildKit; bin/dev runs the same Postgres and
 # ClickHouse.
@@ -74,7 +87,9 @@ BUILDKIT_IMAGE=moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840e
 REGISTRY_IMAGE=registry:3@sha256:29172d09b5bc18e830ee72cb587f969766f6305b479daacab52575e1bbc27469
 POSTGRES_IMAGE=postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
 CLICKHOUSE_IMAGE=clickhouse/clickhouse-server:25.8@sha256:0152dd511befe6a2c2ef53e930726179669b08116da78500b37c51c96ff5ee77
-IMAGES="${MERIDIAN_IMAGES:-ghcr.io/bigint}"
+images="${MERIDIAN_IMAGES:-}"
+# Where Meridian's images come from without MERIDIAN_IMAGES.
+DEFAULT_IMAGES=ghcr.io/bigint
 # The release this script installs without --version. A release's own copy,
 # attached to its GitHub release, names its tag; main's takes the latest
 # images.
@@ -89,7 +104,7 @@ roles="" join_url="" pin="" version="" public_ip="" mesh_port=""
 token="${MERIDIAN_JOIN_TOKEN:-}" database_url="${MERIDIAN_DATABASE_URL:-}"
 # Read once: no command the installer runs needs them in its environment.
 unset MERIDIAN_JOIN_TOKEN MERIDIAN_DATABASE_URL
-in_lxc=no rotated=no bundled_postgres=no backup=""
+in_lxc=no rotated=no bundled_postgres=no backup="" rejoin=no
 
 say() { printf '%s\n' "$*"; }
 step() { printf '\n== %s\n' "$*"; }
@@ -241,8 +256,8 @@ check_lxc_docker() {
 }
 
 # Ports a first install needs, before anything takes them. Only the control
-# server's proxy publishes 80 and 443: a node's publishes none, as Cloudflare
-# reaches it through the tunnel.
+# server's proxy publishes 80 and 443, and serves only Meridian there: a
+# node's publishes none, as Cloudflare reaches it through the tunnel.
 check_ports() {
   if has_role control && [ -z "$(docker ps -aq --filter 'name=^meridian-proxy$')" ]; then
     for port in 80 443; do
@@ -250,7 +265,10 @@ check_ports() {
       [ -z "$in_use" ] || die "port $port is taken, and Meridian's proxy serves it: $in_use"
     done
   fi
-  if [ -z "$(setting MERIDIAN_SERVER_ID)" ]; then
+  # A joined server's WireGuard holds its port already; one joining again
+  # on another port needs that one free.
+  joined_port="$(setting MERIDIAN_MESH_PORT)"
+  if [ -z "$(setting MERIDIAN_SERVER_ID)" ] || { [ "$rejoin" = yes ] && [ "$mesh_port" != "${joined_port:-$DEFAULT_MESH_PORT}" ]; }; then
     in_use="$(ss -Hlunp "sport = :$mesh_port")"
     [ -z "$in_use" ] || die "UDP port $mesh_port is taken, and the mesh runs on it: $in_use"
   fi
@@ -338,17 +356,19 @@ current() {
 #   --after U    start after unit U
 #   --wants U    start U too, and after it
 #   --post CMD   an ExecStartPost line
+#   --pre-stop CMD  an ExecStop line, run before the container is stopped
 #   --stop S     seconds docker stop gives it to finish, default 15
 #   --watch F    restart it when file F changes; --env-file files always count
 unit() {
   what="$1" name="$2"
   shift 2
-  after="" wants="" post="" stop=15 watch=""
+  after="" wants="" post="" pre_stop="" stop=15 watch=""
   while [ $# -gt 0 ]; do
     case "$1" in
       --after) after="$after $2"; shift 2 ;;
       --wants) wants="$wants $2"; after="$after $2"; shift 2 ;;
       --post) post="$2"; shift 2 ;;
+      --pre-stop) pre_stop="$2"; shift 2 ;;
       --stop) stop="$2"; shift 2 ;;
       --watch) watch="$watch $2"; shift 2 ;;
       --) shift; break ;;
@@ -375,6 +395,7 @@ unit() {
     for a in "$@"; do printf ' %s' "$a"; done
     printf '\n'
     [ -z "$post" ] || printf 'ExecStartPost=%s\n' "$post"
+    [ -z "$pre_stop" ] || printf 'ExecStop=%s\n' "$pre_stop"
     printf 'ExecStop=%s stop -t %s %s\nTimeoutStopSec=%s\n' "$DOCKER" "$stop" "$name" "$((stop + 15))"
     # Meridian's binaries exit 78 (EX_CONFIG) on a setting a restart can't
     # fix: the unit stops there.
@@ -488,7 +509,7 @@ write_attach_proxy() {
   mkdir -p "$(dirname "$ATTACH_PROXY")"
   rm -f "$ATTACH_PROXY.tmp"
   {
-    printf '#!/bin/sh\n# Written by the Meridian installer.\nDOCKER=%s\n' "$DOCKER"
+    printf '#!/bin/sh\n# Written by the Meridian installer.\nDOCKER=%s\nPAUSED=%s\n' "$DOCKER" "$TUNNEL_PAUSED"
     cat <<'EOF'
 $DOCKER network inspect meridian >/dev/null 2>&1 || exit 0
 subnet="$($DOCKER network inspect -f '{{range .IPAM.Config}}{{println .Subnet}}{{end}}' meridian | grep -m1 '^[0-9]*\.[0-9]*\.[0-9]*\.[0-9]*/[0-9]*$' || true)"
@@ -503,12 +524,26 @@ if [ -n "$subnet" ] && [ "${subnet#*/}" -le 30 ]; then
   last=$(((($1 << 24 | $2 << 16 | $3 << 8 | $4) & ~hosts) | (hosts - 1)))
   set -- --ip "$((last >> 24 & 255)).$((last >> 16 & 255)).$((last >> 8 & 255)).$((last & 255))"
 fi
+attached=1
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
-  $DOCKER network connect "$@" meridian meridian-proxy 2>/dev/null && exit 0
-  $DOCKER inspect -f '{{json .NetworkSettings.Networks.meridian}}' meridian-proxy 2>/dev/null | grep -q IPAddress && exit 0
+  if $DOCKER network connect "$@" meridian meridian-proxy 2>/dev/null ||
+    $DOCKER inspect -f '{{json .NetworkSettings.Networks.meridian}}' meridian-proxy 2>/dev/null | grep -q IPAddress; then
+    attached=0
+    break
+  fi
   sleep 1
 done
-exit 1
+# The tunnel connectors the unit's stop paused start again once the proxy
+# answers, as meridian-node does around replacing a node's proxy.
+for _ in $(seq 30); do
+  $DOCKER exec meridian-proxy meridian-proxy list >/dev/null 2>&1 && break
+  sleep 1
+done
+if [ -s "$PAUSED" ]; then
+  xargs -r $DOCKER start <"$PAUSED" >/dev/null
+fi
+rm -f "$PAUSED"
+exit $attached
 EOF
   } >"$ATTACH_PROXY.tmp"
   chmod 0700 "$ATTACH_PROXY.tmp"
@@ -561,16 +596,25 @@ control() {
   unit server meridian $needs --stop 30 -- --network meridian-control --env-file "$ENV_FILE" "$MERIDIAN_IMAGE"
 
   # A control node's apps live on the meridian network too. Once it exists,
-  # the proxy joins it on every start, always at the same address.
-  proxy_post="" proxy_watch="$TLS_DIR/cert.pem"
+  # the proxy joins it on every start, always at the same address. The
+  # node's tunnel connectors (labelled as node/src/node/tunnel.rs makes them)
+  # stop before the proxy does, and start again once a new one answers, as
+  # meridian-node does around replacing a node's proxy: until then they would
+  # only fail this node's share of Cloudflare's requests, which the other
+  # nodes' connectors take meanwhile.
+  proxy_post="" proxy_pre_stop="" proxy_watch="$TLS_DIR/cert.pem"
   if has_role node; then
     write_attach_proxy
+    proxy_pre_stop="-/bin/sh -c '$DOCKER ps -q --filter label=meridian.tunnel.hash --filter status=running >>$TUNNEL_PAUSED; xargs -r $DOCKER stop <$TUNNEL_PAUSED >/dev/null'"
     proxy_post="-$ATTACH_PROXY" proxy_watch="$proxy_watch $ATTACH_PROXY"
   fi
-  unit proxy meridian-proxy --post "$proxy_post" --stop 35 --watch "$proxy_watch" -- \
+  # 80 and 443 are published for Meridian alone: the services meridian-node
+  # routes through this proxy are served on its tunnel and mesh listeners
+  # only, so they reach visitors through Cloudflare, never past it.
+  unit proxy meridian-proxy --post "$proxy_post" --pre-stop "$proxy_pre_stop" --stop 35 --watch "$proxy_watch" -- \
     --network meridian-control -p 80:80 -p 443:443 \
     -v meridian_proxy_state:/var/lib/meridian-proxy -v meridian_proxy_run:/run/meridian-proxy -v "$TLS_DIR:/etc/meridian/tls:ro" \
-    "$PROXY_IMAGE" run --fallback-cert /etc/meridian/tls/cert.pem --fallback-key /etc/meridian/tls/key.pem
+    "$PROXY_IMAGE" run --fallback-cert /etc/meridian/tls/cert.pem --fallback-key /etc/meridian/tls/key.pem --edge-only meridian
 
   i=0
   until docker exec meridian-proxy meridian-proxy list >/dev/null 2>&1; do
@@ -593,6 +637,11 @@ control() {
 
 # --- 4. any role: join ------------------------------------------------------
 
+# joined: whether this server has an identity of its own from joining.
+joined() {
+  [ -n "$(setting MERIDIAN_TOKEN)" ] && [ -n "$(setting MERIDIAN_SERVER_ID)" ]
+}
+
 # revoked: whether Meridian turns this server's saved identity away, as it
 # does once the server is deleted there. Anything but a 401 (no answer
 # included) keeps the identity. The token reaches curl on stdin, never in
@@ -605,25 +654,49 @@ revoked() {
     set --
   fi
   status="$(printf 'header = "Authorization: Bearer %s"\n' "$(setting MERIDIAN_TOKEN)" |
-    curl -sS -o /dev/null -w '%{http_code}' --max-time 15 -K - "$@" "$join_url/agent/desired" 2>/dev/null || true)"
+    curl -sS -o /dev/null -w '%{http_code}' --max-time 15 -K - "$@" "${join_url:-$(setting MERIDIAN_URL)}/agent/desired" 2>/dev/null || true)"
   [ "$status" = 401 ]
+}
+
+# identity: whether this server keeps the identity it joined with, as every
+# run does but a new join line on a server Meridian deleted, which joins it
+# again (rejoin=yes). A kept identity keeps the roles and mesh port Meridian
+# holds from when it joined; joining again takes the flags as given, so a
+# server that joined with the wrong ones is deleted in Meridian and joined
+# again to fix them.
+identity() {
+  if joined && [ -n "$token" ] && revoked; then
+    rejoin=yes
+  fi
+  if [ "$rejoin" = no ]; then
+    again="or delete the server in Meridian and run a new join line from Servers → Add server with the ones you want"
+    joined_as="$(setting MERIDIAN_ROLES)"
+    if [ -n "$joined_as" ] && [ "$joined_as" != "$role_set" ]; then
+      die "this server joined as $joined_as, and roles are set when a server joins: run this again with --role $joined_as, $again"
+    fi
+    # 51820 for a server that joined before the port could be chosen.
+    joined_port="$(setting MERIDIAN_MESH_PORT)"
+    [ -n "$joined_port" ] || [ -z "$(setting MERIDIAN_SERVER_ID)" ] || joined_port=$DEFAULT_MESH_PORT
+    if [ -n "$joined_port" ]; then
+      [ -z "$mesh_port" ] || [ "$mesh_port" = "$joined_port" ] ||
+        die "this server joined with mesh port $joined_port, and the port is set when a server joins: run this again with --mesh-port $joined_port, $again"
+      mesh_port=$joined_port
+    fi
+  fi
+  [ -n "$mesh_port" ] || mesh_port=$DEFAULT_MESH_PORT
 }
 
 join() {
   step "Joining $join_url"
-  if [ -n "$(setting MERIDIAN_TOKEN)" ] && [ -n "$(setting MERIDIAN_SERVER_ID)" ]; then
-    # A new join line on a server Meridian deleted joins it again; any other
-    # run keeps the identity it has.
-    if [ -n "$token" ] && revoked; then
-      say "Meridian no longer knows server $(setting MERIDIAN_SERVER_ID); joining again."
-    else
-      say "Already joined as server $(setting MERIDIAN_SERVER_ID); keeping that identity."
-      # A new --pin is how a joined server follows Meridian's new certificate.
-      [ -z "$pin" ] || save MERIDIAN_PIN "$pin"
-      save MERIDIAN_ROLES "$role_set"
-      save MERIDIAN_MESH_PORT "$mesh_port"
-      return
-    fi
+  if [ "$rejoin" = yes ]; then
+    say "Meridian no longer knows server $(setting MERIDIAN_SERVER_ID); joining again."
+  elif joined; then
+    say "Already joined as server $(setting MERIDIAN_SERVER_ID); keeping that identity."
+    # A new --pin is how a joined server follows Meridian's new certificate.
+    [ -z "$pin" ] || save MERIDIAN_PIN "$pin"
+    save MERIDIAN_ROLES "$role_set"
+    save MERIDIAN_MESH_PORT "$mesh_port"
+    return
   fi
   [ -n "$join_url" ] && [ -n "$token" ] || die "--join and MERIDIAN_JOIN_TOKEN are required to join"
   detect_ip
@@ -803,35 +876,31 @@ main() {
 
   mkdir -p "$ETC_DIR"
   chmod 0700 "$ETC_DIR"
-  # Meridian holds a server's roles from when it joined.
   role_set="$(printf '%s' "$roles" | tr ',' '\n' | sort -u | paste -sd, -)"
-  joined_as="$(setting MERIDIAN_ROLES)"
-  if [ -n "$joined_as" ] && [ "$joined_as" != "$role_set" ]; then
-    die "this server joined as $joined_as, and roles are set when a server joins: run this again with --role $joined_as"
-  fi
-  # Meridian holds its mesh port from when it joined too: 51820 for a
-  # server that joined before the port could be chosen.
-  joined_port="$(setting MERIDIAN_MESH_PORT)"
-  [ -n "$joined_port" ] || [ -z "$(setting MERIDIAN_SERVER_ID)" ] || joined_port=$DEFAULT_MESH_PORT
-  if [ -n "$joined_port" ]; then
-    [ -z "$mesh_port" ] || [ "$mesh_port" = "$joined_port" ] ||
-      die "this server joined with mesh port $joined_port, and the port is set when a server joins: run this again with --mesh-port $joined_port"
-    mesh_port=$joined_port
-  fi
-  [ -n "$mesh_port" ] || mesh_port=$DEFAULT_MESH_PORT
+
+  check_system
+  packages
+  identity
   if [ -n "$version" ]; then
     save MERIDIAN_RELEASE "$version"
   else
     version="$(setting MERIDIAN_RELEASE)"
     if [ -n "$version" ]; then say "Release $version, as an earlier --version chose"; else version=$DEFAULT_VERSION; fi
   fi
-  MERIDIAN_IMAGE="$IMAGES/meridian:$version"
-  PROXY_IMAGE="$IMAGES/meridian-proxy:$version"
-  NODE_IMAGE="$IMAGES/meridian-node:$version"
-  BUILDER_IMAGE="$IMAGES/meridian-builder:$version"
+  # A control server's Meridian reads it from the env file too, for the
+  # join lines it shows.
+  if [ -n "$images" ]; then
+    images="${images%/}"
+    save MERIDIAN_IMAGES "$images"
+  else
+    images="$(setting MERIDIAN_IMAGES)"
+    if [ -n "$images" ]; then say "Images from $images, as an earlier MERIDIAN_IMAGES chose"; else images=$DEFAULT_IMAGES; fi
+  fi
+  MERIDIAN_IMAGE="$images/meridian:$version"
+  PROXY_IMAGE="$images/meridian-proxy:$version"
+  NODE_IMAGE="$images/meridian-node:$version"
+  BUILDER_IMAGE="$images/meridian-builder:$version"
 
-  check_system
-  packages
   install_docker
   check_lxc_docker
   check_ports

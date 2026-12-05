@@ -1,11 +1,15 @@
 //! `meridian-proxy run`: the proxy's listeners and its control socket.
 //!
-//! | Listener | Trusted | Remote routes |
-//! |---|---|---|
-//! | `--http` | no | no |
-//! | `--https`, with a fallback certificate only | no | no |
-//! | `--tunnel`, for this node's Cloudflare Tunnel connector | the connector only | yes |
-//! | `--mesh`, for other nodes' proxy | other nodes' proxies only | no |
+//! | Listener | Trusted | Remote routes | Services |
+//! |---|---|---|---|
+//! | `--http` | no | no | `--edge-only`'s, or every one |
+//! | `--https`, with a fallback certificate only | no | no | `--edge-only`'s, or every one |
+//! | `--tunnel`, for this node's Cloudflare Tunnel connector | the connector only | yes | every one |
+//! | `--mesh`, for other nodes' proxy | other nodes' proxies only | no | every one |
+//!
+//! The control server's proxy publishes its HTTP and HTTPS listeners for
+//! Meridian, and runs with `--edge-only meridian`: the services
+//! meridian-node routes through it reach visitors through Cloudflare alone.
 //!
 //! The mesh listener serves only this node's own services, so a request
 //! forwarded through a remote route never goes round. Its peers are the
@@ -141,15 +145,17 @@ pub async fn run(
     let backends = Arc::new(Semaphore::new(budget.backends));
     let proxy = Proxy::new(Arc::clone(&table), upstream_client(backends), log);
     let listening = Listening::new(budget, shutdown.child_token());
-    let edge = Arc::new(proxy.clone());
+    // The tunnel and mesh listeners serve every service.
+    let public = proxy.clone().serving_only(&args.edge_only);
+    let edge = Arc::new(public.clone());
     let tunnel_proxy = Arc::new(
         proxy
             .clone()
             .trusting(Trust::Connector(Connector::default()))
             .with_remote(Arc::clone(&remote)),
     );
-    let mesh_proxy = Arc::new(proxy.clone().trusting(Trust::Mesh(Arc::clone(&peers))));
-    let https_proxy = Arc::new(proxy.over_tls());
+    let mesh_proxy = Arc::new(proxy.trusting(Trust::Mesh(Arc::clone(&peers))));
+    let https_proxy = Arc::new(public.over_tls());
 
     let control_state = ControlState {
         table,

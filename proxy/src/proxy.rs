@@ -120,6 +120,9 @@ pub struct Proxy {
     table: Arc<Table>,
     /// Where hosts this node doesn't serve go: only on the tunnel listener.
     remote: Option<Arc<Remote>>,
+    /// The only services this listener serves, when not every one: the
+    /// public listeners of a proxy run with `--edge-only`.
+    only: Option<Arc<[String]>>,
     /// Which peers are a proxy the proxy trusts, a Cloudflare Tunnel
     /// connector or another node's proxy, whose forwarding headers count.
     trust: Arc<Trust>,
@@ -142,6 +145,7 @@ impl Proxy {
         Self {
             table,
             remote: None,
+            only: None,
             trust: Arc::new(Trust::Nobody),
             tls: false,
             log,
@@ -158,6 +162,14 @@ impl Proxy {
     #[must_use]
     pub fn with_remote(mut self, remote: Arc<Remote>) -> Self {
         self.remote = Some(remote);
+        self
+    }
+
+    /// Serves only the services named in `only`, and answers 404 for the
+    /// hosts of any other; every service when it names none.
+    #[must_use]
+    pub fn serving_only(mut self, only: &[String]) -> Self {
+        self.only = (!only.is_empty()).then(|| only.into());
         self
     }
 
@@ -226,9 +238,15 @@ impl Proxy {
     /// taken as unreachable, the other node's copy comes first and this one
     /// is the fallback, so requests don't each wait on a connect bound to
     /// fail; such a request holds no lease on this node's copy unless it
-    /// falls back to it.
+    /// falls back to it. A host whose service this listener doesn't serve
+    /// has no route here.
     fn route(&self, host: &str) -> Option<Route> {
         if let Some((service, lease)) = self.table.acquire(host) {
+            if let Some(only) = &self.only
+                && !only.contains(&service.name)
+            {
+                return None;
+            }
             let local = Arc::clone(lease.target());
             let remote = self
                 .remote

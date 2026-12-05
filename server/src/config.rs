@@ -11,6 +11,9 @@ use url::Url;
 
 /// Where the Next.js server listens when `MERIDIAN_WEB_ADDR` is unset.
 pub const DEFAULT_WEB_ADDR: &str = "127.0.0.1:3001";
+/// Where Meridian's images come from when `MERIDIAN_IMAGES` is unset, as
+/// `install.sh` has it.
+pub const DEFAULT_IMAGES: &str = "ghcr.io/bigint";
 /// The shortest `MERIDIAN_SECRET_KEY` taken, in bytes: it roots sessions,
 /// the setup code, live grants and the mesh's keys.
 pub const MIN_SECRET_KEY: usize = 32;
@@ -83,6 +86,10 @@ pub struct Config {
     /// `MERIDIAN_PIN`: `sha256//<base64 SPKI>` of this server's certificate,
     /// which join lines carry; empty means the system roots.
     pub pin: String,
+    /// `MERIDIAN_IMAGES`, default [`DEFAULT_IMAGES`]: the registry and owner
+    /// `install.sh` pulled Meridian's images from, such as `ghcr.io/acme`
+    /// for a fork, which join lines and the agent line carry.
+    pub images: String,
     /// `GITHUB_PAT`: the GitHub token used when none is kept in settings.
     pub github_token: String,
     /// `GITHUB_API_URL`, default `https://api.github.com/`.
@@ -167,6 +174,9 @@ impl Config {
             web_user: get("MERIDIAN_WEB_USER"),
             web_addr: or("MERIDIAN_WEB_ADDR", DEFAULT_WEB_ADDR),
             pin: get("MERIDIAN_PIN"),
+            images: or("MERIDIAN_IMAGES", DEFAULT_IMAGES)
+                .trim_end_matches('/')
+                .to_owned(),
             github_token: get("GITHUB_PAT"),
             github_api_url: or("GITHUB_API_URL", "https://api.github.com/"),
             clickhouse,

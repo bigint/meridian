@@ -37,7 +37,12 @@ This Code of Conduct applies within all community spaces, and also applies when 
 
 ## Enforcement
 
-Instances of abusive, harassing, or otherwise unacceptable behavior may be reported to the community leaders responsible for enforcement privately through [GitHub's reporting form](https://github.com/bigint/meridian/security/advisories/new); start the title with "Conduct:". All complaints will be reviewed and investigated promptly and fairly.
+Instances of abusive, harassing, or otherwise unacceptable behavior may be reported to the community leaders responsible for enforcement privately, through the same channels [SECURITY.md](SECURITY.md) gives for vulnerabilities:
+
+* [GitHub's private reporting form](https://github.com/bigint/meridian/security/advisories/new). Start the title with "Conduct:"; the report stays private between you and the maintainers.
+* If the form isn't available to you, [open a contact request](https://github.com/bigint/meridian/issues/new?template=security-contact.yml) that asks for a private contact and says nothing else: not what happened, nor who was involved. That issue is public. We'll reply there with a private way to send the report.
+
+All complaints will be reviewed and investigated promptly and fairly.
 
 All community leaders are obligated to respect the privacy and security of the reporter of any incident.
 

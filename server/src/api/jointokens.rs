@@ -12,7 +12,7 @@ use utoipa_axum::routes;
 
 use super::model::{ErrorBody, FormErrors, IdParams, JoinRole, JoinTokenCreated, JoinTokenInput};
 use super::{ApiError, AppState, JsonBody, Path, SignedIn};
-use crate::config::Config;
+use crate::config::{Config, DEFAULT_IMAGES};
 use crate::events::{self, Event, Subject, SubjectType};
 use crate::form::FieldErrors;
 use crate::join::{self, JoinError};
@@ -88,15 +88,20 @@ pub(super) fn release(config: &Config) -> Option<&str> {
 }
 
 /// The copy-paste command that installs and joins a server: this release's
-/// `install.sh` and images (main's and the latest in development), and
-/// Meridian's certificate pin when it has one. The token goes in the
-/// environment, which only root can read, not in `sh`'s world-readable
-/// arguments.
+/// `install.sh` and images (main's and the latest in development), from
+/// where Meridian's own came from, and Meridian's certificate pin when it
+/// has one. The token goes in the environment, which only root can read,
+/// not in `sh`'s world-readable arguments.
 fn join_line(config: &Config, roles: &[&str], token: &str) -> String {
     let release = release(config);
     let url = config.url.as_str().trim_end_matches('/');
+    let images = if config.images == DEFAULT_IMAGES {
+        String::new()
+    } else {
+        format!(" MERIDIAN_IMAGES={}", config.images)
+    };
     let mut line = format!(
-        "curl -fsSL {INSTALL_SCRIPT}/{}/install.sh | MERIDIAN_JOIN_TOKEN={token} sh -s -- --role {} --join {url}",
+        "curl -fsSL {INSTALL_SCRIPT}/{}/install.sh | MERIDIAN_JOIN_TOKEN={token}{images} sh -s -- --role {} --join {url}",
         release.unwrap_or("main"),
         roles.join(","),
     );

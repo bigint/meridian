@@ -17,14 +17,17 @@ type Issue = {
   tone: "warn" | "info";
   title: React.ReactNode;
   meta: React.ReactNode;
-  command?: string;
+  command?: { code: string; label: string };
 };
 
 // How a server that is behind moves to a release. One set up by install.sh
 // has roles: that release's installer with those roles moves it, and it
-// keeps its identity. One with no roles is an agent run by hand with
-// docker; install.sh would make it a full install, so it is run again
-// with the release's image instead, which the line under Agents uses.
+// keeps its identity and the images it was installed from. One with no
+// roles is an agent run by hand with docker; install.sh would make it a
+// full install, so it is run again with the release's image instead, which
+// the line under Agents uses. Its token was shown once and Meridian keeps
+// only a digest, so the container's environment is likely its only copy:
+// it is read before the container goes.
 const upgradeOf = (
   s: Server,
   release: string
@@ -32,17 +35,25 @@ const upgradeOf = (
   s.roles.length > 0
     ? {
         meta: "Servers don't update themselves. Run this on the server as root to move it to Meridian's release.",
-        command: `curl -fsSL https://github.com/bigint/meridian/releases/download/${release}/install.sh | sh -s -- --role ${s.roles.join(",")} --version ${release}`
+        command: {
+          code: `curl -fsSL https://github.com/bigint/meridian/releases/download/${release}/install.sh | sh -s -- --role ${s.roles.join(",")} --version ${release}`,
+          label: "Upgrade command"
+        }
       }
     : {
         meta: (
           <>
-            Servers don't update themselves. On the server, run{" "}
-            <code>docker rm -f meridian-agent</code>, then the line under{" "}
-            <Link href="/agents">Agents, Connect an agent</Link> with its token:
-            it runs the <code>meridian-node:{release}</code> image.
+            Servers don't update themselves. On the server, print the agent's
+            token with this first: it is likely the only copy. Then run{" "}
+            <code>docker rm -f meridian-agent</code> and the line under{" "}
+            <Link href="/agents">Agents, Connect an agent</Link> with that
+            token: it runs the <code>meridian-node:{release}</code> image.
           </>
-        )
+        ),
+        command: {
+          code: "docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' meridian-agent | grep '^MERIDIAN_TOKEN='",
+          label: "Print the agent's token"
+        }
       };
 
 // What is wrong with one server, if anything: its row shows a mark that
@@ -128,7 +139,7 @@ export const IssuesModal = ({
               <div className="text-xs text-ink-muted">{a.meta}</div>
               {a.command && (
                 <div className="mt-2">
-                  <CodeBlock code={a.command} label="Upgrade command" />
+                  <CodeBlock code={a.command.code} label={a.command.label} />
                 </div>
               )}
             </div>

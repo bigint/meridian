@@ -10,7 +10,7 @@ const AddServerPage = () => {
     <div data-wide="" className="flex flex-col gap-5">
       <PageHeader
         title="Add server"
-        meta="Any Linux machine can join. Pick what the server does, then run one command on it. It installs Docker if needed, joins the mesh and starts reporting."
+        meta="A server, VM or Proxmox LXC container running Ubuntu 22.04 or 24.04, or Debian 12 or 13, can join. Pick what the server does, then run one command on it as root. It installs Docker if needed, joins the mesh and starts reporting."
       >
         <ButtonLink href="/servers">Cancel</ButtonLink>
       </PageHeader>

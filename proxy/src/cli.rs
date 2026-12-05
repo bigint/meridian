@@ -80,6 +80,13 @@ pub struct RunArgs {
     /// The fallback certificate's private key (PEM).
     #[arg(long, requires = "fallback_cert")]
     pub fallback_key: Option<PathBuf>,
+    /// The only service the plain HTTP and HTTPS listeners serve; repeat
+    /// for more. Every other service is served on the tunnel and mesh
+    /// listeners alone, so a proxy whose ports are published, as the
+    /// control server's is for Meridian, never serves a site past
+    /// Cloudflare. Without it they serve every service.
+    #[arg(long = "edge-only", value_name = "SERVICE")]
+    pub edge_only: Vec<String>,
 }
 
 #[derive(Debug, Args)]

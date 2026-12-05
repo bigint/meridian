@@ -1,10 +1,14 @@
 //! One pass of `meridian-node`: fetch the desired state, then make the host
 //! match it, in an order where each step has what it needs: the mesh, the
 //! units' network and the private DNS on it, with the private names it
-//! answers, the tunnel connector, each unit that changed, each unit to
-//! remove, the volumes of deleted services, the proxy's remote routes and
-//! mesh peers, and last where each unit is served, for the reports and the
-//! private DNS.
+//! answers, the proxy with its remote routes and mesh peers, the tunnel
+//! connector, each unit that changed, each unit to remove, the volumes of
+//! deleted services, the proxy's remote routes again, and last where each
+//! unit is served, for the reports and the private DNS.
+//!
+//! While Meridian can't be reached, the node keeps serving what it last
+//! asked for, after a restart or a reboot too: the mesh, the private DNS
+//! and the proxy's remote routes, from what was saved of it.
 
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -23,7 +27,7 @@ use super::deploy::{self, Deployer, Target};
 use super::dns::Dns;
 use super::docker::{DockerError, Engine, State as ContainerState};
 use super::proxy::{NETWORK, Proxy, ProxyError};
-use super::state::{Lock, Outcome, State, StateError, Store, UnitRecord};
+use super::state::{self, Lock, Offline, Outcome, State, StateError, Store, UnitRecord};
 use super::tunnel;
 use super::{Config, NodeError, user_agent};
 use crate::meridian::{Meridian, cut};
@@ -70,6 +74,12 @@ pub struct Node {
     /// The last desired state Meridian served; none until this process
     /// has fetched one.
     last: Option<Arc<Desired>>,
+    /// What this server keeps serving while Meridian can't be reached, from
+    /// the last desired state fetched, by this process or an earlier one;
+    /// none before the first.
+    offline: Option<Arc<Offline>>,
+    /// Where [`Node::offline`] is saved.
+    offline_store: Store,
     /// When reports may be sent again, after Meridian asked for a pause.
     pub(super) reports_paused_until: Option<tokio::time::Instant>,
     /// A report failed this pass: send no more in it.
@@ -108,6 +118,8 @@ impl Node {
             std::process::id()
         );
         let lock = Lock::take(&config.state_path, holder).await?;
+        let (offline_store, offline) =
+            Store::load::<Option<Offline>>(state::beside(&config.state_path, ".offline")).await?;
         let (store, state) = Store::load(config.state_path).await?;
         let engine = Engine::new(docker);
         Ok(Self {
@@ -126,6 +138,8 @@ impl Node {
             state,
             _lock: lock,
             last: None,
+            offline: offline.map(Arc::new),
+            offline_store,
             reports_paused_until: None,
             reports_held: false,
             mesh_applied: None,
@@ -140,15 +154,16 @@ impl Node {
             image: &self.proxy_image,
             control: &self.proxy_control,
             peers: self
-                .last
+                .offline
                 .as_deref()
-                .map(|desired| desired.proxy_peers.as_slice()),
+                .map(|offline| offline.proxy_peers.as_slice()),
         }
     }
 
     /// Brings the proxy to the configured image before any deploy. A failed
     /// upgrade is only logged: before the old proxy stops it changes
-    /// nothing, and after, the next deploy makes a new one.
+    /// nothing, and after, the next pass makes a new one and starts the
+    /// tunnel connector again.
     pub async fn start(&mut self) {
         if let Err(err) = self.proxy().upgrade(&self.shutdown).await {
             tracing::warn!("proxy upgrade: {}", report(&err));
@@ -157,8 +172,8 @@ impl Node {
 
     /// Sends what Meridian hasn't taken yet, fetches the desired state,
     /// applies each unit that changed or is due for a retry, removes each
-    /// listed unit it knows, and reports as it goes. A failed fetch changes
-    /// nothing.
+    /// listed unit it knows, and reports as it goes. A failed fetch deploys
+    /// and removes nothing: the node keeps serving what it last fetched.
     pub async fn pass(&mut self) -> Result<(), PassError> {
         self.reports_held = false;
         self.flush().await?;
@@ -175,40 +190,37 @@ impl Node {
             .shutdown
             .run_until_cancelled(self.api.desired(revision.as_deref()))
             .await
-            .ok_or(PassError::Cancelled)??;
+            .ok_or(PassError::Cancelled)?;
+        let fetched = match fetched {
+            Ok(fetched) => fetched,
+            Err(err) => {
+                self.keep_serving().await?;
+                return Err(err.into());
+            }
+        };
         let fresh = fetched.is_some();
         if let Some(desired) = fetched {
+            let offline = Offline::from(&desired);
+            self.offline_store.save(&offline).await?;
+            self.offline = Some(Arc::new(offline));
             self.last = Some(Arc::new(desired));
         }
-        let Some(desired) = self.last.clone() else {
+        let (Some(desired), Some(offline)) = (self.last.clone(), self.offline.clone()) else {
             return Ok(());
         };
 
-        self.apply_mesh(&desired.mesh).await?;
+        self.apply_mesh(&offline.mesh).await?;
         // The private DNS answers from here on, not only once the deploys
         // below are done: after a restart it knows no name yet.
         let serving = self.serving().await;
-        self.refresh(&desired, serving.as_ref()).await;
-        let tunnel = tunnel::apply(
-            &self.engine,
-            self.proxy(),
-            &self.cloudflared_image,
-            desired.tunnel.as_ref(),
-            &self.shutdown,
-        )
-        .await;
-        if let Err(err) = tunnel {
-            self.check_cancelled()?;
-            // A connector that won't start holds back no unit: it is tried
-            // again next pass.
-            tracing::warn!("tunnel: {}", report(&err));
-        }
+        self.refresh(&offline, serving.as_ref()).await;
+        self.tunnel(&desired, &offline).await?;
 
         let mut units: Vec<&Unit> = desired.units.iter().collect();
         units.sort_by(|a, b| a.key.cmp(&b.key));
         for unit in &units {
             if self.due(unit) {
-                self.apply(unit, &desired).await?;
+                self.apply(unit, &offline).await?;
             }
         }
 
@@ -234,17 +246,11 @@ impl Node {
         self.drop_volumes(&desired).await;
         self.check_cancelled()?;
 
-        // Last: a first deploy may have just made the proxy.
-        if let Err(err) = self
-            .apply_routes(&desired.routes, &desired.proxy_peers)
-            .await
-        {
-            self.check_cancelled()?;
-            tracing::warn!("routes: {}", report(&err));
-        }
+        // Again: a first deploy may have just made the proxy.
+        self.push_routes(&offline).await?;
 
         let serving = self.serving().await;
-        self.refresh(&desired, serving.as_ref()).await;
+        self.refresh(&offline, serving.as_ref()).await;
 
         // Every unit in it was applied or failed: only now is its revision
         // safe to send back as the ETag.
@@ -256,6 +262,52 @@ impl Node {
     fn check_cancelled(&self) -> Result<(), PassError> {
         if self.shutdown.is_cancelled() {
             return Err(PassError::Cancelled);
+        }
+        Ok(())
+    }
+
+    /// While Meridian can't be reached, keeps serving what it last asked
+    /// for, from what was saved of it after a restart or a reboot too: the
+    /// mesh, applied again every [`MESH_REAPPLY`], the private DNS with its
+    /// names, which every unit's container resolves every name through,
+    /// and the proxy's remote routes and mesh peers. No unit is deployed or
+    /// removed: their containers keep running on their own.
+    async fn keep_serving(&mut self) -> Result<(), PassError> {
+        let Some(offline) = self.offline.clone() else {
+            return Ok(());
+        };
+        self.apply_mesh(&offline.mesh).await?;
+        let serving = self.serving().await;
+        self.refresh(&offline, serving.as_ref()).await;
+        self.push_routes(&offline).await?;
+        Ok(self.store.save(&self.state).await?)
+    }
+
+    /// Runs the tunnel connector `desired` asks for, or removes it. The
+    /// proxy runs first, with `offline`'s remote routes, before the
+    /// connector starts: on a new node, whose own copies take a while to
+    /// pull and start, every request Cloudflare sends it then reaches a
+    /// copy on another node. A connector that won't start holds back no
+    /// unit: it is tried again next pass.
+    async fn tunnel(&mut self, desired: &Desired, offline: &Offline) -> Result<(), PassError> {
+        if desired.tunnel.is_some() {
+            if let Err(err) = self.proxy().ensure(&self.shutdown).await {
+                self.check_cancelled()?;
+                tracing::warn!("tunnel: {}", report(&err));
+                return Ok(());
+            }
+            self.push_routes(offline).await?;
+        }
+        let applied = tunnel::apply(
+            &self.engine,
+            &self.cloudflared_image,
+            desired.tunnel.as_ref(),
+            &self.shutdown,
+        )
+        .await;
+        if let Err(err) = applied {
+            self.check_cancelled()?;
+            tracing::warn!("tunnel: {}", report(&err));
         }
         Ok(())
     }
@@ -305,6 +357,7 @@ impl Node {
             outcome: Outcome::Succeeded,
             error: String::new(),
             address: String::new(),
+            image: String::new(),
         })
     }
 
@@ -360,17 +413,21 @@ impl Node {
         Ok(())
     }
 
-    /// Deploys `unit`, one of `desired`'s, and records how it went, with
-    /// where it is served from then. Fails only when the outcome can't be
-    /// trusted: the node is stopping, or the state can't be saved.
-    async fn apply(&mut self, unit: &Unit, desired: &Desired) -> Result<(), PassError> {
+    /// Deploys `unit`, one of the desired state's, and records how it went,
+    /// with where it is served from then; `offline` is what was saved of
+    /// that state. Fails only when the outcome can't be trusted: the node
+    /// is stopping, or the state can't be saved.
+    async fn apply(&mut self, unit: &Unit, offline: &Offline) -> Result<(), PassError> {
         let fingerprint = unit.current_fingerprint().into_owned();
+        let Target { app, reference, .. } = Target::new(unit);
+        let previous = self.state.units.get(&unit.key);
         // Whatever served it still does while the new version starts.
-        let address = self
-            .state
-            .units
-            .get(&unit.key)
-            .map_or_default(|record| record.address.clone());
+        let address = previous.map_or_default(|record| record.address.clone());
+        // The image the last apply ran, such as a failed deployment's, which
+        // nothing else would ever remove.
+        let replaced = previous
+            .map(|record| record.image.clone())
+            .filter(|image| !image.is_empty() && *image != reference);
         // The last unit's outcome goes in the same post as this one's start.
         self.record(
             &unit.key,
@@ -399,6 +456,13 @@ impl Node {
         // Interrupted: the state stays as it was, so the next run applies
         // the unit again.
         self.check_cancelled()?;
+        // Docker keeps it while a container uses it, such as the one still
+        // serving when this deploy failed, or one kept for a rollback.
+        if let Some(image) = replaced
+            && let Err(err) = self.engine.remove_image(&image).await
+        {
+            tracing::warn!(unit = %unit.key, "{}", report(&err));
+        }
 
         let (outcome, error) = match deployed {
             Ok(()) => {
@@ -412,7 +476,6 @@ impl Node {
                 (Outcome::Failed { at }, error)
             }
         };
-        let app = Target::new(unit).app;
         let serving = self.serving().await;
         let address = serving
             .as_ref()
@@ -436,9 +499,10 @@ impl Node {
                 outcome,
                 error,
                 address,
+                image: reference,
             },
         );
-        self.refresh(desired, serving.as_ref()).await;
+        self.refresh(offline, serving.as_ref()).await;
         Ok(self.store.save(&self.state).await?)
     }
 
@@ -494,10 +558,10 @@ impl Node {
     /// whose serving address changed since it was reported, with the
     /// status and error it was last reported with, failed ones too: the old
     /// container of a unit whose last deploy failed still serves. Then
-    /// gives the private DNS every private name of `desired`'s units, with
+    /// gives the private DNS every private name of `offline`'s units, with
     /// this node's copies, and the other nodes' copies. Without `serving`,
     /// nothing changes. The caller saves the state.
-    async fn refresh(&mut self, desired: &Desired, serving: Option<&HashMap<String, Ipv4Addr>>) {
+    async fn refresh(&mut self, offline: &Offline, serving: Option<&HashMap<String, Ipv4Addr>>) {
         let Some(serving) = serving else {
             return;
         };
@@ -527,17 +591,14 @@ impl Node {
         // Every unit's name, even one with no copy up here: the resolver
         // answers only the names it knows.
         let mut local: BTreeMap<String, Vec<Ipv4Addr>> = BTreeMap::new();
-        for unit in &desired.units {
-            if unit.private_domain.is_empty() {
-                continue;
-            }
-            let addresses = local.entry(unit.private_domain.clone()).or_default();
-            let app = meridian_proto::container::app_name(unit.service);
+        for (&service, name) in &offline.private {
+            let addresses = local.entry(name.clone()).or_default();
+            let app = meridian_proto::container::app_name(service);
             if let Some(&address) = serving.get(&app) {
                 addresses.push(address);
             }
         }
-        self.dns.update(&local, &desired.internal).await;
+        self.dns.update(&local, &offline.internal).await;
     }
 
     /// Takes a unit Meridian listed for removal off the host and forgets
@@ -558,6 +619,13 @@ impl Node {
         self.check_cancelled()?;
         match removed {
             Ok(()) => {
+                // A failed deployment's image, which no removed container
+                // took with it.
+                if !record.image.is_empty()
+                    && let Err(err) = self.engine.remove_image(&record.image).await
+                {
+                    tracing::warn!(unit = %key, "{}", report(&err));
+                }
                 self.state.units.remove(key);
                 self.record(
                     key,
@@ -592,10 +660,23 @@ impl Node {
         Ok(())
     }
 
+    /// [`Node::apply_routes`] with `offline`'s. A failure is only logged:
+    /// the proxy keeps the routes it had, and the next pass tries again.
+    async fn push_routes(&mut self, offline: &Offline) -> Result<(), PassError> {
+        if let Err(err) = self
+            .apply_routes(&offline.routes, &offline.proxy_peers)
+            .await
+        {
+            self.check_cancelled()?;
+            tracing::warn!("routes: {}", report(&err));
+        }
+        Ok(())
+    }
+
     /// Gives the proxy the remote routes and the mesh peers when they
     /// changed, and notes the proxy's mesh listener for the next report. A
     /// node without a running proxy has nothing to give them to: its first
-    /// deploy makes one.
+    /// deploy, or its tunnel connector, makes one.
     async fn apply_routes(
         &mut self,
         routes: &BTreeMap<String, Vec<String>>,

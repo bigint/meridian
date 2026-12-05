@@ -222,9 +222,11 @@ check_lxc_docker() {
   docker run --rm "$NODE_IMAGE" version >/dev/null 2>&1 || lxc_unfit
 }
 
-# Ports a first install needs, before anything takes them.
+# Ports a first install needs, before anything takes them. Only the control
+# server's proxy publishes 80 and 443: a node's publishes none, as Cloudflare
+# reaches it through the tunnel.
 check_ports() {
-  if { has_role control || has_role node; } && [ -z "$(docker ps -aq --filter 'name=^meridian-proxy$')" ]; then
+  if has_role control && [ -z "$(docker ps -aq --filter 'name=^meridian-proxy$')" ]; then
     for port in 80 443; do
       in_use="$(ss -Hltnp "sport = :$port")"
       [ -z "$in_use" ] || die "port $port is taken, and Meridian's proxy serves it: $in_use"

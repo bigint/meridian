@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use bollard::models::{
     ContainerCreateBody, ContainerUpdateBody, EndpointSettings, HealthStatusEnum, HostConfig,
-    HostConfigLogConfig, NetworkingConfig, PortBinding, RestartPolicy, RestartPolicyNameEnum,
+    HostConfigLogConfig, NetworkingConfig, RestartPolicy, RestartPolicyNameEnum,
 };
 use bollard::query_parameters::{
     CreateContainerOptions, InspectContainerOptions, ListContainersOptions, RemoveContainerOptions,
@@ -159,8 +159,8 @@ pub struct Spec {
     pub labels: HashMap<String, String>,
     /// `volume:/path` mounts, as `docker run -v` takes them.
     pub binds: Vec<String>,
-    /// TCP ports published on the same port of every host address.
-    pub ports: Vec<u16>,
+    /// It publishes no port on the host: what reaches it comes over
+    /// `network`, the tunnel connector and the mesh included.
     pub network: String,
     /// The DNS servers Docker's own resolver in the container asks for
     /// every name it doesn't know itself; empty keeps the host's.
@@ -277,31 +277,17 @@ impl Engine {
     /// are rotated at 10 MB, three files kept: Docker's default keeps them
     /// forever.
     pub async fn create(&self, name: &str, spec: Spec) -> Result<String, DockerError> {
-        let port_key = |port: u16| format!("{port}/tcp");
-        let port_bindings = spec
-            .ports
-            .iter()
-            .map(|&port| {
-                let binding = PortBinding {
-                    host_ip: None,
-                    host_port: Some(port.to_string()),
-                };
-                (port_key(port), Some(vec![binding]))
-            })
-            .collect();
         let body = ContainerCreateBody {
             image: Some(spec.image),
             cmd: (!spec.cmd.is_empty()).then_some(spec.cmd),
             env: Some(spec.env),
             labels: Some(spec.labels),
-            exposed_ports: Some(spec.ports.iter().map(|&port| port_key(port)).collect()),
             stop_timeout: spec
                 .stop_timeout
                 .map(|timeout| i64::try_from(timeout.as_secs()).unwrap_or(i64::MAX)),
             host_config: Some(HostConfig {
                 binds: Some(spec.binds),
                 cap_drop: (!spec.cap_drop.is_empty()).then_some(spec.cap_drop),
-                port_bindings: Some(port_bindings),
                 restart_policy: Some(spec.restart.policy()),
                 log_config: Some(HostConfigLogConfig {
                     typ: Some("json-file".to_owned()),

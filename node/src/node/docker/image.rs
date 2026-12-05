@@ -49,7 +49,9 @@ impl<'a> ImageRef<'a> {
 impl Engine {
     /// Pulls `reference` within [`PULL_TIMEOUT`], unless `shutdown` comes
     /// first, reading Docker's progress to its end: the first error in it
-    /// fails the pull.
+    /// fails the pull. A reference by digest that is already here isn't
+    /// pulled: a digest names one content only, and Docker would still ask
+    /// the registry, so a rollback or a redeploy would need it up.
     pub async fn pull(
         &self,
         reference: &str,
@@ -57,6 +59,9 @@ impl Engine {
     ) -> Result<(), DockerError> {
         let action = || format!("pull {reference}");
         let image = ImageRef::parse(reference);
+        if image.digest.is_some() && self.has_image(reference).await? {
+            return Ok(());
+        }
         let options = CreateImageOptions {
             from_image: Some(image.repo.to_owned()),
             // Docker takes a digest in place of the tag.
@@ -83,6 +88,19 @@ impl Engine {
         }
     }
 
+    /// Whether image `reference` is here.
+    async fn has_image(&self, reference: &str) -> Result<bool, DockerError> {
+        match self
+            .docker
+            .inspect_image(reference, None::<InspectImageOptions>)
+            .await
+        {
+            Ok(_) => Ok(true),
+            Err(err) if status(&err) == Some(404) => Ok(false),
+            Err(err) => Err(api(format!("inspect image {reference}"), err)),
+        }
+    }
+
     /// The id of the local image `reference`.
     pub async fn image_id(&self, reference: &str) -> Result<String, DockerError> {
         let image = self
@@ -93,8 +111,9 @@ impl Engine {
         Ok(image.id.unwrap_or_default())
     }
 
-    /// Removes image `id` unless a container, stopped ones included, still
-    /// uses it or another tag still names it; a missing one is fine.
+    /// Removes image `id`, or the reference it names, unless a container,
+    /// stopped ones included, still uses it or another tag still names it;
+    /// a missing one is fine.
     pub async fn remove_image(&self, id: &str) -> Result<(), DockerError> {
         match self
             .docker
@@ -104,7 +123,7 @@ impl Engine {
             Ok(_) => Ok(()),
             Err(err) if matches!(status(&err), Some(404 | 409)) => Ok(()),
             Err(err) => {
-                let shown = short(id.strip_prefix("sha256:").unwrap_or(id));
+                let shown = id.strip_prefix("sha256:").map_or(id, short);
                 Err(api(format!("remove image {shown}"), err))
             }
         }

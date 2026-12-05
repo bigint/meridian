@@ -13,15 +13,22 @@ use meridian_proto::proxy::client::{ControlClient, ControlError};
 use meridian_proto::proxy::{
     DRAIN_TIMEOUT as DRAIN, DeployRequest, Routes, STOP_TIMEOUT as PROXY_STOP_TIMEOUT, Service,
 };
+use meridian_proto::runtime::report;
+use meridian_proto::sha256_hex;
 use reqwest::StatusCode;
 use tokio_util::sync::CancellationToken;
 
 use super::docker::{DockerError, Engine, Restart, Spec, State};
+use super::tunnel;
 use crate::docker::short;
 
 /// The bridge the proxy and every unit's container join. On the mesh it is
 /// made on this server's container subnet, so other servers route to it.
 pub const NETWORK: &str = "meridian";
+/// Holds a hash of how meridian-node made the proxy, [`Proxy::spec`], so
+/// [`Proxy::upgrade`] replaces one made otherwise, as one from another
+/// image.
+const HASH_LABEL: &str = "meridian.proxy.hash";
 /// How long a container has to stop before Docker kills it.
 pub const STOP_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long a fresh proxy has to answer on its control socket.
@@ -120,17 +127,20 @@ impl Proxy<'_> {
             }
             None => {
                 self.engine.pull(self.image, shutdown).await?;
-                self.create(shutdown).await
+                self.create(self.spec(), shutdown).await
             }
         }
     }
 
-    /// Replaces the proxy with one from the configured image when it runs
-    /// another. The new image is pulled before the old proxy stops, so a
-    /// failed pull changes nothing, and the proxy's volumes keep its routes.
-    /// A proxy run with `--rm` is the installer's, on a control server,
-    /// and left to it; a missing one is left to the first deploy. Call it
-    /// when no deploy is running.
+    /// Replaces the proxy with one from the configured image and
+    /// [`Proxy::spec`] when it was made otherwise. The new image is pulled
+    /// before the old proxy stops, so a failed pull changes nothing, and the
+    /// proxy's volumes keep its routes. This node's tunnel connector stops
+    /// first, so Cloudflare sends its requests to the other nodes until the
+    /// new proxy is up; the old proxy's image goes after. A proxy run with
+    /// `--rm` is the installer's, on a control server, and left to it; a
+    /// missing one is left to the first pass. Call it when no deploy is
+    /// running.
     pub async fn upgrade(&self, shutdown: &CancellationToken) -> Result<(), ProxyError> {
         let Some(proxy) = self.engine.inspect(PROXY_NAME).await? else {
             return Ok(());
@@ -139,23 +149,33 @@ impl Proxy<'_> {
             return Ok(());
         }
         self.engine.pull(self.image, shutdown).await?;
-        if proxy.image_id == self.engine.image_id(self.image).await? {
+        let spec = self.spec();
+        if proxy.image_id == self.engine.image_id(self.image).await?
+            && proxy.labels.get(HASH_LABEL) == spec.labels.get(HASH_LABEL)
+        {
             return Ok(());
         }
-        tracing::warn!(
-            "replacing {PROXY_NAME} with {}; traffic on this server pauses until it is up",
-            self.image
-        );
+        tracing::info!("replacing {PROXY_NAME} with {}", self.image);
+        let connector = tunnel::pause(self.engine).await?;
         if proxy.state == State::Running {
             self.engine.stop(&proxy.id, PROXY_STOP_TIMEOUT).await?;
         }
         self.engine.remove(&proxy.id).await?;
-        self.create(shutdown).await
+        self.create(spec, shutdown).await?;
+        if let Some(id) = connector {
+            self.engine.start(&id).await?;
+            tracing::info!("tunnel connector started again");
+        }
+        // Unless the new proxy runs it too.
+        if let Err(err) = self.engine.remove_image(&proxy.image_id).await {
+            tracing::warn!("{}", report(&err));
+        }
+        Ok(())
     }
 
-    async fn create(&self, shutdown: &CancellationToken) -> Result<(), ProxyError> {
+    async fn create(&self, spec: Spec, shutdown: &CancellationToken) -> Result<(), ProxyError> {
         self.engine.ensure_network(NETWORK, None).await?;
-        let id = self.engine.create(PROXY_NAME, self.spec()).await?;
+        let id = self.engine.create(PROXY_NAME, spec).await?;
         self.engine.start(&id).await?;
         tracing::info!("started {PROXY_NAME} ({})", self.image);
         self.wait_ready(shutdown).await?;
@@ -165,11 +185,14 @@ impl Proxy<'_> {
         Ok(())
     }
 
-    /// How meridian-node makes the proxy: on the units' network, serving the host's
-    /// ports 80 and 443, its routes and control socket in volumes that
-    /// outlive the container, given as long to stop as it drains for.
+    /// How meridian-node makes the proxy: on the units' network, its routes
+    /// and control socket in volumes that outlive the container, given as
+    /// long to stop as it drains for, with [`HASH_LABEL`]. It publishes no
+    /// port on the host: the tunnel connector reaches it on the units'
+    /// network and the other nodes over the mesh, so nothing reaches a site
+    /// past Cloudflare.
     fn spec(&self) -> Spec {
-        Spec {
+        let spec = Spec {
             image: self.image.to_owned(),
             cmd: Vec::new(),
             env: Vec::new(),
@@ -178,12 +201,31 @@ impl Proxy<'_> {
                 "meridian_proxy_state:/var/lib/meridian-proxy".to_owned(),
                 "meridian_proxy_run:/run/meridian-proxy".to_owned(),
             ],
-            ports: vec![80, 443],
             network: NETWORK.to_owned(),
             dns: Vec::new(),
             restart: Restart::UnlessStopped,
             cap_drop: Vec::new(),
             stop_timeout: Some(PROXY_STOP_TIMEOUT),
+        };
+        // Everything but the image, which is told by its id.
+        let made = format!(
+            "{:?}",
+            (
+                &spec.cmd,
+                &spec.env,
+                &spec.binds,
+                &spec.network,
+                &spec.dns,
+                spec.restart,
+                &spec.cap_drop,
+                spec.stop_timeout,
+            )
+        );
+        let mut hash = sha256_hex(made.as_bytes());
+        hash.truncate(32);
+        Spec {
+            labels: HashMap::from([(HASH_LABEL.to_owned(), hash)]),
+            ..spec
         }
     }
 

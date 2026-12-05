@@ -37,7 +37,7 @@ That one server runs everything. The installer prints Meridian's URL and a setup
  ┌──────────────┐      ┌──────────────┐          ┌──────────────┐
  │ builder      │      │ node 1       │   ...    │ node n       │
  │ BuildKit     │─push▶│ meridian-node│          │ meridian-node│
- │ Railpack     │ reg  │ proxy :80/443│          │ proxy        │
+ │ Railpack     │ reg  │ proxy        │          │ proxy        │
  │ registry     │◀pull─│ services     │          │ services     │
  └──────────────┘      └──────────────┘          └──────────────┘
 ```

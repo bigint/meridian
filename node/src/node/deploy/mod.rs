@@ -123,7 +123,7 @@ impl Deployer<'_> {
         self.proxy.ensure(self.shutdown).await?;
 
         engine.pull(&target.reference, self.shutdown).await?;
-        tracing::info!(unit = %unit.key, "pulled {}", target.reference);
+        tracing::info!(unit = %unit.key, "image {} is here", target.reference);
         let image_id = engine.image_id(&target.reference).await?;
         if let Some(volume) = target.volume() {
             let labels = HashMap::from([
@@ -376,6 +376,8 @@ impl Deployer<'_> {
 
     /// Stops and removes a failed new container, even once the deploy was
     /// interrupted. Best effort: the deploy's own error is what matters.
+    /// Its image stays, so retrying the deployment pulls nothing; the node
+    /// removes it once another deployment of the unit takes its place.
     async fn discard(&self, id: &str) {
         let discard = async {
             if let Err(err) = self.engine.stop(id, STOP_TIMEOUT).await {

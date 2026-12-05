@@ -108,7 +108,6 @@ impl<'a> Target<'a> {
                 .map(|volume| format!("{volume}:{}", unit.volume))
                 .into_iter()
                 .collect(),
-            ports: Vec::new(),
             network: NETWORK.to_owned(),
             dns: dns.into_iter().collect(),
             restart: match unit.restart.policy {

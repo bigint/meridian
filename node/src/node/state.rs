@@ -2,16 +2,21 @@
 //! that keeps it to one `meridian-node` per state file.
 //!
 //! The state file is JSON, written atomically, so a crash leaves either the
-//! old file or the new one. It holds no secrets.
+//! old file or the new one. It holds no secrets. Beside it, what the node
+//! needs to keep serving while Meridian can't be reached, [`Offline`], is
+//! kept the same way, in a file only its owner can read: it holds the
+//! mesh's preshared keys.
 
 use std::collections::BTreeMap;
 use std::fs::{DirBuilder, File, OpenOptions, TryLockError};
 use std::io::{self, Read as _, Seek as _, Write as _};
+use std::net::IpAddr;
 use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
 
 use meridian_proto::fs::write_atomic;
-use meridian_proto::node::{UnitReport, UnitStatus};
+use meridian_proto::node::{Desired, Mesh, UnitReport, UnitStatus};
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
@@ -58,6 +63,38 @@ pub struct State {
     pub proxy_sent: bool,
 }
 
+/// What this server keeps serving while Meridian can't be reached, after a
+/// restart or a reboot too, from the last desired state it fetched: the
+/// mesh, the proxy's remote routes and mesh peers, and the private names
+/// the private DNS answers. The units' containers keep running on their own.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Offline {
+    pub mesh: Mesh,
+    pub routes: BTreeMap<String, Vec<String>>,
+    pub proxy_peers: Vec<IpAddr>,
+    pub internal: BTreeMap<String, Vec<IpAddr>>,
+    /// The private name of each service this node runs a unit of, by
+    /// service.
+    pub private: BTreeMap<i64, String>,
+}
+
+impl From<&Desired> for Offline {
+    fn from(desired: &Desired) -> Self {
+        Self {
+            mesh: desired.mesh.clone(),
+            routes: desired.routes.clone(),
+            proxy_peers: desired.proxy_peers.clone(),
+            internal: desired.internal.clone(),
+            private: desired
+                .units
+                .iter()
+                .filter(|unit| !unit.private_domain.is_empty())
+                .map(|unit| (unit.service, unit.private_domain.clone()))
+                .collect(),
+        }
+    }
+}
+
 /// How the last apply of one unit went.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UnitRecord {
@@ -75,6 +112,12 @@ pub struct UnitRecord {
     /// reported; empty when none did.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub address: String,
+    /// The image the last apply ran, as it was pulled. Once a later
+    /// deployment's image takes its place it is removed, unless a container
+    /// still uses it, so a failed deployment's image doesn't stay for good.
+    /// Empty when unknown.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub image: String,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
@@ -97,8 +140,8 @@ impl Outcome {
     }
 }
 
-/// Where the state lives, and what was last written there, so an unchanged
-/// state is not written again.
+/// Where a state file lives, and what was last written there, so an
+/// unchanged state is not written again.
 #[derive(Debug)]
 pub struct Store {
     path: PathBuf,
@@ -106,15 +149,17 @@ pub struct Store {
 }
 
 impl Store {
-    /// The state saved at `path`; empty when there is none.
-    pub async fn load(path: PathBuf) -> Result<(Self, State), StateError> {
+    /// The state saved at `path`; the default when there is none.
+    pub async fn load<T: Default + DeserializeOwned>(
+        path: PathBuf,
+    ) -> Result<(Self, T), StateError> {
         let saved = match tokio::fs::read(&path).await {
             Ok(saved) => saved,
             Err(err) if err.kind() == io::ErrorKind::NotFound => Vec::new(),
             Err(source) => return Err(StateError::Read { path, source }),
         };
         let state = if saved.is_empty() {
-            State::default()
+            T::default()
         } else {
             serde_json::from_slice(&saved).map_err(|source| StateError::Parse {
                 path: path.clone(),
@@ -125,7 +170,7 @@ impl Store {
     }
 
     /// Writes `state` when it differs from what was last written.
-    pub async fn save(&mut self, state: &State) -> Result<(), StateError> {
+    pub async fn save(&mut self, state: &impl Serialize) -> Result<(), StateError> {
         let data = serde_json::to_vec_pretty(state)?;
         if data == self.saved {
             return Ok(());
@@ -139,6 +184,13 @@ impl Store {
         self.saved = data;
         Ok(())
     }
+}
+
+/// `<state_path><suffix>`: a file kept beside the state file.
+pub fn beside(state_path: &Path, suffix: &str) -> PathBuf {
+    let mut path = state_path.as_os_str().to_owned();
+    path.push(suffix);
+    PathBuf::from(path)
 }
 
 fn parent(path: &Path) -> &Path {
@@ -161,9 +213,7 @@ impl Lock {
     /// Takes the lock beside `state_path` for `holder`, or fails naming
     /// whoever has it.
     pub async fn take(state_path: &Path, holder: String) -> Result<Self, StateError> {
-        let mut path = state_path.as_os_str().to_owned();
-        path.push(".lock");
-        let path = PathBuf::from(path);
+        let path = beside(state_path, ".lock");
         tokio::task::spawn_blocking(move || Self::take_blocking(path, &holder)).await?
     }
 

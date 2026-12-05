@@ -136,6 +136,12 @@ impl ClickHouseError {
         matches!(self.root(), Self::Unreachable(_) | Self::Gateway(_))
     }
 
+    /// Whether it says ClickHouse isn't ready or can't be reached: what the
+    /// keeper mends by itself.
+    fn is_unavailable(&self) -> bool {
+        matches!(self.root(), Self::Unavailable) || self.is_down()
+    }
+
     /// Whether ClickHouse took the request and refused it as bad (400):
     /// about the request, so sending it again can't help.
     pub fn is_refused(&self) -> bool {
@@ -268,6 +274,12 @@ struct Inner {
     health: Mutex<Health>,
     /// Wakes the keeper: a request found ClickHouse down.
     kick: Notify,
+    /// Whether the settings' retention is still to be applied: the tables
+    /// were just made or migrated, or a change was saved while ClickHouse
+    /// was unavailable. The keeper applies it once ready. Held while
+    /// retention is applied, one change at a time, so the keeper's read of
+    /// the settings never lands after a newer save.
+    retention_pending: tokio::sync::Mutex<bool>,
 }
 
 #[derive(Debug, Default)]
@@ -276,8 +288,8 @@ struct Health {
     ready: bool,
     /// Whether it going down was logged since it was last ready.
     said_down: bool,
-    /// Whether the database, tables and retention were made once in this
-    /// process: coming back then needs only the migrations checked.
+    /// Whether the database and tables were made once in this process:
+    /// coming back then needs only the migrations checked.
     prepared: bool,
 }
 
@@ -302,6 +314,7 @@ impl Client {
                 conn,
                 health: Mutex::new(Health::default()),
                 kick: Notify::new(),
+                retention_pending: tokio::sync::Mutex::new(false),
             }),
         }
     }
@@ -354,10 +367,27 @@ impl Client {
     }
 
     /// Sets each table's TTL from `retention`, on the connection in use.
+    /// While ClickHouse is unavailable, or when it goes down on the way,
+    /// the keeper applies the settings' retention once it is back.
     pub async fn apply_retention(&self, retention: Retention) -> Result<(), ClickHouseError> {
-        self.active()?;
-        let done = self.retain(self.conn(), retention).await;
-        self.note(done)
+        let mut pending = self.inner.retention_pending.lock().await;
+        self.retain_now(&mut pending, retention).await
+    }
+
+    /// [`Client::apply_retention`], for a caller holding `pending`: it stays
+    /// pending only when ClickHouse was unavailable. Anything else it
+    /// refused would be refused again.
+    async fn retain_now(
+        &self,
+        pending: &mut bool,
+        retention: Retention,
+    ) -> Result<(), ClickHouseError> {
+        let done = match self.active() {
+            Ok(()) => self.note(self.retain(self.conn(), retention).await),
+            Err(err) => Err(err),
+        };
+        *pending = done.as_ref().is_err_and(ClickHouseError::is_unavailable);
+        done
     }
 
     /// `Unavailable` while ClickHouse isn't ready.

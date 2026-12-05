@@ -17,7 +17,7 @@ import {
   statusOf,
   type Token
 } from "./fleet";
-import { isBehind, newest } from "./versions";
+import { isBehind } from "./versions";
 
 // Revoke one token, after asking.
 const Revoke = ({ token }: { token: Token }) => {
@@ -48,16 +48,19 @@ const activeTokensOf = (server: ServerSummary, tokens: Token[]) =>
     .filter((t) => t.server?.id === server.id && !t.revoked_at)
     .sort((a, b) => (b.last_used_at ?? "").localeCompare(a.last_used_at ?? ""));
 
-// Every agent on one line: whether it is heard, its version and interval,
-// when it last reported, and the token it signs in with.
+// Every agent on one line: whether it is heard, its version (flagged when
+// behind Meridian's release) and interval, when it last reported, and the
+// token it signs in with.
 export const AgentsTable = ({
   servers,
-  tokens
+  tokens,
+  release
 }: {
   servers: ServerSummary[];
   tokens: Token[];
+  // Meridian's release; null for a development build.
+  release: string | null;
 }) => {
-  const latest = newest(servers.map((s) => s.agent_version));
   const order: Record<AgentStatus, number> = {
     silent: 0,
     never: 1,
@@ -88,7 +91,7 @@ export const AgentsTable = ({
           <tbody>
             {sorted.map((server) => {
               const state = statusOf(server);
-              const old = isBehind(server.agent_version, latest);
+              const old = isBehind(server.agent_version, release);
               const active = activeTokensOf(server, tokens);
               const token = active[0];
               const revoked =

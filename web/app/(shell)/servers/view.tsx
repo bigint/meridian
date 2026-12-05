@@ -2,7 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { isBehind } from "@/components/agents/versions";
+import { isBehind, releaseOf } from "@/components/agents/versions";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { useRange } from "@/components/charts/range-picker";
 import { useCrumbs } from "@/components/crumbs";
@@ -33,11 +33,7 @@ export const ServersView = () => {
   const silent = servers.filter((s) => s.stale).length;
   const regions = labelValues(servers, "region").length;
   const providers = labelValues(servers, "provider").length;
-  // The release every server should run: Meridian's own. A development
-  // build has none, so no server is behind it.
-  const release = /^v?\d/.test(session.data.version)
-    ? session.data.version
-    : null;
+  const release = releaseOf(session.data.version);
   const agents = {
     release,
     reported: servers.some((s) => s.agent_version),

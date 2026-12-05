@@ -220,9 +220,9 @@ async fn update_retention(
     )
     .await?;
     tx.commit().await?;
-    // A connection that is down gets it when it comes back.
-    if state.clickhouse.ready()
-        && let Err(err) = state.clickhouse.apply_retention(retention).await
+    // A connection that is down leaves it pending, and the keeper applies
+    // it when ClickHouse comes back.
+    if let Err(err) = state.clickhouse.apply_retention(retention).await
         && !is_down(&err)
     {
         tracing::warn!(error = report(&err), "apply retention");

@@ -28,8 +28,13 @@ enum PrepareError {
     Database(#[source] ClickHouseError),
     #[error("migrate")]
     Migrate(#[source] ClickHouseError),
+}
+
+/// Why the settings' retention couldn't be applied.
+#[derive(Debug, thiserror::Error)]
+enum RetainError {
     #[error("read retention")]
-    Retention(#[source] sqlx::Error),
+    Read(#[source] sqlx::Error),
     #[error("apply retention")]
     Apply(#[source] ClickHouseError),
 }
@@ -43,12 +48,15 @@ pub fn spawn(state: &AppState, tasks: &mut Tasks) {
 }
 
 impl Client {
-    /// Keeps the connection ready until `cancel`: it pings, makes the
-    /// database and tables and applies retention, trying every 10 s until
-    /// that works, then pings every 30 s. When ClickHouse went down, coming
-    /// back needs the database and migrations checked, which remakes them if
-    /// they were lost; retention is applied again only then, so a blip
-    /// doesn't wait on Postgres or rewrite every table's TTL.
+    /// Keeps the connection ready until `cancel`: it pings and makes the
+    /// database and tables, trying every 10 s until that works, then pings
+    /// every 30 s. When ClickHouse went down, coming back needs the database
+    /// and migrations checked, which remakes them if they were lost. Once
+    /// ready it applies the settings' retention when that is pending: after
+    /// tables were made or migrated, or a change saved while ClickHouse was
+    /// unavailable. So a blip doesn't wait on Postgres or rewrite every
+    /// table's TTL, and retention, which only frees space, never keeps
+    /// history unavailable.
     pub async fn keep(&self, store: &Store, cancel: CancellationToken) {
         let conn = self.conn();
         let mut wait = Duration::ZERO;
@@ -75,9 +83,7 @@ impl Client {
             }
             if !self.ready() {
                 let again = self.health(|health| health.prepared);
-                let Some(prepared) = cancel
-                    .run_until_cancelled(self.prepare(conn, store, again))
-                    .await
+                let Some(prepared) = cancel.run_until_cancelled(self.prepare(conn, again)).await
                 else {
                     return;
                 };
@@ -93,8 +99,33 @@ impl Client {
                 said_unprepared = false;
                 tracing::info!(database = conn.database, "ClickHouse is ready");
             }
+            let Some(applied) = cancel.run_until_cancelled(self.apply_pending(store)).await else {
+                return;
+            };
+            // Going down was logged by whoever found it, and it stays
+            // pending until ClickHouse is back.
+            if let Err(err) = applied
+                && !matches!(&err, RetainError::Apply(e) if e.is_unavailable())
+            {
+                let error = scrub(&report(&err), &conn.password);
+                tracing::warn!(error, "ClickHouse: apply the saved retention");
+            }
             wait = PING_EVERY;
         }
+    }
+
+    /// Applies the retention the settings keep, if it is pending. A failed
+    /// read of the settings leaves it pending, tried again at the next
+    /// ping.
+    async fn apply_pending(&self, store: &Store) -> Result<(), RetainError> {
+        let mut pending = self.inner.retention_pending.lock().await;
+        if !*pending {
+            return Ok(());
+        }
+        let retention = history::retention(store).await.map_err(RetainError::Read)?;
+        self.retain_now(&mut pending, retention)
+            .await
+            .map_err(RetainError::Apply)
     }
 
     /// Whether ClickHouse answers, naming no database: it may not be made
@@ -105,23 +136,18 @@ impl Client {
             .map(drop)
     }
 
-    /// Makes the database and its tables, and applies the retention the
-    /// settings keep: `again` once this process prepared it before, when
-    /// retention is applied only to tables just made.
-    async fn prepare(&self, conn: &Conn, store: &Store, again: bool) -> Result<(), PrepareError> {
+    /// Makes the database and its tables, and leaves the retention the
+    /// settings keep pending for them: `again` once this process prepared
+    /// it before, when that is only for tables just made.
+    async fn prepare(&self, conn: &Conn, again: bool) -> Result<(), PrepareError> {
         self.make_database(conn)
             .await
             .map_err(PrepareError::Database)?;
         let migrated = self.migrate(conn).await.map_err(PrepareError::Migrate)?;
-        if again && !migrated {
-            return Ok(());
+        if !again || migrated {
+            *self.inner.retention_pending.lock().await = true;
         }
-        let retention = history::retention(store)
-            .await
-            .map_err(PrepareError::Retention)?;
-        self.retain(conn, retention)
-            .await
-            .map_err(PrepareError::Apply)
+        Ok(())
     }
 
     /// Makes `conn`'s database when it isn't there. A login that can't make

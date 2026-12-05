@@ -5,6 +5,7 @@ import { useState } from "react";
 import { AgentsTable, LooseTokens } from "@/components/agents/agents-table";
 import { ConnectAgent } from "@/components/agents/connect";
 import { Summary } from "@/components/agents/summary";
+import { releaseOf } from "@/components/agents/versions";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { useCrumbs } from "@/components/crumbs";
 import { Icon } from "@/components/icon";
@@ -19,16 +20,21 @@ export const AgentsView = () => {
   useCrumbs([{ label: "Agents", href: "/agents" }]);
   const tokens = useQuery(queries.agentTokens());
   const servers = useQuery(queries.servers());
+  const session = useQuery(queries.session());
   const [connecting, setConnecting] = useState(false);
-  if (!tokens.data || !servers.data) {
-    return <Pending queries={[tokens, servers]} />;
+  if (!tokens.data || !servers.data || !session.data) {
+    return <Pending queries={[tokens, servers, session]} />;
   }
   const all = servers.data.servers;
   const list = tokens.data.tokens;
+  const release = releaseOf(session.data.version);
   return (
     <>
       <AutoRefresh />
-      <PageHeader title="Agents" meta={<Summary servers={all} />}>
+      <PageHeader
+        title="Agents"
+        meta={<Summary servers={all} release={release} />}
+      >
         <Button
           type="button"
           variant="primary"
@@ -39,7 +45,7 @@ export const AgentsView = () => {
         </Button>
       </PageHeader>
 
-      <AgentsTable servers={all} tokens={list} />
+      <AgentsTable servers={all} tokens={list} release={release} />
       <LooseTokens tokens={list} />
 
       <ConnectAgent

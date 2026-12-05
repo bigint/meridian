@@ -5,11 +5,12 @@
 
 use std::collections::HashSet;
 
+use meridian_proto::runtime::report;
 use serde::Deserialize;
 
 use super::{
     ClickHouseError, Client, Conn, Params, Retention, TABLE_BUILD_LOGS, TABLE_CONTAINER_METRICS,
-    TABLE_HOST_METRICS, TABLE_HTTP, TABLE_LOGS, TABLES, set,
+    TABLE_HOST_METRICS, TABLE_HTTP, TABLE_LOGS, TABLES, scrub, set,
 };
 
 /// One file of the schema.
@@ -94,7 +95,9 @@ impl Client {
     /// drops what expired only as it merges, without rewriting parts, and a
     /// past day's partition is merged already, its parts keeping the TTL
     /// they were written with. So after a shorter retention the old days
-    /// would stay on disk, and readable, until the old TTL ran out.
+    /// would stay on disk, and readable, until the old TTL ran out. Dropping
+    /// them only reclaims that space sooner, so a day that can't be dropped
+    /// is logged and left to its old TTL.
     pub(super) async fn retain(
         &self,
         conn: &Conn,
@@ -114,22 +117,18 @@ impl Client {
             self.run(conn, &sql, &params)
                 .await
                 .map_err(|e| ClickHouseError::Ttl(table, Box::new(e)))?;
-            self.drop_expired(conn, table, days)
-                .await
-                .map_err(|e| ClickHouseError::Ttl(table, Box::new(e)))?;
+            self.drop_expired(conn, table, days).await;
         }
         Ok(())
     }
 
-    /// Drops `table`'s days wholly older than `days` before today. Tables
-    /// are partitioned by day, so each is one cheap `DROP PARTITION`,
-    /// however many rows it holds.
-    async fn drop_expired(
-        &self,
-        conn: &Conn,
-        table: &'static str,
-        days: i64,
-    ) -> Result<(), ClickHouseError> {
+    /// Drops `table`'s days whose every row is older than `days` before
+    /// now, as the TTL counts. Tables are partitioned by day, so each is
+    /// one cheap `DROP PARTITION`, however many rows it holds. A part's
+    /// `max_time` is its newest `ts`, an instant, so no time zone shifts
+    /// which days go. What fails is logged: ClickHouse may refuse a day
+    /// over its `max_partition_size_to_drop`, or a login without the grant.
+    async fn drop_expired(&self, conn: &Conn, table: &'static str, days: i64) {
         #[derive(Deserialize)]
         struct Day {
             id: String,
@@ -137,27 +136,43 @@ impl Client {
         let mut params = Params::new();
         set(&mut params, "table", table);
         set(&mut params, "days", days);
-        let expired = self
+        let expired = match self
             .read_rows::<Day>(
                 conn,
-                "SELECT DISTINCT partition_id AS id FROM system.parts
+                "SELECT partition_id AS id FROM system.parts
                  WHERE database = currentDatabase() AND table = {table:String} AND active
-                   AND toDate(partition) < today() - {days:UInt32}",
+                 GROUP BY partition_id
+                 HAVING max(max_time) < now() - INTERVAL {days:UInt32} DAY",
                 &params,
             )
             .await
-            .map_err(|e| e.within("find expired days"))?;
+        {
+            Ok(expired) => expired,
+            Err(err) => {
+                let error = scrub(&report(&err), &conn.password);
+                tracing::warn!(table, error, "ClickHouse: find expired days");
+                return;
+            }
+        };
         for day in expired {
             let mut id = Params::new();
             set(&mut id, "id", day.id.as_str());
-            self.run(
-                conn,
-                &format!("ALTER TABLE {table} DROP PARTITION ID {{id:String}}"),
-                &id,
-            )
-            .await
-            .map_err(|e| e.within("drop an expired day"))?;
+            if let Err(err) = self
+                .run(
+                    conn,
+                    &format!("ALTER TABLE {table} DROP PARTITION ID {{id:String}}"),
+                    &id,
+                )
+                .await
+            {
+                let error = scrub(&report(&err), &conn.password);
+                tracing::warn!(
+                    table,
+                    partition = day.id.as_str(),
+                    error,
+                    "ClickHouse: drop an expired day; it goes when its old TTL runs out"
+                );
+            }
         }
-        Ok(())
     }
 }

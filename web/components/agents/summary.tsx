@@ -7,7 +7,7 @@ import {
   type ServerSummary,
   statusOf
 } from "./fleet";
-import { isBehind, newest } from "./versions";
+import { isBehind } from "./versions";
 
 const words: Record<AgentStatus, string> = {
   reporting: "reporting",
@@ -16,17 +16,26 @@ const words: Record<AgentStatus, string> = {
 };
 
 // The line under the title: how many agents stand where, whether they all
-// run the newest version, and how often they report.
-export const Summary = ({ servers }: { servers: ServerSummary[] }) => {
+// run Meridian's release, and how often they report.
+export const Summary = ({
+  servers,
+  release
+}: {
+  servers: ServerSummary[];
+  // Meridian's release; null for a development build, which no agent is
+  // behind.
+  release: string | null;
+}) => {
   if (servers.length === 0) {
     return <span>No agent has reported yet.</span>;
   }
   const count = (status: AgentStatus) =>
     servers.filter((s) => statusOf(s) === status).length;
-  const latest = newest(servers.map((s) => s.agent_version));
-  const behind = servers.filter((s) =>
-    isBehind(s.agent_version, latest)
-  ).length;
+  const versions = servers.flatMap((s) =>
+    s.agent_version ? [s.agent_version] : []
+  );
+  const behind = versions.filter((v) => isBehind(v, release)).length;
+  const onRelease = versions.filter((v) => v === release).length;
   const intervals = servers.flatMap((s) =>
     s.interval_seconds ? [s.interval_seconds] : []
   );
@@ -58,14 +67,19 @@ export const Summary = ({ servers }: { servers: ServerSummary[] }) => {
       }
     ];
   });
-  if (latest) {
+  if (release && versions.length) {
+    const on = <span className="font-mono">{release}</span>;
     parts.push({
       key: "version",
       node: behind ? (
-        <span className="text-warn">{behind} on an old version</span>
+        <span className="text-warn">
+          {behind} behind {on}
+        </span>
+      ) : onRelease === versions.length ? (
+        <span>all on {on}</span>
       ) : (
         <span>
-          all on <span className="font-mono">{latest}</span>
+          {onRelease} of {versions.length} on {on}
         </span>
       )
     });

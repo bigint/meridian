@@ -1,5 +1,6 @@
-// The agent versions in play. A version is "0.9.2" or "v0.9.2", maybe with a
-// suffix; ones that don't read as numbers sort below every number.
+// Agent versions against Meridian's release. A version is "0.9.2" or
+// "v0.9.2", maybe with a suffix; ones that don't read as numbers sort below
+// every number.
 
 const parts = (version: string): number[] | null => {
   const m = /^v?(\d+(?:\.\d+)*)/.exec(version.trim());
@@ -18,19 +19,15 @@ const compareVersions = (a: string, b: string): number => {
   return 0;
 };
 
-// newest is the highest version reported, or null when none is.
-export const newest = (versions: readonly (string | null)[]): string | null => {
-  let best: string | null = null;
-  for (const v of versions) {
-    if (v && (best === null || compareVersions(v, best) > 0)) best = v;
-  }
-  return best;
-};
+// releaseOf is the release every agent should run: Meridian's own version.
+// A development build has none, so no agent is behind it.
+export const releaseOf = (version: string): string | null =>
+  /^v?\d/.test(version) ? version : null;
 
-// isBehind says a version is older than the newest reported.
+// isBehind says a version is older than the release.
 export const isBehind = (
   version: string | null | undefined,
-  latest: string | null
+  release: string | null
 ): boolean => {
-  return Boolean(version && latest && compareVersions(version, latest) < 0);
+  return Boolean(version && release && compareVersions(version, release) < 0);
 };

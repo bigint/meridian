@@ -33,14 +33,18 @@ export const NameCard = ({
   });
   // The form as sent, while the confirm is open.
   const [asking, setAsking] = useState<FormData | null>(null);
-  const next = asking ? field(asking, "name").trim() : "";
+  // The name it asks about, kept after it closes so the closing dialog
+  // still says it.
+  const [next, setNext] = useState("");
   const { error, errors } = problemsOf(save.error);
   const more = services.length - LISTED;
   return (
     <SettingsCard id="name" title="Name">
       <form
         onSubmit={onSubmit((fields) => {
-          if (services.length > 0 && field(fields, "name").trim() !== name) {
+          const wanted = field(fields, "name").trim();
+          if (services.length > 0 && wanted !== name) {
+            setNext(wanted);
             setAsking(fields);
           } else {
             save.mutate(fields);

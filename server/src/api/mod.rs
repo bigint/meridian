@@ -109,7 +109,7 @@
 //! | `POST /agent/builds/{id}/log` | | `buildjobs` | server-deploy |
 //! | `POST /agent/builds/{id}/finish` | | `buildjobs` | server-deploy |
 //! | `POST /agent/telemetry` | | `telemetry` | server-obs |
-//! | anything else | | `web::proxy` | server-core |
+//! | anything else | | `web::serve` | server-core |
 //!
 //! Under `/api/`, an unknown path or a method a path doesn't serve is 404
 //! `{"error":"Not found."}` (after the gate, so signed out it is 401
@@ -279,11 +279,11 @@ async fn wrong_method(state: State<AppState>, request: Request) -> Response {
     }
 }
 
-/// A request no route took: 404 under `/api/`, else Next.js's.
+/// A request no route took: 404 under `/api/`, else the web app's.
 async fn unrouted(state: State<AppState>, request: Request) -> Response {
     if request.uri().path().starts_with("/api/") {
         ApiError::NotFound.into_response()
     } else {
-        web::proxy(state, request).await
+        web::serve(state, request).await
     }
 }

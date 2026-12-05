@@ -2119,7 +2119,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The database answers and the web server is ready. */
+            /** @description The database answers. */
             200: {
                 headers: {
                     [name: string]: unknown;

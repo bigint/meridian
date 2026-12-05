@@ -11,7 +11,7 @@ paths:
       operationId: getUp
       responses:
         '200':
-          description: The database answers and the web server is ready.
+          description: The database answers.
           content:
             text/plain:
               schema:

@@ -1,5 +1,5 @@
-//! `meridian`: serves Meridian (the API, and the Next.js server it starts,
-//! supervises and reverse-proxies to), and the commands run beside it.
+//! `meridian`: serves Meridian (the API and the built web app), and the
+//! commands run beside it.
 //!
 //! ```text
 //! meridian                              serve
@@ -7,6 +7,7 @@
 //! meridian join-token --roles R[,R...]  make a join token and print it
 //! meridian reset-password               set the user's password from stdin
 //! meridian openapi                      print the API's openapi.yaml
+//! meridian healthcheck                  exit 0 when this server's /up says ok
 //! ```
 //!
 //! The log goes to stdout, as every Meridian binary's does; a command's
@@ -105,6 +106,9 @@ enum Command {
     ResetPassword,
     /// Print the API's description, openapi.yaml.
     Openapi,
+    /// Ask the server on this machine's `PORT` whether it is up: exit 0
+    /// when `/up` answers 200, else 1. The image's health check.
+    Healthcheck,
 }
 
 fn main() -> ExitCode {
@@ -121,6 +125,39 @@ fn main() -> ExitCode {
         Command::JoinToken { roles } => join_token(&roles),
         Command::ResetPassword => reset_password(),
         Command::Openapi => openapi(),
+        Command::Healthcheck => healthcheck(),
+    }
+}
+
+/// How long `meridian healthcheck` waits to connect, send and read.
+const HEALTHCHECK_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// `meridian healthcheck`: `GET /up` on 127.0.0.1 at `PORT` (3000 when
+/// unset, as the server has it). Nothing else of the config matters, so it
+/// works without the server's secrets. Plain HTTP/1.1 over a socket: the
+/// image has nothing else to ask with.
+fn healthcheck() -> ExitCode {
+    let port = std::env::var("PORT")
+        .ok()
+        .and_then(|port| port.trim().parse::<u16>().ok())
+        .unwrap_or(3000);
+    let up = || -> io::Result<bool> {
+        let addr = std::net::SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+        let mut stream = std::net::TcpStream::connect_timeout(&addr, HEALTHCHECK_TIMEOUT)?;
+        stream.set_read_timeout(Some(HEALTHCHECK_TIMEOUT))?;
+        stream.set_write_timeout(Some(HEALTHCHECK_TIMEOUT))?;
+        stream.write_all(b"GET /up HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")?;
+        let mut status = String::new();
+        io::BufReader::new(stream).read_line(&mut status)?;
+        Ok(status.starts_with("HTTP/1.1 200 "))
+    };
+    match up() {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::FAILURE,
+        Err(err) => {
+            eprintln!("meridian: healthcheck: {err}");
+            ExitCode::FAILURE
+        }
     }
 }
 
@@ -390,9 +427,8 @@ async fn serve_with(config: Config, store: Store) -> anyhow::Result<()> {
     )
     .await;
 
-    // Groups stop in the reverse of this order: Next.js last.
+    // Groups stop in the reverse of this order.
     let mut tasks = Tasks::new();
-    web::spawn(&state, &mut tasks);
     scheduler::spawn(&state, &mut tasks);
     live::spawn(&state, &mut tasks);
     ingest::spawn(&state, &mut tasks);

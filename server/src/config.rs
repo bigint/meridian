@@ -3,13 +3,14 @@
 //! `bin/dev` and the image already set and document.
 
 use std::env;
+use std::path::Path;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use tracing::level_filters::LevelFilter;
 use url::Url;
 
-/// Where the Next.js server listens when `MERIDIAN_WEB_ADDR` is unset.
+/// Where the web app's dev server listens when `MERIDIAN_WEB_ADDR` is unset.
 pub const DEFAULT_WEB_ADDR: &str = "127.0.0.1:3001";
 /// The GitHub repository Meridian was built from, `owner/name`. A release
 /// builds with its own, so a fork's join lines fetch the fork's
@@ -47,6 +48,8 @@ pub enum ConfigError {
     NoClickHouseUrl,
     #[error("PORT must be a port number (got {0:?})")]
     Port(String),
+    #[error("MERIDIAN_WEB_DIR must be the built web app, a folder holding index.html (got {0:?})")]
+    WebDir(String),
     #[error("MERIDIAN_LOG_LEVEL must be trace, debug, info, warn or error (got {0:?})")]
     LogLevel(String),
     // The value is a secret, so neither message echoes it.
@@ -82,12 +85,12 @@ pub struct Config {
     pub log_level: LevelFilter,
     /// `MERIDIAN_VERSION`, else the one the build had, else `dev`.
     pub version: String,
-    /// `MERIDIAN_WEB_DIR`: the Next.js build to start; empty starts none.
+    /// `MERIDIAN_WEB_DIR`: the built web app Meridian serves, a folder
+    /// holding `index.html`. Empty proxies to `MERIDIAN_WEB_ADDR` instead, as
+    /// in development.
     pub web_dir: String,
-    /// `MERIDIAN_WEB_USER`: the user Next.js runs as; empty runs it as this
-    /// process's user.
-    pub web_user: String,
-    /// `MERIDIAN_WEB_ADDR`, default `127.0.0.1:3001`: where Next.js listens.
+    /// `MERIDIAN_WEB_ADDR`, default `127.0.0.1:3001`: the web app's dev
+    /// server, used only while `MERIDIAN_WEB_DIR` is empty.
     pub web_addr: String,
     /// `MERIDIAN_IMAGES`, default [`default_images`]: the registry and owner
     /// `install.sh` pulled Meridian's images from, such as `ghcr.io/acme`
@@ -161,6 +164,11 @@ impl Config {
             return Err(ConfigError::NoClickHouseUrl);
         }
 
+        let web_dir = get("MERIDIAN_WEB_DIR");
+        if !web_dir.is_empty() && !Path::new(&web_dir).join("index.html").is_file() {
+            return Err(ConfigError::WebDir(web_dir));
+        }
+
         let vault_key = trimmed(&lookup, "MERIDIAN_SECRETS_KEY")
             .map(|raw| decode_secrets_key(&raw))
             .transpose()?;
@@ -173,8 +181,7 @@ impl Config {
             port,
             log_level,
             version: version(&lookup),
-            web_dir: get("MERIDIAN_WEB_DIR"),
-            web_user: get("MERIDIAN_WEB_USER"),
+            web_dir,
             web_addr: or("MERIDIAN_WEB_ADDR", DEFAULT_WEB_ADDR),
             images: or("MERIDIAN_IMAGES", &default_images())
                 .trim_end_matches('/')

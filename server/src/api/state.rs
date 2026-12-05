@@ -82,6 +82,7 @@ impl AppState {
             api_url: config.github_api_url.clone(),
         });
         let build_logs = BuildLogs::new(clickhouse.clone());
+        let web = Web::from_config(&config);
         Ok(Self {
             config: Arc::new(config),
             store,
@@ -94,7 +95,7 @@ impl AppState {
             clickhouse,
             git,
             build_logs,
-            web: Web::new(),
+            web,
             started,
         })
     }

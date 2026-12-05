@@ -1,64 +1,54 @@
-//! The Next.js server, which Meridian starts, supervises and reverse-proxies
-//! every request to that isn't its own.
+//! The web app: everything Meridian answers that isn't the API.
 //!
-//! The [`supervisor`] spawns Node from `MERIDIAN_WEB_DIR` (through `sudo` as
-//! `MERIDIAN_WEB_USER` in the image), holds its stdin open, restarts it with
-//! backoff when it exits, and probes `/healthz` at `MERIDIAN_WEB_ADDR` to say
-//! whether it is ready. Without `MERIDIAN_WEB_DIR`, as in development,
-//! something else runs Next.js and the supervisor only probes it. The
-//! [`proxy`] answers 502 "starting" until then.
+//! In production `MERIDIAN_WEB_DIR` is the built app, which [`files`] serves:
+//! `index.html` for every page, and the files it loads. Without it, as in
+//! development, [`proxy`] hands each request to the dev server at
+//! `MERIDIAN_WEB_ADDR`. Either way a page load with no session cookie is
+//! sent to sign in first ([`sign_in`]).
 //!
-//! Interface others use: [`Web::ready`] (the health check), and [`proxy`],
-//! the router's fallback.
+//! Interface others use: [`Web`], made from the config, and [`serve`], the
+//! router's fallback.
 
-mod launch;
+mod files;
 mod proxy;
-mod supervisor;
+mod sign_in;
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::path::Path;
 
-use axum::body::Body;
-use hyper_util::client::legacy::Client;
-use hyper_util::client::legacy::connect::HttpConnector;
+use axum::extract::{Request, State};
+use axum::response::Response;
 
-pub use self::proxy::proxy;
-use self::supervisor::Supervisor;
+use self::files::Files;
+use self::proxy::DevProxy;
 use crate::api::AppState;
-use crate::tasks::Tasks;
+use crate::config::Config;
 
-/// The Next.js server, as the rest of Meridian sees it. Cloning it is cheap:
-/// clones share the ready flag and the proxy's connections.
+/// Where the web app comes from. Cloning it is cheap.
 #[derive(Clone, Debug)]
-pub struct Web {
-    ready: Arc<AtomicBool>,
-    client: Client<HttpConnector, Body>,
+pub enum Web {
+    /// The built app's folder.
+    Files(Files),
+    /// The dev server.
+    Dev(DevProxy),
 }
 
 impl Web {
-    /// Not ready until the supervisor's probe says so.
-    pub fn new() -> Self {
-        Self {
-            ready: Arc::new(AtomicBool::new(false)),
-            client: proxy::client(),
+    pub fn from_config(config: &Config) -> Self {
+        if config.web_dir.is_empty() {
+            Self::Dev(DevProxy::new(&config.web_addr))
+        } else {
+            Self::Files(Files::new(Path::new(&config.web_dir)))
         }
-    }
-
-    /// Whether Next.js answers its health probe.
-    pub fn ready(&self) -> bool {
-        self.ready.load(Ordering::Relaxed)
-    }
-
-    fn set_ready(&self, ready: bool) {
-        self.ready.store(ready, Ordering::Relaxed);
     }
 }
 
-/// Starts the supervisor in the "web" group, the first made, so Next.js
-/// stops last.
-pub fn spawn(state: &AppState, tasks: &mut Tasks) {
-    let group = tasks.group("web");
-    let supervisor = Supervisor::new(&state.config, state.web.clone());
-    let cancel = group.token();
-    group.spawn(supervisor.run(cancel));
+/// The router's fallback: a request no route of the API took.
+pub async fn serve(State(state): State<AppState>, request: Request) -> Response {
+    if let Some(redirect) = sign_in::redirect(&request) {
+        return redirect;
+    }
+    match &state.web {
+        Web::Files(files) => files.serve(request).await,
+        Web::Dev(proxy) => proxy.forward(request, state.config.https).await,
+    }
 }

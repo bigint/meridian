@@ -80,6 +80,9 @@ pub fn etag(revision: &str) -> String {
 pub struct Desired {
     /// [`Desired::compute_revision`] of the rest; also the ETag.
     pub revision: String,
+    /// The server it is for. One deleted and joined again is a new server
+    /// to Meridian, which has none of what the old one reported.
+    pub server: i64,
     pub mesh: Mesh,
     /// The tunnel connector this server runs; none on a server that serves
     /// no traffic.

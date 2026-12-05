@@ -31,6 +31,7 @@ impl Desired {
         removes.sort_unstable();
 
         let mut input = Vec::with_capacity(256);
+        push_line(&mut input, &["server", &self.server.to_string()]);
         input.extend_from_slice(b"mesh\0");
         input.extend_from_slice(&encode(&self.mesh));
         input.push(b'\n');

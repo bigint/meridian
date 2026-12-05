@@ -174,8 +174,12 @@ impl Node {
     }
 }
 
-/// `<key> <status>` of each unit in `report`, for the log.
+/// `<key> <status>` of each unit in `report`, for the log; a report of no
+/// unit carries only the proxy's listener and the tunnel connectors.
 fn statuses(report: &Report) -> String {
+    if report.units.is_empty() {
+        return "of the proxy and tunnel connectors".to_owned();
+    }
     report
         .units
         .iter()

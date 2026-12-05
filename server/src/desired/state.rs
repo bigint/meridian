@@ -50,6 +50,7 @@ pub async fn desired_for(
     };
     let mut conn = store.read().acquire().await?;
     let mut desired = Desired {
+        server: server.id,
         mesh: wire_mesh(mesh, server.wg_public_key.as_deref(), secret_key),
         ..Desired::default()
     };

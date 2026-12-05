@@ -268,8 +268,11 @@ impl Node {
             }
         };
         let fresh = fetched.is_some();
+        let mut proxy_moved = false;
         if let Some(desired) = fetched {
+            self.joined_as(desired.server);
             let offline = Offline::from(&desired);
+            proxy_moved = self.proxy().address != proxy::address(&offline.mesh);
             self.offline_store.save(&offline).await?;
             self.offline = Some(Arc::new(offline));
             self.last = Some(Arc::new(desired));
@@ -279,6 +282,12 @@ impl Node {
         };
 
         self.apply_mesh(&offline.mesh).await?;
+        // A proxy made before its address was known, such as when what was
+        // saved couldn't be read, or on the subnet before, moves to it.
+        if proxy_moved && let Err(err) = self.upgrade_proxy().await {
+            self.check_cancelled()?;
+            tracing::warn!("{}", report(&err));
+        }
         // The private DNS answers from here on, not only once the deploys
         // below are done: after a restart it knows no name yet.
         let serving = self.serving().await;
@@ -453,6 +462,23 @@ impl Node {
             tracing::warn!("tunnel: {}", report(&err));
         }
         Ok(())
+    }
+
+    /// Notes that Meridian now speaks to this node as `server`. When that
+    /// is another server than before, this one deleted and joined again,
+    /// Meridian has none of its reports: every unit is applied again, which
+    /// keeps each container already made as asked, so its outcome and
+    /// address are reported, and the proxy's listener is sent again. The
+    /// caller saves the state.
+    fn joined_as(&mut self, server: i64) {
+        if self.state.server.is_some_and(|was| was != server) {
+            tracing::info!("joined again as server {server}: reporting every unit afresh");
+            for record in self.state.units.values_mut() {
+                record.fingerprint.clear();
+            }
+            self.state.proxy_sent = false;
+        }
+        self.state.server = Some(server);
     }
 
     /// Whether `unit` needs applying: it is new or changed, or it failed

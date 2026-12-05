@@ -47,6 +47,11 @@ pub enum StateError {
 /// The node's memory.
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct State {
+    /// The server Meridian last sent a desired state for: a new one, when
+    /// this one was deleted and joined again, is told every unit and the
+    /// proxy's listener afresh.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server: Option<i64>,
     /// The revision of the last desired state applied in full, sent back
     /// as the ETag.
     #[serde(default, skip_serializing_if = "Option::is_none")]

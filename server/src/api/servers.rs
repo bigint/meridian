@@ -90,6 +90,7 @@ async fn get_server(
     let mut db = state.store.read().begin().await?;
     let server = servers::get(&mut *db, id)
         .await?
+        .filter(|server| server.deleted_at.is_none())
         .ok_or_else(|| ApiError::not_found("server"))?;
     // What runs now: every running container, else the newest stopped one
     // per service. A container that never said when it started is
@@ -232,6 +233,7 @@ async fn update_server_location(
     let mut tx = state.store.write().await?;
     let server = servers::get(&mut *tx, id)
         .await?
+        .filter(|server| server.deleted_at.is_none())
         .ok_or_else(|| ApiError::not_found("server"))?;
     sqlx::query("UPDATE servers SET latitude = $1, longitude = $2, updated_at = $3 WHERE id = $4")
         .bind(latitude)
@@ -323,7 +325,7 @@ impl Fleet {
         })
     }
 
-    /// Every server, deleted ones too, by name then id.
+    /// Every server not deleted, by name then id.
     pub(super) fn hosts(&self) -> impl Iterator<Item = &Host> {
         let mut hosts: Vec<&Host> = self.board.servers.values().collect();
         hosts.sort_by(|a, b| a.name().cmp(b.name()).then(a.id().cmp(&b.id())));

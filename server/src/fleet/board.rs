@@ -346,14 +346,15 @@ async fn running(
     Ok(running)
 }
 
-/// Every server, deleted ones too, by name.
+/// Every server not deleted, by name: a deleted one is gone from the
+/// fleet, and its agent can't report.
 async fn all_servers(db: &mut PgConnection) -> Result<Vec<Server>, FleetError> {
     sqlx::query_as::<_, Server>(
         "SELECT id, machine_id, name, hostname, labels,
              latitude, longitude, agent_version, interval_seconds, last_seen_at, node_seen_at,
              roles, public_ip, mesh_index, node_index,
              wg_public_key, proxy_address, memory_free, collect_health, deleted_at
-           FROM servers ORDER BY name, id",
+           FROM servers WHERE deleted_at IS NULL ORDER BY name, id",
     )
     .fetch_all(db)
     .await

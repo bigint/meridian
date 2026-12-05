@@ -144,11 +144,13 @@ impl Hub {
             }
             Some("stats") => {
                 let id = id("server_id").ok_or(Refusal::NotFound)?;
-                sqlx::query_scalar::<_, i64>("SELECT id FROM servers WHERE id = $1")
-                    .bind(id)
-                    .fetch_optional(db)
-                    .await?
-                    .ok_or(Refusal::NotFound)?;
+                sqlx::query_scalar::<_, i64>(
+                    "SELECT id FROM servers WHERE id = $1 AND deleted_at IS NULL",
+                )
+                .bind(id)
+                .fetch_optional(db)
+                .await?
+                .ok_or(Refusal::NotFound)?;
                 Ok(Stream::Stats(id))
             }
             Some("logs") => {

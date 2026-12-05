@@ -60,7 +60,7 @@ async fn jump(
     .await?;
     let servers = sqlx::query_as::<_, (i64, String)>(
         "SELECT id, name FROM servers
-           WHERE name ILIKE $1 ESCAPE '!' OR hostname ILIKE $1 ESCAPE '!'
+           WHERE deleted_at IS NULL AND (name ILIKE $1 ESCAPE '!' OR hostname ILIKE $1 ESCAPE '!')
            ORDER BY (name ILIKE $2 ESCAPE '!') DESC, length(name), name LIMIT $3",
     )
     .bind(&pattern)

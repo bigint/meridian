@@ -43,9 +43,6 @@ use meridian_proto::runtime::report;
 const CLIENT_CLOSED: u16 = 499;
 /// The access line's service for a request sent on to another node's proxy.
 const REMOTE_SERVICE: &str = "remote";
-/// The one fixed access-line field a logged request header's key could
-/// take: `Content-Length` logged as a header would repeat it.
-const FIXED_REQUEST_KEY: &str = "req_content_length";
 
 const X_FORWARDED_FOR: HeaderName = HeaderName::from_static("x-forwarded-for");
 const X_FORWARDED_HOST: HeaderName = HeaderName::from_static("x-forwarded-host");
@@ -505,15 +502,6 @@ impl Proxy {
         } else {
             (peer_ip.clone(), String::new(), String::new())
         };
-        let request_headers = route
-            .log_request_headers()
-            .iter()
-            .filter_map(|name| {
-                let value = headers.get(name.as_str())?.to_str().ok()?;
-                (!value.is_empty()).then(|| (request_header_key(name), value.to_owned()))
-            })
-            .collect();
-
         AccessLine {
             time: String::new(),
             level: ACCESS_LEVEL.to_owned(),
@@ -535,7 +523,6 @@ impl Proxy {
             proto: proto(req.version()).to_owned(),
             scheme: if self.tls { "https" } else { "http" }.to_owned(),
             cf_ray,
-            request_headers,
         }
     }
 }
@@ -634,24 +621,6 @@ impl Route {
             .as_ref()
             .map_or(REMOTE_SERVICE, |service| &service.name)
     }
-
-    fn log_request_headers(&self) -> &[String] {
-        self.service
-            .as_ref()
-            .map_or(&[], |service| &service.log_request_headers)
-    }
-}
-
-/// The key a logged request header goes under in the access line: `req_`
-/// and its name lowercased, with `-` as `_`.
-fn request_header_key(name: &str) -> String {
-    format!("req_{}", name.to_ascii_lowercase().replace('-', "_"))
-}
-
-/// Whether logging the request header `name` would repeat one of the access
-/// line's own fields, which makes the line unreadable.
-pub fn clashes_with_access_line(name: &str) -> bool {
-    request_header_key(name) == FIXED_REQUEST_KEY
 }
 
 /// A request's access line waiting for its outcome, and its hold on the

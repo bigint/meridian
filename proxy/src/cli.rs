@@ -110,9 +110,6 @@ pub struct DeployArgs {
     /// How long the old target has to finish its requests [default: 30s].
     #[arg(long, value_parser = parse_duration)]
     pub drain_timeout: Option<Duration>,
-    /// A request header to add to each access-log line; repeat for more.
-    #[arg(long = "log-request-header")]
-    pub log_request_headers: Vec<String>,
     /// Give up, without switching, if the deploy hasn't been health-checked
     /// within this long, queueing included.
     #[arg(long, value_parser = parse_duration)]
@@ -201,7 +198,6 @@ pub async fn deploy(client: &ControlClient, args: DeployArgs) -> Result<(), CliE
         health_path: args.health_path,
         health_timeout: args.health_timeout.map(format_duration),
         drain_timeout: args.drain_timeout.map(format_duration),
-        log_request_headers: args.log_request_headers,
         wait: wait.map(format_duration),
     };
     let Some(wait) = wait else {

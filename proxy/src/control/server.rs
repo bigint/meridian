@@ -20,7 +20,6 @@ use tokio::sync::{Mutex, OwnedMutexGuard};
 use tokio::time::Instant;
 
 use crate::health::{HealthClient, HealthError, Probe, wait_healthy};
-use crate::proxy::clashes_with_access_line;
 use crate::remote::{Remote, Routes};
 use crate::service::{Service, valid_name};
 use crate::state::{self, StateError};
@@ -220,15 +219,6 @@ async fn deploy(
     if req.hosts.iter().all(|host| normalize_host(host).is_empty()) {
         return Err(ApiError::bad_request("at least one host is required"));
     }
-    if let Some(header) = req
-        .log_request_headers
-        .iter()
-        .find(|header| clashes_with_access_line(header))
-    {
-        return Err(ApiError::bad_request(format!(
-            "request header {header:?} is always logged; leave it out"
-        )));
-    }
     let health_timeout = duration("health_timeout", req.health_timeout.as_deref())?
         .unwrap_or(DEFAULT_HEALTH_TIMEOUT);
     let drain_timeout =
@@ -257,7 +247,6 @@ async fn deploy(
         name,
         target: req.target,
         hosts: req.hosts,
-        log_request_headers: req.log_request_headers,
     };
 
     // --wait bounds the queues and the health check together. Once it

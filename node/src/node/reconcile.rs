@@ -459,7 +459,7 @@ impl Node {
     /// and is due for a retry.
     fn due(&self, unit: &Unit) -> bool {
         match self.state.units.get(&unit.key) {
-            Some(record) if record.fingerprint == unit.current_fingerprint() => {
+            Some(record) if record.fingerprint == unit.fingerprint => {
                 retry_due(record) && matches!(record.outcome, Outcome::Failed { .. })
             }
             _ => true,
@@ -589,7 +589,7 @@ impl Node {
     /// that state. Fails only when the outcome can't be trusted: the node
     /// is stopping, or the state can't be saved.
     async fn apply(&mut self, unit: &Unit, offline: &Offline) -> Result<(), PassError> {
-        let fingerprint = unit.current_fingerprint().into_owned();
+        let fingerprint = unit.fingerprint.clone();
         let Target { app, reference, .. } = Target::new(unit);
         let previous = self.state.units.get(&unit.key);
         // Whatever served it still does while the new version starts.

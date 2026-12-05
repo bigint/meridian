@@ -2,8 +2,6 @@
 //! both and a node compares them, so the encoding below must stay as it is:
 //! changing it makes every node redeploy each unit whose bytes changed.
 
-use std::borrow::Cow;
-
 use super::{Desired, Unit};
 use crate::sha256_hex;
 
@@ -17,16 +15,6 @@ impl Unit {
             ..self.clone()
         };
         sha256_hex(&encode(&unit))
-    }
-
-    /// The fingerprint Meridian sent, or [`Unit::compute_fingerprint`] when it
-    /// sent none.
-    pub fn current_fingerprint(&self) -> Cow<'_, str> {
-        if self.fingerprint.is_empty() {
-            Cow::Owned(self.compute_fingerprint())
-        } else {
-            Cow::Borrowed(&self.fingerprint)
-        }
     }
 }
 
@@ -64,10 +52,7 @@ impl Desired {
             push_line(&mut input, &["internal", name, &addrs.join(",")]);
         }
         for unit in units {
-            push_line(
-                &mut input,
-                &["unit", &unit.key, &unit.current_fingerprint()],
-            );
+            push_line(&mut input, &["unit", &unit.key, &unit.fingerprint]);
         }
         for key in removes {
             push_line(&mut input, &["remove", key]);

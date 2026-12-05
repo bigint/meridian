@@ -64,10 +64,8 @@ pub struct Settings {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub health_path: String,
     /// How long a new container has to pass its health check, in seconds.
-    #[serde(default = "default_health_timeout")]
     pub health_timeout: i64,
     pub restart: Restart,
-    #[serde(default)]
     pub auto_deploy: bool,
     /// Where the service's volume is mounted in its container: an absolute
     /// path. Empty for none: the service then runs where `one_node` says;
@@ -77,26 +75,18 @@ pub struct Settings {
     /// Whether it runs on one node its project may use, not on every one:
     /// for a worker, a bot or a scheduler that must not run twice. A service
     /// with a volume runs on one node either way.
-    #[serde(default)]
     pub one_node: bool,
     /// The most memory each of its containers may use, in MiB; 0 for no
     /// limit.
-    #[serde(default)]
     pub memory_mib: i64,
     /// The most CPU each of its containers may use, in thousandths of a
     /// core; 0 for no limit.
-    #[serde(default)]
     pub cpu_millicores: i64,
     /// For a repository service: gitignore-style patterns of the files a
     /// push must change to deploy (see `watch`). Empty is every file under
     /// `root_dir`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub watch_paths: Vec<String>,
-}
-
-/// The health check timeout of settings stored before there was one.
-const fn default_health_timeout() -> i64 {
-    DEFAULT_HEALTH_TIMEOUT
 }
 
 /// Where a service's image comes from: a GitHub repository's branch that

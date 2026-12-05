@@ -1,8 +1,6 @@
 //! The proxy's access log: one JSON object per proxied request, written by the proxy
 //! on stdout and read back by the agent from the proxy's container logs.
 
-use std::collections::BTreeMap;
-
 use serde::{Deserialize, Serialize};
 
 /// The `msg` of every request line. The agent finds request lines by the
@@ -51,8 +49,4 @@ pub struct AccessLine {
     /// Cloudflare's ray id, empty unless the request came through a trusted
     /// proxy.
     pub cf_ray: String,
-    /// `req_<header>` for each header the service asked to log, present on
-    /// this request: the name lowercased, with `-` as `_`.
-    #[serde(flatten)]
-    pub request_headers: BTreeMap<String, String>,
 }

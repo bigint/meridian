@@ -42,14 +42,11 @@ pub struct Service {
     pub target: String,
     /// The hosts it serves, normalized by the proxy.
     pub hosts: Vec<String>,
-    /// Request headers copied into each access line as `req_<header>`.
-    #[serde(default)]
-    pub log_request_headers: Vec<String>,
 }
 
 /// The body of `PUT /services/{name}`. Durations are written as `30s` or
 /// `1m30s`; a missing, empty or zero one means the default.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DeployRequest {
     #[serde(default)]
     pub target: String,
@@ -64,8 +61,6 @@ pub struct DeployRequest {
     pub health_timeout: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drain_timeout: Option<String>,
-    #[serde(default)]
-    pub log_request_headers: Vec<String>,
     /// How long the deploy may queue and health-check. Once it passes, the
     /// service is never switched to this target.
     #[serde(default, skip_serializing_if = "Option::is_none")]

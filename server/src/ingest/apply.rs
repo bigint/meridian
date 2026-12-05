@@ -138,14 +138,11 @@ pub async fn apply(store: &Store, snapshot: &Snapshot, token_id: i64) -> Result<
             .await?;
     }
     if let Some(collect) = &snapshot.collect {
-        sqlx::query(
-            "UPDATE servers SET collect_health = $1, collect_reported_at = $2 WHERE id = $3",
-        )
-        .bind(Json(collect))
-        .bind(now)
-        .bind(server.id)
-        .execute(&mut *tx)
-        .await?;
+        sqlx::query("UPDATE servers SET collect_health = $1 WHERE id = $2")
+            .bind(Json(collect))
+            .bind(server.id)
+            .execute(&mut *tx)
+            .await?;
     }
     let placements_changed = placements::record(&mut tx, snapshot, server.id).await?;
     tx.commit().await?;

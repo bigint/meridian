@@ -343,7 +343,6 @@ impl Proxy<'_> {
             health_timeout: Some(format_duration(switch.health_timeout)),
             drain_timeout: Some(format_duration(DRAIN)),
             wait: Some(format_duration(bound.saturating_sub(DRAIN + WAIT_MARGIN))),
-            ..DeployRequest::default()
         };
         let service = || switch.service.to_owned();
         let call = tokio::time::timeout(bound, self.control.deploy(switch.service, &request));

@@ -2,11 +2,12 @@
 //! what it should run: its mesh, the Cloudflare tunnel's token, the routes,
 //! the private names' copies on other nodes, a unit for each service that
 //! targets it with its variables opened, and what to remove, with its
-//! revision as the ETag so an unchanged answer is a 304. Each fetch is
-//! noted in `servers.node_seen_at`, at most every [`NODE_SEEN_EVERY`]: a
-//! deployment waits only for the nodes whose meridian-node is fetching.
+//! revision as the ETag so an unchanged answer is a 304.
 //! `POST /agent/reports` keeps how each unit went and settles deployments;
-//! [`sweep`], on the scheduler, settles the ones no report moves.
+//! [`sweep`], on the scheduler, settles the ones no report moves. Each
+//! fetch and each report is noted in `servers.node_seen_at`, at most every
+//! [`NODE_SEEN_EVERY`]: a deployment waits only for the nodes whose
+//! meridian-node is fetching or reporting, or busy deploying.
 //!
 //! Routes: both in [`routes`], outside `openapi.yaml`. The bodies are
 //! `meridian_proto::node`'s.
@@ -26,6 +27,7 @@ use axum::{Json, Router};
 use meridian_proto::node::{self, DESIRED_PATH, MAX_REPORT_BYTES, REPORTS_PATH, Report};
 use meridian_proto::runtime::report as chain;
 use serde::Serialize;
+use sqlx::PgConnection;
 use time::OffsetDateTime;
 
 use crate::api::{ApiError, AppState};
@@ -104,7 +106,7 @@ async fn desired(State(state): State<AppState>, headers: HeaderMap) -> Response 
         Ok(None) => return StatusCode::UNAUTHORIZED.into_response(),
         Err(err) => return ApiError::internal(err).into_response(),
     };
-    if let Err(err) = node_seen(&state.store, &server, store::now()).await {
+    if let Err(err) = fetched(&state.store, &server, store::now()).await {
         tracing::warn!(
             server_id = server.id,
             error = chain(&err),
@@ -126,20 +128,41 @@ async fn desired(State(state): State<AppState>, headers: HeaderMap) -> Response 
     response
 }
 
-/// Notes that `server`'s meridian-node fetched its desired state at `now`,
-/// unless it was noted less than [`NODE_SEEN_EVERY`] ago, so a node that
-/// polls often doesn't take the write lock on every poll.
-async fn node_seen(store: &Store, server: &Server, now: OffsetDateTime) -> Result<(), sqlx::Error> {
-    let Some(cutoff) = time::Duration::try_from(NODE_SEEN_EVERY)
-        .ok()
-        .and_then(|every| now.checked_sub(every))
-    else {
-        return Ok(());
-    };
-    if server.node_seen_at.is_some_and(|seen| seen > cutoff) {
+/// Notes that `server`'s meridian-node fetched its desired state at `now`
+/// (see [`node_seen`]), taking the write lock only when there is something
+/// to note, so a node that polls often doesn't take it on every poll.
+async fn fetched(store: &Store, server: &Server, now: OffsetDateTime) -> Result<(), sqlx::Error> {
+    if seen_cutoff(server, now).is_none() {
         return Ok(());
     }
     let mut tx = store.write().await?;
+    node_seen(&mut tx, server, now).await?;
+    tx.commit().await
+}
+
+/// The time before which `server`'s meridian-node is noted as seen again:
+/// [`NODE_SEEN_EVERY`] before `now`. `None` when it was noted since.
+fn seen_cutoff(server: &Server, now: OffsetDateTime) -> Option<OffsetDateTime> {
+    let cutoff = time::Duration::try_from(NODE_SEEN_EVERY)
+        .ok()
+        .and_then(|every| now.checked_sub(every))?;
+    server
+        .node_seen_at
+        .is_none_or(|seen| seen <= cutoff)
+        .then_some(cutoff)
+}
+
+/// Notes in `servers.node_seen_at` that `server`'s meridian-node was heard
+/// from at `now`, unless it was noted less than [`NODE_SEEN_EVERY`] ago.
+/// Pass a write transaction.
+async fn node_seen(
+    conn: &mut PgConnection,
+    server: &Server,
+    now: OffsetDateTime,
+) -> Result<(), sqlx::Error> {
+    let Some(cutoff) = seen_cutoff(server, now) else {
+        return Ok(());
+    };
     sqlx::query(
         "UPDATE servers SET node_seen_at = $1
          WHERE id = $2 AND (node_seen_at IS NULL OR node_seen_at <= $3)",
@@ -147,9 +170,9 @@ async fn node_seen(store: &Store, server: &Server, now: OffsetDateTime) -> Resul
     .bind(now)
     .bind(server.id)
     .bind(cutoff)
-    .execute(&mut *tx)
-    .await?;
-    tx.commit().await
+    .execute(conn)
+    .await
+    .map(drop)
 }
 
 /// Keeps a node's report: 204, or 400 `{"errors": ["…"]}` when it can't be

@@ -7,9 +7,14 @@ import { Meter } from "@/components/charts/meter";
 import { ConfirmButton } from "@/components/confirm-button";
 import { cancellable, DeploymentStatus } from "@/components/deployment-status";
 import { Badge, TimeAgo } from "@/components/page";
-import { ActiveDeployment } from "@/components/service/active-deployment";
+import {
+  ActiveDeployment,
+  RollbackButton
+} from "@/components/service/active-deployment";
 import { DeployTrends } from "@/components/service/deploy-trends";
 import {
+  canRetry,
+  canRollBack,
   type Deployment,
   duration,
   kindWords,
@@ -19,14 +24,14 @@ import {
   shownStatus,
   tookSeconds
 } from "@/components/service/deployment";
-import { buttonClass } from "@/components/ui/button";
+import { Button, buttonClass } from "@/components/ui/button";
 import { Card, CardFooter, CardHeader } from "@/components/ui/card";
 import { Segmented, segmentClass } from "@/components/ui/segmented";
 import { EmptyRow, Table } from "@/components/ui/table";
 import { NoValue, Truncate } from "@/components/ui/text";
 import { useAction } from "@/lib/api/action";
 import type { components } from "@/lib/api/schema";
-import { cancelDeployment, rollback } from "../changes";
+import { cancelDeployment, retryDeployment, rollback } from "../changes";
 
 type Service = components["schemas"]["ServiceDetail"];
 
@@ -71,7 +76,7 @@ const What = ({ deployment }: { deployment: Deployment }) => {
 };
 
 // The Deployments tab: the active deployment, deploy trends, and the last
-// 50 deployments, newest first, with Rollback and Cancel.
+// 50 deployments, newest first, with Cancel, Retry and Roll back.
 export const Deployments = ({
   service,
   deployments
@@ -85,6 +90,12 @@ export const Deployments = ({
     done: (deployment) => ({ to: `/deployments/${deployment.id}` }),
     alert: true
   });
+  const retry = useAction({
+    run: (id: number) => retryDeployment(id),
+    done: (deployment) => ({ to: `/deployments/${deployment.id}` }),
+    alert: true
+  });
+  const repo = service.settings.source.kind === "repo";
   const cancel = useAction({
     run: (id: number) => cancelDeployment(id),
     done: (_, id) => ({ notice: `Deployment ${id} cancelled.` }),
@@ -237,20 +248,27 @@ export const Deployments = ({
                             Cancel
                           </ConfirmButton>
                         )}
-                        {d.image &&
-                          d.id !== activeId &&
-                          !cancellable(d.status) &&
-                          d.status !== "deploying" && (
-                            <ConfirmButton
-                              message={`Roll ${service.name} back to deployment ${d.id}?`}
-                              detail="Its image, settings and variables come back, and auto-deploy turns off so the next push can't undo it."
-                              size="small"
-                              disabled={back.isPending || back.isSuccess}
-                              onConfirm={() => back.mutate(d.id)}
-                            >
-                              Roll back
-                            </ConfirmButton>
-                          )}
+                        {canRetry(d, repo, activeId) && (
+                          <Button
+                            type="button"
+                            size="small"
+                            disabled={retry.isPending || retry.isSuccess}
+                            onClick={() => retry.mutate(d.id)}
+                          >
+                            Retry
+                          </Button>
+                        )}
+                        {canRollBack(d) && d.id !== activeId && (
+                          <RollbackButton
+                            service={service}
+                            to={d.id}
+                            small
+                            disabled={back.isPending || back.isSuccess}
+                            onConfirm={() => back.mutate(d.id)}
+                          >
+                            Roll back
+                          </RollbackButton>
+                        )}
                         <Link
                           href={`/deployments/${d.id}`}
                           className={buttonClass("plain", "small")}
@@ -273,8 +291,9 @@ export const Deployments = ({
           </Table>
         </div>
         <CardFooter>
-          The newest 50. A rollback starts an older image again; a redeploy
-          deploys the service again as it is set now.
+          The newest 50. A rollback starts an older image again; a retry builds
+          a failed commit again; a redeploy deploys the service again as it is
+          set now.
         </CardFooter>
       </Card>
     </>

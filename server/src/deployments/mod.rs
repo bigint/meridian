@@ -15,6 +15,7 @@
 mod apply;
 mod cancel;
 mod queue;
+mod retry;
 mod rollback;
 mod row;
 mod variables;
@@ -24,9 +25,10 @@ use std::fmt;
 use crate::events::EventError;
 use crate::service::VariablesError;
 
-pub use self::apply::{Head, apply, build_source, redeploy};
+pub use self::apply::{Head, apply, build_source, deploy_latest, redeploy};
 pub use self::cancel::cancel;
 pub use self::queue::{Request, queue, queue_tx};
+pub use self::retry::retry;
 pub use self::rollback::rollback;
 pub use self::row::{Deployment, active, current, get, oldest_queued, set_status, with_build_log};
 pub use self::variables::{pending_variables, set_variables, variables};
@@ -37,9 +39,11 @@ pub use self::variables::{pending_variables, set_variables, variables};
 pub enum Kind {
     /// A new commit on the branch.
     Push,
-    /// Someone made the service, applied changes, or resumed auto-deploy.
+    /// Someone made the service, applied changes, deployed the branch's
+    /// newest commit, or resumed auto-deploy.
     Manual,
     Rollback,
+    /// Someone deployed the service again as it is set, or retried a build.
     Redeploy,
 }
 
@@ -109,6 +113,13 @@ pub enum DeployError {
     /// A cancel once a deployment is past building.
     #[error("deployments: not cancellable")]
     NotCancellable,
+    /// A retry of a deployment that didn't fail and wasn't cancelled, or
+    /// has no commit of the service's repository to build.
+    #[error("deployments: not retryable")]
+    NotRetryable,
+    /// A build of a branch's newest commit for a service that runs an image.
+    #[error("deployments: not built from a repository")]
+    NotRepository,
     /// The repository or branch changed after its head was read.
     #[error("deployments: the source changed")]
     SourceChanged,

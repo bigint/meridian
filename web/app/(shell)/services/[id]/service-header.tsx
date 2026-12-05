@@ -11,7 +11,7 @@ import { NoValue } from "@/components/ui/text";
 import { useAction } from "@/lib/api/action";
 import type { components } from "@/lib/api/schema";
 import { pluralize } from "@/lib/text";
-import { redeploy } from "../changes";
+import { deployLatest, redeploy } from "../changes";
 
 type Service = components["schemas"]["ServiceDetail"];
 
@@ -53,6 +53,14 @@ export const ServiceHeader = ({
     done: (deployment) => ({ to: `/deployments/${deployment.id}` }),
     alert: true
   });
+  const latest = useAction({
+    run: () => deployLatest(service.id),
+    done: (deployment) => ({ to: `/deployments/${deployment.id}` }),
+    alert: true
+  });
+  const repo = service.settings.source.kind === "repo";
+  const busy =
+    again.isPending || again.isSuccess || latest.isPending || latest.isSuccess;
 
   return (
     <PageHeader
@@ -90,15 +98,32 @@ export const ServiceHeader = ({
         </>
       }
     >
-      <Button
-        type="button"
-        variant="primary"
-        disabled={again.isPending || again.isSuccess}
-        onClick={() => again.mutate()}
-      >
-        <Icon name="deploying" />
-        Redeploy
-      </Button>
+      {/* With changes staged, the pending banner's Deploy changes is the
+          one way to deploy: these would ship the saved variables but not
+          the staged settings. */}
+      {service.pending_changes === 0 && (
+        <>
+          {repo && (
+            <Button
+              type="button"
+              disabled={busy}
+              onClick={() => latest.mutate()}
+            >
+              <Icon name="repo" />
+              Deploy latest commit
+            </Button>
+          )}
+          <Button
+            type="button"
+            variant="primary"
+            disabled={busy}
+            onClick={() => again.mutate()}
+          >
+            <Icon name="deploying" />
+            Redeploy
+          </Button>
+        </>
+      )}
     </PageHeader>
   );
 };

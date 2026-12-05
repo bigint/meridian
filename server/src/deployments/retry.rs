@@ -1,0 +1,49 @@
+//! Retrying a build that failed or was cancelled.
+
+use time::OffsetDateTime;
+
+use super::queue::{Request, enqueue};
+use super::row::{self, Deployment};
+use super::{DeployError, Kind, Status};
+use crate::service::{self, KIND_REPO};
+use crate::store::Store;
+use crate::vault::Vault;
+
+/// Builds a failed or cancelled deployment's commit again, with the
+/// service's settings and variables as they are now. Only a deployment of a
+/// repository service, from the repository it still builds, has a commit to
+/// build ([`DeployError::NotRetryable`]). The service's last head stays as
+/// it is: the commit may be older than the branch's.
+pub async fn retry(
+    store: &Store,
+    vault: Option<&Vault>,
+    deployment_id: i64,
+    actor: i64,
+    now: OffsetDateTime,
+) -> Result<Deployment, DeployError> {
+    let mut tx = store.write().await?;
+    let old = row::get(&mut *tx, deployment_id)
+        .await?
+        .ok_or(DeployError::NotFound)?;
+    let svc = service::get(&mut *tx, old.service_id)
+        .await?
+        .ok_or(DeployError::NotFound)?;
+    let source = &svc.settings.source;
+    let retryable = matches!(old.status, Status::Failed | Status::Cancelled)
+        && !old.commit_sha.is_empty()
+        && source.kind == KIND_REPO
+        && old.settings.source.repo == source.repo;
+    if !retryable {
+        return Err(DeployError::NotRetryable);
+    }
+    let request = Request {
+        service_id: svc.id,
+        kind: Kind::Redeploy,
+        sha: &old.commit_sha,
+        message: &old.commit_message,
+        actor: Some(actor),
+    };
+    let deployment = enqueue(&mut tx, vault, &request, false, now).await?;
+    tx.commit().await?;
+    Ok(deployment)
+}

@@ -12,11 +12,71 @@ import { Card, CardHeader } from "@/components/ui/card";
 import { Facts } from "@/components/ui/facts";
 import { dotClass } from "@/components/ui/status";
 import type { components } from "@/lib/api/schema";
+import { staged } from "@/lib/staged";
+import { pluralize, toSentence } from "@/lib/text";
 import { clockUtc, timeAgoInWords } from "@/lib/time";
 import { type Deployment, duration, kindWords, seconds } from "./deployment";
 import { NodeLinks } from "./node-links";
 
 type Service = components["schemas"]["ServiceDetail"];
+
+// What a rollback to deployment `to` throws away besides what runs: the
+// staged settings, and the variables saved since the last deploy, which go
+// back to `to`'s. Empty when nothing would be lost.
+const rollbackLosses = (service: Service, to: number): string[] => {
+  const lost: string[] = [];
+  const names = staged(service.settings, service.draft);
+  if (names.length > 0) {
+    const are = names.length === 1 ? "is" : "are";
+    lost.push(
+      `The ${pluralize(names.length, "staged change")} (${toSentence(names)}) ${are} thrown away.`
+    );
+  }
+  if (service.variables_changed) {
+    lost.push(
+      `The variables saved since the last deploy are lost: they go back to #${to}'s.`
+    );
+  }
+  return lost;
+};
+
+// A button that rolls service back to deployment `to`, after asking. The
+// question says what comes back and, as a danger, what is lost for good.
+export const RollbackButton = ({
+  service,
+  to,
+  onConfirm,
+  disabled,
+  small = false,
+  children
+}: {
+  service: Service;
+  to: number;
+  onConfirm: () => void;
+  disabled: boolean;
+  small?: boolean;
+  children: React.ReactNode;
+}) => {
+  const lost = rollbackLosses(service, to);
+  const detail = [
+    "Its image, settings and variables come back, and auto-deploy turns off so the next push can't undo it.",
+    ...lost,
+    ...(lost.length > 0 ? ["This can't be undone."] : [])
+  ].join(" ");
+  return (
+    <ConfirmButton
+      message={`Roll ${service.name} back to deployment ${to}?`}
+      detail={detail}
+      confirmLabel={`Roll back to #${to}`}
+      variant={lost.length > 0 ? "danger" : undefined}
+      size={small ? "small" : undefined}
+      disabled={disabled}
+      onConfirm={onConfirm}
+    >
+      {children}
+    </ConfirmButton>
+  );
+};
 
 // The deployment that runs now: what it is, where it runs, how long it took
 // from being asked for to being live, and a way back to the one before.
@@ -182,15 +242,15 @@ export const ActiveDeployment = ({
           View build log
         </Link>
         {previous && (
-          <ConfirmButton
-            message={`Roll ${service.name} back to deployment ${previous.id}?`}
-            detail="Its image, settings and variables come back, and auto-deploy turns off so the next push can't undo it."
-            size="small"
+          <RollbackButton
+            service={service}
+            to={previous.id}
+            small
             disabled={rollingBack}
             onConfirm={() => onRollback(previous.id)}
           >
             Roll back to #{previous.id}
-          </ConfirmButton>
+          </RollbackButton>
         )}
       </div>
     </Card>

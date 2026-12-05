@@ -108,10 +108,24 @@ pub async fn pending_variables(
     if changed != made {
         return Ok(changed > made);
     }
-    let Some(vault) = vault else { return Ok(true) };
+    Ok(!sealed_as_now(conn, vault, svc.id, sealed.as_deref()).await?)
+}
+
+/// Whether the service's variables are now what a deployment sealed. Without
+/// a vault only a deployment that sealed none can be told to match, as a
+/// service can then have none.
+pub(super) async fn sealed_as_now(
+    conn: &mut PgConnection,
+    vault: Option<&Vault>,
+    service_id: i64,
+    sealed: Option<&[u8]>,
+) -> Result<bool, DeployError> {
+    let Some(vault) = vault else {
+        return Ok(sealed.is_none());
+    };
     let deployed = match sealed {
-        Some(sealed) => service::open_deployment_variables(vault, svc.id, &sealed)?,
+        Some(sealed) => service::open_deployment_variables(vault, service_id, sealed)?,
         None => BTreeMap::new(),
     };
-    Ok(variables(conn, Some(vault), svc.id).await? != deployed)
+    Ok(variables(conn, Some(vault), service_id).await? == deployed)
 }

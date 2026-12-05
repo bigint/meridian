@@ -39,13 +39,28 @@ pub async fn queue(
 
 /// Snapshots the service's settings and variables into a new deployment and
 /// cancels the service's other queued ones. A repository service's
-/// deployment is queued for a builder, and its commit becomes the service's
-/// last head; an image service's goes straight to deploying, with the
-/// settings' image. Pass a write transaction.
+/// deployment is queued for a builder, and its commit, the branch's head as
+/// just read, becomes the service's last head; an image service's goes
+/// straight to deploying, with the settings' image. Pass a write
+/// transaction.
 pub async fn queue_tx(
     conn: &mut PgConnection,
     vault: Option<&Vault>,
     request: &Request<'_>,
+    now: OffsetDateTime,
+) -> Result<Deployment, DeployError> {
+    enqueue(conn, vault, request, true, now).await
+}
+
+/// [`queue_tx`], which keeps the commit as the service's last head only
+/// when it is the `branch_head`. A build of a commit some deployment already
+/// has leaves the last head alone: it may be older than the branch's, and
+/// the poller would take the branch's as a new push.
+pub(super) async fn enqueue(
+    conn: &mut PgConnection,
+    vault: Option<&Vault>,
+    request: &Request<'_>,
+    branch_head: bool,
     now: OffsetDateTime,
 ) -> Result<Deployment, DeployError> {
     let svc = service::get(&mut *conn, request.service_id)
@@ -77,7 +92,9 @@ pub async fn queue_tx(
     row::cancel_queued(&mut *conn, svc.id, deployment.id, now).await?;
     let mut summary = format!("Queued a deployment of {}", svc.name);
     if !request.sha.is_empty() {
-        service::set_head(&mut *conn, svc.id, request.sha, now).await?;
+        if branch_head {
+            service::set_head(&mut *conn, svc.id, request.sha, now).await?;
+        }
         summary = format!("{summary} at {}", short(request.sha));
     }
     let mut details = events::summary(summary);

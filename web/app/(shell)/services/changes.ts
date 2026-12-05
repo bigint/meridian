@@ -117,6 +117,18 @@ export const redeploy = (id: number) => {
   return data(api.POST("/api/services/{id}/redeploy", at(id)));
 };
 
+// deployLatest builds service id's branch at its newest commit, with
+// auto-deploy on or off: the deployment it queued.
+export const deployLatest = (id: number) => {
+  return data(api.POST("/api/services/{id}/deploy-latest", at(id)));
+};
+
+// retryDeployment builds a failed or cancelled deployment's commit again,
+// with the service as it is set now: the deployment it queued.
+export const retryDeployment = (id: number) => {
+  return data(api.POST("/api/deployments/{id}/retry", at(id)));
+};
+
 // rollback deploys deployment id again, with its image, settings and
 // variables. Meridian pauses auto-deploy, so the next push can't undo it.
 export const rollback = (id: number) => {

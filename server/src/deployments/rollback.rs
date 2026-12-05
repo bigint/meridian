@@ -10,14 +10,14 @@ use super::variables::set_variables;
 use super::{DeployError, Kind, Status};
 use crate::events::{self, Event, Subject, SubjectType};
 use crate::service;
-use crate::store::{Store, Tx};
+use crate::store::Store;
 use crate::vault::Vault;
 
 /// Deploys an earlier deployment's image, settings and variables again.
 /// They become the service's own, its draft is dropped, its queued and
-/// building deployments are cancelled, and auto-deploy is paused so the next
-/// push doesn't undo it. A deployment whose image its builder's registry
-/// gave up has none to roll back to.
+/// building deployments are cancelled and its deploying ones removed, and
+/// auto-deploy is paused so the next push doesn't undo it. A deployment
+/// whose image its builder's registry gave up has none to roll back to.
 pub async fn rollback(
     store: &Store,
     vault: Option<&Vault>,
@@ -29,7 +29,9 @@ pub async fn rollback(
     let old = row::get(&mut *tx, deployment_id)
         .await?
         .ok_or(DeployError::NotFound)?;
-    if old.image.is_empty() || image_removed(&mut tx, old.id).await? {
+    // Read under the write lock, as images are given up, so none goes
+    // between this and the rollback.
+    if old.image.is_empty() || old.image_removed_at.is_some() {
         return Err(DeployError::NoImage);
     }
     let svc = service::get(&mut *tx, old.service_id)
@@ -45,11 +47,15 @@ pub async fn rollback(
     service::set_settings(&mut *tx, svc.id, &old.settings, now).await?;
     set_variables(&mut tx, vault, svc.id, &vars, now).await?;
     service::pause_auto_deploy(&mut *tx, svc.id, now).await?;
-    // A build in progress is code being rolled back from: it stops, and its
-    // builder hears so at its next log write.
+    // A build or a deploy in progress is code being rolled back from: a
+    // build stops, its builder hearing so at its next log write, and a
+    // deploy is removed, so should the rollback fail, the active deployment
+    // keeps serving rather than that code going out.
     sqlx::query(
-        "UPDATE deployments SET status = 'cancelled', finished_at = $1
-         WHERE service_id = $2 AND status IN ('queued', 'building')",
+        "UPDATE deployments
+         SET status = CASE status WHEN 'deploying' THEN 'removed' ELSE 'cancelled' END,
+           finished_at = $1
+         WHERE service_id = $2 AND status IN ('queued', 'building', 'deploying')",
     )
     .bind(now)
     .bind(svc.id)
@@ -93,16 +99,4 @@ pub async fn rollback(
     .await?;
     tx.commit().await?;
     Ok(deployment)
-}
-
-/// Whether deployment `id`'s image was given up, to be deleted from its
-/// builder's registry: it no longer deploys. Read under the write lock, as
-/// images are given up, so none goes between this and the rollback.
-async fn image_removed(tx: &mut Tx, id: i64) -> Result<bool, sqlx::Error> {
-    sqlx::query_scalar::<_, bool>(
-        "SELECT image_removed_at IS NOT NULL FROM deployments WHERE id = $1",
-    )
-    .bind(id)
-    .fetch_one(&mut **tx)
-    .await
 }

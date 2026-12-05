@@ -24,6 +24,7 @@ struct Row {
     commit_sha: String,
     commit_message: String,
     image: String,
+    image_available: bool,
     status: Status,
     error: Option<String>,
     created_at: OffsetDateTime,
@@ -54,7 +55,8 @@ pub(super) async fn list_service_deployments(
     }
     let rows = sqlx::query_as::<_, Row>(
         "SELECT deployments.id, service_id, kind, commit_sha, commit_message,
-             image, status, error, deployments.created_at, started_at,
+             image, image <> '' AND image_removed_at IS NULL AS image_available,
+             status, error, deployments.created_at, started_at,
              finished_at, users.name AS actor_name, users.email_address AS actor_email
            FROM deployments LEFT JOIN users ON users.id = deployments.actor_id
            WHERE service_id = $1 ORDER BY deployments.id DESC LIMIT $2",
@@ -72,6 +74,7 @@ pub(super) async fn list_service_deployments(
             commit_sha: r.commit_sha,
             commit_message: r.commit_message,
             image: r.image,
+            image_available: r.image_available,
             status: r.status.into(),
             error: r.error,
             actor: r.actor_email.map(|email| {

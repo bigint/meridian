@@ -2,7 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect } from "react";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { ConfirmButton } from "@/components/confirm-button";
 import { type Crumb, useCrumbs } from "@/components/crumbs";
@@ -12,7 +12,10 @@ import { FactsCard, TimelineCard } from "@/components/deployment/summary";
 import { cancellable, DeploymentStatus } from "@/components/deployment-status";
 import { Badge, PageHeader, TimeAgo } from "@/components/page";
 import { Pending } from "@/components/pending";
+import { RollbackButton } from "@/components/service/active-deployment";
 import {
+  canRetry,
+  canRollBack,
   type Deployment,
   kindWords,
   shownStatus
@@ -22,11 +25,13 @@ import { Truncate } from "@/components/ui/text";
 import { useAction } from "@/lib/api/action";
 import { useIdParam } from "@/lib/api/page";
 import { queries } from "@/lib/api/queries";
-import { cancelDeployment, redeploy, rollback } from "../../services/changes";
+import {
+  cancelDeployment,
+  redeploy,
+  retryDeployment,
+  rollback
+} from "../../services/changes";
 import { BuildLog } from "./build-log";
-
-// The statuses a deployment never leaves.
-const FINAL: ReadonlySet<string> = new Set(["failed", "cancelled", "removed"]);
 
 // The deployment that ran before this one: the newest older one that went
 // live with an image.
@@ -48,16 +53,13 @@ const before = (
 // after it went live, its build log, and its runtime logs.
 export const DeploymentView = () => {
   const id = useIdParam();
-  // Once a deployment failed, was cancelled or was removed, neither its
-  // log (up to 1 MB) nor its status changes again: it is read once, not on
-  // every refresh of the page. An active one can still be removed.
-  const [settled, setSettled] = useState(false);
-  const read = useQuery({
-    ...queries.buildLog(id),
-    meta: settled ? { history: true } : undefined
-  });
-  const final = read.data != null && FINAL.has(read.data.deployment.status);
-  if (final !== settled) setSettled(final);
+  // The log (up to 1 MB) is read when the page opens, not on every refresh
+  // of it: while the deployment builds, the live view streams it and reads
+  // the kept copy on each connect itself, and once it is built it no longer
+  // changes. The status comes from the service's deployments, which the
+  // refresh reads anyway; when they say the build ended, the log is read
+  // once more for its end.
+  const read = useQuery({ ...queries.buildLog(id), meta: { history: true } });
   const serviceId = read.data?.deployment.service_id;
   const owner = useQuery({
     ...queries.service(serviceId ?? 0),
@@ -67,6 +69,18 @@ export const DeploymentView = () => {
     ...queries.deployments(serviceId ?? 0),
     enabled: serviceId !== undefined
   });
+  // The deployment as the service's list has it now; as the log read it
+  // when it is older than the list's newest 50.
+  const d =
+    list.data?.deployments.find((x) => x.id === id) ?? read.data?.deployment;
+  const readWhileBuilding =
+    read.data != null && cancellable(read.data.deployment.status);
+  const built = d != null && !cancellable(d.status);
+  const logBehind = readWhileBuilding && built;
+  const { refetch } = read;
+  useEffect(() => {
+    if (logBehind) void refetch();
+  }, [logBehind, refetch]);
   const isActive = owner.data?.active != null && owner.data.active.id === id;
   const logs = useQuery({
     ...queries.serviceLogs(serviceId ?? 0),
@@ -87,6 +101,11 @@ export const DeploymentView = () => {
     done: (deployment) => ({ to: `/deployments/${deployment.id}` }),
     alert: true
   });
+  const retry = useAction({
+    run: () => retryDeployment(id),
+    done: (deployment) => ({ to: `/deployments/${deployment.id}` }),
+    alert: true
+  });
 
   const crumbs: Crumb[] = [{ label: "Projects", href: "/projects" }];
   if (owner.data) {
@@ -97,8 +116,9 @@ export const DeploymentView = () => {
   }
   useCrumbs(crumbs);
 
-  if (!read.data || !owner.data) return <Pending queries={[read, owner]} />;
-  const d = read.data.deployment;
+  if (!read.data || !owner.data || !d) {
+    return <Pending queries={[read, owner]} />;
+  }
   const service = owner.data;
   const deployments = list.data?.deployments ?? [];
   const activeId = service.active?.id ?? null;
@@ -113,7 +133,7 @@ export const DeploymentView = () => {
     (d.status === "active" || d.status === "removed") && d.finished_at
       ? d.finished_at
       : null;
-  const busy = back.isPending || again.isPending;
+  const busy = back.isPending || again.isPending || retry.isPending;
 
   return (
     <div className="flex flex-col gap-5">
@@ -163,16 +183,30 @@ export const DeploymentView = () => {
             Cancel
           </ConfirmButton>
         )}
-        {isActive && previous && (
-          <ConfirmButton
-            message={`Roll ${service.name} back to deployment ${previous.id}? Its image, settings and variables come back, and auto-deploy turns off so the next push can't undo it.`}
+        {canRetry(d, service.settings.source.kind === "repo", activeId) && (
+          <Button
+            type="button"
+            variant="primary"
+            disabled={busy || retry.isSuccess}
+            onClick={() => retry.mutate()}
+          >
+            Retry
+          </Button>
+        )}
+        {isActive && previous?.image_available && (
+          <RollbackButton
+            service={service}
+            to={previous.id}
             disabled={busy}
             onConfirm={() => back.mutate(previous.id)}
           >
             Roll back to #{previous.id}
-          </ConfirmButton>
+          </RollbackButton>
         )}
-        {isActive && (
+        {/* With changes staged, the service page's Deploy changes is the one
+            way to deploy: a redeploy would ship the saved variables but not
+            the staged settings. */}
+        {isActive && service.pending_changes === 0 && (
           <Button
             type="button"
             variant="primary"
@@ -182,14 +216,15 @@ export const DeploymentView = () => {
             Redeploy
           </Button>
         )}
-        {!isActive && wentLive && d.image !== "" && activeId != null && (
-          <ConfirmButton
-            message={`Roll ${service.name} back to deployment ${d.id}? Its image, settings and variables come back, and auto-deploy turns off so the next push can't undo it.`}
+        {!isActive && canRollBack(d) && activeId != null && (
+          <RollbackButton
+            service={service}
+            to={d.id}
             disabled={busy}
             onConfirm={() => back.mutate(d.id)}
           >
             Roll back to this deployment
-          </ConfirmButton>
+          </RollbackButton>
         )}
       </PageHeader>
       <div className="grid grid-cols-auto-lg items-start gap-5">
@@ -208,7 +243,7 @@ export const DeploymentView = () => {
         d={d}
         log={read.data.log}
         truncated={read.data.truncated}
-        building={cancellable(d.status)}
+        building={cancellable(d.status) || logBehind}
         projectId={service.project.id}
       />
       <RuntimeLogs

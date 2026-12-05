@@ -75,8 +75,32 @@ export const liveAt = (
   return at && Date.parse(at) >= Date.parse(d.created_at) ? at : null;
 };
 
+// canRollBack says whether a rollback to a deployment makes sense: it went
+// live, and its image is still kept. A failed one is known not to run, and
+// one whose image was cleaned up has nothing to start.
+export const canRollBack = (d: Deployment): boolean => {
+  return wentLive(d) && d.image_available;
+};
+
+// canRetry says whether a deployment's build can be tried again: it failed
+// or was cancelled, it has a commit of a service that builds from a
+// repository, and it is newer than what runs (an older one is code the
+// service already moved past; a rollback goes back).
+export const canRetry = (
+  d: Deployment,
+  repo: boolean,
+  activeId: number | null
+): boolean => {
+  return (
+    repo &&
+    (d.status === "failed" || d.status === "cancelled") &&
+    d.commit_sha !== "" &&
+    (activeId == null || d.id > activeId)
+  );
+};
+
 // The deployment a rollback from the active one would start: the newest
-// older one with an image that went live.
+// older one that went live, with its image still kept.
 export const rollbackTarget = (
   deployments: readonly Deployment[],
   activeId: number | null
@@ -84,7 +108,7 @@ export const rollbackTarget = (
   if (activeId == null) return null;
   let best: Deployment | null = null;
   for (const d of deployments) {
-    if (d.id < activeId && d.image !== "" && wentLive(d)) {
+    if (d.id < activeId && canRollBack(d)) {
       if (!best || d.id > best.id) best = d;
     }
   }

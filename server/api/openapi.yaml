@@ -1477,6 +1477,54 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /api/services/{id}/deploy-latest:
+    post:
+      tags:
+      - Services
+      summary: Build the branch's newest commit, whether auto-deploy is on or not
+      operationId: deployLatestCommit
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '201':
+          description: Building.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Deployment'
+        '400':
+          $ref: '#/components/responses/Unreadable'
+        '401':
+          $ref: '#/components/responses/NotSignedIn'
+        '404':
+          description: No such service.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Not now; the error says why.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Too many deploys; try again in a minute.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: GitHub isn't connected or didn't answer.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/services/{id}/variables:
     get:
       tags:
@@ -1692,6 +1740,48 @@ paths:
                 $ref: '#/components/schemas/Error'
         '409':
           description: Not now; the error says why.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/deployments/{id}/retry:
+    post:
+      tags:
+      - Services
+      summary: Build a failed or cancelled deployment's commit again, with the service's settings and variables as they are
+      operationId: retryDeployment
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '201':
+          description: Queued.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Deployment'
+        '400':
+          $ref: '#/components/responses/Unreadable'
+        '401':
+          $ref: '#/components/responses/NotSignedIn'
+        '404':
+          description: No such deployment.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Not now; the error says why.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Too many deploys; try again in a minute.
           content:
             application/json:
               schema:
@@ -2385,6 +2475,7 @@ components:
       - commit_sha
       - commit_message
       - image
+      - image_available
       - status
       - error
       - actor
@@ -2411,6 +2502,11 @@ components:
           type: string
         image:
           type: string
+        image_available:
+          type: boolean
+          description: |-
+            Whether its image can run again: it has one, and its builder's
+            registry hasn't given it up.
         status:
           $ref: '#/components/schemas/DeploymentStatus'
         error:

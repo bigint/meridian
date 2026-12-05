@@ -1,5 +1,6 @@
-//! Deploying: applying staged changes, redeploying, rolling back,
-//! cancelling, and pausing or resuming deploys on push.
+//! Deploying: applying staged changes, redeploying, building the newest
+//! commit, retrying a build, rolling back, cancelling, and pausing or
+//! resuming deploys on push.
 
 use axum::Json;
 use axum::extract::State;
@@ -126,6 +127,55 @@ pub(super) async fn redeploy_service(
     Ok(made(&d, &user))
 }
 
+/// Build the branch's newest commit, whether auto-deploy is on or not
+#[utoipa::path(
+    post,
+    path = "/api/services/{id}/deploy-latest",
+    operation_id = "deployLatestCommit",
+    params(IdParams),
+    responses(
+        (status = 201, description = "Building.", body = Deployment),
+        (status = 404, description = "No such service.", body = ErrorBody),
+        (status = 409, description = "Not now; the error says why.", body = ErrorBody),
+        (status = 429, description = "Too many deploys; try again in a minute.", body = ErrorBody),
+        (status = 503, description = "GitHub isn't connected or didn't answer.", body = ErrorBody),
+    )
+)]
+pub(super) async fn deploy_latest_service(
+    State(state): State<AppState>,
+    SignedIn { user, .. }: SignedIn,
+    ip: ClientIp,
+    Path(IdParams { id }): Path<IdParams>,
+) -> Result<Response, ApiError> {
+    check_limit(&state, &ip)?;
+    let svc = service::get(state.store.read(), id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("service"))?;
+    let source = svc.settings.0.source;
+    if source.kind != KIND_REPO {
+        return Err(deploy_error(DeployError::NotRepository, "service"));
+    }
+    let head = match head(&state, &source.repo, &source.branch).await {
+        Ok(head) => head,
+        Err(err) => {
+            tracing::warn!(service = id, error = %err, "read a branch head");
+            return Err(github_failure(err));
+        }
+    };
+    let d = deployments::deploy_latest(
+        &state.store,
+        state.vault.as_ref(),
+        id,
+        user.id,
+        (&source, &head),
+        store::now(),
+    )
+    .await
+    .map_err(|err| deploy_error(err, "service"))?;
+    deployed(&state, &d).await;
+    Ok(made(&d, &user))
+}
+
 #[derive(Debug, thiserror::Error)]
 enum KnowHeadError {
     #[error(transparent)]
@@ -178,6 +228,39 @@ pub(super) async fn rollback_deployment(
 ) -> Result<Response, ApiError> {
     check_limit(&state, &ip)?;
     let d = deployments::rollback(
+        &state.store,
+        state.vault.as_ref(),
+        id,
+        user.id,
+        store::now(),
+    )
+    .await
+    .map_err(|err| deploy_error(err, "deployment"))?;
+    deployed(&state, &d).await;
+    Ok(made(&d, &user))
+}
+
+/// Build a failed or cancelled deployment's commit again, with the service's settings and variables as they are
+#[utoipa::path(
+    post,
+    path = "/api/deployments/{id}/retry",
+    operation_id = "retryDeployment",
+    params(IdParams),
+    responses(
+        (status = 201, description = "Queued.", body = Deployment),
+        (status = 404, description = "No such deployment.", body = ErrorBody),
+        (status = 409, description = "Not now; the error says why.", body = ErrorBody),
+        (status = 429, description = "Too many deploys; try again in a minute.", body = ErrorBody),
+    )
+)]
+pub(super) async fn retry_deployment(
+    State(state): State<AppState>,
+    SignedIn { user, .. }: SignedIn,
+    ip: ClientIp,
+    Path(IdParams { id }): Path<IdParams>,
+) -> Result<Response, ApiError> {
+    check_limit(&state, &ip)?;
+    let d = deployments::retry(
         &state.store,
         state.vault.as_ref(),
         id,

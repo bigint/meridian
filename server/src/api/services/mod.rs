@@ -42,6 +42,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
         ))
         .routes(routes!(deploy::apply_service))
         .routes(routes!(deploy::redeploy_service))
+        .routes(routes!(deploy::deploy_latest_service))
         .routes(routes!(
             variables::get_service_variables,
             variables::put_service_variables
@@ -50,6 +51,7 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(deploy::set_service_auto_deploy))
         .routes(routes!(deploy::rollback_deployment))
         .routes(routes!(deploy::cancel_deployment))
+        .routes(routes!(deploy::retry_deployment))
         .routes(routes!(history::get_build_log))
 }
 
@@ -71,6 +73,12 @@ fn deploy_error(err: DeployError, kind: &str) -> ApiError {
         ),
         DeployError::NotCancellable => {
             conflict("Only a queued or building deployment can be cancelled.")
+        }
+        DeployError::NotRetryable => {
+            conflict("Only a failed or cancelled build of the service's repository can be retried.")
+        }
+        DeployError::NotRepository => {
+            conflict("This service runs an image: it has no commits to build.")
         }
         DeployError::NoVault => conflict(MSG_NO_VAULT),
         DeployError::SourceChanged => conflict("The source changed; try again."),

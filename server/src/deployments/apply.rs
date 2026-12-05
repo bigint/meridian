@@ -1,12 +1,13 @@
-//! Applying a service's staged changes, and redeploying it as it is set.
+//! Applying a service's staged changes, redeploying it as it is set, and
+//! building its branch's newest commit.
 
 use serde_json::json;
 use sqlx::PgConnection;
 use time::OffsetDateTime;
 
-use super::queue::{Request, queue_tx};
+use super::queue::{Request, enqueue};
 use super::row::{self, Deployment, New};
-use super::variables::{pending_variables, snapshot};
+use super::variables::{pending_variables, sealed_as_now, snapshot};
 use super::{DeployError, Kind, Status};
 use crate::events::{self, Event, Subject, SubjectType};
 use crate::service::{self, KIND_REPO, Service, Settings, Source};
@@ -66,10 +67,10 @@ pub async fn build_source(
 /// Promotes the service's staged settings. When they need a new image it
 /// queues a build of `head`, read from `source` by [`build_source`], which
 /// becomes the service's last head, or of the last head when `head` is
-/// `None`. Otherwise, variables included, it deploys the active image again
-/// with the new settings, since a build never sees the variables. When the
-/// staged repository or branch is no longer `source`'s,
-/// [`DeployError::SourceChanged`].
+/// `None`. Otherwise it deploys as [`redeploy`] does, with the new settings
+/// and variables: a variable change alone builds the newest commit again,
+/// since a build sees the variables. When the staged repository or branch
+/// is no longer `source`'s, [`DeployError::SourceChanged`].
 pub async fn apply(
     store: &Store,
     vault: Option<&Vault>,
@@ -113,9 +114,12 @@ pub async fn apply(
     Ok(deployment)
 }
 
-/// Deploys the service again as it is set now: the active image with the
-/// current settings and variables, or a build of the last head when a
-/// repository service has no image yet.
+/// Deploys the service again as it is set now, with its current settings
+/// and variables. A repository service takes its newest deployment, the
+/// newest one on its way or else the active one, and runs its image again
+/// when it was built as the service is set; otherwise it builds that
+/// deployment's commit again, so a push still building, or changed
+/// variables, aren't left out. With no image yet it builds the last head.
 pub async fn redeploy(
     store: &Store,
     vault: Option<&Vault>,
@@ -144,20 +148,65 @@ pub async fn redeploy(
     Ok(deployment)
 }
 
+/// Builds `head`, the newest commit of `source`'s branch, with the
+/// service's settings and variables as they are, whether auto-deploy is on
+/// or not. Only a repository service has commits to build
+/// ([`DeployError::NotRepository`]); when its repository or branch is no
+/// longer `source`'s, [`DeployError::SourceChanged`].
+pub async fn deploy_latest(
+    store: &Store,
+    vault: Option<&Vault>,
+    service_id: i64,
+    actor: i64,
+    (source, head): (&Source, &Head),
+    now: OffsetDateTime,
+) -> Result<Deployment, DeployError> {
+    let mut tx = store.write().await?;
+    let svc = service::get(&mut *tx, service_id)
+        .await?
+        .ok_or(DeployError::NotFound)?;
+    if svc.settings.source.kind != KIND_REPO {
+        return Err(DeployError::NotRepository);
+    }
+    if !svc.settings.source.same_branch(source) {
+        return Err(DeployError::SourceChanged);
+    }
+    let deployment = redeploy_tx(
+        &mut tx,
+        vault,
+        &svc,
+        Redeploy {
+            kind: Kind::Manual,
+            actor,
+            build: true,
+            head: Some(head),
+        },
+        now,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(deployment)
+}
+
 /// How [`redeploy_tx`] deploys.
 struct Redeploy<'a> {
     /// What the deployment is recorded as, whether it builds or not.
     kind: Kind,
     actor: i64,
-    /// Whether a repository service builds, even with an active image.
+    /// Whether a repository service builds a branch head, even with an
+    /// image to run.
     build: bool,
     /// The commit to build; `None` is the service's last head.
     head: Option<&'a Head>,
 }
 
 /// Deploys `svc`'s settings as stored. A repository service builds the
-/// head, or its last head, when asked to or when it has no active image; an
-/// image service always takes its settings' image.
+/// head, or its last head, when asked to or when it has no deployment to go
+/// on. Otherwise it goes on from its newest deployment: the newest one
+/// still on its way past the active one, or the active one. That one's
+/// image runs again when it was built as the service is set now; else its
+/// commit is built again. An image service always takes its settings'
+/// image.
 async fn redeploy_tx(
     conn: &mut PgConnection,
     vault: Option<&Vault>,
@@ -173,19 +222,31 @@ async fn redeploy_tx(
     } = how;
     let active = row::active(&mut *conn, svc.id).await?;
     let is_repo = svc.settings.source.kind == KIND_REPO;
-    let running = active
-        .as_ref()
-        .filter(|d| is_repo && !build && !d.image.is_empty());
-    let Some(running) = running else {
+    let mut newest = None;
+    if is_repo && !build {
+        let after = active.as_ref().map_or(0, |d| d.id);
+        newest = row::coming(&mut *conn, svc.id, after)
+            .await?
+            .or_else(|| active.clone())
+            .filter(|d| !d.commit_sha.is_empty());
+    }
+    let Some(running) = built_as_set(conn, vault, svc, newest.as_ref()).await? else {
         let last = svc.last_head.as_deref().unwrap_or_default();
-        let (sha, message) = match head {
-            Some(head) if is_repo => (head.sha.as_str(), head.message.as_str()),
+        let (sha, message, branch_head) = match (head, &newest) {
+            (Some(head), _) if is_repo => (head.sha.as_str(), head.message.as_str(), true),
+            // A commit on its way or running is built again as the service
+            // is set now, whatever the branch's head is by now.
+            (_, Some(newest)) => (
+                newest.commit_sha.as_str(),
+                newest.commit_message.as_str(),
+                false,
+            ),
             _ => {
                 let message = active
                     .as_ref()
                     .filter(|d| d.commit_sha == last)
                     .map_or("", |d| d.commit_message.as_str());
-                (last, message)
+                (last, message, true)
             }
         };
         let request = Request {
@@ -195,7 +256,7 @@ async fn redeploy_tx(
             message,
             actor: Some(actor),
         };
-        return queue_tx(conn, vault, &request, now).await;
+        return enqueue(conn, vault, &request, branch_head, now).await;
     };
     let variables = snapshot(conn, vault, svc.id).await?;
     row::cancel_queued(&mut *conn, svc.id, 0, now).await?;
@@ -233,4 +294,21 @@ async fn redeploy_tx(
     )
     .await?;
     Ok(deployment)
+}
+
+/// `newest` when its image runs `svc` as it is set now: it has one, built
+/// with the same build settings and the same variables, which a build
+/// sees. A queued or building deployment has no image yet.
+async fn built_as_set<'a>(
+    conn: &mut PgConnection,
+    vault: Option<&Vault>,
+    svc: &Service,
+    newest: Option<&'a Deployment>,
+) -> Result<Option<&'a Deployment>, DeployError> {
+    let Some(d) = newest else { return Ok(None) };
+    if d.image.is_empty() || d.settings.0.needs_build(&svc.settings.0) {
+        return Ok(None);
+    }
+    let same = sealed_as_now(conn, vault, svc.id, d.variables.as_deref()).await?;
+    Ok(same.then_some(d))
 }

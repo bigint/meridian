@@ -2,7 +2,10 @@
 
 import { Icon } from "@/components/icon";
 import { SettingsTab } from "@/components/settings/layout";
+import { Button } from "@/components/ui/button";
 import { Check, Field, Hint } from "@/components/ui/field";
+import { useAction } from "@/lib/api/action";
+import { resumeAutoDeploy } from "../../../changes";
 import { useService, useServiceCrumbs } from "../../frame";
 import { Branch, Pair, SectionForm } from "../section-form";
 
@@ -16,6 +19,15 @@ export const ServiceSourceView = () => {
   );
   const s = service.draft ?? service.settings;
   const repo = s.source.kind === "repo";
+  // A rollback pauses auto-deploy apart from this setting: the box stays
+  // ticked, but pushes wait until it is turned back on, which takes effect
+  // at once rather than with the next deploy.
+  const paused = service.auto_deploy_paused && s.auto_deploy;
+  const resume = useAction({
+    run: () => resumeAutoDeploy(service.id),
+    done: () => ({ notice: "Auto-deploy is on. The next push deploys." }),
+    alert: true
+  });
   return (
     <SettingsTab title="Source">
       <SectionForm
@@ -72,12 +84,34 @@ export const ServiceSourceView = () => {
                 <span className="flex flex-col gap-0.5">
                   <span>Deploy on every push</span>
                   <span className="text-xs text-ink-muted">
-                    Pushes to{" "}
-                    <span className="font-mono">{s.source.branch}</span> start a
-                    deploy.
+                    {paused ? (
+                      <>
+                        Paused since a rollback: pushes to{" "}
+                        <span className="font-mono">{s.source.branch}</span>{" "}
+                        don&apos;t deploy until you turn it back on.
+                      </>
+                    ) : (
+                      <>
+                        Pushes to{" "}
+                        <span className="font-mono">{s.source.branch}</span>{" "}
+                        start a deploy.
+                      </>
+                    )}
                   </span>
                 </span>
               </Check>
+              {paused && (
+                <div>
+                  <Button
+                    type="button"
+                    size="small"
+                    disabled={resume.isPending}
+                    onClick={() => resume.mutate()}
+                  >
+                    Turn back on
+                  </Button>
+                </div>
+              )}
             </>
           ) : (
             <Field

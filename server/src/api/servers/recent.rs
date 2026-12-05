@@ -36,6 +36,7 @@ struct Row {
     commit_sha: String,
     commit_message: String,
     image: String,
+    image_available: bool,
     status: Status,
     error: Option<String>,
     created_at: OffsetDateTime,
@@ -73,6 +74,7 @@ pub(super) async fn list_recent_deployments(
     };
     let rows = sqlx::query_as::<_, Row>(
         "SELECT d.id, d.service_id, d.kind, d.commit_sha, d.commit_message, d.image,
+             d.image <> '' AND d.image_removed_at IS NULL AS image_available,
              d.status, d.error, d.created_at, d.started_at, d.finished_at,
              s.name AS service_name, p.id AS project_id, p.name AS project_name,
              u.name AS actor_name, u.email_address AS actor_email
@@ -102,6 +104,7 @@ pub(super) async fn list_recent_deployments(
                     commit_sha: r.commit_sha,
                     commit_message: r.commit_message,
                     image: r.image,
+                    image_available: r.image_available,
                     status: r.status.into(),
                     error: r.error,
                     actor,

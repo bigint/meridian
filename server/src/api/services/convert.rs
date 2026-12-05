@@ -149,6 +149,7 @@ pub fn deployment_out(d: &Deployment, actor: Option<String>) -> model::Deploymen
         commit_sha: d.commit_sha.clone(),
         commit_message: d.commit_message.clone(),
         image: d.image.clone(),
+        image_available: !d.image.is_empty() && d.image_removed_at.is_none(),
         status: d.status.into(),
         error: d.error.clone(),
         actor,

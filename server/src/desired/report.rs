@@ -11,7 +11,7 @@ use meridian_proto::node::{
 use sqlx::PgConnection;
 use time::OffsetDateTime;
 
-use super::{DesiredError, contains, key, service_of};
+use super::{DesiredError, contains, key, node_seen, service_of};
 use crate::deployments::{self, Status, truncate};
 use crate::ingest;
 use crate::join::subnet;
@@ -30,8 +30,10 @@ const TIMED_OUT: &str = "Not every node finished it in 30 minutes.";
 /// Keeps what `server` reported about its units, with the address of the
 /// container serving each when it is on the node's own container subnet,
 /// and moves their deployments on (see [`settle`]). It also keeps where
-/// the node's proxy is, when that is on the node's own container subnet.
-/// It says whether anything moved.
+/// the node's proxy is, when that is on the node's own container subnet,
+/// and notes the node as seen, as a fetch does: a node reports as it
+/// deploys, and fetches only between deploys. It says whether anything
+/// moved.
 ///
 /// A node's word is kept as it is only for units of services that target
 /// it (see `Units::status`), since a unit that succeeded routes its
@@ -46,6 +48,7 @@ pub async fn record(
     let proxy = proxy_address(server, &report.proxy);
     let mut moved = false;
     let mut tx = store.write().await?;
+    node_seen(&mut tx, server, now).await?;
     let targets = Targets::load(&mut tx).await?;
     let units = Units::load(&mut tx, server_id, &targets).await?;
     if let Some(proxy) = proxy {
@@ -146,12 +149,11 @@ pub async fn sweep(store: &Store, now: OffsetDateTime) -> Result<bool, DesiredEr
 /// target nodes reported (the targets its own settings give: with a volume
 /// only the pinned node). It fails as soon as one of them failed it, with
 /// that node's error, and the previous active deployment keeps serving. It
-/// goes active once every target node whose meridian-node fetched its
-/// desired state within the stale window (`servers.node_seen_at`, see
-/// [`node_fetching`]) succeeded with it, at least one, and the service's
-/// earlier deployments are removed; under a newer active deployment it is
-/// itself removed. A target node whose meridian-node isn't fetching never
-/// holds it back, whatever its snapshots say; [`sweep`] fails one that
+/// goes active once every counted target node succeeded with it, at least
+/// one, and the service's earlier deployments are removed; under a newer
+/// active deployment it is itself removed. A target node counts while its
+/// meridian-node is heard from (see [`node_counts`]); one that isn't never
+/// holds it back, whatever its snapshots say. [`sweep`] fails one that
 /// waits too long. It says whether the deployment moved.
 async fn settle(
     conn: &mut PgConnection,
@@ -194,9 +196,22 @@ async fn settle(
         .filter(|(_, status, _)| status == "succeeded")
         .map(|(server, _, _)| *server)
         .collect();
+    let busy: HashSet<i64> = sqlx::query_scalar::<_, i64>(
+        "SELECT DISTINCT server_id FROM unit_reports
+         WHERE status = 'applying' AND server_id = ANY($1)",
+    )
+    .bind(&targets[..])
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .collect();
     let counted: Vec<i64> = targets
         .into_iter()
-        .filter(|id| fleet.node(*id).is_some_and(|n| node_fetching(n, now)))
+        .filter(|id| {
+            fleet
+                .node(*id)
+                .is_some_and(|n| node_counts(n, busy.contains(id), now))
+        })
         .collect();
     if counted.is_empty() || !counted.iter().all(|id| succeeded.contains(id)) {
         return Ok(false);
@@ -232,14 +247,26 @@ async fn settle(
     Ok(true)
 }
 
-/// Whether `node`'s meridian-node has fetched its desired state and isn't
-/// stale by it: its last fetch is within the window a server's silence
-/// goes stale after (`ingest::stale_after`, at the snapshot agent's
-/// default interval, since meridian-node polls on its own clock).
+/// Whether `node`'s meridian-node was heard from (`servers.node_seen_at`, a
+/// fetch or a report) within the window a server's silence goes stale after (`ingest::stale_after`, at the snapshot
+/// agent's default interval, since meridian-node polls on its own clock).
 /// `servers.last_seen_at` doesn't count: the snapshot agent sets it, and
 /// it keeps reporting while meridian-node is down.
 pub fn node_fetching(node: &Server, now: OffsetDateTime) -> bool {
     node.node_seen_at.is_some() && !ingest::stale_at(node.node_seen_at, None, now)
+}
+
+/// Whether a deployment waits for `node`: [`node_fetching`], or, while it is
+/// `busy` deploying a unit, heard from within [`DEPLOY_TIMEOUT`]. A busy
+/// meridian-node neither fetches nor reports until that unit is done (a
+/// pull, a health check, a drain and a stop that can take minutes, and then
+/// the units after it in turn), so one that died mid-deploy holds
+/// deployments back no longer than [`sweep`] would.
+fn node_counts(node: &Server, busy: bool, now: OffsetDateTime) -> bool {
+    match node.node_seen_at {
+        Some(seen) if busy => now - seen < DEPLOY_TIMEOUT,
+        _ => node_fetching(node, now),
+    }
 }
 
 /// The error a unit Meridian never placed on the node is kept with, whatever

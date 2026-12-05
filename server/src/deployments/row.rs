@@ -33,13 +33,17 @@ pub struct Deployment {
     pub finished_at: Option<OffsetDateTime>,
     /// When its builder last posted, a log line or a heartbeat.
     pub heard_at: Option<OffsetDateTime>,
+    /// When its image was given up, to be deleted from its builder's
+    /// registry: it no longer deploys.
+    pub image_removed_at: Option<OffsetDateTime>,
 }
 
 /// Every column of [`Deployment`], for a `SELECT` or a `RETURNING`.
 macro_rules! columns {
     () => {
         "id, service_id, actor_id, kind, commit_sha, commit_message, image, settings, variables,
-         status, error, build_log_cut, builder_id, created_at, started_at, finished_at, heard_at"
+         status, error, build_log_cut, builder_id, created_at, started_at, finished_at, heard_at,
+         image_removed_at"
     };
 }
 
@@ -106,6 +110,26 @@ pub async fn current(
               ORDER BY CASE status WHEN 'deploying' THEN 0 ELSE 1 END, id DESC LIMIT 1"
     ))
     .bind(service_id)
+    .fetch_optional(db)
+    .await
+}
+
+/// The service's newest deployment past `after` still on its way: queued,
+/// building or deploying.
+pub async fn coming(
+    db: impl PgExecutor<'_>,
+    service_id: i64,
+    after: i64,
+) -> Result<Option<Deployment>, sqlx::Error> {
+    sqlx::query_as::<_, Deployment>(concat!(
+        "SELECT ",
+        columns!(),
+        " FROM deployments WHERE service_id = $1 AND id > $2
+              AND status IN ('queued', 'building', 'deploying')
+              ORDER BY id DESC LIMIT 1"
+    ))
+    .bind(service_id)
+    .bind(after)
     .fetch_optional(db)
     .await
 }

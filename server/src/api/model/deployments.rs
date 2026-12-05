@@ -36,6 +36,9 @@ pub struct Deployment {
     pub commit_sha: String,
     pub commit_message: String,
     pub image: String,
+    /// Whether its image can run again: it has one, and its builder's
+    /// registry hasn't given it up.
+    pub image_available: bool,
     pub status: DeploymentStatus,
     #[schema(required)]
     pub error: Option<String>,

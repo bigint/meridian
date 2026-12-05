@@ -10,8 +10,13 @@
 //! - `POST /agent/builds/{id}/log`: raw log text, at most [`MAX_LOG_POST`]
 //!   bytes. An empty post appends nothing and is the builder's heartbeat.
 //!   409 means the build was cancelled or replaced: the builder stops.
-//! - `POST /agent/builds/{id}/finish`: a [`BuildResult`]. 409 when the
-//!   build had already stopped building, which changes nothing.
+//! - `POST /agent/builds/{id}/finish`: a [`BuildResult`]. 200 again when
+//!   that same result was already recorded, so a retry whose first answer
+//!   was lost learns it landed; 409 when the build stopped building some
+//!   other way first (cancelled, or failed as quiet), which changes nothing.
+//!
+//! A build Meridian hears nothing from, no log line and no heartbeat, for
+//! [`BUILDER_QUIET_AFTER`] fails: its builder is taken for gone.
 //!
 //! Between builds, a builder cleans its registry up, as Meridian decides:
 //!
@@ -29,6 +34,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
@@ -67,6 +73,23 @@ pub const MAX_LOG_POST: usize = 64 << 10;
 pub const MAX_BUILD_LOG_BYTES: usize = 1 << 20;
 /// The largest finish body Meridian reads.
 pub const MAX_FINISH_BYTES: usize = 64 << 10;
+/// How long a build may go without a log line or a heartbeat from its
+/// builder before Meridian fails it. A builder posts every second while it
+/// builds, and heartbeats between the tries of its finish, so this is a
+/// builder that died or lost the network. It also bounds how long a builder
+/// keeps trying its finish: past it, the build has failed anyway.
+pub const BUILDER_QUIET_AFTER: Duration = Duration::from_mins(10);
+
+/// The variables Meridian sets for each deployment on its own: the commit,
+/// and the deployment's id. A build sees them, but they don't key the cache
+/// of a step that mounts the variables as secrets, or no build would ever
+/// reuse one: the id differs every time, and a new commit already reruns
+/// every step that reads the source it changed.
+pub const COMMIT_SHA_ARG: &str = "MERIDIAN_GIT_COMMIT_SHA";
+pub const DEPLOYMENT_ID_ARG: &str = "MERIDIAN_DEPLOYMENT_ID";
+/// [`COMMIT_SHA_ARG`] and [`DEPLOYMENT_ID_ARG`].
+pub const PER_DEPLOYMENT_ARGS: [&str; 2] = [COMMIT_SHA_ARG, DEPLOYMENT_ID_ARG];
+
 /// The most of a [`BuildResult::error`] a builder sends and Meridian keeps;
 /// longer errors are cut between characters.
 pub const MAX_ERROR_BYTES: usize = 4 << 10;

@@ -22,7 +22,10 @@ pub const REPLACED_LINE: &str = "A newer deployment replaced this one.\n";
 
 /// What finishing did.
 enum Outcome {
-    /// The build had already stopped, with this status.
+    /// This same result was already recorded: a retry whose first answer
+    /// the builder never got.
+    Repeated,
+    /// The build had stopped some other way first, with this status.
     Was(Status),
     Failed,
     /// A newer deployment went out while it built.
@@ -31,8 +34,10 @@ enum Outcome {
     Deploying,
 }
 
-/// Only a building deployment finishes, so a retried finish, or one after a
-/// cancel, changes nothing and answers 409.
+/// Only a building deployment finishes. A retried finish changes nothing:
+/// it answers 200 again when its result is the one recorded, so a builder
+/// whose first answer was lost learns it landed, and 409 when the build
+/// stopped some other way first, cancelled or failed as quiet.
 pub(super) async fn finish(
     State(state): State<AppState>,
     builder: Builder,
@@ -59,23 +64,44 @@ pub(super) async fn finish(
     let current = deployments::get(&mut *tx, d.id)
         .await?
         .ok_or(sqlx::Error::RowNotFound)?;
+    let svc = service::get(&mut *tx, current.service_id)
+        .await?
+        .ok_or(sqlx::Error::RowNotFound)?;
     let digest = result.digest.trim();
     let mut error = result.error.as_str();
     if error.is_empty() && !digest.starts_with("sha256:") {
         error = "The build finished without an image digest.";
     }
+    // Both as the deployment keeps them.
+    let error = without_nul(Cow::Borrowed(truncate(error, MAX_ERROR_BYTES)));
+    let image = format!(
+        "{}@{digest}",
+        image_ref(builder.mesh_index, svc.project_id, svc.id, current.id)
+    );
     let outcome = if current.status != Status::Building {
-        Outcome::Was(current.status)
+        // Only a finish gives a build its image, and no other way of
+        // failing one gives it a builder's error: either one recorded is
+        // this result's, recorded by an earlier try.
+        let repeated = if error.is_empty() {
+            current.image == image
+        } else {
+            current.status == Status::Failed && current.error.as_deref() == Some(&*error)
+        };
+        if repeated {
+            Outcome::Repeated
+        } else {
+            Outcome::Was(current.status)
+        }
     } else if !error.is_empty() {
-        let error = without_nul(Cow::Borrowed(truncate(error, MAX_ERROR_BYTES)));
         deployments::set_status(&mut *tx, d.id, Status::Failed, Some(&error), now).await?;
         Outcome::Failed
     } else {
-        land(&mut tx, &current, builder.mesh_index, digest, now).await?
+        land(&mut tx, &current, &image, now).await?
     };
     tx.commit().await?;
 
     match outcome {
+        Outcome::Repeated => {}
         Outcome::Was(status) => {
             return Ok(refuse(
                 StatusCode::CONFLICT,
@@ -107,24 +133,16 @@ pub(super) async fn finish(
 async fn land(
     tx: &mut store::Tx,
     current: &deployments::Deployment,
-    mesh_index: i64,
-    digest: &str,
+    image: &str,
     now: time::OffsetDateTime,
 ) -> Result<Outcome, sqlx::Error> {
-    let svc = service::get(&mut **tx, current.service_id)
-        .await?
-        .ok_or(sqlx::Error::RowNotFound)?;
-    let image = format!(
-        "{}@{digest}",
-        image_ref(mesh_index, svc.project_id, svc.id, current.id)
-    );
     // A rollback, a redeploy or another build went out while this one
     // built: it is older, so it never deploys over them.
     let newer = sqlx::query_scalar::<_, i64>(
         "SELECT COUNT(*) FROM deployments
          WHERE service_id = $1 AND id > $2 AND status IN ('deploying', 'active')",
     )
-    .bind(svc.id)
+    .bind(current.service_id)
     .bind(current.id)
     .fetch_one(&mut **tx)
     .await?;
@@ -144,7 +162,7 @@ async fn land(
                build_log_cut = $3, finished_at = $4
              WHERE id = $5 AND status = 'building'",
         )
-        .bind(&image)
+        .bind(image)
         .bind(kept)
         .bind(cut)
         .bind(now)
@@ -157,7 +175,7 @@ async fn land(
             "UPDATE deployments SET status = 'deploying', image = $1
              WHERE id = $2 AND status = 'building'",
         )
-        .bind(&image)
+        .bind(image)
         .bind(current.id)
         .execute(&mut **tx)
         .await?;
@@ -168,7 +186,7 @@ async fn land(
              WHERE service_id = $2 AND status = 'deploying' AND id < $3",
         )
         .bind(now)
-        .bind(svc.id)
+        .bind(current.service_id)
         .bind(current.id)
         .execute(&mut **tx)
         .await?;

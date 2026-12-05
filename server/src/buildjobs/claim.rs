@@ -7,7 +7,7 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use meridian_proto::build::BuildJob;
+use meridian_proto::build::{BuildJob, COMMIT_SHA_ARG, DEPLOYMENT_ID_ARG};
 
 use super::{Builder, image_ref};
 use crate::api::{ApiError, AppState};
@@ -88,10 +88,10 @@ fn build_args(
     };
     let source = &d.settings.source;
     for (name, value) in [
-        ("MERIDIAN_GIT_COMMIT_SHA", d.commit_sha.clone()),
+        (COMMIT_SHA_ARG, d.commit_sha.clone()),
         ("MERIDIAN_GIT_BRANCH", source.branch.clone()),
         ("MERIDIAN_GIT_REPO", source.repo.clone()),
-        ("MERIDIAN_DEPLOYMENT_ID", d.id.to_string()),
+        (DEPLOYMENT_ID_ARG, d.id.to_string()),
         ("MERIDIAN_SERVICE_NAME", svc.name.clone()),
         ("MERIDIAN_PROJECT_NAME", svc.project_name.clone()),
     ] {

@@ -103,8 +103,8 @@ pub(super) async fn run(
     } else {
         (api::FINISH_FOR, shutdown.clone())
     };
-    if api.finish(id, &result, within, &stop).await? == Finished::AlreadyStopped {
-        tracing::info!("build {id}: cancelled before it finished");
+    if api.finish(id, &result, within, &stop).await? == Finished::Stopped {
+        tracing::info!("build {id}: Meridian had stopped it before its result arrived");
     }
     Ok(())
 }

@@ -24,11 +24,15 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const SOURCE_TIMEOUT: Duration = Duration::from_mins(10);
 /// The most of an answer's body read: a job, or an error.
 const MAX_ANSWER_BYTES: usize = 1 << 20;
-/// How long a finish is tried for, at most: a build Meridian never hears
-/// the end of fails once it has heard nothing for 10 minutes, its builder
-/// taken for gone. Just short of that, so a control plane restarting or
-/// upgrading meanwhile still gets the result.
-pub(super) const FINISH_FOR: Duration = Duration::from_mins(9);
+/// How long a finish is tried for, at most. The heartbeats between its tries
+/// keep the build alive while Meridian answers them; while it can't be
+/// reached, the build's quiet clock runs from its last post, just before
+/// the finish began, and once that reaches [`build::BUILDER_QUIET_AFTER`]
+/// the build fails and a later result changes nothing. A minute short of
+/// that, so a control plane restarting or upgrading meanwhile still gets
+/// the result.
+pub(super) const FINISH_FOR: Duration =
+    build::BUILDER_QUIET_AFTER.saturating_sub(Duration::from_mins(1));
 /// The wait after a finish's first failed try, doubled after each one up to
 /// the ceiling.
 const FINISH_BACKOFF: Duration = Duration::from_secs(1);
@@ -70,10 +74,14 @@ pub(super) enum Appended {
 /// What Meridian said to a finish.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Finished {
+    /// The result landed, on this try or, its answer lost, an earlier one:
+    /// Meridian answers a repeat of a result it recorded as it did the
+    /// first time.
     Recorded,
-    /// 409: the build had already stopped building, or 404: it is no
-    /// longer this builder's; nothing changed.
-    AlreadyStopped,
+    /// 409: the build stopped building before its result arrived, cancelled
+    /// or failed as quiet, or 404: it is no longer this builder's; nothing
+    /// changed.
+    Stopped,
 }
 
 /// Meridian's build endpoints. Cheap to clone.
@@ -141,9 +149,11 @@ impl Api {
     }
 
     /// Says how build `id` ended, trying again for up to `within` while
-    /// Meridian can't be reached or fails; a refusal is final. Between
-    /// tries it sends heartbeats, so the build isn't failed as quiet while
-    /// only its finish fails. `stop` ends the waiting between tries.
+    /// Meridian can't be reached or fails; a refusal is final. A try whose
+    /// answer was lost may have landed, and the next is answered as it
+    /// was. Between tries it sends heartbeats, so the build isn't failed as
+    /// quiet while only its finish fails. `stop` ends the waiting between
+    /// tries.
     pub(super) async fn finish(
         &self,
         id: i64,
@@ -166,7 +176,7 @@ impl Api {
                 .await
             {
                 Ok((StatusCode::CONFLICT | StatusCode::NOT_FOUND, _)) => {
-                    return Ok(Finished::AlreadyStopped);
+                    return Ok(Finished::Stopped);
                 }
                 Ok((status, _)) if status.is_success() => return Ok(Finished::Recorded),
                 Ok((status, _)) if status.is_client_error() => {
@@ -178,11 +188,11 @@ impl Api {
             if failures == 0 {
                 tracing::warn!("build {id}: {}; trying again", report(&err));
             }
-            // A 409 or 404 says the build stopped building: so would the
-            // finish. A heartbeat that fails changes nothing.
-            if let Ok(Appended::Cancelled) = self.append_log(id, Bytes::new()).await {
-                return Ok(Finished::AlreadyStopped);
-            }
+            // Keeps the build from failing as quiet while only its finish
+            // fails. Its answer is no use here: a 409 comes as well for a
+            // build a lost-answer try already finished as for one that was
+            // cancelled, and only the finish's own next try tells them apart.
+            let _ = self.append_log(id, Bytes::new()).await;
             let wait = jittered(
                 doubled(FINISH_BACKOFF, FINISH_BACKOFF_CEILING, failures),
                 unit(),

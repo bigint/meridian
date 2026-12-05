@@ -3,6 +3,7 @@
 
 use std::time::Duration;
 
+use meridian_proto::build::BUILDER_QUIET_AFTER;
 use time::OffsetDateTime;
 
 use crate::store::Store;
@@ -10,10 +11,6 @@ use crate::store::Store;
 /// How long a claimed build may go without a log line or a heartbeat
 /// before Meridian, starting up, gives it back to the queue.
 pub const STALE_AFTER: Duration = Duration::from_mins(2);
-/// How long a build may go without a log line or a heartbeat from its
-/// builder before it fails. A builder posts every second, so this is a
-/// builder that died or lost the network.
-pub const BUILDER_QUIET_AFTER: Duration = Duration::from_mins(10);
 /// How often Meridian looks for quiet builds.
 pub const SWEEP_EVERY: Duration = Duration::from_mins(1);
 

@@ -13,7 +13,7 @@ use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use meridian_proto::build::BuildJob;
+use meridian_proto::build::{BuildJob, PER_DEPLOYMENT_ARGS};
 use sha2::{Digest as _, Sha256};
 
 use super::path::inside;
@@ -212,10 +212,16 @@ pub(super) async fn plan(work: &Path, job: &BuildJob) -> Result<Vec<Step>, PlanE
 
 /// What Railpack's frontend keys the cache of a step that mounts secrets
 /// on, so that a step reruns once a variable changes: the variables'
-/// names and values, hashed.
+/// names and values, hashed. Meridian's [`PER_DEPLOYMENT_ARGS`] are left
+/// out, or every build would miss the cache of every such step, even a
+/// redeploy of the same commit.
 fn secrets_hash(job: &BuildJob) -> String {
     let mut hash = Sha256::new();
-    for (name, value) in &job.build_args {
+    let cached = job
+        .build_args
+        .iter()
+        .filter(|(name, _)| !PER_DEPLOYMENT_ARGS.contains(&name.as_str()));
+    for (name, value) in cached {
         // A name has no `=` and neither has a NUL, which no environment
         // variable can hold: no two sets of variables hash alike.
         hash.update(format!("{name}={value}\0"));

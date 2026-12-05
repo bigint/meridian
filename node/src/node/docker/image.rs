@@ -1,18 +1,13 @@
 //! Images: pulling them, the id a reference resolves to, and removing
 //! one nothing uses.
 
-use std::time::Duration;
-
 use bollard::auth::DockerCredentials;
 use bollard::query_parameters::{CreateImageOptions, InspectImageOptions, RemoveImageOptions};
 use futures_util::StreamExt as _;
-use meridian_proto::node::RegistryAuth;
+use meridian_proto::node::{PULL_TIMEOUT, RegistryAuth};
 use tokio_util::sync::CancellationToken;
 
 use super::{DockerError, Engine, api, short, status};
-
-/// How long a pull may take.
-const PULL_TIMEOUT: Duration = Duration::from_mins(10);
 
 /// An image reference split into its parts, `repo:tag@digest`, at the
 /// last `:` after the last `/`.

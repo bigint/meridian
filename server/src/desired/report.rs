@@ -6,7 +6,7 @@ use std::net::{IpAddr, SocketAddr};
 use std::time::Duration;
 
 use meridian_proto::node::{
-    MAX_ERROR_BYTES, MAX_KEY_BYTES, PROXY_MESH_PORT, Report, UnitReport, UnitStatus,
+    MAX_ERROR_BYTES, MAX_KEY_BYTES, PROXY_MESH_PORT, Report, UNIT_TIMEOUT, UnitReport, UnitStatus,
 };
 use sqlx::PgConnection;
 use time::OffsetDateTime;
@@ -153,9 +153,10 @@ pub async fn sweep(store: &Store, now: OffsetDateTime) -> Result<bool, DesiredEr
 /// one: the service's earlier active deployment is removed, and its earlier
 /// ones still deploying, which never went live, are cancelled. Under a newer
 /// active deployment it never goes live, and is cancelled itself. A target
-/// node counts while its meridian-node is heard from (see [`node_counts`]);
-/// one that isn't never holds it back, whatever its snapshots say. [`sweep`]
-/// fails one that waits too long. It says whether the deployment moved.
+/// node counts while its meridian-node is heard from, or, busy applying any
+/// unit, was heard from within one unit's longest apply (see
+/// [`node_counts`]); one that isn't never holds it back, whatever its
+/// snapshots say. [`sweep`] fails one that waits too long. It says whether the deployment moved.
 async fn settle(
     conn: &mut PgConnection,
     fleet: &Fleet,
@@ -197,14 +198,13 @@ async fn settle(
         .filter(|(_, status, _)| status == "succeeded")
         .map(|(server, _, _)| *server)
         .collect();
-    // Only a node deploying this service's unit holds it back while it is
-    // quiet: one stuck on another service's unit doesn't hold every
-    // deployment in the fleet.
+    // A node applying any unit holds it back while it is quiet: it applies
+    // its units one at a time, so one busy with another service's unit
+    // comes to this one's after.
     let busy: HashSet<i64> = sqlx::query_scalar::<_, i64>(
-        "SELECT server_id FROM unit_reports
-         WHERE status = 'applying' AND unit_key = $1 AND server_id = ANY($2)",
+        "SELECT DISTINCT server_id FROM unit_reports
+         WHERE status = 'applying' AND server_id = ANY($1)",
     )
-    .bind(key(svc.id))
     .bind(&targets[..])
     .fetch_all(&mut *conn)
     .await?
@@ -264,14 +264,18 @@ pub fn node_fetching(node: &Server, now: OffsetDateTime) -> bool {
 }
 
 /// Whether a deployment waits for `node`: [`node_fetching`], or, while it is
-/// `busy` deploying the deployment's service's unit, heard from within
-/// [`DEPLOY_TIMEOUT`]. A busy meridian-node neither fetches nor reports
-/// until that unit is done (a pull, a health check, a drain and a stop that
-/// can take minutes), so one that died mid-deploy holds that service's
-/// deployments back no longer than [`sweep`] would, and no other's.
+/// `busy` applying a unit, any unit, heard from within [`UNIT_TIMEOUT`]. A
+/// busy meridian-node neither fetches nor reports while it applies a unit (a
+/// pull, a health check, a drain and a stop that can take minutes), and
+/// applies them one at a time, so a slow unit of another service still
+/// holds this deployment until the node comes to its own. It reports as it
+/// starts each unit, which renews the window, so a live node counts for as
+/// long as it works through its units, and one that died mid-apply holds
+/// deployments back for one unit's longest, well within [`sweep`]'s
+/// [`DEPLOY_TIMEOUT`].
 fn node_counts(node: &Server, busy: bool, now: OffsetDateTime) -> bool {
     match node.node_seen_at {
-        Some(seen) if busy => now - seen < DEPLOY_TIMEOUT,
+        Some(seen) if busy => now - seen < UNIT_TIMEOUT,
         _ => node_fetching(node, now),
     }
 }

@@ -4,11 +4,12 @@
 //! both mount.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv4Addr};
 use std::time::Duration;
 
 use meridian_proto::container::PROXY_NAME;
 use meridian_proto::duration::format_duration;
+use meridian_proto::node::Mesh;
 use meridian_proto::proxy::client::{ControlClient, ControlError};
 use meridian_proto::proxy::{
     DRAIN_TIMEOUT as DRAIN, DeployRequest, Routes, STOP_TIMEOUT as PROXY_STOP_TIMEOUT, Service,
@@ -18,7 +19,7 @@ use meridian_proto::sha256_hex;
 use reqwest::StatusCode;
 use tokio_util::sync::CancellationToken;
 
-use super::docker::{DockerError, Engine, Limits, Restart, Spec, State};
+use super::docker::{DockerError, Engine, Limits, Restart, Spec, State, last_host};
 use crate::docker::short;
 
 /// The bridge the proxy and every unit's container join. On the mesh it is
@@ -104,6 +105,24 @@ pub struct Proxy<'a> {
     /// one trusts none; none before Meridian has said, when a new proxy
     /// keeps those it saved.
     pub peers: Option<&'a [IpAddr]>,
+    /// Its address on [`NETWORK`], [`address`]; none off the mesh, or
+    /// before Meridian has said, when Docker picks one.
+    pub address: Option<Ipv4Addr>,
+}
+
+/// The proxy's address on [`NETWORK`] on `mesh`: the last host of this
+/// node's subnet, which Docker gives no other container while there are
+/// fewer of them than the subnet has room for. Being the same each time
+/// the proxy is made, by an upgrade too, it is the address the other nodes
+/// already route this node's domains to and trust the forwarding headers
+/// of, while Meridian can't tell them another as well. None with no
+/// address or subnet on the mesh, where the network is on Docker's own
+/// pool, which takes no address of ours.
+pub fn address(mesh: &Mesh) -> Option<Ipv4Addr> {
+    if mesh.address.is_empty() {
+        return None;
+    }
+    last_host(&mesh.subnet)
 }
 
 impl Proxy<'_> {
@@ -111,13 +130,16 @@ impl Proxy<'_> {
     /// when there is none, pulling its image first, and starts a stopped
     /// one. A running one is never replaced, [`Proxy::upgrade`] does that,
     /// and one that never answers is an error. One not on [`NETWORK`], such
-    /// as the installer's, is attached to it, so it reaches the units. The
-    /// network is the pass's to make, on this node's subnet.
+    /// as the installer's, is attached to it at [`Proxy::address`], so it
+    /// reaches the units. The network is the pass's to make, on this
+    /// node's subnet.
     pub async fn ensure(&self, shutdown: &CancellationToken) -> Result<(), ProxyError> {
         match self.engine.inspect(PROXY_NAME).await? {
             Some(proxy) if proxy.state == State::Running => {
                 if !proxy.addresses.contains_key(NETWORK) {
-                    self.engine.connect_network(NETWORK, &proxy.id).await?;
+                    self.engine
+                        .connect_network(NETWORK, &proxy.id, self.address)
+                        .await?;
                     tracing::info!("attached {PROXY_NAME} to {NETWORK}");
                 }
             }
@@ -135,8 +157,9 @@ impl Proxy<'_> {
 
     /// The image the proxy runs when it must be replaced with one from the
     /// configured image and [`Proxy::spec`], having been made otherwise,
-    /// such as from another image; none when it is as meridian-node makes
-    /// it, when it is the installer's, run with `--rm` on a control server
+    /// such as from another image or at another address on [`NETWORK`]
+    /// than [`Proxy::address`]; none when it is as meridian-node makes it,
+    /// when it is the installer's, run with `--rm` on a control server
     /// and left to it, or when there is none, which [`Proxy::ensure`] makes
     /// from the configured image. The configured image is pulled first, so
     /// a failed pull changes nothing.
@@ -151,8 +174,17 @@ impl Proxy<'_> {
             return Ok(None);
         }
         self.engine.pull(self.image, None, shutdown).await?;
-        if proxy.image_id == self.engine.image_id(self.image).await?
-            && proxy.labels.get(HASH_LABEL) == Self::spec(self.image).labels.get(HASH_LABEL)
+        // A stopped one has no address to tell: it gets the one it was made
+        // with when it starts.
+        let moved = self.address.is_some_and(|want| {
+            proxy
+                .addresses
+                .get(NETWORK)
+                .is_some_and(|have| *have != want.to_string())
+        });
+        if !moved
+            && proxy.image_id == self.engine.image_id(self.image).await?
+            && proxy.labels.get(HASH_LABEL) == Self::spec(self.image, None).labels.get(HASH_LABEL)
         {
             return Ok(None);
         }
@@ -206,7 +238,10 @@ impl Proxy<'_> {
 
     /// Makes and starts the proxy from `image`, and waits until it answers.
     async fn create(&self, image: &str, shutdown: &CancellationToken) -> Result<(), ProxyError> {
-        let id = self.engine.create(PROXY_NAME, Self::spec(image)).await?;
+        let id = self
+            .engine
+            .create(PROXY_NAME, Self::spec(image, self.address))
+            .await?;
         self.engine.start(&id).await?;
         tracing::info!("started {PROXY_NAME} ({image})");
         self.wait_ready(shutdown).await?;
@@ -217,12 +252,13 @@ impl Proxy<'_> {
     }
 
     /// How meridian-node makes the proxy from `image`: on the units'
-    /// network, its routes and control socket in volumes that outlive the
-    /// container, given as long to stop as it drains for, with
+    /// network at `address`, its routes and control socket in volumes that
+    /// outlive the container, given as long to stop as it drains for, with
     /// [`HASH_LABEL`]. It publishes no port on the host: the tunnel
     /// connector reaches it on the units' network and the other nodes over
-    /// the mesh, so nothing reaches a site past Cloudflare.
-    fn spec(image: &str) -> Spec {
+    /// the mesh, so nothing reaches a site past Cloudflare. The address is
+    /// not in the hash: [`Proxy::outdated`] compares the proxy's own.
+    fn spec(image: &str, address: Option<Ipv4Addr>) -> Spec {
         let spec = Spec {
             image: image.to_owned(),
             cmd: Vec::new(),
@@ -233,6 +269,7 @@ impl Proxy<'_> {
                 "meridian_proxy_run:/run/meridian-proxy".to_owned(),
             ],
             network: NETWORK.to_owned(),
+            address,
             aliases: Vec::new(),
             dns: Vec::new(),
             restart: Restart::UnlessStopped,

@@ -181,6 +181,7 @@ async fn create(
         .into(),
         binds: Vec::new(),
         network: NETWORK.to_owned(),
+        address: None,
         aliases: vec![NAME.to_owned()],
         dns: Vec::new(),
         restart: Restart::Always,

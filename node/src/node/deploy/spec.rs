@@ -140,6 +140,7 @@ impl<'a> Target<'a> {
                 .into_iter()
                 .collect(),
             network: NETWORK.to_owned(),
+            address: None,
             aliases: Vec::new(),
             dns: dns.into_iter().collect(),
             restart: match unit.restart.policy {

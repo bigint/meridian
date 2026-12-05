@@ -4,10 +4,11 @@ use std::collections::HashMap;
 use std::net::Ipv4Addr;
 
 use bollard::models::{
-    Ipam, IpamConfig, NetworkConnectRequest, NetworkCreateRequest, NetworkInspect,
+    EndpointSettings, Ipam, IpamConfig, NetworkConnectRequest, NetworkCreateRequest, NetworkInspect,
 };
 use bollard::query_parameters::InspectNetworkOptions;
 
+use super::container::ipam;
 use super::{DockerError, Engine, api, short, status};
 
 /// A network as the host has it.
@@ -95,11 +96,20 @@ impl Engine {
     }
 
     /// Attaches container `id` to network `name`, as `docker network
-    /// connect` does.
-    pub async fn connect_network(&self, name: &str, id: &str) -> Result<(), DockerError> {
+    /// connect` does, at `address` when there is one, else at the first
+    /// free one.
+    pub async fn connect_network(
+        &self,
+        name: &str,
+        id: &str,
+        address: Option<Ipv4Addr>,
+    ) -> Result<(), DockerError> {
         let request = NetworkConnectRequest {
             container: id.to_owned(),
-            endpoint_config: None,
+            endpoint_config: address.map(|address| EndpointSettings {
+                ipam_config: Some(ipam(address)),
+                ..Default::default()
+            }),
         };
         self.docker
             .connect_network(name, request)
@@ -153,11 +163,27 @@ fn gateway(configs: &[IpamConfig]) -> Option<Ipv4Addr> {
 /// The first host address of IPv4 subnet `a.b.c.d/len`: Docker's default
 /// gateway.
 fn first_host(subnet: &str) -> Option<Ipv4Addr> {
+    let (network, _) = hosts(subnet)?;
+    Some(Ipv4Addr::from_bits(network + 1))
+}
+
+/// The last host address of IPv4 subnet `a.b.c.d/len`, the one before its
+/// broadcast: the last Docker hands out on its own, since it gives each
+/// container the lowest free address.
+pub fn last_host(subnet: &str) -> Option<Ipv4Addr> {
+    let (network, len) = hosts(subnet)?;
+    Some(Ipv4Addr::from_bits(network | ((u32::MAX >> len) - 1)))
+}
+
+/// IPv4 subnet `a.b.c.d/len` as its network's bits and `len`, for one with
+/// host addresses beside its network and broadcast.
+fn hosts(subnet: &str) -> Option<(u32, u32)> {
     let (network, len) = subnet.split_once('/')?;
     let network: Ipv4Addr = network.parse().ok()?;
     let len: u32 = len.parse().ok()?;
     if len >= 31 {
         return None;
     }
-    Some(Ipv4Addr::from_bits(network.to_bits().checked_add(1)?))
+    // The network's own bits, whatever host bits `subnet` names.
+    Some((network.to_bits() & !(u32::MAX >> len), len))
 }

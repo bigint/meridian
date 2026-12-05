@@ -2,13 +2,14 @@
 //! stopping and removing them.
 
 use std::collections::HashMap;
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv4Addr};
 use std::time::Duration;
 
 use bollard::container::LogOutput;
 use bollard::models::{
-    ContainerCreateBody, ContainerUpdateBody, EndpointSettings, HealthStatusEnum, HostConfig,
-    HostConfigLogConfig, NetworkingConfig, RestartPolicy, RestartPolicyNameEnum,
+    ContainerCreateBody, ContainerUpdateBody, EndpointIpamConfig, EndpointSettings,
+    HealthStatusEnum, HostConfig, HostConfigLogConfig, NetworkingConfig, RestartPolicy,
+    RestartPolicyNameEnum,
 };
 use bollard::query_parameters::{
     CreateContainerOptions, InspectContainerOptions, ListContainersOptions, LogsOptionsBuilder,
@@ -169,6 +170,10 @@ pub struct Spec {
     /// It publishes no port on the host: what reaches it comes over
     /// `network`, the tunnel connector and the mesh included.
     pub network: String,
+    /// Its IPv4 address on `network`, the same each time it is made; none
+    /// lets Docker pick the first free one. Only a network made on a
+    /// subnet of our own takes one.
+    pub address: Option<Ipv4Addr>,
     /// More names Docker's DNS gives its address for on `network`, beside
     /// its own; several containers may share one.
     pub aliases: Vec<String>,
@@ -338,6 +343,7 @@ impl Engine {
                     spec.network,
                     EndpointSettings {
                         aliases: (!spec.aliases.is_empty()).then_some(spec.aliases),
+                        ipam_config: spec.address.map(ipam),
                         ..Default::default()
                     },
                 )])),
@@ -486,6 +492,14 @@ impl Engine {
             .rename_container(id, options)
             .await
             .map_err(|err| api(format!("rename {} to {to}", short(id)), err))
+    }
+}
+
+/// An endpoint's IPAM settings that give it `address`.
+pub(super) fn ipam(address: Ipv4Addr) -> EndpointIpamConfig {
+    EndpointIpamConfig {
+        ipv4_address: Some(address.to_string()),
+        ..Default::default()
     }
 }
 

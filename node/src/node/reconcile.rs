@@ -28,7 +28,7 @@ use super::api::{DesiredError, NodeApi};
 use super::deploy::{self, Deployer, Target};
 use super::dns::Dns;
 use super::docker::{DockerError, Engine, State as ContainerState};
-use super::proxy::{NETWORK, Proxy, ProxyError};
+use super::proxy::{self, NETWORK, Proxy, ProxyError};
 use super::state::{self, Lock, Offline, Outcome, State, StateError, Store, UnitRecord};
 use super::tunnel;
 use super::{Config, NodeError, user_agent};
@@ -174,6 +174,10 @@ impl Node {
                 .offline
                 .as_deref()
                 .map(|offline| offline.proxy_peers.as_slice()),
+            address: self
+                .offline
+                .as_deref()
+                .and_then(|offline| proxy::address(&offline.mesh)),
         }
     }
 

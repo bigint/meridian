@@ -16,6 +16,7 @@ use meridian_proto::duration::format_duration;
 
 pub use self::container::{Health, Limits, Restart, Spec, State, Summary};
 pub use self::image::ImageRef;
+pub use self::network::last_host;
 
 /// How long Docker has to answer a call before it fails. A pull's stream
 /// is not bounded by it, only the wait for its first answer.

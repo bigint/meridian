@@ -54,7 +54,7 @@ const cloudflareStop = (code: string): Stop => {
   const place = cloudflareLocation(code);
   return {
     kind: "cloudflare",
-    name: code.toUpperCase(),
+    name: `cf-${code.toLowerCase()}`,
     detail: place ? `${place.city}, ${place.country}` : "",
     lat: place?.lat ?? null,
     lng: place?.lng ?? null

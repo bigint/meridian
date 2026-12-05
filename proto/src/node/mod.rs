@@ -1,7 +1,7 @@
 //! The contract between Meridian and `meridian-node`: the desired state a server
-//! pulls from `GET /agent/desired`, the reports it sends to
-//! `POST /agent/reports`, and the join a new server makes at
-//! `POST /agent/join`.
+//! pulls from `GET /agent/desired` and the reports it sends to
+//! `POST /agent/reports`. Beside it, the join a new server makes at
+//! `POST /agent/join`, which the installer sends, not `meridian-node`.
 //!
 //! The desired state is served with its [`Desired::revision`] as the ETag,
 //! quoted ([`etag`]); a node sends back the one it has in `If-None-Match` and
@@ -399,14 +399,13 @@ impl fmt::Debug for JoinRequest {
     }
 }
 
-/// Meridian's answer to a join: the server's id and agent token, the roles
-/// it was given and its place on the mesh.
+/// Meridian's answer to a join: the server's id and agent token, and its
+/// place on the mesh. The installer keeps the roles it joined with itself.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct JoinResult {
     pub server_id: i64,
     /// The server's own agent token: a secret, never logged.
     pub agent_token: String,
-    pub roles: Vec<Role>,
     /// Its mesh address, without a prefix: `10.210.0.5`.
     pub mesh_address: String,
     /// A node's container subnet, which its `meridian` network uses; empty
@@ -420,21 +419,8 @@ impl fmt::Debug for JoinResult {
         f.debug_struct("JoinResult")
             .field("server_id", &self.server_id)
             .field("agent_token", &"<redacted>")
-            .field("roles", &self.roles)
             .field("mesh_address", &self.mesh_address)
             .field("subnet", &self.subnet)
             .finish()
     }
-}
-
-/// What a server does for Meridian. A join token names its roles.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Role {
-    /// Runs Meridian itself.
-    Control,
-    /// Builds deployments' images.
-    Builder,
-    /// Runs services' units.
-    Node,
 }

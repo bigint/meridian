@@ -172,6 +172,12 @@ pub async fn create_token(
 ) -> Result<String, JoinError> {
     let words: Vec<&str> = roles.iter().map(|r| r.as_str()).collect();
     let roles = valid_roles(&words)?;
+    // Expired tokens, used or not, are of no more use: each new one clears
+    // them out, so the table holds at most an hour's worth.
+    sqlx::query("DELETE FROM join_tokens WHERE expires_at <= $1")
+        .bind(now)
+        .execute(&mut *conn)
+        .await?;
     let token = agents::generate(TOKEN_PREFIX);
     let digest = agents::digest(&token).to_vec();
     let roles = Json(roles);
@@ -188,8 +194,9 @@ pub async fn create_token(
     Ok(token)
 }
 
-/// Takes a server out: it leaves the mesh and gives up its indexes, its
-/// agent tokens stop working, the builds it claimed fail (its services'
+/// Takes a server out: it leaves the mesh and gives up its indexes (its
+/// node index is remembered, for its machine joining again), its agent
+/// tokens stop working, the builds it claimed fail (its services'
 /// running deployments keep serving), and no project names it among its
 /// nodes any more (a project that named only it may then use every node). Returns the ids of the agent tokens
 /// it revoked, whose open lines the caller hangs up once it commits. Pass
@@ -209,7 +216,8 @@ pub async fn delete(
         return Err(JoinError::NotFound);
     }
     sqlx::query(
-        "UPDATE servers SET deleted_at = $1, mesh_index = NULL, node_index = NULL, updated_at = $2
+        "UPDATE servers SET deleted_at = $1, mesh_index = NULL, node_index = NULL,
+           former_node_index = node_index, updated_at = $2
          WHERE id = $3",
     )
     .bind(now)

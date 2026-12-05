@@ -28,7 +28,9 @@
 # A joined server keeps its roles and mesh port. To change them, delete the
 # server in Meridian, then run a new join line from Servers → Add server
 # with the ones you want: it joins again, as a new server, on its old mesh
-# port unless the line adds --mesh-port. One that is no longer a builder
+# port unless the line adds --mesh-port. A node keeps its container subnet
+# unless another node took it meanwhile; then its apps start again on the
+# new one. One that is no longer a builder
 # has its BuildKit, registry and builder removed; the images the registry
 # held stay in /var/lib/meridian/registry, and BuildKit's cache in the
 # meridian_buildkit volume, until you remove them. A control server's roles
@@ -307,6 +309,17 @@ save() {
   rm -f "$tmp"
   grep -v "^$1=" "$file" >"$tmp" || true
   printf '%s=%s\n' "$1" "$2" >>"$tmp"
+  mv "$tmp" "$file"
+}
+
+# forget NAME [FILE]: takes NAME out of the env file (or FILE), keeping the
+# rest.
+forget() {
+  file="${2:-$ENV_FILE}"
+  grep -q "^$1=" "$file" 2>/dev/null || return 0
+  tmp="$file.tmp"
+  rm -f "$tmp"
+  grep -v "^$1=" "$file" >"$tmp" || true
   mv "$tmp" "$file"
 }
 
@@ -601,16 +614,20 @@ control() {
   unit server meridian $needs --stop 30 -- --network meridian-control --env-file "$ENV_FILE" "$MERIDIAN_IMAGE"
 
   # A control node's apps live on the meridian network too. Once it exists,
-  # the proxy joins it on every start, always at the same address. The
-  # node's tunnel connectors (labelled as node/src/node/tunnel.rs makes them)
-  # stop before the proxy does, and start again once a new one answers, as
-  # meridian-node does around replacing a node's proxy: until then they would
-  # only fail this node's share of Cloudflare's requests, which the other
-  # nodes' connectors take meanwhile.
+  # the proxy joins it on every start, always at the same address. While
+  # another node is on the mesh (its container subnet routed through wg0),
+  # the node's tunnel connectors (labelled as node/src/node/tunnel.rs makes
+  # them) stop before the proxy does, and start again once a new one
+  # answers, as meridian-node does around replacing a node's proxy: until
+  # then they would only fail this node's share of Cloudflare's requests,
+  # which the other nodes' connectors take meanwhile. A lone node's keep
+  # running: nothing else would take the requests, so stopping them would
+  # only add their drain, and their registering with Cloudflare again, to
+  # the time every site is down.
   proxy_post="" proxy_pre_stop="" proxy_watch="$TLS_DIR/cert.pem"
   if has_role node; then
     write_attach_proxy
-    proxy_pre_stop="-/bin/sh -c '$DOCKER ps -q --filter label=meridian.tunnel.hash --filter status=running >>$TUNNEL_PAUSED; xargs -r $DOCKER stop <$TUNNEL_PAUSED >/dev/null'"
+    proxy_pre_stop="-/bin/sh -c 'ip -4 route show dev wg0 2>/dev/null | grep -q ^10[.]211[.] || exit 0; $DOCKER ps -q --filter label=meridian.tunnel.hash --filter status=running >>$TUNNEL_PAUSED; xargs -r $DOCKER stop <$TUNNEL_PAUSED >/dev/null'"
     proxy_post="-$ATTACH_PROXY" proxy_watch="$proxy_watch $ATTACH_PROXY"
   fi
   # 80 and 443 are published for Meridian alone: the services meridian-node
@@ -740,9 +757,39 @@ join() {
   save MERIDIAN_MESH_ADDRESS "$(printf '%s' "$result" | jq -r .mesh_address)"
   save MERIDIAN_ROLES "$role_set"
   save MERIDIAN_MESH_PORT "$mesh_port"
+  # A server joined again may be a node no longer: it has no subnet then.
   subnet="$(printf '%s' "$result" | jq -r '.subnet // ""')"
-  [ -z "$subnet" ] || save MERIDIAN_SUBNET "$subnet"
+  if [ -n "$subnet" ]; then save MERIDIAN_SUBNET "$subnet"; else forget MERIDIAN_SUBNET; fi
   say "Joined as server $(setting MERIDIAN_SERVER_ID), $(printf '%s' "$result" | jq -r .mesh_address) on the mesh."
+}
+
+# replace_network: the units' network on another subnet than this server's,
+# MERIDIAN_SUBNET, is one a server joined again kept from before: Meridian
+# gives it back its old subnet only while no other node took it, and none to
+# a server no longer a node. Docker can't move a network, and meridian-node
+# won't use one on the wrong subnet, so the network goes before
+# meridian-node starts again, with the units' containers and tunnel
+# connectors, which Meridian runs again on the new one, and what
+# meridian-node remembered of them. A proxy on it only leaves it, to be
+# attached again at the new subnet's last host. The services' volumes stay.
+replace_network() {
+  docker network inspect meridian >/dev/null 2>&1 || return 0
+  have="$(docker network inspect -f '{{range .IPAM.Config}}{{println .Subnet}}{{end}}' meridian | grep -m1 '^[0-9]*\.[0-9]*\.[0-9]*\.[0-9]*/[0-9]*$' || true)"
+  [ "$have" != "$subnet" ] || return 0
+  # Off the mesh, meridian-node makes it on Docker's own pool: only a server
+  # joined again without the node role gives that one up.
+  [ -n "$subnet" ] || [ "$rejoin" = yes ] || return 0
+  say "The units' network is on ${have:-no subnet}, and this server's subnet is ${subnet:-none} now: replacing it."
+  systemctl stop meridian-node.service 2>/dev/null || true
+  proxy_id="$(docker inspect -f '{{.Id}}' meridian-proxy 2>/dev/null || true)"
+  {
+    docker ps -aq --no-trunc --filter label=meridian.deployment
+    docker ps -aq --no-trunc --filter label=meridian.tunnel.hash
+    docker ps -aq --no-trunc --filter network=meridian
+  } | sort -u | grep -vx "${proxy_id:-none}" | xargs -r docker rm -f >/dev/null
+  docker network disconnect -f meridian meridian-proxy >/dev/null 2>&1 || true
+  docker network rm meridian >/dev/null || die "can't remove the meridian network on $have: docker network inspect meridian"
+  rm -f "$NODE_STATE/state.json" "$NODE_STATE/state.json.offline" "$TUNNEL_PAUSED"
 }
 
 run_on_every_server() {
@@ -750,6 +797,7 @@ run_on_every_server() {
   pull "$NODE_IMAGE"
   write_client_env
   subnet="$(setting MERIDIAN_SUBNET)"
+  replace_network
   if [ -n "$subnet" ] && ! docker network inspect meridian >/dev/null 2>&1; then
     # Its bridge is named for it, as meridian-node makes it: the mesh's
     # firewall lets in DNS from that bridge alone.

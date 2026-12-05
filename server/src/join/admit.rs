@@ -5,7 +5,7 @@
 use std::collections::HashSet;
 use std::net::IpAddr;
 
-use meridian_proto::node::{JoinRequest, JoinResult, Role as WireRole};
+use meridian_proto::node::{JoinRequest, JoinResult};
 use sqlx::types::Json;
 use time::OffsetDateTime;
 
@@ -20,7 +20,9 @@ use crate::store::{Store, Tx};
 /// lowest free mesh index, and the lowest free node index when it is a
 /// node; a machine joining again keeps its indexes, but only with the
 /// WireGuard key it kept on disk, since a machine id alone is the client's
-/// word, and only once its old agent has gone quiet. Every other server
+/// word, and only once its old agent has gone quiet. One whose server was
+/// deleted gets that server's node index back, with that key, while it is
+/// free. Every other server
 /// takes the address, port and key as a WireGuard peer, so each is checked
 /// before the token is spent.
 pub async fn join(
@@ -65,11 +67,12 @@ pub async fn join(
     };
     let machine_id = Some(request.machine_id.as_str()).filter(|m| !m.is_empty());
 
-    let existing = match machine_id {
-        Some(machine) => rejoining(&mut tx, machine).await?,
-        None => None,
+    let (existing, former) = match machine_id {
+        Some(machine) => rejoining(&mut tx, machine, key).await?,
+        None => (None, None),
     };
-    let (mesh_index, node_index) = place(&mut tx, existing.as_ref(), key, is_node, now).await?;
+    let (mesh_index, node_index) =
+        place(&mut tx, existing.as_ref(), former, key, is_node, now).await?;
     let server = Joined {
         host,
         machine_id,
@@ -81,14 +84,11 @@ pub async fn join(
         node_index,
     };
     let id = save(&mut tx, existing.map(|e| e.id), &server, now).await?;
-    let used = sqlx::query(
-        "UPDATE join_tokens SET used_at = $1, server_id = $2 WHERE id = $3 AND used_at IS NULL",
-    )
-    .bind(now)
-    .bind(id)
-    .bind(token_id)
-    .execute(&mut *tx)
-    .await?;
+    let used = sqlx::query("UPDATE join_tokens SET used_at = $1 WHERE id = $2 AND used_at IS NULL")
+        .bind(now)
+        .bind(token_id)
+        .execute(&mut *tx)
+        .await?;
     if used.rows_affected() == 0 {
         return Err(JoinError::Gone);
     }
@@ -118,7 +118,6 @@ pub async fn join(
     Ok(JoinResult {
         server_id: id,
         agent_token,
-        roles: roles.iter().map(|r| wire_role(*r)).collect(),
         mesh_address: address(mesh_index),
         subnet: node_index.map_or_default(subnet),
     })
@@ -136,39 +135,52 @@ struct Joined<'a> {
     node_index: Option<i64>,
 }
 
-/// The live row of the machine `machine`, which joins again. A removed
-/// server's row isn't taken back: it keeps the removed server's services and
-/// their variables, and its removal may still have to rotate the tunnel
-/// secret. It gives up the machine id instead, so the machine joins as a new
-/// server, and stays as it was for history.
-async fn rejoining(tx: &mut Tx, machine: &str) -> Result<Option<Server>, sqlx::Error> {
-    let Some(id) = sqlx::query_scalar::<_, i64>("SELECT id FROM servers WHERE machine_id = $1")
+/// What Meridian holds of the machine `machine`, which joins again with
+/// `key`: its live row, or the node index its deleted server gave up. A
+/// removed server's row isn't taken back: it keeps the removed server's
+/// services and their variables, and its removal may still have to rotate
+/// the tunnel secret. It gives up the machine id and the node index it
+/// remembered instead, so the machine joins as a new server, and stays as
+/// it was for history. The machine may take that node index back, when it
+/// joins with the WireGuard key that server had: the units' network it
+/// kept is on the index's subnet, and Docker can't move a network.
+async fn rejoining(
+    tx: &mut Tx,
+    machine: &str,
+    key: &str,
+) -> Result<(Option<Server>, Option<i64>), sqlx::Error> {
+    let Some((id, deleted, wg_public_key, former)) =
+        sqlx::query_as::<_, (i64, bool, Option<String>, Option<i64>)>(
+            "SELECT id, deleted_at IS NOT NULL, wg_public_key, former_node_index
+               FROM servers WHERE machine_id = $1",
+        )
         .bind(machine)
         .fetch_optional(&mut **tx)
         .await?
     else {
-        return Ok(None);
+        return Ok((None, None));
     };
-    let Some(server) = servers::get(&mut **tx, id).await? else {
-        return Ok(None);
-    };
-    if server.deleted_at.is_none() {
-        return Ok(Some(server));
+    if !deleted {
+        return Ok((servers::get(&mut **tx, id).await?, None));
     }
-    sqlx::query("UPDATE servers SET machine_id = NULL WHERE id = $1")
+    sqlx::query("UPDATE servers SET machine_id = NULL, former_node_index = NULL WHERE id = $1")
         .bind(id)
         .execute(&mut **tx)
         .await?;
-    Ok(None)
+    let former = former.filter(|_| wg_public_key.as_deref() == Some(key));
+    Ok((None, former))
 }
 
 /// The server's mesh index, and its node index when it is a node. A
 /// machine joining again keeps its own, but only with the WireGuard key it
 /// kept, and only once its agent has stopped reporting: the key is public,
-/// and the row holds the server's services and their variables.
+/// and the row holds the server's services and their variables. One whose
+/// server was deleted gets back `former`, the node index that server gave
+/// up, unless another node took it meanwhile.
 async fn place(
     tx: &mut Tx,
     existing: Option<&Server>,
+    former: Option<i64>,
     key: &str,
     is_node: bool,
     now: OffsetDateTime,
@@ -190,7 +202,13 @@ async fn place(
     let node_index = match (is_node, node_index) {
         (false, _) => None,
         (true, Some(k)) => Some(k),
-        (true, None) => Some(lowest_free(used_node_indexes(tx).await?, MAX_NODES)?),
+        (true, None) => {
+            let used = used_node_indexes(tx).await?;
+            match former.filter(|k| !used.contains(k)) {
+                Some(k) => Some(k),
+                None => Some(lowest_free(used, MAX_NODES)?),
+            }
+        }
     };
     Ok((mesh_index, node_index))
 }
@@ -275,12 +293,4 @@ async fn used_node_indexes(tx: &mut Tx) -> Result<Vec<i64>, sqlx::Error> {
     )
     .fetch_all(&mut **tx)
     .await
-}
-
-fn wire_role(role: Role) -> WireRole {
-    match role {
-        Role::Control => WireRole::Control,
-        Role::Builder => WireRole::Builder,
-        Role::Node => WireRole::Node,
-    }
 }

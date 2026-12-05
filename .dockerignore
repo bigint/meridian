@@ -25,6 +25,5 @@
 /*/Dockerfile.dockerignore
 
 # Build outputs.
-/web/.next/
+/web/dist/
 /web/*.tsbuildinfo
-/web/next-env.d.ts

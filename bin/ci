@@ -76,6 +76,7 @@ step "Web: generated types are current" "cd web && pnpm exec openapi-typescript 
 step "Web: lint" "cd web && pnpm lint"
 step "Web: dead code" "cd web && pnpm knip"
 step "Web: types" "cd web && pnpm typecheck"
+step "Web: build" "cd web && pnpm build"
 
 if [ ${#failed[@]} -gt 0 ]; then
   printf '\n\033[31mFailed: %s\033[0m\n' "${failed[*]}"

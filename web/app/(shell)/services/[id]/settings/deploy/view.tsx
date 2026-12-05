@@ -53,7 +53,7 @@ export const ServiceDeployView = () => {
                   name="health_timeout"
                   className="font-mono"
                   min={1}
-                  max={1200}
+                  max={600}
                   required
                   defaultValue={s.health_timeout}
                 />

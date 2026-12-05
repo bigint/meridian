@@ -33,14 +33,20 @@ pub const MAX_ERROR_BYTES: usize = 4 << 10;
 
 /// How long meridian-node lets an image pull take.
 pub const PULL_TIMEOUT: Duration = Duration::from_mins(10);
+/// The longest health check timeout a service may set: the proxy waits
+/// this long, at most, for a new container to answer before it switches.
+pub const MAX_HEALTH_TIMEOUT: Duration = Duration::from_mins(10);
 /// The longest meridian-node goes without a word to Meridian while it
 /// applies one unit: from the report that starts the unit to the one that
 /// starts the next, or ends the pass. That is the image's pull, at most
-/// [`PULL_TIMEOUT`], and five minutes for the rest: the proxy's health
-/// check, switch and drain (two minutes at most), stopping the old
-/// containers (30 seconds each) and Docker's other calls. Meridian waits
-/// this long for a node it last heard start a unit.
-pub const UNIT_TIMEOUT: Duration = Duration::from_secs(PULL_TIMEOUT.as_secs() + 5 * 60);
+/// [`PULL_TIMEOUT`], the proxy's health check, at most
+/// [`MAX_HEALTH_TIMEOUT`], and three minutes for the rest: the switch and
+/// drain (two minutes at most), stopping the old containers (30 seconds
+/// each) and Docker's other calls. Meridian waits this long for a node it
+/// last heard start a unit, and it stays inside the 30 minutes a deployment
+/// may take.
+pub const UNIT_TIMEOUT: Duration =
+    Duration::from_secs(PULL_TIMEOUT.as_secs() + MAX_HEALTH_TIMEOUT.as_secs() + 3 * 60);
 
 /// The proxy's mesh listener: other nodes' proxies send the requests for this
 /// node's services here, and it serves only this node's own.

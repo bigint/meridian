@@ -7,6 +7,7 @@ mod row;
 mod variables;
 mod watch;
 
+use meridian_proto::node;
 use serde::{Deserialize, Serialize};
 
 use crate::form::FieldErrors;
@@ -40,10 +41,8 @@ const MAX_WATCH_PATHS: usize = 100;
 /// holds up every other service's deploys on the node for this long. One
 /// that exits or restarts fails at once.
 const DEFAULT_HEALTH_TIMEOUT: i64 = 60;
-/// The longest health check timeout a service may set, in seconds: 20
-/// minutes, which leaves each node time to pull the image within the 30 a
-/// deployment may take.
-const MAX_HEALTH_TIMEOUT: i64 = 1200;
+/// The longest health check timeout a service may set, in seconds.
+const MAX_HEALTH_TIMEOUT: i64 = node::MAX_HEALTH_TIMEOUT.as_secs().cast_signed();
 /// The memory limits a service may set, in MiB: from Docker's least to 1 TiB.
 const MEMORY_MIB: std::ops::RangeInclusive<i64> = 6..=1 << 20;
 /// The CPU limits a service may set, in thousandths of a core: from
@@ -258,7 +257,7 @@ impl Settings {
             bad.add("health_path", "starts with /");
         }
         if !(1..=MAX_HEALTH_TIMEOUT).contains(&self.health_timeout) {
-            bad.add("health_timeout", "must be between 1 and 1200 seconds");
+            bad.add("health_timeout", "must be between 1 and 600 seconds");
         }
         if self.restart.max_retries < 0 {
             bad.add("max_retries", "can't be negative");

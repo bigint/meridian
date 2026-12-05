@@ -117,15 +117,12 @@ struct Previous {
 }
 
 impl Deployer<'_> {
-    /// Brings `unit` up: the proxy first, the image, then the new container
-    /// beside the old ones, the switch, and the old ones stopped; for a unit
-    /// with a volume, the old ones stopped before the new one starts.
-    pub async fn deploy(&self, unit: &Unit) -> Result<(), DeployError> {
-        let target = Target::new(unit);
+    /// Readies what `unit`'s container needs: the network, the proxy, the
+    /// image and its volume. Gives the image's id.
+    async fn prepare(&self, unit: &Unit, target: &Target<'_>) -> Result<String, DeployError> {
         let engine = self.engine;
         engine.ensure_network(NETWORK, None).await?;
         self.proxy.ensure(self.shutdown).await?;
-
         engine
             .pull(
                 &target.reference,
@@ -142,6 +139,16 @@ impl Deployer<'_> {
             ]);
             engine.ensure_volume(&volume, labels).await?;
         }
+        Ok(image_id)
+    }
+
+    /// Brings `unit` up: the proxy first, the image, then the new container
+    /// beside the old ones, the switch, and the old ones stopped; for a unit
+    /// with a volume, the old ones stopped before the new one starts.
+    pub async fn deploy(&self, unit: &Unit) -> Result<(), DeployError> {
+        let target = Target::new(unit);
+        let engine = self.engine;
+        let image_id = self.prepare(unit, &target).await?;
 
         let name = target.container_name();
         let host_cpus = if target.limits_cpu() {

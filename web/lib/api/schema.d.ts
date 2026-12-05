@@ -1937,7 +1937,7 @@ export interface components {
             health_path?: string;
             /**
              * @description How long a new container has to pass its health check, in seconds:
-             *     1 to 1200.
+             *     1 to 600.
              */
             health_timeout: number;
             restart: components["schemas"]["ServiceRestart"];

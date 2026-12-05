@@ -69,7 +69,7 @@ pub struct ServiceSettings {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub health_path: String,
     /// How long a new container has to pass its health check, in seconds:
-    /// 1 to 1200.
+    /// 1 to 600.
     #[schema(value_type = isize)]
     pub health_timeout: i64,
     pub restart: ServiceRestart,

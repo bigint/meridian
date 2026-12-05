@@ -105,9 +105,6 @@ pub struct Details {
     /// puts it (RFC 3339); empty when Docker doesn't say.
     pub started_at: String,
     pub labels: HashMap<String, String>,
-    /// `docker run --rm`: the installer's own containers, which meridian-node leaves
-    /// alone.
-    pub auto_remove: bool,
     /// Its restart policy.
     pub restart: Restart,
     /// Its address on each network it is on, by network name.
@@ -243,7 +240,6 @@ impl Engine {
             restarts,
             started_at: state.started_at.unwrap_or_default(),
             labels: config.labels.unwrap_or_default(),
-            auto_remove: host.auto_remove.unwrap_or(false),
             restart: host
                 .restart_policy
                 .as_ref()

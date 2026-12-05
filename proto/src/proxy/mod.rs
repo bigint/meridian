@@ -21,8 +21,7 @@ pub const DRAIN_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long a stopping proxy gives its connections to finish.
 pub const SHUTDOWN_GRACE: Duration = Duration::from_secs(30);
 /// How long whoever stops the proxy's container waits before Docker kills
-/// it: the grace, and a few seconds to write its last log lines. The
-/// installer's unit waits as long (`--stop 35`).
+/// it: the grace, and a few seconds to write its last log lines.
 pub const STOP_TIMEOUT: Duration = Duration::from_secs(35);
 
 /// Normalized host to the addresses of the other nodes' proxy that serve it.

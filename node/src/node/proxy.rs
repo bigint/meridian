@@ -125,9 +125,9 @@ impl Proxy<'_> {
     /// Makes the proxy run and answer on its control socket: creates it
     /// when there is none, pulling its image first, and starts a stopped
     /// one. A running one is never replaced, [`Proxy::upgrade`] does that,
-    /// and one that never answers is an error. One not on [`NETWORK`], such
-    /// as the installer's, is attached to it at [`Proxy::address`], so it
-    /// reaches the units. The network is the pass's to make, on this
+    /// and one that never answers is an error. One not on [`NETWORK`], as
+    /// a replaced network leaves it, is attached to it at
+    /// [`Proxy::address`], so it reaches the units. The network is the pass's to make, on this
     /// node's subnet.
     pub async fn ensure(&self, shutdown: &CancellationToken) -> Result<(), ProxyError> {
         match self.engine.inspect(PROXY_NAME).await? {
@@ -155,9 +155,8 @@ impl Proxy<'_> {
     /// configured image and [`Proxy::spec`], having been made otherwise,
     /// such as from another image or at another address on [`NETWORK`]
     /// than [`Proxy::address`]; none when it is as meridian-node makes it,
-    /// when it is the installer's, run with `--rm` on a control server
-    /// and left to it, or when there is none, which [`Proxy::ensure`] makes
-    /// from the configured image. The configured image is pulled first, so
+    /// or when there is none, which [`Proxy::ensure`] makes from the
+    /// configured image. The configured image is pulled first, so
     /// a failed pull changes nothing.
     pub async fn outdated(
         &self,
@@ -166,9 +165,6 @@ impl Proxy<'_> {
         let Some(proxy) = self.engine.inspect(PROXY_NAME).await? else {
             return Ok(None);
         };
-        if proxy.auto_remove {
-            return Ok(None);
-        }
         self.engine.pull(self.image, None, shutdown).await?;
         // A stopped one has no address to tell: it gets the one it was made
         // with when it starts.

@@ -2,15 +2,13 @@
 //!
 //! | Listener | Trusted | Remote routes | Services |
 //! |---|---|---|---|
-//! | `--http` | no | no | `--edge-only`'s, or every one |
+//! | `--http` | no | no | every one |
 //! | `--tunnel`, for this node's Cloudflare Tunnel connector | the connector only | yes | every one |
 //! | `--mesh`, for other nodes' proxy | other nodes' proxies only | no | every one |
 //!
-//! The proxy speaks plain HTTP only: HTTPS is the job of whatever is in
-//! front, Cloudflare for the services, and Tailscale Serve or another proxy
-//! for Meridian. The control server's proxy publishes its HTTP listener for
-//! Meridian, and runs with `--edge-only meridian`: the services
-//! meridian-node routes through it reach visitors through Cloudflare alone.
+//! The proxy speaks plain HTTP only: HTTPS is the job of Cloudflare, in
+//! front. meridian-node publishes none of its ports, so the services reach
+//! visitors through Cloudflare alone.
 //!
 //! The mesh listener serves only this node's own services, so a request
 //! forwarded through a remote route never goes round. Its peers are the
@@ -135,8 +133,7 @@ pub async fn run(
         log,
     );
     let listening = Listening::new(budget, shutdown.child_token());
-    // The tunnel and mesh listeners serve every service.
-    let edge = Arc::new(proxy.clone().serving_only(&args.edge_only));
+    let edge = Arc::new(proxy.clone());
     let tunnel_proxy = Arc::new(
         proxy
             .clone()

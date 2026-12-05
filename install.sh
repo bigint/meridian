@@ -98,11 +98,6 @@ REGISTRY_DIR=/var/lib/meridian/registry
 # takes it alone, so it never runs during a push.
 REGISTRY_LOCK=/var/lib/meridian/registry.lock
 BACKUP_DIR=/var/lib/meridian/backups
-# Attaches a control node's proxy to the units' network, at the address
-# meridian-node gives the proxy it makes.
-ATTACH_PROXY=/usr/local/lib/meridian/attach-proxy
-# The tunnel connectors a restart of the control server's proxy paused.
-TUNNEL_PAUSED=/run/meridian-tunnel-paused
 # Third-party images, by digest. bin/ci checks that node/Dockerfile's
 # buildctl comes from the same BuildKit; bin/dev runs the same Postgres and
 # ClickHouse.
@@ -272,13 +267,13 @@ check_lxc_docker() {
   docker run --rm "$NODE_IMAGE" version >/dev/null 2>&1 || lxc_unfit
 }
 
-# Ports a first install needs, before anything takes them. Only the control
-# server's proxy publishes 80, and serves only Meridian there: a node's
-# publishes none, as Cloudflare reaches it through the tunnel.
+# Ports a first install needs, before anything takes them. Only Meridian
+# publishes 80, on a control server: a node's proxy publishes none, as
+# Cloudflare reaches it through the tunnel.
 check_ports() {
-  if has_role control && [ -z "$(docker ps -aq --filter 'name=^meridian-proxy$')" ]; then
+  if has_role control && [ -z "$(docker ps -aq --filter 'name=^meridian$')" ]; then
     in_use="$(ss -Hltnp "sport = :80")"
-    [ -z "$in_use" ] || die "port 80 is taken, and Meridian's proxy serves it: $in_use"
+    [ -z "$in_use" ] || die "port 80 is taken, and Meridian serves it: $in_use"
   fi
   # Docker publishes its ports past ufw, meridian-node lets containers
   # reach its private DNS past it, and Tailscale lets the tailnet in: no
@@ -524,11 +519,11 @@ image() {
 
 # proxy_volumes: makes the proxy's volumes, for its routes and its control
 # socket, and hands them to the user it runs as. A proxy from before it ran
-# as that user left them root's, and stops before they change hands, with
+# as that user left them root's, and goes before they change hands, with
 # meridian-node, which would make it again or send it routes it would
-# write as root; the unit, or meridian-node, then starts the new one. A
-# node's tunnel connectors stop first, as around any replacement of its
-# proxy, and meridian-node starts them again.
+# write as root; meridian-node then makes the new one. The node's tunnel
+# connectors stop first, as around any replacement of its proxy, and
+# meridian-node starts them again.
 proxy_volumes() {
   stale=""
   for volume in meridian_proxy_state meridian_proxy_run; do
@@ -538,9 +533,7 @@ proxy_volumes() {
   done
   [ -n "$stale" ] || return 0
   systemctl stop meridian-node.service 2>/dev/null || true
-  if has_role control; then
-    systemctl stop meridian-proxy.service 2>/dev/null || true
-  elif docker inspect meridian-proxy >/dev/null 2>&1; then
+  if docker inspect meridian-proxy >/dev/null 2>&1; then
     docker ps -q --filter label=meridian.tunnel.hash --filter status=running | xargs -r docker stop >/dev/null
     docker stop meridian-proxy >/dev/null
     docker rm meridian-proxy >/dev/null
@@ -625,57 +618,18 @@ dump_records() {
   say "Records backed up to $backup"
 }
 
-# write_attach_proxy: writes $ATTACH_PROXY, which attaches meridian-proxy
-# to the meridian network, when there is one, waiting for the container to
-# appear. Each start of the proxy is a new container, and Docker would put
-# it at the lowest free address, one a unit may have left in between; the
-# other nodes route this node's domains to the proxy's address and trust
-# its forwarding headers, so it takes the last host of the network's
-# subnet, as meridian-node makes its proxy at. It reads the subnet from the
-# network, which a first install makes only after the proxy's unit.
-write_attach_proxy() {
-  mkdir -p "$(dirname "$ATTACH_PROXY")"
-  rm -f "$ATTACH_PROXY.tmp"
-  {
-    printf '#!/bin/sh\n# Written by the Meridian installer.\nDOCKER=%s\nPAUSED=%s\n' "$DOCKER" "$TUNNEL_PAUSED"
-    cat <<'EOF'
-$DOCKER network inspect meridian >/dev/null 2>&1 || exit 0
-subnet="$($DOCKER network inspect -f '{{range .IPAM.Config}}{{println .Subnet}}{{end}}' meridian | grep -m1 '^[0-9]*\.[0-9]*\.[0-9]*\.[0-9]*/[0-9]*$' || true)"
-set --
-if [ -n "$subnet" ] && [ "${subnet#*/}" -le 30 ]; then
-  len="${subnet#*/}"
-  IFS=.
-  # shellcheck disable=SC2086 # split on the dots
-  set -- ${subnet%/*}
-  unset IFS
-  hosts=$(((1 << (32 - len)) - 1))
-  last=$(((($1 << 24 | $2 << 16 | $3 << 8 | $4) & ~hosts) | (hosts - 1)))
-  set -- --ip "$((last >> 24 & 255)).$((last >> 16 & 255)).$((last >> 8 & 255)).$((last & 255))"
-fi
-attached=1
-for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
-  if $DOCKER network connect "$@" meridian meridian-proxy 2>/dev/null ||
-    $DOCKER inspect -f '{{json .NetworkSettings.Networks.meridian}}' meridian-proxy 2>/dev/null | grep -q IPAddress; then
-    attached=0
-    break
-  fi
-  sleep 1
-done
-# The tunnel connectors the unit's stop paused start again once the proxy
-# answers, as meridian-node does around replacing a node's proxy.
-for _ in $(seq 30); do
-  $DOCKER exec meridian-proxy meridian-proxy list >/dev/null 2>&1 && break
-  sleep 1
-done
-if [ -s "$PAUSED" ]; then
-  xargs -r $DOCKER start <"$PAUSED" >/dev/null
-fi
-rm -f "$PAUSED"
-exit $attached
-EOF
-  } >"$ATTACH_PROXY.tmp"
-  chmod 0700 "$ATTACH_PROXY.tmp"
-  mv "$ATTACH_PROXY.tmp" "$ATTACH_PROXY"
+# no_control_proxy: removes the proxy releases before ran in front of
+# Meridian on a control server, which Meridian's own port takes the place
+# of. Its route to Meridian goes first: on a node, the proxy meridian-node
+# makes in its place keeps the routes in the same volume. The tunnel
+# connectors its stop pauses on a node, meridian-node starts again.
+no_control_proxy() {
+  [ -f /etc/systemd/system/meridian-proxy.service ] || return 0
+  docker exec meridian-proxy meridian-proxy remove meridian >/dev/null 2>&1 || true
+  systemctl disable --now meridian-proxy.service >/dev/null 2>&1 || true
+  rm -f /etc/systemd/system/meridian-proxy.service /usr/local/lib/meridian/attach-proxy /run/meridian-tunnel-paused
+  systemctl daemon-reload
+  say "Meridian takes 127.0.0.1:80 itself: removed the proxy in front of it."
 }
 
 control() {
@@ -694,7 +648,7 @@ control() {
   [ -n "$(setting MERIDIAN_URL)" ] || save MERIDIAN_URL "https://$tailnet_name"
   join_url="$(setting MERIDIAN_URL)"
 
-  pull "$MERIDIAN_IMAGE" "$PROXY_IMAGE"
+  pull "$MERIDIAN_IMAGE"
   docker network inspect meridian-control >/dev/null 2>&1 || docker network create meridian-control >/dev/null
   run_postgres
   run_clickhouse
@@ -705,49 +659,17 @@ control() {
   fi
   needs="--wants meridian-clickhouse.service"
   [ "$bundled_postgres" = no ] || needs="$needs --wants meridian-postgres.service"
+  no_control_proxy
+  # 80 is published on 127.0.0.1 alone, for HTTPS in front on this server.
   # shellcheck disable=SC2086 # unit's options
-  unit server meridian $needs --stop 30 -- --network meridian-control --env-file "$ENV_FILE" "$MERIDIAN_IMAGE"
-
-  # A control node's apps live on the meridian network too. Once it exists,
-  # the proxy joins it on every start, always at the same address. While
-  # another node serves too (its container subnet routed over the tailnet),
-  # the node's tunnel connectors (labelled as node/src/node/tunnel.rs makes
-  # them) stop before the proxy does, and start again once a new one
-  # answers, as meridian-node does around replacing a node's proxy: until
-  # then they would only fail this node's share of Cloudflare's requests,
-  # which the other nodes' connectors take meanwhile. A lone node's keep
-  # running: nothing else would take the requests, so stopping them would
-  # only add their drain, and their registering with Cloudflare again, to
-  # the time every site is down.
-  proxy_post="" proxy_pre_stop="" proxy_watch=""
-  if has_role node; then
-    write_attach_proxy
-    proxy_pre_stop="-/bin/sh -c 'ip -4 route show table 52 2>/dev/null | grep -q ^10[.]211[.] || exit 0; $DOCKER ps -q --filter label=meridian.tunnel.hash --filter status=running >>$TUNNEL_PAUSED; xargs -r $DOCKER stop <$TUNNEL_PAUSED >/dev/null'"
-    proxy_post="-$ATTACH_PROXY" proxy_watch="$ATTACH_PROXY"
-  fi
-  proxy_volumes
-  # 80 is published for Meridian alone, and on 127.0.0.1 alone, for HTTPS
-  # in front on this server: the services meridian-node routes through this
-  # proxy are served on its tunnel and peer listeners only, so they reach
-  # visitors through Cloudflare, never past it.
-  unit proxy meridian-proxy --post "$proxy_post" --pre-stop "$proxy_pre_stop" --stop 35 --watch "$proxy_watch" -- \
-    --network meridian-control -p 127.0.0.1:80:80 \
-    -v meridian_proxy_state:/var/lib/meridian-proxy -v meridian_proxy_run:/run/meridian-proxy \
-    "$PROXY_IMAGE" run --edge-only meridian
-
+  unit server meridian $needs --stop 30 -- --network meridian-control -p 127.0.0.1:80:80 \
+    --env-file "$ENV_FILE" "$MERIDIAN_IMAGE"
   i=0
-  until docker exec meridian-proxy meridian-proxy list >/dev/null 2>&1; do
+  until curl -s -o /dev/null --max-time 2 http://127.0.0.1/; do
     i=$((i + 1))
-    [ $i -lt 60 ] || die "The proxy didn't start: journalctl -u meridian-proxy"
+    [ $i -lt 120 ] || die "Meridian didn't start: journalctl -u meridian-server${backup:+. The records from before the upgrade are in $backup}"
     sleep 1
   done
-  # Meridian answers at its URL's host and at this server's tailnet name,
-  # which differ when the URL names a domain.
-  url_host="$(printf '%s' "$join_url" | sed -e 's|^[a-z]*://||' -e 's|[/:].*||')"
-  set -- --host "$url_host"
-  [ "$url_host" = "$tailnet_name" ] || set -- "$@" --host "$tailnet_name"
-  docker exec meridian-proxy meridian-proxy deploy meridian --target meridian:80 "$@" --wait 120s >/dev/null ||
-    die "The proxy can't reach Meridian: journalctl -u meridian-server${backup:+. The records from before the upgrade are in $backup}"
   # At its tailnet name, Tailscale Serve is the HTTPS in front, with the
   # tailnet's certificate.
   if [ "$join_url" = "https://$tailnet_name" ]; then
@@ -874,7 +796,7 @@ replace_network() {
   } | sort -u | grep -vx "${proxy_id:-none}" | xargs -r docker rm -f >/dev/null
   docker network disconnect -f meridian meridian-proxy >/dev/null 2>&1 || true
   docker network rm meridian >/dev/null || die "can't remove the meridian network on $have: docker network inspect meridian"
-  rm -f "$NODE_STATE/state.json" "$NODE_STATE/state.json.offline" "$TUNNEL_PAUSED"
+  rm -f "$NODE_STATE/state.json" "$NODE_STATE/state.json.offline"
 }
 
 run_on_every_server() {
@@ -895,10 +817,6 @@ run_on_every_server() {
   # tailnet, goes with its key.
   ip link delete wg0 >/dev/null 2>&1 || true
   rm -f "$NODE_STATE/wg.key"
-  # The proxy started before the network existed on a first install.
-  if has_role control && has_role node; then
-    "$ATTACH_PROXY" || true
-  fi
   # A node's proxy, which meridian-node makes, mounts them too.
   proxy_volumes
   # meridian-node also observes the server: it reads the host through /host.

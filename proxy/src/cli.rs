@@ -71,13 +71,6 @@ pub struct RunArgs {
     /// beside it.
     #[arg(long, default_value = DEFAULT_STATE)]
     pub state: PathBuf,
-    /// The only service the plain HTTP listener serves; repeat
-    /// for more. Every other service is served on the tunnel and mesh
-    /// listeners alone, so a proxy whose ports are published, as the
-    /// control server's is for Meridian, never serves a site past
-    /// Cloudflare. Without it they serve every service.
-    #[arg(long = "edge-only", value_name = "SERVICE")]
-    pub edge_only: Vec<String>,
 }
 
 #[derive(Debug, Args)]

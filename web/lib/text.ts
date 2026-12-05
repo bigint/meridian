@@ -4,13 +4,9 @@ export const formatNumber = (n: number): string => {
 };
 
 // pluralize is a count and its noun: "1 parse error", "2 parse errors",
-// "12,480 lines". plural is the noun's plural when it isn't singular + s.
-export const pluralize = (
-  count: number,
-  singular: string,
-  plural = `${singular}s`
-): string => {
-  return `${formatNumber(count)} ${count === 1 ? singular : plural}`;
+// "12,480 lines".
+export const pluralize = (count: number, singular: string): string => {
+  return `${formatNumber(count)} ${count === 1 ? singular : `${singular}s`}`;
 };
 
 // toSentence joins items: "a", "a and b",

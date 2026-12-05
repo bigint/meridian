@@ -3,19 +3,17 @@
 import { AnimatePresence, motion } from "motion/react";
 import { useId, useState } from "react";
 import { Icon } from "@/components/icon";
-import { type PoseName, usePose, useRevealVariants } from "@/lib/motion";
+import { usePose, useRevealVariants } from "@/lib/motion";
 
 // Reveal is a block that opens in place, under what asked for it (a confirm
 // under its button, a form under its card): it grows open and folds shut.
-// Its children exist only while it shows. className is layout only; a gap
-// above it belongs inside (pt-*), so the space grows with it.
+// Its children exist only while it shows. A gap above it belongs inside
+// (pt-*), so the space grows with it.
 export const Reveal = ({
   show,
-  className,
   children
 }: {
   show: boolean;
-  className?: string;
   children: React.ReactNode;
 }) => {
   const variants = useRevealVariants();
@@ -28,7 +26,6 @@ export const Reveal = ({
           initial="closed"
           animate="open"
           exit="closed"
-          className={className}
         >
           {children}
         </motion.div>
@@ -38,20 +35,17 @@ export const Reveal = ({
 };
 
 // Appear is something that floats over the page while it's wanted (a "new
-// rows" button): it comes and goes in a pose, rising by default. className
-// places it.
+// rows" button): it rises into place and sinks away. className places it.
 export const Appear = ({
   show,
-  pose = "rise",
   className,
   children
 }: {
   show: boolean;
-  pose?: PoseName;
   className?: string;
   children: React.ReactNode;
 }) => {
-  const props = usePose(pose);
+  const props = usePose("rise");
   return (
     <AnimatePresence initial={false}>
       {show && (

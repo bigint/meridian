@@ -14,23 +14,23 @@ const pointValue = (point: SparkPoint): number | null => {
 };
 
 // sparkPaths draws values on the 120 by 32 box: the line, and the area under
-// it. The scale runs from min (0) to max (the peak), the peak 2 units below
-// the top. slots is how many points the box holds: fewer points sit at the
+// it. The scale runs from 0 to max (the peak), the peak 2 units below the
+// top. slots is how many points the box holds: fewer points sit at the
 // right, so a filling window grows in from the edge.
 const sparkPaths = (
   points: readonly SparkPoint[],
-  { max, min = 0, slots }: { max?: number; min?: number; slots?: number } = {}
+  { max, slots }: { max?: number; slots?: number }
 ): { line: string; area: string } => {
   const values = points.map(pointValue);
   const n = values.length;
   const room = Math.max(slots ?? n, n);
   if (n < 2 && room < 2) return { line: "", area: "" };
 
-  const peak = Math.max(min, ...values.filter((v): v is number => v != null));
+  const peak = Math.max(0, ...values.filter((v): v is number => v != null));
   const top = max ?? peak;
-  const span = top - min > 0 ? top - min : 1;
+  const span = top > 0 ? top : 1;
   const x = (i: number) => ((room - n + i) / (room - 1)) * W;
-  const y = (v: number) => H - Math.min(Math.max((v - min) / span, 0), 1) * 30;
+  const y = (v: number) => H - Math.min(Math.max(v / span, 0), 1) * 30;
 
   let line = "";
   let area = "";
@@ -62,7 +62,6 @@ export const Sparkline = ({
   points,
   tone = "1",
   max,
-  min,
   slots,
   area = false,
   floor = false,
@@ -73,7 +72,6 @@ export const Sparkline = ({
   tone?: ChartTone;
   // The top of the scale; the highest point when not given.
   max?: number;
-  min?: number;
   // How many points a full line has; fewer sit at the right.
   slots?: number;
   // Shade the area under the line.
@@ -85,7 +83,7 @@ export const Sparkline = ({
   // Size and layout only.
   className?: string;
 }) => {
-  const paths = sparkPaths(points, { max, min, slots });
+  const paths = sparkPaths(points, { max, slots });
   return (
     <svg
       className={cx(className ?? "block h-8 w-full", toneText[tone])}

@@ -20,6 +20,7 @@ use meridian_proto::agent::telemetry::{
     BATCH_HEADER, MACHINE_HEADER, MAX_BATCH_ID_BYTES, MAX_TELEMETRY_BYTES, SKIPPED_HEADER, Table,
     TelemetryCode, TelemetryRefusal,
 };
+use meridian_proto::runtime::report;
 
 use super::limit::Budget;
 use super::resolve::Resolver;
@@ -28,7 +29,6 @@ use crate::agents::{self, AgentToken};
 use crate::api::AppState;
 use crate::clickhouse::ClickHouseError;
 use crate::join::bearer;
-use crate::report::report;
 
 /// What the endpoint keeps between requests: each server's byte budget and
 /// the ids it has looked up.

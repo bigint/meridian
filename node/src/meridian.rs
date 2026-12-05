@@ -184,11 +184,6 @@ impl Meridian {
         })
     }
 
-    /// Meridian's base URL, without a trailing slash.
-    pub fn base(&self) -> &str {
-        &self.base
-    }
-
     /// `path` (`/agent/desired`) under Meridian's base URL, keeping any
     /// prefix the base has.
     pub fn url(&self, path: &str) -> Result<Url, MeridianError> {
@@ -205,12 +200,6 @@ impl Meridian {
     /// agent token.
     pub fn request_to(&self, method: Method, url: Url) -> RequestBuilder {
         self.client.request(method, url).bearer_auth(&self.token)
-    }
-
-    /// The underlying client, for a request [`Meridian::request`] doesn't
-    /// fit.
-    pub fn client(&self) -> &reqwest::Client {
-        &self.client
     }
 }
 

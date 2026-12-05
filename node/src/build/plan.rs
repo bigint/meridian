@@ -47,7 +47,7 @@ pub enum PlanError {
 }
 
 /// One program a build runs.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub(super) struct Step {
     pub program: &'static str,
     pub args: Vec<OsString>,

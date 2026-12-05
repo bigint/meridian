@@ -8,7 +8,7 @@ use time::OffsetDateTime;
 const RATE: f64 = 1_048_576.0;
 const WINDOW_SECONDS: f64 = 10.0;
 
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct ByteBudget {
     tokens: f64,
     /// The newest line stamp seen.

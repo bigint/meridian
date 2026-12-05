@@ -19,6 +19,12 @@ missing_errors_doc = "allow"
 missing_panics_doc = "allow"
 must_use_candidate = "allow"
 
+# A member lists only dependencies its code uses. Cargo checks this itself,
+# across all of a package's targets; rustc's own unused_crate_dependencies
+# never fires under cargo, which asks it to stay quiet.
+[workspace.lints.cargo]
+unused_dependencies = "deny"
+
 [workspace.dependencies]
 meridian-proto = { path = "proto" }
 

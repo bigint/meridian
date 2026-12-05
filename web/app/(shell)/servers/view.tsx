@@ -22,7 +22,7 @@ export const ServersView = () => {
   useCrumbs([{ label: "Servers", href: "/servers" }]);
   const [range, setRange] = useRange();
   const [issuesFor, setIssuesFor] = useState<number | null>(null);
-  const list = useQuery(queries.servers({}));
+  const list = useQuery(queries.servers());
 
   if (!list.data) return <Pending queries={[list]} />;
 

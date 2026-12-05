@@ -48,7 +48,7 @@ export const JoinForm = () => {
   const newcomer = (list: Server[] | undefined) =>
     known.current ? list?.find((s) => !known.current?.has(s.id)) : undefined;
   const servers = useQuery({
-    ...queries.servers({}),
+    ...queries.servers(),
     // Watching for the new server starts with the command and stops once it
     // is here.
     refetchInterval: (query) =>

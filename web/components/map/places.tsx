@@ -92,7 +92,7 @@ const figures = (ids: number[], last: Map<string, number>): Figures => {
 export const Places = ({ map }: { map: WorldMap }) => {
   const services = new Map(map.services.map((a) => [a.id, a]));
   const servers = new Map(map.servers.map((s) => [s.id, s]));
-  const all = useQuery(queries.servers({}));
+  const all = useQuery(queries.servers());
   const where = new Map((all.data?.servers ?? []).map((s) => [s.id, s]));
   const history = useQuery(
     queries.historySeries({

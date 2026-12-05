@@ -20,10 +20,10 @@ use hyper::upgrade::OnUpgrade;
 use hyper_util::client::legacy::Client;
 use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::rt::{TokioExecutor, TokioIo, TokioTimer};
+use meridian_proto::runtime::report;
 
 use crate::api::AppState;
 use crate::middleware::request_host;
-use crate::report::report;
 
 /// What the proxy answers while Next.js isn't ready or can't be reached.
 pub const STARTING_BODY: &str = "Meridian is starting. Try again in a moment.";

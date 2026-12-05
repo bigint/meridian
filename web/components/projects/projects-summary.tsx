@@ -9,7 +9,7 @@ import { change, type ServiceSummary, tally, tileOf } from "./data";
 
 type HistorySummary = components["schemas"]["HistorySummary"];
 type Deployment = components["schemas"]["Deployment"];
-type Read<T> = { isPending: boolean; error: unknown; data: T | undefined };
+type Read<T> = { error: unknown; data: T | undefined };
 
 const DAY = 86_400_000;
 // The week's deploy count reads the newest this many fleet-wide.

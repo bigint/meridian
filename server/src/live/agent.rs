@@ -25,6 +25,7 @@ use bytes::Bytes;
 use meridian_proto::agent::line::{
     AgentFrame, BACKLOG, Hello, LINE_PROTOCOL, MAX_FRAME_BYTES, PING_INTERVAL, ServerMessage,
 };
+use meridian_proto::runtime::report;
 use sqlx::PgPool;
 use tokio::sync::mpsc;
 use tokio::time::Instant;
@@ -35,7 +36,6 @@ use super::traffic::FLEET;
 use super::{Hub, refuse, socket, tail_message, watch_message};
 use crate::agents::{self, AgentToken};
 use crate::api::AppState;
-use crate::report::report;
 
 /// The least time between two stats frames passed on.
 const MIN_FRAME_GAP: Duration = Duration::from_millis(500);

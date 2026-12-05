@@ -1,7 +1,7 @@
 //! Parsers for the `/proc` files the host's numbers come from.
 
 /// The aggregate `cpu` line of `/proc/stat`, in clock ticks.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy)]
 pub struct CpuTimes {
     pub busy: u64,
     pub total: u64,

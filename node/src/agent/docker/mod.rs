@@ -51,7 +51,7 @@ impl From<BollardError> for DockerError {
 
 /// A container as the list shows it: enough to decide what to inspect or
 /// follow.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct Listed {
     /// The full id.
     pub id: String,
@@ -63,7 +63,7 @@ pub struct Listed {
 }
 
 /// A container as inspect shows it: only the fields the agent reports.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug)]
 pub struct Inspected {
     pub id: String,
     pub name: String,

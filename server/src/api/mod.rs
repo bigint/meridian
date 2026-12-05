@@ -151,7 +151,7 @@ use utoipa::openapi::{InfoBuilder, OpenApi, Ref, RefOr};
 use utoipa_axum::router::OpenApiRouter;
 
 pub use self::error::ApiError;
-pub use self::extract::{ClientIp, JsonBody, Path, Query, SignedIn};
+use self::extract::{ClientIp, JsonBody, Path, Query, SignedIn};
 pub use self::state::AppState;
 use crate::{buildjobs, desired, ingest, join, live, telemetry, web};
 

@@ -63,7 +63,7 @@ fn status(err: &BollardError) -> Option<u16> {
 }
 
 /// The host's Docker Engine. Cheap to clone.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct Engine {
     docker: Docker,
 }

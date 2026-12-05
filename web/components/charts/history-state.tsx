@@ -6,7 +6,6 @@ import { ApiError } from "@/lib/api/client";
 
 // A read as React Query hands it over: useQuery's result fits.
 type Read<T> = {
-  isPending: boolean;
   error: unknown;
   data: T | undefined;
   refetch?: () => unknown;

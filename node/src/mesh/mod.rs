@@ -23,20 +23,25 @@ use tokio_util::sync::CancellationToken;
 
 pub use self::key::KeyError;
 #[cfg(target_os = "linux")]
-pub use self::linux::{ApplyError, FirewallError, KernelError, UserspaceError};
+use self::linux::ApplyError;
 use crate::env_or;
 
 /// The mesh's network interface.
+#[cfg(target_os = "linux")]
 pub const INTERFACE: &str = "wg0";
 /// Leaves room for WireGuard's overhead inside a 1500-byte packet.
+#[cfg(target_os = "linux")]
 pub const MTU: u32 = 1420;
 /// Holds every node's container subnet.
+#[cfg(target_os = "linux")]
 pub const CONTAINER_RANGE: &str = "10.211.0.0/16";
 /// Holds every server's mesh address.
+#[cfg(target_os = "linux")]
 pub const SERVER_RANGE: &str = "10.210.0.0/16";
 /// The bridge of BuildKit's Docker network on a builder, where every
 /// build's own code runs: kept off the other two ranges. Matched by
 /// interface, not address, since a privileged build can forge its source.
+#[cfg(target_os = "linux")]
 pub const BUILD_BRIDGE: &str = "meridian-build";
 /// Where the private key lives unless `MERIDIAN_MESH_KEY` says otherwise.
 pub const DEFAULT_KEY_PATH: &str = "/var/lib/meridian-node/wg.key";
@@ -49,11 +54,13 @@ pub fn key_path_from_env() -> PathBuf {
 /// The mesh could not be read or applied.
 #[derive(Debug, thiserror::Error)]
 pub enum MeshError {
+    #[cfg(not(target_os = "linux"))]
     #[error("Meridian's mesh needs Linux")]
     NeedsLinux,
     #[error(transparent)]
     Key(#[from] KeyError),
     /// The key file's work ran on a blocking thread that didn't finish.
+    #[cfg(target_os = "linux")]
     #[error("reading the mesh key")]
     KeyTask(#[source] tokio::task::JoinError),
     #[cfg(target_os = "linux")]

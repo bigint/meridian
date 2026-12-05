@@ -51,7 +51,7 @@ pub fn user_agent() -> String {
 }
 
 /// What `meridian-node` needs, from its flag and the environment.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct Config {
     pub meridian: meridian::Config,
     /// `--interval`: how often to poll Meridian.

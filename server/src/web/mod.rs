@@ -22,7 +22,7 @@ use axum::body::Body;
 use hyper_util::client::legacy::Client;
 use hyper_util::client::legacy::connect::HttpConnector;
 
-pub use self::proxy::{STARTING_BODY, proxy};
+pub use self::proxy::proxy;
 use self::supervisor::Supervisor;
 use crate::api::AppState;
 use crate::tasks::Tasks;
@@ -51,12 +51,6 @@ impl Web {
 
     fn set_ready(&self, ready: bool) {
         self.ready.store(ready, Ordering::Relaxed);
-    }
-}
-
-impl Default for Web {
-    fn default() -> Self {
-        Self::new()
     }
 }
 

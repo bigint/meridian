@@ -37,7 +37,7 @@ use sqlx::PgConnection;
 use sqlx::types::Json;
 use time::OffsetDateTime;
 
-pub use self::admit::join;
+use self::admit::join;
 pub(crate) use self::handler::answer as json_line;
 use crate::agents;
 use crate::api::AppState;

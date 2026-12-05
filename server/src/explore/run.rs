@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
+use meridian_proto::runtime::report;
 use serde::Deserialize;
 use serde_json::{Value as Json, json};
 use time::format_description::well_known::Rfc3339;
@@ -16,7 +17,6 @@ use super::{Code, Error};
 use crate::api::model::HistoryWarning;
 use crate::clickhouse::{self, ClickHouseError};
 use crate::history::{self, Labeler};
-use crate::report::report;
 use crate::store::Store;
 
 /// About how many steps a histogram has.

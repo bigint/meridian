@@ -32,9 +32,8 @@ use std::fmt;
 
 use serde::{Deserialize, Deserializer};
 use sqlx::PgExecutor;
-use time::OffsetDateTime;
 
-pub use self::client::{Client, Record, Tunnel};
+use self::client::{Client, Record};
 pub use self::reconciler::{Reconciler, spawn};
 use crate::store::Store;
 use crate::vault::{Binding, Secret, Vault, VaultError, secrets};
@@ -48,8 +47,6 @@ pub const EVERY: std::time::Duration = std::time::Duration::from_secs(30);
 
 #[derive(Debug, thiserror::Error)]
 pub enum CloudflareError {
-    #[error("cloudflare: not connected")]
-    NotConnected,
     #[error("cloudflare: keeping the token needs MERIDIAN_SECRETS_KEY")]
     NoVault,
     #[error(transparent)]
@@ -193,7 +190,6 @@ pub async fn tunnel_token(
 /// How the last pass went.
 #[derive(Clone, Debug, Default)]
 pub struct Status {
-    pub at: Option<OffsetDateTime>,
     pub problems: Vec<String>,
     /// The problems that name one domain, by name: the record it wanted for
     /// that domain and couldn't make.

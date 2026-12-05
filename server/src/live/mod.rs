@@ -35,12 +35,13 @@
 //! # Grants
 //!
 //! A logs or traffic page streams with the grant its JSON carried (signed by
-//! [`Grants`], for the signed-in user, lasting [`GRANT_LASTS`]). The grant's
-//! subject is exactly what the page shows:
+//! [`Grants`], for the signed-in user, lasting
+//! [`GRANT_LASTS`](crate::auth::grants::GRANT_LASTS)). The grant's subject
+//! is exactly what the page shows:
 //!
 //! - `["logs", "<placement id>", …]`: one to [`MAX_PLACEMENTS`] placement
 //!   ids, in decimal.
-//! - `["traffic", "fleet"]`: the Traffic page ([`FLEET`]).
+//! - `["traffic", "fleet"]`: the Traffic page ([`FLEET`](traffic::FLEET)).
 //!
 //! [`Hub::service_logs`], [`Hub::placement_logs`], [`Hub::project_logs`]
 //! and [`Hub::fleet_traffic`] build the logs and traffic pages' JSON with
@@ -79,11 +80,9 @@ use tokio::time::{Instant, MissedTickBehavior};
 use tokio_util::sync::CancellationToken;
 
 use self::frames::{to_agent, to_page};
-pub use self::pages::PagesError;
 use self::registry::{ConnId, LEASE, Registry, whole_seconds};
-pub use self::traffic::FLEET;
 use crate::api::AppState;
-pub use crate::auth::grants::{GRANT_LASTS, Grants};
+use crate::auth::grants::Grants;
 use crate::store::Store;
 use crate::tasks::Tasks;
 

@@ -28,7 +28,7 @@ use anyhow::Context as _;
 use meridian_proto::runtime::report;
 use tokio_util::sync::CancellationToken;
 
-pub use self::config::{Config, ConfigError};
+pub use self::config::Config;
 use self::docker::Docker;
 use self::hub::StatsHub;
 use self::reporter::Reporter;

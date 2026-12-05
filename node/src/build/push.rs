@@ -68,7 +68,7 @@ pub enum PushError {
 }
 
 /// What a descriptor in an index or a manifest says about a blob.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Descriptor {
     #[serde(default)]

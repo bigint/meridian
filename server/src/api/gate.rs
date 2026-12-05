@@ -10,12 +10,12 @@ use axum::extract::{Request, State};
 use axum::http::{HeaderMap, Method, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
+use meridian_proto::runtime::report;
 
 use super::error::{ApiError, REQUEST_ID};
 use super::extract::SignedIn;
 use super::state::AppState;
 use crate::auth::COOKIE;
-use crate::report::report;
 
 /// The routes under `/api` that answer signed out: reading, starting and
 /// ending a session, and first run.

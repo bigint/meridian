@@ -20,13 +20,13 @@ const tagClass =
   "inline-flex items-center rounded-sm bg-info-soft px-1.25 text-2xs font-medium whitespace-nowrap text-info";
 
 // One deploy's tag: a link to the deployment when there is one.
-const TagLabel = ({ mark, className }: { mark: Mark; className?: string }) => {
+const TagLabel = ({ mark }: { mark: Mark }) => {
   return mark.href ? (
-    <Link href={mark.href} className={cx(tagClass, className)}>
+    <Link href={mark.href} className={tagClass}>
       {mark.label}
     </Link>
   ) : (
-    <span className={cx(tagClass, className)}>{mark.label}</span>
+    <span className={tagClass}>{mark.label}</span>
   );
 };
 

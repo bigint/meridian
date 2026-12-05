@@ -5,13 +5,14 @@
 
 use std::time::Duration;
 
+use meridian_proto::runtime::report;
 use serde::Deserialize;
+use serde::de::IgnoredAny;
 use tokio_util::sync::CancellationToken;
 
 use super::{ClickHouseError, Client, Conn, Params, first_line, scrub, set};
 use crate::api::AppState;
 use crate::history;
-use crate::report::report;
 use crate::store::Store;
 use crate::tasks::Tasks;
 
@@ -99,12 +100,7 @@ impl Client {
     /// Whether ClickHouse answers, naming no database: it may not be made
     /// yet.
     async fn ping(&self, conn: &Conn) -> Result<(), ClickHouseError> {
-        #[derive(Deserialize)]
-        struct One {
-            #[allow(dead_code, reason = "decoded to check the answer's shape")]
-            one: u8,
-        }
-        self.read_rows::<One>(&bare(conn), "SELECT 1 AS one", &Params::new())
+        self.read_rows::<IgnoredAny>(&bare(conn), "SELECT 1 AS one", &Params::new())
             .await
             .map(drop)
     }

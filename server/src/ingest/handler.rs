@@ -15,6 +15,7 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use flate2::read::GzDecoder;
 use meridian_proto::agent::snapshot::MAX_SNAPSHOT_BYTES;
+use meridian_proto::runtime::report;
 use serde::Serialize;
 
 use super::limit::{FLEET_CEILING, PER_SENDER, WINDOW};
@@ -23,7 +24,6 @@ use super::{Job, check};
 use crate::agents;
 use crate::api::AppState;
 use crate::join::{bearer, json_line};
-use crate::report::report;
 
 /// What a full queue tells the agent to wait.
 const QUEUE_RETRY_AFTER: Duration = Duration::from_secs(15);

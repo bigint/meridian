@@ -1,8 +1,6 @@
 //! Drift: how what a server runs compares with what Meridian placed there.
 //! It is computed on read and never stored.
 
-use std::fmt;
-
 /// A cell's drift state.
 #[derive(
     Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, utoipa::ToSchema,
@@ -105,12 +103,6 @@ impl State {
         } else {
             Self::Drifted
         })
-    }
-}
-
-impl fmt::Display for State {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
     }
 }
 

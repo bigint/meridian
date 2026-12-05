@@ -3,7 +3,6 @@
 //! keeps a copy that drifts.
 
 use std::collections::BTreeMap;
-use std::fmt;
 
 use serde::{Deserialize, Serialize};
 use sqlx::PgExecutor;
@@ -42,21 +41,14 @@ impl Role {
     }
 }
 
-impl fmt::Display for Role {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
-    }
-}
-
 /// A row of `servers`. Read it with [`get`] or [`live`], or with your own
-/// `query_as::<_, Server>` that selects every column:
+/// `query_as::<_, Server>` that selects its columns:
 ///
 /// ```sql
 /// SELECT id, machine_id, name, hostname, labels,
 ///   latitude, longitude, agent_version, interval_seconds, last_seen_at, node_seen_at,
 ///   roles, public_ip, mesh_index, node_index,
-///   wg_public_key, proxy_address, memory_free, collect_health,
-///   collect_reported_at, deleted_at, created_at, updated_at
+///   wg_public_key, proxy_address, memory_free, collect_health, deleted_at
 /// FROM servers ...
 /// ```
 #[derive(Clone, Debug, sqlx::FromRow)]
@@ -89,10 +81,7 @@ pub struct Server {
     pub memory_free: Option<i64>,
     /// The agent's report on what it ships, a JSON object as it sent it.
     pub collect_health: Option<sqlx::types::Json<serde_json::Value>>,
-    pub collect_reported_at: Option<OffsetDateTime>,
     pub deleted_at: Option<OffsetDateTime>,
-    pub created_at: OffsetDateTime,
-    pub updated_at: OffsetDateTime,
 }
 
 impl Server {
@@ -126,8 +115,7 @@ pub async fn get(db: impl PgExecutor<'_>, id: i64) -> Result<Option<Server>, sql
         "SELECT id, machine_id, name, hostname, labels,
              latitude, longitude, agent_version, interval_seconds, last_seen_at, node_seen_at,
              roles, public_ip, mesh_index, node_index,
-             wg_public_key, proxy_address, memory_free, collect_health,
-             collect_reported_at, deleted_at, created_at, updated_at
+             wg_public_key, proxy_address, memory_free, collect_health, deleted_at
            FROM servers WHERE id = $1",
     )
     .bind(id)
@@ -141,8 +129,7 @@ pub async fn live(db: impl PgExecutor<'_>) -> Result<Vec<Server>, sqlx::Error> {
         "SELECT id, machine_id, name, hostname, labels,
              latitude, longitude, agent_version, interval_seconds, last_seen_at, node_seen_at,
              roles, public_ip, mesh_index, node_index,
-             wg_public_key, proxy_address, memory_free, collect_health,
-             collect_reported_at, deleted_at, created_at, updated_at
+             wg_public_key, proxy_address, memory_free, collect_health, deleted_at
            FROM servers WHERE deleted_at IS NULL ORDER BY id",
     )
     .fetch_all(db)
@@ -156,8 +143,7 @@ pub async fn live_nodes(db: impl PgExecutor<'_>) -> Result<Vec<Server>, sqlx::Er
         "SELECT id, machine_id, name, hostname, labels,
              latitude, longitude, agent_version, interval_seconds, last_seen_at, node_seen_at,
              roles, public_ip, mesh_index, node_index,
-             wg_public_key, proxy_address, memory_free, collect_health,
-             collect_reported_at, deleted_at, created_at, updated_at
+             wg_public_key, proxy_address, memory_free, collect_health, deleted_at
            FROM servers WHERE deleted_at IS NULL AND node_index IS NOT NULL ORDER BY id",
     )
     .fetch_all(db)

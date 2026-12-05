@@ -13,6 +13,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use bytes::Bytes;
 use meridian_proto::agent::line::BACKLOG;
+use meridian_proto::runtime::report;
 use sqlx::PgPool;
 use tokio::sync::watch::{self, error::RecvError};
 use tokio::time::Instant;
@@ -23,7 +24,6 @@ use super::traffic::FLEET;
 use super::{Hub, MAX_PLACEMENTS, Placement, RENEW_EVERY, SILENCE, placements_limit, socket};
 use crate::api::AppState;
 use crate::api::gate::session_token;
-use crate::report::report;
 
 /// The largest message a page sends: `renew`.
 const MAX_MESSAGE: usize = 1024;

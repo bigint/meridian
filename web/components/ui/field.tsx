@@ -17,22 +17,14 @@ const layouts = {
 // The inputs inside need no classes: the base layer styles them.
 export const Fields = ({
   layout = "stack",
-  className,
   children
 }: {
   layout?: keyof typeof layouts;
-  // Layout only: margin, alignment.
-  className?: string;
   children: React.ReactNode;
 }) => {
   const group = (
     <div
-      className={cx(
-        layout !== "columns" && "flex",
-        layouts[layout],
-        "gap-4",
-        className
-      )}
+      className={cx(layout !== "columns" && "flex", layouts[layout], "gap-4")}
     >
       {children}
     </div>
@@ -52,22 +44,18 @@ export const Fields = ({
 // inputs are smaller (the base layer reads data-dense).
 export const Filters = ({
   align = "end",
-  className,
   action,
   onSubmit,
   children
 }: {
   align?: "end" | "center";
-  // Layout only: margin, alignment.
-  className?: string;
   action?: string;
   onSubmit?: React.FormEventHandler<HTMLFormElement>;
   children: React.ReactNode;
 }) => {
   const look = cx(
     "flex flex-wrap gap-3",
-    align === "center" ? "items-center" : "items-end",
-    className
+    align === "center" ? "items-center" : "items-end"
   );
   if (action !== undefined) {
     return (
@@ -101,15 +89,13 @@ export const Hint = ({
 };
 
 // Field is a label, a control, a hint and its errors. name is the key in
-// errors and, unless htmlFor says otherwise, the id of the control. A group of
-// controls (radios) is a fieldset: the label becomes its legend.
+// errors and, unless htmlFor says otherwise, the id of the control.
 export const Field = ({
   label: text,
   hint,
   name,
   htmlFor,
   errors,
-  as = "div",
   className,
   children
 }: {
@@ -118,19 +104,16 @@ export const Field = ({
   name: string;
   htmlFor?: string;
   errors?: Errors;
-  as?: "div" | "fieldset";
   // Layout only: margin, alignment.
   className?: string;
   children: React.ReactNode;
 }) => {
-  const Root = as;
   const errorId = `${htmlFor ?? name}-error`;
   const hintId = `${htmlFor ?? name}-hint`;
   const failing = Boolean(errors?.[name]?.length);
   // A single plain input, select or textarea gets its hint and its errors
   // tied to it, so a screen reader reads them with the control.
   const plain =
-    as === "div" &&
     isValidElement<Record<string, unknown>>(children) &&
     typeof children.type === "string";
   const control =
@@ -148,30 +131,23 @@ export const Field = ({
         })
       : children;
   return (
-    <Root className={cx("flex flex-col gap-1", className)}>
-      {as === "fieldset" ? (
-        <legend className={label}>{text}</legend>
-      ) : (
-        <label htmlFor={htmlFor ?? name} className={label}>
-          {text}
-        </label>
-      )}
+    <div className={cx("flex flex-col gap-1", className)}>
+      <label htmlFor={htmlFor ?? name} className={label}>
+        {text}
+      </label>
       {control}
       {hint && <Hint id={hintId}>{hint}</Hint>}
       <FieldErrors errors={errors} name={name} id={errorId} />
-    </Root>
+    </div>
   );
 };
 
 // Check is a checkbox or radio with its text, which may run to several lines.
 export const Check = ({
   align = "start",
-  className,
   children
 }: {
   align?: "start" | "center";
-  // Layout only: margin.
-  className?: string;
   children: React.ReactNode;
 }) => {
   return (
@@ -179,8 +155,7 @@ export const Check = ({
     <label
       className={cx(
         "flex gap-2 text-sm",
-        align === "center" ? "items-center" : "items-start",
-        className
+        align === "center" ? "items-center" : "items-start"
       )}
     >
       {children}

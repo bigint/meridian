@@ -22,7 +22,7 @@ export const NodesCard = ({
   id: number;
   nodeIds: number[];
 }) => {
-  const servers = useQuery(queries.servers({}));
+  const servers = useQuery(queries.servers());
   const [some, setSome] = useState(nodeIds.length > 0);
   const save = useAction({
     run: (form: FormData) => setProjectNodes(id, form),

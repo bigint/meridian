@@ -18,7 +18,7 @@ import { queries } from "@/lib/api/queries";
 export const AgentsView = () => {
   useCrumbs([{ label: "Agents", href: "/agents" }]);
   const tokens = useQuery(queries.agentTokens());
-  const servers = useQuery(queries.servers({}));
+  const servers = useQuery(queries.servers());
   const [connecting, setConnecting] = useState(false);
   if (!tokens.data || !servers.data) {
     return <Pending queries={[tokens, servers]} />;

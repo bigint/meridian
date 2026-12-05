@@ -6,6 +6,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use meridian_proto::runtime::report;
 use tokio::sync::Notify;
 use tokio::time::{Instant, MissedTickBehavior};
 use tokio_util::sync::CancellationToken;
@@ -16,7 +17,6 @@ use super::pass::Pass;
 use super::{Client, CloudflareError, EVERY, Status, rows, settings, token};
 use crate::api::AppState;
 use crate::live::Hub;
-use crate::report::report;
 use crate::store::{self, Store};
 use crate::tasks::Tasks;
 use crate::vault::{Secret, Vault, secrets};
@@ -161,7 +161,6 @@ impl Reconciler {
         let mut pass = Pass::new(store, vault, settings, client);
         let error = pass.run().await.err();
         self.set_last(Status {
-            at: Some(store::now()),
             problems: pass.problems,
             domains: pass.domains,
         });

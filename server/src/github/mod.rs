@@ -6,14 +6,10 @@
 //!
 //! Interface others use (the integrations endpoints, owned by
 //! server-cloudflare, set and clear the token): [`check_token`],
-//! [`save_token`], [`load_token`], [`delete_token`], [`token_from`] and
-//! [`use_github`].
+//! [`save_token`], [`delete_token`], [`token_from`] and [`use_github`].
 
 mod poll;
 mod token;
 
 pub use self::poll::{POLL_INTERVAL, poll};
-pub use self::token::{
-    GitHubError, TokenFrom, check_token, delete_token, load_token, save_token, token_from,
-    use_github,
-};
+pub use self::token::{TokenFrom, check_token, delete_token, save_token, token_from, use_github};

@@ -23,7 +23,7 @@ const MAX_UDP_PAYLOAD: u16 = 1232;
 const MIN_UDP_PAYLOAD: usize = 512;
 
 /// What a query came over: a UDP answer has a size limit.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy)]
 pub(super) enum Transport {
     Udp,
     Tcp,

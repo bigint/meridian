@@ -93,7 +93,7 @@ impl DeployError {
 }
 
 /// Deploys units on this host.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug)]
 pub struct Deployer<'a> {
     pub engine: &'a Engine,
     pub proxy: Proxy<'a>,

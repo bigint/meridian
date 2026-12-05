@@ -5,6 +5,7 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
+use meridian_proto::runtime::report;
 use serde_json::json;
 
 use super::convert::{deployment_out, deployment_with_actor};
@@ -16,7 +17,6 @@ use crate::auth::{DEPLOY_RETRY_AFTER, User};
 use crate::deployments::{self, DeployError, Head, Kind, Request};
 use crate::events::{self, Event, Subject, SubjectType};
 use crate::githost::GitError;
-use crate::report::report;
 use crate::service::{self, KIND_REPO};
 use crate::store;
 

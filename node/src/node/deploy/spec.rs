@@ -29,7 +29,7 @@ const DEFAULT_HEALTH_PATH: &str = "/";
 const CAP_DROP: [&str; 1] = ["NET_RAW"];
 
 /// How a unit's container is named, labelled and checked.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct Target<'a> {
     pub unit: &'a Unit,
     /// `svc-<service>`: the containers' app, and the proxy's service.

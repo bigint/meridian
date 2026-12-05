@@ -1,9 +1,11 @@
 //! Schemas the derive can't write the way the contract does.
 
 use serde::Serialize;
-use utoipa::PartialSchema;
-use utoipa::openapi::RefOr;
+use utoipa::openapi::content::ContentBuilder;
+use utoipa::openapi::response::{Response, ResponseBuilder};
 use utoipa::openapi::schema::{Schema, SchemaType, Type};
+use utoipa::openapi::{Ref, RefOr};
+use utoipa::{PartialSchema, ToSchema};
 
 /// An inline string enum with a description. The derive writes a described
 /// inline enum as an `allOf` of the enum and an object carrying the
@@ -43,4 +45,21 @@ pub fn enum_with_default<E: PartialSchema + Serialize + Default>() -> RefOr<Sche
         object.default = serde_json::to_value(E::default()).ok();
     }
     schema
+}
+
+/// A shared answer, `name` in the contract's responses: a `T` as JSON,
+/// described for people. The derive writes one only from a type holding a
+/// `T`, which nothing would build.
+pub fn json_response<'r, T: ToSchema>(
+    name: &'r str,
+    description: &str,
+) -> (&'r str, RefOr<Response>) {
+    let content = ContentBuilder::new()
+        .schema(Some(Ref::from_schema_name(T::name())))
+        .build();
+    let response = ResponseBuilder::new()
+        .description(description)
+        .content("application/json", content)
+        .build();
+    (name, RefOr::T(response))
 }

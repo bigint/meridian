@@ -8,7 +8,7 @@ use tokio::time::Instant;
 /// How far one message can extend a lease.
 const MAX_LEASE: Duration = Duration::from_secs(120);
 
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Default)]
 pub struct Lease {
     until: Option<Instant>,
 }

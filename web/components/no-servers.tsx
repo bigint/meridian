@@ -20,7 +20,7 @@ export const ServersGate = ({
   href: string;
   children: React.ReactNode;
 }) => {
-  const read = useQuery(queries.servers({}));
+  const read = useQuery(queries.servers());
   if (!read.data) return <Pending queries={[read]} />;
   if (read.data.servers.length > 0) return children;
   return <NoServers title={title} href={href} />;

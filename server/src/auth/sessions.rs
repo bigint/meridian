@@ -27,7 +27,6 @@ pub const TOUCH_EVERY: Duration = Duration::hours(1);
 #[derive(Clone, Debug)]
 pub struct Session {
     pub id: i64,
-    pub user_id: i64,
     pub created_at: OffsetDateTime,
     pub last_used_at: OffsetDateTime,
 }
@@ -104,7 +103,6 @@ impl Auth {
             .map_err(AuthError::store("start session"))?;
         let session = Session {
             id,
-            user_id,
             created_at: now,
             last_used_at: now,
         };
@@ -132,7 +130,6 @@ impl Auth {
 
         let mut session = Session {
             id: row.id,
-            user_id: row.user_id,
             created_at: row.created_at,
             last_used_at: row.last_used_at,
         };

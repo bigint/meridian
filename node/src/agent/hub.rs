@@ -121,7 +121,7 @@ impl Drop for HubLease {
 }
 
 /// A container's latest two samples.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Default)]
 pub struct Samples {
     prev: Option<Counters>,
     cur: Option<Counters>,

@@ -8,13 +8,12 @@ export type Level = NonNullable<Filters["levels"]>[number];
 export type Status = NonNullable<Filters["status"]>[number];
 export type Stream = NonNullable<Filters["stream"]>;
 
-export const SOURCES: Source[] = ["logs", "build_logs", "http"];
+const SOURCES: Source[] = ["logs", "build_logs", "http"];
 export const LEVELS: Level[] = ["error", "warn", "info", "debug"];
 export const STATUSES: Status[] = ["2xx", "3xx", "4xx", "5xx"];
 export const STREAMS: Stream[] = ["stdout", "stderr"];
 
-export const isSource = (v: unknown): v is Source =>
-  SOURCES.includes(v as Source);
+const isSource = (v: unknown): v is Source => SOURCES.includes(v as Source);
 
 const id = (v: string | null): number | undefined => {
   const n = Number(v);

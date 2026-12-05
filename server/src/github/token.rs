@@ -1,12 +1,12 @@
 //! The personal access token: the one kept in Settings, sealed, and which
 //! one the process's GitHub client uses.
 
+use meridian_proto::runtime::report;
 use serde::Deserialize;
 use sqlx::PgConnection;
 
 use crate::config::Config;
 use crate::githost::{GitHub, GitHubConfig};
-use crate::report::report;
 use crate::store::{self, Store};
 use crate::vault::{Secret, Vault, secrets};
 

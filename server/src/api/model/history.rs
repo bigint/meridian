@@ -3,12 +3,13 @@
 
 use serde::{Deserialize, Serialize};
 use utoipa::openapi::RefOr;
+use utoipa::openapi::response::Response;
 use utoipa::openapi::schema::{
     ArrayBuilder, KnownFormat, ObjectBuilder, Schema, SchemaFormat, SchemaType, Type,
 };
 use utoipa::{IntoParams, PartialSchema, ToResponse, ToSchema};
 
-use super::schema::enum_with_default;
+use super::schema::{enum_with_default, json_response};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 pub enum HistoryErrorCode {
@@ -27,21 +28,26 @@ pub struct HistoryError {
     pub message: String,
 }
 
-/// ClickHouse isn't answering (E_HISTORY_UNAVAILABLE).
-#[allow(
-    clippy::doc_markdown,
-    reason = "the doc comment is the contract's description, word for word"
-)]
-#[derive(ToResponse)]
-pub struct HistoryUnavailable(pub HistoryError);
+// The 503 answer of every route that reads ClickHouse.
+pub struct HistoryUnavailable;
 
-/// A parameter is wrong (E_PARAM).
-#[allow(
-    clippy::doc_markdown,
-    reason = "the doc comment is the contract's description, word for word"
-)]
-#[derive(ToResponse)]
-pub struct HistoryInvalid(pub HistoryError);
+impl<'r> ToResponse<'r> for HistoryUnavailable {
+    fn response() -> (&'r str, RefOr<Response>) {
+        json_response::<HistoryError>(
+            "HistoryUnavailable",
+            "ClickHouse isn't answering (E_HISTORY_UNAVAILABLE).",
+        )
+    }
+}
+
+// The 422 answer of every history read.
+pub struct HistoryInvalid;
+
+impl<'r> ToResponse<'r> for HistoryInvalid {
+    fn response() -> (&'r str, RefOr<Response>) {
+        json_response::<HistoryError>("HistoryInvalid", "A parameter is wrong (E_PARAM).")
+    }
+}
 
 // `[t, v]`: `t` in Unix seconds, `v` null where nothing was kept. A tuple
 // struct is a JSON array, and `t` stays an integer on the wire.

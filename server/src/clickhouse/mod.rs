@@ -30,15 +30,14 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use bytes::Bytes;
+use meridian_proto::runtime::report;
 use serde::de::DeserializeOwned;
 use tokio::sync::Notify;
 
 pub use self::keeper::spawn;
 pub use self::params::{Params, ToParam, set};
 pub use self::schema::kept_days;
-pub use self::stats::TableStats;
 use crate::config::ClickHouseConfig;
-use crate::report::report;
 
 pub const TABLE_HOST_METRICS: &str = "host_metrics";
 pub const TABLE_CONTAINER_METRICS: &str = "container_metrics";

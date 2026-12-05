@@ -97,7 +97,6 @@ pub struct Link {
 /// The board's servers placed on the world.
 #[derive(Clone, Debug)]
 pub struct WorldMap<'a> {
-    pub board: &'a Board,
     /// In the order their first servers' ids come.
     pub sites: Vec<Site<'a>>,
     pub links: Vec<Link>,
@@ -161,7 +160,6 @@ impl<'a> WorldMap<'a> {
 
         let links = link(board, &sites, &site_of);
         Self {
-            board,
             sites,
             links,
             unlocated,

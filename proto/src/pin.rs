@@ -30,7 +30,7 @@ use rustls::{
 use rustls_pki_types::{CertificateDer, ServerName, UnixTime};
 
 /// What every pin starts with.
-pub const PIN_PREFIX: &str = "sha256//";
+const PIN_PREFIX: &str = "sha256//";
 
 /// The environment variable meridian-node and the agent read a pin from.
 pub const PIN_ENV: &str = "MERIDIAN_PIN";
@@ -41,20 +41,16 @@ pub struct Pin([u8; SHA256_OUTPUT_LEN]);
 
 impl Pin {
     /// The pin of a DER `SubjectPublicKeyInfo`, the whole SEQUENCE.
-    pub fn of_spki(spki: &[u8]) -> Self {
+    fn of_spki(spki: &[u8]) -> Self {
         let mut sum = [0; SHA256_OUTPUT_LEN];
         sum.copy_from_slice(digest(&SHA256, spki).as_ref());
         Self(sum)
     }
 
     /// The pin of `cert`'s key; an error when `cert` isn't a certificate.
-    pub fn of(cert: &CertificateDer<'_>) -> Result<Self, rustls::Error> {
+    fn of(cert: &CertificateDer<'_>) -> Result<Self, rustls::Error> {
         let parsed = ParsedCertificate::try_from(cert)?;
         Ok(Self::of_spki(parsed.subject_public_key_info().as_ref()))
-    }
-
-    pub fn as_bytes(&self) -> &[u8; SHA256_OUTPUT_LEN] {
-        &self.0
     }
 
     /// `MERIDIAN_PIN`'s value, trimmed: none when it is empty.
@@ -94,14 +90,14 @@ impl fmt::Debug for Pin {
 /// A `MERIDIAN_PIN` that isn't a pin.
 #[derive(Debug, thiserror::Error)]
 #[error("MERIDIAN_PIN must be sha256// and the base64 of a SHA-256, got {0:?}")]
-pub struct InvalidPin(pub String);
+pub struct InvalidPin(String);
 
 /// Meridian's certificate has another key than the pin.
 #[derive(thiserror::Error)]
 #[error("meridian's certificate is {got}, which doesn't match the pin {want}")]
-pub struct PinMismatch {
-    pub got: Pin,
-    pub want: Pin,
+struct PinMismatch {
+    got: Pin,
+    want: Pin,
 }
 
 /// The message itself: rustls shows a certificate error by its `Debug`.
@@ -114,7 +110,7 @@ impl fmt::Debug for PinMismatch {
 /// Trusts the one key a pin names, whatever the certificate's name, issuer
 /// or dates.
 #[derive(Debug)]
-pub struct PinnedVerifier {
+struct PinnedVerifier {
     pin: Pin,
     algorithms: WebPkiSupportedAlgorithms,
 }
@@ -122,15 +118,11 @@ pub struct PinnedVerifier {
 impl PinnedVerifier {
     /// A verifier for `pin` that checks handshake signatures with
     /// `provider`'s algorithms.
-    pub fn new(pin: Pin, provider: &CryptoProvider) -> Self {
+    fn new(pin: Pin, provider: &CryptoProvider) -> Self {
         Self {
             pin,
             algorithms: provider.signature_verification_algorithms,
         }
-    }
-
-    pub fn pin(&self) -> Pin {
-        self.pin
     }
 }
 
@@ -196,7 +188,7 @@ pub fn provider() -> CryptoProvider {
 /// [`provider`] narrowed to X25519MLKEM768: for connections between
 /// Meridian's own pieces, which all have it, so none falls back to a
 /// classical key exchange.
-pub fn post_quantum_provider() -> CryptoProvider {
+fn post_quantum_provider() -> CryptoProvider {
     CryptoProvider {
         kx_groups: vec![rustls::crypto::aws_lc_rs::kx_group::X25519MLKEM768],
         ..provider()

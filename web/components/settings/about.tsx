@@ -60,7 +60,7 @@ const Agents = ({ servers }: { servers: Server[] }) => {
 
 // AboutCard says which Meridian this is and what its agents run.
 export const AboutCard = ({ version }: { version: string }) => {
-  const servers = useQuery(queries.servers({}));
+  const servers = useQuery(queries.servers());
   return (
     <SettingsCard id="about" title="About">
       <CardBody>

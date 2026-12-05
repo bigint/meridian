@@ -14,7 +14,7 @@ const PULL_TIMEOUT: Duration = Duration::from_mins(10);
 
 /// An image reference split into its parts, `repo:tag@digest`, at the
 /// last `:` after the last `/`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug)]
 pub struct ImageRef<'a> {
     pub repo: &'a str,
     /// `latest` when the reference names none.

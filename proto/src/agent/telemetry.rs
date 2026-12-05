@@ -78,7 +78,7 @@ impl fmt::Display for Table {
 /// A `?table=` that names no table.
 #[derive(Debug, thiserror::Error)]
 #[error("unknown telemetry table {0:?}")]
-pub struct UnknownTable(pub String);
+pub struct UnknownTable(String);
 
 impl FromStr for Table {
     type Err = UnknownTable;
@@ -271,11 +271,5 @@ impl TelemetryCode {
             Self::TooLarge => "E_TOO_LARGE",
             Self::BadBody => "E_BAD_BODY",
         }
-    }
-}
-
-impl fmt::Display for TelemetryCode {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
     }
 }

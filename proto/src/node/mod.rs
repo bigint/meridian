@@ -230,17 +230,6 @@ pub enum RestartPolicy {
     Always,
 }
 
-impl RestartPolicy {
-    /// The policy as `docker run --restart` names it, without a retry count.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::No => "no",
-            Self::OnFailure => "on-failure",
-            Self::Always => "always",
-        }
-    }
-}
-
 /// What a node sends to `POST /agent/reports`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Report {
@@ -361,20 +350,4 @@ pub enum Role {
     Builder,
     /// Runs services' units.
     Node,
-}
-
-impl Role {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Control => "control",
-            Self::Builder => "builder",
-            Self::Node => "node",
-        }
-    }
-}
-
-impl fmt::Display for Role {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
-    }
 }

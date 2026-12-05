@@ -36,7 +36,6 @@ pub struct AgentToken {
     pub last_used_at: Option<OffsetDateTime>,
     pub revoked_at: Option<OffsetDateTime>,
     pub created_at: OffsetDateTime,
-    pub updated_at: OffsetDateTime,
 }
 
 /// The stored form of a token (or a join token): its SHA-256.
@@ -68,7 +67,7 @@ pub async fn create(
     let row = sqlx::query_as::<_, AgentToken>(
         "INSERT INTO agent_tokens (label, digest, fleet, created_at, updated_at)
          VALUES ($1, $2, $3, $4, $5)
-         RETURNING id, server_id, label, fleet, last_used_at, revoked_at, created_at, updated_at",
+         RETURNING id, server_id, label, fleet, last_used_at, revoked_at, created_at",
     )
     .bind(label)
     .bind(digest)
@@ -93,7 +92,7 @@ pub async fn find(
     }
     let digest = digest(token).to_vec();
     sqlx::query_as::<_, AgentToken>(
-        "SELECT id, server_id, label, fleet, last_used_at, revoked_at, created_at, updated_at
+        "SELECT id, server_id, label, fleet, last_used_at, revoked_at, created_at
          FROM agent_tokens WHERE digest = $1 AND revoked_at IS NULL",
     )
     .bind(digest)
@@ -105,7 +104,7 @@ pub async fn find(
 /// The token with this id, revoked or not.
 pub async fn get(db: impl PgExecutor<'_>, id: i64) -> Result<Option<AgentToken>, AgentTokenError> {
     sqlx::query_as::<_, AgentToken>(
-        "SELECT id, server_id, label, fleet, last_used_at, revoked_at, created_at, updated_at
+        "SELECT id, server_id, label, fleet, last_used_at, revoked_at, created_at
          FROM agent_tokens WHERE id = $1",
     )
     .bind(id)

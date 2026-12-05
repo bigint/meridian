@@ -9,11 +9,11 @@ use axum::extract::State;
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use meridian_proto::node::JoinRequest;
+use meridian_proto::runtime::report;
 use serde::Serialize;
 
 use super::{JoinError, join};
 use crate::api::AppState;
-use crate::report::report;
 
 /// The most of a join body that is read.
 const MAX_BODY: usize = 16 << 10;

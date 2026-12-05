@@ -34,10 +34,7 @@ use crate::deployments::{self, Deployment};
 use crate::join;
 use crate::servers::{Role, Server};
 
-pub use self::log::tail;
-pub use self::sweep::{
-    BUILDER_QUIET_AFTER, STALE_AFTER, SWEEP_EVERY, fail_quiet_builds, requeue_stale,
-};
+pub use self::sweep::{SWEEP_EVERY, fail_quiet_builds, requeue_stale};
 
 /// Where a builder's registry listens on the mesh.
 pub const REGISTRY_PORT: u16 = 5000;

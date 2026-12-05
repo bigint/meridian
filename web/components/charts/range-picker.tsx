@@ -34,16 +34,13 @@ export const useRange = (
 // The 1h to 30d switch above a page's tiles and charts.
 export const RangePicker = ({
   value,
-  onChange,
-  className
+  onChange
 }: {
   value: Range;
   onChange: (range: Range) => void;
-  // Layout only: margin.
-  className?: string;
 }) => {
   return (
-    <Segmented role="group" aria-label="Time range" className={className}>
+    <Segmented role="group" aria-label="Time range">
       {RANGES.map((range) => (
         <button
           key={range}

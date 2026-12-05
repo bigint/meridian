@@ -50,13 +50,11 @@ const REQUEST_DRAWN = [
 
 export type JSONObject = Record<string, unknown>;
 
-// A JSON line as drawn: segments are the runs on the line, hidden is the
-// fields left off it (they still answer the filter), and pretty is the whole
-// object, indented.
+// A JSON line as drawn: segments are the runs on the line, and hidden is the
+// fields left off it (they still answer the filter).
 type Structured = {
   segments: Segment[];
   hidden: string;
-  pretty: string;
 };
 
 // jsonObjectOf is a line that is one JSON object, parsed, or null for any
@@ -85,7 +83,6 @@ export const parseStructured = (
   const present = (key: string) => object[key] !== "" && object[key] !== null;
   const fields = (keys: string[]) =>
     keys.map((key) => `${key}=${shown(object[key])}`).join(" ");
-  const pretty = () => JSON.stringify(object, null, 2);
 
   if (isRequest(object)) {
     const hidden = fields(
@@ -95,8 +92,7 @@ export const parseStructured = (
     );
     return {
       segments: requestSegments(object, targets),
-      hidden,
-      pretty: pretty()
+      hidden
     };
   }
 
@@ -147,7 +143,7 @@ export const parseStructured = (
     segments.push({ text: `  +${rest.length} more`, classes: ["json-more"] });
   if (!segments.length) return null;
 
-  return { segments, hidden: fields(rest), pretty: pretty() };
+  return { segments, hidden: fields(rest) };
 };
 
 // Any JSON value as text. A parsed object can hold its own "toString" key,

@@ -5,7 +5,6 @@ import type { MouseEvent } from "react";
 import { useWidth } from "@/components/charts/use-width";
 import { Icon, iconOf } from "@/components/icon";
 import type { components } from "@/lib/api/schema";
-import { cx } from "@/lib/cx";
 import { driftLook } from "@/lib/states";
 import { pluralize } from "@/lib/text";
 
@@ -183,14 +182,11 @@ export const degrees = (text: string): number | null => {
 export const MiniMap = ({
   latitude,
   longitude,
-  what,
-  className
+  what
 }: {
   latitude: number | null;
   longitude: number | null;
   what: string;
-  // Layout only: width, margin.
-  className?: string;
 }) => {
   const placed =
     latitude !== null &&
@@ -206,7 +202,7 @@ export const MiniMap = ({
       role="img"
       aria-label={label}
       viewBox={`0 0 ${W} ${H}`}
-      className={cx("h-auto w-full max-w-72 shrink-0", className)}
+      className="h-auto w-full max-w-72 shrink-0"
     >
       <use href="/world.svg#land" className="text-line-strong" />
       {mark && (

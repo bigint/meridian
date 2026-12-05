@@ -8,14 +8,12 @@ export const IconButton = ({
   icon,
   label,
   dense = false,
-  tone = "plain",
   className,
   ...props
 }: {
   icon: IconName;
   label: string;
   dense?: boolean;
-  tone?: "plain" | "danger";
   // Layout only: margin, position.
   className?: string;
 } & Omit<React.ComponentProps<"button">, "children" | "aria-label">) => {
@@ -27,9 +25,7 @@ export const IconButton = ({
       data-tooltip={label}
       className={cx(
         "inline-flex shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-ink-muted transition-colors duration-100 disabled:pointer-events-none disabled:opacity-50 icons:size-4",
-        tone === "danger"
-          ? "hover:bg-bad-soft hover:text-bad"
-          : "hover:bg-raised hover:text-ink",
+        "hover:bg-raised hover:text-ink",
         dense ? "size-7" : "size-8",
         className
       )}

@@ -45,13 +45,28 @@ step "Rust: format" "cargo fmt --all --check"
 step "Rust: clippy" "cargo clippy --workspace --all-targets --locked -- -D warnings"
 step "Rust: deny" "cargo deny check"
 
+# Cargo's unused_dependencies lint checks each member's own dependencies;
+# this checks [workspace.dependencies], which no lint covers.
+# shellcheck disable=SC2016 # expanded where step runs it
+step "Rust: workspace dependencies are used" '
+  unused=()
+  while read -r dep; do
+    grep -qE "^$dep(\.workspace *= *true| *=.*workspace *= *true)" {server,node,proxy,proto}/Cargo.toml \
+      || unused+=("$dep")
+  done < <(sed -n "/^\[workspace\.dependencies\]/,/^\[/s/^\([A-Za-z0-9_-]*\) *=.*/\1/p" Cargo.toml)
+  [ ${#unused[@]} -eq 0 ] || { echo "no member uses: ${unused[*]}" >&2; exit 1; }
+'
+
 # Into a scratch file first: a build that fails mustn't empty the contract.
 step "Server: openapi.yaml is current" 'cargo run -q -p meridian-server -- openapi > target/openapi.yaml && diff -u server/api/openapi.yaml target/openapi.yaml'
 
 step "Web: install" "cd web && pnpm install --frozen-lockfile"
 step "Web: audit" "cd web && pnpm audit --prod --audit-level moderate"
-step "Web: generated types are current" "cd web && pnpm generate && git diff --exit-code -- lib/api"
+# Like the contract: generated into a scratch file and compared with the
+# checked-in one, so uncommitted work beside it in lib/api doesn't count.
+step "Web: generated types are current" "cd web && pnpm exec openapi-typescript ../server/api/openapi.yaml -o ../target/schema.d.ts && diff -u lib/api/schema.d.ts ../target/schema.d.ts"
 step "Web: lint" "cd web && pnpm lint"
+step "Web: dead code" "cd web && pnpm knip"
 step "Web: types" "cd web && pnpm typecheck"
 
 if [ ${#failed[@]} -gt 0 ]; then

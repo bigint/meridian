@@ -10,6 +10,7 @@ use std::net::{IpAddr, SocketAddr};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use meridian_proto::node::{self, Desired, Restart, RestartPolicy, Tunnel, Unit};
+use meridian_proto::runtime::report;
 use sqlx::PgConnection;
 use time::OffsetDateTime;
 
@@ -20,7 +21,6 @@ use crate::deployments;
 use crate::ingest;
 use crate::join::{self, JoinError};
 use crate::placement::Targets;
-use crate::report::report;
 use crate::servers::{self, Role, Server};
 use crate::service::{self, Names, Service};
 use crate::store::{self, Store};

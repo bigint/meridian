@@ -44,7 +44,6 @@ export type Line = {
   ms: number;
   level: Level;
   message: string;
-  server: string;
 };
 
 type Held = {
@@ -256,8 +255,7 @@ export const useRuntimeLines = ({
         ts: raw.t,
         ms: at?.key ?? Date.now(),
         level: levelOf(raw.m, stream),
-        message: raw.m,
-        server
+        message: raw.m
       });
     }
     if (b.lines.length && !b.timer)
@@ -489,8 +487,7 @@ const lineOf = (raw: Record<string, unknown>): Line | null => {
     ts,
     ms: at.key,
     level: isLevel(raw.level) ? raw.level : levelOf(message, stream),
-    message,
-    server
+    message
   };
 };
 

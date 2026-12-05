@@ -10,13 +10,13 @@ use std::process::{ExitStatus, Stdio};
 use std::sync::Arc;
 use std::time::Duration;
 
+use meridian_proto::runtime::report;
 use tokio::process::{Child, Command};
 use tokio_util::sync::CancellationToken;
 
 use super::Web;
 use super::launch::Launch;
 use crate::config::Config;
-use crate::report::report;
 
 /// How often a child that isn't ready yet is probed.
 const PROBE_INTERVAL: Duration = Duration::from_millis(250);

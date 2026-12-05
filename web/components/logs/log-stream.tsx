@@ -39,8 +39,6 @@ type HistoryMode = "none" | "loading" | "stored" | "unavailable" | "error";
 type Counts = {
   shown: number;
   total: number;
-  stored: number;
-  live: number;
 };
 
 const PAGE = 500; // stored rows a page
@@ -565,9 +563,7 @@ const Stream = ({
           {foot(
             {
               shown: shown.length,
-              total: counts.all,
-              stored,
-              live: counts.all - stored
+              total: counts.all
             },
             mode
           )}

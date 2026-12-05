@@ -35,7 +35,7 @@ pub enum LogsFrom {
 }
 
 /// One log line.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 pub struct Line {
     /// Docker's timestamp; none when the line didn't start with one.
     pub at: Option<OffsetDateTime>,

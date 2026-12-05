@@ -14,9 +14,9 @@ mod sql;
 
 use std::fmt;
 
-pub use compile::{DEFAULT_LIMIT, MAX_LIMIT, Page};
+pub use compile::Page;
 pub use fields::{Filters, Level, Source, StatusClass, Stream};
-pub use run::{Answer, Bucket, HISTOGRAM_BARS, MAX_AHEAD, Request, RunError, run};
+pub use run::{Answer, Request, RunError, run};
 
 /// What kind of problem a request has.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

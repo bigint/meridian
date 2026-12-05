@@ -6,6 +6,7 @@
 
 use axum::extract::State;
 use axum::http::StatusCode;
+use meridian_proto::runtime::report;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
@@ -14,7 +15,6 @@ use super::{ApiError, AppState, JsonBody, Path, SignedIn};
 use crate::cloudflare;
 use crate::events::{self, Event, Subject, SubjectType};
 use crate::form::FieldErrors;
-use crate::report::report;
 use crate::{service, store};
 
 /// The longest name DNS allows, and the longest label in one.

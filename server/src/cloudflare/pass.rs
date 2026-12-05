@@ -9,12 +9,12 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
+use meridian_proto::runtime::report;
 
 use super::client::RECORD_COMMENT;
 use super::rows::{self, DnsRow, NewRecord, TunnelRow};
 use super::settings::Settings;
 use super::{Client, CloudflareError, ORIGIN, Record, Zone, tunnel_target, zone_for};
-use crate::report::report;
 use crate::store::{self, Store};
 use crate::vault::{Binding, Vault};
 

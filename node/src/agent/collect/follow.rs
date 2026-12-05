@@ -147,7 +147,6 @@ struct Followed {
 }
 
 /// What a stream's task needs.
-#[derive(Clone)]
 struct StreamContext {
     docker: Docker,
     shipper: Shipper,

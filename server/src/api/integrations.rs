@@ -13,6 +13,7 @@ use std::collections::BTreeMap;
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
+use meridian_proto::runtime::report;
 use sqlx::PgConnection;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -27,7 +28,6 @@ use crate::cloudflare::{self, CloudflareError};
 use crate::events::{self, Event};
 use crate::form::FieldErrors;
 use crate::github;
-use crate::report::report;
 use crate::store;
 use crate::vault::{Secret, secrets};
 

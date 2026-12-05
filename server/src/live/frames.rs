@@ -12,6 +12,7 @@ use meridian_proto::agent::line::{
 };
 use serde::Serialize;
 use utoipa::ToSchema;
+use utoipa::openapi::schema::{Object, ObjectBuilder, Type};
 
 /// The longest timestamp a log line may carry, in characters.
 const MAX_TIME: usize = 40;
@@ -156,19 +157,18 @@ fn bytes(n: u64) -> f64 {
 pub struct Line {
     /// Docker's RFC 3339 timestamp, as Docker wrote it
     pub t: String,
-    #[schema(inline, value_type = LiveStream)]
+    #[schema(schema_with = line_stream)]
     pub s: LineStream,
     pub m: String,
 }
 
-// `LineStream`'s schema, which the proto crate doesn't derive.
-/// Which stream a line came from
-#[derive(ToSchema)]
-#[schema(rename_all = "lowercase")]
-#[expect(dead_code, reason = "the contract's name for LineStream, never built")]
-enum LiveStream {
-    Out,
-    Err,
+/// `LineStream`'s schema, which the proto crate doesn't derive.
+fn line_stream() -> Object {
+    ObjectBuilder::new()
+        .schema_type(Type::String)
+        .description(Some("Which stream a line came from"))
+        .enum_values(Some(["out", "err"]))
+        .build()
 }
 
 // A log batch after the boundary.

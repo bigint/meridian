@@ -15,6 +15,7 @@ mod send;
 
 use std::sync::{Arc, Mutex, RwLock};
 
+use meridian_proto::runtime::report;
 use serde::Deserialize;
 use url::Url;
 
@@ -152,7 +153,7 @@ impl GitHub {
     pub fn new(config: GitHubConfig) -> Self {
         let clients = Clients::new()
             .inspect_err(|err| {
-                tracing::error!(error = crate::report::report(err), "make the GitHub client");
+                tracing::error!(error = report(err), "make the GitHub client");
             })
             .ok();
         Self {

@@ -51,7 +51,7 @@ pub enum ApiError {
 }
 
 /// What Meridian said to a log post.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug)]
 pub(super) enum Appended {
     Yes,
     /// 409: the build was cancelled or replaced, and should stop; 404: it
@@ -60,7 +60,7 @@ pub(super) enum Appended {
 }
 
 /// What Meridian said to a finish.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub(super) enum Finished {
     Recorded,
     /// 409: the build had already stopped building, or 404: it is no

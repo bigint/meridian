@@ -9,12 +9,12 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use meridian_proto::build::MAX_BUILD_LOG_BYTES;
 use meridian_proto::build::{BuildResult, MAX_ERROR_BYTES, MAX_FINISH_BYTES};
+use meridian_proto::runtime::report;
 
 use super::log::{read_capped, tail};
 use super::{Builder, claimed, image_ref, refuse, without_nul};
 use crate::api::{ApiError, AppState};
 use crate::deployments::{self, Status, truncate};
-use crate::report::report;
 use crate::{placement, service, store};
 
 /// Ends the log of a build a newer deployment replaced.

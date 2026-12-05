@@ -87,7 +87,7 @@ export const BoardView = ({ path }: { path: string }) => {
     })
   );
   const projects = useQuery(queries.projects());
-  const servers = useQuery(queries.servers({}));
+  const servers = useQuery(queries.servers());
   const recent = useQuery(queries.recentDeployments({ limit: 100 }));
   const running = useQuery(
     queries.recentDeployments({ status: "queued,building,deploying" })

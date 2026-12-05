@@ -13,7 +13,7 @@ use crate::env_or;
 pub const DEFAULT_HOST: &str = "unix:///var/run/docker.sock";
 
 /// Where the Docker daemon listens, as `DOCKER_HOST` names it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 pub enum DockerHost {
     /// `unix://<path>`.
     Unix(PathBuf),

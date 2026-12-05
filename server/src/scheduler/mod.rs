@@ -14,10 +14,10 @@
 use std::future::Future;
 use std::time::Duration;
 
+use meridian_proto::runtime::report;
 use tokio_util::sync::CancellationToken;
 
 use crate::api::AppState;
-use crate::report::report;
 use crate::tasks::{Group, Tasks};
 use crate::{buildjobs, desired, github, store};
 

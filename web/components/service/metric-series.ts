@@ -26,7 +26,7 @@ export const METRICS = [
 ].join(",");
 
 // The figures a series' points hold, gaps left out.
-export const values = (points: readonly Point[] | undefined): number[] => {
+const values = (points: readonly Point[] | undefined): number[] => {
   const out: number[] = [];
   for (const p of points ?? []) {
     const v = p[1];

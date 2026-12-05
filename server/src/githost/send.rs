@@ -4,6 +4,7 @@
 use std::time::Duration;
 
 use bytes::Bytes;
+use meridian_proto::runtime::{VERSION, report};
 use reqwest::header::{ACCEPT, ETAG, HeaderMap, IF_NONE_MATCH, LINK, LOCATION};
 use reqwest::redirect::{Attempt, Policy};
 use reqwest::{Client, Response, StatusCode};
@@ -16,8 +17,6 @@ use url::Url;
 use super::cache::{Answer, ENTRY_LIMIT};
 use super::hold::{Limit, limit};
 use super::{GitError, GitErrorKind, GitHub, same_origin, split_repo};
-use crate::report::report;
-use meridian_proto::runtime::VERSION;
 
 /// How long a connection to GitHub may take.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);

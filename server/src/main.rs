@@ -22,21 +22,49 @@ use std::time::Duration;
 use anyhow::Context as _;
 use clap::{CommandFactory as _, FromArgMatches as _, Parser, Subcommand};
 use meridian_proto::runtime::{ANNOUNCE, EXIT_CONFIG, EXIT_INTERRUPTED, init_tracing};
-use meridian_server::api::{self, AppState};
-use meridian_server::auth::AuthError;
-use meridian_server::config::{self, Config};
-use meridian_server::store::{self, Store, StoreError};
-use meridian_server::tasks::Tasks;
-use meridian_server::{
-    auth, clickhouse, cloudflare, github, ingest, join, live, scheduler, telemetry, vault, web,
-};
 use tokio::net::TcpListener;
 use tokio::signal::unix::{Signal, SignalKind, signal};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use tracing::level_filters::LevelFilter;
 
+use crate::api::AppState;
+use crate::auth::AuthError;
+use crate::config::Config;
+use crate::store::{Store, StoreError};
+use crate::tasks::Tasks;
+
+mod agents;
+mod api;
+mod auth;
+mod buildjobs;
+mod clickhouse;
+mod cloudflare;
+mod config;
+mod deployments;
+mod desired;
+mod events;
+mod explore;
+mod fleet;
+mod form;
+mod githost;
+mod github;
+mod history;
+mod ingest;
+mod join;
 mod listen;
+mod live;
+mod middleware;
+mod placement;
+mod scheduler;
+mod servers;
+mod service;
+mod store;
+mod tasks;
+mod telemetry;
+mod vault;
+mod web;
+mod words;
 
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;

@@ -17,10 +17,10 @@ use std::time::Duration;
 use tokio::sync::{Mutex, MutexGuard};
 
 pub use self::devices::{DEVICE_COOKIE, Devices, KnownDevice};
-pub use self::grants::Grants;
+use self::grants::Grants;
 pub use self::keys::setup_code;
-pub use self::limiter::Limiter;
-pub use self::sessions::{COOKIE, Session, SessionToken};
+use self::limiter::Limiter;
+pub use self::sessions::{COOKIE, Session};
 pub use self::users::{FirstUser, User, UserUpdate, display_name, reset_password};
 use crate::events::EventError;
 use crate::form::FieldErrors;

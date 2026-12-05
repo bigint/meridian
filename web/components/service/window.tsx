@@ -102,9 +102,9 @@ type Point = components["schemas"]["HistoryPoint"];
 // in seconds.
 export const nowOf = (
   points: readonly Point[],
-  step: number,
-  now = Date.now() / 1000
+  step: number
 ): number | null => {
+  const now = Date.now() / 1000;
   const recent = now - Math.max(step, 90);
   for (let i = points.length - 1; i >= 0; i--) {
     const t = points[i]?.[0];

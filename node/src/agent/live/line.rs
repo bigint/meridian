@@ -57,7 +57,7 @@ const FRAMES_WAITING: usize = 64;
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
 /// A `tail` lease the line has checked.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct TailRequest {
     /// A full container id.
     pub container: String,

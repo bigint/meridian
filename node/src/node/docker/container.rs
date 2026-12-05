@@ -58,7 +58,7 @@ impl State {
 }
 
 /// A container's health check result; none without a health check.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy)]
 pub enum Health {
     Starting,
     Healthy,
@@ -90,7 +90,7 @@ pub struct Summary {
 }
 
 /// A container as inspecting it shows it.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct Details {
     pub id: String,
     pub image_id: String,
@@ -107,7 +107,7 @@ pub struct Details {
 }
 
 /// When Docker restarts a container.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy)]
 pub enum Restart {
     No,
     Always,
@@ -149,7 +149,7 @@ impl Restart {
 }
 
 /// A container to create.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct Spec {
     pub image: String,
     /// In place of the image's command; empty keeps it.

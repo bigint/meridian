@@ -3,10 +3,11 @@
 
 use std::time::Duration;
 
+use meridian_proto::runtime::report;
+
 use crate::api::AppState;
 use crate::deployments::{self, DeployError, Kind, Request};
 use crate::githost::{Commit, GitError};
-use crate::report::report;
 use crate::service::{self, KIND_REPO, Service};
 use crate::store;
 

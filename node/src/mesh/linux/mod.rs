@@ -11,11 +11,12 @@ use ipnet::IpNet;
 use meridian_proto::node;
 use tokio_util::sync::CancellationToken;
 
-pub use self::firewall::FirewallError;
-pub use self::kernel::KernelError;
+use self::firewall::FirewallError;
+use self::kernel::KernelError;
 use self::link::{Link, Netlink};
 use self::plan::Wanted;
-pub use self::userspace::{Userspace, UserspaceError};
+pub use self::userspace::Userspace;
+use self::userspace::UserspaceError;
 use super::INTERFACE;
 use super::key::PrivateKey;
 

@@ -23,6 +23,7 @@ mod service;
 mod variables;
 
 use axum::http::StatusCode;
+use meridian_proto::runtime::report;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 
@@ -30,7 +31,6 @@ use super::{ApiError, AppState};
 use crate::deployments::{self, DeployError, Head, Status};
 use crate::githost::GitError;
 use crate::placement;
-use crate::report::report;
 
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()

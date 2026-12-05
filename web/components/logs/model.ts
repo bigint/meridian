@@ -40,7 +40,6 @@ export type Origin = {
   title: string;
   server: string;
   tone: number;
-  live: boolean;
   // The container's short id, as stored rows name it (their replica).
   replica?: string;
 };
@@ -162,7 +161,6 @@ export class Ledger {
         title: s.title,
         server: s.server,
         tone: s.tone,
-        live: true,
         replica: s.container_id?.slice(0, 12)
       };
       this.origins.set(origin.key, origin);
@@ -202,8 +200,7 @@ export class Ledger {
       label: server,
       title: `${server}: stored lines only, no container there streams now`,
       server,
-      tone: this.nextTone++ % 8,
-      live: false
+      tone: this.nextTone++ % 8
     };
     this.origins.set(origin.key, origin);
     this.byServer.set(server, origin);

@@ -36,7 +36,7 @@ pub enum ReportError {
 }
 
 /// [`Meridian`] with the node's endpoints.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct NodeApi {
     meridian: Meridian,
 }

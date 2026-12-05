@@ -13,6 +13,7 @@
     "lint": "biome check --error-on-warnings .",
     "lint:fix": "biome check --write .",
     "typecheck": "tsc --noEmit",
+    "knip": "knip",
     "generate": "openapi-typescript ../server/api/openapi.yaml -o lib/api/schema.d.ts"
   },
   "dependencies": {
@@ -30,6 +31,7 @@
     "@types/node": "^24.19.4",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "knip": "^6.51.0",
     "openapi-typescript": "^7.13.0",
     "tailwindcss": "^4.3.5",
     "typescript": "^5"

@@ -4,7 +4,11 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
+use utoipa::openapi::RefOr;
+use utoipa::openapi::response::Response;
 use utoipa::{IntoParams, ToResponse, ToSchema};
+
+use super::schema::json_response;
 
 // Every error answer's body, but a form's and history's. `Error` is the
 // contract's name; in Rust that name belongs to error types.
@@ -21,13 +25,26 @@ pub struct FormErrors {
     pub errors: BTreeMap<String, Vec<String>>,
 }
 
-/// The request can't be read: its JSON body, or a path or query parameter, is missing or of the wrong type.
-#[derive(ToResponse)]
-pub struct Unreadable(pub ErrorBody);
+// The 400 answer of every route that reads a parameter or a body.
+pub struct Unreadable;
 
-/// Not signed in.
-#[derive(ToResponse)]
-pub struct NotSignedIn(pub ErrorBody);
+impl<'r> ToResponse<'r> for Unreadable {
+    fn response() -> (&'r str, RefOr<Response>) {
+        json_response::<ErrorBody>(
+            "Unreadable",
+            "The request can't be read: its JSON body, or a path or query parameter, is missing or of the wrong type.",
+        )
+    }
+}
+
+// The 401 answer of every route behind the gate.
+pub struct NotSignedIn;
+
+impl<'r> ToResponse<'r> for NotSignedIn {
+    fn response() -> (&'r str, RefOr<Response>) {
+        json_response::<ErrorBody>("NotSignedIn", "Not signed in.")
+    }
+}
 
 // Something the page links to: a server, a project, a service.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema, sqlx::FromRow)]

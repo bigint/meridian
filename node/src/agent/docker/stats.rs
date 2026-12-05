@@ -8,7 +8,7 @@ use time::format_description::well_known::Rfc3339;
 
 /// One sample: gauges as they are, and cumulative totals that become rates
 /// once two samples are compared.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy)]
 pub struct Counters {
     /// When Docker took the sample.
     pub at: OffsetDateTime,

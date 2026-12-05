@@ -19,7 +19,6 @@ import {
   Copy,
   Cpu,
   Database,
-  ExternalLink,
   FolderGit2,
   FolderPlus,
   Funnel,
@@ -54,9 +53,7 @@ import {
   Search,
   Server,
   Settings,
-  ShieldCheck,
   Ship,
-  SquareTerminal,
   Sun,
   TableProperties,
   Trash2,
@@ -92,7 +89,6 @@ const ICONS = {
   copy: Copy,
   copied: Check,
   close: X,
-  external: ExternalLink,
   info: Info,
   warn: TriangleAlert,
   bad: CircleX,
@@ -125,7 +121,6 @@ const ICONS = {
   image: Container,
   empty: FolderPlus,
   // The explorer's.
-  terminal: SquareTerminal,
   play: Play,
   pause: Pause,
   link: Link2,
@@ -134,7 +129,6 @@ const ICONS = {
   database: Database,
   chart: ChartColumn,
   table: TableProperties,
-  shield: ShieldCheck,
   // Settings states.
   trash: Trash2,
   check: Check,
@@ -149,13 +143,10 @@ const isIconName = (name: string): name is IconName => {
   return name === "logo" || Object.hasOwn(ICONS, name);
 };
 
-// iconOf is the icon a string names, or fallback when it names none: a state
-// the API added before the app knew it still draws.
-export const iconOf = (
-  name: string | null | undefined,
-  fallback: IconName = "unknown"
-): IconName => {
-  return name && isIconName(name) ? name : fallback;
+// iconOf is the icon a string names, or "unknown" when it names none: a
+// state the API added before the app knew it still draws.
+export const iconOf = (name: string | null | undefined): IconName => {
+  return name && isIconName(name) ? name : "unknown";
 };
 
 // Lucide's own defaults: 24px viewBox, currentColor, round caps and joins.

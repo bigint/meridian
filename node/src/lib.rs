@@ -1,23 +1,27 @@
 //! Runs on Meridian's servers: `meridian-node` keeps a server's containers
 //! as Meridian wants them and observes the server for it, and
 //! `meridian-builder` builds Meridian's deployments on a builder.
-//! The binaries are in `src/bin`; this library is everything they run, so
-//! each command's module stands on its own.
+//! The binaries in `src/bin` only call [`node_main`] and [`builder_main`];
+//! this library is everything they run, so each command's module stands on
+//! its own.
 
-pub mod agent;
-pub mod backoff;
-pub mod build;
-pub mod cli;
-pub mod docker;
-pub mod meridian;
-pub mod mesh;
-pub mod node;
+mod agent;
+mod backoff;
+mod build;
+mod cli;
+mod docker;
+mod meridian;
+mod mesh;
+mod node;
+
+pub use cli::builder::main as builder_main;
+pub use cli::node::main as node_main;
 
 /// Sent in the User-Agent, and the tag of the proxy image a node runs.
-pub use meridian_proto::runtime::VERSION;
+use meridian_proto::runtime::VERSION;
 
 /// An environment variable, else `default` when unset, empty or not UTF-8.
-pub(crate) fn env_or(name: &str, default: &str) -> String {
+fn env_or(name: &str, default: &str) -> String {
     std::env::var(name)
         .ok()
         .filter(|value| !value.is_empty())

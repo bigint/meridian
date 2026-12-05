@@ -24,6 +24,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use meridian_proto::node::{self, DESIRED_PATH, MAX_REPORT_BYTES, REPORTS_PATH, Report};
+use meridian_proto::runtime::report as chain;
 use serde::Serialize;
 use time::OffsetDateTime;
 
@@ -31,13 +32,12 @@ use crate::api::{ApiError, AppState};
 use crate::cloudflare;
 use crate::join::{self, JoinError, json_line};
 use crate::placement::PlacementError;
-use crate::report::report as chain;
 use crate::servers::Server;
 use crate::service::VariablesError;
 use crate::store::{self, Store};
 
 pub use self::report::{NOT_PLACED, SWEEP_EVERY, ran_on, record, sweep};
-pub use self::state::desired_for;
+use self::state::desired_for;
 
 #[derive(Debug, thiserror::Error)]
 pub enum DesiredError {

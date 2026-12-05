@@ -202,15 +202,6 @@ impl Auth {
             .map_err(AuthError::store("count users"))
     }
 
-    /// The user with this id.
-    pub async fn user(&self, id: i64) -> Result<Option<User>, AuthError> {
-        sqlx::query_as::<_, User>("SELECT id, name, email_address FROM users WHERE id = $1")
-            .bind(id)
-            .fetch_optional(self.store().read())
-            .await
-            .map_err(AuthError::store("find user"))
-    }
-
     /// The user with this email address and password. Any failure is
     /// [`AuthError::InvalidCredentials`], and costs about the same time
     /// whatever the cause.

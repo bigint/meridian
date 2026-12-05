@@ -25,9 +25,9 @@ export const mean = (points: Points): number | null => {
 // line has no values.
 export const averageRate = (
   points: Points,
-  answer: Pick<Series, "from" | "to" | "step">,
-  now = Date.now() / 1000
+  answer: Pick<Series, "from" | "to" | "step">
 ): number | null => {
+  const now = Date.now() / 1000;
   let count = 0;
   let seen = false;
   for (const [t, v] of points) {

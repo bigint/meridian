@@ -11,7 +11,7 @@ use meridian_proto::container::{
 };
 
 /// What a container's name and labels say it is to Meridian.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 pub struct Class {
     pub kind: ContainerKind,
     /// Its `service` label; empty for the proxy.

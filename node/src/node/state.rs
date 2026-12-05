@@ -37,7 +37,7 @@ pub enum StateError {
 }
 
 /// The node's memory.
-#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Default, Serialize, Deserialize)]
 pub struct State {
     /// The revision of the last desired state applied in full, sent back
     /// as the ETag.
@@ -59,7 +59,7 @@ pub struct State {
 }
 
 /// How the last apply of one unit went.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UnitRecord {
     pub service: i64,
     pub deployment: i64,
@@ -77,7 +77,7 @@ pub struct UnitRecord {
     pub address: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "lowercase")]
 pub enum Outcome {
     Succeeded,

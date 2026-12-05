@@ -1,6 +1,9 @@
-//! What `meridian-node` and `meridian-builder` share as commands: usage
-//! errors exit 2, configuration errors 78 and other failures 1, each said
-//! in the log once it runs, else as `<binary>: <error>` on stderr.
+//! The `meridian-node` and `meridian-builder` commands, and what they share:
+//! usage errors exit 2, configuration errors 78 and other failures 1, each
+//! said in the log once it runs, else as `<binary>: <error>` on stderr.
+
+pub mod builder;
+pub mod node;
 
 use std::io::{self, Write as _};
 use std::process::ExitCode;

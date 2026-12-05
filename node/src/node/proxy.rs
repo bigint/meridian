@@ -87,7 +87,7 @@ const WAIT_MARGIN: Duration = Duration::from_secs(15);
 
 /// The proxy's container on this host, run from `image`, and its control
 /// socket.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug)]
 pub struct Proxy<'a> {
     pub engine: &'a Engine,
     pub image: &'a str,

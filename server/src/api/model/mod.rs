@@ -77,7 +77,7 @@ pub use history::{
     DeployMarker, HistoryError, HistoryErrorCode, HistoryInvalid, HistoryLine, HistoryPoint,
     HistoryRange, HistoryScope, HistorySeries, HistorySeriesParams, HistorySummary,
     HistorySummaryParams, HistoryTile, HistoryTop, HistoryTopParams, HistoryTopRow,
-    HistoryUnavailable, HistoryUnit, HistoryWarning, HistoryWarningCode, SeriesBy, TileKey, TopBy,
+    HistoryUnavailable, HistoryUnit, HistoryWarning, SeriesBy, TileKey, TopBy,
 };
 pub use integrations::{
     DnsState, Integration, IntegrationDomain, IntegrationKeyParams, IntegrationList,

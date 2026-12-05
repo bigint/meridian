@@ -23,10 +23,10 @@ use axum::extract::Request;
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
+use meridian_proto::runtime::report;
 use serde_json::json;
 
 use crate::form::FieldErrors;
-use crate::report::report;
 use crate::store::LOCK_NOT_AVAILABLE;
 
 /// The header a request id arrives in, set by the request log.

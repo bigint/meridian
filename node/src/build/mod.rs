@@ -29,14 +29,7 @@ use meridian_proto::runtime::report;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
-pub use self::api::ApiError;
-pub use self::command::StepError;
-pub use self::job::JobError;
-pub use self::plan::PlanError;
-pub use self::prune::PruneError;
-pub use self::push::PushError;
-pub use self::registry::RegistryError;
-pub use self::source::SourceError;
+use self::registry::RegistryError;
 use crate::env_or;
 use crate::meridian::{self, Meridian, MeridianError};
 
@@ -50,7 +43,7 @@ pub fn user_agent() -> String {
 }
 
 /// What `meridian-builder` needs, from its flag and the environment.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct Config {
     pub meridian: meridian::Config,
     /// `--interval`: how often to ask Meridian for a build.

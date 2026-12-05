@@ -37,7 +37,7 @@ const useCounts = (): Partial<
     select: (data) => data.projects.length
   });
   const servers = useQuery({
-    ...queries.servers({}),
+    ...queries.servers(),
     ...REFRESH,
     select: (data) => data.servers.length
   });
@@ -128,7 +128,7 @@ const FootMeter = ({
 // the servers list, then its CPU and memory from history. Collapsed to the
 // rail, only the dot stays.
 const FleetFoot = () => {
-  const { data } = useQuery({ ...queries.servers({}), ...REFRESH });
+  const { data } = useQuery({ ...queries.servers(), ...REFRESH });
   const now = useFleetNow();
   if (!data) return null;
   const total = data.servers.length;

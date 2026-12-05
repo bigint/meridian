@@ -147,11 +147,10 @@ export const queries = {
       queryFn: () =>
         data(api.GET("/api/deployments/{id}/build-log", path(deploymentId)))
     }),
-  servers: (query: { q?: string; silent?: boolean }) =>
+  servers: () =>
     queryOptions({
-      queryKey: ["servers", query],
-      placeholderData: keepPreviousData,
-      queryFn: () => data(api.GET("/api/servers", { params: { query } }))
+      queryKey: ["servers"],
+      queryFn: () => data(api.GET("/api/servers"))
     }),
   server: (id: number) =>
     queryOptions({

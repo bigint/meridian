@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use bytes::Bytes;
+use meridian_proto::runtime::report;
 use time::OffsetDateTime;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
@@ -16,7 +17,6 @@ use tokio_util::sync::CancellationToken;
 use super::resolve::Resolver;
 use super::rows::BuildLogRow;
 use crate::clickhouse::{Client, TABLE_BUILD_LOGS};
-use crate::report::report;
 use crate::store::Store;
 
 /// How often lines are shipped, and how long a line without its newline

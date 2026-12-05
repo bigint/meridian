@@ -4,9 +4,12 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
+use utoipa::openapi::RefOr;
+use utoipa::openapi::response::Response;
 use utoipa::{ToResponse, ToSchema};
 
 use super::history::HistoryWarning;
+use super::schema::json_response;
 
 // Blank cursors, missing filters and a missing limit or histogram are left out.
 #[allow(
@@ -167,10 +170,14 @@ pub struct QueryError {
     pub message: String,
 }
 
-/// The range is wrong (E_RANGE), the cursor or limit is wrong (E_PAGE), or the read hit a limit (E_LIMIT).
-#[allow(
-    clippy::doc_markdown,
-    reason = "the doc comment is the contract's description, word for word"
-)]
-#[derive(ToResponse)]
-pub struct QueryInvalid(pub QueryError);
+// The 422 answer of every explorer read.
+pub struct QueryInvalid;
+
+impl<'r> ToResponse<'r> for QueryInvalid {
+    fn response() -> (&'r str, RefOr<Response>) {
+        json_response::<QueryError>(
+            "QueryInvalid",
+            "The range is wrong (E_RANGE), the cursor or limit is wrong (E_PAGE), or the read hit a limit (E_LIMIT).",
+        )
+    }
+}

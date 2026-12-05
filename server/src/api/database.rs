@@ -9,6 +9,7 @@
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
+use meridian_proto::runtime::report;
 use time::OffsetDateTime;
 use url::Url;
 use utoipa_axum::router::OpenApiRouter;
@@ -58,10 +59,7 @@ async fn postgres(state: &AppState) -> PostgresHealth {
             out.bytes = Some(about.bytes);
         }
         Err(err) => {
-            tracing::warn!(
-                error = crate::report::report(&err),
-                "ask Postgres about itself"
-            );
+            tracing::warn!(error = report(&err), "ask Postgres about itself");
         }
     }
     out
@@ -103,10 +101,7 @@ async fn clickhouse(state: &AppState) -> Result<ClickHouseHealth, ApiError> {
         // Down meanwhile: the page says so.
         Err(err) if is_down(&err) || !clickhouse.ready() => {}
         Err(err) => {
-            tracing::warn!(
-                error = crate::report::report(&err),
-                "read ClickHouse's tables"
-            );
+            tracing::warn!(error = report(&err), "read ClickHouse's tables");
         }
     }
     Ok(out)
@@ -230,7 +225,7 @@ async fn update_retention(
         && let Err(err) = state.clickhouse.apply_retention(retention).await
         && !is_down(&err)
     {
-        tracing::warn!(error = crate::report::report(&err), "apply retention");
+        tracing::warn!(error = report(&err), "apply retention");
     }
     Ok(StatusCode::NO_CONTENT)
 }

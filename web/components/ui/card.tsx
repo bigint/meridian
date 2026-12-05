@@ -51,17 +51,8 @@ export const CardHeader = ({
 };
 
 // The card's content, its parts spaced evenly.
-export const CardBody = ({
-  className,
-  children
-}: {
-  // Layout only: gap, padding.
-  className?: string;
-  children: React.ReactNode;
-}) => {
-  return (
-    <div className={cx("flex flex-col gap-4 p-4", className)}>{children}</div>
-  );
+export const CardBody = ({ children }: { children: React.ReactNode }) => {
+  return <div className="flex flex-col gap-4 p-4">{children}</div>;
 };
 
 // A quiet line at the bottom.

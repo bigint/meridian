@@ -29,7 +29,6 @@ export const Alert = ({
   title,
   actions,
   live = true,
-  className,
   children
 }: {
   tone?: AlertTone;
@@ -37,8 +36,6 @@ export const Alert = ({
   // Buttons for what to do about it, at the far end.
   actions?: React.ReactNode;
   live?: boolean;
-  // Layout only: margin.
-  className?: string;
   children?: React.ReactNode;
 }) => {
   const look = looks[tone];
@@ -46,8 +43,7 @@ export const Alert = ({
     <div
       className={cx(
         "flex flex-wrap items-start gap-2.5 rounded-card border px-3.5 py-3 text-sm",
-        look.box,
-        className
+        look.box
       )}
       role={live ? (tone === "bad" ? "alert" : "status") : undefined}
     >

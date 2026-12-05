@@ -29,9 +29,7 @@ export const ProjectCard = ({
     <div className="relative flex flex-col rounded-card border border-line bg-canvas hover:border-line-strong">
       {failed && (
         <div className="relative z-1 border-b border-line px-4 py-2">
-          <HistoryState
-            query={{ isPending: false, error: row.error, data: undefined }}
-          >
+          <HistoryState query={{ error: row.error, data: undefined }}>
             {() => null}
           </HistoryState>
         </div>

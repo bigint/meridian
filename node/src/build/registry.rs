@@ -89,7 +89,7 @@ pub enum RegistryError {
 }
 
 /// Where an image goes: its registry, repository and tag.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 pub(super) struct ImageRef {
     /// `host:port`.
     pub registry: String,
@@ -162,7 +162,7 @@ pub(super) fn sha256_hex(digest: &str) -> Result<&str, RegistryError> {
 }
 
 /// The registry at `http://<host:port>`. Cheap to clone.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub(super) struct Registry {
     client: reqwest::Client,
     /// `http://host:port/v2/`.

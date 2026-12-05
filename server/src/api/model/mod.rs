@@ -228,3 +228,11 @@ pub use tokens::{
     responses(Unreadable, NotSignedIn, HistoryUnavailable, HistoryInvalid, QueryInvalid),
 ))]
 pub struct ModelDoc;
+
+/// How a label names an id in passing, as the web app does: its last 8 hex
+/// digits. A v7 id leads with its time, so its head is shared by ids made
+/// close together; its tail is random.
+pub fn short_id(id: uuid::Uuid) -> String {
+    let id = id.simple().to_string();
+    id[id.len() - 8..].to_owned()
+}

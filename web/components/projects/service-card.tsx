@@ -136,7 +136,7 @@ export const ServiceCard = ({
                   href={`/servers/${c.server_id}`}
                   className="me-2"
                 >
-                  {name(c.server_id) ?? `server ${c.server_id}`}
+                  {name(c.server_id) ?? `server #${shortId(c.server_id)}`}
                 </Link>
               ))
             )}

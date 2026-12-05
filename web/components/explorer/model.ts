@@ -99,8 +99,12 @@ const SERVICE_TONES = [
   "bg-chart-4/15 text-chart-4",
   "bg-info/15 text-info"
 ];
+// A v7 id leads with its time, so the tone comes from its random tail.
 export const serviceTone = (id: unknown) =>
-  SERVICE_TONES[(typeof id === "number" ? id : 0) % SERVICE_TONES.length];
+  SERVICE_TONES[
+    (typeof id === "string" ? Number.parseInt(id.slice(-4), 16) || 0 : 0) %
+      SERVICE_TONES.length
+  ];
 
 // Reading a row's fields, which the API types loosely.
 export const text = (row: Row, key: string): string => {

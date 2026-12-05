@@ -19,6 +19,7 @@ import {
 } from "@/components/traffic/top-lists";
 import { queries } from "@/lib/api/queries";
 import { pluralize } from "@/lib/text";
+import { shortId } from "@/lib/uuid";
 
 // Every service's requests at once: the stored history (charts and tops) and
 // one list of requests, live from the proxy at the top and stored below.
@@ -112,7 +113,7 @@ export const TrafficView = () => {
           >
             <option value="">All services</option>
             {serviceId && !services.some((l) => l.group === serviceId) && (
-              <option value={serviceId}>Service {serviceId}</option>
+              <option value={serviceId}>Service #{shortId(serviceId)}</option>
             )}
             {services.map((l) => (
               <option key={l.group} value={l.group ?? ""}>

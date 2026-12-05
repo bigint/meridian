@@ -15,7 +15,12 @@ pub struct LogSource {
     pub container_id: String,
     pub label: String,
     pub server: String,
+    /// What it runs and where, such as `web on edge-1`: the service's name,
+    /// or the container's own when it runs no service.
     pub title: String,
+    /// The service it runs, if any.
+    #[schema(required)]
+    pub service_id: Option<Uuid>,
     #[schema(value_type = isize)]
     pub tone: usize,
 }

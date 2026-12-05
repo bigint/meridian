@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { LivePill, type LiveTone } from "@/components/ui/live-pill";
 import { ApiError, isStatus } from "@/lib/api/client";
 import { clockSeconds } from "@/lib/time";
+import { shortId } from "@/lib/uuid";
 import { LiveFeed, type LogView } from "./live-feed";
 import { type Class, classOf, KEEP, type Request } from "./requests";
 import { RequestsTable } from "./requests-table";
@@ -123,7 +124,11 @@ export const RequestsView = ({
   const nameOf = useCallback(
     (r: Request) => {
       const name = r.serviceId != null ? names.get(r.serviceId) : undefined;
-      return name ?? r.service;
+      // A service this page has no name for is shown by its id, short.
+      if (name != null) return name;
+      return r.serviceId != null
+        ? `service #${shortId(r.serviceId)}`
+        : r.service;
     },
     [names]
   );

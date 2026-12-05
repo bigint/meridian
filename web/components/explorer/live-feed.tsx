@@ -15,8 +15,7 @@ type LogView = components["schemas"]["LogView"];
 export type FeedStatus = "streaming" | "partial" | "connecting" | "none";
 type Batch = components["schemas"]["LiveBatch"];
 
-// meridian-node names a service svc-<id>: its containers svc-<id>-<role>-<version> and
-// the proxy's services svc-<id>-<role>.
+// meridian-node names a service svc-<id>: the proxy's services svc-<id>-<role>.
 const SERVICE = new RegExp(`^svc-(${UUID_SOURCE})(?:-|\\s|$)`, "i");
 const serviceIdOf = (name: string): string | null =>
   asId(SERVICE.exec(name)?.[1]) ?? null;
@@ -95,11 +94,8 @@ const Stream = ({
   onLines: () => void;
   onStatus: (status: FeedStatus) => void;
 }) => {
-  // Each container's service, from its title ("svc-<id>-<role>-<version>
-  // on <server>").
-  const serviceOf = new Map(
-    view.sources.map((s) => [s.id, serviceIdOf(s.title)])
-  );
+  // Each container's service.
+  const serviceOf = new Map(view.sources.map((s) => [s.id, s.service_id]));
   useLive(
     { stream: view.stream, grant: view.grant },
     (raw) => {

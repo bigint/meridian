@@ -13,7 +13,7 @@ use uuid::Uuid;
 use time::OffsetDateTime;
 
 use super::ranges::Scope;
-use crate::api::model::DeployMarker;
+use crate::api::model::{DeployMarker, short_id};
 use crate::desired;
 use crate::store::Store;
 
@@ -127,7 +127,7 @@ pub(super) async fn deploys(
                 at,
                 deployment_id: r.id,
                 service_id: r.service_id,
-                label: format!("{} #{}", r.service_name, r.id),
+                label: format!("{} #{}", r.service_name, short_id(r.id)),
             })
         })
         .collect();

@@ -13,6 +13,7 @@ import { EmptyRow, Table, TableWrap } from "@/components/ui/table";
 import { NoValue, Truncate } from "@/components/ui/text";
 import { queries } from "@/lib/api/queries";
 import { sentenceCase } from "@/lib/text";
+import { shortId } from "@/lib/uuid";
 import { useServer, useServerCrumbs } from "../frame";
 
 // A server's containers, live: the host's figures now, then every
@@ -103,7 +104,7 @@ export const ServerContainersView = () => {
                     <td className="font-mono text-xs">
                       {p.deployment_id != null ? (
                         <Link href={`/deployments/${p.deployment_id}`}>
-                          {p.version?.slice(0, 12) ?? "Deployment"}
+                          #{shortId(p.deployment_id)}
                         </Link>
                       ) : p.version ? (
                         p.version.slice(0, 12)

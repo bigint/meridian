@@ -1563,7 +1563,16 @@ export interface components {
             container_id: string;
             label: string;
             server: string;
+            /**
+             * @description What it runs and where, such as `web on edge-1`: the service's name,
+             *     or the container's own when it runs no service.
+             */
             title: string;
+            /**
+             * Format: uuid
+             * @description The service it runs, if any.
+             */
+            service_id: string | null;
             tone: number;
         };
         LogView: {

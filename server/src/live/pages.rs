@@ -10,7 +10,9 @@ use sqlx::PgPool;
 
 use super::traffic::FLEET;
 use super::{Hub, placements_limit};
-use crate::api::model::{LogPlacement, LogSource, LogStream, LogView, NamedRef, StringMap};
+use crate::api::model::{
+    LogPlacement, LogSource, LogStream, LogView, NamedRef, StringMap, short_id,
+};
 use crate::servers::short_name;
 
 /// How many tones tell merged containers apart.
@@ -31,6 +33,8 @@ struct Row {
     state: Option<String>,
     deployment_id: Option<Uuid>,
     service_id: Option<Uuid>,
+    /// The name of the service it runs, if any.
+    service_name: Option<String>,
     server_name: String,
     /// How many containers the query found before its limit.
     total: i64,
@@ -70,9 +74,10 @@ impl Hub {
         let db = self.store().read();
         let Some(row) = sqlx::query_as::<_, Row>(
             "SELECT p.id, p.server_id, p.container_id, p.name, p.kind, p.state,
-                 p.deployment_id, p.service_id, s.name AS server_name,
+                 p.deployment_id, p.service_id, sv.name AS service_name, s.name AS server_name,
                  COUNT(*) OVER () AS total
-               FROM placements p JOIN servers s ON s.id = p.server_id WHERE p.id = $1",
+               FROM placements p JOIN servers s ON s.id = p.server_id
+               LEFT JOIN services sv ON sv.id = p.service_id WHERE p.id = $1",
         )
         .bind(placement)
         .fetch_optional(db)
@@ -156,9 +161,10 @@ impl Hub {
         let db = self.store().read();
         let rows = sqlx::query_as::<_, Row>(
             "SELECT p.id, p.server_id, p.container_id, p.name, p.kind, p.state,
-                 p.deployment_id, p.service_id, s.name AS server_name,
+                 p.deployment_id, p.service_id, sv.name AS service_name, s.name AS server_name,
                  COUNT(*) OVER () AS total
                FROM placements p JOIN servers s ON s.id = p.server_id
+               LEFT JOIN services sv ON sv.id = p.service_id
                WHERE p.kind = 'proxy' ORDER BY p.server_id, p.id LIMIT $1",
         )
         .bind(placements_limit())
@@ -224,9 +230,10 @@ impl Hub {
 async fn service_rows(db: &PgPool, service: Uuid) -> Result<Vec<Row>, sqlx::Error> {
     sqlx::query_as::<_, Row>(
         "SELECT p.id, p.server_id, p.container_id, p.name, p.kind, p.state,
-             p.deployment_id, p.service_id, s.name AS server_name,
+             p.deployment_id, p.service_id, sv.name AS service_name, s.name AS server_name,
              COUNT(*) OVER () AS total
            FROM placements p JOIN servers s ON s.id = p.server_id
+               LEFT JOIN services sv ON sv.id = p.service_id
            WHERE p.service_id = $1 AND (p.state = 'running' OR NOT EXISTS (
              SELECT 1 FROM placements newer
              WHERE newer.server_id = p.server_id AND newer.kind = p.kind
@@ -257,7 +264,7 @@ async fn project_rows(db: &PgPool, project: Uuid) -> Result<Option<Vec<Row>>, sq
     }
     let rows = sqlx::query_as::<_, Row>(
         "SELECT p.id, p.server_id, p.container_id, p.name, p.kind, p.state,
-             p.deployment_id, p.service_id, s.name AS server_name,
+             p.deployment_id, p.service_id, sv.name AS service_name, s.name AS server_name,
              COUNT(*) OVER () AS total
            FROM placements p
            JOIN servers s ON s.id = p.server_id
@@ -301,16 +308,29 @@ fn sources(rows: &[Row]) -> Vec<LogSource> {
                 container_id: row.container_id.clone(),
                 label,
                 server: row.server_name.clone(),
-                title: format!("{} on {}", row.name, row.server_name),
+                service_id: row.service_id,
+                title: format!("{} on {}", shown_name(row), row.server_name),
                 tone: tones.get(&row.id).copied().unwrap_or_default(),
             }
         })
         .collect()
 }
 
+/// How a container is named to people: by the service it runs (and its
+/// kind, when that isn't the app), not by its long Docker name, which embeds
+/// the service's and deployment's ids. A container of no service keeps its
+/// own name.
+fn shown_name(row: &Row) -> String {
+    match &row.service_name {
+        Some(service) if row.kind == "app" => service.clone(),
+        Some(service) => format!("{service} {}", row.kind),
+        None => row.name.clone(),
+    }
+}
+
 /// For the proxy's request lines: the containers a proxy among `rows` can send
-/// a request to, by the 12-character id meridian-node deploys them with, named with
-/// a short version.
+/// a request to, by the 12-character id meridian-node deploys them with, named by
+/// service and deployment, such as `web #7fe467d1`.
 async fn targets(db: &PgPool, rows: &[Row]) -> Result<StringMap, sqlx::Error> {
     let servers: Vec<Uuid> = rows
         .iter()
@@ -320,22 +340,22 @@ async fn targets(db: &PgPool, rows: &[Row]) -> Result<StringMap, sqlx::Error> {
     if servers.is_empty() {
         return Ok(StringMap::default());
     }
-    let apps = sqlx::query_as::<_, (String, String, Option<String>)>(
-        "SELECT container_id, name, version FROM placements
-         WHERE kind = 'app' AND server_id = ANY($1) ORDER BY id",
+    let apps = sqlx::query_as::<_, (String, String, Option<String>, Option<Uuid>)>(
+        "SELECT p.container_id, COALESCE(sv.name, p.name), p.version, p.deployment_id
+           FROM placements p LEFT JOIN services sv ON sv.id = p.service_id
+         WHERE p.kind = 'app' AND p.server_id = ANY($1) ORDER BY p.id",
     )
     .bind(&servers[..])
     .fetch_all(db)
     .await?;
     let mut out = BTreeMap::new();
-    for (container_id, app_name, version) in apps {
-        let name = match version.as_deref().filter(|v| !v.is_empty()) {
-            Some(version) => {
-                let short: String = version.chars().take(12).collect();
-                let stem = app_name.strip_suffix(version).unwrap_or(&app_name);
-                format!("{stem}{short}")
+    for (container_id, service, version, deployment) in apps {
+        let name = match (deployment, version.as_deref().filter(|v| !v.is_empty())) {
+            (Some(deployment), _) => format!("{service} #{}", short_id(deployment)),
+            (None, Some(version)) => {
+                format!("{service} {}", version.chars().take(12).collect::<String>())
             }
-            None => app_name,
+            (None, None) => service,
         };
         let id = container_id.get(..12).unwrap_or(&container_id);
         out.insert(id.to_owned(), name);

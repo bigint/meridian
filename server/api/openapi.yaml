@@ -3596,6 +3596,7 @@ components:
       - label
       - server
       - title
+      - service_id
       - tone
       properties:
         id:
@@ -3610,6 +3611,15 @@ components:
           type: string
         title:
           type: string
+          description: |-
+            What it runs and where, such as `web on edge-1`: the service's name,
+            or the container's own when it runs no service.
+        service_id:
+          type:
+          - string
+          - 'null'
+          format: uuid
+          description: The service it runs, if any.
         tone:
           type: integer
     LogView:

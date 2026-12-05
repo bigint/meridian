@@ -83,10 +83,13 @@ export const PlacementLogsView = () => {
     ...queries.deployments(serviceId ?? ""),
     enabled: serviceId != null
   });
+  // A container is named by the service it runs: its own name embeds the
+  // service's and deployment's ids.
+  const title = p?.service?.name ?? p?.name;
   const crumbs: Crumb[] = [{ label: "Servers", href: "/servers" }];
   if (p) {
     crumbs.push({ label: p.server.name, href: `/servers/${p.server.id}` });
-    crumbs.push({ label: `${p.name} logs` });
+    crumbs.push({ label: `${title} logs` });
   }
   useCrumbs(crumbs);
 
@@ -106,9 +109,9 @@ export const PlacementLogsView = () => {
   return (
     <div className="flex flex-col gap-5">
       <PageHeader
-        title={p.name}
+        title={title ?? p.name}
         icon="apps"
-        mono
+        mono={p.service == null}
         badge={
           <>
             <StatusBadge {...containerLook(state)} />
@@ -181,7 +184,7 @@ export const PlacementLogsView = () => {
       )}
       <LogStream
         view={view}
-        name={p.name}
+        name={title ?? p.name}
         history={null}
         foot={(c) =>
           `${formatNumber(c.shown)} of ${formatNumber(c.total)} lines. Streamed from the agent on ${p.server.name}.`

@@ -2,7 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { isBehind, newest as newestOf } from "@/components/agents/versions";
+import { isBehind } from "@/components/agents/versions";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { useRange } from "@/components/charts/range-picker";
 import { useCrumbs } from "@/components/crumbs";
@@ -23,19 +23,27 @@ export const ServersView = () => {
   const [range, setRange] = useRange();
   const [issuesFor, setIssuesFor] = useState<number | null>(null);
   const list = useQuery(queries.servers());
+  const session = useQuery(queries.session());
 
-  if (!list.data) return <Pending queries={[list]} />;
+  if (!list.data || !session.data) {
+    return <Pending queries={[list, session]} />;
+  }
 
   const servers = list.data.servers;
   const silent = servers.filter((s) => s.stale).length;
   const regions = labelValues(servers, "region").length;
   const providers = labelValues(servers, "provider").length;
-  const newest = newestOf(servers.map((s) => s.agent_version));
+  // The release every server should run: Meridian's own. A development
+  // build has none, so no server is behind it.
+  const release = /^v?\d/.test(session.data.version)
+    ? session.data.version
+    : null;
   const agents = {
-    newest,
-    onNewest: servers.filter((s) => newest && s.agent_version === newest)
+    release,
+    reported: servers.some((s) => s.agent_version),
+    onRelease: servers.filter((s) => release && s.agent_version === release)
       .length,
-    behind: servers.filter((s) => isBehind(s.agent_version, newest)).length
+    behind: servers.filter((s) => isBehind(s.agent_version, release)).length
   };
 
   return (
@@ -69,10 +77,14 @@ export const ServersView = () => {
 
       <FleetSummary servers={servers} agents={agents} range={range} />
       <FleetLoad servers={servers} range={range} onRange={setRange} />
-      <ServersTable servers={servers} newest={newest} onIssues={setIssuesFor} />
+      <ServersTable
+        servers={servers}
+        release={release}
+        onIssues={setIssuesFor}
+      />
       <IssuesModal
         server={servers.find((s) => s.id === issuesFor)}
-        newest={newest}
+        release={release}
         onClose={() => setIssuesFor(null)}
       />
     </div>

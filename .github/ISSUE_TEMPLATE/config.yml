@@ -2,4 +2,4 @@ blank_issues_enabled: false
 contact_links:
   - name: Report a vulnerability
     url: https://github.com/bigint/meridian/security/advisories/new
-    about: Privately, please. Never in a public issue.
+    about: Privately, please. Never in a public issue. If this form isn't available, ask for a private contact with the Security contact template instead.

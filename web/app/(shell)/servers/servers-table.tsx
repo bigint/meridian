@@ -44,11 +44,11 @@ export const labelValues = (servers: Server[], key: string): string[] => {
 // the search as you type, the selects as you pick.
 export const ServersTable = ({
   servers,
-  newest,
+  release,
   onIssues
 }: {
   servers: Server[];
-  newest: string | null;
+  release: string | null;
   onIssues: (id: number) => void;
 }) => {
   const router = useRouter();
@@ -171,7 +171,7 @@ export const ServersTable = ({
                 key={s.id}
                 server={s}
                 host={hostNow(now.data, s.id)}
-                newest={newest}
+                release={release}
                 capped={noFigure(s.id)}
                 onIssues={() => onIssues(s.id)}
               />
@@ -203,17 +203,17 @@ export const ServersTable = ({
 const ServerRow = ({
   server: s,
   host: h,
-  newest,
+  release,
   capped,
   onIssues
 }: {
   server: Server;
   host: ReturnType<typeof hostNow>;
-  newest: string | null;
+  release: string | null;
   capped: boolean;
   onIssues: () => void;
 }) => {
-  const issues = issuesOf(s, newest);
+  const issues = issuesOf(s, release);
   return (
     <tr className={cx(s.stale && "bg-warn-soft")}>
       <th scope="row" className={cx(s.stale && "border-l-2 border-warn")}>
@@ -323,7 +323,7 @@ const ServerRow = ({
         {s.agent_version ? (
           <Badge
             mono
-            tone={isBehind(s.agent_version, newest) ? "warn" : undefined}
+            tone={isBehind(s.agent_version, release) ? "warn" : undefined}
           >
             {s.agent_version}
           </Badge>

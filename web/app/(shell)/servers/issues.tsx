@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { isBehind } from "@/components/agents/versions";
+import { CodeBlock } from "@/components/code-block";
 import { Badge, TimeAgo } from "@/components/page";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
@@ -15,11 +16,17 @@ type Issue = {
   tone: "warn" | "info";
   title: React.ReactNode;
   meta: string;
+  command?: string;
 };
 
+// The line that moves a server to a release: that release's installer with
+// the server's roles. A joined server keeps its identity when it runs again.
+const upgradeLine = (s: Server, release: string) =>
+  `curl -fsSL https://github.com/bigint/meridian/releases/download/${release}/install.sh | sh -s -- --role ${s.roles.join(",")} --version ${release}`;
+
 // What is wrong with one server, if anything: its row shows a mark that
-// opens these.
-export const issuesOf = (s: Server, newest: string | null): Issue[] => [
+// opens these. release is the one every server should run.
+export const issuesOf = (s: Server, release: string | null): Issue[] => [
   ...(s.stale
     ? [
         {
@@ -35,7 +42,7 @@ export const issuesOf = (s: Server, newest: string | null): Issue[] => [
         }
       ]
     : []),
-  ...(isBehind(s.agent_version, newest)
+  ...(release && isBehind(s.agent_version, release)
     ? [
         {
           key: "behind",
@@ -43,10 +50,11 @@ export const issuesOf = (s: Server, newest: string | null): Issue[] => [
           tone: "warn" as const,
           title: (
             <>
-              Runs agent {s.agent_version}; the newest seen is {newest}
+              Runs {s.agent_version}; Meridian runs {release}
             </>
           ),
-          meta: "It updates itself on its next report."
+          meta: "Servers don't update themselves. Run this on the server as root to move it to Meridian's release.",
+          command: upgradeLine(s, release)
         }
       ]
     : []),
@@ -71,17 +79,17 @@ export const issuesOf = (s: Server, newest: string | null): Issue[] => [
 // The dialog that lists what needs attention on one server.
 export const IssuesModal = ({
   server,
-  newest,
+  release,
   onClose
 }: {
   server: Server | undefined;
-  newest: string | null;
+  release: string | null;
   onClose: () => void;
 }) => {
   // The server last shown stays while the dialog plays its way out.
   const [shown, setShown] = useState(server);
   if (server && server !== shown) setShown(server);
-  const issues = shown ? issuesOf(shown, newest) : [];
+  const issues = shown ? issuesOf(shown, release) : [];
   return (
     <Modal
       open={server != null && issues.length > 0}
@@ -98,6 +106,11 @@ export const IssuesModal = ({
             <div className="min-w-0 flex-1">
               <div>{a.title}</div>
               <div className="text-xs text-ink-muted">{a.meta}</div>
+              {a.command && (
+                <div className="mt-2">
+                  <CodeBlock code={a.command} label="Upgrade command" />
+                </div>
+              )}
             </div>
           </li>
         ))}

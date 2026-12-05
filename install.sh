@@ -4,7 +4,7 @@
 #
 # The first server runs Meridian itself:
 #
-#   curl -fsSL https://raw.githubusercontent.com/bigint/meridian/main/install.sh | sh -s -- --role control,builder,node
+#   curl -fsSL https://github.com/bigint/meridian/releases/latest/download/install.sh | sh -s -- --role control,builder,node
 #
 # Every other server joins with the line Meridian shows under Servers → Add
 # server:
@@ -16,8 +16,8 @@
 #                     server joins
 #   --join URL        Meridian's address (not with --role control)
 #   --pin P           sha256//… of Meridian's certificate, when it is self-signed
-#   --version V       the release to run, default latest; remembered, so a
-#                     later run without it stays on V
+#   --version V       the release to run, default DEFAULT_VERSION below;
+#                     remembered, so a later run without it stays on V
 #   --public-ip IP    the IPv4 address other servers reach this one at;
 #                     default the address the default route leaves from
 #   --mesh-port N     the UDP port this server's WireGuard listens on, and
@@ -72,6 +72,10 @@ REGISTRY_IMAGE=registry:3@sha256:29172d09b5bc18e830ee72cb587f969766f6305b479daac
 POSTGRES_IMAGE=postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
 CLICKHOUSE_IMAGE=clickhouse/clickhouse-server:25.8@sha256:0152dd511befe6a2c2ef53e930726179669b08116da78500b37c51c96ff5ee77
 IMAGES="${MERIDIAN_IMAGES:-ghcr.io/bigint}"
+# The release this script installs without --version. A release's own copy,
+# attached to its GitHub release, names its tag; main's takes the latest
+# images.
+DEFAULT_VERSION=latest
 # WireGuard's port, where the other servers reach this one, unless
 # --mesh-port says another.
 DEFAULT_MESH_PORT=51820
@@ -775,7 +779,7 @@ main() {
     save MERIDIAN_RELEASE "$version"
   else
     version="$(setting MERIDIAN_RELEASE)"
-    if [ -n "$version" ]; then say "Release $version, as an earlier --version chose"; else version=latest; fi
+    if [ -n "$version" ]; then say "Release $version, as an earlier --version chose"; else version=$DEFAULT_VERSION; fi
   fi
   MERIDIAN_IMAGE="$IMAGES/meridian:$version"
   PROXY_IMAGE="$IMAGES/meridian-proxy:$version"

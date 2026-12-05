@@ -118,8 +118,11 @@ jobs:
             docker buildx imagetools create -t "$images/$name:latest" "$images/$name:$TAG"
           done
 
-  # The release page, with notes, once its images are out. install.sh runs
-  # everything from images, so no binaries are attached.
+  # The release page, with notes, once its images are out, and its own
+  # install.sh: the README's line fetches the latest release's copy, which
+  # installs that release's images, so the script and the images always
+  # match. install.sh runs everything from images, so no binaries are
+  # attached.
   release:
     needs: images
     runs-on: ubuntu-latest
@@ -127,12 +130,20 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: Create the release
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The copy attached names the tag as its default release; the
+      # release is made with it, so the latest release never lacks one.
+      - name: Create the release with its install.sh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
         run: |
+          sed -i "s/^DEFAULT_VERSION=.*/DEFAULT_VERSION=$TAG/" install.sh
+          grep -qx "DEFAULT_VERSION=$TAG" install.sh
           flags=()
           case "$TAG" in *-*) flags+=(--prerelease) ;; esac
-          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
-            || gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TAG" --generate-notes "${flags[@]}"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" install.sh --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" install.sh --repo "$GITHUB_REPOSITORY" --title "$TAG" --generate-notes "${flags[@]}"
+          fi

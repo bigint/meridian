@@ -9,10 +9,22 @@ A meridian is the line navigators measure every position against. Here that line
 On a fresh Ubuntu 22.04/24.04 or Debian 12/13 server, VM or Proxmox LXC container, as root:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/bigint/meridian/main/install.sh | sh -s -- --role control,builder,node
+curl -fsSL https://github.com/bigint/meridian/releases/latest/download/install.sh | sh -s -- --role control,builder,node
 ```
 
 That one server runs everything. The installer prints Meridian's URL and a setup code: open the URL, create your account, connect GitHub and Cloudflare under **Settings → GitHub** and **Settings → Cloudflare**, and add a service from a repo. To add servers, press **Add server** under **Servers** and run the line it shows on each one.
+
+The line installs the latest release, with the images that release built; add `--version` and a tag, such as `--version v1.2.3`, for another.
+
+## Upgrade
+
+Upgrade the control server first: run the install line again with its roles, from the new release, adding `--version` and the new release's tag:
+
+```bash
+curl -fsSL https://github.com/bigint/meridian/releases/download/v1.2.3/install.sh | sh -s -- --role control,builder,node --version v1.2.3
+```
+
+Servers don't update themselves. Every other server then shows as **Behind** under **Servers**, with the line to run on it: the same, with that server's roles. A server keeps its identity when you run it, and stays on the release it last installed until you do.
 
 ## Principles
 
@@ -37,16 +49,17 @@ That one server runs everything. The installer prints Meridian's URL and a setup
  ┌──────────────┐      ┌──────────────┐          ┌──────────────┐
  │ builder      │      │ node 1       │   ...    │ node n       │
  │ BuildKit     │─push▶│ meridian-node│          │ meridian-node│
- │ Railpack     │ reg  │ proxy        │          │ proxy        │
- │ registry     │◀pull─│ services     │          │ services     │
+ │ Railpack     │ reg  │ proxy :8080  │          │ proxy :8080  │
+ │ registry     │◀pull─│ ← cloudflared│          │ ← cloudflared│
+ │              │      │ services     │          │ services     │
  └──────────────┘      └──────────────┘          └──────────────┘
 ```
 
 - **Install:** one `install.sh` with three roles, `control`, `builder` and `node`, in any mix. A server joins with a one-time line from **Servers → Add server**, and gets a mesh address and a token of its own.
 - **Services:** a project groups services. A service is a GitHub repo and branch, or an image.
 - **Builds:** `meridian-builder` on the builder builds each push with BuildKit: the repo's `Dockerfile` if it has one, otherwise a Railpack plan. Logs stream live. A newer commit replaces a queued build, and `[skip ci]` skips one.
-- **Deploys:** Meridian places each service on a node, and `meridian-node` starts the new container beside the old one. `meridian-proxy` switches traffic once it's healthy.
-- **Domains:** with `CLOUDFLARE_API_TOKEN` set under **Settings → Cloudflare**, a service is served on the domains you add to it, such as a client's, in any zone the token sees; the first is its public one. Every node runs a connector of one Cloudflare Tunnel beside its proxy, and each domain's DNS record points at that tunnel. A request can reach any node; the proxy sends it over the mesh to the node the service runs on. Cloudflare serves HTTPS.
+- **Deploys:** a service is built once, then every node its project may use pulls the image from the builder's registry, and its `meridian-node` starts the new container beside the old one; `meridian-proxy` switches traffic once it's healthy. A project uses every node unless its settings limit it to chosen ones. A service with a volume, such as a database, runs on one node instead, which stops the old container before starting the new one. A deployment is active once every node it targets has succeeded, and failed as soon as one fails.
+- **Domains:** with `CLOUDFLARE_API_TOKEN` set under **Settings → Cloudflare**, a service is served on the domains you add to it, such as a client's, in any zone the token sees; the first is its public one. Every node runs a connector of one Cloudflare Tunnel beside its proxy, and each domain's DNS record points at that tunnel. A request can reach any node; that node's proxy serves its own copy of the service, and sends the request over the mesh to another node's copy when its own can't be reached or the service doesn't run there. Cloudflare serves HTTPS.
 - **Changes:** saving a setting stages it. **Deploy** applies the staged changes, building only when the source or build changed. Rollback restores an earlier deployment exactly and pauses auto-deploy.
 - **Board:** what needs attention first, in plain sentences; then services × servers, with each cell's drift state.
 

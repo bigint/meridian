@@ -11,11 +11,13 @@ import { useFleetHost, useServersNow } from "./use-fleet";
 
 type Server = components["schemas"]["ServerSummary"];
 
-// The agent versions in play: the newest, how many run it, how many are
+// The agent versions in play: Meridian's release (none in development),
+// whether any agent has reported, how many run the release and how many are
 // behind it.
 type Agents = {
-  newest: string | null;
-  onNewest: number;
+  release: string | null;
+  reported: boolean;
+  onRelease: number;
   behind: number;
 };
 
@@ -144,16 +146,18 @@ export const FleetSummary = ({
       />
       <StatTile
         label="Agent versions"
-        value={agents.newest ?? <NoValue />}
+        value={agents.release ?? <NoValue />}
         delta={
           agents.behind > 0
             ? { text: `${agents.behind} behind`, tone: "bad" }
             : undefined
         }
         note={
-          agents.newest
-            ? `${agents.onNewest} of ${servers.length} on the newest`
-            : "No agent has reported"
+          !agents.reported
+            ? "No agent has reported"
+            : agents.release
+              ? `${agents.onRelease} of ${servers.length} on Meridian's release`
+              : "Meridian is a development build"
         }
       />
     </StatGrid>

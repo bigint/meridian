@@ -3,11 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
 import { AutoRefresh } from "@/components/auto-refresh";
-import {
-  SelectFilter,
-  TextFilter,
-  useFilter
-} from "@/components/board/filters";
+import { useFilter } from "@/components/board/filters";
 import { useCrumbs } from "@/components/crumbs";
 import { Icon } from "@/components/icon";
 import { MapLegend } from "@/components/map/legend";
@@ -18,16 +14,59 @@ import { Pending } from "@/components/pending";
 import { ButtonLink } from "@/components/ui/button";
 import { Card, CardFooter, CardHeader } from "@/components/ui/card";
 import { Chip } from "@/components/ui/chip";
-import { Filters } from "@/components/ui/field";
-import { Disclosure } from "@/components/ui/reveal";
 import { queries } from "@/lib/api/queries";
 import { LABELS } from "@/lib/drift";
 import { ATTENTION, driftLook } from "@/lib/states";
-import { pluralize, sentenceCase } from "@/lib/text";
+import { pluralize } from "@/lib/text";
 import { asId } from "@/lib/uuid";
 
-const KEYS = ["project", "q", "service", "region", "provider", "role"] as const;
-const LABEL_KEYS = ["region", "provider", "role"] as const;
+const KEYS = ["project", "service", "region", "provider", "role"] as const;
+const LABEL_KEYS = [
+  ["region", "Region", "All regions"],
+  ["provider", "Provider", "All providers"],
+  ["role", "Role", "All roles"]
+] as const;
+
+// One filter of the map's bar: a select whose first option, for no filter,
+// names what it filters, and whose chosen option says what it is ("Region:
+// sgp"), so it needs no label beside it. It shows only when there is a
+// choice to make, or a filter to undo, and stands out while set.
+const Pick = ({
+  name,
+  noun,
+  all,
+  value,
+  options,
+  onChange
+}: {
+  name: string;
+  noun: string;
+  all: string;
+  value: string | undefined;
+  options: { value: string; label: string }[];
+  onChange: (value: string | undefined) => void;
+}) => {
+  if (options.length < 2 && !value) return null;
+  const known = !value || options.some((o) => o.value === value);
+  return (
+    <select
+      name={name}
+      aria-label={all}
+      value={value ?? ""}
+      data-set={value ? "" : undefined}
+      className="data-set:border-accent data-set:bg-accent-soft"
+      onChange={(e) => onChange(e.currentTarget.value || undefined)}
+    >
+      <option value="">{all}</option>
+      {!known && <option value={value}>{`${noun}: ${value}`}</option>}
+      {options.map((o) => (
+        <option key={o.value} value={o.value}>
+          {o.value === value ? `${noun}: ${o.label}` : o.label}
+        </option>
+      ))}
+    </select>
+  );
+};
 
 // The map: where every server is, what it runs, and whether that matches.
 export const MapView = () => {
@@ -40,7 +79,6 @@ export const MapView = () => {
   const read = useQuery(
     queries.map({
       project,
-      q: query.q,
       service: query.service,
       region: query.region,
       provider: query.provider,
@@ -55,7 +93,6 @@ export const MapView = () => {
       </div>
     );
   }
-  const servicesFilter = map.filters.service;
   const problems = [...ATTENTION]
     .map(
       (state) =>
@@ -65,9 +102,7 @@ export const MapView = () => {
   const deploying = map.sites.filter((s) => s.deploying).length;
   const serverCount = map.sites.reduce((n, s) => n + s.servers_count, 0);
   const silentPlaces = map.sites.filter((s) => s.stale);
-  const filtered = Object.keys(map.filters).filter(
-    (k) => k !== "service" && k !== "project"
-  );
+  const filtered = Object.keys(map.filters).length > 0;
 
   return (
     <div data-wide="" className="flex flex-col gap-5">
@@ -105,93 +140,44 @@ export const MapView = () => {
         </ButtonLink>
       </PageHeader>
 
-      {/* biome-ignore lint/a11y/useSemanticElements: pickers and state chips side by side, not one form, so not a fieldset */}
-      <div
-        className="flex flex-wrap items-center gap-1.5"
-        role="group"
-        aria-label="Projects, services and places"
-      >
-        {map.projects.length >= 2 && (
-          <label className="flex items-center gap-2 text-xs font-medium text-ink-muted">
-            Project
-            <select
-              value={query.project ?? ""}
-              onChange={(e) =>
-                filter({
-                  project: e.target.value || undefined,
-                  service: undefined
-                })
-              }
-            >
-              <option value="">All projects</option>
-              {map.projects.map((p) => (
-                <option key={p.id} value={String(p.id)}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        {(map.service_names.length >= 2 || servicesFilter) && (
-          <label className="flex items-center gap-2 text-xs font-medium text-ink-muted">
-            Service
-            <select
-              value={servicesFilter ?? ""}
-              onChange={(e) => filter({ service: e.target.value || undefined })}
-            >
-              <option value="">
-                All services ({map.service_names.length})
-              </option>
-              {servicesFilter &&
-                !map.service_names.some(
-                  (n) => n.service === servicesFilter
-                ) && <option value={servicesFilter}>{servicesFilter}</option>}
-              {map.service_names.map(({ service, count }) => (
-                <option key={service} value={service}>
-                  {count > 1 ? `${service} (${count})` : service}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        {(map.projects.length >= 2 || map.service_names.length >= 2) && (
-          <span className="mx-1.5 h-5 w-px bg-line" aria-hidden="true"></span>
-        )}
-        {(problems.length > 0 || deploying > 0) && (
-          <span className="me-1 text-xs text-ink-muted">Places</span>
-        )}
-        {problems.map(([state, n]) => (
-          <Chip key={state} tone={driftLook(state).tone} count={n}>
-            {LABELS[state] ?? state}
-          </Chip>
-        ))}
-        {deploying > 0 && (
-          <Chip tone={driftLook("deploying").tone} count={deploying}>
-            Deploying
-          </Chip>
-        )}
-        {problems.length === 0 && deploying === 0 && map.sites.length > 0 && (
-          <Chip tone={driftLook("in_sync").tone}>
-            Every place matches its deployment
-          </Chip>
-        )}
-      </div>
-
-      <Disclosure summary="Filters" open={filtered.length > 0}>
-        <Filters onSubmit={(e) => e.preventDefault()}>
-          <TextFilter
-            id="q"
-            label="Service"
-            value={query.q ?? ""}
-            placeholder="Name"
-            onChange={(q) => filter({ q })}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <form
+          data-dense=""
+          className="flex flex-wrap items-center gap-1.5"
+          aria-label="Filter the map"
+          onSubmit={(e) => e.preventDefault()}
+        >
+          {map.projects.length >= 2 && (
+            <Pick
+              name="project"
+              noun="Project"
+              all="All projects"
+              value={query.project}
+              options={map.projects.map((p) => ({
+                value: String(p.id),
+                label: p.name
+              }))}
+              onChange={(project) => filter({ project, service: undefined })}
+            />
+          )}
+          <Pick
+            name="service"
+            noun="Service"
+            all={`All services (${map.service_names.length})`}
+            value={map.filters.service}
+            options={map.service_names.map(({ service, count }) => ({
+              value: service,
+              label: count > 1 ? `${service} (${count})` : service
+            }))}
+            onChange={(service) => filter({ service })}
           />
-          {LABEL_KEYS.map((key) => (
-            <SelectFilter
+          {LABEL_KEYS.map(([key, noun, all]) => (
+            <Pick
               key={key}
-              id={key}
-              label={sentenceCase(key)}
-              value={query[key] ?? ""}
+              name={key}
+              noun={noun}
+              all={all}
+              value={query[key]}
               options={(map.label_values[key] ?? []).map((v) => ({
                 value: v,
                 label: v
@@ -199,13 +185,37 @@ export const MapView = () => {
               onChange={(value) => filter({ [key]: value })}
             />
           ))}
-          {Object.keys(map.filters).length > 0 && (
+          {filtered && (
             <ButtonLink href="/map" variant="plain">
+              <Icon name="close" />
               Clear
             </ButtonLink>
           )}
-        </Filters>
-      </Disclosure>
+        </form>
+
+        {/* biome-ignore lint/a11y/useSemanticElements: a row of state chips, not a form */}
+        <div
+          className="flex flex-wrap items-center gap-1.5 sm:ms-auto"
+          role="group"
+          aria-label="Places by state"
+        >
+          {problems.map(([state, n]) => (
+            <Chip key={state} tone={driftLook(state).tone} count={n}>
+              {LABELS[state] ?? state}
+            </Chip>
+          ))}
+          {deploying > 0 && (
+            <Chip tone={driftLook("deploying").tone} count={deploying}>
+              Deploying
+            </Chip>
+          )}
+          {problems.length === 0 && deploying === 0 && map.sites.length > 0 && (
+            <Chip tone={driftLook("in_sync").tone}>
+              Every place matches its deployment
+            </Chip>
+          )}
+        </div>
+      </div>
 
       <Card className="flex min-w-0 flex-col">
         <CardHeader title="Fleet" />

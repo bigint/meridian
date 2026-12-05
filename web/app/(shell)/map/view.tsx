@@ -21,7 +21,7 @@ import { Chip } from "@/components/ui/chip";
 import { Filters } from "@/components/ui/field";
 import { Disclosure } from "@/components/ui/reveal";
 import { queries } from "@/lib/api/queries";
-import { LABELS, pathWith } from "@/lib/drift";
+import { LABELS } from "@/lib/drift";
 import { ATTENTION, driftLook } from "@/lib/states";
 import { pluralize, sentenceCase } from "@/lib/text";
 import { asId } from "@/lib/uuid";
@@ -55,8 +55,6 @@ export const MapView = () => {
       </div>
     );
   }
-  const at = (changes: Record<string, string | undefined>) =>
-    pathWith("/map", query, changes);
   const servicesFilter = map.filters.service;
   const problems = [...ATTENTION]
     .map(
@@ -67,7 +65,9 @@ export const MapView = () => {
   const deploying = map.sites.filter((s) => s.deploying).length;
   const serverCount = map.sites.reduce((n, s) => n + s.servers_count, 0);
   const silentPlaces = map.sites.filter((s) => s.stale);
-  const filtered = Object.keys(map.filters).filter((k) => k !== "service");
+  const filtered = Object.keys(map.filters).filter(
+    (k) => k !== "service" && k !== "project"
+  );
 
   return (
     <div data-wide="" className="flex flex-col gap-5">
@@ -105,36 +105,57 @@ export const MapView = () => {
         </ButtonLink>
       </PageHeader>
 
-      {/* biome-ignore lint/a11y/useSemanticElements: a group of links, not form controls, so not a fieldset */}
+      {/* biome-ignore lint/a11y/useSemanticElements: pickers and state chips side by side, not one form, so not a fieldset */}
       <div
         className="flex flex-wrap items-center gap-1.5"
         role="group"
-        aria-label="Services and places"
+        aria-label="Projects, services and places"
       >
-        {map.service_names.length >= 2 && map.service_names.length <= 8 && (
-          <>
-            <span className="me-1 text-xs text-ink-muted">Service</span>
-            <Chip
-              count={map.service_names.length}
-              current={!servicesFilter}
-              href={at({ service: undefined })}
+        {map.projects.length >= 2 && (
+          <label className="flex items-center gap-2 text-xs font-medium text-ink-muted">
+            Project
+            <select
+              value={query.project ?? ""}
+              onChange={(e) =>
+                filter({
+                  project: e.target.value || undefined,
+                  service: undefined
+                })
+              }
             >
-              All
-            </Chip>
-            {map.service_names.map(({ service, count }) => (
-              <Chip
-                key={service}
-                count={count}
-                current={servicesFilter === service}
-                href={at({
-                  service: servicesFilter === service ? undefined : service
-                })}
-              >
-                {service}
-              </Chip>
-            ))}
-            <span className="mx-1.5 h-5 w-px bg-line" aria-hidden="true"></span>
-          </>
+              <option value="">All projects</option>
+              {map.projects.map((p) => (
+                <option key={p.id} value={String(p.id)}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {(map.service_names.length >= 2 || servicesFilter) && (
+          <label className="flex items-center gap-2 text-xs font-medium text-ink-muted">
+            Service
+            <select
+              value={servicesFilter ?? ""}
+              onChange={(e) => filter({ service: e.target.value || undefined })}
+            >
+              <option value="">
+                All services ({map.service_names.length})
+              </option>
+              {servicesFilter &&
+                !map.service_names.some(
+                  (n) => n.service === servicesFilter
+                ) && <option value={servicesFilter}>{servicesFilter}</option>}
+              {map.service_names.map(({ service, count }) => (
+                <option key={service} value={service}>
+                  {count > 1 ? `${service} (${count})` : service}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {(map.projects.length >= 2 || map.service_names.length >= 2) && (
+          <span className="mx-1.5 h-5 w-px bg-line" aria-hidden="true"></span>
         )}
         {(problems.length > 0 || deploying > 0) && (
           <span className="me-1 text-xs text-ink-muted">Places</span>
@@ -164,16 +185,6 @@ export const MapView = () => {
             value={query.q ?? ""}
             placeholder="Name"
             onChange={(q) => filter({ q })}
-          />
-          <SelectFilter
-            id="project"
-            label="Project"
-            value={query.project ?? ""}
-            options={map.projects.map((p) => ({
-              value: String(p.id),
-              label: p.name
-            }))}
-            onChange={(project) => filter({ project })}
           />
           {LABEL_KEYS.map((key) => (
             <SelectFilter

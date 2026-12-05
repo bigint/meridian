@@ -36,9 +36,6 @@ export const ServersView = () => {
   const release = releaseOf(session.data.version);
   const agents = {
     release,
-    reported: servers.some((s) => s.agent_version),
-    onRelease: servers.filter((s) => release && s.agent_version === release)
-      .length,
     behind: servers.filter((s) => isBehind(s.agent_version, release)).length
   };
 

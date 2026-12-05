@@ -13,7 +13,6 @@ import { useIdParam } from "@/lib/api/page";
 import { queries } from "@/lib/api/queries";
 import type { components } from "@/lib/api/schema";
 import { pluralize } from "@/lib/text";
-import { shortDate } from "@/lib/time";
 import { healthOf } from "./data";
 import { HealthBadge } from "./parts";
 
@@ -94,10 +93,7 @@ export const ProjectFrame = ({ children }: { children: React.ReactNode }) => {
         }
         meta={
           <>
-            <span>
-              {pluralize(services.length, "service")} · created{" "}
-              {shortDate(project.created_at)}
-            </span>
+            <span>{pluralize(services.length, "service")}</span>
             {serverIds.length > 0 && (
               <span>
                 on{" "}

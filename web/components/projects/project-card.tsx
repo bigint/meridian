@@ -5,7 +5,6 @@ import { Sparkline } from "@/components/charts/sparkline";
 import { Icon } from "@/components/icon";
 import { dotClass, StatusDot } from "@/components/ui/status";
 import { pluralize } from "@/lib/text";
-import { shortDate } from "@/lib/time";
 import { serviceLook } from "./data";
 import { HealthBadge, Tile } from "./parts";
 import { lastDeploy, type ProjectRow } from "./project-row";
@@ -48,8 +47,7 @@ export const ProjectCard = ({
               </Link>
             </h2>
             <span className="text-xs text-ink-muted">
-              {pluralize(project.services_count, "service")} · created{" "}
-              {shortDate(project.created_at)}
+              {pluralize(project.services_count, "service")}
             </span>
           </div>
           <HealthBadge health={row.health} />

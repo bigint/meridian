@@ -11,13 +11,10 @@ import { useFleetHost, useServersNow } from "./use-fleet";
 
 type Server = components["schemas"]["ServerSummary"];
 
-// The agent versions in play: Meridian's release (none in development),
-// whether any agent has reported, how many run the release and how many are
-// behind it.
+// The agent versions in play: Meridian's release (none in development) and
+// how many agents are behind it.
 type Agents = {
   release: string | null;
-  reported: boolean;
-  onRelease: number;
   behind: number;
 };
 
@@ -65,11 +62,6 @@ export const FleetSummary = ({
             ? { text: `${silent.length} silent`, tone: "bad" }
             : undefined
         }
-        note={
-          silent[0]
-            ? `${silent[0].short_name} quiet since last report`
-            : "Every server is reporting"
-        }
       />
       {summary.data && (
         <>
@@ -91,7 +83,6 @@ export const FleetSummary = ({
             }
             delta={deltaOf(cpu?.value, cpu?.previous, { unit: "cores" })}
             spark={cpu?.spark}
-            note="Now; the change is the range's average against the one before"
           />
           <StatTile
             label="Memory"
@@ -112,11 +103,6 @@ export const FleetSummary = ({
             delta={deltaOf(memory?.value, memory?.previous, { unit: "bytes" })}
             spark={memory?.spark}
             tone="3"
-            note={
-              fleet.memory != null && fleet.memoryTotal
-                ? `${Math.round((fleet.memory / fleet.memoryTotal) * 100)}% of the fleet's memory`
-                : undefined
-            }
           />
         </>
       )}
@@ -128,7 +114,6 @@ export const FleetSummary = ({
           }
           spark={total.data?.series[0]?.points}
           tone="2"
-          note="Used across the fleet"
         />
       )}
       <StatTile
@@ -142,7 +127,6 @@ export const FleetSummary = ({
           </>
         }
         tone="2"
-        note="Running, as the agents last reported"
       />
       <StatTile
         label="Agent versions"
@@ -151,13 +135,6 @@ export const FleetSummary = ({
           agents.behind > 0
             ? { text: `${agents.behind} behind`, tone: "bad" }
             : undefined
-        }
-        note={
-          !agents.reported
-            ? "No agent has reported"
-            : agents.release
-              ? `${agents.onRelease} of ${servers.length} on Meridian's release`
-              : "Meridian is a development build"
         }
       />
     </StatGrid>

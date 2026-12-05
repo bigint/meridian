@@ -499,10 +499,14 @@ impl Node {
     /// Makes sure the units' network is on the server's subnet with the
     /// private DNS on it, [`Node::serve_network`], then puts the server on
     /// the mesh, [`Node::join_mesh`], whose firewall lets the DNS's
-    /// questions in from that network's bridge. Units wait for both.
+    /// questions in from that network's bridge. The server joins the mesh
+    /// even when the network fails, so its isolation firewall and peers
+    /// stay current: only the DNS's rules wait, on the bridge last known.
+    /// Units wait for both.
     async fn apply_mesh(&mut self, mesh: &node::Mesh) -> Result<(), PassError> {
-        self.serve_network(mesh).await?;
-        self.join_mesh(mesh).await
+        let network = self.serve_network(mesh).await;
+        self.join_mesh(mesh).await?;
+        network
     }
 
     /// Puts the server on the mesh when the mesh or the private DNS's

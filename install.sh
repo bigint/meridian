@@ -90,8 +90,6 @@ ENV_FILE=$ETC_DIR/meridian.env
 CLIENT_ENV=$ETC_DIR/client.env
 POSTGRES_ENV=$ETC_DIR/postgres.env
 CLICKHOUSE_ENV=$ETC_DIR/clickhouse.env
-# Where a release before v0.2.1 kept Meridian's self-signed certificate.
-OLD_TLS_DIR=$ETC_DIR/tls
 NODE_STATE=/var/lib/meridian-node
 REGISTRY_DIR=/var/lib/meridian/registry
 # A push holds this file's lock, shared; the registry's garbage collector
@@ -217,7 +215,6 @@ install_docker() {
     if docker --version 2>/dev/null | grep -qi podman; then
       die "docker here is Podman, which isn't supported: install Docker Engine"
     fi
-    installed=no
   else
     # shellcheck disable=SC1091
     . /etc/os-release
@@ -230,27 +227,8 @@ install_docker() {
     chmod 0644 /etc/apt/sources.list.d/docker.list
     apt_get update
     apt_get install -y docker-ce docker-ce-cli containerd.io >/dev/null
-    installed=yes
   fi
   systemctl enable --now docker >/dev/null 2>&1 || docker_failed
-  # The builders' registries are served over HTTPS at their tailnet names: a
-  # release before them listed the old mesh's plain-HTTP ones, which go.
-  mkdir -p /etc/docker
-  current='{}'
-  [ -s /etc/docker/daemon.json ] && current="$(cat /etc/docker/daemon.json)"
-  merged="$(printf '%s' "$current" | jq 'if has("insecure-registries") then .["insecure-registries"] -= ["10.210.0.0/16"] | if .["insecure-registries"] == [] then del(.["insecure-registries"]) else . end else . end')" ||
-    die "/etc/docker/daemon.json isn't valid JSON"
-  if [ "$merged" != "$(printf '%s' "$current" | jq .)" ]; then
-    printf '%s\n' "$merged" >/etc/docker/daemon.json
-    chmod 0644 /etc/docker/daemon.json
-    # Docker reloads its registries in place, so a Docker that already runs
-    # other containers keeps them running.
-    if [ "$installed" = yes ]; then
-      systemctl restart docker || docker_failed
-    else
-      systemctl reload docker || die "Docker didn't reload /etc/docker/daemon.json: journalctl -u docker"
-    fi
-  fi
   i=0
   until docker info >/dev/null 2>&1; do
     i=$((i + 1))
@@ -274,16 +252,6 @@ check_ports() {
   if has_role control && [ -z "$(docker ps -aq --filter 'name=^meridian$')" ]; then
     in_use="$(ss -Hltnp "sport = :80")"
     [ -z "$in_use" ] || die "port 80 is taken, and Meridian serves it: $in_use"
-  fi
-  # Docker publishes its ports past ufw, meridian-node lets containers
-  # reach its private DNS past it, and Tailscale lets the tailnet in: no
-  # rule of Meridian's is needed. The ones releases before made for their
-  # own WireGuard, on UDP 51820, go.
-  if command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q '^Status: active'; then
-    for port in 51820 $(setting MERIDIAN_MESH_PORT); do
-      ufw delete allow "$port/udp" >/dev/null 2>&1 || true
-      ufw delete allow in on tailscale0 to any port "$port" proto udp >/dev/null 2>&1 || true
-    done
   fi
 }
 
@@ -351,10 +319,6 @@ tailnet() {
   getent hosts "$tailnet_name" >/dev/null ||
     die "$tailnet_name doesn't resolve here: let Tailscale set this server's DNS (tailscale set --accept-dns=true), then run this again"
   save MERIDIAN_TAILNET_NAME "$tailnet_name"
-  # Kept by releases before Meridian was the tailnet's alone.
-  forget MERIDIAN_PUBLIC_IP
-  forget MERIDIAN_MESH_ADDRESS
-  forget MERIDIAN_MESH_PORT
 }
 
 # tailnet_rules: the routing rules meridian-node keeps (see
@@ -618,20 +582,6 @@ dump_records() {
   say "Records backed up to $backup"
 }
 
-# no_control_proxy: removes the proxy releases before ran in front of
-# Meridian on a control server, which Meridian's own port takes the place
-# of. Its route to Meridian goes first: on a node, the proxy meridian-node
-# makes in its place keeps the routes in the same volume. The tunnel
-# connectors its stop pauses on a node, meridian-node starts again.
-no_control_proxy() {
-  [ -f /etc/systemd/system/meridian-proxy.service ] || return 0
-  docker exec meridian-proxy meridian-proxy remove meridian >/dev/null 2>&1 || true
-  systemctl disable --now meridian-proxy.service >/dev/null 2>&1 || true
-  rm -f /etc/systemd/system/meridian-proxy.service /usr/local/lib/meridian/attach-proxy /run/meridian-tunnel-paused
-  systemctl daemon-reload
-  say "Meridian takes 127.0.0.1:80 itself: removed the proxy in front of it."
-}
-
 control() {
   step "Meridian: keys"
   [ -n "$(setting MERIDIAN_SECRET_KEY)" ] || save MERIDIAN_SECRET_KEY "$(openssl rand -hex 64)"
@@ -641,9 +591,6 @@ control() {
       die "the meridian_postgres volume holds the records, but MERIDIAN_SECRETS_KEY in $ENV_FILE is gone: restore it from that file's backup, then run this again"
     save MERIDIAN_SECRETS_KEY "$(openssl rand -base64 32)"
   fi
-  # Meridian has no certificate of its own any more: HTTPS is in front.
-  rm -rf "$OLD_TLS_DIR"
-  forget MERIDIAN_PIN
   [ -z "$url" ] || save MERIDIAN_URL "$url"
   [ -n "$(setting MERIDIAN_URL)" ] || save MERIDIAN_URL "https://$tailnet_name"
   join_url="$(setting MERIDIAN_URL)"
@@ -659,7 +606,6 @@ control() {
   fi
   needs="--wants meridian-clickhouse.service"
   [ "$bundled_postgres" = no ] || needs="$needs --wants meridian-postgres.service"
-  no_control_proxy
   # 80 is published on 127.0.0.1 alone, for HTTPS in front on this server.
   # shellcheck disable=SC2086 # unit's options
   unit server meridian $needs --stop 30 -- --network meridian-control -p 127.0.0.1:80:80 \
@@ -728,10 +674,6 @@ join() {
     say "Meridian no longer knows server $(setting MERIDIAN_SERVER_ID); joining again."
   elif joined; then
     say "Already joined as server $(setting MERIDIAN_SERVER_ID); keeping that identity."
-    # Meridian has no certificate of its own any more: HTTPS is in front.
-    # meridian-node tells Meridian this server's tailnet name and address in
-    # its reports.
-    forget MERIDIAN_PIN
     save MERIDIAN_ROLES "$role_set"
     return
   fi
@@ -813,10 +755,6 @@ run_on_every_server() {
       -o com.docker.network.driver.mtu="$NETWORK_MTU" meridian >/dev/null
   fi
   subnet_route
-  # Meridian's own WireGuard, which releases before ran beside the
-  # tailnet, goes with its key.
-  ip link delete wg0 >/dev/null 2>&1 || true
-  rm -f "$NODE_STATE/wg.key"
   # A node's proxy, which meridian-node makes, mounts them too.
   proxy_volumes
   # meridian-node also observes the server: it reads the host through /host.

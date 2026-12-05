@@ -35,8 +35,6 @@ docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' meridian-agent | g
 docker rm -f meridian-agent
 ```
 
-An install from before v0.2.0 recreates every service's containers once, on each node, when it upgrades to v0.2.0: services without a volume switch over without downtime, and ones with a volume restart briefly.
-
 ## Principles
 
 1. **The database is the record.** Every project, service, setting, variable and deployment lives in Meridian's database, set in the UI. There is no file to write and no repository to keep in step. A deployment is an immutable snapshot of its image, settings and variables, so a rollback is exact.

@@ -8,10 +8,9 @@
 //! the agent, [`access`] between the proxy and the agent, and [`proxy`] the
 //! proxy's control API, with its client, between `meridian-node` and the
 //! proxy. [`container`] is how meridian-node names the containers the agent
-//! reads back, [`pin`] how meridian-node and the agent trust Meridian's
-//! certificate, and [`duration`] how durations are written. [`fs`] and
-//! [`runtime`] are what every Meridian binary does the same way: state files
-//! written atomically, its version, logs, errors and signals.
+//! reads back, and [`duration`] how durations are written. [`fs`], [`runtime`]
+//! and [`tls`] are what every Meridian binary does the same way: state files
+//! written atomically, its version, logs, errors and signals, and TLS.
 
 pub mod access;
 pub mod agent;

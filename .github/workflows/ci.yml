@@ -65,29 +65,39 @@ jobs:
           path: ${{ steps.pnpm.outputs.store }}
           key: pnpm-${{ runner.os }}-${{ hashFiles('web/pnpm-lock.yaml') }}
 
-  # Every image builds, beside the checks. Layers are cached in GitHub
-  # Actions per image, so a change that leaves the manifests alone reuses the
-  # compiled dependencies and builds only Meridian's crates. Only pushes to
-  # main save the cache: pull requests read main's and leave the 10 GB quota
-  # to it. The node and builder images share their Rust build, so one job
-  # builds both and compiles it once.
+  # Every image builds, beside the checks, for both platforms, each on a
+  # runner of its own platform, so nothing runs under emulation. Layers are
+  # cached in GitHub Actions per image and platform, so a change that leaves
+  # the manifests alone reuses the compiled dependencies and builds only
+  # Meridian's crates; a release builds from the same cache. Only pushes to
+  # main save it: pull requests read main's and leave the 10 GB quota to it.
+  # The builder image shares the node image's Rust build, so it reads the
+  # node image's layers and saves only its own image's (mode=min), keeping
+  # one copy of that build in the cache.
   images:
     if: ${{ !inputs.checks-only }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
+        name: [ meridian, meridian-proxy, meridian-node, meridian-builder ]
+        arch: [ amd64, arm64 ]
         include:
-          - name: meridian
           - name: meridian-proxy
             file: proxy/Dockerfile
           - name: meridian-node
             file: node/Dockerfile
             target: node
-            also: meridian-builder
-            also-target: builder
-    name: image (${{ matrix.name }}${{ matrix.also && format(', {0}', matrix.also) || '' }})
+          - name: meridian-builder
+            file: node/Dockerfile
+            target: builder
+            shares: meridian-node
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    name: image (${{ matrix.name }}, ${{ matrix.arch }})
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -96,17 +106,9 @@ jobs:
           context: .
           file: ${{ matrix.file }}
           target: ${{ matrix.target }}
+          platforms: linux/${{ matrix.arch }}
           push: false
-          cache-from: type=gha,scope=${{ matrix.name }}
-          cache-to: ${{ github.event_name == 'push' && format('type=gha,scope={0},mode=max', matrix.name) || '' }}
-      # The shared stages come from this job's builder; the cache gets the
-      # image's own index, and its layers are already there.
-      - if: matrix.also
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          file: ${{ matrix.file }}
-          target: ${{ matrix.also-target }}
-          push: false
-          cache-from: type=gha,scope=${{ matrix.also }}
-          cache-to: ${{ github.event_name == 'push' && format('type=gha,scope={0},mode=max', matrix.also) || '' }}
+          cache-from: |
+            type=gha,scope=${{ matrix.shares || matrix.name }}-${{ matrix.arch }}
+            type=gha,scope=${{ matrix.name }}-${{ matrix.arch }}
+          cache-to: ${{ github.event_name == 'push' && format('type=gha,scope={0}-{1},mode={2}', matrix.name, matrix.arch, matrix.shares && 'min' || 'max') || '' }}

@@ -7,7 +7,7 @@ export const metadata: Metadata = { title: "Traffic · Meridian" };
 const TrafficPage = () => {
   return (
     <ServersGate title="Traffic" href="/traffic">
-      <TrafficView />
+      <TrafficView tab="overview" />
     </ServersGate>
   );
 };

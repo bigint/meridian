@@ -1,8 +1,9 @@
 //! The firewall rules that let containers on different servers reach each
 //! other through `wg0` with their own addresses, keep them off the servers
-//! themselves, keep builds off the mesh, the LAN and the builder, and let
-//! containers ask the node's private DNS past a host firewall such as ufw,
-//! added with the `iptables` binary when missing.
+//! themselves (their mesh addresses and their bridges' gateways), keep
+//! builds off the mesh, the LAN and the builder, and let containers ask the
+//! node's private DNS past a host firewall such as ufw, added with the
+//! `iptables` binary when missing.
 //!
 //! The rules that must run before Docker's own, or ufw's, sit in chains of
 //! Meridian's, each jumped to first from the chain the others write to.
@@ -72,7 +73,12 @@ const CHAINS: [Chain; 4] = [
         table: "filter",
         from: "INPUT",
         name: "MERIDIAN-INPUT",
-        rules: &[&BUILD_TO_HOST_RULE, &DNS_RULES[0], &DNS_RULES[1]],
+        rules: &[
+            &BUILD_TO_HOST_RULE,
+            &MESH_TO_GATEWAY_RULE,
+            &DNS_RULES[0],
+            &DNS_RULES[1],
+        ],
     },
 ];
 
@@ -105,6 +111,31 @@ const BUILD_TO_PRIVATE_RULES: [[&str; 6]; 5] = [
 /// its bridge's gateway too: nothing listening on the host is a build's
 /// business.
 const BUILD_TO_HOST_RULE: [&str; 4] = ["-i", BUILD_BRIDGE, "-j", "DROP"];
+
+/// Keeps the mesh off this host's container address, the `meridian`
+/// bridge's gateway. A container on another node keeps its own address over
+/// `wg0`, which takes it as from that node's container subnet, so without
+/// this it would reach whatever this host listens on (sshd and the like) at
+/// the gateway: [`CONTAINERS_TO_SERVERS_RULE`] covers only the servers'
+/// mesh addresses. Nothing from the mesh needs the gateway: the private DNS
+/// answers only this node's containers, and a proxy's mesh listener is a
+/// container's address, forwarded, never the host's. Only what the mesh
+/// starts is dropped, though what this host sends to another node's
+/// containers leaves from its mesh address, so their replies don't come
+/// here anyway.
+const MESH_TO_GATEWAY_RULE: [&str; 11] = [
+    "-i",
+    INTERFACE,
+    "-d",
+    CONTAINER_RANGE,
+    "-m",
+    "conntrack",
+    "!",
+    "--ctstate",
+    "ESTABLISHED,RELATED",
+    "-j",
+    "DROP",
+];
 
 /// Lets this node's containers ask its private DNS, on the `meridian`
 /// bridge's gateway, port 53 (`crate::node::dns`): every unit's only

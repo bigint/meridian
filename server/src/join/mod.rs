@@ -284,15 +284,10 @@ pub async fn mesh(store: &Store, me: &Server) -> Result<Mesh, JoinError> {
         .ok_or(JoinError::NotFound)?;
     // Always a port: the table checks it.
     let listen_port = u16::try_from(own.mesh_port).map_err(|_| JoinError::NotFound)?;
-    let public = own
-        .public_ip
-        .as_deref()
-        .and_then(|ip| ip.parse::<IpAddr>().ok())
-        .is_some_and(is_public);
     let peers = servers
         .into_iter()
         .filter(|s| s.id != me.id)
-        .filter_map(|s| peer(s, public))
+        .filter_map(peer)
         .collect();
     Ok(Mesh {
         address: format!("{}/16", address(index)),
@@ -302,14 +297,13 @@ pub async fn mesh(store: &Store, me: &Server) -> Result<Mesh, JoinError> {
     })
 }
 
-/// Server `s` as a WireGuard peer of a server with a public address when
-/// `public`: `None` off the mesh, without a key, or with a key, address or
-/// port that doesn't parse. A server with a private address gets no
-/// endpoint from one with a public address, which couldn't reach it there:
-/// it sits behind NAT, and WireGuard answers it where its keepalive comes
-/// from. Between private addresses the endpoint stays, for servers on one
-/// LAN.
-fn peer(s: OnMesh, public: bool) -> Option<Peer> {
+/// Server `s` as a WireGuard peer: `None` off the mesh, without a key, or
+/// with a key, address or port that doesn't parse. Its endpoint is the
+/// address it said, even a private one: a server on the same LAN reaches it
+/// there, and one that can't only loses handshake attempts until the
+/// server's keepalive arrives, after which meridian-node keeps the endpoint
+/// WireGuard learned from it.
+fn peer(s: OnMesh) -> Option<Peer> {
     let index = s.mesh_index?;
     let public_key = s.wg_public_key?;
     if wg_key(&public_key).is_none() {
@@ -328,7 +322,6 @@ fn peer(s: OnMesh, public: bool) -> Option<Peer> {
     };
     let endpoint = match s.public_ip.as_deref().map(str::parse::<IpAddr>) {
         None => None,
-        Some(Ok(ip)) if public && !is_public(ip) => None,
         Some(Ok(ip)) => Some(SocketAddr::new(ip, port).to_string()),
         Some(Err(_)) => {
             tracing::warn!(
@@ -347,19 +340,6 @@ fn peer(s: OnMesh, public: bool) -> Option<Peer> {
         endpoint,
         allowed_ips,
     })
-}
-
-/// Whether `ip` is reached across the internet: not a private, shared
-/// (CGNAT), link-local or loopback address.
-fn is_public(ip: IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(v4) => {
-            let [a, b, ..] = v4.octets();
-            let shared = a == 100 && (64..128).contains(&b);
-            !(v4.is_private() || shared || v4.is_link_local() || v4.is_loopback())
-        }
-        IpAddr::V6(v6) => !(v6.is_unique_local() || v6.is_unicast_link_local() || v6.is_loopback()),
-    }
 }
 
 /// The live server whose agent token `headers` carry as a bearer token;

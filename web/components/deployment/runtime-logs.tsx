@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Chart } from "@/components/charts/chart";
 import type { Range } from "@/components/charts/format";
 import { HistoryState } from "@/components/charts/history-state";
@@ -80,6 +80,7 @@ export const RuntimeLogs = ({
   );
   const long = (SPANS.find(([s]) => s === span)?.[2] ?? 0) >= 86_400;
 
+  const scroller = useRef<HTMLDivElement>(null);
   const scrolled = (el: HTMLDivElement) => {
     if (el.scrollHeight - el.scrollTop - el.clientHeight < 48)
       void lines.loadOlder();
@@ -239,13 +240,15 @@ export const RuntimeLogs = ({
           </div>
         )}
         <div
-          className="max-h-[32rem] overflow-auto border-t border-line"
+          ref={scroller}
+          className="max-h-[32rem] overflow-auto border-t border-line [overflow-anchor:none]"
           onScroll={(e) => scrolled(e.currentTarget)}
         >
           <RuntimeTable
             lines={shown}
             long={long}
             service={service}
+            scroller={scroller}
             empty={
               first.isPending
                 ? "Reading the stored lines…"

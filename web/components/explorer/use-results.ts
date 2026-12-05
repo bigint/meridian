@@ -24,7 +24,7 @@ export type Run = {
 const PAGE = 100;
 // Rows the table keeps. Past it, adding at the top lets the oldest go (and
 // says so); scrolling down lets the newest go, and the top offers them back.
-const MAX_ROWS = 2000;
+const MAX_ROWS = 10_000;
 // New rows held behind the pill while the table is scrolled down. Past it,
 // live stops reading rows and the pill runs the read again.
 const MAX_PENDING = 1000;

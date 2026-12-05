@@ -24,10 +24,6 @@ type Track = { server: string; replica?: string; name: string };
 type Host = {
   ledger: Ledger;
   history: History | null;
-  // Whether the reader is at the newest end.
-  following: () => boolean;
-  // Holds the row at the top of the view where it is while rows go in.
-  capture: () => void;
   // Rows went in outside a draw: trim and draw them.
   changed: () => void;
   // The catch-up is done: the live lines that waited can be drawn.
@@ -247,7 +243,6 @@ const catchUpOf = (client: QueryClient, host: { current: Host }) => {
     }
     if (!lagging.length) return;
     if (tries >= FOLLOW_UPS) {
-      if (!host.current.following()) host.current.capture();
       for (const { key, only, from, to } of lagging) {
         ledger.gap(
           to,
@@ -266,7 +261,6 @@ const catchUpOf = (client: QueryClient, host: { current: Host }) => {
       if (!alive || busy) return;
       busy = true;
       void (async () => {
-        if (!host.current.following()) host.current.capture();
         for (const { only, from, to } of lagging) {
           try {
             await readSince(from, to, { short: "gap", only });

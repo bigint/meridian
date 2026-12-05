@@ -1,9 +1,17 @@
 "use client";
 
-import { memo, useCallback, useEffect, useRef } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef
+} from "react";
 import { Icon } from "@/components/icon";
 import { Button } from "@/components/ui/button";
 import { Appear } from "@/components/ui/reveal";
+import { SpacerRow, useVirtualRows } from "@/components/ui/virtual";
 import { cx } from "@/lib/cx";
 import { selecting } from "@/lib/selecting";
 import { formatNumber, pluralize } from "@/lib/text";
@@ -73,6 +81,9 @@ const keyed = (rows: Row[]): [string, Row][] => {
   });
 };
 
+const ROW = 33; // px a row takes before it is measured
+const HEADER = 34; // px the sticky header row takes
+
 const short = (s: string, n: number) =>
   s.length > n ? `${s.slice(0, n)}…` : s;
 
@@ -81,7 +92,7 @@ const short = (s: string, n: number) =>
 // reached. Only a row's line picks it, so the rest of the row reads and
 // selects as text, and the picked line closes its detail again. The picked
 // row's line is the table's one stop for Tab; up and down (Home, End) move
-// the pick, and Enter opens its detail.
+// the pick, and Enter opens its detail. Only the rows in view are drawn.
 export const ResultTable = ({
   rows,
   source,
@@ -141,20 +152,44 @@ export const ResultTable = ({
     return () => watch.disconnect();
   }, [scroller, more, dropped, state, load]);
 
-  const ids = rows.map((r) => String(r.id));
+  const ids = useMemo(() => rows.map((r) => String(r.id)), [rows]);
   const stop = picked !== null && ids.includes(picked) ? picked : ids[0];
+  const entries = useMemo(() => keyed(rows), [rows]);
+  const list = useVirtualRows({
+    rows: entries,
+    keyOf: ([key]) => key,
+    scroller,
+    estimate: ROW,
+    newest: "start",
+    header: HEADER
+  });
+
+  // A row the keyboard moved to may be out of view, so not drawn: the list
+  // scrolls to it, and it takes focus once it draws.
+  const focusing = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const id = focusing.current;
+    if (id === null) return;
+    const el = scroller.current?.querySelector<HTMLButtonElement>(
+      `[data-row="${CSS.escape(id)}"]`
+    );
+    if (!el) return;
+    focusing.current = null;
+    el.focus();
+  });
 
   // The rows' handlers read the latest rows and callbacks through a ref, so
   // they stay the same from render to render and a row only draws again
   // when its own props change.
-  const latest = useRef({ ids, onPick, onOpen });
+  const { virtualizer } = list;
+  const latest = useRef({ ids, onPick, onOpen, virtualizer });
   useEffect(() => {
-    latest.current = { ids, onPick, onOpen };
+    latest.current = { ids, onPick, onOpen, virtualizer };
   });
 
   const keyDown = useCallback(
     (e: React.KeyboardEvent, id: string) => {
-      const { ids, onPick, onOpen } = latest.current;
+      const { ids, onPick, onOpen, virtualizer } = latest.current;
       if (e.key === "Enter") {
         e.preventDefault();
         onPick(id);
@@ -177,9 +212,10 @@ export const ResultTable = ({
       const to = ids[next];
       if (to === undefined) return;
       onPick(to);
-      scroller.current
-        ?.querySelector<HTMLButtonElement>(`[data-row="${CSS.escape(to)}"]`)
-        ?.focus();
+      focusing.current = to;
+      // The first row goes back to the very top, Load newer above it.
+      if (next === 0) scroller.current?.scrollTo({ top: 0 });
+      else virtualizer.scrollToIndex(next);
     },
     [scroller]
   );
@@ -211,7 +247,7 @@ export const ResultTable = ({
       </Appear>
       <section
         ref={scroller}
-        className="max-h-240 overflow-auto"
+        className="max-h-240 overflow-auto [overflow-anchor:none]"
         aria-label="Result rows"
       >
         <table className="w-full table-fixed border-collapse text-sm">
@@ -264,12 +300,18 @@ export const ResultTable = ({
                 )}
               </td>
             </tr>
-            {keyed(rows).map(([key, row]) => {
+            <SpacerRow ref={list.start} height={list.before} columns={3} />
+            {list.items.map((item) => {
+              const entry = entries[item.index];
+              if (!entry) return null;
+              const [key, row] = entry;
               const id = String(row.id);
               const first = key.endsWith(":0");
               return (
                 <ResultRow
                   key={key}
+                  index={item.index}
+                  measure={list.measure}
                   row={row}
                   source={source}
                   words={words}
@@ -281,6 +323,7 @@ export const ResultTable = ({
                 />
               );
             })}
+            <SpacerRow height={list.after} columns={3} />
             {rows.length === 0 && (
               <tr>
                 <td colSpan={3}>
@@ -346,6 +389,8 @@ export const ResultTable = ({
 // one the keyboard and the pick reach.
 const ResultRow = memo(
   ({
+    index,
+    measure,
     row,
     source,
     words,
@@ -355,6 +400,9 @@ const ResultRow = memo(
     onKeyDown,
     onToggle
   }: {
+    // Its place in the rows, for the table to measure it by.
+    index: number;
+    measure: (el: HTMLElement | null) => void;
     row: Row;
     source: Source;
     words: string[];
@@ -376,6 +424,8 @@ const ResultRow = memo(
     const line = lineOf(row, source);
     return (
       <tr
+        ref={measure}
+        data-index={index}
         className={cx(
           "cells:border-b cells:border-line cells:py-1.5",
           on ? "cells:bg-accent-soft" : "hover:cells:bg-raised/50"

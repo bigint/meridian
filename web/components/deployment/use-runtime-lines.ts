@@ -23,9 +23,9 @@ export const SPANS: [Span, string, number][] = [
   ["30d", "30 days", 30 * 86_400]
 ];
 const PAGE = 100;
-export const MAX_STORED = 2000; // stored rows the table pages to; the explorer has the rest
-export const MAX_LIVE = 2000; // live lines held, shown or waiting
-const MAX_SEEN = 20_000; // live identities remembered
+export const MAX_STORED = 10_000; // stored rows the table pages to; the explorer has the rest
+export const MAX_LIVE = 10_000; // live lines held, shown or waiting
+const MAX_SEEN = 100_000; // live identities remembered
 const FLUSH = 250; // ms live lines gather before they are drawn, so a chatty service can't hold the page
 // The catch-up between stored rows and live lines: once the first page is
 // in and on each reconnect, after the wait for stored rows to land, at most

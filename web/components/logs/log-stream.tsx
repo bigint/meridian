@@ -6,7 +6,6 @@ import {
   useCallback,
   useDeferredValue,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState
@@ -17,6 +16,7 @@ import { Icon } from "@/components/icon";
 import { Spinner } from "@/components/pending";
 import { Button } from "@/components/ui/button";
 import { Appear } from "@/components/ui/reveal";
+import { Rows, useRemeasure, useVirtualRows } from "@/components/ui/virtual";
 import { queries } from "@/lib/api/queries";
 import type { components } from "@/lib/api/schema";
 import type { Batch } from "@/lib/logs/book";
@@ -46,6 +46,7 @@ const QUEUE_MAX = 5000; // live lines held while the stored rows load
 const DRAW_EVERY = 200; // ms between draws of live lines, so a busy container can't hold the page
 const SPAN = 30 * 86_400; // seconds of stored rows asked for; the server shortens it to what it keeps
 const NEAR_BOTTOM = 4; // px from the end that still counts as the end
+const ROW = 20; // px a line takes before it is measured
 const NEAR_TOP = 48; // px from the start that loads older rows
 
 // A logs view: the newest stored rows of history's query, older ones as the
@@ -154,33 +155,6 @@ const Stream = ({
     latest.current = { filter, follow };
   });
 
-  // The row at the top of the view, and how far below the top it sits:
-  // whatever is added or let go, it stays where it was.
-  const anchor = useRef<{ id: number; offset: number } | null>(null);
-  const capture = useCallback(() => {
-    const el = scroller.current;
-    if (!el || anchor.current) return;
-    const top = el.getBoundingClientRect().top;
-    const items = el.querySelectorAll<HTMLElement>("[data-row]");
-    let lo = 0;
-    let hi = items.length - 1;
-    let found: HTMLElement | null = null;
-    while (lo <= hi) {
-      const mid = (lo + hi) >> 1;
-      const item = items[mid];
-      if (!item) break;
-      if (item.getBoundingClientRect().bottom > top) {
-        found = item;
-        hi = mid - 1;
-      } else lo = mid + 1;
-    }
-    if (found)
-      anchor.current = {
-        id: Number(found.dataset.row),
-        offset: found.getBoundingClientRect().top - top
-      };
-  }, []);
-
   // Keeps the rows to MAX_ROWS from the end the reader is away from.
   const bound = useCallback(() => {
     if (ledger.rows.length <= MAX_ROWS) return;
@@ -192,8 +166,6 @@ const Stream = ({
   const catchUp = useCatchUp({
     ledger,
     history,
-    following: () => latest.current.follow,
-    capture,
     changed: () => {
       bound();
       redraw();
@@ -218,7 +190,6 @@ const Stream = ({
     const batches = q.batches;
     q.batches = [];
     q.lines = 0;
-    if (!latest.current.follow) capture();
     let visible = 0;
     let active = false;
     const cutBefore = ledger.newerCut;
@@ -235,7 +206,7 @@ const Stream = ({
     if (!latest.current.follow && visible) setUnseen((n) => n + visible);
     if (ledger.newerCut !== cutBefore) setUnseen(0);
     redraw();
-  }, [ledger, capture, bound, redraw, catchUp]);
+  }, [ledger, bound, redraw, catchUp]);
 
   // The first page in, once; or no stored rows to wait for.
   const settled = useRef(false);
@@ -319,7 +290,6 @@ const Stream = ({
         });
       let page = await read(bound.before);
       if (!catchUp.alive()) return;
-      capture();
       let added = ledger.addStored(page.rows, true);
       // A page all of rows held already (live twins of a burst in the
       // oldest line's second) adds nothing: page on past it with its
@@ -342,7 +312,7 @@ const Stream = ({
     } catch {
       setOlder("failed");
     }
-  }, [client, history, ledger, range, capture, redraw, catchUp]);
+  }, [client, history, ledger, range, redraw, catchUp]);
 
   // What is drawn, worked out again only when the ledger or the filter
   // changes: the rows the filter lets through, the counts by level, and the
@@ -371,29 +341,22 @@ const Stream = ({
   const firstLive =
     mode === "stored" && stored > 0 ? drawn.firstLive : undefined;
 
-  const toBottom = useCallback(() => {
-    const el = scroller.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, []);
+  const origins = [...ledger.origins.values()];
+  const multi = origins.length > 1;
 
-  // After rows went in or out (or the view changed shape): the row at the
-  // top stays where it was, or, following, the view stays at the end.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: these are what change the rows' place; nothing else moves them
-  useLayoutEffect(() => {
-    const el = scroller.current;
-    const at = anchor.current;
-    anchor.current = null;
-    if (el && at) {
-      const item = el.querySelector<HTMLElement>(`[data-row="${at.id}"]`);
-      if (item)
-        el.scrollTop +=
-          item.getBoundingClientRect().top -
-          el.getBoundingClientRect().top -
-          at.offset;
-    } else if (follow) {
-      toBottom();
-    }
-  }, [shown, follow, wrap, open, mode, more, older, toBottom]);
+  // Only the lines in view are drawn. Rows going in or out keep the line
+  // at the top where it was; following, the view stays at the end.
+  const list = useVirtualRows({
+    rows: shown,
+    keyOf: (row) => row.id,
+    scroller,
+    estimate: ROW,
+    newest: "end",
+    follow
+  });
+  // Wrapping, or the origin column coming or going, changes every line's
+  // height, also of lines measured out of view.
+  useRemeasure(list, wrap, multi);
 
   // Back to the newest: after the window gave way there, that is a fresh
   // start (the newest stored rows, a catch-up, then live).
@@ -435,8 +398,6 @@ const Stream = ({
     });
   }, []);
 
-  const origins = [...ledger.origins.values()];
-  const multi = origins.length > 1;
   const keeps = mode === "stored" || mode === "loading";
   const shownNote = [
     `${pluralize(shown.length, "line")} shown`,
@@ -496,7 +457,7 @@ const Stream = ({
           data-wrap={wrap ? "" : undefined}
         >
           <div
-            className="h-[62svh] min-h-80 overflow-auto overscroll-contain rounded-card border border-line bg-surface py-2 font-mono text-xs/5"
+            className="h-[62svh] min-h-80 overflow-auto overscroll-contain rounded-card [overflow-anchor:none] border border-line bg-surface py-2 font-mono text-xs/5"
             role="log"
             aria-label={`${name} logs`}
             aria-live="off"
@@ -522,19 +483,28 @@ const Stream = ({
                 }
               />
             )}
-            <div className="w-max min-w-full group-data-wrap:w-auto">
-              {shown.map((row) => (
-                <StreamRow
-                  key={row.id}
-                  row={row}
-                  first={row === firstLive}
-                  query={deferredQuery}
-                  multi={multi}
-                  open={open.has(row.id)}
-                  onToggle={toggle}
-                />
-              ))}
-            </div>
+            <Rows
+              list={list}
+              className="w-max min-w-full group-data-wrap:w-auto"
+            >
+              {list.items.map((item) => {
+                const row = shown[item.index];
+                if (!row) return null;
+                return (
+                  <StreamRow
+                    key={item.key}
+                    index={item.index}
+                    measure={list.measure}
+                    row={row}
+                    first={row === firstLive}
+                    query={deferredQuery}
+                    multi={multi}
+                    open={open.has(row.id)}
+                    onToggle={toggle}
+                  />
+                );
+              })}
+            </Rows>
             {mode !== "loading" && shown.length === 0 && (
               <p className="p-6 text-center font-sans text-sm text-ink-muted">
                 {ledger.rows.length
@@ -577,6 +547,8 @@ const Stream = ({
 // line. Memoized: a draw renders only the rows that changed.
 const StreamRow = memo(
   ({
+    index,
+    measure,
     row,
     first,
     query,
@@ -584,6 +556,9 @@ const StreamRow = memo(
     open,
     onToggle
   }: {
+    // Its place in the lines shown, for the list to measure it by.
+    index: number;
+    measure: (el: HTMLElement | null) => void;
     row: Row;
     // The first live row after the stored ones.
     first: boolean;
@@ -593,7 +568,7 @@ const StreamRow = memo(
     onToggle: (id: number) => void;
   }) => {
     return (
-      <div data-row={row.id}>
+      <div ref={measure} data-index={index}>
         {first && (
           <div className="flex items-center gap-2.5 px-3.5 py-1.5 font-sans font-medium text-ok">
             <span className="h-px flex-1 bg-ok-line" />

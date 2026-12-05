@@ -19,8 +19,8 @@ import { TIMESTAMP } from "@/lib/logs/time";
 import { fnv1a, pluralize } from "@/lib/text";
 import { isLevel, type Level, levelOf } from "./levels";
 
-export const MAX_ROWS = 10_000; // rows held in the page
-const MAX_REPEATS = 20_000; // identities of dropped repeats remembered
+export const MAX_ROWS = 50_000; // rows held in the page
+const MAX_REPEATS = 100_000; // identities of dropped repeats remembered
 
 type SourceInfo = {
   id: string;

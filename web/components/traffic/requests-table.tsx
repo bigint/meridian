@@ -1,58 +1,75 @@
 "use client";
 
 import Link from "next/link";
-import { memo } from "react";
+import { memo, useRef } from "react";
 import { formatValue, type Range } from "@/components/charts/format";
 import { Icon } from "@/components/icon";
 import { Badge } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { EmptyRow, Table, TableWrap } from "@/components/ui/table";
 import { Truncate } from "@/components/ui/text";
+import { SpacerRow, useVirtualRows } from "@/components/ui/virtual";
 import { clockSeconds } from "@/lib/time";
 import { type Request, statusTone } from "./requests";
 import type { Stored } from "./use-requests";
 
 const COLUMNS = 8;
+const ROW = 37; // px a row takes before it is measured
 
 // One request. Memoised: a row is the same object until its request
-// changes, so a new batch draws only the rows it brought.
-const RequestRow = memo(({ r, name }: { r: Request; name: string }) => {
-  return (
-    <tr>
-      <td className="whitespace-nowrap">{clockSeconds(r.at)}</td>
-      <td className="text-end">
-        <Badge tone={statusTone(r.status)} mono>
-          {r.status}
-        </Badge>
-      </td>
-      <td>{r.method}</td>
-      <td className="w-full max-w-0">
-        <Truncate text={`${r.host}${r.path}`} />
-      </td>
-      <td className="text-end whitespace-nowrap">
-        {formatValue(r.took, "ms")}
-      </td>
-      <td className="whitespace-nowrap">
-        {r.forwarded ? (
-          <span className="text-ink-faint">forwarded</span>
-        ) : r.serviceId != null ? (
-          <Link href={`/services/${r.serviceId}`}>{name}</Link>
-        ) : (
-          name
-        )}
-      </td>
-      <td className="whitespace-nowrap">
-        {r.server}
-        {r.via && <span className="text-ink-faint"> via {r.via}</span>}
-      </td>
-      <td>{r.country}</td>
-    </tr>
-  );
-});
+// changes, so a new batch draws only the rows it brought. index is its place
+// in the list, for the table to measure it by.
+const RequestRow = memo(
+  ({
+    r,
+    name,
+    index,
+    measure
+  }: {
+    r: Request;
+    name: string;
+    index: number;
+    measure: (el: HTMLElement | null) => void;
+  }) => {
+    return (
+      <tr ref={measure} data-index={index}>
+        <td className="whitespace-nowrap">{clockSeconds(r.at)}</td>
+        <td className="text-end">
+          <Badge tone={statusTone(r.status)} mono>
+            {r.status}
+          </Badge>
+        </td>
+        <td>{r.method}</td>
+        <td>
+          <Truncate text={`${r.host}${r.path}`} />
+        </td>
+        <td className="text-end whitespace-nowrap">
+          {formatValue(r.took, "ms")}
+        </td>
+        <td className="truncate">
+          {r.forwarded ? (
+            <span className="text-ink-faint">forwarded</span>
+          ) : r.serviceId != null ? (
+            <Link href={`/services/${r.serviceId}`}>{name}</Link>
+          ) : (
+            name
+          )}
+        </td>
+        <td className="truncate">
+          {r.server}
+          {r.via && <span className="text-ink-faint"> via {r.via}</span>}
+        </td>
+        <td className="truncate">{r.country}</td>
+      </tr>
+    );
+  }
+);
 RequestRow.displayName = "RequestRow";
 
 // The requests, newest first, and below them where the stored pages stand:
-// loading, Load older, the range's start, or what went wrong.
+// loading, Load older, the range's start, or what went wrong. Only the rows
+// in view are drawn; the columns are fixed, so they hold their width
+// whichever rows are.
 export const RequestsTable = ({
   shown,
   any,
@@ -78,24 +95,48 @@ export const RequestsTable = ({
   range: Range;
   onLoadOlder: () => void;
 }) => {
+  const scroller = useRef<HTMLDivElement>(null);
+  const list = useVirtualRows({
+    rows: shown,
+    keyOf: (r) => r.id,
+    scroller,
+    estimate: ROW,
+    newest: "start"
+  });
   return (
     <TableWrap>
-      <div className="max-h-160 overflow-y-auto">
-        <Table className="w-full" aria-label="Requests, newest first">
+      <div
+        ref={scroller}
+        className="max-h-160 overflow-y-auto [overflow-anchor:none]"
+      >
+        <Table
+          className="w-full min-w-216 table-fixed"
+          aria-label="Requests, newest first"
+        >
           <thead className="sticky top-0 z-10">
             <tr>
-              <th scope="col">Time (UTC)</th>
-              <th scope="col" className="text-end">
+              <th scope="col" className="w-28">
+                Time (UTC)
+              </th>
+              <th scope="col" className="w-18 text-end">
                 Code
               </th>
-              <th scope="col">Method</th>
+              <th scope="col" className="w-22">
+                Method
+              </th>
               <th scope="col">Host and path</th>
-              <th scope="col" className="text-end">
+              <th scope="col" className="w-24 text-end">
                 Took
               </th>
-              <th scope="col">Service</th>
-              <th scope="col">Served by</th>
-              <th scope="col">Country</th>
+              <th scope="col" className="w-36">
+                Service
+              </th>
+              <th scope="col" className="w-40">
+                Served by
+              </th>
+              <th scope="col" className="w-20">
+                Country
+              </th>
             </tr>
           </thead>
           <tbody className="font-mono text-xs">
@@ -106,9 +147,25 @@ export const RequestsTable = ({
                   : "No requests yet. Each one any service serves shows up here, with the server that answered."}
               </EmptyRow>
             )}
-            {shown.map((r) => (
-              <RequestRow key={r.id} r={r} name={nameOf(r)} />
-            ))}
+            <SpacerRow
+              ref={list.start}
+              height={list.before}
+              columns={COLUMNS}
+            />
+            {list.items.map((item) => {
+              const r = shown[item.index];
+              if (!r) return null;
+              return (
+                <RequestRow
+                  key={item.key}
+                  r={r}
+                  name={nameOf(r)}
+                  index={item.index}
+                  measure={list.measure}
+                />
+              );
+            })}
+            <SpacerRow height={list.after} columns={COLUMNS} />
             {(stored.loading || (stored.next && stored.error == null)) && (
               <tr>
                 <td colSpan={COLUMNS} className="text-center">

@@ -1,13 +1,7 @@
 "use client";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState
-} from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   HistoryUnavailable,
   historyCode
@@ -23,6 +17,7 @@ import type { Deployment } from "@/components/service/deployment";
 import { Button } from "@/components/ui/button";
 import { CardHeader } from "@/components/ui/card";
 import { LivePill } from "@/components/ui/live-pill";
+import { Rows, useVirtualRows } from "@/components/ui/virtual";
 import { queries } from "@/lib/api/queries";
 import { cx } from "@/lib/cx";
 import { formatNumber, pluralize } from "@/lib/text";
@@ -31,9 +26,10 @@ import { useCopy } from "@/lib/use-copy";
 import { useLive } from "@/lib/use-live";
 
 const PAGE = 1000; // stored lines a page
-const MAX_STORED = 10_000; // stored lines the page holds; the explorer has the rest
+const MAX_STORED = 50_000; // stored lines the page holds; the explorer has the rest
 const MAX_LIVE = 1 << 20; // characters a build's live log keeps, as Meridian keeps 1 MB
 const NEAR_END = 24; // px from the end that still counts as the end
+const ROW = 20; // px a line takes before it is measured
 const lineCount = (text: string) =>
   text ? text.split("\n").filter(Boolean).length : 0;
 
@@ -226,7 +222,7 @@ const LiveLog = ({
 // (it would never stop while a build runs), that takes focus so the keyboard
 // can scroll it.
 const box =
-  "max-h-[36rem] overflow-auto rounded-card border border-line bg-surface py-2 font-mono text-xs/5";
+  "max-h-[36rem] overflow-auto rounded-card border border-line bg-surface py-2 font-mono text-xs/5 [overflow-anchor:none]";
 
 // A line's colour: a WARN or an ERROR in it.
 const lineTone = (line: string): string | undefined => {
@@ -235,21 +231,30 @@ const lineTone = (line: string): string | undefined => {
   return undefined;
 };
 
-// The whole log as text. Following, it stays at its end as text comes,
-// unless the reader scrolled up to read.
+// The whole log as text, a line at a time, only the lines in view drawn.
+// Following, it opens at its end and stays there as text comes, unless the
+// reader scrolled up to read.
 const Log = ({ text, follow = false }: { text: string; follow?: boolean }) => {
-  const end = useRef<HTMLDivElement>(null);
-  const atEnd = useRef(true);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: new text is what scrolls the log to its end
-  useEffect(() => {
-    if (follow && atEnd.current)
-      end.current?.scrollTo({ top: end.current.scrollHeight });
-  }, [text, follow]);
+  const scroller = useRef<HTMLDivElement>(null);
+  const lines = useMemo(() => {
+    const all = text.split("\n");
+    if (all.at(-1) === "") all.pop();
+    return all;
+  }, [text]);
+  const [atEnd, setAtEnd] = useState(true);
+  const list = useVirtualRows({
+    rows: lines,
+    keyOf: (_, i) => i,
+    scroller,
+    estimate: ROW,
+    newest: "end",
+    follow: follow && atEnd
+  });
   if (!text)
     return <p className="text-sm text-ink-muted">Nothing logged yet.</p>;
   return (
     <div
-      ref={end}
+      ref={scroller}
       role="log"
       aria-label="Build log"
       aria-live="off"
@@ -258,11 +263,21 @@ const Log = ({ text, follow = false }: { text: string; follow?: boolean }) => {
       className={box}
       onScroll={(e) => {
         const el = e.currentTarget;
-        atEnd.current =
-          el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_END;
+        setAtEnd(el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_END);
       }}
     >
-      <pre className="px-3.5 wrap-anywhere whitespace-pre-wrap">{text}</pre>
+      <Rows list={list}>
+        {list.items.map((item) => (
+          <div
+            key={item.key}
+            ref={list.measure}
+            data-index={item.index}
+            className="min-h-5 px-3.5 wrap-anywhere whitespace-pre-wrap"
+          >
+            {lines[item.index]}
+          </div>
+        ))}
+      </Rows>
     </div>
   );
 };
@@ -323,21 +338,26 @@ const Stored = ({
   const before = earlier.rows.length ? earlier.before : first.data?.before;
   const held = earlier.rows.length + (first.data?.rows.length ?? 0);
   const full = held >= MAX_STORED;
-  const rows = [...earlier.rows, ...toRows(first.data?.rows ?? [])];
-  const joined = rows.map((r) => r.message).join("\n");
+  const rows = useMemo(
+    () => [...earlier.rows, ...toRows(first.data?.rows ?? [])],
+    [earlier.rows, first.data]
+  );
+  const joined = useMemo(() => rows.map((r) => r.message).join("\n"), [rows]);
   // The log opens at its end, where a build fails; an older page keeps the
-  // lines on screen where they were.
+  // lines on screen where they were. Only the lines in view are drawn.
   const scroller = useRef<HTMLDivElement>(null);
-  const height = useRef<number | null>(null);
+  const list = useVirtualRows({
+    rows,
+    keyOf: (r) => r.key,
+    scroller,
+    estimate: ROW,
+    newest: "end"
+  });
   const loaded = first.data != null;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the rows arriving are what moves the scroll
-  useLayoutEffect(() => {
-    const box = scroller.current;
-    if (!box) return;
-    if (height.current == null) box.scrollTop = box.scrollHeight;
-    else box.scrollTop += box.scrollHeight - height.current;
-    height.current = box.scrollHeight;
-  }, [loaded, earlier.rows.length]);
+  const { virtualizer } = list;
+  useEffect(() => {
+    if (loaded) virtualizer.scrollToEnd();
+  }, [loaded, virtualizer]);
   useEffect(() => {
     if (first.data) onText(joined);
   }, [first.data, joined, onText]);
@@ -428,26 +448,34 @@ const Stored = ({
             <ExplorerLink href={explorerHref(projectId, filters, "30d")} />
           )}
         </OlderBar>
-        {rows.map((r) => (
-          <div
-            key={r.key}
-            className={cx(
-              "flex gap-3 px-3.5 hover:bg-raised",
-              lineTone(r.message)
-            )}
-          >
-            <time
-              className="shrink-0 text-ink-faint select-none"
-              dateTime={r.ts}
-              data-tooltip={r.ts}
-            >
-              {clockSeconds(r.ms)}
-            </time>
-            <span className="min-w-0 wrap-anywhere whitespace-pre-wrap">
-              {r.message}
-            </span>
-          </div>
-        ))}
+        <Rows list={list}>
+          {list.items.map((item) => {
+            const r = rows[item.index];
+            if (!r) return null;
+            return (
+              <div
+                key={item.key}
+                ref={list.measure}
+                data-index={item.index}
+                className={cx(
+                  "flex gap-3 px-3.5 hover:bg-raised",
+                  lineTone(r.message)
+                )}
+              >
+                <time
+                  className="shrink-0 text-ink-faint select-none"
+                  dateTime={r.ts}
+                  data-tooltip={r.ts}
+                >
+                  {clockSeconds(r.ms)}
+                </time>
+                <span className="min-w-0 wrap-anywhere whitespace-pre-wrap">
+                  {r.message}
+                </span>
+              </div>
+            );
+          })}
+        </Rows>
       </div>
     </div>
   );

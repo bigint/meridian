@@ -7,7 +7,7 @@ import { asId, UUID_SOURCE } from "@/lib/uuid";
 // from ClickHouse's http rows, in one list: newest first, each request once.
 
 // The most rows the list holds; past it, the oldest go.
-export const KEEP = 2_000;
+export const KEEP = 10_000;
 // How far apart a forward and the row of the node that served it may be
 // logged and still be one request, when Cloudflare gave no ray to match.
 const PAIR_MS = 5_000;

@@ -1,9 +1,13 @@
 //! The kernel's WireGuard, configured through its generic netlink family:
 //! the key, the port and every wanted peer updated in place, and only the
 //! peers Meridian no longer lists removed, so the sessions of the rest
-//! survive a reapply.
+//! survive a reapply. A peer with a live session keeps the endpoint
+//! WireGuard learned from it, so one behind NAT stays reachable where it
+//! roamed to.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::net::SocketAddr;
+use std::time::{Duration, SystemTime};
 
 use futures_util::StreamExt as _;
 use genetlink::{GenetlinkError, GenetlinkHandle};
@@ -33,13 +37,19 @@ pub enum KernelError {
     Refused(#[source] std::io::Error),
 }
 
+/// How long after its last handshake a peer's session is dead: WireGuard
+/// rejects a session's keys three minutes after the handshake that made
+/// them, and a live one, kept busy by the keepalive, makes new ones every
+/// two.
+const SESSION_LIFETIME: Duration = Duration::from_secs(180);
+
 /// Gives `wg0` the key, port and peers in `wanted`, and removes the peers
 /// it has that `wanted` doesn't list.
 pub(super) async fn configure(key: &PrivateKey, wanted: &Wanted) -> Result<(), KernelError> {
     let (connection, mut handle, _) = genetlink::new_connection().map_err(KernelError::Socket)?;
     let connection = tokio::spawn(connection);
     let result = async {
-        let have = peer_keys(&mut handle).await?;
+        let have = peers(&mut handle).await?;
         let set = device(key, wanted, &have);
         request(&mut handle, set, NLM_F_REQUEST | NLM_F_ACK).await?;
         Ok(())
@@ -49,33 +59,50 @@ pub(super) async fn configure(key: &PrivateKey, wanted: &Wanted) -> Result<(), K
     result
 }
 
-/// The public keys of the peers `wg0` has now.
-async fn peer_keys(handle: &mut GenetlinkHandle) -> Result<HashSet<[u8; 32]>, KernelError> {
+/// The peers `wg0` has now, by public key: whether each has a live
+/// session at an endpoint, one it may have roamed to.
+async fn peers(handle: &mut GenetlinkHandle) -> Result<HashMap<[u8; 32], bool>, KernelError> {
     let get = WireguardMessage {
         cmd: WireguardCmd::GetDevice,
         attributes: vec![WireguardAttribute::IfName(INTERFACE.to_owned())],
     };
     // A device with many peers comes in several messages.
     let answers = request(handle, get, NLM_F_REQUEST | NLM_F_DUMP).await?;
-    let mut keys = HashSet::new();
+    let now = SystemTime::now();
+    let mut peers = HashMap::new();
     for answer in answers {
         for attribute in answer.attributes {
-            let WireguardAttribute::Peers(peers) = attribute else {
+            let WireguardAttribute::Peers(listed) = attribute else {
                 continue;
             };
-            for WireguardPeer(attributes) in peers {
-                keys.extend(
-                    attributes
-                        .into_iter()
-                        .find_map(|attribute| match attribute {
-                            WireguardPeerAttribute::PublicKey(key) => Some(key),
-                            _ => None,
-                        }),
-                );
+            for WireguardPeer(attributes) in listed {
+                let (mut key, mut endpoint, mut handshake) = (None, None, 0);
+                for attribute in attributes {
+                    match attribute {
+                        WireguardPeerAttribute::PublicKey(k) => key = Some(k),
+                        WireguardPeerAttribute::Endpoint(e) => endpoint = Some(e),
+                        WireguardPeerAttribute::LastHandshake(t) => handshake = t.seconds,
+                        _ => {}
+                    }
+                }
+                if let Some(key) = key {
+                    peers.insert(key, live(endpoint, handshake, now));
+                }
             }
         }
     }
-    Ok(keys)
+    Ok(peers)
+}
+
+/// Whether a peer at `endpoint` whose last handshake was `handshake`
+/// seconds past the epoch (zero for none yet) has a live session at `now`.
+fn live(endpoint: Option<SocketAddr>, handshake: i64, now: SystemTime) -> bool {
+    let Ok(seconds @ 1..) = u64::try_from(handshake) else {
+        return false;
+    };
+    let at = SystemTime::UNIX_EPOCH + Duration::from_secs(seconds);
+    // A handshake ahead of the clock, which stepped back, counts as now.
+    endpoint.is_some() && now.duration_since(at).unwrap_or_default() < SESSION_LIFETIME
 }
 
 /// Sends `message` with `flags` and gathers the kernel's answers, failing
@@ -107,10 +134,14 @@ async fn request(
 /// One `SetDevice` without `ReplacePeers`: each wanted peer is updated in
 /// place (the kernel keeps its session), and each of `have` that isn't
 /// wanted is removed.
-fn device(key: &PrivateKey, wanted: &Wanted, have: &HashSet<[u8; 32]>) -> WireguardMessage {
+fn device(key: &PrivateKey, wanted: &Wanted, have: &HashMap<[u8; 32], bool>) -> WireguardMessage {
     let listed: HashSet<[u8; 32]> = wanted.peers.iter().map(|p| p.public_key).collect();
-    let mut peers: Vec<WireguardPeer> = wanted.peers.iter().map(peer).collect();
-    peers.extend(have.difference(&listed).map(|key| {
+    let mut peers: Vec<WireguardPeer> = wanted
+        .peers
+        .iter()
+        .map(|p| peer(p, have.get(&p.public_key).copied().unwrap_or(false)))
+        .collect();
+    peers.extend(have.keys().filter(|key| !listed.contains(*key)).map(|key| {
         WireguardPeer(vec![
             WireguardPeerAttribute::PublicKey(*key),
             WireguardPeerAttribute::Flags(WireguardPeerFlags::RemoveMe),
@@ -127,7 +158,14 @@ fn device(key: &PrivateKey, wanted: &Wanted, have: &HashSet<[u8; 32]>) -> Wiregu
     }
 }
 
-fn peer(peer: &Peer) -> WireguardPeer {
+/// `peer` as the kernel takes it. Its endpoint from Meridian is set only
+/// when the peer has no `live` session: a peer that is new, has none yet or
+/// went quiet. A live session's endpoint is where the peer's last
+/// authenticated packet came from, which WireGuard follows as the peer
+/// roams; resetting it every pass would send a peer behind NAT, whose
+/// router forwards Meridian's port elsewhere or not at all, to an address
+/// that doesn't reach it until it next speaks.
+fn peer(peer: &Peer, live: bool) -> WireguardPeer {
     let mut attributes = vec![
         WireguardPeerAttribute::PublicKey(peer.public_key),
         WireguardPeerAttribute::PersistentKeepalive(KEEPALIVE_SECS),
@@ -137,7 +175,7 @@ fn peer(peer: &Peer) -> WireguardPeer {
     attributes.push(WireguardPeerAttribute::PresharedKey(
         peer.preshared_key.unwrap_or_default(),
     ));
-    if let Some(endpoint) = peer.endpoint {
+    if let Some(endpoint) = peer.endpoint.filter(|_| !live) {
         attributes.push(WireguardPeerAttribute::Endpoint(endpoint));
     }
     let allowed = peer

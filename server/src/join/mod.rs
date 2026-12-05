@@ -3,7 +3,8 @@
 //! `POST /agent/join` for the server's row, its place on the mesh (the
 //! lowest free mesh index, and node index when it is a node), and an agent
 //! token of its own. The mesh is 10.210.0.0/16 for servers and
-//! `10.211.<node>.0/24` for each node's containers, over WireGuard on 51820.
+//! `10.211.<node>.0/24` for each node's containers, over WireGuard on each
+//! server's own mesh port.
 //!
 //! Interface others use, all implemented here already:
 //! - [`valid_roles`], [`valid_added_roles`], [`create_token`],
@@ -47,8 +48,6 @@ use crate::store::Store;
 
 /// How long a join token works.
 pub const TOKEN_TTL: Duration = Duration::from_hours(1);
-/// Where every server's WireGuard listens.
-pub const LISTEN_PORT: u16 = 51820;
 /// How many container subnets 10.211.0.0/16 holds: 1 to 254.
 pub const MAX_NODES: i64 = 254;
 /// How many addresses 10.210.0.0/16 holds, past .0.0.
@@ -114,8 +113,8 @@ pub struct Mesh {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Peer {
     pub public_key: String,
-    /// `<public ip>:51820` (`[<ip>]:51820` for IPv6), when the server has
-    /// said its public address.
+    /// `<public ip>:<mesh port>` (`[<ip>]:<port>` for IPv6), when the
+    /// server has said an address the one it is a peer of can reach.
     pub endpoint: Option<String>,
     /// Its mesh address as a /32, and its container subnet when a node.
     pub allowed_ips: Vec<String>,
@@ -252,32 +251,65 @@ pub(crate) fn wg_key(key: &str) -> Option<[u8; 32]> {
     STANDARD.decode(key).ok()?.try_into().ok()
 }
 
-/// Server `me`'s place on the mesh: its address, its container subnet when
-/// it is a node, and every other live server with a key as a peer. A server
-/// whose key or address doesn't parse is left out, so it can't stop every
-/// other node's mesh.
+/// A live server as the mesh needs it.
+#[derive(sqlx::FromRow)]
+struct OnMesh {
+    id: i64,
+    public_ip: Option<String>,
+    mesh_index: Option<i64>,
+    node_index: Option<i64>,
+    wg_public_key: Option<String>,
+    /// From 1 to 65535: the table checks it.
+    mesh_port: i32,
+}
+
+/// Server `me`'s place on the mesh: its address and port, its container
+/// subnet when it is a node, and every other live server with a key as a
+/// peer. A server whose key, address or port doesn't parse is left out, so
+/// it can't stop every other node's mesh.
 pub async fn mesh(store: &Store, me: &Server) -> Result<Mesh, JoinError> {
     if me.deleted_at.is_some() {
         return Err(JoinError::NotFound);
     }
     let index = me.mesh_index.ok_or(JoinError::NotFound)?;
-    let peers = servers::live(store.read())
-        .await?
+    let servers = sqlx::query_as::<_, OnMesh>(
+        "SELECT id, public_ip, mesh_index, node_index, wg_public_key, mesh_port
+           FROM servers WHERE deleted_at IS NULL ORDER BY id",
+    )
+    .fetch_all(store.read())
+    .await?;
+    let own = servers
+        .iter()
+        .find(|s| s.id == me.id)
+        .ok_or(JoinError::NotFound)?;
+    // Always a port: the table checks it.
+    let listen_port = u16::try_from(own.mesh_port).map_err(|_| JoinError::NotFound)?;
+    let public = own
+        .public_ip
+        .as_deref()
+        .and_then(|ip| ip.parse::<IpAddr>().ok())
+        .is_some_and(is_public);
+    let peers = servers
         .into_iter()
         .filter(|s| s.id != me.id)
-        .filter_map(peer)
+        .filter_map(|s| peer(s, public))
         .collect();
     Ok(Mesh {
         address: format!("{}/16", address(index)),
-        listen_port: LISTEN_PORT,
+        listen_port,
         subnet: me.node_index.map(subnet),
         peers,
     })
 }
 
-/// Server `s` as a WireGuard peer: `None` off the mesh, without a key, or
-/// with a key or address that doesn't parse.
-fn peer(s: Server) -> Option<Peer> {
+/// Server `s` as a WireGuard peer of a server with a public address when
+/// `public`: `None` off the mesh, without a key, or with a key, address or
+/// port that doesn't parse. A server with a private address gets no
+/// endpoint from one with a public address, which couldn't reach it there:
+/// it sits behind NAT, and WireGuard answers it where its keepalive comes
+/// from. Between private addresses the endpoint stays, for servers on one
+/// LAN.
+fn peer(s: OnMesh, public: bool) -> Option<Peer> {
     let index = s.mesh_index?;
     let public_key = s.wg_public_key?;
     if wg_key(&public_key).is_none() {
@@ -287,9 +319,17 @@ fn peer(s: Server) -> Option<Peer> {
         );
         return None;
     }
+    let Ok(port) = u16::try_from(s.mesh_port) else {
+        tracing::warn!(
+            server_id = s.id,
+            "mesh: left out a peer whose mesh port isn't a port"
+        );
+        return None;
+    };
     let endpoint = match s.public_ip.as_deref().map(str::parse::<IpAddr>) {
         None => None,
-        Some(Ok(ip)) => Some(SocketAddr::new(ip, LISTEN_PORT).to_string()),
+        Some(Ok(ip)) if public && !is_public(ip) => None,
+        Some(Ok(ip)) => Some(SocketAddr::new(ip, port).to_string()),
         Some(Err(_)) => {
             tracing::warn!(
                 server_id = s.id,
@@ -307,6 +347,19 @@ fn peer(s: Server) -> Option<Peer> {
         endpoint,
         allowed_ips,
     })
+}
+
+/// Whether `ip` is reached across the internet: not a private, shared
+/// (CGNAT), link-local or loopback address.
+fn is_public(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => {
+            let [a, b, ..] = v4.octets();
+            let shared = a == 100 && (64..128).contains(&b);
+            !(v4.is_private() || shared || v4.is_link_local() || v4.is_loopback())
+        }
+        IpAddr::V6(v6) => !(v6.is_unique_local() || v6.is_unicast_link_local() || v6.is_loopback()),
+    }
 }
 
 /// The live server whose agent token `headers` carry as a bearer token;

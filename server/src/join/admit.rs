@@ -21,7 +21,7 @@ use crate::store::{Store, Tx};
 /// node; a machine joining again keeps its indexes, but only with the
 /// WireGuard key it kept on disk, since a machine id alone is the client's
 /// word, and only once its old agent has gone quiet. Every other server
-/// takes the address and key as a WireGuard peer, so both are checked
+/// takes the address, port and key as a WireGuard peer, so each is checked
 /// before the token is spent.
 pub async fn join(
     store: &Store,
@@ -34,6 +34,11 @@ pub async fn join(
         .parse::<IpAddr>()
         .map_err(|_| JoinError::Invalid("public_ip must be an IP address"))?
         .to_string();
+    if request.mesh_port == 0 {
+        return Err(JoinError::Invalid(
+            "mesh_port must be a UDP port, 1 to 65535",
+        ));
+    }
     let key = request.wg_public_key.trim();
     if wg_key(key).is_none() {
         return Err(JoinError::Invalid(
@@ -70,6 +75,7 @@ pub async fn join(
         machine_id,
         roles: &roles,
         public_ip: &public_ip,
+        mesh_port: request.mesh_port,
         key,
         mesh_index,
         node_index,
@@ -124,6 +130,7 @@ struct Joined<'a> {
     machine_id: Option<&'a str>,
     roles: &'a [Role],
     public_ip: &'a str,
+    mesh_port: u16,
     key: &'a str,
     mesh_index: i64,
     node_index: Option<i64>,
@@ -200,13 +207,15 @@ async fn save(
     if let Some(id) = existing {
         sqlx::query(
             "UPDATE servers SET name = $1, hostname = $2, roles = $3, public_ip = $4,
-               wg_public_key = $5, mesh_index = $6, node_index = $7, updated_at = $8
-             WHERE id = $9",
+               mesh_port = $5, wg_public_key = $6, mesh_index = $7, node_index = $8,
+               updated_at = $9
+             WHERE id = $10",
         )
         .bind(server.host)
         .bind(server.host)
         .bind(roles)
         .bind(server.public_ip)
+        .bind(i32::from(server.mesh_port))
         .bind(server.key)
         .bind(server.mesh_index)
         .bind(server.node_index)
@@ -226,9 +235,9 @@ async fn save(
         return Ok(id);
     }
     sqlx::query_scalar::<_, i64>(
-        "INSERT INTO servers (name, hostname, machine_id, roles, public_ip, mesh_index,
-           node_index, wg_public_key, labels, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, '{}', $9, $10)
+        "INSERT INTO servers (name, hostname, machine_id, roles, public_ip, mesh_port,
+           mesh_index, node_index, wg_public_key, labels, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, '{}', $10, $11)
          RETURNING id",
     )
     .bind(server.host)
@@ -236,6 +245,7 @@ async fn save(
     .bind(server.machine_id)
     .bind(roles)
     .bind(server.public_ip)
+    .bind(i32::from(server.mesh_port))
     .bind(server.mesh_index)
     .bind(server.node_index)
     .bind(server.key)

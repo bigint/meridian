@@ -1,8 +1,8 @@
 //! Keeps this server on Meridian's WireGuard mesh: interface [`INTERFACE`]
 //! with the server's mesh address, a peer for every other server, a route
 //! to each peer's container subnet, and the firewall rules that let
-//! containers on different servers reach each other but not the builder's
-//! registry. The kernel's WireGuard comes first, an in-process userspace
+//! containers on different servers reach each other but not the servers
+//! themselves. The kernel's WireGuard comes first, an in-process userspace
 //! device when the kernel has none.
 //! `meridian-node` calls [`Mesh::apply`] when the mesh changes, and again
 //! every minute to repair what the host lost; `meridian-node mesh-key`
@@ -39,8 +39,9 @@ pub const CONTAINER_RANGE: &str = "10.211.0.0/16";
 #[cfg(target_os = "linux")]
 pub const SERVER_RANGE: &str = "10.210.0.0/16";
 /// The bridge of BuildKit's Docker network on a builder, where every
-/// build's own code runs: kept off the other two ranges. Matched by
-/// interface, not address, since a privileged build can forge its source.
+/// build's own code runs: kept off the other two ranges, every other
+/// private address and the builder itself. Matched by interface, not
+/// address, since a privileged build can forge its source.
 #[cfg(target_os = "linux")]
 pub const BUILD_BRIDGE: &str = "meridian-build";
 /// Where the private key lives unless `MERIDIAN_MESH_KEY` says otherwise.

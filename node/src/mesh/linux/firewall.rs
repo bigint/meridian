@@ -1,11 +1,13 @@
 //! The firewall rules that let containers on different servers reach each
-//! other through `wg0` with their own addresses and keep them off the
-//! builder's registry, added with the `iptables` binary when missing.
+//! other through `wg0` with their own addresses, keep them off the servers
+//! themselves, keep builds off the mesh, the LAN and the builder, and let
+//! containers ask the node's private DNS past a host firewall such as ufw,
+//! added with the `iptables` binary when missing.
 //!
-//! The rules that must run before Docker's own sit in chains of Meridian's,
-//! each jumped to first from the chain Docker writes to. Docker inserts at
-//! the top of those chains whenever it makes a network, so every pass puts
-//! the jump back on top when it isn't.
+//! The rules that must run before Docker's own, or ufw's, sit in chains of
+//! Meridian's, each jumped to first from the chain the others write to.
+//! Docker inserts at the top of those chains whenever it makes a network,
+//! so every pass puts the jump back on top when it isn't.
 
 use std::io;
 use std::process::{ExitStatus, Stdio};
@@ -25,7 +27,8 @@ const CONTAINER_RULES: [[&str; 6]; 3] = [
     ["-o", INTERFACE, "-s", CONTAINER_RANGE, "-j", "ACCEPT"],
 ];
 
-/// A chain of Meridian's, jumped to first from Docker's `from` in `table`.
+/// A chain of Meridian's, jumped to first from `from` in `table`, holding
+/// `rules` in this order and nothing else.
 struct Chain {
     table: &'static str,
     from: &'static str,
@@ -33,26 +36,43 @@ struct Chain {
     rules: &'static [&'static [&'static str]],
 }
 
-/// The raw table's rules, matched before Docker's NAT and filter rules see
-/// a packet, so on its original destination; and the nat table's, matched
-/// before Docker's masquerade.
-const CHAINS: [Chain; 2] = [
+/// The raw table's rules, matched before conntrack and Docker's NAT and
+/// filter rules see a packet, so on its original destination; the mangle
+/// table's, matched once conntrack knows the packet's connection but still
+/// on its original destination; the nat table's, matched before Docker's
+/// masquerade; and the filter table's for what comes to the host itself,
+/// matched before ufw's.
+const CHAINS: [Chain; 4] = [
     Chain {
         table: "raw",
         from: "PREROUTING",
         name: "MERIDIAN-PREROUTING",
         rules: &[
             &MESH_IN_RULE,
-            &REGISTRY_RULE,
-            &BUILD_TO_SERVERS_RULE,
-            &BUILD_TO_CONTAINERS_RULE,
+            &BUILD_TO_PRIVATE_RULES[0],
+            &BUILD_TO_PRIVATE_RULES[1],
+            &BUILD_TO_PRIVATE_RULES[2],
+            &BUILD_TO_PRIVATE_RULES[3],
+            &BUILD_TO_PRIVATE_RULES[4],
         ],
+    },
+    Chain {
+        table: "mangle",
+        from: "PREROUTING",
+        name: "MERIDIAN-PREROUTING",
+        rules: &[&CONTAINERS_TO_SERVERS_RULE],
     },
     Chain {
         table: "nat",
         from: "POSTROUTING",
         name: "MERIDIAN-POSTROUTING",
         rules: &[&KEEP_ADDRESS_RULE],
+    },
+    Chain {
+        table: "filter",
+        from: "INPUT",
+        name: "MERIDIAN-INPUT",
+        rules: &[&BUILD_TO_HOST_RULE, &DNS_RULES[0], &DNS_RULES[1]],
     },
 ];
 
@@ -62,36 +82,93 @@ const CHAINS: [Chain; 2] = [
 /// mesh's packets first ends the raw chain ahead of those drops.
 const MESH_IN_RULE: [&str; 6] = ["-i", INTERFACE, "-d", CONTAINER_RANGE, "-j", "ACCEPT"];
 
-/// Keeps containers off the builder's registry, which has no auth and holds
-/// every service's image: it listens on the builder's mesh address, port
-/// 5000. Dropped as the packet leaves the container, whichever server it
-/// is on, before Docker's NAT sends it to the registry's container or
-/// `wg0`'s masquerade gives it the server's own address. Image pulls come
-/// from dockerd on the host and never pass here.
-const REGISTRY_RULE: [&str; 10] = [
+/// Keeps builds off every private address. A build's `RUN` steps run in
+/// buildkitd's network, on [`BUILD_BRIDGE`], with whatever code the
+/// repository pulls in: they reach the internet for their packages, but no
+/// server's mesh address (the registry, a proxy's mesh listener, another
+/// server through `wg0`), no container, and nothing on the builder's own
+/// network: the hypervisor, the router, the other machines beside it.
+/// Shared (CGNAT) and link-local addresses go too, for a provider's
+/// network and a cloud's metadata server. Dropped on the packet's original
+/// destination, before Docker's NAT sends it to the registry's container.
+/// meridian-builder pushes the image from the host, which never passes
+/// here, and buildkitd asks public resolvers, never the LAN's.
+const BUILD_TO_PRIVATE_RULES: [[&str; 6]; 5] = [
+    ["-i", BUILD_BRIDGE, "-d", "10.0.0.0/8", "-j", "DROP"],
+    ["-i", BUILD_BRIDGE, "-d", "172.16.0.0/12", "-j", "DROP"],
+    ["-i", BUILD_BRIDGE, "-d", "192.168.0.0/16", "-j", "DROP"],
+    ["-i", BUILD_BRIDGE, "-d", "100.64.0.0/10", "-j", "DROP"],
+    ["-i", BUILD_BRIDGE, "-d", "169.254.0.0/16", "-j", "DROP"],
+];
+
+/// And off the builder itself, on any of its addresses, its public one and
+/// its bridge's gateway too: nothing listening on the host is a build's
+/// business.
+const BUILD_TO_HOST_RULE: [&str; 4] = ["-i", BUILD_BRIDGE, "-j", "DROP"];
+
+/// Lets this node's containers ask its private DNS, on the `meridian`
+/// bridge's gateway, port 53 (`crate::node::dns`): every unit's only
+/// resolver. A host firewall such as ufw drops whatever comes to the host
+/// unasked, and Docker's rules let only forwarded traffic past it. The
+/// only container address on the host is that gateway, and the mesh's
+/// containers aren't the resolver's to answer.
+const DNS_RULES: [[&str; 13]; 2] = [
+    [
+        "!",
+        "-i",
+        INTERFACE,
+        "-s",
+        CONTAINER_RANGE,
+        "-d",
+        CONTAINER_RANGE,
+        "-p",
+        "udp",
+        "--dport",
+        "53",
+        "-j",
+        "ACCEPT",
+    ],
+    [
+        "!",
+        "-i",
+        INTERFACE,
+        "-s",
+        CONTAINER_RANGE,
+        "-d",
+        CONTAINER_RANGE,
+        "-p",
+        "tcp",
+        "--dport",
+        "53",
+        "-j",
+        "ACCEPT",
+    ],
+];
+
+/// Keeps containers off every server's mesh address: the builder's
+/// registry (no auth, every service's image), and every host's own daemons
+/// (sshd and the like), the home servers' among them. Nothing a container
+/// needs listens there: its peers on the mesh are other containers, and
+/// image pulls come from dockerd on the host. Only what a container starts
+/// is dropped; its replies to a connection a server opened into it,
+/// masqueraded as that server's mesh address (the control node's proxy on
+/// Meridian's own network), go back. Dropped as the packet leaves the
+/// container, whichever server it is on, before Docker's NAT sends it to
+/// the registry's container or `wg0`'s masquerade gives it the server's own
+/// address, after which no server could tell it from the host's own.
+const CONTAINERS_TO_SERVERS_RULE: [&str; 11] = [
     "-s",
     CONTAINER_RANGE,
     "-d",
     SERVER_RANGE,
-    "-p",
-    "tcp",
-    "--dport",
-    "5000",
+    "-m",
+    "conntrack",
+    "!",
+    "--ctstate",
+    "ESTABLISHED,RELATED",
     "-j",
     "DROP",
 ];
-
-/// Keeps builds off the mesh. A build's `RUN` steps run in buildkitd's
-/// network, on [`BUILD_BRIDGE`]: they reach the internet for their packages,
-/// but no server's mesh address (the registry, a proxy's mesh listener,
-/// another server through `wg0`) and no container. Dropped on the packet's
-/// original destination, before Docker's NAT sends it to the registry's
-/// container. meridian-builder pushes the image from the host, which never
-/// passes here.
-const BUILD_TO_SERVERS_RULE: [&str; 6] = ["-i", BUILD_BRIDGE, "-d", SERVER_RANGE, "-j", "DROP"];
-/// And off every container, on this server or another.
-const BUILD_TO_CONTAINERS_RULE: [&str; 6] =
-    ["-i", BUILD_BRIDGE, "-d", CONTAINER_RANGE, "-j", "DROP"];
 
 /// Keeps a container's own address on its way to another server's
 /// containers. Docker masquerades whatever leaves a bridge, which would give
@@ -155,9 +232,9 @@ pub(super) async fn ensure_rules(shutdown: &CancellationToken) -> Result<(), Fir
     Ok(())
 }
 
-/// Makes `chain` unless it is there, adds whichever of its rules is
-/// missing, and moves the jump to it to the top of its `from` chain unless
-/// it is the first rule there.
+/// Makes `chain` unless it is there, fills it again unless it holds just
+/// its rules, and moves the jump to it to the top of its `from` chain
+/// unless it is the first rule there.
 async fn ensure_chain(chain: &Chain, shutdown: &CancellationToken) -> Result<(), FirewallError> {
     let Chain {
         table,
@@ -166,10 +243,13 @@ async fn ensure_chain(chain: &Chain, shutdown: &CancellationToken) -> Result<(),
         rules,
     } = *chain;
     new_chain(table, name, shutdown).await?;
-    for rule in rules {
-        let with = |action| [&["-t", table, action, name], *rule].concat();
-        if !present(&with("-C"), shutdown).await? {
-            iptables(&with("-A"), shutdown).await?;
+    if !holds_just(chain, shutdown).await? {
+        // The chain is Meridian's alone: emptied and filled in order, which
+        // also drops the rules an older meridian-node added and this one
+        // no longer has.
+        iptables(&["-t", table, "-F", name], shutdown).await?;
+        for rule in rules {
+            iptables(&[&["-t", table, "-A", name], *rule].concat(), shutdown).await?;
         }
     }
     let listed = iptables(&["-t", table, "-S", from], shutdown).await?;
@@ -183,6 +263,27 @@ async fn ensure_chain(chain: &Chain, shutdown: &CancellationToken) -> Result<(),
     }
     iptables(&["-t", table, "-I", from, "1", "-j", name], shutdown).await?;
     Ok(())
+}
+
+/// Whether `chain` holds each of its rules and no other: as many rules as
+/// it has, each of them there.
+async fn holds_just(chain: &Chain, shutdown: &CancellationToken) -> Result<bool, FirewallError> {
+    let listed = iptables(&["-t", chain.table, "-S", chain.name], shutdown).await?;
+    if listed
+        .lines()
+        .filter(|line| line.starts_with("-A "))
+        .count()
+        != chain.rules.len()
+    {
+        return Ok(false);
+    }
+    for rule in chain.rules {
+        let check = [&["-t", chain.table, "-C", chain.name], *rule].concat();
+        if !present(&check, shutdown).await? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 /// Makes the chain `name` in `table` unless it is there.

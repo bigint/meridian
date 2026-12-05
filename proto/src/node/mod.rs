@@ -120,7 +120,7 @@ pub struct Mesh {
     /// This node's container subnet, `10.211.3.0/24`; empty on a server that
     /// runs no units.
     pub subnet: String,
-    /// Where WireGuard listens: 51820.
+    /// Where this server's WireGuard listens: the mesh port it joined with.
     pub listen_port: u16,
     /// Every other server on the mesh, in server order.
     pub peers: Vec<Peer>,
@@ -135,7 +135,8 @@ pub struct Peer {
     /// base64: WireGuard's own key exchange is X25519 alone, and this keeps
     /// the tunnel's traffic safe if that curve falls.
     pub preshared_key: String,
-    /// `<public ip>:51820`; empty when it has no public address.
+    /// `<public ip>:<mesh port>`; empty when it has no address this server
+    /// can reach, so it is reached where it first speaks from.
     pub endpoint: String,
     /// Its `/32` mesh address, and its container subnet if it is a node.
     pub allowed_ips: Vec<String>,
@@ -296,6 +297,10 @@ pub struct JoinRequest {
     pub hostname: String,
     pub machine_id: String,
     pub public_ip: String,
+    /// The UDP port its WireGuard listens on, which the other servers reach
+    /// at `public_ip`: 51820 unless the installer was given another, as
+    /// each of several servers behind one NAT router needs.
+    pub mesh_port: u16,
     /// The WireGuard public key `meridian-node mesh-key` printed.
     pub wg_public_key: String,
 }
@@ -307,6 +312,7 @@ impl fmt::Debug for JoinRequest {
             .field("hostname", &self.hostname)
             .field("machine_id", &self.machine_id)
             .field("public_ip", &self.public_ip)
+            .field("mesh_port", &self.mesh_port)
             .field("wg_public_key", &self.wg_public_key)
             .finish()
     }

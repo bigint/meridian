@@ -20,6 +20,10 @@
 #                     later run without it stays on V
 #   --public-ip IP    the IPv4 address other servers reach this one at;
 #                     default the address the default route leaves from
+#   --mesh-port N     the UDP port this server's WireGuard listens on, and
+#                     other servers reach it at, default 51820; servers
+#                     behind one NAT router each need their own, forwarded
+#                     to them. Set when the server joins
 #
 # Secrets come in the environment, never as flags, so no other user sees
 # them in the process list:
@@ -32,7 +36,7 @@
 # records and ClickHouse for its history. Settings live in
 # /etc/meridian/meridian.env (0600); meridian-node and meridian-builder get
 # only what they need to reach Meridian, in /etc/meridian/client.env.
-# Servers reach each other on UDP 51820.
+# Servers reach each other on UDP 51820, or each one's --mesh-port.
 #
 # Running it again with the same flags pulls the images and restarts only the
 # containers whose image or settings changed; it never makes new keys,
@@ -68,12 +72,13 @@ REGISTRY_IMAGE=registry:3@sha256:29172d09b5bc18e830ee72cb587f969766f6305b479daac
 POSTGRES_IMAGE=postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
 CLICKHOUSE_IMAGE=clickhouse/clickhouse-server:25.8@sha256:0152dd511befe6a2c2ef53e930726179669b08116da78500b37c51c96ff5ee77
 IMAGES="${MERIDIAN_IMAGES:-ghcr.io/bigint}"
-# WireGuard's port, where every server reaches the others.
-MESH_PORT=51820
+# WireGuard's port, where the other servers reach this one, unless
+# --mesh-port says another.
+DEFAULT_MESH_PORT=51820
 # BuildKit's socket, in the volume buildkitd and meridian-builder share.
 BUILDKIT_HOST=unix:///run/buildkit/buildkitd.sock
 
-roles="" join_url="" pin="" version="" public_ip=""
+roles="" join_url="" pin="" version="" public_ip="" mesh_port=""
 token="${MERIDIAN_JOIN_TOKEN:-}" database_url="${MERIDIAN_DATABASE_URL:-}"
 # Read once: no command the installer runs needs them in its environment.
 unset MERIDIAN_JOIN_TOKEN MERIDIAN_DATABASE_URL
@@ -84,7 +89,7 @@ step() { printf '\n== %s\n' "$*"; }
 die() { printf 'meridian install: %s\n' "$*" >&2; exit 1; }
 
 usage() {
-  die "usage: install.sh --role control[,builder][,node] | builder[,node] | node [--join URL [--pin P]] [--version V] [--public-ip IP], with MERIDIAN_JOIN_TOKEN to join and MERIDIAN_DATABASE_URL for an outside Postgres"
+  die "usage: install.sh --role control[,builder][,node] | builder[,node] | node [--join URL [--pin P]] [--version V] [--public-ip IP] [--mesh-port N], with MERIDIAN_JOIN_TOKEN to join and MERIDIAN_DATABASE_URL for an outside Postgres"
 }
 
 has_role() {
@@ -110,6 +115,12 @@ is_ipv4() {
   for octet in "$@"; do
     [ ${#octet} -le 3 ] && [ "$octet" -le 255 ] || return 1
   done
+}
+
+# is_port PORT: whether PORT is a port number, 1 to 65535, written plainly.
+is_port() {
+  case "$1" in "" | 0* | *[!0-9]*) return 1 ;; esac
+  [ ${#1} -le 5 ] && [ "$1" -le 65535 ]
 }
 
 # --- 1. the system ----------------------------------------------------------
@@ -233,13 +244,14 @@ check_ports() {
     done
   fi
   if [ -z "$(setting MERIDIAN_SERVER_ID)" ]; then
-    in_use="$(ss -Hlunp "sport = :$MESH_PORT")"
-    [ -z "$in_use" ] || die "UDP port $MESH_PORT is taken, and the mesh runs on it: $in_use"
+    in_use="$(ss -Hlunp "sport = :$mesh_port")"
+    [ -z "$in_use" ] || die "UDP port $mesh_port is taken, and the mesh runs on it: $in_use"
   fi
-  # Docker publishes its ports past ufw, but the mesh's UDP port needs a rule.
+  # Docker publishes its ports past ufw, and meridian-node lets containers
+  # reach its private DNS past it, but the mesh's UDP port needs a rule.
   if command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q '^Status: active'; then
-    ufw allow "$MESH_PORT/udp" >/dev/null
-    say "ufw: allowed UDP $MESH_PORT for the mesh"
+    ufw allow "$mesh_port/udp" >/dev/null
+    say "ufw: allowed UDP $mesh_port for the mesh"
   fi
 }
 
@@ -563,6 +575,7 @@ join() {
       # A new --pin is how a joined server follows Meridian's new certificate.
       [ -z "$pin" ] || save MERIDIAN_PIN "$pin"
       save MERIDIAN_ROLES "$role_set"
+      save MERIDIAN_MESH_PORT "$mesh_port"
       return
     fi
   fi
@@ -575,8 +588,8 @@ join() {
     die "can't make this server's WireGuard key"
   machine_id="$(cat /etc/machine-id)"
   # The token reaches jq in its environment, never its arguments.
-  body="$(MERIDIAN_JOIN_TOKEN="$token" jq -nc --arg h "$(hostname)" --arg m "$machine_id" --arg ip "$public_ip" --arg k "$wg_key" \
-    '{token: env.MERIDIAN_JOIN_TOKEN, hostname: $h, machine_id: $m, public_ip: $ip, wg_public_key: $k}')"
+  body="$(MERIDIAN_JOIN_TOKEN="$token" jq -nc --arg h "$(hostname)" --arg m "$machine_id" --arg ip "$public_ip" --argjson p "$mesh_port" --arg k "$wg_key" \
+    '{token: env.MERIDIAN_JOIN_TOKEN, hostname: $h, machine_id: $m, public_ip: $ip, mesh_port: $p, wg_public_key: $k}')"
   if [ -n "$pin" ]; then
     set -- -k --pinnedpubkey "$pin"
   else
@@ -598,6 +611,7 @@ join() {
   save MERIDIAN_SERVER_ID "$(printf '%s' "$result" | jq -r .server_id)"
   save MERIDIAN_MESH_ADDRESS "$(printf '%s' "$result" | jq -r .mesh_address)"
   save MERIDIAN_ROLES "$role_set"
+  save MERIDIAN_MESH_PORT "$mesh_port"
   subnet="$(printf '%s' "$result" | jq -r '.subnet // ""')"
   [ -z "$subnet" ] || save MERIDIAN_SUBNET "$subnet"
   say "Joined as server $(setting MERIDIAN_SERVER_ID), $(printf '%s' "$result" | jq -r .mesh_address) on the mesh."
@@ -638,15 +652,17 @@ builder() {
   touch "$REGISTRY_LOCK"
   # Builds run on a network of their own, its bridge named for it: they
   # reach the internet, but meridian-node's firewall keeps whatever comes in
-  # on that bridge off the registry, the other servers and every container
-  # (node/src/mesh's BUILD_BRIDGE).
+  # on that bridge off this server, every private address (the registry,
+  # the other servers, every container, the LAN) and the link-local ones
+  # (node/src/mesh's BUILD_BRIDGE). So buildkitd asks public resolvers, never
+  # one on the LAN.
   docker network inspect meridian-build >/dev/null 2>&1 ||
     docker network create -o com.docker.network.bridge.name=meridian-build meridian-build >/dev/null ||
     die "can't make Docker network meridian-build: docker network ls"
   # BuildKit listens only on its unix socket, which meridian-builder reaches
   # through the volume they share. meridian-builder has no Docker socket: it
   # only runs buildctl and railpack, and pushes what BuildKit exports.
-  unit buildkitd meridian-buildkitd -- --privileged --network meridian-build \
+  unit buildkitd meridian-buildkitd -- --privileged --network meridian-build --dns 1.1.1.1 --dns 9.9.9.9 \
     -v meridian_buildkit:/var/lib/buildkit -v meridian_buildkit_run:/run/buildkit \
     "$BUILDKIT_IMAGE" --addr "$BUILDKIT_HOST"
   # The registry listens on the mesh address only, once wg0 has it. It
@@ -712,6 +728,7 @@ main() {
       --pin) [ $# -ge 2 ] || usage; pin="$2"; shift 2 ;;
       --version) [ $# -ge 2 ] || usage; version="$2"; shift 2 ;;
       --public-ip) [ $# -ge 2 ] || usage; public_ip="$2"; shift 2 ;;
+      --mesh-port) [ $# -ge 2 ] || usage; mesh_port="$2"; shift 2 ;;
       -h | --help) usage ;;
       *) die "unknown flag $1" ;;
     esac
@@ -728,6 +745,7 @@ main() {
   fi
   case "$database_url" in "" | postgres://* | postgresql://*) ;; *) die "MERIDIAN_DATABASE_URL must be a postgres:// URL" ;; esac
   [ -z "$public_ip" ] || is_ipv4 "$public_ip" || die "--public-ip must be an IPv4 address, not $public_ip"
+  [ -z "$mesh_port" ] || is_port "$mesh_port" || die "--mesh-port must be a port, 1 to 65535, not $mesh_port"
   [ "$(id -u)" = 0 ] || die "run it as root"
 
   mkdir -p "$ETC_DIR"
@@ -738,6 +756,16 @@ main() {
   if [ -n "$joined_as" ] && [ "$joined_as" != "$role_set" ]; then
     die "this server joined as $joined_as, and roles are set when a server joins: run this again with --role $joined_as"
   fi
+  # Meridian holds its mesh port from when it joined too: 51820 for a
+  # server that joined before the port could be chosen.
+  joined_port="$(setting MERIDIAN_MESH_PORT)"
+  [ -n "$joined_port" ] || [ -z "$(setting MERIDIAN_SERVER_ID)" ] || joined_port=$DEFAULT_MESH_PORT
+  if [ -n "$joined_port" ]; then
+    [ -z "$mesh_port" ] || [ "$mesh_port" = "$joined_port" ] ||
+      die "this server joined with mesh port $joined_port, and the port is set when a server joins: run this again with --mesh-port $joined_port"
+    mesh_port=$joined_port
+  fi
+  [ -n "$mesh_port" ] || mesh_port=$DEFAULT_MESH_PORT
   if [ -n "$version" ]; then
     save MERIDIAN_RELEASE "$version"
   else
@@ -777,7 +805,7 @@ main() {
   else
     say "This server joined $(setting MERIDIAN_URL) as $roles."
   fi
-  say "Servers reach each other on UDP $MESH_PORT: open it between them."
+  say "The other servers reach this one on UDP $mesh_port: open it to them, or forward it here on a NAT router."
 }
 
 main "$@"

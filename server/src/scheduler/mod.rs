@@ -100,7 +100,7 @@ pub fn spawn(state: &AppState, tasks: &mut Tasks) {
     };
     // A build is quiet no sooner than its timeout after Meridian started:
     // its builder may have kept building while Meridian was down.
-    let up = store::now();
+    let up = state.started.at;
     let sweep = {
         let state = state.clone();
         move || {

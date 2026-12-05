@@ -6,16 +6,15 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use time::OffsetDateTime;
-
 use crate::auth::Auth;
 use crate::clickhouse;
 use crate::cloudflare::Reconciler;
 use crate::config::Config;
+use crate::desired;
 use crate::githost::{GitHub, GitHubConfig};
 use crate::ingest;
 use crate::live::Hub;
-use crate::store::{self, Store};
+use crate::store::Store;
 use crate::telemetry::BuildLogs;
 use crate::vault::Vault;
 use crate::web::Web;
@@ -55,14 +54,18 @@ pub struct AppState {
     /// The Next.js server (server-core).
     pub web: Web,
     /// When this process started serving, its store migrated: no node
-    /// could reach Meridian before, so a node's silence, and a deployment's
-    /// wait, count from no earlier than this (see `desired`).
-    pub started: OffsetDateTime,
+    /// could reach Meridian before, so a live node's silence, and a
+    /// deployment's wait, count from no earlier than this (see `desired`).
+    pub started: desired::Started,
 }
 
 impl AppState {
     /// The state for `config` over an open `store`.
-    pub fn new(config: Config, store: Store) -> Result<Self, StateError> {
+    pub fn new(
+        config: Config,
+        store: Store,
+        started: desired::Started,
+    ) -> Result<Self, StateError> {
         let vault = config.secrets_key.as_ref().map(Vault::new);
         let auth = Auth::new(store.clone(), &config.secret_key, config.https);
         // GitHub refuses requests without a User-Agent.
@@ -92,7 +95,7 @@ impl AppState {
             git,
             build_logs,
             web: Web::new(),
-            started: store::now(),
+            started,
         })
     }
 

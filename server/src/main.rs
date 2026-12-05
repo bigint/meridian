@@ -369,7 +369,8 @@ enum Stopped {
 async fn serve_with(config: Config, store: Store) -> anyhow::Result<()> {
     let port = config.port;
     let version = config.version.clone();
-    let state = AppState::new(config, store).context("start")?;
+    let started = desired::Started::now(store.read()).await?;
+    let state = AppState::new(config, store, started).context("start")?;
     if let Some(vault) = &state.vault {
         vault::check_key(&state.store, vault).await?;
     }

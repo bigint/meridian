@@ -14,7 +14,9 @@ use meridian_proto::runtime::report;
 use sqlx::PgConnection;
 use time::OffsetDateTime;
 
-use super::{CONTAINERS, DesiredError, contains, heard_since, key, node_heard, service_of};
+use super::{
+    CONTAINERS, DesiredError, Started, contains, heard_since, key, node_heard, service_of,
+};
 use crate::auth::keys::derive_key;
 use crate::cloudflare;
 use crate::deployments;
@@ -39,7 +41,7 @@ pub async fn desired_for(
     vault: Option<&Vault>,
     secret_key: &str,
     server: &Server,
-    started: OffsetDateTime,
+    started: Started,
 ) -> Result<Option<Desired>, DesiredError> {
     let mesh = match join::mesh(store, server).await {
         Ok(mesh) => mesh,
@@ -204,7 +206,7 @@ async fn elsewhere(
     targets: &Targets,
     server_id: i64,
     now: OffsetDateTime,
-    started: OffsetDateTime,
+    started: Started,
 ) -> Result<Elsewhere, sqlx::Error> {
     let mut out = Elsewhere {
         routes: BTreeMap::new(),

@@ -12,7 +12,7 @@ use meridian_proto::node::{
 use sqlx::PgConnection;
 use time::OffsetDateTime;
 
-use super::{DesiredError, contains, key, node_heard, node_seen, service_of};
+use super::{DesiredError, Started, contains, key, node_heard, node_seen, service_of};
 use crate::cloudflare;
 use crate::deployments::{self, Status, truncate};
 use crate::join::subnet;
@@ -49,7 +49,7 @@ pub async fn record(
     server: &Server,
     report: &Report,
     now: OffsetDateTime,
-    started: OffsetDateTime,
+    started: Started,
 ) -> Result<bool, DesiredError> {
     let server_id = server.id;
     let proxy = proxy_address(server, &report.proxy);
@@ -132,7 +132,7 @@ pub async fn record(
 pub async fn sweep(
     store: &Store,
     now: OffsetDateTime,
-    started: OffsetDateTime,
+    started: Started,
 ) -> Result<bool, DesiredError> {
     let repinned = placement::repin(store, now).await? > 0;
     // A build's image is ready at about its builder's last word; any other
@@ -141,7 +141,7 @@ pub async fn sweep(
         "SELECT id, GREATEST(COALESCE(heard_at, started_at, created_at), $1) < $2
          FROM deployments WHERE status = 'deploying' ORDER BY id",
     )
-    .bind(started)
+    .bind(started.at)
     .bind(now - DEPLOY_TIMEOUT)
     .fetch_all(store.read())
     .await?;
@@ -178,7 +178,7 @@ async fn settle(
     fleet: &Fleet,
     id: i64,
     now: OffsetDateTime,
-    started: OffsetDateTime,
+    started: Started,
     overdue: bool,
 ) -> Result<bool, sqlx::Error> {
     let Some(d) = deployments::get(&mut *conn, id).await? else {
@@ -224,11 +224,12 @@ async fn settle(
     let busy: HashSet<i64> = sqlx::query_scalar::<_, i64>(
         "SELECT DISTINCT server_id FROM unit_reports
          WHERE status = 'applying' AND server_id = ANY($1)
-           AND GREATEST(reported_at, $2) > $3",
+           AND CASE WHEN reported_at >= $4 THEN GREATEST(reported_at, $2) ELSE reported_at END > $3",
     )
     .bind(&targets[..])
-    .bind(started)
+    .bind(started.at)
     .bind(now - UNIT_TIMEOUT)
+    .bind(started.alive_from())
     .fetch_all(&mut *conn)
     .await?
     .into_iter()
@@ -295,7 +296,7 @@ async fn settle(
 /// died mid-apply holds deployments back for one unit's longest.
 /// `servers.last_seen_at` doesn't count: the snapshot agent sets it, and
 /// it keeps reporting while meridian-node is down.
-fn node_counts(node: &Server, busy: bool, now: OffsetDateTime, started: OffsetDateTime) -> bool {
+fn node_counts(node: &Server, busy: bool, now: OffsetDateTime, started: Started) -> bool {
     busy || node_heard(node.node_seen_at, now, started)
 }
 

@@ -32,7 +32,6 @@ export const ServiceSettingsFrame = ({
       base={`/services/${id}/settings`}
       sections={sections}
       label="Service settings sections"
-      note="Changes to Source, Build, Networking and Deploy are staged until the next deploy. Domains apply at once."
     >
       <AutoRefresh />
       {children}

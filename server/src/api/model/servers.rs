@@ -39,7 +39,7 @@ pub struct ServerSummary {
     pub last_seen_at: Option<OffsetDateTime>,
     pub reporting: bool,
     pub stale: bool,
-    /// Whether it can run services now: a node on the mesh, not deleted. A project's nodes are chosen among these.
+    /// Whether it can run services now: a node, not deleted. A project's nodes are chosen among these.
     pub live_node: bool,
 }
 
@@ -87,8 +87,15 @@ pub struct ServerDetail {
     /// Its MagicDNS name, where the other servers reach it; null until it has said one.
     #[schema(required)]
     pub tailnet_name: Option<String>,
+    /// Its tailnet IPv4 address, as its last report said; null until one said.
     #[schema(required)]
-    pub mesh_address: Option<String>,
+    pub tailnet_ip: Option<String>,
+    /// Its container subnet, such as 10.211.2.0/24, when it is a node; null otherwise.
+    #[schema(required)]
+    pub subnet: Option<String>,
+    /// Whether the tailnet routes its container subnet to it, as its last report said; null until one said, or when it isn't a node.
+    #[schema(required)]
+    pub subnet_routed: Option<bool>,
     /// How its logs are shipping to history, as its agent last reported; null before it has said.
     #[schema(required)]
     pub log_shipping: Option<LogShipping>,

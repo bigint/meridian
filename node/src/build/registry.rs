@@ -1,8 +1,9 @@
 //! A small client for the builder's own registry (Docker's distribution, on
-//! the builder's mesh address): what pushing an image, listing the
-//! registry and deleting tags need, over plain HTTP. The registry has no
-//! auth: only the builder's host reaches it, and nodes pull through their
-//! dockerd over the mesh.
+//! the builder's loopback): what pushing an image, listing the registry and
+//! deleting tags need, over plain HTTP. The registry has no auth: only the
+//! builder's host reaches it there, and nodes pull through their dockerd
+//! over the tailnet, from Tailscale Serve at the builder's tailnet name,
+//! with its ts.net certificate.
 //!
 //! Every name that goes into a path is checked first: a repository, a tag
 //! or a digest with anything else in it is refused, never sent.
@@ -171,7 +172,7 @@ pub(super) struct Registry {
 
 impl Registry {
     /// The registry at `address`, `host:port`. Proxies in the environment
-    /// are ignored: the registry is on this host's mesh address.
+    /// are ignored: the registry is on this host's loopback.
     pub(super) fn new(address: &str, user_agent: &str) -> Result<Self, RegistryError> {
         let bad = || RegistryError::Address(address.to_owned());
         if address.is_empty() || address.contains(['/', '@', '?', '#']) {

@@ -126,7 +126,8 @@ pub struct BuildJob {
     pub build_command: String,
     /// Railpack's start command; empty for its own.
     pub start_command: String,
-    /// Where to push: `<builder mesh ip>:5000/<project>-<service>:d<id>`.
+    /// Where nodes pull it from: `<builder tailnet name>:5000/<project>-<service>:d<id>`;
+    /// the builder pushes to its own registry on loopback under the same path.
     pub image: String,
     /// The variables the build sees: the deployment's, and Meridian's own
     /// names for the build. Railpack's steps get every one in their

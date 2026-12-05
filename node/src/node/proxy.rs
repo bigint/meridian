@@ -9,7 +9,6 @@ use std::time::Duration;
 
 use meridian_proto::container::PROXY_NAME;
 use meridian_proto::duration::format_duration;
-use meridian_proto::node::Mesh;
 use meridian_proto::proxy::client::{ControlClient, ControlError};
 use meridian_proto::proxy::{
     DRAIN_TIMEOUT as DRAIN, DeployRequest, Routes, STOP_TIMEOUT as PROXY_STOP_TIMEOUT, Service,
@@ -22,8 +21,8 @@ use tokio_util::sync::CancellationToken;
 use super::docker::{DockerError, Engine, Limits, Restart, Spec, State, last_host};
 use crate::docker::short;
 
-/// The bridge the proxy and every unit's container join. On the mesh it is
-/// made on this server's container subnet, so other servers route to it.
+/// The bridge the proxy and every unit's container join. On a node it is
+/// made on the node's container subnet, which the tailnet routes to it.
 pub const NETWORK: &str = "meridian";
 /// Holds a hash of how meridian-node made the proxy, [`Proxy::spec`], so
 /// [`Proxy::upgrade`] replaces one made otherwise, as one from another
@@ -101,28 +100,25 @@ pub struct Proxy<'a> {
     pub engine: &'a Engine,
     pub image: &'a str,
     pub control: &'a ControlClient,
-    /// The mesh peers a proxy is given as soon as it is made, since a fresh
+    /// The peers a proxy is given as soon as it is made, since a fresh
     /// one trusts none; none before Meridian has said, when a new proxy
     /// keeps those it saved.
     pub peers: Option<&'a [IpAddr]>,
-    /// Its address on [`NETWORK`], [`address`]; none off the mesh, or
-    /// before Meridian has said, when Docker picks one.
+    /// Its address on [`NETWORK`], [`address`]; none on a server with no
+    /// subnet, or before Meridian has said, when Docker picks one.
     pub address: Option<Ipv4Addr>,
 }
 
-/// The proxy's address on [`NETWORK`] on `mesh`: the last host of this
-/// node's subnet, which Docker gives no other container while there are
+/// The proxy's address on [`NETWORK`]: the last host of this node's
+/// `subnet`, which Docker gives no other container while there are
 /// fewer of them than the subnet has room for. Being the same each time
 /// the proxy is made, by an upgrade too, it is the address the other nodes
 /// already route this node's domains to and trust the forwarding headers
 /// of, while Meridian can't tell them another as well. None with no
-/// address or subnet on the mesh, where the network is on Docker's own
-/// pool, which takes no address of ours.
-pub fn address(mesh: &Mesh) -> Option<Ipv4Addr> {
-    if mesh.address.is_empty() {
-        return None;
-    }
-    last_host(&mesh.subnet)
+/// subnet, where the network is on Docker's own pool, which takes no
+/// address of ours.
+pub fn address(subnet: &str) -> Option<Ipv4Addr> {
+    last_host(subnet)
 }
 
 impl Proxy<'_> {
@@ -256,7 +252,7 @@ impl Proxy<'_> {
     /// outlive the container, given as long to stop as it drains for, with
     /// [`HASH_LABEL`]. It publishes no port on the host: the tunnel
     /// connector reaches it on the units' network and the other nodes over
-    /// the mesh, so nothing reaches a site past Cloudflare. The address is
+    /// the tailnet, so nothing reaches a site past Cloudflare. The address is
     /// not in the hash: [`Proxy::outdated`] compares the proxy's own.
     fn spec(image: &str, address: Option<Ipv4Addr>) -> Spec {
         let spec = Spec {
@@ -420,7 +416,7 @@ impl Proxy<'_> {
             .await
     }
 
-    /// Replaces the addresses whose forwarding headers the proxy's mesh
+    /// Replaces the addresses whose forwarding headers the proxy's peer
     /// listener believes.
     pub async fn set_peers(&self, peers: &[IpAddr]) -> Result<(), ProxyError> {
         self.control("peers", CONTROL_TIMEOUT, self.control.set_peers(peers))

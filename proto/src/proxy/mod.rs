@@ -29,7 +29,7 @@ pub const STOP_TIMEOUT: Duration = Duration::from_secs(35);
 pub type Routes = HashMap<String, Vec<String>>;
 
 /// The body of `PUT /peers`: the addresses other nodes' proxies forward
-/// from, whose forwarding headers the mesh listener believes. Until a list
+/// from, whose forwarding headers the peer listener believes. Until a list
 /// has been set, it believes no peer's.
 pub type Peers = Vec<IpAddr>;
 

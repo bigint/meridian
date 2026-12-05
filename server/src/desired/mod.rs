@@ -1,5 +1,5 @@
 //! Desired state. `GET /agent/desired` tells a server, by its agent token,
-//! what it should run: its mesh, the Cloudflare tunnel's token, the routes,
+//! what it should run: its container subnet, the Cloudflare tunnel's token, the routes,
 //! the private names' copies on other nodes, a unit for each service that
 //! targets it with its variables opened, and what to remove, with its
 //! revision as the ETag so an unchanged answer is a 304.
@@ -94,26 +94,19 @@ pub fn routes() -> Router<AppState> {
 }
 
 /// The server's desired state, with its revision as the ETag, and 304 when
-/// the node already has it. 401 for a token of no server on the mesh.
+/// the node already has it. 401 for a token of no live server.
 async fn desired(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let server = match join::server_for(&headers, &state.store).await {
         Ok(Some(server)) => server,
         Ok(None) => return StatusCode::UNAUTHORIZED.into_response(),
         Err(err) => return ApiError::internal(err).into_response(),
     };
-    let desired = match desired_for(
-        &state.store,
-        state.vault.as_ref(),
-        &state.config.secret_key,
-        &server,
-        state.started,
-    )
-    .await
-    {
-        Ok(Some(desired)) => desired,
-        Ok(None) => return StatusCode::UNAUTHORIZED.into_response(),
-        Err(err) => return ApiError::internal(err).into_response(),
-    };
+    let desired =
+        match desired_for(&state.store, state.vault.as_ref(), &server, state.started).await {
+            Ok(Some(desired)) => desired,
+            Ok(None) => return StatusCode::UNAUTHORIZED.into_response(),
+            Err(err) => return ApiError::internal(err).into_response(),
+        };
     if let Err(err) = fetched(&state.store, &server, store::now()).await {
         tracing::warn!(
             server_id = server.id,

@@ -1,4 +1,5 @@
-//! What a server should run: its mesh; on a node, the shared tunnel, the
+//! What a server should run: on a node, its container subnet, the shared
+//! tunnel, the
 //! routes to services other nodes serve, the other nodes' proxy addresses
 //! and where private names have copies on other nodes; a unit for each
 //! service that targets it (see `placement`); the units it should
@@ -7,8 +8,6 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::net::{IpAddr, SocketAddr};
 
-use base64::Engine as _;
-use base64::engine::general_purpose::STANDARD;
 use meridian_proto::node::{self, Desired, Restart, RestartPolicy, Tunnel, Unit};
 use meridian_proto::runtime::report;
 use sqlx::PgConnection;
@@ -17,11 +16,10 @@ use time::OffsetDateTime;
 use super::{
     CONTAINERS, DesiredError, Started, contains, heard_since, key, node_heard, service_of,
 };
-use crate::auth::keys::derive_key;
 use crate::cloudflare;
 use crate::deployments;
 use crate::ingest;
-use crate::join::{self, JoinError};
+use crate::join;
 use crate::placement::Targets;
 use crate::servers::{self, Role, Server};
 use crate::service::{self, CredentialsError, KIND_IMAGE, Names, Service};
@@ -29,9 +27,8 @@ use crate::store::{self, Store};
 use crate::vault::Vault;
 
 /// `server`'s desired state, its revision filled in. `None` when the
-/// server isn't on the mesh, or is deleted: it is told nothing.
-/// `secret_key` is `MERIDIAN_SECRET_KEY`, the root of the mesh's preshared
-/// keys; `started` is when this process started (see [`super::heard_since`]).
+/// server is deleted: it is told nothing. `started` is when this process
+/// started (see [`super::heard_since`]).
 ///
 /// A unit that can't be built (variables the vault can't open, settings
 /// that don't fit) is left out and kept off the removals, so the node keeps
@@ -39,23 +36,20 @@ use crate::vault::Vault;
 pub async fn desired_for(
     store: &Store,
     vault: Option<&Vault>,
-    secret_key: &str,
     server: &Server,
     started: Started,
 ) -> Result<Option<Desired>, DesiredError> {
-    let mesh = match join::mesh(store, server).await {
-        Ok(mesh) => mesh,
-        Err(JoinError::NotFound) => return Ok(None),
-        Err(err) => return Err(err.into()),
-    };
+    if server.deleted_at.is_some() {
+        return Ok(None);
+    }
     let mut conn = store.read().acquire().await?;
     let mut desired = Desired {
         server: server.id,
-        mesh: wire_mesh(mesh, server.wg_public_key.as_deref(), secret_key),
+        subnet: server.node_index.map_or_default(join::subnet),
         ..Desired::default()
     };
     let targets = Targets::load(&mut conn).await?;
-    // Only a node serves: a builder on the mesh runs no connector, so
+    // Only a node serves: a builder runs no connector, so
     // Cloudflare never sends a request its way.
     if server.is_live_node() {
         desired.tunnel = cloudflare::tunnel_token(&mut *conn, vault)
@@ -102,44 +96,12 @@ pub async fn desired_for(
     Ok(Some(desired))
 }
 
-/// A server's place on the mesh, as the node reads it: `own_key` is its
-/// WireGuard public key, without which its peers get no preshared key.
-fn wire_mesh(mesh: join::Mesh, own_key: Option<&str>, secret_key: &str) -> node::Mesh {
-    node::Mesh {
-        address: mesh.address,
-        subnet: mesh.subnet.unwrap_or_default(),
-        listen_port: mesh.listen_port,
-        peers: mesh
-            .peers
-            .into_iter()
-            .map(|p| node::Peer {
-                preshared_key: own_key
-                    .map_or_default(|own| preshared_key(secret_key, own, &p.public_key)),
-                public_key: p.public_key,
-                endpoint: p.endpoint.unwrap_or_default(),
-                allowed_ips: p.allowed_ips,
-            })
-            .collect(),
-    }
-}
-
-/// The preshared key of the WireGuard pair `a`, `b` (their public keys),
-/// base64: derived from the secret, so both ends get the same key without
-/// it being stored, and a server with a new key gets new ones.
-fn preshared_key(secret_key: &str, a: &str, b: &str) -> String {
-    let (low, high) = if a <= b { (a, b) } else { (b, a) };
-    STANDARD.encode(derive_key::<32>(
-        secret_key,
-        &format!("meridian mesh preshared key\0{low}\0{high}"),
-    ))
-}
-
 /// The addresses the other live nodes' proxies forward from, sorted: each
-/// node's proxy's own, which containers keep over the mesh. A control
-/// node's mesh address too: its proxy is also on Meridian's own network,
-/// and traffic it sends from there leaves masqueraded as that address. No
-/// other node's mesh address, which anything on it outside `meridian`
-/// leaves with.
+/// node's proxy's own, which containers keep across the tailnet, since
+/// subnet routes don't masquerade. A control node's tailnet address too:
+/// its proxy is also on Meridian's own network, and traffic it sends from
+/// there leaves masqueraded as that address. No other node's tailnet
+/// address, which anything on it outside `meridian` leaves with.
 async fn proxy_peers(conn: &mut PgConnection, server_id: i64) -> Result<Vec<IpAddr>, sqlx::Error> {
     let mut peers = BTreeSet::new();
     for node in servers::live_nodes(&mut *conn).await? {
@@ -147,8 +109,10 @@ async fn proxy_peers(conn: &mut PgConnection, server_id: i64) -> Result<Vec<IpAd
             continue;
         }
         if node.has_role(Role::Control)
-            && let Some(index) = node.mesh_index
-            && let Ok(ip) = join::address(index).parse::<IpAddr>()
+            && let Some(ip) = node
+                .tailnet_ip
+                .as_deref()
+                .and_then(|ip| ip.parse::<IpAddr>().ok())
         {
             peers.insert(ip);
         }

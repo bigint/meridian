@@ -352,8 +352,8 @@ async fn all_servers(db: &mut PgConnection) -> Result<Vec<Server>, FleetError> {
     sqlx::query_as::<_, Server>(
         "SELECT id, machine_id, name, hostname, labels,
              latitude, longitude, agent_version, interval_seconds, last_seen_at, node_seen_at,
-             roles, tailnet_name, mesh_index, node_index,
-             wg_public_key, proxy_address, memory_free, collect_health, deleted_at
+             roles, tailnet_name, tailnet_ip, node_index,
+             tailscale_id, subnet_routed, proxy_address, memory_free, collect_health, deleted_at
            FROM servers WHERE deleted_at IS NULL ORDER BY name, id",
     )
     .fetch_all(db)
@@ -382,7 +382,7 @@ fn label_values(servers: &[Server]) -> BTreeMap<String, Vec<String>> {
 }
 
 /// The tag of an image reference: "d42" for
-/// "10.210.0.2:5000/1-2:d42@sha256:…", blank when it has none.
+/// "builder-1.example.ts.net:5000/1-2:d42@sha256:…", blank when it has none.
 pub fn image_tag(image: &str) -> &str {
     let name = image.split_once('@').map_or(image, |(name, _)| name);
     match name.rsplit_once(':') {

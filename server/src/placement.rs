@@ -335,8 +335,8 @@ async fn pin(
         .execute(&mut *conn)
         .await?;
     if let Some(old) = svc.server_id.filter(|old| *old != best.id) {
-        // Why it left the old node: the node was removed (or left the
-        // mesh), or its project may no longer use it.
+        // Why it left the old node: the node was removed (or is no
+        // longer a node), or its project may no longer use it.
         let (was, why) = match servers::get(&mut *conn, old).await? {
             Some(s) if s.is_live_node() => (s.name, "which its project can no longer use"),
             Some(s) if s.deleted_at.is_none() => (s.name, "which is no longer a node"),

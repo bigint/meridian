@@ -205,7 +205,7 @@ export interface paths {
         get: operations["getServer"];
         put?: never;
         post?: never;
-        /** Remove a server; its tokens stop working and it leaves the mesh */
+        /** Remove a server; its tokens stop working and it gives up its node index */
         delete: operations["deleteServer"];
         options?: never;
         head?: never;
@@ -1830,7 +1830,12 @@ export interface components {
             board: components["schemas"]["Board"];
             /** @description Its MagicDNS name, where the other servers reach it; null until it has said one. */
             tailnet_name: string | null;
-            mesh_address: string | null;
+            /** @description Its tailnet IPv4 address, as its last report said; null until one said. */
+            tailnet_ip: string | null;
+            /** @description Its container subnet, such as 10.211.2.0/24, when it is a node; null otherwise. */
+            subnet: string | null;
+            /** @description Whether the tailnet routes its container subnet to it, as its last report said; null until one said, or when it isn't a node. */
+            subnet_routed: boolean | null;
             log_shipping: components["schemas"]["LogShipping"] | null;
         };
         ServerList: {
@@ -1859,7 +1864,7 @@ export interface components {
             last_seen_at: string | null;
             reporting: boolean;
             stale: boolean;
-            /** @description Whether it can run services now: a node on the mesh, not deleted. A project's nodes are chosen among these. */
+            /** @description Whether it can run services now: a node, not deleted. A project's nodes are chosen among these. */
             live_node: boolean;
         };
         ServiceCount: {

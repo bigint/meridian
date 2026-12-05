@@ -5,7 +5,7 @@
 //! domain in no such zone is served all the same, with no record: someone
 //! else sends it to the tunnel, such as a Cloudflare for SaaS custom
 //! hostname whose fallback origin is on it. The proxy on the node a request
-//! lands on sends it on, over the mesh, to the node its service runs on;
+//! lands on sends it on, over the tailnet, to the node its service runs on;
 //! Cloudflare terminates TLS at its edge.
 //!
 //! The API token is the global secret `cloudflare_api_token`, checked

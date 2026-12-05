@@ -49,8 +49,8 @@ export const createJoinCommand = async (form: FormData) => {
   return data(api.POST("/api/join-tokens", { body: { roles } }));
 };
 
-// removeServer takes server id out: its tokens stop working and it leaves
-// the mesh.
+// removeServer takes server id out: its tokens stop working and it gives
+// up its subnet.
 export const removeServer = (id: number): Promise<void> => {
   return done(api.DELETE("/api/servers/{id}", { params: { path: { id } } }));
 };

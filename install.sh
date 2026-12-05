@@ -13,8 +13,13 @@
 #
 # Every server is on your tailnet before it installs: Tailscale running and
 # logged in, with MagicDNS on. Meridian, and the servers among themselves,
-# reach each server at its tailnet name: the mesh's WireGuard runs over the
-# tailnet, so no router forwards a port to any server.
+# reach each server at its tailnet name, so no router forwards a port to any
+# server. Each node's containers have a subnet of its own, 10.211.<k>.0/24,
+# which its Tailscale advertises as a subnet route: approve it in the admin
+# console, or let your tailnet policy approve 10.211.0.0/16 on its own
+# (autoApprovers). Every node and the control server accept the routes,
+# and send only the tailnet's own addresses and the container subnets over
+# the tailnet.
 #
 # Meridian speaks plain HTTP, on the control server's 127.0.0.1:80. A
 # control server serves it on the tailnet with Tailscale Serve, at
@@ -65,7 +70,6 @@
 # records and ClickHouse for its history. Settings live in
 # /etc/meridian/meridian.env (0600); meridian-node and meridian-builder get
 # only what they need to reach Meridian, in /etc/meridian/client.env.
-# Servers reach each other on UDP 51820, or each one's --mesh-port.
 #
 # Running it again with the same flags pulls the images and restarts only the
 # containers whose image or settings changed; it never makes new keys,
@@ -124,9 +128,12 @@ BUILDER_DIGEST=
 # and its group: neither runs as root. They read the files of the
 # installer's they need through that group.
 UNPRIVILEGED=65532
-# WireGuard's port on every server, where the others reach it over the
-# tailnet, as meridian_proto::node::MESH_PORT has it.
-MESH_PORT=51820
+# Where a builder's registry is served on the tailnet, by Tailscale Serve,
+# as meridian_proto::node::REGISTRY_PORT has it; the registry itself listens
+# on the builder's loopback.
+REGISTRY_PORT=5000
+# The units' network's MTU, tailscale0's, as meridian-node makes it.
+NETWORK_MTU=1280
 # BuildKit's socket, in the volume buildkitd and meridian-builder share.
 BUILDKIT_HOST=unix:///run/buildkit/buildkitd.sock
 
@@ -159,7 +166,7 @@ apt_get() {
 
 lxc_unfit() {
   cat >&2 <<'EOF'
-meridian install: this LXC container can't run Docker or WireGuard yet.
+meridian install: this LXC container can't run Docker or Tailscale yet.
 On the Proxmox host, add these to /etc/pve/lxc/<id>.conf, then restart it:
 
   features: nesting=1,keyctl=1
@@ -231,12 +238,12 @@ install_docker() {
     installed=yes
   fi
   systemctl enable --now docker >/dev/null 2>&1 || docker_failed
-  # The builders' registries listen on the mesh over plain HTTP: the mesh is
-  # the encryption.
+  # The builders' registries are served over HTTPS at their tailnet names: a
+  # release before them listed the old mesh's plain-HTTP ones, which go.
   mkdir -p /etc/docker
   current='{}'
   [ -s /etc/docker/daemon.json ] && current="$(cat /etc/docker/daemon.json)"
-  merged="$(printf '%s' "$current" | jq '.["insecure-registries"] = ((.["insecure-registries"] // []) + ["10.210.0.0/16"] | unique)')" ||
+  merged="$(printf '%s' "$current" | jq 'if has("insecure-registries") then .["insecure-registries"] -= ["10.210.0.0/16"] | if .["insecure-registries"] == [] then del(.["insecure-registries"]) else . end else . end')" ||
     die "/etc/docker/daemon.json isn't valid JSON"
   if [ "$merged" != "$(printf '%s' "$current" | jq .)" ]; then
     printf '%s\n' "$merged" >/etc/docker/daemon.json
@@ -273,22 +280,15 @@ check_ports() {
     in_use="$(ss -Hltnp "sport = :80")"
     [ -z "$in_use" ] || die "port 80 is taken, and Meridian's proxy serves it: $in_use"
   fi
-  # A joined server's WireGuard holds its port already.
-  if [ -z "$(setting MERIDIAN_SERVER_ID)" ]; then
-    in_use="$(ss -Hlunp "sport = :$MESH_PORT")"
-    [ -z "$in_use" ] || die "UDP port $MESH_PORT is taken, and the mesh runs on it: $in_use"
-  fi
-  # Docker publishes its ports past ufw, and meridian-node lets containers
-  # reach its private DNS past it, but the mesh's UDP port needs a rule: on
-  # the tailnet's interface alone, as the mesh runs nowhere else. A rule a
-  # release before the tailnet mesh made, open to everyone, goes.
+  # Docker publishes its ports past ufw, meridian-node lets containers
+  # reach its private DNS past it, and Tailscale lets the tailnet in: no
+  # rule of Meridian's is needed. The ones releases before made for their
+  # own WireGuard, on UDP 51820, go.
   if command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q '^Status: active'; then
-    old_port="$(setting MERIDIAN_MESH_PORT)"
-    for port in $MESH_PORT $old_port; do
+    for port in 51820 $(setting MERIDIAN_MESH_PORT); do
       ufw delete allow "$port/udp" >/dev/null 2>&1 || true
+      ufw delete allow in on tailscale0 to any port "$port" proto udp >/dev/null 2>&1 || true
     done
-    ufw allow in on tailscale0 to any port "$MESH_PORT" proto udp >/dev/null
-    say "ufw: allowed UDP $MESH_PORT for the mesh, on tailscale0 only"
   fi
 }
 
@@ -344,13 +344,75 @@ tailnet() {
   [ "$(printf '%s' "$status" | jq -r '.BackendState // ""')" = Running ] || die "This server isn't on your tailnet. $join_tailnet"
   tailnet_name="$(printf '%s' "$status" | jq -r '.Self.DNSName // ""' | sed 's/\.$//')"
   [ -n "$tailnet_name" ] || die "This server has no tailnet name: turn MagicDNS on in Tailscale's admin console (DNS), then run this again"
-  # The mesh reaches the other servers by their names, as this one's DNS
+  # What a server joining again proves it is the same machine with.
+  tailscale_id="$(printf '%s' "$status" | jq -r '.Self.ID // ""')"
+  [ -n "$tailscale_id" ] || die "Tailscale doesn't say this server's node ID: tailscale status --json"
+  # Containers reach other nodes' containers through tailscale0: Tailscale
+  # in userspace networking has none, and routes no subnet into Docker.
+  ip link show tailscale0 >/dev/null 2>&1 ||
+    die "Tailscale runs without its tailscale0 interface here (userspace networking): Meridian needs its kernel networking. In an LXC container, give it /dev/net/tun, then restart tailscaled"
+  # Images are pulled from builders by their names, as this one's DNS
   # answers them.
   getent hosts "$tailnet_name" >/dev/null ||
     die "$tailnet_name doesn't resolve here: let Tailscale set this server's DNS (tailscale set --accept-dns=true), then run this again"
   save MERIDIAN_TAILNET_NAME "$tailnet_name"
-  # Kept by releases before the mesh ran over the tailnet.
+  # Kept by releases before Meridian was the tailnet's alone.
   forget MERIDIAN_PUBLIC_IP
+  forget MERIDIAN_MESH_ADDRESS
+  forget MERIDIAN_MESH_PORT
+}
+
+# tailnet_rules: the routing rules meridian-node keeps (see
+# node/src/network/routing.rs), set before this server accepts the tailnet's
+# routes: Tailscale's table is looked up only for the container subnets and
+# the tailnet's own addresses, the main table for the rest, so no other
+# device's subnet route, such as an app connector's, takes this server's
+# traffic.
+tailnet_rules() {
+  for rule in "-4 5200 to 10.211.0.0/16 lookup 52" "-4 5201 to 100.64.0.0/10 lookup 52" "-4 5202 lookup main" \
+    "-6 5201 to fd7a:115c:a1e0::/48 lookup 52" "-6 5202 lookup main"; do
+    # shellcheck disable=SC2086 # the rule's words
+    set -- $rule
+    family="$1" pref="$2"
+    shift 2
+    [ "$family" = -4 ] || [ -e /proc/net/if_inet6 ] || continue
+    [ "$(ip "$family" rule show pref "$pref")" != "$(printf '%s:\tfrom all %s' "$pref" "$*")" ] || continue
+    while ip "$family" rule del pref "$pref" 2>/dev/null; do :; done
+    ip "$family" rule add pref "$pref" "$@" || die "can't add the routing rule $pref $*: ip $family rule show"
+  done
+}
+
+# subnet_route: the tailnet routes this node's container subnet here, and
+# a node or a control server takes the other nodes' (meridian-node's
+# firewall guards both, and its routing rules keep every other route off). Tailscale advertises the subnet without
+# masquerading, so a container keeps its own address on another node,
+# where the proxies and the private DNS know it by that. The other routes
+# this server advertises stay, an exit node too; an older container subnet
+# of its own goes.
+subnet_route() {
+  prefs="$(tailscale debug prefs 2>/dev/null)" || die "can't read Tailscale's settings: tailscale debug prefs"
+  advertised="$(printf '%s' "$prefs" | jq -r --arg s "$subnet" '[(.AdvertiseRoutes // [])[] | select((startswith("10.211.") or . == "0.0.0.0/0" or . == "::/0") | not)] + (if $s == "" then [] else [$s] end) | join(",")')"
+  set -- --advertise-routes="$advertised"
+  if printf '%s' "$prefs" | jq -e '(.AdvertiseRoutes // []) | index("0.0.0.0/0")' >/dev/null; then
+    set -- "$@" --advertise-exit-node
+  fi
+  if has_role node || has_role control; then
+    tailnet_rules
+    set -- "$@" --accept-routes
+  fi
+  [ -z "$subnet" ] || set -- "$@" --snat-subnet-routes=false
+  tailscale set "$@" || die "Tailscale won't take Meridian's routes: tailscale set $*"
+  [ -n "$subnet" ] || return 0
+  i=0
+  until tailscale status --json | jq -e --arg s "$subnet" '(.Self.PrimaryRoutes // []) | index($s)' >/dev/null; do
+    i=$((i + 1))
+    if [ $i -ge 30 ]; then
+      say "The tailnet doesn't route $subnet here yet, so no other node reaches this one's apps: approve the route in Tailscale's admin console (Machines, $tailnet_name, Edit route settings), or have your tailnet policy approve it: \"autoApprovers\": {\"routes\": {\"10.211.0.0/16\": [\"tag:<this server's tag>\"]}}."
+      return 0
+    fi
+    sleep 1
+  done
+  say "The tailnet routes $subnet here."
 }
 
 # What meridian-node and meridian-builder need to reach Meridian, and
@@ -648,7 +710,7 @@ control() {
 
   # A control node's apps live on the meridian network too. Once it exists,
   # the proxy joins it on every start, always at the same address. While
-  # another node is on the mesh (its container subnet routed through wg0),
+  # another node serves too (its container subnet routed over the tailnet),
   # the node's tunnel connectors (labelled as node/src/node/tunnel.rs makes
   # them) stop before the proxy does, and start again once a new one
   # answers, as meridian-node does around replacing a node's proxy: until
@@ -660,13 +722,13 @@ control() {
   proxy_post="" proxy_pre_stop="" proxy_watch=""
   if has_role node; then
     write_attach_proxy
-    proxy_pre_stop="-/bin/sh -c 'ip -4 route show dev wg0 2>/dev/null | grep -q ^10[.]211[.] || exit 0; $DOCKER ps -q --filter label=meridian.tunnel.hash --filter status=running >>$TUNNEL_PAUSED; xargs -r $DOCKER stop <$TUNNEL_PAUSED >/dev/null'"
+    proxy_pre_stop="-/bin/sh -c 'ip -4 route show table 52 2>/dev/null | grep -q ^10[.]211[.] || exit 0; $DOCKER ps -q --filter label=meridian.tunnel.hash --filter status=running >>$TUNNEL_PAUSED; xargs -r $DOCKER stop <$TUNNEL_PAUSED >/dev/null'"
     proxy_post="-$ATTACH_PROXY" proxy_watch="$ATTACH_PROXY"
   fi
   proxy_volumes
   # 80 is published for Meridian alone, and on 127.0.0.1 alone, for HTTPS
   # in front on this server: the services meridian-node routes through this
-  # proxy are served on its tunnel and mesh listeners only, so they reach
+  # proxy are served on its tunnel and peer listeners only, so they reach
   # visitors through Cloudflare, never past it.
   unit proxy meridian-proxy --post "$proxy_post" --pre-stop "$proxy_pre_stop" --stop 35 --watch "$proxy_watch" -- \
     --network meridian-control -p 127.0.0.1:80:80 \
@@ -745,10 +807,9 @@ join() {
   elif joined; then
     say "Already joined as server $(setting MERIDIAN_SERVER_ID); keeping that identity."
     # Meridian has no certificate of its own any more: HTTPS is in front.
-    # Nor a mesh port of its own: every server's is the same. meridian-node
-    # tells Meridian this server's tailnet name in its reports.
+    # meridian-node tells Meridian this server's tailnet name and address in
+    # its reports.
     forget MERIDIAN_PIN
-    forget MERIDIAN_MESH_PORT
     save MERIDIAN_ROLES "$role_set"
     return
   fi
@@ -756,12 +817,10 @@ join() {
   pull "$NODE_IMAGE"
   mkdir -p "$NODE_STATE"
   chmod 0700 "$NODE_STATE"
-  wg_key="$(docker run --rm -v "$NODE_STATE:$NODE_STATE" -e MERIDIAN_MESH_KEY="$NODE_STATE/wg.key" "$NODE_IMAGE" mesh-key)" ||
-    die "can't make this server's WireGuard key"
   machine_id="$(cat /etc/machine-id)"
   # The token reaches jq in its environment, never its arguments.
-  body="$(MERIDIAN_JOIN_TOKEN="$token" jq -nc --arg h "$(hostname)" --arg m "$machine_id" --arg t "$tailnet_name" --arg k "$wg_key" \
-    '{token: env.MERIDIAN_JOIN_TOKEN, hostname: $h, machine_id: $m, tailnet_name: $t, wg_public_key: $k}')"
+  body="$(MERIDIAN_JOIN_TOKEN="$token" jq -nc --arg h "$(hostname)" --arg m "$machine_id" --arg t "$tailnet_name" --arg k "$tailscale_id" \
+    '{token: env.MERIDIAN_JOIN_TOKEN, hostname: $h, machine_id: $m, tailnet_name: $t, tailscale_id: $k}')"
   # The body, with the token, goes on stdin: never in the process list.
   errors="$(mktemp)"
   if ! result="$(printf '%s' "$body" | curl -sS --fail-with-body -X POST -H 'Content-Type: application/json' --data-binary @- "$join_url/agent/join" 2>"$errors")"; then
@@ -775,13 +834,11 @@ join() {
   save MERIDIAN_URL "$join_url"
   save MERIDIAN_TOKEN "$(printf '%s' "$result" | jq -r .agent_token)"
   save MERIDIAN_SERVER_ID "$(printf '%s' "$result" | jq -r .server_id)"
-  save MERIDIAN_MESH_ADDRESS "$(printf '%s' "$result" | jq -r .mesh_address)"
   save MERIDIAN_ROLES "$role_set"
-  forget MERIDIAN_MESH_PORT
   # A server joined again may be a node no longer: it has no subnet then.
   subnet="$(printf '%s' "$result" | jq -r '.subnet // ""')"
   if [ -n "$subnet" ]; then save MERIDIAN_SUBNET "$subnet"; else forget MERIDIAN_SUBNET; fi
-  say "Joined as server $(setting MERIDIAN_SERVER_ID), $(printf '%s' "$result" | jq -r .mesh_address) on the mesh."
+  say "Joined as server $(setting MERIDIAN_SERVER_ID)${subnet:+, its containers on $subnet}."
 }
 
 # replace_network: the units' network on another subnet than this server's,
@@ -793,14 +850,21 @@ join() {
 # connectors, which Meridian runs again on the new one, and what
 # meridian-node remembered of them. A proxy on it only leaves it, to be
 # attached again at the new subnet's last host. The services' volumes stay.
+# So does one made before the tailnet carried it, whose MTU is Docker's
+# 1500, not tailscale0's: Docker can't change that either.
 replace_network() {
   docker network inspect meridian >/dev/null 2>&1 || return 0
   have="$(docker network inspect -f '{{range .IPAM.Config}}{{println .Subnet}}{{end}}' meridian | grep -m1 '^[0-9]*\.[0-9]*\.[0-9]*\.[0-9]*/[0-9]*$' || true)"
-  [ "$have" != "$subnet" ] || return 0
-  # Off the mesh, meridian-node makes it on Docker's own pool: only a server
-  # joined again without the node role gives that one up.
-  [ -n "$subnet" ] || [ "$rejoin" = yes ] || return 0
-  say "The units' network is on ${have:-no subnet}, and this server's subnet is ${subnet:-none} now: replacing it."
+  mtu="$(docker network inspect -f '{{index .Options "com.docker.network.driver.mtu"}}' meridian 2>/dev/null || true)"
+  if [ "$have" = "$subnet" ]; then
+    [ -n "$subnet" ] && [ "$mtu" != "$NETWORK_MTU" ] || return 0
+    say "The units' network has MTU ${mtu:-1500}, and tailscale0 $NETWORK_MTU: replacing it."
+  else
+    # With no subnet, meridian-node makes it on Docker's own pool: only a
+    # server joined again without the node role gives that one up.
+    [ -n "$subnet" ] || [ "$rejoin" = yes ] || return 0
+    say "The units' network is on ${have:-no subnet}, and this server's subnet is ${subnet:-none} now: replacing it."
+  fi
   systemctl stop meridian-node.service 2>/dev/null || true
   proxy_id="$(docker inspect -f '{{.Id}}' meridian-proxy 2>/dev/null || true)"
   {
@@ -820,25 +884,32 @@ run_on_every_server() {
   subnet="$(setting MERIDIAN_SUBNET)"
   replace_network
   if [ -n "$subnet" ] && ! docker network inspect meridian >/dev/null 2>&1; then
-    # Its bridge is named for it, as meridian-node makes it: the mesh's
-    # firewall lets in DNS from that bridge alone.
-    docker network create --subnet "$subnet" -o com.docker.network.bridge.name=meridian meridian >/dev/null
+    # Its bridge is named for it, as meridian-node makes it: the firewall
+    # lets in DNS from that bridge alone. Its MTU is tailscale0's, so a
+    # container's packet for another node fits the tailnet whole.
+    docker network create --subnet "$subnet" -o com.docker.network.bridge.name=meridian \
+      -o com.docker.network.driver.mtu="$NETWORK_MTU" meridian >/dev/null
   fi
+  subnet_route
+  # Meridian's own WireGuard, which releases before ran beside the
+  # tailnet, goes with its key.
+  ip link delete wg0 >/dev/null 2>&1 || true
+  rm -f "$NODE_STATE/wg.key"
   # The proxy started before the network existed on a first install.
   if has_role control && has_role node; then
     "$ATTACH_PROXY" || true
   fi
-  mkdir -p /var/run/wireguard
   # A node's proxy, which meridian-node makes, mounts them too.
   proxy_volumes
   # meridian-node also observes the server: it reads the host through /host.
   # It routes services through the proxy's control socket, in the volume
-  # both mount.
-  unit node meridian-node --stop 30 -- --network host --cap-add NET_ADMIN --device /dev/net/tun \
-    --env-file "$CLIENT_ENV" -e MERIDIAN_LOGS=1 -e MERIDIAN_MESH_KEY="$NODE_STATE/wg.key" -e MERIDIAN_PROXY_IMAGE="$PROXY_IMAGE" \
+  # both mount, and asks tailscaled how this server stands on the tailnet,
+  # on its socket, whose directory outlives tailscaled's restarts.
+  unit node meridian-node --stop 30 -- --network host --cap-add NET_ADMIN \
+    --env-file "$CLIENT_ENV" -e MERIDIAN_LOGS=1 -e MERIDIAN_PROXY_IMAGE="$PROXY_IMAGE" \
     -v /var/run/docker.sock:/var/run/docker.sock -v "$NODE_STATE:$NODE_STATE" \
-    -v meridian_proxy_run:/run/meridian-proxy \
-    -v /var/run/wireguard:/var/run/wireguard -v /proc:/host/proc:ro \
+    -v meridian_proxy_run:/run/meridian-proxy -v /var/run/tailscale:/var/run/tailscale:ro \
+    -v /proc:/host/proc:ro \
     -v /etc/machine-id:/host/etc/machine-id:ro -v /etc/hostname:/host/etc/hostname:ro \
     "$NODE_IMAGE" run
 }
@@ -848,7 +919,6 @@ run_on_every_server() {
 builder() {
   step "Builder"
   pull "$BUILDKIT_IMAGE" "$REGISTRY_IMAGE" "$BUILDER_IMAGE"
-  mesh_ip="$(setting MERIDIAN_MESH_ADDRESS)"
   mkdir -p "$REGISTRY_DIR"
   touch "$REGISTRY_LOCK"
   # meridian-builder, which doesn't run as root, opens it through its group.
@@ -858,7 +928,7 @@ builder() {
   # reach the internet, but meridian-node's firewall keeps whatever comes in
   # on that bridge off this server, every private address (the registry,
   # the other servers, every container, the LAN) and the link-local ones
-  # (node/src/mesh's BUILD_BRIDGE). So buildkitd asks public resolvers, never
+  # (node/src/network's BUILD_BRIDGE). So buildkitd asks public resolvers, never
   # one on the LAN.
   docker network inspect meridian-build >/dev/null 2>&1 ||
     docker network create -o com.docker.network.bridge.name=meridian-build meridian-build >/dev/null ||
@@ -870,22 +940,27 @@ builder() {
   unit buildkitd meridian-buildkitd -- --privileged --network meridian-build --dns 1.1.1.1 --dns 9.9.9.9 \
     -v meridian_buildkit:/var/lib/buildkit -v meridian_buildkit_run:/run/buildkit \
     "$BUILDKIT_IMAGE" --addr "$BUILDKIT_HOST" --group "$UNPRIVILEGED"
-  # The registry listens on the mesh address only, once wg0 has it. It
+  # The registry listens on this server's loopback only, where
+  # meridian-builder pushes; the nodes pull from Tailscale Serve, below. It
   # deletes the tags meridian-builder lets go of; its garbage collector, on
   # a timer, frees their disk. It keeps no cache of which layers it holds
   # (and warns of an unknown cache type at start): the collector deletes
   # layers under the running registry, whose cache would go on taking them
   # as there, accept a pushed manifest that names one and so leave an image
   # no server can pull.
-  unit registry meridian-registry --after meridian-node.service -- \
-    -p "$mesh_ip:5000:5000" -e REGISTRY_STORAGE_DELETE_ENABLED=true \
+  unit registry meridian-registry -- \
+    -p "127.0.0.1:$REGISTRY_PORT:5000" -e REGISTRY_STORAGE_DELETE_ENABLED=true \
     -e REGISTRY_STORAGE_CACHE_BLOBDESCRIPTOR=none \
     -v "$REGISTRY_DIR:/var/lib/registry" "$REGISTRY_IMAGE"
   unit builder meridian-builder --wants meridian-buildkitd.service --stop 30 -- --network host --env-file "$CLIENT_ENV" \
-    -e BUILDKIT_HOST="$BUILDKIT_HOST" -e MERIDIAN_REGISTRY="$mesh_ip:5000" \
+    -e BUILDKIT_HOST="$BUILDKIT_HOST" -e MERIDIAN_REGISTRY="127.0.0.1:$REGISTRY_PORT" \
     -e MERIDIAN_REGISTRY_LOCK=/run/meridian/registry.lock \
     -v meridian_buildkit_run:/run/buildkit -v "$REGISTRY_LOCK:/run/meridian/registry.lock:ro" \
     "$BUILDER_IMAGE" run
+  # The nodes pull at this server's tailnet name, over HTTPS with the
+  # tailnet's certificate, which Tailscale Serve answers with the registry.
+  tailscale serve --bg --https="$REGISTRY_PORT" "http://127.0.0.1:$REGISTRY_PORT" >/dev/null ||
+    die "Tailscale Serve won't serve the registry at https://$tailnet_name:$REGISTRY_PORT: turn HTTPS certificates on in Tailscale's admin console (DNS), then run this again"
   registry_gc
 }
 
@@ -928,9 +1003,9 @@ registry_gc() {
 
 # no_builder: removes the builder's units from a server that is no longer
 # a builder, as one joined again without the role is: its registry would
-# go on taking the old mesh address, which another server may hold now,
-# and its builder on asking Meridian for builds it no longer gets. The
-# images and the cache they kept stay on disk.
+# go on being served on the tailnet, and its builder on asking Meridian for
+# builds it no longer gets. The images and the cache they kept stay on
+# disk.
 no_builder() {
   removed=""
   for gone in meridian-registry-gc.timer meridian-registry-gc.service meridian-builder.service meridian-registry.service meridian-buildkitd.service; do
@@ -944,6 +1019,7 @@ no_builder() {
   systemctl daemon-reload
   # Its containers went with their units: --rm.
   docker network rm meridian-build >/dev/null 2>&1 || true
+  tailscale serve --https="$REGISTRY_PORT" off >/dev/null 2>&1 || true
   say "This server is no longer a builder: removed$removed."
   say "The images its registry held stay in $REGISTRY_DIR, and BuildKit's cache in the meridian_buildkit volume, until you remove them."
 }

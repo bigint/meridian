@@ -101,11 +101,11 @@ ENV RUST_BACKTRACE=1 \
 ENTRYPOINT ["/usr/bin/tini", "--", "meridian-builder"]
 CMD ["run"]
 
-# meridian-node sets up the mesh's firewall rules with iptables. Last, so a
-# build without --target makes this one.
+# meridian-node sets up Meridian's firewall rules with iptables, and its
+# routing rules with ip. Last, so a build without --target makes this one.
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS node
 LABEL org.opencontainers.image.licenses=MIT
-RUN apt-get update && apt-get install -y --no-install-recommends iptables ca-certificates && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends iptables iproute2 ca-certificates && rm -rf /var/lib/apt/lists/*
 COPY --from=build /meridian-node /usr/local/bin/meridian-node
 COPY LICENSE /usr/share/doc/meridian/LICENSE
 COPY --from=build /THIRD_PARTY_LICENSES /usr/share/doc/meridian/THIRD_PARTY_LICENSES

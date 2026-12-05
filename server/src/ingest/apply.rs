@@ -3,7 +3,7 @@
 //! A snapshot finds its server in this order: the token's own server, the
 //! server with its machine id, then an unclaimed server it matches (made on
 //! a page before its agent ran), else a new one. A machine rebuilt under a
-//! new machine id joins the mesh as a new server; once the old one has been
+//! new machine id joins as a new server; once the old one has been
 //! silent long enough, what was its moves to the new one and the old one is
 //! removed (see [`take_over`]). A token bound to one server can't report
 //! for another, and no other token can report for a server with a token of
@@ -173,11 +173,11 @@ async fn claim(
         return Err(IngestError::Rejected(REMOVED.to_owned()));
     }
 
-    // A rebuild joins with a new machine id, so it gets a row and a place on
-    // the mesh of its own. Once the old machine has been silent long enough,
+    // A rebuild joins with a new machine id, so it gets a row and a node
+    // index of its own. Once the old machine has been silent long enough,
     // the old server is replaced by this one: the services pinned to it, and
     // the projects that name it, move here, and it is removed, whether or
-    // not anything moved. Only a node on the mesh takes it over: it alone
+    // not anything moved. Only a live node takes it over: it alone
     // can run them.
     let mut took_over = false;
     if server.machine_id.as_deref() == Some(machine)
@@ -210,7 +210,7 @@ async fn claim(
 /// desired state then deploys the ones with a volume there, and the
 /// projects that name it among their nodes. Every other service already
 /// runs on every node its project may use. Then it removes `old` as the
-/// Servers page does, so it leaves the mesh and gives up its indexes, and
+/// Servers page does, so it gives up its node index, and
 /// its agent tokens stop working. Its machine has been silent long enough
 /// to reclaim, so it holds no agent line to hang up; one left goes at its
 /// next recheck.

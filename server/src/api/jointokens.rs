@@ -116,7 +116,7 @@ fn join_line(config: &Config, roles: &[&str], token: &str) -> String {
     line
 }
 
-/// Remove a server; its tokens stop working and it leaves the mesh
+/// Remove a server; its tokens stop working and it gives up its node index
 #[utoipa::path(
     delete,
     path = "/api/servers/{id}",

@@ -2,11 +2,11 @@
 //! settles; and the sweep that settles the ones no report moves.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
-use std::net::{IpAddr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::time::Duration;
 
 use meridian_proto::node::{
-    Connector, MAX_CONNECTORS, MAX_ERROR_BYTES, MAX_KEY_BYTES, PROXY_MESH_PORT, Report,
+    Connector, MAX_CONNECTORS, MAX_ERROR_BYTES, MAX_KEY_BYTES, PROXY_PEER_PORT, Report,
     UNIT_TIMEOUT, UnitReport, UnitStatus, tailnet_name,
 };
 use sqlx::PgConnection;
@@ -19,7 +19,7 @@ use crate::join::subnet;
 use crate::placement::{self, Fleet, Targets};
 use crate::servers::Server;
 use crate::service;
-use crate::store::Store;
+use crate::store::{Store, Tx};
 
 /// How often [`sweep`] runs.
 pub const SWEEP_EVERY: Duration = Duration::from_secs(15);
@@ -58,34 +58,7 @@ pub async fn record(
     node_seen(&mut tx, server, now).await?;
     let targets = Targets::load(&mut tx).await?;
     let units = Units::load(&mut tx, server_id, &targets).await?;
-    if let Some(proxy) = proxy {
-        let changed = sqlx::query(
-            "UPDATE servers SET proxy_address = $1
-             WHERE id = $2 AND proxy_address IS DISTINCT FROM $3",
-        )
-        .bind(&proxy)
-        .bind(server_id)
-        .bind(&proxy)
-        .execute(&mut *tx)
-        .await?
-        .rows_affected();
-        moved |= changed > 0;
-    }
-    // The other servers' meshes reach this one at its tailnet name, so a
-    // new one moves them all.
-    if let Some(name) = tailnet_name(&report.tailnet_name) {
-        let changed = sqlx::query(
-            "UPDATE servers SET tailnet_name = $1
-             WHERE id = $2 AND tailnet_name IS DISTINCT FROM $3",
-        )
-        .bind(&name)
-        .bind(server_id)
-        .bind(&name)
-        .execute(&mut *tx)
-        .await?
-        .rows_affected();
-        moved |= changed > 0;
-    }
+    moved |= note_server(&mut tx, server, report, proxy).await?;
     if server.deleted_at.is_none()
         && let Some(reported) = &report.connectors
     {
@@ -425,17 +398,78 @@ impl Units {
     }
 }
 
+/// Keeps what the report says of the server itself: its proxy's peer
+/// listener, `proxy`, already checked, its tailnet name and address, and
+/// whether the tailnet routes its subnet. Says whether anything the other
+/// servers' desired states hold of it moved: the proxy's address, the name
+/// the other servers and image references reach it at, or the address a
+/// control node's proxy forwards from, which the other nodes' proxies trust.
+async fn note_server(
+    tx: &mut Tx,
+    server: &Server,
+    report: &Report,
+    proxy: Option<String>,
+) -> Result<bool, sqlx::Error> {
+    let mut moved = false;
+    if let Some(proxy) = proxy {
+        moved |= set(tx, server.id, PROXY_ADDRESS, proxy).await?;
+    }
+    if let Some(name) = tailnet_name(&report.tailnet_name) {
+        moved |= set(tx, server.id, TAILNET_NAME, name).await?;
+    }
+    if let Some(ip) = tailnet_ip(&report.tailnet_ip) {
+        moved |= set(tx, server.id, TAILNET_IP, ip).await?;
+    }
+    if let Some(routed) = report.subnet_routed.filter(|_| server.node_index.is_some()) {
+        set(tx, server.id, SUBNET_ROUTED, routed).await?;
+    }
+    Ok(moved)
+}
+
+const PROXY_ADDRESS: &str =
+    "UPDATE servers SET proxy_address = $1 WHERE id = $2 AND proxy_address IS DISTINCT FROM $1";
+const TAILNET_NAME: &str =
+    "UPDATE servers SET tailnet_name = $1 WHERE id = $2 AND tailnet_name IS DISTINCT FROM $1";
+const TAILNET_IP: &str =
+    "UPDATE servers SET tailnet_ip = $1 WHERE id = $2 AND tailnet_ip IS DISTINCT FROM $1";
+const SUBNET_ROUTED: &str =
+    "UPDATE servers SET subnet_routed = $1 WHERE id = $2 AND subnet_routed IS DISTINCT FROM $1";
+
+/// Runs `update`, one of the statements above, which sets a column of
+/// server `id` to `value` unless it holds it already, and says whether it
+/// changed.
+async fn set<T>(tx: &mut Tx, id: i64, update: &'static str, value: T) -> Result<bool, sqlx::Error>
+where
+    T: for<'q> sqlx::Encode<'q, sqlx::Postgres> + sqlx::Type<sqlx::Postgres> + Send,
+{
+    let changed = sqlx::query(update)
+        .bind(value)
+        .bind(id)
+        .execute(&mut **tx)
+        .await?
+        .rows_affected();
+    Ok(changed > 0)
+}
+
 /// The reported proxy address when it is an address on the node's own
-/// container subnet, at the proxy's mesh port; else none.
+/// container subnet, at the proxy's peer port; else none.
 fn proxy_address(server: &Server, reported: &str) -> Option<String> {
-    if reported.is_empty() || server.deleted_at.is_some() || server.mesh_index.is_none() {
+    if reported.is_empty() || server.deleted_at.is_some() {
         return None;
     }
     let addr = reported.parse::<SocketAddr>().ok()?;
     let on_subnet = server
         .node_index
         .is_some_and(|node| contains(&subnet(node), addr.ip()));
-    (on_subnet && addr.port() == PROXY_MESH_PORT).then(|| addr.to_string())
+    (on_subnet && addr.port() == PROXY_PEER_PORT).then(|| addr.to_string())
+}
+
+/// The reported tailnet address when it is one: an IPv4 address in
+/// Tailscale's 100.64.0.0/10.
+fn tailnet_ip(reported: &str) -> Option<String> {
+    let ip = reported.trim().parse::<Ipv4Addr>().ok()?;
+    let [a, b, ..] = ip.octets();
+    (a == 100 && (64..128).contains(&b)).then(|| ip.to_string())
 }
 
 /// The reported connectors that are well formed, each once, at most

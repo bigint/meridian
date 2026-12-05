@@ -103,7 +103,7 @@ pub struct Deployer<'a> {
     pub proxy: Proxy<'a>,
     pub shutdown: &'a CancellationToken,
     /// The node's private DNS, which new containers ask for every name
-    /// Docker's own resolver doesn't know; none on a server off the mesh.
+    /// Docker's own resolver doesn't know; none on a server with no subnet.
     pub dns: Option<IpAddr>,
 }
 

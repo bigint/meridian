@@ -441,7 +441,7 @@ paths:
     delete:
       tags:
       - Servers
-      summary: Remove a server; its tokens stop working and it leaves the mesh
+      summary: Remove a server; its tokens stop working and it gives up its node index
       operationId: deleteServer
       parameters:
       - name: id
@@ -4172,7 +4172,9 @@ components:
         - placements
         - board
         - tailnet_name
-        - mesh_address
+        - tailnet_ip
+        - subnet
+        - subnet_routed
         - log_shipping
         properties:
           placements:
@@ -4186,10 +4188,21 @@ components:
             - string
             - 'null'
             description: Its MagicDNS name, where the other servers reach it; null until it has said one.
-          mesh_address:
+          tailnet_ip:
             type:
             - string
             - 'null'
+            description: Its tailnet IPv4 address, as its last report said; null until one said.
+          subnet:
+            type:
+            - string
+            - 'null'
+            description: Its container subnet, such as 10.211.2.0/24, when it is a node; null otherwise.
+          subnet_routed:
+            type:
+            - boolean
+            - 'null'
+            description: Whether the tailnet routes its container subnet to it, as its last report said; null until one said, or when it isn't a node.
           log_shipping:
             oneOf:
             - $ref: '#/components/schemas/LogShipping'
@@ -4275,7 +4288,7 @@ components:
           type: boolean
         live_node:
           type: boolean
-          description: 'Whether it can run services now: a node on the mesh, not deleted. A project''s nodes are chosen among these.'
+          description: 'Whether it can run services now: a node, not deleted. A project''s nodes are chosen among these.'
     ServiceCount:
       type: object
       required:

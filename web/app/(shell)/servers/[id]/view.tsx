@@ -98,11 +98,27 @@ export const ServerView = () => {
                     </dd>
                   </>
                 )}
-                {server.mesh_address && (
+                {server.tailnet_ip && (
                   <>
-                    <dt>Mesh</dt>
+                    <dt>Tailnet IP</dt>
                     <dd>
-                      <code>{server.mesh_address}</code>
+                      <code>{server.tailnet_ip}</code>
+                    </dd>
+                  </>
+                )}
+                {server.subnet && (
+                  <>
+                    <dt>Subnet</dt>
+                    <dd>
+                      <code>{server.subnet}</code>
+                      {server.subnet_routed === false && (
+                        <span className="text-xs text-ink-muted">
+                          {" "}
+                          <Badge tone="warn">Not routed</Badge> Approve this
+                          route in Tailscale&apos;s admin console: until then no
+                          other node reaches its apps.
+                        </span>
+                      )}
                     </dd>
                   </>
                 )}

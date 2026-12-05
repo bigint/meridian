@@ -1,6 +1,6 @@
 //! The `meridian-node` command on every server: keeps the server's
-//! containers as Meridian wants them, runs its part of the mesh, and
-//! observes the server for Meridian.
+//! containers as Meridian wants them, keeps its firewall, and observes the
+//! server for Meridian.
 
 use std::process::ExitCode;
 

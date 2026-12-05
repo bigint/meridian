@@ -88,9 +88,9 @@ pub fn parse_loadavg(text: &str) -> Result<f64, Malformed> {
 }
 
 /// Interface name prefixes that aren't the host's own traffic: Docker,
-/// container, bridge and WireGuard links, whose bytes cross a physical
-/// interface too (or never leave the host).
-const SKIPPED_INTERFACES: [&str; 4] = ["docker", "veth", "br-", "wg"];
+/// container, bridge, WireGuard and Tailscale links, whose bytes cross a
+/// physical interface too (or never leave the host).
+const SKIPPED_INTERFACES: [&str; 5] = ["docker", "veth", "br-", "wg", "tailscale"];
 
 /// The bytes received and sent over the host's interfaces, from
 /// `/proc/net/dev`: two header lines, then per interface

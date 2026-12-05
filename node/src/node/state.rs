@@ -4,8 +4,7 @@
 //! The state file is JSON, written atomically, so a crash leaves either the
 //! old file or the new one. It holds no secrets. Beside it, what the node
 //! needs to keep serving while Meridian can't be reached, [`Offline`], is
-//! kept the same way, in a file only its owner can read: it holds the
-//! mesh's preshared keys.
+//! kept the same way, in a file only its owner can read.
 
 use std::collections::BTreeMap;
 use std::fs::{DirBuilder, File, OpenOptions, TryLockError};
@@ -15,7 +14,7 @@ use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
 
 use meridian_proto::fs::write_atomic;
-use meridian_proto::node::{Desired, Mesh, UnitReport, UnitStatus};
+use meridian_proto::node::{Desired, UnitReport, UnitStatus};
 use meridian_proto::runtime::report;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -63,7 +62,7 @@ pub struct State {
     /// again until it is.
     #[serde(default)]
     pub unsent: BTreeMap<String, UnitReport>,
-    /// This node's proxy mesh listener, sent with every report.
+    /// This node's proxy peer listener, sent with every report.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub proxy: String,
     /// Whether Meridian has [`State::proxy`].
@@ -83,11 +82,12 @@ pub struct State {
 
 /// What this server keeps serving while Meridian can't be reached, after a
 /// restart or a reboot too, from the last desired state it fetched: the
-/// mesh, the proxy's remote routes and mesh peers, and the private names
+/// node's subnet, the proxy's remote routes and peers, and the private names
 /// the private DNS answers. The units' containers keep running on their own.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Offline {
-    pub mesh: Mesh,
+    #[serde(default)]
+    pub subnet: String,
     pub routes: BTreeMap<String, Vec<String>>,
     pub proxy_peers: Vec<IpAddr>,
     pub internal: BTreeMap<i64, BTreeMap<String, Vec<IpAddr>>>,
@@ -106,7 +106,7 @@ pub struct Private {
 impl From<&Desired> for Offline {
     fn from(desired: &Desired) -> Self {
         Self {
-            mesh: desired.mesh.clone(),
+            subnet: desired.subnet.clone(),
             routes: desired.routes.clone(),
             proxy_peers: desired.proxy_peers.clone(),
             internal: desired.internal.clone(),

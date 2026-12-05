@@ -173,7 +173,9 @@ export const JoinForm = () => {
                 Put the server on your tailnet first: Tailscale running and
                 logged in, with MagicDNS on. It reaches Meridian, and the other
                 servers reach it, at its tailnet name, so no port needs opening
-                or forwarding on any router.
+                or forwarding on any router. A node advertises its container
+                subnet as a Tailscale route: approve it, or let your tailnet
+                policy approve 10.211.0.0/16.
               </p>
               <Alert
                 tone="warn"

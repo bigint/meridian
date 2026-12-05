@@ -29,6 +29,7 @@ use axum::http::request::Parts;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use meridian_proto::build::{CLAIM_PATH, PRUNE_PATH, PRUNED_PATH};
+use meridian_proto::node::REGISTRY_PORT;
 
 use crate::api::AppState;
 use crate::api::error::{ApiError, error_body};
@@ -37,9 +38,6 @@ use crate::join;
 use crate::servers::{Role, Server};
 
 pub use self::sweep::{SWEEP_EVERY, fail_quiet_builds, requeue_stale};
-
-/// Where a builder's registry listens on the mesh.
-pub const REGISTRY_PORT: u16 = 5000;
 
 /// `/agent/builds/*`.
 pub fn routes() -> Router<AppState> {
@@ -52,12 +50,18 @@ pub fn routes() -> Router<AppState> {
         .route(PRUNED_PATH, post(prune::pruned))
 }
 
-/// Where a builder pushes a deployment's image: its registry on the mesh,
-/// named for the project and service, tagged with the deployment.
-pub fn image_ref(builder_mesh_index: i64, project: i64, service: i64, deployment: i64) -> String {
+/// Where nodes pull a deployment's image from: its builder's registry,
+/// which Tailscale Serve serves with the builder's own certificate at its
+/// tailnet name, named for the project and service, tagged with the
+/// deployment.
+pub fn image_ref(
+    builder_tailnet_name: &str,
+    project: i64,
+    service: i64,
+    deployment: i64,
+) -> String {
     format!(
-        "{}:{REGISTRY_PORT}/{}:{}",
-        join::address(builder_mesh_index),
+        "{builder_tailnet_name}:{REGISTRY_PORT}/{}:{}",
         repository(project, service),
         tag(deployment)
     )
@@ -92,8 +96,8 @@ fn refuse(status: StatusCode, message: &str) -> Response {
 /// carries: 401 without it, 403 for any other server.
 struct Builder {
     server: Server,
-    /// Its place on the mesh, which its registry's address comes from.
-    mesh_index: i64,
+    /// Its MagicDNS name, which its registry's address comes from.
+    tailnet_name: String,
 }
 
 impl FromRequestParts<AppState> for Builder {
@@ -105,11 +109,20 @@ impl FromRequestParts<AppState> for Builder {
             Ok(None) => return Err(StatusCode::UNAUTHORIZED.into_response()),
             Err(err) => return Err(ApiError::internal(err).into_response()),
         };
-        match server.mesh_index {
-            Some(mesh_index) if server.has_role(Role::Builder) => Ok(Self { server, mesh_index }),
-            _ => Err(refuse(
+        if !server.has_role(Role::Builder) {
+            return Err(refuse(
                 StatusCode::FORBIDDEN,
                 "This server isn't a builder.",
+            ));
+        }
+        match server.tailnet_name.clone() {
+            Some(tailnet_name) => Ok(Self {
+                server,
+                tailnet_name,
+            }),
+            None => Err(refuse(
+                StatusCode::CONFLICT,
+                "This builder hasn't said its tailnet name yet.",
             )),
         }
     }

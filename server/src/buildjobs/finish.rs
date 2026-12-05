@@ -76,7 +76,7 @@ pub(super) async fn finish(
     let error = without_nul(Cow::Borrowed(truncate(error, MAX_ERROR_BYTES)));
     let image = format!(
         "{}@{digest}",
-        image_ref(builder.mesh_index, svc.project_id, svc.id, current.id)
+        image_ref(&builder.tailnet_name, svc.project_id, svc.id, current.id)
     );
     let outcome = if current.status != Status::Building {
         // Only a finish gives a build its image, and no other way of

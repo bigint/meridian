@@ -1,22 +1,19 @@
 //! Owned by server-live: bringing a server into Meridian. A one-use join
 //! token (made by `meridian join-token` or the Servers page) is traded at
-//! `POST /agent/join` for the server's row, its place on the mesh (the
-//! lowest free mesh index, and node index when it is a node), and an agent
-//! token of its own. The mesh is 10.210.0.0/16 for servers and
-//! `10.211.<node>.0/24` for each node's containers, over WireGuard between
-//! the servers' tailnet names, so the mesh runs over the tailnet.
+//! `POST /agent/join` for the server's row, its node index when it is a node
+//! (the lowest free one), and an agent token of its own. Servers reach each
+//! other at their tailnet names; each node's containers have
+//! `10.211.<node>.0/24`, which the node advertises to the tailnet as a
+//! subnet route.
 //!
 //! Interface others use, all implemented here already:
 //! - [`valid_roles`], [`valid_added_roles`], [`create_token`],
 //!   [`TOKEN_TTL`]: the CLI and the join-token endpoint.
 //! - [`delete`] and [`JoinError::NotFound`]: the delete-server endpoint.
-//! - [`mesh`]: a server's place on the mesh, for `/agent/desired` (the
-//!   desired-state owner turns [`Mesh`] into the wire type in
-//!   `meridian-proto`).
 //! - [`server_for`]: the live server whose agent token a request carries,
 //!   for `/agent/desired`, `/agent/reports` and `/agent/builds/*`.
-//! - [`address`], [`subnet`]: mesh addresses, for the server page and image
-//!   references.
+//! - [`subnet`]: a node's container subnet, for `/agent/desired` and the
+//!   server page.
 //!
 //! - [`bearer`]: the bearer token of an agent's request.
 //!
@@ -31,9 +28,6 @@ use axum::Router;
 use axum::http::HeaderMap;
 use axum::http::header::AUTHORIZATION;
 use axum::routing::post;
-use base64::Engine as _;
-use base64::engine::general_purpose::STANDARD;
-use meridian_proto::node::MESH_PORT;
 use sqlx::PgConnection;
 use sqlx::types::Json;
 use time::OffsetDateTime;
@@ -50,8 +44,6 @@ use crate::store::Store;
 pub const TOKEN_TTL: Duration = Duration::from_hours(1);
 /// How many container subnets 10.211.0.0/16 holds: 1 to 254.
 pub const MAX_NODES: i64 = 254;
-/// How many addresses 10.210.0.0/16 holds, past .0.0.
-pub const MAX_SERVERS: i64 = 65534;
 /// Starts every join token, after which come 40 base58 characters.
 pub const TOKEN_PREFIX: &str = "meridian_join_";
 /// The error, and the build log's last line, of a build whose builder was
@@ -64,7 +56,9 @@ pub enum JoinError {
     Gone,
     #[error("join: {0}")]
     Invalid(&'static str),
-    #[error("join: a server with this machine-id already joined with another key; remove it first")]
+    #[error(
+        "join: a server with this machine-id, or this Tailscale node, already joined as another machine; remove it first"
+    )]
     Taken,
     #[error(
         "join: the server with this machine-id is still reporting; stop its agent for ten minutes, or remove it first"
@@ -95,34 +89,6 @@ pub enum RoleError {
     Twice(String),
     #[error("{0:?} isn't a role here: use builder or node")]
     NotHere(String),
-}
-
-/// A server's place on the mesh.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Mesh {
-    /// Its address with the mesh's prefix, such as `10.210.0.3/16`.
-    pub address: String,
-    pub listen_port: u16,
-    /// Its container subnet when it is a node, such as `10.211.2.0/24`.
-    pub subnet: Option<String>,
-    /// Every other live server with a key, in server order.
-    pub peers: Vec<Peer>,
-}
-
-/// Another server, as a WireGuard peer.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Peer {
-    pub public_key: String,
-    /// `<tailnet name>:<mesh port>`, once the server has said its tailnet
-    /// name.
-    pub endpoint: Option<String>,
-    /// Its mesh address as a /32, and its container subnet when a node.
-    pub allowed_ips: Vec<String>,
-}
-
-/// The mesh address of server index `n`: 10.210.<n/256>.<n%256>.
-pub fn address(n: i64) -> String {
-    format!("10.210.{}.{}", n / 256, n % 256)
 }
 
 /// Node index `k`'s container subnet: `10.211.<k>.0/24`.
@@ -194,11 +160,11 @@ pub async fn create_token(
     Ok(token)
 }
 
-/// Takes a server out: it leaves the mesh and gives up its indexes (its
-/// node index is remembered, for its machine joining again), its agent
-/// tokens stop working, the builds it claimed fail (its services'
-/// running deployments keep serving), and no project names it among its
-/// nodes any more (a project that named only it may then use every node). Returns the ids of the agent tokens
+/// Takes a server out: it gives up its node index (which is remembered, for
+/// its machine joining again), its agent tokens stop working, the builds it
+/// claimed fail (its services' running deployments keep serving), and no
+/// project names it among its nodes any more (a project that named only it
+/// may then use every node). Returns the ids of the agent tokens
 /// it revoked, whose open lines the caller hangs up once it commits. Pass
 /// the write transaction that records it.
 pub async fn delete(
@@ -216,7 +182,7 @@ pub async fn delete(
         return Err(JoinError::NotFound);
     }
     sqlx::query(
-        "UPDATE servers SET deleted_at = $1, mesh_index = NULL, node_index = NULL,
+        "UPDATE servers SET deleted_at = $1, node_index = NULL,
            former_node_index = node_index, updated_at = $2
          WHERE id = $3",
     )
@@ -252,76 +218,6 @@ pub async fn delete(
     .fetch_all(&mut *conn)
     .await?;
     Ok(revoked)
-}
-
-/// The 32 bytes of a WireGuard public key in base64, if `key` is one.
-pub(crate) fn wg_key(key: &str) -> Option<[u8; 32]> {
-    STANDARD.decode(key).ok()?.try_into().ok()
-}
-
-/// A live server as the mesh needs it.
-#[derive(sqlx::FromRow)]
-struct OnMesh {
-    id: i64,
-    tailnet_name: Option<String>,
-    mesh_index: Option<i64>,
-    node_index: Option<i64>,
-    wg_public_key: Option<String>,
-}
-
-/// Server `me`'s place on the mesh: its address and port, its container
-/// subnet when it is a node, and every other live server with a key as a
-/// peer. A server whose key doesn't parse is left out, so it can't stop
-/// every other node's mesh.
-pub async fn mesh(store: &Store, me: &Server) -> Result<Mesh, JoinError> {
-    if me.deleted_at.is_some() {
-        return Err(JoinError::NotFound);
-    }
-    let index = me.mesh_index.ok_or(JoinError::NotFound)?;
-    let servers = sqlx::query_as::<_, OnMesh>(
-        "SELECT id, tailnet_name, mesh_index, node_index, wg_public_key
-           FROM servers WHERE deleted_at IS NULL ORDER BY id",
-    )
-    .fetch_all(store.read())
-    .await?;
-    let peers = servers
-        .into_iter()
-        .filter(|s| s.id != me.id)
-        .filter_map(peer)
-        .collect();
-    Ok(Mesh {
-        address: format!("{}/16", address(index)),
-        listen_port: MESH_PORT,
-        subnet: me.node_index.map(subnet),
-        peers,
-    })
-}
-
-/// Server `s` as a WireGuard peer: `None` off the mesh, without a key, or
-/// with a key that doesn't parse. Its endpoint is its tailnet name, which
-/// each server resolves through MagicDNS, so the mesh runs over the tailnet
-/// and needs no port forwarded; none while it has said no name, so it is
-/// reached where its keepalive comes from.
-fn peer(s: OnMesh) -> Option<Peer> {
-    let index = s.mesh_index?;
-    let public_key = s.wg_public_key?;
-    if wg_key(&public_key).is_none() {
-        tracing::warn!(
-            server_id = s.id,
-            "mesh: left out a peer whose key isn't a WireGuard key"
-        );
-        return None;
-    }
-    let endpoint = s.tailnet_name.map(|name| format!("{name}:{MESH_PORT}"));
-    let mut allowed_ips = vec![format!("{}/32", address(index))];
-    if let Some(node) = s.node_index {
-        allowed_ips.push(subnet(node));
-    }
-    Some(Peer {
-        public_key,
-        endpoint,
-        allowed_ips,
-    })
 }
 
 /// The live server whose agent token `headers` carry as a bearer token;

@@ -14,7 +14,7 @@ const steps = {
     [
       "3",
       "Start on every node",
-      "Each node the project uses pulls the image over the mesh and starts a copy."
+      "Each node the project uses pulls the image over the tailnet and starts a copy."
     ],
     ["4", "Health check", "Traffic switches to it once it is healthy."]
   ],

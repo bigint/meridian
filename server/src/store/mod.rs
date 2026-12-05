@@ -4,7 +4,7 @@
 //! The store keeps two pools. The read pool's transactions are read-only, so
 //! a query that changes anything fails there. Every write goes through
 //! [`Store::write`], a transaction that first takes one advisory lock: writers
-//! run one at a time, so a read-then-write (the next free mesh index, a
+//! run one at a time, so a read-then-write (the next free node index, a
 //! deployment that must still be queued) sees no other writer between its
 //! read and its write, whatever else runs beside it.
 //!

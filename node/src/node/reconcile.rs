@@ -1,14 +1,14 @@
 //! One pass of `meridian-node`: fetch the desired state, then make the host
 //! match it, in an order where each step has what it needs: the units'
-//! network and the private DNS on it, the mesh, whose firewall lets the
-//! private DNS's questions in from that network's bridge, the private names
-//! the DNS answers, the proxy with its remote routes and mesh peers, the
+//! network and the private DNS on it, the firewall, which lets the private
+//! DNS's questions in from that network's bridge, the private names the DNS
+//! answers, the proxy with its remote routes and peers, the
 //! tunnel connector, each unit that changed, each unit to remove, the
 //! volumes of deleted services, the proxy's remote routes again, and last
 //! where each unit is served, for the reports and the private DNS.
 //!
 //! While Meridian can't be reached, the node keeps serving what it last
-//! asked for, after a restart or a reboot too: the mesh, the private DNS,
+//! asked for, after a restart or a reboot too: the firewall, the private DNS,
 //! the proxy with its remote routes and the tunnel connector, from what was
 //! saved of it. It starts serving that before its first fetch.
 
@@ -18,7 +18,7 @@ use std::net::{IpAddr, Ipv4Addr};
 use std::sync::Arc;
 use std::time::Duration;
 
-use meridian_proto::node::{self, Desired, MAX_ERROR_BYTES, PROXY_MESH_PORT, Unit, UnitStatus};
+use meridian_proto::node::{self, Desired, MAX_ERROR_BYTES, PROXY_PEER_PORT, Unit, UnitStatus};
 use meridian_proto::proxy::client::ControlClient;
 use meridian_proto::runtime::report;
 use time::OffsetDateTime;
@@ -33,23 +33,23 @@ use super::state::{self, Lock, Offline, Outcome, State, StateError, Store, UnitR
 use super::tunnel;
 use super::{Config, NodeError, user_agent};
 use crate::meridian::{Meridian, cut};
-use crate::mesh::{Mesh, MeshError};
+use crate::network::{Firewall, NetworkError};
 
 /// How long a failed unit waits before it is tried again.
 const RETRY_AFTER: Duration = Duration::from_secs(60);
 /// Each request to Meridian's whole time.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
-/// How often an unchanged mesh is applied again, so a peer or route lost
-/// on the host (an interface reset, a reboot of WireGuard) comes back.
-const MESH_REAPPLY: Duration = Duration::from_secs(60);
+/// How often an unchanged firewall is applied again, so a rule lost on the
+/// host (Tailscale or Docker restarting, ufw reloading) comes back.
+const FIREWALL_REAPPLY: Duration = Duration::from_secs(60);
 
 /// Why a pass stopped short. The next pass starts over.
 #[derive(Debug, thiserror::Error)]
 pub enum PassError {
     #[error("fetch the desired state")]
     Fetch(#[from] DesiredError),
-    #[error("mesh")]
-    Mesh(#[from] MeshError),
+    #[error("firewall")]
+    Firewall(#[from] NetworkError),
     #[error("network {NETWORK}")]
     Network(#[source] DockerError),
     #[error(transparent)]
@@ -65,7 +65,7 @@ pub enum PassError {
 pub struct Node {
     pub(super) api: NodeApi,
     pub(super) engine: Engine,
-    mesh: Mesh,
+    firewall: Firewall,
     proxy_image: String,
     /// The proxy's control socket.
     proxy_control: ControlClient,
@@ -81,7 +81,7 @@ pub struct Node {
     /// What this server keeps serving while Meridian can't be reached, from
     /// the last desired state fetched, by this process or an earlier one;
     /// none before the first.
-    offline: Option<Arc<Offline>>,
+    pub(super) offline: Option<Arc<Offline>>,
     /// Where [`Node::offline`] is saved.
     offline_store: Store,
     /// When reports may be sent again, after Meridian asked for a pause.
@@ -93,24 +93,28 @@ pub struct Node {
     pub(super) connectors_sent: Option<(Vec<node::Connector>, tokio::time::Instant)>,
     /// This server's MagicDNS name, from `MERIDIAN_TAILNET_NAME`, which
     /// the installer sets: every report carries it, so the other servers
-    /// reach this one's WireGuard at the name it has now.
+    /// reach this one at the name it has now.
     pub(super) tailnet_name: String,
-    /// The mesh the last successful apply set up, with the bridge its
-    /// firewall let the private DNS's questions in from, and when.
-    mesh_applied: Option<(node::Mesh, Option<String>, tokio::time::Instant)>,
+    /// What Tailscale last said of this server, for the reports, and when
+    /// it was asked.
+    pub(super) tailscale: Option<crate::network::tailscale::Status>,
+    pub(super) tailscale_at: Option<tokio::time::Instant>,
+    /// The bridge the last successful firewall apply let the private DNS's
+    /// questions in from, and when.
+    firewall_applied: Option<(Option<String>, tokio::time::Instant)>,
     /// The remote routes the proxy last took from this process.
     routes_applied: Option<BTreeMap<String, Vec<String>>>,
-    /// The mesh peers the proxy last took from this process.
+    /// The peers the proxy last took from this process.
     peers_applied: Option<Vec<IpAddr>>,
     /// The private DNS, on a node.
     dns: Dns,
     /// The units' network's gateway, where the private DNS listens, which
     /// new containers are made with as their DNS server; none on a server
-    /// that runs no units on the mesh.
+    /// that runs no units.
     gateway: Option<Ipv4Addr>,
     /// The units' network's bridge on the host while the private DNS
-    /// listens on its gateway, as Docker has it: the mesh's firewall lets
-    /// the DNS's questions in from it.
+    /// listens on its gateway, as Docker has it: the firewall lets the
+    /// DNS's questions in from it.
     dns_bridge: Option<String>,
     /// Deleted services whose volume this process found gone or deleted,
     /// so it isn't looked for again.
@@ -144,7 +148,7 @@ impl Node {
         Ok(Self {
             api: NodeApi::new(meridian),
             engine,
-            mesh: Mesh::new(config.mesh_key, shutdown.clone()),
+            firewall: Firewall::new(shutdown.clone()),
             dns: Dns::new(shutdown.clone()),
             gateway: None,
             dns_bridge: None,
@@ -164,7 +168,9 @@ impl Node {
             reports_held: false,
             connectors_sent: None,
             tailnet_name: crate::env_or("MERIDIAN_TAILNET_NAME", ""),
-            mesh_applied: None,
+            tailscale: None,
+            tailscale_at: None,
+            firewall_applied: None,
             routes_applied: None,
             peers_applied: None,
         })
@@ -182,7 +188,7 @@ impl Node {
             address: self
                 .offline
                 .as_deref()
-                .and_then(|offline| proxy::address(&offline.mesh)),
+                .and_then(|offline| proxy::address(&offline.subnet)),
         }
     }
 
@@ -251,7 +257,7 @@ impl Node {
         self.flush().await?;
 
         // After a restart nothing is in memory: ask for the whole desired
-        // state, so the mesh, the tunnel and the proxy's routes are applied
+        // state, so the firewall, the tunnel and the proxy's routes are applied
         // again and failed units retried.
         let revision = self
             .last
@@ -277,7 +283,7 @@ impl Node {
         if let Some(desired) = fetched {
             self.joined_as(desired.server);
             let offline = Offline::from(&desired);
-            proxy_moved = self.proxy().address != proxy::address(&offline.mesh);
+            proxy_moved = self.proxy().address != proxy::address(&offline.subnet);
             self.offline_store.save(&offline).await?;
             self.offline = Some(Arc::new(offline));
             self.last = Some(Arc::new(desired));
@@ -286,7 +292,7 @@ impl Node {
             return Ok(());
         };
 
-        self.apply_mesh(&offline.mesh).await?;
+        self.apply_network(&offline.subnet).await?;
         // A proxy made before its address was known, such as when what was
         // saved couldn't be read, or on the subnet before, moves to it.
         if proxy_moved && let Err(err) = self.upgrade_proxy().await {
@@ -351,9 +357,9 @@ impl Node {
 
     /// While Meridian can't be reached, keeps serving what it last asked
     /// for, from what was saved of it after a restart or a reboot too: the
-    /// mesh, applied again every [`MESH_REAPPLY`], the private DNS with its
-    /// names, which every unit's container resolves every name through,
-    /// the proxy with its remote routes and mesh peers, and the tunnel
+    /// firewall, applied again every [`FIREWALL_REAPPLY`], the private DNS
+    /// with its names, which every unit's container resolves every name
+    /// through, the proxy with its remote routes and peers, and the tunnel
     /// connectors a proxy upgrade stopped. The proxy and those connectors
     /// need nothing saved: they are kept too when what was saved couldn't
     /// be read. No unit is deployed or removed: their containers keep
@@ -362,10 +368,10 @@ impl Node {
     async fn keep_serving(&mut self) -> Result<(), PassError> {
         let offline = self.offline.clone();
         if let Some(offline) = &offline {
-            let network = self.serve_network(&offline.mesh).await;
+            let network = self.serve_network(&offline.subnet).await;
             self.logged(network)?;
-            let joined = self.join_mesh(&offline.mesh).await;
-            self.logged(joined)?;
+            let guarded = self.guard().await;
+            self.logged(guarded)?;
             let serving = self.serving().await;
             self.refresh(offline, serving.as_ref()).await;
         }
@@ -542,58 +548,54 @@ impl Node {
     }
 
     /// Makes sure the units' network is on the server's subnet with the
-    /// private DNS on it, [`Node::serve_network`], then puts the server on
-    /// the mesh, [`Node::join_mesh`], whose firewall lets the DNS's
-    /// questions in from that network's bridge. The server joins the mesh
-    /// even when the network fails, so its isolation firewall and peers
-    /// stay current: only the DNS's rules wait, on the bridge last known.
-    /// Units wait for both.
-    async fn apply_mesh(&mut self, mesh: &node::Mesh) -> Result<(), PassError> {
-        let network = self.serve_network(mesh).await;
-        self.join_mesh(mesh).await?;
+    /// private DNS on it, [`Node::serve_network`], then the firewall,
+    /// [`Node::guard`], which lets the DNS's questions in from that
+    /// network's bridge. The firewall is applied even when the network
+    /// fails, so the isolation rules stay current: only the DNS's rules
+    /// wait, on the bridge last known. Units wait for both.
+    async fn apply_network(&mut self, subnet: &str) -> Result<(), PassError> {
+        let network = self.serve_network(subnet).await;
+        self.guard().await?;
         network
     }
 
-    /// Puts the server on the mesh when the mesh or the private DNS's
-    /// bridge changed, and again every [`MESH_REAPPLY`]. Applying them
-    /// unchanged again only logs a failure: they still stand as they were.
-    async fn join_mesh(&mut self, mesh: &node::Mesh) -> Result<(), PassError> {
-        if mesh.address.is_empty() {
-            return Ok(());
-        }
+    /// Applies the firewall when the private DNS's bridge changed, and
+    /// again every [`FIREWALL_REAPPLY`]. Applying it unchanged again only
+    /// logs a failure: the rules still stand as they were.
+    async fn guard(&mut self) -> Result<(), PassError> {
         let bridge = self.dns_bridge.clone();
-        match &self.mesh_applied {
-            Some((applied, applied_bridge, at)) if applied == mesh && *applied_bridge == bridge => {
-                if at.elapsed() >= MESH_REAPPLY {
-                    if let Err(err) = self.mesh.apply(mesh, bridge.as_deref()).await {
+        match &self.firewall_applied {
+            Some((applied_bridge, at)) if *applied_bridge == bridge => {
+                if at.elapsed() >= FIREWALL_REAPPLY {
+                    if let Err(err) = self.firewall.apply(bridge.as_deref()).await {
                         self.check_cancelled()?;
-                        tracing::warn!("mesh: {}", report(&err));
+                        tracing::warn!("firewall: {}", report(&err));
                     } else {
-                        self.mesh_applied =
-                            Some((mesh.clone(), bridge, tokio::time::Instant::now()));
+                        self.firewall_applied = Some((bridge, tokio::time::Instant::now()));
                     }
                 }
             }
             _ => {
-                self.mesh.apply(mesh, bridge.as_deref()).await?;
-                self.mesh_applied = Some((mesh.clone(), bridge, tokio::time::Instant::now()));
+                self.firewall.apply(bridge.as_deref()).await?;
                 tracing::info!(
-                    "on the mesh as {} with {} peer(s)",
-                    mesh.address,
-                    mesh.peers.len()
+                    "firewall applied{}",
+                    bridge
+                        .as_deref()
+                        .map_or_default(|bridge| format!(", private DNS on {bridge}"))
                 );
+                self.firewall_applied = Some((bridge, tokio::time::Instant::now()));
             }
         }
         Ok(())
     }
 
-    /// Makes sure the units' network is on this server's subnet of `mesh`,
-    /// made there before anything joins it, and the private DNS listens on
-    /// its gateway; with no address or subnet on the mesh, stops the
+    /// Makes sure the units' network is on this node's `subnet`, made there
+    /// before anything joins it, and the private DNS listens on its
+    /// gateway; with no subnet, on a server that isn't a node, stops the
     /// private DNS. The private DNS that won't start is only logged, and
     /// tried again next pass.
-    async fn serve_network(&mut self, mesh: &node::Mesh) -> Result<(), PassError> {
-        if mesh.address.is_empty() || mesh.subnet.is_empty() {
+    async fn serve_network(&mut self, subnet: &str) -> Result<(), PassError> {
+        if subnet.is_empty() {
             self.gateway = None;
             self.dns_bridge = None;
             self.dns.stop();
@@ -601,13 +603,13 @@ impl Node {
         }
         let network = self
             .engine
-            .ensure_network(NETWORK, Some(&mesh.subnet))
+            .ensure_network(NETWORK, Some(subnet))
             .await
             .map_err(PassError::Network)?;
         self.gateway = network.gateway;
         self.dns_bridge = network.bridge.filter(|_| network.gateway.is_some());
         if let Some(gateway) = self.gateway {
-            self.dns.serve(gateway, &mesh.subnet).await;
+            self.dns.serve(gateway, subnet).await;
         } else {
             tracing::warn!("network {NETWORK} has no IPv4 gateway: no private DNS");
             self.dns.stop();
@@ -877,8 +879,8 @@ impl Node {
         Ok(())
     }
 
-    /// Gives the proxy the remote routes and the mesh peers when they
-    /// changed, and notes the proxy's mesh listener for the next report. A
+    /// Gives the proxy the remote routes and the peers when they changed,
+    /// and notes the proxy's peer listener for the next report. A
     /// node without a running proxy has nothing to give them to: its first
     /// deploy, or its tunnel connector, makes one.
     async fn apply_routes(
@@ -897,7 +899,7 @@ impl Node {
             return Ok(());
         }
         if let Some(ip) = proxy.addresses.get(NETWORK) {
-            let listener = format!("{ip}:{PROXY_MESH_PORT}");
+            let listener = format!("{ip}:{PROXY_PEER_PORT}");
             if listener != self.state.proxy {
                 self.state.proxy = listener;
                 self.state.proxy_sent = false;

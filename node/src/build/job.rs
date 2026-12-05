@@ -150,7 +150,16 @@ async fn build_image(
             command::run(step, dir, &config.buildkit_host, log, cancel).await?;
         }
         let lock = config.registry_lock.as_deref();
-        Ok(push::push(&plan::image_dir(dir), &job.image, lock, log, cancel).await?)
+        let registry = config.registry.as_deref();
+        Ok(push::push(
+            &plan::image_dir(dir),
+            &job.image,
+            registry,
+            lock,
+            log,
+            cancel,
+        )
+        .await?)
     }
     .await;
     remove(work).await;

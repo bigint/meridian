@@ -1,6 +1,6 @@
 //! `meridian-node` keeps this server's containers as Meridian wants them: it
 //! polls `/agent/desired` every interval with the last revision as its
-//! ETag, puts the server on the mesh, deploys each changed unit beside the
+//! ETag, keeps its firewall, deploys each changed unit beside the
 //! old container (after it, for a unit with a volume) and switches the
 //! proxy to it once healthy, removes what
 //! Meridian no longer wants, keeps the proxy and the cloudflared connector
@@ -8,8 +8,9 @@
 //! posts each unit's outcome to `/agent/reports`. Its state file holds the
 //! last applied revision and the reports not yet sent.
 //!
-//! The mesh needs the host's network, `NET_ADMIN` and `/dev/net/tun`: the
-//! installer runs `meridian-node` with all three, and the Docker socket.
+//! The firewall needs the host's network and `NET_ADMIN`, and the reports
+//! Tailscale's socket: the installer runs `meridian-node` with all three,
+//! and the Docker socket.
 
 mod api;
 mod deploy;
@@ -34,8 +35,8 @@ use self::state::StateError;
 use meridian_proto::proxy::DEFAULT_SOCKET;
 
 use crate::docker::{DockerHost, DockerHostError};
+use crate::env_or;
 use crate::meridian::{self, MeridianError};
-use crate::{env_or, mesh};
 
 pub const DEFAULT_STATE_PATH: &str = "/var/lib/meridian-node/state.json";
 /// The proxy's image without a tag; a release runs the proxy of its own version.
@@ -60,8 +61,6 @@ pub struct Config {
     pub docker: DockerHost,
     /// `MERIDIAN_NODE_STATE`.
     pub state_path: PathBuf,
-    /// `MERIDIAN_MESH_KEY`: this server's WireGuard private key.
-    pub mesh_key: PathBuf,
     /// `MERIDIAN_PROXY_IMAGE`, else the proxy of this release.
     pub proxy_image: String,
     /// `MERIDIAN_PROXY_SOCKET`, else the proxy's own default: its control
@@ -91,7 +90,6 @@ impl Config {
             interval,
             docker,
             state_path: env_or("MERIDIAN_NODE_STATE", DEFAULT_STATE_PATH).into(),
-            mesh_key: mesh::key_path_from_env(),
             proxy_image: env_or(
                 "MERIDIAN_PROXY_IMAGE",
                 &format!("{PROXY_REPO}:{}", crate::VERSION),

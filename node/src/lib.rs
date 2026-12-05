@@ -11,7 +11,7 @@ mod build;
 mod cli;
 mod docker;
 mod meridian;
-mod mesh;
+mod network;
 mod node;
 
 pub use cli::builder::main as builder_main;

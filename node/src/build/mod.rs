@@ -53,9 +53,10 @@ pub struct Config {
     /// `MERIDIAN_BUILD_DIR`: where builds unpack; none for the system's
     /// temporary directory.
     pub work_dir: Option<PathBuf>,
-    /// `MERIDIAN_REGISTRY`: the builder's registry, `host:port`, to clean
-    /// up between builds; none never cleans it. A build pushes to the
-    /// registry its image names.
+    /// `MERIDIAN_REGISTRY`: the builder's registry on its loopback,
+    /// `host:port`, which builds push to and which is cleaned up between
+    /// builds; none pushes to the registry each image names, and never
+    /// cleans it.
     pub registry: Option<String>,
     /// `MERIDIAN_REGISTRY_LOCK`: the file whose lock a push holds, shared,
     /// so the registry's garbage collector never runs during one; none

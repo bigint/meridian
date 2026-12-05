@@ -33,7 +33,7 @@ pub struct MapSite {
     pub cells: Vec<BoardCell>,
 }
 
-// A great-circle line between two points: a mesh link or a flow to or from
+// A great-circle line between two points: a link between servers or a flow to or from
 // the hub.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct MapPath {

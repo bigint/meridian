@@ -29,9 +29,11 @@ impl Engine {
     /// the network from under every container on it. With a subnet the
     /// network is made on it, and one already on another subnet is an
     /// error: Docker can't move a network. With none, a missing one is made
-    /// on Docker's own pool, which is only right off the mesh: on it, each
-    /// pass makes the network on the node's subnet before anything joins
-    /// it.
+    /// on Docker's own pool, which is only right on a server that isn't a
+    /// node: on a node, each pass makes the network on its subnet before
+    /// anything joins it. One made on a subnet has the tailnet's MTU,
+    /// [`TAILNET_MTU`], so a container's packet for another node fits
+    /// `tailscale0` whole.
     pub async fn ensure_network(
         &self,
         name: &str,
@@ -68,7 +70,13 @@ impl Engine {
         let request = NetworkCreateRequest {
             name: name.to_owned(),
             driver: Some("bridge".to_owned()),
-            options: Some(HashMap::from([(BRIDGE_NAME.to_owned(), name.to_owned())])),
+            options: Some(
+                [(BRIDGE_NAME, name.to_owned())]
+                    .into_iter()
+                    .chain(subnet.map(|_| (MTU_OPTION, TAILNET_MTU.to_owned())))
+                    .map(|(key, value)| (key.to_owned(), value))
+                    .collect::<HashMap<_, _>>(),
+            ),
             ipam: subnet.map(|subnet| Ipam {
                 config: Some(vec![IpamConfig {
                     subnet: Some(subnet.to_owned()),
@@ -120,6 +128,13 @@ impl Engine {
 
 /// The network option that names its bridge on the host.
 const BRIDGE_NAME: &str = "com.docker.network.bridge.name";
+/// Docker's option for a bridge network's MTU.
+const MTU_OPTION: &str = "com.docker.network.driver.mtu";
+/// The MTU of `tailscale0`, which the units' network takes, as the
+/// installer makes it too: Tailscale doesn't clamp TCP's segment size for a
+/// subnet's traffic, and a larger packet would be cut in two or dropped on
+/// its way to another node.
+const TAILNET_MTU: &str = "1280";
 
 /// The interface of a network's bridge on the host: the one its options
 /// name, else the one Docker names for it, `br-` and the first 12 hex

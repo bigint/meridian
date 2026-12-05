@@ -28,9 +28,9 @@ export const ServerDangerView = () => {
         id="remove"
         title="Remove server"
         what={`Remove ${server.name}`}
-        detail="Its tokens stop working and it leaves the mesh. Its history stays."
+        detail="Its tokens stop working and it gives up its subnet. Its history stays."
         confirm={`Remove ${server.name}?`}
-        confirmDetail="Its tokens stop working and it leaves the mesh. Its history stays. This can't be undone."
+        confirmDetail="Its tokens stop working and it gives up its subnet. Its history stays. This can't be undone."
         typeToConfirm={server.name}
         button="Remove server"
         pending={remove.isPending || remove.isSuccess}
@@ -40,7 +40,7 @@ export const ServerDangerView = () => {
           <Alert tone="warn">
             <p>
               {server.name} runs Meridian itself (control role). Removing it
-              takes Meridian&apos;s own server off the mesh.
+              takes Meridian&apos;s own server out of Meridian.
             </p>
           </Alert>
         )}

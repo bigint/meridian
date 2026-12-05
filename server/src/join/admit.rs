@@ -1,6 +1,6 @@
 //! A join: one use of a join token, which adds the server (or takes back
-//! its live row when the same machine joined before) with its place on the
-//! mesh and a new agent token of its own.
+//! its live row when the same machine joined before) with its node index
+//! and a new agent token of its own.
 
 use std::collections::HashSet;
 
@@ -8,22 +8,20 @@ use meridian_proto::node::{JoinRequest, JoinResult, tailnet_name};
 use sqlx::types::Json;
 use time::OffsetDateTime;
 
-use super::{JoinError, MAX_NODES, MAX_SERVERS, address, subnet, wg_key};
+use super::{JoinError, MAX_NODES, subnet};
 use crate::agents;
 use crate::events::{self, Event, Subject, SubjectType};
 use crate::ingest;
 use crate::servers::{self, Role, Server};
 use crate::store::{Store, Tx};
 
-/// Uses `request`'s token once to add its server. The server gets the
-/// lowest free mesh index, and the lowest free node index when it is a
-/// node; a machine joining again keeps its indexes, but only with the
-/// WireGuard key it kept on disk, since a machine id alone is the client's
-/// word, and only once its old agent has gone quiet. One whose server was
-/// deleted gets that server's node index back, with that key, while it is
-/// free. Every other server
-/// takes the tailnet name and key as a WireGuard peer, so each is checked
-/// before the token is spent.
+/// Uses `request`'s token once to add its server. A node gets the lowest
+/// free node index; a machine joining again keeps its own, but only from
+/// the same Tailscale node, since a machine id alone is the client's word,
+/// and only once its old agent has gone quiet. One whose server was deleted
+/// gets that server's node index back, from that Tailscale node, while it
+/// is free. Every other server reaches it at its tailnet name, so the name
+/// is checked before the token is spent.
 pub async fn join(
     store: &Store,
     request: &JoinRequest,
@@ -32,10 +30,10 @@ pub async fn join(
     let tailnet = tailnet_name(&request.tailnet_name).ok_or(JoinError::Invalid(
         "tailnet_name must be the server's MagicDNS name, such as edge-1.example.ts.net",
     ))?;
-    let key = request.wg_public_key.trim();
-    if wg_key(key).is_none() {
+    let key = request.tailscale_id.trim();
+    if !tailscale_id(key) {
         return Err(JoinError::Invalid(
-            "wg_public_key must be a WireGuard public key: 32 bytes in base64",
+            "tailscale_id must be the server's Tailscale node ID, .Self.ID in tailscale status --json",
         ));
     }
     let mut tx = store.write().await?;
@@ -62,15 +60,14 @@ pub async fn join(
         Some(machine) => rejoining(&mut tx, machine, key).await?,
         None => (None, None),
     };
-    let (mesh_index, node_index) =
-        place(&mut tx, existing.as_ref(), former, key, is_node, now).await?;
+    taken_elsewhere(&mut tx, existing.as_ref(), key).await?;
+    let node_index = place(&mut tx, existing.as_ref(), former, key, is_node, now).await?;
     let server = Joined {
         host,
         machine_id,
         roles: &roles,
         tailnet_name: &tailnet,
         key,
-        mesh_index,
         node_index,
     };
     let id = save(&mut tx, existing.map(|e| e.id), &server, now).await?;
@@ -108,7 +105,6 @@ pub async fn join(
     Ok(JoinResult {
         server_id: id,
         agent_token,
-        mesh_address: address(mesh_index),
         subnet: node_index.map_or_default(subnet),
     })
 }
@@ -119,28 +115,55 @@ struct Joined<'a> {
     machine_id: Option<&'a str>,
     roles: &'a [Role],
     tailnet_name: &'a str,
+    /// Its Tailscale node ID.
     key: &'a str,
-    mesh_index: i64,
     node_index: Option<i64>,
 }
 
-/// What Meridian holds of the machine `machine`, which joins again with
-/// `key`: its live row, or the node index its deleted server gave up. A
+/// Whether `id` looks like a Tailscale stable node ID, such as
+/// `nXXXXXXXXX11CNTRL`: ASCII letters and digits, 1 to 64 of them.
+fn tailscale_id(id: &str) -> bool {
+    (1..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric())
+}
+
+/// Refuses a join from a Tailscale node another live server already is,
+/// such as a copied container: the tailnet would route both servers'
+/// subnets to one machine. The machine's own live row, `existing`, is no
+/// other server.
+async fn taken_elsewhere(
+    tx: &mut Tx,
+    existing: Option<&Server>,
+    key: &str,
+) -> Result<(), JoinError> {
+    let other = sqlx::query_scalar::<_, i64>(
+        "SELECT id FROM servers WHERE deleted_at IS NULL AND tailscale_id = $1",
+    )
+    .bind(key)
+    .fetch_optional(&mut **tx)
+    .await?;
+    match other {
+        Some(id) if existing.is_none_or(|e| e.id != id) => Err(JoinError::Taken),
+        _ => Ok(()),
+    }
+}
+
+/// What Meridian holds of the machine `machine`, which joins again from
+/// Tailscale node `key`: its live row, or the node index its deleted server gave up. A
 /// removed server's row isn't taken back: it keeps the removed server's
 /// services and their variables, and its removal may still have to rotate
 /// the tunnel secret. It gives up the machine id and the node index it
 /// remembered instead, so the machine joins as a new server, and stays as
 /// it was for history. The machine may take that node index back, when it
-/// joins with the WireGuard key that server had: the units' network it
+/// joins from the Tailscale node that server was: the units' network it
 /// kept is on the index's subnet, and Docker can't move a network.
 async fn rejoining(
     tx: &mut Tx,
     machine: &str,
     key: &str,
 ) -> Result<(Option<Server>, Option<i64>), sqlx::Error> {
-    let Some((id, deleted, wg_public_key, former)) =
+    let Some((id, deleted, tailscale_id, former)) =
         sqlx::query_as::<_, (i64, bool, Option<String>, Option<i64>)>(
-            "SELECT id, deleted_at IS NOT NULL, wg_public_key, former_node_index
+            "SELECT id, deleted_at IS NOT NULL, tailscale_id, former_node_index
                FROM servers WHERE machine_id = $1",
         )
         .bind(machine)
@@ -156,14 +179,14 @@ async fn rejoining(
         .bind(id)
         .execute(&mut **tx)
         .await?;
-    let former = former.filter(|_| wg_public_key.as_deref() == Some(key));
+    let former = former.filter(|_| tailscale_id.as_deref() == Some(key));
     Ok((None, former))
 }
 
-/// The server's mesh index, and its node index when it is a node. A
-/// machine joining again keeps its own, but only with the WireGuard key it
-/// kept, and only once its agent has stopped reporting: the key is public,
-/// and the row holds the server's services and their variables. One whose
+/// The server's node index when it is a node. A machine joining again
+/// keeps its own, but only from the Tailscale node it was, and only once
+/// its agent has stopped reporting: the row holds the server's services and
+/// their variables. One whose
 /// server was deleted gets back `former`, the node index that server gave
 /// up, unless another node took it meanwhile.
 async fn place(
@@ -173,21 +196,17 @@ async fn place(
     key: &str,
     is_node: bool,
     now: OffsetDateTime,
-) -> Result<(i64, Option<i64>), JoinError> {
-    let (mut mesh_index, mut node_index) = (None, None);
+) -> Result<Option<i64>, JoinError> {
+    let mut node_index = None;
     if let Some(server) = existing {
-        if server.wg_public_key.as_deref() != Some(key) {
+        if server.tailscale_id.as_deref() != Some(key) {
             return Err(JoinError::Taken);
         }
         if server.last_seen_at.is_some() && !ingest::reclaimable(server, now) {
             return Err(JoinError::Reporting);
         }
-        (mesh_index, node_index) = (server.mesh_index, server.node_index);
+        node_index = server.node_index;
     }
-    let mesh_index = match mesh_index {
-        Some(n) => n,
-        None => lowest_free(used_mesh_indexes(tx).await?, MAX_SERVERS)?,
-    };
     let node_index = match (is_node, node_index) {
         (false, _) => None,
         (true, Some(k)) => Some(k),
@@ -199,7 +218,7 @@ async fn place(
             }
         }
     };
-    Ok((mesh_index, node_index))
+    Ok(node_index)
 }
 
 /// Writes the server's row: the one `existing` names, whose old agent
@@ -214,15 +233,14 @@ async fn save(
     if let Some(id) = existing {
         sqlx::query(
             "UPDATE servers SET name = $1, hostname = $2, roles = $3, tailnet_name = $4,
-               wg_public_key = $5, mesh_index = $6, node_index = $7, updated_at = $8
-             WHERE id = $9",
+               tailscale_id = $5, node_index = $6, updated_at = $7
+             WHERE id = $8",
         )
         .bind(server.host)
         .bind(server.host)
         .bind(roles)
         .bind(server.tailnet_name)
         .bind(server.key)
-        .bind(server.mesh_index)
         .bind(server.node_index)
         .bind(at)
         .bind(id)
@@ -241,8 +259,8 @@ async fn save(
     }
     sqlx::query_scalar::<_, i64>(
         "INSERT INTO servers (name, hostname, machine_id, roles, tailnet_name,
-           mesh_index, node_index, wg_public_key, labels, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, '{}', $9, $10)
+           node_index, tailscale_id, labels, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, '{}', $8, $9)
          RETURNING id",
     )
     .bind(server.host)
@@ -250,7 +268,6 @@ async fn save(
     .bind(server.machine_id)
     .bind(roles)
     .bind(server.tailnet_name)
-    .bind(server.mesh_index)
     .bind(server.node_index)
     .bind(server.key)
     .bind(at)
@@ -263,14 +280,6 @@ async fn save(
 fn lowest_free(used: Vec<i64>, max: i64) -> Result<i64, JoinError> {
     let used: HashSet<i64> = used.into_iter().collect();
     (1..=max).find(|n| !used.contains(n)).ok_or(JoinError::Full)
-}
-
-async fn used_mesh_indexes(tx: &mut Tx) -> Result<Vec<i64>, sqlx::Error> {
-    sqlx::query_scalar::<_, i64>(
-        "SELECT mesh_index FROM servers WHERE deleted_at IS NULL AND mesh_index IS NOT NULL",
-    )
-    .fetch_all(&mut **tx)
-    .await
 }
 
 async fn used_node_indexes(tx: &mut Tx) -> Result<Vec<i64>, sqlx::Error> {

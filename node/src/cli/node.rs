@@ -1,6 +1,6 @@
 //! The `meridian-node` command on every server: keeps the server's
-//! containers as Meridian wants them, runs its part of the mesh, and
-//! observes the server for Meridian.
+//! containers as Meridian wants them, keeps its firewall, and observes the
+//! server for Meridian.
 
 use std::io;
 use std::process::ExitCode;
@@ -12,15 +12,15 @@ use meridian_proto::duration::{format_duration, parse_duration};
 use meridian_proto::runtime::{LogFormat, init_tracing, init_tracing_to};
 use tokio_util::sync::CancellationToken;
 
-use super::{Exit, checked_interval, config, exit_code, failure, print, until_signal};
+use super::{Exit, checked_interval, config, exit_code, print, until_signal};
 use crate::agent::{self, Agent};
 use crate::docker::{self, DockerHost};
-use crate::{VERSION, meridian, mesh, node};
+use crate::{VERSION, meridian, node};
 
 const BINARY: &str = "meridian-node";
 
-/// Keeps this server's containers as Meridian wants them, runs its part of
-/// the mesh, and observes the server for Meridian.
+/// Keeps this server's containers as Meridian wants them, keeps its
+/// firewall, and observes the server for Meridian.
 #[derive(Debug, Parser)]
 #[command(name = BINARY, version = VERSION)]
 struct Cli {
@@ -36,16 +36,13 @@ struct Cli {
 enum Command {
     /// Keep this server's containers as Meridian wants them, and run the
     /// agent. Reads MERIDIAN_URL, MERIDIAN_TOKEN, MERIDIAN_PROXY_IMAGE, MERIDIAN_PROXY_SOCKET, MERIDIAN_CLOUDFLARED_IMAGE,
-    /// DOCKER_HOST, MERIDIAN_NODE_STATE, MERIDIAN_MESH_KEY, MERIDIAN_TAILNET_NAME and the agent's
-    /// settings.
+    /// DOCKER_HOST, MERIDIAN_NODE_STATE, MERIDIAN_TAILNET_NAME, MERIDIAN_TAILSCALE_SOCKET and the
+    /// agent's settings.
     Run(RunArgs),
     /// Only observe this server for Meridian. Reads MERIDIAN_URL,
     /// MERIDIAN_TOKEN, DOCKER_HOST, MERIDIAN_INTERVAL,
     /// MERIDIAN_LABELS, MERIDIAN_LIVE, MERIDIAN_LOGS and MERIDIAN_STATE_DIR.
     Agent(AgentArgs),
-    /// Print this server's WireGuard public key, making the key once. Reads
-    /// MERIDIAN_MESH_KEY.
-    MeshKey,
     /// Print the version.
     Version,
 }
@@ -74,10 +71,6 @@ pub fn main() -> ExitCode {
 fn dispatch(cli: Cli) -> Result<(), Exit> {
     match cli.command {
         Command::Version => print(VERSION),
-        Command::MeshKey => {
-            let key = mesh::public_key(&mesh::key_path_from_env()).map_err(failure)?;
-            print(&key)
-        }
         Command::Run(args) => {
             let interval = checked_interval(args.interval)?;
             let settings = node::Config::from_env(interval).map_err(config)?;

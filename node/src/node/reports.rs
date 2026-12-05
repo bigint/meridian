@@ -10,6 +10,9 @@
 //! hangs up a connector no node reports only once every live node has
 //! reported since it found it, so one this node started (or Docker
 //! restarted) waits for this node's next report, however long that takes.
+//! Every report also carries what Tailscale last said of this server, asked
+//! at most every [`TAILSCALE_EVERY`]: its tailnet address, and whether the
+//! tailnet routes this node's subnet to it.
 
 use std::collections::VecDeque;
 use std::time::Duration;
@@ -21,6 +24,7 @@ use super::api::ReportError;
 use super::reconcile::Node;
 use super::state::StateError;
 use super::tunnel;
+use crate::network::tailscale;
 
 /// The most units in one post: each error is at most 4 KiB, so a post
 /// stays well under what Meridian reads.
@@ -28,6 +32,8 @@ const MAX_REPORT_UNITS: usize = 40;
 /// How often the connectors are reported when they didn't change, so
 /// Meridian knows this node has none it doesn't report.
 const CONNECTORS_EVERY: Duration = Duration::from_secs(60);
+/// How often Tailscale is asked how this server stands.
+const TAILSCALE_EVERY: Duration = Duration::from_secs(30);
 
 impl Node {
     /// Records a unit's status to send, with the address of the container
@@ -77,6 +83,20 @@ impl Node {
         }
     }
 
+    /// Asks Tailscale how this server stands, unless it was asked within
+    /// [`TAILSCALE_EVERY`]. Not knowing is no error: a report then says
+    /// nothing of it, and Meridian keeps what it had.
+    async fn note_tailscale(&mut self) {
+        if self
+            .tailscale_at
+            .is_some_and(|at| at.elapsed() < TAILSCALE_EVERY)
+        {
+            return;
+        }
+        self.tailscale_at = Some(tokio::time::Instant::now());
+        self.tailscale = tailscale::status().await;
+    }
+
     /// Sends every unsent status, in posts of at most
     /// [`MAX_REPORT_UNITS`], and forgets each one Meridian took. A failed
     /// post leaves the rest for the next pass, or for after Meridian's
@@ -85,6 +105,22 @@ impl Node {
     /// status never holds back the others. Fails only when the state can't
     /// be saved.
     pub(super) async fn flush(&mut self) -> Result<(), StateError> {
+        self.note_tailscale().await;
+        let subnet = self
+            .offline
+            .as_deref()
+            .map(|offline| offline.subnet.as_str())
+            .filter(|subnet| !subnet.is_empty());
+        let tailnet_ip = self
+            .tailscale
+            .as_ref()
+            .and_then(|status| status.ip)
+            .map_or_default(|ip| ip.to_string());
+        let subnet_routed = self
+            .tailscale
+            .as_ref()
+            .zip(subnet)
+            .map(|(status, subnet)| status.routes_subnet(subnet));
         let mut connectors = self.note_connectors().await;
         let connectors_due = connectors.as_ref().is_some_and(|running| {
             self.connectors_sent
@@ -124,6 +160,8 @@ impl Node {
                     .collect(),
                 proxy: self.state.proxy.clone(),
                 tailnet_name: self.tailnet_name.clone(),
+                tailnet_ip: tailnet_ip.clone(),
+                subnet_routed,
                 connectors: connectors.clone(),
             };
             let posted = self

@@ -19,7 +19,7 @@ pub const REPOSITORY: &str = match option_env!("MERIDIAN_REPOSITORY") {
     _ => "bigint/meridian",
 };
 /// The shortest `MERIDIAN_SECRET_KEY` taken, in bytes: it roots sessions,
-/// the setup code, live grants and the mesh's keys.
+/// the setup code and live grants.
 pub const MIN_SECRET_KEY: usize = 32;
 
 /// What is wrong with the environment. The messages are the ones operators

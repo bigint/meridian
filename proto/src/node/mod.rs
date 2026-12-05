@@ -49,14 +49,15 @@ pub const MAX_HEALTH_TIMEOUT: Duration = Duration::from_mins(10);
 pub const UNIT_TIMEOUT: Duration =
     Duration::from_secs(PULL_TIMEOUT.as_secs() + MAX_HEALTH_TIMEOUT.as_secs() + 3 * 60);
 
-/// The proxy's mesh listener: other nodes' proxies send the requests for this
-/// node's services here, and it serves only this node's own.
-pub const PROXY_MESH_PORT: u16 = 8081;
+/// The proxy's peer listener: other nodes' proxies send the requests for
+/// this node's services here, over the tailnet, and it serves only this
+/// node's own.
+pub const PROXY_PEER_PORT: u16 = 8081;
 
-/// The UDP port every server's WireGuard listens on, and the others reach it
-/// at by its tailnet name. Each server has a tailnet address of its own, so
-/// one port does for all of them: no router forwards a port to any.
-pub const MESH_PORT: u16 = 51820;
+/// Where a builder's registry is served on the tailnet: Tailscale Serve
+/// terminates TLS there with the builder's own ts.net certificate and hands
+/// the requests to the registry on the builder's loopback.
+pub const REGISTRY_PORT: u16 = 5000;
 
 /// The longest tailnet name Meridian takes: DNS's limit.
 const MAX_TAILNET_NAME: usize = 253;
@@ -108,27 +109,32 @@ pub struct Desired {
     /// The server it is for. One deleted and joined again is a new server
     /// to Meridian, which has none of what the old one reported.
     pub server: i64,
-    pub mesh: Mesh,
+    /// This node's container subnet, `10.211.3.0/24`, which it advertises
+    /// to the tailnet as a subnet route; empty on a server that runs no
+    /// units.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub subnet: String,
     /// The tunnel connector this server runs; none on a server that serves
     /// no traffic.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tunnel: Option<Tunnel>,
     /// Where each domain served on another node goes: that node's proxy, at
-    /// its mesh listener. A request for one can reach this node through the
+    /// its peer listener. A request for one can reach this node through the
     /// shared tunnel.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub routes: BTreeMap<String, Vec<String>>,
     /// The addresses other nodes' proxies forward from: each other live
-    /// node's proxy's own, which containers keep over the mesh, and a
-    /// control node's mesh address, which its proxy's traffic from
-    /// Meridian's own network leaves with. This node's proxy believes
-    /// forwarding headers on its mesh listener only from these.
+    /// node's proxy's own, which containers keep across the tailnet (subnet
+    /// routes don't masquerade), and a control server's tailnet address,
+    /// which its proxy's traffic from Meridian's own network leaves with.
+    /// This node's proxy believes forwarding headers on its peer listener
+    /// only from these.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub proxy_peers: Vec<IpAddr>,
     /// Where each service has a copy running on another node, by project,
     /// then by service name, the first label of its private name,
     /// [`private_domain`]: its containers' addresses there, on those nodes'
-    /// container subnets, which every container reaches over the mesh. The
+    /// container subnets, which every container reaches over the tailnet. The
     /// node's own copy, when it runs one, goes first in its answers; these
     /// are for the rest, and for a service that runs on one node only.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -155,51 +161,6 @@ impl fmt::Debug for Tunnel {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Tunnel")
             .field("token", &"<redacted>")
-            .finish()
-    }
-}
-
-/// This server's place on Meridian's WireGuard mesh.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Mesh {
-    /// This server's mesh address with the mesh's prefix: `10.210.0.5/16`.
-    /// Empty for a server that is no longer on the mesh.
-    pub address: String,
-    /// This node's container subnet, `10.211.3.0/24`; empty on a server that
-    /// runs no units.
-    pub subnet: String,
-    /// Where this server's WireGuard listens: [`MESH_PORT`].
-    pub listen_port: u16,
-    /// Every other server on the mesh, in server order.
-    pub peers: Vec<Peer>,
-}
-
-/// Another server on the mesh.
-#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Peer {
-    /// Its WireGuard public key, base64.
-    pub public_key: String,
-    /// The 32-byte key this pair of servers mixes into every handshake,
-    /// base64: WireGuard's own key exchange is X25519 alone, and this keeps
-    /// the tunnel's traffic safe if that curve falls.
-    pub preshared_key: String,
-    /// `<tailnet name>:<mesh port>`, which this server resolves through
-    /// MagicDNS, so the mesh runs over the tailnet; empty while Meridian
-    /// knows no tailnet name of it, so it is reached where it first speaks
-    /// from.
-    pub endpoint: String,
-    /// Its `/32` mesh address, and its container subnet if it is a node.
-    pub allowed_ips: Vec<String>,
-}
-
-/// Leaves the preshared key out.
-impl fmt::Debug for Peer {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Peer")
-            .field("public_key", &self.public_key)
-            .field("preshared_key", &"<redacted>")
-            .field("endpoint", &self.endpoint)
-            .field("allowed_ips", &self.allowed_ips)
             .finish()
     }
 }
@@ -319,7 +280,7 @@ pub enum RestartPolicy {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Report {
     pub units: Vec<UnitReport>,
-    /// This node's proxy mesh listener, `<ip>:8081` on its container subnet;
+    /// This node's proxy peer listener, `<ip>:8081` on its container subnet;
     /// empty while it has no proxy.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub proxy: String,
@@ -328,6 +289,16 @@ pub struct Report {
     /// knew tailnet names, is reached at its name; empty when it has none.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub tailnet_name: String,
+    /// This server's tailnet IPv4 address, as Tailscale last gave it: what
+    /// its containers' traffic to other servers leaves with when it isn't a
+    /// node's. Empty when meridian-node couldn't ask Tailscale.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub tailnet_ip: String,
+    /// Whether the tailnet routes this node's container subnet to it: the
+    /// subnet is among the routes Tailscale serves from it, approved.
+    /// `None` when meridian-node couldn't ask Tailscale, or runs no units.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subnet_routed: Option<bool>,
     /// Every tunnel connector this node runs, as it looked just before
     /// sending: empty when it runs none, `None` when it couldn't look, and
     /// Meridian keeps what it had.
@@ -413,11 +384,12 @@ pub struct JoinRequest {
     pub token: String,
     pub hostname: String,
     pub machine_id: String,
-    /// Its MagicDNS name, where the other servers reach its WireGuard: every
-    /// server is on the tailnet.
+    /// Its MagicDNS name, where the other servers reach it: every server is
+    /// on the tailnet.
     pub tailnet_name: String,
-    /// The WireGuard public key `meridian-node mesh-key` printed.
-    pub wg_public_key: String,
+    /// Its Tailscale stable node ID, `.Self.ID` in `tailscale status`: what
+    /// a server joining again proves it is the same machine with.
+    pub tailscale_id: String,
 }
 
 impl fmt::Debug for JoinRequest {
@@ -427,20 +399,18 @@ impl fmt::Debug for JoinRequest {
             .field("hostname", &self.hostname)
             .field("machine_id", &self.machine_id)
             .field("tailnet_name", &self.tailnet_name)
-            .field("wg_public_key", &self.wg_public_key)
+            .field("tailscale_id", &self.tailscale_id)
             .finish()
     }
 }
 
-/// Meridian's answer to a join: the server's id and agent token, and its
-/// place on the mesh. The installer keeps the roles it joined with itself.
+/// Meridian's answer to a join: the server's id and agent token, and a
+/// node's container subnet. The installer keeps the roles it joined with itself.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct JoinResult {
     pub server_id: i64,
     /// The server's own agent token: a secret, never logged.
     pub agent_token: String,
-    /// Its mesh address, without a prefix: `10.210.0.5`.
-    pub mesh_address: String,
     /// A node's container subnet, which its `meridian` network uses; empty
     /// for a server that isn't a node.
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -452,7 +422,6 @@ impl fmt::Debug for JoinResult {
         f.debug_struct("JoinResult")
             .field("server_id", &self.server_id)
             .field("agent_token", &"<redacted>")
-            .field("mesh_address", &self.mesh_address)
             .field("subnet", &self.subnet)
             .finish()
     }

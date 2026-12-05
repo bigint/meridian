@@ -32,9 +32,7 @@ impl Desired {
 
         let mut input = Vec::with_capacity(256);
         push_line(&mut input, &["server", &self.server.to_string()]);
-        input.extend_from_slice(b"mesh\0");
-        input.extend_from_slice(&encode(&self.mesh));
-        input.push(b'\n');
+        push_line(&mut input, &["subnet", &self.subnet]);
         if let Some(tunnel) = &self.tunnel {
             push_line(
                 &mut input,
@@ -70,8 +68,7 @@ impl Desired {
     }
 }
 
-/// `value`'s compact JSON, map keys sorted (units and meshes keep maps as
-/// `BTreeMap`s). They hold only strings, integers, and lists and maps of
+/// `value`'s compact JSON, map keys sorted (units keep maps as `BTreeMap`s). They hold only strings, integers, and lists and maps of
 /// strings, which always encode.
 fn encode<T: serde::Serialize>(value: &T) -> Vec<u8> {
     serde_json::to_vec(value).unwrap_or_default()

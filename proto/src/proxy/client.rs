@@ -79,7 +79,7 @@ impl ControlClient {
         decode(&self.call::<()>(Method::GET, "/remote", None).await?)
     }
 
-    /// Replaces the addresses whose forwarding headers the mesh listener
+    /// Replaces the addresses whose forwarding headers the peer listener
     /// believes.
     pub async fn set_peers(&self, peers: &[IpAddr]) -> Result<(), ControlError> {
         self.call(Method::PUT, "/peers", Some(peers))

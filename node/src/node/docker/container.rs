@@ -168,7 +168,8 @@ pub struct Spec {
     /// `volume:/path` mounts, as `docker run -v` takes them.
     pub binds: Vec<String>,
     /// It publishes no port on the host: what reaches it comes over
-    /// `network`, the tunnel connector and the mesh included.
+    /// `network`, the tunnel connector and other nodes over the tailnet
+    /// included.
     pub network: String,
     /// Its IPv4 address on `network`, the same each time it is made; none
     /// lets Docker pick the first free one. Only a network made on a

@@ -1,6 +1,7 @@
 //! Pushes a build's image from the OCI layout BuildKit exported into the
 //! build's directory to the builder's registry. BuildKit itself can't: its
-//! network, where the build's own code runs, is kept off the mesh.
+//! network, where the build's own code runs, is kept off the builder and the
+//! tailnet.
 //!
 //! Only `index.json` and blobs named `blobs/sha256/<64 hex>` are read, each
 //! a regular file; the registry checks every blob and manifest against its
@@ -91,17 +92,21 @@ struct Document {
 }
 
 /// Pushes the image in the OCI layout `layout` as `image`, `host:port/
-/// repository:tag`, holding the registry's lock at `lock` when there is
-/// one, and returns its digest: the top manifest's, or its index's.
+/// repository:tag`, to `registry` (`host:port`) when there is one, the
+/// builder's own on its loopback, which nodes reach as `image`'s host
+/// through Tailscale Serve, else to `image`'s host. Holds the registry's
+/// lock at `lock` when there is one, and returns the image's digest: the
+/// top manifest's, or its index's.
 pub(super) async fn push(
     layout: &Path,
     image: &str,
+    registry: Option<&str>,
     lock: Option<&Path>,
     log: &BuildLog,
     cancel: &CancellationToken,
 ) -> Result<String, PushError> {
     let target = ImageRef::parse(image)?;
-    let registry = Registry::new(&target.registry, &super::user_agent())?;
+    let registry = Registry::new(registry.unwrap_or(&target.registry), &super::user_agent())?;
     let index: Document = read_json(&layout.join("index.json")).await?;
     let [top] = index.manifests.as_slice() else {
         return Err(PushError::Layout(format!(

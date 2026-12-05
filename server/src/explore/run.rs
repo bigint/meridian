@@ -330,6 +330,7 @@ struct Row {
     user_agent: String,
     proto: String,
     cf_ray: String,
+    trace: String,
 }
 
 impl Row {
@@ -393,6 +394,7 @@ impl Row {
                 put("rx_bytes", json!(self.rx_bytes));
                 put("tx_bytes", json!(self.tx_bytes));
                 put("cf_ray", json!(self.cf_ray));
+                put("trace", json!(self.trace));
             }
             Source::BuildLogs => {}
         }

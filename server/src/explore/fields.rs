@@ -149,6 +149,7 @@ impl Source {
                 "rx_bytes",
                 "tx_bytes",
                 "cf_ray",
+                "trace",
             ],
         }
     }
@@ -162,7 +163,7 @@ impl Source {
             Self::BuildLogs => "service_id, deployment_id, level, message",
             Self::Http => {
                 "server_id, service_id, deployment_id, replica, method, host, path, query, status, duration_us, \
-                 rx_bytes, tx_bytes, client_ip, country, user_agent, proto, cf_ray"
+                 rx_bytes, tx_bytes, client_ip, country, user_agent, proto, cf_ray, trace"
             }
         }
     }

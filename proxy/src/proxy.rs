@@ -198,7 +198,10 @@ impl Proxy {
         let Some(mut route) = self.route(&host) else {
             return traced(not_found(), trace.as_ref());
         };
-        let line = Self::access_line(&req, &host, peer, &route);
+        let mut line = Self::access_line(&req, &host, peer, &route);
+        if let Some(trace) = trace.as_ref().and_then(|t| t.to_str().ok()) {
+            trace.clone_into(&mut line.trace);
+        }
         let client_ip = line.client_ip.clone();
         // Logs 499 if the client goes away before the response is ready,
         // which drops this future.
@@ -545,6 +548,7 @@ impl Proxy {
             proto: proto(req.version()).to_owned(),
             scheme: "http".to_owned(),
             cf_ray,
+            trace: String::new(),
         }
     }
 }

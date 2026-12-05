@@ -25,6 +25,8 @@ use crate::store::Store;
 pub const MAX_MESSAGE: usize = 8 << 10;
 const MAX_PATH: usize = 2 << 10;
 const MAX_USER_AGENT: usize = 512;
+/// The longest trace kept: a few hops and a ray.
+const MAX_TRACE: usize = 256;
 const MAX_SHORT: usize = 1 << 10;
 /// Containers are kept by the first 12 characters of their id, as the proxy
 /// and `docker ps` show them.
@@ -237,6 +239,7 @@ impl Convert<'_> {
             user_agent: clip(&r.user_agent, MAX_USER_AGENT).to_owned(),
             proto: clip(&r.proto, 16).to_owned(),
             cf_ray: clip(&r.cf_ray, 64).to_owned(),
+            trace: clip(&r.trace, MAX_TRACE).to_owned(),
         })
     }
 }
@@ -411,4 +414,5 @@ struct HttpOut {
     user_agent: String,
     proto: String,
     cf_ray: String,
+    trace: String,
 }

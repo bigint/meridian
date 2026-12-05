@@ -97,6 +97,7 @@ impl Requests {
             user_agent: line.user_agent,
             proto: line.proto,
             cf_ray: line.cf_ray,
+            trace: line.trace,
         })
     }
 

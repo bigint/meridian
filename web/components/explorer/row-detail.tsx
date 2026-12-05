@@ -1,6 +1,7 @@
 "use client";
 
 import { Icon } from "@/components/icon";
+import { RouteMap } from "@/components/map/route";
 import { useEscape } from "@/components/settings/escape";
 import { Button } from "@/components/ui/button";
 import { IconButton } from "@/components/ui/icon-button";
@@ -115,7 +116,8 @@ const fieldsOf = (row: Row, source: Source): Field[] => {
       "proto",
       "rx_bytes",
       "tx_bytes",
-      "cf_ray"
+      "cf_ray",
+      "trace"
     ])
       plain(name);
   } else {
@@ -239,6 +241,13 @@ const Detail = ({
           </li>
         ))}
       </ul>
+      {source === "http" && (
+        <RouteMap
+          trace={text(row, "trace")}
+          cfRay={text(row, "cf_ray")}
+          servedBy={text(row, "server_id")}
+        />
+      )}
       <div className="flex flex-col gap-2 px-4 pt-3 pb-4">
         <span className="text-xs font-medium text-ink-muted">JSON</span>
         <pre className="max-h-75 overflow-auto rounded-card border border-line bg-surface px-3 py-2.5 text-xs/4.5 whitespace-pre text-ink">

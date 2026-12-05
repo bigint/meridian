@@ -112,7 +112,7 @@ pub struct QueryResult {
     pub source: QuerySource,
     /// The rows' fields, in order
     pub columns: Vec<String>,
-    /// Newest first. Every row has id (also its cursor), ts (RFC 3339 with nanoseconds), service (its name now, or "deleted service <id>"), service_id and deployment. logs rows add level, server, server_id, replica, stream, message and attributes; build_logs rows add level and message; http rows add status, method, host, path, query, duration_us, server, server_id, replica, client_ip, country, user_agent, proto, rx_bytes, tx_bytes and cf_ray.
+    /// Newest first. Every row has id (also its cursor), ts (RFC 3339 with nanoseconds), service (its name now, or "deleted service <id>"), service_id and deployment. logs rows add level, server, server_id, replica, stream, message and attributes; build_logs rows add level and message; http rows add status, method, host, path, query, duration_us, server, server_id, replica, client_ip, country, user_agent, proto, rx_bytes, tx_bytes, cf_ray and trace (X-Meridian-Trace: the Cloudflare location, then each node's region, `lhr>blr;ray=…`).
     pub rows: Vec<BTreeMap<String, serde_json::Value>>,
     /// The cursor for older rows; absent when this page reaches the start of the range
     #[serde(skip_serializing_if = "Option::is_none")]

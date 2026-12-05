@@ -21,11 +21,18 @@ struct Migration {
 }
 
 /// The schema, oldest first.
-const MIGRATIONS: [Migration; 1] = [Migration {
-    version: 1,
-    name: "0001_tables.sql",
-    sql: include_str!("migrations/0001_tables.sql"),
-}];
+const MIGRATIONS: [Migration; 2] = [
+    Migration {
+        version: 1,
+        name: "0001_tables.sql",
+        sql: include_str!("migrations/0001_tables.sql"),
+    },
+    Migration {
+        version: 2,
+        name: "0002_http_trace.sql",
+        sql: include_str!("migrations/0002_http_trace.sql"),
+    },
+];
 
 /// The longest raw host and container metrics are kept: the `_1m` tables
 /// keep them longer.

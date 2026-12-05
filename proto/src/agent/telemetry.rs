@@ -209,6 +209,9 @@ pub struct HttpRow {
     pub user_agent: String,
     pub proto: String,
     pub cf_ray: String,
+    /// Where the request went on its way here, `X-Meridian-Trace`.
+    #[serde(default)]
+    pub trace: String,
 }
 
 impl Row for HttpRow {

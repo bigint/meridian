@@ -64,9 +64,11 @@ pub enum ConfigError {
 /// `MERIDIAN_DATABASE_URL` and `MERIDIAN_CLICKHOUSE_URL` are required.
 #[derive(Clone)]
 pub struct Config {
-    /// `MERIDIAN_URL`: where people reach Meridian.
+    /// `MERIDIAN_URL`: where people reach Meridian. Meridian speaks plain
+    /// HTTP; an `https://` URL means something in front (Tailscale Serve, a
+    /// Cloudflare Tunnel, another proxy) does HTTPS.
     pub url: Url,
-    /// Whether `url` is HTTPS: cookies are Secure and HTTP is redirected.
+    /// Whether `url` is HTTPS: cookies are Secure and responses carry HSTS.
     pub https: bool,
     /// `MERIDIAN_SECRET_KEY`: the root of the setup code and the live-grant
     /// key.
@@ -87,9 +89,6 @@ pub struct Config {
     pub web_user: String,
     /// `MERIDIAN_WEB_ADDR`, default `127.0.0.1:3001`: where Next.js listens.
     pub web_addr: String,
-    /// `MERIDIAN_PIN`: `sha256//<base64 SPKI>` of this server's certificate,
-    /// which join lines carry; empty means the system roots.
-    pub pin: String,
     /// `MERIDIAN_IMAGES`, default [`default_images`]: the registry and owner
     /// `install.sh` pulled Meridian's images from, such as `ghcr.io/acme`
     /// for a fork, which join lines and the agent line carry.
@@ -177,7 +176,6 @@ impl Config {
             web_dir: get("MERIDIAN_WEB_DIR"),
             web_user: get("MERIDIAN_WEB_USER"),
             web_addr: or("MERIDIAN_WEB_ADDR", DEFAULT_WEB_ADDR),
-            pin: get("MERIDIAN_PIN"),
             images: or("MERIDIAN_IMAGES", &default_images())
                 .trim_end_matches('/')
                 .to_owned(),

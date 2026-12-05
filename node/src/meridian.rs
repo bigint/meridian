@@ -1,13 +1,13 @@
 //! The HTTP client `meridian-node`, its agent and `meridian-builder` share
 //! for Meridian's `/agent` endpoints: Meridian's URL, the agent token as a
-//! bearer token, and TLS that trusts the system roots or only the key
-//! `MERIDIAN_PIN` names. Each user keeps its own endpoints and their errors.
+//! bearer token, and, for an `https://` URL, TLS that trusts the system
+//! roots. Each user keeps its own endpoints and their errors.
 
 use std::fmt;
 use std::net::IpAddr;
 use std::time::Duration;
 
-use meridian_proto::pin::{self, InvalidPin, Pin, TlsError};
+use meridian_proto::tls::{self, TlsError};
 use reqwest::redirect::Policy;
 use reqwest::{Method, RequestBuilder};
 use url::{Host, Url};
@@ -34,9 +34,6 @@ pub struct Config {
     pub url: Url,
     /// `MERIDIAN_TOKEN`: this server's agent token.
     pub token: String,
-    /// `MERIDIAN_PIN`: the only certificate key to trust; none trusts the
-    /// system roots.
-    pub pin: Option<Pin>,
 }
 
 impl fmt::Debug for Config {
@@ -44,7 +41,6 @@ impl fmt::Debug for Config {
         f.debug_struct("Config")
             .field("url", &self.url.as_str())
             .field("token", &"<redacted>")
-            .field("pin", &self.pin)
             .finish()
     }
 }
@@ -64,12 +60,10 @@ pub enum ConfigError {
     BadScheme(String),
     #[error("MERIDIAN_TOKEN is required")]
     TokenRequired,
-    #[error(transparent)]
-    Pin(#[from] InvalidPin),
 }
 
 impl Config {
-    /// Reads `MERIDIAN_URL`, `MERIDIAN_TOKEN` and `MERIDIAN_PIN`.
+    /// Reads `MERIDIAN_URL` and `MERIDIAN_TOKEN`.
     pub fn from_env() -> Result<Self, ConfigError> {
         let raw = env(URL_ENV);
         if raw.is_empty() {
@@ -86,8 +80,7 @@ impl Config {
         if token.is_empty() {
             return Err(ConfigError::TokenRequired);
         }
-        let pin = Pin::from_setting(&env(pin::PIN_ENV))?;
-        Ok(Self { url, token, pin })
+        Ok(Self { url, token })
     }
 
     /// Whether the token would cross the network in the clear: an `http`
@@ -165,7 +158,7 @@ impl Meridian {
         user_agent: &str,
         timeout: Option<Duration>,
     ) -> Result<Self, MeridianError> {
-        let tls = pin::client_config(config.pin)?;
+        let tls = tls::client_config()?;
         let mut builder = reqwest::Client::builder()
             .use_preconfigured_tls(tls)
             .user_agent(user_agent)

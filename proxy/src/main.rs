@@ -14,7 +14,6 @@ mod service;
 mod state;
 mod stdout;
 mod table;
-mod tls;
 mod trust;
 mod upstream;
 
@@ -30,12 +29,9 @@ use tokio_util::sync::CancellationToken;
 
 use crate::access_log::AccessLog;
 use crate::cli::{Cli, Command, RunArgs};
-use crate::serve::ServeError;
 use crate::stdout::Stdout;
 use meridian_proto::proxy::client::ControlClient;
-use meridian_proto::runtime::{
-    EXIT_CONFIG, LogFormat, VERSION, init_tracing_to, report, shutdown_signal,
-};
+use meridian_proto::runtime::{LogFormat, VERSION, init_tracing_to, report, shutdown_signal};
 
 /// How long the last log lines get to reach stdout on the way out.
 const STDOUT_FLUSH_TIMEOUT: Duration = Duration::from_secs(2);
@@ -103,11 +99,7 @@ fn serve(args: RunArgs) -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
             tracing::error!(error = %report(err.as_ref()), "stopped");
-            if matches!(err.downcast_ref(), Some(ServeError::Tls(_))) {
-                ExitCode::from(EXIT_CONFIG)
-            } else {
-                ExitCode::FAILURE
-            }
+            ExitCode::FAILURE
         }
     };
     stdout.flush(STDOUT_FLUSH_TIMEOUT);

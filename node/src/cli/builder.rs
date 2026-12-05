@@ -28,7 +28,7 @@ struct Cli {
 )]
 enum Command {
     /// Build Meridian's deployments. Reads MERIDIAN_URL, MERIDIAN_TOKEN,
-    /// MERIDIAN_PIN, BUILDKIT_HOST, MERIDIAN_BUILD_DIR, MERIDIAN_REGISTRY and
+    /// BUILDKIT_HOST, MERIDIAN_BUILD_DIR, MERIDIAN_REGISTRY and
     /// MERIDIAN_REGISTRY_LOCK.
     Run(RunArgs),
     /// Print the version.
@@ -45,7 +45,7 @@ struct RunArgs {
 /// Runs `meridian-builder` on the process's arguments: the exit code is the
 /// command's.
 pub fn main() -> ExitCode {
-    meridian_proto::pin::install_provider();
+    meridian_proto::tls::install_provider();
     exit_code(BINARY, dispatch(Cli::parse()))
 }
 

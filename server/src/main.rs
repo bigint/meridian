@@ -315,7 +315,7 @@ fn serve_command() -> ExitCode {
     };
     init_tracing(&log_filter(config.log_level));
     // reqwest is built without a crypto provider: aws-lc-rs is the process's.
-    meridian_proto::pin::install_provider();
+    meridian_proto::tls::install_provider();
     match block_on(serve(config)).and_then(|served| served) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {

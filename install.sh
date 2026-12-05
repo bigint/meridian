@@ -9,13 +9,20 @@
 # Every other server joins with the line Meridian shows under Servers → Add
 # server:
 #
-#   curl -fsSL …/install.sh | MERIDIAN_JOIN_TOKEN=meridian_join_… sh -s -- --role node --join https://203.0.113.5 --pin sha256//…
+#   curl -fsSL …/install.sh | MERIDIAN_JOIN_TOKEN=meridian_join_… sh -s -- --role node --join https://meridian.example.com
+#
+# Meridian speaks plain HTTP, on the control server's port 80. HTTPS is the
+# job of whatever is in front of it: Tailscale Serve, a Cloudflare Tunnel or
+# another proxy. Pass the address it gives Meridian as --url; servers then
+# reach Meridian there, checking its certificate like any HTTPS client.
 #
 # Flags:
 #   --role R[,R…]     control, builder and node, in any mix, set when the
 #                     server joins
+#   --url URL         a control server: where people and servers reach
+#                     Meridian, such as https://meridian.example.com,
+#                     default http:// and its --public-ip; remembered
 #   --join URL        Meridian's address (not with --role control)
-#   --pin P           sha256//… of Meridian's certificate, when it is self-signed
 #   --version V       the release to run, default DEFAULT_VERSION below;
 #                     remembered, so a later run without it stays on V
 #   --public-ip IP    the IPv4 address other servers reach this one at;
@@ -79,7 +86,8 @@ ENV_FILE=$ETC_DIR/meridian.env
 CLIENT_ENV=$ETC_DIR/client.env
 POSTGRES_ENV=$ETC_DIR/postgres.env
 CLICKHOUSE_ENV=$ETC_DIR/clickhouse.env
-TLS_DIR=$ETC_DIR/tls
+# Where a release before v0.2.1 kept Meridian's self-signed certificate.
+OLD_TLS_DIR=$ETC_DIR/tls
 NODE_STATE=/var/lib/meridian-node
 REGISTRY_DIR=/var/lib/meridian/registry
 # A push holds this file's lock, shared; the registry's garbage collector
@@ -122,18 +130,18 @@ DEFAULT_MESH_PORT=51820
 # BuildKit's socket, in the volume buildkitd and meridian-builder share.
 BUILDKIT_HOST=unix:///run/buildkit/buildkitd.sock
 
-roles="" join_url="" pin="" version="" public_ip="" mesh_port=""
+roles="" join_url="" url="" version="" public_ip="" mesh_port=""
 token="${MERIDIAN_JOIN_TOKEN:-}" database_url="${MERIDIAN_DATABASE_URL:-}"
 # Read once: no command the installer runs needs them in its environment.
 unset MERIDIAN_JOIN_TOKEN MERIDIAN_DATABASE_URL
-in_lxc=no rotated=no bundled_postgres=no backup="" rejoin=no
+in_lxc=no bundled_postgres=no backup="" rejoin=no
 
 say() { printf '%s\n' "$*"; }
 step() { printf '\n== %s\n' "$*"; }
 die() { printf 'meridian install: %s\n' "$*" >&2; exit 1; }
 
 usage() {
-  die "usage: install.sh --role control[,builder][,node] | builder[,node] | node [--join URL [--pin P]] [--version V] [--public-ip IP] [--mesh-port N], with MERIDIAN_JOIN_TOKEN to join and MERIDIAN_DATABASE_URL for an outside Postgres"
+  die "usage: install.sh --role control[,builder][,node] | builder[,node] | node [--url URL | --join URL] [--version V] [--public-ip IP] [--mesh-port N], with MERIDIAN_JOIN_TOKEN to join and MERIDIAN_DATABASE_URL for an outside Postgres"
 }
 
 has_role() {
@@ -278,14 +286,12 @@ check_lxc_docker() {
 }
 
 # Ports a first install needs, before anything takes them. Only the control
-# server's proxy publishes 80 and 443, and serves only Meridian there: a
-# node's publishes none, as Cloudflare reaches it through the tunnel.
+# server's proxy publishes 80, and serves only Meridian there: a node's
+# publishes none, as Cloudflare reaches it through the tunnel.
 check_ports() {
   if has_role control && [ -z "$(docker ps -aq --filter 'name=^meridian-proxy$')" ]; then
-    for port in 80 443; do
-      in_use="$(ss -Hltnp "sport = :$port")"
-      [ -z "$in_use" ] || die "port $port is taken, and Meridian's proxy serves it: $in_use"
-    done
+    in_use="$(ss -Hltnp "sport = :80")"
+    [ -z "$in_use" ] || die "port 80 is taken, and Meridian's proxy serves it: $in_use"
   fi
   # A joined server's WireGuard holds its port already; one joining again
   # on another port needs that one free.
@@ -366,8 +372,6 @@ write_client_env() {
   {
     printf 'MERIDIAN_URL=%s\n' "$(setting MERIDIAN_URL)"
     printf 'MERIDIAN_TOKEN=%s\n' "$(setting MERIDIAN_TOKEN)"
-    saved_pin="$(setting MERIDIAN_PIN)"
-    [ -z "$saved_pin" ] || printf 'MERIDIAN_PIN=%s\n' "$saved_pin"
   } >"$CLIENT_ENV.tmp"
   mv "$CLIENT_ENV.tmp" "$CLIENT_ENV"
 }
@@ -624,7 +628,7 @@ EOF
 }
 
 control() {
-  step "Meridian: keys and certificate"
+  step "Meridian: keys"
   detect_ip
   [ -n "$(setting MERIDIAN_SECRET_KEY)" ] || save MERIDIAN_SECRET_KEY "$(openssl rand -hex 64)"
   if [ -z "$(setting MERIDIAN_SECRETS_KEY)" ]; then
@@ -633,29 +637,11 @@ control() {
       die "the meridian_postgres volume holds the records, but MERIDIAN_SECRETS_KEY in $ENV_FILE is gone: restore it from that file's backup, then run this again"
     save MERIDIAN_SECRETS_KEY "$(openssl rand -base64 32)"
   fi
-  mkdir -p "$TLS_DIR"
-  # P-384: 256-bit curves are no longer trusted for signatures. A certificate
-  # on any other curve is replaced, and every joined server needs the new
-  # pin (see the end of the install).
-  if [ -s "$TLS_DIR/cert.pem" ] && ! openssl x509 -in "$TLS_DIR/cert.pem" -noout -text | grep -q 'Public-Key: (384 bit)'; then
-    say "Replacing the certificate with a P-384 one; joined servers need the new pin."
-    rotated=yes
-    rm -f "$TLS_DIR/cert.pem" "$TLS_DIR/key.pem"
-  fi
-  if [ ! -s "$TLS_DIR/cert.pem" ]; then
-    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-384 -pkeyopt ec_param_enc:named_curve -sha384 -days 3650 -nodes \
-      -subj "/CN=$public_ip" -addext "subjectAltName=IP:$public_ip" \
-      -keyout "$TLS_DIR/key.pem" -out "$TLS_DIR/cert.pem" >/dev/null 2>"$TLS_DIR/openssl.err" ||
-      die "can't make the certificate: $(cat "$TLS_DIR/openssl.err")"
-    rm -f "$TLS_DIR/openssl.err"
-  fi
-  # The proxy, which doesn't run as root, reads them through its group.
-  chgrp "$UNPRIVILEGED" "$TLS_DIR" "$TLS_DIR/cert.pem" "$TLS_DIR/key.pem"
-  chmod 0750 "$TLS_DIR"
-  chmod 0640 "$TLS_DIR/cert.pem" "$TLS_DIR/key.pem"
-  pin="sha256//$(openssl x509 -in "$TLS_DIR/cert.pem" -pubkey -noout | openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | openssl base64 -A)"
-  save MERIDIAN_PIN "$pin"
-  [ -n "$(setting MERIDIAN_URL)" ] || save MERIDIAN_URL "https://$public_ip"
+  # Meridian has no certificate of its own any more: HTTPS is in front.
+  rm -rf "$OLD_TLS_DIR"
+  forget MERIDIAN_PIN
+  [ -z "$url" ] || save MERIDIAN_URL "$url"
+  [ -n "$(setting MERIDIAN_URL)" ] || save MERIDIAN_URL "http://$public_ip"
   join_url="$(setting MERIDIAN_URL)"
 
   pull "$MERIDIAN_IMAGE" "$PROXY_IMAGE"
@@ -683,20 +669,20 @@ control() {
   # running: nothing else would take the requests, so stopping them would
   # only add their drain, and their registering with Cloudflare again, to
   # the time every site is down.
-  proxy_post="" proxy_pre_stop="" proxy_watch="$TLS_DIR/cert.pem"
+  proxy_post="" proxy_pre_stop="" proxy_watch=""
   if has_role node; then
     write_attach_proxy
     proxy_pre_stop="-/bin/sh -c 'ip -4 route show dev wg0 2>/dev/null | grep -q ^10[.]211[.] || exit 0; $DOCKER ps -q --filter label=meridian.tunnel.hash --filter status=running >>$TUNNEL_PAUSED; xargs -r $DOCKER stop <$TUNNEL_PAUSED >/dev/null'"
-    proxy_post="-$ATTACH_PROXY" proxy_watch="$proxy_watch $ATTACH_PROXY"
+    proxy_post="-$ATTACH_PROXY" proxy_watch="$ATTACH_PROXY"
   fi
   proxy_volumes
-  # 80 and 443 are published for Meridian alone: the services meridian-node
-  # routes through this proxy are served on its tunnel and mesh listeners
-  # only, so they reach visitors through Cloudflare, never past it.
+  # 80 is published for Meridian alone: the services meridian-node routes
+  # through this proxy are served on its tunnel and mesh listeners only, so
+  # they reach visitors through Cloudflare, never past it.
   unit proxy meridian-proxy --post "$proxy_post" --pre-stop "$proxy_pre_stop" --stop 35 --watch "$proxy_watch" -- \
-    --network meridian-control -p 80:80 -p 443:443 \
-    -v meridian_proxy_state:/var/lib/meridian-proxy -v meridian_proxy_run:/run/meridian-proxy -v "$TLS_DIR:/etc/meridian/tls:ro" \
-    "$PROXY_IMAGE" run --fallback-cert /etc/meridian/tls/cert.pem --fallback-key /etc/meridian/tls/key.pem --edge-only meridian
+    --network meridian-control -p 80:80 \
+    -v meridian_proxy_state:/var/lib/meridian-proxy -v meridian_proxy_run:/run/meridian-proxy \
+    "$PROXY_IMAGE" run --edge-only meridian
 
   i=0
   until docker exec meridian-proxy meridian-proxy list >/dev/null 2>&1; do
@@ -729,14 +715,8 @@ joined() {
 # included) keeps the identity. The token reaches curl on stdin, never in
 # its arguments.
 revoked() {
-  check_pin="${pin:-$(setting MERIDIAN_PIN)}"
-  if [ -n "$check_pin" ]; then
-    set -- -k --pinnedpubkey "$check_pin"
-  else
-    set --
-  fi
   status="$(printf 'header = "Authorization: Bearer %s"\n' "$(setting MERIDIAN_TOKEN)" |
-    curl -sS -o /dev/null -w '%{http_code}' --max-time 15 -K - "$@" "${join_url:-$(setting MERIDIAN_URL)}/agent/desired" 2>/dev/null || true)"
+    curl -sS -o /dev/null -w '%{http_code}' --max-time 15 -K - "${join_url:-$(setting MERIDIAN_URL)}/agent/desired" 2>/dev/null || true)"
   [ "$status" = 401 ]
 }
 
@@ -778,8 +758,8 @@ join() {
     say "Meridian no longer knows server $(setting MERIDIAN_SERVER_ID); joining again."
   elif joined; then
     say "Already joined as server $(setting MERIDIAN_SERVER_ID); keeping that identity."
-    # A new --pin is how a joined server follows Meridian's new certificate.
-    [ -z "$pin" ] || save MERIDIAN_PIN "$pin"
+    # Meridian has no certificate of its own any more: HTTPS is in front.
+    forget MERIDIAN_PIN
     save MERIDIAN_ROLES "$role_set"
     save MERIDIAN_MESH_PORT "$mesh_port"
     return
@@ -795,14 +775,9 @@ join() {
   # The token reaches jq in its environment, never its arguments.
   body="$(MERIDIAN_JOIN_TOKEN="$token" jq -nc --arg h "$(hostname)" --arg m "$machine_id" --arg ip "$public_ip" --argjson p "$mesh_port" --arg k "$wg_key" \
     '{token: env.MERIDIAN_JOIN_TOKEN, hostname: $h, machine_id: $m, public_ip: $ip, mesh_port: $p, wg_public_key: $k}')"
-  if [ -n "$pin" ]; then
-    set -- -k --pinnedpubkey "$pin"
-  else
-    set --
-  fi
   # The body, with the token, goes on stdin: never in the process list.
   errors="$(mktemp)"
-  if ! result="$(printf '%s' "$body" | curl -sS --fail-with-body "$@" -X POST -H 'Content-Type: application/json' --data-binary @- "$join_url/agent/join" 2>"$errors")"; then
+  if ! result="$(printf '%s' "$body" | curl -sS --fail-with-body -X POST -H 'Content-Type: application/json' --data-binary @- "$join_url/agent/join" 2>"$errors")"; then
     reason="$(printf '%s' "$result" | jq -r '.error // empty' 2>/dev/null || true)"
     [ -n "$reason" ] || reason="$(cat "$errors")"
     rm -f "$errors"
@@ -811,7 +786,6 @@ join() {
   fi
   rm -f "$errors"
   save MERIDIAN_URL "$join_url"
-  [ -z "$pin" ] || save MERIDIAN_PIN "$pin"
   save MERIDIAN_TOKEN "$(printf '%s' "$result" | jq -r .agent_token)"
   save MERIDIAN_SERVER_ID "$(printf '%s' "$result" | jq -r .server_id)"
   save MERIDIAN_MESH_ADDRESS "$(printf '%s' "$result" | jq -r .mesh_address)"
@@ -996,7 +970,7 @@ main() {
     case "$1" in
       --role) [ $# -ge 2 ] || usage; roles="$2"; shift 2 ;;
       --join) [ $# -ge 2 ] || usage; join_url="${2%/}"; shift 2 ;;
-      --pin) [ $# -ge 2 ] || usage; pin="$2"; shift 2 ;;
+      --url) [ $# -ge 2 ] || usage; url="${2%/}"; shift 2 ;;
       --version) [ $# -ge 2 ] || usage; version="$2"; shift 2 ;;
       --public-ip) [ $# -ge 2 ] || usage; public_ip="$2"; shift 2 ;;
       --mesh-port) [ $# -ge 2 ] || usage; mesh_port="$2"; shift 2 ;;
@@ -1011,7 +985,9 @@ main() {
   done
   if has_role control; then
     [ -z "$join_url" ] || die "a control server runs Meridian itself; leave out --join"
+    case "$url" in "" | http://?* | https://?*) ;; *) die "--url must be an http:// or https:// URL, not $url" ;; esac
   else
+    [ -z "$url" ] || die "--url is for a control server; a joining server takes Meridian's address from --join"
     [ -z "$database_url" ] || die "MERIDIAN_DATABASE_URL is for a control server"
   fi
   case "$database_url" in "" | postgres://* | postgresql://*) ;; *) die "MERIDIAN_DATABASE_URL must be a postgres:// URL" ;; esac
@@ -1059,16 +1035,14 @@ main() {
     code="$(docker exec meridian meridian setup-code 2>/dev/null || true)"
     say "Meridian:   $(setting MERIDIAN_URL)"
     say "Setup code: $code"
-    say "Pin:        $(setting MERIDIAN_PIN)"
-    say "Fingerprint: $(openssl x509 -in "$TLS_DIR/cert.pem" -noout -fingerprint -sha256 | sed 's/^[^=]*=//')"
-    say ""
-    say "Your browser will warn about the self-signed certificate. Check that its"
-    say "SHA-256 fingerprint matches the one above, then sign in with the setup code."
-    if [ "$rotated" = yes ]; then
-      say ""
-      say "The certificate changed. On every other server, run the installer again"
-      say "with its roles and --pin $(setting MERIDIAN_PIN)"
-    fi
+    case "$(setting MERIDIAN_URL)" in
+      http://*)
+        say ""
+        say "Meridian speaks plain HTTP on port 80. Put HTTPS in front of it (Tailscale"
+        say "Serve, a Cloudflare Tunnel or another proxy), then run this again with"
+        say "--url and the address it gives Meridian."
+        ;;
+    esac
   else
     say "This server joined $(setting MERIDIAN_URL) as $roles."
   fi

@@ -1,11 +1,13 @@
 //! The middleware around every request, outermost first: the request log
 //! (and its `X-Request-Id`), `X-Content-Type-Options: nosniff`, the host
-//! check against `MERIDIAN_URL`, the HTTPS redirect and HSTS, and the Origin
+//! check against `MERIDIAN_URL`, HSTS when it is HTTPS, and the Origin
 //! check on changes to `/api`. The session gate (`api::gate`) runs inside
 //! all of these, and the JSON extractor caps `/api` bodies at 1 MiB.
+//! Meridian speaks plain HTTP: HTTPS, and any redirect to it, is the job of
+//! whatever is in front.
 //!
-//! The health check (`GET` or `HEAD /up`) passes the host and HTTPS checks
-//! and writes no log line: load balancers send it with any `Host`, over
+//! The health check (`GET` or `HEAD /up`) passes the host check, gets no
+//! HSTS and writes no log line: load balancers send it with any `Host`, over
 //! plain HTTP, every few seconds. The agents' endpoints pass the host check:
 //! they authenticate with a token and send no cookie, which is what the
 //! check guards against DNS rebinding, so they may reach Meridian under any
@@ -16,7 +18,7 @@ use std::time::Instant;
 
 use axum::Router;
 use axum::extract::{Request, State};
-use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Uri, header};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, Uri, header};
 use axum::middleware::{Next, from_fn, from_fn_with_state};
 use axum::response::{IntoResponse, Response};
 
@@ -27,7 +29,6 @@ use crate::api::error::{ApiError, REQUEST_ID};
 const HSTS: HeaderValue = HeaderValue::from_static("max-age=63072000; includeSubDomains");
 const NOSNIFF: HeaderValue = HeaderValue::from_static("nosniff");
 const X_CONTENT_TYPE_OPTIONS: HeaderName = HeaderName::from_static("x-content-type-options");
-const X_FORWARDED_PROTO: HeaderName = HeaderName::from_static("x-forwarded-proto");
 /// The longest caller-supplied request id kept.
 const MAX_REQUEST_ID: usize = 255;
 
@@ -37,7 +38,7 @@ pub fn layer(router: Router, state: &AppState) -> Router {
     // Each layer wraps everything added before it: the last runs first.
     router
         .layer(from_fn_with_state(Arc::clone(&site), require_origin))
-        .layer(from_fn_with_state(Arc::clone(&site), require_https))
+        .layer(from_fn_with_state(Arc::clone(&site), hsts))
         .layer(from_fn_with_state(site, check_host))
         .layer(from_fn(no_sniff))
         .layer(from_fn(log_requests))
@@ -48,8 +49,6 @@ pub fn layer(router: Router, state: &AppState) -> Router {
 struct Site {
     /// The host name alone, without brackets for IPv6.
     host: String,
-    /// The host and port as the URL has them, for redirects.
-    authority: String,
     /// `scheme://authority`, as browsers send it in `Origin`.
     origin: String,
     https: bool,
@@ -58,16 +57,11 @@ struct Site {
 impl Site {
     fn new(url: &url::Url, https: bool) -> Self {
         let host = url.host_str().unwrap_or_default();
-        let authority = match url.port() {
-            Some(port) => format!("{host}:{port}"),
-            None => host.to_owned(),
-        };
         Self {
             host: host
                 .trim_start_matches('[')
                 .trim_end_matches(']')
                 .to_owned(),
-            authority,
             origin: url.origin().ascii_serialization(),
             https,
         }
@@ -140,29 +134,16 @@ async fn check_host(State(site): State<Arc<Site>>, request: Request, next: Next)
     next.run(request).await
 }
 
-/// When `MERIDIAN_URL` is HTTPS: redirects requests a proxy says came over
-/// plain HTTP, and adds HSTS to the rest. A request with no
-/// `X-Forwarded-Proto` counts as HTTPS.
-async fn require_https(State(site): State<Arc<Site>>, request: Request, next: Next) -> Response {
-    if !site.https || is_health_check(request.method(), request.uri()) {
-        return next.run(request).await;
-    }
-    let over_http = request
-        .headers()
-        .get(X_FORWARDED_PROTO)
-        .is_some_and(|v| v.as_bytes().eq_ignore_ascii_case(b"http"));
-    if over_http {
-        let target = format!(
-            "https://{}{}",
-            site.authority,
-            request.uri().path_and_query().map_or("/", |p| p.as_str())
-        );
-        return redirect(&target);
-    }
+/// When `MERIDIAN_URL` is HTTPS, tells browsers to keep to it. Browsers
+/// heed HSTS only over HTTPS, which is all whatever is in front serves.
+async fn hsts(State(site): State<Arc<Site>>, request: Request, next: Next) -> Response {
+    let health = is_health_check(request.method(), request.uri());
     let mut response = next.run(request).await;
-    response
-        .headers_mut()
-        .insert(header::STRICT_TRANSPORT_SECURITY, HSTS);
+    if site.https && !health {
+        response
+            .headers_mut()
+            .insert(header::STRICT_TRANSPORT_SECURITY, HSTS);
+    }
     response
 }
 
@@ -184,18 +165,6 @@ async fn require_origin(State(site): State<Arc<Site>>, request: Request, next: N
         }
     }
     next.run(request).await
-}
-
-/// 301 to `target`.
-fn redirect(target: &str) -> Response {
-    let Ok(location) = HeaderValue::from_str(target) else {
-        return ApiError::unreadable().into_response();
-    };
-    (
-        StatusCode::MOVED_PERMANENTLY,
-        [(header::LOCATION, location)],
-    )
-        .into_response()
 }
 
 /// The health check: a `GET` or `HEAD` of `/up`. Any other method on `/up`

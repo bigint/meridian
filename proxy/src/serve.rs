@@ -3,11 +3,12 @@
 //! | Listener | Trusted | Remote routes | Services |
 //! |---|---|---|---|
 //! | `--http` | no | no | `--edge-only`'s, or every one |
-//! | `--https`, with a fallback certificate only | no | no | `--edge-only`'s, or every one |
 //! | `--tunnel`, for this node's Cloudflare Tunnel connector | the connector only | yes | every one |
 //! | `--mesh`, for other nodes' proxy | other nodes' proxies only | no | every one |
 //!
-//! The control server's proxy publishes its HTTP and HTTPS listeners for
+//! The proxy speaks plain HTTP only: HTTPS is the job of whatever is in
+//! front, Cloudflare for the services, and Tailscale Serve or another proxy
+//! for Meridian. The control server's proxy publishes its HTTP listener for
 //! Meridian, and runs with `--edge-only meridian`: the services
 //! meridian-node routes through it reach visitors through Cloudflare alone.
 //!
@@ -39,7 +40,6 @@ use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::{TcpListener, UnixListener};
 use tokio::sync::Semaphore;
 use tokio::task::{JoinError, JoinHandle};
-use tokio_rustls::TlsAcceptor;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
@@ -54,7 +54,6 @@ use crate::proxy::{Peer, Proxy, upstream_client};
 use crate::remote::Remote;
 use crate::state::{self, StateError};
 use crate::table::Table;
-use crate::tls::{self, TlsError};
 use crate::trust::{Connector, MeshPeers, Trust};
 use meridian_proto::proxy::SHUTDOWN_GRACE;
 use meridian_proto::runtime::{VERSION, report};
@@ -89,10 +88,6 @@ const ACCEPT_BACKOFF: Duration = Duration::from_millis(100);
 pub enum ServeError {
     #[error("load state")]
     State(#[from] StateError),
-    #[error("fallback certificate")]
-    Tls(#[from] TlsError),
-    #[error("load fallback certificate")]
-    Join(#[from] JoinError),
     #[error("listen on {addr}")]
     Bind { addr: SocketAddr, source: io::Error },
     #[error("control socket {}", path.display())]
@@ -123,31 +118,17 @@ pub async fn run(
     let peers_path = args.state.with_file_name("peers.json");
     let peers = Arc::new(MeshPeers::new(state::load_peers(&peers_path).await?));
 
-    let tls = match (args.fallback_cert.clone(), args.fallback_key.clone()) {
-        (Some(cert), Some(key)) => {
-            let config =
-                tokio::task::spawn_blocking(move || tls::server_config(&cert, &key)).await??;
-            Some(TlsAcceptor::from(config))
-        }
-        _ => None,
-    };
-
     let budget = Budget::raise();
     let control = bind_socket(&args.socket).await?;
     let http = bind(args.http).await?;
     let tunnel = bind(args.tunnel).await?;
     let mesh = bind(args.mesh).await?;
-    let https = match tls {
-        Some(tls) => Some((bind(args.https).await?, tls)),
-        None => None,
-    };
 
     let backends = Arc::new(Semaphore::new(budget.backends));
     let proxy = Proxy::new(Arc::clone(&table), upstream_client(backends), log);
     let listening = Listening::new(budget, shutdown.child_token());
     // The tunnel and mesh listeners serve every service.
-    let public = proxy.clone().serving_only(&args.edge_only);
-    let edge = Arc::new(public.clone());
+    let edge = Arc::new(proxy.clone().serving_only(&args.edge_only));
     let tunnel_proxy = Arc::new(
         proxy
             .clone()
@@ -155,7 +136,6 @@ pub async fn run(
             .with_remote(Arc::clone(&remote)),
     );
     let mesh_proxy = Arc::new(proxy.trusting(Trust::Mesh(Arc::clone(&peers))));
-    let https_proxy = Arc::new(public.over_tls());
 
     let control_state = ControlState {
         table,
@@ -177,7 +157,6 @@ pub async fn run(
     tracing::info!(
         version = VERSION,
         http = %args.http,
-        https = %https.as_ref().map_or_else(|| "off".to_owned(), |_| args.https.to_string()),
         tunnel = %args.tunnel,
         mesh = %args.mesh,
         socket = %args.socket.display(),
@@ -189,13 +168,7 @@ pub async fn run(
     // The listeners stop on `shutdown`, or when the control server stops
     // by itself; their connections then finish what they have in flight.
     let control_ended = {
-        let https = https.map(|(listener, tls)| (listener, https_proxy, tls));
-        let serving = listening.serve(
-            (http, edge),
-            (tunnel, tunnel_proxy),
-            (mesh, mesh_proxy),
-            https,
-        );
+        let serving = listening.serve((http, edge), (tunnel, tunnel_proxy), (mesh, mesh_proxy));
         tokio::pin!(serving);
         tokio::select! {
             () = &mut serving => None,
@@ -325,32 +298,19 @@ impl Listening {
         (http, edge): (TcpListener, Arc<Proxy>),
         (tunnel, tunnel_proxy): (TcpListener, Arc<Proxy>),
         (mesh, mesh_proxy): (TcpListener, Arc<Proxy>),
-        https: Option<(TcpListener, Arc<Proxy>, TlsAcceptor)>,
     ) {
         tokio::join!(
-            self.accept(http, edge, None, Arc::clone(&self.public)),
-            self.accept(tunnel, tunnel_proxy, None, Arc::clone(&self.tunnel)),
-            self.accept(mesh, mesh_proxy, None, Arc::clone(&self.mesh)),
-            async {
-                if let Some((listener, proxy, tls)) = https {
-                    let slots = Arc::clone(&self.public);
-                    self.accept(listener, proxy, Some(tls), slots).await;
-                }
-            },
+            self.accept(http, edge, Arc::clone(&self.public)),
+            self.accept(tunnel, tunnel_proxy, Arc::clone(&self.tunnel)),
+            self.accept(mesh, mesh_proxy, Arc::clone(&self.mesh)),
         );
     }
 
     /// Accepts connections on `listener` until told to stop, serving each
-    /// with `proxy` on its own task, over TLS when `tls` is set. Each holds
+    /// with `proxy` on its own task. Each holds
     /// one of `slots` while open; with none free, new clients wait in the
     /// listen backlog.
-    async fn accept(
-        &self,
-        listener: TcpListener,
-        proxy: Arc<Proxy>,
-        tls: Option<TlsAcceptor>,
-        slots: Arc<Semaphore>,
-    ) {
+    async fn accept(&self, listener: TcpListener, proxy: Arc<Proxy>, slots: Arc<Semaphore>) {
         loop {
             let slot = tokio::select! {
                 () = self.stop.cancelled() => return,
@@ -386,27 +346,12 @@ impl Listening {
             let proxy = Arc::clone(&proxy);
             let builder = self.builder.clone();
             let stop = self.stop.clone();
-            let tls = tls.clone();
             // The slot goes with the stream, into a WebSocket it upgrades to.
             let stream = Slotted::new(stream, slot);
             self.conns.spawn(async move {
                 let peer = proxy.peer(peer).await;
-                let served = match tls {
-                    None => {
-                        let io = FirstBytes::new(stream, HEADER_READ_TIMEOUT);
-                        serve(io, &builder, proxy, peer, &stop).await
-                    }
-                    Some(tls) => {
-                        match tokio::time::timeout(HEADER_READ_TIMEOUT, tls.accept(stream)).await {
-                            Ok(Ok(stream)) => {
-                                let io = FirstBytes::new(stream, HEADER_READ_TIMEOUT);
-                                serve(io, &builder, proxy, peer, &stop).await
-                            }
-                            // A failed or stalled handshake: nothing to serve.
-                            Ok(Err(_)) | Err(_) => return,
-                        }
-                    }
-                };
+                let io = FirstBytes::new(stream, HEADER_READ_TIMEOUT);
+                let served = serve(io, &builder, proxy, peer, &stop).await;
                 if let Err(err) = served {
                     tracing::debug!(peer = %peer.addr, error = %err, "connection ended with an error");
                 }

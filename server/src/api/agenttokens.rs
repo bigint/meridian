@@ -98,8 +98,7 @@ struct TokenRow {
 
 /// The command that runs an agent by hand with a token: `meridian-node
 /// agent`, which only reports what runs, from this release's image (the
-/// latest in development), from where Meridian's own came from, and with
-/// Meridian's certificate pin when it has one. Servers join from Servers,
+/// latest in development), from where Meridian's own came from. Servers join from Servers,
 /// Add server; a token here is for an agent run another way. It reads the
 /// host through /host, mounted as `install.sh` mounts it. Docker's socket
 /// has no read-only mode: whoever holds it has the whole Docker API, so it
@@ -107,14 +106,9 @@ struct TokenRow {
 fn install_line(config: &Config) -> String {
     let image = release(config).unwrap_or("latest");
     let url = config.url.as_str().trim_end_matches('/');
-    let pin = if config.pin.is_empty() {
-        String::new()
-    } else {
-        format!(" -e MERIDIAN_PIN={}", config.pin)
-    };
     format!(
         r"docker run -d --name meridian-agent --restart unless-stopped \
-  -e MERIDIAN_URL={url} -e MERIDIAN_TOKEN=<token>{pin} \
+  -e MERIDIAN_URL={url} -e MERIDIAN_TOKEN=<token> \
   -v /var/run/docker.sock:/var/run/docker.sock -v /proc:/host/proc:ro \
   -v /etc/machine-id:/host/etc/machine-id:ro -v /etc/hostname:/host/etc/hostname:ro \
   {images}/meridian-node:{image} agent",

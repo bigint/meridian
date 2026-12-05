@@ -35,13 +35,12 @@ struct Cli {
 )]
 enum Command {
     /// Keep this server's containers as Meridian wants them, and run the
-    /// agent. Reads MERIDIAN_URL, MERIDIAN_TOKEN, MERIDIAN_PIN,
-    /// MERIDIAN_PROXY_IMAGE, MERIDIAN_PROXY_SOCKET, MERIDIAN_CLOUDFLARED_IMAGE,
+    /// agent. Reads MERIDIAN_URL, MERIDIAN_TOKEN, MERIDIAN_PROXY_IMAGE, MERIDIAN_PROXY_SOCKET, MERIDIAN_CLOUDFLARED_IMAGE,
     /// DOCKER_HOST, MERIDIAN_NODE_STATE, MERIDIAN_MESH_KEY and the agent's
     /// settings.
     Run(RunArgs),
     /// Only observe this server for Meridian. Reads MERIDIAN_URL,
-    /// MERIDIAN_TOKEN, MERIDIAN_PIN, DOCKER_HOST, MERIDIAN_INTERVAL,
+    /// MERIDIAN_TOKEN, DOCKER_HOST, MERIDIAN_INTERVAL,
     /// MERIDIAN_LABELS, MERIDIAN_LIVE, MERIDIAN_LOGS and MERIDIAN_STATE_DIR.
     Agent(AgentArgs),
     /// Print this server's WireGuard public key, making the key once. Reads
@@ -68,7 +67,7 @@ struct AgentArgs {
 /// Runs `meridian-node` on the process's arguments: the exit code is the
 /// command's.
 pub fn main() -> ExitCode {
-    meridian_proto::pin::install_provider();
+    meridian_proto::tls::install_provider();
     exit_code(BINARY, dispatch(Cli::parse()))
 }
 

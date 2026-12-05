@@ -10,7 +10,7 @@ mod sampler;
 mod tail;
 mod tailer;
 
-use meridian_proto::pin::TlsError;
+use meridian_proto::tls::TlsError;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 

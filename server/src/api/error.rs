@@ -68,11 +68,6 @@ pub enum ApiError {
 }
 
 impl ApiError {
-    /// 400 `{"error": "That request couldn't be read."}`.
-    pub fn unreadable() -> Self {
-        Self::Unreadable
-    }
-
     /// 401 `{"error": "Not signed in."}`.
     pub fn not_signed_in() -> Self {
         Self::NotSignedIn

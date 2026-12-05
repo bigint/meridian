@@ -58,9 +58,6 @@ pub struct RunArgs {
     /// The plain HTTP listener.
     #[arg(long, default_value = ":80", value_parser = listen_addr)]
     pub http: SocketAddr,
-    /// The HTTPS listener, served only with a fallback certificate.
-    #[arg(long, default_value = ":443", value_parser = listen_addr)]
-    pub https: SocketAddr,
     /// The listener for this node's Cloudflare Tunnel connector.
     #[arg(long, default_value = ":8080", value_parser = listen_addr)]
     pub tunnel: SocketAddr,
@@ -74,13 +71,7 @@ pub struct RunArgs {
     /// beside it.
     #[arg(long, default_value = DEFAULT_STATE)]
     pub state: PathBuf,
-    /// The certificate served on the HTTPS listener (PEM).
-    #[arg(long, requires = "fallback_key")]
-    pub fallback_cert: Option<PathBuf>,
-    /// The fallback certificate's private key (PEM).
-    #[arg(long, requires = "fallback_cert")]
-    pub fallback_key: Option<PathBuf>,
-    /// The only service the plain HTTP and HTTPS listeners serve; repeat
+    /// The only service the plain HTTP listener serves; repeat
     /// for more. Every other service is served on the tunnel and mesh
     /// listeners alone, so a proxy whose ports are published, as the
     /// control server's is for Meridian, never serves a site past

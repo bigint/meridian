@@ -123,7 +123,6 @@ pub struct Proxy {
     /// Which peers are a proxy the proxy trusts, a Cloudflare Tunnel
     /// connector or another node's proxy, whose forwarding headers count.
     trust: Arc<Trust>,
-    tls: bool,
     log: AccessLog,
     client: UpstreamClient,
 }
@@ -144,7 +143,6 @@ impl Proxy {
             remote: None,
             only: None,
             trust: Arc::new(Trust::Nobody),
-            tls: false,
             log,
             client,
         }
@@ -170,12 +168,6 @@ impl Proxy {
         self
     }
 
-    #[must_use]
-    pub fn over_tls(mut self) -> Self {
-        self.tls = true;
-        self
-    }
-
     /// The peer at `addr`, and whether this listener trusts it.
     pub async fn peer(&self, addr: SocketAddr) -> Peer {
         Peer {
@@ -196,7 +188,7 @@ impl Proxy {
         let Some(mut route) = self.route(&host) else {
             return not_found();
         };
-        let line = self.access_line(&req, &host, peer, &route);
+        let line = Self::access_line(&req, &host, peer, &route);
         let client_ip = line.client_ip.clone();
         // Logs 499 if the client goes away before the response is ready,
         // which drops this future.
@@ -209,7 +201,7 @@ impl Proxy {
 
         let upgrade = upgrade_protocol(&req);
         let client_upgrade = upgrade.is_some().then(|| hyper::upgrade::on(&mut req));
-        let outgoing = match self.outgoing(req, &route.target, &host, peer, &client_ip, upgrade) {
+        let outgoing = match Self::outgoing(req, &route.target, &host, peer, &client_ip, upgrade) {
             Ok(outgoing) => outgoing,
             Err(err) => {
                 tracing::warn!(target = route.target, error = %report(&err), "invalid target");
@@ -385,7 +377,6 @@ impl Proxy {
     /// to the routing host, the hop-by-hop headers dropped and the
     /// forwarding headers set, `X-Real-Ip` to `client_ip`.
     fn outgoing(
-        &self,
         req: Request<Incoming>,
         target: &str,
         host: &str,
@@ -427,8 +418,6 @@ impl Proxy {
         // A trusted proxy's scheme stands: the visitor's, not the hop's.
         let proto = match header(headers, &X_FORWARDED_PROTO) {
             "https" if peer.trusted => "https",
-            "http" if peer.trusted => "http",
-            _ if self.tls => "https",
             _ => "http",
         };
         for name in [
@@ -469,13 +458,7 @@ impl Proxy {
     }
 
     /// The request's access line, everything but its outcome.
-    fn access_line(
-        &self,
-        req: &Request<Incoming>,
-        host: &str,
-        peer: Peer,
-        route: &Route,
-    ) -> AccessLine {
+    fn access_line(req: &Request<Incoming>, host: &str, peer: Peer, route: &Route) -> AccessLine {
         let headers = req.headers();
         let peer_ip = peer.addr.ip().to_string();
         let (client_ip, country, cf_ray) = if peer.trusted {
@@ -521,7 +504,7 @@ impl Proxy {
             resp_content_length: 0,
             user_agent: header(headers, &USER_AGENT).to_owned(),
             proto: proto(req.version()).to_owned(),
-            scheme: if self.tls { "https" } else { "http" }.to_owned(),
+            scheme: "http".to_owned(),
             cf_ray,
         }
     }

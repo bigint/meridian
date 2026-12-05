@@ -20,9 +20,9 @@ pub mod container;
 pub mod duration;
 pub mod fs;
 pub mod node;
-pub mod pin;
 pub mod proxy;
 pub mod runtime;
+pub mod tls;
 
 use std::fmt::Write as _;
 

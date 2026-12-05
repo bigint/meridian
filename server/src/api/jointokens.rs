@@ -113,10 +113,6 @@ fn join_line(config: &Config, roles: &[&str], token: &str) -> String {
         line.push_str(" --version ");
         line.push_str(release);
     }
-    if !config.pin.is_empty() {
-        line.push_str(" --pin ");
-        line.push_str(&config.pin);
-    }
     line
 }
 

@@ -9,8 +9,8 @@ use std::time::Duration;
 use futures_util::{SinkExt as _, StreamExt as _};
 use meridian_proto::agent::line::{Hello, LINE_PATH, LINE_PROTOCOL, ServerMessage};
 use meridian_proto::duration::format_duration;
-use meridian_proto::pin::{self, TlsError};
 use meridian_proto::runtime::report;
+use meridian_proto::tls::{self, TlsError};
 use tokio::net::TcpStream;
 use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep, sleep_until, timeout};
@@ -134,7 +134,7 @@ pub struct Leases {
 
 impl Line {
     pub fn new(config: &Config, server: &meridian::Config) -> Result<(Self, Leases), TlsError> {
-        let connector = Connector::Rustls(Arc::new(pin::client_config(server.pin)?));
+        let connector = Connector::Rustls(Arc::new(tls::client_config()?));
         let url = &server.url;
         let origin = {
             let host = url.host_str().unwrap_or_default();

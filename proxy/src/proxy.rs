@@ -1,9 +1,11 @@
 //! The proxy: routes each request by host to its service's current target,
 //! or on to another node's proxy, and logs it once it has finished.
 //!
-//! A request holds a [`Lease`] on its target until its response body has
-//! been sent, or its WebSocket has closed, so a deploy or remove can drain
-//! the old target before its container stops.
+//! A request served by this node's copy of its service holds a [`Lease`] on
+//! that target until its response body has been sent, or its WebSocket has
+//! closed, so a deploy or remove can drain the old target before its
+//! container stops. One served by another node's copy holds none here, and
+//! is logged there.
 
 use std::net::SocketAddr;
 use std::pin::Pin;
@@ -20,7 +22,6 @@ use http::header::{
 use http::request::Parts;
 use http::uri::PathAndQuery;
 use http::{Extensions, Request, Response, StatusCode, Uri, Version};
-use http_body_util::{BodyExt, Either, Full};
 use hyper::body::{Body, Frame, Incoming, SizeHint};
 use hyper::upgrade::OnUpgrade;
 use hyper_util::client::legacy::Client;
@@ -34,7 +35,7 @@ use crate::remote::Remote;
 use crate::service::Service;
 use crate::table::{Lease, Table, Target, host_only};
 use crate::trust::Trust;
-use crate::upstream::{Capped, Progress, Saturated, StallBody};
+use crate::upstream::{Capped, Lent, Progress, Saturated, StallBody};
 use meridian_proto::runtime::report;
 
 /// nginx's status for a client that went away before its response was
@@ -70,16 +71,9 @@ const HOP_BY_HOP: [HeaderName; 9] = [
     UPGRADE,
 ];
 
-/// What the proxy sends a backend: the client's body, streamed, or read
-/// whole for a request that may go to a second address, which an
-/// [`Incoming`] can't.
-type UpstreamBody = Either<StallBody<Incoming>, Full<Bytes>>;
-
-/// The largest request body read whole before it is sent, so the request
-/// can go to another copy of the service when the first can't be reached:
-/// form posts, logins and API writes. A larger one, or one of unknown
-/// length, is streamed and goes once.
-const MAX_KEPT_BODY: u64 = 64 * 1024;
+/// What the proxy sends a backend: the client's body, streamed, and lent so
+/// that a request whose connect failed can go to a second address.
+type UpstreamBody = StallBody<Lent<Incoming>>;
 
 /// The client for backends: HTTP/1.1, pooled, its connections capped.
 pub type UpstreamClient = Client<Capped<HttpConnector>, UpstreamBody>;
@@ -206,10 +200,6 @@ impl Proxy {
 
         let upgrade = upgrade_protocol(&req);
         let client_upgrade = upgrade.is_some().then(|| hyper::upgrade::on(&mut req));
-        // Only a request whose body is kept whole can be sent twice.
-        if !keepable(req.body()) {
-            route.fallback = None;
-        }
         let outgoing = match self.outgoing(req, &route.target, &host, peer, &client_ip, upgrade) {
             Ok(outgoing) => outgoing,
             Err(err) => {
@@ -217,7 +207,7 @@ impl Proxy {
                 return pending.respond_empty(StatusCode::BAD_GATEWAY);
             }
         };
-        let response = match self.send(outgoing, &route, &mut pending).await {
+        let response = match self.send(outgoing, &route, &host, &mut pending).await {
             Ok(response) => response,
             Err(status) => return pending.respond_empty(status),
         };
@@ -234,8 +224,9 @@ impl Proxy {
     /// can't be reached (on the tunnel listener, which has the remote
     /// routes); else a copy on another node. While this node's copy is
     /// taken as unreachable, the other node's copy comes first and this one
-    /// is the fallback, so a request that can go only once doesn't fail on
-    /// it.
+    /// is the fallback, so requests don't each wait on a connect bound to
+    /// fail; such a request holds no lease on this node's copy unless it
+    /// falls back to it.
     fn route(&self, host: &str) -> Option<Route> {
         if let Some((service, lease)) = self.table.acquire(host) {
             let local = Arc::clone(lease.target());
@@ -244,16 +235,18 @@ impl Proxy {
                 .as_ref()
                 .and_then(|remote| remote.pick(host))
                 .map(|(target, _)| target);
-            let (target, fallback) = match remote {
-                Some(remote) if local.is_unreachable() => (remote, Some(local.addr().to_owned())),
-                remote => (local.addr().to_owned(), remote),
+            let (target, fallback, lease) = match remote {
+                Some(remote) if local.is_unreachable() => {
+                    (remote, Some(local.addr().to_owned()), None)
+                }
+                remote => (local.addr().to_owned(), remote, Some(lease)),
             };
             return Some(Route {
                 target,
                 fallback,
                 service: Some(service),
                 local: Some(local),
-                lease: Some(lease),
+                lease,
             });
         }
         let (target, fallback) = self.remote.as_ref()?.pick(host)?;
@@ -267,90 +260,87 @@ impl Proxy {
     }
 
     /// Sends `outgoing` to the route's target and, when that can't be
-    /// reached and the route has a fallback, once more to the fallback, its
-    /// body read whole first: a request that never connected never left.
-    /// Failures are logged and answered with their status: 408 for a
-    /// client whose body stalled, 400 for one whose body broke off, 504 for
-    /// a backend that never answered, else 502.
+    /// reached and the route has a fallback, once more to the fallback: a
+    /// request that never connected never left, nor did any of its body.
+    /// Falling back to this node's copy, it leases the copy serving `host`
+    /// now, which a deploy may have put in place meanwhile. Failures are
+    /// logged and answered with their status: 408 for a client whose body
+    /// stalled, 504 for a backend that never answered, else 502.
     async fn send(
         &self,
         outgoing: Request<Incoming>,
         route: &Route,
+        host: &str,
         pending: &mut Guard,
     ) -> Result<Response<Incoming>, StatusCode> {
-        let sent = |target: &str, result: Result<Response<Incoming>, Failure>| {
-            route.note(
-                target,
-                result
-                    .as_ref()
-                    .map_or_else(Failure::reached, |_| Some(true)),
-            );
-            result.inspect_err(|err| {
-                tracing::warn!(
-                    service = route.service_name(),
-                    target,
-                    error = %err,
-                    "proxy error",
-                );
-            })
-        };
-        let Some(fallback) = &route.fallback else {
-            let progress = Progress::start();
-            let outgoing = outgoing.map(|body| {
-                Either::Left(StallBody::new(
-                    body,
-                    REQUEST_BODY_STALL_TIMEOUT,
-                    progress.clone(),
-                ))
-            });
-            let result = self.request(outgoing, &progress).await;
-            return sent(&route.target, result).map_err(|err| {
-                if progress.stalled() {
-                    StatusCode::REQUEST_TIMEOUT
-                } else {
-                    err.status()
+        let sent =
+            |target: &str, local: Option<&Target>, result: Result<Response<Incoming>, Failure>| {
+                // Notes on this node's own copy whether the request reached it.
+                match (
+                    local,
+                    result
+                        .as_ref()
+                        .map_or_else(Failure::reached, |_| Some(true)),
+                ) {
+                    (Some(local), Some(true)) => local.reached(),
+                    (Some(local), Some(false)) => local.unreachable(),
+                    _ => {}
                 }
-            });
-        };
+                result.inspect_err(|err| {
+                    tracing::warn!(
+                        service = route.service_name(),
+                        target,
+                        error = %err,
+                        "proxy error",
+                    );
+                })
+            };
         let (parts, body) = outgoing.into_parts();
+        let again = route.fallback.as_ref().map(|_| head(&parts));
+        let body = Lent::new(body);
+        let kept = body.kept();
         let progress = Progress::start();
-        let body = match StallBody::new(body, REQUEST_BODY_STALL_TIMEOUT, progress.clone())
-            .collect()
-            .await
-        {
-            Ok(body) => body.to_bytes(),
-            Err(err) => {
-                tracing::warn!(
-                    service = route.service_name(),
-                    error = %report(&*err),
-                    "request body",
-                );
-                return Err(if progress.stalled() {
-                    StatusCode::REQUEST_TIMEOUT
-                } else {
-                    StatusCode::BAD_REQUEST
-                });
-            }
-        };
-        let retry = match retargeted(&parts, fallback, body.clone()) {
-            Ok(retry) => Some(retry),
-            Err(err) => {
-                tracing::warn!(target = fallback, error = %report(&err), "invalid target");
-                None
-            }
-        };
-        let first = Request::from_parts(parts, Either::Right(Full::new(body)));
-        let result = self.request(first, &Progress::start()).await;
-        let err = match sent(&route.target, result) {
+        let first = Request::from_parts(parts, upstream_body(body, &progress));
+        let result = self.request(first, &progress).await;
+        let err = match sent(&route.target, route.local_at(&route.target), result) {
             Ok(response) => return Ok(response),
             Err(err) => err,
         };
-        let Some(retry) = retry.filter(|_| err.is_connect()) else {
-            return Err(err.status());
+        let failed = err.status(&progress);
+        let (Some(fallback), Some(mut again)) =
+            (&route.fallback, again.filter(|_| err.is_connect()))
+        else {
+            return Err(failed);
         };
-        pending.retarget(fallback);
-        let result = self.request(retry, &Progress::start()).await;
-        sent(fallback, result).map_err(|err| err.status())
+        let Some(body) = kept.take() else {
+            return Err(failed);
+        };
+        let (fallback, lease) = if route.local_at(fallback).is_some() {
+            let Some((_, lease)) = self.table.acquire(host) else {
+                return Err(failed);
+            };
+            (lease.target().addr().to_owned(), Some(lease))
+        } else {
+            (fallback.clone(), None)
+        };
+        match upstream_uri(again.uri(), &fallback) {
+            Ok(uri) => *again.uri_mut() = uri,
+            Err(err) => {
+                tracing::warn!(target = fallback, error = %report(&err), "invalid target");
+                return Err(failed);
+            }
+        }
+        let local = lease.as_ref().map(|lease| Arc::clone(lease.target()));
+        let service = if lease.is_some() {
+            route.service_name()
+        } else {
+            REMOTE_SERVICE
+        };
+        pending.retarget(&fallback, service, lease);
+        let progress = Progress::start();
+        let retry = again.map(|()| upstream_body(Lent::new(body), &progress));
+        let result = self.request(retry, &progress).await;
+        sent(&fallback, local.as_deref(), result).map_err(|err| err.status(&progress))
     }
 
     /// Sends `req`, waiting for its response headers until the backend has
@@ -510,7 +500,7 @@ impl Proxy {
             time: String::new(),
             level: ACCESS_LEVEL.to_owned(),
             msg: ACCESS_MSG.to_owned(),
-            service: route.service_name().to_owned(),
+            service: route.logged_service().to_owned(),
             target: route.target.clone(),
             host: host_only(host).to_owned(),
             path: req.uri().path().to_owned(),
@@ -565,8 +555,10 @@ impl Failure {
         Some(false)
     }
 
-    fn status(&self) -> StatusCode {
+    /// The status to answer with, given how the request's body went.
+    fn status(&self, progress: &Progress) -> StatusCode {
         match self {
+            _ if progress.stalled() => StatusCode::REQUEST_TIMEOUT,
             Self::Client(_) => StatusCode::BAD_GATEWAY,
             Self::TimedOut => StatusCode::GATEWAY_TIMEOUT,
         }
@@ -588,30 +580,34 @@ impl std::fmt::Display for Failure {
 /// Where one request goes.
 struct Route {
     target: String,
-    /// Where the request goes when `target` can't be reached: another
-    /// copy of the service. Only a request whose body is kept whole (see
-    /// [`MAX_KEPT_BODY`]) goes again.
+    /// Where the request goes when its connect to `target` fails: another
+    /// copy of the service.
     fallback: Option<String>,
     /// `None` for a remote route.
     service: Option<Arc<Service>>,
     /// This node's own copy of the service, the target or the fallback;
     /// `None` for a remote route.
     local: Option<Arc<Target>>,
-    /// `None` for a remote route: another node's proxy drains its own.
+    /// The lease on `local` while it is the target; `None` otherwise: a
+    /// request going to another node's copy holds none here, as that
+    /// node's proxy drains its own.
     lease: Option<Lease>,
 }
 
 impl Route {
-    /// Notes on this node's own copy, when `addr` is its address, whether
-    /// a request reached it (see [`Failure::reached`]).
-    fn note(&self, addr: &str, reached: Option<bool>) {
-        let Some(local) = self.local.as_ref().filter(|local| local.addr() == addr) else {
-            return;
-        };
-        match reached {
-            Some(true) => local.reached(),
-            Some(false) => local.unreachable(),
-            None => {}
+    /// This node's own copy of the service, when `addr` is its address.
+    fn local_at(&self, addr: &str) -> Option<&Target> {
+        self.local.as_deref().filter(|local| local.addr() == addr)
+    }
+
+    /// The access line's service for the route's target: the service's own
+    /// name at this node's copy, else [`REMOTE_SERVICE`], as the other
+    /// node's proxy logs it under the service's name itself.
+    fn logged_service(&self) -> &str {
+        if self.local_at(&self.target).is_some() {
+            self.service_name()
+        } else {
+            REMOTE_SERVICE
         }
     }
 
@@ -665,10 +661,14 @@ impl Pending {
 struct Guard(Option<Pending>);
 
 impl Guard {
-    /// Logs the request as sent to `target`.
-    fn retarget(&mut self, target: &str) {
+    /// Logs the request as sent to `target`, under `service`, holding
+    /// `lease` there in place of the lease it held: none when `target` is
+    /// another node's copy.
+    fn retarget(&mut self, target: &str, service: &str, lease: Option<Lease>) {
         if let Some(pending) = &mut self.0 {
             target.clone_into(&mut pending.line.target);
+            service.clone_into(&mut pending.line.service);
+            pending.lease = lease;
         }
     }
 
@@ -878,31 +878,21 @@ fn upstream_uri(uri: &Uri, target: &str) -> Result<Uri, http::Error> {
         .build()
 }
 
-/// Whether `body` can be read whole before it is sent, so its request can
-/// go twice: it is empty, or its known length is at most
-/// [`MAX_KEPT_BODY`].
-fn keepable(body: &Incoming) -> bool {
-    body.is_end_stream()
-        || body
-            .size_hint()
-            .upper()
-            .is_some_and(|len| len <= MAX_KEPT_BODY)
+/// `body` as sent to a backend: lent, and failing once it stalls, as
+/// `progress` notes.
+fn upstream_body(body: Lent<Incoming>, progress: &Progress) -> UpstreamBody {
+    StallBody::new(body, REQUEST_BODY_STALL_TIMEOUT, progress.clone())
 }
 
-/// A copy of the request `parts` describe, with `body`, sent to `target`
-/// instead.
-fn retargeted(
-    parts: &Parts,
-    target: &str,
-    body: Bytes,
-) -> Result<Request<UpstreamBody>, http::Error> {
-    let mut req = Request::builder()
-        .method(parts.method.clone())
-        .version(parts.version)
-        .uri(upstream_uri(&parts.uri, target)?)
-        .body(Either::Right(Full::new(body)))?;
-    *req.headers_mut() = parts.headers.clone();
-    Ok(req)
+/// A copy of the request `parts` describe, to send again, its body still to
+/// come.
+fn head(parts: &Parts) -> Request<()> {
+    let mut req = Request::new(());
+    parts.method.clone_into(req.method_mut());
+    *req.version_mut() = parts.version;
+    parts.uri.clone_into(req.uri_mut());
+    parts.headers.clone_into(req.headers_mut());
+    req
 }
 
 /// The protocol an HTTP/1.1 request asks to switch to, when it asks.

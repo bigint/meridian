@@ -1,5 +1,7 @@
 //! What bounds a request to a backend: a cap on the connections open to
-//! backends, and a deadline on a request body that stops arriving.
+//! backends, and a deadline on a request body that stops arriving; and a
+//! request body that can be taken back while its backend hasn't asked for
+//! it.
 
 use std::error::Error as StdError;
 use std::fmt;
@@ -235,6 +237,92 @@ where
         self.body.size_hint()
     }
 }
+
+/// A request body that stays the proxy's until its backend first asks for
+/// any of it. A request whose connect failed never did, so its body, however
+/// long and whether or not its length is known, can be taken back with
+/// [`Kept::take`] and sent to another address.
+pub struct Lent<B> {
+    kept: Kept<B>,
+    /// The body, once the backend has asked for it.
+    body: Option<B>,
+}
+
+/// The way back to a [`Lent`] body.
+pub struct Kept<B>(Arc<Mutex<Option<B>>>);
+
+impl<B> Lent<B> {
+    pub fn new(body: B) -> Self {
+        Self {
+            kept: Kept(Arc::new(Mutex::new(Some(body)))),
+            body: None,
+        }
+    }
+
+    /// The way to take the body back while the backend hasn't asked for it.
+    pub fn kept(&self) -> Kept<B> {
+        Kept(Arc::clone(&self.kept.0))
+    }
+
+    /// `look` at the body, wherever it is; `None` once taken back.
+    fn look<T>(&self, look: impl FnOnce(&B) -> T) -> Option<T> {
+        match &self.body {
+            Some(body) => Some(look(body)),
+            None => self
+                .kept
+                .0
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .as_ref()
+                .map(look),
+        }
+    }
+}
+
+impl<B> Kept<B> {
+    /// The body, unless its backend has asked for some of it.
+    pub fn take(&self) -> Option<B> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).take()
+    }
+}
+
+impl<B> Body for Lent<B>
+where
+    B: Body<Data = Bytes> + Unpin,
+    B::Error: Into<BoxError>,
+{
+    type Data = Bytes;
+    type Error = BoxError;
+
+    fn poll_frame(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<Frame<Bytes>, BoxError>>> {
+        let this = &mut *self;
+        if this.body.is_none() {
+            this.body = this.kept.take();
+        }
+        let Some(body) = &mut this.body else {
+            return Poll::Ready(Some(Err(Box::new(TakenBack))));
+        };
+        Pin::new(body)
+            .poll_frame(cx)
+            .map(|frame| frame.map(|frame| frame.map_err(Into::into)))
+    }
+
+    fn is_end_stream(&self) -> bool {
+        self.look(B::is_end_stream).unwrap_or(false)
+    }
+
+    fn size_hint(&self) -> SizeHint {
+        self.look(B::size_hint).unwrap_or_default()
+    }
+}
+
+/// A [`Lent`] body asked for after it was taken back.
+#[derive(Debug, thiserror::Error)]
+#[error("the request body went to another address")]
+struct TakenBack;
 
 /// A request body that stopped arriving.
 #[derive(Debug)]

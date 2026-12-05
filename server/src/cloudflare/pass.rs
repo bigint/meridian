@@ -1,6 +1,7 @@
 //! One pass of the reconciler: make or adopt the tunnel, read its status and
 //! change its token once a node that had it is removed (hanging up the
-//! connectors with the old token only once the nodes run the new one), then
+//! removed node's connector as soon as a connector with the new token serves,
+//! and the live nodes' old ones once the nodes run the new one), then
 //! make, point and delete DNS records so that each of every service's
 //! domains is a CNAME to it. Records changed or deleted by hand at Cloudflare
 //! are put back. A record that fails is a problem of the pass, and the rest
@@ -22,10 +23,11 @@ use crate::store::{self, Store};
 use crate::vault::{Binding, Vault};
 use crate::{desired, servers};
 
-/// How long the connectors still running the tunnel's old token wait, at
-/// most, for every fetching node to run one with the new token: past it,
-/// they are hung up as soon as any connector runs the new one. A node busy
-/// with a long deploy replaces its connector only once that is done.
+/// How long the live nodes' connectors still running the tunnel's old token
+/// wait, at most, for every fetching node to run one with the new token:
+/// past it, they are hung up as soon as any connector runs the new one. A
+/// node busy with a long deploy replaces its connector only once that is
+/// done. Any other connector with the old token never waits this long.
 const STALE_FOR: time::Duration = time::Duration::minutes(10);
 
 /// A pass in progress.
@@ -147,7 +149,6 @@ impl<'a> Pass<'a> {
                 )),
             }
         } else if let Some(tunnel) = tunnel
-            && !row.stale_connectors.is_empty()
             && let Err(err) = self.retire(&row, &tunnel_id, &tunnel).await
         {
             self.problem(format!(
@@ -177,13 +178,15 @@ impl<'a> Pass<'a> {
             .set_tunnel_secret(account, tunnel_id, &STANDARD.encode(secret))
             .await?;
         // Read after the secret changed: no connector can join with the old
-        // token from here on, and none has the new one yet.
+        // token from here on, and none has the new one yet. A connector this
+        // listing misses is still found by when it connected (see
+        // [`Pass::retire`]).
         let stale: Vec<String> = self
             .client
             .get_tunnel(account, tunnel_id)
             .await?
             .connectors()
-            .into_iter()
+            .into_keys()
             .map(str::to_owned)
             .collect();
         let token = self.client.tunnel_token(account, tunnel_id).await?;
@@ -205,61 +208,87 @@ impl<'a> Pass<'a> {
         Ok(())
     }
 
-    /// Hangs up the connectors still running the tunnel's old token, once
-    /// no node needs them: when each node whose meridian-node fetches its
-    /// desired state (and so has the new token) runs a connector with the
-    /// new one, or, past [`STALE_FOR`], as soon as any connector does. Until
-    /// then they keep serving, and each node stops its own only once its new
-    /// one has connected, so a new token never leaves the tunnel with no
-    /// connector. A hung-up connector can't connect again: its token no
-    /// longer works.
+    /// Hangs up the connectors still running the tunnel's old token: those
+    /// listed when it changed, and any connected from before it changed,
+    /// which that one listing can miss (it may lag, or a connector be
+    /// mid-reconnect); none can have connected since with the old token.
+    /// Nothing is hung up while no connector with the new token serves, so
+    /// a new token never leaves the tunnel with no connector. Once one does,
+    /// a connector from an address no live node has (a removed node's) is
+    /// hung up at once. A live node's waits until each node whose
+    /// meridian-node fetches its desired state (and so has the new token)
+    /// runs a connector with the new one, counted by address so a connector
+    /// listed twice while it restarts counts once, or, past [`STALE_FOR`],
+    /// goes at once too; meanwhile each node stops its own only once its new
+    /// one has connected. A hung-up connector can't connect again: its token
+    /// no longer works.
     async fn retire(
         &mut self,
         row: &TunnelRow,
         tunnel_id: &str,
         tunnel: &Tunnel,
     ) -> Result<(), CloudflareError> {
-        let stale: BTreeSet<&str> = row.stale_connectors.iter().map(String::as_str).collect();
-        let left: Vec<&str> = tunnel
-            .connectors()
-            .into_iter()
-            .filter(|id| stale.contains(id))
+        let listed: BTreeSet<&str> = row.stale_connectors.iter().map(String::as_str).collect();
+        let (old, fresh): (Vec<_>, Vec<_>) = tunnel.connectors().into_values().partition(|c| {
+            listed.contains(c.id) || c.opened_at.is_some_and(|at| at < row.updated_at)
+        });
+        if old.is_empty() {
+            if !row.stale_connectors.is_empty() {
+                let mut tx = self.store.write().await?;
+                rows::clear_stale_connectors(&mut *tx).await?;
+                tx.commit().await?;
+            }
+            return Ok(());
+        }
+        let now = store::now();
+        let overdue = now - row.updated_at > STALE_FOR;
+        if !fresh.iter().any(|c| c.serving) {
+            if overdue {
+                self.problem(
+                    "No node runs a connector with the tunnel's new token yet, so the connectors with the old one, a removed node's among them, keep serving".to_owned(),
+                );
+            }
+            return Ok(());
+        }
+        let nodes = servers::live_nodes(self.store.read()).await?;
+        let live: BTreeSet<&str> = nodes
+            .iter()
+            .filter_map(|n| n.public_ip.as_deref())
             .collect();
-        if !left.is_empty() {
-            let fresh = tunnel
-                .serving()
-                .into_iter()
-                .filter(|id| !stale.contains(id))
-                .count();
-            let now = store::now();
-            let fetching = servers::live_nodes(self.store.read())
-                .await?
-                .iter()
-                .filter(|node| desired::node_fetching(node, now))
-                .count();
-            let overdue = now - row.updated_at > STALE_FOR;
-            if fresh == 0 || (fresh < fetching && !overdue) {
-                if overdue {
-                    self.problem(
-                        "No node runs a connector with the tunnel's new token yet, so the connectors with the old one, a removed node's among them, keep serving".to_owned(),
-                    );
-                }
-                return Ok(());
-            }
-            let account = &self.settings.account_id;
-            for client_id in &left {
-                self.client
-                    .drop_connector(account, tunnel_id, client_id)
-                    .await?;
-            }
+        let fetching = nodes
+            .iter()
+            .filter(|node| desired::node_fetching(node, now))
+            .count();
+        let fresh_nodes = fresh
+            .iter()
+            .filter(|c| c.serving && !c.origin_ip.is_empty())
+            .map(|c| c.origin_ip)
+            .collect::<BTreeSet<_>>()
+            .len();
+        let all_fresh = fresh_nodes >= fetching || overdue;
+        let hang_up: Vec<&str> = old
+            .iter()
+            .filter(|c| all_fresh || !live.contains(c.origin_ip))
+            .map(|c| c.id)
+            .collect();
+        let account = &self.settings.account_id;
+        for client_id in &hang_up {
+            self.client
+                .drop_connector(account, tunnel_id, client_id)
+                .await?;
+        }
+        if !hang_up.is_empty() {
             tracing::info!(
-                connectors = left.len(),
+                connectors = hang_up.len(),
                 "cloudflare: hung up the connectors running the tunnel's old token"
             );
         }
-        let mut tx = self.store.write().await?;
-        rows::clear_stale_connectors(&mut *tx).await?;
-        tx.commit().await?;
+        // Those left are found again by the next pass, listed or not.
+        if hang_up.len() == old.len() && !row.stale_connectors.is_empty() {
+            let mut tx = self.store.write().await?;
+            rows::clear_stale_connectors(&mut *tx).await?;
+            tx.commit().await?;
+        }
         Ok(())
     }
 

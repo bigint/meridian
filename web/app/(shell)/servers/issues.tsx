@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { isBehind } from "@/components/agents/versions";
 import { CodeBlock } from "@/components/code-block";
@@ -15,14 +16,34 @@ type Issue = {
   badge: string;
   tone: "warn" | "info";
   title: React.ReactNode;
-  meta: string;
+  meta: React.ReactNode;
   command?: string;
 };
 
-// The line that moves a server to a release: that release's installer with
-// the server's roles. A joined server keeps its identity when it runs again.
-const upgradeLine = (s: Server, release: string) =>
-  `curl -fsSL https://github.com/bigint/meridian/releases/download/${release}/install.sh | sh -s -- --role ${s.roles.join(",")} --version ${release}`;
+// How a server that is behind moves to a release. One set up by install.sh
+// has roles: that release's installer with those roles moves it, and it
+// keeps its identity. One with no roles is an agent run by hand with
+// docker; install.sh would make it a full install, so it is run again
+// with the release's image instead, which the line under Agents uses.
+const upgradeOf = (
+  s: Server,
+  release: string
+): Pick<Issue, "meta" | "command"> =>
+  s.roles.length > 0
+    ? {
+        meta: "Servers don't update themselves. Run this on the server as root to move it to Meridian's release.",
+        command: `curl -fsSL https://github.com/bigint/meridian/releases/download/${release}/install.sh | sh -s -- --role ${s.roles.join(",")} --version ${release}`
+      }
+    : {
+        meta: (
+          <>
+            Servers don't update themselves. On the server, run{" "}
+            <code>docker rm -f meridian-agent</code>, then the line under{" "}
+            <Link href="/agents">Agents, Connect an agent</Link> with its token:
+            it runs the <code>meridian-node:{release}</code> image.
+          </>
+        )
+      };
 
 // What is wrong with one server, if anything: its row shows a mark that
 // opens these. release is the one every server should run.
@@ -53,8 +74,7 @@ export const issuesOf = (s: Server, release: string | null): Issue[] => [
               Runs {s.agent_version}; Meridian runs {release}
             </>
           ),
-          meta: "Servers don't update themselves. Run this on the server as root to move it to Meridian's release.",
-          command: upgradeLine(s, release)
+          ...upgradeOf(s, release)
         }
       ]
     : []),

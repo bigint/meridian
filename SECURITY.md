@@ -8,4 +8,4 @@ Include the version, a description and the steps to reproduce. We aim to acknowl
 
 ## Supported versions
 
-Fixes land on `main` and in the next release. Only the latest release is supported. Releases from before December 2026 were an earlier Rails app, which gets no fixes.
+Fixes land on `main` and in the next release. Only the latest v0.2+ release is supported; v0.1.x (the earlier Rails app) is unsupported and gets no fixes.

@@ -24,7 +24,7 @@ Upgrade the control server first: run the install line again with its roles, fro
 curl -fsSL https://github.com/bigint/meridian/releases/download/v1.2.3/install.sh | sh -s -- --role control,builder,node --version v1.2.3
 ```
 
-Servers don't update themselves. Every other server then shows as **Behind** under **Servers**, with the line to run on it: the same, with that server's roles. A server keeps its identity when you run it, and stays on the release it last installed until you do.
+Servers don't update themselves. Every other server then shows as **Behind** under **Servers**, with what to run on it: the same line with that server's roles, or, for an agent run with `docker run` from **Agents → Connect an agent**, `docker rm -f meridian-agent` and that line again with its token, which uses the new release's image. A server keeps its identity when you run it, and stays on the release it last installed until you do.
 
 ## Principles
 

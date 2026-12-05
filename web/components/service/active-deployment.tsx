@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Avatar } from "@/components/avatar";
 import { Legend, StackBar } from "@/components/charts/stack-bar";
 import { ConfirmButton } from "@/components/confirm-button";
+import { PinnedImage, shortImage } from "@/components/deployment/image";
 import { DeploymentStatus } from "@/components/deployment-status";
 import { Icon } from "@/components/icon";
 import { Badge, TimeAgo } from "@/components/page";
@@ -133,7 +134,7 @@ export const ActiveDeployment = ({
               )}
             </div>
             <p className="text-base/6 font-semibold wrap-anywhere">
-              {active.commit_message || active.image || "No commit"}
+              {active.commit_message || shortImage(active.image) || "No commit"}
             </p>
             <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 text-xs text-ink-muted">
               <span className="inline-flex items-center gap-1.5">
@@ -156,7 +157,9 @@ export const ActiveDeployment = ({
             {active.image && (
               <>
                 <dt>Image</dt>
-                <dd className="font-mono text-xs">{active.image}</dd>
+                <dd className="min-w-0">
+                  <PinnedImage image={active.image} className="text-xs" />
+                </dd>
               </>
             )}
             {service.nodes.length > 0 && (

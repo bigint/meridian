@@ -43,13 +43,27 @@ pub fn spawn(state: &AppState, tasks: &mut Tasks) {
         }
     });
 
+    // Branches and images apart: a registry that is down never holds up a
+    // push to a repository.
     every(group, "poll for pushes", github::POLL_INTERVAL, {
         let state = state.clone();
         move || {
             let state = state.clone();
             async move {
-                if let Err(err) = github::poll(&state).await {
+                if let Err(err) = github::poll_repos(&state).await {
                     tracing::warn!(error = report(&err), "poll for pushes");
+                }
+            }
+        }
+    });
+
+    every(group, "poll image tags", github::POLL_INTERVAL, {
+        let state = state.clone();
+        move || {
+            let state = state.clone();
+            async move {
+                if let Err(err) = github::poll_images(&state).await {
+                    tracing::warn!(error = report(&err), "poll image tags");
                 }
             }
         }

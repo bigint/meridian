@@ -141,6 +141,16 @@ pub struct RegistryCredentials {
     pub password: String,
 }
 
+/// The registry an image service's credentials sign in to, and their
+/// username; the password is never answered. They sign in only to an image
+/// on that registry: one on another is pulled without them.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct RegistrySignIn {
+    /// Its host, and port, in lower case; Docker Hub is `docker.io`.
+    pub registry: String,
+    pub username: String,
+}
+
 #[derive(Debug, Clone, Copy, Serialize, ToSchema)]
 pub struct ServiceCreated {
     pub id: i64,
@@ -171,10 +181,9 @@ pub struct ServiceDetail {
     pub domain: Option<String>,
     /// The domains it is served on, in the order they were added.
     pub domains: Vec<String>,
-    /// The username its image's registry is signed in to with, for an
-    /// image from a private registry; the password is never answered.
+    /// The credentials its image is pulled with from a private registry.
     #[schema(required)]
-    pub registry_username: Option<String>,
+    pub registry: Option<RegistrySignIn>,
     /// The nodes it runs on, in id order: every node its project may use,
     /// or the one node a service on one node is pinned to. Empty before
     /// its first deployment, or with no node to run on.

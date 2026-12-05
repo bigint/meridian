@@ -2,14 +2,30 @@
 //! repository service to deploy, so a push to a monorepo deploys only the
 //! services it touches.
 //!
-//! The patterns are gitignore's: `*` and `?` match within one path
-//! segment, `**` any number of segments; a pattern with no slash, or only
-//! a trailing one, matches at any depth, one with another slash from the
-//! repository's root; a pattern that matches a directory matches
+//! The patterns are gitignore's, in part: `*` and `?` match within one
+//! path segment, `**` any number of segments; a pattern with no slash, or
+//! only a trailing one, matches at any depth, one with another slash from
+//! the repository's root; a pattern that matches a directory matches
 //! everything in it; and `!` before a pattern excludes what it matches.
-//! The last pattern a file matches decides.
+//! The last pattern a file matches decides. What gitignore has beyond that,
+//! `#` comments, `\` escapes and `[…]` character classes, is refused
+//! ([`unsupported`]) rather than read as something else.
 
 use super::Settings;
+
+/// What gitignore syntax a watch path uses that watch paths don't have, if
+/// any.
+pub(super) fn unsupported(pattern: &str) -> Option<&'static str> {
+    if pattern.starts_with('#') {
+        Some("can't start with #: watch paths have no comments")
+    } else if pattern.contains('\\') {
+        Some("can't use \\: watch paths have no escapes")
+    } else if pattern.contains(['[', ']']) {
+        Some("can't use [ or ]: watch paths have no character classes")
+    } else {
+        None
+    }
+}
 
 impl Settings {
     /// The patterns a push must change a file of to deploy: the watch

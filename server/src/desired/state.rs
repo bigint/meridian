@@ -314,8 +314,10 @@ async fn unit(
     let domains = service::domains(&mut *conn, svc.id).await?;
     let settings = &d.settings;
     // An image someone else built may be private; one built here never is.
+    // The service's credentials go with it only when they are for its
+    // registry: a node never hands them to another.
     let registry_auth = if settings.source.kind == KIND_IMAGE {
-        service::credentials(&mut *conn, vault, svc.id)
+        service::credentials(&mut *conn, vault, svc.id, &d.image)
             .await
             .map_err(|err| match err {
                 CredentialsError::Store(err) => DesiredError::Store(err),

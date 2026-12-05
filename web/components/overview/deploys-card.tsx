@@ -4,6 +4,7 @@ import Link from "next/link";
 import { toneBg } from "@/components/charts/format";
 import { Legend } from "@/components/charts/stack-bar";
 import { useVars } from "@/components/charts/vars";
+import { PinnedImage } from "@/components/deployment/image";
 import { CardHeader } from "@/components/ui/card";
 import { LivePill } from "@/components/ui/live-pill";
 import { StatusBadge } from "@/components/ui/status";
@@ -93,7 +94,11 @@ const Line = ({
           {tag(d)}
         </Link>
         <span className="min-w-0 flex-1 text-xs text-ink-muted">
-          <Truncate text={commit || d.image} mono />
+          {commit ? (
+            <Truncate text={commit} mono />
+          ) : (
+            <PinnedImage image={d.image} />
+          )}
         </span>
         <span className="shrink-0 text-xs text-ink-muted">{meta}</span>
       </div>

@@ -3,6 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { type Crumb, useCrumbs } from "@/components/crumbs";
+import { PinnedImage } from "@/components/deployment/image";
 import { Icon } from "@/components/icon";
 import { ContainerStats } from "@/components/logs/container-stats";
 import { LogStream } from "@/components/logs/log-stream";
@@ -150,7 +151,7 @@ export const PlacementLogsView = () => {
                 )}
               </span>
             )}
-            {info?.image && <span className="font-mono">{info.image}</span>}
+            {info?.image && <PinnedImage image={info.image} />}
             {info?.started_at && (
               <span>
                 started {clockUtc(info.started_at)},{" "}

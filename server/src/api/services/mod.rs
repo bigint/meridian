@@ -143,12 +143,13 @@ async fn pin_with(
 
 /// For an image `source` of service `id`: its image pinned to the digest
 /// its tag names now, signed in with the service's registry credentials
-/// (see `deployments::Request::image`). Empty for a repository source.
+/// when they are for its registry (see `deployments::Request::image`).
+/// Empty for a repository source.
 async fn pin(state: &AppState, id: i64, source: &Source) -> Result<String, ApiError> {
     if source.kind != KIND_IMAGE {
         return Ok(String::new());
     }
-    let auth = credentials(state.store.read(), state.vault.as_ref(), id)
+    let auth = credentials(state.store.read(), state.vault.as_ref(), id, &source.image)
         .await
         .map_err(|err| match err {
             CredentialsError::NoVault(_) => ApiError::message(StatusCode::CONFLICT, MSG_NO_VAULT),

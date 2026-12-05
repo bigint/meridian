@@ -1691,7 +1691,7 @@ paths:
         required: true
       responses:
         '204':
-          description: Saved.
+          description: 'Saved, for the registry of the service''s image: the staged one when there is one.'
         '400':
           $ref: '#/components/responses/Unreadable'
         '401':
@@ -1703,7 +1703,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '409':
-          description: Credentials need MERIDIAN_SECRETS_KEY, which isn't set.
+          description: The service builds from a repository, which takes no registry credentials; or credentials need MERIDIAN_SECRETS_KEY, which isn't set.
           content:
             application/json:
               schema:
@@ -4176,6 +4176,21 @@ components:
           description: |-
             The password, or a token, such as a GitHub token that can read
             packages for GHCR.
+    RegistrySignIn:
+      type: object
+      description: |-
+        The registry an image service's credentials sign in to, and their
+        username; the password is never answered. They sign in only to an image
+        on that registry: one on another is pulled without them.
+      required:
+      - registry
+      - username
+      properties:
+        registry:
+          type: string
+          description: Its host, and port, in lower case; Docker Hub is `docker.io`.
+        username:
+          type: string
     RetentionInput:
       type: object
       required:
@@ -4334,7 +4349,7 @@ components:
       - auto_deploy_paused
       - domain
       - domains
-      - registry_username
+      - registry
       - nodes
       properties:
         id:
@@ -4375,13 +4390,11 @@ components:
           items:
             type: string
           description: The domains it is served on, in the order they were added.
-        registry_username:
-          type:
-          - string
-          - 'null'
-          description: |-
-            The username its image's registry is signed in to with, for an
-            image from a private registry; the password is never answered.
+        registry:
+          oneOf:
+          - $ref: '#/components/schemas/RegistrySignIn'
+            description: The credentials its image is pulled with from a private registry.
+          - type: 'null'
         nodes:
           type: array
           items:

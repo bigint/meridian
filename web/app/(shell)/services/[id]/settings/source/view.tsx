@@ -140,7 +140,7 @@ export const ServiceSourceView = () => {
               </Pair>
               <Field
                 label="Watch paths"
-                hint="A push deploys only when it changes a file one of these matches: gitignore patterns, one a line, ! before one to leave its files out. Blank watches every file under the root directory."
+                hint="A push deploys only when it changes a file one of these matches, one a line: * and ? match within a folder, ** across folders; one without a slash matches at any depth, one with one from the repository root; ! before one leaves its files out. No # comments, \ escapes or [ ] classes. Blank watches every file under the root directory."
                 name="watch_paths"
                 className="max-w-160"
                 errors={state.errors}

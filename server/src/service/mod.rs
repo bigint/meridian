@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::form::FieldErrors;
 
 pub use self::credentials::{
-    CredentialsError, clear_credentials, credentials, registry_username, set_credentials,
+    CredentialsError, clear_credentials, credentials, registry_account, set_credentials,
 };
 pub use self::row::{
     Service, auto_deploying, deleted_with_volume, domains, get, pause_auto_deploy,
@@ -331,7 +331,8 @@ fn check_volume_path(path: &str) -> Result<(), &'static str> {
 }
 
 /// What is wrong with a service's watch paths, if anything: at most
-/// [`MAX_WATCH_PATHS`], none blank, trimmed, or longer than [`MAX_PATH`].
+/// [`MAX_WATCH_PATHS`], none blank, trimmed, longer than [`MAX_PATH`], or
+/// using gitignore syntax they don't have (see `watch`).
 fn check_watch_paths(paths: &[String]) -> Result<(), &'static str> {
     if paths.len() > MAX_WATCH_PATHS {
         return Err("are at most 100");
@@ -345,6 +346,9 @@ fn check_watch_paths(paths: &[String]) -> Result<(), &'static str> {
         }
         if path.len() > MAX_PATH {
             return Err("are at most 255 characters each");
+        }
+        if let Some(why) = watch::unsupported(path) {
+            return Err(why);
         }
     }
     Ok(())

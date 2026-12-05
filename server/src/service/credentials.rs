@@ -1,12 +1,15 @@
 //! The credentials an image service's private registry takes, kept in
-//! `registry_credentials` with the password sealed for the service. They
-//! apply at once, not with the next deploy: they are access to the image,
-//! not part of what runs. The API shows the username, never the password.
+//! `registry_credentials` with the password sealed for the service, and
+//! the registry they are for. They apply at once, not with the next deploy:
+//! they are access to the image, not part of what runs. They sign in only
+//! to an image on their registry: one on another is pulled without them.
+//! The API shows the registry and the username, never the password.
 
 use meridian_proto::node::RegistryAuth;
 use sqlx::PgExecutor;
 use time::OffsetDateTime;
 
+use crate::registry::registry_host;
 use crate::vault::{Binding, Vault, VaultError};
 
 #[derive(Debug, thiserror::Error)]
@@ -23,16 +26,20 @@ pub enum CredentialsError {
     Store(#[from] sqlx::Error),
 }
 
-/// The service's registry credentials, opened; `None` when it has none.
+/// The service's registry credentials to pull `image` with, opened; `None`
+/// when it has none for the image's registry.
 pub async fn credentials(
     db: impl PgExecutor<'_>,
     vault: Option<&Vault>,
     service: i64,
+    image: &str,
 ) -> Result<Option<RegistryAuth>, CredentialsError> {
     let Some((username, sealed)) = sqlx::query_as::<_, (String, Vec<u8>)>(
-        "SELECT username, password FROM registry_credentials WHERE service_id = $1",
+        "SELECT username, password FROM registry_credentials
+           WHERE service_id = $1 AND registry = $2",
     )
     .bind(service)
+    .bind(registry_host(image))
     .fetch_optional(db)
     .await?
     else {
@@ -45,26 +52,28 @@ pub async fn credentials(
     Ok(Some(RegistryAuth { username, password }))
 }
 
-/// The username of the service's registry credentials, without opening
-/// the password; `None` when it has none.
-pub async fn registry_username(
+/// The registry the service's credentials are for, and their username,
+/// without opening the password; `None` when it has none.
+pub async fn registry_account(
     db: impl PgExecutor<'_>,
     service: i64,
-) -> Result<Option<String>, sqlx::Error> {
-    sqlx::query_scalar::<_, String>(
-        "SELECT username FROM registry_credentials WHERE service_id = $1",
+) -> Result<Option<(String, String)>, sqlx::Error> {
+    sqlx::query_as::<_, (String, String)>(
+        "SELECT registry, username FROM registry_credentials WHERE service_id = $1",
     )
     .bind(service)
     .fetch_optional(db)
     .await
 }
 
-/// Keeps `auth` as the service's registry credentials, replacing any kept
-/// before. Pass a write transaction.
+/// Keeps `auth` as the service's registry credentials for `image`'s
+/// registry, replacing any kept before, for whichever registry. Pass a
+/// write transaction.
 pub async fn set_credentials(
     db: impl PgExecutor<'_>,
     vault: &Vault,
     service: i64,
+    image: &str,
     auth: &RegistryAuth,
     now: OffsetDateTime,
 ) -> Result<(), CredentialsError> {
@@ -72,12 +81,14 @@ pub async fn set_credentials(
         .seal_str(Binding::Registry { service }, &auth.password)
         .map_err(|source| CredentialsError::Vault { service, source })?;
     sqlx::query(
-        "INSERT INTO registry_credentials (service_id, username, password, updated_at)
-           VALUES ($1, $2, $3, $4)
-         ON CONFLICT (service_id) DO UPDATE SET username = excluded.username,
-           password = excluded.password, updated_at = excluded.updated_at",
+        "INSERT INTO registry_credentials (service_id, registry, username, password, updated_at)
+           VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT (service_id) DO UPDATE SET registry = excluded.registry,
+           username = excluded.username, password = excluded.password,
+           updated_at = excluded.updated_at",
     )
     .bind(service)
+    .bind(registry_host(image))
     .bind(&auth.username)
     .bind(sealed)
     .bind(now)

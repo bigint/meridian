@@ -2,9 +2,16 @@
 //! minute, answered as a push when it moved; and every image service's
 //! tag, pinned to the digest it names each minute, answered as a push when
 //! that changed.
+//!
+//! The two are polled apart, [`poll_repos`] and [`poll_images`], each on
+//! its own schedule: a registry that is down never holds up a push to a
+//! repository. Image services are read a few at once, each read bounded
+//! (see `registry::pin`), so one slow registry doesn't hold up the rest.
 
 use std::time::Duration;
 
+use futures_util::StreamExt as _;
+use futures_util::stream;
 use meridian_proto::runtime::report;
 
 use crate::api::AppState;
@@ -16,6 +23,8 @@ use crate::store;
 
 /// How often each branch head, and each image's tag, is polled.
 pub const POLL_INTERVAL: Duration = Duration::from_mins(1);
+/// How many image services' registries are read at once.
+const IMAGE_POLLS: usize = 8;
 
 #[derive(Debug, thiserror::Error)]
 enum PollError {
@@ -31,21 +40,41 @@ enum PollError {
     Deploy(#[from] DeployError),
 }
 
-/// Reads the branch head, or the image's digest, of every service with
-/// auto-deploy on, and answers it as a push when it moved. A paused service
-/// only records it, for when auto-deploy is turned back on. A service that
-/// can't be read is logged and skipped; the rest go on.
-pub async fn poll(state: &AppState) -> Result<(), sqlx::Error> {
+/// Reads the branch head of every repository service with auto-deploy on,
+/// and answers it as a push when it moved. A paused service only records
+/// it, for when auto-deploy is turned back on. A service that can't be read
+/// is logged and skipped; the rest go on.
+pub async fn poll_repos(state: &AppState) -> Result<(), sqlx::Error> {
     for svc in service::auto_deploying(state.store.read()).await? {
-        let polled = if svc.settings.source.kind == KIND_IMAGE {
-            poll_image(state, &svc).await
-        } else {
-            poll_repo(state, &svc).await
-        };
-        if let Err(err) = polled {
+        if svc.settings.source.kind == KIND_IMAGE {
+            continue;
+        }
+        if let Err(err) = poll_repo(state, &svc).await {
             tracing::warn!(service = svc.id, error = report(&err), "poll for pushes");
         }
     }
+    Ok(())
+}
+
+/// [`poll_repos`] for image services: reads the digest each one's tag
+/// names, [`IMAGE_POLLS`] at once.
+pub async fn poll_images(state: &AppState) -> Result<(), sqlx::Error> {
+    let services = service::auto_deploying(state.store.read()).await?;
+    stream::iter(
+        services
+            .iter()
+            .filter(|svc| svc.settings.source.kind == KIND_IMAGE),
+    )
+    .for_each_concurrent(IMAGE_POLLS, |svc| async move {
+        if let Err(err) = poll_image(state, svc).await {
+            tracing::warn!(
+                service = svc.id,
+                error = report(&err),
+                "poll an image's tag"
+            );
+        }
+    })
+    .await;
     Ok(())
 }
 
@@ -110,7 +139,8 @@ async fn poll_image(state: &AppState, svc: &Service) -> Result<(), PollError> {
     if image.contains('@') {
         return Ok(());
     }
-    let auth = service::credentials(state.store.read(), state.vault.as_ref(), svc.id).await?;
+    let auth =
+        service::credentials(state.store.read(), state.vault.as_ref(), svc.id, image).await?;
     let pinned = registry::pin(&state.http, image, auth.as_ref()).await?;
     if svc.last_head.as_deref() == Some(pinned.as_str()) {
         return Ok(());

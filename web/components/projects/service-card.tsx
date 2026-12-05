@@ -2,6 +2,7 @@ import Link from "next/link";
 import { formatValue } from "@/components/charts/format";
 import { HistoryState } from "@/components/charts/history-state";
 import { Sparkline } from "@/components/charts/sparkline";
+import { PinnedImage } from "@/components/deployment/image";
 import { DeploymentStatus } from "@/components/deployment-status";
 import { Icon } from "@/components/icon";
 import { TimeAgo } from "@/components/page";
@@ -209,7 +210,7 @@ export const ServiceCard = ({
               </>
             ) : (
               latest.image && (
-                <Truncate text={latest.image} className="min-w-0 flex-1" />
+                <PinnedImage image={latest.image} className="flex-1" />
               )
             )}
             <span className="ms-auto shrink-0">

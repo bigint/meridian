@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Avatar } from "@/components/avatar";
 import { Meter } from "@/components/charts/meter";
 import { ConfirmButton } from "@/components/confirm-button";
+import { PinnedImage } from "@/components/deployment/image";
 import { cancellable, DeploymentStatus } from "@/components/deployment-status";
 import { Badge, TimeAgo } from "@/components/page";
 import {
@@ -28,7 +29,7 @@ import { Button, buttonClass } from "@/components/ui/button";
 import { Card, CardFooter, CardHeader } from "@/components/ui/card";
 import { Segmented, segmentClass } from "@/components/ui/segmented";
 import { EmptyRow, Table } from "@/components/ui/table";
-import { NoValue, Truncate } from "@/components/ui/text";
+import { NoValue } from "@/components/ui/text";
 import { useAction } from "@/lib/api/action";
 import type { components } from "@/lib/api/schema";
 import { cancelDeployment, retryDeployment, rollback } from "../changes";
@@ -70,7 +71,7 @@ const What = ({ deployment }: { deployment: Deployment }) => {
     );
   }
   if (deployment.image) {
-    return <Truncate text={deployment.image} mono className="text-xs" />;
+    return <PinnedImage image={deployment.image} className="text-xs" />;
   }
   return <NoValue />;
 };

@@ -1828,6 +1828,16 @@ export interface components {
              */
             password: string;
         };
+        /**
+         * @description The registry an image service's credentials sign in to, and their
+         *     username; the password is never answered. They sign in only to an image
+         *     on that registry: one on another is pulled without them.
+         */
+        RegistrySignIn: {
+            /** @description Its host, and port, in lower case; Docker Hub is `docker.io`. */
+            registry: string;
+            username: string;
+        };
         RetentionInput: {
             event_days: number;
             metrics_days: number;
@@ -1897,11 +1907,7 @@ export interface components {
             domain: string | null;
             /** @description The domains it is served on, in the order they were added. */
             domains: string[];
-            /**
-             * @description The username its image's registry is signed in to with, for an
-             *     image from a private registry; the password is never answered.
-             */
-            registry_username: string | null;
+            registry: components["schemas"]["RegistrySignIn"] | null;
             /**
              * @description The nodes it runs on, in id order: every node its project may use,
              *     or the one node a service on one node is pinned to. Empty before
@@ -3901,7 +3907,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Saved. */
+            /** @description Saved, for the registry of the service's image: the staged one when there is one. */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -3919,7 +3925,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description Credentials need MERIDIAN_SECRETS_KEY, which isn't set. */
+            /** @description The service builds from a repository, which takes no registry credentials; or credentials need MERIDIAN_SECRETS_KEY, which isn't set. */
             409: {
                 headers: {
                     [name: string]: unknown;

@@ -6,9 +6,14 @@
 //! Docker Hub, GHCR, ECR, GitLab and any registry that speaks v2 work: an
 //! anonymous request first, and on a 401 the sign-in its challenge asks for,
 //! a token from its realm or basic auth, with the service's credentials
-//! when it has some.
+//! when it has some for the image's registry ([`registry_host`]).
+//!
+//! A read is bounded: [`READ_TIMEOUT`] for all of it, and a manifest of at
+//! most [`MAX_MANIFEST`], so a registry that is down or hostile fails it
+//! fast rather than holding up a deploy or the poll for pushes.
 
 use std::collections::HashMap;
+use std::time::Duration;
 
 use meridian_proto::node::RegistryAuth;
 use meridian_proto::runtime::report;
@@ -34,6 +39,9 @@ const DOCKER_HUB_API: &str = "registry-1.docker.io";
 /// The largest manifest read, when a registry doesn't name its digest and
 /// it is hashed instead.
 const MAX_MANIFEST: usize = 4 << 20;
+/// The longest a pin waits on a registry, every request it makes together:
+/// a sign-in and a manifest from one that answers take a second or two.
+const READ_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// A failed read, with a message written for people that never carries a
 /// credential: the service's pages show it as it is.
@@ -119,6 +127,19 @@ impl<'a> Reference<'a> {
     }
 }
 
+/// The registry `image` is pulled from, as credentials are kept for it: its
+/// host, and port, in lower case, Docker Hub by any of its names as
+/// `docker.io`. Credentials sign in only to an image whose registry this
+/// is, as Docker binds a sign-in to its server address.
+pub fn registry_host(image: &str) -> String {
+    let host = Reference::parse(image).host.to_ascii_lowercase();
+    if host == "index.docker.io" {
+        DOCKER_HUB.to_owned()
+    } else {
+        host
+    }
+}
+
 /// Whether `pinned` is `image` pinned by [`pin`]: `image` itself when it
 /// already names a digest, else `image@sha256:…`.
 pub fn pins(image: &str, pinned: &str) -> bool {
@@ -132,7 +153,8 @@ pub fn pins(image: &str, pinned: &str) -> bool {
 
 /// `image` with the digest its tag names now: `repo:tag@sha256:…`. An image
 /// that already names a digest is pinned as it is, without asking. `auth`
-/// signs in to a private registry.
+/// signs in to a private registry: credentials for the image's
+/// [`registry_host`], never another's. It fails after [`READ_TIMEOUT`].
 pub async fn pin(
     client: &Client,
     image: &str,
@@ -149,7 +171,14 @@ pub async fn pin(
         reference: &reference,
         url: &url,
     };
-    let digest = read.digest(auth).await?;
+    let digest = tokio::time::timeout(READ_TIMEOUT, read.digest(auth))
+        .await
+        .map_err(|_| {
+            read.other(&format!(
+                "it didn't answer within {} seconds",
+                READ_TIMEOUT.as_secs()
+            ))
+        })??;
     Ok(format!("{image}@{digest}"))
 }
 
@@ -193,16 +222,29 @@ impl Read<'_> {
         if let Some(digest) = named_digest(head.headers()) {
             return Ok(digest);
         }
-        let got = self.send(Method::GET, &sign_in).await?;
+        let mut got = self.send(Method::GET, &sign_in).await?;
         self.check(got.status(), auth)?;
         if let Some(digest) = named_digest(got.headers()) {
             return Ok(digest);
         }
-        let body = got.bytes().await.map_err(|err| self.unanswered(err))?;
-        if body.len() > MAX_MANIFEST {
-            return Err(self.other("its manifest is too large"));
+        // Hashed as it arrives, and given up on past the largest manifest:
+        // nothing past it is ever held.
+        let too_large = || self.other("its manifest is too large");
+        if got
+            .content_length()
+            .is_some_and(|len| len > MAX_MANIFEST as u64)
+        {
+            return Err(too_large());
         }
-        Ok(format!("sha256:{}", hex::encode(Sha256::digest(&body))))
+        let (mut hash, mut read) = (Sha256::new(), 0);
+        while let Some(chunk) = got.chunk().await.map_err(|err| self.unanswered(err))? {
+            read += chunk.len();
+            if read > MAX_MANIFEST {
+                return Err(too_large());
+            }
+            hash.update(&chunk);
+        }
+        Ok(format!("sha256:{}", hex::encode(hash.finalize())))
     }
 
     async fn send(&self, method: Method, sign_in: &SignIn<'_>) -> Result<Response, RegistryError> {

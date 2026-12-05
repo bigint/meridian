@@ -12,7 +12,8 @@ use super::registry::{credentials_error, credentials_in};
 use super::{MSG_BAD_NAME, MSG_NO_VAULT, deployed, head, is_foreign_key, is_unique, pin_with};
 use crate::api::github::github_failure;
 use crate::api::model::{
-    ErrorBody, FormErrors, IdParams, NamedRef, ServiceCreated, ServiceDetail, ServiceInput,
+    ErrorBody, FormErrors, IdParams, NamedRef, RegistrySignIn, ServiceCreated, ServiceDetail,
+    ServiceInput,
 };
 use crate::api::{ApiError, AppState, JsonBody, Path, SignedIn};
 use crate::deployments::{self, Kind, Request};
@@ -98,9 +99,16 @@ pub(super) async fn create_service(
         Err(err) => return Err(err.into()),
     };
     if let (Some(auth), Some(vault)) = (&auth, vault) {
-        service::set_credentials(&mut *tx, vault, service_id, auth, now)
-            .await
-            .map_err(credentials_error)?;
+        service::set_credentials(
+            &mut *tx,
+            vault,
+            service_id,
+            &settings.source.image,
+            auth,
+            now,
+        )
+        .await
+        .map_err(credentials_error)?;
     }
     events::record(
         &mut *tx,
@@ -181,7 +189,9 @@ pub(super) async fn get_service(
         .ok_or_else(|| ApiError::not_found("service"))?;
     let settings = settings_out(&svc.settings).map_err(ApiError::internal)?;
     let domains = service::domains(&mut *conn, svc.id).await?;
-    let registry_username = service::registry_username(&mut *conn, svc.id).await?;
+    let registry = service::registry_account(&mut *conn, svc.id)
+        .await?
+        .map(|(registry, username)| RegistrySignIn { registry, username });
     let variables_count =
         sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM variables WHERE service_id = $1")
             .bind(svc.id)
@@ -231,7 +241,7 @@ pub(super) async fn get_service(
         auto_deploy_paused: svc.auto_deploy_paused_at.is_some(),
         domain: domains.first().cloned(),
         domains,
-        registry_username,
+        registry,
         nodes,
     }))
 }

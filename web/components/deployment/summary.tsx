@@ -12,6 +12,7 @@ import { NoValue } from "@/components/ui/text";
 import type { components } from "@/lib/api/schema";
 import { cx } from "@/lib/cx";
 import { clockSeconds, duration, SHORT_WEEKDAYS, shortDate } from "@/lib/time";
+import { PinnedImage } from "./image";
 
 type Service = components["schemas"]["ServiceDetail"];
 type LogSource = components["schemas"]["LogSource"];
@@ -121,12 +122,7 @@ export const FactsCard = ({
     ]);
   }
   if (d.image)
-    rows.push([
-      "Image",
-      <span key="image" className="font-mono">
-        {d.image}
-      </span>
-    ]);
+    rows.push(["Image", <PinnedImage key="image" image={d.image} />]);
   if (containers.length) {
     rows.push([
       containers.length > 1 ? "Containers" : "Server",

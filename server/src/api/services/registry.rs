@@ -1,4 +1,6 @@
 //! An image service's registry credentials: kept, sealed, or forgotten.
+//! They are kept for the registry of the image its settings page shows,
+//! the staged one when there is one, and sign in only to an image on it.
 //! They apply at once: every node pulls with them from its next deploy of
 //! the service on. The password is never answered.
 
@@ -11,7 +13,8 @@ use crate::api::model::{ErrorBody, FormErrors, IdParams, RegistryCredentials};
 use crate::api::{ApiError, AppState, JsonBody, Path, SignedIn};
 use crate::events::{self, Event, Subject, SubjectType};
 use crate::form::FieldErrors;
-use crate::service::{self, CredentialsError};
+use crate::registry::registry_host;
+use crate::service::{self, CredentialsError, KIND_IMAGE};
 use crate::store;
 
 /// The longest username or password kept, in bytes.
@@ -53,9 +56,9 @@ pub(super) fn credentials_error(err: CredentialsError) -> ApiError {
     params(IdParams),
     request_body = RegistryCredentials,
     responses(
-        (status = 204, description = "Saved."),
+        (status = 204, description = "Saved, for the registry of the service's image: the staged one when there is one."),
         (status = 404, description = "No such service.", body = ErrorBody),
-        (status = 409, description = "Credentials need MERIDIAN_SECRETS_KEY, which isn't set.", body = ErrorBody),
+        (status = 409, description = "The service builds from a repository, which takes no registry credentials; or credentials need MERIDIAN_SECRETS_KEY, which isn't set.", body = ErrorBody),
         (status = 422, description = "The form has problems, by field: username or password.", body = FormErrors),
     )
 )]
@@ -75,17 +78,28 @@ pub(super) async fn put_service_registry(
     let svc = service::get(&mut *tx, id)
         .await?
         .ok_or_else(|| ApiError::not_found("service"))?;
-    service::set_credentials(&mut *tx, vault, svc.id, &auth, now)
+    // The image the settings page shows: one staged is the one about to
+    // run, and the one the credentials are being given for.
+    let source = &svc.draft.as_ref().unwrap_or(&svc.settings).source;
+    if source.kind != KIND_IMAGE {
+        return Err(ApiError::message(
+            StatusCode::CONFLICT,
+            "This service builds from a repository: only an image service pulls with registry credentials.",
+        ));
+    }
+    service::set_credentials(&mut *tx, vault, svc.id, &source.image, &auth, now)
         .await
         .map_err(credentials_error)?;
-    // The event names the username, never the password.
+    // The event names the registry and the username, never the password.
     record(
         &mut tx,
         user.id,
         svc.id,
         format!(
-            "Set the registry credentials of {} to {:?}",
-            svc.name, auth.username
+            "Set the registry credentials of {} for {} to {:?}",
+            svc.name,
+            registry_host(&source.image),
+            auth.username
         ),
         now,
     )

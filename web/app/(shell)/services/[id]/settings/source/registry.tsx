@@ -14,7 +14,9 @@ type Service = components["schemas"]["ServiceDetail"];
 
 // Registry: what an image service's private registry takes to pull its
 // image. Unlike the staged settings it applies at once, as access to the
-// image, not part of what runs. The password is never shown again.
+// image, not part of what runs. The credentials are kept for the registry
+// of the image above, and sign in only to an image on it. The password is
+// never shown again.
 export const Registry = ({ service }: { service: Service }) => {
   const save = useAction({
     run: (form: FormData) => saveRegistry(service.id, form),
@@ -28,14 +30,21 @@ export const Registry = ({ service }: { service: Service }) => {
     done: () => ({ notice: "Registry credentials removed." })
   });
   const state = problemsOf(save.error);
-  const username = service.registry_username;
+  const signIn = service.registry;
+  const username = signIn?.username;
   return (
     <SettingsCard
       id="registry"
       title="Private registry"
-      end={username ? `Signed in as ${username}` : "Pulled without signing in"}
+      end={
+        signIn
+          ? `Signs in to ${signIn.registry} as ${signIn.username}`
+          : "Pulled without signing in"
+      }
     >
+      {/* Keyed by what is saved, so a save or a removal shows it. */}
       <form
+        key={signIn ? `${signIn.registry}/${signIn.username}` : ""}
         onSubmit={onSubmit((fields, form) =>
           save.mutate(fields, { onSuccess: () => clear(form, "password") })
         )}
@@ -111,7 +120,8 @@ export const Registry = ({ service }: { service: Service }) => {
             </>
           }
         >
-          Applies at once, not with the next deploy.
+          Applies at once, not with the next deploy, for the image&apos;s
+          registry only: an image on another is pulled without them.
         </CardFoot>
       </form>
     </SettingsCard>

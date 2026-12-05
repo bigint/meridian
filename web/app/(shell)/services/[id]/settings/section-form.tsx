@@ -1,12 +1,14 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import { Badge } from "@/components/page";
 import { fieldLabels } from "@/components/service/service-form-parts";
 import { CardFoot, SettingsCard } from "@/components/settings/layout";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
+import { UnsavedGuard } from "@/components/unsaved-guard";
 import {
   onSubmit,
   type Problems,
@@ -20,6 +22,7 @@ import { pluralize, toSentence } from "@/lib/text";
 import { type Section, saveDraft } from "../../changes";
 
 type Service = components["schemas"]["ServiceDetail"];
+type Settings = components["schemas"]["ServiceSettings"];
 
 // The staged names (lib/staged.ts) each section edits.
 const sectionNames: Record<Section, string[]> = {
@@ -44,6 +47,35 @@ const sectionFields: Record<Section, string[]> = {
   build: ["dockerfile_path"],
   networking: ["port"],
   deploy: ["health_path", "max_retries", "volume_path"]
+};
+
+// What each section shows of the stored settings (the draft's, else the
+// running ones): when it changes, its fields start over from it.
+const sectionValues: Record<Section, (s: Settings) => unknown[]> = {
+  source: (s) => [
+    s.source.kind,
+    s.source.branch,
+    s.source.root_dir,
+    s.source.image,
+    s.auto_deploy
+  ],
+  build: (s) => [s.source.dockerfile_path, s.build_command, s.start_command],
+  networking: (s) => [s.port],
+  deploy: (s) => [s.health_path, s.restart, s.volume_path]
+};
+
+// Whether a form's fields show anything but what they started with.
+const edited = (form: HTMLFormElement): boolean => {
+  return [...form.elements].some((el) =>
+    el instanceof HTMLInputElement
+      ? el.type === "checkbox" || el.type === "radio"
+        ? el.checked !== el.defaultChecked
+        : el.value !== el.defaultValue
+      : el instanceof HTMLTextAreaElement
+        ? el.value !== el.defaultValue
+        : el instanceof HTMLSelectElement &&
+          [...el.options].some((o) => o.selected !== o.defaultSelected)
+  );
 };
 
 // Two fields side by side where they fit, as the boards lay them out.
@@ -73,6 +105,22 @@ export const SectionForm = ({
     done: () => ({ notice: "Staged. Deploy the changes to apply them." })
   });
   const state = problemsOf(save.error);
+  // The fields are seeded from what is stored and keep what is typed over
+  // it, so they start over when what is stored changes (a Discard, a save
+  // here or in another tab) and after each save here (what was stored is
+  // what was sent, trimmed). Edits survive refreshes that change nothing.
+  const [saves, setSaves] = useState(0);
+  const fresh = JSON.stringify([
+    sectionValues[section](service.draft ?? service.settings),
+    saves
+  ]);
+  // Whether the fields hold edits not yet saved.
+  const [dirty, setDirty] = useState(false);
+  const [dirtyFor, setDirtyFor] = useState(fresh);
+  if (dirtyFor !== fresh) {
+    setDirtyFor(fresh);
+    setDirty(false);
+  }
   const others = Object.entries(state.errors ?? {}).filter(
     ([name]) => !sectionFields[section].includes(name)
   );
@@ -89,8 +137,16 @@ export const SectionForm = ({
     ) : undefined;
   return (
     <SettingsCard id={section} title={title} end={badge ?? meta}>
+      <UnsavedGuard
+        dirty={dirty}
+        message={`Leave without saving the changes to ${title}?`}
+      />
       <form
-        onSubmit={onSubmit((fields) => save.mutate(fields))}
+        key={fresh}
+        onSubmit={onSubmit((fields) =>
+          save.mutate(fields, { onSuccess: () => setSaves((n) => n + 1) })
+        )}
+        onChange={(event) => setDirty(edited(event.currentTarget))}
         className="flex flex-col"
       >
         <div className="flex flex-col gap-4 p-4">

@@ -2,12 +2,16 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
+import { AutoRefresh } from "@/components/auto-refresh";
 import { explorerHref, type Filters } from "@/components/explorer/filters";
+import { Icon } from "@/components/icon";
 import { LogStream } from "@/components/logs/log-stream";
 import { LogVolume } from "@/components/logs/volume";
 import { EmptyState } from "@/components/page";
 import { Pending } from "@/components/pending";
+import { ButtonLink } from "@/components/ui/button";
 import { queries } from "@/lib/api/queries";
+import { useRenewView } from "@/lib/use-live";
 import { useDeployments, useService, useServiceCrumbs } from "../frame";
 
 // The Logs tab: the service's newest stored lines, then its containers'
@@ -17,6 +21,14 @@ export const ServiceLogsView = () => {
   const list = useDeployments();
   useServiceCrumbs({ label: "Logs" });
   const logs = useQuery(queries.serviceLogs(detail.id));
+  // A deploy starts new containers and drains the old ones: when the
+  // running deployment or the newest one's state changes, the view is
+  // read again, so the stream follows the containers that run now.
+  const newest = list[0];
+  useRenewView(
+    queries.serviceLogs(detail.id).queryKey,
+    `${detail.active?.id}:${newest?.id}:${newest?.status}`
+  );
   // Deploys that went live, for the volume chart's markers.
   const deploys = useMemo(
     () =>
@@ -36,16 +48,19 @@ export const ServiceLogsView = () => {
   const view = logs.data;
   const projectId = detail.project.id;
   const filters: Filters = { source: "logs", service: detail.id };
+  const explorer = explorerHref(projectId, filters, "30d");
   const days = view.log_days;
+  const streamed = view.sources.length;
   return (
     <>
-      {view.sources.length > 0 ? (
+      <AutoRefresh />
+      {streamed > 0 ? (
         <LogStream
           view={view}
           name={detail.name}
           history={{ projectId, filters }}
           containers
-          explorer={explorerHref(projectId, filters, "30d")}
+          explorer={explorer}
           chart={
             <LogVolume
               projectId={projectId}
@@ -54,7 +69,9 @@ export const ServiceLogsView = () => {
             />
           }
           foot={(_, mode) => {
-            const merged = `Merged from every ${detail.name} container, newest at the bottom.`;
+            const merged = view.hidden
+              ? `Merged from ${streamed} of the ${streamed + view.hidden} ${detail.name} containers, newest at the bottom.`
+              : `Merged from every ${detail.name} container, newest at the bottom.`;
             if (mode === "unavailable" || mode === "error")
               return `${merged} Stored lines can't be read now; these stream live from each server.`;
             return `${merged} Lines above the divider are stored${days ? ` for ${days} days` : ""}; lines below it stream live from each server.`;
@@ -64,8 +81,24 @@ export const ServiceLogsView = () => {
         <EmptyState
           title={`No container reported for ${detail.name}`}
           icon="logs"
+          action={
+            <span className="flex flex-wrap justify-center gap-2">
+              {newest && (
+                <ButtonLink href={`/deployments/${newest.id}`}>
+                  <Icon name="deploying" />
+                  Deployment #{newest.id}&apos;s logs
+                </ButtonLink>
+              )}
+              <ButtonLink href={explorer}>
+                <Icon name="search" />
+                Search stored logs
+              </ButtonLink>
+            </span>
+          }
         >
-          Logs appear here once its server reports the running container.
+          Its lines stream here as soon as a server reports a running container.
+          What its containers wrote before is kept: in the newest
+          deployment&apos;s logs and in the explorer.
         </EmptyState>
       )}
     </>

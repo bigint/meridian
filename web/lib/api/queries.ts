@@ -21,17 +21,23 @@ export type QueryFilters = Omit<
   "from" | "to" | "before" | "after" | "limit" | "histogram"
 >;
 export type QueryResult = components["schemas"]["QueryResult"];
+type LogView = components["schemas"]["LogView"];
 
 const path = (id: number) => ({ params: { path: { id } } });
 
 // A log view hands out a grant for its /live stream. Fetching it again would
 // start the viewer over with an empty book, so it is read once each time the
-// page opens, and never refreshed while it is open.
+// page opens, and the page's live refresh leaves it alone. It is read again
+// only when what it streams changes (useRenewView), when its grant lapsed
+// (useLive), and every 5 s while it has nothing to stream, until a
+// container (or a proxy) reports.
 const stream = {
   staleTime: Infinity,
   gcTime: 0,
   refetchOnWindowFocus: false,
   refetchOnReconnect: false,
+  refetchInterval: (query: { state: { data?: LogView } }) =>
+    query.state.data?.sources.length === 0 ? 5_000 : false,
   meta: { stream: true }
 } as const;
 

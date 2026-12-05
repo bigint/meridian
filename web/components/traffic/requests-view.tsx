@@ -142,7 +142,11 @@ export const RequestsView = ({
           newest first · live, then stored back to the {range}
         </span>
       </SectionHeader>
-      {view && <LiveFeed view={view} onBatch={onBatch} onStatus={setLive} />}
+      {/* With no proxy, there is nothing to stream until the view, read
+          again every 5 s, names one. */}
+      {view && n > 0 && (
+        <LiveFeed view={view} onBatch={onBatch} onStatus={setLive} />
+      )}
       <RequestsToolbar
         only={only}
         onOnly={setOnly}

@@ -3504,6 +3504,7 @@ components:
       - placement
       - servers_count
       - proxy_servers
+      - hidden
       - log_days
       properties:
         stream:
@@ -3532,6 +3533,11 @@ components:
           type: integer
         proxy_servers:
           type: integer
+        hidden:
+          type: integer
+          description: |-
+            How many more containers the page is about than it streams: past
+            the most one page reads at once, the rest are left out.
         log_days:
           type: integer
           format: int64

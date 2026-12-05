@@ -2,14 +2,16 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
+import { AutoRefresh } from "@/components/auto-refresh";
 import { queries } from "@/lib/api/queries";
 import type { components } from "@/lib/api/schema";
-import { useLive } from "@/lib/use-live";
+import { useLive, useRenewView } from "@/lib/use-live";
 
 type LogView = components["schemas"]["LogView"];
 
-// Where the feed stands: streaming, on its way, or with nothing to stream.
-export type FeedStatus = "streaming" | "connecting" | "none";
+// Where the feed stands: streaming (from some of the containers, past the
+// most one page reads at once), on its way, or with nothing to stream.
+export type FeedStatus = "streaming" | "partial" | "connecting" | "none";
 type Batch = components["schemas"]["LiveBatch"];
 
 // meridian-node names a service svc-<id>: its containers svc-<id>-<role>-<version> and
@@ -41,6 +43,15 @@ export const LiveFeed = ({
     ...queries.projectLogs(projectId),
     enabled: source === "logs"
   });
+  // A deploy starts new containers and drains the old ones: when a
+  // service's newest deployment changes state, the project's view is read
+  // again, so the feed follows the containers that run now. The page's
+  // live refresh keeps the project's services current meanwhile.
+  const project = useQuery(queries.project(projectId));
+  useRenewView(
+    queries.projectLogs(projectId).queryKey,
+    project.data?.services.map((s) => `${s.id}:${s.status}`).join(",") ?? ""
+  );
   const traffic = useQuery({
     ...queries.traffic(),
     enabled: source === "http"
@@ -51,17 +62,21 @@ export const LiveFeed = ({
   useEffect(() => {
     if (none) onStatus("none");
   }, [none, onStatus]);
-  // No container to follow, no proxy, or no service the filters keep:
-  // nothing to stream.
-  if (!view || none) return null;
   return (
-    <Stream
-      key={`${view.stream}:${view.grant}`}
-      view={view}
-      services={services}
-      onLines={onLines}
-      onStatus={onStatus}
-    />
+    <>
+      <AutoRefresh />
+      {/* No container to follow, no proxy, or no service the filters keep:
+          nothing to stream. */}
+      {view && !none && (
+        <Stream
+          key={`${view.stream}:${view.grant}`}
+          view={view}
+          services={services}
+          onLines={onLines}
+          onStatus={onStatus}
+        />
+      )}
+    </>
   );
 };
 
@@ -110,7 +125,9 @@ const Stream = ({
     (status) =>
       onStatus(
         status === "connected"
-          ? "streaming"
+          ? view.hidden > 0
+            ? "partial"
+            : "streaming"
           : status === "rejected"
             ? "none"
             : "connecting"

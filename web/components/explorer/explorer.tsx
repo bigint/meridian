@@ -220,9 +220,11 @@ export const Explorer = ({
                   ? "Live · checking every 5 s"
                   : feed === "streaming"
                     ? "Live · streamed from the agents"
-                    : feed === "none"
-                      ? "Live · checking every 30 s"
-                      : "Live · connecting to the agents"}
+                    : feed === "partial"
+                      ? "Live · streamed from some of the containers, the rest checked every 30 s"
+                      : feed === "none"
+                        ? "Live · checking every 30 s"
+                        : "Live · connecting to the agents"}
               </LivePill>
             )}
             <Button

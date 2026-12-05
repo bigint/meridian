@@ -61,6 +61,10 @@ pub struct LogView {
     pub servers_count: usize,
     #[schema(value_type = isize)]
     pub proxy_servers: usize,
+    /// How many more containers the page is about than it streams: past
+    /// the most one page reads at once, the rest are left out.
+    #[schema(value_type = isize)]
+    pub hidden: usize,
     /// How many days ClickHouse keeps logs.
     pub log_days: i64,
 }

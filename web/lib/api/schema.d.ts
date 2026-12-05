@@ -1531,6 +1531,11 @@ export interface components {
             servers_count: number;
             proxy_servers: number;
             /**
+             * @description How many more containers the page is about than it streams: past
+             *     the most one page reads at once, the rest are left out.
+             */
+            hidden: number;
+            /**
              * Format: int64
              * @description How many days ClickHouse keeps logs.
              */

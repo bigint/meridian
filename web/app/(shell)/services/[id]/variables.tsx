@@ -6,10 +6,11 @@ import { Icon } from "@/components/icon";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Segmented, segmentClass } from "@/components/ui/segmented";
+import { UnsavedGuard } from "@/components/unsaved-guard";
 import { problemsOf, useAction } from "@/lib/api/action";
 import type { components } from "@/lib/api/schema";
 import { cx } from "@/lib/cx";
-import { toSentence } from "@/lib/text";
+import { pluralize, toSentence } from "@/lib/text";
 import { saveVariables } from "../changes";
 import {
   formOf,
@@ -131,6 +132,13 @@ export const Variables = ({
     mode === "raw" &&
     before != null &&
     (showAll ? raw : toEnv(rows)) !== toEnv(before);
+  // What leaving now would lose: the variables the edits add, change or
+  // remove against the saved ones (read from the raw text while that is
+  // what is edited), or raw text that doesn't read as variables yet.
+  const mine = varsOf(mode === "raw" && showAll ? fromEnv(raw).rows : rows);
+  const unsaved = [
+    ...new Set([...Object.keys(mine), ...Object.keys(base)])
+  ].filter((name) => mine[name] !== base[name]).length;
   // Cancel leaves the raw editor for the table as it was before it opened.
   const cancelRaw = () => {
     if (before) setRows(before);
@@ -154,6 +162,14 @@ export const Variables = ({
 
   return (
     <div className="flex flex-wrap items-start gap-6">
+      <UnsavedGuard
+        dirty={unsaved > 0 || dirty}
+        message={
+          unsaved > 0
+            ? `Leave without saving ${pluralize(unsaved, "variable change")}?`
+            : "Leave without saving the raw .env changes?"
+        }
+      />
       <form
         onSubmit={submit}
         className="flex min-w-0 flex-[999_1_600px] flex-col gap-3"

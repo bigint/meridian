@@ -31,6 +31,8 @@ struct Row {
     deployment_id: Option<i64>,
     service_id: Option<i64>,
     server_name: String,
+    /// How many containers the query found before its limit.
+    total: i64,
 }
 
 impl Hub {
@@ -55,7 +57,8 @@ impl Hub {
         // newest (by start, then id) and none there runs.
         let rows = sqlx::query_as::<_, Row>(
             "SELECT p.id, p.server_id, p.container_id, p.name, p.kind, p.state,
-                 p.deployment_id, p.service_id, s.name AS server_name
+                 p.deployment_id, p.service_id, s.name AS server_name,
+                 COUNT(*) OVER () AS total
                FROM placements p JOIN servers s ON s.id = p.server_id
                WHERE p.service_id = $1 AND (p.state = 'running' OR NOT EXISTS (
                  SELECT 1 FROM placements newer
@@ -86,7 +89,8 @@ impl Hub {
         let db = self.store().read();
         let Some(row) = sqlx::query_as::<_, Row>(
             "SELECT p.id, p.server_id, p.container_id, p.name, p.kind, p.state,
-                 p.deployment_id, p.service_id, s.name AS server_name
+                 p.deployment_id, p.service_id, s.name AS server_name,
+                 COUNT(*) OVER () AS total
                FROM placements p JOIN servers s ON s.id = p.server_id WHERE p.id = $1",
         )
         .bind(placement)
@@ -122,8 +126,9 @@ impl Hub {
     }
 
     /// `GET /api/projects/{id}/logs`: the running containers of the
-    /// project's services, the first [`super::MAX_PLACEMENTS`]. `None` for no such
-    /// project.
+    /// project's services, at most [`super::MAX_PLACEMENTS`]. Every service
+    /// gets one before any gets a second, so a project with more containers
+    /// than that still hears from each service. `None` for no such project.
     pub async fn project_logs(
         &self,
         user: i64,
@@ -140,12 +145,15 @@ impl Hub {
         }
         let rows = sqlx::query_as::<_, Row>(
             "SELECT p.id, p.server_id, p.container_id, p.name, p.kind, p.state,
-                 p.deployment_id, p.service_id, s.name AS server_name
+                 p.deployment_id, p.service_id, s.name AS server_name,
+                 COUNT(*) OVER () AS total
                FROM placements p
                JOIN servers s ON s.id = p.server_id
                JOIN services sv ON sv.id = p.service_id
                WHERE sv.project_id = $1 AND p.state = 'running'
-               ORDER BY p.service_id, p.id LIMIT $2",
+               ORDER BY row_number() OVER (PARTITION BY p.service_id ORDER BY p.id),
+                 p.service_id, p.id
+               LIMIT $2",
         )
         .bind(project)
         .bind(placements_limit())
@@ -160,7 +168,8 @@ impl Hub {
         let db = self.store().read();
         let rows = sqlx::query_as::<_, Row>(
             "SELECT p.id, p.server_id, p.container_id, p.name, p.kind, p.state,
-                 p.deployment_id, p.service_id, s.name AS server_name
+                 p.deployment_id, p.service_id, s.name AS server_name,
+                 COUNT(*) OVER () AS total
                FROM placements p JOIN servers s ON s.id = p.server_id
                WHERE p.kind = 'proxy' ORDER BY p.server_id, p.id LIMIT $1",
         )
@@ -210,6 +219,11 @@ impl Hub {
                 .collect::<HashSet<_>>()
                 .len(),
             proxy_servers: 0,
+            hidden: rows.first().map_or(0, |r| {
+                usize::try_from(r.total)
+                    .unwrap_or_default()
+                    .saturating_sub(rows.len())
+            }),
             log_days,
         })
     }

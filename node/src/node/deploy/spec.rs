@@ -1,6 +1,7 @@
 //! What a unit becomes on the host: its image reference, its container's
-//! name and labels, and the container spec with the hash that tells a
-//! later deploy whether anything in it changed.
+//! name and labels, how it is health-checked, and the container spec, its
+//! limits included, with the hash that tells a later deploy whether
+//! anything in it changed.
 
 use std::collections::HashMap;
 use std::net::IpAddr;
@@ -13,16 +14,15 @@ use meridian_proto::node::{RestartPolicy, Unit, volume_name};
 use meridian_proto::sha256_hex;
 use serde::Serialize;
 
-use crate::node::docker::{ImageRef, Restart, Spec};
+use crate::node::docker::{ImageRef, Limits, Restart, Spec};
 use crate::node::proxy::NETWORK;
 
 /// The label holding [`spec_hash`] of the spec a container was made from.
 pub const SPEC_HASH_LABEL: &str = "meridian.spec.hash";
-/// How long the proxy gives a new container to answer its health check.
-pub const HEALTH_TIMEOUT: Duration = Duration::from_secs(30);
-/// What the proxy checks when a unit with domains names no path: any answer
-/// below 400 at the root counts as healthy.
-const DEFAULT_HEALTH_PATH: &str = "/";
+/// How many processes and threads a unit's container may have at once: far
+/// more than any app needs, and far fewer than it takes to starve the host,
+/// the proxy and the tunnel connector on it, of their own.
+const PIDS_LIMIT: i64 = 4096;
 /// Taken from every unit: with raw sockets an app could forge ARP and
 /// addresses on the shared bridge, posing as the tunnel connector or the
 /// proxy to the other.
@@ -56,17 +56,33 @@ impl<'a> Target<'a> {
         container::container_name(&self.app, self.version)
     }
 
-    /// The path the proxy checks before switching; none for a unit without
-    /// domains, which the proxy doesn't route.
+    /// Whether the proxy routes the unit: it has domains. The proxy
+    /// health-checks a new container of one before switching to it.
+    pub fn routed(&self) -> bool {
+        !self.unit.domains.is_empty()
+    }
+
+    /// The path the proxy's health check requests; none checks only that
+    /// the container's port takes connections.
     pub fn health_path(&self) -> Option<&str> {
-        if self.unit.domains.is_empty() {
-            return None;
+        Some(self.unit.health_path.as_str()).filter(|path| !path.is_empty())
+    }
+
+    /// How long a new container has to pass its health check.
+    pub fn health_timeout(&self) -> Duration {
+        Duration::from_secs(self.unit.health_timeout.into())
+    }
+
+    /// What the container may use of the host: the unit's memory and CPU
+    /// limits, when it sets them, and always [`PIDS_LIMIT`].
+    fn limits(&self) -> Limits {
+        let unit = self.unit;
+        Limits {
+            memory: (unit.memory_mib > 0).then(|| i64::from(unit.memory_mib) << 20),
+            nano_cpus: (unit.cpu_millicores > 0)
+                .then(|| i64::from(unit.cpu_millicores) * 1_000_000),
+            pids: Some(PIDS_LIMIT),
         }
-        Some(if self.unit.health_path.is_empty() {
-            DEFAULT_HEALTH_PATH
-        } else {
-            &self.unit.health_path
-        })
     }
 
     /// Whether the unit keeps data in its service's volume: such a unit
@@ -118,6 +134,7 @@ impl<'a> Target<'a> {
             },
             cap_drop: CAP_DROP.map(str::to_owned).to_vec(),
             stop_timeout: None,
+            limits: self.limits(),
         };
         labels.insert(SPEC_HASH_LABEL.to_owned(), spec_hash(&spec, unit));
         Spec { labels, ..spec }
@@ -127,7 +144,7 @@ impl<'a> Target<'a> {
 /// The SHA-256, in hex, of everything that makes a container what it is:
 /// image, command, environment (secret values included, so only the hash
 /// is kept), volume, network, DNS servers, restart policy, dropped
-/// capabilities, and the ids telemetry files it under.
+/// capabilities, limits, and the ids telemetry files it under.
 fn spec_hash(spec: &Spec, unit: &Unit) -> String {
     #[derive(Serialize)]
     struct Identity<'a> {
@@ -139,6 +156,9 @@ fn spec_hash(spec: &Spec, unit: &Unit) -> String {
         dns: Vec<String>,
         restart: String,
         cap_drop: &'a [String],
+        memory: Option<i64>,
+        nano_cpus: Option<i64>,
+        pids: Option<i64>,
         project: i64,
         service: i64,
         deployment: i64,
@@ -152,6 +172,9 @@ fn spec_hash(spec: &Spec, unit: &Unit) -> String {
         dns: spec.dns.iter().map(ToString::to_string).collect(),
         restart: format!("{:?}", spec.restart),
         cap_drop: &spec.cap_drop,
+        memory: spec.limits.memory,
+        nano_cpus: spec.limits.nano_cpus,
+        pids: spec.limits.pids,
         project: unit.project,
         service: unit.service,
         deployment: unit.deployment,

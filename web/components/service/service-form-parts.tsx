@@ -25,8 +25,11 @@ export const fieldLabels: Record<string, string> = {
   image: "Image",
   port: "Port",
   health_path: "Health check path",
+  health_timeout: "Health check timeout",
   max_retries: "Max retries",
-  volume_path: "Volume"
+  volume_path: "Volume",
+  memory_mib: "Memory limit",
+  cpu_millicores: "CPU limit"
 };
 
 // nameFor turns a repository's name into a service name: lower case

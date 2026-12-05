@@ -155,8 +155,8 @@ impl fmt::Debug for Peer {
 }
 
 /// A service's copy on one node, resolved by Meridian: everything
-/// `meridian-node` needs to run it. A service without a volume runs a copy
-/// on every node its project may use; one with a volume runs on one node.
+/// `meridian-node` needs to run it. A service runs a copy on every node its
+/// project may use, or, with a volume or when it asks to, on one node.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Unit {
     /// `svc-<service>-0`.
@@ -175,9 +175,12 @@ pub struct Unit {
     pub port: u16,
     /// The domains the proxy routes to it; none for a private service.
     pub domains: Vec<String>,
-    /// The path the proxy's health check requests; empty means `/`.
+    /// The path the proxy's health check requests, for the first of
+    /// `domains`; empty checks only that the port takes connections.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub health_path: String,
+    /// How long a new container has to pass its health check, in seconds.
+    pub health_timeout: u32,
     pub restart: Restart,
     /// The service's private name, [`private_domain`], which this node's
     /// DNS answers with this unit's container.
@@ -188,6 +191,11 @@ pub struct Unit {
     /// container before it starts the new one.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub volume: String,
+    /// The most memory its container may use, in MiB; 0 for no limit.
+    pub memory_mib: u32,
+    /// The most CPU its container may use, in thousandths of a core; 0 for
+    /// no limit.
+    pub cpu_millicores: u32,
     /// [`Unit::compute_fingerprint`], which Meridian fills in.
     pub fingerprint: String,
 }
@@ -205,9 +213,12 @@ impl fmt::Debug for Unit {
             .field("port", &self.port)
             .field("domains", &self.domains)
             .field("health_path", &self.health_path)
+            .field("health_timeout", &self.health_timeout)
             .field("restart", &self.restart)
             .field("private_domain", &self.private_domain)
             .field("volume", &self.volume)
+            .field("memory_mib", &self.memory_mib)
+            .field("cpu_millicores", &self.cpu_millicores)
             .field("fingerprint", &self.fingerprint)
             .finish()
     }

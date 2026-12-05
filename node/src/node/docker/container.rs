@@ -176,6 +176,21 @@ pub struct Spec {
     /// How long a plain `docker stop`, or Docker shutting down, gives it
     /// before killing it; none keeps Docker's 10 seconds.
     pub stop_timeout: Option<Duration>,
+    pub limits: Limits,
+}
+
+/// How much of its host a container may use; each one that is none has no
+/// limit.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Limits {
+    /// Memory, in bytes. Swap is held to it too, so a container at its
+    /// limit is killed rather than swapping the host to a crawl.
+    pub memory: Option<i64>,
+    /// CPU, in billionths of a core.
+    pub nano_cpus: Option<i64>,
+    /// How many processes and threads it may have at once, so a fork bomb
+    /// can't take the host's.
+    pub pids: Option<i64>,
 }
 
 impl Engine {
@@ -304,6 +319,10 @@ impl Engine {
                 network_mode: Some(spec.network.clone()),
                 dns: (!spec.dns.is_empty())
                     .then(|| spec.dns.iter().map(ToString::to_string).collect()),
+                memory: spec.limits.memory,
+                memory_swap: spec.limits.memory,
+                nano_cpus: spec.limits.nano_cpus,
+                pids_limit: spec.limits.pids,
                 ..Default::default()
             }),
             networking_config: Some(NetworkingConfig {

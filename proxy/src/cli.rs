@@ -91,7 +91,8 @@ pub struct DeployArgs {
     /// A host the service answers; repeat for more.
     #[arg(long = "host", required = true)]
     pub hosts: Vec<String>,
-    /// The path the health check requests [default: /up].
+    /// The path the health check requests, for the first host; without one
+    /// the target only has to take a connection.
     #[arg(long)]
     pub health_path: Option<String>,
     /// How long the target has to answer healthy [default: 30s].

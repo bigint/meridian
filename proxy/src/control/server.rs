@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 use tokio::sync::{Mutex, OwnedMutexGuard};
 use tokio::time::Instant;
 
-use crate::health::{HealthClient, HealthError, wait_healthy};
+use crate::health::{HealthClient, HealthError, Probe, wait_healthy};
 use crate::proxy::clashes_with_access_line;
 use crate::remote::{Remote, Routes};
 use crate::service::{Service, valid_name};
@@ -31,7 +31,6 @@ use meridian_proto::proxy::{DRAIN_TIMEOUT, DeployRequest, ErrorBody, Peers};
 use meridian_proto::runtime::report;
 
 const BODY_LIMIT: usize = 1 << 20;
-const DEFAULT_HEALTH_PATH: &str = "/up";
 const DEFAULT_HEALTH_TIMEOUT: Duration = Duration::from_secs(30);
 const HEALTH_INTERVAL: Duration = Duration::from_secs(1);
 
@@ -235,12 +234,25 @@ async fn deploy(
     let drain_timeout =
         duration("drain_timeout", req.drain_timeout.as_deref())?.unwrap_or(DRAIN_TIMEOUT);
     let wait = duration("wait", req.wait.as_deref())?;
-    let health_path = match req.health_path.as_deref() {
-        None | Some("") => DEFAULT_HEALTH_PATH.to_owned(),
-        Some(path) if path.starts_with('/') => path.to_owned(),
-        Some(path) => format!("/{path}"),
+    // Without a path the target only has to take connections; with one it
+    // is asked as the service, by its first host, as a visitor would ask.
+    let probe = match req.health_path.as_deref() {
+        None | Some("") => Probe::Connect(req.target.clone()),
+        Some(path) => {
+            let slash = if path.starts_with('/') { "" } else { "/" };
+            let url = format!("http://{}{slash}{path}", req.target);
+            let uri = url.parse().map_err(|err| {
+                ApiError::bad_request(format!("invalid health URL {url:?}: {err}"))
+            })?;
+            let host = req
+                .hosts
+                .iter()
+                .map(|host| normalize_host(host))
+                .find(|host| !host.is_empty())
+                .unwrap_or_default();
+            Probe::Get { uri, host }
+        }
     };
-    let url = format!("http://{}{health_path}", req.target);
     let service = Service {
         name,
         target: req.target,
@@ -255,7 +267,7 @@ async fn deploy(
     let deadline = wait.and_then(|wait| Instant::now().checked_add(wait));
     let ready = async {
         let in_order = ctx.services.lock(&service.name).await;
-        wait_healthy(&ctx.health, &url, HEALTH_INTERVAL, health_timeout).await?;
+        wait_healthy(&ctx.health, &probe, HEALTH_INTERVAL, health_timeout).await?;
         Ok((in_order, ctx.lock().await))
     };
     let ready = match deadline {

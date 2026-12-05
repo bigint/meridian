@@ -37,8 +37,6 @@ use super::proxy::{NETWORK, Proxy, ProxyError, STOP_TIMEOUT, SwitchError};
 
 /// How long a container without domains must stay up after starting.
 const SETTLE: Duration = Duration::from_secs(5);
-/// How long such a container's own health check has to pass.
-const HEALTH_TIMEOUT: Duration = Duration::from_secs(30);
 const HEALTH_INTERVAL: Duration = Duration::from_secs(1);
 /// How long removing a failed new container may take, and starting the old
 /// one of a unit with a volume again: both run even once the deploy was
@@ -58,8 +56,12 @@ pub enum DeployError {
     Gone { name: String },
     #[error("{name}: container is unhealthy")]
     Unhealthy { name: String },
-    #[error("{name}: container not healthy after {}s ({})", HEALTH_TIMEOUT.as_secs(), health.as_str())]
-    NotHealthy { name: String, health: Health },
+    #[error("{name}: container not healthy after {}s ({})", timeout.as_secs(), health.as_str())]
+    NotHealthy {
+        name: String,
+        timeout: Duration,
+        health: Health,
+    },
     #[error("{name}: interrupted")]
     Cancelled { name: String },
     #[error(transparent)]
@@ -180,15 +182,15 @@ impl Deployer<'_> {
             id
         };
 
-        let routed = match target.health_path() {
-            Some(health_path) => self.switch(&id, &name, &target, health_path).await,
+        let routed = if target.routed() {
+            self.switch(&id, &name, &target).await
+        } else {
             // A unit whose domains were all taken away must not keep its
             // route to the old containers, which are about to stop.
-            None => self
-                .proxy
+            self.proxy
                 .remove(&target.app)
                 .await
-                .map_err(DeployError::from),
+                .map_err(DeployError::from)
         };
         if let Err(err) = routed {
             if !kept && !err.is_live() {
@@ -292,14 +294,15 @@ impl Deployer<'_> {
 
     /// Starts a new container. The proxy health-checks one with domains; one
     /// without must stay up for [`SETTLE`] and, if its image has a health
-    /// check, pass it.
+    /// check, pass it within the unit's health check timeout.
     async fn start(&self, id: &str, name: &str, target: &Target<'_>) -> Result<(), DeployError> {
         self.engine.start(id).await?;
-        if target.health_path().is_some() {
+        if target.routed() {
             return Ok(());
         }
         self.sleep(SETTLE, name).await?;
-        let deadline = tokio::time::Instant::now() + HEALTH_TIMEOUT;
+        let timeout = target.health_timeout();
+        let deadline = tokio::time::Instant::now() + timeout;
         loop {
             let name = || name.to_owned();
             let container = self
@@ -319,6 +322,7 @@ impl Deployer<'_> {
                 Some(health @ Health::Starting) if tokio::time::Instant::now() > deadline => {
                     return Err(DeployError::NotHealthy {
                         name: name(),
+                        timeout,
                         health,
                     });
                 }
@@ -327,24 +331,18 @@ impl Deployer<'_> {
         }
     }
 
-    /// Points the unit's proxy service at container `id`. When `meridian-proxy
-    /// deploy` fails, the proxy is asked what it routes to before anything is
-    /// discarded: it may have switched.
-    async fn switch(
-        &self,
-        id: &str,
-        name: &str,
-        target: &Target<'_>,
-        health_path: &str,
-    ) -> Result<(), DeployError> {
+    /// Points the unit's proxy service at container `id` once it passes its
+    /// health check. When `meridian-proxy deploy` fails, the proxy is asked
+    /// what it routes to before anything is discarded: it may have switched.
+    async fn switch(&self, id: &str, name: &str, target: &Target<'_>) -> Result<(), DeployError> {
         let service = &target.app;
         let to = format!("{}:{}", short(id), target.unit.port);
         let switch = super::proxy::Switch {
             service,
             target: &to,
             hosts: &target.unit.domains,
-            health_path,
-            health_timeout: spec::HEALTH_TIMEOUT,
+            health_path: target.health_path(),
+            health_timeout: target.health_timeout(),
         };
         let Err(err) = self.proxy.deploy(&switch, self.shutdown).await else {
             tracing::info!(unit = %target.unit.key, "switched {service} to {to}");

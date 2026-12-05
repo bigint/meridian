@@ -18,7 +18,7 @@ use meridian_proto::sha256_hex;
 use reqwest::StatusCode;
 use tokio_util::sync::CancellationToken;
 
-use super::docker::{DockerError, Engine, Restart, Spec, State};
+use super::docker::{DockerError, Engine, Limits, Restart, Spec, State};
 use super::tunnel;
 use crate::docker::short;
 
@@ -63,7 +63,9 @@ pub struct Switch<'a> {
     /// `<container>:<port>`.
     pub target: &'a str,
     pub hosts: &'a [String],
-    pub health_path: &'a str,
+    /// The path the health check requests, for the first of `hosts`; none
+    /// checks only that the target takes connections.
+    pub health_path: Option<&'a str>,
     pub health_timeout: Duration,
 }
 
@@ -209,6 +211,7 @@ impl Proxy<'_> {
             restart: Restart::UnlessStopped,
             cap_drop: Vec::new(),
             stop_timeout: Some(PROXY_STOP_TIMEOUT),
+            limits: Limits::default(),
         };
         // Everything but the image, which is told by its id.
         let made = format!(
@@ -271,7 +274,7 @@ impl Proxy<'_> {
         let request = DeployRequest {
             target: switch.target.to_owned(),
             hosts: switch.hosts.to_vec(),
-            health_path: Some(switch.health_path.to_owned()),
+            health_path: switch.health_path.map(str::to_owned),
             health_timeout: Some(format_duration(switch.health_timeout)),
             drain_timeout: Some(format_duration(DRAIN)),
             wait: Some(format_duration(bound.saturating_sub(DRAIN + WAIT_MARGIN))),

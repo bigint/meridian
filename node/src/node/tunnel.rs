@@ -13,7 +13,7 @@ use meridian_proto::sha256_hex;
 use time::OffsetDateTime;
 use tokio_util::sync::CancellationToken;
 
-use super::docker::{DockerError, Engine, ImageRef, Restart, Spec, State, Summary};
+use super::docker::{DockerError, Engine, ImageRef, Limits, Restart, Spec, State, Summary};
 use super::proxy::{NETWORK, STOP_TIMEOUT};
 
 /// The connector run without `MERIDIAN_CLOUDFLARED_IMAGE`, by digest: it
@@ -151,6 +151,7 @@ async fn create(
         restart: Restart::Always,
         cap_drop: Vec::new(),
         stop_timeout: None,
+        limits: Limits::default(),
     };
     let id = engine.create(&name, spec).await?;
     engine.start(&id).await?;

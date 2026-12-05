@@ -28,12 +28,16 @@ export const staged = (
     [differ(a.start_command, b.start_command), "start command"],
     [a.port !== b.port, "port"],
     [differ(a.health_path, b.health_path), "health check path"],
+    [a.health_timeout !== b.health_timeout, "health check timeout"],
     [
       a.restart.policy !== b.restart.policy ||
         a.restart.max_retries !== b.restart.max_retries,
       "restart policy"
     ],
-    [differ(a.volume_path, b.volume_path), "volume"]
+    [differ(a.volume_path, b.volume_path), "volume"],
+    [a.one_node !== b.one_node, "nodes"],
+    [a.memory_mib !== b.memory_mib, "memory limit"],
+    [a.cpu_millicores !== b.cpu_millicores, "CPU limit"]
   ];
   return names.filter(([changed]) => changed).map(([, name]) => name);
 };

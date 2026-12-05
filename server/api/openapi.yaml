@@ -1442,7 +1442,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '422':
-          description: 'The settings have problems, by field: repo, branch, root_dir, dockerfile_path, image, port, health_path, max_retries or volume_path.'
+          description: 'The settings have problems, by field: repo, branch, root_dir, dockerfile_path, image, port, health_path, health_timeout, max_retries, volume_path, memory_mib or cpu_millicores.'
           content:
             application/json:
               schema:
@@ -4282,7 +4282,7 @@ components:
             $ref: '#/components/schemas/NamedRef'
           description: |-
             The nodes it runs on, in id order: every node its project may use,
-            or the one node a service with a volume is pinned to. Empty before
+            or the one node a service on one node is pinned to. Empty before
             its first deployment, or with no node to run on.
     ServiceInput:
       type: object
@@ -4313,8 +4313,12 @@ components:
       required:
       - source
       - port
+      - health_timeout
       - restart
       - auto_deploy
+      - one_node
+      - memory_mib
+      - cpu_millicores
       properties:
         source:
           $ref: '#/components/schemas/ServiceSource'
@@ -4326,6 +4330,15 @@ components:
           type: integer
         health_path:
           type: string
+          description: |-
+            The path a new container must answer 2xx or 3xx at, asked for the
+            service's public domain, before it takes traffic. Blank waits only
+            for its port to take connections.
+        health_timeout:
+          type: integer
+          description: |-
+            How long a new container has to pass its health check, in seconds:
+            1 to 1200.
         restart:
           $ref: '#/components/schemas/ServiceRestart'
         auto_deploy:
@@ -4336,7 +4349,24 @@ components:
             Where the service's volume is mounted in its container, an absolute
             path. A service with a volume runs on one node, and a deploy stops
             it before starting the new one; blank for none, and the service runs
-            on every node of its project.
+            on every node or one, as `one_node` says.
+        one_node:
+          type: boolean
+          description: |-
+            Whether it runs on one node of its project, not on every one: for a
+            worker, a bot or a scheduler that must not run twice. Meridian moves
+            it when its node goes away. A service with a volume runs on one node
+            either way.
+        memory_mib:
+          type: integer
+          description: |-
+            The most memory each of its containers may use, in MiB; 0 for no
+            limit.
+        cpu_millicores:
+          type: integer
+          description: |-
+            The most CPU each of its containers may use, in thousandths of a
+            core (500 is half a core); 0 for no limit.
     ServiceSource:
       type: object
       required:

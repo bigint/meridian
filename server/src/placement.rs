@@ -1,14 +1,16 @@
 //! Where services run: their target nodes. A service whose current
-//! deployment has no volume runs on every node its project may use; one
-//! with a volume runs on one of them, the node it is pinned to
-//! (`services.server_id`). A project may use the live nodes `project_nodes`
-//! names for it, or every live node when it names none.
+//! deployment runs on every node (the default) runs on every node its
+//! project may use; one that runs on one node, because it has a volume or
+//! asks to (`one_node`, for a worker or a bot that must not run twice),
+//! runs on one of them, the node it is pinned to (`services.server_id`). A
+//! project may use the live nodes `project_nodes` names for it, or every
+//! live node when it names none.
 //!
-//! `services.server_id` is the node a service with a volume is pinned to.
-//! It is kept when the volume is removed, so the node its data is on is
-//! remembered: a volume added back, or a rollback to a deployment with one,
-//! runs there again while its project may still use it. A service that
-//! never had a volume has none.
+//! `services.server_id` is the node a service on one node is pinned to. It
+//! is kept when the service goes back to every node, so the node its data
+//! is on is remembered: a volume added back, or a rollback to a deployment
+//! with one, runs there again while its project may still use it. A service
+//! that never ran on one node has none.
 //!
 //! Desired state, settling deployments, the board and the API all read
 //! targets from here; [`place`] and [`repin`] are the only writers of a pin.
@@ -78,11 +80,11 @@ impl Fleet {
     }
 
     /// The nodes a service of `project` runs on, in id order: every node
-    /// the project may use, or, with a volume, the node it is `pinned` to
+    /// the project may use, or, `on_one_node`, the node it is `pinned` to
     /// while the project may still use it (none otherwise, until
     /// [`place`] or [`repin`] pins it again).
-    pub fn targets(&self, project: i64, pinned: Option<i64>, volume: bool) -> Vec<i64> {
-        if volume {
+    pub fn targets(&self, project: i64, pinned: Option<i64>, on_one_node: bool) -> Vec<i64> {
+        if on_one_node {
             pinned
                 .filter(|id| self.is_allowed(project, *id))
                 .into_iter()
@@ -93,34 +95,42 @@ impl Fleet {
     }
 }
 
-/// A service as placement reads it, with its current deployment's volume.
+/// A service as placement reads it, with its current deployment's volume
+/// and where it asks to run.
 #[derive(Clone, Debug, sqlx::FromRow)]
 struct Placed {
     id: i64,
     project_id: i64,
     name: String,
-    /// The node it is pinned to while it has a volume, kept after: see the
-    /// module's doc.
+    /// The node it is pinned to while it runs on one node, kept after: see
+    /// the module's doc.
     server_id: Option<i64>,
     /// Whether it has a deployment to run: one deploying or active.
     deployed: bool,
     /// Its current deployment's volume path; empty for none.
     volume: String,
+    /// Whether its current deployment asks to run on one node.
+    one_node: bool,
 }
 
 impl Placed {
+    /// Whether it runs on one node: it has a volume, or asks to.
+    fn on_one_node(&self) -> bool {
+        self.one_node || !self.volume.is_empty()
+    }
+
     fn targets(&self, fleet: &Fleet) -> Vec<i64> {
         if !self.deployed {
             return Vec::new();
         }
-        fleet.targets(self.project_id, self.server_id, !self.volume.is_empty())
+        fleet.targets(self.project_id, self.server_id, self.on_one_node())
     }
 
-    /// Whether it has a volume and nowhere it may run, while its project
-    /// has a node to pin it to.
+    /// Whether it runs on one node and has nowhere it may run, while its
+    /// project has a node to pin it to.
     fn needs_pin(&self, fleet: &Fleet) -> bool {
         self.deployed
-            && !self.volume.is_empty()
+            && self.on_one_node()
             && self.targets(fleet).is_empty()
             && fleet.allowed(self.project_id).next().is_some()
     }
@@ -132,7 +142,8 @@ impl Placed {
 async fn placed(conn: &mut PgConnection, only: Option<i64>) -> Result<Vec<Placed>, sqlx::Error> {
     sqlx::query_as::<_, Placed>(
         "SELECT s.id, s.project_id, s.name, s.server_id,
-             d.id IS NOT NULL AS deployed, COALESCE(d.settings ->> 'volume_path', '') AS volume
+             d.id IS NOT NULL AS deployed, COALESCE(d.settings ->> 'volume_path', '') AS volume,
+             COALESCE((d.settings ->> 'one_node')::boolean, false) AS one_node
            FROM services s LEFT JOIN LATERAL (
              SELECT x.id, x.settings FROM deployments x
              WHERE x.service_id = s.id AND x.status IN ('deploying', 'active')
@@ -222,8 +233,8 @@ impl Targets {
 }
 
 /// Makes sure a service that is deploying has somewhere to run, and says
-/// where: its targets. A service whose current deployment has a volume and
-/// no node its project may still use is pinned (see [`pin`]); the global
+/// where: its targets. A service whose current deployment runs on one node
+/// and has no node its project may still use is pinned (see [`pin`]); the global
 /// write lock is taken only then. [`PlacementError::NoNode`] when its
 /// project may use no live node at all.
 pub async fn place(store: &Store, service_id: i64) -> Result<Vec<i64>, PlacementError> {
@@ -263,7 +274,7 @@ async fn settled(
     Ok((!svc.needs_pin(&fleet)).then(|| svc.targets(&fleet)))
 }
 
-/// Pins every service with a volume that has nowhere it may run (its node
+/// Pins every service on one node that has nowhere it may run (its node
 /// was deleted, or its project may no longer use it), and says how many
 /// moved. The global write lock is taken only when one needs it.
 pub async fn repin(store: &Store, now: OffsetDateTime) -> Result<u64, PlacementError> {
@@ -299,8 +310,9 @@ pub async fn repin_tx(conn: &mut PgConnection, now: OffsetDateTime) -> Result<u6
 /// Pins `svc` to the node its project may use with the most free memory
 /// at its last snapshot, among those not gone stale when there are any (a
 /// node that never said counts as none free; ties go to the lowest id),
-/// and records the move when it was pinned elsewhere before. Its data
-/// stays on the old node's volume: it starts empty on the new one.
+/// and records the move when it was pinned elsewhere before. The data of
+/// one with a volume stays on the old node's: it starts empty on the new
+/// one.
 async fn pin(
     conn: &mut PgConnection,
     fleet: &Fleet,

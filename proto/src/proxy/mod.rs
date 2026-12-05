@@ -55,6 +55,9 @@ pub struct DeployRequest {
     pub target: String,
     #[serde(default)]
     pub hosts: Vec<String>,
+    /// The path the health check GETs, as a request for the first of
+    /// `hosts`; a missing or empty one only checks that the target takes a
+    /// connection.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub health_path: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

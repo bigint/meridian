@@ -61,12 +61,16 @@ pub fn settings_out(settings: &Settings) -> Result<ServiceSettings, Unknown> {
         start_command: settings.start_command.clone(),
         port: settings.port,
         health_path: settings.health_path.clone(),
+        health_timeout: settings.health_timeout,
         restart: ServiceRestart {
             policy,
             max_retries: settings.restart.max_retries,
         },
         auto_deploy: settings.auto_deploy,
         volume_path: settings.volume_path.clone(),
+        one_node: settings.one_node,
+        memory_mib: settings.memory_mib,
+        cpu_millicores: settings.cpu_millicores,
     })
 }
 
@@ -77,6 +81,7 @@ pub fn settings_in(settings: ServiceSettings) -> Settings {
         start_command: settings.start_command,
         port: settings.port,
         health_path: settings.health_path,
+        health_timeout: settings.health_timeout,
         restart: Restart {
             policy: match settings.restart.policy {
                 RestartPolicy::No => "no",
@@ -88,6 +93,9 @@ pub fn settings_in(settings: ServiceSettings) -> Settings {
         },
         auto_deploy: settings.auto_deploy,
         volume_path: settings.volume_path,
+        one_node: settings.one_node,
+        memory_mib: settings.memory_mib,
+        cpu_millicores: settings.cpu_millicores,
     }
 }
 
@@ -106,9 +114,13 @@ pub fn changes(old: &Settings, new: &Settings) -> usize {
         old.start_command != new.start_command,
         old.port != new.port,
         old.health_path != new.health_path,
+        old.health_timeout != new.health_timeout,
         old.restart != new.restart,
         old.auto_deploy != new.auto_deploy,
         old.volume_path != new.volume_path,
+        old.one_node != new.one_node,
+        old.memory_mib != new.memory_mib,
+        old.cpu_millicores != new.cpu_millicores,
     ]
     .into_iter()
     .filter(|&differ| differ)

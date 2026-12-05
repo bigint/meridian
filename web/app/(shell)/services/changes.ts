@@ -17,7 +17,16 @@ const sections = {
   source: ["branch", "root_dir", "image", "auto_deploy"],
   build: ["dockerfile_path", "build_command", "start_command"],
   networking: ["port"],
-  deploy: ["health_path", "restart_policy", "max_retries", "volume_path"]
+  deploy: [
+    "health_path",
+    "health_timeout",
+    "restart_policy",
+    "max_retries",
+    "volume_path",
+    "one_node",
+    "memory_mib",
+    "cpus"
+  ]
 } as const;
 
 export type Section = keyof typeof sections;
@@ -26,6 +35,19 @@ export type Section = keyof typeof sections;
 const whole = (value: string): number => {
   const text = value.trim();
   return /^\d+$/.test(text) ? Number(text) : NaN;
+};
+
+// limit reads a field that may be left blank for no limit, as 0.
+const limit = (value: string): number => {
+  return value.trim() === "" ? 0 : whole(value);
+};
+
+// millicores reads a CPU limit in cores, such as 0.5, as thousandths of a
+// core: 0 when blank, NaN when it isn't a number.
+const millicores = (value: string): number => {
+  const text = value.trim();
+  if (text === "") return 0;
+  return /^\d*\.?\d+$/.test(text) ? Math.round(Number(text) * 1000) : NaN;
 };
 
 // edited is base with what a section's form says laid over it.
@@ -74,6 +96,26 @@ const edited = (
         const retries = whole(field(form, "max_retries"));
         if (Number.isNaN(retries)) return { max_retries: ["is not a number"] };
         next.restart.max_retries = retries;
+      }
+      if (form.has("health_timeout")) {
+        const timeout = whole(field(form, "health_timeout"));
+        if (Number.isNaN(timeout)) {
+          return { health_timeout: ["is not a number"] };
+        }
+        next.health_timeout = timeout;
+      }
+      if (form.has("one_node")) {
+        next.one_node = field(form, "one_node") === "one";
+      }
+      if (form.has("memory_mib")) {
+        const memory = limit(field(form, "memory_mib"));
+        if (Number.isNaN(memory)) return { memory_mib: ["is not a number"] };
+        next.memory_mib = memory;
+      }
+      if (form.has("cpus")) {
+        const cpu = millicores(field(form, "cpus"));
+        if (Number.isNaN(cpu)) return { cpu_millicores: ["is not a number"] };
+        next.cpu_millicores = cpu;
       }
       return next;
     }

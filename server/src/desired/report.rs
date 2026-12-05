@@ -146,7 +146,7 @@ pub async fn sweep(store: &Store, now: OffsetDateTime) -> Result<bool, DesiredEr
 }
 
 /// Moves deployment `id` on, while it deploys, from what its service's
-/// target nodes reported (the targets its own settings give: with a volume
+/// target nodes reported (the targets its own settings give: on one node
 /// only the pinned node). It fails as soon as one of them failed it, with
 /// that node's error, and the previous active deployment keeps serving. It
 /// goes active once every counted target node succeeded with it, at least
@@ -170,7 +170,7 @@ async fn settle(
     let Some(svc) = service::get(&mut *conn, d.service_id).await? else {
         return Ok(false);
     };
-    let targets = fleet.targets(svc.project_id, svc.server_id, d.settings.has_volume());
+    let targets = fleet.targets(svc.project_id, svc.server_id, d.settings.on_one_node());
     let reports = sqlx::query_as::<_, (i64, String, Option<String>)>(
         "SELECT server_id, status, error FROM unit_reports
          WHERE unit_key = $1 AND deployment_id = $2 AND error IS DISTINCT FROM $3

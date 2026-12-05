@@ -1866,7 +1866,7 @@ export interface components {
             domains: string[];
             /**
              * @description The nodes it runs on, in id order: every node its project may use,
-             *     or the one node a service with a volume is pinned to. Empty before
+             *     or the one node a service on one node is pinned to. Empty before
              *     its first deployment, or with no node to run on.
              */
             nodes: components["schemas"]["NamedRef"][];
@@ -1885,16 +1885,43 @@ export interface components {
             build_command?: string;
             start_command?: string;
             port: number;
+            /**
+             * @description The path a new container must answer 2xx or 3xx at, asked for the
+             *     service's public domain, before it takes traffic. Blank waits only
+             *     for its port to take connections.
+             */
             health_path?: string;
+            /**
+             * @description How long a new container has to pass its health check, in seconds:
+             *     1 to 1200.
+             */
+            health_timeout: number;
             restart: components["schemas"]["ServiceRestart"];
             auto_deploy: boolean;
             /**
              * @description Where the service's volume is mounted in its container, an absolute
              *     path. A service with a volume runs on one node, and a deploy stops
              *     it before starting the new one; blank for none, and the service runs
-             *     on every node of its project.
+             *     on every node or one, as `one_node` says.
              */
             volume_path?: string;
+            /**
+             * @description Whether it runs on one node of its project, not on every one: for a
+             *     worker, a bot or a scheduler that must not run twice. Meridian moves
+             *     it when its node goes away. A service with a volume runs on one node
+             *     either way.
+             */
+            one_node: boolean;
+            /**
+             * @description The most memory each of its containers may use, in MiB; 0 for no
+             *     limit.
+             */
+            memory_mib: number;
+            /**
+             * @description The most CPU each of its containers may use, in thousandths of a
+             *     core (500 is half a core); 0 for no limit.
+             */
+            cpu_millicores: number;
         };
         ServiceSource: {
             /** @enum {string} */
@@ -3523,7 +3550,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description The settings have problems, by field: repo, branch, root_dir, dockerfile_path, image, port, health_path, max_retries or volume_path. */
+            /** @description The settings have problems, by field: repo, branch, root_dir, dockerfile_path, image, port, health_path, health_timeout, max_retries, volume_path, memory_mib or cpu_millicores. */
             422: {
                 headers: {
                     [name: string]: unknown;

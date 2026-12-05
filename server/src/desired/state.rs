@@ -336,6 +336,7 @@ async fn unit(
             settings.start_command.clone(),
         ]
     };
+    let fits = |n: i64| u32::try_from(n).map_err(|_| DesiredError::Settings(d.id));
     let mut unit = Unit {
         key: key(svc.id),
         project: svc.project_id,
@@ -347,6 +348,7 @@ async fn unit(
         port: u16::try_from(settings.port).map_err(|_| DesiredError::Settings(d.id))?,
         domains,
         health_path: settings.health_path.clone(),
+        health_timeout: fits(settings.health_timeout)?,
         restart: Restart {
             policy,
             max_retries: u32::try_from(settings.restart.max_retries)
@@ -354,6 +356,8 @@ async fn unit(
         },
         private_domain,
         volume: settings.volume_path.clone(),
+        memory_mib: fits(settings.memory_mib)?,
+        cpu_millicores: fits(settings.cpu_millicores)?,
         fingerprint: String::new(),
     };
     unit.fingerprint = unit.compute_fingerprint();

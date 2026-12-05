@@ -134,8 +134,9 @@ pub async fn pause_auto_deploy(
 const DROP_VOLUMES_FOR: Duration = Duration::days(30);
 
 /// Remembers which of the services `ids`, about to be deleted, have or had
-/// a volume (pinned to a node, or with a deployment that has one), so every
-/// node deletes their volumes; and forgets the ones deleted longer ago than
+/// a volume (a deployment that has one: being pinned to a node says nothing,
+/// a service may run on one node without one), so every node deletes their
+/// volumes; and forgets the ones deleted longer ago than
 /// [`DROP_VOLUMES_FOR`]. Call it in the transaction that deletes them,
 /// before it does.
 pub async fn remember_deleted(
@@ -151,9 +152,8 @@ pub async fn remember_deleted(
         "INSERT INTO deleted_services (service_id, deleted_at)
          SELECT s.id, $2 FROM services s
            WHERE s.id = ANY($1)
-             AND (s.server_id IS NOT NULL
-               OR EXISTS (SELECT 1 FROM deployments d WHERE d.service_id = s.id
-                            AND COALESCE(d.settings ->> 'volume_path', '') <> ''))
+             AND EXISTS (SELECT 1 FROM deployments d WHERE d.service_id = s.id
+                           AND COALESCE(d.settings ->> 'volume_path', '') <> '')
          ON CONFLICT (service_id) DO NOTHING",
     )
     .bind(ids)

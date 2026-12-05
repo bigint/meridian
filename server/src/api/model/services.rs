@@ -63,16 +63,36 @@ pub struct ServiceSettings {
     pub start_command: String,
     #[schema(value_type = isize)]
     pub port: i64,
+    /// The path a new container must answer 2xx or 3xx at, asked for the
+    /// service's public domain, before it takes traffic. Blank waits only
+    /// for its port to take connections.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub health_path: String,
+    /// How long a new container has to pass its health check, in seconds:
+    /// 1 to 1200.
+    #[schema(value_type = isize)]
+    pub health_timeout: i64,
     pub restart: ServiceRestart,
     pub auto_deploy: bool,
     /// Where the service's volume is mounted in its container, an absolute
     /// path. A service with a volume runs on one node, and a deploy stops
     /// it before starting the new one; blank for none, and the service runs
-    /// on every node of its project.
+    /// on every node or one, as `one_node` says.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub volume_path: String,
+    /// Whether it runs on one node of its project, not on every one: for a
+    /// worker, a bot or a scheduler that must not run twice. Meridian moves
+    /// it when its node goes away. A service with a volume runs on one node
+    /// either way.
+    pub one_node: bool,
+    /// The most memory each of its containers may use, in MiB; 0 for no
+    /// limit.
+    #[schema(value_type = isize)]
+    pub memory_mib: i64,
+    /// The most CPU each of its containers may use, in thousandths of a
+    /// core (500 is half a core); 0 for no limit.
+    #[schema(value_type = isize)]
+    pub cpu_millicores: i64,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -128,7 +148,7 @@ pub struct ServiceDetail {
     /// The domains it is served on, in the order they were added.
     pub domains: Vec<String>,
     /// The nodes it runs on, in id order: every node its project may use,
-    /// or the one node a service with a volume is pinned to. Empty before
+    /// or the one node a service on one node is pinned to. Empty before
     /// its first deployment, or with no node to run on.
     pub nodes: Vec<NamedRef>,
 }

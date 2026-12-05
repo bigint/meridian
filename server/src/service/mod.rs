@@ -24,6 +24,20 @@ pub const DEFAULT_PORT: i64 = 8080;
 /// The longest Dockerfile path or branch name kept, in bytes.
 const MAX_PATH: usize = 255;
 
+/// How long a new container has to pass its health check, in seconds, unless
+/// the service says otherwise: long enough for an app that runs migrations,
+/// or warms up a JVM, before it listens.
+const DEFAULT_HEALTH_TIMEOUT: i64 = 300;
+/// The longest health check timeout a service may set, in seconds: 20
+/// minutes, which leaves each node time to pull the image within the 30 a
+/// deployment may take.
+const MAX_HEALTH_TIMEOUT: i64 = 1200;
+/// The memory limits a service may set, in MiB: from Docker's least to 1 TiB.
+const MEMORY_MIB: std::ops::RangeInclusive<i64> = 6..=1 << 20;
+/// The CPU limits a service may set, in thousandths of a core: from
+/// Docker's least, a hundredth, to 1000 cores.
+const CPU_MILLICORES: std::ops::RangeInclusive<i64> = 10..=1_000_000;
+
 /// A service's settings, as the UI edits them and a deployment keeps them.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Settings {
@@ -33,16 +47,40 @@ pub struct Settings {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub start_command: String,
     pub port: i64,
+    /// The path a new container must answer 2xx or 3xx at, asked for the
+    /// service's public domain, before it takes traffic; empty waits only
+    /// for its port to take connections.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub health_path: String,
+    /// How long a new container has to pass its health check, in seconds.
+    #[serde(default = "default_health_timeout")]
+    pub health_timeout: i64,
     pub restart: Restart,
     #[serde(default)]
     pub auto_deploy: bool,
     /// Where the service's volume is mounted in its container: an absolute
-    /// path. Empty for none: the service then runs on every node its
-    /// project may use; with one it runs on one node.
+    /// path. Empty for none: the service then runs where `one_node` says;
+    /// with one it runs on one node.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub volume_path: String,
+    /// Whether it runs on one node its project may use, not on every one:
+    /// for a worker, a bot or a scheduler that must not run twice. A service
+    /// with a volume runs on one node either way.
+    #[serde(default)]
+    pub one_node: bool,
+    /// The most memory each of its containers may use, in MiB; 0 for no
+    /// limit.
+    #[serde(default)]
+    pub memory_mib: i64,
+    /// The most CPU each of its containers may use, in thousandths of a
+    /// core; 0 for no limit.
+    #[serde(default)]
+    pub cpu_millicores: i64,
+}
+
+/// The health check timeout of settings stored before there was one.
+const fn default_health_timeout() -> i64 {
+    DEFAULT_HEALTH_TIMEOUT
 }
 
 /// Where a service's image comes from: a GitHub repository's branch that
@@ -136,19 +174,23 @@ impl Settings {
             start_command: String::new(),
             port: DEFAULT_PORT,
             health_path: String::new(),
+            health_timeout: DEFAULT_HEALTH_TIMEOUT,
             restart: Restart {
                 policy: "on-failure".to_owned(),
                 max_retries: 10,
             },
             auto_deploy: kind == KIND_REPO,
             volume_path: String::new(),
+            one_node: false,
+            memory_mib: 0,
+            cpu_millicores: 0,
         }
     }
 
     /// What, if anything, is wrong with these settings, keyed by the name
     /// of the setting's field in the API (`repo`, `branch`, `root_dir`,
-    /// `dockerfile_path`, `image`, `port`, `health_path`, `max_retries`,
-    /// `volume_path`).
+    /// `dockerfile_path`, `image`, `port`, `health_path`, `health_timeout`,
+    /// `max_retries`, `volume_path`, `memory_mib`, `cpu_millicores`).
     /// The source's kind and the restart policy are the API's words,
     /// checked as it reads them.
     pub fn validate(&self) -> Result<(), FieldErrors> {
@@ -196,11 +238,23 @@ impl Settings {
         if !self.health_path.is_empty() && !self.health_path.starts_with('/') {
             bad.add("health_path", "starts with /");
         }
+        if !(1..=MAX_HEALTH_TIMEOUT).contains(&self.health_timeout) {
+            bad.add("health_timeout", "must be between 1 and 1200 seconds");
+        }
         if self.restart.max_retries < 0 {
             bad.add("max_retries", "can't be negative");
         }
         if let Err(message) = check_volume_path(&self.volume_path) {
             bad.add("volume_path", message);
+        }
+        if self.memory_mib != 0 && !MEMORY_MIB.contains(&self.memory_mib) {
+            bad.add("memory_mib", "must be between 6 and 1048576 MiB, or 0");
+        }
+        if self.cpu_millicores != 0 && !CPU_MILLICORES.contains(&self.cpu_millicores) {
+            bad.add(
+                "cpu_millicores",
+                "must be between 0.01 and 1000 cores, or 0",
+            );
         }
         bad.into_result()
     }
@@ -216,6 +270,13 @@ impl Settings {
     /// Whether the service has a volume, so it runs on one node.
     pub fn has_volume(&self) -> bool {
         !self.volume_path.is_empty()
+    }
+
+    /// Whether the service runs on one node, the one it is pinned to (see
+    /// `placement`), not on every node its project may use: it asks to, or
+    /// it has a volume.
+    pub fn on_one_node(&self) -> bool {
+        self.one_node || self.has_volume()
     }
 }
 

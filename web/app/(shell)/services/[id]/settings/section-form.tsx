@@ -36,7 +36,15 @@ const sectionNames: Record<Section, string[]> = {
   ],
   build: ["Dockerfile path", "build command", "start command"],
   networking: ["port"],
-  deploy: ["health check path", "restart policy", "volume"]
+  deploy: [
+    "health check path",
+    "health check timeout",
+    "restart policy",
+    "volume",
+    "nodes",
+    "memory limit",
+    "CPU limit"
+  ]
 };
 
 // The fields each section shows its errors under. The API checks the
@@ -46,7 +54,14 @@ const sectionFields: Record<Section, string[]> = {
   source: ["branch", "root_dir", "image"],
   build: ["dockerfile_path"],
   networking: ["port"],
-  deploy: ["health_path", "max_retries", "volume_path"]
+  deploy: [
+    "health_path",
+    "health_timeout",
+    "max_retries",
+    "volume_path",
+    "memory_mib",
+    "cpu_millicores"
+  ]
 };
 
 // What each section shows of the stored settings (the draft's, else the
@@ -61,7 +76,15 @@ const sectionValues: Record<Section, (s: Settings) => unknown[]> = {
   ],
   build: (s) => [s.source.dockerfile_path, s.build_command, s.start_command],
   networking: (s) => [s.port],
-  deploy: (s) => [s.health_path, s.restart, s.volume_path]
+  deploy: (s) => [
+    s.health_path,
+    s.health_timeout,
+    s.restart,
+    s.volume_path,
+    s.one_node,
+    s.memory_mib,
+    s.cpu_millicores
+  ]
 };
 
 // Whether a form's fields show anything but what they started with.

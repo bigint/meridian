@@ -31,11 +31,11 @@ pub use self::cancel::cancel;
 pub use self::queue::{Request, queue, queue_tx};
 pub use self::retry::retry;
 pub use self::rollback::rollback;
-pub use self::trim::trim;
 pub use self::row::{
     Deployment, active, cancel_older_deploying, current, get, oldest_queued, set_status,
     with_build_log,
 };
+pub use self::trim::trim;
 pub use self::variables::{pending_variables, set_variables, variables};
 
 /// Why a deployment was made.

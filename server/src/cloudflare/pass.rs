@@ -14,9 +14,10 @@ use base64::engine::general_purpose::STANDARD;
 use meridian_proto::runtime::report;
 
 use super::client::RECORD_COMMENT;
+use super::client::Tunnel;
 use super::rows::{self, DnsRow, NewRecord, TunnelRow};
 use super::settings::Settings;
-use super::{Client, CloudflareError, ORIGIN, Record, Tunnel, Zone, tunnel_target, zone_for};
+use super::{Client, CloudflareError, ORIGIN, Record, Zone, tunnel_target, zone_for};
 use crate::store::{self, Store};
 use crate::vault::{Binding, Vault};
 use crate::{desired, servers};

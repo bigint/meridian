@@ -92,7 +92,7 @@ export const NameCard = ({
             ))}
             {more > 0 && (
               <span className="mt-1 block">
-                and {pluralize(more, "more service", "more services")}
+                and {pluralize(more, "more service")}
               </span>
             )}
           </>

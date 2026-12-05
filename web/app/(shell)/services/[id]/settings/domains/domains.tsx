@@ -93,17 +93,19 @@ export const Domains = ({ service }: { service: Service }) => {
       end="Served through the shared Cloudflare tunnel"
     >
       {noCloudflare && (
-        <Alert tone="warn" className="mx-4 mt-4">
-          <p>
-            These domains won&apos;t resolve until Cloudflare is connected.{" "}
-            <Link
-              className="text-accent hover:underline"
-              href="/settings/cloudflare"
-            >
-              Add a Cloudflare token in Settings
-            </Link>
-          </p>
-        </Alert>
+        <div className="mx-4 mt-4">
+          <Alert tone="warn">
+            <p>
+              These domains won&apos;t resolve until Cloudflare is connected.{" "}
+              <Link
+                className="text-accent hover:underline"
+                href="/settings/cloudflare"
+              >
+                Add a Cloudflare token in Settings
+              </Link>
+            </p>
+          </Alert>
+        </div>
       )}
       {service.domains.length === 0 ? (
         <p className="px-4 pt-4 text-xs text-ink-muted">

@@ -4,7 +4,6 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use meridian_proto::runtime::report;
 use serde::Deserialize;
 use serde_json::{Value as Json, json};
 use time::format_description::well_known::Rfc3339;

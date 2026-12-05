@@ -7,11 +7,12 @@ import { play, settle } from "@/lib/motion";
 
 // Modal is a dialog over the page, on a native <dialog> opened with
 // showModal(): the browser keeps focus inside it, makes the page behind it
-// inert, and closes it on Escape. Its children exist only while it is open
-// (and while it plays its way out), so whatever was typed into it is gone
-// once it closes. Opening moves focus to the element marked data-autofocus
-// (else the browser's first pick); closing, by Escape or by open turning
-// false, hands focus back to what had it before. It settles in and drops
+// inert, and closes it on Escape; a click on the backdrop closes it too.
+// Its children exist only while it is open (and while it plays its way
+// out), so whatever was typed into it is gone once it closes. Opening moves
+// focus to the element marked data-autofocus (else the browser's first
+// pick); closing, by Escape, the backdrop or open turning false, hands focus
+// back to what had it before. It settles in and drops
 // away (lib/motion.ts); its backdrop fades with it (app.css). A side one is
 // a panel the height of the screen at its end edge, sliding in and out, with
 // a close button of its own.
@@ -30,8 +31,8 @@ export const Modal = ({
   title: React.ReactNode;
   // A sentence under the title; it is the dialog's description.
   description?: React.ReactNode;
-  // While true, Escape does not close the dialog (a save is in flight and
-  // its result needs somewhere to show).
+  // While true, neither Escape nor the backdrop closes the dialog (a save is
+  // in flight and its result needs somewhere to show).
   busy?: boolean;
   // A panel at the end edge in place of a box in the middle.
   side?: boolean;
@@ -96,11 +97,36 @@ export const Modal = ({
       e.preventDefault();
       if (!busyNow.current) dismiss();
     };
+    // A click on the backdrop lands on the dialog itself, outside its box.
+    // It closes only when the press began there too, so a text selection
+    // dragged out of the dialog doesn't.
+    const onBackdrop = (e: MouseEvent) => {
+      if (e.target !== el) return false;
+      const box = el.getBoundingClientRect();
+      return (
+        e.clientX < box.left ||
+        e.clientX > box.right ||
+        e.clientY < box.top ||
+        e.clientY > box.bottom
+      );
+    };
+    let pressed = false;
+    const press = (e: PointerEvent) => {
+      pressed = onBackdrop(e);
+    };
+    const click = (e: MouseEvent) => {
+      if (pressed && onBackdrop(e) && !busyNow.current) dismiss();
+      pressed = false;
+    };
     el.addEventListener("close", closed);
     el.addEventListener("cancel", cancel);
+    el.addEventListener("pointerdown", press);
+    el.addEventListener("click", click);
     return () => {
       el.removeEventListener("close", closed);
       el.removeEventListener("cancel", cancel);
+      el.removeEventListener("pointerdown", press);
+      el.removeEventListener("click", click);
     };
   }, [dismiss]);
 

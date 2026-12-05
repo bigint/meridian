@@ -6,6 +6,7 @@ use time::OffsetDateTime;
 use utoipa::openapi::RefOr;
 use utoipa::openapi::schema::Schema;
 use utoipa::{IntoParams, ToSchema};
+use uuid::Uuid;
 
 use super::schema::nullable_enum;
 
@@ -103,9 +104,9 @@ pub struct IntegrationTunnel {
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct IntegrationDomain {
     pub name: String,
-    pub service_id: i64,
+    pub service_id: Uuid,
     pub service_name: String,
-    pub project_id: i64,
+    pub project_id: Uuid,
     pub project_name: String,
     /// The CNAME's content, the tunnel's <id>.cfargotunnel.com; null while there is no tunnel. For a domain outside the zones, where to send it.
     #[schema(required)]

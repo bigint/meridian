@@ -1,6 +1,7 @@
 //! The board: services by servers, what needs attention, and the filters.
 
 use std::collections::BTreeMap;
+use uuid::Uuid;
 
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
@@ -13,9 +14,9 @@ use crate::fleet::State;
 // of its newest active deployment.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct BoardService {
-    pub id: i64,
+    pub id: Uuid,
     pub name: String,
-    pub project_id: i64,
+    pub project_id: Uuid,
     pub project_name: String,
     #[schema(required)]
     pub release: Option<String>,
@@ -23,7 +24,7 @@ pub struct BoardService {
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct BoardServer {
-    pub id: i64,
+    pub id: Uuid,
     pub name: String,
     pub short_name: String,
     pub hostname: String,
@@ -38,8 +39,8 @@ pub struct BoardServer {
 // One service on one server. Blank health, release and version are null.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct BoardCell {
-    pub service_id: i64,
-    pub server_id: i64,
+    pub service_id: Uuid,
+    pub server_id: Uuid,
     pub state: State,
     pub versions: Vec<String>,
     #[schema(required)]
@@ -55,8 +56,8 @@ pub struct BoardCell {
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct BoardGroup {
     pub name: String,
-    pub rows: Vec<i64>,
-    pub columns: Vec<i64>,
+    pub rows: Vec<Uuid>,
+    pub columns: Vec<Uuid>,
     pub cells: Vec<BoardCell>,
 }
 
@@ -64,9 +65,9 @@ pub struct BoardGroup {
 pub struct AttentionItem {
     pub state: State,
     #[schema(required)]
-    pub service_id: Option<i64>,
+    pub service_id: Option<Uuid>,
     #[schema(required)]
-    pub server_id: Option<i64>,
+    pub server_id: Option<Uuid>,
     #[schema(value_type = isize)]
     pub count: usize,
 }
@@ -125,7 +126,7 @@ pub struct BoardPage {
 #[derive(Debug, Clone, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct GetBoardParams {
-    pub project: Option<i64>,
+    pub project: Option<Uuid>,
     /// Part of a service's name, any case.
     #[serde(default)]
     pub q: String,

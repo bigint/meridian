@@ -16,7 +16,7 @@
 //!   when there are any. Give them in UTC: the offset is
 //!   written as it is.
 //! - Integers the contract leaves without a format are `isize` to utoipa,
-//!   whatever their Rust type; ids and Unix times are `i64`.
+//!   whatever their Rust type; Unix times are `i64`. Ids are UUIDs.
 //! - Maps are `BTreeMap`s, so keys are written sorted.
 //! - Lists are never null: an empty one is `[]`.
 //! - Request strings the contract leaves optional default to blank, which

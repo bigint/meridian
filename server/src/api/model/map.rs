@@ -1,6 +1,7 @@
 //! The world map: servers placed on the globe by what Meridian already knows.
 
 use std::collections::BTreeMap;
+use uuid::Uuid;
 
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
@@ -18,7 +19,7 @@ pub struct GeoPoint {
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct MapSite {
-    pub key: i64,
+    pub key: Uuid,
     pub lat: f64,
     pub lng: f64,
     pub radius: f64,
@@ -83,7 +84,7 @@ pub struct WorldMap {
 #[derive(Debug, Clone, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct GetMapParams {
-    pub project: Option<i64>,
+    pub project: Option<Uuid>,
     /// Part of a service's name, any case.
     #[serde(default)]
     pub q: String,

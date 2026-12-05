@@ -15,7 +15,7 @@ export const createProject = (form: FormData) => {
 
 // renameProject gives project id a new name; its services restart to see
 // it as MERIDIAN_PROJECT_NAME.
-export const renameProject = (id: number, form: FormData): Promise<void> => {
+export const renameProject = (id: string, form: FormData): Promise<void> => {
   return done(
     api.PATCH("/api/projects/{id}", {
       params: { path: { id } },
@@ -26,9 +26,9 @@ export const renameProject = (id: number, form: FormData): Promise<void> => {
 
 // setProjectNodes limits project id to the nodes ticked in the form, or
 // lets it use every node when the form says "all". Its services follow.
-export const setProjectNodes = (id: number, form: FormData): Promise<void> => {
+export const setProjectNodes = (id: string, form: FormData): Promise<void> => {
   const nodeIds =
-    field(form, "runs_on") === "all" ? [] : form.getAll("node").map(Number);
+    field(form, "runs_on") === "all" ? [] : form.getAll("node").map(String);
   if (field(form, "runs_on") !== "all" && nodeIds.length === 0) {
     throw new Invalid({ node_ids: ["Pick at least one node."] });
   }
@@ -42,7 +42,7 @@ export const setProjectNodes = (id: number, form: FormData): Promise<void> => {
 
 // deleteProject deletes project id and its services; Meridian removes them
 // from their servers.
-export const deleteProject = (id: number): Promise<void> => {
+export const deleteProject = (id: string): Promise<void> => {
   return done(api.DELETE("/api/projects/{id}", { params: { path: { id } } }));
 };
 
@@ -76,7 +76,7 @@ const inputOf = (form: FormData): Input => {
 
 // addService makes the service in project projectId, which queues its
 // first deployment.
-const addService = (projectId: number, input: Input) => {
+const addService = (projectId: string, input: Input) => {
   return data(
     api.POST("/api/projects/{id}/services", {
       params: { path: { id: projectId } },
@@ -87,7 +87,7 @@ const addService = (projectId: number, input: Input) => {
 
 // createService makes a service in project projectId from the new-service
 // form, a GitHub repo or an image, which queues its first deployment.
-export const createService = (projectId: number, form: FormData) => {
+export const createService = (projectId: string, form: FormData) => {
   return addService(projectId, inputOf(form));
 };
 

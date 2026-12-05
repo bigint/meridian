@@ -18,7 +18,7 @@ export const NameCard = ({
   name,
   services
 }: {
-  id: number;
+  id: string;
   name: string;
   // The names of its services.
   services: string[];

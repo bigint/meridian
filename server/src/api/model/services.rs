@@ -3,6 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
+use uuid::Uuid;
 
 use super::common::{NamedRef, StringMap};
 use super::deployments::{Deployment, DeploymentStatus};
@@ -102,7 +103,7 @@ pub struct ServiceSettings {
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct ServiceSummary {
-    pub id: i64,
+    pub id: Uuid,
     pub name: String,
     pub source: ServiceSource,
     /// The newest deployment's status; null before the first
@@ -153,13 +154,13 @@ pub struct RegistrySignIn {
 
 #[derive(Debug, Clone, Copy, Serialize, ToSchema)]
 pub struct ServiceCreated {
-    pub id: i64,
-    pub deployment_id: i64,
+    pub id: Uuid,
+    pub deployment_id: Uuid,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct ServiceDetail {
-    pub id: i64,
+    pub id: Uuid,
     pub name: String,
     pub project: NamedRef,
     /// How many variables it has. Their values are never part of this answer.
@@ -216,6 +217,6 @@ pub struct DomainInput {
 #[derive(Debug, Clone, Deserialize, IntoParams)]
 #[into_params(parameter_in = Path)]
 pub struct RemoveServiceDomainParams {
-    pub id: i64,
+    pub id: Uuid,
     pub name: String,
 }

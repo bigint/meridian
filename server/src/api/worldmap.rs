@@ -5,6 +5,7 @@
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
+use uuid::Uuid;
 
 use axum::Json;
 use axum::extract::State;
@@ -42,7 +43,7 @@ async fn get_map(
     Query(params): Query<GetMapParams>,
 ) -> Result<Json<WorldMap>, ApiError> {
     let filters = Filters {
-        project: params.project.filter(|id| *id != 0),
+        project: params.project.filter(|id| !id.is_nil()),
         app_query: params.q.trim().to_owned(),
         service: params.service,
         group: "none".to_owned(),
@@ -129,8 +130,8 @@ async fn get_map(
 struct Drawn {
     sites: Vec<MapSite>,
     flows: Vec<MapPath>,
-    services: BTreeSet<i64>,
-    servers: BTreeSet<i64>,
+    services: BTreeSet<Uuid>,
+    servers: BTreeSet<Uuid>,
 }
 
 /// Every place, in [`fleet::WorldMap::places`] order, with a report flow

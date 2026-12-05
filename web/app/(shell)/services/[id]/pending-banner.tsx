@@ -10,6 +10,7 @@ import type { components } from "@/lib/api/schema";
 import { staged } from "@/lib/staged";
 import { pluralize, toSentence } from "@/lib/text";
 import { longDate } from "@/lib/time";
+import { shortId } from "@/lib/uuid";
 import { applyChanges, discardDraft, resumeAutoDeploy } from "../changes";
 
 type Service = components["schemas"]["ServiceDetail"];
@@ -88,7 +89,7 @@ export const PendingBanner = ({
             them.
             {service.draft &&
               (active
-                ? ` Discard puts the settings back as #${active.id} has them.`
+                ? ` Discard puts the settings back as #${shortId(active.id)} has them.`
                 : " Discard puts the settings back.")}
           </span>
         </Alert>

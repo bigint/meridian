@@ -102,8 +102,7 @@ export const useLive = (
 };
 
 // A set of ids as one string, the same whatever their order.
-const idsKey = (ids: readonly number[]) =>
-  [...ids].sort((a, b) => a - b).join(",");
+const idsKey = (ids: readonly string[]) => [...ids].sort().join(",");
 
 // useFollowContainers keeps a log view on the containers that run now. A
 // view's grant streams the containers it named when it was read, so once a
@@ -115,8 +114,8 @@ const idsKey = (ids: readonly number[]) =>
 // every other change.
 export const useFollowContainers = (
   queryKey: QueryKey,
-  view: { sources: readonly { id: number }[] } | undefined,
-  current: readonly number[] | undefined
+  view: { sources: readonly { id: string }[] } | undefined,
+  current: readonly string[] | undefined
 ) => {
   const client = useQueryClient();
   const want = current && idsKey(current);

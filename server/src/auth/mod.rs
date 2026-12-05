@@ -13,6 +13,7 @@ pub mod users;
 
 use std::sync::Arc;
 use std::time::Duration;
+use uuid::Uuid;
 
 use tokio::sync::{Mutex, MutexGuard};
 
@@ -181,7 +182,7 @@ impl Auth {
     /// Counts one current-password attempt in settings from the session
     /// `session_id`: at most 10 in 15 minutes, its own, so nobody else's
     /// attempts can refuse it. A refusal carries its `Retry-After`.
-    pub fn current_password_attempt(&self, session_id: i64) -> Result<(), Duration> {
+    pub fn current_password_attempt(&self, session_id: Uuid) -> Result<(), Duration> {
         if self.inner.session_attempts.allow(&session_id.to_string()) {
             Ok(())
         } else {

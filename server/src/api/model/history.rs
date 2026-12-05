@@ -8,6 +8,7 @@ use utoipa::openapi::schema::{
     ArrayBuilder, KnownFormat, ObjectBuilder, Schema, SchemaFormat, SchemaType, Type,
 };
 use utoipa::{IntoParams, PartialSchema, ToResponse, ToSchema};
+use uuid::Uuid;
 
 use super::schema::{enum_with_default, json_response};
 
@@ -106,8 +107,8 @@ pub struct HistoryLine {
 pub struct DeployMarker {
     /// Unix seconds
     pub at: i64,
-    pub deployment_id: i64,
-    pub service_id: i64,
+    pub deployment_id: Uuid,
+    pub service_id: Uuid,
     pub label: String,
 }
 
@@ -290,7 +291,7 @@ pub struct HistorySeriesParams {
     #[param(inline)]
     pub scope: HistoryScope,
     /// The server, project, service or deployment; not for fleet.
-    pub id: Option<i64>,
+    pub id: Option<Uuid>,
     /// Comma list: cpu, cpu_percent, memory, memory_percent, network_rx, network_tx, disk_read, disk_write, load1, disk_used, requests, errors_4xx, errors_5xx, error_rate, p50, p95, p99, egress
     pub metrics: String,
     #[serde(default)]
@@ -307,7 +308,7 @@ pub struct HistorySummaryParams {
     #[param(inline)]
     pub scope: HistoryScope,
     /// The server, project, service or deployment; not for fleet.
-    pub id: Option<i64>,
+    pub id: Option<Uuid>,
     #[serde(default)]
     #[param(schema_with = enum_with_default::<HistoryRange>)]
     pub range: HistoryRange,
@@ -320,7 +321,7 @@ pub struct HistoryTopParams {
     #[param(inline)]
     pub scope: HistoryScope,
     /// The server, project, service or deployment; not for fleet.
-    pub id: Option<i64>,
+    pub id: Option<Uuid>,
     #[serde(default)]
     #[param(schema_with = enum_with_default::<HistoryRange>)]
     pub range: HistoryRange,

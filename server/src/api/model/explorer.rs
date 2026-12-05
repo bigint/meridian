@@ -2,6 +2,7 @@
 //! histogram.
 
 use std::collections::BTreeMap;
+use uuid::Uuid;
 
 use serde::{Deserialize, Serialize};
 use utoipa::openapi::RefOr;
@@ -21,15 +22,15 @@ pub struct QueryRequest {
     #[schema(inline)]
     pub source: QuerySource,
     #[serde(default)]
-    #[schema(value_type = Option<isize>, nullable = false)]
-    pub service: Option<i64>,
+    #[schema(value_type = Option<uuid::Uuid>, nullable = false)]
+    pub service: Option<Uuid>,
     /// logs and http only
     #[serde(default)]
-    #[schema(value_type = Option<isize>, nullable = false)]
-    pub server: Option<i64>,
+    #[schema(value_type = Option<uuid::Uuid>, nullable = false)]
+    pub server: Option<Uuid>,
     #[serde(default)]
-    #[schema(value_type = Option<isize>, nullable = false)]
-    pub deployment: Option<i64>,
+    #[schema(value_type = Option<uuid::Uuid>, nullable = false)]
+    pub deployment: Option<Uuid>,
     /// logs and http only: the start of a container id
     #[serde(default)]
     pub replica: String,

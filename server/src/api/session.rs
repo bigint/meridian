@@ -8,6 +8,7 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{AppendHeaders, IntoResponse, Response};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
+use uuid::Uuid;
 
 use super::model::{
     ErrorBody, FirstRunRequest, FirstRunState, FormErrors, NotSignedIn, SessionInfo, SignInRequest,
@@ -214,7 +215,7 @@ async fn create_first_user(
 /// a fresh known-device cookie, since this browser just gave the password.
 async fn signed_in(
     state: &AppState,
-    user_id: i64,
+    user_id: Uuid,
     status: StatusCode,
 ) -> Result<Response, ApiError> {
     let (session, token) = state

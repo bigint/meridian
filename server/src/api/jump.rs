@@ -2,6 +2,7 @@
 //! typed, names that start with it first, then the shortest.
 
 use std::cmp::Reverse;
+use uuid::Uuid;
 
 use axum::Json;
 use axum::extract::State;
@@ -49,7 +50,7 @@ async fn jump(
 
     // Each query already orders its own matches; the merge below orders
     // them all the same way.
-    let services = sqlx::query_as::<_, (i64, String)>(
+    let services = sqlx::query_as::<_, (Uuid, String)>(
         "SELECT id, name FROM services WHERE name ILIKE $1 ESCAPE '!'
            ORDER BY (name ILIKE $2 ESCAPE '!') DESC, length(name), name LIMIT $3",
     )
@@ -58,7 +59,7 @@ async fn jump(
     .bind(limit)
     .fetch_all(read)
     .await?;
-    let servers = sqlx::query_as::<_, (i64, String)>(
+    let servers = sqlx::query_as::<_, (Uuid, String)>(
         "SELECT id, name FROM servers
            WHERE deleted_at IS NULL AND (name ILIKE $1 ESCAPE '!' OR hostname ILIKE $1 ESCAPE '!')
            ORDER BY (name ILIKE $2 ESCAPE '!') DESC, length(name), name LIMIT $3",
@@ -68,7 +69,7 @@ async fn jump(
     .bind(limit)
     .fetch_all(read)
     .await?;
-    let projects = sqlx::query_as::<_, (i64, String)>(
+    let projects = sqlx::query_as::<_, (Uuid, String)>(
         "SELECT id, name FROM projects WHERE name ILIKE $1 ESCAPE '!'
            ORDER BY (name ILIKE $2 ESCAPE '!') DESC, length(name), name LIMIT $3",
     )

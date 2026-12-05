@@ -6,6 +6,7 @@
 use std::io;
 use std::path::PathBuf;
 use std::time::Duration;
+use uuid::Uuid;
 
 use meridian_proto::build::{BuildJob, BuildResult, MAX_ERROR_BYTES};
 use meridian_proto::runtime::report;
@@ -168,7 +169,7 @@ async fn build_image(
 
 /// A new directory for build `id` in `parent`, or the system's temporary
 /// directory.
-async fn work_dir(parent: Option<PathBuf>, id: i64) -> Result<TempDir, JobError> {
+async fn work_dir(parent: Option<PathBuf>, id: Uuid) -> Result<TempDir, JobError> {
     tokio::task::spawn_blocking(move || {
         let prefix = format!("meridian-build-{id}-");
         let mut builder = tempfile::Builder::new();

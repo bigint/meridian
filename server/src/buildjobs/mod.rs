@@ -21,6 +21,7 @@ mod source;
 mod sweep;
 
 use std::borrow::Cow;
+use uuid::Uuid;
 
 use axum::Router;
 use axum::extract::FromRequestParts;
@@ -56,9 +57,9 @@ pub fn routes() -> Router<AppState> {
 /// deployment.
 pub fn image_ref(
     builder_tailnet_name: &str,
-    project: i64,
-    service: i64,
-    deployment: i64,
+    project: Uuid,
+    service: Uuid,
+    deployment: Uuid,
 ) -> String {
     format!(
         "{builder_tailnet_name}:{REGISTRY_PORT}/{}:{}",
@@ -68,12 +69,12 @@ pub fn image_ref(
 }
 
 /// A service's repository in a builder's registry.
-fn repository(project: i64, service: i64) -> String {
+fn repository(project: Uuid, service: Uuid) -> String {
     format!("{project}-{service}")
 }
 
 /// A deployment's tag in its service's repository.
-fn tag(deployment: i64) -> String {
+fn tag(deployment: Uuid) -> String {
     format!("d{deployment}")
 }
 
@@ -131,7 +132,7 @@ impl FromRequestParts<AppState> for Builder {
 /// The build in the path: 404 unless this builder claimed it.
 async fn claimed(state: &AppState, builder: &Builder, id: &str) -> Result<Deployment, Response> {
     let no_such = || refuse(StatusCode::NOT_FOUND, "No such build.");
-    let id: i64 = id.parse().map_err(|_| no_such())?;
+    let id: Uuid = id.parse().map_err(|_| no_such())?;
     match deployments::get(state.store.read(), id).await {
         Ok(Some(d)) if d.builder_id == Some(builder.server.id) => Ok(d),
         Ok(_) => Err(no_such()),

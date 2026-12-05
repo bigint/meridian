@@ -9,6 +9,7 @@ import type { components } from "@/lib/api/schema";
 import { cx } from "@/lib/cx";
 import { pluralize } from "@/lib/text";
 import { clockUtc } from "@/lib/time";
+import { shortId } from "@/lib/uuid";
 import { byId, type Cells, cellsOf } from "./cells";
 
 type Board = components["schemas"]["Board"];
@@ -27,10 +28,10 @@ export const silentFor = (from: Date, now: Date): string => {
 // A failed deployment that is still its service's newest, for the
 // attention list.
 type FailedDeploy = {
-  id: number;
-  service: { id: number; name: string };
+  id: string;
+  service: { id: string; name: string };
   error: string | null;
-  serving?: number;
+  serving?: string;
 };
 
 // One thing that needs attention: what kind, a plain sentence, what it
@@ -75,8 +76,8 @@ const DriftRow = ({
   now
 }: {
   item: AttentionItem;
-  services: Map<number, BoardService>;
-  servers: Map<number, BoardServer>;
+  services: Map<string, BoardService>;
+  servers: Map<string, BoardServer>;
   cells: Cells;
   now: Date;
 }) => {
@@ -254,14 +255,14 @@ export const Attention = ({
                 </Link>{" "}
                 deploy{" "}
                 <Link href={`/deployments/${d.id}`} className={link}>
-                  #{d.id}
+                  #{shortId(d.id)}
                 </Link>{" "}
                 failed
               </>
             }
             detail={[
               d.error,
-              d.serving ? `#${d.serving} is still serving.` : null
+              d.serving ? `#${shortId(d.serving)} is still serving.` : null
             ]
               .filter(Boolean)
               .join(d.error?.match(/[.!?]$/) ? " " : ". ")}

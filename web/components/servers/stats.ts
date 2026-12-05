@@ -24,7 +24,7 @@ const valueAt = (line: Line | undefined, t: number): number | null => {
 export const lineOf = (
   series: Series | undefined,
   metric: string,
-  group?: number
+  group?: string
 ): Line | undefined => {
   return series?.series.find(
     (l) =>
@@ -38,7 +38,7 @@ export const lineOf = (
 // the line it is a share of give them (used / share).
 export const hostNow = (
   series: Series | undefined,
-  id?: number,
+  id?: string,
   at?: number
 ) => {
   const read = (metric: string) => {

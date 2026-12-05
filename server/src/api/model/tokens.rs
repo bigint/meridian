@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use utoipa::ToSchema;
+use uuid::Uuid;
 
 use super::common::NamedRef;
 use super::field::Field;
@@ -11,7 +12,7 @@ use super::servers::ServerSummary;
 // A fleet token is any server's; another is its server's own.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct AgentTokenInfo {
-    pub id: i64,
+    pub id: Uuid,
     pub label: String,
     pub fleet: bool,
     #[schema(required)]
@@ -50,7 +51,7 @@ pub struct AgentTokenInput {
 // No `Debug`: it carries the token, shown once.
 #[derive(Clone, Serialize, ToSchema)]
 pub struct AgentTokenCreated {
-    pub id: i64,
+    pub id: Uuid,
     pub token: String,
 }
 

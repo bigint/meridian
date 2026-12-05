@@ -7,6 +7,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::net::{IpAddr, SocketAddr};
+use uuid::Uuid;
 
 use meridian_proto::node::{self, Desired, Restart, RestartPolicy, Tunnel, Unit};
 use meridian_proto::runtime::report;
@@ -72,8 +73,8 @@ pub async fn desired_for(
             Err(DesiredError::Store(err)) => return Err(err.into()),
             Err(err) => {
                 tracing::warn!(
-                    server_id = server.id,
-                    service_id = svc.id,
+                    server_id = %server.id,
+                    service_id = %svc.id,
                     error = report(&err),
                     "desired state: the service's unit is left as it runs"
                 );
@@ -102,7 +103,7 @@ pub async fn desired_for(
 /// its proxy is also on Meridian's own network, and traffic it sends from
 /// there leaves masqueraded as that address. No other node's tailnet
 /// address, which anything on it outside `meridian` leaves with.
-async fn proxy_peers(conn: &mut PgConnection, server_id: i64) -> Result<Vec<IpAddr>, sqlx::Error> {
+async fn proxy_peers(conn: &mut PgConnection, server_id: Uuid) -> Result<Vec<IpAddr>, sqlx::Error> {
     let mut peers = BTreeSet::new();
     for node in servers::live_nodes(&mut *conn).await? {
         if node.id == server_id {
@@ -132,7 +133,7 @@ async fn proxy_peers(conn: &mut PgConnection, server_id: i64) -> Result<Vec<IpAd
 #[derive(sqlx::FromRow)]
 struct Reported {
     unit_key: String,
-    server_id: i64,
+    server_id: Uuid,
     address: String,
     proxy_address: Option<String>,
     last_seen_at: Option<OffsetDateTime>,
@@ -144,7 +145,7 @@ struct Reported {
 /// [`Desired::internal`].
 struct Elsewhere {
     routes: BTreeMap<String, Vec<String>>,
-    internal: BTreeMap<i64, BTreeMap<String, Vec<IpAddr>>>,
+    internal: BTreeMap<Uuid, BTreeMap<String, Vec<IpAddr>>>,
 }
 
 /// Where each service served on another live node is: that node's proxy,
@@ -169,7 +170,7 @@ struct Elsewhere {
 async fn elsewhere(
     conn: &mut PgConnection,
     targets: &Targets,
-    server_id: i64,
+    server_id: Uuid,
     now: OffsetDateTime,
     started: Started,
 ) -> Result<Elsewhere, sqlx::Error> {
@@ -190,8 +191,8 @@ async fn elsewhere(
     .bind(server_id)
     .fetch_all(&mut *conn)
     .await?;
-    let mut proxies: BTreeMap<i64, BTreeSet<String>> = BTreeMap::new();
-    let mut addresses: BTreeMap<i64, BTreeSet<IpAddr>> = BTreeMap::new();
+    let mut proxies: BTreeMap<Uuid, BTreeSet<String>> = BTreeMap::new();
+    let mut addresses: BTreeMap<Uuid, BTreeSet<IpAddr>> = BTreeMap::new();
     for r in reported {
         let Some(service) = service_of(&r.unit_key) else {
             continue;
@@ -224,11 +225,11 @@ async fn elsewhere(
         }
         addresses.entry(service).or_default().insert(ip);
     }
-    let services: Vec<i64> = proxies.keys().chain(addresses.keys()).copied().collect();
+    let services: Vec<Uuid> = proxies.keys().chain(addresses.keys()).copied().collect();
     if services.is_empty() {
         return Ok(out);
     }
-    let domains = sqlx::query_as::<_, (i64, String)>(
+    let domains = sqlx::query_as::<_, (Uuid, String)>(
         "SELECT service_id, name FROM service_domains WHERE service_id = ANY($1)
            ORDER BY service_id, id",
     )
@@ -240,7 +241,7 @@ async fn elsewhere(
             out.routes.insert(name, proxies.iter().cloned().collect());
         }
     }
-    let names = sqlx::query_as::<_, (i64, String, i64)>(
+    let names = sqlx::query_as::<_, (Uuid, String, Uuid)>(
         "SELECT id, name, project_id FROM services WHERE id = ANY($1)",
     )
     .bind(&services)

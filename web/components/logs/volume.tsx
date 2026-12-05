@@ -65,7 +65,7 @@ export const LogVolume = ({
   filters,
   deploys
 }: {
-  projectId: number;
+  projectId: string;
   filters: Filters;
   deploys: readonly ChartDeploy[];
 }) => {

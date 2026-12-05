@@ -9,6 +9,7 @@
 //!   Cloudflare token first deletes the tunnel and the records Meridian made.
 
 use std::collections::BTreeMap;
+use uuid::Uuid;
 
 use axum::Json;
 use axum::extract::State;
@@ -355,7 +356,7 @@ async fn use_github(state: &AppState) {
 /// that makes the change.
 async fn record(
     conn: &mut PgConnection,
-    actor: i64,
+    actor: Uuid,
     action: &str,
     summary: String,
 ) -> Result<(), ApiError> {
@@ -376,7 +377,7 @@ async fn record(
 /// [`record`] for a change the Cloudflare reconciler already committed in a
 /// transaction of its own. The change stands either way, so a failure here
 /// is logged, not answered.
-async fn record_after(state: &AppState, actor: i64, action: &str, summary: String) {
+async fn record_after(state: &AppState, actor: Uuid, action: &str, summary: String) {
     let recorded = async {
         let mut tx = state.store.write().await?;
         record(&mut tx, actor, action, summary).await?;

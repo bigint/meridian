@@ -13,6 +13,7 @@ import { NoValue, Truncate } from "@/components/ui/text";
 import type { components } from "@/lib/api/schema";
 import { cx } from "@/lib/cx";
 import { deploymentLook, isBusy } from "@/lib/states";
+import { shortId } from "@/lib/uuid";
 import type { HistoryLine, ServiceSummary } from "./data";
 import { ShortSha, Tile } from "./parts";
 
@@ -55,7 +56,7 @@ export const ServiceCard = ({
 }) => {
   const src = service.source;
   const drift = cells.filter((c) => c.state === "drifted");
-  const name = (id: number) => servers.find((s) => s.id === id)?.short_name;
+  const name = (id: string) => servers.find((s) => s.id === id)?.short_name;
   const runsOn = cells.filter((c) => c.state !== "missing");
   const deploying = isBusy(service.status);
   const latestLook = latest ? deploymentLook(latest.status) : undefined;
@@ -87,7 +88,7 @@ export const ServiceCard = ({
         {deploying && latest && latestLook && (
           <p className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-muted">
             <span>
-              Deploy #{latest.id} is {latestLook.label.toLowerCase()}
+              Deploy #{shortId(latest.id)} is {latestLook.label.toLowerCase()}
             </span>
             <Link href={`/deployments/${latest.id}`}>Build log</Link>
           </p>
@@ -199,7 +200,7 @@ export const ServiceCard = ({
               href={`/deployments/${latest.id}`}
               className="font-medium text-ink"
             >
-              #{latest.id}
+              #{shortId(latest.id)}
             </Link>
             {latest.commit_sha ? (
               <>

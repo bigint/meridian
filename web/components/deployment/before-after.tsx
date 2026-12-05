@@ -19,6 +19,7 @@ import { CardHeader } from "@/components/ui/card";
 import type { Tone } from "@/components/ui/tone";
 import { queries } from "@/lib/api/queries";
 import type { components } from "@/lib/api/schema";
+import { shortId } from "@/lib/uuid";
 import { card } from "./summary";
 
 type Series = components["schemas"]["HistorySeries"];
@@ -116,7 +117,7 @@ const Compared = ({
     if (before && previousId != null)
       out.push({
         key: `was-${m.key}`,
-        label: `#${previousId}`,
+        label: `#${shortId(previousId)}`,
         unit: m.unit,
         points: before.points,
         tone: "faint",
@@ -125,7 +126,7 @@ const Compared = ({
     if (line)
       out.push({
         key: m.key,
-        label: `#${d.id}`,
+        label: `#${shortId(d.id)}`,
         unit: m.unit,
         points: line.points,
         tone: m.tone
@@ -141,9 +142,9 @@ const Compared = ({
         value={formatValue(after, m.unit)}
         sub={
           previous && earlier != null
-            ? `was ${formatValue(earlier, m.unit)} on #${previous.id}`
+            ? `was ${formatValue(earlier, m.unit)} on #${shortId(previous.id)}`
             : previous
-              ? `nothing kept for #${previous.id}`
+              ? `nothing kept for #${shortId(previous.id)}`
               : "no deployment before it"
         }
         kind={m.key === "p95" ? "line" : "area"}
@@ -187,7 +188,7 @@ export const BeforeAfter = ({
   const was = useQuery({
     ...queries.historySeries({
       scope: "deployment",
-      id: previous?.id ?? 0,
+      id: previous?.id ?? "",
       metrics,
       range
     }),
@@ -202,7 +203,7 @@ export const BeforeAfter = ({
               className="h-3 w-0 border-s border-dashed border-info"
               aria-hidden="true"
             />
-            #{d.id} went live at the marker · {RANGE_WORDS[range]}
+            #{shortId(d.id)} went live at the marker · {RANGE_WORDS[range]}
           </span>
         )}
       </CardHeader>

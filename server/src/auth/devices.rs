@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use subtle::ConstantTimeEq as _;
 use time::{Duration, OffsetDateTime};
+use uuid::Uuid;
 
 use super::keys::derive_key;
 use super::users::normalize_email;
@@ -37,7 +38,7 @@ type HmacSha256 = Hmac<Sha256>;
 #[derive(Serialize, Deserialize)]
 struct Body {
     #[serde(rename = "u")]
-    user: i64,
+    user: Uuid,
     #[serde(rename = "n")]
     nonce: String,
     #[serde(rename = "e")]
@@ -78,7 +79,7 @@ impl Devices {
 
     /// A new cookie value for `user`, whose password hash is
     /// `password_hash`, good until [`DEVICE_LASTS`] from `now`.
-    fn make(&self, user: i64, password_hash: &str, now: OffsetDateTime) -> String {
+    fn make(&self, user: Uuid, password_hash: &str, now: OffsetDateTime) -> String {
         let mut nonce = [0u8; 16];
         rand::fill(&mut nonce);
         let body = Body {
@@ -143,7 +144,7 @@ impl Auth {
         if email.is_empty() {
             return Ok(None);
         }
-        let row = sqlx::query_as::<_, (i64, String)>(
+        let row = sqlx::query_as::<_, (Uuid, String)>(
             "SELECT id, password_hash FROM users WHERE email_address = $1",
         )
         .bind(email)
@@ -159,7 +160,7 @@ impl Auth {
 
     /// The `Set-Cookie` value that makes this browser a known device of
     /// `user_id`'s, signed over their password as it is now.
-    pub async fn device_cookie(&self, user_id: i64) -> Result<String, AuthError> {
+    pub async fn device_cookie(&self, user_id: Uuid) -> Result<String, AuthError> {
         let password_hash =
             sqlx::query_scalar::<_, String>("SELECT password_hash FROM users WHERE id = $1")
                 .bind(user_id)

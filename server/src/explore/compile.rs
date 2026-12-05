@@ -3,6 +3,7 @@
 //! made from it.
 
 use time::OffsetDateTime;
+use uuid::Uuid;
 
 use super::cursor::Cursor;
 use super::fields::{Filters, Source};
@@ -81,7 +82,7 @@ impl Plan {
     /// Compiles `f` for `from..to` in `project` (or the fleet) and `page`.
     pub fn prepare(
         f: &Filters,
-        project: Option<i64>,
+        project: Option<Uuid>,
         from: OffsetDateTime,
         to: OffsetDateTime,
         page: &Page,
@@ -193,7 +194,7 @@ impl Plan {
 fn condition(
     b: &mut Binds,
     f: &Filters,
-    project: Option<i64>,
+    project: Option<Uuid>,
     from: OffsetDateTime,
     to: OffsetDateTime,
 ) -> String {
@@ -201,20 +202,20 @@ fn condition(
         format!("ts >= fromUnixTimestamp64Nano({})", b.int64(nanos(from))),
         format!("ts < fromUnixTimestamp64Nano({})", b.int64(nanos(to))),
     ];
-    let id = |n: Option<i64>| n.and_then(|n| u64::try_from(n).ok());
+    let id = |id: Option<Uuid>| id.filter(|id| !id.is_nil());
     if let Some(project) = id(project) {
-        parts.push(format!("project_id = {}", b.uint64(project)));
+        parts.push(format!("project_id = {}", b.uuid(project)));
     }
     if let Some(service) = id(f.service) {
-        parts.push(format!("service_id = {}", b.uint64(service)));
+        parts.push(format!("service_id = {}", b.uuid(service)));
     }
     if let Some(deployment) = id(f.deployment) {
-        parts.push(format!("deployment_id = {}", b.uint64(deployment)));
+        parts.push(format!("deployment_id = {}", b.uuid(deployment)));
     }
     let logs = matches!(f.source, Source::Logs | Source::BuildLogs);
     if f.source != Source::BuildLogs {
         if let Some(server) = id(f.server) {
-            parts.push(format!("server_id = {}", b.uint64(server)));
+            parts.push(format!("server_id = {}", b.uuid(server)));
         }
         let replica = f.replica.trim();
         if !replica.is_empty() {

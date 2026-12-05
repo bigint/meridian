@@ -13,6 +13,7 @@ pub mod check;
 pub mod secrets;
 
 use std::fmt;
+use uuid::Uuid;
 
 use aes_gcm::aead::{Aead, KeyInit, Nonce, Payload};
 use aes_gcm::{Aes256Gcm, Key};
@@ -46,13 +47,13 @@ pub enum Binding<'a> {
     Global(Secret),
     /// One of a service's variables as it is stored: AAD
     /// `for/service/<id>/variable/<name>`.
-    Variable { service: i64, name: &'a str },
+    Variable { service: Uuid, name: &'a str },
     /// The variables a deployment runs with, as one JSON object: AAD
     /// `for/service/<id>/deployment`.
-    Deployment { service: i64 },
+    Deployment { service: Uuid },
     /// The password an image service's registry takes: AAD
     /// `for/service/<id>/registry`.
-    Registry { service: i64 },
+    Registry { service: Uuid },
     /// The Cloudflare tunnel's connector token: AAD `for/tunnel/1/token`.
     TunnelToken,
     /// The account's check that the key is the records' own: AAD

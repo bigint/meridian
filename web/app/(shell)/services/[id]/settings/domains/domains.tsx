@@ -23,7 +23,7 @@ const DomainRow = ({
   isPublic,
   dns
 }: {
-  serviceId: number;
+  serviceId: string;
   name: string;
   isPublic: boolean;
   dns: Dns | undefined;

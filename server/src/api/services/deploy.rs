@@ -8,6 +8,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use meridian_proto::runtime::report;
 use serde_json::json;
+use uuid::Uuid;
 
 use super::convert::{deployment_out, deployment_with_actor};
 use super::{deploy_error, deployed, head, pin};
@@ -70,7 +71,7 @@ pub(super) async fn apply_service(
         match head(&state, &source.repo, &source.branch).await {
             Ok(head) => Some(head),
             Err(err) => {
-                tracing::warn!(service = id, error = %err, "read a branch head");
+                tracing::warn!(service = %id, error = %err, "read a branch head");
                 return Err(github_failure(err));
             }
         }
@@ -116,7 +117,7 @@ pub(super) async fn redeploy_service(
 ) -> Result<Response, ApiError> {
     check_limit(&state, &ip)?;
     if let Err(err) = know_head(&state, id).await {
-        tracing::warn!(service = id, error = report(&err), "read a branch head");
+        tracing::warn!(service = %id, error = report(&err), "read a branch head");
     }
     let svc = service::get(state.store.read(), id)
         .await?
@@ -168,7 +169,7 @@ pub(super) async fn deploy_latest_service(
     let head = match head(&state, &source.repo, &source.branch).await {
         Ok(head) => head,
         Err(err) => {
-            tracing::warn!(service = id, error = %err, "read a branch head");
+            tracing::warn!(service = %id, error = %err, "read a branch head");
             return Err(github_failure(err));
         }
     };
@@ -197,7 +198,7 @@ enum KnowHeadError {
 /// Makes sure a repository service has a last head to build: one read from
 /// GitHub when Meridian has none yet, such as after a failed first read.
 /// It is kept only while the service still builds that branch.
-async fn know_head(state: &AppState, id: i64) -> Result<(), KnowHeadError> {
+async fn know_head(state: &AppState, id: Uuid) -> Result<(), KnowHeadError> {
     let Some(svc) = service::get(state.store.read(), id).await? else {
         return Ok(());
     };
@@ -343,7 +344,7 @@ pub(super) async fn set_service_auto_deploy(
         match head(&state, &source.repo, &source.branch).await {
             Ok(head) => Some((head, String::new())),
             Err(err) => {
-                tracing::warn!(service = svc.id, error = %err, "read a branch head");
+                tracing::warn!(service = %svc.id, error = %err, "read a branch head");
                 let head = Head {
                     sha: svc.last_head.clone().unwrap_or_default(),
                     message: String::new(),
@@ -355,7 +356,7 @@ pub(super) async fn set_service_auto_deploy(
         match pin(&state, svc.id, source).await {
             Ok(image) => Some((Head::default(), image)),
             Err(err) => {
-                tracing::warn!(service = svc.id, error = ?err, "pin an image");
+                tracing::warn!(service = %svc.id, error = ?err, "pin an image");
                 None
             }
         }
@@ -412,10 +413,10 @@ pub(super) async fn set_service_auto_deploy(
 /// whose image changed meanwhile, stays as it is.
 async fn catch_up(
     state: &AppState,
-    id: i64,
+    id: Uuid,
     head: &Head,
     image: &str,
-    actor: i64,
+    actor: Uuid,
 ) -> Result<(), ApiError> {
     let active = deployments::active(state.store.read(), id).await?;
     let runs = active.as_ref().is_some_and(|d| {
@@ -440,7 +441,7 @@ async fn catch_up(
         Ok(_) => Ok(()),
         Err(err @ (DeployError::NoVault | DeployError::NotFound | DeployError::SourceChanged)) => {
             tracing::warn!(
-                service = id,
+                service = %id,
                 error = report(&err),
                 "deploy on turning auto-deploy back on"
             );

@@ -24,6 +24,7 @@ import { queries } from "@/lib/api/queries";
 import { LABELS, pathWith } from "@/lib/drift";
 import { ATTENTION, driftLook } from "@/lib/states";
 import { pluralize, sentenceCase } from "@/lib/text";
+import { asId } from "@/lib/uuid";
 
 const KEYS = ["project", "q", "service", "region", "provider", "role"] as const;
 const LABEL_KEYS = ["region", "provider", "role"] as const;
@@ -34,12 +35,11 @@ export const MapView = () => {
   const search = useSearchParams();
   const query: Record<string, string | undefined> = {};
   for (const key of KEYS) query[key] = search.get(key) ?? undefined;
-  const project = Number.parseInt(query.project ?? "", 10);
+  const project = asId(query.project);
   const filter = useFilter(query);
   const read = useQuery(
     queries.map({
-      project:
-        Number.isSafeInteger(project) && project > 0 ? project : undefined,
+      project,
       q: query.q,
       service: query.service,
       region: query.region,

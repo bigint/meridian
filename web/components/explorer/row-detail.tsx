@@ -7,6 +7,7 @@ import { IconButton } from "@/components/ui/icon-button";
 import { cx } from "@/lib/cx";
 import { clockMs, longDate } from "@/lib/time";
 import { useCopy } from "@/lib/use-copy";
+import { asId, shortId } from "@/lib/uuid";
 import type { Filters, Level, Source, Status, Stream } from "./filters";
 import {
   attributesOf,
@@ -76,17 +77,17 @@ const fieldsOf = (row: Row, source: Source): Field[] => {
         });
     }
   }
-  const serviceId = num(row, "service_id");
+  const serviceId = asId(text(row, "service_id"));
   out.push({
     name: "service",
     shown: text(row, "service"),
     filter: serviceId ? { service: serviceId } : undefined
   });
-  const deployment = num(row, "deployment");
-  if (deployment != null && deployment > 0)
+  const deployment = asId(text(row, "deployment"));
+  if (deployment)
     out.push({
       name: "deployment",
-      shown: `#${deployment}`,
+      shown: shortId(deployment),
       filter: { deployment }
     });
   if (source !== "build_logs") {
@@ -98,7 +99,7 @@ const fieldsOf = (row: Row, source: Source): Field[] => {
         filter: { replica: replica.slice(0, 12) }
       });
     const server = text(row, "server");
-    const serverId = num(row, "server_id");
+    const serverId = asId(text(row, "server_id"));
     if (server)
       out.push({
         name: "server",

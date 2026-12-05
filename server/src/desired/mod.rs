@@ -21,6 +21,7 @@ mod state;
 
 use std::net::{IpAddr, Ipv4Addr};
 use std::time::Duration;
+use uuid::Uuid;
 
 use axum::body::{self, Body};
 use axum::extract::State;
@@ -49,9 +50,9 @@ pub use self::state::desired_for;
 #[derive(Debug, thiserror::Error)]
 pub enum DesiredError {
     #[error("deployment {0}: its variables need MERIDIAN_SECRETS_KEY")]
-    NoVault(i64),
+    NoVault(Uuid),
     #[error("deployment {0}: its settings don't fit a unit")]
-    Settings(i64),
+    Settings(Uuid),
     #[error("desired state")]
     Variables(#[from] VariablesError),
     #[error("desired state")]
@@ -75,14 +76,14 @@ pub const NODE_SEEN_EVERY: Duration = Duration::from_secs(15);
 const CONTAINERS: &str = "10.211.0.0/16";
 
 /// A service's unit key: replica 0 is the only one for now.
-pub fn key(service_id: i64) -> String {
+pub fn key(service_id: Uuid) -> String {
     format!("svc-{service_id}-0")
 }
 
 /// The service a unit key names: `svc-<id>-0`.
-fn service_of(key: &str) -> Option<i64> {
+fn service_of(key: &str) -> Option<Uuid> {
     let rest = key.strip_prefix("svc-")?;
-    let (id, _) = rest.split_once('-')?;
+    let (id, _) = rest.rsplit_once('-')?;
     id.parse().ok()
 }
 
@@ -109,7 +110,7 @@ async fn desired(State(state): State<AppState>, headers: HeaderMap) -> Response 
         };
     if let Err(err) = fetched(&state.store, &server, store::now()).await {
         tracing::warn!(
-            server_id = server.id,
+            server_id = %server.id,
             error = chain(&err),
             "desired state: couldn't note the node's fetch"
         );

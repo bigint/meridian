@@ -5,6 +5,7 @@
 use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
+use uuid::Uuid;
 
 use meridian_proto::agent::telemetry::MAX_TELEMETRY_BYTES;
 
@@ -26,14 +27,14 @@ struct Bucket {
 /// requests of one server share its bucket.
 #[derive(Debug, Default)]
 pub struct Budget {
-    buckets: Mutex<HashMap<i64, Bucket>>,
+    buckets: Mutex<HashMap<Uuid, Bucket>>,
 }
 
 impl Budget {
     /// Takes `bytes` from the server's budget, or says how long until there
     /// would be room.
     #[allow(clippy::cast_precision_loss, reason = "byte counts are at most 8 MiB")]
-    pub fn take(&self, server: i64, bytes: usize) -> Result<(), Duration> {
+    pub fn take(&self, server: Uuid, bytes: usize) -> Result<(), Duration> {
         if bytes == 0 {
             return Ok(());
         }
@@ -62,7 +63,7 @@ impl Budget {
     /// Returns `bytes` taken for a request that was refused for no fault
     /// of the sender's, such as ClickHouse not answering.
     #[allow(clippy::cast_precision_loss, reason = "byte counts are at most 8 MiB")]
-    pub fn give_back(&self, server: i64, bytes: usize) {
+    pub fn give_back(&self, server: Uuid, bytes: usize) {
         let mut buckets = self.buckets.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(bucket) = buckets.get_mut(&server) {
             bucket.tokens = (bucket.tokens + bytes as f64).min(CAPACITY);

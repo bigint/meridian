@@ -8,6 +8,7 @@
 //! the API calls them services.)
 
 use std::collections::BTreeSet;
+use uuid::Uuid;
 
 use axum::Json;
 use axum::extract::State;
@@ -42,7 +43,7 @@ async fn get_board(
     Query(params): Query<GetBoardParams>,
 ) -> Result<Json<BoardPage>, ApiError> {
     let filters = Filters {
-        project: params.project.filter(|id| *id != 0),
+        project: params.project.filter(|id| !id.is_nil()),
         app_query: params.q.trim().to_owned(),
         state: params.state,
         group: params.group,
@@ -187,7 +188,7 @@ fn count(n: usize) -> i64 {
 }
 
 /// The board's services with these ids, by name then id.
-pub(super) fn services_json(board: &Board, ids: &BTreeSet<i64>) -> Vec<BoardService> {
+pub(super) fn services_json(board: &Board, ids: &BTreeSet<Uuid>) -> Vec<BoardService> {
     let mut out: Vec<BoardService> = ids
         .iter()
         .filter_map(|id| board.apps.get(id))

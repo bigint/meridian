@@ -2,6 +2,8 @@
 //! back from Docker to tell Meridian's containers from the rest and file
 //! their telemetry under the right service.
 
+use uuid::Uuid;
+
 /// The label holding a container's app: `svc-<service id>` for a service's.
 pub const APP_LABEL: &str = "service";
 /// The label holding the Meridian project id.
@@ -29,16 +31,16 @@ pub const CONNECTOR_NAME: &str = "cloudflared";
 pub const APP_PREFIX: &str = "svc-";
 
 /// The app name, and so the proxy service prefix, of service `id`.
-pub fn app_name(id: i64) -> String {
+pub fn app_name(id: Uuid) -> String {
     format!("{APP_PREFIX}{id}")
 }
 
 /// The service id an app name holds, when it is a service's.
-pub fn service_of_app(app: &str) -> Option<i64> {
+pub fn service_of_app(app: &str) -> Option<Uuid> {
     app.strip_prefix(APP_PREFIX)?
         .parse()
         .ok()
-        .filter(|id: &i64| *id > 0)
+        .filter(|id: &Uuid| !id.is_nil())
 }
 
 /// An app container's name, `<app>-<version>`.

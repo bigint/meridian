@@ -4,6 +4,7 @@
 use axum::Json;
 use axum::extract::State;
 use time::OffsetDateTime;
+use uuid::Uuid;
 
 use crate::api::model::{
     Deployment, FormErrors, ListRecentDeploymentsParams, NamedRef, RecentDeployment,
@@ -30,8 +31,8 @@ const MAX_LIMIT: i64 = 100;
 /// A deployment as the list reads it, with its service, project and actor.
 #[derive(sqlx::FromRow)]
 struct Row {
-    id: i64,
-    service_id: i64,
+    id: Uuid,
+    service_id: Uuid,
     kind: Kind,
     commit_sha: String,
     commit_message: String,
@@ -45,7 +46,7 @@ struct Row {
     started_at: Option<OffsetDateTime>,
     finished_at: Option<OffsetDateTime>,
     service_name: String,
-    project_id: i64,
+    project_id: Uuid,
     project_name: String,
     actor_name: Option<String>,
     actor_email: Option<String>,

@@ -82,7 +82,7 @@ impl Source {
             return Some(Self::Http);
         }
         let ids = label_ids(labels);
-        (ids.service != 0).then_some(Self::Logs(ids))
+        (!ids.service.is_nil()).then_some(Self::Logs(ids))
     }
 }
 

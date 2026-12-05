@@ -21,6 +21,7 @@ mod snapshot;
 
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
+use uuid::Uuid;
 
 use axum::Router;
 use axum::routing::post;
@@ -104,7 +105,7 @@ pub fn is_ip(host: &str) -> bool {
 #[derive(Debug)]
 struct Job {
     snapshot: Snapshot,
-    token_id: i64,
+    token_id: Uuid,
 }
 
 /// The bounded queue snapshots wait in to be applied, and the senders'

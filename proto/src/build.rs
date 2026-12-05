@@ -38,6 +38,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 use std::time::Duration;
+use uuid::Uuid;
 
 use serde::{Deserialize, Serialize};
 
@@ -45,17 +46,17 @@ use serde::{Deserialize, Serialize};
 pub const CLAIM_PATH: &str = "/agent/builds/claim";
 
 /// Where a builder fetches build `id`'s source.
-pub fn source_path(id: i64) -> String {
+pub fn source_path(id: Uuid) -> String {
     format!("/agent/builds/{id}/source")
 }
 
 /// Where a builder appends to build `id`'s log.
-pub fn log_path(id: i64) -> String {
+pub fn log_path(id: Uuid) -> String {
     format!("/agent/builds/{id}/log")
 }
 
 /// Where a builder says how build `id` ended.
-pub fn finish_path(id: i64) -> String {
+pub fn finish_path(id: Uuid) -> String {
     format!("/agent/builds/{id}/finish")
 }
 
@@ -110,7 +111,7 @@ pub const MAX_PRUNE_BYTES: usize = 1 << 20;
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BuildJob {
     /// The deployment's id, which the build paths take.
-    pub id: i64,
+    pub id: Uuid,
     /// The GitHub repository, `owner/name`.
     pub repo: String,
     /// The commit to build, a full SHA.
@@ -207,7 +208,7 @@ pub struct PruneList {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PruneImage {
     /// The deployment that built it.
-    pub deployment: i64,
+    pub deployment: Uuid,
     /// `<project>-<service>`.
     pub repository: String,
     /// `d<deployment>`.
@@ -218,5 +219,5 @@ pub struct PruneImage {
 /// or never there.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Pruned {
-    pub deployments: Vec<i64>,
+    pub deployments: Vec<Uuid>,
 }

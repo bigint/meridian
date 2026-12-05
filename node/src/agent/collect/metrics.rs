@@ -114,7 +114,7 @@ impl Metrics {
                 meta = self.meta_for(&id) => meta,
             };
             // Not a service's container (the proxy): no row to file it under.
-            let Some(meta) = meta.filter(|meta| meta.ids.service != 0) else {
+            let Some(meta) = meta.filter(|meta| !meta.ids.service.is_nil()) else {
                 continue;
             };
             self.shipper.add_metric(&ContainerRow {

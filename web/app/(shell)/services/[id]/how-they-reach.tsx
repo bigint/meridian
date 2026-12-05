@@ -4,6 +4,7 @@ import { Badge, TimeAgo } from "@/components/page";
 import { Card, CardFooter, CardHeader } from "@/components/ui/card";
 import { Facts } from "@/components/ui/facts";
 import type { components } from "@/lib/api/schema";
+import { shortId } from "@/lib/uuid";
 
 type Service = components["schemas"]["ServiceDetail"];
 
@@ -63,7 +64,7 @@ export const HowTheyReach = ({
                   href={`/deployments/${service.active.id}`}
                   className="text-accent hover:underline"
                 >
-                  #{service.active.id}
+                  #{shortId(service.active.id)}
                 </Link>
                 ,{" "}
                 <TimeAgo

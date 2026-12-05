@@ -15,7 +15,7 @@ export const LocationCard = ({
   latitude,
   longitude
 }: {
-  id: number;
+  id: string;
   latitude: number | null;
   longitude: number | null;
 }) => {

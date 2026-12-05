@@ -1,6 +1,7 @@
 //! A service's settings and its deployments as the API shows them, and back.
 
 use sqlx::PgExecutor;
+use uuid::Uuid;
 
 use crate::api::model::{
     self, DeploymentKind, DeploymentStatus, RestartPolicy, ServiceRestart, ServiceSettings,
@@ -179,7 +180,7 @@ pub fn deployment_out(d: &Deployment, actor: Option<String>) -> model::Deploymen
 /// The display name of the user with id `actor`, if any is left.
 pub async fn actor_name(
     db: impl PgExecutor<'_>,
-    actor: Option<i64>,
+    actor: Option<Uuid>,
 ) -> Result<Option<String>, sqlx::Error> {
     let Some(id) = actor else { return Ok(None) };
     Ok(

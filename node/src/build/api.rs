@@ -3,6 +3,7 @@
 //! and, between builds, ask which images the registry may let go of.
 
 use std::time::Duration;
+use uuid::Uuid;
 
 use bytes::Bytes;
 use meridian_proto::build::{
@@ -105,7 +106,7 @@ impl Api {
             StatusCode::NO_CONTENT => Ok(None),
             StatusCode::OK => {
                 let job: BuildJob = serde_json::from_slice(&body).map_err(ApiError::Decode)?;
-                if job.id == 0 || job.image.is_empty() {
+                if job.id.is_nil() || job.image.is_empty() {
                     return Err(ApiError::Incomplete);
                 }
                 Ok(Some(job))
@@ -116,7 +117,7 @@ impl Api {
 
     /// Build `id`'s source tarball, gzipped, as a response whose body is
     /// still to be read.
-    pub(super) async fn source(&self, id: i64) -> Result<Response, ApiError> {
+    pub(super) async fn source(&self, id: Uuid) -> Result<Response, ApiError> {
         let path = build::source_path(id);
         let response = self
             .meridian
@@ -133,7 +134,7 @@ impl Api {
 
     /// Appends `text`, at most [`build::MAX_LOG_POST`] bytes, to build
     /// `id`'s log. An empty post is the builder's heartbeat.
-    pub(super) async fn append_log(&self, id: i64, text: Bytes) -> Result<Appended, ApiError> {
+    pub(super) async fn append_log(&self, id: Uuid, text: Bytes) -> Result<Appended, ApiError> {
         let path = build::log_path(id);
         let (status, _) = self
             .call(
@@ -158,7 +159,7 @@ impl Api {
     /// tries.
     pub(super) async fn finish(
         &self,
-        id: i64,
+        id: Uuid,
         result: &BuildResult,
         within: Duration,
         stop: &CancellationToken,

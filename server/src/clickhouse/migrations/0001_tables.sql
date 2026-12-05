@@ -7,7 +7,7 @@
 CREATE TABLE IF NOT EXISTS host_metrics
 (
     ts DateTime CODEC(DoubleDelta, ZSTD(1)),
-    server_id UInt64,
+    server_id UUID,
     cpu_cores Float64 CODEC(Gorilla, ZSTD(1)),
     cores UInt32 CODEC(T64, ZSTD(1)),
     mem_used UInt64 CODEC(T64, ZSTD(1)),
@@ -27,10 +27,10 @@ SETTINGS non_replicated_deduplication_window = 1000;
 CREATE TABLE IF NOT EXISTS container_metrics
 (
     ts DateTime CODEC(DoubleDelta, ZSTD(1)),
-    server_id UInt64,
-    project_id UInt64,
-    service_id UInt64,
-    deployment_id UInt64,
+    server_id UUID,
+    project_id UUID,
+    service_id UUID,
+    deployment_id UUID,
     replica LowCardinality(String),
     cpu_cores Float64 CODEC(Gorilla, ZSTD(1)),
     cpu_limit Float64 CODEC(Gorilla, ZSTD(1)),
@@ -50,10 +50,10 @@ SETTINGS non_replicated_deduplication_window = 1000;
 CREATE TABLE IF NOT EXISTS logs
 (
     ts DateTime64(9) CODEC(Delta, ZSTD(1)),
-    server_id UInt64,
-    project_id UInt64,
-    service_id UInt64,
-    deployment_id UInt64,
+    server_id UUID,
+    project_id UUID,
+    service_id UUID,
+    deployment_id UUID,
     replica LowCardinality(String),
     stream LowCardinality(String),
     level LowCardinality(String),
@@ -70,9 +70,9 @@ SETTINGS non_replicated_deduplication_window = 1000;
 CREATE TABLE IF NOT EXISTS build_logs
 (
     ts DateTime64(9) CODEC(Delta, ZSTD(1)),
-    project_id UInt64,
-    service_id UInt64,
-    deployment_id UInt64,
+    project_id UUID,
+    service_id UUID,
+    deployment_id UUID,
     level LowCardinality(String),
     message String CODEC(ZSTD(3)),
     INDEX message_ngrams lowerUTF8(message) TYPE ngrambf_v1(3, 32768, 3, 0) GRANULARITY 1
@@ -86,10 +86,10 @@ SETTINGS non_replicated_deduplication_window = 1000;
 CREATE TABLE IF NOT EXISTS http
 (
     ts DateTime64(3) CODEC(Delta, ZSTD(1)),
-    server_id UInt64,
-    project_id UInt64,
-    service_id UInt64,
-    deployment_id UInt64,
+    server_id UUID,
+    project_id UUID,
+    service_id UUID,
+    deployment_id UUID,
     replica LowCardinality(String),
     method LowCardinality(String),
     host String CODEC(ZSTD(3)),
@@ -115,7 +115,7 @@ SETTINGS non_replicated_deduplication_window = 1000;
 CREATE TABLE IF NOT EXISTS host_metrics_1m
 (
     ts DateTime CODEC(DoubleDelta, ZSTD(1)),
-    server_id UInt64,
+    server_id UUID,
     cpu_cores_avg AggregateFunction(avg, Float64),
     cpu_cores_max AggregateFunction(max, Float64),
     cores AggregateFunction(max, UInt32),
@@ -161,10 +161,10 @@ GROUP BY ts, server_id;
 CREATE TABLE IF NOT EXISTS container_metrics_1m
 (
     ts DateTime CODEC(DoubleDelta, ZSTD(1)),
-    server_id UInt64,
-    project_id UInt64,
-    service_id UInt64,
-    deployment_id UInt64,
+    server_id UUID,
+    project_id UUID,
+    service_id UUID,
+    deployment_id UUID,
     replica LowCardinality(String),
     cpu_cores_avg AggregateFunction(avg, Float64),
     cpu_cores_max AggregateFunction(max, Float64),
@@ -215,10 +215,10 @@ GROUP BY ts, server_id, project_id, service_id, deployment_id, replica;
 CREATE TABLE IF NOT EXISTS http_1m
 (
     ts DateTime CODEC(DoubleDelta, ZSTD(1)),
-    server_id UInt64,
-    project_id UInt64,
-    service_id UInt64,
-    deployment_id UInt64,
+    server_id UUID,
+    project_id UUID,
+    service_id UUID,
+    deployment_id UUID,
     requests SimpleAggregateFunction(sum, UInt64),
     errors_4xx SimpleAggregateFunction(sum, UInt64),
     errors_5xx SimpleAggregateFunction(sum, UInt64),

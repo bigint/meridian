@@ -43,6 +43,7 @@ import { queries } from "@/lib/api/queries";
 import { cx } from "@/lib/cx";
 import { LABELS, pathWith } from "@/lib/drift";
 import { pluralize, sentenceCase } from "@/lib/text";
+import { asId } from "@/lib/uuid";
 
 const KEYS = [
   "project",
@@ -68,14 +69,13 @@ export const BoardView = ({ path }: { path: string }) => {
   const query: Record<string, string | undefined> = {};
   for (const key of KEYS) query[key] = search.get(key) ?? undefined;
   const page = Number.parseInt(query.page ?? "", 10);
-  const project = Number.parseInt(query.project ?? "", 10);
+  const project = asId(query.project);
   const [range, setRange] = useRange("24h");
   const filter = useFilter(query);
 
   const read = useQuery(
     queries.board({
-      project:
-        Number.isSafeInteger(project) && project > 0 ? project : undefined,
+      project,
       q: query.q,
       state: query.state,
       group: query.group,
@@ -210,7 +210,7 @@ export const BoardView = ({ path }: { path: string }) => {
         lines
           .filter((l) => l.group && l.group !== "other")
           .map((l) => [
-            Number(l.group),
+            l.group as string,
             {
               points: l.points.map(([t, v]) => [t ?? null, v ?? null]),
               rate: averageRate(l.points, byService.data)
@@ -233,7 +233,7 @@ export const BoardView = ({ path }: { path: string }) => {
         lines
           .filter((l) => l.group && l.group !== "other")
           .map((l) => [
-            Number(l.group),
+            l.group as string,
             last(values({ ...l, points: l.points.slice(-3) }))
           ])
       ),

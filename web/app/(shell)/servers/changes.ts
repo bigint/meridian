@@ -14,7 +14,7 @@ const coordinate = (value: string): number | null => {
 
 // locateServer places server id on the map; blank fields take it off.
 export const locateServer = async (
-  id: number,
+  id: string,
   form: FormData
 ): Promise<void> => {
   const latitude = coordinate(field(form, "latitude"));
@@ -51,6 +51,6 @@ export const createJoinCommand = async (form: FormData) => {
 
 // removeServer takes server id out: its tokens stop working and it gives
 // up its subnet.
-export const removeServer = (id: number): Promise<void> => {
+export const removeServer = (id: string): Promise<void> => {
   return done(api.DELETE("/api/servers/{id}", { params: { path: { id } } }));
 };

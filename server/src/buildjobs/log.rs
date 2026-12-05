@@ -2,6 +2,7 @@
 //! last 1 MiB kept. An empty post is the builder's heartbeat.
 
 use std::time::Duration;
+use uuid::Uuid;
 
 use axum::body::{Body, Bytes};
 use axum::extract::{Path, State};
@@ -124,7 +125,7 @@ pub(super) async fn log(
 }
 
 /// The build's status now.
-async fn status(conn: &mut PgConnection, id: i64) -> Result<Status, sqlx::Error> {
+async fn status(conn: &mut PgConnection, id: Uuid) -> Result<Status, sqlx::Error> {
     sqlx::query_scalar::<_, Status>("SELECT status FROM deployments WHERE id = $1")
         .bind(id)
         .fetch_one(conn)

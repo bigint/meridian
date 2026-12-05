@@ -7,6 +7,7 @@
 use std::io::Read as _;
 use std::sync::Arc;
 use std::time::Duration;
+use uuid::Uuid;
 
 use axum::Json;
 use axum::body::Body;
@@ -215,7 +216,7 @@ async fn server_for(
     state: &AppState,
     token: &AgentToken,
     machine: &str,
-) -> Result<Result<i64, Refusal>, sqlx::Error> {
+) -> Result<Result<Uuid, Refusal>, sqlx::Error> {
     let unknown = || {
         Refusal::Code(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -240,7 +241,7 @@ async fn server_for(
         // An ordinary token the first snapshot hasn't bound yet.
         return Ok(Err(unknown()));
     }
-    let Some((id, deleted)) = sqlx::query_as::<_, (i64, bool)>(
+    let Some((id, deleted)) = sqlx::query_as::<_, (Uuid, bool)>(
         "SELECT id, deleted_at IS NOT NULL AS deleted FROM servers WHERE machine_id = $1",
     )
     .bind(machine)

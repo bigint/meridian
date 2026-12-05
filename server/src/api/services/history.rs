@@ -3,6 +3,7 @@
 use axum::Json;
 use axum::extract::State;
 use time::OffsetDateTime;
+use uuid::Uuid;
 
 use super::convert::deployment_with_actor;
 use crate::api::model::{self, BuildLog, DeploymentList, ErrorBody, IdParams};
@@ -18,8 +19,8 @@ const LIST_LIMIT: i64 = 50;
 /// address.
 #[derive(sqlx::FromRow)]
 struct Row {
-    id: i64,
-    service_id: i64,
+    id: Uuid,
+    service_id: Uuid,
     kind: Kind,
     commit_sha: String,
     commit_message: String,

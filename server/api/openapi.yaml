@@ -227,8 +227,8 @@ paths:
         description: Only events about the project or one of its services that still exists. 0 or absent is every event.
         required: false
         schema:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
       responses:
         '200':
           description: A page of events.
@@ -274,8 +274,8 @@ paths:
         in: query
         required: false
         schema:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
       - name: q
         in: query
         description: Part of a service's name, any case.
@@ -339,8 +339,8 @@ paths:
         in: query
         required: false
         schema:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
       - name: q
         in: query
         description: Part of a service's name, any case.
@@ -419,8 +419,8 @@ paths:
         in: path
         required: true
         schema:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
       responses:
         '200':
           description: The server.
@@ -448,8 +448,8 @@ paths:
         in: path
         required: true
         schema:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
       responses:
         '204':
           description: Removed.
@@ -474,8 +474,8 @@ paths:
         in: path
         required: true
         schema:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
       requestBody:
         content:
           application/json:
@@ -621,8 +621,8 @@ paths:
         in: path
         required: true
         schema:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
       responses:
         '204':
           description: Revoked.
@@ -647,8 +647,8 @@ paths:
         in: path
         required: true
         schema:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
       responses:
         '200':
           description: What the page streams, and the grant to stream it.
@@ -677,8 +677,8 @@ paths:
         in: path
         required: true
         schema:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
       responses:
         '200':
           description: The containers its view would name if read now.
@@ -707,8 +707,8 @@ paths:
         in: path
         required: true
         schema:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
       responses:
         '200':
           description: What the page streams, and the grant to stream it.
@@ -737,8 +737,8 @@ paths:
         in: path
         required: true
         schema:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
       responses:
         '200':
           description: What the page streams, and the grant to stream it.
@@ -767,8 +767,8 @@ paths:
         in: path
         required: true
         schema:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
       responses:
         '200':
           description: The containers its view would name if read now.
@@ -824,8 +824,8 @@ paths:
         description: The server, project, service or deployment; not for fleet.
         required: false
         schema:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
       - name: metrics
         in: query
         description: 'Comma list: cpu, cpu_percent, memory, memory_percent, network_rx, network_tx, disk_read, disk_write, load1, disk_used, requests, errors_4xx, errors_5xx, error_rate, p50, p95, p99, egress'
@@ -892,8 +892,8 @@ paths:
         description: The server, project, service or deployment; not for fleet.
         required: false
         schema:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
       - name: range
         in: query
         required: false
@@ -942,8 +942,8 @@ paths:
         description: The server, project, service or deployment; not for fleet.
         required: false
         schema:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
       - name: range
         in: query
         required: false
@@ -1189,8 +1189,8 @@ paths:
         in: path
         required: true
         schema:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
       responses:
         '200':
           description: The project.
@@ -1218,8 +1218,8 @@ paths:
         in: path
         required: true
         schema:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
       responses:
         '204':
           description: Deleted.
@@ -1248,8 +1248,8 @@ paths:
         in: path
         required: true
         schema:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
       requestBody:
         content:
           application/json:
@@ -1286,8 +1286,8 @@ paths:
         in: path
         required: true
         schema:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
       requestBody:
         content:
           application/json:
@@ -1340,8 +1340,8 @@ paths:
         in: path
         required: true
         schema:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
       responses:
         '200':
           description: The service.
@@ -1369,8 +1369,8 @@ paths:
         in: path
         required: true
         schema:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
       responses:
         '204':
           description: Deleted.
@@ -1395,8 +1395,8 @@ paths:
         in: path
         required: true
         schema:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
       responses:
         '204':
           description: Dropped.
@@ -1420,8 +1420,8 @@ paths:
         in: path
         required: true
         schema:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
       requestBody:
         content:
           application/json:
@@ -1458,8 +1458,8 @@ paths:
         in: path
         required: true
         schema:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
       responses:
         '201':
           description: Deploying.
@@ -1506,8 +1506,8 @@ paths:
         in: path
         required: true
         schema:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
       responses:
         '201':
           description: Deploying.
@@ -1554,8 +1554,8 @@ paths:
         in: path
         required: true
         schema:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
       responses:
         '201':
           description: Building.
@@ -1602,8 +1602,8 @@ paths:
         in: path
         required: true
         schema:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
       responses:
         '200':
           description: The variables.
@@ -1637,8 +1637,8 @@ paths:
         in: path
         required: true
         schema:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
       requestBody:
         content:
           application/json:
@@ -1681,8 +1681,8 @@ paths:
         in: path
         required: true
         schema:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
       requestBody:
         content:
           application/json:
@@ -1724,8 +1724,8 @@ paths:
         in: path
         required: true
         schema:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
       responses:
         '204':
           description: Forgotten.
@@ -1750,8 +1750,8 @@ paths:
         in: path
         required: true
         schema:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
       responses:
         '200':
           description: The deployments.
@@ -1780,8 +1780,8 @@ paths:
         in: path
         required: true
         schema:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
       requestBody:
         content:
           application/json:
@@ -1812,8 +1812,8 @@ paths:
         in: path
         required: true
         schema:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
       responses:
         '201':
           description: Deploying.
@@ -1854,8 +1854,8 @@ paths:
         in: path
         required: true
         schema:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
       responses:
         '200':
           description: Cancelled.
@@ -1890,8 +1890,8 @@ paths:
         in: path
         required: true
         schema:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
       responses:
         '201':
           description: Queued.
@@ -1932,8 +1932,8 @@ paths:
         in: path
         required: true
         schema:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
       responses:
         '200':
           description: The log.
@@ -1962,8 +1962,8 @@ paths:
         in: path
         required: true
         schema:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
       requestBody:
         content:
           application/json:
@@ -2000,8 +2000,8 @@ paths:
         in: path
         required: true
         schema:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
       - name: name
         in: path
         required: true
@@ -2138,8 +2138,8 @@ paths:
         in: path
         required: true
         schema:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
       requestBody:
         content:
           application/json:
@@ -2176,8 +2176,8 @@ components:
       - token
       properties:
         id:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
         token:
           type: string
     AgentTokenInfo:
@@ -2192,8 +2192,8 @@ components:
       - created_at
       properties:
         id:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
         label:
           type: string
         fleet:
@@ -2263,14 +2263,14 @@ components:
           $ref: '#/components/schemas/DriftState'
         service_id:
           type:
-          - integer
+          - string
           - 'null'
-          format: int64
+          format: uuid
         server_id:
           type:
-          - integer
+          - string
           - 'null'
-          format: int64
+          format: uuid
         count:
           type: integer
     AutoDeployInput:
@@ -2356,11 +2356,11 @@ components:
       - release
       properties:
         service_id:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
         server_id:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
         state:
           $ref: '#/components/schemas/DriftState'
         versions:
@@ -2392,13 +2392,13 @@ components:
         rows:
           type: array
           items:
-            type: integer
-            format: int64
+            type: string
+            format: uuid
         columns:
           type: array
           items:
-            type: integer
-            format: int64
+            type: string
+            format: uuid
         cells:
           type: array
           items:
@@ -2443,8 +2443,8 @@ components:
       - last_seen_at
       properties:
         id:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
         name:
           type: string
         short_name:
@@ -2472,13 +2472,13 @@ components:
       - release
       properties:
         id:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
         name:
           type: string
         project_id:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
         project_name:
           type: string
         release:
@@ -2588,11 +2588,11 @@ components:
           format: int64
           description: Unix seconds
         deployment_id:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
         service_id:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
         label:
           type: string
     Deployment:
@@ -2615,11 +2615,11 @@ components:
       - finished_at
       properties:
         id:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
         service_id:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
         kind:
           type: string
           enum:
@@ -2733,8 +2733,8 @@ components:
       - created_at
       properties:
         id:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
         action:
           type: string
           description: '`kind.what`, the kind one of `deployment`, `service`, `project`, `server`, `join_token`, `agent_token`, `variables`, `integration`, `database`, `settings` or `user`.'
@@ -2749,9 +2749,9 @@ components:
           description: '`Project`, `Service`, `Server`, `AgentToken`, `User` or `Account`. A deployment''s events are its service''s.'
         subject_id:
           type:
-          - integer
+          - string
           - 'null'
-          format: int64
+          format: uuid
         created_at:
           type: string
           format: date-time
@@ -3192,13 +3192,13 @@ components:
         name:
           type: string
         service_id:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
         service_name:
           type: string
         project_id:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
         project_name:
           type: string
         target:
@@ -3336,8 +3336,8 @@ components:
           - server
           - project
         id:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
         name:
           type: string
     JumpResults:
@@ -3358,8 +3358,8 @@ components:
       - created_at
       properties:
         id:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
         service:
           $ref: '#/components/schemas/NamedRef'
         status:
@@ -3375,8 +3375,8 @@ components:
         - source
         properties:
           source:
-            type: integer
-            format: int64
+            type: string
+            format: uuid
             description: The placement's id
       description: |-
         The data of a `logs` or `traffic` frame: a batch from one container and
@@ -3531,8 +3531,8 @@ components:
         ids:
           type: array
           items:
-            type: integer
-            format: int64
+            type: string
+            format: uuid
           description: Their placement ids, in the view's order.
     LogPlacement:
       type: object
@@ -3546,13 +3546,13 @@ components:
       - service
       properties:
         id:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
         deployment_id:
           type:
-          - integer
+          - string
           - 'null'
-          format: int64
+          format: uuid
           description: The deployment it runs, from the meridian.deployment label meridian-node sets; null when the container has none or its agent doesn't send it.
         name:
           type: string
@@ -3599,8 +3599,8 @@ components:
       - tone
       properties:
         id:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
         container_id:
           type: string
           description: The container's full id, as its agent reported it. Stored log rows keep its first 12 characters as replica.
@@ -3716,8 +3716,8 @@ components:
       - cells
       properties:
         key:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
         lat:
           type: number
           format: double
@@ -3752,8 +3752,8 @@ components:
       - name
       properties:
         id:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
         name:
           type: string
     PlacementInfo:
@@ -3776,18 +3776,18 @@ components:
           type: string
         deployment_id:
           type:
-          - integer
+          - string
           - 'null'
-          format: int64
+          format: uuid
           description: The deployment it runs, from the meridian.deployment label meridian-node sets; null when the container has none or its agent doesn't send it.
         id:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
         service_id:
           type:
-          - integer
+          - string
           - 'null'
-          format: int64
+          format: uuid
           description: The Meridian service it runs, if any.
         name:
           type: string
@@ -3854,8 +3854,8 @@ components:
       - created_at
       properties:
         id:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
         name:
           type: string
         services_count:
@@ -3876,8 +3876,8 @@ components:
       - services
       properties:
         id:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
         name:
           type: string
         created_at:
@@ -3886,8 +3886,8 @@ components:
         node_ids:
           type: array
           items:
-            type: integer
-            format: int64
+            type: string
+            format: uuid
           description: |-
             The nodes its services may run on, by server id, in id order; empty
             for every node.
@@ -3920,8 +3920,8 @@ components:
         node_ids:
           type: array
           items:
-            type: integer
-            format: int64
+            type: string
+            format: uuid
           description: |-
             The nodes its services may run on, by server id, each a live node;
             empty for every node.
@@ -3993,12 +3993,15 @@ components:
           - build_logs
           - http
         service:
-          type: integer
+          type: string
+          format: uuid
         server:
-          type: integer
+          type: string
+          format: uuid
           description: logs and http only
         deployment:
-          type: integer
+          type: string
+          format: uuid
         replica:
           type: string
           description: 'logs and http only: the start of a container id'
@@ -4249,8 +4252,8 @@ components:
           type: integer
           description: 'How many services run on it that Meridian didn''t place there: its board cells in the stray state. 0 while it isn''t reporting or has gone silent, as the board judges no cell stray there.'
         id:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
         name:
           type: string
         short_name:
@@ -4306,11 +4309,11 @@ components:
       - deployment_id
       properties:
         id:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
         deployment_id:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
     ServiceDetail:
       type: object
       required:
@@ -4330,8 +4333,8 @@ components:
       - nodes
       properties:
         id:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
         name:
           type: string
         project:
@@ -4517,8 +4520,8 @@ components:
       - domain
       properties:
         id:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
         name:
           type: string
         source:
@@ -4578,8 +4581,8 @@ components:
       - display_name
       properties:
         id:
-          type: integer
-          format: int64
+          type: string
+          format: uuid
         name:
           type: string
         email_address:

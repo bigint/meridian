@@ -1,5 +1,6 @@
 import type { components } from "@/lib/api/schema";
 import { duration } from "@/lib/time";
+import { shortId } from "@/lib/uuid";
 
 export type RecentDeployment = components["schemas"]["RecentDeployment"];
 export type HistorySeries = components["schemas"]["HistorySeries"];
@@ -28,7 +29,8 @@ export const ago = (at: number, now: number): string => {
 };
 
 // The deployment's tag, as the deploy markers write it: "api #42".
-export const tag = (d: RecentDeployment) => `${d.service.name} #${d.id}`;
+export const tag = (d: RecentDeployment) =>
+  `${d.service.name} #${shortId(d.id)}`;
 
 // How long a finished deployment took from push to its end, when that is
 // known. A superseded one ("removed") ended when the next one went out, so
@@ -85,7 +87,7 @@ export const week = (list: RecentDeployment[], now: number) => {
 export const stillFailed = (
   list: RecentDeployment[]
 ): { failed: RecentDeployment; serving?: RecentDeployment }[] => {
-  const newest = new Map<number, RecentDeployment>();
+  const newest = new Map<string, RecentDeployment>();
   for (const d of list) {
     if (d.status === "cancelled") continue;
     const seen = newest.get(d.service_id);
@@ -93,7 +95,7 @@ export const stillFailed = (
   }
   return [...newest.values()]
     .filter((d) => d.status === "failed")
-    .sort((a, b) => b.id - a.id)
+    .sort((a, b) => b.id.localeCompare(a.id))
     .map((failed) => ({
       failed,
       serving: list.find(

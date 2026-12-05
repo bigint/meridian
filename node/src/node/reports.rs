@@ -16,6 +16,7 @@
 
 use std::collections::VecDeque;
 use std::time::Duration;
+use uuid::Uuid;
 
 use meridian_proto::node::{Connector, Report, UnitReport, UnitStatus};
 use meridian_proto::runtime::report;
@@ -42,7 +43,7 @@ impl Node {
     pub(super) fn record(
         &mut self,
         key: &str,
-        deployment: i64,
+        deployment: Uuid,
         status: UnitStatus,
         error: &str,
         address: &str,

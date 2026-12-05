@@ -30,6 +30,7 @@ use meridian_proto::node::RegistryAuth;
 use meridian_proto::runtime::report;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
+use uuid::Uuid;
 
 use super::{ApiError, AppState};
 use crate::deployments::{self, DeployError, Head, Status};
@@ -145,7 +146,7 @@ async fn pin_with(
 /// its tag names now, signed in with the service's registry credentials
 /// when they are for its registry (see `deployments::Request::image`).
 /// Empty for a repository source.
-async fn pin(state: &AppState, id: i64, source: &Source) -> Result<String, ApiError> {
+async fn pin(state: &AppState, id: Uuid, source: &Source) -> Result<String, ApiError> {
     if source.kind != KIND_IMAGE {
         return Ok(String::new());
     }
@@ -168,7 +169,7 @@ async fn deployed(state: &AppState, d: &deployments::Deployment) {
         && let Err(err) = placement::place(&state.store, d.service_id).await
     {
         tracing::warn!(
-            service = d.service_id,
+            service = %d.service_id,
             error = report(&err),
             "place a service"
         );

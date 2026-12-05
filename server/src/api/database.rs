@@ -14,6 +14,7 @@ use time::OffsetDateTime;
 use url::Url;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
+use uuid::Uuid;
 
 use super::history::HistoryFailure;
 use super::model::{
@@ -123,7 +124,7 @@ fn address_of(raw: &str) -> String {
 /// Records the change `action` with its summary, in `tx`.
 async fn record(
     tx: &mut store::Tx,
-    user: i64,
+    user: Uuid,
     action: &str,
     summary: String,
     at: OffsetDateTime,

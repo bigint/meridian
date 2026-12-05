@@ -13,6 +13,7 @@ use meridian_proto::agent::line::{
 use serde::Serialize;
 use utoipa::ToSchema;
 use utoipa::openapi::schema::{Object, ObjectBuilder, Type};
+use uuid::Uuid;
 
 /// The longest timestamp a log line may carry, in characters.
 const MAX_TIME: usize = 40;
@@ -200,7 +201,7 @@ pub struct Sourced<'a> {
     #[schema(value_type = Batch)]
     pub batch: &'a Batch,
     /// The placement's id
-    pub source: i64,
+    pub source: Uuid,
 }
 
 impl Batch {

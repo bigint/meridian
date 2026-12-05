@@ -1,6 +1,7 @@
 // What the explorer reads: a source and a few filters, kept in the URL as
-// plain parameters (?source=http&service=4&status=5xx&search=checkout).
+// plain parameters (?source=http&service=<id>&status=5xx&search=checkout).
 import type { QueryFilters } from "@/lib/api/queries";
+import { asId } from "@/lib/uuid";
 
 export type Filters = QueryFilters;
 export type Source = Filters["source"];
@@ -15,10 +16,7 @@ export const STREAMS: Stream[] = ["stdout", "stderr"];
 
 const isSource = (v: unknown): v is Source => SOURCES.includes(v as Source);
 
-const id = (v: string | null): number | undefined => {
-  const n = Number(v);
-  return v && Number.isSafeInteger(n) && n > 0 ? n : undefined;
-};
+const id = (v: string | null): string | undefined => asId(v);
 
 const list = <T extends string>(v: string | null, of: readonly T[]): T[] =>
   (v ?? "").split(",").filter((x): x is T => of.includes(x as T));
@@ -68,7 +66,7 @@ export const filtersKey = (f: Filters): string => {
 // The explorer's address for a set of filters and a range: the project's
 // Observability page.
 export const explorerHref = (
-  projectId: number,
+  projectId: string,
   f: Filters,
   range: string
 ): string => {

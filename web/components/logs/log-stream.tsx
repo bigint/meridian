@@ -55,7 +55,7 @@ const NEAR_TOP = 48; // px from the start that loads older rows
 export const LogStream = (props: {
   view: LogView;
   name: string;
-  history: { projectId: number; filters: Filters } | null;
+  history: { projectId: string; filters: Filters } | null;
   containers?: boolean;
   explorer?: string;
   chart?: React.ReactNode;
@@ -85,7 +85,7 @@ const Stream = ({
 }: {
   view: LogView;
   name: string;
-  history: { projectId: number; filters: Filters } | null;
+  history: { projectId: string; filters: Filters } | null;
   containers?: boolean;
   explorer?: string;
   chart?: React.ReactNode;
@@ -123,7 +123,7 @@ const Stream = ({
     [deferredQuery, level, stream, hidden]
   );
 
-  const projectId = history?.projectId ?? 0;
+  const projectId = history?.projectId ?? "";
   const filters: Filters = history?.filters ?? { source: "logs" };
   const first = useQuery({
     ...queries.runQuery(projectId, {

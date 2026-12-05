@@ -63,7 +63,7 @@ export const LiveServer = ({
   serverId,
   children
 }: {
-  serverId: number;
+  serverId: string;
   children: React.ReactNode;
 }) => {
   const [stream, setStream] = useState<Stream>({

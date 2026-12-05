@@ -7,6 +7,7 @@
 use axum::extract::State;
 use axum::http::StatusCode;
 use meridian_proto::node::RegistryAuth;
+use uuid::Uuid;
 
 use super::MSG_NO_VAULT;
 use crate::api::model::{ErrorBody, FormErrors, IdParams, RegistryCredentials};
@@ -141,8 +142,8 @@ pub(super) async fn delete_service_registry(
 
 async fn record(
     tx: &mut store::Tx,
-    actor: i64,
-    service: i64,
+    actor: Uuid,
+    service: Uuid,
     summary: String,
     now: time::OffsetDateTime,
 ) -> Result<(), ApiError> {

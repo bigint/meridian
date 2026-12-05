@@ -6,6 +6,7 @@ import { AutoRefresh } from "@/components/auto-refresh";
 import { queries } from "@/lib/api/queries";
 import type { components } from "@/lib/api/schema";
 import { useFollowContainers, useLive } from "@/lib/use-live";
+import { asId, UUID_SOURCE } from "@/lib/uuid";
 
 type LogView = components["schemas"]["LogView"];
 
@@ -16,10 +17,9 @@ type Batch = components["schemas"]["LiveBatch"];
 
 // meridian-node names a service svc-<id>: its containers svc-<id>-<role>-<version> and
 // the proxy's services svc-<id>-<role>.
-const serviceIdOf = (name: string): number | null => {
-  const match = /^svc-(\d+)(?:-|\s|$)/.exec(name);
-  return match ? Number(match[1]) : null;
-};
+const SERVICE = new RegExp(`^svc-(${UUID_SOURCE})(?:-|\\s|$)`, "i");
+const serviceIdOf = (name: string): string | null =>
+  asId(SERVICE.exec(name)?.[1]) ?? null;
 
 // LiveFeed listens to the project's live stream: its containers' lines for
 // logs, the proxy's request lines for HTTP. A line from one of services (the
@@ -33,9 +33,9 @@ export const LiveFeed = ({
   onLines,
   onStatus
 }: {
-  projectId: number;
+  projectId: string;
   source: "logs" | "http";
-  services: ReadonlySet<number>;
+  services: ReadonlySet<string>;
   onLines: () => void;
   onStatus: (status: FeedStatus) => void;
 }) => {
@@ -91,7 +91,7 @@ const Stream = ({
   onStatus
 }: {
   view: LogView;
-  services: ReadonlySet<number>;
+  services: ReadonlySet<string>;
   onLines: () => void;
   onStatus: (status: FeedStatus) => void;
 }) => {

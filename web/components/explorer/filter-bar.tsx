@@ -5,6 +5,7 @@ import { Icon } from "@/components/icon";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { Segmented, segmentClass } from "@/components/ui/segmented";
+import { shortId } from "@/lib/uuid";
 import {
   type Filters,
   LEVELS,
@@ -44,7 +45,7 @@ export const FilterBar = ({
 }: {
   filters: Filters;
   onFilters: (next: Filters) => void;
-  services: { id: number; name: string }[];
+  services: { id: string; name: string }[];
   range: RangeKey;
   onRange: (key: RangeKey) => void;
   // The custom range's ends, when it is one.
@@ -95,7 +96,7 @@ export const FilterBar = ({
             value={filters.service ?? ""}
             onChange={(e) =>
               set({
-                service: e.target.value ? Number(e.target.value) : undefined
+                service: e.target.value || undefined
               })
             }
           >
@@ -169,7 +170,8 @@ export const FilterBar = ({
           >
             <Icon name="close" size={14} />
             {[
-              filters.deployment && `Deployment #${filters.deployment}`,
+              filters.deployment &&
+                `Deployment #${shortId(filters.deployment)}`,
               filters.server && `Server ${filters.server}`,
               filters.replica && `Container ${filters.replica.slice(0, 12)}`
             ]

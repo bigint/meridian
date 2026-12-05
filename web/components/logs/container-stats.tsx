@@ -20,7 +20,7 @@ export const ContainerStats = ({
   serverId,
   containerId
 }: {
-  serverId: number;
+  serverId: string;
   containerId: string;
 }) => {
   const [frames, setFrames] = useState<{ stats: Stats; cores?: number }[]>([]);

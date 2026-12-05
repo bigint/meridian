@@ -4,6 +4,7 @@
 //! (`api::logs`) answer with these.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use uuid::Uuid;
 
 use sqlx::PgPool;
 
@@ -22,14 +23,14 @@ pub struct PagesError(#[from] sqlx::Error);
 /// A container as the logs pages need it.
 #[derive(Debug, sqlx::FromRow)]
 struct Row {
-    id: i64,
-    server_id: i64,
+    id: Uuid,
+    server_id: Uuid,
     container_id: String,
     name: String,
     kind: String,
     state: Option<String>,
-    deployment_id: Option<i64>,
-    service_id: Option<i64>,
+    deployment_id: Option<Uuid>,
+    service_id: Option<Uuid>,
     server_name: String,
     /// How many containers the query found before its limit.
     total: i64,
@@ -41,8 +42,8 @@ impl Hub {
     /// service.
     pub async fn service_logs(
         &self,
-        user: i64,
-        service: i64,
+        user: Uuid,
+        service: Uuid,
     ) -> Result<Option<LogView>, PagesError> {
         let db = self.store().read();
         let Some(named) =
@@ -63,8 +64,8 @@ impl Hub {
     /// placement.
     pub async fn placement_logs(
         &self,
-        user: i64,
-        placement: i64,
+        user: Uuid,
+        placement: Uuid,
     ) -> Result<Option<LogView>, PagesError> {
         let db = self.store().read();
         let Some(row) = sqlx::query_as::<_, Row>(
@@ -111,8 +112,8 @@ impl Hub {
     /// than that still hears from each service. `None` for no such project.
     pub async fn project_logs(
         &self,
-        user: i64,
-        project: i64,
+        user: Uuid,
+        project: Uuid,
     ) -> Result<Option<LogView>, PagesError> {
         let Some(rows) = project_rows(self.store().read(), project).await? else {
             return Ok(None);
@@ -124,10 +125,10 @@ impl Hub {
     /// [`Self::service_logs`] would stream now. `None` for no such service.
     pub async fn service_log_containers(
         &self,
-        service: i64,
-    ) -> Result<Option<Vec<i64>>, PagesError> {
+        service: Uuid,
+    ) -> Result<Option<Vec<Uuid>>, PagesError> {
         let db = self.store().read();
-        if sqlx::query_scalar::<_, i64>("SELECT id FROM services WHERE id = $1")
+        if sqlx::query_scalar::<_, Uuid>("SELECT id FROM services WHERE id = $1")
             .bind(service)
             .fetch_optional(db)
             .await?
@@ -143,15 +144,15 @@ impl Hub {
     /// [`Self::project_logs`] would stream now. `None` for no such project.
     pub async fn project_log_containers(
         &self,
-        project: i64,
-    ) -> Result<Option<Vec<i64>>, PagesError> {
+        project: Uuid,
+    ) -> Result<Option<Vec<Uuid>>, PagesError> {
         let rows = project_rows(self.store().read(), project).await?;
         Ok(rows.map(|rows| rows.iter().map(|r| r.id).collect()))
     }
 
     /// `GET /api/traffic`: the proxy on every server, the first
     /// [`super::MAX_PLACEMENTS`] by server.
-    pub async fn fleet_traffic(&self, user: i64) -> Result<LogView, PagesError> {
+    pub async fn fleet_traffic(&self, user: Uuid) -> Result<LogView, PagesError> {
         let db = self.store().read();
         let rows = sqlx::query_as::<_, Row>(
             "SELECT p.id, p.server_id, p.container_id, p.name, p.kind, p.state,
@@ -176,7 +177,7 @@ impl Hub {
     }
 
     /// A logs view of `rows`, granted by their placement ids.
-    async fn logs_view(&self, user: i64, rows: &[Row]) -> Result<LogView, PagesError> {
+    async fn logs_view(&self, user: Uuid, rows: &[Row]) -> Result<LogView, PagesError> {
         let ids: Vec<String> = rows.iter().map(|r| r.id.to_string()).collect();
         let subject: Vec<&str> = std::iter::once("logs")
             .chain(ids.iter().map(String::as_str))
@@ -186,7 +187,7 @@ impl Hub {
 
     async fn log_view(
         &self,
-        user: i64,
+        user: Uuid,
         stream: LogStream,
         subject: &[&str],
         rows: &[Row],
@@ -220,7 +221,7 @@ impl Hub {
 /// [`super::MAX_PLACEMENTS`]: the ones its logs page streams. A container is
 /// current while it runs, or while it is its slot's newest (by start, then
 /// id) and none there runs.
-async fn service_rows(db: &PgPool, service: i64) -> Result<Vec<Row>, sqlx::Error> {
+async fn service_rows(db: &PgPool, service: Uuid) -> Result<Vec<Row>, sqlx::Error> {
     sqlx::query_as::<_, Row>(
         "SELECT p.id, p.server_id, p.container_id, p.name, p.kind, p.state,
              p.deployment_id, p.service_id, s.name AS server_name,
@@ -245,8 +246,8 @@ async fn service_rows(db: &PgPool, service: i64) -> Result<Vec<Row>, sqlx::Error
 /// The running containers of a project's services, at most
 /// [`super::MAX_PLACEMENTS`], every service's first before any service's
 /// second: the ones its logs page streams. `None` for no such project.
-async fn project_rows(db: &PgPool, project: i64) -> Result<Option<Vec<Row>>, sqlx::Error> {
-    if sqlx::query_scalar::<_, i64>("SELECT id FROM projects WHERE id = $1")
+async fn project_rows(db: &PgPool, project: Uuid) -> Result<Option<Vec<Row>>, sqlx::Error> {
+    if sqlx::query_scalar::<_, Uuid>("SELECT id FROM projects WHERE id = $1")
         .bind(project)
         .fetch_optional(db)
         .await?
@@ -277,13 +278,13 @@ async fn project_rows(db: &PgPool, project: i64) -> Result<Option<Vec<Row>>, sql
 /// tells them apart, and a tone that stays the same for the same container
 /// while the set doesn't change.
 fn sources(rows: &[Row]) -> Vec<LogSource> {
-    let mut per_server: HashMap<i64, usize> = HashMap::new();
+    let mut per_server: HashMap<Uuid, usize> = HashMap::new();
     for row in rows {
         *per_server.entry(row.server_id).or_default() += 1;
     }
     let mut sorted: Vec<&Row> = rows.iter().collect();
     sorted.sort_by(|a, b| (&a.server_name, &a.name).cmp(&(&b.server_name, &b.name)));
-    let tones: HashMap<i64, usize> = sorted
+    let tones: HashMap<Uuid, usize> = sorted
         .iter()
         .enumerate()
         .map(|(i, row)| (row.id, i % TONES))
@@ -311,7 +312,7 @@ fn sources(rows: &[Row]) -> Vec<LogSource> {
 /// a request to, by the 12-character id meridian-node deploys them with, named with
 /// a short version.
 async fn targets(db: &PgPool, rows: &[Row]) -> Result<StringMap, sqlx::Error> {
-    let servers: Vec<i64> = rows
+    let servers: Vec<Uuid> = rows
         .iter()
         .filter(|r| r.kind == "proxy")
         .map(|r| r.server_id)

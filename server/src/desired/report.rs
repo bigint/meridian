@@ -4,6 +4,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::time::Duration;
+use uuid::Uuid;
 
 use meridian_proto::node::{
     Connector, MAX_CONNECTORS, MAX_ERROR_BYTES, MAX_KEY_BYTES, PROXY_PEER_PORT, Report,
@@ -125,7 +126,7 @@ pub async fn sweep(
     let repinned = placement::repin(store, now).await? > 0;
     // A build's image is ready at about its builder's last word; any other
     // deployment's when it was made.
-    let deploying = sqlx::query_as::<_, (i64, bool)>(
+    let deploying = sqlx::query_as::<_, (Uuid, bool)>(
         "SELECT id, GREATEST(COALESCE(heard_at, started_at, created_at), $1) < $2
          FROM deployments WHERE status = 'deploying' ORDER BY id",
     )
@@ -164,7 +165,7 @@ pub async fn sweep(
 async fn settle(
     conn: &mut PgConnection,
     fleet: &Fleet,
-    id: i64,
+    id: Uuid,
     now: OffsetDateTime,
     started: Started,
     overdue: bool,
@@ -179,7 +180,7 @@ async fn settle(
         return Ok(false);
     };
     let targets = fleet.targets(svc.project_id, svc.server_id, d.settings.on_one_node());
-    let reports = sqlx::query_as::<_, (i64, String, Option<String>)>(
+    let reports = sqlx::query_as::<_, (Uuid, String, Option<String>)>(
         "SELECT server_id, status, error FROM unit_reports
          WHERE unit_key = $1 AND deployment_id = $2 AND error IS DISTINCT FROM $3
          ORDER BY server_id",
@@ -199,7 +200,7 @@ async fn settle(
         deployments::set_status(&mut *conn, d.id, Status::Failed, Some(&error), now).await?;
         return Ok(true);
     }
-    let succeeded: HashSet<i64> = reports
+    let succeeded: HashSet<Uuid> = reports
         .iter()
         .filter(|(_, status, _)| status == "succeeded")
         .map(|(server, _, _)| *server)
@@ -209,7 +210,7 @@ async fn settle(
     // comes to this one's after. It reports as it starts each unit, and one
     // unit's apply takes at most UNIT_TIMEOUT, so a unit it started longer
     // ago than that was cut short: it died, or was restarted and moved on.
-    let busy: HashSet<i64> = sqlx::query_scalar::<_, i64>(
+    let busy: HashSet<Uuid> = sqlx::query_scalar::<_, Uuid>(
         "SELECT DISTINCT server_id FROM unit_reports
          WHERE status = 'applying' AND server_id = ANY($1)
            AND CASE WHEN reported_at >= $4 THEN GREATEST(reported_at, $2) ELSE reported_at END > $3",
@@ -222,7 +223,7 @@ async fn settle(
     .await?
     .into_iter()
     .collect();
-    let counted: Vec<i64> = targets
+    let counted: Vec<Uuid> = targets
         .into_iter()
         .filter(|id| {
             fleet
@@ -303,8 +304,8 @@ pub const NOT_PLACED: &str = "Meridian doesn't place this unit on this server";
 /// which anything on the node can set, don't count.
 pub async fn ran_on(
     conn: &mut PgConnection,
-    server: i64,
-    service: i64,
+    server: Uuid,
+    service: Uuid,
 ) -> Result<bool, sqlx::Error> {
     let reported = sqlx::query_scalar::<_, bool>(
         "SELECT EXISTS (SELECT 1 FROM unit_reports
@@ -328,7 +329,7 @@ pub async fn ran_on(
 /// units it was told to remove.
 struct Units {
     /// The services that target the node.
-    placed: HashSet<i64>,
+    placed: HashSet<Uuid>,
     /// The node's units as last reported: their status, and whether
     /// Meridian placed them there (their error isn't [`NOT_PLACED`]).
     reported: HashMap<String, (String, bool)>,
@@ -337,7 +338,7 @@ struct Units {
 impl Units {
     async fn load(
         conn: &mut PgConnection,
-        server_id: i64,
+        server_id: Uuid,
         targets: &Targets,
     ) -> Result<Self, sqlx::Error> {
         let placed = targets.on(server_id).into_iter().collect();
@@ -438,7 +439,7 @@ const SUBNET_ROUTED: &str =
 /// Runs `update`, one of the statements above, which sets a column of
 /// server `id` to `value` unless it holds it already, and says whether it
 /// changed.
-async fn set<T>(tx: &mut Tx, id: i64, update: &'static str, value: T) -> Result<bool, sqlx::Error>
+async fn set<T>(tx: &mut Tx, id: Uuid, update: &'static str, value: T) -> Result<bool, sqlx::Error>
 where
     T: for<'q> sqlx::Encode<'q, sqlx::Postgres> + sqlx::Type<sqlx::Postgres> + Send,
 {

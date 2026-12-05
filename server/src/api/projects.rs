@@ -8,6 +8,7 @@
 //! - `DELETE /api/projects/{id}` (deleteProject)
 
 use std::collections::{HashMap, HashSet};
+use uuid::Uuid;
 
 use axum::Json;
 use axum::extract::State;
@@ -49,12 +50,12 @@ pub fn routes() -> OpenApiRouter<AppState> {
 )]
 async fn list_projects(State(state): State<AppState>) -> Result<Json<ProjectList>, ApiError> {
     let mut conn = state.store.read().acquire().await?;
-    let projects = sqlx::query_as::<_, (i64, String, OffsetDateTime)>(
+    let projects = sqlx::query_as::<_, (Uuid, String, OffsetDateTime)>(
         "SELECT id, name, created_at FROM projects ORDER BY name, id",
     )
     .fetch_all(&mut *conn)
     .await?;
-    let counts: HashMap<i64, i64> = sqlx::query_as::<_, (i64, i64)>(
+    let counts: HashMap<Uuid, i64> = sqlx::query_as::<_, (Uuid, i64)>(
         "SELECT project_id, COUNT(*) AS services FROM services GROUP BY project_id",
     )
     .fetch_all(&mut *conn)
@@ -62,14 +63,13 @@ async fn list_projects(State(state): State<AppState>) -> Result<Json<ProjectList
     .into_iter()
     .collect();
     // Deployment ids grow, so each project's largest is its newest.
-    let mut lasts: HashMap<i64, LastDeploy> =
-        sqlx::query_as::<_, (i64, i64, Status, OffsetDateTime, String, i64)>(
-            "SELECT deployments.id, deployments.service_id, deployments.status,
-                 deployments.created_at, services.name AS service_name, services.project_id
+    let mut lasts: HashMap<Uuid, LastDeploy> =
+        sqlx::query_as::<_, (Uuid, Uuid, Status, OffsetDateTime, String, Uuid)>(
+            "SELECT DISTINCT ON (services.project_id) deployments.id, deployments.service_id,
+                 deployments.status, deployments.created_at, services.name AS service_name,
+                 services.project_id
                FROM deployments JOIN services ON services.id = deployments.service_id
-               WHERE deployments.id IN (
-                 SELECT MAX(x.id) FROM deployments x JOIN services sx ON sx.id = x.service_id
-                 GROUP BY sx.project_id)",
+               ORDER BY services.project_id, deployments.id DESC",
         )
         .fetch_all(&mut *conn)
         .await?
@@ -124,7 +124,7 @@ async fn create_project(
     }
     let now = store::now();
     let mut tx = state.store.write().await?;
-    let inserted = sqlx::query_scalar::<_, i64>(
+    let inserted = sqlx::query_scalar::<_, Uuid>(
         "INSERT INTO projects (name, created_at, updated_at) VALUES ($1, $2, $3) RETURNING id",
     )
     .bind(name)
@@ -181,7 +181,7 @@ async fn get_project(
 ) -> Result<Json<ProjectDetail>, ApiError> {
     let mut conn = state.store.read().acquire().await?;
     let (project_id, project_name, created_at) =
-        sqlx::query_as::<_, (i64, String, OffsetDateTime)>(
+        sqlx::query_as::<_, (Uuid, String, OffsetDateTime)>(
             "SELECT id, name, created_at FROM projects WHERE id = $1",
         )
         .bind(id)
@@ -193,7 +193,7 @@ async fn get_project(
     let rows = sqlx::query_as::<
         _,
         (
-            i64,
+            Uuid,
             String,
             Stored<Settings>,
             Option<Status>,
@@ -231,8 +231,11 @@ async fn get_project(
 }
 
 /// The nodes a project names, by server id, in id order.
-async fn node_ids(conn: &mut sqlx::PgConnection, project_id: i64) -> Result<Vec<i64>, sqlx::Error> {
-    sqlx::query_scalar::<_, i64>(
+async fn node_ids(
+    conn: &mut sqlx::PgConnection,
+    project_id: Uuid,
+) -> Result<Vec<Uuid>, sqlx::Error> {
+    sqlx::query_scalar::<_, Uuid>(
         "SELECT server_id FROM project_nodes WHERE project_id = $1 ORDER BY server_id",
     )
     .bind(project_id)
@@ -284,7 +287,7 @@ async fn update_project(
         ids.sort_unstable();
         ids.dedup();
         let nodes = servers::live_nodes(&mut *tx).await?;
-        let live: HashSet<i64> = nodes.iter().map(|n| n.id).collect();
+        let live: HashSet<Uuid> = nodes.iter().map(|n| n.id).collect();
         if ids.iter().any(|id| !live.contains(id)) {
             return Err(FieldErrors::one("node_ids", "Pick nodes that are still there.").into());
         }
@@ -295,7 +298,7 @@ async fn update_project(
                 .await?;
             sqlx::query(
                 "INSERT INTO project_nodes (project_id, server_id)
-                 SELECT $1, unnest($2::bigint[])",
+                 SELECT $1, unnest($2::uuid[])",
             )
             .bind(id)
             .bind(&ids)
@@ -347,8 +350,8 @@ async fn update_project(
 /// Renames project `id` from `was` to `name`, and records it.
 async fn rename(
     tx: &mut store::Tx,
-    actor: i64,
-    id: i64,
+    actor: Uuid,
+    id: Uuid,
     was: &str,
     name: &str,
     now: OffsetDateTime,
@@ -402,7 +405,7 @@ async fn delete_project(
     // The services, their variables and deployments go with the project;
     // nodes drop the units at their next poll, since nothing places them,
     // and the services' volumes.
-    let services = sqlx::query_scalar::<_, i64>("SELECT id FROM services WHERE project_id = $1")
+    let services = sqlx::query_scalar::<_, Uuid>("SELECT id FROM services WHERE project_id = $1")
         .bind(id)
         .fetch_all(&mut *tx)
         .await?;

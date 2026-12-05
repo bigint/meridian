@@ -12,6 +12,7 @@ use std::io::{self, Read as _, Seek as _, Write as _};
 use std::net::IpAddr;
 use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
+use uuid::Uuid;
 
 use meridian_proto::fs::write_atomic;
 use meridian_proto::node::{Desired, UnitReport, UnitStatus};
@@ -50,7 +51,7 @@ pub struct State {
     /// this one was deleted and joined again, is told every unit and the
     /// proxy's listener afresh.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub server: Option<i64>,
+    pub server: Option<Uuid>,
     /// The revision of the last desired state applied in full, sent back
     /// as the ETag.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -90,16 +91,16 @@ pub struct Offline {
     pub subnet: String,
     pub routes: BTreeMap<String, Vec<String>>,
     pub proxy_peers: Vec<IpAddr>,
-    pub internal: BTreeMap<i64, BTreeMap<String, Vec<IpAddr>>>,
+    pub internal: BTreeMap<Uuid, BTreeMap<String, Vec<IpAddr>>>,
     /// The private name of each service this node runs a unit of, with its
     /// project, by service.
-    pub private: BTreeMap<i64, Private>,
+    pub private: BTreeMap<Uuid, Private>,
 }
 
 /// A service's private name and the project it is answered in.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Private {
-    pub project: i64,
+    pub project: Uuid,
     pub name: String,
 }
 
@@ -129,8 +130,8 @@ impl From<&Desired> for Offline {
 /// How the last apply of one unit went.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UnitRecord {
-    pub service: i64,
-    pub deployment: i64,
+    pub service: Uuid,
+    pub deployment: Uuid,
     /// `svc-<service>`: what is removed when the unit is.
     pub app: String,
     pub fingerprint: String,

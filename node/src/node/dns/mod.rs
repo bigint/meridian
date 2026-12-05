@@ -24,6 +24,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
+use uuid::Uuid;
 
 use meridian_proto::node::private_domain;
 use meridian_proto::runtime::report;
@@ -92,10 +93,10 @@ struct Table {
     /// Each private name this node knows, by project, lowercase and without
     /// the root's dot, and its addresses: this node's own copy first; none
     /// when no copy is up.
-    names: HashMap<i64, HashMap<String, Vec<Ipv4Addr>>>,
+    names: HashMap<Uuid, HashMap<String, Vec<Ipv4Addr>>>,
     /// The project of each of this node's services' containers, by
     /// address: the one whose names it is answered.
-    callers: HashMap<Ipv4Addr, i64>,
+    callers: HashMap<Ipv4Addr, Uuid>,
     /// The host's resolvers, which every other name goes to, in order.
     upstreams: Vec<SocketAddr>,
 }
@@ -173,11 +174,11 @@ impl Dns {
     /// resolvers, read again each time.
     pub async fn update(
         &self,
-        local: &BTreeMap<i64, BTreeMap<String, Vec<Ipv4Addr>>>,
-        internal: &BTreeMap<i64, BTreeMap<String, Vec<IpAddr>>>,
-        callers: HashMap<Ipv4Addr, i64>,
+        local: &BTreeMap<Uuid, BTreeMap<String, Vec<Ipv4Addr>>>,
+        internal: &BTreeMap<Uuid, BTreeMap<String, Vec<IpAddr>>>,
+        callers: HashMap<Ipv4Addr, Uuid>,
     ) {
-        let mut names: HashMap<i64, HashMap<String, Vec<Ipv4Addr>>> = HashMap::new();
+        let mut names: HashMap<Uuid, HashMap<String, Vec<Ipv4Addr>>> = HashMap::new();
         let here = local.iter().flat_map(|(&project, services)| {
             services
                 .iter()

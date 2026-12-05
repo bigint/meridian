@@ -2,6 +2,7 @@
 //! changing their account.
 
 use std::fmt;
+use uuid::Uuid;
 
 use subtle::ConstantTimeEq as _;
 
@@ -13,7 +14,7 @@ use crate::store::{self, Store};
 /// A person who can sign in.
 #[derive(Clone, Debug, PartialEq, Eq, sqlx::FromRow)]
 pub struct User {
-    pub id: i64,
+    pub id: Uuid,
     pub name: String,
     pub email_address: String,
 }
@@ -213,7 +214,7 @@ impl Auth {
         {
             return Err(AuthError::InvalidCredentials);
         }
-        let row = sqlx::query_as::<_, (i64, String, String, String)>(
+        let row = sqlx::query_as::<_, (Uuid, String, String, String)>(
             "SELECT id, name, email_address, password_hash FROM users WHERE email_address = $1",
         )
         .bind(email)
@@ -294,7 +295,7 @@ impl Auth {
     /// `current_password`.
     async fn check_current_password(
         &self,
-        user_id: i64,
+        user_id: Uuid,
         email: &str,
         new_password: bool,
         current: String,
@@ -334,8 +335,8 @@ impl Auth {
     /// is in no event.
     pub async fn update_user(
         &self,
-        user_id: i64,
-        keep_session: i64,
+        user_id: Uuid,
+        keep_session: Uuid,
         form: UserUpdate,
     ) -> Result<User, AuthError> {
         let password = if form.password.trim().is_empty() {
@@ -363,7 +364,7 @@ impl Auth {
             .write()
             .await
             .map_err(AuthError::store("update user"))?;
-        let other = sqlx::query_scalar::<_, i64>("SELECT id FROM users WHERE email_address = $1")
+        let other = sqlx::query_scalar::<_, Uuid>("SELECT id FROM users WHERE email_address = $1")
             .bind(&email)
             .fetch_optional(&mut *tx)
             .await

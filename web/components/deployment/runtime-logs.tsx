@@ -18,6 +18,7 @@ import type { components } from "@/lib/api/schema";
 import { cx } from "@/lib/cx";
 import { formatNumber, pluralize } from "@/lib/text";
 import { useLive } from "@/lib/use-live";
+import { shortId } from "@/lib/uuid";
 import { RuntimeTable, when } from "./runtime-table";
 import { card } from "./summary";
 import {
@@ -57,7 +58,7 @@ export const RuntimeLogs = ({
   days
 }: {
   d: Deployment;
-  service: { id: number; name: string; project: { id: number } };
+  service: { id: string; name: string; project: { id: string } };
   // The service's live view, when this deployment is the one running.
   live: LogView | null;
   days: number | undefined;
@@ -131,7 +132,7 @@ export const RuntimeLogs = ({
               tabIndex={0}
             >
               <Icon name="logs" className="text-ink-subtle" />
-              Deployment #{d.id}
+              Deployment #{shortId(d.id)}
             </span>
             <Segmented role="group" aria-label="Time range">
               {SPANS.map(([value, label]) => (
@@ -297,7 +298,7 @@ export const RuntimeLogs = ({
           <span className="ms-auto">
             {live
               ? `Live from every running container of ${service.name}: ${live.sources.map((s) => s.title).join(", ")}`
-              : `Deployment #${d.id}`}{" "}
+              : `Deployment #${shortId(d.id)}`}{" "}
             · {`stored${days ? ` for ${days} days` : ""}`}
           </span>
         </div>

@@ -6,7 +6,7 @@ type BoardCell = components["schemas"]["BoardCell"];
 // The board's cells by service and server, built once per board so finding
 // one is a lookup, not a scan of every cell. A server sits in one group, so
 // the pair names one cell.
-export type Cells = (service: number, server: number) => BoardCell | undefined;
+export type Cells = (service: string, server: string) => BoardCell | undefined;
 
 export const cellsOf = (board: Board): Cells => {
   const all = new Map<string, BoardCell>();
@@ -20,6 +20,6 @@ export const cellsOf = (board: Board): Cells => {
 };
 
 // A list as a map by id.
-export const byId = <T extends { id: number }>(items: T[]): Map<number, T> => {
+export const byId = <T extends { id: string }>(items: T[]): Map<string, T> => {
   return new Map(items.map((item) => [item.id, item]));
 };

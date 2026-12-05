@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::hash::Hash;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
+use uuid::Uuid;
 
 use crate::desired;
 use crate::store::Store;
@@ -15,11 +16,10 @@ use crate::store::Store;
 const TTL: Duration = Duration::from_mins(1);
 const LIMIT: usize = 10_000;
 
-/// A remembered answer: zeros for one that doesn't exist.
+/// A remembered answer: nil ids for one that doesn't exist.
 #[derive(Clone, Copy, Debug)]
-struct Entry {
-    project: i64,
-    service: i64,
+struct Entry<V> {
+    value: V,
     until: Instant,
 }
 
@@ -27,50 +27,53 @@ struct Entry {
 /// caches sit behind a lock held only to look up or remember.
 #[derive(Debug, Default)]
 pub struct Resolver {
-    services: Mutex<HashMap<i64, Entry>>,
-    deployments: Mutex<HashMap<i64, Entry>>,
-    /// By server and service; `project` is 1 when it runs there.
-    runs: Mutex<HashMap<(i64, i64), Entry>>,
+    /// Each service's project.
+    services: Mutex<HashMap<Uuid, Entry<Uuid>>>,
+    /// Each deployment's project and service.
+    deployments: Mutex<HashMap<Uuid, Entry<(Uuid, Uuid)>>>,
+    /// By server and service: whether it runs there.
+    runs: Mutex<HashMap<(Uuid, Uuid), Entry<bool>>>,
 }
 
 impl Resolver {
-    /// The project a service belongs to; 0 when there is no such service.
-    pub async fn project(&self, store: &Store, service: i64) -> Result<i64, sqlx::Error> {
-        if service <= 0 {
-            return Ok(0);
+    /// The project a service belongs to; nil when there is no such service.
+    pub async fn project(&self, store: &Store, service: Uuid) -> Result<Uuid, sqlx::Error> {
+        if service.is_nil() {
+            return Ok(Uuid::nil());
         }
-        if let Some(entry) = get(&self.services, &service) {
-            return Ok(entry.project);
+        if let Some(project) = get(&self.services, &service) {
+            return Ok(project);
         }
-        let project = sqlx::query_scalar::<_, i64>("SELECT project_id FROM services WHERE id = $1")
-            .bind(service)
-            .fetch_optional(store.read())
-            .await?
-            .unwrap_or(0);
-        put(&self.services, service, project, 0);
+        let project =
+            sqlx::query_scalar::<_, Uuid>("SELECT project_id FROM services WHERE id = $1")
+                .bind(service)
+                .fetch_optional(store.read())
+                .await?
+                .unwrap_or_default();
+        put(&self.services, service, project);
         Ok(project)
     }
 
-    /// The project and service a deployment belongs to; zeros when there is
-    /// no such deployment.
-    pub async fn deployment(&self, store: &Store, id: i64) -> Result<(i64, i64), sqlx::Error> {
-        if id <= 0 {
-            return Ok((0, 0));
+    /// The project and service a deployment belongs to; nil ids when there
+    /// is no such deployment.
+    pub async fn deployment(&self, store: &Store, id: Uuid) -> Result<(Uuid, Uuid), sqlx::Error> {
+        if id.is_nil() {
+            return Ok((Uuid::nil(), Uuid::nil()));
         }
-        if let Some(entry) = get(&self.deployments, &id) {
-            return Ok((entry.project, entry.service));
+        if let Some(found) = get(&self.deployments, &id) {
+            return Ok(found);
         }
         let service =
-            sqlx::query_scalar::<_, i64>("SELECT service_id FROM deployments WHERE id = $1")
+            sqlx::query_scalar::<_, Uuid>("SELECT service_id FROM deployments WHERE id = $1")
                 .bind(id)
                 .fetch_optional(store.read())
                 .await?;
-        let (project, service) = match service {
+        let found = match service {
             Some(service) => (self.project(store, service).await?, service),
-            None => (0, 0),
+            None => (Uuid::nil(), Uuid::nil()),
         };
-        put(&self.deployments, id, project, service);
-        Ok((project, service))
+        put(&self.deployments, id, found);
+        Ok(found)
     }
 
     /// Whether `service` runs, or ran, on `server`: see
@@ -78,28 +81,28 @@ impl Resolver {
     pub async fn runs_on(
         &self,
         store: &Store,
-        server: i64,
-        service: i64,
+        server: Uuid,
+        service: Uuid,
     ) -> Result<bool, sqlx::Error> {
-        if let Some(entry) = get(&self.runs, &(server, service)) {
-            return Ok(entry.project == 1);
+        if let Some(runs) = get(&self.runs, &(server, service)) {
+            return Ok(runs);
         }
         let mut conn = store.read().acquire().await?;
         let runs = desired::ran_on(&mut conn, server, service).await?;
-        put(&self.runs, (server, service), i64::from(runs), 0);
+        put(&self.runs, (server, service), runs);
         Ok(runs)
     }
 }
 
-fn get<K: Hash + Eq>(cache: &Mutex<HashMap<K, Entry>>, id: &K) -> Option<Entry> {
+fn get<K: Hash + Eq, V: Copy>(cache: &Mutex<HashMap<K, Entry<V>>>, id: &K) -> Option<V> {
     let cache = cache.lock().unwrap_or_else(PoisonError::into_inner);
     cache
         .get(id)
-        .copied()
         .filter(|entry| Instant::now() < entry.until)
+        .map(|entry| entry.value)
 }
 
-fn put<K: Hash + Eq>(cache: &Mutex<HashMap<K, Entry>>, id: K, project: i64, service: i64) {
+fn put<K: Hash + Eq, V>(cache: &Mutex<HashMap<K, Entry<V>>>, id: K, value: V) {
     let mut cache = cache.lock().unwrap_or_else(PoisonError::into_inner);
     let now = Instant::now();
     if cache.len() >= LIMIT {
@@ -115,8 +118,7 @@ fn put<K: Hash + Eq>(cache: &Mutex<HashMap<K, Entry>>, id: K, project: i64, serv
     cache.insert(
         id,
         Entry {
-            project,
-            service,
+            value,
             until: now + TTL,
         },
     );

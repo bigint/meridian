@@ -14,6 +14,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
+use uuid::Uuid;
 
 use axum::extract::State;
 use axum::extract::ws::{
@@ -91,13 +92,13 @@ struct AgentLine {
     outbox: Outbox,
     outgoing: mpsc::Receiver<axum::extract::ws::Utf8Bytes>,
     /// Set once the hello is taken.
-    server: Option<i64>,
+    server: Option<Uuid>,
     last_stats: Option<Instant>,
     /// When each log frame of the last second came.
     log_frames: VecDeque<Instant>,
     /// Each container's placement and kind (`None`: not Meridian's), as
     /// looked up when, so log frames don't each ask Postgres.
-    known: HashMap<String, (Instant, Option<(i64, String)>)>,
+    known: HashMap<String, (Instant, Option<(Uuid, String)>)>,
 }
 
 impl AgentLine {
@@ -206,7 +207,7 @@ impl AgentLine {
                 self.outbox.send(to_agent(&watch_message(left)));
             }
         }
-        let Ok(containers) = sqlx::query_as::<_, (i64, String)>(
+        let Ok(containers) = sqlx::query_as::<_, (Uuid, String)>(
             "SELECT id, container_id FROM placements WHERE server_id = $1",
         )
         .bind(server)
@@ -229,7 +230,7 @@ impl AgentLine {
     /// the token's own server, or for a token with none the server with that
     /// machine id, when it has no token of its own (as a snapshot's
     /// `speaks_for` rules).
-    async fn find_server(&self, machine: &str) -> Result<Option<i64>, sqlx::Error> {
+    async fn find_server(&self, machine: &str) -> Result<Option<Uuid>, sqlx::Error> {
         if machine.is_empty() {
             return Ok(None);
         }
@@ -241,7 +242,7 @@ impl AgentLine {
         }
         let server = match token.server_id {
             Some(id) => {
-                sqlx::query_as::<_, (i64, Option<String>)>(
+                sqlx::query_as::<_, (Uuid, Option<String>)>(
                     "SELECT id, machine_id FROM servers WHERE id = $1 AND deleted_at IS NULL",
                 )
                 .bind(id)
@@ -249,7 +250,7 @@ impl AgentLine {
                 .await?
             }
             None => {
-                sqlx::query_as::<_, (i64, Option<String>)>(
+                sqlx::query_as::<_, (Uuid, Option<String>)>(
                     "SELECT id, machine_id FROM servers
                      WHERE machine_id = $1 AND deleted_at IS NULL",
                 )
@@ -282,7 +283,7 @@ impl AgentLine {
 
     /// One frame from a ready agent: stats for its watchers, a log batch for
     /// its readers.
-    async fn frame(&mut self, server: i64, raw: &[u8]) {
+    async fn frame(&mut self, server: Uuid, raw: &[u8]) {
         let Ok(frame) = serde_json::from_slice::<AgentFrame>(raw) else {
             return;
         };
@@ -357,16 +358,16 @@ impl AgentLine {
     /// the server's, or the lookup failed.
     async fn placement(
         &mut self,
-        server: i64,
+        server: Uuid,
         container: &str,
         now: Instant,
-    ) -> Option<(i64, String)> {
+    ) -> Option<(Uuid, String)> {
         if let Some((at, known)) = self.known.get(container)
             && now - *at < KNOWN_FOR
         {
             return known.clone();
         }
-        let found = sqlx::query_as::<_, (i64, String)>(
+        let found = sqlx::query_as::<_, (Uuid, String)>(
             "SELECT id, kind FROM placements WHERE server_id = $1 AND container_id = $2",
         )
         .bind(server)

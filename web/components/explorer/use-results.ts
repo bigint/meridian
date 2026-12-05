@@ -207,7 +207,7 @@ const trim = (e: Extra): Extra => {
 // scrolls and newer ones when asked (Load newer, or live). Pages past the
 // first skip the histogram: live counts its new rows into it, and reads it
 // again only when asked (refreshHistogram).
-export const useResults = (projectId: number, run: Run | null) => {
+export const useResults = (projectId: string, run: Run | null) => {
   const body = run
     ? { ...run.filters, from: run.from, to: run.to, limit: PAGE }
     : { source: "logs" as const, from: 0, to: 0, limit: PAGE };

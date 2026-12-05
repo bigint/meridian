@@ -39,7 +39,7 @@ export const RuntimeTable = ({
   lines: readonly Line[];
   // The span runs past a day: times carry their day.
   long: boolean;
-  service: { id: number; name: string };
+  service: { id: string; name: string };
   empty: string;
 }) => {
   return (
@@ -89,7 +89,7 @@ const RuntimeRow = memo(
   }: {
     line: Line;
     long: boolean;
-    serviceId: number;
+    serviceId: string;
     serviceName: string;
   }) => {
     return (

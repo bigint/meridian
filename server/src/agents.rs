@@ -4,6 +4,7 @@
 use sha2::{Digest as _, Sha256};
 use sqlx::PgExecutor;
 use time::{Duration, OffsetDateTime};
+use uuid::Uuid;
 
 /// Starts every token, so one found in a file or a log is recognisable.
 pub const PREFIX: &str = "meridian_";
@@ -27,9 +28,9 @@ pub enum AgentTokenError {
 /// A row of `agent_tokens`, without its digest.
 #[derive(Clone, Debug, sqlx::FromRow)]
 pub struct AgentToken {
-    pub id: i64,
+    pub id: Uuid,
     /// The server the token reports for, once one has.
-    pub server_id: Option<i64>,
+    pub server_id: Option<Uuid>,
     pub label: String,
     /// A fleet token may bring up many servers; a server's own token one.
     pub fleet: bool,
@@ -102,7 +103,7 @@ pub async fn find(
 }
 
 /// The token with this id, revoked or not.
-pub async fn get(db: impl PgExecutor<'_>, id: i64) -> Result<Option<AgentToken>, AgentTokenError> {
+pub async fn get(db: impl PgExecutor<'_>, id: Uuid) -> Result<Option<AgentToken>, AgentTokenError> {
     sqlx::query_as::<_, AgentToken>(
         "SELECT id, server_id, label, fleet, last_used_at, revoked_at, created_at
          FROM agent_tokens WHERE id = $1",
@@ -137,7 +138,7 @@ pub async fn touch(
 /// it (`false`: it already was). Pass a write transaction.
 pub async fn revoke(
     db: &mut sqlx::PgConnection,
-    id: i64,
+    id: Uuid,
     now: OffsetDateTime,
 ) -> Result<(AgentToken, bool), AgentTokenError> {
     let row = get(&mut *db, id).await?.ok_or(AgentTokenError::NotFound)?;

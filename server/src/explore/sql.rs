@@ -32,6 +32,10 @@ impl Binds {
         self.add("UInt64", &n)
     }
 
+    pub fn uuid(&mut self, id: uuid::Uuid) -> String {
+        self.add("UUID", &id)
+    }
+
     pub fn uint32(&mut self, n: u32) -> String {
         self.add("UInt32", &n)
     }

@@ -5,6 +5,7 @@
 //! (`layout`).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use uuid::Uuid;
 
 use sqlx::PgConnection;
 use time::OffsetDateTime;
@@ -33,8 +34,8 @@ fn read(what: &'static str) -> impl FnOnce(sqlx::Error) -> FleetError {
 /// API does.
 #[derive(Clone, Debug)]
 pub struct App {
-    pub id: i64,
-    pub project_id: i64,
+    pub id: Uuid,
+    pub project_id: Uuid,
     pub project_name: String,
     pub service: String,
 }
@@ -57,7 +58,7 @@ impl Host {
         }
     }
 
-    pub fn id(&self) -> i64 {
+    pub fn id(&self) -> Uuid {
         self.server.id
     }
 
@@ -74,8 +75,8 @@ impl Host {
 /// One app on one server, and its state there.
 #[derive(Clone, Debug)]
 pub struct Cell {
-    pub app_id: i64,
-    pub server_id: i64,
+    pub app_id: Uuid,
+    pub server_id: Uuid,
     pub state: State,
     /// What the server reported running, never the deployment's version
     /// standing in for it. A container without a version counts as blank.
@@ -99,7 +100,7 @@ impl Cell {
 /// A project, for the filters.
 #[derive(Clone, Debug, sqlx::FromRow)]
 pub struct Project {
-    pub id: i64,
+    pub id: Uuid,
     pub name: String,
 }
 
@@ -107,7 +108,7 @@ pub struct Project {
 /// and `None` are no filter.
 #[derive(Clone, Debug, Default)]
 pub struct Filters {
-    pub project: Option<i64>,
+    pub project: Option<Uuid>,
     /// Part of a service's name, any case.
     pub app_query: String,
     /// A service's whole name.
@@ -120,21 +121,21 @@ pub struct Filters {
     pub page: i64,
     /// Server labels by key (region, provider, role).
     pub labels: Labels,
-    pub app_id: Option<i64>,
-    pub server_id: Option<i64>,
+    pub app_id: Option<Uuid>,
+    pub server_id: Option<Uuid>,
 }
 
 /// The apps × servers grid and everything around it.
 #[derive(Clone, Debug)]
 pub struct Board {
     pub filters: Filters,
-    pub apps: HashMap<i64, App>,
-    pub servers: HashMap<i64, Host>,
+    pub apps: HashMap<Uuid, App>,
+    pub servers: HashMap<Uuid, Host>,
     /// The version of each app's newest active deployment.
-    pub releases: HashMap<i64, String>,
+    pub releases: HashMap<Uuid, String>,
     pub projects: Vec<Project>,
     /// Apps with a deploy going out: queued, building or deploying.
-    pub deploying: HashSet<i64>,
+    pub deploying: HashSet<Uuid>,
     /// The values each label in [`LABELS`] takes across the whole fleet,
     /// whatever the filters.
     pub label_values: BTreeMap<String, Vec<String>>,
@@ -157,7 +158,7 @@ impl Board {
     ) -> Result<Self, FleetError> {
         let every = all_servers(&mut *db).await?;
         let label_values = label_values(&every);
-        let servers: HashMap<i64, Host> = every
+        let servers: HashMap<Uuid, Host> = every
             .into_iter()
             .filter(|s| filters.server_id.is_none_or(|id| s.id == id))
             .filter(|s| {
@@ -175,7 +176,7 @@ impl Board {
                 .fetch_all(&mut *db)
                 .await
                 .map_err(read("projects"))?;
-        let deploying = sqlx::query_scalar::<_, i64>(
+        let deploying = sqlx::query_scalar::<_, Uuid>(
             "SELECT DISTINCT service_id FROM deployments
              WHERE status IN ('queued', 'building', 'deploying')",
         )
@@ -196,7 +197,8 @@ impl Board {
             label_values,
             all: Vec::new(),
         };
-        let pairs: BTreeSet<(i64, i64)> = assigned.iter().chain(running.keys()).copied().collect();
+        let pairs: BTreeSet<(Uuid, Uuid)> =
+            assigned.iter().chain(running.keys()).copied().collect();
         for pair in pairs {
             let containers = running.get(&pair).map_or(&[][..], Vec::as_slice);
             if let Some(cell) = board.cell(pair, assigned.contains(&pair), containers) {
@@ -210,7 +212,7 @@ impl Board {
     /// show.
     fn cell(
         &self,
-        (app_id, server_id): (i64, i64),
+        (app_id, server_id): (Uuid, Uuid),
         assigned: bool,
         containers: &[Container],
     ) -> Option<Cell> {
@@ -245,12 +247,12 @@ impl Board {
 async fn apps(
     db: &mut PgConnection,
     filters: &Filters,
-    servers: &HashMap<i64, Host>,
-) -> Result<(HashMap<i64, App>, HashSet<(i64, i64)>), FleetError> {
+    servers: &HashMap<Uuid, Host>,
+) -> Result<(HashMap<Uuid, App>, HashSet<(Uuid, Uuid)>), FleetError> {
     #[derive(sqlx::FromRow)]
     struct Row {
-        id: i64,
-        project_id: i64,
+        id: Uuid,
+        project_id: Uuid,
         name: String,
         project_name: String,
     }
@@ -293,13 +295,11 @@ async fn apps(
 /// Each app's release: the tag of its newest active deployment's image.
 async fn releases(
     db: &mut PgConnection,
-    apps: &HashMap<i64, App>,
-) -> Result<HashMap<i64, String>, FleetError> {
-    Ok(sqlx::query_as::<_, (i64, String)>(
-        "SELECT d.service_id, d.image FROM deployments d
-         WHERE d.status = 'active' AND d.id = (
-           SELECT MAX(x.id) FROM deployments x
-           WHERE x.service_id = d.service_id AND x.status = 'active')",
+    apps: &HashMap<Uuid, App>,
+) -> Result<HashMap<Uuid, String>, FleetError> {
+    Ok(sqlx::query_as::<_, (Uuid, String)>(
+        "SELECT DISTINCT ON (d.service_id) d.service_id, d.image FROM deployments d
+         WHERE d.status = 'active' ORDER BY d.service_id, d.id DESC",
     )
     .fetch_all(db)
     .await
@@ -313,13 +313,13 @@ async fn releases(
 /// The containers running each app on each server, as agents last reported.
 async fn running(
     db: &mut PgConnection,
-    apps: &HashMap<i64, App>,
-    servers: &HashMap<i64, Host>,
-) -> Result<HashMap<(i64, i64), Vec<Container>>, FleetError> {
+    apps: &HashMap<Uuid, App>,
+    servers: &HashMap<Uuid, Host>,
+) -> Result<HashMap<(Uuid, Uuid), Vec<Container>>, FleetError> {
     #[derive(sqlx::FromRow)]
     struct Row {
-        service_id: i64,
-        server_id: i64,
+        service_id: Uuid,
+        server_id: Uuid,
         version: Option<String>,
         health: Option<String>,
     }
@@ -331,7 +331,7 @@ async fn running(
     .fetch_all(db)
     .await
     .map_err(read("placements"))?;
-    let mut running: HashMap<(i64, i64), Vec<Container>> = HashMap::new();
+    let mut running: HashMap<(Uuid, Uuid), Vec<Container>> = HashMap::new();
     for p in placements {
         if apps.contains_key(&p.service_id) && servers.contains_key(&p.server_id) {
             running

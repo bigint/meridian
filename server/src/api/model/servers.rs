@@ -4,6 +4,7 @@
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use utoipa::{IntoParams, ToSchema};
+use uuid::Uuid;
 
 use super::board::Board;
 use super::common::StringMap;
@@ -21,7 +22,7 @@ pub struct ServerSummary {
     /// How many services run on it that Meridian didn't place there: its board cells in the stray state. 0 while it isn't reporting or has gone silent, as the board judges no cell stray there.
     #[schema(value_type = isize)]
     pub stray: usize,
-    pub id: i64,
+    pub id: Uuid,
     pub name: String,
     pub short_name: String,
     pub hostname: String,
@@ -54,11 +55,11 @@ pub struct PlacementInfo {
     pub container_id: String,
     /// The deployment it runs, from the meridian.deployment label meridian-node sets; null when the container has none or its agent doesn't send it.
     #[schema(required)]
-    pub deployment_id: Option<i64>,
-    pub id: i64,
+    pub deployment_id: Option<Uuid>,
+    pub id: Uuid,
     /// The Meridian service it runs, if any.
     #[schema(required)]
-    pub service_id: Option<i64>,
+    pub service_id: Option<Uuid>,
     pub name: String,
     /// What runs in it: a service's container (app), or one of Meridian's own.
     pub kind: String,

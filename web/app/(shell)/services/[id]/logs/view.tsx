@@ -12,6 +12,7 @@ import { Pending } from "@/components/pending";
 import { ButtonLink } from "@/components/ui/button";
 import { queries } from "@/lib/api/queries";
 import { useFollowContainers } from "@/lib/use-live";
+import { shortId } from "@/lib/uuid";
 import { useDeployments, useService, useServiceCrumbs } from "../frame";
 
 // The Logs tab: the service's newest stored lines, then its containers'
@@ -42,7 +43,7 @@ export const ServiceLogsView = () => {
         )
         .map((d) => ({
           at: d.finished_at as string,
-          label: `#${d.id}`,
+          label: `#${shortId(d.id)}`,
           deployment_id: d.id
         })),
     [list]
@@ -89,7 +90,7 @@ export const ServiceLogsView = () => {
               {newest && (
                 <ButtonLink href={`/deployments/${newest.id}`}>
                   <Icon name="deploying" />
-                  Deployment #{newest.id}&apos;s logs
+                  Deployment #{shortId(newest.id)}&apos;s logs
                 </ButtonLink>
               )}
               <ButtonLink href={explorer}>

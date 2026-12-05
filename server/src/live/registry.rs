@@ -7,6 +7,7 @@ use std::borrow::Borrow;
 use std::collections::HashMap;
 use std::hash::Hash;
 use std::time::Duration;
+use uuid::Uuid;
 
 use axum::extract::ws::Utf8Bytes;
 use tokio::sync::mpsc;
@@ -133,8 +134,8 @@ impl<K: Eq + Hash> Sets<K> {
 /// Whose a browser stream is, so signing out closes it.
 #[derive(Clone, Debug)]
 pub struct Reader {
-    pub user: i64,
-    pub session: i64,
+    pub user: Uuid,
+    pub session: Uuid,
     pub outbox: Outbox,
 }
 
@@ -142,21 +143,21 @@ pub struct Reader {
 #[derive(Debug, Default)]
 pub struct Leases {
     /// Server id: when its stats lease ends.
-    stats: HashMap<i64, Instant>,
-    stats_sent: HashMap<i64, Instant>,
+    stats: HashMap<Uuid, Instant>,
+    stats_sent: HashMap<Uuid, Instant>,
     /// Placement id: when its tail ends.
-    tails: HashMap<i64, Instant>,
-    tails_sent: HashMap<i64, Instant>,
+    tails: HashMap<Uuid, Instant>,
+    tails_sent: HashMap<Uuid, Instant>,
     /// Traffic subject: when the last page reading it stops.
     traffic: HashMap<String, Instant>,
     /// Server id: when the traffic pages stop reading its proxy.
-    traffic_servers: HashMap<i64, Instant>,
+    traffic_servers: HashMap<Uuid, Instant>,
 }
 
 impl Leases {
     /// Starts or renews a server's stats lease, unless one went out less
     /// than [`RENEW_GAP`] ago. Says whether to send the watch.
-    pub fn watch(&mut self, server: i64, now: Instant) -> bool {
+    pub fn watch(&mut self, server: Uuid, now: Instant) -> bool {
         if self
             .stats_sent
             .get(&server)
@@ -172,7 +173,7 @@ impl Leases {
     /// Starts or renews a placement's tail. A new reader (`backlog > 0`)
     /// always gets through; renewals at most once per [`RENEW_GAP`]. Says
     /// whether to send the tail.
-    pub fn tail(&mut self, placement: i64, backlog: u32, now: Instant) -> bool {
+    pub fn tail(&mut self, placement: Uuid, backlog: u32, now: Instant) -> bool {
         if backlog == 0
             && self
                 .tails_sent
@@ -190,7 +191,7 @@ impl Leases {
     pub fn watch_traffic(
         &mut self,
         subject: &str,
-        servers: impl Iterator<Item = i64>,
+        servers: impl Iterator<Item = Uuid>,
         now: Instant,
     ) {
         let until = now + LEASE;
@@ -202,7 +203,7 @@ impl Leases {
 
     /// Whether a page reads `subject`'s traffic, and the traffic of
     /// `server`'s proxy.
-    pub fn traffic_read(&self, subject: &str, server: i64, now: Instant) -> bool {
+    pub fn traffic_read(&self, subject: &str, server: Uuid, now: Instant) -> bool {
         self.traffic.get(subject).is_some_and(|until| now < *until)
             && self
                 .traffic_servers
@@ -211,12 +212,12 @@ impl Leases {
     }
 
     /// What is left of a server's stats lease.
-    pub fn stats_left(&self, server: i64, now: Instant) -> Option<Duration> {
+    pub fn stats_left(&self, server: Uuid, now: Instant) -> Option<Duration> {
         left(self.stats.get(&server), now)
     }
 
     /// What is left of a placement's tail.
-    pub fn tail_left(&self, placement: i64, now: Instant) -> Option<Duration> {
+    pub fn tail_left(&self, placement: Uuid, now: Instant) -> Option<Duration> {
         left(self.tails.get(&placement), now)
     }
 
@@ -250,17 +251,17 @@ pub fn whole_seconds(left: Duration) -> u32 {
 #[derive(Debug, Default)]
 pub struct Registry {
     /// Agent lines whose hello was taken, by server id.
-    pub agents: Sets<i64>,
+    pub agents: Sets<Uuid>,
     /// Every agent line, by the id of the token it authenticated with.
-    pub tokens: Sets<i64>,
+    pub tokens: Sets<Uuid>,
     /// Stats readers by server id.
-    pub stats: Sets<i64>,
+    pub stats: Sets<Uuid>,
     /// Log readers by placement id.
-    pub logs: Sets<i64>,
+    pub logs: Sets<Uuid>,
     /// Traffic readers by subject.
     pub traffic: Sets<String>,
     /// Build log readers by deployment id.
-    pub builds: Sets<i64>,
+    pub builds: Sets<Uuid>,
     /// Every browser stream.
     pub readers: HashMap<ConnId, Reader>,
     pub leases: Leases,

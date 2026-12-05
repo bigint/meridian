@@ -1,6 +1,7 @@
 //! Retrying a build that failed or was cancelled.
 
 use time::OffsetDateTime;
+use uuid::Uuid;
 
 use super::queue::{Request, enqueue};
 use super::row::{self, Deployment};
@@ -20,8 +21,8 @@ use crate::vault::Vault;
 pub async fn retry(
     store: &Store,
     vault: Option<&Vault>,
-    deployment_id: i64,
-    actor: i64,
+    deployment_id: Uuid,
+    actor: Uuid,
     now: OffsetDateTime,
 ) -> Result<Deployment, DeployError> {
     let mut tx = store.write().await?;

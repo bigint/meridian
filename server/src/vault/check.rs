@@ -4,6 +4,7 @@
 //! start fine and fail on every secret, one page at a time.
 
 use sqlx::PgExecutor;
+use uuid::Uuid;
 
 use super::{Binding, Vault};
 use crate::store::Store;
@@ -57,7 +58,7 @@ pub async fn check_key(store: &Store, vault: &Vault) -> Result<(), KeyCheckError
 /// Whether a variable sealed before opens with `vault`; true when there is
 /// none to try.
 async fn opens_a_variable(db: impl PgExecutor<'_>, vault: &Vault) -> Result<bool, sqlx::Error> {
-    let variable = sqlx::query_as::<_, (i64, String, Vec<u8>)>(
+    let variable = sqlx::query_as::<_, (Uuid, String, Vec<u8>)>(
         "SELECT service_id, name, value FROM variables ORDER BY id LIMIT 1",
     )
     .fetch_optional(db)

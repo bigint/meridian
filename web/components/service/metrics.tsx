@@ -48,7 +48,7 @@ const Panel = ({
 
 // The Metrics tab: the service's traffic, latency and resources over a
 // range, with its deploys marked, from history.
-export const ServiceMetrics = ({ serviceId }: { serviceId: number }) => {
+export const ServiceMetrics = ({ serviceId }: { serviceId: string }) => {
   const [range, setRange] = useRange("24h");
   const scope = { scope: "service" as const, id: serviceId, range };
   const summary = useQuery(queries.historySummary(scope));

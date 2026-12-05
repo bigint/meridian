@@ -5,6 +5,7 @@ use super::ParamError;
 use super::metrics::Family;
 use crate::api::model::{HistoryRange, HistoryScope};
 use crate::clickhouse::{Params, set};
+use uuid::Uuid;
 
 /// The longest range read from the raw tables; longer ones read the `_1m`
 /// rollups.
@@ -45,22 +46,18 @@ impl Window {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scope {
     Fleet,
-    Server(i64),
-    Project(i64),
-    Service(i64),
-    Deployment(i64),
+    Server(Uuid),
+    Project(Uuid),
+    Service(Uuid),
+    Deployment(Uuid),
 }
 
 impl Scope {
     /// The scope a page asked for. Every scope but the fleet needs an id.
-    pub fn new(scope: HistoryScope, id: Option<i64>) -> Result<Self, ParamError> {
-        let id = id.unwrap_or(0);
-        let named = |scope: fn(i64) -> Self, name: &str| {
-            if id > 0 {
-                Ok(scope(id))
-            } else {
-                Err(ParamError::new(format!("id is required for scope {name}")))
-            }
+    pub fn new(scope: HistoryScope, id: Option<Uuid>) -> Result<Self, ParamError> {
+        let named = |scope: fn(Uuid) -> Self, name: &str| match id {
+            Some(id) if !id.is_nil() => Ok(scope(id)),
+            _ => Err(ParamError::new(format!("id is required for scope {name}"))),
         };
         match scope {
             HistoryScope::Fleet => Ok(Self::Fleet),
@@ -87,16 +84,16 @@ impl Scope {
     }
 
     /// The `WHERE` term that keeps the scope's rows of a table of `family`,
-    /// with `{id:UInt64}` the scope's id; `None` where the table has no such
+    /// with `{id:UUID}` the scope's id; `None` where the table has no such
     /// column.
     pub fn filter(self, family: Family) -> Option<&'static str> {
         match (self, family) {
             (Self::Fleet, _) => Some("1"),
-            (Self::Server(_), _) => Some("server_id = {id:UInt64}"),
+            (Self::Server(_), _) => Some("server_id = {id:UUID}"),
             (_, Family::Host) => None,
-            (Self::Project(_), _) => Some("project_id = {id:UInt64}"),
-            (Self::Service(_), _) => Some("service_id = {id:UInt64}"),
-            (Self::Deployment(_), _) => Some("deployment_id = {id:UInt64}"),
+            (Self::Project(_), _) => Some("project_id = {id:UUID}"),
+            (Self::Service(_), _) => Some("service_id = {id:UUID}"),
+            (Self::Deployment(_), _) => Some("deployment_id = {id:UUID}"),
         }
     }
 

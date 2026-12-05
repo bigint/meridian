@@ -4,6 +4,7 @@
 //! Best effort: what can't be done now is tried again next pass.
 
 use std::collections::BTreeSet;
+use uuid::Uuid;
 
 use meridian_proto::container::{APP_LABEL, SERVICE_ID_LABEL, app_name};
 use meridian_proto::node::{Desired, volume_name};
@@ -28,7 +29,7 @@ impl Node {
     /// containers. A volume another container uses, or a service with a
     /// container still running, keeps it. Each outcome is logged once.
     pub(super) async fn drop_volumes(&mut self, desired: &Desired) {
-        let listed: BTreeSet<i64> = desired.drop_volumes.iter().copied().collect();
+        let listed: BTreeSet<Uuid> = desired.drop_volumes.iter().copied().collect();
         self.volumes_dropped
             .retain(|service| listed.contains(service));
         self.volumes_kept
@@ -36,7 +37,7 @@ impl Node {
         if listed.is_empty() {
             return;
         }
-        let running: BTreeSet<i64> = desired
+        let running: BTreeSet<Uuid> = desired
             .units
             .iter()
             .map(|unit| unit.service)
@@ -79,7 +80,7 @@ impl Node {
     /// Deletes `volume`, deleted `service`'s, once its stopped containers
     /// are removed; keeps it while one of them still runs or another
     /// container uses it.
-    async fn drop_volume(&self, service: i64, volume: &str) -> Result<Dropped, DockerError> {
+    async fn drop_volume(&self, service: Uuid, volume: &str) -> Result<Dropped, DockerError> {
         if !self.engine.volume_exists(volume).await? {
             return Ok(Dropped::Absent);
         }

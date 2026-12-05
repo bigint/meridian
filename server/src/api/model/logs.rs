@@ -2,6 +2,7 @@
 
 use serde::Serialize;
 use utoipa::ToSchema;
+use uuid::Uuid;
 
 use super::common::{NamedRef, StringMap};
 
@@ -9,7 +10,7 @@ use super::common::{NamedRef, StringMap};
 // tone (0 to 7) that stays the same while the set doesn't change.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct LogSource {
-    pub id: i64,
+    pub id: Uuid,
     /// The container's full id, as its agent reported it. Stored log rows keep its first 12 characters as replica.
     pub container_id: String,
     pub label: String,
@@ -29,10 +30,10 @@ pub enum LogStream {
 // The container a one-container page is about.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct LogPlacement {
-    pub id: i64,
+    pub id: Uuid,
     /// The deployment it runs, from the meridian.deployment label meridian-node sets; null when the container has none or its agent doesn't send it.
     #[schema(required)]
-    pub deployment_id: Option<i64>,
+    pub deployment_id: Option<Uuid>,
     pub name: String,
     #[schema(required)]
     pub state: Option<String>,
@@ -76,5 +77,5 @@ pub struct LogView {
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct LogContainers {
     /// Their placement ids, in the view's order.
-    pub ids: Vec<i64>,
+    pub ids: Vec<Uuid>,
 }

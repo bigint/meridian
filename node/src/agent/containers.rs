@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 use std::fs;
+use uuid::Uuid;
 
 use meridian_proto::agent::snapshot::ContainerKind;
 use meridian_proto::agent::telemetry::Ids;
@@ -41,13 +42,12 @@ pub fn classify(name: &str, labels: &HashMap<String, String>) -> Option<Class> {
     })
 }
 
-/// The Meridian ids in a container's labels; 0 for one it doesn't carry.
+/// The Meridian ids in a container's labels; nil for one it doesn't carry.
 pub fn label_ids(labels: &HashMap<String, String>) -> Ids {
     let id = |key: &str| {
         labels
             .get(key)
-            .and_then(|value| value.trim().parse::<i64>().ok())
-            .filter(|id| *id >= 0)
+            .and_then(|value| value.trim().parse::<Uuid>().ok())
             .unwrap_or_default()
     };
     Ids {

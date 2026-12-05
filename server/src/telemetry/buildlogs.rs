@@ -7,6 +7,7 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
+use uuid::Uuid;
 
 use bytes::Bytes;
 use meridian_proto::runtime::report;
@@ -39,7 +40,7 @@ const LAST_FLUSH: Duration = Duration::from_secs(5);
 /// A chunk of a deployment's build log, as appended.
 #[derive(Debug)]
 struct Chunk {
-    deployment: i64,
+    deployment: Uuid,
     at: OffsetDateTime,
     bytes: Vec<u8>,
 }
@@ -47,7 +48,7 @@ struct Chunk {
 /// A line of a build log, stamped when it arrived.
 #[derive(Clone, Debug)]
 struct Line {
-    deployment: i64,
+    deployment: Uuid,
     at: OffsetDateTime,
     text: Vec<u8>,
 }
@@ -84,7 +85,7 @@ impl BuildLogs {
     /// Queues a chunk of a deployment's build log, split into lines; a
     /// partial last line waits for the rest. It never blocks: lines are
     /// dropped, and counted, when the shipper is behind.
-    pub fn append(&self, deployment_id: i64, chunk: &[u8]) {
+    pub fn append(&self, deployment_id: Uuid, chunk: &[u8]) {
         if chunk.is_empty() {
             return;
         }
@@ -182,7 +183,7 @@ struct Shipper {
     store: Store,
     resolver: Resolver,
     /// Each deployment's last line, until its newline comes.
-    partial: HashMap<i64, Line>,
+    partial: HashMap<Uuid, Line>,
     queue: Vec<Line>,
     pending: VecDeque<Batch>,
     /// Lines dropped for want of room since the shipper last said so.
@@ -260,7 +261,7 @@ impl Shipper {
     /// token, at the next flush.
     async fn flush(&mut self, all: bool) {
         let now = OffsetDateTime::now_utc();
-        let waited: Vec<i64> = self
+        let waited: Vec<Uuid> = self
             .partial
             .iter()
             .filter(|(_, line)| all || now - line.at >= FLUSH_EVERY)

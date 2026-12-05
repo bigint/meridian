@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use utoipa::ToSchema;
+use uuid::Uuid;
 
 use super::common::NamedRef;
 use super::deployments::DeploymentStatus;
@@ -10,7 +11,7 @@ use super::services::ServiceSummary;
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct Project {
-    pub id: i64,
+    pub id: Uuid,
     pub name: String,
     #[schema(value_type = isize)]
     pub services_count: i64,
@@ -24,7 +25,7 @@ pub struct Project {
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct LastDeploy {
-    pub id: i64,
+    pub id: Uuid,
     pub service: NamedRef,
     pub status: DeploymentStatus,
     #[serde(with = "time::serde::rfc3339")]
@@ -55,17 +56,17 @@ pub struct ProjectUpdate {
     /// empty for every node.
     #[serde(default)]
     #[schema(nullable = false)]
-    pub node_ids: Option<Vec<i64>>,
+    pub node_ids: Option<Vec<Uuid>>,
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct ProjectDetail {
-    pub id: i64,
+    pub id: Uuid,
     pub name: String,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
     /// The nodes its services may run on, by server id, in id order; empty
     /// for every node.
-    pub node_ids: Vec<i64>,
+    pub node_ids: Vec<Uuid>,
     pub services: Vec<ServiceSummary>,
 }

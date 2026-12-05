@@ -69,7 +69,7 @@ export const ProjectDetail = () => {
   );
 
   const lines = series.data?.series ?? [];
-  const lineOf = (metric: string, service: number) =>
+  const lineOf = (metric: string, service: string) =>
     lines.find((l) => l.metric === metric && l.group === String(service));
   const byMetric = (metric: string) => lines.filter((l) => l.metric === metric);
   // The charts' lines, kept between renders so a chart redraws only when

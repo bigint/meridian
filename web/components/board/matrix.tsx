@@ -22,7 +22,7 @@ type BoardGroup = components["schemas"]["BoardGroup"];
 // Each server's CPU share now (null: none in the last few steps), and
 // whether every reporting server is in the map.
 export type ServerCpu = {
-  byServer: Map<number, number | null>;
+  byServer: Map<string, number | null>;
   complete: boolean;
 };
 
@@ -31,7 +31,7 @@ export type ServerCpu = {
 // isn't served no HTTP.
 export type ServiceRequests = {
   byService: Map<
-    number,
+    string,
     { points: readonly (readonly (number | null)[])[]; rate: number | null }
   >;
   complete: boolean;
@@ -327,10 +327,10 @@ const ServersGrid = ({
     .sort(
       (a, b) =>
         a.project_name.localeCompare(b.project_name) ||
-        a.project_id - b.project_id ||
+        a.project_id.localeCompare(b.project_id) ||
         a.name.localeCompare(b.name)
     );
-  const projects: { id: number; name: string; span: number }[] = [];
+  const projects: { id: string; name: string; span: number }[] = [];
   for (const service of columns) {
     const prev = projects[projects.length - 1];
     if (prev && prev.id === service.project_id) prev.span += 1;

@@ -7,6 +7,7 @@
 //!   deployments.
 
 use std::collections::{BTreeMap, HashMap};
+use uuid::Uuid;
 
 use axum::Json;
 use axum::extract::State;
@@ -170,7 +171,7 @@ fn log_shipping(server: &servers::Server) -> Option<LogShipping> {
     let mut sources =
         serde_json::from_value::<BTreeMap<String, SourceHealth>>(health.0.clone())
             .inspect_err(|err| {
-                tracing::warn!(server_id = server.id, error = %err, "read a server's collection health");
+                tracing::warn!(server_id = %server.id, error = %err, "read a server's collection health");
             })
             .ok()?;
     let logs = sources.remove(Table::Logs.as_str())?;
@@ -184,8 +185,8 @@ fn log_shipping(server: &servers::Server) -> Option<LogShipping> {
 /// A placement as `get_server` reads it.
 #[derive(sqlx::FromRow)]
 struct PlacementRow {
-    id: i64,
-    service_id: Option<i64>,
+    id: Uuid,
+    service_id: Option<Uuid>,
     container_id: String,
     name: String,
     kind: String,
@@ -195,7 +196,7 @@ struct PlacementRow {
     state: Option<String>,
     health: Option<String>,
     started_at: Option<OffsetDateTime>,
-    deployment_id: Option<i64>,
+    deployment_id: Option<Uuid>,
 }
 
 /// Place a server on the map; null latitude and longitude take it off
@@ -298,14 +299,14 @@ fn search(q: &str) -> &str {
 /// (its stray cells), and the containers running on each.
 pub(super) struct Fleet {
     board: Board,
-    running: HashMap<i64, usize>,
-    stray: HashMap<i64, usize>,
+    running: HashMap<Uuid, usize>,
+    stray: HashMap<Uuid, usize>,
 }
 
 impl Fleet {
     /// Reads it. Pass a read transaction.
     pub(super) async fn load(db: &mut PgConnection, now: OffsetDateTime) -> Result<Self, ApiError> {
-        let running = sqlx::query_as::<_, (i64, i64)>(
+        let running = sqlx::query_as::<_, (Uuid, i64)>(
             "SELECT server_id, COUNT(*) AS running FROM placements
              WHERE state = 'running' GROUP BY server_id",
         )
@@ -337,7 +338,7 @@ impl Fleet {
     }
 
     pub(super) fn summary(&self, host: &Host) -> ServerSummary {
-        let count = |counts: &HashMap<i64, usize>| counts.get(&host.id()).copied();
+        let count = |counts: &HashMap<Uuid, usize>| counts.get(&host.id()).copied();
         summary(
             host,
             count(&self.running).unwrap_or_default(),

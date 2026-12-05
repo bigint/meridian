@@ -3,6 +3,7 @@
 use serde_json::json;
 use sqlx::PgConnection;
 use time::OffsetDateTime;
+use uuid::Uuid;
 
 use super::row::{self, Deployment};
 use super::{DeployError, short};
@@ -13,8 +14,8 @@ use crate::service;
 /// builder hears so at its next log write. Pass a write transaction.
 pub async fn cancel(
     conn: &mut PgConnection,
-    deployment_id: i64,
-    actor: i64,
+    deployment_id: Uuid,
+    actor: Uuid,
     now: OffsetDateTime,
 ) -> Result<Deployment, DeployError> {
     let Some(cancelled) = row::cancel(&mut *conn, deployment_id, now).await? else {

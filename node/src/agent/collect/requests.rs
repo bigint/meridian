@@ -137,7 +137,7 @@ impl Requests {
         };
         if target.id.is_empty() {
             Verdict::Drop
-        } else if target.ids.service == 0 {
+        } else if target.ids.service.is_nil() {
             Verdict::Skip
         } else {
             Verdict::Ship(target)

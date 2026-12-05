@@ -49,7 +49,7 @@ export const ServersTable = ({
 }: {
   servers: Server[];
   release: string | null;
-  onIssues: (id: number) => void;
+  onIssues: (id: string) => void;
 }) => {
   const router = useRouter();
   const path = usePathname();
@@ -95,7 +95,7 @@ export const ServersTable = ({
 
   // by=server keeps the 10 busiest servers; the rest have no line.
   const capped = Boolean(now.data) && servers.length > TOP_SERVERS;
-  const noFigure = (id: number) =>
+  const noFigure = (id: string) =>
     capped && !lineOf(now.data, "cpu_percent", id);
   const unavailable = historyCode(now.error) === "unavailable";
 

@@ -17,6 +17,7 @@ use meridian_proto::runtime::report;
 use sqlx::PgPool;
 use tokio::sync::watch::{self, error::RecvError};
 use tokio::time::Instant;
+use uuid::Uuid;
 
 use super::frames::{confirm, to_page};
 use super::registry::{Outbox, Reader};
@@ -34,9 +35,9 @@ enum Stream {
     /// "Something changed", to refresh the page.
     Refresh,
     /// A deployment's build log.
-    Build(i64),
+    Build(Uuid),
     /// A server's live stats.
-    Stats(i64),
+    Stats(Uuid),
     /// Some containers' logs.
     Logs(Vec<Placement>),
     /// A subject's requests, through its proxies.
@@ -127,15 +128,15 @@ fn param(query: &str, key: &str) -> Option<String> {
 
 impl Hub {
     /// The stream `query` asks for, if `user` may read it.
-    async fn stream(&self, query: &str, user: i64) -> Result<Stream, Refusal> {
-        let id = |key| param(query, key).and_then(|v| v.parse::<i64>().ok());
+    async fn stream(&self, query: &str, user: Uuid) -> Result<Stream, Refusal> {
+        let id = |key| param(query, key).and_then(|v| v.parse::<Uuid>().ok());
         let db = self.store().read();
         match param(query, "stream").as_deref() {
             Some("refresh") => Ok(Stream::Refresh),
             Some("build") => {
                 // A build's log, to anyone signed in, as the API serves it.
                 let id = id("deployment_id").ok_or(Refusal::NotFound)?;
-                sqlx::query_scalar::<_, i64>("SELECT id FROM deployments WHERE id = $1")
+                sqlx::query_scalar::<_, Uuid>("SELECT id FROM deployments WHERE id = $1")
                     .bind(id)
                     .fetch_optional(db)
                     .await?
@@ -144,7 +145,7 @@ impl Hub {
             }
             Some("stats") => {
                 let id = id("server_id").ok_or(Refusal::NotFound)?;
-                sqlx::query_scalar::<_, i64>(
+                sqlx::query_scalar::<_, Uuid>(
                     "SELECT id FROM servers WHERE id = $1 AND deleted_at IS NULL",
                 )
                 .bind(id)
@@ -160,7 +161,7 @@ impl Hub {
                         if kind == "logs" && !ids.is_empty() && ids.len() <= MAX_PLACEMENTS =>
                     {
                         ids.iter()
-                            .map(|id| id.parse::<i64>())
+                            .map(|id| id.parse::<Uuid>())
                             .collect::<Result<Vec<_>, _>>()
                             .map_err(|_| Refusal::Forbidden)?
                     }
@@ -188,7 +189,7 @@ impl Hub {
     }
 
     /// The subject the query's grant signs for `user`.
-    fn granted(&self, query: &str, user: i64) -> Option<Vec<String>> {
+    fn granted(&self, query: &str, user: Uuid) -> Option<Vec<String>> {
         let grant = param(query, "grant").unwrap_or_default();
         self.grants().verify(&grant, user, crate::store::now())
     }
@@ -210,7 +211,7 @@ impl Hub {
 
     /// Runs one page's stream until it closes, its session ends or the hub
     /// stops.
-    async fn view(self, mut ws: WebSocket, stream: Stream, (user, session): (i64, i64)) {
+    async fn view(self, mut ws: WebSocket, stream: Stream, (user, session): (Uuid, Uuid)) {
         let id = self.next_id();
         let (outbox, mut outgoing) = Outbox::new(self.shutdown());
         let mut refreshes = matches!(stream, Stream::Refresh).then(|| self.refreshes());
@@ -337,7 +338,7 @@ async fn next_refresh(refreshes: &mut Option<watch::Receiver<u64>>) -> Result<()
 }
 
 /// The placements with these ids that exist.
-async fn placements(db: &PgPool, ids: &[i64]) -> Result<Vec<Placement>, sqlx::Error> {
+async fn placements(db: &PgPool, ids: &[Uuid]) -> Result<Vec<Placement>, sqlx::Error> {
     sqlx::query_as::<_, Placement>(
         "SELECT id, server_id, container_id FROM placements
          WHERE id = ANY($1) ORDER BY id",

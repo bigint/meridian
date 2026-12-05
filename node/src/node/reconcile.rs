@@ -17,6 +17,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::net::{IpAddr, Ipv4Addr};
 use std::sync::Arc;
 use std::time::Duration;
+use uuid::Uuid;
 
 use meridian_proto::node::{self, Desired, MAX_ERROR_BYTES, PROXY_PEER_PORT, Unit, UnitStatus};
 use meridian_proto::proxy::client::ControlClient;
@@ -118,10 +119,10 @@ pub struct Node {
     dns_bridge: Option<String>,
     /// Deleted services whose volume this process found gone or deleted,
     /// so it isn't looked for again.
-    pub(super) volumes_dropped: BTreeSet<i64>,
+    pub(super) volumes_dropped: BTreeSet<Uuid>,
     /// Why each deleted service's volume was last kept, so the reason is
     /// logged once and not every pass.
-    pub(super) volumes_kept: HashMap<i64, String>,
+    pub(super) volumes_kept: HashMap<Uuid, String>,
 }
 
 impl Node {
@@ -314,7 +315,7 @@ impl Node {
         }
 
         let wanted: BTreeSet<&str> = units.iter().map(|unit| unit.key.as_str()).collect();
-        let wanted_services: BTreeSet<i64> = units.iter().map(|unit| unit.service).collect();
+        let wanted_services: BTreeSet<Uuid> = units.iter().map(|unit| unit.service).collect();
         let removes: BTreeSet<&str> = desired.remove.iter().map(String::as_str).collect();
         for key in removes {
             if wanted.contains(key) {
@@ -481,7 +482,7 @@ impl Node {
     /// keeps each container already made as asked, so its outcome and
     /// address are reported, and the proxy's listener is sent again. The
     /// caller saves the state.
-    fn joined_as(&mut self, server: i64) {
+    fn joined_as(&mut self, server: Uuid) {
         if self.state.server.is_some_and(|was| was != server) {
             tracing::info!("joined again as server {server}: reporting every unit afresh");
             for record in self.state.units.values_mut() {
@@ -510,7 +511,7 @@ impl Node {
     /// deployment of its newest container, or 0 when none is left. None
     /// when its containers can't be looked for, and none for a service a
     /// `wanted` unit still runs, whose containers they are.
-    async fn orphan(&self, key: &str, wanted: &BTreeSet<i64>) -> Option<UnitRecord> {
+    async fn orphan(&self, key: &str, wanted: &BTreeSet<Uuid>) -> Option<UnitRecord> {
         let (app, _replica) = key.rsplit_once('-')?;
         let service = meridian_proto::container::service_of_app(app)
             .filter(|service| !wanted.contains(service))?;
@@ -796,8 +797,8 @@ impl Node {
         // and the project of each of its containers, old ones a deploy
         // still holds too: the resolver answers a container only the names
         // of its own project.
-        let mut local: BTreeMap<i64, BTreeMap<String, Vec<Ipv4Addr>>> = BTreeMap::new();
-        let mut callers: HashMap<Ipv4Addr, i64> = HashMap::new();
+        let mut local: BTreeMap<Uuid, BTreeMap<String, Vec<Ipv4Addr>>> = BTreeMap::new();
+        let mut callers: HashMap<Ipv4Addr, Uuid> = HashMap::new();
         for (&service, private) in &offline.private {
             let addresses = local
                 .entry(private.project)

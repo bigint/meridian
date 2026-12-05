@@ -3,6 +3,7 @@
 //! cells `Board::load` read.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use uuid::Uuid;
 
 use super::board::{Board, Cell, LABELS};
 use super::state::State;
@@ -29,8 +30,8 @@ pub enum View {
 #[derive(Clone, Debug)]
 pub struct AttentionItem {
     pub state: State,
-    pub app_id: Option<i64>,
-    pub server_id: Option<i64>,
+    pub app_id: Option<Uuid>,
+    pub server_id: Option<Uuid>,
     pub count: usize,
 }
 
@@ -45,7 +46,7 @@ pub struct Page {
     pub number: usize,
     /// The row ids on this page: app ids in the apps view, server ids in the
     /// servers view.
-    pub ids: Vec<i64>,
+    pub ids: Vec<Uuid>,
 }
 
 /// One block of the grid: the cells whose server has one value of the label
@@ -54,9 +55,9 @@ pub struct Page {
 pub struct Group<'a> {
     pub name: String,
     /// Row ids on the page with a cell here, in page order.
-    pub rows: Vec<i64>,
+    pub rows: Vec<Uuid>,
     /// Column ids, by name.
-    pub columns: Vec<i64>,
+    pub columns: Vec<Uuid>,
     pub cells: Vec<&'a Cell>,
 }
 
@@ -121,7 +122,7 @@ impl Board {
         let mut items = Vec::new();
         // Quiet servers in the order their first cell comes, with how many
         // cells each has.
-        let mut quiet: Vec<(i64, usize)> = Vec::new();
+        let mut quiet: Vec<(Uuid, usize)> = Vec::new();
         for cell in &self.all {
             match cell.state {
                 State::Missing | State::Drifted | State::Stray => items.push(AttentionItem {
@@ -168,9 +169,9 @@ impl Board {
 
     /// The grid's rows after the state filter: apps by name, or servers by
     /// group then name.
-    pub fn rows(&self) -> Vec<i64> {
+    pub fn rows(&self) -> Vec<Uuid> {
         let mut seen = HashSet::new();
-        let mut rows: Vec<i64> = self
+        let mut rows: Vec<Uuid> = self
             .cells()
             .map(|c| self.row_of(c))
             .filter(|id| seen.insert(*id))
@@ -209,7 +210,7 @@ impl Board {
 
     /// The page's cells, grouped by the board's label, by group name.
     pub fn groups(&self, page: &Page) -> Vec<Group<'_>> {
-        let visible: HashSet<i64> = page.ids.iter().copied().collect();
+        let visible: HashSet<Uuid> = page.ids.iter().copied().collect();
         let group = self.group_by();
         let mut by_name: BTreeMap<&str, Vec<&Cell>> = BTreeMap::new();
         for cell in self.cells() {
@@ -222,9 +223,9 @@ impl Board {
         by_name
             .into_iter()
             .map(|(name, cells)| {
-                let rows_here: HashSet<i64> = cells.iter().map(|c| self.row_of(c)).collect();
+                let rows_here: HashSet<Uuid> = cells.iter().map(|c| self.row_of(c)).collect();
                 let mut seen = HashSet::new();
-                let mut columns: Vec<i64> = cells
+                let mut columns: Vec<Uuid> = cells
                     .iter()
                     .map(|c| self.column_of(c))
                     .filter(|id| seen.insert(*id))
@@ -246,7 +247,7 @@ impl Board {
     }
 
     /// How many stray cells each server has, after the state filter.
-    pub fn stray_counts(&self) -> HashMap<i64, usize> {
+    pub fn stray_counts(&self) -> HashMap<Uuid, usize> {
         let mut out = HashMap::new();
         for cell in self.cells().filter(|c| c.state == State::Stray) {
             *out.entry(cell.server_id).or_default() += 1;
@@ -254,28 +255,28 @@ impl Board {
         out
     }
 
-    fn row_of(&self, cell: &Cell) -> i64 {
+    fn row_of(&self, cell: &Cell) -> Uuid {
         match self.view() {
             View::Apps => cell.app_id,
             View::Servers => cell.server_id,
         }
     }
 
-    fn column_of(&self, cell: &Cell) -> i64 {
+    fn column_of(&self, cell: &Cell) -> Uuid {
         match self.view() {
             View::Apps => cell.server_id,
             View::Servers => cell.app_id,
         }
     }
 
-    fn column_name(&self, id: i64) -> &str {
+    fn column_name(&self, id: Uuid) -> &str {
         match self.view() {
             View::Apps => self.servers[&id].name(),
             View::Servers => self.app_name(id),
         }
     }
 
-    fn app_name(&self, id: i64) -> &str {
+    fn app_name(&self, id: Uuid) -> &str {
         &self.apps[&id].service
     }
 }

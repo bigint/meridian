@@ -3,6 +3,7 @@
 //! and a new agent token of its own.
 
 use std::collections::HashSet;
+use uuid::Uuid;
 
 use meridian_proto::node::{JoinRequest, JoinResult, tailnet_name};
 use sqlx::types::Json;
@@ -39,9 +40,15 @@ pub async fn join(
     let mut tx = store.write().await?;
     let digest = agents::digest(&request.token).to_vec();
     let (token_id, Json(roles), expires_at, used_at) =
-        sqlx::query_as::<_, (i64, Json<Vec<Role>>, OffsetDateTime, Option<OffsetDateTime>)>(
-            "SELECT id, roles, expires_at, used_at FROM join_tokens WHERE digest = $1",
-        )
+        sqlx::query_as::<
+            _,
+            (
+                Uuid,
+                Json<Vec<Role>>,
+                OffsetDateTime,
+                Option<OffsetDateTime>,
+            ),
+        >("SELECT id, roles, expires_at, used_at FROM join_tokens WHERE digest = $1")
         .bind(digest)
         .fetch_optional(&mut *tx)
         .await?
@@ -135,7 +142,7 @@ async fn taken_elsewhere(
     existing: Option<&Server>,
     key: &str,
 ) -> Result<(), JoinError> {
-    let other = sqlx::query_scalar::<_, i64>(
+    let other = sqlx::query_scalar::<_, Uuid>(
         "SELECT id FROM servers WHERE deleted_at IS NULL AND tailscale_id = $1",
     )
     .bind(key)
@@ -162,7 +169,7 @@ async fn rejoining(
     key: &str,
 ) -> Result<(Option<Server>, Option<i64>), sqlx::Error> {
     let Some((id, deleted, tailscale_id, former)) =
-        sqlx::query_as::<_, (i64, bool, Option<String>, Option<i64>)>(
+        sqlx::query_as::<_, (Uuid, bool, Option<String>, Option<i64>)>(
             "SELECT id, deleted_at IS NOT NULL, tailscale_id, former_node_index
                FROM servers WHERE machine_id = $1",
         )
@@ -225,10 +232,10 @@ async fn place(
 /// tokens die with the old install, or a new one. Returns its id.
 async fn save(
     tx: &mut Tx,
-    existing: Option<i64>,
+    existing: Option<Uuid>,
     server: &Joined<'_>,
     at: OffsetDateTime,
-) -> Result<i64, sqlx::Error> {
+) -> Result<Uuid, sqlx::Error> {
     let roles = Json(server.roles);
     if let Some(id) = existing {
         sqlx::query(
@@ -257,7 +264,7 @@ async fn save(
         .await?;
         return Ok(id);
     }
-    sqlx::query_scalar::<_, i64>(
+    sqlx::query_scalar::<_, Uuid>(
         "INSERT INTO servers (name, hostname, machine_id, roles, tailnet_name,
            node_index, tailscale_id, labels, created_at, updated_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7, '{}', $8, $9)

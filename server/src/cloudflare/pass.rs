@@ -10,6 +10,7 @@
 //! the pass early.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use uuid::Uuid;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
@@ -61,7 +62,7 @@ pub(super) struct Pass<'a> {
 /// A domain's record as the pass wants it.
 struct Want {
     zone: String,
-    service: i64,
+    service: Uuid,
 }
 
 impl<'a> Pass<'a> {
@@ -257,7 +258,7 @@ impl<'a> Pass<'a> {
             .retain(|id, _| connectors.contains_key(id.as_str()) && !reported.contains_key(id));
         let fresh = |c: &ReportedConnector| c.live && c.token_hash == current;
         // The nodes whose connector with the tunnel's token serves.
-        let serving: BTreeSet<i64> = connectors
+        let serving: BTreeSet<Uuid> = connectors
             .iter()
             .filter(|&(_, &serves)| serves)
             .filter_map(|(id, _)| reported.get(*id))

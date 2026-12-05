@@ -55,7 +55,7 @@ export const BuildLog = ({
   // Meridian kept only the log's last 1 MB.
   truncated: boolean;
   building: boolean;
-  projectId: number;
+  projectId: string;
 }) => {
   const cut = !building && truncated;
   const mode: Mode = building ? "live" : cut ? "stored" : "kept";
@@ -130,7 +130,7 @@ const LiveLog = ({
   log,
   onText
 }: {
-  deploymentId: number;
+  deploymentId: string;
   log: string;
   onText: (text: string) => void;
 }) => {
@@ -296,7 +296,7 @@ const Stored = ({
 }: {
   d: Deployment;
   log: string;
-  projectId: number;
+  projectId: string;
   onText: (text: string) => void;
 }) => {
   const filters: Filters = { source: "build_logs", deployment: d.id };

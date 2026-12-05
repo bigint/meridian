@@ -2,6 +2,7 @@
 //! when their builder asks for another, or failed while Meridian runs.
 
 use std::time::Duration;
+use uuid::Uuid;
 
 use meridian_proto::build::BUILDER_QUIET_AFTER;
 use sqlx::PgConnection;
@@ -59,7 +60,7 @@ pub async fn fail_quiet_builds(
 pub async fn requeue_stale(store: &Store, now: OffsetDateTime) -> Result<u64, sqlx::Error> {
     let before = now - STALE_AFTER;
     let mut tx = store.write().await?;
-    let stale = sqlx::query_scalar::<_, i64>(
+    let stale = sqlx::query_scalar::<_, Uuid>(
         "SELECT id FROM deployments
          WHERE status = 'building' AND started_at < $1 AND build_log = ''
            AND (heard_at IS NULL OR heard_at < $1)",
@@ -80,7 +81,7 @@ pub async fn requeue_stale(store: &Store, now: OffsetDateTime) -> Result<u64, sq
 /// any changed. Pass a write transaction.
 pub(super) async fn let_go(
     conn: &mut PgConnection,
-    builder: i64,
+    builder: Uuid,
     now: OffsetDateTime,
 ) -> Result<bool, sqlx::Error> {
     let line = format!("{LEFT}\n");
@@ -96,7 +97,7 @@ pub(super) async fn let_go(
     .execute(&mut *conn)
     .await?
     .rows_affected();
-    let unstarted = sqlx::query_scalar::<_, i64>(
+    let unstarted = sqlx::query_scalar::<_, Uuid>(
         "SELECT id FROM deployments WHERE status = 'building' AND builder_id = $1",
     )
     .bind(builder)
@@ -113,7 +114,7 @@ pub(super) async fn let_go(
 /// newest.
 async fn give_back(
     conn: &mut PgConnection,
-    ids: &[i64],
+    ids: &[Uuid],
     now: OffsetDateTime,
 ) -> Result<u64, sqlx::Error> {
     if ids.is_empty() {

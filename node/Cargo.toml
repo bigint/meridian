@@ -51,4 +51,5 @@ tokio = { workspace = true, features = ["process"] }
 tokio-tungstenite.workspace = true
 tokio-util = { workspace = true, features = ["io", "io-util", "rt"] }
 tracing.workspace = true
+uuid.workspace = true
 url.workspace = true

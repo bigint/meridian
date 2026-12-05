@@ -9,7 +9,7 @@ type Service = components["schemas"]["ServiceDetail"];
 // superseded: only the service's own active one is Active.
 type Shown = Deployment["status"] | "superseded";
 
-export const shownStatus = (d: Deployment, activeId: number | null): Shown => {
+export const shownStatus = (d: Deployment, activeId: string | null): Shown => {
   return d.status === "active" && d.id !== activeId ? "superseded" : d.status;
 };
 
@@ -120,7 +120,7 @@ export const canRetry = (
 // older one that went live, with its image still kept.
 export const rollbackTarget = (
   deployments: readonly Deployment[],
-  activeId: number | null
+  activeId: string | null
 ): Deployment | null => {
   if (activeId == null) return null;
   let best: Deployment | null = null;

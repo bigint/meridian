@@ -67,7 +67,7 @@ export const ProjectFrame = ({ children }: { children: React.ReactNode }) => {
         .map((c) => c.server_id)
     )
   ];
-  const serverName = (sid: number) =>
+  const serverName = (sid: string) =>
     board.data?.servers.find((s) => s.id === sid)?.short_name ??
     `server ${sid}`;
   const domains = new Set(

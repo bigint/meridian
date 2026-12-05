@@ -40,9 +40,9 @@ export const RequestsView = ({
   // Why reading the stream's grant failed, and asking again.
   error?: unknown;
   onRetry?: () => void;
-  // Service names by id, to say "web" for the proxy's "svc-1-web".
-  names: ReadonlyMap<number, string>;
-  serviceId: number | null;
+  // Service names by id, to say "web" for the proxy's "svc-<id>-web".
+  names: ReadonlyMap<string, string>;
+  serviceId: string | null;
   range: Range;
 }) => {
   const {

@@ -3,10 +3,11 @@
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use utoipa::{IntoParams, ToSchema};
+use uuid::Uuid;
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct EventInfo {
-    pub id: i64,
+    pub id: Uuid,
     /// `kind.what`, the kind one of `deployment`, `service`, `project`, `server`, `join_token`, `agent_token`, `variables`, `integration`, `database`, `settings` or `user`.
     pub action: String,
     pub summary: String,
@@ -15,7 +16,7 @@ pub struct EventInfo {
     #[schema(required)]
     pub subject_type: Option<String>,
     #[schema(required)]
-    pub subject_id: Option<i64>,
+    pub subject_id: Option<Uuid>,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
 }
@@ -39,5 +40,5 @@ pub struct ListEventsParams {
     #[param(value_type = Option<isize>)]
     pub page: Option<i64>,
     /// Only events about the project or one of its services that still exists. 0 or absent is every event.
-    pub project_id: Option<i64>,
+    pub project_id: Option<Uuid>,
 }

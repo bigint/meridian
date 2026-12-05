@@ -54,7 +54,7 @@ export const useRequests = ({
   range
 }: {
   view: LogView | undefined;
-  serviceId: number | null;
+  serviceId: string | null;
   range: Range;
 }) => {
   const client = useQueryClient();

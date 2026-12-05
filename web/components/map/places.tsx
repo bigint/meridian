@@ -16,14 +16,15 @@ import { queries } from "@/lib/api/queries";
 import { cx } from "@/lib/cx";
 import { driftLook } from "@/lib/states";
 import { pluralize } from "@/lib/text";
+import { asId } from "@/lib/uuid";
 import type { WorldMap } from "./world";
 
 // The servers of a place: those with containers there and, for a place of one
 // server, the server its link points at (the API names no others).
-const serverIds = (site: WorldMap["sites"][number]): number[] => {
+const serverIds = (site: WorldMap["sites"][number]): string[] => {
   const ids = new Set(site.cells.map((c) => c.server_id));
-  const m = /^\/servers\/(\d+)$/.exec(site.href);
-  if (m?.[1]) ids.add(Number(m[1]));
+  const id = asId(/^\/servers\/([^/]+)$/.exec(site.href)?.[1]);
+  if (id) ids.add(id);
   return [...ids];
 };
 
@@ -71,7 +72,7 @@ const recent = (
 
 // A place's figures from its servers' means: requests add up, the slowest
 // p95 stands for the place (percentiles don't add) and CPU is the mean.
-const figures = (ids: number[], last: Map<string, number>): Figures => {
+const figures = (ids: string[], last: Map<string, number>): Figures => {
   const pick = (metric: string) =>
     ids.flatMap((id) => {
       const v = last.get(`${metric}:${id}`);
@@ -115,7 +116,7 @@ export const Places = ({ map }: { map: WorldMap }) => {
         .map((l) => l.group)
     ).size >= 10;
   const FIGURES_HINT = "Only the 10 busiest servers have figures";
-  const missing = (ids: number[], f: Figures) =>
+  const missing = (ids: string[], f: Figures) =>
     capped &&
     ids.length > 0 &&
     f.requests == null &&

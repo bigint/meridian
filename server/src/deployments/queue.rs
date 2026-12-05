@@ -3,6 +3,7 @@
 use serde_json::json;
 use sqlx::PgConnection;
 use time::OffsetDateTime;
+use uuid::Uuid;
 
 use super::row::{self, Deployment, New};
 use super::variables::snapshot;
@@ -16,7 +17,7 @@ use crate::vault::Vault;
 /// What to deploy.
 #[derive(Clone, Debug)]
 pub struct Request<'a> {
-    pub service_id: i64,
+    pub service_id: Uuid,
     pub kind: Kind,
     /// The commit, for a repository service; empty for an image service.
     pub sha: &'a str,
@@ -26,7 +27,7 @@ pub struct Request<'a> {
     /// for a repository service.
     pub image: &'a str,
     /// Who asked; `None` is Meridian itself, for a push.
-    pub actor: Option<i64>,
+    pub actor: Option<Uuid>,
 }
 
 /// [`queue_tx`] in a write transaction of its own.

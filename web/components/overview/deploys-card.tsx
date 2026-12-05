@@ -199,7 +199,7 @@ export const DeploysCard = ({
   recent: RecentDeployment[];
 }) => {
   const now = Date.now();
-  const typical = (serviceId: number) =>
+  const typical = (serviceId: string) =>
     median(
       recent
         .filter((d) => d.service_id === serviceId && d.status === "active")

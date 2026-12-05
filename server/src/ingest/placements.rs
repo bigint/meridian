@@ -2,6 +2,7 @@
 //! container, written only where something a page shows changed.
 
 use std::collections::{HashMap, HashSet};
+use uuid::Uuid;
 
 use meridian_proto::agent::snapshot::ContainerKind;
 use meridian_proto::container::service_of_app;
@@ -21,8 +22,8 @@ struct Shown {
     version: String,
     state: String,
     health: String,
-    service_id: Option<i64>,
-    deployment_id: Option<i64>,
+    service_id: Option<Uuid>,
+    deployment_id: Option<Uuid>,
     started_at: Option<i64>,
 }
 
@@ -32,14 +33,14 @@ struct Stored {
     container_id: String,
     name: String,
     kind: String,
-    service_id: Option<i64>,
+    service_id: Option<Uuid>,
     service: Option<String>,
     image: Option<String>,
     version: Option<String>,
     state: Option<String>,
     health: Option<String>,
     started_at: Option<time::OffsetDateTime>,
-    deployment_id: Option<i64>,
+    deployment_id: Option<Uuid>,
 }
 
 /// Records the snapshot's containers on `server`, and removes the ones it
@@ -48,7 +49,7 @@ struct Stored {
 pub async fn record(
     db: &mut PgConnection,
     snapshot: &Snapshot,
-    server: i64,
+    server: Uuid,
 ) -> Result<bool, sqlx::Error> {
     let services = service_ids(db, snapshot, server).await?;
     let before: HashMap<String, Shown> = sqlx::query_as::<_, Stored>(
@@ -122,9 +123,9 @@ pub async fn record(
 
 async fn upsert(
     db: &mut PgConnection,
-    server: i64,
+    server: Uuid,
     container: &Container,
-    service_id: Option<i64>,
+    service_id: Option<Uuid>,
 ) -> Result<(), sqlx::Error> {
     let kind = container.kind.as_str();
     let service = present(&container.service);
@@ -171,8 +172,8 @@ async fn upsert(
 async fn service_ids(
     db: &mut PgConnection,
     snapshot: &Snapshot,
-    server: i64,
-) -> Result<HashMap<String, i64>, sqlx::Error> {
+    server: Uuid,
+) -> Result<HashMap<String, Uuid>, sqlx::Error> {
     let mut out = HashMap::new();
     for container in &snapshot.containers {
         if container.kind != ContainerKind::App || out.contains_key(&container.service) {

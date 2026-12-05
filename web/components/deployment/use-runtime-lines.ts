@@ -74,7 +74,7 @@ export const useRuntimeLines = ({
   live
 }: {
   d: Deployment;
-  projectId: number;
+  projectId: string;
   filters: Filters;
   live: LogView | null;
 }) => {

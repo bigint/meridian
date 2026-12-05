@@ -17,6 +17,7 @@
 
 use std::fmt;
 use std::str::FromStr;
+use uuid::Uuid;
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -96,13 +97,13 @@ pub trait Row: Serialize + DeserializeOwned {
     const TABLE: Table;
 }
 
-/// The Meridian ids a container carries in its labels; 0 for one it
+/// The Meridian ids a container carries in its labels; nil for one it
 /// doesn't carry.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Ids {
-    pub project: i64,
-    pub service: i64,
-    pub deployment: i64,
+    pub project: Uuid,
+    pub service: Uuid,
+    pub deployment: Uuid,
 }
 
 /// One host sample, every 10 seconds. Rates are over that window.

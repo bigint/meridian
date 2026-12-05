@@ -44,7 +44,7 @@ export const JoinForm = () => {
   const router = useRouter();
   const [made, setMade] = useState<{ at: Date; roles: string[] } | null>(null);
   // The servers there were when the command was made.
-  const known = useRef<Set<number> | null>(null);
+  const known = useRef<Set<string> | null>(null);
   const newcomer = (list: Server[] | undefined) =>
     known.current ? list?.find((s) => !known.current?.has(s.id)) : undefined;
   const servers = useQuery({

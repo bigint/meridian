@@ -1,6 +1,7 @@
 import { TimeAgo } from "@/components/page";
 import type { components } from "@/lib/api/schema";
 import { deploymentLook, isBusy, type Look } from "@/lib/states";
+import { shortId } from "@/lib/uuid";
 import type { ServiceSummary, tileOf } from "./data";
 
 type Project = components["schemas"]["Project"];
@@ -38,5 +39,10 @@ export const lastDeploy = (d: Last | undefined) => {
     ) : (
       <TimeAgo time={d.created_at} />
     );
-  return { look, when, label: `${d.service.name} #${d.id}`, id: d.id } as const;
+  return {
+    look,
+    when,
+    label: `${d.service.name} #${shortId(d.id)}`,
+    id: d.id
+  } as const;
 };

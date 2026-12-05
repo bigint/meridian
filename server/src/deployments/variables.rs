@@ -2,6 +2,7 @@
 //! changed since its newest deployment.
 
 use std::collections::BTreeMap;
+use uuid::Uuid;
 
 use sqlx::PgConnection;
 use time::OffsetDateTime;
@@ -16,7 +17,7 @@ use crate::vault::Vault;
 pub async fn variables(
     conn: &mut PgConnection,
     vault: Option<&Vault>,
-    service_id: i64,
+    service_id: Uuid,
 ) -> Result<BTreeMap<String, String>, DeployError> {
     let rows = sqlx::query_as::<_, (String, Vec<u8>)>(
         "SELECT name, value FROM variables WHERE service_id = $1 ORDER BY name",
@@ -41,7 +42,7 @@ pub async fn variables(
 pub async fn set_variables(
     conn: &mut PgConnection,
     vault: Option<&Vault>,
-    service_id: i64,
+    service_id: Uuid,
     vars: &BTreeMap<String, String>,
     now: OffsetDateTime,
 ) -> Result<(), DeployError> {
@@ -81,7 +82,7 @@ pub async fn set_variables(
 pub(super) async fn snapshot(
     conn: &mut PgConnection,
     vault: Option<&Vault>,
-    service_id: i64,
+    service_id: Uuid,
 ) -> Result<Option<Vec<u8>>, DeployError> {
     let vars = variables(conn, vault, service_id).await?;
     let Some(vault) = vault else { return Ok(None) };
@@ -117,7 +118,7 @@ pub async fn pending_variables(
 pub(super) async fn sealed_as_now(
     conn: &mut PgConnection,
     vault: Option<&Vault>,
-    service_id: i64,
+    service_id: Uuid,
     sealed: Option<&[u8]>,
 ) -> Result<bool, DeployError> {
     let Some(vault) = vault else {

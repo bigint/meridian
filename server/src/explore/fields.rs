@@ -3,6 +3,7 @@
 //! SQL text.
 
 use crate::clickhouse::{TABLE_BUILD_LOGS, TABLE_HTTP, TABLE_LOGS};
+use uuid::Uuid;
 
 /// A source the explorer reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,9 +75,9 @@ impl StatusClass {
 #[derive(Clone, Debug)]
 pub struct Filters {
     pub source: Source,
-    pub service: Option<i64>,
-    pub server: Option<i64>,
-    pub deployment: Option<i64>,
+    pub service: Option<Uuid>,
+    pub server: Option<Uuid>,
+    pub deployment: Option<Uuid>,
     /// The start of a container id; logs and http only.
     pub replica: String,
     /// Any of these levels; empty keeps every level.

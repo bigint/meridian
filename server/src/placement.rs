@@ -16,6 +16,7 @@
 //! targets from here; [`place`] and [`repin`] are the only writers of a pin.
 
 use std::collections::{HashMap, HashSet};
+use uuid::Uuid;
 
 use sqlx::PgConnection;
 use time::OffsetDateTime;
@@ -43,16 +44,16 @@ pub struct Fleet {
     /// Every live node, in id order.
     pub nodes: Vec<Server>,
     /// The nodes each project names, for the projects that name any.
-    named: HashMap<i64, HashSet<i64>>,
+    named: HashMap<Uuid, HashSet<Uuid>>,
 }
 
 impl Fleet {
     /// Reads the live nodes and every project's named nodes.
     pub async fn load(conn: &mut PgConnection) -> Result<Self, sqlx::Error> {
         let nodes = servers::live_nodes(&mut *conn).await?;
-        let mut named: HashMap<i64, HashSet<i64>> = HashMap::new();
+        let mut named: HashMap<Uuid, HashSet<Uuid>> = HashMap::new();
         let rows =
-            sqlx::query_as::<_, (i64, i64)>("SELECT project_id, server_id FROM project_nodes")
+            sqlx::query_as::<_, (Uuid, Uuid)>("SELECT project_id, server_id FROM project_nodes")
                 .fetch_all(&mut *conn)
                 .await?;
         for (project, server) in rows {
@@ -62,7 +63,7 @@ impl Fleet {
     }
 
     /// The live nodes `project` may use, in id order.
-    pub fn allowed(&self, project: i64) -> impl Iterator<Item = &Server> {
+    pub fn allowed(&self, project: Uuid) -> impl Iterator<Item = &Server> {
         let named = self.named.get(&project);
         self.nodes
             .iter()
@@ -70,12 +71,12 @@ impl Fleet {
     }
 
     /// Whether `project` may use the live node `node`.
-    pub fn is_allowed(&self, project: i64, node: i64) -> bool {
+    pub fn is_allowed(&self, project: Uuid, node: Uuid) -> bool {
         self.allowed(project).any(|n| n.id == node)
     }
 
     /// The live node with this id.
-    pub fn node(&self, id: i64) -> Option<&Server> {
+    pub fn node(&self, id: Uuid) -> Option<&Server> {
         self.nodes.iter().find(|n| n.id == id)
     }
 
@@ -83,7 +84,7 @@ impl Fleet {
     /// the project may use, or, `on_one_node`, the node it is `pinned` to
     /// while the project may still use it (none otherwise, until
     /// [`place`] or [`repin`] pins it again).
-    pub fn targets(&self, project: i64, pinned: Option<i64>, on_one_node: bool) -> Vec<i64> {
+    pub fn targets(&self, project: Uuid, pinned: Option<Uuid>, on_one_node: bool) -> Vec<Uuid> {
         if on_one_node {
             pinned
                 .filter(|id| self.is_allowed(project, *id))
@@ -99,12 +100,12 @@ impl Fleet {
 /// and where it asks to run.
 #[derive(Clone, Debug, sqlx::FromRow)]
 struct Placed {
-    id: i64,
-    project_id: i64,
+    id: Uuid,
+    project_id: Uuid,
     name: String,
     /// The node it is pinned to while it runs on one node, kept after: see
     /// the module's doc.
-    server_id: Option<i64>,
+    server_id: Option<Uuid>,
     /// Whether it has a deployment to run: one deploying or active.
     deployed: bool,
     /// Its current deployment's volume path; empty for none.
@@ -119,7 +120,7 @@ impl Placed {
         self.one_node || !self.volume.is_empty()
     }
 
-    fn targets(&self, fleet: &Fleet) -> Vec<i64> {
+    fn targets(&self, fleet: &Fleet) -> Vec<Uuid> {
         if !self.deployed {
             return Vec::new();
         }
@@ -139,7 +140,7 @@ impl Placed {
 /// Every service as placement reads it, or only `only`, in id order: its
 /// current deployment is the one `deployments::current` picks, the newest
 /// deploying one, else the newest active one.
-async fn placed(conn: &mut PgConnection, only: Option<i64>) -> Result<Vec<Placed>, sqlx::Error> {
+async fn placed(conn: &mut PgConnection, only: Option<Uuid>) -> Result<Vec<Placed>, sqlx::Error> {
     sqlx::query_as::<_, Placed>(
         "SELECT s.id, s.project_id, s.name, s.server_id,
              d.id IS NOT NULL AS deployed, COALESCE(d.settings ->> 'volume_path', '') AS volume,
@@ -149,7 +150,7 @@ async fn placed(conn: &mut PgConnection, only: Option<i64>) -> Result<Vec<Placed
              WHERE x.service_id = s.id AND x.status IN ('deploying', 'active')
              ORDER BY CASE x.status WHEN 'deploying' THEN 0 ELSE 1 END, x.id DESC LIMIT 1
            ) d ON true
-           WHERE ($1::bigint IS NULL OR s.id = $1) ORDER BY s.id",
+           WHERE ($1::uuid IS NULL OR s.id = $1) ORDER BY s.id",
     )
     .bind(only)
     .fetch_all(conn)
@@ -161,9 +162,9 @@ async fn placed(conn: &mut PgConnection, only: Option<i64>) -> Result<Vec<Placed
 #[derive(Clone, Debug)]
 pub struct Targets {
     pub fleet: Fleet,
-    by_service: HashMap<i64, Vec<i64>>,
+    by_service: HashMap<Uuid, Vec<Uuid>>,
     /// The services whose current deployment has a volume.
-    with_volume: HashSet<i64>,
+    with_volume: HashSet<Uuid>,
 }
 
 impl Targets {
@@ -173,11 +174,11 @@ impl Targets {
     }
 
     /// One service's targets; none for a service that isn't there.
-    pub async fn of_service(conn: &mut PgConnection, service: i64) -> Result<Self, sqlx::Error> {
+    pub async fn of_service(conn: &mut PgConnection, service: Uuid) -> Result<Self, sqlx::Error> {
         Self::read(conn, Some(service)).await
     }
 
-    async fn read(conn: &mut PgConnection, only: Option<i64>) -> Result<Self, sqlx::Error> {
+    async fn read(conn: &mut PgConnection, only: Option<Uuid>) -> Result<Self, sqlx::Error> {
         let fleet = Fleet::load(&mut *conn).await?;
         let placed = placed(&mut *conn, only).await?;
         let with_volume = placed
@@ -197,24 +198,24 @@ impl Targets {
     }
 
     /// The nodes `service` runs on, in id order.
-    pub fn of(&self, service: i64) -> &[i64] {
+    pub fn of(&self, service: Uuid) -> &[Uuid] {
         self.by_service.get(&service).map_or(&[], Vec::as_slice)
     }
 
     /// Whether `service`'s current deployment has a volume, so it runs on
     /// its pinned node alone.
-    pub fn has_volume(&self, service: i64) -> bool {
+    pub fn has_volume(&self, service: Uuid) -> bool {
         self.with_volume.contains(&service)
     }
 
     /// Whether `service` runs on `node`.
-    pub fn runs(&self, service: i64, node: i64) -> bool {
+    pub fn runs(&self, service: Uuid, node: Uuid) -> bool {
         self.of(service).contains(&node)
     }
 
     /// The services that run on `node`, in id order.
-    pub fn on(&self, node: i64) -> Vec<i64> {
-        let mut out: Vec<i64> = self
+    pub fn on(&self, node: Uuid) -> Vec<Uuid> {
+        let mut out: Vec<Uuid> = self
             .by_service
             .iter()
             .filter(|(_, nodes)| nodes.contains(&node))
@@ -225,7 +226,7 @@ impl Targets {
     }
 
     /// Every (service, node) pair: each service on each of its targets.
-    pub fn pairs(&self) -> impl Iterator<Item = (i64, i64)> + '_ {
+    pub fn pairs(&self) -> impl Iterator<Item = (Uuid, Uuid)> + '_ {
         self.by_service
             .iter()
             .flat_map(|(service, nodes)| nodes.iter().map(move |node| (*service, *node)))
@@ -237,7 +238,7 @@ impl Targets {
 /// and has no node its project may still use is pinned (see [`pin`]); the global
 /// write lock is taken only then. [`PlacementError::NoNode`] when its
 /// project may use no live node at all.
-pub async fn place(store: &Store, service_id: i64) -> Result<Vec<i64>, PlacementError> {
+pub async fn place(store: &Store, service_id: Uuid) -> Result<Vec<Uuid>, PlacementError> {
     let mut conn = store.read().acquire().await?;
     if let Some(targets) = settled(&mut conn, service_id).await? {
         return Ok(targets);
@@ -261,8 +262,8 @@ pub async fn place(store: &Store, service_id: i64) -> Result<Vec<i64>, Placement
 /// The service's targets when it needs no pin; `None` when it does.
 async fn settled(
     conn: &mut PgConnection,
-    service_id: i64,
-) -> Result<Option<Vec<i64>>, PlacementError> {
+    service_id: Uuid,
+) -> Result<Option<Vec<Uuid>>, PlacementError> {
     let fleet = Fleet::load(&mut *conn).await?;
     let svc = placed(&mut *conn, Some(service_id))
         .await?
@@ -318,7 +319,7 @@ async fn pin(
     fleet: &Fleet,
     svc: &Placed,
     now: OffsetDateTime,
-) -> Result<i64, PlacementError> {
+) -> Result<Uuid, PlacementError> {
     // The first of the best: max_by_key keeps the last of equals, so walk
     // from the highest id down.
     let best = fleet

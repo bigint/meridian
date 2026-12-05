@@ -11,6 +11,7 @@ use axum::http::StatusCode;
 use time::OffsetDateTime;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
+use uuid::Uuid;
 
 use super::jointokens::release;
 use super::model::{
@@ -86,10 +87,10 @@ async fn list_agent_tokens(
 /// A token as the list reads it, with its server's name.
 #[derive(sqlx::FromRow)]
 struct TokenRow {
-    id: i64,
+    id: Uuid,
     label: String,
     fleet: bool,
-    server_id: Option<i64>,
+    server_id: Option<Uuid>,
     server_name: Option<String>,
     last_used_at: Option<OffsetDateTime>,
     revoked_at: Option<OffsetDateTime>,

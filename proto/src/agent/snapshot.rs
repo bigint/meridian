@@ -5,6 +5,7 @@
 
 use std::collections::BTreeMap;
 use std::time::Duration;
+use uuid::Uuid;
 
 use serde::{Deserialize, Serialize};
 
@@ -82,9 +83,9 @@ pub struct Container {
     /// When it last started, as Docker wrote it (RFC 3339); empty when it
     /// never has.
     pub started_at: String,
-    /// Its `meridian.deployment` label; 0 without one.
-    #[serde(default, skip_serializing_if = "is_zero")]
-    pub deployment: i64,
+    /// Its `meridian.deployment` label; nil without one.
+    #[serde(default, skip_serializing_if = "Uuid::is_nil")]
+    pub deployment: Uuid,
 }
 
 /// What a container is to Meridian.
@@ -104,12 +105,4 @@ impl ContainerKind {
             Self::Proxy => "proxy",
         }
     }
-}
-
-#[expect(
-    clippy::trivially_copy_pass_by_ref,
-    reason = "serde's skip_serializing_if passes a reference"
-)]
-fn is_zero(value: &i64) -> bool {
-    *value == 0
 }

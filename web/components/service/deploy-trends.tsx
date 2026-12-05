@@ -18,6 +18,7 @@ import { Card, CardHeader } from "@/components/ui/card";
 import { queries } from "@/lib/api/queries";
 import { cx } from "@/lib/cx";
 import { timeAgoInWords } from "@/lib/time";
+import { shortId } from "@/lib/uuid";
 import {
   type Deployment,
   duration,
@@ -150,7 +151,7 @@ const DurationChart = ({
         ? [
             {
               at: active.finished_at,
-              label: `#${active.id}`,
+              label: `#${shortId(active.id)}`,
               deployment_id: active.id
             }
           ]
@@ -233,7 +234,7 @@ const SinceDeploy = ({
   const then = useQuery({
     ...queries.historySummary({
       scope: "deployment",
-      id: previous?.id ?? 0,
+      id: previous?.id ?? "",
       range: previousRange
     }),
     enabled: previous != null
@@ -250,8 +251,8 @@ const SinceDeploy = ({
     >
       <CardHeader id="since-deploy" title="Since this deploy">
         <span className="text-xs font-normal text-ink-muted">
-          {age} of #{active.id}
-          {previous && ` vs. #${previous.id} over its run`}
+          {age} of #{shortId(active.id)}
+          {previous && ` vs. #${shortId(previous.id)} over its run`}
         </span>
       </CardHeader>
       <div className="p-4">
@@ -355,7 +356,8 @@ const SinceDeploy = ({
                         />
                         {previous && (
                           <span className="text-xs text-ink-muted">
-                            #{previous.id}: {formatValue(f.before, f.unit)}
+                            #{shortId(previous.id)}:{" "}
+                            {formatValue(f.before, f.unit)}
                           </span>
                         )}
                       </div>

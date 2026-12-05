@@ -13,7 +13,7 @@ const SKEW = 5000; // ms a catch-up reads before the newest line held, for serve
 const FOLLOW_UP = 5000; // ms before a catch-up runs again, while stored rows lag
 const FOLLOW_UPS = 6;
 
-type History = { projectId: number; filters: Filters };
+type History = { projectId: string; filters: Filters };
 
 // What a follow-up reads alone: a server's rows, or one container's
 // (replica) when the sources name theirs. name is how a note calls it.

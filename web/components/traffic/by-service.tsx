@@ -9,16 +9,15 @@ import { Icon } from "@/components/icon";
 import { Badge } from "@/components/page";
 import { EmptyRow, Table, TableWrap } from "@/components/ui/table";
 import { queries } from "@/lib/api/queries";
+import { asId } from "@/lib/uuid";
 import { Panel } from "./panel";
 import { averageRate, type Series, weightedMean, windowLabel } from "./series";
 
 type Read = UseQueryResult<Series>;
 
 // A listed service's id; null for the "other" line, which is many services.
-const serviceOf = (group: string | null | undefined): number | null => {
-  const id = Number(group);
-  return Number.isInteger(id) && id > 0 ? id : null;
-};
+const serviceOf = (group: string | null | undefined): string | null =>
+  asId(group) ?? null;
 
 // Each service's requests a minute averaged over the range (avg/min, as on
 // every page), server errors and p95, with its requests as a sparkline.
@@ -37,14 +36,14 @@ export const ByService = ({
 }) => {
   const ids = (requests.data?.series ?? [])
     .map((line) => serviceOf(line.group))
-    .filter((id): id is number => id !== null);
+    .filter((id): id is string => id !== null);
   const summaries = useQueries({
     queries: ids.map((id) => ({
       ...queries.historySummary({ scope: "service", id, range }),
       enabled: historyCode(requests.error) === null
     }))
   });
-  const latencyOf = (id: number | null) => {
+  const latencyOf = (id: string | null) => {
     const read = id === null ? undefined : summaries[ids.indexOf(id)];
     return {
       loading: read?.isPending ?? false,

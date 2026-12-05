@@ -4,6 +4,7 @@
 use sqlx::types::Json;
 use sqlx::{PgConnection, PgExecutor};
 use time::OffsetDateTime;
+use uuid::Uuid;
 
 use super::{Kind, Status};
 use crate::service::Settings;
@@ -11,10 +12,10 @@ use crate::service::Settings;
 /// A row of `deployments`, its build log aside.
 #[derive(Clone, Debug, sqlx::FromRow)]
 pub struct Deployment {
-    pub id: i64,
-    pub service_id: i64,
+    pub id: Uuid,
+    pub service_id: Uuid,
     /// Who asked for it; `None` is Meridian itself, for a push.
-    pub actor_id: Option<i64>,
+    pub actor_id: Option<Uuid>,
     pub kind: Kind,
     pub commit_sha: String,
     pub commit_message: String,
@@ -27,7 +28,7 @@ pub struct Deployment {
     pub error: Option<String>,
     pub build_log_cut: bool,
     /// The builder that claimed it.
-    pub builder_id: Option<i64>,
+    pub builder_id: Option<Uuid>,
     pub created_at: OffsetDateTime,
     pub started_at: Option<OffsetDateTime>,
     pub finished_at: Option<OffsetDateTime>,
@@ -48,7 +49,7 @@ macro_rules! columns {
 }
 
 /// The deployment with this id.
-pub async fn get(db: impl PgExecutor<'_>, id: i64) -> Result<Option<Deployment>, sqlx::Error> {
+pub async fn get(db: impl PgExecutor<'_>, id: Uuid) -> Result<Option<Deployment>, sqlx::Error> {
     sqlx::query_as::<_, Deployment>(concat!(
         "SELECT ",
         columns!(),
@@ -62,7 +63,7 @@ pub async fn get(db: impl PgExecutor<'_>, id: i64) -> Result<Option<Deployment>,
 /// The deployment with this id, and its build log.
 pub async fn with_build_log(
     db: impl PgExecutor<'_>,
-    id: i64,
+    id: Uuid,
 ) -> Result<Option<(Deployment, String)>, sqlx::Error> {
     #[derive(sqlx::FromRow)]
     struct Row {
@@ -84,7 +85,7 @@ pub async fn with_build_log(
 /// The service's newest active deployment: what runs.
 pub async fn active(
     db: impl PgExecutor<'_>,
-    service_id: i64,
+    service_id: Uuid,
 ) -> Result<Option<Deployment>, sqlx::Error> {
     sqlx::query_as::<_, Deployment>(concat!(
         "SELECT ",
@@ -101,7 +102,7 @@ pub async fn active(
 /// active one.
 pub async fn current(
     db: impl PgExecutor<'_>,
-    service_id: i64,
+    service_id: Uuid,
 ) -> Result<Option<Deployment>, sqlx::Error> {
     sqlx::query_as::<_, Deployment>(concat!(
         "SELECT ",
@@ -118,8 +119,8 @@ pub async fn current(
 /// building or deploying.
 pub async fn coming(
     db: impl PgExecutor<'_>,
-    service_id: i64,
-    after: i64,
+    service_id: Uuid,
+    after: Uuid,
 ) -> Result<Option<Deployment>, sqlx::Error> {
     sqlx::query_as::<_, Deployment>(concat!(
         "SELECT ",
@@ -149,7 +150,7 @@ pub async fn oldest_queued(db: impl PgExecutor<'_>) -> Result<Option<Deployment>
 /// sealed, if it has one.
 pub async fn newest_snapshot(
     db: impl PgExecutor<'_>,
-    service_id: i64,
+    service_id: Uuid,
 ) -> Result<Option<(OffsetDateTime, Option<Vec<u8>>)>, sqlx::Error> {
     sqlx::query_as::<_, (OffsetDateTime, Option<Vec<u8>>)>(
         "SELECT created_at, variables
@@ -162,8 +163,8 @@ pub async fn newest_snapshot(
 
 /// A deployment to make.
 pub(super) struct New<'a> {
-    pub service_id: i64,
-    pub actor_id: Option<i64>,
+    pub service_id: Uuid,
+    pub actor_id: Option<Uuid>,
     pub kind: Kind,
     pub commit_sha: &'a str,
     pub commit_message: &'a str,
@@ -203,8 +204,8 @@ pub(super) async fn create(
 /// Cancels the service's queued deployments but `keep`.
 pub(super) async fn cancel_queued(
     db: impl PgExecutor<'_>,
-    service_id: i64,
-    keep: i64,
+    service_id: Uuid,
+    keep: Uuid,
     now: OffsetDateTime,
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
@@ -224,8 +225,8 @@ pub(super) async fn cancel_queued(
 /// back to should `newer` fail.
 pub async fn cancel_older_deploying(
     db: impl PgExecutor<'_>,
-    service_id: i64,
-    newer: i64,
+    service_id: Uuid,
+    newer: Uuid,
     now: OffsetDateTime,
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
@@ -244,7 +245,7 @@ pub async fn cancel_older_deploying(
 /// and returns it; `None` when it is past building, or isn't there.
 pub(super) async fn cancel(
     db: impl PgExecutor<'_>,
-    id: i64,
+    id: Uuid,
     now: OffsetDateTime,
 ) -> Result<Option<Deployment>, sqlx::Error> {
     sqlx::query_as::<_, Deployment>(concat!(
@@ -262,7 +263,7 @@ pub(super) async fn cancel(
 /// Moves a deployment to `status` with `error`, as finished at `now`.
 pub async fn set_status(
     db: impl PgExecutor<'_>,
-    id: i64,
+    id: Uuid,
     status: Status,
     error: Option<&str>,
     now: OffsetDateTime,

@@ -6,6 +6,7 @@
 //! goes to the host's resolvers.
 
 use std::net::{IpAddr, Ipv4Addr};
+use uuid::Uuid;
 
 use hickory_proto::op::{Edns, Message, MessageType, OpCode, Query, ResponseCode};
 use hickory_proto::rr::rdata::A;
@@ -95,7 +96,7 @@ pub(super) fn servfail(message: &[u8]) -> Option<Vec<u8>> {
 
 /// The project of `client`, one of this node's services' containers; none
 /// for any other client.
-fn project_of(client: IpAddr, table: &Table) -> Option<i64> {
+fn project_of(client: IpAddr, table: &Table) -> Option<Uuid> {
     let client = match client {
         IpAddr::V4(client) => client,
         IpAddr::V6(client) => client.to_ipv4_mapped()?,
@@ -107,7 +108,7 @@ fn project_of(client: IpAddr, table: &Table) -> Option<i64> {
 /// service of that name in `project`; an empty list when no copy of it is
 /// up, or `project` has no such service, or there is no `project`. None for
 /// any other name.
-fn private<'a>(name: &Name, table: &'a Table, project: Option<i64>) -> Option<&'a [Ipv4Addr]> {
+fn private<'a>(name: &Name, table: &'a Table, project: Option<Uuid>) -> Option<&'a [Ipv4Addr]> {
     let labels: Vec<String> = name
         .iter()
         .map(|label| String::from_utf8_lossy(label).to_ascii_lowercase())

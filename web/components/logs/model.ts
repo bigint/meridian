@@ -23,7 +23,7 @@ export const MAX_ROWS = 10_000; // rows held in the page
 const MAX_REPEATS = 20_000; // identities of dropped repeats remembered
 
 type SourceInfo = {
-  id: number;
+  id: string;
   label: string;
   server: string;
   title: string;
@@ -129,11 +129,11 @@ export class Ledger {
   // By track (see trackOf): the time (ms) of the newest line held, stored
   // or live. A catch-up reads on from these.
   readonly newestBy = new Map<string, number>();
-  private readonly byId = new Map<number, Origin>();
+  private readonly byId = new Map<string, Origin>();
   private readonly byServer = new Map<string, Origin>();
   private readonly byReplica = new Map<string, Origin>();
   private readonly state = new Map<
-    number,
+    string,
     { off: boolean; refused: string | false; ended: boolean }
   >();
   private readonly targets: Record<string, string>;
@@ -172,7 +172,7 @@ export class Ledger {
     this.nextTone = sources.length;
   }
 
-  has(sourceId: number): boolean {
+  has(sourceId: string): boolean {
     return this.byId.has(sourceId);
   }
 

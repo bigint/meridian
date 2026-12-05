@@ -9,6 +9,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use sha2::{Digest as _, Sha256};
 use time::macros::format_description;
 use time::{Duration, OffsetDateTime};
+use uuid::Uuid;
 
 use super::{Auth, AuthError, User};
 use crate::store;
@@ -26,7 +27,7 @@ pub const TOUCH_EVERY: Duration = Duration::hours(1);
 /// One sign-in.
 #[derive(Clone, Debug)]
 pub struct Session {
-    pub id: i64,
+    pub id: Uuid,
     pub created_at: OffsetDateTime,
     pub last_used_at: OffsetDateTime,
 }
@@ -63,8 +64,8 @@ impl std::fmt::Debug for SessionToken {
 /// A session and its user's name and address, as `resume_session` reads them.
 #[derive(sqlx::FromRow)]
 struct SessionRow {
-    id: i64,
-    user_id: i64,
+    id: Uuid,
+    user_id: Uuid,
     created_at: OffsetDateTime,
     last_used_at: OffsetDateTime,
     name: String,
@@ -78,7 +79,7 @@ fn digest(token: &str) -> Vec<u8> {
 impl Auth {
     /// Records a sign-in for the user and returns the session and the token
     /// its cookie carries.
-    pub async fn start_session(&self, user_id: i64) -> Result<(Session, SessionToken), AuthError> {
+    pub async fn start_session(&self, user_id: Uuid) -> Result<(Session, SessionToken), AuthError> {
         let token = SessionToken::generate();
         let token_digest = digest(token.as_str());
         let now = store::now();
@@ -87,7 +88,7 @@ impl Auth {
             .write()
             .await
             .map_err(AuthError::store("start session"))?;
-        let id = sqlx::query_scalar::<_, i64>(
+        let id = sqlx::query_scalar::<_, Uuid>(
             "INSERT INTO sessions (user_id, token_digest, created_at, last_used_at)
              VALUES ($1, $2, $3, $4) RETURNING id",
         )
@@ -163,7 +164,7 @@ impl Auth {
     }
 
     /// Deletes the session. One already gone is not an error.
-    pub async fn end_session(&self, id: i64) -> Result<(), AuthError> {
+    pub async fn end_session(&self, id: Uuid) -> Result<(), AuthError> {
         let mut tx = self
             .store()
             .write()

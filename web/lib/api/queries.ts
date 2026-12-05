@@ -23,7 +23,7 @@ export type QueryFilters = Omit<
 export type QueryResult = components["schemas"]["QueryResult"];
 type LogView = components["schemas"]["LogView"];
 
-const path = (id: number) => ({ params: { path: { id } } });
+const path = (id: string) => ({ params: { path: { id } } });
 
 // A log view hands out a grant for its /live stream. Fetching it again would
 // start the viewer over with an empty book, so it is read once each time the
@@ -95,17 +95,17 @@ export const queries = {
       queryKey: ["projects"],
       queryFn: () => data(api.GET("/api/projects"))
     }),
-  project: (id: number) =>
+  project: (id: string) =>
     queryOptions({
       queryKey: ["projects", id],
       queryFn: () => data(api.GET("/api/projects/{id}", path(id)))
     }),
-  service: (id: number) =>
+  service: (id: string) =>
     queryOptions({
       queryKey: ["services", id],
       queryFn: () => data(api.GET("/api/services/{id}", path(id)))
     }),
-  deployments: (serviceId: number) =>
+  deployments: (serviceId: string) =>
     queryOptions({
       queryKey: ["services", serviceId, "deployments"],
       queryFn: () =>
@@ -114,14 +114,14 @@ export const queries = {
   // Each read decrypts every value, so the page's live refresh leaves this
   // one alone (as it does a history read): it is read when the page opens,
   // when the tab comes back into focus, and after a save.
-  variables: (serviceId: number) =>
+  variables: (serviceId: string) =>
     queryOptions({
       queryKey: ["services", serviceId, "variables"],
       queryFn: () =>
         data(api.GET("/api/services/{id}/variables", path(serviceId))),
       meta: { history: true }
     }),
-  serviceLogs: (serviceId: number) =>
+  serviceLogs: (serviceId: string) =>
     queryOptions({
       queryKey: ["services", serviceId, "logs"],
       queryFn: () => data(api.GET("/api/services/{id}/logs", path(serviceId))),
@@ -129,7 +129,7 @@ export const queries = {
     }),
   // The containers the service's log view would name now: no grant, so the
   // page's live refresh keeps it current.
-  serviceLogContainers: (serviceId: number) =>
+  serviceLogContainers: (serviceId: string) =>
     queryOptions({
       queryKey: ["services", serviceId, "log-containers"],
       queryFn: () =>
@@ -137,13 +137,13 @@ export const queries = {
           api.GET("/api/services/{id}/logs/containers", path(serviceId))
         ).then((r) => r.ids)
     }),
-  placementLogs: (id: number) =>
+  placementLogs: (id: string) =>
     queryOptions({
       queryKey: ["placements", id, "logs"],
       queryFn: () => data(api.GET("/api/placements/{id}/logs", path(id))),
       ...stream
     }),
-  projectLogs: (id: number) =>
+  projectLogs: (id: string) =>
     queryOptions({
       queryKey: ["projects", id, "logs"],
       queryFn: () => data(api.GET("/api/projects/{id}/logs", path(id))),
@@ -151,7 +151,7 @@ export const queries = {
     }),
   // The containers the project's log view would name now, as
   // serviceLogContainers.
-  projectLogContainers: (id: number) =>
+  projectLogContainers: (id: string) =>
     queryOptions({
       queryKey: ["projects", id, "log-containers"],
       queryFn: () =>
@@ -169,7 +169,7 @@ export const queries = {
       refetchInterval: (query: { state: { data?: LogView } }) =>
         query.state.data?.sources.length === 0 ? 5_000 : false
     }),
-  buildLog: (deploymentId: number) =>
+  buildLog: (deploymentId: string) =>
     queryOptions({
       queryKey: ["deployments", deploymentId, "build-log"],
       queryFn: () =>
@@ -180,7 +180,7 @@ export const queries = {
       queryKey: ["servers"],
       queryFn: () => data(api.GET("/api/servers"))
     }),
-  server: (id: number) =>
+  server: (id: string) =>
     queryOptions({
       queryKey: ["servers", id],
       queryFn: () => data(api.GET("/api/servers/{id}", path(id)))
@@ -197,7 +197,7 @@ export const queries = {
       queryFn: () => data(api.GET("/api/events", { params: { query } }))
     }),
   // A project's own events, a page of them.
-  projectEvents: (projectId: number) =>
+  projectEvents: (projectId: string) =>
     queryOptions({
       queryKey: ["events", { project_id: projectId }],
       queryFn: () =>
@@ -292,7 +292,7 @@ export const queries = {
   // null projectId, across the fleet. Like the history reads it is never
   // retried; a 422's {code, message, pos} (E_PARSE, E_UNKNOWN_SOURCE, ...)
   // stays in the ApiError's body, as does 503 E_HISTORY_UNAVAILABLE.
-  runQuery: (projectId: number | null, body: QueryRequest) =>
+  runQuery: (projectId: string | null, body: QueryRequest) =>
     queryOptions({
       queryKey: ["history", "query", projectId, body],
       placeholderData: keepPreviousData,

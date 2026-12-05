@@ -7,6 +7,7 @@ use sqlx::types::Json as JsonColumn;
 use time::OffsetDateTime;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
+use uuid::Uuid;
 
 use super::model::{EventInfo, EventPage, ListEventsParams};
 use super::{ApiError, AppState, Query};
@@ -24,10 +25,10 @@ pub fn routes() -> OpenApiRouter<AppState> {
 /// An event as the page reads it, with its actor's name and email address.
 #[derive(sqlx::FromRow)]
 struct Row {
-    id: i64,
+    id: Uuid,
     action: String,
     subject_type: Option<String>,
-    subject_id: Option<i64>,
+    subject_id: Option<Uuid>,
     details: JsonColumn<Details>,
     created_at: OffsetDateTime,
     actor_name: Option<String>,
@@ -53,7 +54,7 @@ async fn list_events(
     } else {
         format!("{}%", escape_like(&params.action))
     };
-    let project = params.project_id.unwrap_or(0);
+    let project = params.project_id;
     // Past the last page, however far, is the last page. The first page
     // needs no count.
     let mut page = params.page.unwrap_or(0).max(1);
@@ -61,7 +62,7 @@ async fn list_events(
         let count = sqlx::query_scalar::<_, i64>(
             "SELECT COUNT(*) FROM events
             WHERE ($1 = '' OR events.action ILIKE $1 ESCAPE '!')
-              AND ($2::bigint = 0
+              AND ($2::uuid IS NULL
                 OR (events.subject_type = 'Project' AND events.subject_id = $2)
                 OR (events.subject_type = 'Service' AND events.subject_id IN (
                   SELECT services.id FROM services WHERE services.project_id = $2)))",
@@ -81,7 +82,7 @@ async fn list_events(
               users.name AS actor_name, users.email_address AS actor_email
             FROM events LEFT JOIN users ON users.id = events.actor_id
             WHERE ($1 = '' OR events.action ILIKE $1 ESCAPE '!')
-              AND ($2::bigint = 0
+              AND ($2::uuid IS NULL
                 OR (events.subject_type = 'Project' AND events.subject_id = $2)
                 OR (events.subject_type = 'Service' AND events.subject_id IN (
                   SELECT services.id FROM services WHERE services.project_id = $2)))

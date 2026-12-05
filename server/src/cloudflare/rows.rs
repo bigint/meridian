@@ -7,6 +7,7 @@
 use meridian_proto::node::Connector;
 use sqlx::{PgConnection, PgExecutor};
 use time::OffsetDateTime;
+use uuid::Uuid;
 
 /// The tunnel as Meridian last knew it.
 #[derive(Clone, Debug, sqlx::FromRow)]
@@ -31,7 +32,7 @@ pub struct TunnelRow {
 #[derive(Clone, Debug, sqlx::FromRow)]
 pub struct ReportedConnector {
     /// The node that runs it.
-    pub server_id: i64,
+    pub server_id: Uuid,
     /// Whether that node is live: not removed, and still a node.
     pub live: bool,
     /// The SHA-256 of the token it runs.
@@ -41,18 +42,18 @@ pub struct ReportedConnector {
 /// A DNS record Meridian made.
 #[derive(Clone, Debug, sqlx::FromRow)]
 pub struct DnsRow {
-    pub id: i64,
+    pub id: Uuid,
     pub zone_id: String,
     pub name: String,
     pub record_id: String,
     pub content: String,
-    pub service_id: Option<i64>,
+    pub service_id: Option<Uuid>,
 }
 
 /// A service's domain.
 #[derive(Clone, Debug, sqlx::FromRow)]
 pub struct DomainRow {
-    pub service_id: i64,
+    pub service_id: Uuid,
     pub name: String,
 }
 
@@ -60,9 +61,9 @@ pub struct DomainRow {
 #[derive(Clone, Debug, sqlx::FromRow)]
 pub struct OwnedDomain {
     pub name: String,
-    pub service_id: i64,
+    pub service_id: Uuid,
     pub service_name: String,
-    pub project_id: i64,
+    pub project_id: Uuid,
     pub project_name: String,
 }
 
@@ -174,7 +175,7 @@ pub async fn rotation_due(db: impl PgExecutor<'_>) -> Result<bool, sqlx::Error> 
 pub async fn connectors(
     db: impl PgExecutor<'_>,
 ) -> Result<Vec<(String, ReportedConnector)>, sqlx::Error> {
-    let rows = sqlx::query_as::<_, (String, i64, bool, String)>(
+    let rows = sqlx::query_as::<_, (String, Uuid, bool, String)>(
         "SELECT tunnel_connectors.client_id, tunnel_connectors.server_id,
                 servers.deleted_at IS NULL AND servers.node_index IS NOT NULL,
                 tunnel_connectors.token_hash
@@ -216,7 +217,7 @@ pub async fn connector_reports(
 /// connector another node reported is the reporting node's from now on.
 pub async fn put_connectors(
     conn: &mut PgConnection,
-    server_id: i64,
+    server_id: Uuid,
     connectors: &[Connector],
     now: OffsetDateTime,
 ) -> Result<(), sqlx::Error> {
@@ -239,7 +240,7 @@ pub async fn put_connectors(
     let hashes: Vec<&str> = connectors.iter().map(|c| c.token_hash.as_str()).collect();
     sqlx::query(
         "INSERT INTO tunnel_connectors (client_id, server_id, token_hash)
-         SELECT client_id, $2::BIGINT, token_hash FROM UNNEST($1::TEXT[], $3::TEXT[]) AS r (client_id, token_hash)
+         SELECT client_id, $2::UUID, token_hash FROM UNNEST($1::TEXT[], $3::TEXT[]) AS r (client_id, token_hash)
          ON CONFLICT (client_id) DO UPDATE SET server_id = excluded.server_id,
            token_hash = excluded.token_hash",
     )
@@ -294,7 +295,7 @@ pub struct NewRecord<'a> {
     pub name: &'a str,
     pub record_id: &'a str,
     pub content: &'a str,
-    pub service_id: i64,
+    pub service_id: Uuid,
 }
 
 /// Keeps a record Meridian made. A service deleted since the pass read it
@@ -323,7 +324,7 @@ pub async fn put_dns_record(
     .map(drop)
 }
 
-pub async fn delete_dns_record(db: impl PgExecutor<'_>, id: i64) -> Result<(), sqlx::Error> {
+pub async fn delete_dns_record(db: impl PgExecutor<'_>, id: Uuid) -> Result<(), sqlx::Error> {
     sqlx::query("DELETE FROM dns_records WHERE id = $1")
         .bind(id)
         .execute(db)

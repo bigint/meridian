@@ -1,6 +1,7 @@
 //! Rolling a service back to an earlier deployment.
 
 use std::collections::BTreeMap;
+use uuid::Uuid;
 
 use serde_json::json;
 use time::OffsetDateTime;
@@ -23,8 +24,8 @@ use crate::vault::Vault;
 pub async fn rollback(
     store: &Store,
     vault: Option<&Vault>,
-    deployment_id: i64,
-    actor: i64,
+    deployment_id: Uuid,
+    actor: Uuid,
     now: OffsetDateTime,
 ) -> Result<Deployment, DeployError> {
     let mut tx = store.write().await?;

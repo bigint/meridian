@@ -50,7 +50,7 @@ pub async fn poll_repos(state: &AppState) -> Result<(), sqlx::Error> {
             continue;
         }
         if let Err(err) = poll_repo(state, &svc).await {
-            tracing::warn!(service = svc.id, error = report(&err), "poll for pushes");
+            tracing::warn!(service = %svc.id, error = report(&err), "poll for pushes");
         }
     }
     Ok(())
@@ -68,7 +68,7 @@ pub async fn poll_images(state: &AppState) -> Result<(), sqlx::Error> {
     .for_each_concurrent(IMAGE_POLLS, |svc| async move {
         if let Err(err) = poll_image(state, svc).await {
             tracing::warn!(
-                service = svc.id,
+                service = %svc.id,
                 error = report(&err),
                 "poll an image's tag"
             );
@@ -113,7 +113,7 @@ async fn watched(state: &AppState, svc: &Service, sha: &str) -> bool {
             let watched = service::watches(&patterns, &files);
             if !watched {
                 tracing::info!(
-                    service = svc.id,
+                    service = %svc.id,
                     sha,
                     "a push changed no file the service watches: it doesn't deploy"
                 );
@@ -123,7 +123,7 @@ async fn watched(state: &AppState, svc: &Service, sha: &str) -> bool {
         Ok(None) => true,
         Err(err) => {
             tracing::warn!(
-                service = svc.id,
+                service = %svc.id,
                 error = report(&err),
                 "read the files a push changed"
             );
@@ -216,7 +216,7 @@ async fn consider(state: &AppState, polled: &Service, seen: &Seen<'_>) -> Result
             service::set_head(&mut *tx, svc.id, seen.head, now).await?;
             tx.commit().await?;
             tracing::warn!(
-                service = svc.id,
+                service = %svc.id,
                 head = seen.head,
                 "a push can't deploy: the service's variables need MERIDIAN_SECRETS_KEY"
             );

@@ -7,6 +7,7 @@ use meridian_proto::agent::snapshot::{self as wire, ContainerKind, MAX_CONTAINER
 use serde_json::{Map, Value};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
+use uuid::Uuid;
 
 use crate::servers::Labels;
 
@@ -40,7 +41,7 @@ pub struct Container {
     pub health: String,
     pub started_at: Option<OffsetDateTime>,
     /// The `meridian.deployment` label of an app container.
-    pub deployment: Option<i64>,
+    pub deployment: Option<Uuid>,
 }
 
 /// What one agent saw on one server at one moment.
@@ -206,7 +207,8 @@ fn container(sent: wire::Container) -> Container {
         },
         health: first(&sent.health, 16).to_owned(),
         started_at: OffsetDateTime::parse(&sent.started_at, &Rfc3339).ok(),
-        deployment: Some(sent.deployment).filter(|n| *n > 0 && sent.kind == ContainerKind::App),
+        deployment: Some(sent.deployment)
+            .filter(|n| !n.is_nil() && sent.kind == ContainerKind::App),
     }
 }
 

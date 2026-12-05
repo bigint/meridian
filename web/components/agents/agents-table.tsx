@@ -22,7 +22,7 @@ import { isBehind } from "./versions";
 // Revoke one token, after asking.
 const Revoke = ({ token }: { token: Token }) => {
   const revoke = useAction({
-    run: (id: number) => revokeToken(id),
+    run: (id: string) => revokeToken(id),
     done: () => ({
       notice: "Revoked. Agents using it are refused from now on."
     }),

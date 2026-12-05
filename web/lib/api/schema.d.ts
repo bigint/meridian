@@ -946,13 +946,13 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         AgentTokenCreated: {
-            /** Format: int64 */
-            id: number;
+            /** Format: uuid */
+            id: string;
             token: string;
         };
         AgentTokenInfo: {
-            /** Format: int64 */
-            id: number;
+            /** Format: uuid */
+            id: string;
             label: string;
             fleet: boolean;
             server: components["schemas"]["NamedRef"] | null;
@@ -980,10 +980,10 @@ export interface components {
         };
         AttentionItem: {
             state: components["schemas"]["DriftState"];
-            /** Format: int64 */
-            service_id: number | null;
-            /** Format: int64 */
-            server_id: number | null;
+            /** Format: uuid */
+            service_id: string | null;
+            /** Format: uuid */
+            server_id: string | null;
             count: number;
         };
         AutoDeployInput: {
@@ -1006,10 +1006,10 @@ export interface components {
             servers: components["schemas"]["BoardServer"][];
         };
         BoardCell: {
-            /** Format: int64 */
-            service_id: number;
-            /** Format: int64 */
-            server_id: number;
+            /** Format: uuid */
+            service_id: string;
+            /** Format: uuid */
+            server_id: string;
             state: components["schemas"]["DriftState"];
             versions: string[];
             version: string | null;
@@ -1018,8 +1018,8 @@ export interface components {
         };
         BoardGroup: {
             name: string;
-            rows: number[];
-            columns: number[];
+            rows: string[];
+            columns: string[];
             cells: components["schemas"]["BoardCell"][];
         };
         BoardPage: components["schemas"]["Board"] & {
@@ -1032,8 +1032,8 @@ export interface components {
             filters: components["schemas"]["StringMap"];
         };
         BoardServer: {
-            /** Format: int64 */
-            id: number;
+            /** Format: uuid */
+            id: string;
             name: string;
             short_name: string;
             hostname: string;
@@ -1044,11 +1044,11 @@ export interface components {
             last_seen_at: string | null;
         };
         BoardService: {
-            /** Format: int64 */
-            id: number;
+            /** Format: uuid */
+            id: string;
             name: string;
-            /** Format: int64 */
-            project_id: number;
+            /** Format: uuid */
+            project_id: string;
             project_name: string;
             release: string | null;
         };
@@ -1096,17 +1096,17 @@ export interface components {
              * @description Unix seconds
              */
             at: number;
-            /** Format: int64 */
-            deployment_id: number;
-            /** Format: int64 */
-            service_id: number;
+            /** Format: uuid */
+            deployment_id: string;
+            /** Format: uuid */
+            service_id: string;
             label: string;
         };
         Deployment: {
-            /** Format: int64 */
-            id: number;
-            /** Format: int64 */
-            service_id: number;
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            service_id: string;
             /** @enum {string} */
             kind: "push" | "manual" | "rollback" | "redeploy";
             commit_sha: string;
@@ -1156,16 +1156,16 @@ export interface components {
             error: string;
         };
         EventInfo: {
-            /** Format: int64 */
-            id: number;
+            /** Format: uuid */
+            id: string;
             /** @description `kind.what`, the kind one of `deployment`, `service`, `project`, `server`, `join_token`, `agent_token`, `variables`, `integration`, `database`, `settings` or `user`. */
             action: string;
             summary: string;
             actor_name: string;
             /** @description `Project`, `Service`, `Server`, `AgentToken`, `User` or `Account`. A deployment's events are its service's. */
             subject_type: string | null;
-            /** Format: int64 */
-            subject_id: number | null;
+            /** Format: uuid */
+            subject_id: string | null;
             /** Format: date-time */
             created_at: string;
         };
@@ -1340,11 +1340,11 @@ export interface components {
         };
         IntegrationDomain: {
             name: string;
-            /** Format: int64 */
-            service_id: number;
+            /** Format: uuid */
+            service_id: string;
             service_name: string;
-            /** Format: int64 */
-            project_id: number;
+            /** Format: uuid */
+            project_id: string;
             project_name: string;
             /** @description The CNAME's content, the tunnel's <id>.cfargotunnel.com; null while there is no tunnel. For a domain outside the zones, where to send it. */
             target: string | null;
@@ -1396,16 +1396,16 @@ export interface components {
         JumpResult: {
             /** @enum {string} */
             kind: "service" | "server" | "project";
-            /** Format: int64 */
-            id: number;
+            /** Format: uuid */
+            id: string;
             name: string;
         };
         JumpResults: {
             results: components["schemas"]["JumpResult"][];
         };
         LastDeploy: {
-            /** Format: int64 */
-            id: number;
+            /** Format: uuid */
+            id: string;
             service: components["schemas"]["NamedRef"];
             status: components["schemas"]["DeploymentStatus"];
             /** Format: date-time */
@@ -1418,10 +1418,10 @@ export interface components {
          */
         LiveBatch: components["schemas"]["LogBatch"] & {
             /**
-             * Format: int64
+             * Format: uuid
              * @description The placement's id
              */
-            source: number;
+            source: string;
         };
         /**
          * @description One container's figures in a stats frame; each is left out when the
@@ -1533,16 +1533,16 @@ export interface components {
         };
         LogContainers: {
             /** @description Their placement ids, in the view's order. */
-            ids: number[];
+            ids: string[];
         };
         LogPlacement: {
-            /** Format: int64 */
-            id: number;
+            /** Format: uuid */
+            id: string;
             /**
-             * Format: int64
+             * Format: uuid
              * @description The deployment it runs, from the meridian.deployment label meridian-node sets; null when the container has none or its agent doesn't send it.
              */
-            deployment_id: number | null;
+            deployment_id: string | null;
             name: string;
             state: string | null;
             running: boolean;
@@ -1557,8 +1557,8 @@ export interface components {
             last_error: string | null;
         };
         LogSource: {
-            /** Format: int64 */
-            id: number;
+            /** Format: uuid */
+            id: string;
             /** @description The container's full id, as its agent reported it. Stored log rows keep its first 12 characters as replica. */
             container_id: string;
             label: string;
@@ -1604,8 +1604,8 @@ export interface components {
             live: boolean;
         };
         MapSite: {
-            /** Format: int64 */
-            key: number;
+            /** Format: uuid */
+            key: string;
             /** Format: double */
             lat: number;
             /** Format: double */
@@ -1622,24 +1622,24 @@ export interface components {
             cells: components["schemas"]["BoardCell"][];
         };
         NamedRef: {
-            /** Format: int64 */
-            id: number;
+            /** Format: uuid */
+            id: string;
             name: string;
         };
         PlacementInfo: {
             container_id: string;
             /**
-             * Format: int64
+             * Format: uuid
              * @description The deployment it runs, from the meridian.deployment label meridian-node sets; null when the container has none or its agent doesn't send it.
              */
-            deployment_id: number | null;
-            /** Format: int64 */
-            id: number;
+            deployment_id: string | null;
+            /** Format: uuid */
+            id: string;
             /**
-             * Format: int64
+             * Format: uuid
              * @description The Meridian service it runs, if any.
              */
-            service_id: number | null;
+            service_id: string | null;
             name: string;
             /** @description What runs in it: a service's container (app), or one of Meridian's own. */
             kind: string;
@@ -1662,8 +1662,8 @@ export interface components {
             bytes: number | null;
         };
         Project: {
-            /** Format: int64 */
-            id: number;
+            /** Format: uuid */
+            id: string;
             name: string;
             services_count: number;
             /** Format: date-time */
@@ -1672,8 +1672,8 @@ export interface components {
             last_deploy?: components["schemas"]["LastDeploy"];
         };
         ProjectDetail: {
-            /** Format: int64 */
-            id: number;
+            /** Format: uuid */
+            id: string;
             name: string;
             /** Format: date-time */
             created_at: string;
@@ -1681,7 +1681,7 @@ export interface components {
              * @description The nodes its services may run on, by server id, in id order; empty
              *     for every node.
              */
-            node_ids: number[];
+            node_ids: string[];
             services: components["schemas"]["ServiceSummary"][];
         };
         ProjectInput: {
@@ -1697,7 +1697,7 @@ export interface components {
              * @description The nodes its services may run on, by server id, each a live node;
              *     empty for every node.
              */
-            node_ids?: number[];
+            node_ids?: string[];
         };
         QueryBucket: {
             /**
@@ -1729,10 +1729,15 @@ export interface components {
         QueryRequest: {
             /** @enum {string} */
             source: "logs" | "build_logs" | "http";
-            service?: number;
-            /** @description logs and http only */
-            server?: number;
-            deployment?: number;
+            /** Format: uuid */
+            service?: string;
+            /**
+             * Format: uuid
+             * @description logs and http only
+             */
+            server?: string;
+            /** Format: uuid */
+            deployment?: string;
             /** @description logs and http only: the start of a container id */
             replica?: string;
             /** @description logs and build_logs: any of these levels; every level when empty or left out */
@@ -1848,8 +1853,8 @@ export interface components {
             running: number;
             /** @description How many services run on it that Meridian didn't place there: its board cells in the stray state. 0 while it isn't reporting or has gone silent, as the board judges no cell stray there. */
             stray: number;
-            /** Format: int64 */
-            id: number;
+            /** Format: uuid */
+            id: string;
             name: string;
             short_name: string;
             hostname: string;
@@ -1872,14 +1877,14 @@ export interface components {
             count: number;
         };
         ServiceCreated: {
-            /** Format: int64 */
-            id: number;
-            /** Format: int64 */
-            deployment_id: number;
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            deployment_id: string;
         };
         ServiceDetail: {
-            /** Format: int64 */
-            id: number;
+            /** Format: uuid */
+            id: string;
             name: string;
             project: components["schemas"]["NamedRef"];
             /** @description How many variables it has. Their values are never part of this answer. */
@@ -1983,8 +1988,8 @@ export interface components {
             image?: string;
         };
         ServiceSummary: {
-            /** Format: int64 */
-            id: number;
+            /** Format: uuid */
+            id: string;
             name: string;
             source: components["schemas"]["ServiceSource"];
             status: components["schemas"]["DeploymentStatus"] | null;
@@ -2007,8 +2012,8 @@ export interface components {
             [key: string]: string;
         };
         User: {
-            /** Format: int64 */
-            id: number;
+            /** Format: uuid */
+            id: string;
             name: string;
             email_address: string;
             display_name: string;
@@ -2373,7 +2378,7 @@ export interface operations {
                 action?: string;
                 page?: number;
                 /** @description Only events about the project or one of its services that still exists. 0 or absent is every event. */
-                project_id?: number;
+                project_id?: string;
             };
             header?: never;
             path?: never;
@@ -2421,7 +2426,7 @@ export interface operations {
     getBoard: {
         parameters: {
             query?: {
-                project?: number;
+                project?: string;
                 /** @description Part of a service's name, any case. */
                 q?: string;
                 state?: string;
@@ -2454,7 +2459,7 @@ export interface operations {
     getMap: {
         parameters: {
             query?: {
-                project?: number;
+                project?: string;
                 /** @description Part of a service's name, any case. */
                 q?: string;
                 /** @description A service's whole name. */
@@ -2513,7 +2518,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: number;
+                id: string;
             };
             cookie?: never;
         };
@@ -2546,7 +2551,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: number;
+                id: string;
             };
             cookie?: never;
         };
@@ -2577,7 +2582,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: number;
+                id: string;
             };
             cookie?: never;
         };
@@ -2747,7 +2752,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: number;
+                id: string;
             };
             cookie?: never;
         };
@@ -2778,7 +2783,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: number;
+                id: string;
             };
             cookie?: never;
         };
@@ -2811,7 +2816,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: number;
+                id: string;
             };
             cookie?: never;
         };
@@ -2844,7 +2849,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: number;
+                id: string;
             };
             cookie?: never;
         };
@@ -2877,7 +2882,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: number;
+                id: string;
             };
             cookie?: never;
         };
@@ -2910,7 +2915,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: number;
+                id: string;
             };
             cookie?: never;
         };
@@ -2964,7 +2969,7 @@ export interface operations {
             query: {
                 scope: "fleet" | "server" | "project" | "service" | "deployment";
                 /** @description The server, project, service or deployment; not for fleet. */
-                id?: number;
+                id?: string;
                 /** @description Comma list: cpu, cpu_percent, memory, memory_percent, network_rx, network_tx, disk_read, disk_write, load1, disk_used, requests, errors_4xx, errors_5xx, error_rate, p50, p95, p99, egress */
                 metrics: string;
                 range?: "1h" | "6h" | "24h" | "7d" | "30d";
@@ -2995,7 +3000,7 @@ export interface operations {
             query: {
                 scope: "fleet" | "server" | "project" | "service" | "deployment";
                 /** @description The server, project, service or deployment; not for fleet. */
-                id?: number;
+                id?: string;
                 range?: "1h" | "6h" | "24h" | "7d" | "30d";
             };
             header?: never;
@@ -3023,7 +3028,7 @@ export interface operations {
             query: {
                 scope: "fleet" | "server" | "project" | "service" | "deployment";
                 /** @description The server, project, service or deployment; not for fleet. */
-                id?: number;
+                id?: string;
                 range?: "1h" | "6h" | "24h" | "7d" | "30d";
                 by: "path" | "country" | "status" | "client_ip";
                 limit?: number;
@@ -3300,7 +3305,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: number;
+                id: string;
             };
             cookie?: never;
         };
@@ -3333,7 +3338,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: number;
+                id: string;
             };
             cookie?: never;
         };
@@ -3364,7 +3369,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: number;
+                id: string;
             };
             cookie?: never;
         };
@@ -3408,7 +3413,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: number;
+                id: string;
             };
             cookie?: never;
         };
@@ -3472,7 +3477,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: number;
+                id: string;
             };
             cookie?: never;
         };
@@ -3505,7 +3510,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: number;
+                id: string;
             };
             cookie?: never;
         };
@@ -3536,7 +3541,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: number;
+                id: string;
             };
             cookie?: never;
         };
@@ -3567,7 +3572,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: number;
+                id: string;
             };
             cookie?: never;
         };
@@ -3611,7 +3616,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: number;
+                id: string;
             };
             cookie?: never;
         };
@@ -3671,7 +3676,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: number;
+                id: string;
             };
             cookie?: never;
         };
@@ -3731,7 +3736,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: number;
+                id: string;
             };
             cookie?: never;
         };
@@ -3791,7 +3796,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: number;
+                id: string;
             };
             cookie?: never;
         };
@@ -3833,7 +3838,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: number;
+                id: string;
             };
             cookie?: never;
         };
@@ -3886,7 +3891,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: number;
+                id: string;
             };
             cookie?: never;
         };
@@ -3939,7 +3944,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: number;
+                id: string;
             };
             cookie?: never;
         };
@@ -3970,7 +3975,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: number;
+                id: string;
             };
             cookie?: never;
         };
@@ -4003,7 +4008,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: number;
+                id: string;
             };
             cookie?: never;
         };
@@ -4038,7 +4043,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: number;
+                id: string;
             };
             cookie?: never;
         };
@@ -4089,7 +4094,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: number;
+                id: string;
             };
             cookie?: never;
         };
@@ -4131,7 +4136,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: number;
+                id: string;
             };
             cookie?: never;
         };
@@ -4182,7 +4187,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: number;
+                id: string;
             };
             cookie?: never;
         };
@@ -4215,7 +4220,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: number;
+                id: string;
             };
             cookie?: never;
         };
@@ -4259,7 +4264,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: number;
+                id: string;
                 name: string;
             };
             cookie?: never;
@@ -4417,7 +4422,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                id: number;
+                id: string;
             };
             cookie?: never;
         };

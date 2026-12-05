@@ -14,6 +14,7 @@ use serde::de::DeserializeOwned;
 use time::OffsetDateTime;
 use time::format_description::FormatItem;
 use time::macros::format_description;
+use uuid::Uuid;
 
 use super::levels::{Attributes, clip, level};
 use super::resolve::Resolver;
@@ -49,7 +50,7 @@ pub enum ConvertError {
 /// What turns a table's rows into ClickHouse's: the server they came from
 /// and where to look up services.
 pub struct Convert<'a> {
-    pub server: i64,
+    pub server: Uuid,
     pub store: &'a Store,
     pub resolver: &'a Resolver,
 }
@@ -99,12 +100,12 @@ impl Convert<'_> {
     /// with no service has no project; one whose service doesn't exist, or
     /// never ran on this server, is skipped, so a node can't file rows
     /// under another node's services.
-    async fn ids(&self, service: i64, deployment: i64) -> Result<(i64, i64), RowError> {
-        if service <= 0 {
-            return Ok((0, 0));
+    async fn ids(&self, service: Uuid, deployment: Uuid) -> Result<(Uuid, Uuid), RowError> {
+        if service.is_nil() {
+            return Ok((Uuid::nil(), Uuid::nil()));
         }
         let project = self.resolver.project(self.store, service).await?;
-        if project == 0
+        if project.is_nil()
             || !self
                 .resolver
                 .runs_on(self.store, self.server, service)
@@ -112,11 +113,15 @@ impl Convert<'_> {
         {
             return Err(RowError::Bad);
         }
-        let deployment = if deployment > 0 {
-            let (_, of) = self.resolver.deployment(self.store, deployment).await?;
-            if of == service { deployment } else { 0 }
+        let deployment = if deployment.is_nil() {
+            Uuid::nil()
         } else {
-            0
+            let (_, of) = self.resolver.deployment(self.store, deployment).await?;
+            if of == service {
+                deployment
+            } else {
+                Uuid::nil()
+            }
         };
         Ok((project, deployment))
     }
@@ -156,7 +161,7 @@ impl Convert<'_> {
             ts: format(ts, SECONDS),
             server_id: self.server,
             project_id: project,
-            service_id: r.ids.service.max(0),
+            service_id: r.ids.service,
             deployment_id: deployment,
             replica: replica(&r.container),
             cpu_cores: r.cpu_cores,
@@ -191,7 +196,7 @@ impl Convert<'_> {
             ts: format(ts, NANOS),
             server_id: self.server,
             project_id: project,
-            service_id: r.ids.service.max(0),
+            service_id: r.ids.service,
             deployment_id: deployment,
             replica: replica(&r.container),
             stream: stream.to_owned(),
@@ -216,7 +221,7 @@ impl Convert<'_> {
             ts: format(ts, MILLIS),
             server_id: self.server,
             project_id: project,
-            service_id: r.ids.service.max(0),
+            service_id: r.ids.service,
             deployment_id: deployment,
             replica: replica(&r.container),
             method: clip(&r.method, 16).to_owned(),
@@ -310,9 +315,9 @@ impl Output {
 #[derive(Debug, Serialize)]
 pub struct BuildLogRow {
     pub ts: String,
-    pub project_id: i64,
-    pub service_id: i64,
-    pub deployment_id: i64,
+    pub project_id: Uuid,
+    pub service_id: Uuid,
+    pub deployment_id: Uuid,
     pub level: &'static str,
     pub message: String,
 }
@@ -320,9 +325,9 @@ pub struct BuildLogRow {
 impl BuildLogRow {
     pub fn new(
         at: OffsetDateTime,
-        project: i64,
-        service: i64,
-        deployment: i64,
+        project: Uuid,
+        service: Uuid,
+        deployment: Uuid,
         text: &str,
     ) -> Self {
         let message = clip(text, MAX_MESSAGE);
@@ -341,7 +346,7 @@ impl BuildLogRow {
 #[derive(Serialize)]
 struct HostOut {
     ts: String,
-    server_id: i64,
+    server_id: Uuid,
     cpu_cores: f64,
     cores: u32,
     mem_used: u64,
@@ -356,10 +361,10 @@ struct HostOut {
 #[derive(Serialize)]
 struct ContainerOut {
     ts: String,
-    server_id: i64,
-    project_id: i64,
-    service_id: i64,
-    deployment_id: i64,
+    server_id: Uuid,
+    project_id: Uuid,
+    service_id: Uuid,
+    deployment_id: Uuid,
     replica: String,
     cpu_cores: f64,
     cpu_limit: f64,
@@ -374,10 +379,10 @@ struct ContainerOut {
 #[derive(Serialize)]
 struct LogOut {
     ts: String,
-    server_id: i64,
-    project_id: i64,
-    service_id: i64,
-    deployment_id: i64,
+    server_id: Uuid,
+    project_id: Uuid,
+    service_id: Uuid,
+    deployment_id: Uuid,
     replica: String,
     stream: String,
     level: &'static str,
@@ -388,10 +393,10 @@ struct LogOut {
 #[derive(Serialize)]
 struct HttpOut {
     ts: String,
-    server_id: i64,
-    project_id: i64,
-    service_id: i64,
-    deployment_id: i64,
+    server_id: Uuid,
+    project_id: Uuid,
+    service_id: Uuid,
+    deployment_id: Uuid,
     replica: String,
     method: String,
     host: String,

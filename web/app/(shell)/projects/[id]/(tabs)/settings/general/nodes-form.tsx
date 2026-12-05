@@ -19,8 +19,8 @@ export const NodesCard = ({
   id,
   nodeIds
 }: {
-  id: number;
-  nodeIds: number[];
+  id: string;
+  nodeIds: string[];
 }) => {
   const servers = useQuery(queries.servers());
   const [some, setSome] = useState(nodeIds.length > 0);

@@ -13,6 +13,7 @@
 use sqlx::PgConnection;
 use sqlx::types::Json;
 use time::OffsetDateTime;
+use uuid::Uuid;
 
 use super::snapshot::Snapshot;
 use super::{is_ip, placements, reclaimable, stale};
@@ -84,7 +85,11 @@ pub async fn check(
 /// Finds or claims the snapshot's server and records what it runs, in one
 /// write transaction. Says whether pages would now draw anything
 /// differently.
-pub async fn apply(store: &Store, snapshot: &Snapshot, token_id: i64) -> Result<bool, IngestError> {
+pub async fn apply(
+    store: &Store,
+    snapshot: &Snapshot,
+    token_id: Uuid,
+) -> Result<bool, IngestError> {
     let mut tx = store.write().await?;
     // Taken once the write lock is held, so `last_seen_at` never lags a
     // commit that waited for it.
@@ -262,7 +267,7 @@ async fn create(
     snapshot: &Snapshot,
     now: OffsetDateTime,
 ) -> Result<Server, sqlx::Error> {
-    let id = sqlx::query_scalar::<_, i64>(
+    let id = sqlx::query_scalar::<_, Uuid>(
         "INSERT INTO servers (name, hostname, labels, created_at, updated_at)
          VALUES ($1, $2, '{}', $3, $4) RETURNING id",
     )
@@ -303,7 +308,7 @@ async fn unclaimed(
     snapshot: &Snapshot,
 ) -> Result<Option<Server>, IngestError> {
     let host = snapshot.hostname.as_str();
-    let by_host = sqlx::query_scalar::<_, i64>(
+    let by_host = sqlx::query_scalar::<_, Uuid>(
         "SELECT id FROM servers
            WHERE machine_id IS NULL AND deleted_at IS NULL AND hostname = $1
            ORDER BY id LIMIT 1",
@@ -314,7 +319,7 @@ async fn unclaimed(
     let by_name = match by_host {
         Some(id) => Some(id),
         None => {
-            sqlx::query_scalar::<_, i64>(
+            sqlx::query_scalar::<_, Uuid>(
                 "SELECT id FROM servers
                    WHERE machine_id IS NULL AND deleted_at IS NULL AND name = $1
                    ORDER BY id LIMIT 1",
@@ -330,7 +335,7 @@ async fn unclaimed(
     if is_ip(host) {
         return Ok(None);
     }
-    let candidates = sqlx::query_as::<_, (i64, String, String)>(
+    let candidates = sqlx::query_as::<_, (Uuid, String, String)>(
         "SELECT id, name, hostname FROM servers
            WHERE machine_id IS NULL AND deleted_at IS NULL ORDER BY id",
     )
@@ -365,7 +370,7 @@ async fn reclaimable_named(
     now: OffsetDateTime,
 ) -> Result<Option<Server>, IngestError> {
     let host = snapshot.hostname.as_str();
-    let ids = sqlx::query_as::<_, (i64, bool)>(
+    let ids = sqlx::query_as::<_, (Uuid, bool)>(
         "SELECT id, hostname = $1 AS by_hostname FROM servers
            WHERE (hostname = $1 OR name = $1) AND machine_id IS NOT NULL AND machine_id != $2
              AND deleted_at IS NULL AND node_index IS NOT NULL
@@ -448,10 +453,10 @@ async fn speaks_for(
 async fn release_machine_id(
     db: &mut PgConnection,
     machine: &str,
-    server: i64,
+    server: Uuid,
     now: OffsetDateTime,
 ) -> Result<(), IngestError> {
-    let others = sqlx::query_as::<_, (i64, String)>(
+    let others = sqlx::query_as::<_, (Uuid, String)>(
         "SELECT id, name FROM servers WHERE machine_id = $1 AND id != $2",
     )
     .bind(machine)
@@ -483,7 +488,7 @@ async fn release_machine_id(
     Ok(())
 }
 
-async fn has_services(db: &mut PgConnection, server: i64) -> Result<bool, sqlx::Error> {
+async fn has_services(db: &mut PgConnection, server: Uuid) -> Result<bool, sqlx::Error> {
     sqlx::query_scalar::<_, bool>("SELECT EXISTS (SELECT 1 FROM services WHERE server_id = $1)")
         .bind(server)
         .fetch_one(db)
@@ -497,7 +502,7 @@ async fn by_machine_id(
     if machine.is_empty() {
         return Ok(None);
     }
-    let id = sqlx::query_scalar::<_, i64>("SELECT id FROM servers WHERE machine_id = $1")
+    let id = sqlx::query_scalar::<_, Uuid>("SELECT id FROM servers WHERE machine_id = $1")
         .bind(machine)
         .fetch_optional(&mut *db)
         .await?;

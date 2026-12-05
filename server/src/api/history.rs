@@ -17,6 +17,7 @@ use axum::response::{IntoResponse, Response};
 use serde::de::DeserializeOwned;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
+use uuid::Uuid;
 
 use super::model::{
     HistoryError, HistoryErrorCode, HistoryInvalid, HistorySeries, HistorySeriesParams,
@@ -125,7 +126,7 @@ impl<S: Send + Sync, T: DeserializeOwned> FromRequestParts<S> for Params<T> {
 }
 
 /// The scope, or 422 for one that needs an id without it.
-fn scope(scope: super::model::HistoryScope, id: Option<i64>) -> Result<Scope, HistoryFailure> {
+fn scope(scope: super::model::HistoryScope, id: Option<Uuid>) -> Result<Scope, HistoryFailure> {
     Scope::new(scope, id).map_err(|err| HistoryFailure::Invalid(err.message))
 }
 

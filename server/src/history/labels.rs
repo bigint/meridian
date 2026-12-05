@@ -2,6 +2,7 @@
 //! they are called now, read once per request.
 
 use std::collections::BTreeMap;
+use uuid::Uuid;
 
 use super::OTHER;
 use crate::store::Store;
@@ -16,8 +17,8 @@ pub struct Labeler {
 
 #[derive(Debug)]
 struct Names {
-    services: BTreeMap<i64, String>,
-    servers: BTreeMap<i64, String>,
+    services: BTreeMap<Uuid, String>,
+    servers: BTreeMap<Uuid, String>,
 }
 
 impl Labeler {
@@ -29,13 +30,13 @@ impl Labeler {
         let names = if let Some(names) = self.names.take() {
             names
         } else {
-            let services = sqlx::query_as::<_, (i64, String)>("SELECT id, name FROM services")
+            let services = sqlx::query_as::<_, (Uuid, String)>("SELECT id, name FROM services")
                 .fetch_all(self.store.read())
                 .await?
                 .into_iter()
                 .collect();
             // Deleted servers too: history outlives them.
-            let servers = sqlx::query_as::<_, (i64, String)>("SELECT id, name FROM servers")
+            let servers = sqlx::query_as::<_, (Uuid, String)>("SELECT id, name FROM servers")
                 .fetch_all(self.store.read())
                 .await?
                 .into_iter()
@@ -46,7 +47,7 @@ impl Labeler {
     }
 
     /// A service's name, or "deleted service <id>" when it is gone.
-    pub async fn service(&mut self, id: i64) -> Result<String, sqlx::Error> {
+    pub async fn service(&mut self, id: Uuid) -> Result<String, sqlx::Error> {
         Ok(self
             .names()
             .await?
@@ -57,7 +58,7 @@ impl Labeler {
     }
 
     /// A server's name, deleted ones included, or "server <id>".
-    pub async fn server(&mut self, id: i64) -> Result<String, sqlx::Error> {
+    pub async fn server(&mut self, id: Uuid) -> Result<String, sqlx::Error> {
         Ok(self
             .names()
             .await?
@@ -68,7 +69,7 @@ impl Labeler {
     }
 
     /// A container as "<server> · <first 12 characters of its id>".
-    pub async fn replica(&mut self, server_id: i64, replica: &str) -> Result<String, sqlx::Error> {
+    pub async fn replica(&mut self, server_id: Uuid, replica: &str) -> Result<String, sqlx::Error> {
         let short: String = replica.chars().take(12).collect();
         Ok(format!("{} · {short}", self.server(server_id).await?))
     }
@@ -81,7 +82,7 @@ impl Labeler {
         if group == OTHER {
             return Ok("Other".to_owned());
         }
-        let id = |text: &str| text.parse::<i64>().unwrap_or(0);
+        let id = |text: &str| text.parse::<Uuid>().unwrap_or_default();
         match by {
             "service" => self.service(id(group)).await,
             "server" => self.server(id(group)).await,

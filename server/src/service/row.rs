@@ -4,14 +4,15 @@
 use sqlx::types::Json;
 use sqlx::{PgConnection, PgExecutor};
 use time::{Duration, OffsetDateTime};
+use uuid::Uuid;
 
 use super::Settings;
 
 /// A row of `services`, with its project's name.
 #[derive(Clone, Debug, sqlx::FromRow)]
 pub struct Service {
-    pub id: i64,
-    pub project_id: i64,
+    pub id: Uuid,
+    pub project_id: Uuid,
     pub project_name: String,
     pub name: String,
     /// What runs.
@@ -21,7 +22,7 @@ pub struct Service {
     /// The node a service with a volume is pinned to (see `placement`).
     /// It is kept after the volume is removed, so the node its data is on
     /// is remembered; a service that never had a volume has none.
-    pub server_id: Option<i64>,
+    pub server_id: Option<Uuid>,
     /// The branch head Meridian last saw, for a repository service; for an
     /// image service, its image pinned to the digest Meridian last saw its
     /// tag name.
@@ -33,7 +34,7 @@ pub struct Service {
 }
 
 /// The service with this id.
-pub async fn get(db: impl PgExecutor<'_>, id: i64) -> Result<Option<Service>, sqlx::Error> {
+pub async fn get(db: impl PgExecutor<'_>, id: Uuid) -> Result<Option<Service>, sqlx::Error> {
     sqlx::query_as::<_, Service>(
         "SELECT services.id, project_id, projects.name AS project_name, services.name,
              settings, draft, server_id, last_head, auto_deploy_paused_at, variables_changed_at
@@ -60,7 +61,7 @@ pub async fn auto_deploying(db: impl PgExecutor<'_>) -> Result<Vec<Service>, sql
 }
 
 /// The services with these ids, in id order.
-pub async fn with_ids(db: impl PgExecutor<'_>, ids: &[i64]) -> Result<Vec<Service>, sqlx::Error> {
+pub async fn with_ids(db: impl PgExecutor<'_>, ids: &[Uuid]) -> Result<Vec<Service>, sqlx::Error> {
     sqlx::query_as::<_, Service>(
         "SELECT services.id, project_id, projects.name AS project_name, services.name,
              settings, draft, server_id, last_head, auto_deploy_paused_at, variables_changed_at
@@ -74,7 +75,10 @@ pub async fn with_ids(db: impl PgExecutor<'_>, ids: &[i64]) -> Result<Vec<Servic
 
 /// The service's domains in the order they were added: the first is its
 /// public one.
-pub async fn domains(db: impl PgExecutor<'_>, service_id: i64) -> Result<Vec<String>, sqlx::Error> {
+pub async fn domains(
+    db: impl PgExecutor<'_>,
+    service_id: Uuid,
+) -> Result<Vec<String>, sqlx::Error> {
     sqlx::query_scalar::<_, String>(
         "SELECT name FROM service_domains WHERE service_id = $1 ORDER BY id",
     )
@@ -86,7 +90,7 @@ pub async fn domains(db: impl PgExecutor<'_>, service_id: i64) -> Result<Vec<Str
 /// Records the branch head, or the pinned image, Meridian last saw.
 pub async fn set_head(
     db: impl PgExecutor<'_>,
-    id: i64,
+    id: Uuid,
     sha: &str,
     now: OffsetDateTime,
 ) -> Result<(), sqlx::Error> {
@@ -102,7 +106,7 @@ pub async fn set_head(
 /// Makes `settings` what runs, dropping any draft.
 pub async fn set_settings(
     db: impl PgExecutor<'_>,
-    id: i64,
+    id: Uuid,
     settings: &Settings,
     now: OffsetDateTime,
 ) -> Result<(), sqlx::Error> {
@@ -119,7 +123,7 @@ pub async fn set_settings(
 /// Pauses auto-deploy, so pushes only record the head.
 pub async fn pause_auto_deploy(
     db: impl PgExecutor<'_>,
-    id: i64,
+    id: Uuid,
     now: OffsetDateTime,
 ) -> Result<(), sqlx::Error> {
     sqlx::query("UPDATE services SET auto_deploy_paused_at = $1, updated_at = $2 WHERE id = $3")
@@ -143,7 +147,7 @@ const DROP_VOLUMES_FOR: Duration = Duration::days(30);
 /// before it does.
 pub async fn remember_deleted(
     conn: &mut PgConnection,
-    ids: &[i64],
+    ids: &[Uuid],
     now: OffsetDateTime,
 ) -> Result<(), sqlx::Error> {
     sqlx::query("DELETE FROM deleted_services WHERE deleted_at < $1")
@@ -170,8 +174,8 @@ pub async fn remember_deleted(
 pub async fn deleted_with_volume(
     db: impl PgExecutor<'_>,
     now: OffsetDateTime,
-) -> Result<Vec<i64>, sqlx::Error> {
-    sqlx::query_scalar::<_, i64>(
+) -> Result<Vec<Uuid>, sqlx::Error> {
+    sqlx::query_scalar::<_, Uuid>(
         "SELECT service_id FROM deleted_services WHERE deleted_at >= $1 ORDER BY service_id",
     )
     .bind(now.saturating_sub(DROP_VOLUMES_FOR))

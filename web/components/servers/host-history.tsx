@@ -19,14 +19,14 @@ type Series = components["schemas"]["HistorySeries"];
 const HOST =
   "cpu_percent,cpu,memory_percent,memory,load1,disk_used,network_rx,network_tx,disk_read,disk_write,requests";
 
-const useHost = (id: number, range: Range) => {
+const useHost = (id: string, range: Range) => {
   return useQuery(
     queries.historySeries({ scope: "server", id, metrics: HOST, range })
   );
 };
 
 // The host's key figures over the range, each with its sparkline.
-export const HostTiles = ({ id, range }: { id: number; range: Range }) => {
+export const HostTiles = ({ id, range }: { id: string; range: Range }) => {
   const host = useHost(id, range);
   const summary = useQuery(
     queries.historySummary({ scope: "server", id, range })
@@ -106,7 +106,7 @@ export const HostTiles = ({ id, range }: { id: number; range: Range }) => {
 };
 
 // The host's charts, with the deploys to this server marked.
-export const HostCharts = ({ id, range }: { id: number; range: Range }) => {
+export const HostCharts = ({ id, range }: { id: string; range: Range }) => {
   const host = useHost(id, range);
   return (
     <HistoryState query={host}>
@@ -228,7 +228,7 @@ const HostChartGrid = ({ series, range }: { series: Series; range: Range }) => {
 const NO_LINES: ChartSeries[] = [];
 
 // What the proxy on this server carried over the range.
-export const TrafficCard = ({ id, range }: { id: number; range: Range }) => {
+export const TrafficCard = ({ id, range }: { id: string; range: Range }) => {
   const host = useHost(id, range);
   const summary = useQuery(
     queries.historySummary({ scope: "server", id, range })

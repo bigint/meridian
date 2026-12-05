@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 use subtle::ConstantTimeEq as _;
 use time::{Duration, OffsetDateTime};
+use uuid::Uuid;
 
 /// How long a grant reads.
 pub const GRANT_LASTS: Duration = Duration::hours(12);
@@ -23,7 +24,7 @@ type HmacSha256 = Hmac<Sha256>;
 #[derive(Serialize, Deserialize)]
 struct Body {
     #[serde(rename = "u")]
-    user: i64,
+    user: Uuid,
     #[serde(rename = "s", default)]
     subject: Vec<String>,
     #[serde(rename = "e")]
@@ -52,7 +53,7 @@ impl Grants {
     }
 
     /// A grant for `user` to read `subject` until [`GRANT_LASTS`] from `now`.
-    pub fn grant(&self, user: i64, subject: &[&str], now: OffsetDateTime) -> String {
+    pub fn grant(&self, user: Uuid, subject: &[&str], now: OffsetDateTime) -> String {
         let body = Body {
             user,
             subject: subject.iter().map(|s| (*s).to_owned()).collect(),
@@ -66,7 +67,7 @@ impl Grants {
     }
 
     /// The subject `grant` signs for `user`, if it is genuine and current.
-    pub fn verify(&self, grant: &str, user: i64, now: OffsetDateTime) -> Option<Vec<String>> {
+    pub fn verify(&self, grant: &str, user: Uuid, now: OffsetDateTime) -> Option<Vec<String>> {
         let (payload, signature) = grant.split_once('.')?;
         // Compare the text, not decoded bytes: a decoder forgives other
         // spellings of the same bytes.

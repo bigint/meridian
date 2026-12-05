@@ -28,6 +28,7 @@ import { useAction } from "@/lib/api/action";
 import { useIdParam } from "@/lib/api/page";
 import { queries } from "@/lib/api/queries";
 import { useFollowContainers } from "@/lib/use-live";
+import { shortId } from "@/lib/uuid";
 import {
   cancelDeployment,
   redeploy,
@@ -58,11 +59,11 @@ export const DeploymentView = () => {
   const read = useQuery({ ...queries.buildLog(id), meta: { history: true } });
   const serviceId = read.data?.deployment.service_id;
   const owner = useQuery({
-    ...queries.service(serviceId ?? 0),
+    ...queries.service(serviceId ?? ""),
     enabled: serviceId !== undefined
   });
   const list = useQuery({
-    ...queries.deployments(serviceId ?? 0),
+    ...queries.deployments(serviceId ?? ""),
     enabled: serviceId !== undefined
   });
   // The deployment as the service's list has it now; as the log read it
@@ -79,17 +80,17 @@ export const DeploymentView = () => {
   }, [logBehind, refetch]);
   const isActive = owner.data?.active != null && owner.data.active.id === id;
   const logs = useQuery({
-    ...queries.serviceLogs(serviceId ?? 0),
+    ...queries.serviceLogs(serviceId ?? ""),
     enabled: serviceId !== undefined && isActive
   });
   // It goes active before every server has reported its new containers:
   // the view follows them as they do.
   const containers = useQuery({
-    ...queries.serviceLogContainers(serviceId ?? 0),
+    ...queries.serviceLogContainers(serviceId ?? ""),
     enabled: serviceId !== undefined && isActive
   });
   useFollowContainers(
-    queries.serviceLogs(serviceId ?? 0).queryKey,
+    queries.serviceLogs(serviceId ?? "").queryKey,
     logs.data,
     containers.data
   );
@@ -99,12 +100,12 @@ export const DeploymentView = () => {
     alert: true
   });
   const back = useAction({
-    run: (to: number) => rollback(to),
+    run: (to: string) => rollback(to),
     done: (deployment) => ({ to: `/deployments/${deployment.id}` }),
     alert: true
   });
   const again = useAction({
-    run: (service: number) => redeploy(service),
+    run: (service: string) => redeploy(service),
     done: (deployment) => ({ to: `/deployments/${deployment.id}` }),
     alert: true
   });
@@ -119,7 +120,7 @@ export const DeploymentView = () => {
     const s = owner.data;
     crumbs.push({ label: s.project.name, href: `/projects/${s.project.id}` });
     crumbs.push({ label: s.name, href: `/services/${s.id}` });
-    crumbs.push({ label: `Deployment #${id}` });
+    crumbs.push({ label: `Deployment #${shortId(id)}` });
   }
   useCrumbs(crumbs);
 
@@ -146,7 +147,7 @@ export const DeploymentView = () => {
     <div className="flex flex-col gap-5">
       <AutoRefresh />
       <PageHeader
-        title={`Deployment #${d.id}`}
+        title={`Deployment #${shortId(d.id)}`}
         icon="deploying"
         badge={
           <>
@@ -207,7 +208,7 @@ export const DeploymentView = () => {
             disabled={busy}
             onConfirm={() => back.mutate(target.id)}
           >
-            Roll back to #{target.id}
+            Roll back to #{shortId(target.id)}
           </RollbackButton>
         )}
         {/* With changes staged, the service page's Deploy changes is the one

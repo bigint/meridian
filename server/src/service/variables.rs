@@ -3,6 +3,7 @@
 //! runs with the values it was made with.
 
 use std::collections::BTreeMap;
+use uuid::Uuid;
 
 use super::Settings;
 use crate::vault::{Binding, Vault, VaultError};
@@ -11,13 +12,13 @@ use crate::vault::{Binding, Vault, VaultError};
 pub enum VariablesError {
     #[error("service {service}: variables")]
     Vault {
-        service: i64,
+        service: Uuid,
         #[source]
         source: VaultError,
     },
     #[error("service {service}: variables")]
     Json {
-        service: i64,
+        service: Uuid,
         #[source]
         source: serde_json::Error,
     },
@@ -63,7 +64,7 @@ pub fn env(
 /// they open for no other.
 pub fn seal_deployment_variables(
     vault: &Vault,
-    service: i64,
+    service: Uuid,
     vars: &BTreeMap<String, String>,
 ) -> Result<Vec<u8>, VariablesError> {
     let plain =
@@ -76,7 +77,7 @@ pub fn seal_deployment_variables(
 /// Opens variables [`seal_deployment_variables`] sealed for the same service.
 pub fn open_deployment_variables(
     vault: &Vault,
-    service: i64,
+    service: Uuid,
     sealed: &[u8],
 ) -> Result<BTreeMap<String, String>, VariablesError> {
     let plain = vault
@@ -88,7 +89,7 @@ pub fn open_deployment_variables(
 /// Seals one variable as it is stored, bound to the service and the name.
 pub fn seal_variable(
     vault: &Vault,
-    service: i64,
+    service: Uuid,
     name: &str,
     value: &str,
 ) -> Result<Vec<u8>, VariablesError> {
@@ -100,7 +101,7 @@ pub fn seal_variable(
 /// Opens a variable [`seal_variable`] sealed.
 pub fn open_variable(
     vault: &Vault,
-    service: i64,
+    service: Uuid,
     name: &str,
     sealed: &[u8],
 ) -> Result<String, VariablesError> {

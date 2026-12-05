@@ -10,6 +10,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
+use uuid::Uuid;
 
 use super::error::ApiError;
 use super::extract::{JsonBody, Path};
@@ -68,7 +69,7 @@ async fn run_project_query(
     Path(IdParams { id }): Path<IdParams>,
     JsonBody(body): JsonBody<QueryRequest>,
 ) -> Result<Response, ApiError> {
-    let project = sqlx::query_scalar::<_, i64>("SELECT id FROM projects WHERE id = $1")
+    let project = sqlx::query_scalar::<_, Uuid>("SELECT id FROM projects WHERE id = $1")
         .bind(id)
         .fetch_optional(state.store.read())
         .await?;
@@ -82,7 +83,7 @@ async fn run_project_query(
 /// history down (503), or what is wrong with the request (422).
 async fn answer(
     state: &AppState,
-    project: Option<i64>,
+    project: Option<Uuid>,
     body: QueryRequest,
 ) -> Result<Response, ApiError> {
     let ch = &state.clickhouse;

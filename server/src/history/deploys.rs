@@ -8,6 +8,7 @@
 //! shows with the deployment that replaced it.
 
 use std::collections::HashMap;
+use uuid::Uuid;
 
 use time::OffsetDateTime;
 
@@ -22,8 +23,8 @@ const MAX_DEPLOYS: usize = 200;
 /// A deployment row as read, before it becomes a `Live`.
 #[derive(sqlx::FromRow)]
 struct Row {
-    id: i64,
-    service_id: i64,
+    id: Uuid,
+    service_id: Uuid,
     status: String,
     created_at: OffsetDateTime,
     started_at: Option<OffsetDateTime>,
@@ -33,8 +34,8 @@ struct Row {
 
 /// A deployment that was live after the range began.
 struct Live {
-    id: i64,
-    service_id: i64,
+    id: Uuid,
+    service_id: Uuid,
     active: bool,
     began: i64,
     finished: i64,
@@ -48,26 +49,26 @@ pub(super) async fn deploys(
     from: i64,
     to: i64,
 ) -> Result<Vec<DeployMarker>, sqlx::Error> {
-    let (mut service, mut project, mut server, mut only) = (0, 0, 0, 0);
+    let (mut service, mut project, mut server, mut only) = (None, None, None, None);
     match scope {
         Scope::Fleet => {}
-        Scope::Server(id) => server = id,
-        Scope::Project(id) => project = id,
-        Scope::Service(id) => service = id,
+        Scope::Server(id) => server = Some(id),
+        Scope::Project(id) => project = Some(id),
+        Scope::Service(id) => service = Some(id),
         Scope::Deployment(id) => {
             // Its service's, to find when it went live.
             let of =
-                sqlx::query_scalar::<_, i64>("SELECT service_id FROM deployments WHERE id = $1")
+                sqlx::query_scalar::<_, Uuid>("SELECT service_id FROM deployments WHERE id = $1")
                     .bind(id)
                     .fetch_optional(store.read())
                     .await?;
             let Some(of) = of else {
                 return Ok(Vec::new());
             };
-            (service, only) = (of, id);
+            (service, only) = (Some(of), Some(id));
         }
     }
-    // A scope id of 0 doesn't filter; a server's are those of the services
+    // No scope id doesn't filter; a server's are those of the services
     // whose unit (`desired::key`) it reported, placed there. The newest
     // 2,000.
     let rows: Vec<Live> = sqlx::query_as::<_, Row>(
@@ -76,9 +77,9 @@ pub(super) async fn deploys(
              services.name AS service_name
            FROM deployments JOIN services ON services.id = deployments.service_id
            WHERE deployments.status IN ('active', 'removed') AND deployments.finished_at >= to_timestamp($1::bigint)
-             AND ($2::bigint = 0 OR deployments.service_id = $2)
-             AND ($3::bigint = 0 OR services.project_id = $3)
-             AND ($4::bigint = 0 OR EXISTS (
+             AND ($2::uuid IS NULL OR deployments.service_id = $2)
+             AND ($3::uuid IS NULL OR services.project_id = $3)
+             AND ($4::uuid IS NULL OR EXISTS (
                SELECT 1 FROM unit_reports
                WHERE unit_reports.server_id = $4
                  AND unit_reports.unit_key = 'svc-' || services.id || '-0'
@@ -103,13 +104,13 @@ pub(super) async fn deploys(
     })
     .collect();
 
-    let mut removed: HashMap<i64, Vec<&Live>> = HashMap::new();
+    let mut removed: HashMap<Uuid, Vec<&Live>> = HashMap::new();
     for row in rows.iter().filter(|r| !r.active) {
         removed.entry(row.service_id).or_default().push(row);
     }
     let mut out: Vec<DeployMarker> = rows
         .iter()
-        .filter(|r| only == 0 || r.id == only)
+        .filter(|r| only.is_none_or(|only| r.id == only))
         .filter_map(|r| {
             let at = if r.active {
                 Some(r.finished)

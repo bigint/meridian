@@ -80,7 +80,7 @@ export const TrafficView = () => {
   );
   // Service names by id, for the requests list.
   const names = new Map(
-    services.map((l) => [Number(l.group), l.label] as const)
+    services.map((l) => [l.group as string, l.label] as const)
   );
   const total = summary.data?.tiles.find((t) => t.key === "requests")?.value;
   // What the stored data can't cover of the range asked, said once.
@@ -108,15 +108,12 @@ export const TrafficView = () => {
           Service
           <select
             value={serviceId ?? ""}
-            onChange={(e) =>
-              setServiceId(e.target.value ? Number(e.target.value) : null)
-            }
+            onChange={(e) => setServiceId(e.target.value || null)}
           >
             <option value="">All services</option>
-            {serviceId &&
-              !services.some((l) => Number(l.group) === serviceId) && (
-                <option value={serviceId}>Service {serviceId}</option>
-              )}
+            {serviceId && !services.some((l) => l.group === serviceId) && (
+              <option value={serviceId}>Service {serviceId}</option>
+            )}
             {services.map((l) => (
               <option key={l.group} value={l.group ?? ""}>
                 {l.label}

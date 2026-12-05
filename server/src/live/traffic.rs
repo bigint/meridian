@@ -3,6 +3,7 @@
 
 use meridian_proto::access::{ACCESS_MSG, AccessLine};
 use tokio::time::Instant;
+use uuid::Uuid;
 
 use super::Hub;
 use super::frames::{Batch, Sourced, to_page};
@@ -21,7 +22,7 @@ fn is_request(message: &str) -> bool {
 impl Hub {
     /// Hands a batch from server `server`'s proxy (placement `proxy`) to the
     /// Traffic page's readers: every request line, and the batch's notices.
-    pub(super) fn relay_traffic(&self, server: i64, proxy: i64, mut batch: Batch) {
+    pub(super) fn relay_traffic(&self, server: Uuid, proxy: Uuid, mut batch: Batch) {
         let now = Instant::now();
         if !self.registry().leases.traffic_read(FLEET, server, now) {
             return;

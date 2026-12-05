@@ -43,7 +43,7 @@ pub(super) async fn claim(
         Err(why) => {
             // It can't build as made, and claiming it again won't change
             // that: it fails, and the next claim takes the next one.
-            tracing::warn!(deployment = d.id, error = %why, "build variables");
+            tracing::warn!(deployment = %d.id, error = %why, "build variables");
             deployments::set_status(&mut *tx, d.id, Status::Failed, Some(&why), now).await?;
             tx.commit().await?;
             state.live.changed();

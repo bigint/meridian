@@ -18,6 +18,7 @@ import type { components } from "@/lib/api/schema";
 import type { Look } from "@/lib/states";
 import { formatNumber, sentenceCase } from "@/lib/text";
 import { clockUtc } from "@/lib/time";
+import { shortId } from "@/lib/uuid";
 
 // How a container's Docker state and health check show: a tone, an icon and
 // a word. One Docker doesn't name here shows as its own word, quietly.
@@ -70,16 +71,16 @@ export const PlacementLogsView = () => {
   const read = useQuery(queries.placementLogs(id));
   const p = read.data?.placement;
   const server = useQuery({
-    ...queries.server(p?.server.id ?? 0),
+    ...queries.server(p?.server.id ?? ""),
     enabled: p != null
   });
   const serviceId = p?.service?.id;
   const service = useQuery({
-    ...queries.service(serviceId ?? 0),
+    ...queries.service(serviceId ?? ""),
     enabled: serviceId != null
   });
   const list = useQuery({
-    ...queries.deployments(serviceId ?? 0),
+    ...queries.deployments(serviceId ?? ""),
     enabled: serviceId != null
   });
   const crumbs: Crumb[] = [{ label: "Servers", href: "/servers" }];
@@ -127,7 +128,7 @@ export const PlacementLogsView = () => {
                   <>
                     {" · "}
                     <Link href={`/deployments/${deploymentId}`}>
-                      deployment #{deploymentId}
+                      deployment #{shortId(deploymentId)}
                     </Link>
                   </>
                 ) : guess === "unclear" ? (
@@ -143,7 +144,7 @@ export const PlacementLogsView = () => {
                     <span data-tooltip="This container's placement doesn't name its deployment: this one built the same image">
                       {" · "}built by{" "}
                       <Link href={`/deployments/${guess.id}`}>
-                        deployment #{guess.id}
+                        deployment #{shortId(guess.id)}
                       </Link>{" "}
                       (matched by image)
                     </span>

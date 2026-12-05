@@ -71,6 +71,7 @@ mod viewer;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
+use uuid::Uuid;
 
 use axum::Router;
 use axum::routing::get;
@@ -105,8 +106,8 @@ const SWEEP_EVERY: Duration = Duration::from_mins(1);
 /// A container someone reads, as the hub needs it.
 #[derive(Clone, Debug, PartialEq, Eq, sqlx::FromRow)]
 pub struct Placement {
-    pub id: i64,
-    pub server_id: i64,
+    pub id: Uuid,
+    pub server_id: Uuid,
     pub container_id: String,
 }
 
@@ -167,7 +168,7 @@ impl Hub {
 
     /// Hangs up the agent lines that authenticated with the token, once it
     /// is revoked, rather than at their next recheck.
-    pub fn disconnect_token(&self, token_id: i64) {
+    pub fn disconnect_token(&self, token_id: Uuid) {
         let lines: Vec<_> = self.registry().tokens.members(&token_id).cloned().collect();
         for outbox in lines {
             refuse(outbox);
@@ -175,18 +176,18 @@ impl Hub {
     }
 
     /// Closes the browser streams of a session that ended.
-    pub fn end_session(&self, session_id: i64) {
+    pub fn end_session(&self, session_id: Uuid) {
         self.close_readers(|_, session| session == session_id);
     }
 
     /// Closes the browser streams of the user's other sessions, after a
     /// password change ended them.
-    pub fn end_other_sessions(&self, user_id: i64, keep_session_id: i64) {
+    pub fn end_other_sessions(&self, user_id: Uuid, keep_session_id: Uuid) {
         self.close_readers(|user, session| user == user_id && session != keep_session_id);
     }
 
     /// Sends a build's new log text to the pages that watch the deployment.
-    pub fn build_log(&self, deployment_id: i64, text: &str) {
+    pub fn build_log(&self, deployment_id: Uuid, text: &str) {
         let registry = self.registry();
         if registry.builds.any(&deployment_id) {
             registry
@@ -220,7 +221,7 @@ impl Hub {
 
     /// Tells a server's agent to stream stats for a lease, at most once per
     /// renew gap however many pages watch.
-    fn watch(&self, server: i64) {
+    fn watch(&self, server: Uuid) {
         let mut registry = self.registry();
         if registry.leases.watch(server, Instant::now()) {
             registry
@@ -250,7 +251,7 @@ impl Hub {
         );
     }
 
-    fn close_readers(&self, matches: impl Fn(i64, i64) -> bool) {
+    fn close_readers(&self, matches: impl Fn(Uuid, Uuid) -> bool) {
         for reader in self.registry().readers.values() {
             if matches(reader.user, reader.session) {
                 reader.outbox.close();

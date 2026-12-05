@@ -10,6 +10,7 @@
 use std::collections::HashSet;
 use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
+use uuid::Uuid;
 
 use cap_std::ambient_authority;
 use cap_std::fs::{Dir, OpenOptions, OpenOptionsExt as _};
@@ -48,7 +49,7 @@ pub enum SourceError {
 /// Fetches build `id`'s source and unpacks it into `dir`, which it makes.
 pub(super) async fn fetch(
     api: &Api,
-    id: i64,
+    id: Uuid,
     dir: &Path,
     cancel: &CancellationToken,
 ) -> Result<(), SourceError> {

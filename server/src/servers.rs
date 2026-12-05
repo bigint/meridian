@@ -3,6 +3,7 @@
 //! keeps a copy that drifts.
 
 use std::collections::BTreeMap;
+use uuid::Uuid;
 
 use serde::{Deserialize, Serialize};
 use sqlx::PgExecutor;
@@ -53,7 +54,7 @@ impl Role {
 /// ```
 #[derive(Clone, Debug, sqlx::FromRow)]
 pub struct Server {
-    pub id: i64,
+    pub id: Uuid,
     /// The machine's `/etc/machine-id`, once an agent has reported from it.
     pub machine_id: Option<String>,
     pub name: String,
@@ -116,7 +117,7 @@ pub fn short_name(name: &str) -> &str {
 }
 
 /// The server with this id, deleted or not.
-pub async fn get(db: impl PgExecutor<'_>, id: i64) -> Result<Option<Server>, sqlx::Error> {
+pub async fn get(db: impl PgExecutor<'_>, id: Uuid) -> Result<Option<Server>, sqlx::Error> {
     sqlx::query_as::<_, Server>(
         "SELECT id, machine_id, name, hostname, labels,
              latitude, longitude, agent_version, interval_seconds, last_seen_at, node_seen_at,

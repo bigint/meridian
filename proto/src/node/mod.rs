@@ -13,6 +13,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::net::IpAddr;
 use std::time::Duration;
+use uuid::Uuid;
 
 use serde::{Deserialize, Serialize};
 
@@ -91,7 +92,7 @@ pub fn private_domain(service: &str) -> String {
 
 /// The Docker volume that holds a service's data on the node it runs on:
 /// `meridian-svc-<service>`.
-pub fn volume_name(service: i64) -> String {
+pub fn volume_name(service: Uuid) -> String {
     format!("meridian-svc-{service}")
 }
 
@@ -108,7 +109,7 @@ pub struct Desired {
     pub revision: String,
     /// The server it is for. One deleted and joined again is a new server
     /// to Meridian, which has none of what the old one reported.
-    pub server: i64,
+    pub server: Uuid,
     /// This node's container subnet, `10.211.3.0/24`, which it advertises
     /// to the tailnet as a subnet route; empty on a server that runs no
     /// units.
@@ -138,14 +139,14 @@ pub struct Desired {
     /// node's own copy, when it runs one, goes first in its answers; these
     /// are for the rest, and for a service that runs on one node only.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub internal: BTreeMap<i64, BTreeMap<String, Vec<IpAddr>>>,
+    pub internal: BTreeMap<Uuid, BTreeMap<String, Vec<IpAddr>>>,
     pub units: Vec<Unit>,
     /// Keys of units this server should remove.
     pub remove: Vec<String>,
     /// Services that were deleted: this server deletes each one's volume,
     /// [`volume_name`], with the data in it, once no container uses it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub drop_volumes: Vec<i64>,
+    pub drop_volumes: Vec<Uuid>,
 }
 
 /// The Cloudflare Tunnel every node runs a connector of, beside the proxy.
@@ -172,9 +173,9 @@ impl fmt::Debug for Tunnel {
 pub struct Unit {
     /// `svc-<service>-0`.
     pub key: String,
-    pub project: i64,
-    pub service: i64,
-    pub deployment: i64,
+    pub project: Uuid,
+    pub service: Uuid,
+    pub deployment: Uuid,
     /// The image to run: `repo:tag@sha256:…`, built here or pinned by
     /// Meridian to the digest its tag named when it was deployed.
     pub image: String,
@@ -334,7 +335,7 @@ pub struct UnitReport {
     pub key: String,
     /// The deployment the unit runs; 0 for a unit removed that the node
     /// never knew, such as one whose first apply was cut short.
-    pub deployment: i64,
+    pub deployment: Uuid,
     pub status: UnitStatus,
     /// Why it failed: at most [`MAX_ERROR_BYTES`].
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -408,7 +409,7 @@ impl fmt::Debug for JoinRequest {
 /// node's container subnet. The installer keeps the roles it joined with itself.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct JoinResult {
-    pub server_id: i64,
+    pub server_id: Uuid,
     /// The server's own agent token: a secret, never logged.
     pub agent_token: String,
     /// A node's container subnet, which its `meridian` network uses; empty

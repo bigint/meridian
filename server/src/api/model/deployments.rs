@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use utoipa::{IntoParams, ToSchema};
+use uuid::Uuid;
 
 use super::common::NamedRef;
 
@@ -29,8 +30,8 @@ pub enum DeploymentStatus {
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct Deployment {
-    pub id: i64,
-    pub service_id: i64,
+    pub id: Uuid,
+    pub service_id: Uuid,
     #[schema(inline)]
     pub kind: DeploymentKind,
     pub commit_sha: String,

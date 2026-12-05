@@ -32,6 +32,7 @@ import { EmptyRow, Table } from "@/components/ui/table";
 import { NoValue } from "@/components/ui/text";
 import { useAction } from "@/lib/api/action";
 import type { components } from "@/lib/api/schema";
+import { shortId } from "@/lib/uuid";
 import { cancelDeployment, retryDeployment, rollback } from "../changes";
 
 type Service = components["schemas"]["ServiceDetail"];
@@ -87,17 +88,17 @@ export const Deployments = ({
 }) => {
   const [filter, setFilter] = useState<Filter>("all");
   const back = useAction({
-    run: (id: number) => rollback(id),
+    run: (id: string) => rollback(id),
     done: (deployment) => ({ to: `/deployments/${deployment.id}` }),
     alert: true
   });
   const retry = useAction({
-    run: (id: number) => retryDeployment(id),
+    run: (id: string) => retryDeployment(id),
     done: (deployment) => ({ to: `/deployments/${deployment.id}` }),
     alert: true
   });
   const cancel = useAction({
-    run: (id: number) => cancelDeployment(id),
+    run: (id: string) => cancelDeployment(id),
     done: (_, id) => ({ notice: `Deployment ${id} cancelled.` }),
     alert: true
   });
@@ -181,7 +182,7 @@ export const Deployments = ({
                         href={`/deployments/${d.id}`}
                         className="font-semibold"
                       >
-                        #{d.id}
+                        #{shortId(d.id)}
                       </Link>{" "}
                       <Badge>{kindWords[d.kind]}</Badge>
                     </th>

@@ -6,6 +6,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use meridian_proto::node::RegistryAuth;
 use sqlx::types::Json as Stored;
+use uuid::Uuid;
 
 use super::convert::{changes, deployment_with_actor, settings_out, source_in};
 use super::registry::{credentials_error, credentials_in};
@@ -44,7 +45,7 @@ pub(super) async fn create_service(
     Path(IdParams { id: project_id }): Path<IdParams>,
     JsonBody(input): JsonBody<ServiceInput>,
 ) -> Result<Response, ApiError> {
-    let project = sqlx::query_scalar::<_, i64>("SELECT id FROM projects WHERE id = $1")
+    let project = sqlx::query_scalar::<_, Uuid>("SELECT id FROM projects WHERE id = $1")
         .bind(project_id)
         .fetch_optional(state.store.read())
         .await?;
@@ -77,7 +78,7 @@ pub(super) async fn create_service(
     let now = store::now();
     let mut tx = state.store.write().await?;
     let stored = Stored(&settings);
-    let inserted = sqlx::query_scalar::<_, i64>(
+    let inserted = sqlx::query_scalar::<_, Uuid>(
         "INSERT INTO services (project_id, name, settings, created_at, updated_at)
            VALUES ($1, $2, $3, $4, $5) RETURNING id",
     )

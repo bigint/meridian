@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
+use uuid::Uuid;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "lowercase")]
@@ -15,7 +16,7 @@ pub enum JumpKind {
 pub struct JumpResult {
     #[schema(inline)]
     pub kind: JumpKind,
-    pub id: i64,
+    pub id: Uuid,
     pub name: String,
 }
 

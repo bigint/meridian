@@ -2,6 +2,7 @@
 //! references by id and name, the string map, and the `{id}` path.
 
 use std::collections::BTreeMap;
+use uuid::Uuid;
 
 use serde::{Deserialize, Serialize};
 use utoipa::openapi::RefOr;
@@ -49,7 +50,7 @@ impl<'r> ToResponse<'r> for NotSignedIn {
 // Something the page links to: a server, a project, a service.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema, sqlx::FromRow)]
 pub struct NamedRef {
-    pub id: i64,
+    pub id: Uuid,
     pub name: String,
 }
 
@@ -63,5 +64,5 @@ pub struct StringMap(pub BTreeMap<String, String>);
 #[derive(Debug, Clone, Copy, Deserialize, IntoParams)]
 #[into_params(parameter_in = Path)]
 pub struct IdParams {
-    pub id: i64,
+    pub id: Uuid,
 }

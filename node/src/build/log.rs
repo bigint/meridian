@@ -5,6 +5,7 @@
 
 use std::fmt::Display;
 use std::time::Duration;
+use uuid::Uuid;
 
 use bytes::Bytes;
 use meridian_proto::build::{MAX_BUILD_LOG_BYTES, MAX_LOG_POST};
@@ -48,7 +49,7 @@ impl BuildLog {
 /// Starts shipping build `id`'s log. A 409 or 404 from Meridian cancels
 /// `build`.
 /// The task ends once every [`BuildLog`] is dropped and the rest is sent.
-pub(super) fn start(api: Api, id: i64, build: CancellationToken) -> (BuildLog, JoinHandle<()>) {
+pub(super) fn start(api: Api, id: Uuid, build: CancellationToken) -> (BuildLog, JoinHandle<()>) {
     let (text, incoming) = mpsc::unbounded_channel();
     let shipper = Shipper {
         api,
@@ -62,7 +63,7 @@ pub(super) fn start(api: Api, id: i64, build: CancellationToken) -> (BuildLog, J
 
 struct Shipper {
     api: Api,
-    id: i64,
+    id: Uuid,
     build: CancellationToken,
     /// The text not yet sent: at most [`MAX_BUILD_LOG_BYTES`], the end of
     /// it, as that is all Meridian keeps.
@@ -185,7 +186,7 @@ impl Shipper {
 
 /// Posts `text` in posts of at most [`MAX_LOG_POST`] bytes, or one empty
 /// post when there is none.
-async fn post_all(api: &Api, id: i64, text: Bytes) -> Sent {
+async fn post_all(api: &Api, id: Uuid, text: Bytes) -> Sent {
     let mut sent = 0;
     loop {
         let mut end = (sent + MAX_LOG_POST).min(text.len());

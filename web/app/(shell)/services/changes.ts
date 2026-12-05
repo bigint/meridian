@@ -9,7 +9,7 @@ type Policy = components["schemas"]["ServiceRestart"]["policy"];
 // what the API made, or throws an ApiError, or Invalid for a form the
 // browser refuses before asking.
 
-const at = (id: number) => ({ params: { path: { id } } });
+const at = (id: string) => ({ params: { path: { id } } });
 
 // The fields each Settings section edits. A section's form sends only its
 // own, so saving one section never undoes what another one staged.
@@ -131,7 +131,7 @@ const edited = (
 // saveDraft stages one Settings section of service id. It reads the service
 // first and lays the section over its draft (or its settings), so only what
 // the form edits changes. Nothing deploys until the changes are applied.
-export const saveDraft = async (id: number, form: FormData): Promise<void> => {
+export const saveDraft = async (id: string, form: FormData): Promise<void> => {
   const raw = field(form, "section");
   if (!(raw in sections)) throw new Error(`No settings section ${raw}`);
   const current = await data(api.GET("/api/services/{id}", at(id)));
@@ -150,46 +150,46 @@ export const saveDraft = async (id: number, form: FormData): Promise<void> => {
 };
 
 // discardDraft drops service id's staged settings.
-export const discardDraft = (id: number): Promise<void> => {
+export const discardDraft = (id: string): Promise<void> => {
   return done(api.DELETE("/api/services/{id}/draft", at(id)));
 };
 
 // applyChanges deploys service id's staged changes, with a build when they
 // need one: the deployment it queued.
-export const applyChanges = (id: number) => {
+export const applyChanges = (id: string) => {
   return data(api.POST("/api/services/{id}/apply", at(id)));
 };
 
 // redeploy deploys service id again as it is set.
-export const redeploy = (id: number) => {
+export const redeploy = (id: string) => {
   return data(api.POST("/api/services/{id}/redeploy", at(id)));
 };
 
 // deployLatest builds service id's branch at its newest commit, with
 // auto-deploy on or off: the deployment it queued.
-export const deployLatest = (id: number) => {
+export const deployLatest = (id: string) => {
   return data(api.POST("/api/services/{id}/deploy-latest", at(id)));
 };
 
 // retryDeployment builds a failed or cancelled deployment's commit again,
 // with the service as it is set now: the deployment it queued.
-export const retryDeployment = (id: number) => {
+export const retryDeployment = (id: string) => {
   return data(api.POST("/api/deployments/{id}/retry", at(id)));
 };
 
 // rollback deploys deployment id again, with its image, settings and
 // variables. Meridian pauses auto-deploy, so the next push can't undo it.
-export const rollback = (id: number) => {
+export const rollback = (id: string) => {
   return data(api.POST("/api/deployments/{id}/rollback", at(id)));
 };
 
 // cancelDeployment stops a queued or building deployment.
-export const cancelDeployment = (id: number): Promise<void> => {
+export const cancelDeployment = (id: string): Promise<void> => {
   return done(api.POST("/api/deployments/{id}/cancel", at(id)));
 };
 
 // resumeAutoDeploy turns deploying on push back on after a rollback.
-export const resumeAutoDeploy = (id: number): Promise<void> => {
+export const resumeAutoDeploy = (id: string): Promise<void> => {
   return done(
     api.POST("/api/services/{id}/auto-deploy", {
       ...at(id),
@@ -200,7 +200,7 @@ export const resumeAutoDeploy = (id: number): Promise<void> => {
 
 // saveVariables replaces service id's variables with the table's rows. A
 // row with no name is dropped. They deploy with the next apply.
-export const saveVariables = (id: number, form: FormData): Promise<void> => {
+export const saveVariables = (id: string, form: FormData): Promise<void> => {
   const names = form.getAll("name");
   const values = form.getAll("value");
   const vars: Record<string, string> = {};
@@ -216,7 +216,7 @@ export const saveVariables = (id: number, form: FormData): Promise<void> => {
 
 // saveRegistry keeps the credentials service id's private registry takes.
 // They apply at once: the next pull signs in with them.
-export const saveRegistry = async (id: number, form: FormData) => {
+export const saveRegistry = async (id: string, form: FormData) => {
   const username = field(form, "username").trim();
   const password = field(form, "password");
   const missing: Record<string, string[]> = {};
@@ -232,18 +232,18 @@ export const saveRegistry = async (id: number, form: FormData) => {
 };
 
 // removeRegistry forgets service id's registry credentials, at once.
-export const removeRegistry = (id: number): Promise<void> => {
+export const removeRegistry = (id: string): Promise<void> => {
   return done(api.DELETE("/api/services/{id}/registry", at(id)));
 };
 
 // deleteService deletes service id; Meridian removes it from its server.
-export const deleteService = (id: number): Promise<void> => {
+export const deleteService = (id: string): Promise<void> => {
   return done(api.DELETE("/api/services/{id}", at(id)));
 };
 
 // addDomain serves the service on one more domain. It takes effect
 // at once: domains aren't staged.
-export const addDomain = async (id: number, form: FormData): Promise<void> => {
+export const addDomain = async (id: string, form: FormData): Promise<void> => {
   const name = field(form, "name").trim();
   if (name === "") throw new Invalid({ name: ["can't be blank"] });
   await done(
@@ -255,7 +255,7 @@ export const addDomain = async (id: number, form: FormData): Promise<void> => {
 };
 
 // removeDomain stops serving the service on one of its own domains.
-export const removeDomain = (id: number, name: string): Promise<void> => {
+export const removeDomain = (id: string, name: string): Promise<void> => {
   return done(
     api.DELETE("/api/services/{id}/domains/{name}", {
       params: { path: { id, name } }

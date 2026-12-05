@@ -3,6 +3,7 @@
 use axum::extract::State;
 use axum::http::StatusCode;
 use sqlx::types::Json as Stored;
+use uuid::Uuid;
 
 use super::convert::{changes, settings_in};
 use crate::api::model::{DraftInput, ErrorBody, FormErrors, IdParams};
@@ -68,7 +69,7 @@ pub(super) async fn discard_service_draft(
 
 async fn set_draft(
     tx: &mut store::Tx,
-    id: i64,
+    id: Uuid,
     draft: Option<Stored<&service::Settings>>,
 ) -> Result<(), sqlx::Error> {
     let at = store::now();

@@ -29,7 +29,7 @@ export type ChartSeries = {
 export type ChartDeploy = {
   at: number | string;
   label: string;
-  deployment_id?: number;
+  deployment_id?: string;
 };
 
 export type ChartKind = "area" | "line" | "bars";

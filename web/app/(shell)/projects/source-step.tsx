@@ -19,7 +19,7 @@ export const SourceStep = ({
   summary
 }: {
   source: "repo" | "image";
-  projectId?: number;
+  projectId?: string;
   summary: (draft: Draft) => React.ReactNode;
 }) => {
   if (source === "image") {
@@ -32,7 +32,7 @@ const RepoStep = ({
   projectId,
   summary
 }: {
-  projectId?: number;
+  projectId?: string;
   summary: (draft: Draft) => React.ReactNode;
 }) => {
   const github = useQuery(queries.github());

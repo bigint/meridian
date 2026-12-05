@@ -13,6 +13,7 @@
 //! delete. It is listed again until the builder says it is gone.
 
 use std::collections::HashSet;
+use uuid::Uuid;
 
 use axum::Json;
 use axum::body::Body;
@@ -107,11 +108,11 @@ async fn read_json<T: DeserializeOwned>(body: Body) -> Result<T, Response> {
 /// `now` along with every deployment that shares their image.
 async fn hand_out(
     conn: &mut PgConnection,
-    builder_id: i64,
+    builder_id: Uuid,
     now: OffsetDateTime,
 ) -> Result<Vec<PruneImage>, sqlx::Error> {
     let batch = i64::try_from(MAX_PRUNE_BATCH).unwrap_or(i64::MAX);
-    let mut rows = sqlx::query_as::<_, (i64, i64, i64)>(
+    let mut rows = sqlx::query_as::<_, (Uuid, Uuid, Uuid)>(
         "SELECT d.id, s.project_id, s.id FROM deployments d
            JOIN services s ON s.id = d.service_id
          WHERE d.builder_id = $1 AND d.image_removed_at IS NOT NULL
@@ -125,7 +126,7 @@ async fn hand_out(
     let room = batch - i64::try_from(rows.len()).unwrap_or(batch);
     if room > 0 {
         let new = unkept(conn, builder_id, room).await?;
-        let ids: Vec<i64> = new.iter().map(|(id, _, _)| *id).collect();
+        let ids: Vec<Uuid> = new.iter().map(|(id, _, _)| *id).collect();
         if !ids.is_empty() {
             sqlx::query(
                 "UPDATE deployments SET image_removed_at = $1
@@ -159,10 +160,10 @@ async fn hand_out(
 /// its node reported it.
 async fn unkept(
     conn: &mut PgConnection,
-    builder_id: i64,
+    builder_id: Uuid,
     limit: i64,
-) -> Result<Vec<(i64, i64, i64)>, sqlx::Error> {
-    sqlx::query_as::<_, (i64, i64, i64)>(
+) -> Result<Vec<(Uuid, Uuid, Uuid)>, sqlx::Error> {
+    sqlx::query_as::<_, (Uuid, Uuid, Uuid)>(
         "WITH kept AS (
            SELECT image FROM deployments
             WHERE status IN ('deploying', 'active') AND image <> ''
@@ -176,7 +177,7 @@ async fn unkept(
            UNION ALL
            SELECT image FROM placements WHERE image IS NOT NULL
          ), kept_ids AS (
-           SELECT substring(image FROM ':d([0-9]{1,18})(@|$)')::BIGINT AS id FROM kept
+           SELECT substring(image FROM ':d([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(@|$)')::UUID AS id FROM kept
          )
          SELECT d.id, s.project_id, s.id FROM deployments d
            JOIN services s ON s.id = d.service_id
@@ -198,7 +199,7 @@ async fn dead_repositories(
     db: impl sqlx::PgExecutor<'_>,
     names: &[String],
 ) -> Result<Vec<String>, sqlx::Error> {
-    let parsed: Vec<(i64, i64)> = names
+    let parsed: Vec<(Uuid, Uuid)> = names
         .iter()
         .filter_map(|name| parse_repository(name))
         .collect::<HashSet<_>>()
@@ -207,9 +208,9 @@ async fn dead_repositories(
     if parsed.is_empty() {
         return Ok(Vec::new());
     }
-    let (projects, services): (Vec<i64>, Vec<i64>) = parsed.into_iter().unzip();
-    let gone = sqlx::query_as::<_, (i64, i64)>(
-        "SELECT r.project, r.service FROM UNNEST($1::BIGINT[], $2::BIGINT[]) AS r(project, service)
+    let (projects, services): (Vec<Uuid>, Vec<Uuid>) = parsed.into_iter().unzip();
+    let gone = sqlx::query_as::<_, (Uuid, Uuid)>(
+        "SELECT r.project, r.service FROM UNNEST($1::UUID[], $2::UUID[]) AS r(project, service)
          WHERE NOT EXISTS (
            SELECT 1 FROM services s WHERE s.id = r.service AND s.project_id = r.project)
          ORDER BY r.project, r.service",
@@ -227,9 +228,9 @@ async fn dead_repositories(
 /// The project and service a repository's name, `<project>-<service>`,
 /// is for; `None` for any other name, or one not written as Meridian
 /// writes it.
-fn parse_repository(name: &str) -> Option<(i64, i64)> {
-    let (project, service) = name.split_once('-')?;
-    let project: i64 = project.parse().ok()?;
-    let service: i64 = service.parse().ok()?;
+fn parse_repository(name: &str) -> Option<(Uuid, Uuid)> {
+    let (project, service) = (name.get(..36)?, name.get(36..)?.strip_prefix('-')?);
+    let project: Uuid = project.parse().ok()?;
+    let service: Uuid = service.parse().ok()?;
     (repository(project, service) == name).then_some((project, service))
 }

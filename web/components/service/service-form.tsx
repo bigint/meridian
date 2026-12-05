@@ -22,7 +22,7 @@ type Repo = components["schemas"]["GitHubRepo"];
 
 // useCreate is the form's change: add to projectId, or, with none, start a
 // new project holding the service. Either way the service opens.
-const useCreate = (projectId: number | undefined) => {
+const useCreate = (projectId: string | undefined) => {
   return useAction({
     run: (form: FormData) =>
       projectId === undefined
@@ -46,7 +46,7 @@ export const RepoForm = ({
   usedBy,
   summary
 }: {
-  projectId?: number;
+  projectId?: string;
   repos: [Repo, ...Repo[]];
   usedBy: Map<string, string[]>;
   summary: (draft: Draft) => React.ReactNode;
@@ -210,7 +210,7 @@ export const ImageForm = ({
   projectId,
   summary
 }: {
-  projectId?: number;
+  projectId?: string;
   summary: (draft: Draft) => React.ReactNode;
 }) => {
   const create = useCreate(projectId);

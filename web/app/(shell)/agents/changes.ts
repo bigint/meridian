@@ -16,7 +16,7 @@ export const createToken = (form: FormData) => {
 };
 
 // revokeToken revokes token id; agents using it are refused from now on.
-export const revokeToken = (id: number): Promise<void> => {
+export const revokeToken = (id: string): Promise<void> => {
   return done(
     api.DELETE("/api/agent-tokens/{id}", { params: { path: { id } } })
   );

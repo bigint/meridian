@@ -7,12 +7,12 @@ import { Appear } from "@/components/ui/reveal";
 import { cx } from "@/lib/cx";
 import { selecting } from "@/lib/selecting";
 import { formatNumber, pluralize } from "@/lib/text";
+import { shortId } from "@/lib/uuid";
 import type { Source } from "./filters";
 import {
   groupOf,
   lineOf,
   lookOf,
-  num,
   type Row,
   serviceTone,
   stamp,
@@ -371,7 +371,7 @@ const ResultRow = memo(
     const at = stamp(text(row, "ts"));
     const said = source === "http" ? text(row, "status") : group;
     const service = build
-      ? `deployment ${num(row, "deployment") ?? ""} of ${text(row, "service")}`
+      ? `deployment ${shortId(text(row, "deployment"))} of ${text(row, "service")}`
       : text(row, "service");
     const line = lineOf(row, source);
     return (
@@ -396,7 +396,9 @@ const ResultRow = memo(
               serviceTone(row.service_id)
             )}
           >
-            {build ? `#${num(row, "deployment") ?? ""}` : text(row, "service")}
+            {build
+              ? `#${shortId(text(row, "deployment"))}`
+              : text(row, "service")}
           </span>
           {build && (
             <span className="ms-1.5 text-xs text-ink-muted">

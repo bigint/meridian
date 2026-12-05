@@ -9,7 +9,7 @@ type Kind = "service" | "server" | "project";
 
 // The record's name, from the read its page makes anyway (the same cache
 // key, so no second request).
-const useName = (kind: Kind, id: number): string | undefined => {
+const useName = (kind: Kind, id: string): string | undefined => {
   const service = useQuery({
     ...queries.service(id),
     enabled: kind === "service"
@@ -50,7 +50,7 @@ export const DeploymentTitle = () => {
   const read = useQuery(queries.buildLog(id));
   const deployment = read.data?.deployment;
   const owner = useQuery({
-    ...queries.service(deployment?.service_id ?? 0),
+    ...queries.service(deployment?.service_id ?? ""),
     enabled: deployment !== undefined
   });
   const what = deployment?.commit_sha

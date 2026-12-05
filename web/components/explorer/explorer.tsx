@@ -41,8 +41,8 @@ export const Explorer = ({
   projectId,
   services
 }: {
-  projectId: number;
-  services: { id: number; name: string }[];
+  projectId: string;
+  services: { id: string; name: string }[];
 }) => {
   const view = useView();
   const { filters, range } = view;

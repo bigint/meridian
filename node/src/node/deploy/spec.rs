@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 use std::net::IpAddr;
 use std::time::Duration;
+use uuid::Uuid;
 
 use meridian_proto::container::{
     self, APP_LABEL, DEPLOYMENT_ID_LABEL, PROJECT_ID_LABEL, SERVICE_ID_LABEL, VERSION_LABEL,
@@ -176,9 +177,9 @@ fn spec_hash(spec: &Spec, unit: &Unit) -> String {
         memory: Option<i64>,
         nano_cpus: Option<i64>,
         pids: Option<i64>,
-        project: i64,
-        service: i64,
-        deployment: i64,
+        project: Uuid,
+        service: Uuid,
+        deployment: Uuid,
     }
     let identity = Identity {
         image: &spec.image,

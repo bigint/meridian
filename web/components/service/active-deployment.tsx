@@ -16,6 +16,7 @@ import type { components } from "@/lib/api/schema";
 import { staged } from "@/lib/staged";
 import { pluralize, toSentence } from "@/lib/text";
 import { clockUtc, timeAgoInWords } from "@/lib/time";
+import { shortId } from "@/lib/uuid";
 import { type Deployment, duration, kindWords, seconds } from "./deployment";
 import { NodeLinks } from "./node-links";
 
@@ -24,7 +25,7 @@ type Service = components["schemas"]["ServiceDetail"];
 // What a rollback to deployment `to` throws away besides what runs: the
 // staged settings, and the variables saved since the last deploy, which go
 // back to `to`'s. Empty when nothing would be lost.
-const rollbackLosses = (service: Service, to: number): string[] => {
+const rollbackLosses = (service: Service, to: string): string[] => {
   const lost: string[] = [];
   const names = staged(service.settings, service.draft);
   if (names.length > 0) {
@@ -35,7 +36,7 @@ const rollbackLosses = (service: Service, to: number): string[] => {
   }
   if (service.variables_changed) {
     lost.push(
-      `The variables saved since the last deploy are lost: they go back to #${to}'s.`
+      `The variables saved since the last deploy are lost: they go back to #${shortId(to)}'s.`
     );
   }
   return lost;
@@ -52,7 +53,7 @@ export const RollbackButton = ({
   children
 }: {
   service: Service;
-  to: number;
+  to: string;
   onConfirm: () => void;
   disabled: boolean;
   small?: boolean;
@@ -68,7 +69,7 @@ export const RollbackButton = ({
     <ConfirmButton
       message={`Roll ${service.name} back to deployment ${to}?`}
       detail={detail}
-      confirmLabel={`Roll back to #${to}`}
+      confirmLabel={`Roll back to #${shortId(to)}`}
       variant={lost.length > 0 ? "danger" : undefined}
       size={small ? "small" : undefined}
       disabled={disabled}
@@ -91,7 +92,7 @@ export const ActiveDeployment = ({
   service: Service;
   active: Deployment;
   previous: Deployment | null;
-  onRollback: (id: number) => void;
+  onRollback: (id: string) => void;
   rollingBack: boolean;
 }) => {
   const queued = seconds(active.created_at, active.started_at);
@@ -126,7 +127,7 @@ export const ActiveDeployment = ({
                 href={`/deployments/${active.id}`}
                 className="text-lg/6 font-semibold"
               >
-                #{active.id}
+                #{shortId(active.id)}
               </Link>
               <Badge>{kindWords[active.kind]}</Badge>
               {active.commit_sha && (
@@ -234,7 +235,7 @@ export const ActiveDeployment = ({
       <div className="flex flex-wrap items-center gap-2 border-t border-line px-4 py-2.5 text-xs text-ink-muted">
         <span className="flex-1">
           {previous
-            ? `Rolling back starts #${previous.id}'s image again; nothing is rebuilt.`
+            ? `Rolling back starts #${shortId(previous.id)}'s image again; nothing is rebuilt.`
             : "No earlier image to roll back to."}
         </span>
         <Link
@@ -252,7 +253,7 @@ export const ActiveDeployment = ({
             disabled={rollingBack}
             onConfirm={() => onRollback(previous.id)}
           >
-            Roll back to #{previous.id}
+            Roll back to #{shortId(previous.id)}
           </RollbackButton>
         )}
       </div>

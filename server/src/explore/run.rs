@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::time::Duration;
+use uuid::Uuid;
 
 use serde::Deserialize;
 use serde_json::{Value as Json, json};
@@ -27,7 +28,7 @@ pub const MAX_AHEAD: time::Duration = time::Duration::HOUR;
 #[derive(Clone, Debug)]
 pub struct Request {
     /// The project, or `None` for the fleet.
-    pub project: Option<i64>,
+    pub project: Option<Uuid>,
     pub filters: Filters,
     /// Unix seconds.
     pub from: i64,
@@ -308,9 +309,9 @@ struct Row {
     ts: i64,
     #[serde(rename = "row_hash")]
     hash: u64,
-    server_id: i64,
-    service_id: i64,
-    deployment_id: i64,
+    server_id: Uuid,
+    service_id: Uuid,
+    deployment_id: Uuid,
     replica: String,
     stream: String,
     level: String,

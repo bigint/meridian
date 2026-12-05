@@ -34,7 +34,7 @@ pub(super) async fn source(
         )
             .into_response(),
         Err(err) => {
-            tracing::warn!(deployment = d.id, repo = source.repo, error = %err, "builds: source");
+            tracing::warn!(deployment = %d.id, repo = source.repo, error = %err, "builds: source");
             refuse(StatusCode::BAD_GATEWAY, &err.message)
         }
     }

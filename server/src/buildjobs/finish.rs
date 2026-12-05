@@ -117,7 +117,7 @@ pub(super) async fn finish(
         Outcome::Deploying => {
             if let Err(err) = placement::place(&state.store, d.service_id).await {
                 tracing::warn!(
-                    service = d.service_id,
+                    service = %d.service_id,
                     error = report(&err),
                     "place a service"
                 );

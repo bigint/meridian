@@ -6,6 +6,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
+use uuid::Uuid;
 
 use super::model::{
     ErrorBody, Field, FormErrors, HubLocation, HubLocationRequest, Settings, UserSettingsRequest,
@@ -111,9 +112,11 @@ async fn update_hub_location(
         Event {
             action: "settings.updated",
             actor: Some(user.id),
+            // The account is the one row of its table: its events name it
+            // by the nil id.
             subject: Some(Subject {
                 kind: SubjectType::Account,
-                id: ACCOUNT_ID,
+                id: Uuid::nil(),
             }),
             details: events::summary("Updated the hub's location"),
             at: now,

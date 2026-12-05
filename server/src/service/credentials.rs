@@ -8,6 +8,7 @@
 use meridian_proto::node::RegistryAuth;
 use sqlx::PgExecutor;
 use time::OffsetDateTime;
+use uuid::Uuid;
 
 use crate::registry::registry_host;
 use crate::vault::{Binding, Vault, VaultError};
@@ -15,10 +16,10 @@ use crate::vault::{Binding, Vault, VaultError};
 #[derive(Debug, thiserror::Error)]
 pub enum CredentialsError {
     #[error("service {0}: its registry credentials need MERIDIAN_SECRETS_KEY")]
-    NoVault(i64),
+    NoVault(Uuid),
     #[error("service {service}: registry credentials")]
     Vault {
-        service: i64,
+        service: Uuid,
         #[source]
         source: VaultError,
     },
@@ -31,7 +32,7 @@ pub enum CredentialsError {
 pub async fn credentials(
     db: impl PgExecutor<'_>,
     vault: Option<&Vault>,
-    service: i64,
+    service: Uuid,
     image: &str,
 ) -> Result<Option<RegistryAuth>, CredentialsError> {
     let Some((username, sealed)) = sqlx::query_as::<_, (String, Vec<u8>)>(
@@ -56,7 +57,7 @@ pub async fn credentials(
 /// without opening the password; `None` when it has none.
 pub async fn registry_account(
     db: impl PgExecutor<'_>,
-    service: i64,
+    service: Uuid,
 ) -> Result<Option<(String, String)>, sqlx::Error> {
     sqlx::query_as::<_, (String, String)>(
         "SELECT registry, username FROM registry_credentials WHERE service_id = $1",
@@ -72,7 +73,7 @@ pub async fn registry_account(
 pub async fn set_credentials(
     db: impl PgExecutor<'_>,
     vault: &Vault,
-    service: i64,
+    service: Uuid,
     image: &str,
     auth: &RegistryAuth,
     now: OffsetDateTime,
@@ -99,7 +100,10 @@ pub async fn set_credentials(
 
 /// Forgets the service's registry credentials. Returns whether it had
 /// some. Pass a write transaction.
-pub async fn clear_credentials(db: impl PgExecutor<'_>, service: i64) -> Result<bool, sqlx::Error> {
+pub async fn clear_credentials(
+    db: impl PgExecutor<'_>,
+    service: Uuid,
+) -> Result<bool, sqlx::Error> {
     let done = sqlx::query("DELETE FROM registry_credentials WHERE service_id = $1")
         .bind(service)
         .execute(db)

@@ -1,6 +1,7 @@
 import type { Tone } from "@/components/ui/tone";
 import type { QueryResult } from "@/lib/api/queries";
 import { parseTime } from "@/lib/logs/time";
+import { asId, UUID_SOURCE } from "@/lib/uuid";
 
 // How requests read on the Traffic page, live from the proxy's lines and stored
 // from ClickHouse's http rows, in one list: newest first, each request once.
@@ -25,9 +26,9 @@ export type Request = {
   path: string;
   status: number;
   took: number; // ms
-  // The proxy's name live ("svc-12-web"), the service's name stored.
+  // The proxy's name live ("svc-<id>-web"), the service's name stored.
   service: string;
-  serviceId: number | null;
+  serviceId: string | null;
   country: string;
   ray: string;
   // Logged by a node that passed the request on, and no row of the node
@@ -56,10 +57,9 @@ const str = (v: unknown) => (typeof v === "string" ? v : "");
 const num = (v: unknown) => (typeof v === "number" ? v : 0);
 
 // The proxy names a service "svc-<id>-…": its id.
-const serviceId = (name: string) => {
-  const m = /^svc-(\d+)-/.exec(name);
-  return m ? Number(m[1]) : null;
-};
+const SERVICE = new RegExp(`^svc-(${UUID_SOURCE})-`, "i");
+const serviceId = (name: string): string | null =>
+  asId(SERVICE.exec(name)?.[1]) ?? null;
 
 // keyOf is what makes two rows one request: Cloudflare's ray, else the node,
 // the millisecond and the request and answer.
@@ -101,7 +101,7 @@ export const parseRequest = (
 // A stored http row as a request.
 export const storedRequest = (row: QueryResult["rows"][number]): Incoming => {
   const id = str(row.id);
-  const sid = num(row.service_id);
+  const sid = asId(str(row.service_id)) ?? null;
   return {
     at: Date.parse(str(row.ts)) || 0,
     server: str(row.server),
@@ -111,7 +111,7 @@ export const storedRequest = (row: QueryResult["rows"][number]): Incoming => {
     status: num(row.status),
     took: num(row.duration_us) / 1000,
     service: str(row.service),
-    serviceId: sid > 0 ? sid : null,
+    serviceId: sid,
     country: str(row.country),
     ray: str(row.cf_ray),
     forwarded: false,

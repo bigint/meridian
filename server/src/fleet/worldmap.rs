@@ -2,6 +2,7 @@
 //! metro area), and links between sites that run the same apps.
 
 use std::collections::HashMap;
+use uuid::Uuid;
 
 use super::board::{Board, Cell, Host};
 use super::geometry::{distance_km, round1};
@@ -14,7 +15,7 @@ const MERGE_WITHIN_KM: f64 = 60.0;
 #[derive(Clone, Debug)]
 pub struct Site<'a> {
     /// Its first server's id.
-    pub key: i64,
+    pub key: Uuid,
     /// Its first server's place, in degrees.
     pub lat: f64,
     pub lng: f64,
@@ -91,7 +92,7 @@ pub struct Link {
     pub from: usize,
     pub to: usize,
     /// App ids, in the order they joined the link.
-    pub apps: Vec<i64>,
+    pub apps: Vec<Uuid>,
 }
 
 /// The board's servers placed on the world.
@@ -109,7 +110,7 @@ impl<'a> WorldMap<'a> {
     pub fn new(board: &'a Board) -> Self {
         let mut servers: Vec<&Host> = board.servers.values().collect();
         servers.sort_by_key(|s| s.id());
-        let mut cells_of: HashMap<i64, Vec<&Cell>> = HashMap::new();
+        let mut cells_of: HashMap<Uuid, Vec<&Cell>> = HashMap::new();
         for cell in board.all_cells() {
             cells_of.entry(cell.server_id).or_default().push(cell);
         }
@@ -117,7 +118,7 @@ impl<'a> WorldMap<'a> {
         let mut sites: Vec<Site> = Vec::new();
         let mut unlocated = Vec::new();
         // Server id to its site's index.
-        let mut site_of: HashMap<i64, usize> = HashMap::new();
+        let mut site_of: HashMap<Uuid, usize> = HashMap::new();
         for host in servers {
             let (Some(lat), Some(lng)) = (host.server.latitude, host.server.longitude) else {
                 unlocated.push(host);
@@ -185,8 +186,8 @@ impl<'a> WorldMap<'a> {
 /// a chain from west to east, so a twenty-site app draws nineteen lines, not
 /// a hundred and ninety. Stray cells don't count: Meridian didn't put them
 /// there.
-fn link(board: &Board, sites: &[Site], site_of: &HashMap<i64, usize>) -> Vec<Link> {
-    let mut by_app: Vec<(i64, Vec<usize>)> = Vec::new();
+fn link(board: &Board, sites: &[Site], site_of: &HashMap<Uuid, usize>) -> Vec<Link> {
+    let mut by_app: Vec<(Uuid, Vec<usize>)> = Vec::new();
     for cell in board.all_cells() {
         if cell.state == State::Stray {
             continue;

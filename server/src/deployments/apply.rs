@@ -4,6 +4,7 @@
 use serde_json::json;
 use sqlx::PgConnection;
 use time::OffsetDateTime;
+use uuid::Uuid;
 
 use super::queue::{Request, enqueue};
 use super::row::{self, Deployment, New};
@@ -55,7 +56,7 @@ async fn stage(
 pub async fn build_source(
     conn: &mut PgConnection,
     vault: Option<&Vault>,
-    service_id: i64,
+    service_id: Uuid,
 ) -> Result<(Source, bool), DeployError> {
     let svc = service::get(&mut *conn, service_id)
         .await?
@@ -75,8 +76,8 @@ pub async fn build_source(
 pub async fn apply(
     store: &Store,
     vault: Option<&Vault>,
-    service_id: i64,
-    actor: i64,
+    service_id: Uuid,
+    actor: Uuid,
     head: Option<(&Source, &Head)>,
     image: &str,
     now: OffsetDateTime,
@@ -130,8 +131,8 @@ pub async fn apply(
 pub async fn redeploy(
     store: &Store,
     vault: Option<&Vault>,
-    service_id: i64,
-    actor: i64,
+    service_id: Uuid,
+    actor: Uuid,
     image: &str,
     now: OffsetDateTime,
 ) -> Result<Deployment, DeployError> {
@@ -165,8 +166,8 @@ pub async fn redeploy(
 pub async fn deploy_latest(
     store: &Store,
     vault: Option<&Vault>,
-    service_id: i64,
-    actor: i64,
+    service_id: Uuid,
+    actor: Uuid,
     (source, head): (&Source, &Head),
     now: OffsetDateTime,
 ) -> Result<Deployment, DeployError> {
@@ -202,7 +203,7 @@ pub async fn deploy_latest(
 struct Redeploy<'a> {
     /// What the deployment is recorded as, whether it builds or not.
     kind: Kind,
-    actor: i64,
+    actor: Uuid,
     /// Whether a repository service builds a branch head, even with an
     /// image to run.
     build: bool,
@@ -297,7 +298,7 @@ async fn redeploy_tx(
         return enqueue(conn, vault, &request, branch_head, now).await;
     };
     let variables = snapshot(conn, vault, svc.id).await?;
-    row::cancel_queued(&mut *conn, svc.id, 0, now).await?;
+    row::cancel_queued(&mut *conn, svc.id, Uuid::nil(), now).await?;
     let deployment = row::create(
         conn,
         New {
@@ -354,7 +355,7 @@ async fn coming(
     if svc.settings.source.kind != KIND_REPO {
         return Ok(None);
     }
-    let after = active.map_or(0, |d| d.id);
+    let after = active.map_or(Uuid::nil(), |d| d.id);
     let d = row::coming(&mut *conn, svc.id, after).await?;
     Ok(d.filter(|d| current(svc, d)))
 }

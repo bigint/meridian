@@ -1,6 +1,7 @@
 import type { ChartDeploy, ChartSeries } from "@/components/charts/chart";
 import type { ChartTone } from "@/components/charts/format";
 import type { components } from "@/lib/api/schema";
+import { shortId } from "@/lib/uuid";
 
 export type Series = components["schemas"]["HistorySeries"];
 export type Summary = components["schemas"]["HistorySummary"];
@@ -61,7 +62,7 @@ export const as = (
 export const marks = (data: Series): ChartDeploy[] =>
   data.deploys.map((d) => ({
     at: d.at,
-    label: `#${d.deployment_id}`,
+    label: `#${shortId(d.deployment_id)}`,
     deployment_id: d.deployment_id
   }));
 

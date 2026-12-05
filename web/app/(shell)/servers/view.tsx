@@ -21,7 +21,7 @@ import { labelValues, ServersTable } from "./servers-table";
 export const ServersView = () => {
   useCrumbs([{ label: "Servers", href: "/servers" }]);
   const [range, setRange] = useRange();
-  const [issuesFor, setIssuesFor] = useState<number | null>(null);
+  const [issuesFor, setIssuesFor] = useState<string | null>(null);
   const list = useQuery(queries.servers());
   const session = useQuery(queries.session());
 

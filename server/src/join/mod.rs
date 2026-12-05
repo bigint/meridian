@@ -23,6 +23,7 @@ mod admit;
 mod handler;
 
 use std::time::Duration;
+use uuid::Uuid;
 
 use axum::Router;
 use axum::http::HeaderMap;
@@ -169,9 +170,9 @@ pub async fn create_token(
 /// the write transaction that records it.
 pub async fn delete(
     conn: &mut PgConnection,
-    id: i64,
+    id: Uuid,
     now: OffsetDateTime,
-) -> Result<Vec<i64>, JoinError> {
+) -> Result<Vec<Uuid>, JoinError> {
     let live = sqlx::query_scalar::<_, bool>(
         "SELECT deleted_at IS NULL AS live FROM servers WHERE id = $1",
     )
@@ -207,7 +208,7 @@ pub async fn delete(
     .bind(id)
     .execute(&mut *conn)
     .await?;
-    let revoked = sqlx::query_scalar::<_, i64>(
+    let revoked = sqlx::query_scalar::<_, Uuid>(
         "UPDATE agent_tokens SET revoked_at = $1, updated_at = $2
          WHERE server_id = $3 AND revoked_at IS NULL
          RETURNING id",

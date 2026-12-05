@@ -50,7 +50,7 @@ macro_rules! display_param {
     };
 }
 
-display_param!(i64, u16, u32, u64);
+display_param!(i64, u16, u32, u64, uuid::Uuid);
 
 /// An array literal of quoted strings, `\` and `'` escaped.
 impl ToParam for [&str] {

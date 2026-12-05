@@ -6,6 +6,7 @@ use serde_json::{Map, Value};
 use sqlx::PgExecutor;
 use sqlx::types::Json;
 use time::OffsetDateTime;
+use uuid::Uuid;
 
 /// An event's details: a JSON object that carries at least `summary`, the
 /// sentence the events page shows.
@@ -47,7 +48,7 @@ impl SubjectType {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Subject {
     pub kind: SubjectType,
-    pub id: i64,
+    pub id: Uuid,
 }
 
 /// One entry of the audit trail.
@@ -56,7 +57,7 @@ pub struct Event<'a> {
     /// What happened, such as `service.created`.
     pub action: &'a str,
     /// Who did it; `None` is Meridian itself.
-    pub actor: Option<i64>,
+    pub actor: Option<Uuid>,
     pub subject: Option<Subject>,
     pub details: Details,
     pub at: OffsetDateTime,

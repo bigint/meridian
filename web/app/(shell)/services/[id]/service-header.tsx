@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { PinnedImage } from "@/components/deployment/image";
 import { DeploymentStatus } from "@/components/deployment-status";
 import { Icon } from "@/components/icon";
 import { PageHeader } from "@/components/page";
@@ -16,7 +17,7 @@ import { deployLatest, redeploy } from "../changes";
 type Service = components["schemas"]["ServiceDetail"];
 
 // Where the running code comes from: "acme/storefront · main · a41f9c2", or
-// the image.
+// the image, its digest cut short with the whole reference as its tooltip.
 const Origin = ({
   service,
   active
@@ -33,7 +34,7 @@ const Origin = ({
     );
   }
   const image = active?.image || source.image;
-  return image ? <span className="font-mono">{image}</span> : <NoValue />;
+  return image ? <PinnedImage image={image} /> : <NoValue />;
 };
 
 // A service's title line and its actions.

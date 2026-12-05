@@ -8,8 +8,9 @@
 //! a token from its realm or basic auth, with the service's credentials
 //! when it has some for the image's registry ([`registry_host`]).
 //!
-//! A read is bounded: [`READ_TIMEOUT`] for all of it, and a manifest of at
-//! most [`MAX_MANIFEST`], so a registry that is down or hostile fails it
+//! A read is bounded: [`READ_TIMEOUT`] for all of it, a manifest of at
+//! most [`MAX_MANIFEST`] and a sign-in's token answer of at most
+//! [`MAX_TOKEN`], so a registry that is down or hostile fails it
 //! fast rather than holding up a deploy or the poll for pushes.
 
 use std::collections::HashMap;
@@ -39,6 +40,9 @@ const DOCKER_HUB_API: &str = "registry-1.docker.io";
 /// The largest manifest read, when a registry doesn't name its digest and
 /// it is hashed instead.
 const MAX_MANIFEST: usize = 4 << 20;
+/// The largest token answer read from a sign-in's realm, which the
+/// registry's challenge names: a token is a few kilobytes at most.
+const MAX_TOKEN: usize = 64 << 10;
 /// The longest a pin waits on a registry, every request it makes together:
 /// a sign-in and a manifest from one that answers take a second or two.
 const READ_TIMEOUT: Duration = Duration::from_secs(15);
@@ -222,29 +226,43 @@ impl Read<'_> {
         if let Some(digest) = named_digest(head.headers()) {
             return Ok(digest);
         }
-        let mut got = self.send(Method::GET, &sign_in).await?;
+        let got = self.send(Method::GET, &sign_in).await?;
         self.check(got.status(), auth)?;
         if let Some(digest) = named_digest(got.headers()) {
             return Ok(digest);
         }
-        // Hashed as it arrives, and given up on past the largest manifest:
-        // nothing past it is ever held.
-        let too_large = || self.other("its manifest is too large");
-        if got
-            .content_length()
-            .is_some_and(|len| len > MAX_MANIFEST as u64)
-        {
-            return Err(too_large());
-        }
-        let (mut hash, mut read) = (Sha256::new(), 0);
-        while let Some(chunk) = got.chunk().await.map_err(|err| self.unanswered(err))? {
-            read += chunk.len();
-            if read > MAX_MANIFEST {
-                return Err(too_large());
-            }
-            hash.update(&chunk);
-        }
+        // Hashed as it arrives: nothing of the manifest is ever held.
+        let mut hash = Sha256::new();
+        self.bounded(got, MAX_MANIFEST, "its manifest is too large", |chunk| {
+            hash.update(chunk);
+        })
+        .await?;
         Ok(format!("sha256:{}", hex::encode(hash.finalize())))
+    }
+
+    /// Feeds `answer`'s body to `each` as it arrives, and gives up, failing
+    /// with `too_large`, once it is past `max` bytes, or says it will be: a
+    /// registry, or a realm its challenge names, can't make Meridian read
+    /// more than that.
+    async fn bounded(
+        &self,
+        mut answer: Response,
+        max: usize,
+        too_large: &str,
+        mut each: impl FnMut(&[u8]),
+    ) -> Result<(), RegistryError> {
+        if answer.content_length().is_some_and(|len| len > max as u64) {
+            return Err(self.other(too_large));
+        }
+        let mut read = 0;
+        while let Some(chunk) = answer.chunk().await.map_err(|err| self.unanswered(err))? {
+            read += chunk.len();
+            if read > max {
+                return Err(self.other(too_large));
+            }
+            each(&chunk);
+        }
+        Ok(())
     }
 
     async fn send(&self, method: Method, sign_in: &SignIn<'_>) -> Result<Response, RegistryError> {
@@ -312,10 +330,18 @@ impl Read<'_> {
                 answer.status().as_u16()
             )));
         }
-        let token: Token = answer
-            .json()
-            .await
-            .map_err(|_| self.other("its sign-in gave no token"))?;
+        let mut body = Vec::new();
+        self.bounded(
+            answer,
+            MAX_TOKEN,
+            "its sign-in's answer is too large",
+            |chunk| {
+                body.extend_from_slice(chunk);
+            },
+        )
+        .await?;
+        let token: Token =
+            serde_json::from_slice(&body).map_err(|_| self.other("its sign-in gave no token"))?;
         let token = if token.token.is_empty() {
             token.access_token
         } else {

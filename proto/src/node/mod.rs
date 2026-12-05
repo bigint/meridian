@@ -53,6 +53,30 @@ pub const UNIT_TIMEOUT: Duration =
 /// node's services here, and it serves only this node's own.
 pub const PROXY_MESH_PORT: u16 = 8081;
 
+/// The UDP port every server's WireGuard listens on, and the others reach it
+/// at by its tailnet name. Each server has a tailnet address of its own, so
+/// one port does for all of them: no router forwards a port to any.
+pub const MESH_PORT: u16 = 51820;
+
+/// The longest tailnet name Meridian takes: DNS's limit.
+const MAX_TAILNET_NAME: usize = 253;
+
+/// `name` as Meridian keeps a server's tailnet name, its MagicDNS name such
+/// as `edge-blr-01.example.ts.net`: lowercase, without the trailing dot.
+/// `None` when it isn't a DNS name of at least two labels.
+pub fn tailnet_name(name: &str) -> Option<String> {
+    let name = name.trim().trim_end_matches('.').to_ascii_lowercase();
+    let label = |l: &str| {
+        (1..=63).contains(&l.len())
+            && !l.starts_with('-')
+            && !l.ends_with('-')
+            && l.bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    };
+    (name.len() <= MAX_TAILNET_NAME && name.contains('.') && name.split('.').all(label))
+        .then_some(name)
+}
+
 /// The zone of services' private names: `<service>.meridian.internal`.
 pub const PRIVATE_ZONE: &str = "meridian.internal";
 
@@ -144,7 +168,7 @@ pub struct Mesh {
     /// This node's container subnet, `10.211.3.0/24`; empty on a server that
     /// runs no units.
     pub subnet: String,
-    /// Where this server's WireGuard listens: the mesh port it joined with.
+    /// Where this server's WireGuard listens: [`MESH_PORT`].
     pub listen_port: u16,
     /// Every other server on the mesh, in server order.
     pub peers: Vec<Peer>,
@@ -159,8 +183,10 @@ pub struct Peer {
     /// base64: WireGuard's own key exchange is X25519 alone, and this keeps
     /// the tunnel's traffic safe if that curve falls.
     pub preshared_key: String,
-    /// `<public ip>:<mesh port>`; empty when it has no address this server
-    /// can reach, so it is reached where it first speaks from.
+    /// `<tailnet name>:<mesh port>`, which this server resolves through
+    /// MagicDNS, so the mesh runs over the tailnet; empty while Meridian
+    /// knows no tailnet name of it, so it is reached where it first speaks
+    /// from.
     pub endpoint: String,
     /// Its `/32` mesh address, and its container subnet if it is a node.
     pub allowed_ips: Vec<String>,
@@ -297,6 +323,11 @@ pub struct Report {
     /// empty while it has no proxy.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub proxy: String,
+    /// This server's MagicDNS name, as the installer last found it, so a
+    /// server renamed on the tailnet, or one that joined before Meridian
+    /// knew tailnet names, is reached at its name; empty when it has none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub tailnet_name: String,
     /// Every tunnel connector this node runs, as it looked just before
     /// sending: empty when it runs none, `None` when it couldn't look, and
     /// Meridian keeps what it had.
@@ -382,11 +413,9 @@ pub struct JoinRequest {
     pub token: String,
     pub hostname: String,
     pub machine_id: String,
-    pub public_ip: String,
-    /// The UDP port its WireGuard listens on, which the other servers reach
-    /// at `public_ip`: 51820 unless the installer was given another, as
-    /// each of several servers behind one NAT router needs.
-    pub mesh_port: u16,
+    /// Its MagicDNS name, where the other servers reach its WireGuard: every
+    /// server is on the tailnet.
+    pub tailnet_name: String,
     /// The WireGuard public key `meridian-node mesh-key` printed.
     pub wg_public_key: String,
 }
@@ -397,8 +426,7 @@ impl fmt::Debug for JoinRequest {
             .field("token", &"<redacted>")
             .field("hostname", &self.hostname)
             .field("machine_id", &self.machine_id)
-            .field("public_ip", &self.public_ip)
-            .field("mesh_port", &self.mesh_port)
+            .field("tailnet_name", &self.tailnet_name)
             .field("wg_public_key", &self.wg_public_key)
             .finish()
     }

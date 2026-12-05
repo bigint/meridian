@@ -352,7 +352,7 @@ async fn all_servers(db: &mut PgConnection) -> Result<Vec<Server>, FleetError> {
     sqlx::query_as::<_, Server>(
         "SELECT id, machine_id, name, hostname, labels,
              latitude, longitude, agent_version, interval_seconds, last_seen_at, node_seen_at,
-             roles, public_ip, mesh_index, node_index,
+             roles, tailnet_name, mesh_index, node_index,
              wg_public_key, proxy_address, memory_free, collect_health, deleted_at
            FROM servers WHERE deleted_at IS NULL ORDER BY name, id",
     )

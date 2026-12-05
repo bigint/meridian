@@ -170,13 +170,10 @@ export const JoinForm = () => {
               <p className="text-xs text-ink-muted">As root.</p>
               <CodeBlock code={create.data.command} label="Join command" />
               <p className="text-xs text-ink-muted">
-                The other servers reach this one on UDP 51820, so it must be
-                open to them. Servers behind one NAT router each need a port of
-                their own: add <code>--mesh-port 51821</code> (or another free
-                port) and <code>--public-ip</code> with the router&apos;s public
-                address, and forward that UDP port to the server. The port is
-                set when the server joins: to change it, delete the server here
-                and run a new command with the port you want.
+                Put the server on your tailnet first: Tailscale running and
+                logged in, with MagicDNS on. It reaches Meridian, and the other
+                servers reach it, at its tailnet name, so no port needs opening
+                or forwarding on any router.
               </p>
               <Alert
                 tone="warn"

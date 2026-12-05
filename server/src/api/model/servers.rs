@@ -84,8 +84,9 @@ pub struct ServerDetail {
     pub server: ServerSummary,
     pub placements: Vec<PlacementInfo>,
     pub board: Board,
+    /// Its MagicDNS name, where the other servers reach it; null until it has said one.
     #[schema(required)]
-    pub public_ip: Option<String>,
+    pub tailnet_name: Option<String>,
     #[schema(required)]
     pub mesh_address: Option<String>,
     /// How its logs are shipping to history, as its agent last reported; null before it has said.

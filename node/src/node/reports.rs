@@ -123,6 +123,7 @@ impl Node {
                     .filter_map(|key| self.state.unsent.get(key).cloned())
                     .collect(),
                 proxy: self.state.proxy.clone(),
+                tailnet_name: self.tailnet_name.clone(),
                 connectors: connectors.clone(),
             };
             let posted = self

@@ -3,8 +3,8 @@
 //! `POST /agent/join` for the server's row, its place on the mesh (the
 //! lowest free mesh index, and node index when it is a node), and an agent
 //! token of its own. The mesh is 10.210.0.0/16 for servers and
-//! `10.211.<node>.0/24` for each node's containers, over WireGuard on each
-//! server's own mesh port.
+//! `10.211.<node>.0/24` for each node's containers, over WireGuard between
+//! the servers' tailnet names, so the mesh runs over the tailnet.
 //!
 //! Interface others use, all implemented here already:
 //! - [`valid_roles`], [`valid_added_roles`], [`create_token`],
@@ -25,7 +25,6 @@
 mod admit;
 mod handler;
 
-use std::net::{IpAddr, SocketAddr};
 use std::time::Duration;
 
 use axum::Router;
@@ -34,6 +33,7 @@ use axum::http::header::AUTHORIZATION;
 use axum::routing::post;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
+use meridian_proto::node::MESH_PORT;
 use sqlx::PgConnection;
 use sqlx::types::Json;
 use time::OffsetDateTime;
@@ -113,8 +113,8 @@ pub struct Mesh {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Peer {
     pub public_key: String,
-    /// `<public ip>:<mesh port>` (`[<ip>]:<port>` for IPv6), when the
-    /// server has said an address the one it is a peer of can reach.
+    /// `<tailnet name>:<mesh port>`, once the server has said its tailnet
+    /// name.
     pub endpoint: Option<String>,
     /// Its mesh address as a /32, and its container subnet when a node.
     pub allowed_ips: Vec<String>,
@@ -263,35 +263,27 @@ pub(crate) fn wg_key(key: &str) -> Option<[u8; 32]> {
 #[derive(sqlx::FromRow)]
 struct OnMesh {
     id: i64,
-    public_ip: Option<String>,
+    tailnet_name: Option<String>,
     mesh_index: Option<i64>,
     node_index: Option<i64>,
     wg_public_key: Option<String>,
-    /// From 1 to 65535: the table checks it.
-    mesh_port: i32,
 }
 
 /// Server `me`'s place on the mesh: its address and port, its container
 /// subnet when it is a node, and every other live server with a key as a
-/// peer. A server whose key, address or port doesn't parse is left out, so
-/// it can't stop every other node's mesh.
+/// peer. A server whose key doesn't parse is left out, so it can't stop
+/// every other node's mesh.
 pub async fn mesh(store: &Store, me: &Server) -> Result<Mesh, JoinError> {
     if me.deleted_at.is_some() {
         return Err(JoinError::NotFound);
     }
     let index = me.mesh_index.ok_or(JoinError::NotFound)?;
     let servers = sqlx::query_as::<_, OnMesh>(
-        "SELECT id, public_ip, mesh_index, node_index, wg_public_key, mesh_port
+        "SELECT id, tailnet_name, mesh_index, node_index, wg_public_key
            FROM servers WHERE deleted_at IS NULL ORDER BY id",
     )
     .fetch_all(store.read())
     .await?;
-    let own = servers
-        .iter()
-        .find(|s| s.id == me.id)
-        .ok_or(JoinError::NotFound)?;
-    // Always a port: the table checks it.
-    let listen_port = u16::try_from(own.mesh_port).map_err(|_| JoinError::NotFound)?;
     let peers = servers
         .into_iter()
         .filter(|s| s.id != me.id)
@@ -299,18 +291,17 @@ pub async fn mesh(store: &Store, me: &Server) -> Result<Mesh, JoinError> {
         .collect();
     Ok(Mesh {
         address: format!("{}/16", address(index)),
-        listen_port,
+        listen_port: MESH_PORT,
         subnet: me.node_index.map(subnet),
         peers,
     })
 }
 
 /// Server `s` as a WireGuard peer: `None` off the mesh, without a key, or
-/// with a key, address or port that doesn't parse. Its endpoint is the
-/// address it said, even a private one: a server on the same LAN reaches it
-/// there, and one that can't only loses handshake attempts until the
-/// server's keepalive arrives, after which meridian-node keeps the endpoint
-/// WireGuard learned from it.
+/// with a key that doesn't parse. Its endpoint is its tailnet name, which
+/// each server resolves through MagicDNS, so the mesh runs over the tailnet
+/// and needs no port forwarded; none while it has said no name, so it is
+/// reached where its keepalive comes from.
 fn peer(s: OnMesh) -> Option<Peer> {
     let index = s.mesh_index?;
     let public_key = s.wg_public_key?;
@@ -321,24 +312,7 @@ fn peer(s: OnMesh) -> Option<Peer> {
         );
         return None;
     }
-    let Ok(port) = u16::try_from(s.mesh_port) else {
-        tracing::warn!(
-            server_id = s.id,
-            "mesh: left out a peer whose mesh port isn't a port"
-        );
-        return None;
-    };
-    let endpoint = match s.public_ip.as_deref().map(str::parse::<IpAddr>) {
-        None => None,
-        Some(Ok(ip)) => Some(SocketAddr::new(ip, port).to_string()),
-        Some(Err(_)) => {
-            tracing::warn!(
-                server_id = s.id,
-                "mesh: left out a peer whose address isn't an IP"
-            );
-            return None;
-        }
-    };
+    let endpoint = s.tailnet_name.map(|name| format!("{name}:{MESH_PORT}"));
     let mut allowed_ips = vec![format!("{}/32", address(index))];
     if let Some(node) = s.node_index {
         allowed_ips.push(subnet(node));

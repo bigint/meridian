@@ -1,2 +1,2 @@
 # Product names that clippy's doc_markdown would otherwise want in backticks.
-doc-valid-idents = ["BuildKit", "ClickHouse", "ETag", "SaaS", "WireGuard", ".."]
+doc-valid-idents = ["BuildKit", "ClickHouse", "ETag", "SaaS", "MagicDNS", "WireGuard", ".."]

@@ -36,7 +36,7 @@ struct Cli {
 enum Command {
     /// Keep this server's containers as Meridian wants them, and run the
     /// agent. Reads MERIDIAN_URL, MERIDIAN_TOKEN, MERIDIAN_PROXY_IMAGE, MERIDIAN_PROXY_SOCKET, MERIDIAN_CLOUDFLARED_IMAGE,
-    /// DOCKER_HOST, MERIDIAN_NODE_STATE, MERIDIAN_MESH_KEY and the agent's
+    /// DOCKER_HOST, MERIDIAN_NODE_STATE, MERIDIAN_MESH_KEY, MERIDIAN_TAILNET_NAME and the agent's
     /// settings.
     Run(RunArgs),
     /// Only observe this server for Meridian. Reads MERIDIAN_URL,

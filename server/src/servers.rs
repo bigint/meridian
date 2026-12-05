@@ -47,7 +47,7 @@ impl Role {
 /// ```sql
 /// SELECT id, machine_id, name, hostname, labels,
 ///   latitude, longitude, agent_version, interval_seconds, last_seen_at, node_seen_at,
-///   roles, public_ip, mesh_index, node_index,
+///   roles, tailnet_name, mesh_index, node_index,
 ///   wg_public_key, proxy_address, memory_free, collect_health, deleted_at
 /// FROM servers ...
 /// ```
@@ -71,7 +71,9 @@ pub struct Server {
     /// [`crate::desired::NODE_SEEN_EVERY`]; `None` until it first was.
     pub node_seen_at: Option<OffsetDateTime>,
     pub roles: Json<Vec<Role>>,
-    pub public_ip: Option<String>,
+    /// Its MagicDNS name, where the other servers reach its WireGuard;
+    /// `None` until it says one, in its join or a report.
+    pub tailnet_name: Option<String>,
     /// Its place on the mesh: address 10.210.x.y. `None` off the mesh.
     pub mesh_index: Option<i64>,
     /// Its container subnet 10.211.k.0/24 when it is a node.
@@ -115,7 +117,7 @@ pub async fn get(db: impl PgExecutor<'_>, id: i64) -> Result<Option<Server>, sql
     sqlx::query_as::<_, Server>(
         "SELECT id, machine_id, name, hostname, labels,
              latitude, longitude, agent_version, interval_seconds, last_seen_at, node_seen_at,
-             roles, public_ip, mesh_index, node_index,
+             roles, tailnet_name, mesh_index, node_index,
              wg_public_key, proxy_address, memory_free, collect_health, deleted_at
            FROM servers WHERE id = $1",
     )
@@ -130,7 +132,7 @@ pub async fn live_nodes(db: impl PgExecutor<'_>) -> Result<Vec<Server>, sqlx::Er
     sqlx::query_as::<_, Server>(
         "SELECT id, machine_id, name, hostname, labels,
              latitude, longitude, agent_version, interval_seconds, last_seen_at, node_seen_at,
-             roles, public_ip, mesh_index, node_index,
+             roles, tailnet_name, mesh_index, node_index,
              wg_public_key, proxy_address, memory_free, collect_health, deleted_at
            FROM servers WHERE deleted_at IS NULL AND node_index IS NOT NULL ORDER BY id",
     )

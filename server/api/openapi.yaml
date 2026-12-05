@@ -4171,7 +4171,7 @@ components:
         required:
         - placements
         - board
-        - public_ip
+        - tailnet_name
         - mesh_address
         - log_shipping
         properties:
@@ -4181,10 +4181,11 @@ components:
               $ref: '#/components/schemas/PlacementInfo'
           board:
             $ref: '#/components/schemas/Board'
-          public_ip:
+          tailnet_name:
             type:
             - string
             - 'null'
+            description: Its MagicDNS name, where the other servers reach it; null until it has said one.
           mesh_address:
             type:
             - string

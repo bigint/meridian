@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use meridian_proto::node::{
     Connector, MAX_CONNECTORS, MAX_ERROR_BYTES, MAX_KEY_BYTES, PROXY_MESH_PORT, Report,
-    UNIT_TIMEOUT, UnitReport, UnitStatus,
+    UNIT_TIMEOUT, UnitReport, UnitStatus, tailnet_name,
 };
 use sqlx::PgConnection;
 use time::OffsetDateTime;
@@ -66,6 +66,21 @@ pub async fn record(
         .bind(&proxy)
         .bind(server_id)
         .bind(&proxy)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        moved |= changed > 0;
+    }
+    // The other servers' meshes reach this one at its tailnet name, so a
+    // new one moves them all.
+    if let Some(name) = tailnet_name(&report.tailnet_name) {
+        let changed = sqlx::query(
+            "UPDATE servers SET tailnet_name = $1
+             WHERE id = $2 AND tailnet_name IS DISTINCT FROM $3",
+        )
+        .bind(&name)
+        .bind(server_id)
+        .bind(&name)
         .execute(&mut *tx)
         .await?
         .rows_affected();

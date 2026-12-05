@@ -1,7 +1,7 @@
 //! `POST /agent/join`, which `install.sh` calls with the join token from the
 //! line Meridian showed. Answers as JSON: 200 with the server's place, 400
-//! for a body that can't be read or an address, mesh port or WireGuard key
-//! that doesn't parse, 410 for a used or expired token, and 409 for a
+//! for a body that can't be read or a tailnet name or WireGuard key that
+//! doesn't parse, 410 for a used or expired token, and 409 for a
 //! machine already joined with another key or still reporting, or a mesh
 //! with no room.
 

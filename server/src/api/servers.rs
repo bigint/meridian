@@ -146,14 +146,14 @@ async fn get_server(
         })
         .collect();
     let stray = board.stray_counts().get(&id).copied().unwrap_or_default();
-    let public_ip = server.public_ip.clone();
+    let tailnet_name = server.tailnet_name.clone();
     let mesh_address = server.mesh_index.map(join::address);
     let log_shipping = log_shipping(&server);
     Ok(Json(ServerDetail {
         server: summary(&Host::new(server, now), running, stray),
         placements,
         board: board_json(&board),
-        public_ip,
+        tailnet_name,
         mesh_address,
         log_shipping,
     }))

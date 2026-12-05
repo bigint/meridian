@@ -29,9 +29,11 @@ use crate::env_or;
 /// The mesh's network interface.
 #[cfg(target_os = "linux")]
 pub const INTERFACE: &str = "wg0";
-/// Leaves room for WireGuard's overhead inside a 1500-byte packet.
+/// The mesh runs over the tailnet, whose own MTU is 1280: this leaves room
+/// for WireGuard's overhead (80 bytes over IPv6) inside it, so no packet
+/// of the mesh's is split in two on its way.
 #[cfg(target_os = "linux")]
-pub const MTU: u32 = 1420;
+pub const MTU: u32 = 1200;
 /// Holds every node's container subnet.
 #[cfg(target_os = "linux")]
 pub const CONTAINER_RANGE: &str = "10.211.0.0/16";

@@ -1828,7 +1828,8 @@ export interface components {
         ServerDetail: components["schemas"]["ServerSummary"] & {
             placements: components["schemas"]["PlacementInfo"][];
             board: components["schemas"]["Board"];
-            public_ip: string | null;
+            /** @description Its MagicDNS name, where the other servers reach it; null until it has said one. */
+            tailnet_name: string | null;
             mesh_address: string | null;
             log_shipping: components["schemas"]["LogShipping"] | null;
         };

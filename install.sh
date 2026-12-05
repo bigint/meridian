@@ -11,33 +11,33 @@
 #
 #   curl -fsSL …/install.sh | MERIDIAN_JOIN_TOKEN=meridian_join_… sh -s -- --role node --join https://meridian.example.com
 #
-# Meridian speaks plain HTTP, on the control server's port 80. HTTPS is the
-# job of whatever is in front of it: Tailscale Serve, a Cloudflare Tunnel or
-# another proxy. Pass the address it gives Meridian as --url; servers then
-# reach Meridian there, checking its certificate like any HTTPS client.
+# Every server is on your tailnet before it installs: Tailscale running and
+# logged in, with MagicDNS on. Meridian, and the servers among themselves,
+# reach each server at its tailnet name: the mesh's WireGuard runs over the
+# tailnet, so no router forwards a port to any server.
+#
+# Meridian speaks plain HTTP, on the control server's 127.0.0.1:80. A
+# control server serves it on the tailnet with Tailscale Serve, at
+# https://<its tailnet name>, unless --url names another address for HTTPS
+# in front of it on this server (a Cloudflare Tunnel or another proxy).
+# Servers reach Meridian there, checking its certificate like any HTTPS
+# client. Tailscale Serve needs HTTPS certificates on in the tailnet.
 #
 # Flags:
 #   --role R[,R…]     control, builder and node, in any mix, set when the
 #                     server joins
 #   --url URL         a control server: where people and servers reach
-#                     Meridian, such as https://meridian.example.com,
-#                     default http:// and its --public-ip; remembered
+#                     Meridian, default https:// and its tailnet name;
+#                     remembered
 #   --join URL        Meridian's address (not with --role control)
 #   --version V       the release to run, default DEFAULT_VERSION below;
 #                     remembered, so a later run without it stays on V
-#   --public-ip IP    the IPv4 address other servers reach this one at;
-#                     default the address the default route leaves from
-#   --mesh-port N     the UDP port this server's WireGuard listens on, and
-#                     other servers reach it at, default 51820; servers
-#                     behind one NAT router each need their own, forwarded
-#                     to them. Set when the server joins
 #
-# A joined server keeps its roles and mesh port. To change them, delete the
-# server in Meridian, then run a new join line from Servers → Add server
-# with the ones you want: it joins again, as a new server, on its old mesh
-# port unless the line adds --mesh-port. A node keeps its container subnet
-# unless another node took it meanwhile; then its apps start again on the
-# new one. One that is no longer a builder
+# A joined server keeps its roles. To change them, delete the server in
+# Meridian, then run a new join line from Servers → Add server with the
+# ones you want: it joins again, as a new server. A node keeps its
+# container subnet unless another node took it meanwhile; then its apps
+# start again on the new one. One that is no longer a builder
 # has its BuildKit, registry and builder removed; the images the registry
 # held stay in /var/lib/meridian/registry, and BuildKit's cache in the
 # meridian_buildkit volume, until you remove them. A control server's roles
@@ -124,13 +124,13 @@ BUILDER_DIGEST=
 # and its group: neither runs as root. They read the files of the
 # installer's they need through that group.
 UNPRIVILEGED=65532
-# WireGuard's port, where the other servers reach this one, unless
-# --mesh-port says another.
-DEFAULT_MESH_PORT=51820
+# WireGuard's port on every server, where the others reach it over the
+# tailnet, as meridian_proto::node::MESH_PORT has it.
+MESH_PORT=51820
 # BuildKit's socket, in the volume buildkitd and meridian-builder share.
 BUILDKIT_HOST=unix:///run/buildkit/buildkitd.sock
 
-roles="" join_url="" url="" version="" public_ip="" mesh_port=""
+roles="" join_url="" url="" version="" tailnet_name=""
 token="${MERIDIAN_JOIN_TOKEN:-}" database_url="${MERIDIAN_DATABASE_URL:-}"
 # Read once: no command the installer runs needs them in its environment.
 unset MERIDIAN_JOIN_TOKEN MERIDIAN_DATABASE_URL
@@ -141,7 +141,7 @@ step() { printf '\n== %s\n' "$*"; }
 die() { printf 'meridian install: %s\n' "$*" >&2; exit 1; }
 
 usage() {
-  die "usage: install.sh --role control[,builder][,node] | builder[,node] | node [--url URL | --join URL] [--version V] [--public-ip IP] [--mesh-port N], with MERIDIAN_JOIN_TOKEN to join and MERIDIAN_DATABASE_URL for an outside Postgres"
+  die "usage: install.sh --role control[,builder][,node] | builder[,node] | node [--url URL | --join URL] [--version V], with MERIDIAN_JOIN_TOKEN to join and MERIDIAN_DATABASE_URL for an outside Postgres"
 }
 
 has_role() {
@@ -153,26 +153,6 @@ has_role() {
 # unattended-upgrades) to let go of its lock.
 apt_get() {
   DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 -qq "$@"
-}
-
-# is_ipv4 ADDRESS: whether ADDRESS is a dotted-quad IPv4 address.
-is_ipv4() {
-  case "$1" in "" | *[!0-9.]* | .* | *. | *..*) return 1 ;; esac
-  old_ifs="$IFS"
-  IFS=.
-  # shellcheck disable=SC2086 # split on the dots
-  set -- $1
-  IFS="$old_ifs"
-  [ $# -eq 4 ] || return 1
-  for octet in "$@"; do
-    [ ${#octet} -le 3 ] && [ "$octet" -le 255 ] || return 1
-  done
-}
-
-# is_port PORT: whether PORT is a port number, 1 to 65535, written plainly.
-is_port() {
-  case "$1" in "" | 0* | *[!0-9]*) return 1 ;; esac
-  [ ${#1} -le 5 ] && [ "$1" -le 65535 ]
 }
 
 # --- 1. the system ----------------------------------------------------------
@@ -293,18 +273,22 @@ check_ports() {
     in_use="$(ss -Hltnp "sport = :80")"
     [ -z "$in_use" ] || die "port 80 is taken, and Meridian's proxy serves it: $in_use"
   fi
-  # A joined server's WireGuard holds its port already; one joining again
-  # on another port needs that one free.
-  joined_port="$(setting MERIDIAN_MESH_PORT)"
-  if [ -z "$(setting MERIDIAN_SERVER_ID)" ] || { [ "$rejoin" = yes ] && [ "$mesh_port" != "${joined_port:-$DEFAULT_MESH_PORT}" ]; }; then
-    in_use="$(ss -Hlunp "sport = :$mesh_port")"
-    [ -z "$in_use" ] || die "UDP port $mesh_port is taken, and the mesh runs on it: $in_use"
+  # A joined server's WireGuard holds its port already.
+  if [ -z "$(setting MERIDIAN_SERVER_ID)" ]; then
+    in_use="$(ss -Hlunp "sport = :$MESH_PORT")"
+    [ -z "$in_use" ] || die "UDP port $MESH_PORT is taken, and the mesh runs on it: $in_use"
   fi
   # Docker publishes its ports past ufw, and meridian-node lets containers
-  # reach its private DNS past it, but the mesh's UDP port needs a rule.
+  # reach its private DNS past it, but the mesh's UDP port needs a rule: on
+  # the tailnet's interface alone, as the mesh runs nowhere else. A rule a
+  # release before the tailnet mesh made, open to everyone, goes.
   if command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q '^Status: active'; then
-    ufw allow "$mesh_port/udp" >/dev/null
-    say "ufw: allowed UDP $mesh_port for the mesh"
+    old_port="$(setting MERIDIAN_MESH_PORT)"
+    for port in $MESH_PORT $old_port; do
+      ufw delete allow "$port/udp" >/dev/null 2>&1 || true
+    done
+    ufw allow in on tailscale0 to any port "$MESH_PORT" proto udp >/dev/null
+    say "ufw: allowed UDP $MESH_PORT for the mesh, on tailscale0 only"
   fi
 }
 
@@ -350,19 +334,23 @@ password() {
   setting "$1" "${2:-}"
 }
 
-detect_ip() {
-  [ -n "$public_ip" ] || public_ip="$(setting MERIDIAN_PUBLIC_IP)"
-  if [ -z "$public_ip" ]; then
-    public_ip="$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | head -1)"
-    [ -n "$public_ip" ] || die "can't tell this server's address; pass --public-ip"
-    case "$public_ip" in
-      10.* | 192.168.* | 172.1[6-9].* | 172.2[0-9].* | 172.3[01].* | 100.6[4-9].* | 100.[7-9][0-9].* | 100.1[01][0-9].* | 100.12[0-7].*)
-        say "$public_ip is a private address. If browsers or other servers reach this server at another, run this again with --public-ip."
-        ;;
-    esac
-  fi
-  is_ipv4 "$public_ip" || die "--public-ip must be an IPv4 address, not $public_ip"
-  save MERIDIAN_PUBLIC_IP "$public_ip"
+# tailnet: this server's MagicDNS name, in tailnet_name and the env file:
+# where Meridian and the other servers reach it. Every server is on the
+# tailnet before it installs.
+tailnet() {
+  join_tailnet="Put this server on your tailnet first: curl -fsSL https://tailscale.com/install.sh | sh && tailscale up"
+  command -v tailscale >/dev/null || die "Tailscale isn't installed. $join_tailnet"
+  status="$(tailscale status --json 2>/dev/null)" || die "Tailscale isn't running. $join_tailnet"
+  [ "$(printf '%s' "$status" | jq -r '.BackendState // ""')" = Running ] || die "This server isn't on your tailnet. $join_tailnet"
+  tailnet_name="$(printf '%s' "$status" | jq -r '.Self.DNSName // ""' | sed 's/\.$//')"
+  [ -n "$tailnet_name" ] || die "This server has no tailnet name: turn MagicDNS on in Tailscale's admin console (DNS), then run this again"
+  # The mesh reaches the other servers by their names, as this one's DNS
+  # answers them.
+  getent hosts "$tailnet_name" >/dev/null ||
+    die "$tailnet_name doesn't resolve here: let Tailscale set this server's DNS (tailscale set --accept-dns=true), then run this again"
+  save MERIDIAN_TAILNET_NAME "$tailnet_name"
+  # Kept by releases before the mesh ran over the tailnet.
+  forget MERIDIAN_PUBLIC_IP
 }
 
 # What meridian-node and meridian-builder need to reach Meridian, and
@@ -372,6 +360,7 @@ write_client_env() {
   {
     printf 'MERIDIAN_URL=%s\n' "$(setting MERIDIAN_URL)"
     printf 'MERIDIAN_TOKEN=%s\n' "$(setting MERIDIAN_TOKEN)"
+    printf 'MERIDIAN_TAILNET_NAME=%s\n' "$(setting MERIDIAN_TAILNET_NAME)"
   } >"$CLIENT_ENV.tmp"
   mv "$CLIENT_ENV.tmp" "$CLIENT_ENV"
 }
@@ -629,7 +618,6 @@ EOF
 
 control() {
   step "Meridian: keys"
-  detect_ip
   [ -n "$(setting MERIDIAN_SECRET_KEY)" ] || save MERIDIAN_SECRET_KEY "$(openssl rand -hex 64)"
   if [ -z "$(setting MERIDIAN_SECRETS_KEY)" ]; then
     # A new key can't open the secrets the records already hold.
@@ -641,7 +629,7 @@ control() {
   rm -rf "$OLD_TLS_DIR"
   forget MERIDIAN_PIN
   [ -z "$url" ] || save MERIDIAN_URL "$url"
-  [ -n "$(setting MERIDIAN_URL)" ] || save MERIDIAN_URL "http://$public_ip"
+  [ -n "$(setting MERIDIAN_URL)" ] || save MERIDIAN_URL "https://$tailnet_name"
   join_url="$(setting MERIDIAN_URL)"
 
   pull "$MERIDIAN_IMAGE" "$PROXY_IMAGE"
@@ -676,11 +664,12 @@ control() {
     proxy_post="-$ATTACH_PROXY" proxy_watch="$ATTACH_PROXY"
   fi
   proxy_volumes
-  # 80 is published for Meridian alone: the services meridian-node routes
-  # through this proxy are served on its tunnel and mesh listeners only, so
-  # they reach visitors through Cloudflare, never past it.
+  # 80 is published for Meridian alone, and on 127.0.0.1 alone, for HTTPS
+  # in front on this server: the services meridian-node routes through this
+  # proxy are served on its tunnel and mesh listeners only, so they reach
+  # visitors through Cloudflare, never past it.
   unit proxy meridian-proxy --post "$proxy_post" --pre-stop "$proxy_pre_stop" --stop 35 --watch "$proxy_watch" -- \
-    --network meridian-control -p 80:80 \
+    --network meridian-control -p 127.0.0.1:80:80 \
     -v meridian_proxy_state:/var/lib/meridian-proxy -v meridian_proxy_run:/run/meridian-proxy \
     "$PROXY_IMAGE" run --edge-only meridian
 
@@ -690,13 +679,19 @@ control() {
     [ $i -lt 60 ] || die "The proxy didn't start: journalctl -u meridian-proxy"
     sleep 1
   done
-  # Meridian answers at this server's address and at its URL's host, which
-  # differ once --public-ip changes or the URL names a domain.
+  # Meridian answers at its URL's host and at this server's tailnet name,
+  # which differ when the URL names a domain.
   url_host="$(printf '%s' "$join_url" | sed -e 's|^[a-z]*://||' -e 's|[/:].*||')"
-  set -- --host "$public_ip"
-  [ "$url_host" = "$public_ip" ] || set -- "$@" --host "$url_host"
+  set -- --host "$url_host"
+  [ "$url_host" = "$tailnet_name" ] || set -- "$@" --host "$tailnet_name"
   docker exec meridian-proxy meridian-proxy deploy meridian --target meridian:80 "$@" --wait 120s >/dev/null ||
     die "The proxy can't reach Meridian: journalctl -u meridian-server${backup:+. The records from before the upgrade are in $backup}"
+  # At its tailnet name, Tailscale Serve is the HTTPS in front, with the
+  # tailnet's certificate.
+  if [ "$join_url" = "https://$tailnet_name" ]; then
+    tailscale serve --bg http://127.0.0.1:80 >/dev/null ||
+      die "Tailscale Serve won't serve Meridian at $join_url: turn HTTPS certificates on in Tailscale's admin console (DNS), then run this again"
+  fi
 
   if [ -z "$(setting MERIDIAN_TOKEN)" ]; then
     token="$(docker exec meridian meridian join-token --roles "$roles")" || die "can't make this server's join token"
@@ -722,18 +717,14 @@ revoked() {
 
 # identity: whether this server keeps the identity it joined with, as every
 # run does but a new join line on a server Meridian deleted, which joins it
-# again (rejoin=yes). A kept identity keeps the roles and mesh port Meridian
-# holds from when it joined. Joining again takes the roles as given, and
-# --mesh-port when given: without it, the port it had, which its router may
-# forward to it alone. So a server that joined with the wrong ones is
-# deleted in Meridian and joined again to fix them.
+# again (rejoin=yes). A kept identity keeps the roles Meridian holds from
+# when it joined; joining again takes the roles as given. So a server that
+# joined with the wrong ones is deleted in Meridian and joined again to fix
+# them.
 identity() {
   if joined && [ -n "$token" ] && revoked; then
     rejoin=yes
   fi
-  # 51820 for a server that joined before the port could be chosen.
-  joined_port="$(setting MERIDIAN_MESH_PORT)"
-  [ -n "$joined_port" ] || [ -z "$(setting MERIDIAN_SERVER_ID)" ] || joined_port=$DEFAULT_MESH_PORT
   if [ "$rejoin" = no ]; then
     joined_as="$(setting MERIDIAN_ROLES)"
     # Join lines name builder and node alone: a control server's roles stay.
@@ -744,12 +735,7 @@ identity() {
     if [ -n "$joined_as" ] && [ "$joined_as" != "$role_set" ]; then
       die "this server joined as $joined_as, and roles are set when a server joins: run this again with --role $joined_as$again"
     fi
-    if [ -n "$joined_port" ]; then
-      [ -z "$mesh_port" ] || [ "$mesh_port" = "$joined_port" ] ||
-        die "this server joined with mesh port $joined_port, and the port is set when a server joins: run this again with --mesh-port $joined_port$again"
-    fi
   fi
-  [ -n "$mesh_port" ] || mesh_port="${joined_port:-$DEFAULT_MESH_PORT}"
 }
 
 join() {
@@ -759,13 +745,14 @@ join() {
   elif joined; then
     say "Already joined as server $(setting MERIDIAN_SERVER_ID); keeping that identity."
     # Meridian has no certificate of its own any more: HTTPS is in front.
+    # Nor a mesh port of its own: every server's is the same. meridian-node
+    # tells Meridian this server's tailnet name in its reports.
     forget MERIDIAN_PIN
+    forget MERIDIAN_MESH_PORT
     save MERIDIAN_ROLES "$role_set"
-    save MERIDIAN_MESH_PORT "$mesh_port"
     return
   fi
   [ -n "$join_url" ] && [ -n "$token" ] || die "--join and MERIDIAN_JOIN_TOKEN are required to join"
-  detect_ip
   pull "$NODE_IMAGE"
   mkdir -p "$NODE_STATE"
   chmod 0700 "$NODE_STATE"
@@ -773,8 +760,8 @@ join() {
     die "can't make this server's WireGuard key"
   machine_id="$(cat /etc/machine-id)"
   # The token reaches jq in its environment, never its arguments.
-  body="$(MERIDIAN_JOIN_TOKEN="$token" jq -nc --arg h "$(hostname)" --arg m "$machine_id" --arg ip "$public_ip" --argjson p "$mesh_port" --arg k "$wg_key" \
-    '{token: env.MERIDIAN_JOIN_TOKEN, hostname: $h, machine_id: $m, public_ip: $ip, mesh_port: $p, wg_public_key: $k}')"
+  body="$(MERIDIAN_JOIN_TOKEN="$token" jq -nc --arg h "$(hostname)" --arg m "$machine_id" --arg t "$tailnet_name" --arg k "$wg_key" \
+    '{token: env.MERIDIAN_JOIN_TOKEN, hostname: $h, machine_id: $m, tailnet_name: $t, wg_public_key: $k}')"
   # The body, with the token, goes on stdin: never in the process list.
   errors="$(mktemp)"
   if ! result="$(printf '%s' "$body" | curl -sS --fail-with-body -X POST -H 'Content-Type: application/json' --data-binary @- "$join_url/agent/join" 2>"$errors")"; then
@@ -790,7 +777,7 @@ join() {
   save MERIDIAN_SERVER_ID "$(printf '%s' "$result" | jq -r .server_id)"
   save MERIDIAN_MESH_ADDRESS "$(printf '%s' "$result" | jq -r .mesh_address)"
   save MERIDIAN_ROLES "$role_set"
-  save MERIDIAN_MESH_PORT "$mesh_port"
+  forget MERIDIAN_MESH_PORT
   # A server joined again may be a node no longer: it has no subnet then.
   subnet="$(printf '%s' "$result" | jq -r '.subnet // ""')"
   if [ -n "$subnet" ]; then save MERIDIAN_SUBNET "$subnet"; else forget MERIDIAN_SUBNET; fi
@@ -972,8 +959,7 @@ main() {
       --join) [ $# -ge 2 ] || usage; join_url="${2%/}"; shift 2 ;;
       --url) [ $# -ge 2 ] || usage; url="${2%/}"; shift 2 ;;
       --version) [ $# -ge 2 ] || usage; version="$2"; shift 2 ;;
-      --public-ip) [ $# -ge 2 ] || usage; public_ip="$2"; shift 2 ;;
-      --mesh-port) [ $# -ge 2 ] || usage; mesh_port="$2"; shift 2 ;;
+      --public-ip | --mesh-port) die "$1 is gone: every server is on the tailnet, and the others reach it at its tailnet name" ;;
       -h | --help) usage ;;
       *) die "unknown flag $1" ;;
     esac
@@ -991,8 +977,6 @@ main() {
     [ -z "$database_url" ] || die "MERIDIAN_DATABASE_URL is for a control server"
   fi
   case "$database_url" in "" | postgres://* | postgresql://*) ;; *) die "MERIDIAN_DATABASE_URL must be a postgres:// URL" ;; esac
-  [ -z "$public_ip" ] || is_ipv4 "$public_ip" || die "--public-ip must be an IPv4 address, not $public_ip"
-  [ -z "$mesh_port" ] || is_port "$mesh_port" || die "--mesh-port must be a port, 1 to 65535, not $mesh_port"
   [ "$(id -u)" = 0 ] || die "run it as root"
 
   mkdir -p "$ETC_DIR"
@@ -1001,6 +985,7 @@ main() {
 
   check_system
   packages
+  tailnet
   identity
   if [ -n "$version" ]; then
     save MERIDIAN_RELEASE "$version"
@@ -1038,15 +1023,14 @@ main() {
     case "$(setting MERIDIAN_URL)" in
       http://*)
         say ""
-        say "Meridian speaks plain HTTP on port 80. Put HTTPS in front of it (Tailscale"
-        say "Serve, a Cloudflare Tunnel or another proxy), then run this again with"
-        say "--url and the address it gives Meridian."
+        say "Meridian speaks plain HTTP on 127.0.0.1:80. Put HTTPS in front of it, or"
+        say "run this again without --url to serve it at https://$tailnet_name."
         ;;
     esac
   else
     say "This server joined $(setting MERIDIAN_URL) as $roles."
   fi
-  say "The other servers reach this one on UDP $mesh_port: open it to them, or forward it here on a NAT router."
+  say "The other servers reach this one at $tailnet_name, over the tailnet."
 }
 
 main "$@"

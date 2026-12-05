@@ -3,9 +3,8 @@
 //! mesh and a new agent token of its own.
 
 use std::collections::HashSet;
-use std::net::IpAddr;
 
-use meridian_proto::node::{JoinRequest, JoinResult};
+use meridian_proto::node::{JoinRequest, JoinResult, tailnet_name};
 use sqlx::types::Json;
 use time::OffsetDateTime;
 
@@ -23,24 +22,16 @@ use crate::store::{Store, Tx};
 /// word, and only once its old agent has gone quiet. One whose server was
 /// deleted gets that server's node index back, with that key, while it is
 /// free. Every other server
-/// takes the address, port and key as a WireGuard peer, so each is checked
+/// takes the tailnet name and key as a WireGuard peer, so each is checked
 /// before the token is spent.
 pub async fn join(
     store: &Store,
     request: &JoinRequest,
     now: OffsetDateTime,
 ) -> Result<JoinResult, JoinError> {
-    let public_ip = request
-        .public_ip
-        .trim()
-        .parse::<IpAddr>()
-        .map_err(|_| JoinError::Invalid("public_ip must be an IP address"))?
-        .to_string();
-    if request.mesh_port == 0 {
-        return Err(JoinError::Invalid(
-            "mesh_port must be a UDP port, 1 to 65535",
-        ));
-    }
+    let tailnet = tailnet_name(&request.tailnet_name).ok_or(JoinError::Invalid(
+        "tailnet_name must be the server's MagicDNS name, such as edge-1.example.ts.net",
+    ))?;
     let key = request.wg_public_key.trim();
     if wg_key(key).is_none() {
         return Err(JoinError::Invalid(
@@ -77,8 +68,7 @@ pub async fn join(
         host,
         machine_id,
         roles: &roles,
-        public_ip: &public_ip,
-        mesh_port: request.mesh_port,
+        tailnet_name: &tailnet,
         key,
         mesh_index,
         node_index,
@@ -128,8 +118,7 @@ struct Joined<'a> {
     host: &'a str,
     machine_id: Option<&'a str>,
     roles: &'a [Role],
-    public_ip: &'a str,
-    mesh_port: u16,
+    tailnet_name: &'a str,
     key: &'a str,
     mesh_index: i64,
     node_index: Option<i64>,
@@ -224,16 +213,14 @@ async fn save(
     let roles = Json(server.roles);
     if let Some(id) = existing {
         sqlx::query(
-            "UPDATE servers SET name = $1, hostname = $2, roles = $3, public_ip = $4,
-               mesh_port = $5, wg_public_key = $6, mesh_index = $7, node_index = $8,
-               updated_at = $9
-             WHERE id = $10",
+            "UPDATE servers SET name = $1, hostname = $2, roles = $3, tailnet_name = $4,
+               wg_public_key = $5, mesh_index = $6, node_index = $7, updated_at = $8
+             WHERE id = $9",
         )
         .bind(server.host)
         .bind(server.host)
         .bind(roles)
-        .bind(server.public_ip)
-        .bind(i32::from(server.mesh_port))
+        .bind(server.tailnet_name)
         .bind(server.key)
         .bind(server.mesh_index)
         .bind(server.node_index)
@@ -253,17 +240,16 @@ async fn save(
         return Ok(id);
     }
     sqlx::query_scalar::<_, i64>(
-        "INSERT INTO servers (name, hostname, machine_id, roles, public_ip, mesh_port,
+        "INSERT INTO servers (name, hostname, machine_id, roles, tailnet_name,
            mesh_index, node_index, wg_public_key, labels, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, '{}', $10, $11)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, '{}', $9, $10)
          RETURNING id",
     )
     .bind(server.host)
     .bind(server.host)
     .bind(server.machine_id)
     .bind(roles)
-    .bind(server.public_ip)
-    .bind(i32::from(server.mesh_port))
+    .bind(server.tailnet_name)
     .bind(server.mesh_index)
     .bind(server.node_index)
     .bind(server.key)

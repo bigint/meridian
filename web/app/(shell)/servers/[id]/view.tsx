@@ -90,11 +90,11 @@ export const ServerView = () => {
                 <dd>
                   <code>{server.hostname}</code>
                 </dd>
-                {server.public_ip && (
+                {server.tailnet_name && (
                   <>
-                    <dt>Public IP</dt>
+                    <dt>Tailnet</dt>
                     <dd>
-                      <code>{server.public_ip}</code>
+                      <code>{server.tailnet_name}</code>
                     </dd>
                   </>
                 )}

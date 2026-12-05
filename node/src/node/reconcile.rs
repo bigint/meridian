@@ -91,6 +91,10 @@ pub struct Node {
     /// The tunnel connectors Meridian last took from this process, and
     /// when.
     pub(super) connectors_sent: Option<(Vec<node::Connector>, tokio::time::Instant)>,
+    /// This server's MagicDNS name, from `MERIDIAN_TAILNET_NAME`, which
+    /// the installer sets: every report carries it, so the other servers
+    /// reach this one's WireGuard at the name it has now.
+    pub(super) tailnet_name: String,
     /// The mesh the last successful apply set up, with the bridge its
     /// firewall let the private DNS's questions in from, and when.
     mesh_applied: Option<(node::Mesh, Option<String>, tokio::time::Instant)>,
@@ -159,6 +163,7 @@ impl Node {
             reports_paused_until: None,
             reports_held: false,
             connectors_sent: None,
+            tailnet_name: crate::env_or("MERIDIAN_TAILNET_NAME", ""),
             mesh_applied: None,
             routes_applied: None,
             peers_applied: None,

@@ -12,6 +12,8 @@ On a fresh Ubuntu 22.04/24.04 or Debian 12/13 server, VM or Proxmox LXC containe
 curl -fsSL https://github.com/bigint/meridian/releases/latest/download/install.sh | sh -s -- --role control,builder,node
 ```
 
+Every server is on your [Tailscale](https://tailscale.com) tailnet first: Tailscale running and logged in, with MagicDNS and HTTPS certificates on. The control server serves Meridian at `https://<its tailnet name>` with Tailscale Serve.
+
 That one server runs everything. The installer prints Meridian's URL and a setup code: open the URL, create your account, connect GitHub and Cloudflare under **Settings → GitHub** and **Settings → Cloudflare**, and add a service from a repo. To add servers, press **Add server** under **Servers** and run the line it shows on each one.
 
 The line installs the latest release, with the images that release built; add `--version` and a tag, such as `--version v1.2.3`, for another.
@@ -40,10 +42,11 @@ An install from before v0.2.0 recreates every service's containers once, on each
 1. **The database is the record.** Every project, service, setting, variable and deployment lives in Meridian's database, set in the UI. There is no file to write and no repository to keep in step. A deployment is an immutable snapshot of its image, settings and variables, so a rollback is exact.
 2. **Builds happen on the builder.** A build runs only on a server with the `builder` role, in BuildKit on a network of its own. Give that role to a server of its own and builds can't slow Meridian or your services; the one-server install above shares it with the control plane and the node. A failed build leaves the previous deployment serving.
 3. **Nodes pull, Meridian never connects in.** Every server connects out to Meridian over HTTPS, and to each other over a WireGuard mesh. Meridian holds no SSH key.
-4. **Variables are encrypted at rest.** Only you, signed in, can read them. They never appear in logs, events or build output.
-5. **Generic.** Any provider, any VM or LXC container. Nodes need no inbound HTTP or HTTPS: Cloudflare reaches them through the tunnel, and only the control server serves its own UI, in plain HTTP on 80, for HTTPS in front of it (Tailscale Serve, a Cloudflare Tunnel or another proxy) to reach. Every server does need its WireGuard mesh port, UDP 51820 unless set with `--mesh-port`, reachable by the others: open it to them, or forward it on a NAT router.
-6. **For one person.** One account, made at first run, does everything. There are no invites and no roles.
-7. **One line to install.** The control server runs Meridian (a Rust server and a Next.js app), Postgres for its records, ClickHouse for its history and the proxy in front of them, each in its own container. The installer sets them all up.
+4. **The tailnet is the network.** Meridian, and the servers among themselves, reach every server at its tailnet name. The mesh's WireGuard runs over the tailnet, so no server needs a port opened or forwarded on any router, and Meridian's UI is on the tailnet alone.
+5. **Variables are encrypted at rest.** Only you, signed in, can read them. They never appear in logs, events or build output.
+6. **Generic.** Any provider, any VM or LXC container that runs Tailscale. Nodes need no inbound HTTP or HTTPS: Cloudflare reaches them through the tunnel.
+7. **For one person.** One account, made at first run, does everything. There are no invites and no roles.
+8. **One line to install.** The control server runs Meridian (a Rust server and a Next.js app), Postgres for its records, ClickHouse for its history and the proxy in front of them, each in its own container. The installer sets them all up.
 
 ## How it works
 

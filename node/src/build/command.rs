@@ -2,7 +2,8 @@
 //! build's log. Each runs in its own process group, so a cancel kills
 //! everything it started; and with only the environment it needs, since
 //! the steps run code from the repository: meridian-builder's token and
-//! anything else in its environment stay out.
+//! anything else in its environment stay out. A step's own environment, the
+//! build's secrets, goes on top.
 
 use std::io;
 use std::path::Path;
@@ -77,6 +78,7 @@ pub(super) async fn run(
         .env_clear()
         .envs(passed)
         .env("BUILDKIT_HOST", buildkit_host)
+        .envs(step.env.iter().map(|(name, value)| (name, value)))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

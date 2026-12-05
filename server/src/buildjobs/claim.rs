@@ -35,7 +35,7 @@ pub(super) async fn claim(
         Err(why) => {
             // It can't build as made, and claiming it again won't change
             // that: it fails, and the next claim takes the next one.
-            tracing::warn!(deployment = d.id, error = %why, "build arguments");
+            tracing::warn!(deployment = d.id, error = %why, "build variables");
             deployments::set_status(&mut *tx, d.id, Status::Failed, Some(&why), now).await?;
             tx.commit().await?;
             state.live.changed();
@@ -68,10 +68,10 @@ pub(super) async fn claim(
     Ok(Json(job).into_response())
 }
 
-/// A Dockerfile build's arguments: the variables the deployment was made
-/// with, and Meridian's names for the build on top of any the user set, as
-/// the container's environment has them. Says why when the variables can't
-/// be opened.
+/// The variables a build sees, Railpack or Dockerfile: those the
+/// deployment was made with, and Meridian's names for the build on top of
+/// any the user set, as the container's environment has them. Says why when
+/// the variables can't be opened.
 fn build_args(
     vault: Option<&Vault>,
     d: &Deployment,

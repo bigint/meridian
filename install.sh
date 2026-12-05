@@ -667,9 +667,14 @@ builder() {
     "$BUILDKIT_IMAGE" --addr "$BUILDKIT_HOST"
   # The registry listens on the mesh address only, once wg0 has it. It
   # deletes the tags meridian-builder lets go of; its garbage collector, on
-  # a timer, frees their disk.
+  # a timer, frees their disk. It keeps no cache of which layers it holds
+  # (and warns of an unknown cache type at start): the collector deletes
+  # layers under the running registry, whose cache would go on taking them
+  # as there, accept a pushed manifest that names one and so leave an image
+  # no server can pull.
   unit registry meridian-registry --after meridian-node.service -- \
     -p "$mesh_ip:5000:5000" -e REGISTRY_STORAGE_DELETE_ENABLED=true \
+    -e REGISTRY_STORAGE_CACHE_BLOBDESCRIPTOR=none \
     -v "$REGISTRY_DIR:/var/lib/registry" "$REGISTRY_IMAGE"
   unit builder meridian-builder --wants meridian-buildkitd.service --stop 30 -- --network host --env-file "$CLIENT_ENV" \
     -e BUILDKIT_HOST="$BUILDKIT_HOST" -e MERIDIAN_REGISTRY="$mesh_ip:5000" \

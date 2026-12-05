@@ -30,9 +30,10 @@ export const ServiceBuildView = () => {
                 <Hint>
                   Meridian builds with the Dockerfile in the root directory, or
                   with Railpack when there is none. The root directory is what
-                  the build sees. A Dockerfile gets the service&apos;s variables
-                  as build arguments, and MERIDIAN_GIT_COMMIT_SHA with the
-                  commit, for each one it declares with ARG.
+                  the build sees. The build gets the service&apos;s variables,
+                  and MERIDIAN_GIT_COMMIT_SHA with the commit: Railpack in every
+                  step, a Dockerfile as a build argument for each one it
+                  declares with ARG, and as a secret.
                 </Hint>
                 <Field
                   label="Dockerfile path"

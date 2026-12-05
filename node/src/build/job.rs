@@ -13,7 +13,7 @@ use tempfile::TempDir;
 use tokio_util::sync::CancellationToken;
 
 use super::Config;
-use super::api::{Api, ApiError, Finished};
+use super::api::{self, Api, ApiError, Finished};
 use super::command::{self, StepError};
 use super::log::{self, BuildLog};
 use super::plan::{self, PlanError};
@@ -24,6 +24,9 @@ use crate::meridian::cut;
 /// The longest a build may take, from fetching its source to pushing its
 /// image: one that hangs mustn't hold the builder forever.
 const BUILD_TIMEOUT: Duration = Duration::from_mins(60);
+/// How long the finish is tried for once meridian-builder is stopping:
+/// within the 30 seconds the installer gives it to stop.
+const FINISH_WHILE_STOPPING: Duration = Duration::from_secs(20);
 
 /// Why a build failed, as its log and its result say.
 #[derive(Debug, thiserror::Error)]
@@ -94,13 +97,13 @@ pub(super) async fn run(
     } else {
         tracing::warn!("build {id}: failed: {}", result.error);
     }
-    // While stopping, the finish still gets every try.
-    let stop = if shutdown.is_cancelled() {
-        CancellationToken::new()
+    // While stopping, the finish still gets every try it has time for.
+    let (within, stop) = if shutdown.is_cancelled() {
+        (FINISH_WHILE_STOPPING, CancellationToken::new())
     } else {
-        shutdown.clone()
+        (api::FINISH_FOR, shutdown.clone())
     };
-    if api.finish(id, &result, &stop).await? == Finished::AlreadyStopped {
+    if api.finish(id, &result, within, &stop).await? == Finished::AlreadyStopped {
         tracing::info!("build {id}: cancelled before it finished");
     }
     Ok(())

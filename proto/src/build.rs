@@ -101,14 +101,15 @@ pub struct BuildJob {
     pub start_command: String,
     /// Where to push: `<builder mesh ip>:5000/<project>-<service>:d<id>`.
     pub image: String,
-    /// A Dockerfile build's arguments: the deployment's variables and
-    /// Meridian's own names for the build. A Dockerfile sees those it
-    /// declares with `ARG`. Values may be secrets: never log them.
+    /// The variables the build sees: the deployment's, and Meridian's own
+    /// names for the build. Railpack's steps get every one in their
+    /// environment; a Dockerfile gets those it declares with `ARG`, and any
+    /// as a secret. Values may be secrets: never log them.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub build_args: BTreeMap<String, String>,
 }
 
-/// Leaves the build arguments' values out.
+/// Leaves the variables' values out.
 impl fmt::Debug for BuildJob {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("BuildJob")

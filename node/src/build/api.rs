@@ -9,9 +9,12 @@ use meridian_proto::build::{
     self, BuildJob, BuildResult, CLAIM_PATH, PRUNE_PATH, PRUNED_PATH, PruneList, PruneRequest,
     Pruned,
 };
+use meridian_proto::runtime::report;
 use reqwest::{Method, Response, StatusCode, header};
+use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
+use crate::backoff::{doubled, jittered, unit};
 use crate::meridian::{BodyEnd, Meridian, MeridianError, read_body};
 
 /// Each call's whole time, the answer's body included.
@@ -21,10 +24,15 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const SOURCE_TIMEOUT: Duration = Duration::from_mins(10);
 /// The most of an answer's body read: a job, or an error.
 const MAX_ANSWER_BYTES: usize = 1 << 20;
-/// How often, and how far apart, a finish is tried: a build Meridian never
-/// hears the end of stays building.
-const FINISH_ATTEMPTS: u32 = 5;
-const FINISH_BACKOFF: Duration = Duration::from_secs(3);
+/// How long a finish is tried for, at most: a build Meridian never hears
+/// the end of fails once it has heard nothing for 10 minutes, its builder
+/// taken for gone. Just short of that, so a control plane restarting or
+/// upgrading meanwhile still gets the result.
+pub(super) const FINISH_FOR: Duration = Duration::from_mins(9);
+/// The wait after a finish's first failed try, doubled after each one up to
+/// the ceiling.
+const FINISH_BACKOFF: Duration = Duration::from_secs(1);
+const FINISH_BACKOFF_CEILING: Duration = Duration::from_secs(30);
 
 /// A call to Meridian failed.
 #[derive(Debug, thiserror::Error)]
@@ -132,18 +140,21 @@ impl Api {
         }
     }
 
-    /// Says how build `id` ended, trying again a few times while Meridian
-    /// can't be reached or fails; a refusal is final. `stop` ends the
-    /// waiting between tries.
+    /// Says how build `id` ended, trying again for up to `within` while
+    /// Meridian can't be reached or fails; a refusal is final. Between
+    /// tries it sends heartbeats, so the build isn't failed as quiet while
+    /// only its finish fails. `stop` ends the waiting between tries.
     pub(super) async fn finish(
         &self,
         id: i64,
         result: &BuildResult,
+        within: Duration,
         stop: &CancellationToken,
     ) -> Result<Finished, ApiError> {
         let body = Bytes::from(serde_json::to_vec(result).map_err(ApiError::Encode)?);
         let path = build::finish_path(id);
-        let mut attempt = 1;
+        let give_up = Instant::now() + within;
+        let mut failures = 0;
         loop {
             let err = match self
                 .call(
@@ -164,12 +175,24 @@ impl Api {
                 Ok((status, _)) => status_error(Method::POST, &path, status),
                 Err(err) => err,
             };
-            if attempt == FINISH_ATTEMPTS {
+            if failures == 0 {
+                tracing::warn!("build {id}: {}; trying again", report(&err));
+            }
+            // A 409 or 404 says the build stopped building: so would the
+            // finish. A heartbeat that fails changes nothing.
+            if let Ok(Appended::Cancelled) = self.append_log(id, Bytes::new()).await {
+                return Ok(Finished::AlreadyStopped);
+            }
+            let wait = jittered(
+                doubled(FINISH_BACKOFF, FINISH_BACKOFF_CEILING, failures),
+                unit(),
+            );
+            failures += 1;
+            if Instant::now() + wait > give_up {
                 return Err(err);
             }
-            attempt += 1;
             tokio::select! {
-                () = tokio::time::sleep(FINISH_BACKOFF) => {}
+                () = tokio::time::sleep(wait) => {}
                 () = stop.cancelled() => return Err(err),
             }
         }

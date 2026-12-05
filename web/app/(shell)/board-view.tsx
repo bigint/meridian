@@ -88,6 +88,8 @@ export const BoardView = ({ path }: { path: string }) => {
   );
   const projects = useQuery(queries.projects());
   const servers = useQuery(queries.servers());
+  const github = useQuery(queries.github());
+  const integrations = useQuery(queries.integrations());
   const recent = useQuery(queries.recentDeployments({ limit: 100 }));
   const running = useQuery(
     queries.recentDeployments({ status: "queued,building,deploying" })
@@ -148,7 +150,24 @@ export const BoardView = ({ path }: { path: string }) => {
   const filtered = Object.keys(board.filters).filter(
     (k) => k !== "view" && k !== "state"
   );
+  // Getting started, in the order the README gives first run. Shown once
+  // GitHub and Cloudflare are known, so a finished list doesn't flash.
+  const cloudflare = integrations.data?.keys.find(
+    (it) => it.key === "CLOUDFLARE_API_TOKEN"
+  );
   const steps = [
+    {
+      title: "Connect GitHub",
+      detail: "Add a token so Meridian can build your repos.",
+      href: "/settings/github",
+      done: github.data?.connected
+    },
+    {
+      title: "Connect Cloudflare",
+      detail: "Add a token so your services can be served on your domains.",
+      href: "/settings/cloudflare",
+      done: cloudflare?.set
+    },
     {
       title: "Add a server",
       detail: "Run the join command on a server. Your services run on it.",
@@ -249,14 +268,14 @@ export const BoardView = ({ path }: { path: string }) => {
         updatedAt={read.dataUpdatedAt}
       />
 
-      {!steps.every((s) => s.done) && (
+      {github.data && integrations.data && !steps.every((s) => s.done) && (
         <Section aria-labelledby="section-getting-started">
           <SectionHeader>
             <SectionTitle id="section-getting-started">
               Getting started
             </SectionTitle>
           </SectionHeader>
-          <ol className="grid gap-2 sm:grid-cols-3">
+          <ol className="grid grid-cols-auto-sm gap-2">
             {steps.map((step, i) => (
               <li
                 key={step.title}

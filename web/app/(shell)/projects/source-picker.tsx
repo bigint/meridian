@@ -57,7 +57,7 @@ const useFoot = (): Record<
             : "Connected"
         }
       : github.data
-        ? { tone: "warn", text: "Connect GitHub first" }
+        ? { tone: "warn", text: "Connect GitHub in Settings first" }
         : { tone: "mute", text: "Checking GitHub" },
     image: { tone: "ok", text: "Any registry the servers can reach" },
     empty: { tone: "mute", text: "Nothing runs yet" }
@@ -82,7 +82,10 @@ export const SourcePicker = ({
     <section className="grid grid-cols-auto-sm gap-3" aria-label="Source">
       {choices.map((c) => {
         const note = foot[c.value];
-        const blocked = c.value === "repo" && note.tone === "warn";
+        // A repository can't be picked until GitHub is connected: the card
+        // says why and goes to Settings → GitHub to connect it. Compact, it
+        // opens the source step, which says the same.
+        const blocked = !compact && c.value === "repo" && note.tone === "warn";
         const on = current === c.value;
         const reason = `source-${c.value}-note`;
         const body = (
@@ -109,27 +112,14 @@ export const SourcePicker = ({
           compact ? "items-start" : "min-h-44 flex-col p-5",
           on
             ? "border-accent bg-accent-soft"
-            : blocked && !compact
-              ? "cursor-not-allowed border-line bg-surface"
-              : "border-line bg-canvas hover:border-line-strong"
+            : "border-line bg-canvas hover:border-line-strong"
         );
-        // A repository can't be picked until GitHub is connected: the card
-        // stays in the tab order, says why, and does nothing.
-        return blocked && !compact ? (
-          <button
-            key={c.value}
-            type="button"
-            aria-disabled="true"
-            aria-describedby={reason}
-            className={look}
-          >
-            {body}
-          </button>
-        ) : (
+        return (
           <Link
             key={c.value}
-            href={`${base}?source=${c.value}`}
+            href={blocked ? "/settings/github" : `${base}?source=${c.value}`}
             aria-current={on ? "true" : undefined}
+            aria-describedby={blocked ? reason : undefined}
             className={look}
           >
             {body}

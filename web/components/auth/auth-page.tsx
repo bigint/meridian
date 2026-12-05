@@ -60,6 +60,8 @@ export const AuthCard = ({
 // words.
 const steps = [
   "Create account",
+  "Connect GitHub",
+  "Connect Cloudflare",
   "Add a server",
   "Create a project",
   "Deploy something"
@@ -67,7 +69,10 @@ const steps = [
 
 export const Steps = ({ current }: { current: number }) => {
   return (
-    <ol className="grid grid-cols-4 gap-2" aria-label="Getting started">
+    <ol
+      className="grid grid-cols-3 gap-x-2 gap-y-3"
+      aria-label="Getting started"
+    >
       {steps.map((label, i) => (
         <li
           key={label}

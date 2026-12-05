@@ -284,33 +284,12 @@ fn cursor_at(rows: &[Row], i: usize, cur: Option<Cursor>) -> String {
 /// [`Error`] that says what to change; ClickHouse's own words aren't passed
 /// on. Anything else, such as ClickHouse not answering, comes back as it is.
 fn read_error(err: ClickHouseError) -> RunError {
-    const NARROW: &str = "Narrow the range or pick a service.";
-    let limit = |message: String| RunError::Query(Error::request(Code::Limit, message));
-    if matches!(err, ClickHouseError::TooLarge) {
-        return limit(format!("The page is too large to read. {NARROW}"));
-    }
-    let msg = report(&err);
-    let has = |code: &str| msg.contains(code);
-    if has("TIMEOUT_EXCEEDED") {
-        limit(format!("The read ran past 15 seconds. {NARROW}"))
-    } else if has("MEMORY_LIMIT_EXCEEDED") {
-        limit(format!(
-            "The read needed more than 1 GiB of memory. {NARROW}"
-        ))
-    } else if [
-        "TOO_MANY_ROWS",
-        "TOO_MANY_BYTES",
-        "QUERY_IS_TOO_LARGE",
-        "TOO_DEEP",
-        "TOO_BIG_AST",
-        "TOO_LARGE",
-    ]
-    .into_iter()
-    .any(has)
-    {
-        limit("The read is too large for ClickHouse. Narrow the range.".to_owned())
-    } else {
-        RunError::ClickHouse(err)
+    match err.limit() {
+        Some(limit) => RunError::Query(Error::request(
+            Code::Limit,
+            format!("{} Narrow the range or pick a service.", limit.says()),
+        )),
+        None => RunError::ClickHouse(err),
     }
 }
 

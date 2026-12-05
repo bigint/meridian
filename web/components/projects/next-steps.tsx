@@ -10,31 +10,27 @@ const steps = {
       "Build",
       "Meridian clones the repository at the branch and builds the image. Logs stream live."
     ],
-    ["2", "Push the image", "It is stored where every server can pull it."],
+    ["2", "Push the image", "It is stored where every node can pull it."],
     [
       "3",
-      "Start on a server",
-      "Meridian picks a server and runs the container there."
+      "Start on every node",
+      "Each node the project uses pulls the image over the mesh and starts a copy."
     ],
-    ["4", "Health check", "Traffic goes to it once it is up."]
+    ["4", "Health check", "Traffic switches to it once it is healthy."]
   ],
   image: [
     [
       "1",
       "Check the image",
-      "Meridian resolves the tag so every server runs the same bytes."
+      "Meridian resolves the tag so every node runs the same bytes."
     ],
     [
       "2",
-      "Pull on the server",
-      "The server pulls straight from the registry. No build step."
+      "Pull on every node",
+      "Each node the project uses pulls straight from the registry. No build step."
     ],
-    [
-      "3",
-      "Start on a server",
-      "Meridian picks a server and runs the container there."
-    ],
-    ["4", "Health check", "Traffic goes to it once it is up."]
+    ["3", "Start on every node", "Each of those nodes starts a copy."],
+    ["4", "Health check", "Traffic switches to it once it is healthy."]
   ],
   empty: [
     ["1", "Create the project", "It shows up in Projects with no services."],

@@ -1,12 +1,15 @@
 "use client";
 
+import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { ConfirmButton } from "@/components/confirm-button";
 import { Badge } from "@/components/page";
 import { SettingsCard } from "@/components/settings/layout";
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { clear, onSubmit, problemsOf, useAction } from "@/lib/api/action";
+import { queries } from "@/lib/api/queries";
 import type { components } from "@/lib/api/schema";
 import { cx } from "@/lib/cx";
 import { addDomain, removeDomain } from "../../../changes";
@@ -60,12 +63,22 @@ const DomainRow = ({
 };
 
 // Domains: where the service is served, in any zone the Cloudflare token
-// sees. The first added is its public one. They take effect without a deploy.
+// sees. The first added is its public one. They take effect without a deploy,
+// once Cloudflare is connected: before then they are saved and nothing
+// resolves, which the card says.
 export const Domains = ({ service }: { service: Service }) => {
+  const integrations = useQuery(queries.integrations());
+  const token = integrations.data?.keys.find(
+    (it) => it.key === "CLOUDFLARE_API_TOKEN"
+  );
+  // Unknown until the read answers: then the card claims neither.
+  const noCloudflare = token !== undefined && !token.set;
   const add = useAction({
     run: (form: FormData) => addDomain(service.id, form),
     done: () => ({
-      notice: "Domain added. Its DNS record follows within a minute."
+      notice: noCloudflare
+        ? "Domain saved. It goes live once Cloudflare is connected."
+        : "Domain added. Its DNS record follows within a minute."
     })
   });
   const state = problemsOf(add.error);
@@ -79,6 +92,19 @@ export const Domains = ({ service }: { service: Service }) => {
       title="Domains"
       end="Served through the shared Cloudflare tunnel"
     >
+      {noCloudflare && (
+        <Alert tone="warn" className="mx-4 mt-4">
+          <p>
+            These domains won&apos;t resolve until Cloudflare is connected.{" "}
+            <Link
+              className="text-accent hover:underline"
+              href="/settings/cloudflare"
+            >
+              Add a Cloudflare token in Settings
+            </Link>
+          </p>
+        </Alert>
+      )}
       {service.domains.length === 0 ? (
         <p className="px-4 pt-4 text-xs text-ink-muted">
           No domains yet. Add one to serve it on the web.
@@ -110,18 +136,7 @@ export const Domains = ({ service }: { service: Service }) => {
           htmlFor="domain-name"
           errors={errors}
           className="flex-[1_1_240px]"
-          hint={
-            <>
-              In any zone the Cloudflare token sees. Every server serves it
-              through the shared tunnel; nothing to open on your servers.{" "}
-              <Link
-                className="text-accent hover:underline"
-                href="/settings/cloudflare"
-              >
-                Add a Cloudflare token in Settings
-              </Link>
-            </>
-          }
+          hint="In any zone the Cloudflare token sees. Every node serves it through the shared tunnel; nothing to open on your servers."
         >
           <input
             type="text"

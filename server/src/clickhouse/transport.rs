@@ -21,7 +21,10 @@ const MAX_MESSAGE: usize = 16 << 10;
 /// What every read runs with: read-only, bounded in time, memory and rows,
 /// and 64-bit integers as JSON numbers. A result past the row limit is
 /// refused (`TOO_MANY_ROWS`) rather than cut, which would chart a part as
-/// the whole; reads that mean to cap their rows say `LIMIT`.
+/// the whole; reads that mean to cap their rows say `LIMIT`. [`Limit::says`]
+/// names the time and memory bounds to the person whose read hit them.
+///
+/// [`Limit::says`]: super::Limit::says
 const READ_SETTINGS: [(&str, &str); 6] = [
     ("readonly", "2"),
     ("max_execution_time", "15"),

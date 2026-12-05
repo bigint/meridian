@@ -18,7 +18,7 @@ export const ServiceDangerView = () => {
   const remove = useAction({
     run: () => deleteService(service.id),
     done: () => ({
-      notice: "Service deleted. Meridian removes it from its server.",
+      notice: "Service deleted. Meridian removes it from every node it ran on.",
       to: `/projects/${service.project.id}`
     }),
     alert: true

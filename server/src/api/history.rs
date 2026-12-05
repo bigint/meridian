@@ -6,7 +6,8 @@
 //!
 //! Each answers 503 `E_HISTORY_UNAVAILABLE` while ClickHouse isn't
 //! answering, and 422 `E_PARAM` with a message for a parameter history can't
-//! use, one it can't read among them (where other routes answer 400).
+//! use, one it can't read among them (where other routes answer 400), or a
+//! range too long for ClickHouse's read limits.
 
 use axum::Json;
 use axum::extract::{FromRequestParts, State};
@@ -58,14 +59,18 @@ impl HistoryFailure {
 
     /// How a ClickHouse failure answers: down as such, including when it
     /// went down meanwhile, or a query that got no answer in time (which
-    /// doesn't mark ClickHouse down, but can't be answered now either);
+    /// doesn't mark ClickHouse down, but can't be answered now either); a
+    /// read too big for ClickHouse's limits a 422 that says to ask for less;
     /// anything else a 500.
     pub fn of(clickhouse: &Client, err: ClickHouseError) -> Self {
         match err.root() {
             ClickHouseError::Unavailable | ClickHouseError::Timeout(_) => Self::Unavailable,
             root if root.is_down() => Self::Unavailable,
             _ if !clickhouse.ready() => Self::Unavailable,
-            _ => Self::Api(ApiError::internal(err)),
+            root => match root.limit() {
+                Some(limit) => Self::Invalid(format!("{} Pick a shorter range.", limit.says())),
+                None => Self::Api(ApiError::internal(err)),
+            },
         }
     }
 

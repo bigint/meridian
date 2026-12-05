@@ -14,8 +14,9 @@
 //!   [`Client::conn`], and [`Client::query`], rows of any `DeserializeOwned`
 //!   type, for history and the explorer, with [`Params`] filled by [`set`].
 //! - [`Conn`], [`Retention`], the `TABLE_*` names.
-//! - [`ClickHouseError::Unavailable`] and [`ClickHouseError::TooLarge`],
-//!   which pages turn into their own errors.
+//! - [`ClickHouseError::Unavailable`], and [`ClickHouseError::limit`] for
+//!   a read too big for its [`Limit`]s, which pages turn into their own
+//!   errors.
 //!
 //! Background: keeping the connection ready, in [`spawn`].
 
@@ -141,8 +142,62 @@ impl ClickHouseError {
         matches!(self.root(), Self::Refused { status: 400, .. })
     }
 
+    /// The limit a read ran into, if that is why it failed: one of the read
+    /// settings ClickHouse enforces, by the code name in its message, or
+    /// the client's on an answer's size. A narrower read can get through.
+    pub fn limit(&self) -> Option<Limit> {
+        let message = match self.root() {
+            Self::TooLarge => return Some(Limit::Size),
+            Self::Refused { message, .. } => message,
+            _ => return None,
+        };
+        let has = |code: &str| message.contains(code);
+        if has("TIMEOUT_EXCEEDED") {
+            Some(Limit::Time)
+        } else if has("MEMORY_LIMIT_EXCEEDED") {
+            Some(Limit::Memory)
+        } else if [
+            "TOO_MANY_ROWS",
+            "TOO_MANY_BYTES",
+            "QUERY_IS_TOO_LARGE",
+            "TOO_DEEP",
+            "TOO_BIG_AST",
+            "TOO_LARGE",
+        ]
+        .into_iter()
+        .any(has)
+        {
+            Some(Limit::Size)
+        } else {
+            None
+        }
+    }
+
     fn within(self, step: &'static str) -> Self {
         Self::Step(step, Box::new(self))
+    }
+}
+
+/// A limit every read runs with, as [`ClickHouseError::limit`] finds it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Limit {
+    /// It ran past `max_execution_time`.
+    Time,
+    /// It needed more than `max_memory_usage`.
+    Memory,
+    /// It read or answered too much.
+    Size,
+}
+
+impl Limit {
+    /// What the read ran into, as a sentence for whoever asked; they add
+    /// what to change.
+    pub fn says(self) -> &'static str {
+        match self {
+            Self::Time => "The read ran past 15 seconds.",
+            Self::Memory => "The read needed more than 1 GiB of memory.",
+            Self::Size => "The read is too large.",
+        }
     }
 }
 

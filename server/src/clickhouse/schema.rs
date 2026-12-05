@@ -89,8 +89,12 @@ impl Client {
         Ok(migrated)
     }
 
-    /// Sets each table's TTL to its [`kept_days`]. ClickHouse drops what
-    /// expired as it merges, without rewriting parts now.
+    /// Sets each table's TTL to its [`kept_days`], then drops the days that
+    /// are already past it. The TTL alone frees nothing now: ClickHouse
+    /// drops what expired only as it merges, without rewriting parts, and a
+    /// past day's partition is merged already, its parts keeping the TTL
+    /// they were written with. So after a shorter retention the old days
+    /// would stay on disk, and readable, until the old TTL ran out.
     pub(super) async fn retain(
         &self,
         conn: &Conn,
@@ -100,8 +104,9 @@ impl Client {
             return Err(ClickHouseError::Retention);
         }
         for table in TABLES {
+            let days = kept_days(table, retention);
             let mut params = Params::new();
-            set(&mut params, "days", kept_days(table, retention));
+            set(&mut params, "days", days);
             let sql = format!(
                 "ALTER TABLE {table} MODIFY TTL toDateTime(ts) + INTERVAL {{days:UInt32}} DAY \
                  SETTINGS materialize_ttl_after_modify = 0"
@@ -109,6 +114,49 @@ impl Client {
             self.run(conn, &sql, &params)
                 .await
                 .map_err(|e| ClickHouseError::Ttl(table, Box::new(e)))?;
+            self.drop_expired(conn, table, days)
+                .await
+                .map_err(|e| ClickHouseError::Ttl(table, Box::new(e)))?;
+        }
+        Ok(())
+    }
+
+    /// Drops `table`'s days wholly older than `days` before today. Tables
+    /// are partitioned by day, so each is one cheap `DROP PARTITION`,
+    /// however many rows it holds.
+    async fn drop_expired(
+        &self,
+        conn: &Conn,
+        table: &'static str,
+        days: i64,
+    ) -> Result<(), ClickHouseError> {
+        #[derive(Deserialize)]
+        struct Day {
+            id: String,
+        }
+        let mut params = Params::new();
+        set(&mut params, "table", table);
+        set(&mut params, "days", days);
+        let expired = self
+            .read_rows::<Day>(
+                conn,
+                "SELECT DISTINCT partition_id AS id FROM system.parts
+                 WHERE database = currentDatabase() AND table = {table:String} AND active
+                   AND toDate(partition) < today() - {days:UInt32}",
+                &params,
+            )
+            .await
+            .map_err(|e| e.within("find expired days"))?;
+        for day in expired {
+            let mut id = Params::new();
+            set(&mut id, "id", day.id.as_str());
+            self.run(
+                conn,
+                &format!("ALTER TABLE {table} DROP PARTITION ID {{id:String}}"),
+                &id,
+            )
+            .await
+            .map_err(|e| e.within("drop an expired day"))?;
         }
         Ok(())
     }

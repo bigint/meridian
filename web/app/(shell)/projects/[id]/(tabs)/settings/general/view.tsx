@@ -26,7 +26,7 @@ export const ProjectGeneralView = () => {
       <NameCard
         id={project.id}
         name={project.name}
-        services={project.services.length}
+        services={project.services.map((s) => s.name)}
       />
       <NodesCard id={project.id} nodeIds={project.node_ids} />
       <SettingsCard id="project" title="Project">

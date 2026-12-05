@@ -701,10 +701,9 @@ impl Node {
         Ok(self.store.save(&self.state).await?)
     }
 
-    /// The address on [`NETWORK`] of the container that serves each app on
-    /// this host, by app: its newest running one. None when Docker can't
-    /// say, which is logged.
-    async fn serving(&self) -> Option<HashMap<String, Ipv4Addr>> {
+    /// The addresses on [`NETWORK`] of the running containers of each app
+    /// on this host. None when Docker can't say, which is logged.
+    async fn serving(&self) -> Option<Serving> {
         let containers = match self
             .engine
             .list_labelled(meridian_proto::container::APP_LABEL)
@@ -717,6 +716,7 @@ impl Node {
             }
         };
         let mut newest: HashMap<String, (i64, Ipv4Addr)> = HashMap::new();
+        let mut every: HashMap<String, Vec<Ipv4Addr>> = HashMap::new();
         for container in containers {
             if container.state != ContainerState::Running {
                 continue;
@@ -731,6 +731,7 @@ impl Node {
             else {
                 continue;
             };
+            every.entry(app.clone()).or_default().push(address);
             match newest.entry(app.clone()) {
                 Entry::Vacant(entry) => {
                     entry.insert((container.created, address));
@@ -741,22 +742,24 @@ impl Node {
                 Entry::Occupied(_) => {}
             }
         }
-        Some(
-            newest
+        Some(Serving {
+            newest: newest
                 .into_iter()
                 .map(|(app, (_, address))| (app, address))
                 .collect(),
-        )
+            every,
+        })
     }
 
     /// With `serving`, what [`Node::serving`] found: reports each unit
     /// whose serving address changed since it was reported, with the
     /// status and error it was last reported with, failed ones too: the old
     /// container of a unit whose last deploy failed still serves. Then
-    /// gives the private DNS every private name of `offline`'s units, with
-    /// this node's copies, and the other nodes' copies. Without `serving`,
+    /// gives the private DNS every private name of `offline`'s units, by
+    /// project, with this node's copies, and the other nodes' copies, and
+    /// the project of each of this node's containers. Without `serving`,
     /// nothing changes. The caller saves the state.
-    async fn refresh(&mut self, offline: &Offline, serving: Option<&HashMap<String, Ipv4Addr>>) {
+    async fn refresh(&mut self, offline: &Offline, serving: Option<&Serving>) {
         let Some(serving) = serving else {
             return;
         };
@@ -782,17 +785,27 @@ impl Node {
         if self.gateway.is_none() {
             return;
         }
-        // Every unit's name, even one with no copy up here: the resolver
-        // answers only the names it knows.
-        let mut local: BTreeMap<String, Vec<Ipv4Addr>> = BTreeMap::new();
-        for (&service, name) in &offline.private {
-            let addresses = local.entry(name.clone()).or_default();
+        // Every unit's name, even one with no copy up here, in its project;
+        // and the project of each of its containers, old ones a deploy
+        // still holds too: the resolver answers a container only the names
+        // of its own project.
+        let mut local: BTreeMap<i64, BTreeMap<String, Vec<Ipv4Addr>>> = BTreeMap::new();
+        let mut callers: HashMap<Ipv4Addr, i64> = HashMap::new();
+        for (&service, private) in &offline.private {
+            let addresses = local
+                .entry(private.project)
+                .or_default()
+                .entry(private.name.clone())
+                .or_default();
             let app = meridian_proto::container::app_name(service);
             if let Some(&address) = serving.get(&app) {
                 addresses.push(address);
             }
+            for &address in serving.every.get(&app).into_iter().flatten() {
+                callers.insert(address, private.project);
+            }
         }
-        self.dns.update(&local, &offline.internal).await;
+        self.dns.update(&local, &offline.internal, callers).await;
     }
 
     /// Takes a unit Meridian listed for removal off the host and forgets
@@ -907,5 +920,23 @@ fn retry_due(record: &UnitRecord) -> bool {
     match record.outcome {
         Outcome::Succeeded => true,
         Outcome::Failed { at } => OffsetDateTime::now_utc() >= at + RETRY_AFTER,
+    }
+}
+
+/// The running containers of each app on this host, as [`Node::serving`]
+/// found them.
+#[derive(Debug)]
+struct Serving {
+    /// The address of the container that serves each app: its newest
+    /// running one.
+    newest: HashMap<String, Ipv4Addr>,
+    /// Every running container's address, by app.
+    every: HashMap<String, Vec<Ipv4Addr>>,
+}
+
+impl Serving {
+    /// The address of the container that serves `app`.
+    fn get(&self, app: &str) -> Option<&Ipv4Addr> {
+        self.newest.get(app)
     }
 }

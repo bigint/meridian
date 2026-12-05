@@ -30,8 +30,8 @@ pub struct Names {
     pub project: String,
     /// The public domain it answers on; empty when it has none.
     pub public_domain: String,
-    /// Its private name, `<service>.<project>.internal`, which every
-    /// container resolves to a copy of it.
+    /// Its private name, `<service>.meridian.internal`, which every
+    /// container in its project resolves to a copy of it.
     pub private_domain: String,
 }
 

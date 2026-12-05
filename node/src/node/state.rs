@@ -90,10 +90,17 @@ pub struct Offline {
     pub mesh: Mesh,
     pub routes: BTreeMap<String, Vec<String>>,
     pub proxy_peers: Vec<IpAddr>,
-    pub internal: BTreeMap<String, Vec<IpAddr>>,
-    /// The private name of each service this node runs a unit of, by
-    /// service.
-    pub private: BTreeMap<i64, String>,
+    pub internal: BTreeMap<i64, BTreeMap<String, Vec<IpAddr>>>,
+    /// The private name of each service this node runs a unit of, with its
+    /// project, by service.
+    pub private: BTreeMap<i64, Private>,
+}
+
+/// A service's private name and the project it is answered in.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Private {
+    pub project: i64,
+    pub name: String,
 }
 
 impl From<&Desired> for Offline {
@@ -107,7 +114,13 @@ impl From<&Desired> for Offline {
                 .units
                 .iter()
                 .filter(|unit| !unit.private_domain.is_empty())
-                .map(|unit| (unit.service, unit.private_domain.clone()))
+                .map(|unit| {
+                    let private = Private {
+                        project: unit.project,
+                        name: unit.private_domain.clone(),
+                    };
+                    (unit.service, private)
+                })
                 .collect(),
         }
     }

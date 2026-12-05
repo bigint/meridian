@@ -53,14 +53,15 @@ pub const UNIT_TIMEOUT: Duration =
 /// node's services here, and it serves only this node's own.
 pub const PROXY_MESH_PORT: u16 = 8081;
 
-/// The zone of services' private names: `<service>.<project>.internal`.
-pub const PRIVATE_ZONE: &str = "internal";
+/// The zone of services' private names: `<service>.meridian.internal`.
+pub const PRIVATE_ZONE: &str = "meridian.internal";
 
-/// A service's private name, which every container on every node resolves
-/// to a copy of it: `<service>.<project>.internal`. Service and project
-/// names are already DNS labels.
-pub fn private_domain(service: &str, project: &str) -> String {
-    format!("{service}.{project}.{PRIVATE_ZONE}")
+/// A service's private name: `<service>.meridian.internal`. It is the same
+/// in every project: a container resolves it to a copy of the service of
+/// that name in its own project, and never to another project's. A service
+/// name is already a DNS label.
+pub fn private_domain(service: &str) -> String {
+    format!("{service}.{PRIVATE_ZONE}")
 }
 
 /// The Docker volume that holds a service's data on the node it runs on:
@@ -100,13 +101,14 @@ pub struct Desired {
     /// forwarding headers on its mesh listener only from these.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub proxy_peers: Vec<IpAddr>,
-    /// Where each private name, [`private_domain`], has a copy running on
-    /// another node: its containers' addresses there, on those nodes'
+    /// Where each service has a copy running on another node, by project,
+    /// then by service name, the first label of its private name,
+    /// [`private_domain`]: its containers' addresses there, on those nodes'
     /// container subnets, which every container reaches over the mesh. The
     /// node's own copy, when it runs one, goes first in its answers; these
     /// are for the rest, and for a service that runs on one node only.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub internal: BTreeMap<String, Vec<IpAddr>>,
+    pub internal: BTreeMap<i64, BTreeMap<String, Vec<IpAddr>>>,
     pub units: Vec<Unit>,
     /// Keys of units this server should remove.
     pub remove: Vec<String>,

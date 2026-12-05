@@ -1,10 +1,11 @@
 //! Reading a query and answering a private name, with `hickory-proto`
 //! doing the wire format. Anything that doesn't read as a single query is
-//! ignored, never answered with a guess. Only the private names this node
-//! knows are answered here; every other name, other `.internal` names such
-//! as a cloud's metadata server's included, goes to the host's resolvers.
+//! ignored, never answered with a guess. Every name in the private zone is
+//! answered here, from the asking container's project; every other name,
+//! other `.internal` names such as a cloud's metadata server's included,
+//! goes to the host's resolvers.
 
-use std::net::Ipv4Addr;
+use std::net::{IpAddr, Ipv4Addr};
 
 use hickory_proto::op::{Edns, Message, MessageType, OpCode, Query, ResponseCode};
 use hickory_proto::rr::rdata::A;
@@ -40,9 +41,10 @@ pub(super) enum Reply {
     Ignore,
 }
 
-/// Decides what to do with `message`: a query for one private name the
-/// table knows is answered from `table`; one naming none is forwarded.
-pub(super) fn reply(message: &[u8], table: &Table, transport: Transport) -> Reply {
+/// Decides what to do with `message` from `client`: a query for one name
+/// in the private zone is answered from `table`, with the names of the
+/// client's project; one naming none is forwarded.
+pub(super) fn reply(message: &[u8], table: &Table, client: IpAddr, transport: Transport) -> Reply {
     let Ok(message) = Message::from_vec(message) else {
         return Reply::Ignore;
     };
@@ -51,8 +53,9 @@ pub(super) fn reply(message: &[u8], table: &Table, transport: Transport) -> Repl
     {
         return Reply::Ignore;
     }
+    let project = project_of(client, table);
     match message.queries.as_slice() {
-        [query] => match known_name(query.name(), table) {
+        [query] => match private(query.name(), table, project) {
             Some(addrs) => {
                 answer(&message, query, addrs, transport).map_or(Reply::Ignore, Reply::Answer)
             }
@@ -63,7 +66,7 @@ pub(super) fn reply(message: &[u8], table: &Table, transport: Transport) -> Repl
         queries
             if queries
                 .iter()
-                .any(|query| known_name(query.name(), table).is_some()) =>
+                .any(|query| private(query.name(), table, project).is_some()) =>
         {
             Reply::Ignore
         }
@@ -90,20 +93,35 @@ pub(super) fn servfail(message: &[u8]) -> Option<Vec<u8>> {
     response.to_vec().ok()
 }
 
-/// The addresses of `name` when it is a private name the table knows, an
-/// empty list when no copy of it is up; none for any other name.
-fn known_name<'a>(name: &Name, table: &'a Table) -> Option<&'a [Ipv4Addr]> {
-    // Every private name is in the private zone: any other is never looked
-    // up.
-    let last = name.iter().next_back()?;
-    if !last.eq_ignore_ascii_case(PRIVATE_ZONE.as_bytes()) {
-        return None;
-    }
+/// The project of `client`, one of this node's services' containers; none
+/// for any other client.
+fn project_of(client: IpAddr, table: &Table) -> Option<i64> {
+    let client = match client {
+        IpAddr::V4(client) => client,
+        IpAddr::V6(client) => client.to_ipv4_mapped()?,
+    };
+    table.callers.get(&client).copied()
+}
+
+/// The addresses of `name` when it is in the private zone: those of the
+/// service of that name in `project`; an empty list when no copy of it is
+/// up, or `project` has no such service, or there is no `project`. None for
+/// any other name.
+fn private<'a>(name: &Name, table: &'a Table, project: Option<i64>) -> Option<&'a [Ipv4Addr]> {
     let labels: Vec<String> = name
         .iter()
         .map(|label| String::from_utf8_lossy(label).to_ascii_lowercase())
         .collect();
-    table.names.get(&labels.join(".")).map(Vec::as_slice)
+    let name = labels.join(".");
+    // Every private name is in the private zone: any other is never looked
+    // up.
+    if name != PRIVATE_ZONE && !name.ends_with(&format!(".{PRIVATE_ZONE}")) {
+        return None;
+    }
+    let found = project
+        .and_then(|project| table.names.get(&project))
+        .and_then(|names| names.get(&name));
+    Some(found.map_or(&[][..], Vec::as_slice))
 }
 
 /// An empty response to `message`, flagged as the resolver's.

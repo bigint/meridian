@@ -6,17 +6,13 @@ import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { field, onSubmit, problemsOf, useAction } from "@/lib/api/action";
-import { pluralize } from "@/lib/text";
 import { renameProject } from "../../../../changes";
 import { ProjectNameField } from "../../../../project-form";
 
-// How many services' private names the confirm lists before "and n more".
-const LISTED = 5;
-
 // NameCard renames a project. Its services see the name, in
-// MERIDIAN_PROJECT_NAME and in their private names
-// (<service>.<project>.internal), so they restart with the new one at once:
-// with services, it asks first and says which names change.
+// MERIDIAN_PROJECT_NAME, so they restart with the new one at once: with
+// services, it asks first. Their private names
+// (<service>.meridian.internal) don't have it, so they stay.
 export const NameCard = ({
   id,
   name,
@@ -37,7 +33,6 @@ export const NameCard = ({
   // still says it.
   const [next, setNext] = useState("");
   const { error, errors } = problemsOf(save.error);
-  const more = services.length - LISTED;
   return (
     <SettingsCard id="name" title="Name">
       <form
@@ -76,7 +71,7 @@ export const NameCard = ({
           {services.length > 0 && (
             <span>
               Its services restart at once, with the new{" "}
-              <code>MERIDIAN_PROJECT_NAME</code> and private names.
+              <code>MERIDIAN_PROJECT_NAME</code>.
             </span>
           )}
         </CardFoot>
@@ -87,18 +82,8 @@ export const NameCard = ({
         title={`Rename ${name} to ${next}?`}
         detail={
           <>
-            Every service restarts now, and its private name changes. Update any
-            variable that uses the old names.
-            {services.slice(0, LISTED).map((s) => (
-              <span key={s} className="mt-1 block font-mono">
-                {s}.{name}.internal → {s}.{next}.internal
-              </span>
-            ))}
-            {more > 0 && (
-              <span className="mt-1 block">
-                and {pluralize(more, "more service")}
-              </span>
-            )}
+            Every service restarts now, with the new{" "}
+            <code>MERIDIAN_PROJECT_NAME</code>. Private names stay as they are.
           </>
         }
         confirmLabel="Rename project"

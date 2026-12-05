@@ -180,7 +180,7 @@ struct Reported {
 /// [`Desired::internal`].
 struct Elsewhere {
     routes: BTreeMap<String, Vec<String>>,
-    internal: BTreeMap<String, Vec<IpAddr>>,
+    internal: BTreeMap<i64, BTreeMap<String, Vec<IpAddr>>>,
 }
 
 /// Where each service served on another live node is: that node's proxy,
@@ -276,20 +276,18 @@ async fn elsewhere(
             out.routes.insert(name, proxies.iter().cloned().collect());
         }
     }
-    let names = sqlx::query_as::<_, (i64, String, String)>(
-        "SELECT services.id, services.name, projects.name
-           FROM services JOIN projects ON projects.id = services.project_id
-           WHERE services.id = ANY($1)",
+    let names = sqlx::query_as::<_, (i64, String, i64)>(
+        "SELECT id, name, project_id FROM services WHERE id = ANY($1)",
     )
     .bind(&services)
     .fetch_all(&mut *conn)
     .await?;
     for (service_id, service, project) in names {
         if let Some(ips) = addresses.get(&service_id) {
-            out.internal.insert(
-                node::private_domain(&service, &project),
-                ips.iter().copied().collect(),
-            );
+            out.internal
+                .entry(project)
+                .or_default()
+                .insert(service, ips.iter().copied().collect());
         }
     }
     Ok(out)
@@ -330,7 +328,7 @@ async fn unit(
     } else {
         None
     };
-    let private_domain = node::private_domain(&svc.name, &svc.project_name);
+    let private_domain = node::private_domain(&svc.name);
     let names = Names {
         service: svc.name.clone(),
         project: svc.project_name.clone(),

@@ -4,15 +4,17 @@
 //! answers the names of containers on the network and sends every other
 //! name here, from the container's own address.
 //!
-//! A service's private name, `<service>.<project>.internal`, is answered
-//! here when this node knows it, as one of its own units' or one Meridian
-//! lists: with this node's own copy first when it runs one, then the copies
-//! on other nodes. Every other name, another `.internal` one such as a
-//! cloud's metadata server's too, is passed to the host's resolvers and
-//! their answer relayed as it is; when none answers in time, or the
-//! resolver has no room for the query, the client is told it failed at
-//! once. Only this node's containers are answered, and only on the
-//! gateway, so the outside never reaches it.
+//! A service's private name, `<service>.meridian.internal`, is answered
+//! here, from the asking container's own project only: the copies of the
+//! service of that name in it, as one of this node's own units or one
+//! Meridian lists, with this node's own copy first when it runs one, then
+//! the copies on other nodes. Any other name in that zone, and any asked by
+//! a container that is no service's, has no such name. Every other name,
+//! another `.internal` one such as a cloud's metadata server's too, is
+//! passed to the host's resolvers and their answer relayed as it is; when
+//! none answers in time, or the resolver has no room for the query, the
+//! client is told it failed at once. Only this node's containers are
+//! answered, and only on the gateway, so the outside never reaches it.
 
 mod answer;
 mod forward;
@@ -23,6 +25,7 @@ use std::io;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 
+use meridian_proto::node::private_domain;
 use meridian_proto::runtime::report;
 use tokio::net::{TcpListener, UdpSocket};
 use tokio::sync::watch;
@@ -86,10 +89,13 @@ impl Subnet {
 /// What the resolver answers with, swapped whole as it changes.
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Table {
-    /// Each private name this node knows, lowercase and without the root's
-    /// dot, and its addresses: this node's own copy first; none when no
-    /// copy is up.
-    names: HashMap<String, Vec<Ipv4Addr>>,
+    /// Each private name this node knows, by project, lowercase and without
+    /// the root's dot, and its addresses: this node's own copy first; none
+    /// when no copy is up.
+    names: HashMap<i64, HashMap<String, Vec<Ipv4Addr>>>,
+    /// The project of each of this node's services' containers, by
+    /// address: the one whose names it is answered.
+    callers: HashMap<Ipv4Addr, i64>,
     /// The host's resolvers, which every other name goes to, in order.
     upstreams: Vec<SocketAddr>,
 }
@@ -160,31 +166,37 @@ impl Dns {
     }
 
     /// Gives the resolver the private names to answer, the only ones it
-    /// answers: those of this node's units, `local`, with their copies here,
-    /// and those Meridian lists, `internal`, with the other nodes' copies;
-    /// and the host's resolvers, read again each time.
+    /// answers, by project: those of this node's units, `local`, with their
+    /// copies here, and those Meridian lists, `internal`, by service name,
+    /// with the other nodes' copies; the project of each of this node's
+    /// services' containers, `callers`, by address; and the host's
+    /// resolvers, read again each time.
     pub async fn update(
         &self,
-        local: &BTreeMap<String, Vec<Ipv4Addr>>,
-        internal: &BTreeMap<String, Vec<IpAddr>>,
+        local: &BTreeMap<i64, BTreeMap<String, Vec<Ipv4Addr>>>,
+        internal: &BTreeMap<i64, BTreeMap<String, Vec<IpAddr>>>,
+        callers: HashMap<Ipv4Addr, i64>,
     ) {
-        let mut names: HashMap<String, Vec<Ipv4Addr>> = HashMap::new();
-        let others = internal.iter().map(|(name, addrs)| {
-            let addrs: Vec<Ipv4Addr> = addrs
+        let mut names: HashMap<i64, HashMap<String, Vec<Ipv4Addr>>> = HashMap::new();
+        let here = local.iter().flat_map(|(&project, services)| {
+            services
                 .iter()
-                .filter_map(|addr| match addr {
-                    IpAddr::V4(addr) => Some(*addr),
-                    IpAddr::V6(_) => None,
-                })
-                .collect();
-            (name, addrs)
+                .map(move |(name, addrs)| (project, normalize(name), addrs.clone()))
         });
-        for (name, addrs) in local
-            .iter()
-            .map(|(name, addrs)| (name, addrs.clone()))
-            .chain(others)
-        {
-            let entry = names.entry(normalize(name)).or_default();
+        let others = internal.iter().flat_map(|(&project, services)| {
+            services.iter().map(move |(service, addrs)| {
+                let addrs: Vec<Ipv4Addr> = addrs
+                    .iter()
+                    .filter_map(|addr| match addr {
+                        IpAddr::V4(addr) => Some(*addr),
+                        IpAddr::V6(_) => None,
+                    })
+                    .collect();
+                (project, normalize(&private_domain(service)), addrs)
+            })
+        });
+        for (project, name, addrs) in here.chain(others) {
+            let entry = names.entry(project).or_default().entry(name).or_default();
             for addr in addrs {
                 if !entry.contains(&addr) {
                     entry.push(addr);
@@ -194,6 +206,7 @@ impl Dns {
         let gateway = self.running.as_ref().map(|running| running.gateway);
         let table = Table {
             names,
+            callers,
             upstreams: upstreams(gateway).await,
         };
         self.table.send_if_modified(|current| {

@@ -60,7 +60,7 @@ pub(super) async fn udp(
         }
         let query = buf.get(..len).unwrap_or_default();
         let current = Arc::clone(&table.borrow());
-        match answer::reply(query, &current, Transport::Udp) {
+        match answer::reply(query, &current, peer.ip(), Transport::Udp) {
             Reply::Answer(answer) => send(&socket, &answer, peer).await,
             Reply::Ignore => {}
             Reply::Forward => {
@@ -139,14 +139,15 @@ pub(super) async fn tcp(
         let stop = stop.clone();
         tokio::spawn(async move {
             let _taken = taken;
-            stop.run_until_cancelled(connection(stream, table)).await;
+            stop.run_until_cancelled(connection(stream, peer.ip(), table))
+                .await;
         });
     }
 }
 
 /// Answers one TCP client's queries, one after another, until it closes,
 /// sends something that isn't a query, or goes idle.
-async fn connection(mut stream: TcpStream, table: watch::Receiver<Arc<Table>>) {
+async fn connection(mut stream: TcpStream, client: IpAddr, table: watch::Receiver<Arc<Table>>) {
     loop {
         let Ok(Ok(query)) =
             tokio::time::timeout(IDLE_TIMEOUT, forward::read_message(&mut stream)).await
@@ -154,7 +155,7 @@ async fn connection(mut stream: TcpStream, table: watch::Receiver<Arc<Table>>) {
             return;
         };
         let current = Arc::clone(&table.borrow());
-        let answer = match answer::reply(&query, &current, Transport::Tcp) {
+        let answer = match answer::reply(&query, &current, client, Transport::Tcp) {
             Reply::Answer(answer) => answer,
             Reply::Forward => match forward::tcp(&query, &current.upstreams).await {
                 Some(answer) => answer,

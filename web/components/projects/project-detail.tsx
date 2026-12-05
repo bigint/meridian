@@ -18,7 +18,6 @@ import { isBusy } from "@/lib/states";
 import type { ServiceSummary } from "./data";
 import { useProject, useProjectCrumbs } from "./frame";
 import { ProjectStats } from "./project-stats";
-import { RecentActivity } from "./recent-activity";
 import { ServiceCard } from "./service-card";
 
 type Cell = components["schemas"]["BoardCell"];
@@ -43,7 +42,6 @@ export const ProjectDetail = () => {
     })
   );
   const board = useQuery(queries.board({ project: id }));
-  const events = useQuery(queries.projectEvents(id));
   const services = project.services;
   const deploys = useQueries({
     queries: services.map((s) => queries.deployments(s.id))
@@ -198,8 +196,6 @@ export const ProjectDetail = () => {
           </HistoryState>
         </ChartGrid>
       )}
-
-      <RecentActivity events={(events.data?.events ?? []).slice(0, 6)} />
     </div>
   );
 };

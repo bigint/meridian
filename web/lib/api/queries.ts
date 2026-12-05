@@ -197,13 +197,14 @@ export const queries = {
       queryFn: () => data(api.GET("/api/events", { params: { query } }))
     }),
   // A project's own events, a page of them.
-  projectEvents: (projectId: string) =>
+  projectEvents: (projectId: string, page?: number) =>
     queryOptions({
-      queryKey: ["events", { project_id: projectId }],
+      queryKey: ["events", { project_id: projectId, page }],
+      placeholderData: keepPreviousData,
       queryFn: () =>
         data(
           api.GET("/api/events", {
-            params: { query: { project_id: projectId } }
+            params: { query: { project_id: projectId, page } }
           })
         )
     }),

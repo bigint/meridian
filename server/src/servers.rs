@@ -66,8 +66,9 @@ pub struct Server {
     pub interval_seconds: Option<i64>,
     /// When the agent's last snapshot came in.
     pub last_seen_at: Option<OffsetDateTime>,
-    /// When its meridian-node last fetched its desired state, kept at most
-    /// every [`crate::desired::NODE_SEEN_EVERY`]; `None` until it first did.
+    /// When its meridian-node was last heard from, fetching its desired
+    /// state or reporting its units, kept at most every
+    /// [`crate::desired::NODE_SEEN_EVERY`]; `None` until it first was.
     pub node_seen_at: Option<OffsetDateTime>,
     pub roles: Json<Vec<Role>>,
     pub public_ip: Option<String>,

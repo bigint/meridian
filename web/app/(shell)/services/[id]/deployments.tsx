@@ -95,7 +95,6 @@ export const Deployments = ({
     done: (deployment) => ({ to: `/deployments/${deployment.id}` }),
     alert: true
   });
-  const repo = service.settings.source.kind === "repo";
   const cancel = useAction({
     run: (id: number) => cancelDeployment(id),
     done: (_, id) => ({ notice: `Deployment ${id} cancelled.` }),
@@ -248,7 +247,7 @@ export const Deployments = ({
                             Cancel
                           </ConfirmButton>
                         )}
-                        {canRetry(d, repo, activeId, deployments) && (
+                        {canRetry(d, service, deployments) && (
                           <Button
                             type="button"
                             size="small"

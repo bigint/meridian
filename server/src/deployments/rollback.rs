@@ -14,9 +14,9 @@ use crate::store::Store;
 use crate::vault::Vault;
 
 /// Deploys an earlier deployment's image, settings and variables again.
-/// They become the service's own, its draft is dropped, its queued and
-/// building deployments are cancelled and its deploying ones removed, and
-/// auto-deploy is paused so the next push doesn't undo it. A deployment
+/// They become the service's own, its draft is dropped, its queued,
+/// building and deploying deployments are cancelled, and auto-deploy is
+/// paused so the next push doesn't undo it. A deployment
 /// whose image its builder's registry gave up has none to roll back to.
 pub async fn rollback(
     store: &Store,
@@ -49,12 +49,11 @@ pub async fn rollback(
     service::pause_auto_deploy(&mut *tx, svc.id, now).await?;
     // A build or a deploy in progress is code being rolled back from: a
     // build stops, its builder hearing so at its next log write, and a
-    // deploy is removed, so should the rollback fail, the active deployment
-    // keeps serving rather than that code going out.
+    // deploy stops too, so should the rollback fail, the active deployment
+    // keeps serving rather than that code going out. None of them went
+    // live, so none is one to roll back to.
     sqlx::query(
-        "UPDATE deployments
-         SET status = CASE status WHEN 'deploying' THEN 'removed' ELSE 'cancelled' END,
-           finished_at = $1
+        "UPDATE deployments SET status = 'cancelled', finished_at = $1
          WHERE service_id = $2 AND status IN ('queued', 'building', 'deploying')",
     )
     .bind(now)

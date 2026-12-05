@@ -85,7 +85,7 @@ fn deploy_error(err: DeployError, kind: &str) -> ApiError {
             conflict("Only a queued or building deployment can be cancelled.")
         }
         DeployError::NotRetryable => conflict(
-            "Only a failed or cancelled build of the service's repository, with nothing newer on its way or live, can be retried.",
+            "Only a failed or cancelled build of the service's repository and branch, with nothing newer on its way or live, can be retried.",
         ),
         DeployError::NotRepository => {
             conflict("This service runs an image: it has no commits to build.")

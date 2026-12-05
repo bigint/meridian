@@ -2609,6 +2609,8 @@ components:
       - kind
       - commit_sha
       - commit_message
+      - repo
+      - branch
       - image
       - image_available
       - status
@@ -2635,6 +2637,14 @@ components:
           type: string
         commit_message:
           type: string
+        repo:
+          type: string
+          description: |-
+            The repository it builds from, `owner/name`; empty for a deployment
+            of an image.
+        branch:
+          type: string
+          description: The branch it builds from; empty for a deployment of an image.
         image:
           type: string
         image_available:

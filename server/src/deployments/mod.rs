@@ -70,8 +70,10 @@ pub enum Status {
     /// It runs.
     Active,
     Failed,
+    /// Someone cancelled it, or a newer deployment went out before it went
+    /// live: it never ran.
     Cancelled,
-    /// A newer deployment replaced it.
+    /// It went live, and a newer deployment replaced it.
     Removed,
 }
 
@@ -114,8 +116,8 @@ pub enum DeployError {
     #[error("deployments: not cancellable")]
     NotCancellable,
     /// A retry of a deployment that didn't fail and wasn't cancelled, has
-    /// no commit of the service's repository to build, or has a newer
-    /// deployment on its way or live.
+    /// no commit of the service's repository and branch to build, or has a
+    /// newer deployment on its way or live.
     #[error("deployments: not retryable")]
     NotRetryable,
     /// A build of a branch's newest commit for a service that runs an image.

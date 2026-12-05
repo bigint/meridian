@@ -35,6 +35,11 @@ pub struct Deployment {
     pub kind: DeploymentKind,
     pub commit_sha: String,
     pub commit_message: String,
+    /// The repository it builds from, `owner/name`; empty for a deployment
+    /// of an image.
+    pub repo: String,
+    /// The branch it builds from; empty for a deployment of an image.
+    pub branch: String,
     pub image: String,
     /// Whether its image can run again: it has one, and its builder's
     /// registry hasn't given it up.

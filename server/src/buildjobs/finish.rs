@@ -1,5 +1,5 @@
 //! `POST /agent/builds/{id}/finish`: how a build ended. Its image deploys,
-//! or it failed, or a newer deployment already went out and it is removed.
+//! or it failed, or a newer deployment already went out and it is cancelled.
 
 use std::borrow::Cow;
 
@@ -137,9 +137,10 @@ async fn land(
         let full = log + REPLACED_LINE;
         let cut = current.build_log_cut || full.len() > MAX_BUILD_LOG_BYTES;
         let kept = tail(&full, MAX_BUILD_LOG_BYTES);
-        // Its image is kept, to roll back to.
+        // Its image is noted, but it never ran, so it is no deployment to
+        // roll back to, and its image isn't kept for one.
         sqlx::query(
-            "UPDATE deployments SET status = 'removed', image = $1, build_log = $2,
+            "UPDATE deployments SET status = 'cancelled', image = $1, build_log = $2,
                build_log_cut = $3, finished_at = $4
              WHERE id = $5 AND status = 'building'",
         )
@@ -160,9 +161,10 @@ async fn land(
         .bind(current.id)
         .execute(&mut **tx)
         .await?;
-        // A newer image replaces older ones not yet running.
+        // A newer image replaces older ones not yet running: they never go
+        // live.
         sqlx::query(
-            "UPDATE deployments SET status = 'removed', finished_at = $1
+            "UPDATE deployments SET status = 'cancelled', finished_at = $1
              WHERE service_id = $2 AND status = 'deploying' AND id < $3",
         )
         .bind(now)

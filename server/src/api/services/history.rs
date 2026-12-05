@@ -23,6 +23,8 @@ struct Row {
     kind: Kind,
     commit_sha: String,
     commit_message: String,
+    repo: String,
+    branch: String,
     image: String,
     image_available: bool,
     status: Status,
@@ -55,6 +57,8 @@ pub(super) async fn list_service_deployments(
     }
     let rows = sqlx::query_as::<_, Row>(
         "SELECT deployments.id, service_id, kind, commit_sha, commit_message,
+             COALESCE(deployments.settings -> 'source' ->> 'repo', '') AS repo,
+             COALESCE(deployments.settings -> 'source' ->> 'branch', '') AS branch,
              image, image <> '' AND image_removed_at IS NULL AS image_available,
              status, error, deployments.created_at, started_at,
              finished_at, users.name AS actor_name, users.email_address AS actor_email
@@ -73,6 +77,8 @@ pub(super) async fn list_service_deployments(
             kind: r.kind.into(),
             commit_sha: r.commit_sha,
             commit_message: r.commit_message,
+            repo: r.repo,
+            branch: r.branch,
             image: r.image,
             image_available: r.image_available,
             status: r.status.into(),

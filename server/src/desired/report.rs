@@ -150,11 +150,12 @@ pub async fn sweep(store: &Store, now: OffsetDateTime) -> Result<bool, DesiredEr
 /// only the pinned node). It fails as soon as one of them failed it, with
 /// that node's error, and the previous active deployment keeps serving. It
 /// goes active once every counted target node succeeded with it, at least
-/// one, and the service's earlier deployments are removed; under a newer
-/// active deployment it is itself removed. A target node counts while its
-/// meridian-node is heard from (see [`node_counts`]); one that isn't never
-/// holds it back, whatever its snapshots say. [`sweep`] fails one that
-/// waits too long. It says whether the deployment moved.
+/// one: the service's earlier active deployment is removed, and its earlier
+/// ones still deploying, which never went live, are cancelled. Under a newer
+/// active deployment it never goes live, and is cancelled itself. A target
+/// node counts while its meridian-node is heard from (see [`node_counts`]);
+/// one that isn't never holds it back, whatever its snapshots say. [`sweep`]
+/// fails one that waits too long. It says whether the deployment moved.
 async fn settle(
     conn: &mut PgConnection,
     fleet: &Fleet,
@@ -196,10 +197,14 @@ async fn settle(
         .filter(|(_, status, _)| status == "succeeded")
         .map(|(server, _, _)| *server)
         .collect();
+    // Only a node deploying this service's unit holds it back while it is
+    // quiet: one stuck on another service's unit doesn't hold every
+    // deployment in the fleet.
     let busy: HashSet<i64> = sqlx::query_scalar::<_, i64>(
-        "SELECT DISTINCT server_id FROM unit_reports
-         WHERE status = 'applying' AND server_id = ANY($1)",
+        "SELECT server_id FROM unit_reports
+         WHERE status = 'applying' AND unit_key = $1 AND server_id = ANY($2)",
     )
+    .bind(key(svc.id))
     .bind(&targets[..])
     .fetch_all(&mut *conn)
     .await?
@@ -225,7 +230,7 @@ async fn settle(
     .fetch_one(&mut *conn)
     .await?;
     if newer > 0 {
-        deployments::set_status(&mut *conn, d.id, Status::Removed, None, now).await?;
+        deployments::set_status(&mut *conn, d.id, Status::Cancelled, None, now).await?;
         return Ok(true);
     }
     sqlx::query(
@@ -236,7 +241,9 @@ async fn settle(
     .execute(&mut *conn)
     .await?;
     sqlx::query(
-        "UPDATE deployments SET status = 'removed', finished_at = $1
+        "UPDATE deployments
+         SET status = CASE status WHEN 'active' THEN 'removed' ELSE 'cancelled' END,
+           finished_at = $1
          WHERE service_id = $2 AND status IN ('active', 'deploying') AND id < $3",
     )
     .bind(now)
@@ -257,11 +264,11 @@ pub fn node_fetching(node: &Server, now: OffsetDateTime) -> bool {
 }
 
 /// Whether a deployment waits for `node`: [`node_fetching`], or, while it is
-/// `busy` deploying a unit, heard from within [`DEPLOY_TIMEOUT`]. A busy
-/// meridian-node neither fetches nor reports until that unit is done (a
-/// pull, a health check, a drain and a stop that can take minutes, and then
-/// the units after it in turn), so one that died mid-deploy holds
-/// deployments back no longer than [`sweep`] would.
+/// `busy` deploying the deployment's service's unit, heard from within
+/// [`DEPLOY_TIMEOUT`]. A busy meridian-node neither fetches nor reports
+/// until that unit is done (a pull, a health check, a drain and a stop that
+/// can take minutes), so one that died mid-deploy holds that service's
+/// deployments back no longer than [`sweep`] would, and no other's.
 fn node_counts(node: &Server, busy: bool, now: OffsetDateTime) -> bool {
     match node.node_seen_at {
         Some(seen) if busy => now - seen < DEPLOY_TIMEOUT,

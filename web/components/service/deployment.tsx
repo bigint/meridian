@@ -2,6 +2,7 @@ import type { components } from "@/lib/api/schema";
 import { duration as span } from "@/lib/time";
 
 export type Deployment = components["schemas"]["Deployment"];
+type Service = components["schemas"]["ServiceDetail"];
 
 // What a deployment is now, as the service page shows it. Should an older
 // deployment still read "active" after a newer one takes over, it is
@@ -43,9 +44,8 @@ export const tookSeconds = (d: Deployment): number | null => {
 
 // wentLive says whether a deployment went live: it is active, or it was
 // active and a newer one replaced it ("removed"). This is what every page
-// counts as a deploy that succeeded. The API keeps no separate mark, so a
-// rare deploy that a newer one overtook before it ever ran is also
-// "removed", and counts too.
+// counts as a deploy that succeeded. One that a newer one overtook before it
+// ever ran is "cancelled", and doesn't count.
 export const wentLive = (d: Pick<Deployment, "status">): boolean => {
   return d.status === "active" || d.status === "removed";
 };
@@ -82,16 +82,20 @@ export const canRollBack = (d: Deployment): boolean => {
   return wentLive(d) && d.image_available;
 };
 
-// canRetry says whether a deployment's build can be tried again: it failed
-// or was cancelled, it has a commit of a service that builds from a
-// repository, and nothing newer is on its way or live: retrying it then
-// would replace newer code, or undo a rollback (a rollback goes back).
+// canRetry says whether a deployment's build can be tried again, as the
+// server's retry does: it failed or was cancelled, it has a commit of the
+// repository and branch the service builds from now, and nothing newer is on
+// its way or live: retrying it then would replace newer code, or undo a
+// rollback (a rollback goes back). With changes staged, the service page's
+// Deploy changes is the one way to deploy: a retry would ship the saved
+// variables but not the staged settings.
 export const canRetry = (
   d: Deployment,
-  repo: boolean,
-  activeId: number | null,
+  service: Pick<Service, "settings" | "pending_changes" | "active">,
   deployments: readonly Deployment[]
 ): boolean => {
+  const { source } = service.settings;
+  const activeId = service.active?.id ?? null;
   const newer = deployments.some(
     (x) =>
       x.id > d.id &&
@@ -101,7 +105,10 @@ export const canRetry = (
         x.status === "active")
   );
   return (
-    repo &&
+    source.kind === "repo" &&
+    d.repo === (source.repo ?? "") &&
+    d.branch === (source.branch ?? "") &&
+    service.pending_changes === 0 &&
     (d.status === "failed" || d.status === "cancelled") &&
     d.commit_sha !== "" &&
     (activeId == null || d.id > activeId) &&

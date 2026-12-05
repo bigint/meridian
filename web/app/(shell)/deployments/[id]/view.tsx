@@ -18,7 +18,9 @@ import {
   canRollBack,
   type Deployment,
   kindWords,
-  shownStatus
+  rollbackTarget,
+  shownStatus,
+  wentLive
 } from "@/components/service/deployment";
 import { Button } from "@/components/ui/button";
 import { Truncate } from "@/components/ui/text";
@@ -34,20 +36,13 @@ import {
 } from "../../services/changes";
 import { BuildLog } from "./build-log";
 
-// The deployment that ran before this one: the newest older one that went
-// live with an image.
+// The deployment that ran before this one, to compare it with: the newest
+// older one that went live.
 const before = (
   deployments: readonly Deployment[],
   d: Deployment
 ): Deployment | null => {
-  return (
-    deployments.find(
-      (x) =>
-        x.id < d.id &&
-        x.image !== "" &&
-        (x.status === "active" || x.status === "removed")
-    ) ?? null
-  );
+  return deployments.find((x) => x.id < d.id && wentLive(x)) ?? null;
 };
 
 // One deployment: what it is, its phases, how the service did before and
@@ -135,16 +130,16 @@ export const DeploymentView = () => {
   const deployments = list.data?.deployments ?? [];
   const activeId = service.active?.id ?? null;
   const previous = before(deployments, d);
+  // What Roll back starts: the same one the service page's active card
+  // offers.
+  const target = isActive ? rollbackTarget(deployments, activeId) : null;
   // The service's live view stands for this deployment's lines only while
   // it is the one running and no newer one is rolling out beside it.
   const rolling = deployments.some(
     (x) => x.id > d.id && x.status === "deploying"
   );
   const live = isActive && !rolling ? (logs.data ?? null) : null;
-  const wentLive =
-    (d.status === "active" || d.status === "removed") && d.finished_at
-      ? d.finished_at
-      : null;
+  const liveAt = wentLive(d) && d.finished_at ? d.finished_at : null;
   const busy = back.isPending || again.isPending || retry.isPending;
 
   return (
@@ -195,30 +190,24 @@ export const DeploymentView = () => {
             Cancel
           </ConfirmButton>
         )}
-        {list.data !== undefined &&
-          canRetry(
-            d,
-            service.settings.source.kind === "repo",
-            activeId,
-            deployments
-          ) && (
-            <Button
-              type="button"
-              variant="primary"
-              disabled={busy || retry.isSuccess}
-              onClick={() => retry.mutate()}
-            >
-              Retry
-            </Button>
-          )}
-        {isActive && previous?.image_available && (
+        {list.data !== undefined && canRetry(d, service, deployments) && (
+          <Button
+            type="button"
+            variant="primary"
+            disabled={busy || retry.isSuccess}
+            onClick={() => retry.mutate()}
+          >
+            Retry
+          </Button>
+        )}
+        {target && (
           <RollbackButton
             service={service}
-            to={previous.id}
+            to={target.id}
             disabled={busy}
-            onConfirm={() => back.mutate(previous.id)}
+            onConfirm={() => back.mutate(target.id)}
           >
-            Roll back to #{previous.id}
+            Roll back to #{target.id}
           </RollbackButton>
         )}
         {/* With changes staged, the service page's Deploy changes is the one
@@ -254,9 +243,7 @@ export const DeploymentView = () => {
         />
         <TimelineCard d={d} />
       </div>
-      {wentLive && (
-        <BeforeAfter d={d} previous={previous} wentLive={wentLive} />
-      )}
+      {liveAt && <BeforeAfter d={d} previous={previous} wentLive={liveAt} />}
       <BuildLog
         d={d}
         log={read.data.log}

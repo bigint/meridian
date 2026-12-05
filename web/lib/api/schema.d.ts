@@ -1111,6 +1111,13 @@ export interface components {
             kind: "push" | "manual" | "rollback" | "redeploy";
             commit_sha: string;
             commit_message: string;
+            /**
+             * @description The repository it builds from, `owner/name`; empty for a deployment
+             *     of an image.
+             */
+            repo: string;
+            /** @description The branch it builds from; empty for a deployment of an image. */
+            branch: string;
             image: string;
             /**
              * @description Whether its image can run again: it has one, and its builder's
